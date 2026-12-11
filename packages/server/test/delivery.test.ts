@@ -1092,6 +1092,51 @@ test("missing runtime questions expire instead of blocking replies or queued sen
   await store.close();
 });
 
+test("a child's question declined by a send closes its parent's mirror too", async () => {
+  const fake = fakeRuntime();
+  const { sessions, store } = makeService(fake);
+  const { id: parent } = await sessions.create({ projectId: "p1", title: "Parent" });
+  const { id: child } = await sessions.create({ projectId: "p1", title: "Child", parentId: parent });
+  await sessions.send(child, { text: "start" });
+  await flush();
+  fake.emit(child, { type: "question/asked", requestId: "que_child", questions: [{ prompt: "pick" }] });
+  await flush();
+  const mirrored = (await store.events(parent)).find((e) => e.type === "question/asked");
+  assert.equal((mirrored?.data as { sourceSessionId?: string } | undefined)?.sourceSessionId, child);
+
+  // The person answers in the child's own chat by sending a new message.
+  await sessions.send(child, { text: "never mind", delivery: "queue", dismissPending: true });
+  await flush();
+
+  const closed = (await store.events(parent)).filter((e) => e.type === "question/answered" || e.type === "question/expired");
+  assert.equal(closed.length, 1, "the parent's card closes with the child's request");
+  assert.equal((closed[0]!.data as { requestId?: string; rejected?: boolean }).requestId, "que_child");
+  assert.equal((closed[0]!.data as { rejected?: boolean }).rejected, true);
+  await store.close();
+});
+
+test("answering a stale mirror closes the card instead of leaving it to fail", async () => {
+  const fake = fakeRuntime();
+  const { sessions, store } = makeService(fake);
+  const { id: parent } = await sessions.create({ projectId: "p1", title: "Parent" });
+  const { id: child } = await sessions.create({ projectId: "p1", title: "Child", parentId: parent });
+  // A mirror left open by an older server: the child already closed its ask.
+  await store.append(child, "question/asked", { requestId: "que_old", questions: [{ prompt: "pick" }] });
+  await store.append(child, "question/answered", { requestId: "que_old", rejected: true }, { ignorable: true });
+  await store.append(parent, "question/asked", {
+    requestId: "que_old", questions: [{ prompt: "pick" }], sourceSessionId: child,
+  }, { ignorable: true });
+
+  await assert.rejects(
+    sessions.replyQuestion(parent, "que_old", { q1: "yes" }),
+    (error: { code?: string }) => error.code === "conflict",
+  );
+  assert.equal(fake.questionReplies.length, 0, "nothing reaches the runtime");
+  const expired = (await store.events(parent)).filter((e) => e.type === "question/expired");
+  assert.deepEqual(expired.map((e) => (e.data as { requestId?: string }).requestId), ["que_old"]);
+  await store.close();
+});
+
 test("queue order survives service restart and dispatches after reopen", async () => {
   const fake = fakeRuntime();
   const dir = mkdtempSync(join(tmpdir(), "polyth-restart-"));

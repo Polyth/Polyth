@@ -1263,7 +1263,19 @@ export function createSessionService(deps: {
   // Early-abort latches for turns in preparation. `abort()` sets one without
   // the per-session lock that preparation holds; see turnPhases.ts.
   const turnPhases = createTurnPhaseRegistry();
-  const { store, projects, permissions, runtimes, broadcast } = deps;
+  const { store, projects, permissions, runtimes } = deps;
+  // Every committed event a client sees passes through `broadcast.event`, so
+  // this is the one place that sees a child's request close however it closed
+  // (an answer, a send that declined it, an expiry, an epoch replacement,
+  // reconciliation). Its parent's replyable mirror closes with it: a card a
+  // person sees always has a live request behind it.
+  let childRequestClosed: ((event: SessionEvent) => void) | undefined;
+  const broadcast: Broadcaster = Object.assign(Object.create(deps.broadcast) as Broadcaster, {
+    event: (event: SessionEvent) => {
+      deps.broadcast.event(event);
+      childRequestClosed?.(event);
+    },
+  });
   // Catalog repair is advisory: it must never change the refusal or terminal
   // event the caller is about to deliver.
   const signalModelCatalogStale = (
@@ -7933,20 +7945,74 @@ export function createSessionService(deps: {
     const child = await store.projection(childSessionId);
     if (!child?.parentId) return;
     const parentId = child.parentId;
+    // One close at a time per parent: the explicit close after a reply and
+    // the broadcast hook below may both reach the same mirror.
+    const previous = mirrorCloses.get(parentId) ?? Promise.resolve();
+    const run = previous.then(async () => {
+      const parentFacts = await logFacts(parentId);
+      const mirror = kind === "permission"
+        ? parentFacts.openPermissions.get(requestId)
+        : parentFacts.openQuestions.get(requestId);
+      // Only this child's mirror: the parent's own request is not touched.
+      if ((mirror?.data as { sourceSessionId?: unknown } | undefined)?.sourceSessionId !== childSessionId) return;
+      await appendAndBroadcast(
+        parentId,
+        expired
+          ? kind === "permission" ? "permission/expired" : "question/expired"
+          : kind === "permission" ? "permission/resolved" : "question/answered",
+        { requestId, ...payload },
+        { ignorable: true },
+      );
+      await settleAfterLastRequest(parentId);
+    });
+    const settled = run.catch(() => undefined);
+    mirrorCloses.set(parentId, settled);
+    try {
+      await run;
+    } finally {
+      if (mirrorCloses.get(parentId) === settled) mirrorCloses.delete(parentId);
+    }
+  };
+  const mirrorCloses = new Map<string, Promise<void>>();
+  const MIRROR_CLOSES: Record<string, { kind: "permission" | "question"; expired: boolean }> = {
+    "question/answered": { kind: "question", expired: false },
+    "question/expired": { kind: "question", expired: true },
+    "permission/resolved": { kind: "permission", expired: false },
+    "permission/expired": { kind: "permission", expired: true },
+  };
+  childRequestClosed = (event) => {
+    const close = MIRROR_CLOSES[event.type];
+    if (!close) return;
+    const { requestId, ...payload } = event.data as JsonObject & { requestId?: unknown };
+    if (typeof requestId !== "string" || !requestId) return;
+    void closeParentRequestMirror(event.sessionId, requestId, close.kind, payload, close.expired)
+      .catch((error: unknown) => console.warn("[polyth] closing a parent's request mirror failed", error));
+  };
+
+  /** A parent's mirror whose child request is no longer open can never be
+   *  answered (the child may have declined it on a send, expired it or been
+   *  deleted). Close the mirror so the person is not left with a card that
+   *  only fails. True when the mirror was stale. */
+  const closeStaleMirror = async (
+    parentId: string,
+    childId: string,
+    requestId: string,
+    kind: "permission" | "question",
+  ): Promise<boolean> => {
+    const childFacts = await logFacts(childId);
+    const open = kind === "permission" ? childFacts.openPermissions : childFacts.openQuestions;
+    if (open.has(requestId)) return false;
     const parentFacts = await logFacts(parentId);
-    const stillOpen = kind === "permission"
-      ? parentFacts.openPermissions.has(requestId)
-      : parentFacts.openQuestions.has(requestId);
-    if (!stillOpen) return;
-    await appendAndBroadcast(
-      parentId,
-      expired
-        ? kind === "permission" ? "permission/expired" : "question/expired"
-        : kind === "permission" ? "permission/resolved" : "question/answered",
-      { requestId, ...payload },
-      { ignorable: true },
-    );
-    await settleAfterLastRequest(parentId);
+    if ((kind === "permission" ? parentFacts.openPermissions : parentFacts.openQuestions).has(requestId)) {
+      await appendAndBroadcast(
+        parentId,
+        kind === "permission" ? "permission/expired" : "question/expired",
+        { requestId, reason: "source-request-closed" },
+        { ignorable: true },
+      );
+      await settleAfterLastRequest(parentId);
+    }
+    return true;
   };
 
   async function expireQuestionRequest(sessionId: string, requestId: string): Promise<void> {
@@ -17387,6 +17453,9 @@ export function createSessionService(deps: {
           }
           reply = "once";
         }
+        if (target !== sessionId && await closeStaleMirror(sessionId, target, requestId, "permission")) {
+          throw Object.assign(new Error("permission request already resolved"), { code: "conflict" });
+        }
         await replyPermissionCore(target, requestId, reply, scope);
         if (target !== sessionId) await settleAfterLastRequest(sessionId);
       });
@@ -17492,6 +17561,9 @@ export function createSessionService(deps: {
         const forwarded = (await logFacts(sessionId)).openQuestions.get(requestId)?.data as
           { sourceSessionId?: unknown } | undefined;
         const target = typeof forwarded?.sourceSessionId === "string" ? forwarded.sourceSessionId : sessionId;
+        if (target !== sessionId && await closeStaleMirror(sessionId, target, requestId, "question")) {
+          throw Object.assign(new Error("question request already answered"), { code: "conflict" });
+        }
         await replyQuestionCore(target, requestId, answers);
         if (target !== sessionId) await settleAfterLastRequest(sessionId);
       });

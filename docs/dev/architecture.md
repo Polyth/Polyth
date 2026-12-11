@@ -354,7 +354,15 @@ starts Node or OpenCode. See `docs/mobile/architecture.md`.
   waits for this request (`refreshAutoAcceptSubtree` in `sessions.ts`). A parent's mirrored child permission card never reaches the parent's
   runtime or creates a second response operation; the child's policy, including
   an explicit `off`, controls automatic approval and its resolution closes both
-  cards. A composer `!` command (`SessionService.runShell`) asks no question:
+  cards. However the child's request closes (a reply, a send that declined it,
+  an expiry, an epoch replacement, reconciliation), the parent's mirror closes
+  with it: `broadcast.event` in `sessions.ts` sees every committed close and
+  calls `closeParentRequestMirror`, which touches only a mirror whose
+  `sourceSessionId` is that child. A reply to a mirror whose child request is
+  already closed (one an older server left open) closes the mirror
+  (`question/expired` / `permission/expired`, reason `source-request-closed`)
+  and answers `conflict`, so a card a person sees always has a live request
+  behind it. A composer `!` command (`SessionService.runShell`) asks no question:
   the person's send is the consent, so an `ask` verdict runs it and only an
   explicit deny rule rejects it (guarded Spaces and the agent-beta profile
   refuse it before evaluation). Composer-shell confirmations left pending in
