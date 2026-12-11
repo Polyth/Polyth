@@ -62,6 +62,9 @@ const BRACKET_SECTIONS = {
   // A removal deletes something rather than shipping it: it reads as work, not
   // as a new behaviour, so it belongs under "Under the hood".
   remove: "maintenance", removed: "maintenance",
+  // `[Session]` titles come from the workbench's own session actions ("New
+  // session <id>"), not from a change a reader can act on.
+  session: "maintenance", sessions: "maintenance",
   // Investigation tags name work, not a shipped change: they belong under
   // "Under the hood", and `[Debug]` is a fix. A tag nobody listed here keeps
   // its brackets in the title and falls back to the verb/path rules.
