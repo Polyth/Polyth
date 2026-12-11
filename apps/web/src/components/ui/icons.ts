@@ -356,6 +356,7 @@ export {
   Pause as PauseIcon,
   Settings as SettingsIcon,
   LogOut as SignOutIcon,
+  LogOut as LeaveIcon,
   Lock as LockIcon,
   Unlock as UnlockIcon,
   // One panel glyph for the sidebar: the frame never changes, only the

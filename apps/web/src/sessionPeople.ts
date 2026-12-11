@@ -5,6 +5,8 @@
 import type {
   PersonAccessDecisionInput,
   PersonAccessDecisionResult,
+  PersonChatRequestDecisionInput,
+  PersonChatRequestDecisionResult,
   PersonMessageInput,
   PersonMessageResult,
   NewChatPeopleDto,
@@ -31,6 +33,10 @@ const mutePath = (sessionId: string) => `/api/sessions/${encodeURIComponent(sess
 const outsidersPath = (sessionId: string) => `/api/sessions/${encodeURIComponent(sessionId)}/sharing/outsiders`;
 const personAccessPath = (sessionId: string, messageSeq: number) =>
   `/api/sessions/${encodeURIComponent(sessionId)}/person-messages/${messageSeq}/access`;
+const chatRequestPath = (sessionId: string, messageSeq: number) =>
+  `/api/sessions/${encodeURIComponent(sessionId)}/person-messages/${messageSeq}/chat-request`;
+const archivedForMePath = (sessionId: string) => `/api/sessions/${encodeURIComponent(sessionId)}/archived-for-me`;
+const leavePath = (sessionId: string) => `/api/sessions/${encodeURIComponent(sessionId)}/leave`;
 
 interface CandidateList { items?: unknown }
 
@@ -144,6 +150,30 @@ export const setSessionMuted = (sessionId: string, muted: boolean): Promise<{ ok
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ muted }),
+  });
+
+/** Archives (or restores) the chat in the reader's own list only. */
+export const setSessionArchivedForMe = (sessionId: string, archived: boolean): Promise<{ ok: true }> =>
+  sessionFetch<{ ok: true }>(archivedForMePath(sessionId), {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ archived }),
+  });
+
+/** Takes the reader off a chat that was shared with them by name. */
+export const leaveSession = (sessionId: string): Promise<{ ok: true }> =>
+  sessionFetch<{ ok: true }>(leavePath(sessionId), { method: "POST" });
+
+/** Answers a message's request to archive or delete the chat. */
+export const decideChatRequest = (
+  sessionId: string,
+  messageSeq: number,
+  input: PersonChatRequestDecisionInput,
+): Promise<PersonChatRequestDecisionResult> =>
+  sessionFetch<PersonChatRequestDecisionResult>(chatRequestPath(sessionId, messageSeq), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
   });
 
 /** Whether the reader has at least one unseen mention: drives the @ badge. */

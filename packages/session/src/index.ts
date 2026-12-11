@@ -460,6 +460,9 @@ export interface Store extends SessionPersistence {
   directConversation(directKey: string): Promise<string | undefined>;
   /** A muted conversation notifies this person only of mentions. */
   setPersonMute(sessionId: string, personId: string, muted: boolean): Promise<void>;
+  /** Archive (`at`, ms) or restore (null) a chat for this person alone; true
+   *  when their view changed. */
+  setPersonArchived(sessionId: string, personId: string, at: number | null): Promise<boolean>;
   // -- durable cross-session terminal watches --
   createSessionWatch(input: DurableSessionWatchCreate): Promise<{ watch: DurableSessionWatch; created: boolean }>;
   sessionWatch(id: string): Promise<DurableSessionWatch | undefined>;
@@ -787,7 +790,7 @@ export async function executeDurableRuntimeMutation<T>(
 }
 
 /** How many forward-only migrations createStore applies (its MIGRATIONS list). */
-export const SESSION_SCHEMA_VERSION = 26;
+export const SESSION_SCHEMA_VERSION = 27;
 
 /** Migrations createStore would apply to an existing sessions database, read
  *  without changing it; 0 for a current or empty one. A host snapshots the
@@ -1492,6 +1495,14 @@ export function createStore(dbPath: string): Store {
       const personColumns = sqlitePrepare("PRAGMA table_info(session_person_state)").all() as Array<{ name: string }>;
       if (!personColumns.some((column) => column.name === "draft_attachments")) {
         sqliteExec("ALTER TABLE session_person_state ADD COLUMN draft_attachments TEXT");
+      }
+    },
+    // v27: a person may archive a chat for themselves alone (ms timestamp).
+    // NULL means they did not, as before; the chat's own status is untouched.
+    () => {
+      const personColumns = sqlitePrepare("PRAGMA table_info(session_person_state)").all() as Array<{ name: string }>;
+      if (!personColumns.some((column) => column.name === "archived_at")) {
+        sqliteExec("ALTER TABLE session_person_state ADD COLUMN archived_at INTEGER");
       }
     },
   ];
@@ -3180,7 +3191,24 @@ export function createStore(dbPath: string): Store {
         args.push(JSON.stringify(terms));
       }
     }
-    if (input.archived !== undefined) { conditions.push("(json_extract(data, '$.status') = 'archived') = ?"); args.push(input.archived ? 1 : 0); }
+    // A chat the reader archived for themselves (v27) is archived as they see
+    // it, as `personalizeRow` presents it.
+    const archivedByReader = (alias: string): string =>
+      `EXISTS(SELECT 1 FROM session_person_state pa WHERE pa.session_id = ${alias}.session_id AND pa.user_id = ? AND pa.archived_at IS NOT NULL)`;
+    if (input.archived !== undefined) {
+      if (input.personId !== undefined) {
+        conditions.push(`(json_extract(data, '$.status') = 'archived' OR ${archivedByReader("projections")}) = ?`);
+        args.push(input.personId, input.archived ? 1 : 0);
+      } else {
+        conditions.push("(json_extract(data, '$.status') = 'archived') = ?");
+        args.push(input.archived ? 1 : 0);
+      }
+    }
+    // What asks for attention never includes a chat the reader put away.
+    if ((input.attentionOnly || input.railStatus) && input.personId !== undefined) {
+      conditions.push(`NOT ${archivedByReader("projections")}`);
+      args.push(input.personId);
+    }
     if (input.fromTime !== undefined) { conditions.push("COALESCE(json_extract(data, '$.lastTurnAt'), json_extract(data, '$.createdAt')) >= ?"); args.push(input.fromTime); }
     if (input.toTime !== undefined) { conditions.push("COALESCE(json_extract(data, '$.lastTurnAt'), json_extract(data, '$.createdAt')) <= ?"); args.push(input.toTime); }
     if (input.attentionOnly) {
@@ -3199,7 +3227,7 @@ export function createStore(dbPath: string): Store {
         ? "COALESCE((SELECT p.read_seq FROM session_person_state p WHERE p.session_id = pr.session_id AND p.user_id = ? AND p.read_seq IS NOT NULL), (SELECT r.seq FROM session_read r WHERE r.session_id = pr.session_id))"
         : "(SELECT r.seq FROM session_read r WHERE r.session_id = pr.session_id)";
       const muted = own
-        ? " AND COALESCE((SELECT p.muted FROM session_person_state p WHERE p.session_id = pr.session_id AND p.user_id = ?), 0) = 0"
+        ? ` AND COALESCE((SELECT p.muted FROM session_person_state p WHERE p.session_id = pr.session_id AND p.user_id = ?), 0) = 0 AND NOT ${archivedByReader("pr")}`
         : "";
       conditions.push(`(json_extract(data, '$.status') IN ('working','waiting','reconciling','unknown','epoch-pending') OR EXISTS(SELECT 1 FROM attention_open a WHERE a.session_id = projections.session_id) OR session_id IN (
         SELECT session_id FROM (
@@ -3208,9 +3236,10 @@ export function createStore(dbPath: string): Store {
           WHERE COALESCE(pr.space_id, '') = ? AND json_extract(pr.data, '$.parentId') IS NULL AND json_extract(pr.data, '$.status') <> 'archived'${muted}
             AND EXISTS(SELECT 1 FROM events e WHERE e.session_id = pr.session_id AND e.type = 'assistant/message' AND e.seq > ${cursor})
         ) WHERE rn <= ${RAIL_STATUS_UNREAD_PER_PROJECT}))`);
-      // Placeholders appear in this order: space, muted person, cursor person.
+      // Placeholders appear in this order: space, muted person, archived
+      // person, cursor person.
       args.push(input.spaceId ?? "");
-      if (own) args.push(input.personId!, input.personId!);
+      if (own) args.push(input.personId!, input.personId!, input.personId!);
     }
     if (input.repositoryId !== undefined && input.projectId !== undefined) {
       // Mirrors sessionInRepositoryScope (contracts/workspace.ts): an explicit
@@ -5015,13 +5044,14 @@ export function createStore(dbPath: string): Store {
     if (sessionIds.length === 0 || !personId) return out;
     const rows = prep(
       `SELECT p.session_id AS sessionId, p.read_seq AS readSeq, p.draft, p.draft_updated_at AS draftUpdatedAt,
-              p.draft_attachments AS draftAttachments, p.pin_position AS pinPosition, p.last_mention_seq AS lastMentionSeq, p.muted AS muted
+              p.draft_attachments AS draftAttachments, p.pin_position AS pinPosition, p.last_mention_seq AS lastMentionSeq, p.muted AS muted,
+              p.archived_at AS archivedAt
        FROM session_person_state p JOIN json_each(?) s ON s.value = p.session_id
        WHERE p.user_id = ?`,
     ).all(JSON.stringify(sessionIds), personId) as Array<{
       sessionId: string; readSeq: number | null; draft: string | null;
       draftUpdatedAt: number | null; draftAttachments: string | null; pinPosition: number | null;
-      lastMentionSeq: number | null; muted: number | null;
+      lastMentionSeq: number | null; muted: number | null; archivedAt: number | null;
     }>;
     for (const row of rows) {
       const draftAttachments = parseDraftAttachments(row.draftAttachments);
@@ -5037,6 +5067,7 @@ export function createStore(dbPath: string): Store {
           : {}),
         ...(row.lastMentionSeq !== null ? { lastMentionSeq: Number(row.lastMentionSeq) } : {}),
         ...(row.muted !== null ? { muted: Number(row.muted) !== 0 } : {}),
+        ...(row.archivedAt !== null ? { archivedAt: Number(row.archivedAt) } : {}),
       };
     }
     return out;
@@ -5117,6 +5148,30 @@ export function createStore(dbPath: string): Store {
        ON CONFLICT(session_id, user_id) DO UPDATE SET muted = excluded.muted`,
     ).run(sessionId, personId, muted ? 1 : 0);
     return Promise.resolve();
+  }
+
+  /** `at` archives the chat for this person alone; null restores it. Restoring
+   *  a chat the person never archived writes nothing. Returns whether the
+   *  person's view changed. */
+  function setPersonArchived(sessionId: string, personId: string, at: number | null): Promise<boolean> {
+    if (!personId || (at !== null && (!Number.isSafeInteger(at) || at <= 0))) {
+      return Promise.reject(Object.assign(new Error("invalid archive owner"), { code: "invalid-input" }));
+    }
+    return Promise.resolve(transaction(() => {
+      const row = prep("SELECT archived_at AS at FROM session_person_state WHERE session_id = ? AND user_id = ?")
+        .get(sessionId, personId) as { at: number | null } | undefined;
+      const was = row?.at !== null && row?.at !== undefined;
+      if (at === null ? !was : was) return false;
+      if (at === null) {
+        prep("UPDATE session_person_state SET archived_at = NULL WHERE session_id = ? AND user_id = ?").run(sessionId, personId);
+      } else {
+        prep(
+          `INSERT INTO session_person_state (session_id, user_id, archived_at) VALUES (?, ?, ?)
+           ON CONFLICT(session_id, user_id) DO UPDATE SET archived_at = excluded.archived_at`,
+        ).run(sessionId, personId, at);
+      }
+      return true;
+    }));
   }
 
   /** Global retry lookup for conversation creation. This is a rare path (a
@@ -5542,6 +5597,7 @@ export function createStore(dbPath: string): Store {
     setPersonPin,
     setPersonMentionSeq,
     setPersonMute,
+    setPersonArchived,
     personMessageByOperation,
     conversationByClientOperation,
     directConversation,

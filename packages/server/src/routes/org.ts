@@ -173,6 +173,8 @@ export function orgRoutes(deps: {
         ...(typeof b.replyToSeq === "number" ? { replyToSeq: b.replyToSeq } : {}),
         ...(Array.isArray(b.shareWith) ? { shareWith: shareEntries(b.shareWith) } : {}),
         ...(Array.isArray(b.requestAccessFor) ? { requestAccessFor: b.requestAccessFor.map(String) } : {}),
+        // The service refuses anything but `archive` or `delete`.
+        ...(b.chatRequest !== undefined ? { chatRequest: b.chatRequest as PersonMessageInput["chatRequest"] } : {}),
         ...(typeof b.clientOperationId === "string" ? { clientOperationId: b.clientOperationId } : {}),
       };
       const result = await sessions.postPersonMessage(m[1]!, input);
@@ -195,6 +197,36 @@ export function orgRoutes(deps: {
         decision: b.decision,
         ...(b.access !== undefined ? { access: b.access } : {}),
       }));
+      return true;
+    }
+    m = path.match(/^\/api\/sessions\/([^/]+)\/person-messages\/(\d+)\/chat-request$/);
+    if (m && method === "POST") {
+      if (!sessions.decideChatRequest) { json(501, { error: "unsupported" }); return true; }
+      const b = await body();
+      if (b.decision !== "archive" && b.decision !== "delete" && b.decision !== "decline") {
+        json(400, { error: "invalid-input", message: "decision must be archive, delete or decline" });
+        return true;
+      }
+      json(200, await sessions.decideChatRequest(m[1]!, Number(m[2]), { decision: b.decision }));
+      return true;
+    }
+    m = path.match(/^\/api\/sessions\/([^/]+)\/leave$/);
+    if (m && method === "POST") {
+      if (!sessions.leave) { json(501, { error: "unsupported" }); return true; }
+      await sessions.leave(m[1]!);
+      json(200, { ok: true });
+      return true;
+    }
+    m = path.match(/^\/api\/sessions\/([^/]+)\/archived-for-me$/);
+    if (m && method === "PUT") {
+      if (!sessions.setPersonArchived) { json(501, { error: "unsupported" }); return true; }
+      const b = await body();
+      if (typeof b.archived !== "boolean") {
+        json(400, { error: "invalid-input", message: "archived must be a boolean" });
+        return true;
+      }
+      await sessions.setPersonArchived(m[1]!, b.archived);
+      json(200, { ok: true });
       return true;
     }
     m = path.match(/^\/api\/sessions\/([^/]+)\/conversation\/start$/);

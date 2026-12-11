@@ -141,7 +141,9 @@ export interface NoticeMsg {
   kind: "notice";
   id: string;
   eventSeq: number;
-  topic: "isolation-merged" | "isolation-discarded" | "isolation-started" | "project-moved" | "turn-incomplete";
+  topic: "isolation-merged" | "isolation-discarded" | "isolation-started" | "project-moved" | "turn-incomplete" | "person-left";
+  /** Person left: who it was, as the event named them. */
+  person?: string;
   /** Turn incomplete: no reply (`empty`) or the output limit (`length`). */
   incompleteKind?: "empty" | "length";
   /** Turn incomplete: Polyth already sent its one hidden continuation. */
@@ -206,6 +208,15 @@ export interface PersonMessageMsg {
     approver: SessionPerson;
     /** The answer, once there is one. */
     outcome?: "shared" | "declined";
+  };
+  /** The message asks whoever manages the chat to archive or delete it. */
+  chatRequest?: {
+    action: "archive" | "delete";
+    approver: SessionPerson;
+    /** The answer, once there is one; a deleted chat has no history left. */
+    outcome?: "archived" | "declined";
+    /** Who answered. */
+    by?: SessionPerson;
   };
   /** Same author as the message just before, within a few minutes: the row
    *  drops its repeated name. */

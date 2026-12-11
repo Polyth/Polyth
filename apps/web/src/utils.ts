@@ -277,6 +277,7 @@ export function messageMarkdown(m: RenderMessage): string {
   }
   if (m.kind === "notice") {
     if (m.topic === "turn-incomplete") return turnIncompleteLabel(m);
+    if (m.topic === "person-left") return tr("timeline.personLeft", { name: m.person ?? "" });
     if (m.topic === "project-moved") {
       return m.fromProject && m.toProject
         ? tr("timeline.movedBetweenProjects", { from: m.fromProject, to: m.toProject })

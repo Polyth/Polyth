@@ -26,6 +26,7 @@ import {
   refreshSessions,
   removeProject,
   renameProject,
+  restoreSession,
 } from "../../init.ts";
 import { resolveSessionStatus, sessionWorkingSince } from "../../sessionStatus.ts";
 import { useNowTick } from "../../nowTicker.ts";
@@ -67,7 +68,8 @@ import {
 import { successFeedback, tapFeedback } from "../../haptics.ts";
 import { copyText } from "../../utils.ts";
 import { canManageSession, sharingMarkerLabel } from "../../sessionSharing.ts";
-import { conversationUnread, hasMentionAttention, setSessionMuted, unreadBadgeText } from "../../sessionPeople.ts";
+import { conversationUnread, hasMentionAttention, unreadBadgeText } from "../../sessionPeople.ts";
+import { archiveChatForMe, chatExitEntries, chatExitVerbs, chatMuteEntry, toggleChatMute } from "../../chatExits.ts";
 import { motionDurationMs, motionIsReduced, scheduleSurfaceExit } from "../../motionPresence.ts";
 import { attachNavigatorPins, rememberedDockLine, type NavigatorPins, type PinEdge } from "./navigatorPins.ts";
 import NavigatorAllProjects, { type AllProjectsFrame, type AllProjectsRequest } from "./NavigatorAllProjects.tsx";
@@ -189,11 +191,14 @@ const ARCHIVE_FOLD_LEAD = 0.4;
 const FOLD_EASE_FALLBACK = "cubic-bezier(0.2, 0.8, 0.3, 1)";
 const SWIPE_ACTION_ICONS = { pin: PinIcon, archive: ArchiveIcon, mute: BellIcon, delete: DeleteIcon } as const;
 
-function swipeActionLabel(id: RowSwipeActionId, session: SessionProjection): string {
+function swipeActionLabel(id: RowSwipeActionId, session: SessionProjection, archiveForMe: boolean): string {
   if (id === "pin") return session.pinned ? tr("sidebar.sessionlist.unpin") : tr("sidebar.sessionlist.pinToTop");
-  if (id === "archive") return tr("common.archive");
+  if (id === "archive") return archiveForMe ? tr("chatExits.archiveForMe") : tr("common.archive");
   if (id === "mute") {
-    return session.muted ? tr("sidebar.sessionlist.unmuteConversation") : tr("sidebar.sessionlist.muteConversation");
+    const conversation = session.purpose === "conversation";
+    return session.muted
+      ? tr(conversation ? "sidebar.sessionlist.unmuteConversation" : "chatExits.unmuteChat")
+      : tr(conversation ? "sidebar.sessionlist.muteConversation" : "chatExits.muteChat");
   }
   return tr("common.delete");
 }
@@ -503,15 +508,17 @@ function SessionRow({
       slideOff(sign, "archive", slideMs);
     };
     if (committed) leave();
+    const beforeArchive = () => {
+      leave();
+      const foldAt = sign === 0 ? performance.now() : started + slideMs * ARCHIVE_FOLD_LEAD;
+      return foldSlot(Math.max(0, foldAt - performance.now()));
+    };
     try {
-      const archived = await archiveSessionWithPolicy(session, {
-        ...(origin ? { origin } : {}),
-        beforeArchive: () => {
-          leave();
-          const foldAt = sign === 0 ? performance.now() : started + slideMs * ARCHIVE_FOLD_LEAD;
-          return foldSlot(Math.max(0, foldAt - performance.now()));
-        },
-      });
+      // Someone who cannot archive the chat for everyone archives it for
+      // themselves: nobody else's list changes, so nothing asks first.
+      const archived = verbs.archive
+        ? await archiveSessionWithPolicy(session, { ...(origin ? { origin } : {}), beforeArchive })
+        : await beforeArchive().then(() => archiveChatForMe(session)).then(() => true);
       if (archived) {
         onChanged();
         return;
@@ -557,7 +564,7 @@ function SessionRow({
 
   const toggleMute = async () => {
     try {
-      await setSessionMuted(session.id, !session.muted);
+      await toggleChatMute(session);
       onChanged();
     } catch (error) {
       setUiError(friendlyError(tr("common.error"), error));
@@ -567,10 +574,12 @@ function SessionRow({
   // Rename, archive and delete need manage access to a shared chat.
   const manage = canManageSession(session);
   const verbs = sessionVerbs(session, manage);
+  const exits = chatExitVerbs(session, manage);
   const direct = session.directPeople !== undefined;
   // Quick actions the row can offer on each swipe side, per the user's setting.
-  const leadingActions = availableRowSwipeActions(quickActions.rowSwipeLeading, { conversation, manage, direct });
-  const trailingActions = availableRowSwipeActions(quickActions.rowSwipeTrailing, { conversation, manage, direct });
+  const swipeContext = { conversation, manage, direct, muteable: exits.mute, archiveForMe: !verbs.archive && exits.archiveForMe };
+  const leadingActions = availableRowSwipeActions(quickActions.rowSwipeLeading, swipeContext);
+  const trailingActions = availableRowSwipeActions(quickActions.rowSwipeTrailing, swipeContext);
   const leadTray = trayWidth(leadingActions.length);
   const trailTray = trayWidth(trailingActions.length);
   const leadCommit = fullSwipeAction(leadingActions, quickActions.rowSwipeFull);
@@ -605,25 +614,13 @@ function SessionRow({
       label: tr("sessionMove.menu"),
       onSelect: () => openSessionMove(session.id),
     } satisfies MenuEntry] : []),
-    ...(session.purpose === "conversation" ? [{
-      id: "mute",
-      label: session.muted ? tr("sidebar.sessionlist.unmuteConversation") : tr("sidebar.sessionlist.muteConversation"),
-      onSelect: () => void toggleMute(),
-    } satisfies MenuEntry] : []),
-    ...(manage ? [
-      "separator",
-      ...(verbs.archive ? [{
-        id: "archive",
-        label: tr("common.archive"),
-        onSelect: (context) => void archive(0, context ? { origin: context.origin } : {}),
-      } satisfies MenuEntry] : []),
-      {
-        id: "delete",
-        label: tr("common.delete"),
-        danger: true,
-        onSelect: (context) => void remove(context?.origin),
-      },
-    ] satisfies MenuEntry[] : []),
+    ...chatMuteEntry(session, () => void toggleMute()),
+    ...chatExitEntries(session, { manage, canArchive: verbs.archive, canDelete: verbs.delete }, {
+      archive: (origin) => void archive(0, origin ? { origin } : {}),
+      restore: () => void restoreSession(session.id).then(onChanged).catch((error) => setUiError(friendlyError(tr("common.error"), error))),
+      remove: (origin) => void remove(origin),
+      run: (action) => void action().then(onChanged).catch((error) => setUiError(friendlyError(tr("common.error"), error))),
+    }),
   ];
 
   const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -795,7 +792,7 @@ function SessionRow({
                   type="button"
                   className={`mobile-nav-swipe-action is-${id}${id === takingId ? " is-taking" : ""}`}
                   tabIndex={showing ? 0 : -1}
-                  aria-label={swipeActionLabel(id, session)}
+                  aria-label={swipeActionLabel(id, session, swipeContext.archiveForMe)}
                   onClick={(event) => runTrayAction(id, event.currentTarget)}
                 >
                   <UiIcon icon={SWIPE_ACTION_ICONS[id]} size="md" />

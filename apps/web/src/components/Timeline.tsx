@@ -48,7 +48,7 @@ import {
 } from "../messageActions.ts";
 import { applyComposerSeed, discardComposerSeed, loadSeedRecord } from "../drafts.ts";
 import { activeBrowserAccountId as localAccountId } from "../accountStorage.ts";
-import { decidePersonAccess, firstNamesList, mentionTokensOf, personInitials, useSessionPeople } from "../sessionPeople.ts";
+import { decideChatRequest, decidePersonAccess, firstNamesList, mentionTokensOf, personInitials, useSessionPeople } from "../sessionPeople.ts";
 import { assignPersonTones, personToneOf } from "../personIdentity.ts";
 import { canCollaborateSession } from "../sessionSharing.ts";
 import {
@@ -153,8 +153,9 @@ import TurnIncompleteNotice, { continueIncompleteTurn } from "./TurnIncompleteNo
 import ExecutionRow, { ComposerShellRow, ExecutionIcon, useCollapsePresence, useExecutionStop, useExecutionSummary, type ExecutionSummary } from "./ExecutionRow.tsx";
 import ActivityTicker, { useTickerKey } from "./ActivityTicker.tsx";
 import { useSettledFlag } from "../activityTicker.ts";
-import { BotIcon, Button, CheckIcon, ChevronRightIcon, CloseIcon, DockCard, Icon as UiIcon, IconButton, Notice, QuoteIcon, RunSummary, StopIcon, Tooltip, WarningIcon, type RunSummaryState } from "./ui/index.ts";
+import { ArchiveIcon, BotIcon, Button, CheckIcon, ChevronRightIcon, CloseIcon, DockCard, Icon as UiIcon, IconButton, Notice, QuoteIcon, RunSummary, StopIcon, Tooltip, WarningIcon, type RunSummaryState } from "./ui/index.ts";
 import { PlayIcon } from "./ui/icons.ts";
+import { confirmSessionDelete } from "../sessionActions.ts";
 import PausedMark from "./PausedMark.tsx";
 import type { TurnLimitState } from "../reduce.ts";
 import { transientTurnNoticeKey } from "../turnNotice.ts";
@@ -1055,6 +1056,8 @@ function PersonMessageView({ m, entering = false }: { m: PersonMessageMsg; enter
   const divider = m.timeBreak ? chatDividerParts(m.time, Date.now(), locale) : null;
   const emoji = useMemo(() => emojiOnlyCount(m.text), [m.text]);
   const mediaOnly = m.text.trim() === "" && (m.attachments?.length ?? 0) > 0;
+  // A request to archive or delete sent without words: its sentence is the message.
+  const bareRequest = m.chatRequest && m.text.trim() === "" && !mediaOnly ? chatRequestSentence(m.chatRequest) : null;
   const identity = named && !own;
   const tone = identity ? personToneOf(tones, m.author?.userId) : null;
   const parts = useMemo(() => {
@@ -1141,7 +1144,7 @@ function PersonMessageView({ m, entering = false }: { m: PersonMessageMsg; enter
             {identity && !m.continuation && (
               <span className="person-message-author" data-person-tone={tone ?? undefined} aria-hidden="true"><bdi>{authorName}</bdi></span>
             )}
-            {parts.map((part, index) => part.mention
+            {bareRequest !== null ? bareRequest : parts.map((part, index) => part.mention
               ? (
                 <span
                   key={index}
@@ -1167,6 +1170,7 @@ function PersonMessageView({ m, entering = false }: { m: PersonMessageMsg; enter
         </div>
       )}
       {m.accessRequest && <PersonAccessNote m={m} request={m.accessRequest} own={own} />}
+      {m.chatRequest && <PersonChatRequestNote m={m} request={m.chatRequest} bare={bareRequest !== null} />}
     </div>
     </>
   );
@@ -1225,6 +1229,78 @@ function PersonAccessNote({ m, request, own }: {
         {tr("composer.people.access.share")}
       </button>
       <button type="button" className="mention-access-action" disabled={busy !== null} onClick={() => answer("decline")}>
+        {tr("timeline.personAccess.notNow")}
+      </button>
+      {failed && <span className="person-message-access-error" role="alert">{tr("timeline.personAccess.failed")}</span>}
+    </div>
+  );
+}
+
+const firstNameOf = (person: SessionPerson): string => firstNamesList([person.name ?? person.userId], getLocale());
+
+/** "Asked Max to archive this chat", or "Asked you…" to the person asked. */
+const chatRequestSentence = (request: NonNullable<PersonMessageMsg["chatRequest"]>): string => {
+  if (request.approver.userId === activeBrowserAccountId()) {
+    return tr(request.action === "delete" ? "timeline.chatRequest.deleteYou" : "timeline.chatRequest.archiveYou");
+  }
+  return tr(request.action === "delete" ? "timeline.chatRequest.delete" : "timeline.chatRequest.archive", { name: firstNameOf(request.approver) });
+};
+
+/** A message that asks whoever manages the chat to archive or delete it.
+ *  Everyone in the chat reads the request and its answer; only the person it
+ *  went to answers, here or from the alert. A deleted chat leaves no answer. */
+function PersonChatRequestNote({ m, request, bare }: {
+  m: PersonMessageMsg;
+  request: NonNullable<PersonMessageMsg["chatRequest"]>;
+  /** The bubble already says what was asked. */
+  bare: boolean;
+}) {
+  const sessionId = useTimelineSessionId();
+  const [busy, setBusy] = useState<"archive" | "delete" | "decline" | null>(null);
+  const [failed, setFailed] = useState(false);
+  const live = useRef(true);
+  useEffect(() => {
+    live.current = true;
+    return () => { live.current = false; };
+  }, []);
+  if (request.outcome) {
+    return (
+      <div className="person-message-access">
+        <UiIcon icon={request.outcome === "archived" ? ArchiveIcon : CheckIcon} size="sm" />
+        <span>{tr(request.outcome === "archived" ? "timeline.chatRequest.archived" : "timeline.chatRequest.kept")}</span>
+      </div>
+    );
+  }
+  const asked = request.approver.userId === activeBrowserAccountId();
+  if (!asked) return bare ? null : <div className="person-message-access"><span>{chatRequestSentence(request)}</span></div>;
+  const answer = async (decision: "archive" | "delete" | "decline") => {
+    if (!sessionId || busy) return;
+    if (decision === "delete") {
+      const session = getState().sessions.find((row) => row.id === sessionId);
+      if (!await confirmSessionDelete(session ?? { id: sessionId, title: "" })) return;
+    }
+    setBusy(decision);
+    setFailed(false);
+    // The reducer takes the answer from the event, so success has nothing to do.
+    void decideChatRequest(sessionId, m.eventSeq, { decision }).catch(() => {
+      if (live.current) setFailed(true);
+    }).finally(() => {
+      if (live.current) setBusy(null);
+    });
+  };
+  const label = chatRequestSentence(request);
+  return (
+    <div className="person-message-access" role="group" aria-label={label}>
+      {!bare && <span>{label}</span>}
+      {request.action === "delete" && (
+        <button type="button" className="mention-access-action is-primary" disabled={busy !== null} onClick={() => void answer("delete")}>
+          {tr("common.delete")}
+        </button>
+      )}
+      <button type="button" className={`mention-access-action${request.action === "archive" ? " is-primary" : ""}`} disabled={busy !== null} onClick={() => void answer("archive")}>
+        {tr("common.archive")}
+      </button>
+      <button type="button" className="mention-access-action" disabled={busy !== null} onClick={() => void answer("decline")}>
         {tr("timeline.personAccess.notNow")}
       </button>
       {failed && <span className="person-message-access-error" role="alert">{tr("timeline.personAccess.failed")}</span>}
@@ -1425,12 +1501,13 @@ function sameMessage(a: RenderMessage, b: RenderMessage): boolean {
   if (a.kind === "notice" && b.kind === "notice") {
     return a.topic === b.topic && a.branch === b.branch && a.commit === b.commit
       && a.incompleteKind === b.incompleteKind && a.autoContinued === b.autoContinued
-      && a.fromProject === b.fromProject && a.toProject === b.toProject;
+      && a.fromProject === b.fromProject && a.toProject === b.toProject && a.person === b.person;
   }
   if (a.kind === "person-message" && b.kind === "person-message") {
     return a.text === b.text && a.carryToAgent === b.carryToAgent && a.replyToSeq === b.replyToSeq
       && a.pending === b.pending && a.eventSeq === b.eventSeq
       && a.accessRequest?.outcome === b.accessRequest?.outcome && !a.accessRequest === !b.accessRequest
+      && a.chatRequest?.outcome === b.chatRequest?.outcome && !a.chatRequest === !b.chatRequest
       && a.delivered === b.delivered && a.continuation === b.continuation
       && a.continued === b.continued && a.timeBreak === b.timeBreak
       && a.author?.userId === b.author?.userId && a.author?.name === b.author?.name

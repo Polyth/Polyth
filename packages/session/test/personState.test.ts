@@ -246,3 +246,63 @@ test("session_person_state has the draft_attachments column (v26)", async () => 
     assert.ok(cols.includes("draft_attachments"));
   } finally { db.close(); }
 });
+
+test("a person archives a chat for themselves alone (v27), and only a real change reports one", async () => {
+  const store = tmpStore();
+  try {
+    await store.upsertProjection(proj("shared"));
+    await store.upsertProjection(proj("other"));
+    assert.equal(await store.setPersonArchived("shared", "usr_bea", null), false, "restoring what was never archived writes nothing");
+    assert.deepEqual(store.personStates(["shared"], "usr_bea"), {});
+    assert.equal(await store.setPersonArchived("shared", "usr_bea", 1234), true);
+    assert.equal(await store.setPersonArchived("shared", "usr_bea", 5678), false, "already archived");
+    assert.deepEqual(store.personStates(["shared"], "usr_bea"), { shared: { archivedAt: 1234 } });
+    assert.deepEqual(store.personStates(["shared"], "usr_ann"), {});
+    await assert.rejects(store.setPersonArchived("shared", "usr_bea", 0), /invalid archive owner/);
+
+    // The chat's own status never changes; each reader's archive filter does.
+    assert.equal((await store.projection("shared"))?.status, "idle");
+    const archived = async (personId: string | undefined, value: boolean) =>
+      (await store.summaries!({ spaceId: "sp", archived: value, ...(personId ? { personId } : {}) })).sessions.map((row) => row.id).sort();
+    assert.deepEqual(await archived("usr_bea", true), ["shared"]);
+    assert.deepEqual(await archived("usr_bea", false), ["other"]);
+    assert.deepEqual(await archived("usr_ann", true), []);
+    assert.deepEqual(await archived("usr_ann", false), ["other", "shared"]);
+    assert.deepEqual(await archived(undefined, true), [], "without a reader only the chat's own status counts");
+
+    assert.equal(await store.setPersonArchived("shared", "usr_bea", null), true);
+    assert.equal(store.personStates(["shared"], "usr_bea").shared?.archivedAt, undefined);
+    assert.deepEqual(await archived("usr_bea", false), ["other", "shared"]);
+  } finally { await store.close(); }
+});
+
+test("what asks for attention leaves out a chat the reader archived for themselves", async () => {
+  const store = tmpStore();
+  try {
+    for (const id of ["kept", "put-away"]) {
+      await store.upsertProjection({ ...proj(id), status: "working" });
+      const seen = await store.append(id, "assistant/message", { text: "seen" });
+      await store.setPersonReadCursor(id, "usr_ann", seen.seq);
+      await store.append(id, "assistant/message", { text: "new" });
+    }
+    await store.setPersonArchived("put-away", "usr_ann", 99);
+    const ids = async (query: { attentionOnly?: true; railStatus?: true }, personId: string) =>
+      (await store.summaries!({ spaceId: "sp", limit: 100, personId, ...query })).sessions.map((row) => row.id).sort();
+    assert.deepEqual(await ids({ attentionOnly: true }, "usr_ann"), ["kept"]);
+    assert.deepEqual(await ids({ railStatus: true }, "usr_ann"), ["kept"]);
+    // Bea still sees both working chats.
+    assert.deepEqual(await ids({ railStatus: true }, "usr_bea"), ["kept", "put-away"]);
+  } finally { await store.close(); }
+});
+
+test("session_person_state has the archived_at column (v27)", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "polyth-person-"));
+  const store = createStore(join(dir, "s.db"));
+  await store.close();
+  const { DatabaseSync } = await import("node:sqlite");
+  const db = new DatabaseSync(join(dir, "s.db"));
+  try {
+    const cols = (db.prepare("PRAGMA table_info(session_person_state)").all() as { name: string }[]).map((c) => c.name);
+    assert.ok(cols.includes("archived_at"));
+  } finally { db.close(); }
+});

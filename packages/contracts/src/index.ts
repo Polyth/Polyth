@@ -2012,6 +2012,53 @@ export interface PersonMessageData {
    *  open it for them. They are told only if the chat is opened to them, by
    *  a later `person/access-resolved`. */
   accessRequest?: PersonAccessRequest;
+  /** The author asks the people who manage the chat to archive or delete it;
+   *  `text` is an optional note. Answered by `person/chat-request-resolved`,
+   *  or by the chat being archived or deleted. */
+  chatRequest?: PersonChatRequest;
+}
+
+/** What someone who does not manage a chat may ask its managers to do. */
+export type PersonChatRequestAction = "archive" | "delete";
+export const isPersonChatRequestAction = (value: unknown): value is PersonChatRequestAction =>
+  value === "archive" || value === "delete";
+
+/** A `person/message` asking for its chat to be archived or deleted. */
+export interface PersonChatRequest {
+  action: PersonChatRequestAction;
+  /** Who was asked: the owner when they manage the chat, else someone who does. */
+  approver: SessionPerson;
+}
+
+/** Event type of the answer to a message's `chatRequest`. Never model-visible;
+ *  old clients ignore the unknown type. A request answered by deleting the
+ *  chat has none: the chat and its history are gone. */
+export const PERSON_CHAT_REQUEST_RESOLVED_EVENT = "person/chat-request-resolved" as const;
+export type PersonChatRequestOutcome = "archived" | "declined";
+export interface PersonChatRequestResolvedData {
+  /** The `person/message` whose request this answers. */
+  messageSeq: number;
+  outcome: PersonChatRequestOutcome;
+  /** Server-stamped from the authenticated person, never from input. */
+  by: SessionPerson;
+}
+
+/** Answer to a message's `chatRequest`. Needs `manage`. */
+export interface PersonChatRequestDecisionInput {
+  decision: "archive" | "delete" | "decline";
+}
+
+export interface PersonChatRequestDecisionResult {
+  outcome: PersonChatRequestOutcome | "deleted";
+}
+
+/** Event type of a person leaving a chat they had been added to by name.
+ *  People-only: never model-visible and never a prompt; old clients ignore the
+ *  unknown type. */
+export const PERSON_LEFT_EVENT = "person/left" as const;
+export interface PersonLeftData {
+  /** Server-stamped from the authenticated person, never from input. */
+  person: SessionPerson;
 }
 
 /** Someone without the right to share named people who cannot open the chat. */
@@ -2062,6 +2109,11 @@ export interface PersonMessageInput {
   /** Ask whoever can share to open the chat to these people (user ids). Ids
    *  that are not people outside the chat are dropped without a trace. */
   requestAccessFor?: string[];
+  /** Ask the chat's managers to archive or delete it; `text` may then be
+   *  empty. Refused for someone who manages the chat (they can do it
+   *  themselves), in a direct chat, while the author's earlier request is
+   *  unanswered, and when nobody can answer. */
+  chatRequest?: PersonChatRequestAction;
   /** Opaque client UUID: a retry with the same id returns the first result. */
   clientOperationId?: string;
 }
@@ -2092,6 +2144,12 @@ export interface PersonMessageAdmission extends TurnAdmission {
   /** Opens the chat to these people under the acting person's own sharing
    *  rights, or throws. */
   openChatTo?(people: readonly PersonMessageShare[]): Promise<void>;
+  /** Takes the acting person off the chat's people list, or throws. */
+  leaveChat?(): Promise<void>;
+  /** Archives the chat and its subagents as the acting person, or throws. */
+  archiveChat?(): Promise<void>;
+  /** Deletes the chat and its subagents as the acting person, or throws. */
+  deleteChat?(): Promise<void>;
 }
 
 /** A person who can be mentioned in a session (the reader excluded). */
@@ -2373,6 +2431,10 @@ export interface SessionSharingView {
   named?: boolean;
   /** The Space has other members, so who reads a chat is worth saying. */
   multiPerson?: boolean;
+  /** The reader opens this chat because it was shared with them by name, and
+   *  may leave it (`SessionService.leave`). Absent for the owner, a Space-wide
+   *  chat, a delegated subagent and a direct chat. */
+  canLeave?: true;
 }
 
 /** What a chat's memory and tools may reach. Server-derived: a private chat
@@ -2433,6 +2495,10 @@ export interface SessionSharingDto {
    *  to their private chats alone. While this chat is open to anyone else,
    *  its next agent launch runs without them (Spaces §14.6). */
   personalMcpDetachedOnShare?: boolean;
+  /** Who answers the reader's request to archive or delete the chat
+   *  (`PersonMessageInput.chatRequest`). Absent when the reader manages it or
+   *  nobody does. A direct chat refuses requests whatever this says. */
+  requestsGoTo?: SessionPerson;
   /** Optimistic-concurrency token for `PUT`. */
   revision: number;
 }
@@ -3335,8 +3401,13 @@ export interface SessionProjection {
   /** The reader's view of who can open this chat. Added per person on every
    *  read and broadcast; never persisted. Absent without canonical identity. */
   sharing?: SessionSharingView;
-  /** The reader muted this conversation (per person, like `draft`). */
+  /** The reader muted this chat (per person, like `draft`). */
   muted?: boolean;
+  /** Archived for the reader alone (per person, like `muted`): their view
+   *  reads `status: "archived"` while the chat itself is not, and nobody
+   *  else's changes. Absent when the chat itself is archived. Restored with
+   *  `SessionService.setPersonArchived`, or by a mention. */
+  archivedForMe?: true;
   title: string;
   /** How the current title was chosen; O(1) precedence without log scans. */
   titleSource?: SessionTitleSource;
@@ -3889,8 +3960,22 @@ export interface SessionService {
   /** Chats the reader may reference with `@` from this chat: same project,
    *  readable by the reader and by everyone who can open this chat. */
   chatMentionCandidates?(sessionId: string, person?: SessionPersonScope): Promise<ChatMentionCandidateDto[]>;
-  /** Mute/unmute one conversation for one person: only mentions notify. */
+  /** Mute/unmute one chat for one person: only mentions, and requests that
+   *  need them, notify. */
   setPersonMute?(sessionId: string, muted: boolean, person?: SessionPersonScope): Promise<void>;
+  /** Archive or restore one top-level chat for one person (`view`): their
+   *  views read it as archived (`archivedForMe`), nobody else's change. A
+   *  mention, and in a conversation another person's message, restores it. */
+  setPersonArchived?(sessionId: string, archived: boolean, person?: SessionPersonScope): Promise<void>;
+  /** The acting person leaves a chat shared with them by name (`view`): their
+   *  grant goes, everyone still inside reads `person/left`. Refused for the
+   *  owner, a Space-wide chat, a delegated subagent and a direct chat. */
+  leave?(sessionId: string, admission?: PersonMessageAdmission): Promise<void>;
+  /** Answers a message's `chatRequest` (`manage`) by archiving or deleting the
+   *  chat, or declining; a repeat returns the first answer. */
+  decideChatRequest?(
+    sessionId: string, messageSeq: number, input: PersonChatRequestDecisionInput, admission?: PersonMessageAdmission,
+  ): Promise<PersonChatRequestDecisionResult>;
   /** Create a runtime-less `conversation` session shared with participants. */
   createConversation?(input: CreateConversationInput, admission?: TurnAdmission): Promise<SessionRef>;
   /** Start an ordinary agent session from conversation messages. Needs
@@ -4146,8 +4231,10 @@ export interface SessionPersonState {
   pinned?: { position: number } | null;
   /** Seq of the newest `person/message` that mentions this person. */
   lastMentionSeq?: number;
-  /** A muted conversation notifies this person only of mentions. */
+  /** A muted chat notifies this person only of mentions and of what needs them. */
   muted?: boolean;
+  /** When this person archived the chat for themselves; absent when they did not. */
+  archivedAt?: number;
 }
 
 // ---------------------------------------------------------------- agent runtime (backend seam)

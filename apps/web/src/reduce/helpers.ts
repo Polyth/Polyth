@@ -158,6 +158,14 @@ export function personAccessRequest(value: unknown): PersonMessageMsg["accessReq
   return approver && people.length > 0 ? { people, approver } : undefined;
 }
 
+/** A `person/message`'s request to archive or delete the chat, when well formed. */
+export function personChatRequest(value: unknown): PersonMessageMsg["chatRequest"] {
+  const raw = value as { action?: unknown; approver?: unknown } | null | undefined;
+  const approver = normalizeSessionPerson(raw?.approver);
+  const action = raw?.action;
+  return approver && (action === "archive" || action === "delete") ? { action, approver } : undefined;
+}
+
 /** In-place message mutation marker (see UserMsg.rev). */
 export function touch(m: RenderMessage): void {
   m.rev = (m.rev ?? 0) + 1;

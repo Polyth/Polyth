@@ -244,6 +244,18 @@ const scenarios = (): Record<string, SessionEvent[]> => {
     ev("session/seed", { role: "system", text: "malformed" }),
     ev("user/message", { text: "quoted context\n\nwhy?", displayText: "why?" }),
   ];
+  // A request to archive the chat, its answer, and someone leaving.
+  const max = { userId: "u3", name: "Max" };
+  const request = ev("person/message", { text: "", author: alice, chatRequest: { action: "archive", approver: max } }, 1_700_000_000_000);
+  out.chatExits = [
+    request,
+    ev("person/message", { text: "odd", author: alice, chatRequest: { action: "burn", approver: max } }, 1_700_000_010_000),
+    ev("person/chat-request-resolved", { messageSeq: request.seq, outcome: "declined", by: max }),
+    ev("person/chat-request-resolved", { messageSeq: 99999, outcome: "archived", by: max }),
+    ev("person/chat-request-resolved", { outcome: "declined" }),
+    ev("person/left", { person: alice }),
+    ev("person/left", { person: { nope: 1 } }),
+  ];
   return out;
 };
 

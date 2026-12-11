@@ -12,6 +12,7 @@ import {
 } from "../../store.ts";
 import { canManageSession, sharingMarkerLabel } from "../../sessionSharing.ts";
 import { conversationUnread, hasMentionAttention, setSessionMuted, unreadBadgeText } from "../../sessionPeople.ts";
+import { chatExitEntries, chatMuteEntry } from "../../chatExits.ts";
 import { directPartner, isPeopleRoom, sessionDisplayTitle, teamSelfId, useTeamPerson } from "../../team.ts";
 import { useHasArchivedSessions } from "../../useHasArchivedSessions.ts";
 import { chatReadByOthers, continuePrivately } from "../../privateRoom.ts";
@@ -547,24 +548,13 @@ export function SessionRow({
       label: manage ? tr("sharing.share") : tr("sharing.whoHasAccess"),
       onSelect: () => openSessionSharing(s.id),
     } satisfies MenuEntry] : []),
-    ...(s.purpose === "conversation" ? [{
-      id: "mute",
-      label: s.muted ? tr("sidebar.sessionlist.unmuteConversation") : tr("sidebar.sessionlist.muteConversation"),
-      onSelect: () => void toggleMute(),
-    } satisfies MenuEntry] : []),
-    ...(manage ? [
-      "separator",
-      ...(s.status === "archived"
-        ? [{
-            id: "restore",
-            label: tr("common.restore"),
-            onSelect: () => void restoreSession(s.id).then(onChanged).catch((e) => setUiError(friendlyError(tr("common.error"), e))),
-          }]
-        : verbs.archive
-          ? [{ id: "archive", label: tr("common.archive"), onSelect: () => void quickArchive() }]
-          : []),
-      { id: "delete", label: tr("common.delete"), danger: true, onSelect: () => void quickDelete() },
-    ] satisfies MenuEntry[] : []),
+    ...chatMuteEntry(s, () => void toggleMute()),
+    ...chatExitEntries(s, { manage, canArchive: verbs.archive, canDelete: verbs.delete }, {
+      archive: () => void quickArchive(),
+      restore: () => void restoreSession(s.id).then(onChanged).catch((e) => setUiError(friendlyError(tr("common.error"), e))),
+      remove: () => void quickDelete(),
+      run: (action) => void action().then(onChanged).catch((e) => setUiError(friendlyError(tr("common.error"), e))),
+    }),
     ...(labels.length > 0 ? [{ heading: tr("sidebar.sessionlist.labels") }] : []),
     ...labelEntries,
   ];

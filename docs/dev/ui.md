@@ -1222,9 +1222,34 @@ stays the authority and refuses anything the UI should not have offered.
 - **Header**: someone else's chat names its owner — the desktop caption
   ("Shared by {name}"), on the phone the name alone in a quiet line under the
   title.
-- **Access-shaped chrome**: rename, archive, delete, swipe actions and
-  double-click rename need `manage`; below `collaborate` the composer is
-  people-only (see "People in a chat").
+- **Access-shaped chrome**: rename, archive for everyone, delete, the
+  desktop quick actions and double-click rename need `manage`; below
+  `collaborate` the composer is people-only (see "People in a chat").
+- **Getting a chat out of one's way** (`chatExits.ts`; server rules in
+  [Spaces §14.8](../architecture/spaces-and-tenancy.md#getting-a-chat-out-of-ones-way-implemented)):
+  every chat menu (desktop row, phone row, the open chat's ⋯) ends with one
+  group built by `chatExitEntries`, as far as the reader may: Restore, Archive,
+  "Leave chat…", "Ask to archive or delete", Delete. Someone who cannot archive
+  a chat for everyone gets "Archive for me", which moves it to their own
+  Archived list. The owner (or a manager) of a chat others read gets Archive
+  as a drill-in: "For everyone" or "Just for me". "Leave chat…" appears when
+  `sharing.canLeave` (added by name, not the owner) and asks first; the row
+  disappears at once. "Ask to archive or delete" drills into "Ask to archive…"
+  and "Ask to delete…": a prompt names whoever answers
+  (`SessionSharingDto.requestsGoTo`) and takes an optional note. A direct chat
+  and a delegated subagent offer none of these. Mute ("Mute chat", or "Mute
+  conversation" in a conversation) is offered on every chat someone else
+  reads. On a phone the Archive swipe archives for the reader alone where that
+  is all they may do, and Mute swipes work on those chats too. Restore of a
+  chat archived just for oneself (row menu, Archived dialog, the archived
+  chat's "Restore and continue") brings it back only for that person; the
+  Archived dialog shows Delete only to someone who manages the chat.
+- **Requests and departures in the chat**: a request reads "Asked Max to
+  archive this chat" ("Asked you to…" for the person asked), as the bubble
+  when it has no note and under it otherwise; the person asked answers there
+  with Archive (and Delete for a delete request) or "Not now", and the answer
+  replaces the buttons ("Chat archived", "Chat kept"). Someone leaving is the quiet centred
+  seal "Bea left the chat", the same seal as a project move.
 - **Lost access**: the `session/removed` socket message removes the row; if
   that chat was open the shell leaves it and shows a transient notice.
 - **Space policy**: Settings → Users → Sharing; Space admins edit it with

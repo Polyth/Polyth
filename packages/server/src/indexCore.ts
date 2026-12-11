@@ -475,6 +475,10 @@ export function createRuntimeAdmissionBarrier(options?: {
   };
 }
 
+/** Turn notifications a person's mute or own archive silences. Permission
+ *  and question alerts need an answer, so they are never on this list. */
+const QUIET_TURN_KINDS: ReadonlySet<string | undefined> = new Set(["completed", "failed", "subagent"]);
+
 const DATA_DIRECTORY_LEASE_HOST = "127.0.0.1";
 const DATA_DIRECTORY_LEASE_PORT_BASE = 49_152;
 const DATA_DIRECTORY_LEASE_PORT_SPAN = 16_384;
@@ -2567,6 +2571,7 @@ export async function boot(opts: BootOptions = {}) {
     mentions: Array<{ userId: string; name?: string }>;
     audience: Array<{ userId: string; name?: string }>;
     accessRequest?: { approver: { userId: string }; people: Array<{ userId: string; name?: string }> };
+    chatRequest?: { approver: { userId: string }; action: "archive" | "delete" };
   }): Promise<void> => {
     const target = await store.projection(input.sessionId);
     if (!target || !target.spaceId) return;
@@ -2578,22 +2583,27 @@ export async function boot(opts: BootOptions = {}) {
       person: { userId: string },
       kind: "mention" | "message",
       asked?: NonNullable<NotificationRecord["accessRequest"]>["people"],
+      chatAction?: "archive" | "delete",
     ): void => {
       // Recheck at delivery: content never reaches someone outside the audience.
       if (!sessionAccess(person.userId, spaceId, input.sessionId)) return;
       // Read like a messenger: who and where in the title, the words in the body.
       const title = asked
         ? `${authorName} asks you to share · ${sessionTitle}`
-        : kind === "mention" ? `${authorName} mentioned you · ${sessionTitle}` : `${authorName} · ${sessionTitle}`;
+        : chatAction === "archive" ? `${authorName} asks you to archive · ${sessionTitle}`
+          : chatAction === "delete" ? `${authorName} asks you to delete · ${sessionTitle}`
+            : kind === "mention" ? `${authorName} mentioned you · ${sessionTitle}` : `${authorName} · ${sessionTitle}`;
       const payload: PushPayload = {
         kind,
         sessionId: input.sessionId,
         title: plainTextExcerpt(title, 100),
-        body: excerpt || sessionTitle,
+        // A request without a note still says what it asks.
+        body: excerpt || (chatAction === "archive" ? "Asks you to archive this chat"
+          : chatAction === "delete" ? "Asks you to delete this chat" : sessionTitle),
         // One notification per chat: the service worker stacks a burst into
         // it (`chat`/`line`) instead of piling up one alert per message.
         tag: `polyth-people-${input.sessionId}`,
-        key: `person-message:${input.sessionId}:${input.seq}:${asked ? "access-request" : kind}`,
+        key: `person-message:${input.sessionId}:${input.seq}:${asked ? "access-request" : chatAction ? "chat-request" : kind}`,
         projectId: target.projectId,
         chat: plainTextExcerpt(sessionTitle, 100),
         line: plainTextExcerpt(`${authorName}: ${excerpt}`, 160),
@@ -2619,6 +2629,8 @@ export async function boot(opts: BootOptions = {}) {
         name: person.name?.trim() || person.userId,
       })));
     }
+    // Asked as a mention, so it alerts like one on every client.
+    if (input.chatRequest) deliver(input.chatRequest.approver, "mention", undefined, input.chatRequest.action);
   };
   const pushNotifier = createPushNotifier({
     send: async (payload) => {
@@ -2634,6 +2646,13 @@ export async function boot(opts: BootOptions = {}) {
       }
       const recipient = await notifications.recipientForSession(payload.sessionId, { spaceId: target.spaceId });
       if (!recipient) return;
+      // A chat its recipient muted or archived for themselves no longer says
+      // a turn ended; what needs their answer (a permission, a question) still
+      // reaches them.
+      if (QUIET_TURN_KINDS.has(payload.kind)) {
+        const own = store.personStates([payload.sessionId], recipient.userId)[payload.sessionId];
+        if (own?.muted === true || own?.archivedAt !== undefined) return;
+      }
       // An exhausted provider limit reaches every chat on that account at
       // once. One notice per recipient and limit window: later chats stopping
       // on it add neither an inbox row nor a push. Keyed by the recipient so

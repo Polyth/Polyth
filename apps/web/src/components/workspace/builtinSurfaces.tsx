@@ -11,7 +11,8 @@ import Timeline from "../Timeline.tsx";
 import Composer from "../Composer.tsx";
 import { sessionStartingFromServer } from "../../sessionStart.ts";
 import { focusComposer, isActiveSessionSpawning, overlaySessionProjection, setOverlay, setUiError, useActiveModel, usePendingSends, useStore, workspaceProjectId } from "../../store.ts";
-import { activateRuntime, openSession, prefetchSessionTail, restoreSession } from "../../init.ts";
+import { activateRuntime, openSession, prefetchSessionTail } from "../../init.ts";
+import { restoreChat } from "../../chatExits.ts";
 import { friendlyError } from "../../settings.ts";
 import { composerBlockedByArchive, sessionSurfaceKind, type SessionSurfaceKind } from "../../sessionSurface.ts";
 import { advanceSessionLoad, IDLE_SESSION_LOAD, SESSION_FIRST_SEND_HOLD_MS, SESSION_PLACEHOLDER_FADE_MS, sessionRevealDuration, sessionRevealPhase, type SessionLoadState } from "../../sessionLoad.ts";
@@ -566,8 +567,9 @@ function SessionSpawnStatus({ spawning, stage, resolvedHarnessId, pendingModel }
 }
 
 /** Archived sessions are read-only: one explicit, atomic restore-and-continue
- *  action replaces the composer. */
-function ArchivedComposerGuard({ sessionId }: { sessionId: string }) {
+ *  action replaces the composer. A chat the reader archived just for
+ *  themselves comes back in their own list only. */
+function ArchivedComposerGuard({ sessionId, archivedForMe }: { sessionId: string; archivedForMe: boolean }) {
   const [busy, setBusy] = useState(false);
   return (
     <div className="archived-guard" role="status">
@@ -579,7 +581,7 @@ function ArchivedComposerGuard({ sessionId }: { sessionId: string }) {
         busy={busy}
         onClick={() => {
           setBusy(true);
-          void restoreSession(sessionId)
+          void restoreChat({ id: sessionId, ...(archivedForMe ? { archivedForMe: true } : {}) })
             .catch((e) => setUiError(friendlyError(tr("common.error"), e)))
             .finally(() => setBusy(false));
         }}
@@ -885,7 +887,7 @@ function ChatSessionSurface() {
             <div ref={setLatestRevealAnchor} className="timeline-latest-reveal-anchor" />
             <SlotHost slot="session.composer.before" context={composerBeforeContext} customizable />
             <SlotHost slot="session.footer" context={{ projectId, sessionId, editing: false }} customizable />
-            <ArchivedComposerGuard sessionId={sessionId} />
+            <ArchivedComposerGuard sessionId={sessionId} archivedForMe={session?.archivedForMe === true} />
           </>
         : <div className="conversation-composer-dock" {...{ [PENDING_STACK_CONTAINER]: "" }}>
            <PendingStackProvider store={pendingStack}>

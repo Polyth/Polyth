@@ -919,10 +919,15 @@ export function canonicalSessionService(
     "rewind", "clearRewind", "previewRewindFiles", "previewRewindRestore", "runShell", "compact", "replySecret", "rename", "requestAutomaticTitle", "organize",
     "queueList", "queueEditStart", "queueEdit", "queueSendNow", "queueEditCancel", "queueReorder", "queueRemove",
     "pinContext", "unpinContext", "autoAcceptGet", "autoAcceptSet", "confirmBorrowedRuntimeEpoch",
-    "saveDraft", "markRead", "postPersonMessage", "decidePersonAccess", "setPersonMute", "runtimeFeatures", "renameWorktreeBranch", "patchIsolation", "rebindWorkspace",
+    "saveDraft", "markRead", "postPersonMessage", "decidePersonAccess", "decideChatRequest", "setPersonMute", "runtimeFeatures", "renameWorktreeBranch", "patchIsolation", "rebindWorkspace",
     "switchHarness", "cancelHarnessSwitch", "restartRuntime", "updateWorkspace", "patchWorkspace", "withWorkspaceMutation",
   ]);
-  const readableMethodNames = new Set<PropertyKey>(["debug", "clientMutationStatus", "mentionCandidates", "chatMentionCandidates"]);
+  // A person's own way out of a chat (archive it for themselves, restore it,
+  // leave it) changes nothing anyone else reads, so it works on an archived
+  // chat and for a Space viewer too.
+  const readableMethodNames = new Set<PropertyKey>([
+    "debug", "clientMutationStatus", "mentionCandidates", "chatMentionCandidates", "setPersonArchived", "leave",
+  ]);
 
   /** Whether `admitProjection` would admit this row as it is: its canonical
    *  row exists in this Space and project, and its lifecycle already matches

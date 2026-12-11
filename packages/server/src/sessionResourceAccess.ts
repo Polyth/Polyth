@@ -26,7 +26,8 @@ const METHOD_ACCESS: Readonly<Record<string, SessionAccessLevel>> = {
   clientMutationStatus: "view", queueList: "view", autoAcceptGet: "view", memoryPolicyGet: "view",
   runtimeFeatures: "view", saveDraft: "view", markRead: "view", fork: "view", markPersonalContext: "manage",
   postPersonMessage: "view", mentionCandidates: "view", chatMentionCandidates: "view", setPersonMute: "view",
-  decidePersonAccess: "manage",
+  setPersonArchived: "view", leave: "view",
+  decidePersonAccess: "manage", decideChatRequest: "manage",
   startSessionFromConversation: "collaborate",
 
   send: "collaborate", abort: "collaborate", pause: "collaborate", continuePaused: "collaborate", keepToolRunning: "collaborate", replyPermission: "collaborate", replyQuestion: "collaborate",
@@ -57,6 +58,9 @@ const TURN_METHODS = new Set<PropertyKey>([
   "replyPermission", "replyQuestion", "replySecret", "delegatePermission",
 ]);
 const RECOVERY_METHODS = new Set<PropertyKey>(["archive", "restore", "delete"]);
+/** A person's own way out of a chat works while they can still read it, its
+ *  archive included: archiving it for themselves, restoring it, leaving it. */
+const PERSONAL_EXIT_METHODS = new Set<PropertyKey>(["setPersonArchived", "leave"]);
 const RECOVERY_LIFECYCLES: readonly ResourceLifecycle[] = ["active", "archived", "archiving", "deleting"];
 const DELETE_LIFECYCLES: readonly ResourceLifecycle[] = [...RECOVERY_LIFECYCLES, "deleted"];
 /** What a read may show: a chat does not vanish while its archive commits. */
@@ -222,7 +226,8 @@ export function accessControlledSessionService(ctx: SpaceContext, base: SessionS
                   : required,
               property === "delete"
                 ? DELETE_LIFECYCLES
-                : RECOVERY_METHODS.has(property) ? RECOVERY_LIFECYCLES : undefined,
+                : RECOVERY_METHODS.has(property) ? RECOVERY_LIFECYCLES
+                  : PERSONAL_EXIT_METHODS.has(property) ? VIEW_LIFECYCLES : undefined,
             );
             if (TURN_METHODS.has(property)) assertNotReprovisioning(sessionId, ctx.userId);
           }

@@ -37,7 +37,7 @@ const notFound = (): Error =>
 
 /** The part of the sharing service a person message and a new chat's
  *  creation-time audience need. */
-export type SessionPeopleOpener = Pick<SessionSharingService, "addPeople" | "creationAudience" | "applyCreationAudience">;
+export type SessionPeopleOpener = Pick<SessionSharingService, "addPeople" | "leave" | "creationAudience" | "applyCreationAudience">;
 
 /** Everything the guard needs from the durable store. */
 interface SpaceOwnershipSource {
@@ -275,7 +275,12 @@ function scopeSessions(
     archive: (sessionId) => guarded(async () => {
       for (const id of await lifecycleOrder(sessionId)) await base.archive(id);
     }),
-    restore: (sessionId) => guarded(() => base.restore(g(sessionId))),
+    restore: (sessionId) => guarded(async () => {
+      await base.restore(g(sessionId));
+      // Restoring a chat for everyone brings it back for the one who did it
+      // too, even if they had archived it for themselves before.
+      if (personScope && base.setPersonArchived) await base.setPersonArchived(g(sessionId), false, personScope);
+    }),
     async list(projectId) {
       return runWithSecureSafeSpace(ctx, async () => {
         if (projectId !== undefined) {
@@ -473,6 +478,35 @@ function scopeSessions(
   if (base.setPersonMute) {
     const setPersonMute = base.setPersonMute.bind(base);
     scoped.setPersonMute = (sessionId, muted) => guarded(() => setPersonMute(g(sessionId), muted, personScope));
+  }
+  if (base.setPersonArchived) {
+    const setPersonArchived = base.setPersonArchived.bind(base);
+    scoped.setPersonArchived = (sessionId, archived) => guarded(() => setPersonArchived(g(sessionId), archived, personScope));
+  }
+  if (base.leave) {
+    const leave = base.leave.bind(base);
+    // Only the signed-in person leaves, and only themselves.
+    scoped.leave = (sessionId, admission) => guarded(async () => {
+      const author = admittedAuthor(ctx, admission?.author, people?.directory);
+      const service = sharing?.();
+      return leave(g(sessionId), {
+        ...(author ? { author } : {}),
+        ...(service && person ? { leaveChat: () => service.leave(ctx, sessionId) } : {}),
+      });
+    });
+  }
+  if (base.decideChatRequest) {
+    const decideChatRequest = base.decideChatRequest.bind(base);
+    // The answer archives or deletes through this facade, so the chat's
+    // subagents go with it, exactly as from the chat's own menu.
+    scoped.decideChatRequest = (sessionId, messageSeq, input, admission) => guarded(async () => {
+      const author = admittedAuthor(ctx, admission?.author, people?.directory);
+      return decideChatRequest(g(sessionId), messageSeq, input, {
+        ...(author ? { author } : {}),
+        archiveChat: () => scoped.archive(sessionId),
+        ...(scoped.delete ? { deleteChat: async () => { await scoped.delete!(sessionId); } } : {}),
+      });
+    });
   }
   assign("memoryPolicyGet", bySession(base.memoryPolicyGet));
   assign("memoryPolicySet", bySession(base.memoryPolicySet));

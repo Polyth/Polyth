@@ -345,8 +345,8 @@ const on = (types: readonly string[], reducer: FamilyReducer): Array<[string, Fa
 
 /** Event type → the family reducer that owns it. Types absent here fall through to package reducers. */
 const FAMILY_REDUCERS: ReadonlyMap<string, FamilyReducer> = new Map([
-  ...on(["isolation/merged",  "isolation/discarded",  "isolation/started",  "session/project-moved",  "turn/incomplete",  "github/conflict-resolution-started",  "mutation/uncertainty-recorded",  "mutation/fenced"], reduceNotices),
-  ...on(["user/message", "person/message", "person/access-resolved", "conversation/session-started", "session/seed"], reduceMessages),
+  ...on(["isolation/merged",  "isolation/discarded",  "isolation/started",  "session/project-moved",  "turn/incomplete",  "github/conflict-resolution-started",  "mutation/uncertainty-recorded",  "mutation/fenced",  "person/left"], reduceNotices),
+  ...on(["user/message", "person/message", "person/access-resolved", "person/chat-request-resolved", "conversation/session-started", "session/seed"], reduceMessages),
   ...on(["assistant/chunk", "assistant/reasoning-chunk", "assistant/message"], reduceAssistant),
   ...on(["tool/call", "tool/started", "tool/result", "tool/keep-running", "tool/error"], reduceTools),
   ...on(["session/rewound", "session/rewind-cleared", "session/forked"], reduceRewind),

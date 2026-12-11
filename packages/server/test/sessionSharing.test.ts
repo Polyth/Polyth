@@ -38,6 +38,7 @@ test("view, collaborate and manage gate reading, working and administering a cha
   const seen = await member.snapshot(chat.id);
   assert.deepEqual(seen.sharing, {
     visibility: "restricted", access: "view", owner: { userId: "usr_owner", name: "Olena" }, shared: true, named: true, multiPerson: true,
+    canLeave: true,
   });
   assert.deepEqual(f.sharing.state(f.ctx("usr_owner"), chat.id).readers?.map((reader) => reader.userId), ["usr_member", "usr_other"], "everyone else");
   await member.markRead!(chat.id, 1);

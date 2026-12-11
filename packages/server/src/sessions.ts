@@ -10,7 +10,7 @@ import { basename, resolve } from "node:path";
 import { rm } from "node:fs/promises";
 import { isDeepStrictEqual } from "node:util";
 import { selectAgentToolSessionOwner } from "./agentToolSession.ts";
-import { ownsLegacySessionState, personAccessRequestOf, personMessageShares } from "./sessionPeople.ts";
+import { ownsLegacySessionState, personAccessRequestOf, personChatRequestOf, personMessageShares } from "./sessionPeople.ts";
 import { continuityWorkspace } from "./continuityWorkspace.ts";
 import {
   emptyStreamCheckpoints,
@@ -41,6 +41,7 @@ import type {
   Project, SessionMoveBlock, SessionMoveInput, SessionProjectMove, SessionProjectMovedData,
   SessionPerson, SessionPersonScope, TurnAdmission,
   PersonAccessDecisionResult, PersonAccessOutcome, PersonAccessRequest, PersonAccessResolvedData,
+  PersonChatRequest, PersonChatRequestDecisionResult, PersonChatRequestResolvedData, PersonLeftData, PersonMessageAdmission,
   PersonMessageResult, SessionMentionCandidateDto, ChatMentionCandidateDto,
   CreateConversationInput, StartSessionFromConversationInput, StartSessionFromConversationResult,
   SessionStartFailedData, SessionStartRequest, StartSessionInput, StartSessionResult,
@@ -56,7 +57,11 @@ import {
   runtimeBatchAdmitsTurnContent,
   runtimeEventHasTurnContent,
   PERSON_ACCESS_RESOLVED_EVENT,
+  PERSON_CHAT_REQUEST_RESOLVED_EVENT,
+  PERSON_LEFT_EVENT,
   PERSON_MESSAGE_EVENT,
+  isPersonChatRequestAction,
+  sessionAccessAtLeast,
   PERSON_MESSAGE_MAX_CHARS,
   PERSON_MESSAGE_MAX_MENTIONS,
   SESSION_PURPOSE_CONVERSATION,
@@ -78,7 +83,7 @@ import {
   normalizeSessionSeed,
   type SessionSeedData,
 } from "@polyth/contracts";
-import { chatMentionCandidates, mentionedChatsBlock, sessionMentionCandidates, sessionAudience, sessionOutsiders, sessionShareApprover, sharingRootId, steerPeopleLine, turnPeopleBlock } from "./sessionSharing.ts";
+import { chatMentionCandidates, mentionedChatsBlock, sessionAccess, sessionManager, sessionMentionCandidates, sessionAudience, sessionOutsiders, sessionShareApprover, sharingRootId, steerPeopleLine, turnPeopleBlock } from "./sessionSharing.ts";
 import { canonicalSecurity } from "./runtimeSecurity.ts";
 import { guardrailsForUser } from "./accountGuardrails.ts";
 import type { ProjectService } from "@polyth/contracts";
@@ -1168,7 +1173,8 @@ export function createSessionService(deps: {
      *  people (kind `mention`); `audience`, only for a conversation, is every
      *  other person who can open it and has not muted it (kind `message`).
      *  The author is never in either list. `accessRequest` asks its approver,
-     *  who is in neither list, to open the chat to its people. */
+     *  who is in neither list, to open the chat to its people; `chatRequest`
+     *  asks its approver, likewise in neither list, to archive or delete it. */
     personMessage?(input: {
       sessionId: string;
       seq: number;
@@ -1177,6 +1183,7 @@ export function createSessionService(deps: {
       mentions: SessionPerson[];
       audience: SessionPerson[];
       accessRequest?: PersonAccessRequest;
+      chatRequest?: PersonChatRequest;
     }): void;
   };
   /** A `completed` turn whose answer is incomplete (`turn/incomplete`) is
@@ -1296,6 +1303,7 @@ export function createSessionService(deps: {
   const personStateStore = store as SessionPersistence & {
     setPersonMentionSeq?(sessionId: string, personId: string, seq: number): Promise<void>;
     setPersonMute?(sessionId: string, personId: string, muted: boolean): Promise<void>;
+    setPersonArchived?(sessionId: string, personId: string, at: number | null): Promise<boolean>;
     personMessageByOperation?(sessionId: string, clientOperationId: string): Promise<SessionEvent | undefined>;
     conversationByClientOperation?(clientOperationId: string): Promise<string | undefined>;
     directConversation?(directKey: string): Promise<string | undefined>;
@@ -2497,6 +2505,71 @@ export function createSessionService(deps: {
     // Compatibility with stores predating exact-row lookup; both boundaries
     // select only this row even when the legacy limit means newest records.
     return (await store.events(sessionId, seq - 1, { beforeSeq: seq + 1, limit: 1 }))[0];
+  };
+
+  /** Events of these types after `afterSeq`, oldest first, read in bounded
+   *  pages (at most `pages` × 500 events). */
+  const scanEventsOfTypes = async (
+    sessionId: string, types: readonly string[], afterSeq = 0, pages = 20,
+  ): Promise<SessionEvent[]> => {
+    const through = await store.latestSeq(sessionId).catch(() => 0);
+    if (!store.eventsOfTypes) return (await store.events(sessionId, afterSeq)).filter((event) => types.includes(event.type));
+    const out: SessionEvent[] = [];
+    let after = afterSeq;
+    for (let page = 0; page < pages && after < through; page += 1) {
+      const batch = await store.eventsOfTypes(sessionId, types, after, through, 500);
+      out.push(...batch);
+      if (batch.length < 500) break;
+      after = batch.at(-1)!.seq;
+    }
+    return out;
+  };
+
+  /** A person who does not manage a chat asks whoever does to archive or
+   *  delete it. Throws when that cannot stand; nothing is recorded then. */
+  const admitChatRequest = async (
+    sessionId: string,
+    proj: SessionProjection,
+    author: SessionPerson,
+    action: PersonChatRequest["action"],
+  ): Promise<PersonChatRequest> => {
+    const spaceId = proj.spaceId;
+    if (!spaceId || !canonicalSecurity()) {
+      throw Object.assign(new Error("Only a chat shared between people takes requests"), { code: "unsupported" });
+    }
+    if (proj.directPeople) {
+      throw Object.assign(new Error("A direct chat stays as it is. Archive it for yourself instead."), { code: "conflict", reason: "direct-chat" });
+    }
+    if (proj.parentId && !proj.forkOf) {
+      throw Object.assign(new Error("Ask about the chat this one was delegated from"), { code: "conflict", reason: "inherited" });
+    }
+    const own = sessionAccess(author.userId, spaceId, sessionId);
+    if (own && sessionAccessAtLeast(own.level, "manage")) {
+      throw Object.assign(new Error("You manage this chat, so you can archive or delete it yourself"), { code: "invalid-input", reason: "manager" });
+    }
+    // One open request per person: one is answered by its resolution, or by
+    // the chat being archived after it.
+    const asked: number[] = [];
+    const answered = new Set<number>();
+    let lastArchived = 0;
+    for (const event of await scanEventsOfTypes(sessionId, [PERSON_MESSAGE_EVENT, PERSON_CHAT_REQUEST_RESOLVED_EVENT, "session/archived"])) {
+      if (event.type === "session/archived") lastArchived = event.seq;
+      else if (event.type === PERSON_CHAT_REQUEST_RESOLVED_EVENT) {
+        const seq = (event.data as { messageSeq?: unknown }).messageSeq;
+        if (typeof seq === "number") answered.add(seq);
+      } else if (personChatRequestOf(event)
+        && normalizeSessionPerson((event.data as { author?: unknown }).author)?.userId === author.userId) {
+        asked.push(event.seq);
+      }
+    }
+    if (asked.some((seq) => !answered.has(seq) && seq > lastArchived)) {
+      throw Object.assign(new Error("You already asked about this chat; wait for an answer"), { code: "conflict", reason: "already-asked" });
+    }
+    const approver = sessionManager(spaceId, sessionId, author.userId);
+    if (!approver) {
+      throw Object.assign(new Error("Nobody manages this chat now, so nobody can answer"), { code: "conflict", reason: "no-manager" });
+    }
+    return { action, approver };
   };
 
   const historyImportPending = async (projection: SessionProjection): Promise<boolean> => {
@@ -16636,10 +16709,15 @@ export function createSessionService(deps: {
         throw Object.assign(new Error("a person message needs an author"), { code: "invalid-input" });
       }
       const text = typeof input?.text === "string" ? input.text.trim() : "";
-      // An attachment-only message is still a message; text alone is not
-      // required once something travels with it.
+      if (input?.chatRequest !== undefined && !isPersonChatRequestAction(input.chatRequest)) {
+        throw Object.assign(new Error("chatRequest must be archive or delete"), { code: "invalid-input" });
+      }
+      const chatRequestAction = input?.chatRequest;
+      // An attachment-only message is still a message, and so is a request
+      // whose words are an optional note: text alone is not required once
+      // something travels with it.
       const carriesAttachments = Array.isArray(input?.attachments) && input.attachments.length > 0;
-      if (!text && !carriesAttachments) {
+      if (!text && !carriesAttachments && !chatRequestAction) {
         throw Object.assign(new Error("message text or an attachment is required"), { code: "invalid-input" });
       }
       if (text.length > PERSON_MESSAGE_MAX_CHARS) {
@@ -16721,6 +16799,9 @@ export function createSessionService(deps: {
             throw Object.assign(new Error("reply target must be a person message in this session"), { code: "invalid-input" });
           }
         }
+        const chatRequest = chatRequestAction
+          ? await admitChatRequest(sessionId, proj, author, chatRequestAction)
+          : undefined;
         const attachments = await prepareAttachments(proj, input.attachments, sessionId);
         // Everything that can refuse the message has run, so a chat never
         // opens for a message that then fails; and it opens before the mention
@@ -16768,6 +16849,7 @@ export function createSessionService(deps: {
           ...(carryToAgent ? { carryToAgent: true } : {}),
           ...(replyToSeq !== undefined ? { replyToSeq } : {}),
           ...(accessRequest ? { accessRequest: accessRequest as unknown as JsonObject } : {}),
+          ...(chatRequest ? { chatRequest: chatRequest as unknown as JsonObject } : {}),
           ...(clientOperationId ? { clientOperationId } : {}),
         };
         const message = await appendAndBroadcast(sessionId, PERSON_MESSAGE_EVENT, data);
@@ -16793,34 +16875,23 @@ export function createSessionService(deps: {
             }
           }
         }
-        // The approver has something to do here, so the chat wears the same
+        // An approver has something to do here, so the chat wears the same
         // mark as a mention until they read it.
-        for (const mention of accessRequest ? [...mentions, accessRequest.approver] : mentions) {
+        const approvers = [accessRequest?.approver, chatRequest?.approver]
+          .filter((person): person is SessionPerson => person !== undefined);
+        for (const mention of [...mentions, ...approvers]) {
           try {
             await personStateStore.setPersonMentionSeq?.(sessionId, mention.userId, message.seq);
           } catch (error) {
             console.warn("[polyth] person mention cursor failed", error);
           }
         }
-        // A message is activity: the chat moves up every participant's
-        // navigator, and the per-reader fan-out (after the mention cursors
-        // above) carries each person's fresh unread and mention counts.
-        // Without it, people only learned of a new message by opening the chat.
-        try {
-          await applyProjection(sessionId, (current) => ({
-            ...current,
-            updatedAt: Math.max(current.updatedAt ?? 0, message.time),
-          }));
-        } catch (error) {
-          console.warn("[polyth] person message projection refresh failed", error);
-        }
         // A conversation notifies every other participant (kind `message`)
         // except the author, the people already named for `mention`, and
         // anyone who muted the conversation.
         let messageAudience: SessionPerson[] = [];
         if (proj.purpose === SESSION_PURPOSE_CONVERSATION && audience.length > 0) {
-          const mentioned = new Set(mentions.map((mention) => mention.userId));
-          if (accessRequest) mentioned.add(accessRequest.approver.userId);
+          const mentioned = new Set([...mentions, ...approvers].map((mention) => mention.userId));
           messageAudience = audience
             .filter((member) => member.userId !== author.userId && !mentioned.has(member.userId))
             .filter((member) => {
@@ -16829,6 +16900,32 @@ export function createSessionService(deps: {
             })
             .map(({ userId, name }) => ({ userId, ...(name ? { name } : {}) }));
         }
+        // Whoever this message is addressed to finds the chat again if they
+        // had archived it for themselves: everyone it names, and in a
+        // conversation everyone it notifies (a muted one stays put). So does
+        // its author, who is plainly back in it, unless all they did was ask
+        // for the chat to go away.
+        for (const person of [...(chatRequest ? [] : [author]), ...mentions, ...approvers, ...messageAudience]) {
+          try {
+            await personStateStore.setPersonArchived?.(sessionId, person.userId, null);
+          } catch (error) {
+            console.warn("[polyth] person archive restore failed", error);
+          }
+        }
+        // A message is activity: the chat moves up every participant's
+        // navigator, and the per-reader fan-out (after the mention cursors
+        // and archive restores above) carries each person's fresh unread and
+        // mention counts. Without it, people only learned of a new message by
+        // opening the chat.
+        try {
+          await applyProjection(sessionId, (current) => ({
+            ...current,
+            updatedAt: Math.max(current.updatedAt ?? 0, message.time),
+          }));
+        } catch (error) {
+          console.warn("[polyth] person message projection refresh failed", error);
+        }
+        const approverIds = new Set(approvers.map((person) => person.userId));
         try {
           deps.notify?.personMessage?.({
             sessionId,
@@ -16836,10 +16933,11 @@ export function createSessionService(deps: {
             author: { ...author },
             // An attachment-only message still says what arrived.
             text: text || (attachments ?? []).map((attachment) => attachment.name).join(", "),
-            // The approver hears about the message once, as the request.
-            mentions: accessRequest ? mentions.filter((mention) => mention.userId !== accessRequest.approver.userId) : mentions,
+            // An approver hears about the message once, as the request.
+            mentions: mentions.filter((mention) => !approverIds.has(mention.userId)),
             audience: messageAudience,
             ...(accessRequest ? { accessRequest } : {}),
+            ...(chatRequest ? { chatRequest } : {}),
           });
         } catch (error) {
           console.warn("[polyth] person message notification failed", error);
@@ -17248,6 +17346,108 @@ export function createSessionService(deps: {
       if (!proj) throw Object.assign(new Error("session not found"), { code: "not-found" });
       await personStateStore.setPersonMute(sessionId, person.userId, muted === true);
       publishProjection(proj);
+    },
+
+    async setPersonArchived(sessionId, archived, person?: SessionPersonScope): Promise<void> {
+      if (!person?.userId) {
+        throw Object.assign(new Error("archiving for oneself needs a person"), { code: "invalid-input" });
+      }
+      if (typeof archived !== "boolean") {
+        throw Object.assign(new Error("archived must be a boolean"), { code: "invalid-input" });
+      }
+      if (!personStateStore.setPersonArchived) {
+        throw Object.assign(new Error("per-person state is unavailable"), { code: "unsupported" });
+      }
+      const proj = await store.projection(sessionId);
+      if (!proj) throw Object.assign(new Error("session not found"), { code: "not-found" });
+      // A delegated subagent is listed under its parent chat, never on its own.
+      if (archived && proj.parentId && !proj.forkOf) {
+        throw Object.assign(new Error("Archive the chat this one was delegated from"), { code: "invalid-input" });
+      }
+      const changed = await personStateStore.setPersonArchived(sessionId, person.userId, archived ? Date.now() : null);
+      // Each reader's own view goes out; only this person's differs.
+      if (changed) publishProjection(proj);
+    },
+
+    async leave(sessionId, admission?: PersonMessageAdmission): Promise<void> {
+      const person = normalizeSessionPerson(admission?.author);
+      if (!person?.userId) {
+        throw Object.assign(new Error("leaving needs a person"), { code: "invalid-input" });
+      }
+      if (!admission?.leaveChat) {
+        throw Object.assign(new Error("leaving is unavailable"), { code: "unsupported" });
+      }
+      const proj = await store.projection(sessionId);
+      if (!proj) throw Object.assign(new Error("session not found"), { code: "not-found" });
+      await admission.leaveChat();
+      // The people still inside read who left. The access change above already
+      // told the person who left that the chat is gone.
+      try {
+        await withSessionLock(sessionId, () => appendAndBroadcast(
+          sessionId, PERSON_LEFT_EVENT, { person: { ...person } } satisfies PersonLeftData as unknown as JsonObject,
+        ));
+      } catch (error) {
+        console.warn("[polyth] person left record failed", error);
+      }
+      // Added again later, they find the chat in their list.
+      try {
+        await personStateStore.setPersonArchived?.(sessionId, person.userId, null);
+      } catch (error) {
+        console.warn("[polyth] person archive reset failed", error);
+      }
+    },
+
+    async decideChatRequest(sessionId, messageSeq, input, admission?: PersonMessageAdmission): Promise<PersonChatRequestDecisionResult> {
+      const by = normalizeSessionPerson(admission?.author);
+      if (!by?.userId) {
+        throw Object.assign(new Error("an answer needs a person"), { code: "invalid-input" });
+      }
+      const decision = input?.decision;
+      if (decision !== "archive" && decision !== "delete" && decision !== "decline") {
+        throw Object.assign(new Error("decision must be archive, delete or decline"), { code: "invalid-input" });
+      }
+      const read = async () => {
+        const proj = await store.projection(sessionId);
+        if (!proj) throw Object.assign(new Error("session not found"), { code: "not-found" });
+        const target = await eventAt(sessionId, messageSeq);
+        const request = target?.type === PERSON_MESSAGE_EVENT ? personChatRequestOf(target) : undefined;
+        if (!request) throw Object.assign(new Error("that message asks for nothing"), { code: "not-found" });
+        const through = await store.latestSeq(sessionId).catch(() => 0);
+        const answers = store.eventsOfTypes
+          ? await store.eventsOfTypes(sessionId, [PERSON_CHAT_REQUEST_RESOLVED_EVENT], messageSeq, through, 500)
+          : (await store.events(sessionId, messageSeq)).filter((event) => event.type === PERSON_CHAT_REQUEST_RESOLVED_EVENT);
+        const prior = answers.find((event) => (event.data as { messageSeq?: unknown }).messageSeq === messageSeq);
+        return { proj, prior: prior ? (prior.data as unknown as PersonChatRequestResolvedData) : undefined };
+      };
+      // Whoever answers first decides; a repeat gets that answer back.
+      const first = await withSessionLock(sessionId, read);
+      if (first.prior) return { outcome: first.prior.outcome };
+      // Archive and delete take the chat's lock and walk its subagents, so
+      // they run outside it, as the person answering; the answer is recorded
+      // once the chat is archived. A deleted chat keeps no record.
+      if (decision === "delete") {
+        if (!admission?.deleteChat) throw Object.assign(new Error("deleting is unavailable"), { code: "unsupported" });
+        await admission.deleteChat();
+        return { outcome: "deleted" };
+      }
+      if (decision === "archive") {
+        if (first.proj.directPeople) {
+          throw Object.assign(new Error("A direct chat can't be archived"), { code: "conflict", reason: "direct-chat" });
+        }
+        if (!admission?.archiveChat) throw Object.assign(new Error("archiving is unavailable"), { code: "unsupported" });
+        await admission.archiveChat();
+      }
+      return withSessionLock(sessionId, async () => {
+        const again = await read();
+        if (again.prior) return { outcome: again.prior.outcome };
+        const data: PersonChatRequestResolvedData = {
+          messageSeq,
+          outcome: decision === "archive" ? "archived" : "declined",
+          by: { ...by },
+        };
+        await appendAndBroadcast(sessionId, PERSON_CHAT_REQUEST_RESOLVED_EVENT, data as unknown as JsonObject);
+        return { outcome: data.outcome };
+      });
     },
 
     async list(projectId) {

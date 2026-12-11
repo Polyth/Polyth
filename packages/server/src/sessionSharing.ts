@@ -273,7 +273,7 @@ function viewer(spaceId: string, readerId: string) {
       const found = security.sharing.grantsByResource([...roots]);
       for (const id of roots) granted.set(id, found.get(id) ?? []);
     },
-    view(row: CanonicalResource, level: SessionAccessLevel): SessionSharingView {
+    view(row: CanonicalResource, level: SessionAccessLevel, direct = false): SessionSharingView {
       const root = shareRoot(row, resource);
       const visibility = effectiveVisibility(row, resource);
       const inherited = row.visibility === "inherit" && !!row.accessParentId;
@@ -287,7 +287,10 @@ function viewer(spaceId: string, readerId: string) {
           .some((grant) => grant.principalId !== readerId && members!.has(grant.principalId));
       }
       if (!shared && visibility === "restricted") shared = named;
-      return { visibility, ...(inherited ? { inherited: true } : {}), access: level, ...(owner ? { owner } : {}), shared, ...(named ? { named: true } : {}), ...(otherMembers() ? { multiPerson: true } : {}) };
+      // Mirrors `leave`: only a grant of one's own on a chat only named people open.
+      const canLeave = !direct && !inherited && visibility === "restricted" && root.ownerPrincipalId !== readerId
+        && grantsOf(root.id).some((grant) => grant.principalId === readerId);
+      return { visibility, ...(inherited ? { inherited: true } : {}), access: level, ...(owner ? { owner } : {}), shared, ...(named ? { named: true } : {}), ...(otherMembers() ? { multiPerson: true } : {}), ...(canLeave ? { canLeave: true } : {}) };
     },
   };
 }
@@ -337,7 +340,7 @@ export function rowsForReader(
   if (!readable.length) return [];
   const memo = viewer(spaceId, readerId);
   memo.prefetch(readable.map(({ access }) => access.resource));
-  return readable.map(({ row, access }) => ({ ...row, sharing: memo.view(access.resource, access.level) }));
+  return readable.map(({ row, access }) => ({ ...row, sharing: memo.view(access.resource, access.level, row.directPeople !== undefined) }));
 }
 
 /** Every active Space member who can open one session, in stable member
@@ -602,6 +605,32 @@ export function sessionShareApprover(
   return chosen ? person(chosen.userId) : undefined;
 }
 
+/** The person who answers a request to archive or delete a chat,
+ *  `excludeUserId` aside: its owner when they manage it, else the first member
+ *  who does. Archiving and deleting are `manage` alone, so the Space's sharing
+ *  policy plays no part. Undefined when nobody manages it. */
+export function sessionManager(
+  spaceId: string,
+  sessionId: string,
+  excludeUserId?: string,
+): SessionPerson | undefined {
+  const security = canonicalSecurity();
+  if (!security || !sessionId) return undefined;
+  let row: CanonicalResource | undefined;
+  try {
+    row = security.resources.resource(sessionId);
+  } catch {
+    return undefined;
+  }
+  if (!row || row.kind !== "session" || row.spaceId !== spaceId) return undefined;
+  const root = shareRoot(row);
+  const able = spaceMembers(spaceId).filter((member) => member.userId !== excludeUserId
+    && roleAtLeast(member.role, "member")
+    && sessionAccess(member.userId, spaceId, root.id)?.level === "manage");
+  const chosen = able.find((member) => member.userId === root.ownerPrincipalId) ?? able[0];
+  return chosen ? person(chosen.userId) : undefined;
+}
+
 /** One row as one person sees it, or undefined when they cannot open it. */
 export function rowForReader(
   row: SessionProjection,
@@ -826,6 +855,11 @@ export interface SessionSharingService {
    *  subagent's chat opens through the chat it follows. People who can already
    *  open it and ids that are not active members change nothing. */
   addPeople(ctx: SpaceContext, sessionId: string, people: readonly PersonMessageShare[]): Promise<void>;
+  /** Takes the acting person off a chat that was shared with them by name.
+   *  Needs no sharing rights: it narrows the chat by exactly one reader, who
+   *  is told the chat is gone like anyone a share removes. Refused for the
+   *  owner, a Space-wide chat, a delegated subagent and a direct chat. */
+  leave(ctx: SpaceContext, sessionId: string): Promise<void>;
   /** The audience a person chose for a chat that does not exist yet, checked
    *  under the same rules a later widening obeys (Spaces §14.3). Throws before
    *  anything is created, so a refused choice leaves no half-shared chat. */
@@ -908,6 +942,10 @@ export function createSessionSharingService(deps: SessionSharingDeps): SessionSh
         const name = humanName(member.userId);
         return { userId: member.userId, ...(name ? { name } : {}), role: member.role };
       });
+    // Someone who manages the chat archives it themselves.
+    const requestsGoTo = access.level === "manage" || isSystemContext(ctx)
+      ? undefined
+      : sessionManager(ctx.spaceId, root.id, ctx.userId);
     return {
       sessionId: row.id,
       visibility: effectiveVisibility(row),
@@ -926,6 +964,7 @@ export function createSessionSharingService(deps: SessionSharingDeps): SessionSh
       ...(!rules.inherited && root.ownerPrincipalId === ctx.userId && deps.hasPersonalMcpServers?.(ctx.userId)
         ? { personalMcpDetachedOnShare: true }
         : {}),
+      ...(requestsGoTo ? { requestsGoTo } : {}),
       revision: row.accessRevision,
     };
   };
@@ -1006,43 +1045,84 @@ export function createSessionSharingService(deps: SessionSharingDeps): SessionSh
     const stored = nextVisibility === "space"
       ? (row.visibility === "space" ? "space" : row.parentId ? "inherit" : "space")
       : nextVisibility;
-    // Who could open the chat and its subagents before; read synchronously
-    // right before the change so nothing can interleave.
-    const affectedIds = [row.id, ...accessDescendants(row.id)];
-    const members = spaceMembers(ctx.spaceId).map((member) => member.userId);
+    await changeReaders(ctx.spaceId, row.id, projection, (affectedIds) => {
+      const privateBefore = new Map(affectedIds.flatMap((id) => {
+        const owner = privateSessionOwner(ctx.spaceId, id);
+        return owner ? [[id, owner] as const] : [];
+      }));
+      security.sharing.share({
+        resourceId: row.id,
+        orgId,
+        spaceId: ctx.spaceId,
+        actor: ctx.userId,
+        ...(input.expectedRevision !== undefined ? { expectedAccessRevision: input.expectedRevision } : {}),
+        visibility: stored,
+        ...(requested !== undefined || nextVisibility === "private"
+          ? { grants: [...nextGrants].map(([principalId, level]) => ({ principalId, access: level })) }
+          : {}),
+      });
+      const leftPrivate = [...privateBefore]
+        .filter(([id]) => privateSessionOwner(ctx.spaceId, id) === undefined)
+        .map(([sessionId, ownerUserId]) => ({ sessionId, ownerUserId }));
+      if (leftPrivate.length > 0) deps.leftPrivate?.(ctx.spaceId, leftPrivate);
+    });
+    return state(ctx, sessionId);
+  };
+
+  /** Runs `change` on a chat's access and tells everyone who could open it or
+   *  its subagents before. Who that was is read synchronously right before
+   *  the change, so nothing can interleave. */
+  const changeReaders = async (
+    spaceId: string,
+    rootId: string,
+    rootProjection: SessionProjection,
+    change: (affectedIds: string[]) => void,
+  ): Promise<void> => {
+    const affectedIds = [rootId, ...accessDescendants(rootId)];
+    const members = spaceMembers(spaceId).map((member) => member.userId);
     const formerReaders = new Map(affectedIds.map((id) => [
       id,
-      new Set(members.filter((userId) => sessionAccess(userId, ctx.spaceId, id) !== undefined)),
+      new Set(members.filter((userId) => sessionAccess(userId, spaceId, id) !== undefined)),
     ] as const));
-    const privateBefore = new Map(affectedIds.flatMap((id) => {
-      const owner = privateSessionOwner(ctx.spaceId, id);
-      return owner ? [[id, owner] as const] : [];
-    }));
-    security.sharing.share({
-      resourceId: row.id,
-      orgId,
-      spaceId: ctx.spaceId,
-      actor: ctx.userId,
-      ...(input.expectedRevision !== undefined ? { expectedAccessRevision: input.expectedRevision } : {}),
-      visibility: stored,
-      ...(requested !== undefined || nextVisibility === "private"
-        ? { grants: [...nextGrants].map(([principalId, level]) => ({ principalId, access: level })) }
-        : {}),
-    });
-    const leftPrivate = [...privateBefore]
-      .filter(([id]) => privateSessionOwner(ctx.spaceId, id) === undefined)
-      .map(([sessionId, ownerUserId]) => ({ sessionId, ownerUserId }));
-    if (leftPrivate.length > 0) deps.leftPrivate?.(ctx.spaceId, leftPrivate);
-
-    if (deps.accessChanged) {
-      const affected: SessionProjection[] = [];
-      for (const id of affectedIds) {
-        const current = id === row.id ? projection : await deps.projection(id);
-        if (current) affected.push(current);
-      }
-      deps.accessChanged(affected, formerReaders);
+    change(affectedIds);
+    if (!deps.accessChanged) return;
+    const affected: SessionProjection[] = [];
+    for (const id of affectedIds) {
+      const current = id === rootId ? rootProjection : await deps.projection(id);
+      if (current) affected.push(current);
     }
-    return state(ctx, sessionId);
+    deps.accessChanged(affected, formerReaders);
+  };
+
+  const leave = async (ctx: SpaceContext, sessionId: string): Promise<void> => {
+    const security = authority();
+    if (!ctx.userId || isSystemContext(ctx)) throw forbidden("Only a person can leave a chat");
+    const access = readable(ctx, sessionId);
+    const row = access.resource;
+    const projection = await deps.projection(row.id);
+    if (!projection || projection.spaceId !== ctx.spaceId) throw notFound();
+    // Each refusal says what the person can do instead; all come after
+    // `readable`, so nobody else learns the chat exists.
+    if (projection.directPeople) {
+      throw Object.assign(conflict("A direct chat is always the two of you. Archive it for yourself instead."), { reason: "direct-chat" });
+    }
+    if (row.visibility === "inherit" && row.accessParentId) {
+      throw Object.assign(conflict("This chat follows the chat it was delegated from; leave that chat instead"), { reason: "inherited" });
+    }
+    if (row.ownerPrincipalId === ctx.userId) {
+      throw Object.assign(conflict("You own this chat. Archive or delete it instead."), { reason: "owner" });
+    }
+    if (effectiveVisibility(row) !== "restricted") {
+      throw Object.assign(conflict("Everyone in this Space can open this chat. Archive it for yourself instead."), { reason: "space-wide" });
+    }
+    if (!security.sharing.grants(row.id).some((grant) => grant.principalId === ctx.userId)) {
+      throw Object.assign(conflict("You weren't added to this chat by name. Archive it for yourself instead."), { reason: "not-named" });
+    }
+    const orgId = orgOfSpace(ctx.spaceId);
+    if (!orgId) throw notFound();
+    await changeReaders(ctx.spaceId, row.id, projection, () => {
+      security.sharing.leave({ resourceId: row.id, orgId, spaceId: ctx.spaceId, principalId: ctx.userId });
+    });
   };
 
   /** The chat whose sharing decides this one, as the reader may change it. */
@@ -1223,6 +1303,7 @@ export function createSessionSharingService(deps: SessionSharingDeps): SessionSh
     mentionAccess,
     newChatPeople,
     addPeople,
+    leave,
     creationAudience,
     applyCreationAudience,
     policy: policyDto,
