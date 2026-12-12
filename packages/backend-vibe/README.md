@@ -9,15 +9,53 @@ Everything below was verified against Vibe 3.1.5 on Linux aarch64 with the real
 executable and a local fake OpenAI-compatible provider, so no Mistral key and
 no paid turn was involved. macOS and Windows have not been run.
 
+## An Intel Mac needs uv's cryptography override
+
+`cryptography` 49.0.0 removed x86_64 macOS wheels ("BACKWARDS INCOMPATIBLE:
+Support for `x86_64` macOS has been removed. We now only publish `arm64`
+wheels for macOS"); **48.0.1** is the last universal2 release. Vibe pins
+cryptography exactly, so on an Intel Mac uv finds no wheel for the pin, falls
+back to the sdist and the Rust extension build fails without a Rust toolchain
+(`maturin`/`cargo`, exit 101).
+
+Both commands therefore carry uv's override themselves on `darwin` + `x64`
+([`src/serverEntry.ts`](src/serverEntry.ts) `VIBE_INTEL_MAC_PRELUDE`):
+
+- install: `sh -c 'mkdir -p "$HOME/.config/uv" && echo cryptography==48.0.1 >
+  "$HOME/.config/uv/vibe-intel-mac.txt" && export UV_OVERRIDE="…" && curl
+  -fsSL https://mistral.ai/vibe/install.sh | bash'`;
+- update: the same prelude, then the script, under `bash -c`.
+
+The override replaces only the cryptography pin, so Mistral's installer still
+runs `uv tool install --force` / `uv tool upgrade` and Vibe itself still gets
+its newest release. A Vibe that Homebrew installed is upgraded by `brew`, which
+the override does not touch. `UV_OVERRIDE` is the one
+switch that reaches a tool install; an `override-dependencies` entry in
+`~/.config/uv/uv.toml` is ignored by `uv tool install/upgrade`. There is no
+other way through on that hardware: no wheel of `cryptography` 49+ exists for
+it. `process.arch` is `x64` in a Rosetta process too, where the same override
+is harmless (48.0.1 still ships universal2 wheels) but unnecessary.
+
+The choice is made from `process.platform` and `process.arch` of the Polyth
+server alone; a native arm64 Polyth on Apple Silicon, Linux and Windows keep the
+plain command. Verified on Linux aarch64 by running the
+generated install and update commands against the real Mistral script with an
+isolated `HOME`/`UV_TOOL_DIR`: cryptography 48.0.1 on Python 3.14, `vibe` and
+`vibe-acp` 3.2.2, and the same install without the override resolves 51.0.0.
+The Intel-macOS resolution itself was checked with uv's
+`--python-platform x86_64-apple-darwin --only-binary :all:` (all 95 packages
+have wheels for 3.13 and 3.14). Not run on Intel Mac hardware.
+
 ## Install and sign in
 
 - Install: Settings → Harnesses runs Mistral's script on macOS and Linux
   (`curl -fsSL https://mistral.ai/vibe/install.sh | bash`: uv, installed first
-  when missing, or Homebrew when Homebrew installed Vibe). On Windows a
-  PowerShell line installs uv from Astral's script when it is not on PATH and
-  runs `uv tool install --python 3.13 mistral-vibe` (source-inspected only).
-  Either way `vibe-acp` lands in `~/.local/bin`, which discovery searches.
-  `POLYTH_VIBE_BIN` points Polyth at another `vibe-acp`.
+  when missing, or Homebrew when Homebrew installed Vibe). On an **Intel Mac**
+  the same script runs with uv's dependency override exported (below). On
+  Windows a PowerShell line installs uv from Astral's script when it is not on
+  PATH and runs `uv tool install --python 3.13 mistral-vibe` (source-inspected
+  only). Either way `vibe-acp` lands in `~/.local/bin`, which discovery
+  searches. `POLYTH_VIBE_BIN` points Polyth at another `vibe-acp`.
 - Update: the same script on macOS/Linux, `uv tool upgrade mistral-vibe` on
   Windows. The current release is read from PyPI. Vibe's own update checks are
   off while Polyth runs it.

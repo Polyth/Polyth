@@ -52,6 +52,15 @@ milestones are named after what shipped.
   off, so delegation and scheduling stay with Polyth, and Vibe does not sign
   commits. Vibe runs on this machine only, not on SSH hosts.
 
+### Fixed
+
+- Vibe installs and updates on Intel Macs. `cryptography` 49 removed x86_64
+  macOS wheels and Vibe pins it exactly, so uv tried to build the Rust
+  extension and failed (`maturin`/`cargo`, exit 101). Both commands now export
+  uv's override for `cryptography==48.0.1`, the last release with universal2
+  wheels, before running Mistral's installer; every other platform is
+  unchanged.
+
 ---
 
 ## Unreleased — nightly bug reports

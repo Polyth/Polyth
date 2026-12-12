@@ -1987,6 +1987,16 @@ when it is not on PATH and runs `uv tool install --python 3.13 mistral-vibe`
 `~/.local/bin`. The release is read from `pypi.org/pypi/mistral-vibe/json`.
 The Windows line is source-inspected and unit-tested for its structure only.
 
+On an Intel Mac (`darwin` + `x64`) both commands first write uv's dependency
+override `cryptography==48.0.1` to `~/.config/uv/vibe-intel-mac.txt` and export
+it as `UV_OVERRIDE` before running Mistral's script. `cryptography` 49.0.0
+removed x86_64 macOS wheels (48.0.1 is the last universal2 release) while Vibe
+pins it exactly, so without the override uv falls back to the sdist and fails
+building the Rust extension. `UV_OVERRIDE` is required rather than an
+`override-dependencies` entry in `~/.config/uv/uv.toml`, which `uv tool
+install` ignores. Every other platform keeps the plain command; see
+[Mistral Vibe harness](../packages/backend-vibe/README.md#an-intel-mac-needs-uvs-cryptography-override).
+
 Vendor-script harnesses use `vendorScriptInstallCommand`: `curl -fsSL <url> |
 bash` (or `sh`) on POSIX, and on Windows the vendor's PowerShell script through
 `irm '<url>' | iex` with TLS 1.2 enabled and `-NonInteractive`. Claude Code,
