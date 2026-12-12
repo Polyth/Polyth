@@ -15,7 +15,7 @@ survive the package being disabled and are readable from every harness.
 | Surface | Seam | What it does |
 | --- | --- | --- |
 | Session lists | `host.sessions.registerContainers` | One container per folder in tree order (parents before children, siblings by position); the host draws the headings, rows, counts, collapse state and drag targets and files a dropped chat through `drop`. |
-| Project row | `sidebar.project.create` | A compact **New folder** button; it starts naming a folder and opens the project's list so the row is in view. |
+| Project row | `sidebar.project.create` | A compact **New folder** button on the desktop row; on the phone a **New folder** entry at the top of the project's ⋯ menu. Either starts naming a folder and opens the project's list so the row is in view. |
 | Project list | `sidebar.project.leading` | While a folder is being named, one inline row: folder glyph, name field, Enter to create, Escape or an empty blur to cancel, a server error (a duplicate name) underneath, and “in «Parent»” for a subfolder. Nothing otherwise. |
 | Folder heading | `sidebar.container.actions` | **New chat in «Name»** (starts a chat filed in the folder, with `ConversationSeed.folderId`) and a ⋯ menu: Rename, New subfolder, Description…, Delete. |
 | Chat row menu | `sidebar.session.actions` | **Move to folder…** opens the picker with the chat's current folder marked. |

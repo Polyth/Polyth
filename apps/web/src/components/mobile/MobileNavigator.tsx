@@ -1183,6 +1183,10 @@ export default function MobileNavigator() {
   // Shared with the desktop tree and other Spaces' groups (expandedProjects.ts).
   const [expandedProjects, setExpandedProjects] = useExpandedProjects(activeProjectId);
   const [showAllProjects, setShowAllProjects] = useState<ReadonlySet<string>>(loadShowAll);
+  // The project whose ⋯ menu is open: controlled, so a package's create entry
+  // (`sidebar.project.create`, placement "menu") can close it without the
+  // menu handing focus back to ⋯ over the field the entry just opened.
+  const [projectMenuId, setProjectMenuId] = useState<string | null>(null);
   const [expandedSubagents, setExpandedSubagents] = useState<ReadonlySet<string>>(new Set());
   const [renamingProjectId, setRenamingProjectId] = useState<string | null>(null);
   const [appearanceProjectId, setAppearanceProjectId] = useState<string | null>(null);
@@ -2400,12 +2404,28 @@ export default function MobileNavigator() {
                     >
                       <UiIcon icon={NewChatIcon} size="lg" />
                     </button>
-                    <SlotHost slot="sidebar.project.create" context={{ projectId: project.id, surface: "phone", openList: () => openProjectList(project.id) }} />
+                    {/* A package's create action (New folder) is an entry at
+                        the top of ⋯, not a third button: the header and its
+                        pinned card keep the same two actions at every scroll. */}
                     <Menu
                       label={tr("sidebar.actionsForValue", { value: project.name || project.path })}
                       align="end"
                       entries={projectEntries}
                       returnFocusRef={projectRenameRef}
+                      open={projectMenuId === project.id}
+                      onOpenChange={(open) => setProjectMenuId((current) => (open ? project.id : current === project.id ? null : current))}
+                      header={
+                        <SlotHost
+                          slot="sidebar.project.create"
+                          context={{
+                            projectId: project.id,
+                            surface: "phone",
+                            placement: "menu",
+                            closeMenu: () => setProjectMenuId(null),
+                            openList: () => openProjectList(project.id),
+                          }}
+                        />
+                      }
                     >
                       {(trigger) => (
                         <button className="mobile-nav-project-action" aria-label={tr("common.more")} {...trigger}>

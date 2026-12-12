@@ -9,7 +9,26 @@ import type { ProjectCreateSlotContext } from "@polyth/web-sdk";
 import { createFolder } from "./client.ts";
 import { startFolderCreation, stopFolderCreation, useFolderCreation } from "./creating.ts";
 
-export function NewFolderButton({ projectId, openList }: Pick<ProjectCreateSlotContext, "projectId" | "openList">) {
+export function NewFolderButton({ projectId, placement, closeMenu, openList }: Pick<ProjectCreateSlotContext, "projectId" | "placement" | "closeMenu" | "openList">) {
+  // The phone draws it as the first entry of the project's ⋯ menu, text only
+  // like the host's own entries there.
+  if (placement === "menu") {
+    return (
+      <button
+        type="button"
+        role="menuitem"
+        data-menu-entry="session-folders.new"
+        className="ui-menu-item session-folders-create-entry"
+        onClick={() => {
+          closeMenu?.();
+          startFolderCreation({ projectId });
+          openList();
+        }}
+      >
+        <span className="ui-menu-item-copy"><span className="ui-menu-item-label">{tr("sessionfolders.newFolder")}</span></span>
+      </button>
+    );
+  }
   return (
     <IconButton
       icon={FolderPlusIcon}

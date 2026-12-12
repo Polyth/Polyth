@@ -3584,8 +3584,12 @@ line) that loads the next page and checks again. Drag a chat onto a heading
 to call `drop`. Each heading mounts `sidebar.container.actions`
 (`ContainerActionsSlotContext`: projectId, containerKey, surface, expand()),
 and `sidebar.project.create` (`ProjectCreateSlotContext`: projectId, surface,
-openList()) puts a package's compact button right after a project's New chat
-on the desktop and phone project rows. `ConversationSeed.folderId` starts a
+placement, closeMenu(), openList()) puts a package's compact button right after
+a desktop project's New chat. The phone project header keeps only New chat and
+⋯, identical to its pinned card at every scroll position, so there the slot
+mounts with `placement: "menu"` as a text-only `role="menuitem"` row at the top
+of the project's ⋯ menu; the menu is controlled and `closeMenu()` closes it
+without returning focus to ⋯, so a field the entry opens keeps focus. `ConversationSeed.folderId` starts a
 chat filed in a session folder (`CreateSessionInput.folderId`; the isolated
 and worktree creates file it right after). Session folders
 (`@polyth/session-folders`) are the first user.

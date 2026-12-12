@@ -159,11 +159,19 @@ export interface NavigatorSectionSlotContext {
   reportContent?: (hasContent: boolean) => void;
 }
 
-/** Context of a `sidebar.project.create` contribution: a compact icon button
- *  drawn right after the project's New chat. */
+/** Context of a `sidebar.project.create` contribution. On the desktop row
+ *  (`placement` "row" or absent) it is a compact icon button drawn right after
+ *  the project's New chat. The phone keeps its project header to New chat and
+ *  ⋯ in every scroll state, so there it mounts with `placement: "menu"` at the
+ *  top of the project's ⋯ menu: render one text-only `role="menuitem"` row
+ *  (`ui-menu-item`) and call `closeMenu()` when it is chosen. */
 export interface ProjectCreateSlotContext {
   projectId: string;
   surface: "desktop" | "phone";
+  placement?: "row" | "menu";
+  /** Present with `placement: "menu"`: closes the menu without moving focus,
+   *  so a field the action mounts keeps it. */
+  closeMenu?(): void;
   /** Open the project's session list (and the phone navigator) so a row the
    *  package adds through `sidebar.project.leading` is in view. */
   openList(): void;

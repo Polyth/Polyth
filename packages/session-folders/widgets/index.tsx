@@ -17,9 +17,16 @@ export default defineWebPackage((host) => () => {
       slot: "sidebar.project.create",
       id: "session-folders.new",
       order: 10,
-      render: ({ projectId, openList }) => typeof projectId === "string"
-        ? createElement(NewFolderButton, { projectId, openList: callback(openList) ?? (() => {}) })
-        : null,
+      render: ({ projectId, placement, closeMenu, openList }) => {
+        if (typeof projectId !== "string") return null;
+        const close = callback(closeMenu);
+        return createElement(NewFolderButton, {
+          projectId,
+          ...(placement === "menu" ? { placement: "menu" as const } : {}),
+          ...(close ? { closeMenu: close } : {}),
+          openList: callback(openList) ?? (() => {}),
+        });
+      },
     }),
     host.slots.register({
       slot: "sidebar.project.leading",
