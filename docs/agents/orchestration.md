@@ -25,6 +25,8 @@ Decide per child with `agent.spawn` `isolation`:
 
 A completion wake whose child still has live background work (native harness background tasks that were not lost, or multirun/fusion/workflow counts) adds `Background work: idle, but N background tasks still running: <names>`. The note is frozen into the child's `turn/stopped` event (`background`) when it is written, so a retried wake replays identical text; `session.get` shows the live `backgroundWork` note while the child is idle. Watch firing is unchanged.
 
+A delegator's own `session.cancel` is not news to it: the abort request records the calling chat (`turn/abort-requested.bySessionId`), the stop carries it as `turn/stopped.abortedBySessionId` (or `session/pause-ended.bySessionId` when it stops a paused child), and a wake watch whose target is that chat ends silently instead of waking it with `Result: was aborted`. Another chat's cancel, a person's Stop and observe watches still report.
+
 An isolated spawn returns the worktree, branch and merge target, reports how many uncommitted delegator files the child cannot see, and arms a one-shot completion wake unless `watchCaller=false`.
 
 A person may pause a child from the subagent list. The delegator is woken with `paused` (the watch stays armed), sees `paused: true` in `session.get`, and must not message, replace or restart that child: only the person continues or stops it ([watch semantics](architecture.md)).

@@ -1136,7 +1136,11 @@ export function registerPolythSessionControl(
         };
       }
       if (action === "session.cancel") {
-        await scoped.sessions.abort(session.id, { source: "agent" });
+        // Stamped with the caller: its own stop must not wake it as news.
+        await scoped.sessions.abort(session.id, {
+          source: "agent",
+          ...(ctx.sessionId && ctx.sessionId !== session.id ? { bySessionId: ctx.sessionId } : {}),
+        });
         return { output: JSON.stringify({ ok: true, sessionId: session.id }), metadata: { action, projectId: targetProjectId } };
       }
       if (action === "session.archive") {

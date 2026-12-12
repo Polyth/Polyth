@@ -150,6 +150,26 @@ test("a plain Stop after Pause wins, and nothing idle can be paused", async (t) 
   assert.equal((await h.store.projection(id))?.paused, undefined);
 });
 
+test("an agent chat's cancel is recorded on the stop as its own", async (t) => {
+  const h = harness(t);
+  const id = await running(h);
+  await h.sessions.abort(id, { source: "agent", bySessionId: "delegator" });
+  const stop = ofType(await h.store.events(id), "turn/stopped").at(-1);
+  assert.equal(stop?.data.reason, "aborted");
+  assert.equal(stop?.data.abortedBySessionId, "delegator");
+
+  // The next turn's stop does not inherit it.
+  await running(h, "again", id);
+  await h.sessions.abort(id);
+  assert.equal(ofType(await h.store.events(id), "turn/stopped").at(-1)?.data.abortedBySessionId, undefined);
+
+  // Stopping a paused chat ends its pause in the caller's name.
+  const paused = await running(h, "third");
+  await h.sessions.pause!(paused);
+  await h.sessions.abort(paused, { source: "agent", bySessionId: "delegator" });
+  assert.equal(ofType(await h.store.events(paused), "session/pause-ended").at(-1)?.data.bySessionId, "delegator");
+});
+
 test("a person writing to a paused chat continues it", async (t) => {
   const h = harness(t);
   const id = await running(h);

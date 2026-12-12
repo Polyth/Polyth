@@ -46,14 +46,21 @@ const fail = (code: string, message: string): never => {
   throw Object.assign(new Error(message), { code });
 };
 
+const stoppedBy = (value: unknown): { bySessionId?: string } =>
+  typeof value === "string" && value ? { bySessionId: value } : {};
+
 const parseStop = ({ type, data }: DurableSessionWatchStop): {
   reason?: ServerSessionWatchReason;
   retrying: boolean;
+  /** The agent chat whose session.cancel caused an aborted stop. */
+  bySessionId?: string;
 } => {
   // A pause that ends in Stop finishes the paused work as aborted; one that
   // continued is not a stop.
   if (type === SESSION_PAUSE_ENDED_EVENT) {
-    return { ...(data.outcome === "stopped" ? { reason: "aborted" as const } : {}), retrying: false };
+    return data.outcome === "stopped"
+      ? { reason: "aborted", retrying: false, ...stoppedBy(data.bySessionId) }
+      : { retrying: false };
   }
   // A started chat whose runtime could not be created never runs a turn: its
   // watcher hears the failure instead of waiting for a stop that cannot come.
@@ -65,6 +72,7 @@ const parseStop = ({ type, data }: DurableSessionWatchStop): {
   return {
     reason,
     retrying: reason === "error" && data.retry !== undefined && data.retry !== null,
+    ...(reason === "aborted" ? stoppedBy(data.abortedBySessionId) : {}),
   };
 };
 
@@ -336,6 +344,13 @@ export function createSessionWatchCoordinator(deps: {
           continue;
         }
         const reason = terminal.reason;
+        // The watcher cancelled this chat itself: waking it to say so starts
+        // a turn with no news. The watch ends as if it had fired.
+        if (reason === "aborted" && current.delivery === "wake" && terminal.bySessionId === current.targetSessionId) {
+          await settle(current, stop.seq);
+          if (current.once) return;
+          continue;
+        }
         // A wake into a session a person paused would continue it: it waits
         // for the pause to end (kickTarget), in order.
         if (current.delivery === "wake" && target.paused) return;

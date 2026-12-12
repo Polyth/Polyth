@@ -3731,8 +3731,10 @@ export interface SessionService {
   /** Read-only recovery view for one account-scoped client admission token.
    * It projects the existing durable operation/queue authorities. */
   clientMutationStatus?(sessionId: string, clientOperationId: string): Promise<ClientMutationStatusDto>;
-  /** Stop. On a paused session it ends the pause for good. */
-  abort(sessionId: string, options?: { source?: string }): Promise<void>;
+  /** Stop. On a paused session it ends the pause for good. `bySessionId` is
+   *  the agent chat that asked (session.cancel): the stop is recorded as its
+   *  own, so a wake watch it armed on this chat does not report it back. */
+  abort(sessionId: string, options?: { source?: string; bySessionId?: string }): Promise<void>;
   /** A person pauses the running turn: it is interrupted like Stop, but the
    *  stop is recorded as paused (projection.paused), and whoever waits on the
    *  session learns it paused, not that it ended. Rejects `not-running` when

@@ -594,6 +594,41 @@ test("a pause the person ends with Stop reaches the watcher as aborted", async (
   await h.store.close();
 });
 
+test("a watcher that cancelled the chat itself is not woken to hear of it", async () => {
+  const h = harness();
+  await seed(h.store, "child", "parent", "other");
+  const own = await h.coordinator.create(space, { sourceSessionId: "child", targetSessionId: "parent" });
+  await h.coordinator.create(space, { sourceSessionId: "child", targetSessionId: "other" });
+
+  await h.store.append("child", "turn/stopped", { reason: "aborted", abortedBySessionId: "parent", turnId: "t1" });
+  await h.coordinator.kick("child");
+  // Only a watcher that did not stop it hears of the abort.
+  assert.deepEqual(h.sends.map((send) => send.sessionId), ["other"]);
+  assert.match(h.sends[0]!.input.text, /Result: was aborted/);
+  // The one-shot watch ended as if it had fired; the chat no longer waits on it.
+  assert.equal(await h.store.sessionWatch(own.id), undefined);
+
+  // A paused chat the watcher stops: the same.
+  const again = await h.coordinator.create(space, { sourceSessionId: "child", targetSessionId: "parent" });
+  await h.store.append("child", "turn/stopped", { reason: "aborted", paused: true, turnId: "t2" });
+  await h.coordinator.kick("child");
+  await h.store.append("child", "session/pause-ended", { outcome: "stopped", bySessionId: "parent" });
+  await h.coordinator.kick("child");
+  assert.deepEqual(h.sends.map((send) => send.sessionId), ["other", "parent"]);
+  assert.match(h.sends[1]!.input.text, /Result: paused/);
+  assert.equal(await h.store.sessionWatch(again.id), undefined);
+
+  // Another chat's cancel is news to this watcher.
+  await h.coordinator.create(space, { sourceSessionId: "child", targetSessionId: "parent" });
+  await h.store.append("child", "turn/stopped", { reason: "aborted", abortedBySessionId: "other", turnId: "t3" });
+  await h.coordinator.kick("child");
+  assert.equal(h.sends.at(-1)!.sessionId, "parent");
+  assert.match(h.sends.at(-1)!.input.text, /Result: was aborted/);
+
+  await h.coordinator.close();
+  await h.store.close();
+});
+
 test("a wake into a paused session waits until its pause ends", async () => {
   const h = harness();
   await seed(h.store, "source");

@@ -2123,6 +2123,9 @@ export function createSessionService(deps: {
      *  of the turn being stopped came from Pause. A later plain Stop wins; a
      *  turn boundary after it clears it. */
     abortPause: boolean;
+    /** Read with `abortPause`: the agent chat whose session.cancel asked for
+     *  the newest abort of the turn being stopped. */
+    abortBySessionId?: string;
     /** Newest non-ignorable user/assistant message (`dialogueThrough` input). */
     lastDialogueSeq: number;
     /** Seqs of the newest and the previous turn/stopped. */
@@ -2274,6 +2277,9 @@ export function createSessionService(deps: {
         }
         case "turn/abort-requested":
           facts.abortPause = data.pause === true;
+          facts.abortBySessionId = typeof data.bySessionId === "string" && data.bySessionId
+            ? data.bySessionId
+            : undefined;
           break;
         case "session/compacted":
           facts.compactionSeq = ev.seq;
@@ -2299,9 +2305,11 @@ export function createSessionService(deps: {
           facts.turnContextFree = facts.lastUserContextFree;
           if (!facts.lastUserContextFree) facts.contextTurnStarted = true;
           facts.abortPause = false;
+          facts.abortBySessionId = undefined;
           break;
         case "turn/stopped": {
           facts.abortPause = false;
+          facts.abortBySessionId = undefined;
           facts.previousStopSeq = facts.lastStopSeq;
           facts.lastStopSeq = ev.seq;
           const reason = data.reason;
@@ -2640,6 +2648,7 @@ export function createSessionService(deps: {
     sessionId: string,
     outcome: "continued" | "stopped",
     source?: string,
+    bySessionId?: string,
   ): Promise<boolean> => {
     const current = await store.projection(sessionId);
     if (!current?.paused) return false;
@@ -2647,6 +2656,7 @@ export function createSessionService(deps: {
       outcome,
       stopSeq: current.paused.stopSeq,
       ...(source ? { source } : {}),
+      ...(outcome === "stopped" && bySessionId ? { bySessionId } : {}),
     }, { ignorable: true });
     await applyProjection(sessionId, ({ paused: _paused, ...rest }) => rest);
     deps.notify?.pauseEnded?.(sessionId, outcome);
@@ -6156,6 +6166,9 @@ export function createSessionService(deps: {
         // reconciliation), Pause's abort request makes it a paused one.
         const stopFacts = await logFacts(sessionId);
         const pausing = effectiveReason === "aborted" && stopFacts.abortPause;
+        // The agent chat that cancelled this turn: a watch it armed here does
+        // not wake it to announce its own stop.
+        const abortedBy = effectiveReason === "aborted" ? stopFacts.abortBySessionId : undefined;
         const stoppedTurnId = ev.turnId ?? lastTurnId.get(sessionId) ?? ev.type;
         // Copied before the next await: the cache entry is mutated by later folds.
         const turnStart = stopFacts.openTurnStart && stopFacts.openTurnId === stoppedTurnId
@@ -6177,6 +6190,7 @@ export function createSessionService(deps: {
           ...(ev.code ? { code: ev.code } : {}),
           ...(retry ? { retry: retry as unknown as JsonObject } : {}),
           ...(pausing ? { paused: true } : {}),
+          ...(abortedBy ? { abortedBySessionId: abortedBy } : {}),
           ...(liveBackground ? { background: liveBackground as unknown as JsonObject } : {}),
           ...(ev.outputLimit === true && effectiveReason === "completed" ? { outputLimit: true } : {}),
         }, { ignorable: true });
@@ -10801,6 +10815,7 @@ export function createSessionService(deps: {
     timedOutCallId?: string,
     pause = false,
     epochHandoff = false,
+    bySessionId?: string,
   ): Promise<MutationOutcome<Record<string, never>>["kind"] | "epoch-recovery"> {
     const projection = await store.projection(sessionId);
     if (!projection) throw Object.assign(new Error("session not found"), { code: "not-found" });
@@ -10827,10 +10842,14 @@ export function createSessionService(deps: {
       }
     }
     if (!runtime) {
-      // No runtime to ask, but the local stop is still a paused one.
-      if (pause) {
+      // No runtime to ask, but the local stop is still a paused one, or one
+      // an agent chat asked for.
+      if (pause || bySessionId) {
         await appendAndBroadcast(sessionId, "turn/abort-requested", {
-          reason, ...(source ? { source } : {}), pause: true,
+          reason,
+          ...(source ? { source } : {}),
+          ...(pause ? { pause: true } : {}),
+          ...(bySessionId ? { bySessionId } : {}),
         }, { ignorable: true });
       }
       await stopLocally(sessionId, toolError, timedOutCallId);
@@ -10842,7 +10861,12 @@ export function createSessionService(deps: {
       intentEvent: {
         type: "turn/abort-requested",
         // `pause` makes the stop it causes a paused one (pauseRequested).
-        data: { reason, ...(source ? { source } : {}), ...(pause ? { pause: true } : {}) },
+        data: {
+          reason,
+          ...(source ? { source } : {}),
+          ...(pause ? { pause: true } : {}),
+          ...(bySessionId ? { bySessionId } : {}),
+        },
         ignorable: true,
       },
     }));
@@ -15443,15 +15467,22 @@ export function createSessionService(deps: {
       const source = typeof options?.source === "string" && options.source.trim()
         ? options.source.trim().slice(0, 64)
         : undefined;
+      const bySessionId = typeof options?.bySessionId === "string" && options.bySessionId
+        && options.bySessionId !== sessionId && options.bySessionId.length <= 128
+        ? options.bySessionId
+        : undefined;
       const endedPause = await withSessionLock(sessionId, async () => {
         // Stop ends a wait for a provider limit too: the countdown would
         // otherwise resend the last message after the person stopped the work.
         await clearResume(sessionId, "user");
         // Stop on a paused session ends the pause: the work is over.
         if ((await store.projection(sessionId))?.paused && !turnActive(sessionId)) {
-          return endPause(sessionId, "stopped", source);
+          return endPause(sessionId, "stopped", source, bySessionId);
         }
-        await abortTurnUnderLock(sessionId, "user", "Command stopped by user.", source);
+        await abortTurnUnderLock(
+          sessionId, "user", "Command stopped by user.", source,
+          undefined, false, false, bySessionId,
+        );
         return false;
       });
       // What waited behind the pause is now as after any Stop: follow-ups
