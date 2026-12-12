@@ -2735,7 +2735,6 @@ export const en = {
   "timeline.turnFailed": "Turn failed",
   "timeline.startFailed": "The chat couldn’t start",
   "timeline.startFailedHint": "Your message is back in the composer.",
-  "timeline.startFailedNewChatHint": "This chat can’t take messages. Start a new chat to continue.",
   "timeline.startFailedRetryHint": "Send a message to try again.",
   "timeline.unpinFromContext": "Unpin from context",
   "timeline.valueAdditionsValueDeletions": "{additions} additions, {deletions} deletions",

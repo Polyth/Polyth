@@ -12894,7 +12894,8 @@ export function createSessionService(deps: {
 
   /** A chat whose native create ended uncertain: the runtime threw or timed
    *  out, or Polyth restarted while it ran. It has no native session and that
-   *  create is never re-run, so the chat cannot take a turn. This holds for a
+   *  create is never re-run, so the chat takes no turn until a send starts it
+   *  again with a fresh create (`resumeStartProvisioning`). This holds for a
    *  chat created without a start too (an automation's or API's direct
    *  create); requiring a start left those to answer "backend session creation
    *  outcome is unknown" on every open (2026-11-27). `reported` is whether
@@ -12918,6 +12919,24 @@ export function createSessionService(deps: {
     if (projection.backendSessionId || projection.runtimeBinding || startFlights.has(projection.id)) return false;
     const operation = (await durable.operations(projection.id)).filter((op) => op.mutationKind === "session-create").at(-1);
     return operation?.state === "rejected";
+  };
+
+  /** A retried start's create confirmed: the earlier creates whose outcome
+   *  stayed `unknown` are fenced. Their outcome is still unknown and they are
+   *  never re-sent; the chat is bound to `confirmed`'s native session, so they
+   *  no longer gate its turns, rewinds or runtime release. */
+  const settleSupersededCreates = async (sessionId: string, confirmed: DurableOperation): Promise<void> => {
+    const superseded = (await durable.operations(sessionId)).filter((operation) =>
+      operation.mutationKind === "session-create"
+      && operation.state === "unknown"
+      && operation.ordinal < confirmed.ordinal);
+    for (const operation of superseded) {
+      await broadcastTail(sessionId, () => durable.settleOperation(operation.operationId, {
+        kind: "fenced",
+        code: "superseded-by-create",
+        message: "outcome unknown — the chat was started again with a new native session; the request was not re-sent",
+      }));
+    }
   };
 
   /** Run a start's provisioning once per chat; its failure is a start failure. */
@@ -12945,20 +12964,33 @@ export function createSessionService(deps: {
     return ready;
   };
 
-  /** Provision a started chat that has no native session: after a restart
-   *  (its create still `prepared`) or on a later send after a failed start
-   *  (`rejected`, with a fresh prepared create). An `executing`/`unknown`
-   *  create is never re-run: only its exact receipt recovers it. Resolves
-   *  true once the row is `reconciling` with a flight running. */
-  const resumeStartProvisioning = (sessionId: string, options: { afterRejection: boolean }): Promise<boolean> =>
+  /** Provision a chat that has no native session: a started chat after a
+   *  restart (its create still `prepared`), or any chat on a later send after
+   *  its start failed (`retry`). The retry prepares a fresh create; it never
+   *  re-runs the failed one. After a `rejected` create nothing is uncertain.
+   *  After an `unknown` one the person's send is the decision to start again:
+   *  the uncertain create stays `unknown` (only its exact receipt or a later
+   *  confirmed create settles it, see `settleSupersededCreates`), and at worst
+   *  it left an empty native session that no turn ever reached. An
+   *  `executing` create is never raced. Resolves true once the row is
+   *  `reconciling` with a flight running. */
+  const resumeStartProvisioning = (sessionId: string, options: { retry: boolean }): Promise<boolean> =>
     launchStartFlight(sessionId, async () => {
       const projection = await store.projection(sessionId);
-      if (!projection || projection.backendSessionId || projection.status === "archived" || isConversation(projection)) return undefined;
+      if (!projection || projection.backendSessionId || projection.runtimeBinding
+        || projection.status === "archived" || isConversation(projection)) return undefined;
       // Indexed operation rows first; the marker read is the rare part.
       const latest = (await durable.operations(sessionId)).filter((op) => op.mutationKind === "session-create").at(-1);
-      if (!latest || (latest.state !== "prepared" && !(options.afterRejection && latest.state === "rejected"))) return undefined;
+      if (!latest || (latest.state !== "prepared"
+        && !(options.retry && (latest.state === "rejected" || latest.state === "unknown")))) return undefined;
       const marker = await readStartMarker(sessionId);
-      if (!marker) return undefined;
+      // A chat created without a start (an automation's, an API's) had its
+      // create run by its caller; only a person's or agent's send retries it.
+      if (!marker && !options.retry) return undefined;
+      // An imported or forked chat creates its native session from its own
+      // history on first use; a fresh empty create would lose that history.
+      if (options.retry && (await store.events(sessionId)).some((event) =>
+        event.type === "session/snapshot-imported" || event.type === "session/forked")) return undefined;
       let operation = latest.state === "prepared" ? latest : undefined;
       if (!operation) {
         operation = (await broadcastTail(sessionId, () => durable.prepareOperation({
@@ -12970,7 +13002,7 @@ export function createSessionService(deps: {
       const project = await projects.get(projection.projectId);
       if (!project) return undefined;
       const cwd = await executionCwd(projection, project);
-      if (marker.firstTurnQueueId) startFirstTurns.set(sessionId, marker);
+      if (marker?.firstTurnQueueId) startFirstTurns.set(sessionId, marker);
       await updateProjection(sessionId, { status: "reconciling" });
       spawnTelemetry.begin(sessionId);
       const input: CreateSessionInput = {
@@ -13308,6 +13340,7 @@ export function createSessionService(deps: {
       throw attachSessionId(outcomeError(outcome));
     }
     try {
+      await settleSupersededCreates(sessionId, prepared.operation);
       const binding = await newRuntimeBinding(
         rt,
         outcome.value.backendSessionId,
@@ -13416,8 +13449,8 @@ export function createSessionService(deps: {
       // nor does the start's own first send before its flight exists.
       if (startFlights.has(sessionId) || startAdmitting.has(sessionId)) return;
       // A chat that never got a native session has nothing to warm,
-      // and the chat already says why. A refused create provisions afresh on
-      // its next send; an uncertain one is never re-run. Wiring either only
+      // and the chat already says why. A refused or uncertain create
+      // provisions afresh on its next send, never here. Wiring either only
       // answered "backend session creation outcome is unknown" (2026-11-27).
       if (projection && (await refusedStart(projection) || await uncertainStart(projection))) return;
       if (options?.intent === "open" && !await openNeedsRuntime(sessionId)) return;
@@ -13457,7 +13490,7 @@ export function createSessionService(deps: {
           // A started chat whose create never ran resumes it; its idle
           // dispatch then delivers the queued first turn.
           if (!projection.backendSessionId && (projection.status === "unknown" || projection.status === "reconciling")
-            && await resumeStartProvisioning(projection.id, { afterRejection: false })) continue;
+            && await resumeStartProvisioning(projection.id, { retry: false })) continue;
           // A create that was running when Polyth stopped is not re-run. Its
           // first turn would wait in the queue forever: hand it back instead.
           const uncertain = await uncertainStart(projection);
@@ -14190,7 +14223,7 @@ export function createSessionService(deps: {
       // Provisioning starts only once the first turn is durable, so its idle
       // dispatch always finds it. A resend resumes only a never-run create.
       if (row) void launchStartFlight(sessionId, async () => row);
-      else void resumeStartProvisioning(sessionId, { afterRejection: false });
+      else void resumeStartProvisioning(sessionId, { retry: false });
       spawnTelemetry.mark(sessionId, "startReplyMs");
       return result;
     },
@@ -14368,14 +14401,17 @@ export function createSessionService(deps: {
           code: "conflict", component: "validation", mutationOutcome: "not-started",
         });
       }
-      // A started chat whose runtime could not be created provisions again
-      // with a fresh create; this send then queues behind it and is admitted.
-      if (proj.status === "failed" && !proj.backendSessionId && !startAdmitting.has(sessionId)
-        && await resumeStartProvisioning(sessionId, { afterRejection: true })) {
+      // A chat whose native create was refused (`failed`) or ended uncertain
+      // (`unknown`) starts again with a fresh create; this send then queues
+      // behind it and is admitted. A keep-alive never starts a chat.
+      if (input.keepAlive !== true && !proj.backendSessionId && !startAdmitting.has(sessionId)
+        && (proj.status === "failed" || await uncertainStart(proj))
+        && await resumeStartProvisioning(sessionId, { retry: true })) {
         proj = (await store.projection(sessionId)) ?? proj;
       }
       // Queueing is for a barrier that lifts. Nothing lifts this one: the chat
-      // has no native session to reconcile and its create is not re-run.
+      // has no native session to reconcile and it cannot be created again here
+      // (an imported or forked chat, or a keep-alive).
       if (await uncertainStart(proj)) {
         throw Object.assign(new Error("This chat could not start, so it cannot take messages. Send your message from a new chat."), {
           code: "conflict", component: "validation", mutationOutcome: "not-started",

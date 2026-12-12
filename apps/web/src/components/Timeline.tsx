@@ -5208,7 +5208,7 @@ export default function Timeline({
         {pendingSends.map((send) => <PendingPrompt key={send.id} send={send} />)}
         {model.startFailure && pendingSends.length === 0 && (
           <Notice tone="error" className="timeline-start-failed" role="alert" heading={tr("timeline.startFailed")}>
-            {startFailureText(model.startFailure, sessionStatus)}
+            {startFailureText(model.startFailure)}
           </Notice>
         )}
         {turnBroken && turn.status === "failed" && turn.limit && sessionId && (

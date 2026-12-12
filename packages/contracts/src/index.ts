@@ -5049,7 +5049,10 @@ export type OperationSettlement =
   | { kind: "confirmed"; receipt?: string }
   | { kind: "rejected"; code: string; message: string }
   | { kind: "unknown"; code?: string; message: string }
-  | { kind: "not-applied"; code?: string; message: string };
+  | { kind: "not-applied"; code?: string; message: string }
+  /** An `unknown` outcome a later confirmed operation superseded: still
+   *  unknown, never re-sent, and no longer gating the session. */
+  | { kind: "fenced"; code: string; message: string };
 
 export interface QueueReservation {
   queueItem: QueueItemDto;

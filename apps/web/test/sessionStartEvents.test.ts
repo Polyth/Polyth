@@ -148,17 +148,14 @@ test("the start-failure notice promises only what is true", () => {
   ]).startFailure!;
   assert.equal(direct.promptReturned, false);
 
-  // A refused create runs again on the next send.
-  assert.equal(startFailureText(withPrompt, "failed"), `Claude could not start. ${tr("timeline.startFailedHint")}`);
-  assert.equal(startFailureText({ message: "", promptReturned: false }, "failed"), tr("timeline.startFailedRetryHint"));
-  // An uncertain create is never run again: the server refuses its sends.
-  assert.equal(startFailureText(direct, "unknown"),
-    `Claude Code did not confirm the operation. ${tr("timeline.startFailedNewChatHint")}`);
-  assert.equal(startFailureText(withPrompt, "unknown"),
-    `Claude could not start. ${tr("timeline.startFailedHint")} ${tr("timeline.startFailedNewChatHint")}`);
-  assert.equal(startFailureText({ message: "Selected harness is unavailable!", promptReturned: true }, "failed"),
-    `Selected harness is unavailable! ${tr("timeline.startFailedHint")}`, "a reason that already ends a sentence keeps its stop");
-  assert.ok(!startFailureText(direct, "unknown").includes(tr("timeline.startFailedHint")),
+  // A refused or uncertain create alike starts again on the next send.
+  const retry = tr("timeline.startFailedRetryHint");
+  assert.equal(startFailureText(withPrompt), `Claude could not start. ${tr("timeline.startFailedHint")} ${retry}`);
+  assert.equal(startFailureText({ message: "", promptReturned: false }), retry);
+  assert.equal(startFailureText(direct), `Claude Code did not confirm the operation. ${retry}`);
+  assert.equal(startFailureText({ message: "Selected harness is unavailable!", promptReturned: true }),
+    `Selected harness is unavailable! ${tr("timeline.startFailedHint")} ${retry}`, "a reason that already ends a sentence keeps its stop");
+  assert.ok(!startFailureText(direct).includes(tr("timeline.startFailedHint")),
     "no claim that a message went back to the composer");
 });
 

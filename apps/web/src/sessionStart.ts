@@ -53,20 +53,14 @@ export function sessionStartingFromServer(
 }
 
 /** The start-failure notice's text: the server's reason, then what the person
- *  can do. A returned first prompt is back in the composer. A chat whose create
- *  is uncertain (`unknown`) is never created again, so the server refuses its
- *  sends and the way on is a new chat; a refused create runs again on the next
- *  send. A chat created without a prompt (an automation's) has none to return. */
-export function startFailureText(
-  failure: { message: string; promptReturned: boolean },
-  status: string | undefined,
-): string {
-  const next = status === "unknown"
-    ? tr("timeline.startFailedNewChatHint")
-    : failure.promptReturned ? "" : tr("timeline.startFailedRetryHint");
+ *  can do. A returned first prompt is back in the composer. The next send
+ *  starts the chat again with a fresh native create, whether the failed create
+ *  was refused or ended uncertain. A chat created without a prompt (an
+ *  automation's) has none to return. */
+export function startFailureText(failure: { message: string; promptReturned: boolean }): string {
   // The runtime's own words often end without a stop; the hints are sentences.
   const reason = failure.message.trim();
   const sentence = reason && !/[.!?…。！？]$/u.test(reason) ? `${reason}.` : reason;
-  return [sentence, failure.promptReturned ? tr("timeline.startFailedHint") : "", next]
+  return [sentence, failure.promptReturned ? tr("timeline.startFailedHint") : "", tr("timeline.startFailedRetryHint")]
     .filter(Boolean).join(" ");
 }

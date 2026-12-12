@@ -2204,7 +2204,8 @@ export function createStore(dbPath: string): Store {
       (settlement.kind === "confirmed" && ["executing", "unknown"].includes(before.state))
       || (settlement.kind === "rejected" && ["prepared", "executing"].includes(before.state))
       || (settlement.kind === "unknown" && before.state === "executing")
-      || (settlement.kind === "not-applied" && before.state === "unknown");
+      || (settlement.kind === "not-applied" && before.state === "unknown")
+      || (settlement.kind === "fenced" && before.state === "unknown");
     if (!allowed) {
       throw Object.assign(
         new Error(`invalid operation transition ${before.state} -> ${settlement.kind}`),
@@ -2226,7 +2227,9 @@ export function createStore(dbPath: string): Store {
         ? "mutation/rejected"
         : settlement.kind === "unknown"
           ? "mutation/uncertainty-recorded"
-          : "mutation/nonapplication-confirmed";
+          : settlement.kind === "fenced"
+            ? "mutation/fenced"
+            : "mutation/nonapplication-confirmed";
     return {
       operation: updated,
       event: appendMutationState(updated, type, {

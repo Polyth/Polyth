@@ -3836,8 +3836,8 @@ chat has no message, yet it opens onto that timeline, never the new-chat hero
 whose create stayed uncertain opened onto the New chat screen, so the tap
 seemed to do nothing. The notice promises only what holds
 (`startFailureText`, `sessionStart.ts`): "your message is back" only when the
-event returned a prompt; for an `unknown` chat, whose sends the server refuses,
-"start a new chat"; otherwise "send a message to try again". A
+event returned a prompt; then always "send a message to try again", because the
+next send starts a `failed` or `unknown` chat again with a fresh create. A
 failed or unknown chat that never ran is swept from the store only when it
 holds no draft (`isEmptyZombie`), so a failed start stays listed as a draft.
 Pinned by `composerSessionStart.test.ts`, `sessionStartEvents.test.ts` and the
