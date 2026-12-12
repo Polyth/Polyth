@@ -19,7 +19,7 @@ ARG POLYTH_LINK=host
 # ---------------------------------------------------------------------------
 # Workspace manifests only, so dependency installation stays cached while
 # source files change.
-FROM node:22-bookworm@sha256:7c400d78797d8cbe3f6bb21d2227b86af4cd24b0014cc9f62ff989cc16de988e AS manifests
+FROM node:22-bookworm@sha256:a9d1a8d55c021ed343f07bf360b214da01a663c00e1ea1ab925e64b296611a31 AS manifests
 WORKDIR /src
 COPY . .
 # scripts/check-node.mjs is the root preinstall hook.
@@ -28,7 +28,7 @@ RUN find . -type f ! -name package.json ! -name package-lock.json \
  && find . -depth -type d -empty -delete
 
 # ---------------------------------------------------------------------------
-FROM node:22-bookworm@sha256:7c400d78797d8cbe3f6bb21d2227b86af4cd24b0014cc9f62ff989cc16de988e AS build
+FROM node:22-bookworm@sha256:a9d1a8d55c021ed343f07bf360b214da01a663c00e1ea1ab925e64b296611a31 AS build
 WORKDIR /opt/polyth
 ENV ELECTRON_SKIP_BINARY_DOWNLOAD=1 \
     PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 \
@@ -66,7 +66,7 @@ RUN mkdir -p /out
 FROM link-${POLYTH_LINK} AS link
 
 # ---------------------------------------------------------------------------
-FROM node:22-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb AS runtime
+FROM node:22-bookworm-slim@sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27504e27070 AS runtime
 ARG POLYTH_UID=1000
 ARG POLYTH_GID=1000
 ARG GH_CLI=1
