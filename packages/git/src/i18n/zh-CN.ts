@@ -573,6 +573,7 @@ export const zhCN: GitMessages = {
   "isolation.chooseDestination": "选择分支",
   "isolation.resolveModel": "模型",
   "isolation.resolveModelChat": "与聊天相同",
+  "isolation.resolveModelHarnessDefault": "{harness} 默认",
   "isolation.resolveModelStays": "聊天之后也使用它",
   "isolation.conflictFiles": "冲突的文件",
   "isolation.targetOrigin": "从这里开始",

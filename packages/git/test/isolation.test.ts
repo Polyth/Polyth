@@ -589,6 +589,30 @@ test("resolve with agent runs on the chosen model, and on the chat's own without
   assert.equal("model" in turns[1]!, false);
 });
 
+test("resolve with agent runs on a chosen harness through the requester's own sessions", async () => {
+  const root = repo();
+  const { isolation, sessions } = harness(root);
+  const created = await isolation.createIsolatedSession({ projectId: "p1" });
+  const wt = (await sessions.snapshot(created.id)).isolation!.worktreePath;
+  writeFileSync(join(wt, "README.md"), "isolated\n");
+  writeFileSync(join(root, "README.md"), "main-changed\n");
+  runGit(root, "add", ".");
+  runGit(root, "commit", "-qm", "change readme on main");
+  await assert.rejects(() => isolation.mergeBack(created.id), /conflicting/);
+  const unscoped: unknown[] = [];
+  sessions.sendImpl = async (_sessionId, input) => { unscoped.push(input); return {}; };
+  const requesterTurns: Array<{ sessionId: string; input: { githubConflictResolution?: boolean; model?: unknown; harness?: unknown } }> = [];
+  const requester = { send: async (sessionId: string, input: (typeof requesterTurns)[number]["input"]) => { requesterTurns.push({ sessionId, input }); return {}; } };
+  const model = { providerID: "openai", modelID: "gpt-5.5" };
+  await isolation.resolveWithAgent(created.id, { harness: { mode: "pinned", harnessId: "codex" }, model, sessions: requester });
+  assert.deepEqual(unscoped, [], "the turn never bypasses the requester's own session service");
+  assert.equal(requesterTurns.length, 1);
+  assert.equal(requesterTurns[0]!.sessionId, created.id);
+  assert.equal(requesterTurns[0]!.input.githubConflictResolution, true);
+  assert.deepEqual(requesterTurns[0]!.input.harness, { mode: "pinned", harnessId: "codex" });
+  assert.deepEqual(requesterTurns[0]!.input.model, model);
+});
+
 /** A durable completed turn, appended where the session's own events go. */
 const stopTurn = async (sessions: SessionHarness): Promise<SessionEvent> => {
   // Event times are milliseconds: keep a stop strictly after anything before it.

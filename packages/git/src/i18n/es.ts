@@ -573,6 +573,7 @@ export const es: GitMessages = {
   "isolation.chooseDestination": "Elige una rama",
   "isolation.resolveModel": "Modelo",
   "isolation.resolveModelChat": "Igual que el chat",
+  "isolation.resolveModelHarnessDefault": "Predeterminado de {harness}",
   "isolation.resolveModelStays": "El chat continúa con él",
   "isolation.conflictFiles": "Archivos con conflictos",
   "isolation.targetOrigin": "Empezó aquí",

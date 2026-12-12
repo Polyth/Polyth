@@ -1788,8 +1788,9 @@ export const api = {
   isolationIsolate: (sessionId: string) =>
     jfetch<IsolateSessionResultDto>(`/api/isolation/${encodeURIComponent(sessionId)}/isolate`, json("POST", {})),
   /** Ask the session's agent to resolve its isolation conflicts; `model`
-   *  runs that turn (and the chat from then on) on another model. */
-  isolationResolve: (sessionId: string, input: { model?: ModelRef } = {}) =>
+   *  and `harness` run that turn (and the chat from then on) on another
+   *  model or harness, as a composer send would. */
+  isolationResolve: (sessionId: string, input: { model?: ModelRef; harness?: HarnessSelection } = {}) =>
     jfetch<{ sessionId: string }>(`/api/isolation/${encodeURIComponent(sessionId)}/resolve`, json("POST", input)),
   isolationPush: (sessionId: string, input: { remote?: string; branch?: string; message?: string } = {}) =>
     jfetch<IsolationPushResultDto>(`/api/isolation/${encodeURIComponent(sessionId)}/push`, json("POST", input)),

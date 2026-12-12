@@ -25,6 +25,7 @@ import type {
   CreateIsolatedSessionInput,
   CreateSessionInput,
   DelegatedIsolationDto,
+  HarnessSelection,
   IsolationMergeResultDto,
   IsolationPublishIntent,
   IsolationPushResultDto,
@@ -118,7 +119,7 @@ export interface IsolationSessionApi {
   snapshot(sessionId: string): Promise<SessionProjection>;
   list(projectId?: string): Promise<SessionProjection[]>;
   debug?(sessionId: string): Promise<SessionDebugDto>;
-  send(sessionId: string, input: { text: string; githubConflictResolution?: boolean; model?: ModelRef }): Promise<unknown>;
+  send(sessionId: string, input: { text: string; githubConflictResolution?: boolean; model?: ModelRef; harness?: HarnessSelection }): Promise<unknown>;
   patchIsolation?(sessionId: string, isolation: SessionIsolation | null): Promise<SessionProjection>;
   rebindWorkspace?(sessionId: string, input: {
     executionRepositoryId?: string;
@@ -221,6 +222,10 @@ type IsolatedSessionStart = { start?: SessionStartRequest; clientOperationId?: s
 /** Whoever asked to isolate an existing chat: reads and rebinds it with their
  *  own Space scope and management rights. */
 export type IsolationExistingSessions = Pick<IsolationSessionApi, "snapshot" | "rebindWorkspace">;
+
+/** Whoever asked for an AI resolve: the turn is sent with their own Space
+ *  scope, so their harness limits and access rules apply to its route. */
+export type IsolationTurnSessions = Pick<IsolationSessionApi, "send">;
 
 /** Where the isolated work (`source`, its HEAD plus uncommitted edits) and
  *  the current target branch overlap now. `recorded` is what the last merge
@@ -3885,10 +3890,18 @@ export function createIsolationService(deps: IsolationIntegrationDeps) {
       });
     },
 
-    /** Sends the AI resolve turn to the session itself. `options.model` runs
-     *  that turn on another model of the session's harness; like a model
-     *  chosen in the composer it stays the chat's model afterwards. */
-    async resolveWithAgent(sessionId: string, options: { requester?: GitActor; model?: ModelRef } = {}): Promise<{ sessionId: string }> {
+    /** Sends the AI resolve turn to the session itself. `options.model` and
+     *  `options.harness` run that turn on another model or harness; like a
+     *  route chosen in the composer they stay the chat's afterwards (a
+     *  harness the session service switches to safely before the turn).
+     *  `options.sessions` is the requester's own session service, so their
+     *  harness limits and access rules apply to that route. */
+    async resolveWithAgent(sessionId: string, options: {
+      requester?: GitActor;
+      model?: ModelRef;
+      harness?: HarnessSelection;
+      sessions?: IsolationTurnSessions;
+    } = {}): Promise<{ sessionId: string }> {
       return withSession(sessionId, async () => acting(await deps.sessions.snapshot(sessionId), options.requester, async () => {
         let { session, isolation } = await load(sessionId);
         assertNotBusy(session);
@@ -3982,10 +3995,11 @@ export function createIsolationService(deps: IsolationIntegrationDeps) {
           conflictCount: files.length,
           ...(repair ? { targetRepair: true, backupSha: repair.snapshotSha, backupRef: repairRef(sessionId) } : {}),
         });
-        await deps.sessions.send(sessionId, {
+        await (options.sessions ?? deps.sessions).send(sessionId, {
           text: prompt,
           githubConflictResolution: true,
           ...(options.model ? { model: options.model } : {}),
+          ...(options.harness ? { harness: options.harness } : {}),
         });
         return { sessionId };
       }));

@@ -573,6 +573,7 @@ export const uk: GitMessages = {
   "isolation.chooseDestination": "Оберіть гілку",
   "isolation.resolveModel": "Модель",
   "isolation.resolveModelChat": "Як у чаті",
+  "isolation.resolveModelHarnessDefault": "Типова для {harness}",
   "isolation.resolveModelStays": "Чат продовжить на ній",
   "isolation.conflictFiles": "Файли з конфліктами",
   "isolation.targetOrigin": "Звідси почато",

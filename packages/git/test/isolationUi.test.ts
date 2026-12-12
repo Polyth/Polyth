@@ -532,6 +532,85 @@ test("resolve with AI is one action; the card steps aside while the agent resolv
   }
 });
 
+test("the resolve's picker offers the harness tabs; a harness picked there runs the resolve turn", async () => {
+  const originalStatus = api.isolationStatus;
+  const originalResolve = api.isolationResolve;
+  const isolation: SessionIsolation = {
+    ...base, state: "conflict", conflict: { message: "boom", files: ["x.ts"] },
+  };
+  api.isolationStatus = async () => ({
+    isolation, effectiveState: isolation.state,
+    suggestion: { eligible: false, hasChanges: true, targetBranch: "main", targetDirty: false, revision: "rev" },
+    actions: { canReview: true, canMerge: false, canKeep: true, canResolve: true, canDiscard: true, canRecover: false, canAbandon: false },
+  });
+  const resolveInputs: unknown[] = [];
+  // Resolving hides the card for good in this test; the request is what counts.
+  api.isolationResolve = async (id, input) => { resolveInputs.push(input); return { sessionId: id }; };
+  // The host's header slot, as the harnesses package fills it: one tab per
+  // harness that reports the choice through `onSelectHarness`.
+  const contexts: Array<Record<string, unknown>> = [];
+  const host = {
+    ui: {
+      Slot: ({ slot, context = {} }: { slot: string; context?: Record<string, unknown> }) => {
+        contexts.push({ slot, ...context });
+        const select = context.onSelectHarness as (selection: { mode: "pinned"; harnessId: string }) => void;
+        return createElement("div", { className: "test-harness-tabs" }, ["claude", "codex"].map((harnessId) =>
+          createElement("button", { key: harnessId, type: "button", "data-harness": harnessId, onClick: () => select({ mode: "pinned", harnessId }) }, harnessId)));
+      },
+    },
+  };
+  const session = projection("resolve-harness-ui", isolation, {
+    resolvedHarnessId: "claude",
+    harness: { mode: "auto" },
+    model: { providerID: "anthropic", modelID: "opus" },
+  });
+  seedSessionCache(session);
+  activateSession(session.id);
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  await act(async () => { root.render(createElement(IsolationCard, { host: host as never })); await wait(); });
+  const chip = () => container.querySelector<HTMLButtonElement>(".isolation-model .model-picker-trigger")!;
+  const tab = (harnessId: string) => document.body.querySelector<HTMLButtonElement>(`.test-harness-tabs [data-harness="${harnessId}"]`);
+  try {
+    assert.ok(chip(), "the conflict card offers the resolve's route");
+    await act(async () => { chip().click(); await wait(); });
+    assert.ok(tab("codex"), "the open picker carries the harness tabs in its header");
+    const header = contexts.at(-1)!;
+    assert.equal(header.slot, "modelPicker.header");
+    assert.equal(header.resolvedHarnessId, "claude");
+    assert.equal("sessionId" in header, false, "a tab only stages the choice, it never switches the chat's harness");
+    await act(async () => { tab("codex")!.click(); await wait(); });
+    assert.deepEqual(contexts.at(-1)!.pendingHarnessSelection, { mode: "pinned", harnessId: "codex" });
+    const row = container.querySelector(".isolation-model .ui-dock-card-row")!;
+    assert.ok(row.textContent?.includes(tr("isolation.resolveModelStays")), "the row says the chat continues on the choice");
+    assert.ok(chip().textContent?.includes(tr("isolation.resolveModelHarnessDefault", { harness: "codex" })),
+      "another harness runs on its own default until a model is picked there");
+    // Back on the chat's own harness, nothing is overridden.
+    await act(async () => { tab("claude")!.click(); await wait(); });
+    assert.equal(contexts.at(-1)!.pendingHarnessSelection, undefined);
+    assert.ok(row.textContent?.includes(tr("isolation.resolveModelChat")));
+    await act(async () => { tab("codex")!.click(); await wait(); });
+    const resolve = buttons(container).find((b) => b.textContent === tr("isolation.resolveAndProceed"))!;
+    await act(async () => { resolve.click(); await wait(); });
+    assert.deepEqual(resolveInputs, [{ harness: { mode: "pinned", harnessId: "codex" } }]);
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    api.isolationStatus = originalStatus;
+    api.isolationResolve = originalResolve;
+  }
+});
+
+test("a resolve route becomes the request the composer would send", async () => {
+  const { resolveRequest } = await import("../widgets/IsolationCard.tsx");
+  const model = { providerID: "openai", modelID: "gpt-5.5", variant: "high" };
+  assert.deepEqual(resolveRequest(undefined), {});
+  assert.deepEqual(resolveRequest({ model }), { model });
+  assert.deepEqual(resolveRequest({ harnessId: "codex" }), { harness: { mode: "pinned", harnessId: "codex" } });
+  assert.deepEqual(resolveRequest({ harnessId: "codex", model }), { model, harness: { mode: "pinned", harnessId: "codex" } });
+});
+
 test("Review conflicts opens Source Control's Conflicts view at the chosen file", async () => {
   const { consumeReviewScope } = await import("../widgets/reviewScopeHandoff.ts");
   const { workspacePresentationKey } = await import("../../../apps/web/src/store.ts");

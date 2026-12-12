@@ -573,6 +573,7 @@ export const bg: GitMessages = {
   "isolation.chooseDestination": "Изберете клон",
   "isolation.resolveModel": "Модел",
   "isolation.resolveModelChat": "Като в чата",
+  "isolation.resolveModelHarnessDefault": "По подразбиране за {harness}",
   "isolation.resolveModelStays": "Чатът продължава с него",
   "isolation.conflictFiles": "Файлове с конфликти",
   "isolation.targetOrigin": "Започнато оттук",

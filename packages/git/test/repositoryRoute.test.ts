@@ -500,6 +500,43 @@ test("the resolve route hands a well-formed model to the resolve turn and refuse
   assert.equal("model" in (received[1] as object), false);
 });
 
+test("the resolve route hands a chosen harness to the resolve turn, sent through the requester's own sessions", async () => {
+  const received: Array<{ harness?: unknown; sessions?: unknown; model?: unknown }> = [];
+  const isolation = {
+    resolveWithAgent: async (_id: string, options: { harness?: unknown; sessions?: unknown }) => { received.push(options); return { sessionId: "own" }; },
+  } as unknown as IsolationService;
+  const scopes: unknown[] = [];
+  const scoped = (space: unknown) => {
+    const sessions = {
+      snapshot: async () => ({ id: "own", projectId: "p1", title: "Own", status: "idle", createdAt: 1, updatedAt: 1 }),
+      send: async () => ({}),
+    };
+    scopes.push({ space, sessions });
+    return sessions;
+  };
+  const route = isolationRoutes({ isolation, scopedSessions: scoped as never });
+  const post = (body: Record<string, unknown>) => {
+    const url = new URL("http://x/api/isolation/own/resolve");
+    return route({
+      req: {}, res: {}, space: { userId: "u1", spaceId: "s1" }, url, path: url.pathname, method: "POST",
+      body: async () => body,
+      json: () => {},
+    } as never);
+  };
+  const model = { providerID: "openai", modelID: "gpt-5.5" };
+  await post({ harness: { mode: "pinned", harnessId: "codex" }, model });
+  for (const harness of [null, "codex", { mode: "pinned" }, { mode: "pinned", harnessId: "../codex" }, { mode: "other" }]) {
+    await assert.rejects(() => post({ harness }), { code: "invalid-input" }, JSON.stringify(harness));
+  }
+  assert.equal(received.length, 1, "a malformed harness never reaches the isolation service");
+  assert.deepEqual(received[0]!.harness, { mode: "pinned", harnessId: "codex" });
+  assert.deepEqual(received[0]!.model, model);
+  // The access check reads the same scope; the turn uses the requester's own service.
+  const sent = (scopes as Array<{ space: { userId: string }; sessions: unknown }>).filter((scope) => scope.sessions === received[0]!.sessions);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0]!.space.userId, "u1");
+});
+
 test("diff-stats resolves its root exactly as diff does and refuses the same contexts", async () => {
   const diffStats = (h: ReturnType<typeof harness>, q: Record<string, string>) => call(h.routes, q, "GET", "/api/git/diff-stats");
   const ok = harness();

@@ -575,6 +575,7 @@ export const en = {
   "isolation.chooseDestination": "Choose a branch",
   "isolation.resolveModel": "Model",
   "isolation.resolveModelChat": "Same as the chat",
+  "isolation.resolveModelHarnessDefault": "{harness} default",
   "isolation.resolveModelStays": "The chat continues on it",
   "isolation.conflictFiles": "Conflicted files",
   "isolation.targetOrigin": "Started here",

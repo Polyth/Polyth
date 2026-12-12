@@ -408,17 +408,25 @@ the Conflicts view at that file. Past five files it shows four and a
 **+N more** row that opens the view at the first file left out. Pending
 delegated agents use the same rows and open the agent's chat.
 
-The model that runs the resolve turn is one more row under the files
-(**Model · Same as the chat · [model ⌄]**). Only the conflict card shows it,
-and only while the AI resolve is on offer: a plain merge is Git work and has no
-model to choose. The row's control is the composer's model chip for the
-session's own harness (no other harness's models: the resolve turn never
-switches the route), so picking opens a popover and nothing unfolds inside the
-card. A pick goes to `POST /api/isolation/:sessionId/resolve` as
-`{ model: { providerID, modelID, variant? } }`; the route checks its shape and
-the session service validates it against the harness catalog when the turn is
-admitted. Like a model picked in the composer, it stays the chat's model after
-the resolve, and the row says so (**The chat continues on it**).
+The harness and model that run the resolve turn are one more row under the
+files (**Model · Same as the chat · [model ⌄]**). Only the conflict card shows
+it, and only while the AI resolve is on offer: a plain merge is Git work and has
+no model to choose. The row's control is the composer's picker: the harness tabs
+in its header (the host's `modelPicker.header` slot, reached through the git
+package's `host.ui.Slot`), the chosen harness's models, and a search that also
+finds other harnesses' models. Picking opens a popover and nothing unfolds
+inside the card. A tab only stages the choice (its slot context carries no
+`sessionId`, so it never starts a harness switch); another harness without a
+picked model reads **{harness} default** and runs on that harness's default.
+The choice goes to `POST /api/isolation/:sessionId/resolve` as
+`{ model?: { providerID, modelID, variant? }, harness?: { mode: "pinned", harnessId } }`.
+The route checks both shapes and sends the turn through the requester's own
+scoped session service, as a composer send would, so their account's harness
+limits, other people's private harnesses and their guardrails apply; the
+session service completes the safe harness switch before it admits the turn
+and validates the model against that harness's catalog. Like a route picked in
+the composer, it stays the chat's harness and model after the resolve, and the
+row says so (**The chat continues on it**).
 
 ### Package-started isolated sessions
 

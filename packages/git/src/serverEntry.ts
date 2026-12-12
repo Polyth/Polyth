@@ -76,6 +76,7 @@ import {
   type IsolationExistingSessions,
   type IsolationRequesterSessions,
   type IsolationService,
+  type IsolationTurnSessions,
   type PreserveSessionMedia,
 } from "./sessionIntegration.ts";
 import { accountScopedClientOperationId, clientOperationIdInput, sessionIdForCreateOperation } from "@polyth/session/create-operation";
@@ -1400,7 +1401,7 @@ export function isolationRoutes(deps: {
   isolation: IsolationService;
   /** The requester's scoped sessions, so a new isolated chat is owned by the
    *  person who started it rather than by system work. */
-  scopedSessions?: (space: import("@polyth/contracts").SpaceContext) => IsolationRequesterSessions & IsolationExistingSessions;
+  scopedSessions?: (space: import("@polyth/contracts").SpaceContext) => IsolationRequesterSessions & IsolationExistingSessions & IsolationTurnSessions;
 }): RouteHandler {
   const { isolation } = deps;
   return async (rc) => {
@@ -1555,7 +1556,17 @@ export function isolationRoutes(deps: {
     if (action === "resolve") {
       const input = actionInput ?? await body() as Record<string, unknown>;
       const model = input.model === undefined ? undefined : resolveModelInput(input.model);
-      json(200, await isolation.resolveWithAgent(sessionId, { requester, ...(model ? { model } : {}) }));
+      const harness = harnessSelectionInput(input.harness);
+      // The turn goes through the requester's own session service, as their
+      // composer send would: their account's harness limits, other people's
+      // private harnesses and their guardrails apply to the chosen route.
+      const sessions = deps.scopedSessions?.(space);
+      json(200, await isolation.resolveWithAgent(sessionId, {
+        requester,
+        ...(model ? { model } : {}),
+        ...(harness ? { harness } : {}),
+        ...(sessions ? { sessions } : {}),
+      }));
       return true;
     }
     if (action === "push") {

@@ -573,6 +573,7 @@ export const ar: GitMessages = {
   "isolation.chooseDestination": "اختر فرعًا",
   "isolation.resolveModel": "النموذج",
   "isolation.resolveModelChat": "كما في المحادثة",
+  "isolation.resolveModelHarnessDefault": "الافتراضي لـ {harness}",
   "isolation.resolveModelStays": "وتستمر المحادثة عليه",
   "isolation.conflictFiles": "الملفات المتعارضة",
   "isolation.targetOrigin": "بدأ من هنا",
