@@ -332,7 +332,9 @@ control that opens the navigator. Landing spots declare themselves with
 text leaves the composer with the chip once the chat exists; an open chat's
 stays, so a copy flies at once, beside the server save. The spot answers for
 one beat (`data-draft-landed`, 1.2 s): a row's highlight pill lights in the
-accent wash, a navigator button bounces and takes the accent. The words do not
+accent wash, a navigator button bounces and takes the accent (on phone the
+island's buttons are the island's full height, so the wash fills the island to
+its corners). The words do not
 wait for the flight or the server: the moment the hold is decided a success
 notification says "Saved as a draft" with the first line (the text is already
 in the local draft store); a new chat's notice gains an **Open** action
@@ -7972,8 +7974,10 @@ beside a toolbar) stays in place.
   down: all visible ones while the deck is open, only the front one while it
   is folded (folded cards keep what they had left; the hairline resumes from
   `notificationRemaining`, it never restarts). Every countdown pauses while the
-  person is on the stack and while the page is hidden. Phone: under the
-  session header, newest on top, body one step under the title; desktop:
+  person is on the stack and while the page is hidden. Phone: a `--space-2`
+  gap under the top islands, never over them, with the islands' side insets
+  (`--phone-chrome-inline-start`/`-end`, set beside `.mobile-session-floats`),
+  newest on top, body one step under the title; desktop:
   bottom-trailing corner above the status bar, newest at the bottom. On touch
   the close and icon-only actions keep a 24 px look with a `--tap` hit area.
   Motion is transform/opacity only (spring enter, sibling reflow by

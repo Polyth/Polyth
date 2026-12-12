@@ -15605,12 +15605,16 @@ button[aria-busy="true"] { position: relative; }
      legacy header during that one render so a breakpoint transition cannot
      flash the old bar before the unified phone bar mounts. */
   .app > .header { display: none; }
+  /* How far the top islands stand in from each side. The notification stack
+     under them shares it (notify/notify.css), so the two line up. */
+  body {
+    --phone-chrome-inline-start: max(var(--conversation-chrome-inset), var(--safe-left));
+    --phone-chrome-inline-end: max(var(--conversation-chrome-inset), var(--safe-right));
+  }
   .mobile-session-floats {
     position: fixed;
     inset-block-start: calc(var(--safe-top) + var(--conversation-chrome-inset));
-    inset-inline:
-      max(var(--conversation-chrome-inset), var(--safe-left))
-      max(var(--conversation-chrome-inset), var(--safe-right));
+    inset-inline: var(--phone-chrome-inline-start) var(--phone-chrome-inline-end);
     z-index: calc(var(--z-shell) + 2);
     display: grid;
     /* The leading island is one tap wide, or two when it also holds Back
@@ -15637,7 +15641,10 @@ button[aria-busy="true"] { position: relative; }
     min-height: max(var(--tap), var(--mobile-island-height));
   }
   .mobile-float-navigation, .mobile-float-actions { display: inline-grid; grid-auto-flow: column; padding: 0; overflow: hidden; }
-  .mobile-float-navigation button, .mobile-float-actions button { width: var(--tap); display: grid; place-items: center; padding: 0; border: 0; background: transparent; color: var(--text-dim); }
+  /* Each button is its island's full height, not the 36px icon box: a state
+     painted on it (the draft-landed wash, composer/draftFlight.ts) fills the
+     whole segment out to the island's clipped corners. */
+  .mobile-float-navigation button, .mobile-float-actions button { width: var(--tap); height: auto; align-self: stretch; display: grid; place-items: center; padding: 0; border: 0; background: transparent; color: var(--text-dim); }
   .mobile-float-navigation svg, .mobile-float-actions svg { width: var(--icon-lg); height: var(--icon-lg); }
   /* The new chat's edit mode: the actions island holds one text Done
      (scoped past the theme styles' `html[data-theme-style] .ui-btn--ghost`). */
@@ -20755,10 +20762,9 @@ body[data-activity-style="chip"]:is(:not([data-shell-look]), [data-shell-look="s
     --conversation-frame-inline-start: max(var(--conversation-inset), var(--safe-right-clear));
     --conversation-frame-inline-end: max(var(--conversation-inset), var(--safe-left-clear));
   }
-  .mobile-session-floats {
-    inset-inline:
-      max(var(--conversation-inset), var(--safe-left-clear))
-      max(var(--conversation-inset), var(--safe-right-clear));
+  body {
+    --phone-chrome-inline-start: max(var(--conversation-inset), var(--safe-left-clear));
+    --phone-chrome-inline-end: max(var(--conversation-inset), var(--safe-right-clear));
   }
 }
 /* iPhone Duo's status column: an 84pt side safe area (sideSafeStrip.ts) that
