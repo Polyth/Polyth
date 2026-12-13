@@ -185,8 +185,33 @@ struct ClientState {
     sessions: HashMap<String, LiveSession>,
     revoked_hosts: HashSet<String>,
     next_generation: u64,
+    /// Unix milliseconds at which this runtime built its state: the first
+    /// phase of the launch timeline the client-context answer reports.
+    started_at_ms: u64,
     #[cfg_attr(not(unix), allow(dead_code))]
     events: broadcast::Sender<Value>,
+}
+
+/// Phase timestamps (unix ms) of the launch connect, served as `launch` by the
+/// client-context answer. Only the launch connect writes it, so a reconnect
+/// never rewrites it; it holds no identifiers, addresses, ports or secrets.
+type LaunchPhases = Arc<std::sync::Mutex<serde_json::Map<String, Value>>>;
+
+fn new_launch(started_at_ms: u64) -> LaunchPhases {
+    let mut map = serde_json::Map::new();
+    map.insert("runtimeStartedAt".into(), json!(started_at_ms));
+    Arc::new(std::sync::Mutex::new(map))
+}
+
+fn mark_launch(launch: &LaunchPhases, phase: &str) {
+    mark_launch_value(launch, phase, json!(now_ms()));
+}
+
+fn mark_launch_value(launch: &LaunchPhases, phase: &str, value: Value) {
+    launch
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .insert(phase.into(), value);
 }
 
 #[tokio::main]
@@ -232,6 +257,7 @@ fn new_state(data_dir: PathBuf, web_dist: Option<PathBuf>) -> ClientState {
         sessions: HashMap::new(),
         revoked_hosts: HashSet::new(),
         next_generation: 0,
+        started_at_ms: now_ms(),
         events,
     }
 }
@@ -705,6 +731,7 @@ async fn confirm_pairing(
                     data_dir.clone(),
                     connection_id.clone(),
                     preferred_port(&params),
+                    new_launch(state.lock().await.started_at_ms),
                 )
                     .await
                     .map_err(|_| LinkError::ProxyBootstrapInvalid.code())?;
@@ -769,6 +796,7 @@ async fn connect_existing(
     params: Value,
     mode: ExistingConnectionMode,
 ) -> Result<Value, &'static str> {
+    let connect_started_at = now_ms();
     let id = params
         .get("connectionId")
         .and_then(Value::as_str)
@@ -810,16 +838,20 @@ async fn connect_existing(
         }
         return Ok(result);
     }
-    let (data_dir, web_dist, metadata_lock) = {
+    let (data_dir, web_dist, metadata_lock, runtime_started_at) = {
         let guard = state.lock().await;
         (
             guard.data_dir.clone(),
             guard.web_dist.clone(),
             guard.metadata_lock.clone(),
+            guard.started_at_ms,
         )
     };
+    let launch = new_launch(runtime_started_at);
+    mark_launch_value(&launch, "connectStartedAt", json!(connect_started_at));
     let identity_path = data_dir.join("hosts").join(id).join("identity");
     let identity = identity::load_existing(&identity_path).map_err(identity_error_code)?;
+    mark_launch(&launch, "identityLoadedAt");
     let (policy, saved_direct, saved_relays) = {
         let _metadata = metadata_lock.lock().await;
         let saved = read_metadata(&metadata_path(&data_dir)).map_err(|error| error.code())?;
@@ -870,6 +902,7 @@ async fn connect_existing(
     let endpoint = bind_link_endpoint(identity.secret_key(), policy)
         .await
         .map_err(|_| LinkError::TransportUnavailable.code())?;
+    mark_launch(&launch, "endpointBoundAt");
     let host_id: iroh::EndpointId = id
         .parse()
         .map_err(|_| LinkError::HostIdentityMismatch.code())?;
@@ -890,6 +923,7 @@ async fn connect_existing(
         .connect(addr.clone(), POLYTH_LINK_ALPN.as_bytes())
         .await
         .map_err(|_| LinkError::TransportUnavailable.code())?;
+    mark_launch(&launch, "linkConnectedAt");
     if connection.remote_id().to_string() != id {
         connection.close(0u32.into(), b"identity-mismatch");
         endpoint.close().await;
@@ -928,6 +962,8 @@ async fn connect_existing(
     }
     let server_label = validate_connection_response(response)?;
     let transport = path_transport(&connection);
+    mark_launch(&launch, "helloAt");
+    mark_launch_value(&launch, "path", json!(transport));
     let host_label = {
         let _metadata = metadata_lock.lock().await;
         mark_metadata_connected(&data_dir, id, transport, server_label.as_deref())
@@ -941,9 +977,11 @@ async fn connect_existing(
         data_dir.clone(),
         id.to_string(),
         preferred_port(&params),
+        launch.clone(),
     )
     .await
         .map_err(|_| LinkError::ProxyBootstrapInvalid.code())?;
+    mark_launch(&launch, "proxyBoundAt");
     let origin = proxy.origin.clone();
     let bootstrap = proxy.bootstrap.clone();
     let proxy_listener = proxy.listener.clone();
@@ -1073,16 +1111,118 @@ fn preferred_port(params: &Value) -> Option<u16> {
         .filter(|port| *port != 0)
 }
 
+fn loopback_port_path(data_dir: &Path, connection_id: &str) -> PathBuf {
+    data_dir.join("hosts").join(connection_id).join("loopback-port")
+}
+
+fn read_loopback_port(path: &Path) -> Option<u16> {
+    std::fs::read_to_string(path)
+        .ok()?
+        .trim()
+        .parse::<u16>()
+        .ok()
+        .filter(|port| *port != 0)
+}
+
+fn write_loopback_port(path: &Path, port: u16) -> std::io::Result<()> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let tmp = path.with_extension(format!("{}.tmp", std::process::id()));
+    let mut options = std::fs::OpenOptions::new();
+    options.create(true).truncate(true).write(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut file = options.open(&tmp)?;
+    std::io::Write::write_all(&mut file, port.to_string().as_bytes())?;
+    file.sync_all()?;
+    std::fs::rename(&tmp, path)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
+    }
+    Ok(())
+}
+
+/// Ports remembered by every connection except `connection_id`.
+fn foreign_loopback_ports(data_dir: &Path, connection_id: &str) -> HashSet<u16> {
+    let mut ports = HashSet::new();
+    let Ok(entries) = std::fs::read_dir(data_dir.join("hosts")) else {
+        return ports;
+    };
+    for entry in entries.flatten() {
+        if entry.file_name().to_str() == Some(connection_id) {
+            continue;
+        }
+        if let Some(port) = read_loopback_port(&entry.path().join("loopback-port")) {
+            ports.insert(port);
+        }
+    }
+    ports
+}
+
+/// Binds the proxy's loopback port. An explicit port wins and leaves the memory
+/// alone. Otherwise the connection's remembered port is preferred (a taken one
+/// falls back to a free port without changing the memory) and a first launch
+/// remembers what it got. A loopback origin's storage belongs to one paired
+/// server, so a port another connection remembers is never handed out here.
+/// The `Option` is the port the bind was asked to keep.
+async fn bind_connection_loopback(
+    data_dir: &Path,
+    connection_id: &str,
+    explicit: Option<u16>,
+) -> Result<
+    (
+        tokio::net::TcpListener,
+        polyth_link_core::local_proxy::OwnedLoopback,
+        Option<u16>,
+    ),
+    LinkError,
+> {
+    use polyth_link_core::local_proxy::bind_owned_loopback_on;
+    if let Some(port) = explicit {
+        let (listener, owned) = bind_owned_loopback_on(Some(port)).await?;
+        return Ok((listener, owned, Some(port)));
+    }
+    let path = loopback_port_path(data_dir, connection_id);
+    let remembered = read_loopback_port(&path);
+    let foreign = foreign_loopback_ports(data_dir, connection_id);
+    let mut want = remembered;
+    // Rejected listeners stay bound until the loop ends so the OS cannot hand
+    // the same port out again.
+    let mut rejected = Vec::new();
+    for _ in 0..8 {
+        let (listener, owned) = bind_owned_loopback_on(want).await?;
+        if Some(owned.port) != remembered && foreign.contains(&owned.port) {
+            rejected.push(listener);
+            want = None;
+            continue;
+        }
+        if remembered.is_none() {
+            // Best effort: a failed write only costs the next launch its port.
+            let _ = write_loopback_port(&path, owned.port);
+        }
+        return Ok((listener, owned, remembered));
+    }
+    Err(LinkError::TransportUnavailable)
+}
+
 async fn start_proxy(
     link: watch::Receiver<Option<Connection>>,
     web_dist: Option<PathBuf>,
     data_dir: PathBuf,
     connection_scope: String,
     preferred_port: Option<u16>,
+    launch: LaunchPhases,
 ) -> Result<ProxyHandle, LinkError> {
-    let (listener, owned) =
-        polyth_link_core::local_proxy::bind_owned_loopback_on(preferred_port).await?;
+    let (listener, owned, wanted) =
+        bind_connection_loopback(&data_dir, &connection_scope, preferred_port).await?;
     let port = owned.port;
+    mark_launch_value(&launch, "portReused", json!(wanted == Some(port)));
     let closer = owned.clone();
     let boot = Arc::new(Mutex::new(ProxyBootstrap::new(port)));
     let bootstrap = boot.lock().await.bootstrap_url();
@@ -1149,6 +1289,7 @@ async fn start_proxy(
             let data_dir = data_dir.clone();
             let connection_scope = connection_scope.clone();
             let storage_lock = storage_lock.clone();
+            let launch = launch.clone();
             tokio::spawn(async move {
                 let _ = handle_proxy_conn(
                     stream,
@@ -1158,6 +1299,7 @@ async fn start_proxy(
                     data_dir,
                     connection_scope,
                     storage_lock,
+                    launch,
                 )
                 .await;
             });
@@ -1285,11 +1427,16 @@ async fn handle_proxy_conn(
     data_dir: PathBuf,
     connection_scope: String,
     storage_lock: Arc<Mutex<()>>,
+    launch: LaunchPhases,
 ) -> Result<(), LinkError> {
     let parsed = read_http_head(&mut stream, Limits::v1().http_head_bytes).await?;
     let method = parsed.method.clone().unwrap_or_else(|| "GET".into());
     let raw_path = parsed.path.clone().unwrap_or_else(|| "/".into());
     let (path, query) = split_path_query(&raw_path);
+    let build_query = query.as_deref().and_then(|query| query_param(query, "b"));
+    let build = build_query.as_deref();
+    let if_none_match = parsed.header("if-none-match").map(str::to_string);
+    let if_none_match = if_none_match.as_deref();
     let port = stream
         .local_addr()
         .map_err(|_| LinkError::ProxyOriginDenied)?
@@ -1361,7 +1508,7 @@ async fn handle_proxy_conn(
             return Err(LinkError::ProxySessionInvalid);
         }
         // Without a session only the public static shell is reachable.
-        return serve_static(&mut stream, web_dist.as_deref(), &path).await;
+        return serve_static(&mut stream, web_dist.as_deref(), &path, build, if_none_match).await;
     }
     if path == CLIENT_CONTEXT_PATH || path.starts_with(CLIENT_CONTEXT_STORAGE_PREFIX) {
         return handle_client_context(
@@ -1372,6 +1519,7 @@ async fn handle_proxy_conn(
             &data_dir,
             &connection_scope,
             storage_lock,
+            &launch,
         )
         .await;
     }
@@ -1383,7 +1531,7 @@ async fn handle_proxy_conn(
         }
         return proxy_http(stream, parsed, &connection, &method, &raw_path).await;
     }
-    serve_static(&mut stream, web_dist.as_deref(), &path).await
+    serve_static(&mut stream, web_dist.as_deref(), &path, build, if_none_match).await
 }
 
 async fn handle_client_context(
@@ -1394,15 +1542,22 @@ async fn handle_client_context(
     data_dir: &Path,
     connection_scope: &str,
     storage_lock: Arc<Mutex<()>>,
+    launch: &LaunchPhases,
 ) -> Result<(), LinkError> {
     if path == CLIENT_CONTEXT_PATH {
         if method != "GET" {
             return write_http(stream, 404, "not found").await;
         }
+        let launch = Value::Object(launch.lock().unwrap_or_else(|error| error.into_inner()).clone());
         return write_json(
             stream,
             200,
-            &json!({ "protocolVersion": 1, "connectionScope": connection_scope }).to_string(),
+            &json!({
+                "protocolVersion": 1,
+                "connectionScope": connection_scope,
+                "launch": launch,
+            })
+            .to_string(),
         )
         .await;
     }
@@ -2424,10 +2579,101 @@ fn static_file(
     Ok(file)
 }
 
+#[derive(Debug, PartialEq, Eq)]
+enum StaticCache {
+    Immutable,
+    NoStore,
+    Revalidate,
+}
+
+/// True for `<name>-<HASH>.<ext>[.<ext>]` with an uppercase-alphanumeric hash of
+/// at least eight characters: the server's `HASHED_ASSET` pattern, by hand.
+fn is_hashed_asset(name: &str) -> bool {
+    let bytes = name.as_bytes();
+    for (dash, byte) in bytes.iter().enumerate() {
+        if *byte != b'-' {
+            continue;
+        }
+        let rest = &bytes[dash + 1..];
+        let run = rest
+            .iter()
+            .take_while(|b| b.is_ascii_uppercase() || b.is_ascii_digit())
+            .count();
+        if run < 8 || rest.get(run) != Some(&b'.') {
+            continue;
+        }
+        let extensions = &name[dash + 1 + run + 1..];
+        let parts: Vec<&str> = extensions.split('.').collect();
+        if (1..=2).contains(&parts.len())
+            && parts.iter().all(|part| !part.is_empty() && !part.contains('/'))
+        {
+            return true;
+        }
+    }
+    false
+}
+
+/// Mirrors `sendStaticFile` in the server: content-hashed names, and unhashed
+/// URLs whose `?b=` names the bundled build, never change; the shell entry
+/// points and generation markers are never cached; the rest revalidates.
+fn static_cache_policy(
+    file: &Path,
+    requested_build: Option<&str>,
+    bundled_build: Option<&str>,
+) -> StaticCache {
+    let name = file.file_name().and_then(|name| name.to_str()).unwrap_or("");
+    let marker = matches!(name, "index.html" | "build-id.json" | "packages-manifest.json");
+    let current_build = matches!((requested_build, bundled_build), (Some(asked), Some(have)) if asked == have);
+    if is_hashed_asset(name) || (current_build && !marker) {
+        StaticCache::Immutable
+    } else if marker || matches!(name, "main.js" | "main.css") {
+        StaticCache::NoStore
+    } else {
+        StaticCache::Revalidate
+    }
+}
+
+fn query_param(query: &str, name: &str) -> Option<String> {
+    query
+        .split('&')
+        .filter_map(|pair| pair.split_once('='))
+        .find(|(key, _)| *key == name)
+        .map(|(_, value)| value.to_string())
+}
+
+fn to_base36(mut value: u128) -> String {
+    if value == 0 {
+        return "0".into();
+    }
+    let mut digits = Vec::new();
+    while value > 0 {
+        digits.push(b"0123456789abcdefghijklmnopqrstuvwxyz"[(value % 36) as usize]);
+        value /= 36;
+    }
+    digits.reverse();
+    String::from_utf8(digits).unwrap_or_default()
+}
+
+/// Weak validator `W/"<size base36>-<mtime ms base36>"`, as the server sends.
+fn static_etag(size: u64, modified: std::time::SystemTime) -> Option<String> {
+    let millis = modified.duration_since(std::time::UNIX_EPOCH).ok()?.as_millis();
+    Some(format!("W/\"{}-{}\"", to_base36(size as u128), to_base36(millis)))
+}
+
+/// The build id the bundled shell was published with (`build-id.json`), or
+/// `None` when it is missing or unreadable.
+async fn bundled_build_id(root: &Path) -> Option<String> {
+    let bytes = tokio::fs::read(root.join("build-id.json")).await.ok()?;
+    let value: Value = serde_json::from_slice(&bytes).ok()?;
+    value.get("build")?.as_str().map(str::to_string)
+}
+
 async fn serve_static(
     stream: &mut TcpStream,
     web_dist: Option<&Path>,
     path: &str,
+    requested_build: Option<&str>,
+    if_none_match: Option<&str>,
 ) -> Result<(), LinkError> {
     let Some(root) = web_dist else {
         return write_http(stream, 404, "not found").await;
@@ -2439,6 +2685,35 @@ async fn serve_static(
         Ok(file) => file,
         Err(_) => return write_http(stream, 404, "not found").await,
     };
+    let bundled = match requested_build {
+        Some(_) => bundled_build_id(root).await,
+        None => None,
+    };
+    let policy = static_cache_policy(&file, requested_build, bundled.as_deref());
+    let (cache_control, etag) = match policy {
+        StaticCache::Immutable => ("public, max-age=31536000, immutable", None),
+        StaticCache::NoStore => ("no-store", None),
+        StaticCache::Revalidate => {
+            let etag = tokio::fs::metadata(&file)
+                .await
+                .ok()
+                .and_then(|meta| static_etag(meta.len(), meta.modified().ok()?));
+            ("no-cache", etag)
+        }
+    };
+    let etag_header = etag
+        .as_ref()
+        .map(|etag| format!("ETag: {etag}\r\n"))
+        .unwrap_or_default();
+    if etag.is_some() && etag.as_deref() == if_none_match {
+        let headers = format!(
+            "HTTP/1.1 304 Not Modified\r\nCache-Control: {cache_control}\r\n{etag_header}X-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n\r\n"
+        );
+        return stream
+            .write_all(headers.as_bytes())
+            .await
+            .map_err(|_| LinkError::TransportProtocolError);
+    }
     let bytes = tokio::fs::read(&file)
         .await
         .map_err(|_| LinkError::RequestPathDenied)?;
@@ -2461,7 +2736,7 @@ async fn serve_static(
         _ => "application/octet-stream",
     };
     let headers = format!(
-        "HTTP/1.1 200 OK\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nCache-Control: no-cache\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n\r\n",
+        "HTTP/1.1 200 OK\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nCache-Control: {cache_control}\r\n{etag_header}X-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n\r\n",
         bytes.len()
     );
     stream
@@ -3211,7 +3486,14 @@ mod tests {
         let state = Arc::new(Mutex::new(new_state(dir.path().to_path_buf(), None)));
         let (link, link_rx) = watch::channel(Some(connection.clone()));
         let probe = Arc::new(Notify::new());
-        let proxy = start_proxy(link_rx, None, dir.path().to_path_buf(), host_id.clone(), None)
+        let proxy = start_proxy(
+            link_rx,
+            None,
+            dir.path().to_path_buf(),
+            host_id.clone(),
+            None,
+            new_launch(1_700_000_000_000),
+        )
             .await
             .unwrap();
         let port = proxy.listener.port;
@@ -3738,5 +4020,208 @@ mod confirmation_deadline_tests {
         let expired = confirmation_deadline(&expiring_in(-60), started);
         assert!(expired.saturating_duration_since(started) <= EXPIRY_GRACE + Duration::from_secs(1));
         assert_eq!(confirmation_deadline("not a time", started), started + CONFIRMATION_WINDOW);
+    }
+}
+
+#[cfg(test)]
+mod launch_cache_tests {
+    use super::*;
+    use tempfile::tempdir;
+
+    fn policy(name: &str, asked: Option<&str>, bundled: Option<&str>) -> StaticCache {
+        static_cache_policy(Path::new(name), asked, bundled)
+    }
+
+    #[test]
+    fn hashed_names_are_immutable_without_a_build() {
+        assert_eq!(policy("/d/chunk-ABCDEF12.js", None, None), StaticCache::Immutable);
+        assert_eq!(policy("/d/app-ABCDEF123456.css.map", None, None), StaticCache::Immutable);
+        assert_eq!(policy("/d/chunk-abcdef12.js", None, None), StaticCache::Revalidate);
+        assert_eq!(policy("/d/chunk-ABCDEF1.js", None, None), StaticCache::Revalidate);
+        assert_eq!(policy("/d/chunk-ABCDEF12", None, None), StaticCache::Revalidate);
+        assert_eq!(policy("/d/chunk-ABCDEF12.a.b.c", None, None), StaticCache::Revalidate);
+    }
+
+    #[test]
+    fn a_matching_build_makes_unhashed_files_immutable_but_not_the_markers() {
+        assert_eq!(policy("/d/main.js", Some("b1"), Some("b1")), StaticCache::Immutable);
+        assert_eq!(policy("/d/pkg/logo.png", Some("b1"), Some("b1")), StaticCache::Immutable);
+        for marker in ["index.html", "build-id.json", "packages-manifest.json"] {
+            assert_eq!(
+                policy(&format!("/d/{marker}"), Some("b1"), Some("b1")),
+                StaticCache::NoStore
+            );
+        }
+    }
+
+    #[test]
+    fn a_stale_or_unknown_build_keeps_the_fresh_policy() {
+        assert_eq!(policy("/d/main.js", Some("old"), Some("b1")), StaticCache::NoStore);
+        assert_eq!(policy("/d/main.js", Some("b1"), None), StaticCache::NoStore);
+        assert_eq!(policy("/d/main.js", None, Some("b1")), StaticCache::NoStore);
+        assert_eq!(policy("/d/main.css", None, None), StaticCache::NoStore);
+        assert_eq!(policy("/d/logo.png", Some("old"), Some("b1")), StaticCache::Revalidate);
+        assert_eq!(policy("/d/logo.png", None, None), StaticCache::Revalidate);
+    }
+
+    #[test]
+    fn the_etag_is_the_servers_weak_validator() {
+        let modified = std::time::UNIX_EPOCH + Duration::from_millis(36 * 36);
+        assert_eq!(static_etag(35, modified).as_deref(), Some("W/\"z-100\""));
+        assert_eq!(query_param("a=1&b=xyz", "b").as_deref(), Some("xyz"));
+        assert_eq!(query_param("a=1", "b"), None);
+    }
+
+    async fn raw_get(port: u16, head: &str) -> Vec<u8> {
+        let mut stream = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+        let request = format!("GET {head}\r\nConnection: close\r\n\r\n").replace(
+            "HOST",
+            &format!("127.0.0.1:{port}"),
+        );
+        stream.write_all(request.as_bytes()).await.unwrap();
+        let mut response = Vec::new();
+        stream.read_to_end(&mut response).await.unwrap();
+        response
+    }
+
+    async fn bare_proxy(
+        dir: &Path,
+        web_dist: Option<PathBuf>,
+        launch: LaunchPhases,
+    ) -> ProxyHandle {
+        let (_tx, link) = watch::channel(None);
+        start_proxy(link, web_dist, dir.to_path_buf(), "conn-a".into(), None, launch)
+            .await
+            .unwrap()
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn an_unchanged_file_revalidates_with_a_304_and_hashed_files_are_immutable() {
+        let dir = tempdir().unwrap();
+        let web = dir.path().join("web");
+        std::fs::create_dir(&web).unwrap();
+        std::fs::write(web.join("logo.png"), b"png-bytes").unwrap();
+        std::fs::write(web.join("chunk-ABCDEF12.js"), b"x").unwrap();
+        std::fs::write(web.join("build-id.json"), "{\"build\":\"b1\"}\n").unwrap();
+        let proxy = bare_proxy(dir.path(), Some(web), new_launch(1)).await;
+        let port = proxy.listener.port;
+
+        let first = String::from_utf8(raw_get(port, "/logo.png HTTP/1.1\r\nHost: HOST").await).unwrap();
+        assert!(first.starts_with("HTTP/1.1 200"), "{first}");
+        assert!(first.contains("Cache-Control: no-cache\r\n"), "{first}");
+        let etag = first
+            .lines()
+            .find_map(|line| line.strip_prefix("ETag: "))
+            .expect("etag")
+            .to_string();
+        assert!(first.ends_with("png-bytes"));
+
+        let second = String::from_utf8(
+            raw_get(
+                port,
+                &format!("/logo.png HTTP/1.1\r\nHost: HOST\r\nIf-None-Match: {etag}"),
+            )
+            .await,
+        )
+        .unwrap();
+        assert!(second.starts_with("HTTP/1.1 304"), "{second}");
+        assert!(second.contains("Cache-Control: no-cache\r\n"));
+        assert!(second.contains(&format!("ETag: {etag}\r\n")));
+        assert!(!second.contains("png-bytes"));
+
+        let hashed = String::from_utf8(raw_get(port, "/chunk-ABCDEF12.js HTTP/1.1\r\nHost: HOST").await).unwrap();
+        assert!(hashed.contains("Cache-Control: public, max-age=31536000, immutable\r\n"), "{hashed}");
+        let current = String::from_utf8(raw_get(port, "/logo.png?b=b1 HTTP/1.1\r\nHost: HOST").await).unwrap();
+        assert!(current.contains("immutable"), "{current}");
+        let stale = String::from_utf8(raw_get(port, "/logo.png?b=old HTTP/1.1\r\nHost: HOST").await).unwrap();
+        assert!(stale.contains("Cache-Control: no-cache\r\n"), "{stale}");
+        let marker = String::from_utf8(raw_get(port, "/build-id.json?b=b1 HTTP/1.1\r\nHost: HOST").await).unwrap();
+        assert!(marker.contains("Cache-Control: no-store\r\n"), "{marker}");
+        proxy.listener.close();
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn client_context_reports_the_launch_phases() {
+        let dir = tempdir().unwrap();
+        let launch = new_launch(1_700_000_000_123);
+        mark_launch_value(&launch, "helloAt", json!(1_700_000_000_456u64));
+        let proxy = bare_proxy(dir.path(), None, launch).await;
+        let port = proxy.listener.port;
+        let cookie = format!(
+            "{}={}",
+            polyth_link_core::local_proxy::proxy_session_cookie(port),
+            proxy.boot.lock().await.session_hex()
+        );
+        let response = String::from_utf8(
+            raw_get(
+                port,
+                &format!("/__polyth/client-context HTTP/1.1\r\nHost: HOST\r\nCookie: {cookie}"),
+            )
+            .await,
+        )
+        .unwrap();
+        let body: Value = serde_json::from_str(response.split("\r\n\r\n").nth(1).unwrap()).unwrap();
+        assert_eq!(body["protocolVersion"], 1);
+        assert_eq!(body["launch"]["runtimeStartedAt"], 1_700_000_000_123u64);
+        assert_eq!(body["launch"]["helloAt"], 1_700_000_000_456u64);
+        assert_eq!(body["launch"]["portReused"], false);
+        assert!(body["launch"].get("connectStartedAt").is_none());
+        proxy.listener.close();
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn the_remembered_port_is_reused_for_the_same_connection() {
+        let dir = tempdir().unwrap();
+        let (first, owned, wanted) = bind_connection_loopback(dir.path(), "a", None).await.unwrap();
+        assert_eq!(wanted, None);
+        let port = owned.port;
+        assert_eq!(read_loopback_port(&loopback_port_path(dir.path(), "a")), Some(port));
+        drop(first);
+        let (_second, again, wanted) = bind_connection_loopback(dir.path(), "a", None).await.unwrap();
+        assert_eq!((again.port, wanted), (port, Some(port)));
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn another_connections_port_is_never_handed_out() {
+        let dir = tempdir().unwrap();
+        let (held, owned, _) = bind_connection_loopback(dir.path(), "a", None).await.unwrap();
+        let port = owned.port;
+        drop(held);
+        // `b` has nothing remembered, so it binds a fresh port, never `a`'s.
+        for _ in 0..16 {
+            let (_listener, other, _) = bind_connection_loopback(dir.path(), "b", None).await.unwrap();
+            assert_ne!(other.port, port);
+            let _ = std::fs::remove_file(loopback_port_path(dir.path(), "b"));
+        }
+        assert_eq!(foreign_loopback_ports(dir.path(), "c"), HashSet::from([port]));
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn an_explicit_port_leaves_the_memory_untouched() {
+        let dir = tempdir().unwrap();
+        let (probe, owned) = polyth_link_core::local_proxy::bind_owned_loopback().await.unwrap();
+        let free = owned.port;
+        drop(probe);
+        let (_listener, bound, wanted) =
+            bind_connection_loopback(dir.path(), "a", Some(free)).await.unwrap();
+        assert_eq!((bound.port, wanted), (free, Some(free)));
+        assert!(!loopback_port_path(dir.path(), "a").exists());
+        write_loopback_port(&loopback_port_path(dir.path(), "a"), 4242).unwrap();
+        // `free` is held now, so this explicit bind falls back as before.
+        let (_other, _bound, _) =
+            bind_connection_loopback(dir.path(), "a", Some(free)).await.unwrap();
+        assert_eq!(read_loopback_port(&loopback_port_path(dir.path(), "a")), Some(4242));
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_taken_remembered_port_keeps_the_memory() {
+        let dir = tempdir().unwrap();
+        let (taken, owned) = polyth_link_core::local_proxy::bind_owned_loopback().await.unwrap();
+        write_loopback_port(&loopback_port_path(dir.path(), "a"), owned.port).unwrap();
+        let (_listener, fallback, wanted) = bind_connection_loopback(dir.path(), "a", None).await.unwrap();
+        assert_eq!(wanted, Some(owned.port));
+        assert_ne!(fallback.port, owned.port);
+        assert_eq!(read_loopback_port(&loopback_port_path(dir.path(), "a")), Some(owned.port));
+        drop(taken);
     }
 }

@@ -7,6 +7,7 @@
 // Nothing is sent before adoption: what to subscribe to stays the client's
 // decision. Frames that arrive early (broadcasts) are replayed to the adopter's
 // handlers in order, after it has installed them.
+import { markLaunch } from "./launchTimeline.ts";
 import type { WebSocketLike } from "./sync.ts";
 
 /** An early socket nobody adopted (boot took another path) is let go. */
@@ -65,6 +66,7 @@ export function preconnectSync(
   };
   socket.onopen = (event) => {
     record.openedAt = clock();
+    markLaunch("ws-open");
     record.backlog.push({ kind: "open", event });
   };
   socket.onmessage = (event) => { record.backlog.push({ kind: "message", event }); };

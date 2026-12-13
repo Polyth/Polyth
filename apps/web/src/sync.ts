@@ -2,6 +2,7 @@
 // keeping only the contiguous cursor makes replay memory proportional to active
 // sessions, rather than to the lifetime of the browser tab.
 import type { ClientSettingsDto, NotificationKind, NotificationRecord, PackageDescriptorDto, ProjectPresentationSettingsDto, SessionEvent, SessionProjection } from "@polyth/contracts";
+import { markLaunch } from "./launchTimeline.ts";
 import { clearToolProgress, clearToolProgressCall, clearToolProgressSession, noteToolProgress } from "./toolProgress.ts";
 import { syncNotificationSounds } from "./notificationSoundSync.ts";
 
@@ -585,6 +586,7 @@ export class SyncClient {
     ws.onopen = () => {
       if (!this.isCurrent(ws, generation)) return;
       this.clearConnectTimeout();
+      markLaunch("ws-open");
       this.openedAt = this.now();
       this.publishStatus("connected");
       if (!this.sub) this.setFreshness({ session: true, sessions: true });
@@ -781,6 +783,7 @@ export class SyncClient {
       this.clearReceiptFallback();
       // A receipt for a superseded subscription confirms nothing on screen.
       if (parsed.token !== this.subscriptionGeneration) return;
+      markLaunch(`synced:${parsed.phase}`);
       this.setFreshness(parsed.phase === "sessions"
         ? { session: true, sessions: true }
         : { session: true, sessions: this.freshness.sessions });

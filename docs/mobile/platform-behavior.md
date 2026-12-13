@@ -242,10 +242,15 @@ loading is shown in between.
     Capacitor only calls `reload()`. If that reload cannot reach the proxy
     because its listener is still coming back from the suspension, the page
     goes to the hub's `?resume=1` instead of staying blank.
-- Each app launch opens the Link loopback proxy on a new port, so the shell's
-  origin storage starts empty. The synced settings arrive from the server, and
-  the first render does not wait for them: the look of the last launch is
-  restored from the app-owned client-context store before it
+- The Link client remembers the loopback port of each connection
+  ([Polyth Link](../architecture/polyth-link.md#the-loopback-origin)), so a
+  launch normally reopens the origin of the last one and the WebView keeps its
+  HTTP cache, compiled code and origin storage. The origin is still empty on
+  the first connect, after a reinstall, and on a launch whose remembered port
+  another process held, so nothing may depend on it. The synced settings
+  arrive from the server, and the first render does not wait for them: the
+  look of the last launch is restored from the app-owned client-context store
+  before it
   (`apps/web/src/settingsSnapshot.ts`, record `settings-look-v1`, per
   connection and account).
   - It holds the settings that shape the first screen: theme, accent, text

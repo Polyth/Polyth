@@ -205,6 +205,38 @@ or unauthenticated share link.
   fallback to the shell, for builds that keep them apart. See
   [Polyth Desktop](../dev/desktop.md#connecting-to-another-polyth).
 
+### The loopback origin
+
+The page's origin is `http://127.0.0.1:<port>`, so the port decides whether a
+launch finds the WebView's HTTP cache, compiled code and origin storage of the
+last one.
+
+- Without an explicit `preferredPort` the client remembers one port per
+  connection (`<data dir>/hosts/<connection id>/loopback-port`) and binds it
+  again on the next connect. A caller that passes `preferredPort` (the desktop
+  app) keeps its own memory and the client's is neither read nor written.
+- An origin's storage belongs to one paired server. A port bound for a
+  connection is therefore never one that another connection remembers: a
+  colliding free port is dropped and another is bound.
+- A remembered port that another process holds is not forgotten. That launch
+  runs on a free port with an empty origin and the next one tries the
+  remembered port again.
+- The bundled shell is served with the server's static policy
+  (`sendStaticFile`, [performance](../agents/performance.md#client-boot-and-transfer)):
+  content-hashed names and URLs whose `?b=` names the bundled build
+  (`build-id.json`) are `immutable`; `index.html`, `build-id.json`,
+  `packages-manifest.json` and an unversioned `main.js`/`main.css` are
+  `no-store`; anything else is `no-cache` with a weak ETag and answers `304`.
+  An app update changes the build id and with it every versioned URL, so a
+  kept origin never serves the previous build's code.
+- `GET /__polyth/client-context` also returns `launch`: the unix-millisecond
+  instants of this process's launch connect (`runtimeStartedAt`,
+  `connectStartedAt`, `identityLoadedAt`, `endpointBoundAt`, `linkConnectedAt`,
+  `helloAt`, `proxyBoundAt`) with `portReused` and, when known, `path`. It
+  holds no identifiers, addresses or ports, a reconnect does not rewrite it,
+  and the page folds it into its
+  [launch timeline](../agents/performance.md#launch-timeline).
+
 ## Host readiness and recovery
 
 The tunnel package supervises its own Link host. A lost control connection,

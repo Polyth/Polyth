@@ -49,6 +49,7 @@ import { clearSendFailure, reportSendFailure } from "./sendFailure.ts";
 import { markSessionPerformance } from "./sessionPerformance.ts";
 import { shouldRefreshRuntimeFeatures } from "./runtimeFeaturesSync.ts";
 import { flushClientPersistence, type PersistenceScope } from "./clientPersistence.ts";
+import { reportLaunchTimelineOnce } from "./launchTimeline.ts";
 import { hydrateLocalMutationIntent, loadLocalMutationIntent, reconcileLocalMutationIntent, submitDirectPrompt } from "./mutationIntent.ts";
 import { createSessionWithRecovery } from "./sessionCreateRecovery.ts";
 import { reconcileInterruptedFirstSend } from "./interruptedFirstSend.ts";
@@ -282,6 +283,8 @@ async function restoreDeletedStartupDraft(recovery: StartupDraftRecovery): Promi
     conflict: undefined,
   }, recovery.sourceScope);
 }
+
+declare const __POLYTH_WEB_BUILD_ID__: string;
 
 export function cleanupFailedStartupSession(sessionId: string, expectedFailureSeq?: number): Promise<void> {
   const fence = captureStartupCleanupFence(sessionId);
@@ -908,6 +911,11 @@ export function init(): Promise<void> {
   void registerServiceWorker()
     .then(() => reconcilePushSubscription())
     .catch((err) => console.warn("push registration reconcile failed", err));
+  // One record of this launch's timings, sent a moment after its veil lifts.
+  reportLaunchTimelineOnce((record) => api.reportLaunchTimeline(record), {
+    native: isNativeMobile(),
+    build: typeof __POLYTH_WEB_BUILD_ID__ === "string" ? __POLYTH_WEB_BUILD_ID__ : "",
+  });
   // Project presentation records are server-backed, while the existing local
   // records remain the synchronous/offline rendering path.
   initProjectPresentationSync(store.subscribeStore, () => store.workspaceProjectId(store.getState()));

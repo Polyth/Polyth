@@ -181,6 +181,7 @@ import {
   parseNoteReply,
 } from "./assist.ts";
 import { assistRoutes } from "./routes/assist.ts";
+import { launchTimelineRoutes } from "./routes/launchTimelines.ts";
 import { promptHistoryRoutes } from "./routes/promptHistory.ts";
 import { sharingRoutes } from "./routes/sharing.ts";
 import { createSessionSharingService, privateSessionOwner, rowForReader, sessionAccess, sessionPrivacy } from "./sessionSharing.ts";
@@ -3881,6 +3882,7 @@ export async function boot(opts: BootOptions = {}) {
     }),
     sessionRetentionRoutes(spaceServices, releaseArchivedCheckouts),
     promptHistoryRoutes({ spaces: spaceServices, store }),
+    launchTimelineRoutes(),
     sharingRoutes(sessionSharing),
     agentSessionRoutes({
       spaces: spaceServices,

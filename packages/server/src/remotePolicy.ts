@@ -125,7 +125,7 @@ export function validateRemoteAccessPolicy(
 
 export const CORE_REMOTE_ACCESS: RemoteAccessPolicy = {
   routeScopes: [
-    "agents", "auth", "cli", "core", "folders", "health", "labels", "models", "notifications", "native-push", "notification-sounds",
+    "agents", "auth", "cli", "client", "core", "folders", "health", "labels", "models", "notifications", "native-push", "notification-sounds",
     "package-assets", "packages", "projects", "providers", "runtime", "search", "sessions", "settings",
     "sharing", "spaces",
   ],
@@ -230,6 +230,11 @@ export const CORE_REMOTE_ACCESS: RemoteAccessPolicy = {
     { methods: ["POST"], path: "/api/spaces/:id/activate", capability: REMOTE_CAPABILITY.coreSessionsControl, mutation: true },
     { methods: ["GET"], path: "/api/settings/client", capability: REMOTE_CAPABILITY.coreSessionsRead, mutation: false },
     { methods: ["PUT"], path: "/api/settings/client", capability: REMOTE_CAPABILITY.coreSessionsControl, mutation: true },
+    // A device's own launch timings (routes/launchTimelines.ts): it writes and
+    // reads only the records of the person it is paired as, so reporting them
+    // needs no more than the right to read that person's sessions.
+    { methods: ["GET"], path: "/api/client/launch-timelines", capability: REMOTE_CAPABILITY.coreSessionsRead, mutation: false },
+    { methods: ["POST"], path: "/api/client/launch-timelines", capability: REMOTE_CAPABILITY.coreSessionsRead, mutation: true, maxBodyBytes: 16 * 1024 },
   ],
   websocket: [
     { path: "/ws", capability: REMOTE_CAPABILITY.coreSessionsRead },

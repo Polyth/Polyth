@@ -24,6 +24,8 @@ type JoinedSpaceRoute = "local" | "forward" | "unavailable";
 const LOCAL_PATHS: readonly string[] = [
   "/api/auth",
   "/api/settings/client",
+  // A launch timeline describes this device's link to this server.
+  "/api/client/launch-timelines",
   "/api/spaces",
   "/api/packages",
   // The package bundle this page runs is this server's, never the other

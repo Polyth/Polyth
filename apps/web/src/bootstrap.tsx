@@ -66,6 +66,7 @@ import { stepSettingsBack } from "./settingsPresentation.ts";
 import { isWorkspaceSurface, listSurfaces } from "./surfaces.ts";
 import { installNativeMobileIntegration } from "@polyth/mobile/native";
 import { isNativeMobile, isPolythLinkLoopbackOrigin } from "@polyth/mobile/runtime";
+import { markLaunch } from "./launchTimeline.ts";
 import { handleNativeBack } from "./nativeMobile.ts";
 import { applyBackgroundToDom } from "./backgrounds.ts";
 import { restoreCustomWallpaper } from "./customWallpaperMemory.ts";
@@ -249,6 +250,7 @@ function Root() {
           // after them, its round trips held every launch of the phone app.
           const pushReconciled = reconcileNativePushForeground(true).catch(() => undefined);
           await initializeClientReliabilityContext();
+          markLaunch("client-context");
           if (cancelled || invalidated) return;
           // The mobile app's shell origin starts empty on every launch: put
           // back what the navigators had open before they first read it.
@@ -256,9 +258,11 @@ function Root() {
           // so the first frame is not the default one (settingsSync.ts).
           const lookRestored = restoreCustomWallpaper().then(() => restoreRememberedLook()).catch(() => false);
           await hydrateNavigatorState(clientAccountPersistenceScope());
+          markLaunch("navigator-state");
           if (await lookRestored) noteLaunchLookRestored();
           await pushReconciled;
           await tapClaimed;
+          markLaunch("push-ready");
           if (cancelled || invalidated) return;
           // A tapped chat's reads go out ahead of the launch's own.
           await headStartNativePushOpen().catch(() => undefined);

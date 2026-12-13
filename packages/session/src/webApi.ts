@@ -2487,6 +2487,11 @@ export const api = {
     return jfetch<import("@polyth/contracts").SessionPromptPageDto>(`/api/prompt-history/navigation?${q}`, init);
   },
 
+  // ---- launch timeline (apps/web/src/launchTimeline.ts) --------------------------
+  /** One finished launch's timings, kept by the server for this person. */
+  reportLaunchTimeline: (record: unknown) =>
+    jfetch<{ stored: boolean }>(`/api/client/launch-timelines`, { ...json("POST", record), keepalive: true }),
+
   // ---- shared client preferences (Appearance, chat, notifications, …) ----------
   /** Server copy of this workspace's client settings; `revision` 0 means the
    *  server has never been written and the local record should seed it. */
