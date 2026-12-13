@@ -834,18 +834,26 @@ opens (`mobileNavigatorRelaunch.test.ts`).
 While the phone navigator's list scrolls it keeps projects pinned on both
 edges. The projects already passed stack under the toolbar, the current
 project's header last; the projects still ahead wait in a stack on the bottom
-edge, nearest in front. One rhythm: every card is its project's closed header
-at the size the list draws it (same line, type and mark), and a stack steps
-by the list's own section pitch, so a stack reads as a run of closed projects.
-Cards only move with the scroll; nothing folds or scales. A card behind the
-front one is a little quieter, and only a card over a live header shows its
-New chat and ⋯ (they fade with the same scroll that moves the card). Each
+edge, nearest in front. Every card is its project's closed header as the list
+draws it (same line, type and mark). The top stack steps by the list's own
+section pitch, so it reads as a run of closed projects. The bottom stack is a
+compact deck: its front card, the next project, is full size, and each card
+behind it is drawn smaller and closer (`deckScale`: 1, .8, .67, .57), so four
+projects take about three quarters of the room a run of four would. A deck
+card shrinks from its top start corner and is laid out wider by as much, so
+its mark stays in the list's column (nothing reads as nested) and its `+k`
+keeps its own size at the row's end. A card moving forward grows as it comes;
+the front one is the list's own size when the list takes it over, and every
+value follows the scroll, never a timer. A card behind the front one is also
+a little quieter, and only a card over a live header shows its New chat and ⋯
+(they fade with the same scroll that moves the card). Each
 edge holds at most the count chosen under *Pinned while scrolling* in the
 list options (Off, 1–4; default 2, `polyth.sidebar.pinnedProjects`), and the
 farthest card counts the rest (`+k`). The geometry is pure
 (`navigatorPinLayout.ts`, with `navigatorPinLayout.test.ts` holding the
-constant card size, the no-jump and no-step depth rules and the per-edge
-limits). The driver (`navigatorPins.ts`) works outside React renders:
+constant laid-out card size, the deck's no-overlap and compactness, the
+no-jump and no-step depth/size rules, the wheel and the per-edge limits). The
+driver (`navigatorPins.ts`) works outside React renders:
 - Every project header is `position: sticky` on its own dock line, so the
   header a finger presses, and the menu it opens, stand where the card is drawn.
   The project's body is a stacking context of its own (`isolation: isolate`),
@@ -858,14 +866,40 @@ limits). The driver (`navigatorPins.ts`) works outside React renders:
   from scroll events, a frame or more late (more on a phone saving battery), so
   a real header whose card is shown is hidden (`data-pin-covered`): the stale
   mask never shows a clipped second copy of it beside its card.
+- Per frame the driver writes only properties of the element that draws them
+  (a card's transform, insets, opacity and corners; its header row's, actions'
+  and `+k`'s opacity), never a custom property on the card: one restyles the
+  card's whole subtree, and on docking frames those writes were most of the
+  scroll's style cost (about 9× in the screenshot rig).
 - The list is masked under both stacks, so it vanishes on any material,
   translucent glass included. On an island look (`--nav-pin-islands: 1`)
   an island running on under the bottom stack ends one section gap
   above it, with its own round corners (`pinListEnd`), never straight into the
   next project's card.
 - `.mobile-nav-pin-shield`, a sticky invisible layer inside the list, covers the
-  stacks. A touch there still scrolls the list and reaches the drawer's swipes,
-  but never presses a hidden chat.
+  stacks. A touch there never presses a hidden chat and still reaches the
+  drawer's sideways swipes. On the top stack a drag scrolls the list; the
+  bottom stack's zone is `touch-action: pan-x` (not `none`, which
+  `contentOwnsSwipe` reads as content owning the drawer's swipe), so an
+  upright drag there is a slide (below).
+
+A finger sliding up or down over the bottom deck (past 8 px, more upright than
+sideways, before a hold engages) turns it into a wheel of every project
+(`layoutWheel`): the project in focus stands full size on the deck's front
+line, the ones after it below as the deck draws them, up to three before it
+above, smaller going up and never into the top stack, while the list's mask
+draws back to the wheel's top. Starting at rest the wheel's lower half is the
+deck itself, so nothing jumps. A slow finger turns one project per section
+pitch it moves; a faster one up to three times as far (`wheelTurn`), so a
+flick crosses a long list; past either end the wheel only gives a little
+(`wheelFocus`). Each project coming into focus plays a selection haptic. The
+wheel draws copies of the cards in `.mobile-nav-wheel`, cloned on first sight
+and dropped when it folds; per frame only the cards' boxes, opacity and the
+mask change, from one animation frame however fast the finger reports.
+Lifting on another project fades the wheel while the list goes there (the
+same jump as a card tap); lifting where it started, or a cancelled touch,
+turns it back onto the deck. The finger is captured for the slide, and the
+click that ends it is no tap.
 
 A tap on a card scrolls to its project and opens it. A tap on the pinned
 header's name folds or opens the project in place: the driver first rests it

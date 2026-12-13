@@ -65,7 +65,7 @@ import {
   renameSessionTitle,
   toggleSessionPin,
 } from "../../sessionActions.ts";
-import { successFeedback, tapFeedback } from "../../haptics.ts";
+import { selectionFeedback, successFeedback, tapFeedback } from "../../haptics.ts";
 import { copyText } from "../../utils.ts";
 import { canManageSession, sharingMarkerLabel } from "../../sessionSharing.ts";
 import { conversationUnread, hasMentionAttention, unreadBadgeText } from "../../sessionPeople.ts";
@@ -179,7 +179,8 @@ const LONG_PRESS_MS = 550;
 /** Holding a pinned stack this long opens All projects under the finger
  *  (quicker than a row's menu: the finger goes on to choose). */
 const STACK_HOLD_MS = 350;
-/** Moving further first is a scroll of the list, not a hold. */
+/** Moving further first is a scroll of the list (on the bottom stack, a slide
+ *  through the projects), not a hold. */
 const STACK_HOLD_SLOP = 8;
 /** A drag this long keeps the tap that follows it from opening the chat. */
 const SWIPE_THRESHOLD = 38;
@@ -1553,8 +1554,11 @@ export default function MobileNavigator() {
   const [allProjects, setAllProjects] = useState<{ request: AllProjectsRequest; frame: AllProjectsFrame; here: string | null } | null>(null);
   const allProjectsOpenRef = useRef(false);
   allProjectsOpenRef.current = allProjects !== null;
-  const stackHoldRef = useRef<{ pointerId: number; x: number; y: number; timer: number; engaged: boolean } | null>(null);
-  // The click that ends a hold (or a "+k" tap) is not a tap on a card.
+  const stackHoldRef = useRef<{ pointerId: number; x: number; y: number; timer: number; engaged: boolean; edge: PinEdge } | null>(null);
+  // A finger sliding over the bottom stack turns it into a wheel of the
+  // projects (navigatorPins.ts); lifted on another one, the list goes there.
+  const stackSlideRef = useRef<{ pointerId: number; focus: string | null } | null>(null);
+  // The click that ends a hold, a slide (or a "+k" tap) is not a tap on a card.
   const swallowStackClickRef = useRef(false);
   const openAllProjects = (edge: PinEdge, pointerId: number | null) => {
     const scroller = navScrollRef.current;
@@ -1578,19 +1582,29 @@ export default function MobileNavigator() {
     if (hold) window.clearTimeout(hold.timer);
     stackHoldRef.current = null;
   };
+  /** Ends a slide: `commit` sends the list to the project the finger left in
+   *  focus, if it is another one than where it started. */
+  const endStackSlide = (commit: boolean) => {
+    const slide = stackSlideRef.current;
+    if (!slide) return;
+    stackSlideRef.current = null;
+    const target = pinsRef.current?.slideEnd(commit) ?? null;
+    if (target) jumpToProjectRef.current(target);
+  };
   useEffect(() => {
     if (!pinsEnabled || !drawerOpen) {
       cancelStackHold();
+      endStackSlide(false);
       setAllProjects(null);
     }
   }, [pinsEnabled, drawerOpen]);
-  // Once a hold has opened the panel, the finger's moves scrub it: the list
-  // under the stack must not scroll. Registered up front, as iOS only lets a
-  // listener that existed at touchstart cancel a move.
+  // Once a hold has opened the panel, or a slide has begun, the finger's
+  // moves are theirs: the list under the stack must not scroll. Registered up
+  // front, as iOS only lets a listener that existed at touchstart cancel a move.
   useEffect(() => {
     if (!pinShield) return;
     const keep = (event: TouchEvent) => {
-      if (stackHoldRef.current?.engaged && event.cancelable) event.preventDefault();
+      if ((stackHoldRef.current?.engaged || stackSlideRef.current) && event.cancelable) event.preventDefault();
     };
     pinShield.addEventListener("touchmove", keep, { passive: false });
     return () => pinShield.removeEventListener("touchmove", keep);
@@ -1940,19 +1954,22 @@ export default function MobileNavigator() {
           onKeyDownCapture={endReveal}
         >
           {pinsEnabled && (
-            // Over the pinned stacks a touch still scrolls the list but never
-            // presses a chat hidden under a card; a tap opens the card's project.
+            // Over the pinned stacks a touch never presses a chat hidden under
+            // a card; a tap opens the card's project. On the top stack a drag
+            // scrolls the list; on the bottom one it slides through the
+            // projects, and the list goes to the one the finger lifts on.
             <div className="mobile-nav-pin-shield" aria-hidden="true">
               <div
                 ref={setPinShield}
                 className="mobile-nav-pin-shield-hits"
                 onPointerDown={(event) => {
                   cancelStackHold();
+                  endStackSlide(false);
                   swallowStackClickRef.current = false;
                   if (event.pointerType === "mouse" && event.button !== 0) return;
                   const edge = pinsRef.current?.edgeAt(event.clientY);
                   if (!edge) return;
-                  const hold = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, timer: 0, engaged: false };
+                  const hold = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, timer: 0, engaged: false, edge };
                   hold.timer = window.setTimeout(() => {
                     hold.engaged = true;
                     swallowStackClickRef.current = true;
@@ -1962,19 +1979,53 @@ export default function MobileNavigator() {
                   stackHoldRef.current = hold;
                 }}
                 onPointerMove={(event) => {
+                  const slide = stackSlideRef.current;
+                  if (slide && slide.pointerId === event.pointerId) {
+                    const focus = pinsRef.current?.slideMove(event.clientY, event.timeStamp) ?? null;
+                    // A tick for each project the wheel brings into focus
+                    // (not for the one it starts on).
+                    if (focus && focus !== slide.focus) {
+                      if (slide.focus !== null) selectionFeedback();
+                      slide.focus = focus;
+                    }
+                    return;
+                  }
                   const hold = stackHoldRef.current;
                   if (!hold || hold.engaged || hold.pointerId !== event.pointerId) return;
-                  // Moving first is a scroll, not a hold.
-                  if (Math.hypot(event.clientX - hold.x, event.clientY - hold.y) > STACK_HOLD_SLOP) cancelStackHold();
+                  const dx = event.clientX - hold.x;
+                  const dy = event.clientY - hold.y;
+                  if (Math.hypot(dx, dy) <= STACK_HOLD_SLOP) return;
+                  // Moving first is no hold: on the top stack a scroll, on the
+                  // bottom one, upright, a slide through the projects (sideways
+                  // stays the drawer's own swipe).
+                  cancelStackHold();
+                  if (hold.edge !== "bottom" || Math.abs(dy) <= Math.abs(dx)) return;
+                  const pins = pinsRef.current;
+                  // From where the finger is now, so the wheel's first frame
+                  // shows the deck as it was.
+                  if (!pins?.slideStart(event.clientY, event.timeStamp)) return;
+                  // The wheel reaches above the stack: the finger stays its own.
+                  (event.target as Element).setPointerCapture?.(event.pointerId);
+                  swallowStackClickRef.current = true;
+                  stackSlideRef.current = { pointerId: event.pointerId, focus: null };
                 }}
                 onPointerUp={(event) => {
+                  if (stackSlideRef.current?.pointerId === event.pointerId) {
+                    endStackSlide(true);
+                    return;
+                  }
                   const hold = stackHoldRef.current;
                   if (!hold || hold.pointerId !== event.pointerId) return;
                   if (hold.engaged) stackHoldRef.current = null;
                   else cancelStackHold();
                 }}
                 onPointerCancel={(event) => {
+                  if (stackSlideRef.current?.pointerId === event.pointerId) endStackSlide(false);
                   if (stackHoldRef.current?.pointerId === event.pointerId) cancelStackHold();
+                }}
+                onLostPointerCapture={(event) => {
+                  // Taken away mid-slide (the drawer's swipe, the system): no jump.
+                  if (stackSlideRef.current?.pointerId === event.pointerId) endStackSlide(false);
                 }}
                 onClick={(event) => {
                   if (swallowStackClickRef.current) {

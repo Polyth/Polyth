@@ -1393,8 +1393,12 @@ body[data-desktop-low-resource="true"] .mobile-nav-search {
  * project's closed header, the size the list draws it, on the look's own
  * project material: plain looks draw it straight on the sheet (the list is
  * masked under the stacks, so translucent glass stays clean), island looks
- * set the values below. A card only moves. One behind the front is a little
- * quieter, never smaller, and its header's actions give way to "+k". */
+ * set the values below. The top stack is a run of closed projects; the bottom
+ * one is a deck whose cards behind the front one are drawn smaller and closer
+ * (a transform from the card's top centre, never a new layout). A card behind
+ * the front is quieter, and its header's actions give way to "+k". A finger
+ * sliding over the bottom stack turns it into a wheel of copies of the cards
+ * (`.mobile-nav-wheel`). */
 .mobile-navigator {
   --nav-pin-surface: transparent;
   --nav-pin-radius: var(--radius-control);
@@ -1452,10 +1456,25 @@ body[data-desktop-low-resource="true"] .mobile-nav-search {
   -webkit-touch-callout: none;
 }
 
+/* A finger on the bottom stack slides through the projects (the wheel), so
+   it never scrolls the list. Sideways stays open: `none` would read as content
+   owning the drawer's own swipe (swipeSurface.ts contentOwnsSwipe). */
+.mobile-nav-pin-shield-zone[data-edge="bottom"] {
+  touch-action: pan-x;
+}
+
 .mobile-nav-pins {
   position: absolute;
   z-index: 2;
   overflow: hidden;
+  pointer-events: none;
+}
+
+/* The wheel's copies of the cards, over the stacks while a finger slides. */
+.mobile-nav-wheel {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
   pointer-events: none;
 }
 
@@ -1465,29 +1484,40 @@ body[data-desktop-low-resource="true"] .mobile-nav-search {
   display: none;
   overflow: hidden;
   background: var(--nav-pin-surface);
-  border-radius:
-    var(--nav-pin-radius) var(--nav-pin-radius)
-    calc(var(--nav-pin-radius) * (1 - var(--pin-open, 0)))
-    calc(var(--nav-pin-radius) * (1 - var(--pin-open, 0)));
+  /* A deck card behind the front one is drawn smaller from its top start
+     corner, laid out wider by as much, so it still spans the row: the marks
+     stay in one column and nothing reads as nested. Its re-layout stays
+     inside it. */
+  transform-origin: 0 0;
+  contain: content;
+  /* An open project's card squares its bottom corners (set by the driver,
+     navigatorPins.ts `shade`, like the opacities below: per part, as a custom
+     property on the card restyled its whole subtree each frame). */
+  border-radius: var(--nav-pin-radius);
   will-change: transform;
+}
+
+html[dir="rtl"] .mobile-nav-pin {
+  transform-origin: 100% 0;
 }
 
 .mobile-nav-pin.is-on {
   display: block;
 }
 
-/* The header row where the section draws it; deeper cards are quieter. */
+/* The header row where the section draws it; the driver makes deeper cards
+   quieter. */
 .mobile-nav-pin-head {
   position: absolute;
   inset-inline: 0;
   top: var(--nav-pin-pad, 0px);
   height: var(--nav-pin-row, var(--tap));
-  opacity: calc(1 - min(var(--pin-depth, 0), 3) * .14);
 }
 
-/* Only a card over a live header shows its actions (taps land on them). */
+/* Only a card over a live header shows its actions (taps land on them); the
+   driver fades them in with the scroll. */
 .mobile-nav-pin .mobile-nav-project-actions {
-  opacity: var(--pin-actions, 0);
+  opacity: 0;
 }
 
 /* "+k": the projects beyond the card, where ⋯ stands on a header. A tap on
@@ -1503,7 +1533,13 @@ body[data-desktop-low-resource="true"] .mobile-nav-search {
   font-variant-numeric: tabular-nums;
   background: color-mix(in srgb, var(--text) 8%, transparent);
   border-radius: 999px;
-  opacity: calc(1 - var(--pin-actions, 0));
+  /* It gives way to the header's actions (driver), and on a smaller deck
+     card the driver scales it back to its own size, from the row's end. */
+  transform-origin: 100% 50%;
+}
+
+html[dir="rtl"] .mobile-nav-pin-more {
+  transform-origin: 0 50%;
 }
 
 .mobile-nav-pin-more[hidden] {
