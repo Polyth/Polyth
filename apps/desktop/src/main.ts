@@ -32,6 +32,7 @@ import { cliLauncherPlan, installCliLauncher, openPathFromArgv } from "./cliInst
 import { createDesktopLog, type DesktopLog } from "./desktopLog.ts";
 import { setLinuxAutostartEnabled } from "./linuxAutostart.ts";
 import { validateAbsoluteLocalPath } from "./localPath.ts";
+import { extraZoomShortcuts } from "./zoomShortcuts.ts";
 import { desktopServerPackages } from "./serverPackages.ts";
 import { createDesktopSetupClaimBroker } from "./setupClaim.ts";
 import { hubResponse } from "./hubProtocol.ts";
@@ -1393,6 +1394,8 @@ const installApplicationMenu = (): void => {
     { label: "View", submenu: [
       { role: "reload" }, ...(isE2e || !app.isPackaged ? [{ role: "toggleDevTools" as const }] : []),
       { type: "separator" }, { role: "resetZoom" }, { role: "zoomIn" }, { role: "zoomOut" },
+      // Ctrl+= and the numeric keypad's +/-/0 on Windows and Linux.
+      ...extraZoomShortcuts(process.platform),
       { type: "separator" }, { role: "togglefullscreen" },
     ] },
     { role: "windowMenu" },

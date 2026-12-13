@@ -243,6 +243,10 @@ server's look (not the frozen local one) with no flicker and no push of the
 frozen look. While OFF, the pushed blob carries the server's appearance — never
 the local one — so a server that ignores the flag neither loses its account
 appearance nor receives this device's. The flag itself never reaches the blob.
+The phone app's shell origin storage starts empty on every launch, so OFF is
+also kept in the app-owned client store (`appearance-sync-v1`, per connection
+and account) and read back by `restoreRememberedLook` before sync starts;
+without it a restart turned sync back ON and took the other device's look.
 The toggle only exists where this window is a client of another Polyth
 (`onServerHostSurface` is false in `desktopBridge.ts`): a browser, native mobile,
 or a desktop window showing a remote or Link server. The desktop shell that runs

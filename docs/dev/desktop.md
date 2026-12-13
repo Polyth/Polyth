@@ -562,7 +562,10 @@ honours remapping) stays the single owner, and a menu click sends a `desktop:com
 the renderer maps to the shell's `cmd.*` commands. Electron draws no context menu by itself,
 so main supplies one for text fields (undo/redo, cut/copy/paste, select all), selections,
 external links, and spelling suggestions; a page that draws its own menu calls
-`preventDefault()` and suppresses it. Windows sets the AppUserModelID to the installer
+`preventDefault()` and suppresses it. View's page zoom uses Electron's zoom roles; their
+`CommandOrControl+Plus` registers as Ctrl+Shift+= on Windows/Linux and no role registers the
+numeric keypad, so hidden items there (`zoomShortcuts.ts`) add Ctrl+=, Ctrl+Numpad+/− and
+Ctrl+Numpad0. Windows sets the AppUserModelID to the installer
 `appId` (`com.polyth.desktop`) so toast notifications and taskbar grouping are attributed to
 Polyth. The tray glyph uses each platform's notification-area size (16/18/22 px).
 
