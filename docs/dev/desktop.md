@@ -604,6 +604,14 @@ cases apart:
 - Neither line during a freeze points outside this process: harness children, the
   disk or a scanner. Compare with Task Manager while it happens.
 
+When a write to `polyth-desktop.log` fails (a full disk, a file another program
+holds), the line goes to `polyth-desktop.log.fallback` beside it, the console gets
+one error for the whole run of failures, and every later line tries the main file
+again; the first line that lands there again is preceded by a note with the time,
+the error code and how many lines went to the fallback or were lost
+(`apps/desktop/src/desktopLog.ts`). A log that stops with no fallback file means
+nothing more was logged, or the disk refused both files.
+
 ## Low-resource mode
 
 Desktop settings includes an opt-in low-resource mode for older machines. It

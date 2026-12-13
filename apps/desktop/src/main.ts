@@ -29,6 +29,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { boot } from "@polyth/server";
 import { bugReportOrigin, createBugReportClient, encodeScreenshot, MARKED_SCREENSHOT_MAX_BYTES, type BugReportClient } from "./bugReport.ts";
 import { cliLauncherPlan, installCliLauncher, openPathFromArgv } from "./cliInstall.ts";
+import { createDesktopLog, type DesktopLog } from "./desktopLog.ts";
 import { setLinuxAutostartEnabled } from "./linuxAutostart.ts";
 import { validateAbsoluteLocalPath } from "./localPath.ts";
 import { desktopServerPackages } from "./serverPackages.ts";
@@ -212,6 +213,8 @@ let dataDir = "";
 /** Real Chromium pages behind the browser, hosted here for the in-process server. */
 let nativeWebViews: DesktopNativeWebViews | null = null;
 let logPath = "";
+/** Writes `logPath`; null until start() names it. */
+let desktopLog: DesktopLog | null = null;
 let settingsPath = "";
 let windowStatePath = "";
 let serverPortPath = "";
@@ -264,11 +267,7 @@ const log = (message: string, error?: unknown): void => {
     : ` ${error instanceof Error ? `${error.message}\n${error.stack ?? ""}` : String(error)}`;
   const line = `${new Date().toISOString()} ${message}${suffix}\n`;
   console.log(`[desktop] ${message}`, error ?? "");
-  if (!logPath) return;
-  try {
-    mkdirSync(dirname(logPath), { recursive: true });
-    appendFileSync(logPath, line, { encoding: "utf8", mode: 0o600 });
-  } catch {}
+  desktopLog?.write(line);
 };
 
 const packagedResource = (name: string): string => join(process.resourcesPath, name);
@@ -2394,6 +2393,12 @@ async function start(): Promise<void> {
   dataDir = resolve(process.env.POLYTH_DATA_DIR ?? join(app.getPath("userData"), "data"));
   const desktopDir = join(app.getPath("userData"), "desktop");
   logPath = join(desktopDir, "polyth-desktop.log");
+  desktopLog = createDesktopLog({
+    path: logPath,
+    appendFile: (path, data) => appendFileSync(path, data, { encoding: "utf8", mode: 0o600 }),
+    mkdir: (dir) => mkdirSync(dir, { recursive: true }),
+    warn: (message, error) => console.error(`[desktop] ${message}`, error),
+  });
   log("Desktop start begin");
   settingsPath = join(desktopDir, "settings.json");
   windowStatePath = join(desktopDir, "window-state.json");
