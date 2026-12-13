@@ -15,7 +15,11 @@
       "enabled": false,
       "icon": "monitor",
       "hasSettings": false,
-      "category": "workspace"
+      "category": "workspace",
+      "maturity": "beta",
+      "projectAffinity": {
+        "recommended": false
+      }
     }
   },
   "dependencies": {
