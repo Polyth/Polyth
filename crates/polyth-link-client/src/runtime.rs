@@ -1419,6 +1419,7 @@ async fn rebind_loopback(port: u16) -> Option<tokio::net::TcpListener> {
     None
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn handle_proxy_conn(
     mut stream: TcpStream,
     link: watch::Receiver<Option<Connection>>,
@@ -1534,6 +1535,7 @@ async fn handle_proxy_conn(
     serve_static(&mut stream, web_dist.as_deref(), &path, build, if_none_match).await
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn handle_client_context(
     stream: &mut TcpStream,
     parsed: polyth_link_core::http_io::ParsedHttpHead,
