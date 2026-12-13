@@ -10,14 +10,26 @@ import { accountStorageGet } from "../accountStorage.ts";
 import { presentationScopeId } from "../projectInterfaceScope.ts";
 import { MOBILE_RAIL_MAP_KEY, readNavigatorState, subscribeNavigatorStateHydrated, writeNavigatorState } from "../navigatorState.ts";
 
-/** The rail is two runs of launchers: `start` reads from the leading edge, and
- *  `end` hugs Send. Membership, not a lane index, is what is saved, so a
- *  narrower screen, a wider Stop button or a launcher with nothing to show
- *  never moves another launcher away from where it was put. */
-export interface MobileRailArrangement {
+/** Two runs of launchers: `start` reads from the leading edge, and `end` hugs
+ *  Send. Membership, not a lane index, is what is saved, so a narrower
+ *  screen, a wider Stop button or a launcher with nothing to show never moves
+ *  another launcher away from where it was put. */
+export interface MobileRailRuns {
   start: string[];
   end: string[];
 }
+
+/** The engaged (full) rail's runs, plus the resting row's own buttons.
+ *  `compact` runs either side of the one-line editor: `start` before it, `end`
+ *  beside Send. Without one the resting row keeps Add and the launcher the
+ *  full rail shows nearest Send. */
+export interface MobileRailArrangement extends MobileRailRuns {
+  compact?: MobileRailRuns | undefined;
+}
+
+/** The two looks of the phone composer whose buttons can be arranged: the
+ *  resting one-line row and the engaged card. */
+export type MobileRailView = "compact" | "full";
 /** Stored between the two runs. It reads as an ordinary unknown launcher to
  *  a client that predates it, which keeps it instead of stripping the record,
  *  and can never name a real slot item (`slot:<slot>:<item>`). */
@@ -64,9 +76,18 @@ export function parseMobileRailMap(value: unknown): MobileRailMap {
   return map;
 }
 
-function serializeArrangement({ start, end }: MobileRailArrangement): string {
-  const slots = end.length ? [...start, MOBILE_RAIL_GAP, ...end] : [...start];
-  return JSON.stringify({ v: 1, slots: slots.slice(0, MAX_SLOTS) });
+function runSlots({ start, end }: MobileRailRuns): string[] {
+  return (end.length ? [...start, MOBILE_RAIL_GAP, ...end] : [...start]).slice(0, MAX_SLOTS);
+}
+
+/** `compact` is an extra field: a client that predates it reads `v`/`slots`
+ *  only, and the compact slots always name the gap, so the runs survive. */
+function serializeArrangement(arrangement: MobileRailArrangement): string {
+  const compact = arrangement.compact;
+  return JSON.stringify({
+    v: 1, slots: runSlots(arrangement),
+    ...(compact ? { compact: [...compact.start, MOBILE_RAIL_GAP, ...compact.end].slice(0, MAX_SLOTS) } : {}),
+  });
 }
 
 /** Blocked/quota-limited storage still allows editing for this page lifetime. */
@@ -130,32 +151,42 @@ export function mobileRailFromSlots(slots: readonly (string | null)[]): MobileRa
   return split < 0 ? { start: ids(0), end: [] } : { start: ids(0, split), end: ids(split + 1, last + 1) };
 }
 
+/** Only a real empty lane (`null`) is position; an invalid or repeated id is
+ *  dropped, so it cannot pass for the space before Send. */
+function validSlots(slots: unknown[]): (string | null)[] {
+  const seen = new Set<string>();
+  return slots.slice(0, MAX_SLOTS).flatMap((id: unknown) => {
+    if (id === null) return [null];
+    if (typeof id !== "string" || id.length > 256 || !/^(?:host:add|widget:[\w.:-]+|slot:[\w.:-]+)$/.test(id) || seen.has(id)) return [];
+    seen.add(id);
+    return [id];
+  });
+}
+
 /** Unknown ids survive package disable/re-enable; duplicate and malformed ids do not. */
 export function parseMobileRail(raw: string | null): MobileRailArrangement | null {
   if (!raw) return null;
   try {
     const value = JSON.parse(raw);
     if (value?.v !== 1 || !Array.isArray(value.slots)) return null;
-    const seen = new Set<string>();
-    // Only a real empty lane (`null`) is position; an invalid or repeated id is
-    // dropped, so it cannot pass for the space before Send.
-    return mobileRailFromSlots(value.slots.slice(0, MAX_SLOTS).flatMap((id: unknown) => {
-      if (id === null) return [null];
-      if (typeof id !== "string" || id.length > 256 || !/^(?:host:add|widget:[\w.:-]+|slot:[\w.:-]+)$/.test(id) || seen.has(id)) return [];
-      seen.add(id);
-      return [id];
-    }));
+    const full = mobileRailFromSlots(validSlots(value.slots));
+    if (!Array.isArray(value.compact)) return full;
+    // The compact row is written with its gap only; positional lanes mean nothing there.
+    const compact = validSlots(value.compact).filter((id): id is string => id !== null);
+    return { ...full, compact: mobileRailFromSlots(compact.includes(MOBILE_RAIL_GAP) ? compact : [...compact, MOBILE_RAIL_GAP]) };
   } catch { return null; }
 }
 
-/** Every launcher of an arrangement, in reading order. */
-export function mobileRailIds({ start, end }: MobileRailArrangement): string[] {
+/** Every launcher of an arrangement's runs, in reading order. */
+export function mobileRailIds({ start, end }: MobileRailRuns): string[] {
   return [...start, ...end];
 }
 
-/** Move one launcher to `index` of a run (`index` counts without it). */
-export function moveMobileRailLauncher(arrangement: MobileRailArrangement, id: string, run: "start" | "end", index: number): MobileRailArrangement {
+/** Move one launcher to `index` of a run (`index` counts without it). Other
+ *  fields of the arrangement (the compact row) are kept. */
+export function moveMobileRailLauncher<T extends MobileRailRuns>(arrangement: T, id: string, run: "start" | "end", index: number): T {
   const next = {
+    ...arrangement,
     start: arrangement.start.filter((value) => value !== id),
     end: arrangement.end.filter((value) => value !== id),
   };
@@ -164,12 +195,26 @@ export function moveMobileRailLauncher(arrangement: MobileRailArrangement, id: s
   return next;
 }
 
-export function removeMobileRailLauncher(arrangement: MobileRailArrangement, id: string): MobileRailArrangement {
-  return { start: arrangement.start.filter((value) => value !== id), end: arrangement.end.filter((value) => value !== id) };
+export function removeMobileRailLauncher<T extends MobileRailRuns>(arrangement: T, id: string): T {
+  return { ...arrangement, start: arrangement.start.filter((value) => value !== id), end: arrangement.end.filter((value) => value !== id) };
+}
+
+export function sameMobileRailRuns(a: MobileRailRuns, b: MobileRailRuns): boolean {
+  return a.start.join("\n") === b.start.join("\n") && a.end.join("\n") === b.end.join("\n");
 }
 
 export function sameMobileRail(a: MobileRailArrangement, b: MobileRailArrangement): boolean {
-  return a.start.join("\n") === b.start.join("\n") && a.end.join("\n") === b.end.join("\n");
+  if (!sameMobileRailRuns(a, b)) return false;
+  if (!a.compact || !b.compact) return !a.compact && !b.compact;
+  return sameMobileRailRuns(a.compact, b.compact);
+}
+
+/** Buttons the resting row fits beside a legible one-line editor: the width
+ *  left after the context pie, Send and an editor of `minEditor`, never fewer
+ *  than Add and one launcher (what it always showed), never more than four. */
+export function mobileRailCompactCapacity(width: number, tap = 44, gap = 4, minEditor = 112): number {
+  const room = width - tap * 0.75 - tap - minEditor;
+  return Math.max(2, Math.min(4, Math.floor(room / (tap + gap))));
 }
 
 /** This scope's own record, exactly (no inheritance). */

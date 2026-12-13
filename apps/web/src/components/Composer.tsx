@@ -80,7 +80,7 @@ import type { ComposerAddMenuItem, ComposerCompletionOffer, ComposerContribution
 import SlotHost from "./slots/SlotHost.tsx";
 import CustomizeZoneButton from "./CustomizeZoneButton.tsx";
 import MobileComposerRail, { MobileComposerEditEntry } from "./mobile/MobileComposerRail.tsx";
-import { mobileRailKey, mobileRailSpaceId, subscribeMobileRailEditRequest } from "../composer/mobileRail.ts";
+import { mobileRailKey, mobileRailSpaceId, subscribeMobileRailEditRequest, type MobileRailView } from "../composer/mobileRail.ts";
 import { setNewChatModel } from "../composer/newChatModel.ts";
 import { useHeroWidgetPrefs } from "./mobile/HeroWidgets.tsx";
 import { activeBrowserAccountId } from "../accountStorage.ts";
@@ -1076,6 +1076,11 @@ function ComposerBody({
   conversation?: boolean;
 }) {
   const [mobileRailEditing, setMobileRailEditing] = useState(false);
+  // The look whose buttons are arranged: the resting row or the engaged card.
+  const [mobileRailView, setMobileRailView] = useState<MobileRailView>("full");
+  // Whether the card is presented engaged, for the way in that has no hold:
+  // it arranges the look on screen, as a hold does.
+  const presentedExpandedRef = useRef(true);
   const [contributedDialogs, setContributedDialogs] = useState<Array<{ key: number; contributionId: string; render: () => ReactNode }>>([]);
   const [goalAttachBusy, setGoalAttachBusy] = useState(false);
   // "inherit" until a level is picked: the new chat then follows the Space's
@@ -4961,19 +4966,18 @@ function ComposerBody({
   const phoneLayout = isPhone;
   const railSpaceId = mobileRailSpaceId(activeProject, spaceId);
   useEffect(() => setMobileRailEditing(false), [phoneLayout, railSpaceId, activeProjectId]);
-  // Arranging the buttons puts the keyboard away so the whole rail is in view.
-  const editMobileRail = (editing: boolean) => {
+  // Arranging keeps the editor as it was: an open software keyboard stays
+  // open (the card is a keep-keyboard surface, so taps on the editor's
+  // controls leave the editor focused), a closed one stays closed.
+  const editMobileRail = (editing: boolean, view?: MobileRailView) => {
     setMobileRailEditing(editing);
-    if (editing) inputRef.current?.element()?.blur();
+    if (editing) setMobileRailView(view ?? (presentedExpandedRef.current ? "full" : "compact"));
   };
   // The new chat's Customize panel hands phone users to this rail's editor;
   // only the fresh-chat composer answers, never a widget or open-chat one.
   const answersRailEditRequest = phoneLayout && !session && !widgetMode;
   useEffect(() => answersRailEditRequest
-    ? subscribeMobileRailEditRequest(() => {
-      setMobileRailEditing(true);
-      inputRef.current?.element()?.blur();
-    })
+    ? subscribeMobileRailEditRequest(() => editMobileRail(true))
     : undefined, [answersRailEditRequest]);
   const newSessionHarnessSelection: HarnessSelection = stagedHarnessId
     ? { mode: "pinned", harnessId: stagedHarnessId }
@@ -5365,7 +5369,7 @@ function ComposerBody({
             )}
     </>
   );
-  const layoutInput = { phoneLayout, inputFocused, shellMode: shellMode || Boolean(activeMode), hasDraft, railEditing: mobileRailEditing };
+  const layoutInput = { phoneLayout, inputFocused, shellMode: shellMode || Boolean(activeMode), hasDraft, railEditing: mobileRailEditing, railView: mobileRailView };
   // The next message's files are a row of the card, between the model line and
   // the editor (composer/attachmentTray.ts): the first file opens it, a removed
   // file keeps its place for a moment as a restore slot, and the row closes
@@ -5414,9 +5418,10 @@ function ComposerBody({
   // Resting row ⇄ engaged card eases on the keyboard's curve instead of jumping;
   // resting, the card stays presented as engaged until it has shrunk to the row.
   const presentedExpanded = useComposerMorph(rootRef, expanded, layoutState !== "desktop");
+  presentedExpandedRef.current = presentedExpanded;
   const stateClass = layoutState === "desktop"
     ? ""
-    : ` composer-mobile composer-mobile-grid ${presentedExpanded ? "composer-expanded" : "composer-collapsed"}${inputFocused ? " composer-input-active" : ""}${hasDraft ? " composer-has-draft" : ""}`;
+    : ` composer-mobile composer-mobile-grid ${presentedExpanded ? "composer-expanded" : "composer-collapsed"}${inputFocused ? " composer-input-active" : ""}${hasDraft ? " composer-has-draft" : ""}${mobileRailEditing ? " composer-rail-editing" : ""}`;
   // Once the row has opened or closed beside a focused editor, the caret is
   // measured again (iOS draws it above the page and left it on the files
   // until the next tap or keystroke). A row that starts to move cancels the
@@ -5861,7 +5866,9 @@ function ComposerBody({
           primary={primaryAction}
           resting={!presentedExpanded}
           editing={mobileRailEditing}
+          view={mobileRailView}
           onEditingChange={editMobileRail}
+          onViewChange={setMobileRailView}
         />
       ) : (
         <div className="composer-rail">

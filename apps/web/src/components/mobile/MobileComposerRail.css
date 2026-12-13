@@ -152,6 +152,7 @@
   justify-content: center;
   min-height: var(--tap);
   height: 100%;
+  transition: scale var(--motion-fast) var(--motion-ease);
 }
 
 .composer-mobile-grid .mobile-composer-launcher > .placed-mini-widget { display: contents; }
@@ -197,6 +198,18 @@
   box-shadow: none;
 }
 
+/* Arranging: each button stands on a quiet tile, so it reads as an object to
+   move; the tile is inset so neighbours keep air between them. */
+.mobile-composer-rail[data-editing] .mobile-composer-cell::before {
+  content: "";
+  position: absolute;
+  inset: 3px;
+  border-radius: var(--radius-control);
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 6%, transparent);
+  pointer-events: none;
+}
+
 /* The whole cell is the handle; the launcher under it stays inert. */
 .mobile-composer-cell-grab {
   position: absolute;
@@ -215,22 +228,33 @@
 
 .mobile-composer-cell-grab:focus-visible { box-shadow: var(--focus-ring); }
 
-.mobile-composer-cell-remove {
+.mobile-composer-cell-remove,
+.mobile-composer-tray-badge {
   position: absolute;
-  inset-block-start: calc(var(--space-1) * -1);
-  inset-inline-start: calc(var(--space-1) * -1);
+  inset-block-start: -2px;
+  inset-inline-start: -2px;
   z-index: 1;
   display: grid;
   place-items: center;
-  width: 20px;
-  height: 20px;
+  width: 18px;
+  height: 18px;
   padding: 0;
-  color: var(--text);
-  border: 1px solid var(--control-border);
+  border: 0;
   border-radius: var(--radius-circle);
-  background: var(--surface-overlay);
-  box-shadow: var(--shadow-sm);
-  animation: mobile-composer-edit-enter var(--motion-normal) var(--motion-ease);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28);
+}
+
+/* Remove: the neutral ink disc on the tile's corner, as on the Home Screen. */
+.mobile-composer-cell-remove {
+  color: var(--bg);
+  background: var(--text-dim);
+}
+
+.mobile-composer-cell-remove > .ui-icon,
+.mobile-composer-tray-badge > .ui-icon {
+  width: 12px;
+  height: 12px;
+  stroke-width: 3;
 }
 
 /* A larger tap box for the small badge, grown only outward: the middle of
@@ -242,27 +266,50 @@
   inset-inline: calc(var(--space-2) * -1) 0;
 }
 
-.mobile-composer-cell[data-dragging] { z-index: var(--z-shell); }
+.mobile-composer-cell[data-dragging] { z-index: var(--z-shell); scale: 1.1; }
 .mobile-composer-cell[data-dragging] .mobile-composer-cell-remove { opacity: 0; }
-.mobile-composer-cell[data-dragging] > .mobile-composer-launcher {
-  scale: 1.12;
-  border-radius: var(--radius-control);
-  background: color-mix(in srgb, var(--material-glass) var(--material-glass-control-fill), transparent);
-  box-shadow: var(--shadow-md);
-  transition: scale var(--motion-fast) var(--motion-ease);
+.mobile-composer-cell[data-dragging]::before {
+  background: color-mix(in srgb, var(--material-glass) var(--material-glass-control-fill), var(--raised));
+  box-shadow: var(--shadow-md), inset 0 0 0 1px color-mix(in srgb, var(--text) 10%, transparent);
 }
-.mobile-composer-rail[data-editing] .mobile-composer-primary { opacity: .45; }
+.mobile-composer-rail[data-editing] .mobile-composer-primary { opacity: .4; }
 
-/* The Home Screen wiggle, staggered per button; still when motion is reduced. */
+/* A hold answers while it counts down: the button sinks a little under the
+   finger, and arranging starts as it lands. */
+.mobile-composer-cell[data-holding] > .mobile-composer-launcher {
+  scale: .9;
+  transition: scale 500ms cubic-bezier(.3, 0, .7, 1);
+}
+
+/* Arranging arrives with a beat: the buttons settle onto their tiles, the
+   badges pop in, then the Home Screen wiggle, staggered per button, so the
+   switch of mode is felt, not only seen. Still when motion is reduced. */
 @media (prefers-reduced-motion: no-preference) {
+  :root:not([data-reduce-animations="true"]) body:not([data-desktop-low-resource="true"]) .mobile-composer-rail[data-editing] .mobile-composer-cell:not([data-dragging]) {
+    animation: mobile-composer-edit-pop var(--motion-surface) var(--motion-window-ease) both;
+  }
   :root:not([data-reduce-animations="true"]) body:not([data-desktop-low-resource="true"]) .mobile-composer-rail[data-editing] .mobile-composer-cell:not([data-dragging]) > .mobile-composer-launcher {
     animation: mobile-composer-jiggle 280ms ease-in-out var(--mobile-rail-jiggle-delay, 0ms) infinite alternate;
+  }
+  :root:not([data-reduce-animations="true"]) body:not([data-desktop-low-resource="true"]) :is(.mobile-composer-cell-remove, .mobile-composer-tray-badge) {
+    animation: mobile-composer-badge-in var(--motion-surface) var(--motion-window-ease) both;
   }
 }
 
 @keyframes mobile-composer-jiggle {
-  from { rotate: -2.5deg; }
-  to { rotate: 2.5deg; }
+  from { rotate: -2deg; }
+  to { rotate: 2deg; }
+}
+
+@keyframes mobile-composer-edit-pop {
+  from { scale: .86; }
+  60% { scale: 1.04; }
+  to { scale: 1; }
+}
+
+@keyframes mobile-composer-badge-in {
+  from { opacity: 0; scale: .3; }
+  to { opacity: 1; scale: 1; }
 }
 
 /* Resting (no focus, draft, shell mode or rail editing) is one row:
@@ -283,23 +330,28 @@
   padding-inline: var(--composer-row-inset-start) var(--composer-row-inset-end);
 }
 
-.composer-mobile.composer-mobile-grid.composer-collapsed :is(.composer-config-row, .mobile-composer-editor) { display: none; }
+.composer-mobile.composer-mobile-grid.composer-collapsed .composer-config-row { display: none; }
 .composer-mobile.composer-mobile-grid.composer-collapsed :is(.mobile-composer-rail, .mobile-composer-launchers, .mobile-composer-run) { display: contents; }
 .composer-mobile.composer-mobile-grid.composer-collapsed .mobile-composer-cell:not([data-resting]) { display: none; }
 .composer-mobile.composer-mobile-grid.composer-collapsed .mobile-composer-cell { flex: none; width: var(--tap); }
-.composer-mobile.composer-mobile-grid.composer-collapsed .mobile-composer-cell[data-resting="add"] { order: 1; }
-.composer-mobile.composer-mobile-grid.composer-collapsed .composer-input { order: 2; flex: 1 1 auto; width: auto; min-width: 0; }
-.composer-mobile.composer-mobile-grid.composer-collapsed .mobile-composer-cell[data-resting="quick"] { order: 3; }
-.composer-mobile.composer-mobile-grid.composer-collapsed .mobile-composer-primary { order: 4; flex: none; }
+/* The resting row's own buttons stand either side of the editor in the order
+   the person arranged (`--rest-order`: 10+ before it, 30+ beside Send). */
+.composer-mobile.composer-mobile-grid.composer-collapsed .mobile-composer-cell[data-resting="add"] { order: var(--rest-order, 10); }
+.composer-mobile.composer-mobile-grid.composer-collapsed .composer-input { order: 20; flex: 1 1 auto; width: auto; min-width: 0; }
+.composer-mobile.composer-mobile-grid.composer-collapsed .mobile-composer-cell[data-resting="quick"] { order: var(--rest-order, 30); }
+.composer-mobile.composer-mobile-grid.composer-collapsed .mobile-composer-primary { order: 40; flex: none; }
+/* A resting button the engaged rail does not carry stays mounted, unseen. */
+.mobile-composer-rail:not([data-resting]) .mobile-composer-cell[data-compact-only] { display: none; }
 
 /* The context pie is the one item of the model line the resting row keeps.
    The line dissolves into the row; the pie shares the input's order and
-   precedes it in the DOM, so it lands right after Add. Its own inline margin
-   absorbs the row gap so it reads as attached to Add, not to the text. */
+   precedes it in the DOM, so it lands right after the buttons before the
+   editor. Its own inline margin absorbs the row gap so it reads as attached
+   to them, not to the text. */
 .composer-mobile.composer-mobile-grid.composer-collapsed .composer-card > .composer-config-row { display: contents; }
 .composer-mobile.composer-mobile-grid.composer-collapsed .composer-card > .composer-config-row > :not(.composer-context-pie) { display: none; }
 .composer-mobile.composer-mobile-grid.composer-collapsed .composer-card > .composer-config-row > .composer-context-pie {
-  order: 2;
+  order: 20;
   width: calc(var(--tap) * .75);
   min-height: var(--tap);
   margin-inline-start: calc(var(--space-1) * -1);
@@ -316,42 +368,59 @@
   text-overflow: ellipsis;
 }
 
+/* Arranging the resting row keeps it as it rests, the editor below it. */
+.composer-mobile.composer-mobile-grid.composer-collapsed.composer-rail-editing .composer-card {
+  flex-wrap: wrap;
+  align-content: flex-start;
+  /* Room above the row for the Remove badges. */
+  padding-block-start: var(--space-1);
+}
+/* The row wraps only before the editor below it: the one-line editor gives
+   way instead of pushing Send onto a line of its own. */
+.composer-mobile.composer-mobile-grid.composer-collapsed.composer-rail-editing .composer-input { flex-basis: 0; }
+.composer-mobile.composer-mobile-grid.composer-collapsed .mobile-composer-editor {
+  order: 50;
+  flex: 1 0 100%;
+  /* The sideways tray must not size the row's line. */
+  min-width: 0;
+  margin-inline: calc(var(--composer-row-inset-start) * -1) calc(var(--composer-row-inset-end) * -1);
+}
+
 .mobile-composer-editor {
   display: flex;
   flex-direction: column;
   order: 3;
-  gap: var(--space-2);
-  padding: 0 var(--space-3) var(--space-2);
-  animation: mobile-composer-edit-enter var(--motion-normal) var(--motion-ease);
-}
-
-/* What is not in the rail, each with a green plus, as in Control Center. */
-.mobile-composer-tray {
-  display: flex;
-  flex-direction: column;
   gap: var(--space-1);
-  padding-block-start: var(--space-2);
+  /* The card's text gutter at the start; Done ends near Send's column. */
+  padding: var(--space-1) var(--space-2) var(--space-2) var(--space-4);
   border-block-start: 1px solid var(--surface-divider);
+  animation: mobile-composer-edit-enter var(--motion-surface) var(--motion-window-ease);
 }
 
-.mobile-composer-tray-title {
-  line-height: var(--font-meta-lh);
-}
-
-/* Two rows that scroll sideways, so a long catalog never pushes the rail and
-   the message off screen; the fading edge says there is more. */
-.mobile-composer-tray-items {
-  --mobile-tray-fade: var(--space-6);
-  display: grid;
-  grid-auto-flow: column;
-  grid-template-rows: repeat(2, auto);
-  grid-auto-columns: max-content;
-  justify-content: start;
-  justify-items: start;
-  gap: var(--space-2);
-  /* Badges overhang the chips; the scroll box leaves them room. */
+/* One quiet line, only when it helps (first arranging, a full resting row). */
+.mobile-composer-tip {
+  margin: 0;
   padding-block: var(--space-1) 0;
-  padding-inline: var(--space-1) var(--mobile-tray-fade);
+  color: var(--muted);
+  font-size: var(--font-meta);
+  line-height: var(--font-meta-lh);
+  text-align: center;
+}
+
+/* What the arranged look does not carry: the same tiles as the rail, each
+   with a green plus, in one row that scrolls sideways behind a fading edge,
+   so a long catalog never pushes the rail and the message off screen. */
+.mobile-composer-tray {
+  --mobile-tray-fade: var(--space-5);
+  --mobile-tray-item: calc(var(--tap) + var(--space-4));
+  --mobile-tray-tile: calc(var(--tap) - 6px);
+  display: flex;
+  gap: var(--space-1);
+  /* Full bleed, so tiles scroll to the card's edges, with the first tile on
+     the text gutter. The badges overhang the tiles; the box leaves them room. */
+  margin-inline: calc(var(--space-4) * -1) calc(var(--space-2) * -1);
+  padding-block: var(--space-2) var(--space-1);
+  padding-inline: calc(var(--space-4) - (var(--mobile-tray-item) - var(--mobile-tray-tile)) / 2) var(--mobile-tray-fade);
   overflow-x: auto;
   overflow-y: hidden;
   overscroll-behavior-inline: contain;
@@ -359,37 +428,53 @@
   mask-image: linear-gradient(to right, #000 calc(100% - var(--mobile-tray-fade)), transparent);
 }
 
-.mobile-composer-tray-items:dir(rtl) { mask-image: linear-gradient(to left, #000 calc(100% - var(--mobile-tray-fade)), transparent); }
-.mobile-composer-tray-items::-webkit-scrollbar { display: none; }
+.mobile-composer-tray:dir(rtl) { mask-image: linear-gradient(to left, #000 calc(100% - var(--mobile-tray-fade)), transparent); }
+.mobile-composer-tray::-webkit-scrollbar { display: none; }
 
 .mobile-composer-tray-item {
-  position: relative;
-  display: inline-flex;
+  display: flex;
+  flex: none;
+  flex-direction: column;
   align-items: center;
   gap: var(--space-1);
-  min-height: var(--tap);
-  max-width: 16em;
-  padding: 0 var(--space-3) 0 var(--space-1);
-  text-align: start;
+  width: var(--mobile-tray-item);
+  padding: 0;
   color: var(--text);
   font: inherit;
-  font-size: var(--font-meta);
-  border: 1px solid var(--control-border);
+  border: 0;
   border-radius: var(--radius-control);
-  background: var(--surface-overlay);
+  background: none;
   cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
 }
 
-.mobile-composer-tray-item:focus-visible { box-shadow: var(--focus-ring); }
-@media (hover: hover) { .mobile-composer-tray-item:hover:where(:not(:disabled)) { background: var(--surface-overlay-hover); } }
+/* Two buttons with one name get room for what tells them apart. */
+.mobile-composer-tray-item[data-detail] { width: calc(var(--mobile-tray-item) * 1.6); }
+.mobile-composer-tray-item:focus-visible { outline: none; }
+.mobile-composer-tray-item:focus-visible > .mobile-composer-tray-tile { box-shadow: var(--focus-ring); }
+
+/* The rail's tile, at the rail's size. */
+.mobile-composer-tray-tile {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: var(--mobile-tray-tile);
+  height: var(--mobile-tray-tile);
+  border-radius: var(--radius-control);
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 6%, transparent);
+  transition: scale var(--motion-fast) var(--motion-ease), background-color var(--motion-fast) var(--motion-ease);
+}
+
+.mobile-composer-tray-item:active > .mobile-composer-tray-tile { scale: .92; }
+@media (hover: hover) {
+  .mobile-composer-tray-item:hover:where(:not([aria-disabled="true"])) > .mobile-composer-tray-tile { background: color-mix(in srgb, var(--text) 11%, transparent); }
+}
 
 .mobile-composer-tray-glyph {
   display: grid;
-  flex: none;
   place-items: center;
-  width: calc(var(--tap) - var(--space-2));
-  height: calc(var(--tap) - var(--space-2));
-  color: var(--muted);
+  color: var(--text-dim);
 }
 
 .mobile-composer-tray-glyph > .widget-choice-glyph {
@@ -398,39 +483,85 @@
   box-shadow: none;
 }
 
+.mobile-composer-tray-badge {
+  inset-block-start: -5px;
+  inset-inline-start: -5px;
+  color: var(--green-ink);
+  background: var(--green);
+}
 
-.mobile-composer-tray-label > small {
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
+/* Two short lines under the tile, as Home Screen names. Two buttons with one
+   name give the second line to what tells them apart. */
+.mobile-composer-tray-label {
+  display: flex;
+  flex-direction: column;
+  max-width: 100%;
   color: var(--muted);
   font-size: var(--font-meta);
+  line-height: 1.2;
+  text-align: center;
 }
 
-.mobile-composer-tray-badge {
-  position: absolute;
-  inset-block-start: calc(var(--space-1) * -1);
-  inset-inline-start: calc(var(--space-1) * -1);
-  display: grid;
-  place-items: center;
-  width: 20px;
-  height: 20px;
-  color: var(--green-ink);
-  border-radius: var(--radius-round);
-  background: var(--green);
-  box-shadow: var(--shadow-sm);
+.mobile-composer-tray-name {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
 }
 
+.mobile-composer-tray-item[data-detail] .mobile-composer-tray-name {
+  -webkit-line-clamp: 1;
+  line-clamp: 1;
+}
+
+.mobile-composer-tray-label > small {
+  overflow: hidden;
+  font-size: inherit;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  opacity: .72;
+}
+
+/* A full resting row: the tiles stay readable but say they cannot be added. */
+.mobile-composer-tray[data-full] .mobile-composer-tray-item { cursor: default; }
+.mobile-composer-tray[data-full] :is(.mobile-composer-tray-tile, .mobile-composer-tray-label) { opacity: .45; }
+.mobile-composer-tray[data-full] .mobile-composer-tray-badge { filter: grayscale(1); }
+
+/* The look being arranged, Reset when there is something to reset, and Done. */
 .mobile-composer-editor-bar {
   display: flex;
   align-items: center;
-  justify-content: flex-end;
   gap: var(--space-1);
 }
 
-.mobile-composer-editor-bar .ui-btn { flex: none; }
+.mobile-composer-views.seg {
+  flex: none;
+  justify-content: flex-start;
+  flex-wrap: nowrap;
+  margin-inline-end: auto;
+  padding: 2px;
+}
+
+.mobile-composer-views.seg > button {
+  min-height: calc(var(--tap) - 10px);
+  padding: 0 var(--space-3);
+  white-space: nowrap;
+}
+
+.mobile-composer-editor-bar .ui-btn,
+.mobile-composer-editor-bar .ui-icon-btn { flex: none; }
+.mobile-composer-reset { color: var(--muted); }
+/* As the new chat's edit-mode Done: accent text, scoped past the theme
+   styles' `html[data-theme-style] .ui-btn--ghost`. */
+.mobile-composer-editor-bar > .ui-btn.mobile-composer-done {
+  padding-inline: var(--space-3);
+  color: var(--accent-text);
+  font-weight: 620;
+}
 
 @keyframes mobile-composer-edit-enter {
-  from { opacity: 0; transform: scale(.96); }
-  to { opacity: 1; transform: none; }
+  from { opacity: 0; translate: 0 6px; }
+  to { opacity: 1; translate: none; }
 }

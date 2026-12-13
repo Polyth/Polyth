@@ -4187,15 +4187,23 @@ arrangement below the editor, using the existing composer mini-widget catalog
 and direct `composer.leading`, `composer.trailing`, and `composer.execution`
 contributions. Desktop continues to use its independent slot placements.
 An idle composer (no focus, draft, attachment, shell mode or rail editing)
-*rests* as one `--composer-height` row: Add · the context pie (when the open
-session has one) · placeholder · the launcher the engaged rail shows nearest
-Send (the last one of the run beside Send, else the last one of the leading
-run's unscrolled part, else its first launcher besides Add) · Send/Stop. The resting row
-measures the engaged lane count from the card, so both states agree before the
-composer has ever been engaged. The model line and
-other launchers are hidden with CSS, not unmounted, so a control in use (an
-active dictation) survives engagement; only rail editing, not the rail itself,
-holds the composer engaged (`composerLayoutState({ railEditing })`). A running
+*rests* as one `--composer-height` row: the resting row's buttons before the
+editor · the context pie (when the open session has one) · placeholder · its
+buttons beside Send · Send/Stop. Until the person arranges that row (the
+`compact` record below) it shows Add before the editor and, beside Send, the
+launcher the engaged rail shows nearest Send (the last one of the run beside
+Send, else the last one of the leading run's unscrolled part, else its first
+launcher besides Add). The resting row measures the engaged lane count from
+the card, so both states agree before the composer has ever been engaged. The
+model line and other launchers are hidden with CSS, not unmounted, so a
+control in use (an active dictation) survives engagement; a resting button
+the engaged rail does not carry keeps a hidden cell after the run beside Send
+(`data-compact-only`). The row orders its cells with `--rest-order` (10+
+before the editor, 30+ beside Send; the pie and editor are 20, Send 40). Only
+rail editing, not the rail itself, decides an idle composer's look while it
+lasts: arranging the engaged card holds it engaged, arranging the resting row
+shows it resting even with the keyboard up or a draft written
+(`composerLayoutState({ railEditing, railView })`). A running
 turn does not change either geometry. The switch between the two does not
 jump: `useComposerMorph` (`apps/web/src/composerMorph.ts`) eases the card's
 height on the keyboard's curve (`keyboardMotion()`) with the content held at
@@ -4246,39 +4254,60 @@ launcher and the drop zone beside Send.
 
 Editing works like the iOS Home Screen. There is no edit control: a 500 ms
 touch hold on any launcher (`MOBILE_RAIL_HOLD_MS`; not on Send) starts it, and
-the release does not also press the launcher. A mouse press never does (the mic
-uses it for push-to-talk); a right click arranges straight away. Keyboard and
-assistive users get a visually hidden "Edit composer buttons" button on the
-model line that appears on focus; the new chat's Customize panel still asks
-through `requestMobileRailEdit`. Editing blurs the editor to release the
-software keyboard, makes live launchers and Send inert and wiggles every
-launcher (still under any reduce-motion source: the OS preference,
-`data-reduce-animations`, desktop low-resource). Each one carries a minus badge
-(none for package-required controls) whose enlarged tap box grows only outward,
-so the middle of a button is always the drag handle. The badges overhang the
-row, so the phone rail never clips (`overflow: visible`, overriding the narrow
-desktop rail's scroll) and, while editing, gains top padding and stacks above
-the editor so a badge is never under the text field; a launcher with nothing
-to show is drawn with its quiet catalog glyph. Dragging lifts the launcher under
-the finger and reflows the others live; reaching the last lane or Send drops
-it into the run beside Send, anywhere else places it by reading order in the
-leading run, which wraps while editing. Arrow keys move the focused launcher
-along the row and across the gap. Only the drop persists; cancellation, window
-blur and unmount do not. Below the rail, as in the iOS Control Center editor,
-a "More buttons" tray lists every launcher not in the rail (the rail's own
-defaults first, so one just removed is in sight) as chips with the launcher's
-mark (`widgetIconFor`; `capability:<id>` launchers wear that capability's mark),
-its name and a green plus badge. The tray is two rows that scroll sideways
-behind a fading edge, so a long catalog never pushes the rail off screen; two
-chips with the same name add their widget descriptions. Tapping a chip adds the
-launcher to the end of the leading run, where it settles in like an arriving
-one. Under the tray, Reset (the catalog defaults, saved for this scope) and
-Done; Escape or a tap anywhere outside the rail also
-ends editing. Reflow and the drop settle on the shared motion duration and skip
-animation for reduced-motion and low-resource modes. Holding and dragging in
-one gesture is attempted (a non-passive `touchmove` keeps the touch once a
-launcher is lifted), but Chromium's touch emulation still cancels it;
-releasing and dragging again always works.
+the release does not also press the launcher. While the hold counts down the
+held button sinks a little (`data-holding`), and entering plays a firmer `press` haptic (medium impact on iPhone)
+on every way in, so the switch of mode is felt. A mouse press never holds (the
+mic uses it for push-to-talk); a right click arranges straight away. The hold
+arranges the look it was made on: the resting row (`compact`) or the engaged
+card (`full`); keyboard and assistive users get a visually hidden "Edit
+composer buttons" button on the model line that appears on focus and arranges
+the look on screen, as does the new chat's Customize panel through
+`requestMobileRailEdit`. A two-segment switch (`.seg`, "Compact · Full") in
+the editor's bar arranges the other look. Arranging leaves the editor as it
+was: an open software keyboard stays open (nothing blurs the editor, and the
+card is a `data-keep-keyboard` surface, so taps on the tiles, the tray and
+the bar leave it focused), a closed one stays closed. Live launchers and Send
+are inert. Each button stands on a quiet inset tile and wiggles, after a
+short settle-in pop (all still under any reduce-motion source: the OS
+preference, `data-reduce-animations`, desktop low-resource). Each carries a
+neutral minus disc on its tile's corner (none for package-required controls
+on the engaged card; the resting row can drop any button) whose enlarged tap
+box grows only outward, so the middle of a button is always the drag handle.
+The badges overhang the row, so the phone rail never clips (`overflow:
+visible`, overriding the narrow desktop rail's scroll) and, while editing,
+gains top padding and stacks above the editor so a badge is never under the
+text field; a launcher with nothing to show is drawn with its quiet catalog
+glyph. Dragging lifts the launcher under the finger and reflows the others
+live. On the engaged card, reaching the last lane or Send drops it into the
+run beside Send, anywhere else places it by reading order in the leading run,
+which wraps while editing; on the resting row, the side of the editor's middle
+the finger is on decides before the editor or beside Send. Arrow keys move the
+focused launcher along the row and across the gap (or the editor). Only the
+drop persists; cancellation, window blur and unmount do not. Below, as in the
+iOS Control Center editor, a tray lists every button the arranged look does
+not carry (the engaged rail's own defaults first, so one just removed is in
+sight; for the resting row, the engaged rail's buttons first) as the same
+tiles, with the launcher's mark (`widgetIconFor`; `capability:<id>`
+launchers wear that capability's mark), a two-line name under it and a green
+plus disc. The tray is one row that scrolls sideways behind a fading edge,
+its first tile on the card's text gutter; two buttons with the same name get
+a wider tile whose second line is their widget description. Tapping a tile
+adds the button to the end of the leading run (the engaged card) or beside
+Send (the resting row), where it settles in like an arriving one. The resting
+row holds what fits beside a legible one-line editor
+(`mobileRailCompactCapacity`: at least two, at most four); when it is full the
+tray dims and says so. One quiet line above the tray speaks only when it
+helps: how arranging works, until the person has arranged once
+(`polyth.composer.rail-tip.v1`, this device), and that the resting row is
+full. The bar holds the look switch, Reset (an icon, only when there is
+something to reset: the catalog defaults for the engaged card, the derived
+row for the resting one, saved for this scope) and Done as accent text;
+Escape or a tap anywhere outside the rail also ends editing. Reflow and the
+drop settle on the shared motion duration and skip animation for
+reduced-motion and low-resource modes. Holding and dragging in one gesture is
+attempted (a non-passive `touchmove` keeps the touch once a launcher is
+lifted), but Chromium's touch emulation still cancels it; releasing and
+dragging again always works.
 
 The arrangement is one account-owned UI preference (`core.mobile-composer-rail`
 in `composer/mobileRail.ts`), a map of Space + project key to arrangement that
@@ -4292,7 +4321,10 @@ package defaults. The Space part of the key is the active project's own
 `init()` loads at boot; a key never waits for Space chrome (the phone
 navigator's title) to be shown, or a chat opened straight from launch would
 read and write an empty Space's record. Records keep the `{v:1,slots}` shape: the leading run, then
-`slot:gap` and the run beside Send. A client that predates the runs reads the
+`slot:gap` and the run beside Send. An arranged resting row adds
+`compact: [before…, "slot:gap", beside Send…]`, which a client that predates
+it ignores; without it the row keeps deriving its buttons from the engaged
+rail, and moving or removing on the engaged card never touches it. A client that predates the runs reads the
 gap as an unknown launcher id and keeps it, rather than stripping and pushing
 back the record; positional records from such a client (`null` lanes) are
 read with the last empty lane before a launcher as the start of the run beside

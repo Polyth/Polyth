@@ -367,10 +367,11 @@ would regress the scoped-permission model.
   browser clipboard/fallback path elsewhere.
 - Light haptics confirm a successful connection and a successful native file
   selection. Navigation and routine taps remain silent.
-- All web-shell haptics go through `apps/web/src/haptics.ts`: five semantic
-  kinds (`selection`, `tap`, `success`, `warning`, `error`). The native app
-  plays them through Capacitor Haptics (iOS Taptic patterns for
-  success/warning/error); Android browsers use `navigator.vibrate`; iOS Safari
+- All web-shell haptics go through `apps/web/src/haptics.ts`: six semantic
+  kinds (`selection`, `tap`, `press`, `success`, `warning`, `error`). The
+  native app plays them through Capacitor Haptics (`tap` a light impact,
+  `press` — a long press that switches a mode — a medium one, iOS Taptic
+  patterns for success/warning/error); Android browsers use `navigator.vibrate`; iOS Safari
   has no vibration API and stays silent. Settings → Notifications →
   **Vibration** is a per-device choice kept in `localStorage`
   (`polyth.haptics`, never synced): *Touch and events* (default), *Touch only*

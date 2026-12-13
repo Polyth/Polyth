@@ -451,7 +451,7 @@ export function installNativeMobileIntegration(callbacks: NativeMobileCallbacks)
 
   const onHaptic = (event: Event) => {
     const kind = (event as CustomEvent<NativeHapticKind>).detail;
-    if (kind === "selection" || kind === "tap" || kind === "success" || kind === "warning" || kind === "error") {
+    if (kind === "selection" || kind === "tap" || kind === "press" || kind === "success" || kind === "warning" || kind === "error") {
       void nativeHapticFeedback(kind);
     }
   };

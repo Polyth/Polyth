@@ -5,27 +5,43 @@ import { setWidgetConfig, updateWidgetLayout, useWidgetLayout } from "../../widg
 import { supportedWidgetSlots } from "../../widgets/widgetLibrary.ts";
 import {
   mobileRailColumns,
+  mobileRailCompactCapacity,
   mobileRailIds,
   moveMobileRailLauncher,
   parseMobileRail,
   removeMobileRailLauncher,
-  sameMobileRail,
+  sameMobileRailRuns,
   useMobileRail,
   writeMobileRail,
   type MobileRailArrangement,
+  type MobileRailRuns,
+  type MobileRailView,
 } from "../../composer/mobileRail.ts";
 import { surfaceMotionDurationMs } from "../../motionPresence.ts";
-import { selectionFeedback, tapFeedback } from "../../haptics.ts";
+import { pressFeedback, selectionFeedback, tapFeedback } from "../../haptics.ts";
 import { tr } from "../../i18n/index.ts";
 import { announce } from "../a11y/live.tsx";
 import { SlotBoundary, useSlotVersion, type SlotContext } from "../slots/SlotHost.ts";
 import WidgetGlyph from "../WidgetGlyph.tsx";
-import { AddIcon, Button, Icon, MinusIcon } from "../ui/index.ts";
+import { AddIcon, Button, Icon, IconButton, MinusIcon, UndoIcon } from "../ui/index.ts";
 
 /** As on an iPhone Home Screen: holding any composer button starts arranging. */
 export const MOBILE_RAIL_HOLD_MS = 500;
 const COMPOSER_SLOTS = ["composer.leading", "composer.trailing", "composer.execution"] as const;
 type Run = "start" | "end";
+const VIEWS: readonly MobileRailView[] = ["compact", "full"];
+/** Set once the person has arranged anything: the one-line tip has done its job. */
+const TIP_KEY = "polyth.composer.rail-tip.v1";
+
+function tipSeen(): boolean {
+  try { return localStorage.getItem(TIP_KEY) === "1"; } catch { return true; }
+}
+
+function markTipSeen(): void {
+  try { localStorage.setItem(TIP_KEY, "1"); } catch { /* private mode: the tip just stays */ }
+}
+
+const runsOf = ({ start, end }: MobileRailRuns): MobileRailRuns => ({ start, end });
 
 interface Gesture {
   pointerId: number;
@@ -59,15 +75,20 @@ function cellNode(root: HTMLElement | null, id: string): HTMLElement | null {
   return null;
 }
 
-export default function MobileComposerRail({ storageKey, context, add, primary, resting = false, editing, onEditingChange }: {
+export default function MobileComposerRail({ storageKey, context, add, primary, resting = false, editing, view = "full", onEditingChange, onViewChange }: {
   storageKey: string;
   context: SlotContext;
   add: ReactNode;
   primary: ReactNode;
-  /** The resting composer is one row: Add · input · first launcher · Send. */
+  /** The resting composer is one row: its compact buttons either side of the
+   *  one-line editor, then Send. */
   resting?: boolean;
   editing: boolean;
-  onEditingChange: (value: boolean) => void;
+  /** The look being arranged: the resting row or the engaged card. */
+  view?: MobileRailView;
+  /** A hold enters with the look it was made on. */
+  onEditingChange: (value: boolean, view?: MobileRailView) => void;
+  onViewChange?: (view: MobileRailView) => void;
 }) {
   const widgets = useWidgetCatalog();
   const layout = useWidgetLayout();
@@ -78,12 +99,21 @@ export default function MobileComposerRail({ storageKey, context, add, primary, 
   const endRun = useRef<HTMLDivElement>(null);
   const bar = useRef<HTMLDivElement>(null);
   const [columns, setColumns] = useState(6);
-  const [preview, setPreview] = useState<{ id: string; arrangement: MobileRailArrangement } | null>(null);
+  const [capacity, setCapacity] = useState(3);
+  const [preview, setPreview] = useState<{ id: string; view: MobileRailView; runs: MobileRailRuns } | null>(null);
+  const [tipDone, setTipDone] = useState(tipSeen);
+  const compactMode = editing && view === "compact";
+  const viewRef = useRef(view);
+  viewRef.current = view;
+  const restingRef = useRef(resting);
+  restingRef.current = resting;
   /** The launcher just added from the tray settles in like an arriving one. */
   const [added, setAdded] = useState<string | null>(null);
   const gesture = useRef<Gesture | null>(null);
   const frame = useRef<number | null>(null);
-  const hold = useRef<{ timer: ReturnType<typeof setTimeout>; pointerId: number; x: number; y: number } | null>(null);
+  /** The held cell shrinks while the hold counts down (`data-holding`), so the
+   *  press visibly answers before arranging starts. */
+  const hold = useRef<{ timer: ReturnType<typeof setTimeout>; pointerId: number; x: number; y: number; node: HTMLElement | null } | null>(null);
   /** A hold that is still down when arranging starts lifts that launcher, so
    *  one gesture can hold and then drag, as on the Home Screen. */
   const pendingLift = useRef<Gesture | null>(null);
@@ -133,8 +163,9 @@ export default function MobileComposerRail({ storageKey, context, add, primary, 
   const arrangement: MobileRailArrangement = {
     start: [...saved.start, ...catalog.filter((item) => item.required && !placed.has(item.id)).map((item) => item.id)],
     end: saved.end,
+    compact: saved.compact,
   };
-  const presented = preview?.arrangement ?? arrangement;
+  const presented = preview?.view === "full" ? preview.runs : arrangement;
   // A launcher with nothing to show here (a custom-action bar before the
   // project has an action) gives up its place outside edit mode, as slot
   // hosts omit it. It never holds an empty lane, so the launchers around it,
@@ -144,10 +175,29 @@ export default function MobileComposerRail({ storageKey, context, add, primary, 
   const end = presented.end.filter(shows);
   // Resting hides the other launchers with CSS instead of unmounting them, so
   // a control in use (a dictation in progress) survives the state change.
-  // The resting row keeps the launcher the engaged rail shows nearest Send:
-  // the last beside Send, else the last on the unscrolled leading run.
+  // Until the person arranges the resting row it keeps Add and the launcher
+  // the engaged rail shows nearest Send: the last beside Send, else the last
+  // on the unscrolled leading run.
   const quick = (id: string) => id !== "host:add";
   const restingQuick = end.findLast(quick) ?? start.slice(0, Math.max(1, columns - 1 - end.length)).findLast(quick) ?? start.find(quick);
+  const compactDefault: MobileRailRuns = {
+    start: start.includes("host:add") || end.includes("host:add") ? ["host:add"] : [],
+    end: restingQuick ? [restingQuick] : [],
+  };
+  const compactArrangement = arrangement.compact ?? compactDefault;
+  const compactPresented = preview?.view === "compact" ? preview.runs : compactArrangement;
+  const compactStart = compactPresented.start.filter(shows);
+  const compactEnd = compactPresented.end.filter(shows);
+  // A resting button the engaged rail does not carry still needs a cell; it
+  // waits after the run beside Send, out of the engaged rail's sight.
+  const compactOnly = [...compactStart, ...compactEnd].filter((id) => !start.includes(id) && !end.includes(id));
+  const compactCount = mobileRailIds(compactArrangement).filter((id) => byId.has(id)).length;
+  const compactFull = compactCount >= capacity;
+  /** The runs the look being arranged shows, and what it saves. */
+  const viewRuns = (target: MobileRailView): MobileRailRuns => target === "compact" ? runsOf(compactArrangement) : runsOf(arrangement);
+  const withRuns = (target: MobileRailView, runs: MobileRailRuns): MobileRailArrangement => target === "compact"
+    ? { ...arrangement, compact: runsOf(runs) }
+    : { ...arrangement, ...runsOf(runs) };
   const initialLaunchers = firstLaunchers.current;
   useEffect(() => {
     if (!firstLaunchers.current) firstLaunchers.current = new Set(byId.keys());
@@ -157,9 +207,16 @@ export default function MobileComposerRail({ storageKey, context, add, primary, 
     rail.current?.querySelectorAll<HTMLElement>("[data-launcher-id]").forEach((node) => beforeMove.current.set(node.dataset.launcherId!, node.getBoundingClientRect()));
     writeMobileRail(storageKey, next);
     tapFeedback();
+    if (!tipDone) {
+      markTipSeen();
+      setTipDone(true);
+    }
   };
   const cancelHold = () => {
-    if (hold.current) clearTimeout(hold.current.timer);
+    if (hold.current) {
+      clearTimeout(hold.current.timer);
+      hold.current.node?.removeAttribute("data-holding");
+    }
     hold.current = null;
   };
   const clearDrag = () => {
@@ -188,6 +245,7 @@ export default function MobileComposerRail({ storageKey, context, add, primary, 
       const tap = parseFloat(style.getPropertyValue("--tap")) || 44;
       const gap = parseFloat(style.columnGap);
       setColumns(mobileRailColumns(width, tap, primaryNode?.getBoundingClientRect().width || tap, Number.isFinite(gap) ? gap : 4));
+      setCapacity(mobileRailCompactCapacity(width, tap, Number.isFinite(gap) ? gap : 4));
     };
     measure();
     const observer = new ResizeObserver(measure);
@@ -195,6 +253,14 @@ export default function MobileComposerRail({ storageKey, context, add, primary, 
     if (primaryNode) observer.observe(primaryNode);
     return () => observer.disconnect();
   }, [resting]);
+
+  // Entering arranging answers at once, however it was asked for (a hold, the
+  // assistive entry, the new chat's Customize panel).
+  const wasEditing = useRef(editing);
+  useEffect(() => {
+    if (editing && !wasEditing.current) pressFeedback();
+    wasEditing.current = editing;
+  }, [editing]);
 
   useEffect(() => {
     clearDrag();
@@ -227,7 +293,7 @@ export default function MobileComposerRail({ storageKey, context, add, primary, 
       document.removeEventListener("pointerdown", outside, true);
       clearDrag();
     };
-  }, [editing, storageKey]);
+  }, [editing, storageKey, view]);
   useEffect(() => {
     // A launcher lifted by a hold began as a touch the browser may pan (the
     // leading run scrolls), which would cancel the drag. Once something is
@@ -242,7 +308,7 @@ export default function MobileComposerRail({ storageKey, context, add, primary, 
   }, []);
 
   // Reflow: every launcher that changed place glides from where it was.
-  const order = `${start.join(",")}|${end.join(",")}`;
+  const order = `${start.join(",")}|${end.join(",")}|${compactStart.join(",")}|${compactEnd.join(",")}`;
   useLayoutEffect(() => {
     const duration = surfaceMotionDurationMs();
     const lifted = gesture.current?.moved ? gesture.current.id : null;
@@ -261,22 +327,44 @@ export default function MobileComposerRail({ storageKey, context, add, primary, 
     place();
   }, [order, raw, preview === null]);
 
+  /** What the cells are laid out in: the launchers box, or the card while the
+   *  rail dissolves into the resting row. */
+  function layoutRoot(): HTMLElement | null {
+    return restingRef.current ? rail.current?.closest<HTMLElement>(".composer-card") ?? null : launchers.current;
+  }
+
   /** Keep the lifted launcher under the finger wherever the reflow put it. */
   function place() {
     const current = gesture.current;
-    const root = launchers.current;
+    const root = layoutRoot();
     if (!current?.moved || !root) return;
     const node = cellNode(root, current.id);
     if (!node) return;
     const origin = root.getBoundingClientRect();
     const box = layoutBox(node, root);
-    node.style.transform = `translate(${current.x - current.grabX - origin.left - box.left}px, ${current.y - current.grabY - origin.top - box.top}px)`;
+    node.style.transform = `translate(${current.x - current.grabX - origin.left - root.clientLeft - box.left}px, ${current.y - current.grabY - origin.top - root.clientTop - box.top}px)`;
   }
+
+  /** Where the lifted launcher would land on the resting row: before the
+   *  editor or beside Send, whichever side of the editor's middle the finger
+   *  is on, at its place among that side's buttons. */
+  const compactTarget = (id: string, x: number): { run: Run; index: number } => {
+    const root = layoutRoot()!;
+    const px = x - root.getBoundingClientRect().left - root.clientLeft;
+    const editor = root.querySelector<HTMLElement>(".composer-input");
+    const middle = editor ? layoutBox(editor, root).left + editor.offsetWidth / 2 : root.clientWidth / 2;
+    const run: Run = px < middle ? "start" : "end";
+    const boxes = Array.from(root.querySelectorAll<HTMLElement>(`[data-compact-run="${run}"]`))
+      .filter((node) => node.dataset.launcherId !== id)
+      .map((node) => layoutBox(node, root));
+    return { run, index: boxes.filter((box) => box.left + box.width / 2 < px).length };
+  };
 
   /** Where the lifted launcher would land: in the run beside Send once the
    *  finger reaches it (or the last lane), else at its reading-order place
    *  among the leading run. */
   const target = (id: string, x: number, y: number): { run: Run; index: number } => {
+    if (compactMode && restingRef.current) return compactTarget(id, x);
     const root = launchers.current!;
     const origin = root.getBoundingClientRect();
     const px = x - origin.left;
@@ -307,21 +395,22 @@ export default function MobileComposerRail({ storageKey, context, add, primary, 
   };
   const drop = () => {
     const current = gesture.current;
-    const next = preview?.arrangement;
+    const next = preview;
     if (current?.moved) {
       // The lifted launcher settles from under the finger into its place.
       const node = cellNode(rail.current, current.id);
       if (node) beforeMove.current.set(current.id, node.getBoundingClientRect());
     }
-    if (current?.moved && next && !sameMobileRail(next, arrangement)) {
+    if (current?.moved && next && !sameMobileRailRuns(next.runs, viewRuns(next.view))) {
       // Persist first, then drop the preview: the saved order is already
       // what is on screen, so nothing jumps back for a frame.
-      writeMobileRail(storageKey, next);
-      tapFeedback();
+      commit(withRuns(next.view, next.runs));
       announce(tr("composer.mobileRailMoved"));
     }
     clearDrag();
   };
+  /** The visible buttons of each run of the look being arranged. */
+  const visibleRuns = (): MobileRailRuns => compactMode ? { start: compactStart, end: compactEnd } : { start, end };
   const move = (event: PointerEvent<HTMLElement>) => {
     const current = gesture.current;
     if (!current || current.pointerId !== event.pointerId) return;
@@ -329,22 +418,23 @@ export default function MobileComposerRail({ storageKey, context, add, primary, 
     current.y = event.clientY;
     if (!current.moved && Math.hypot(event.clientX - current.startX, event.clientY - current.startY) < 6) return;
     event.preventDefault();
-    const base = preview?.arrangement ?? arrangement;
+    const editedView: MobileRailView = compactMode ? "compact" : "full";
+    const base = preview?.runs ?? viewRuns(editedView);
     if (!current.moved) {
       current.moved = true;
       selectionFeedback();
-      setPreview({ id: current.id, arrangement: base });
+      setPreview({ id: current.id, view: editedView, runs: base });
     }
     const { run, index } = target(current.id, event.clientX, event.clientY);
     // Hidden ids keep their order but are not counted by the hit test, so map
     // the visible index back into the full run before moving.
-    const visibleRun = (run === "start" ? start : end).filter((value) => value !== current.id);
+    const visibleRun = visibleRuns()[run].filter((value) => value !== current.id);
     const anchor = visibleRun[index];
     const full = base[run].filter((value) => value !== current.id);
     const next = moveMobileRailLauncher(base, current.id, run, anchor === undefined ? full.length : full.indexOf(anchor));
-    if (!sameMobileRail(next, base)) {
+    if (!sameMobileRailRuns(next, base)) {
       rail.current?.querySelectorAll<HTMLElement>("[data-launcher-id]").forEach((node) => beforeMove.current.set(node.dataset.launcherId!, node.getBoundingClientRect()));
-      setPreview({ id: current.id, arrangement: next });
+      setPreview({ id: current.id, view: editedView, runs: next });
       selectionFeedback();
     }
     if (frame.current !== null) cancelAnimationFrame(frame.current);
@@ -352,25 +442,29 @@ export default function MobileComposerRail({ storageKey, context, add, primary, 
   };
 
   /** Arrow keys move the focused launcher one place along the row; crossing
-   *  the space between the runs moves it beside Send or back. */
+   *  the space between the runs (or the resting row's editor) moves it beside
+   *  Send or back. */
   const nudge = (event: KeyboardEvent<HTMLElement>, id: string, run: Run) => {
     const step = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
     if (!step) return;
     event.preventDefault();
     const direction = document.documentElement.dir === "rtl" ? -step : step;
-    const visibleRun = run === "start" ? start : end;
+    const editedView: MobileRailView = compactMode ? "compact" : "full";
+    const base = viewRuns(editedView);
+    const shown = visibleRuns();
+    const visibleRun = shown[run];
     const position = visibleRun.indexOf(id);
-    let next: MobileRailArrangement | null = null;
-    if (run === "start" && direction > 0 && position === start.length - 1) next = moveMobileRailLauncher(arrangement, id, "end", 0);
-    else if (run === "end" && direction < 0 && position === 0) next = moveMobileRailLauncher(arrangement, id, "start", arrangement.start.length);
+    let next: MobileRailRuns | null = null;
+    if (run === "start" && direction > 0 && position === shown.start.length - 1) next = moveMobileRailLauncher(base, id, "end", 0);
+    else if (run === "end" && direction < 0 && position === 0) next = moveMobileRailLauncher(base, id, "start", base.start.length);
     else {
       const neighbour = visibleRun[position + direction];
       if (neighbour === undefined) return;
-      const others = arrangement[run].filter((value) => value !== id);
+      const others = base[run].filter((value) => value !== id);
       const at = others.indexOf(neighbour) + (direction > 0 ? 1 : 0);
-      next = moveMobileRailLauncher(arrangement, id, run, at);
+      next = moveMobileRailLauncher(base, id, run, at);
     }
-    commit(next);
+    commit(withRuns(editedView, next));
     announce(tr("composer.mobileRailMoved"));
     requestAnimationFrame(() => cellNode(rail.current, id)?.querySelector<HTMLElement>(".mobile-composer-cell-grab")?.focus());
   };
@@ -384,9 +478,11 @@ export default function MobileComposerRail({ storageKey, context, add, primary, 
     const pointerId = event.pointerId;
     const node = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-launcher-id]") : null;
     const held = node ? lift(node.dataset.launcherId!, event, node) : null;
+    node?.setAttribute("data-holding", "");
     hold.current = {
-      pointerId, x: event.clientX, y: event.clientY,
+      pointerId, x: event.clientX, y: event.clientY, node,
       timer: setTimeout(() => {
+        node?.removeAttribute("data-holding");
         hold.current = null;
         pendingLift.current = held;
         enterEditing();
@@ -411,22 +507,43 @@ export default function MobileComposerRail({ storageKey, context, add, primary, 
   };
   const enterEditing = () => {
     if (editingRef.current) return;
-    onEditingChangeRef.current(true);
-    tapFeedback();
+    // The look the hold was made on is the one arranged.
+    onEditingChangeRef.current(true, restingRef.current ? "compact" : "full");
     announce(tr("composer.mobileRailHint"));
   };
+  const switchView = (next: MobileRailView) => {
+    if (next === viewRef.current) return;
+    clearDrag();
+    selectionFeedback();
+    onViewChange?.(next);
+    announce(next === "compact" ? tr("composer.mobileRailViewCompact") : tr("composer.mobileRailViewFull"));
+  };
 
-  const cell = (id: string, run: Run, index: number) => {
+  const compactIndex = (id: string): { run: Run; index: number } | null => {
+    const first = compactStart.indexOf(id);
+    if (first >= 0) return { run: "start", index: first };
+    const second = compactEnd.indexOf(id);
+    return second >= 0 ? { run: "end", index: second } : null;
+  };
+  const cell = (id: string, run: Run | null, index: number) => {
     const item = byId.get(id)!;
-    return <div key={id} className="mobile-composer-cell" data-run={run} data-launcher-id={id}
+    const rest = compactIndex(id);
+    // The run the arranged look puts this button in, for drags and arrow keys.
+    const editedRun = compactMode ? rest?.run ?? null : run;
+    const style: Record<string, string | number> = {};
+    // The resting row orders its buttons around the editor (MobileComposerRail.css).
+    if (rest) style["--rest-order"] = (rest.run === "start" ? 10 : 30) + rest.index;
+    if (editing) style["--mobile-rail-jiggle-delay"] = `${-((index * 3 + (run === "end" ? 1 : 0)) % 4) * 70}ms`;
+    return <div key={id} className="mobile-composer-cell" data-run={run ?? undefined} data-launcher-id={id}
+      data-compact-run={rest?.run} data-compact-only={run === null || undefined}
       data-dragging={preview?.id === id || undefined}
-      data-resting={id === "host:add" ? "add" : id === restingQuick ? "quick" : undefined}
+      data-resting={rest ? id === "host:add" ? "add" : "quick" : undefined}
       data-arrived={id === added || (initialLaunchers && !initialLaunchers.has(id)) ? true : undefined}
-      style={editing ? { "--mobile-rail-jiggle-delay": `${-((index * 3 + (run === "end" ? 1 : 0)) % 4) * 70}ms` } as CSSProperties : undefined}>
+      style={Object.keys(style).length ? style as CSSProperties : undefined}>
       <div className="mobile-composer-launcher" inert={editing || undefined} aria-hidden={editing || undefined}>
         {editing && !item.available ? <span className="mobile-composer-glyph">{item.icon}</span> : item.content}
       </div>
-      {editing && <button type="button" className="mobile-composer-cell-grab"
+      {editing && editedRun && <button type="button" className="mobile-composer-cell-grab"
         aria-label={tr("composer.mobileRailAction", { name: item.title })}
         aria-roledescription={tr("composer.mobileRailMovable")}
         onPointerDown={(event) => {
@@ -437,20 +554,43 @@ export default function MobileComposerRail({ storageKey, context, add, primary, 
           rail.current?.setPointerCapture(event.pointerId);
         }}
         onContextMenu={(event) => event.preventDefault()}
-        onKeyDown={(event) => nudge(event, id, run)}
+        onKeyDown={(event) => nudge(event, id, editedRun)}
       />}
-      {editing && !item.required && <button type="button" className="mobile-composer-cell-remove"
+      {editing && editedRun && (compactMode || !item.required) && <button type="button" className="mobile-composer-cell-remove"
         aria-label={tr("composer.mobileRailRemove", { name: item.title })}
         onClick={() => {
-          commit(removeMobileRailLauncher(arrangement, id));
+          const editedView: MobileRailView = compactMode ? "compact" : "full";
+          commit(withRuns(editedView, removeMobileRailLauncher(viewRuns(editedView), id)));
           announce(tr("composer.mobileRailRemoved", { name: item.title }));
         }}
       ><Icon icon={MinusIcon} size="sm" /></button>}
     </div>;
   };
-  // The rail's own buttons lead the tray, so one just removed is in sight.
-  const hidden = catalog.filter((item) => !placed.has(item.id) && !item.required)
-    .sort((a, b) => Number(b.defaultVisible) - Number(a.defaultVisible));
+  // The rail's own buttons lead the tray, so one just removed is in sight. The
+  // resting row can carry any button: the engaged rail's come first.
+  const inCompact = new Set(mobileRailIds(compactArrangement));
+  const hidden = compactMode
+    ? catalog.filter((item) => !inCompact.has(item.id))
+      .sort((a, b) => Number(placed.has(b.id)) - Number(placed.has(a.id)) || Number(b.defaultVisible) - Number(a.defaultVisible))
+    : catalog.filter((item) => !placed.has(item.id) && !item.required)
+      .sort((a, b) => Number(b.defaultVisible) - Number(a.defaultVisible));
+  const addLauncher = (id: string) => {
+    if (compactMode) {
+      if (compactFull) return;
+      commit(withRuns("compact", { start: compactArrangement.start, end: [...compactArrangement.end, id] }));
+    } else commit({ ...arrangement, start: [...arrangement.start, id] });
+    setAdded(id);
+  };
+  const resettable = compactMode ? arrangement.compact !== undefined : !sameMobileRailRuns(arrangement, defaults);
+  const reset = () => {
+    commit(compactMode ? { ...arrangement, compact: undefined } : { ...defaults, compact: arrangement.compact });
+    announce(tr("composer.mobileRailMoved"));
+  };
+  // One quiet line, only when it helps: how arranging works until the person
+  // has arranged once, and why nothing more fits the resting row.
+  const tip = compactMode && compactFull && hidden.length > 0
+    ? tr("composer.mobileRailCompactFull")
+    : !tipDone ? tr("composer.mobileRailTip") : null;
 
   return <>
     <div ref={rail} className="composer-rail mobile-composer-rail" data-editing={editing || undefined} data-resting={resting || undefined}
@@ -472,40 +612,54 @@ export default function MobileComposerRail({ storageKey, context, add, primary, 
     >
       <div ref={launchers} className="mobile-composer-launchers" role="group" aria-label={tr("composer.mobileRailEdit")}>
         <div className="mobile-composer-run" data-run-box="start">{start.map((id, index) => cell(id, "start", index))}</div>
-        <div ref={endRun} className="mobile-composer-run" data-run-box="end" data-empty={end.length === 0 || undefined}>{end.map((id, index) => cell(id, "end", index))}</div>
+        <div ref={endRun} className="mobile-composer-run" data-run-box="end" data-empty={end.length === 0 || undefined}>
+          {end.map((id, index) => cell(id, "end", index))}
+          {compactOnly.map((id, index) => cell(id, null, end.length + index))}
+        </div>
       </div>
       <div className="mobile-composer-primary" inert={editing || undefined}><span className="composer-primary">{primary}</span></div>
     </div>
-    {editing && <div ref={bar} className="mobile-composer-editor">
-      {/* As in the iPhone's Control Center editor: what is not in the rail
-          waits below it, each with a green plus that adds it to the row. */}
-      {hidden.length > 0 && <section className="mobile-composer-tray" aria-label={tr("composer.mobileRailAdd")}>
-        <span className="mobile-composer-tray-title ui-meta" aria-hidden="true">{tr("composer.mobileRailAdd")}</span>
-        <div className="mobile-composer-tray-items">
-          {hidden.map((entry) => {
-            // Two buttons can share a name (a package's composer bar and the
-            // launcher opening its page); their descriptions tell them apart.
-            const detail = "detail" in entry && typeof entry.detail === "string" && entry.detail && hidden.some((other) => other !== entry && other.title === entry.title) ? entry.detail : null;
-            return <button key={entry.id} type="button" className="mobile-composer-tray-item"
-              aria-label={tr("composer.mobileRailAddNamed", { name: detail ? `${entry.title}, ${detail}` : entry.title })}
-              onClick={() => {
-                setAdded(entry.id);
-                commit({ start: [...arrangement.start, entry.id], end: arrangement.end });
-                announce(tr("composer.mobileRailAdded", { name: entry.title }));
-              }}>
-              <span className="mobile-composer-tray-badge"><Icon icon={AddIcon} size="sm" /></span>
+    {editing && <div ref={bar} className="mobile-composer-editor" data-view={view}>
+      {tip && <p className="mobile-composer-tip" aria-live="polite">{tip}</p>}
+      {/* As in the iPhone's Control Center editor: what the arranged look does
+          not carry waits below it as the same tiles, each with a green plus. */}
+      {hidden.length > 0 && <section className="mobile-composer-tray" aria-label={tr("composer.mobileRailAdd")} data-full={compactMode && compactFull || undefined}>
+        {hidden.map((entry) => {
+          // Two buttons can share a name (a package's composer bar and the
+          // launcher opening its page); their descriptions tell them apart.
+          const detail = "detail" in entry && typeof entry.detail === "string" && entry.detail && hidden.some((other) => other !== entry && other.title === entry.title) ? entry.detail : null;
+          const blocked = compactMode && compactFull;
+          return <button key={entry.id} type="button" className="mobile-composer-tray-item" data-detail={detail ? true : undefined}
+            aria-label={tr("composer.mobileRailAddNamed", { name: detail ? `${entry.title}, ${detail}` : entry.title })}
+            aria-disabled={blocked || undefined}
+            onClick={() => {
+              if (blocked) {
+                announce(tr("composer.mobileRailCompactFull"));
+                return;
+              }
+              addLauncher(entry.id);
+              announce(tr("composer.mobileRailAdded", { name: entry.title }));
+            }}>
+            <span className="mobile-composer-tray-tile">
               <span className="mobile-composer-tray-glyph">{entry.icon}</span>
-              <span className="mobile-composer-tray-label ui-ellipsis">{entry.title}{detail && <small>{detail}</small>}</span>
-            </button>;
-          })}
-        </div>
+              <span className="mobile-composer-tray-badge" aria-hidden="true"><Icon icon={AddIcon} size="sm" /></span>
+            </span>
+            <span className="mobile-composer-tray-label" aria-hidden="true">
+              <span className="mobile-composer-tray-name">{entry.title}</span>
+              {detail && <small>{detail}</small>}
+            </span>
+          </button>;
+        })}
       </section>}
       <div className="mobile-composer-editor-bar">
-        <Button size="sm" variant="ghost" disabled={sameMobileRail(arrangement, defaults)} onClick={() => {
-          commit(defaults);
-          announce(tr("composer.mobileRailMoved"));
-        }}>{tr("composer.mobileRailReset")}</Button>
-        <Button size="sm" variant="primary" onClick={() => onEditingChange(false)}>{tr("common.done")}</Button>
+        <div className="seg mobile-composer-views" role="group" aria-label={tr("composer.mobileRailViews")}>
+          {VIEWS.map((option) => <button key={option} type="button" className={option === view ? "on" : undefined}
+            aria-pressed={option === view} onClick={() => switchView(option)}>
+            {option === "compact" ? tr("composer.mobileRailViewCompact") : tr("composer.mobileRailViewFull")}
+          </button>)}
+        </div>
+        {resettable && <IconButton className="mobile-composer-reset" icon={UndoIcon} label={tr("composer.mobileRailReset")} variant="ghost" onClick={reset} />}
+        <Button size="sm" variant="ghost" className="mobile-composer-done" onClick={() => onEditingChange(false)}>{tr("common.done")}</Button>
       </div>
     </div>}
   </>;
