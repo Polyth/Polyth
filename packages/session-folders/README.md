@@ -44,10 +44,16 @@ Core routes only, through the shared transport:
 - `DELETE /api/folders/:id` — the server first moves the folder's chats to its
   parent, so no chat keeps a dangling folder id.
 - `PATCH /api/sessions/:id/organize` `{folderId: string | null}` — one call per
-  moved chat; a partial failure is reported per session id and code.
+  moved chat; a partial failure is reported per session id and code. Each chat
+  whose write succeeds is filed in the host's rows (`host.sessions.upsert`) at
+  once, as the host's own pin/rename/archive do, so the lists never wait on the
+  server's echo over the socket (a phone's socket can sit silent after the app
+  was in the background, which left a moved chat where it was).
 
 ## Tests
 
 `node scripts/run-tests.mjs packages/session-folders/test/containers.test.ts` —
-tree order, unknown parents at the top, `containerOf`, drop filing chats, and a
-project with no folders drawing nothing.
+tree order, unknown parents at the top, `containerOf`, drop filing chats (route
+and host rows), and a project with no folders drawing nothing.
+`packages/session-folders/test/client.test.ts` covers the cache and a move
+filing the host's rows without the socket's echo.

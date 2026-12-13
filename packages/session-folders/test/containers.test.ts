@@ -89,22 +89,38 @@ test("a folder tree that somehow loops still draws every folder once", () => {
   assert.deepEqual(folderTreeOrder(loop).map((entry) => entry.id).sort(), ["a", "b"]);
 });
 
-test("dropping chats on a folder files them through the organize route", async () => {
+/** The host's session rows, as `host.sessions` hands them over. */
+function hostRows(...sessions: SessionProjection[]) {
+  const byId = new Map(sessions.map((row) => [row.id, row]));
+  return {
+    byId,
+    get: (id: string) => byId.get(id),
+    upsert: (row: SessionProjection) => { byId.set(row.id, row); },
+  };
+}
+
+test("dropping chats on a folder files them through the organize route and in the host's rows", async () => {
   resetFolders();
   acceptFolders("p", [folder("inbox", "Inbox", 1)]);
   calls.length = 0;
-  folderContainers().drop!("p", "inbox", ["s1", "s2"]);
-  for (let tick = 0; tick < 20 && calls.length < 2; tick += 1) await new Promise((done) => setTimeout(done, 1));
+  const rows = hostRows(session("s1", "p"), session("s2", "p"));
+  folderContainers(rows).drop!("p", "inbox", ["s1", "s2"]);
+  for (let tick = 0; tick < 20 && rows.byId.get("s2")?.folderId !== "inbox"; tick += 1) {
+    await new Promise((done) => setTimeout(done, 1));
+  }
   assert.deepEqual(calls.map((call) => `${call.method} ${call.url}`), [
     "PATCH /api/sessions/s1/organize",
     "PATCH /api/sessions/s2/organize",
   ]);
   assert.deepEqual(calls.map((call) => call.body), [{ folderId: "inbox" }, { folderId: "inbox" }]);
+  // Drawn in the folder without waiting for the server's echo over the socket.
+  assert.equal(containerOf(rows.byId.get("s1")!), "inbox");
+  assert.equal(containerOf(rows.byId.get("s2")!), "inbox");
 });
 
 test("a project with no folders draws no containers", () => {
   resetFolders();
   acceptFolders("empty", []);
   assert.deepEqual(containersOf("empty"), []);
-  assert.equal(folderContainers().id, "session-folders.folders");
+  assert.equal(folderContainers(hostRows()).id, "session-folders.folders");
 });

@@ -4,7 +4,7 @@
 // kept per project so a dialog can show the person why.
 import { useSyncExternalStore } from "react";
 import type { SessionFolderDto } from "@polyth/contracts";
-import { createApiTransport, type Unregister } from "@polyth/web-sdk";
+import { createApiTransport, type Unregister, type WebPackageHost } from "@polyth/web-sdk";
 
 const api = createApiTransport();
 const FOLDERS = "/api/folders";
@@ -130,27 +130,48 @@ export interface MoveOutcome {
   readonly failed: readonly { id: string; code: string }[];
 }
 
+/** The host's session rows (`host.sessions`) the lists draw from. */
+export type SessionRows = Pick<WebPackageHost["sessions"], "get" | "upsert">;
+
 /**
  * File chats into one folder, or loose (`null`) at the project's top level.
  * One call per chat, in order: a refused chat is reported by id and code while
  * the others still move, the way the selection bar's own actions behave.
+ *
+ * Each chat's row is filed in the host's rows as soon as its write succeeds,
+ * as the host's own row actions (pin, rename, archive) do, instead of waiting
+ * for the server's echo over the socket: a phone's socket can sit silent after
+ * the app was in the background, and the chat then stayed where it was.
  */
-export async function moveSessions(sessionIds: readonly string[], folderId: string | null): Promise<MoveOutcome> {
+export async function moveSessions(
+  rows: SessionRows,
+  sessionIds: readonly string[],
+  folderId: string | null,
+): Promise<MoveOutcome> {
   const succeeded: string[] = [];
   const failed: { id: string; code: string }[] = [];
   for (const sessionId of sessionIds) {
     try {
       await api.patch<{ ok: true }>(`/api/sessions/${encodeURIComponent(sessionId)}/organize`, { folderId });
       succeeded.push(sessionId);
+      fileRow(rows, sessionId, folderId);
     } catch (cause) {
       const code = (cause as { code?: unknown }).code;
       failed.push({ id: sessionId, code: typeof code === "string" && code ? code : "failed" });
     }
   }
-  // The host redraws the rows from the sessions it already has; this notices
-  // the package's own readers (a picker's current-folder mark) that it moved.
+  // Tell the package's own readers (the lists' containers) too.
   if (succeeded.length > 0) emit();
   return { succeeded, failed };
+}
+
+/** Write the folder the server just stored into the chat's row. A chat this
+ *  browser has no row for is left to the lists' next read. */
+function fileRow(rows: SessionRows, sessionId: string, folderId: string | null): void {
+  const row = rows.get(sessionId);
+  if (!row || (row.folderId ?? null) === folderId) return;
+  const { folderId: _previous, ...rest } = row;
+  rows.upsert(folderId === null ? rest : { ...rest, folderId });
 }
 
 const subscribe = (listener: () => void): Unregister => {

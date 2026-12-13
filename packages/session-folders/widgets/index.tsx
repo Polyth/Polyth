@@ -84,7 +84,7 @@ export default defineWebPackage((host) => () => {
       id: "session-folders.dialog",
       render: () => createElement(FolderDialogsLayer, { host }),
     }),
-    host.sessions.registerContainers?.(folderContainers()) ?? (() => {}),
+    host.sessions.registerContainers?.(folderContainers(host.sessions)) ?? (() => {}),
   ];
   return () => {
     for (const dispose of off.toReversed()) dispose();

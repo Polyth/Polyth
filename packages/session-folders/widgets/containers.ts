@@ -4,7 +4,7 @@
 // which containers exist, in which order, and where one chat sits.
 import type { SessionContainer, SessionContainerDefinition } from "@polyth/web-sdk";
 import type { SessionFolderDto, SessionProjection } from "@polyth/contracts";
-import { getFolders, moveSessions, subscribeFolders } from "./client.ts";
+import { getFolders, moveSessions, subscribeFolders, type SessionRows } from "./client.ts";
 
 export const FOLDER_CONTAINERS_ID = "session-folders.folders";
 
@@ -62,7 +62,8 @@ export function containerOf(session: SessionProjection): string | undefined {
   return getFolders(session.projectId).some((folder) => folder.id === folderId) ? folderId : undefined;
 }
 
-export function folderContainers(): SessionContainerDefinition {
+/** `rows` are the host's session rows a drop files the chats in. */
+export function folderContainers(rows: SessionRows): SessionContainerDefinition {
   return {
     id: FOLDER_CONTAINERS_ID,
     containersOf,
@@ -70,7 +71,7 @@ export function folderContainers(): SessionContainerDefinition {
     pageQuery: (projectId: string, containerKey: string) =>
       getFolders(projectId).some((folder) => folder.id === containerKey) ? { folderId: containerKey } : undefined,
     drop: (_projectId: string, containerKey: string, sessionIds: readonly string[]) => {
-      void moveSessions(sessionIds, containerKey);
+      void moveSessions(rows, sessionIds, containerKey);
     },
     subscribe: subscribeFolders,
   };

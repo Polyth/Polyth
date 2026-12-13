@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { register } from "node:module";
 import { test } from "node:test";
-import type { SessionFolderDto } from "@polyth/contracts";
+import type { SessionFolderDto, SessionProjection } from "@polyth/contracts";
 
 register("../../../apps/web/test/tsxHooks.mjs", import.meta.url);
 
@@ -38,7 +38,9 @@ const response = (status: number, body: unknown) => ({
 globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
   const url = String(input);
   calls.push({ url, method: init?.method ?? "GET" });
-  return url.includes("projectId=broken") ? response(409, conflict) : response(200, folders);
+  return url.includes("projectId=broken") || url.includes("/sessions/refused/")
+    ? response(409, conflict)
+    : response(200, folders);
 }) as typeof fetch;
 
 const client = await import("../widgets/client.ts");
@@ -66,4 +68,26 @@ test("a refused load is kept in the project's state", async () => {
   const error = client.getFolderError("broken");
   assert.equal((error as Error).message, conflict.message);
   assert.deepEqual(client.getFolders("broken"), []);
+});
+
+test("a moved chat is filed in the host's rows as soon as its write lands", async () => {
+  // A phone's socket can sit silent after the app was in the background: the
+  // server's echo never came and the chat stayed where it was in the list.
+  const row = (id: string, folderId?: string): SessionProjection => ({
+    id, projectId: "p", title: id, status: "idle", createdAt: 1, updatedAt: 1,
+    ...(folderId ? { folderId } : {}),
+  });
+  const byId = new Map([["s1", row("s1")], ["s2", row("s2", "old")], ["refused", row("refused")]]);
+  const rows = { get: (id: string) => byId.get(id), upsert: (next: SessionProjection) => { byId.set(next.id, next); } };
+
+  const outcome = await client.moveSessions(rows, ["s1", "s2", "refused", "unlisted"], "inbox");
+  assert.deepEqual(outcome.succeeded, ["s1", "s2", "unlisted"]);
+  assert.deepEqual(outcome.failed, [{ id: "refused", code: "conflict" }]);
+  assert.equal(byId.get("s1")!.folderId, "inbox");
+  assert.equal(byId.get("s2")!.folderId, "inbox");
+  assert.equal(byId.get("refused")!.folderId, undefined, "a refused move leaves its row alone");
+  assert.equal(byId.has("unlisted"), false, "a chat this browser lists nowhere is not made up");
+
+  await client.moveSessions(rows, ["s1"], null);
+  assert.equal("folderId" in byId.get("s1")!, false, "No folder clears the row's folder");
 });

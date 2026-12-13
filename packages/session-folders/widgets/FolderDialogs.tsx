@@ -227,7 +227,7 @@ function MoveDialog({ host, projectId, sessionIds, after, report, onClose }: {
     if (busy) return;
     setBusy(true);
     setError(null);
-    const outcome = await moveSessions(sessionIds, folderId);
+    const outcome = await moveSessions(host.sessions, sessionIds, folderId);
     if (outcome.failed.length === 0) {
       if (report) report.report(tr("sessionfolders.moveTo"), outcome.succeeded.length, []);
       after?.();
