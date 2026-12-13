@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { normalizeIsolation, transitionIsolation, isolationActions, isManagedIsolationBranch,
+import { normalizeIsolation, transitionIsolation, isolationActions, isManagedIsolationBranch, sessionFinishedByMerge,
   type SessionIsolation, type IsolationPublishIntent, type IsolationLifecycle } from "../src/index.ts";
 
 const active: SessionIsolation = { kind: "git-worktree", state: "active", createdAt: "2026-09-08", worktreePath: "/repo-isolate/abc",
@@ -120,6 +120,14 @@ test("managed origin filter recognizes full refs and leaves normal user branches
   assert.equal(isManagedIsolationBranch("polyth/isolate/abc"), true);
   assert.equal(isManagedIsolationBranch("polyth/integrate/abc"), true);
   assert.equal(isManagedIsolationBranch("feature/isolate"), false);
+});
+
+test("a merge after the last turn finishes the chat; a later turn opens it again", () => {
+  const merge = { targetBranch: "main", commit: resultCommit, at: 2_000 };
+  assert.equal(sessionFinishedByMerge({}), false, "never merged");
+  assert.equal(sessionFinishedByMerge({ isolationMerge: merge }), true, "merged before any turn");
+  assert.equal(sessionFinishedByMerge({ isolationMerge: merge, lastTurnAt: 1_000 }), true);
+  assert.equal(sessionFinishedByMerge({ isolationMerge: merge, lastTurnAt: 3_000 }), false, "continued after the merge");
 });
 
 // Compile-time release gates: invalid phase tuples cannot be authored.

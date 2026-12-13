@@ -96,7 +96,7 @@ import type { RewindFilesOutcome, RewindFilesPreview, RewindFilesUnavailableReas
 import { createApprovalPolicy, type PermissionDecisionInput } from "./sessions/approvalPolicy.ts";
 import { CHECKPOINT_AFTER_BUDGET_MS, createCheckpoints } from "./sessions/checkpoints.ts";
 import { liveBackgroundWork } from "@polyth/contracts";
-import { isolationBlocksUserMutation, isolationNeedsRecovery, isManagedIsolationBranch, normalizeIsolation, publishedIsolationMerge } from "@polyth/contracts";
+import { isolationBlocksUserMutation, isolationNeedsRecovery, isManagedIsolationBranch, normalizeIsolation, publishedIsolationMerge, sessionFinishedByMerge } from "@polyth/contracts";
 import {
   projectRepositories,
   resolveWorkspaceContext,
@@ -14470,6 +14470,11 @@ export function createSessionService(deps: {
       // resend still planned; the keep-alive's turn would settle that plan.
       if (input.keepAlive === true && proj.resume) {
         throw Object.assign(new Error("a session waiting out a limit takes no keep-alive"), { code: "conflict", component: "validation", mutationOutcome: "not-started" });
+      }
+      // Merging its isolated work back finished the chat: nothing will reuse
+      // that cache until a person writes again, and their turn re-warms it.
+      if (input.keepAlive === true && sessionFinishedByMerge(proj)) {
+        throw Object.assign(new Error("a session finished by its merge takes no keep-alive"), { code: "conflict", component: "validation", mutationOutcome: "not-started" });
       }
       // Its turn would lift the held queue of a session a person paused.
       if (input.keepAlive === true && proj.paused) {

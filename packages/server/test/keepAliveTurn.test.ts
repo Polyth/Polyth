@@ -139,6 +139,33 @@ test("a keep-alive is refused while a limit resend is pending", async () => {
   await f.store.close();
 });
 
+test("a chat merged back after its last turn takes no keep-alive until a person writes again", async () => {
+  const f = fixture();
+  const session = await f.sessions.create({ projectId: "p" });
+  await f.sessions.send(session.id, { text: "real work" });
+  await f.finish(session.id, "done");
+  await waitUntil(() => f.completions.length === 1);
+  const done = (await f.store.projection(session.id))!;
+  assert.ok(done.lastTurnAt);
+  // De-isolated with a merge: the chat's work is finished.
+  await f.store.upsertProjection({ ...done, isolationMerge: { targetBranch: "main", commit: "abc", at: done.lastTurnAt + 1 } });
+
+  await assert.rejects(f.sessions.send(session.id, { text: "keep-alive", keepAlive: true }), { code: "conflict" });
+  const userMessages = async () => (await f.store.events(session.id)).filter((event) => event.type === "user/message").length;
+  assert.equal(await userMessages(), 1);
+  assert.equal((await f.store.projection(session.id))?.status, "idle");
+
+  // The person continues the chat: their turn opens it again.
+  await sleep(5);
+  await f.sessions.send(session.id, { text: "one more thing" });
+  await f.finish(session.id, "more");
+  await waitUntil(() => f.completions.length === 2);
+  await f.sessions.send(session.id, { text: "keep-alive", keepAlive: true });
+  await f.finish(session.id, "OK");
+  assert.equal(await userMessages(), 3);
+  await f.store.close();
+});
+
 test("a keep-alive is refused for a busy session instead of being queued", async () => {
   const f = fixture();
   const session = await f.sessions.create({ projectId: "p" });

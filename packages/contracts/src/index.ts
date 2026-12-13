@@ -2980,6 +2980,14 @@ export function publishedIsolationMerge(
   return isolation.resultCommit ? { targetBranch: isolation.targetBranch, commit: isolation.resultCommit } : null;
 }
 
+/** A chat whose isolated work was merged back after its last turn is
+ * finished: it takes no keep-alive. A later turn (`lastTurnAt`, which
+ * keep-alives never move) or a fresh isolation (which drops the receipt)
+ * opens it again. */
+export const sessionFinishedByMerge = (
+  session: Pick<SessionProjection, "isolationMerge" | "lastTurnAt">,
+): boolean => !!session.isolationMerge && session.isolationMerge.at >= (session.lastTurnAt ?? 0);
+
 export const isolationNeedsRecovery = (state: IsolationState): boolean =>
   state === "merging" || state === "publishing" || state === "rebind-pending" || state === "cleanup-pending";
 

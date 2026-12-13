@@ -65,7 +65,8 @@ export function estimateKeepAlives(health: { lastActivityAt: number; ttlMs: numb
   return Math.max(1, Math.ceil((until - ttl - firstAt) / interval) + 1);
 }
 
-export type KeepWarmStop = "period-ended" | "cancelled" | "no-cache" | "unknown-ttl" | "miss" | "send-failed" | "session-unavailable";
+/** `finished`: the chat's isolated work was merged back (`sessionFinishedByMerge`). */
+export type KeepWarmStop = "period-ended" | "cancelled" | "no-cache" | "unknown-ttl" | "miss" | "send-failed" | "session-unavailable" | "finished";
 
 export interface KeepWarmEntry {
   sessionId: string;
@@ -131,8 +132,9 @@ export interface KeepWarmDeps {
   now(): number;
   /** Cache facts from the canonical log; null when the session reported none. */
   facts(sessionId: string): Promise<SessionCacheFacts | null>;
-  /** True only for an idle chat with nothing queued or waiting on a person. */
-  ready(sessionId: string): Promise<boolean>;
+  /** True only for an idle chat with nothing queued or waiting on a person;
+   *  "finished" for a chat that is done for good, which ends its period. */
+  ready(sessionId: string): Promise<boolean | "finished">;
   send(sessionId: string): Promise<void>;
   /** The chat is no longer kept warm, for whatever reason. */
   onStop?(sessionId: string): void;
@@ -179,9 +181,11 @@ export function createKeepWarmController(deps: KeepWarmDeps) {
     }
     if (plan.action !== "ping") return;
     delete entry.cold;
-    // Busy or waiting on the person: the chat's own requests keep the cache warm.
-    if (!await deps.ready(entry.sessionId)) { entry.checkAt = deps.now() + BUSY_RECHECK_MS; return; }
+    const ready = await deps.ready(entry.sessionId);
     if (entries.get(entry.sessionId) !== entry) return;
+    if (ready === "finished") { stop(entry.sessionId, "finished"); return; }
+    // Busy or waiting on the person: the chat's own requests keep the cache warm.
+    if (!ready) { entry.checkAt = deps.now() + BUSY_RECHECK_MS; return; }
     entry.pendingPingAt = deps.now();
     entry.sent += 1;
     entry.checkAt = deps.now() + BUSY_RECHECK_MS;

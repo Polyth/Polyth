@@ -4,7 +4,7 @@
 // State is in memory by design: a restart forgets every armed chat, and the
 // next completed turn arms it again. Keep-alive turns fire no completion hook,
 // so an automatic period is re-armed only after a real turn.
-import { roleAtLeast, type RouteHandler, type SessionEvent, type SpaceContext } from "@polyth/contracts";
+import { roleAtLeast, sessionFinishedByMerge, type RouteHandler, type SessionEvent, type SpaceContext } from "@polyth/contracts";
 import {
   localOnlyRemoteAccess,
   SERVER_TURN_COMPLETION_BUS,
@@ -50,6 +50,8 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
       if (!owner) throw Object.assign(new Error("keep-warm owner missing"), { code: "not-found" });
       const sessions = host.forSpace(owner).sessions;
       const projection = await sessions.snapshot(sessionId);
+      // Its work was merged back after the last turn: the chat is done.
+      if (sessionFinishedByMerge(projection)) return "finished";
       // A planned limit resend owns the next turn (the server refuses one then).
       if (projection.status !== "idle" || projection.resume) return false;
       return ((await sessions.queueList?.(sessionId)) ?? []).length === 0;
@@ -132,6 +134,11 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
       if (minutes === 0) {
         controller.cancel(sessionId);
         json(200, view());
+        return true;
+      }
+      // A chat whose work was merged back takes no keep-alive (the server refuses it).
+      if (sessionFinishedByMerge(session)) {
+        json(409, { error: "finished", message: "this chat's work was merged back; it is finished" });
         return true;
       }
       // Only a cache with a known lifetime can be kept warm on time.
