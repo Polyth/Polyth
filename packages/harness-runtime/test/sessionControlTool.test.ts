@@ -1094,15 +1094,19 @@ test("session.send queues behind a busy chat by default, or interrupts or steers
     ["idle", projection("idle")],
     ["paused", { ...projection("paused"), paused: { at: 1, stopSeq: 4 } }],
   ]);
-  const sends: Array<{ id: string; delivery?: string }> = [];
+  const sends: Array<{ id: string; delivery?: string; by?: string }> = [];
   const sessions = {
     async snapshot(id: string) {
       const row = rows.get(id);
       if (!row) throw Object.assign(new Error("not found"), { code: "not-found" });
       return row;
     },
-    async send(id: string, input: UserTurnInput) {
-      sends.push({ id, ...(input.delivery ? { delivery: input.delivery } : {}) });
+    async send(id: string, input: UserTurnInput, admission?: { bySessionId?: string }) {
+      sends.push({
+        id,
+        ...(input.delivery ? { delivery: input.delivery } : {}),
+        ...(admission?.bySessionId ? { by: admission.bySessionId } : {}),
+      });
       if (rows.get(id)?.status !== "working") return { turnId: `turn-${sends.length}` };
       if (input.delivery === "interrupt") return { queueId: `q-${sends.length}`, queued: true, interrupting: true };
       if (input.delivery === "steer") return { turnId: "running" };
@@ -1143,6 +1147,10 @@ test("session.send queues behind a busy chat by default, or interrupts or steers
   await assert.rejects(send({ sessionId: "caller", delivery: "steer" }), /cannot target your own session/);
   assert.equal((await send({ sessionId: "caller" })).outcome, "queued", "a chat can still queue its own follow-up");
   assert.equal(sends.length, 7);
+  // Every send to another chat names the caller, so a stop its interrupt
+  // causes is not reported back to it; its own follow-up names no one.
+  assert.deepEqual(sends.slice(0, 6).map((row) => row.by), Array(6).fill(toolContext.sessionId));
+  assert.equal(sends[6]!.by, undefined);
   // A person's pause is theirs to continue: an agent's message never lands.
   await assert.rejects(send({ sessionId: "paused" }), /paused by a person; only they can continue it/);
   assert.equal(sends.length, 7);

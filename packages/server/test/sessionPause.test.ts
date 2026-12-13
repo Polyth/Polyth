@@ -170,6 +170,33 @@ test("an agent chat's cancel is recorded on the stop as its own", async (t) => {
   assert.equal(ofType(await h.store.events(paused), "session/pause-ended").at(-1)?.data.bySessionId, "delegator");
 });
 
+test("an agent chat's interrupting send is recorded on the stop as its own", async (t) => {
+  const h = harness(t);
+  const id = await running(h);
+  const result = await h.sessions.send(id, { text: "amended contract", delivery: "interrupt" }, { bySessionId: "delegator" });
+  assert.equal(result.interrupting, true);
+  const request = ofType(await h.store.events(id), "turn/abort-requested").at(-1);
+  assert.deepEqual(request?.data, { reason: "interrupt", queueId: result.queueId, bySessionId: "delegator" });
+
+  h.emit(id, { type: "turn/stopped", turnId: "turn-1", reason: "aborted" });
+  await until(async () => ofType(await h.store.events(id), "turn/stopped").length === 1, "the interrupted stop");
+  const stop = ofType(await h.store.events(id), "turn/stopped")[0];
+  assert.equal(stop?.data.abortedBySessionId, "delegator");
+  assert.equal(stop?.data.interruptQueueId, result.queueId);
+  // The message it sent runs next.
+  await until(async () => h.prompts.at(-1) === "amended contract", "the interrupting message to run");
+
+  // A person's interrupt carries no agent chat.
+  const other = await running(h, "second");
+  const plain = await h.sessions.send(other, { text: "stop that", delivery: "interrupt" });
+  h.emit(other, { type: "turn/stopped", turnId: "turn-3", reason: "aborted" });
+  await until(async () => ofType(await h.store.events(other), "turn/stopped").length === 1, "the plain stop");
+  const plainStop = ofType(await h.store.events(other), "turn/stopped")[0];
+  assert.equal(plainStop?.data.abortedBySessionId, undefined);
+  assert.equal(plainStop?.data.interruptQueueId, undefined);
+  assert.ok(plain.queueId);
+});
+
 test("a person writing to a paused chat continues it", async (t) => {
   const h = harness(t);
   const id = await running(h);

@@ -2123,9 +2123,13 @@ export function createSessionService(deps: {
      *  of the turn being stopped came from Pause. A later plain Stop wins; a
      *  turn boundary after it clears it. */
     abortPause: boolean;
-    /** Read with `abortPause`: the agent chat whose session.cancel asked for
-     *  the newest abort of the turn being stopped. */
+    /** Read with `abortPause`: the agent chat whose session.cancel, or whose
+     *  interrupting session.send, asked for the newest abort of the turn
+     *  being stopped. */
     abortBySessionId?: string;
+    /** Read with `abortBySessionId`: that abort was an interrupt whose queued
+     *  message runs next, so the chat is not done. */
+    abortInterruptQueueId?: string;
     /** Newest non-ignorable user/assistant message (`dialogueThrough` input). */
     lastDialogueSeq: number;
     /** Seqs of the newest and the previous turn/stopped. */
@@ -2280,6 +2284,9 @@ export function createSessionService(deps: {
           facts.abortBySessionId = typeof data.bySessionId === "string" && data.bySessionId
             ? data.bySessionId
             : undefined;
+          facts.abortInterruptQueueId = data.reason === "interrupt" && typeof data.queueId === "string" && data.queueId
+            ? data.queueId
+            : undefined;
           break;
         case "session/compacted":
           facts.compactionSeq = ev.seq;
@@ -2306,10 +2313,12 @@ export function createSessionService(deps: {
           if (!facts.lastUserContextFree) facts.contextTurnStarted = true;
           facts.abortPause = false;
           facts.abortBySessionId = undefined;
+          facts.abortInterruptQueueId = undefined;
           break;
         case "turn/stopped": {
           facts.abortPause = false;
           facts.abortBySessionId = undefined;
+          facts.abortInterruptQueueId = undefined;
           facts.previousStopSeq = facts.lastStopSeq;
           facts.lastStopSeq = ev.seq;
           const reason = data.reason;
@@ -6166,9 +6175,11 @@ export function createSessionService(deps: {
         // reconciliation), Pause's abort request makes it a paused one.
         const stopFacts = await logFacts(sessionId);
         const pausing = effectiveReason === "aborted" && stopFacts.abortPause;
-        // The agent chat that cancelled this turn: a watch it armed here does
-        // not wake it to announce its own stop.
+        // The agent chat that cancelled or interrupted this turn: a watch it
+        // armed here does not wake it to announce its own stop. After its
+        // interrupt the queued message runs next, so the watch stays armed.
         const abortedBy = effectiveReason === "aborted" ? stopFacts.abortBySessionId : undefined;
+        const interruptQueueId = abortedBy ? stopFacts.abortInterruptQueueId : undefined;
         const stoppedTurnId = ev.turnId ?? lastTurnId.get(sessionId) ?? ev.type;
         // Copied before the next await: the cache entry is mutated by later folds.
         const turnStart = stopFacts.openTurnStart && stopFacts.openTurnId === stoppedTurnId
@@ -6191,6 +6202,7 @@ export function createSessionService(deps: {
           ...(retry ? { retry: retry as unknown as JsonObject } : {}),
           ...(pausing ? { paused: true } : {}),
           ...(abortedBy ? { abortedBySessionId: abortedBy } : {}),
+          ...(interruptQueueId ? { interruptQueueId } : {}),
           ...(liveBackground ? { background: liveBackground as unknown as JsonObject } : {}),
           ...(ev.outputLimit === true && effectiveReason === "completed" ? { outputLimit: true } : {}),
         }, { ignorable: true });
@@ -14374,6 +14386,12 @@ export function createSessionService(deps: {
         const author = normalizeSessionPerson(admission?.author);
         input = author ? { ...rest, author } : rest;
       }
+      // The agent chat that sent this (session.send), also a server fact: an
+      // interrupt it causes is its own stop, not news to report back to it.
+      const sentBySessionId = typeof admission?.bySessionId === "string" && admission.bySessionId
+        && admission.bySessionId !== sessionId && admission.bySessionId.length <= 128
+        ? admission.bySessionId
+        : undefined;
       const execute = async (): Promise<SendResult> => {
       const validatedMemory = validateMemoryNarrowing(input.memory);
       if (validatedMemory !== input.memory) {
@@ -15232,7 +15250,11 @@ export function createSessionService(deps: {
             mutationKind: "turn-abort",
             intentEvent: {
               type: "turn/abort-requested",
-              data: { reason: "interrupt", queueId: item.id },
+              data: {
+                reason: "interrupt",
+                queueId: item.id,
+                ...(sentBySessionId ? { bySessionId: sentBySessionId } : {}),
+              },
               ignorable: true,
             },
           }));

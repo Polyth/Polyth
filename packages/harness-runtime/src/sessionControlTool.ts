@@ -1121,12 +1121,13 @@ export function registerPolythSessionControl(
         const selectedModel = model(parameters.model);
         const agent = text(parameters.agent);
         const busy = session.status === "working" || session.status === "waiting";
+        // Stamped with the caller: a turn its interrupt stops must not wake it as news.
         const sendResult = await scoped.sessions.send(session.id, {
           text: parameters.text,
           delivery,
           ...(selectedModel ? { model: selectedModel } : {}),
           ...(agent ? { agent } : {}),
-        });
+        }, ctx.sessionId && ctx.sessionId !== session.id ? { bySessionId: ctx.sessionId } : undefined);
         const outcome = sendResult.queueId
           ? sendResult.interrupting ? "interrupting" : "queued"
           : delivery === "steer" && busy ? "steered" : "started";

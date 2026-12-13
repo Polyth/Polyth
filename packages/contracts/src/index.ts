@@ -1971,6 +1971,10 @@ export function normalizeSessionPerson(value: unknown): SessionPerson | undefine
  *  never reaches this value. */
 export interface TurnAdmission {
   author?: SessionPerson;
+  /** Server-set: the agent chat whose session.send this is. An interrupt it
+   *  causes is recorded as its own (`turn/stopped.abortedBySessionId`), so a
+   *  wake watch it armed on the target does not report it back. */
+  bySessionId?: string;
 }
 
 /** The person a per-person session operation (draft, read cursor, pin)

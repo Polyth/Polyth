@@ -629,6 +629,42 @@ test("a watcher that cancelled the chat itself is not woken to hear of it", asyn
   await h.store.close();
 });
 
+test("a watcher's own interrupt does not wake it, and the watch waits for the turn it started", async () => {
+  const h = harness();
+  await seed(h.store, "child", "parent", "other");
+  const own = await h.coordinator.create(space, { sourceSessionId: "child", targetSessionId: "parent" });
+  await h.coordinator.create(space, { sourceSessionId: "child", targetSessionId: "other" });
+
+  await h.store.append("child", "turn/stopped", {
+    reason: "aborted", abortedBySessionId: "parent", interruptQueueId: "q1", turnId: "t1",
+  });
+  await h.coordinator.kick("child");
+  // Another watcher still hears of it; the interrupting one does not.
+  assert.deepEqual(h.sends.map((send) => send.sessionId), ["other"]);
+  // Its one-shot watch is still armed, past that stop.
+  const armed = await h.store.sessionWatch(own.id);
+  assert.ok(armed);
+
+  // The turn its message started ends: now it is woken, once.
+  await h.store.append("child", "turn/stopped", { reason: "completed", turnId: "t2" });
+  await h.coordinator.kick("child");
+  assert.deepEqual(h.sends.map((send) => send.sessionId), ["other", "parent"]);
+  assert.match(h.sends[1]!.input.text, /Result: completed successfully/);
+  assert.equal(await h.store.sessionWatch(own.id), undefined);
+
+  // Someone else's interrupt is news to it.
+  await h.coordinator.create(space, { sourceSessionId: "child", targetSessionId: "parent" });
+  await h.store.append("child", "turn/stopped", {
+    reason: "aborted", abortedBySessionId: "other", interruptQueueId: "q2", turnId: "t3",
+  });
+  await h.coordinator.kick("child");
+  assert.equal(h.sends.at(-1)!.sessionId, "parent");
+  assert.match(h.sends.at(-1)!.input.text, /Result: was aborted/);
+
+  await h.coordinator.close();
+  await h.store.close();
+});
+
 test("a wake into a paused session waits until its pause ends", async () => {
   const h = harness();
   await seed(h.store, "source");

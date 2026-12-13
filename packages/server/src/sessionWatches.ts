@@ -52,8 +52,11 @@ const stoppedBy = (value: unknown): { bySessionId?: string } =>
 const parseStop = ({ type, data }: DurableSessionWatchStop): {
   reason?: ServerSessionWatchReason;
   retrying: boolean;
-  /** The agent chat whose session.cancel caused an aborted stop. */
+  /** The agent chat whose session.cancel or interrupting session.send caused
+   *  an aborted stop. */
   bySessionId?: string;
+  /** That stop was an interrupt: its queued message runs next. */
+  interrupted?: boolean;
 } => {
   // A pause that ends in Stop finishes the paused work as aborted; one that
   // continued is not a stop.
@@ -73,6 +76,9 @@ const parseStop = ({ type, data }: DurableSessionWatchStop): {
     reason,
     retrying: reason === "error" && data.retry !== undefined && data.retry !== null,
     ...(reason === "aborted" ? stoppedBy(data.abortedBySessionId) : {}),
+    ...(reason === "aborted" && typeof data.interruptQueueId === "string" && data.interruptQueueId
+      ? { interrupted: true }
+      : {}),
   };
 };
 
@@ -344,9 +350,15 @@ export function createSessionWatchCoordinator(deps: {
           continue;
         }
         const reason = terminal.reason;
-        // The watcher cancelled this chat itself: waking it to say so starts
-        // a turn with no news. The watch ends as if it had fired.
+        // The watcher stopped this chat itself: waking it to say so starts a
+        // turn with no news. Its interrupt is not the end either (the message
+        // it sent runs next), so the watch stays armed for that turn's stop;
+        // its cancel ends the watch as if it had fired.
         if (reason === "aborted" && current.delivery === "wake" && terminal.bySessionId === current.targetSessionId) {
+          if (terminal.interrupted) {
+            await advance(current, stop.seq);
+            continue;
+          }
           await settle(current, stop.seq);
           if (current.once) return;
           continue;

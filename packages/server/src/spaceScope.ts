@@ -268,7 +268,15 @@ function scopeSessions(
     restartRuntime: base.restartRuntime ? (sessionId) => guarded(() => base.restartRuntime!(g(sessionId))) : undefined,
     send: (sessionId, input, admission) => guarded(async () => {
       const author = admittedAuthor(ctx, admission?.author, people?.directory);
-      return base.send(g(sessionId), withoutPrivatePreset(input), author ? { author } : {});
+      // The sending agent chat (session.send) passes through like abort's: it
+      // only ever matches a watch whose target shares this chat's Space.
+      const bySessionId = typeof admission?.bySessionId === "string" && admission.bySessionId
+        ? admission.bySessionId
+        : undefined;
+      return base.send(g(sessionId), withoutPrivatePreset(input), {
+        ...(author ? { author } : {}),
+        ...(bySessionId ? { bySessionId } : {}),
+      });
     }),
     abort: (sessionId, options) => guarded(() => base.abort(g(sessionId), options)),
     fork: (sessionId, atSeq) => guarded(() => base.fork(g(sessionId), atSeq)),
