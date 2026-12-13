@@ -134,6 +134,14 @@ whatever the person chooses afterwards stands. The registry records the applied
 value under `$choiceResets` in `packages.json`
 (`packages/server/src/packages.ts`). Not for core packages.
 
+A package whose use costs beyond the ordinary (model requests, server or device
+work on every send) declares `"enableNotice"` in `polyth.descriptor`: one
+English text, or texts by locale code with `"en"` among them (each at most 1000
+characters; discovery rejects anything else). Settings → Packages shows it in
+the interface's language (else its base language, else English) and turns the
+package on only after the person accepts it; turning it off never asks
+(`enableNoticeText` in `apps/web/src/components/settings/PackagesPage.tsx`).
+
 Adapters may differ only where the host contracts differ (`ServerPackageHost`
 vs `TrustedServerPluginHost`, `defineWebPackage` vs `modules`). If an adapter
 grows feature logic, move it into the shared core.

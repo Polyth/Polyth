@@ -6892,6 +6892,11 @@ export interface PackageDescriptorDto {
    *  choice for this package once and return to `enabled`: how a release
    *  switches a package off for the people who had turned it on. */
   resetChoice?: number;
+  /** What turning the package on costs beyond the ordinary (model requests,
+   *  server or device work), by locale code; `en` is always present. The
+   *  package library shows it, and asks to confirm, before turning the
+   *  package on. */
+  enableNotice?: Record<string, string>;
   settingsGroup?: PackageSettingsGroup;
   /** Emoji or short icon label for the settings navigation. */
   icon?: string;

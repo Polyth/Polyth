@@ -715,7 +715,9 @@ export type AgentContinuationDto = "auto" | "continue" | "new" | "close";
 /** Why a run started a new session when it could have continued one.
  *  `closed`: the person closed the conversation before it. */
 export type AgentFreshReasonDto =
-  | "asked" | "idle" | "instructions-changed" | "context-full" | "compacted" | "unavailable" | "none" | "closed";
+  | "asked" | "idle" | "instructions-changed" | "context-full" | "compacted" | "unavailable" | "none" | "closed"
+  /** Automatic conversations: the small model judged the message a new subject. */
+  | "topic-changed";
 /** Something a run produced that the person may want to open. */
 export interface AgentRunArtifactDto {
   kind: "file" | "link";
@@ -809,6 +811,10 @@ export interface AgentFieldsDto {
   approvals?: AgentApprovalPolicyDto;
   whenFull?: "new-session" | "compact";
   keepWarm?: "off" | "auto";
+  /** `auto`: Polyth chooses the conversation of every message (time, context
+   *  and a small-model topic check); the person never picks one. Absent =
+   *  manual. */
+  conversations?: "manual" | "auto";
   warmPings?: number[];
   heartbeat?: AgentHeartbeatDto;
   /** Durable notes the agent keeps; the person may edit them. */

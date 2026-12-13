@@ -1462,6 +1462,7 @@ function packageDescriptor(id: string, value: unknown): PackageDescriptorDto {
   ) {
     throw err("invalid-input", `package "${id}" polyth.descriptor.resetChoice must be a positive integer on a package that is not core`);
   }
+  const enableNotice = enableNoticeOf(id, descriptor.enableNotice);
   return {
     id,
     name: descriptor.name,
@@ -1477,7 +1478,26 @@ function packageDescriptor(id: string, value: unknown): PackageDescriptorDto {
       ? { maturity: descriptor.maturity as "in-progress" | "beta" }
       : {}),
     ...(descriptor.resetChoice !== undefined ? { resetChoice: descriptor.resetChoice as number } : {}),
+    ...(enableNotice ? { enableNotice } : {}),
   };
+}
+
+const NOTICE_LIMIT = 1_000;
+
+/** `polyth.descriptor.enableNotice`: one English text, or texts by locale
+ *  code with `en` among them. Each is plain text up to 1000 characters. */
+function enableNoticeOf(id: string, value: unknown): Record<string, string> | undefined {
+  if (value === undefined) return undefined;
+  const refuse = () => err("invalid-input", `package "${id}" polyth.descriptor.enableNotice must be a text, or texts by locale with "en", each 1-${NOTICE_LIMIT} characters`);
+  const texts = typeof value === "string" ? { en: value } : value;
+  if (!texts || typeof texts !== "object" || Array.isArray(texts)) throw refuse();
+  const out: Record<string, string> = {};
+  for (const [locale, text] of Object.entries(texts as Record<string, unknown>)) {
+    if (!/^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$/.test(locale) || typeof text !== "string" || !text.trim() || text.length > NOTICE_LIMIT) throw refuse();
+    out[locale] = text.trim();
+  }
+  if (!out.en) throw refuse();
+  return out;
 }
 
 /** Scan `packagesDir` for workspace packages that opt in to server discovery

@@ -32,11 +32,43 @@ export type AgentFreshReason =
    *  fresh agent) not an agent session. */
   | "unavailable"
   /** There was nothing to continue. */
-  | "none";
+  | "none"
+  /** Automatic conversations: the small model judged that the person's
+   *  message starts a new subject. */
+  | "topic-changed";
 
 /** A fresh agent continues the session of its newest exchange this long
  *  after that exchange ended; later, the person's words start a new one. */
 export const FOLLOW_UP_WINDOW_MS = 8 * 60 * 60_000;
+
+/** How an agent's conversations are chosen. `manual` (absent): the person
+ *  may pick continue, new, close or an older conversation; `auto`: they never
+ *  pick, Polyth decides by time, context and a small-model topic check. */
+export type AgentConversations = "manual" | "auto";
+
+/** Automatic conversations: a quiet conversation may still be continued this
+ *  long after it moved, when the small model says the message is on its
+ *  subject. Past the ordinary follow-up window, nothing continues without
+ *  that yes. */
+export const AUTO_RECALL_WINDOW_MS = 7 * 24 * 60 * 60_000;
+
+/** What the small model said about a message and the conversation it would
+ *  continue: `same` subject, a `new` one, or nothing usable (`unknown`: no
+ *  small model, a failure, a refusal or an unparsable answer). */
+export type TopicVerdict = "same" | "new" | "unknown";
+
+/** Automatic conversations: the run's decision once the small model has
+ *  judged a continue the rules allowed (with `AUTO_RECALL_WINDOW_MS` as the
+ *  follow-up window). Inside the ordinary window, only a clear `new` starts a
+ *  new conversation; past it, only a clear `same` keeps the old one. */
+export function autoThreadDecision(
+  decision: ThreadDecision,
+  input: { lapsed: boolean; verdict: TopicVerdict },
+): ThreadDecision {
+  if (!decision.continue) return decision;
+  if (input.lapsed) return input.verdict === "same" ? decision : { continue: false, reason: "idle" };
+  return input.verdict === "new" ? { continue: false, reason: "topic-changed" } : decision;
+}
 
 /** The parts of a run record the decision reads. */
 export interface ThreadRun {
@@ -138,6 +170,8 @@ export interface ThreadInput {
    *  only existence, archive state and purpose are checked, never the
    *  follow-up window, the instructions key or the occupancy. */
   resume?: boolean;
+  /** A fresh agent's follow-up window (default `FOLLOW_UP_WINDOW_MS`). */
+  followUpWindowMs?: number;
 }
 
 /** Continue a session or start a new one, and why. The same rules serve the
@@ -182,7 +216,7 @@ export function threadDecision(input: ThreadInput): ThreadDecision {
   const rotateAt = rolling ? input.rotateAt ?? DEFAULT_ROTATE_AT : DEFAULT_ROTATE_AT;
   const full = typeof fraction === "number" && Number.isFinite(fraction) && fraction >= rotateAt;
   if (full && !compacting) return { continue: false, reason: "context-full" };
-  if (!rolling && input.continuation === "auto" && input.now - candidate.at > FOLLOW_UP_WINDOW_MS) {
+  if (!rolling && input.continuation === "auto" && input.now - candidate.at > (input.followUpWindowMs ?? FOLLOW_UP_WINDOW_MS)) {
     return { continue: false, reason: "idle" };
   }
   // A compaction may have summarised the charter away: repeat it. A rolling

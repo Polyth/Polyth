@@ -51,7 +51,7 @@ import {
   type AgentEventTrigger,
   type PaceState,
 } from "./agentEvents.ts";
-import { AGENT_INPUT_LIMIT, type AgentContinuation, type AgentFreshReason, type ThreadTarget } from "./agentThread.ts";
+import { AGENT_INPUT_LIMIT, type AgentContinuation, type AgentConversations, type AgentFreshReason, type ThreadTarget } from "./agentThread.ts";
 
 export * from "./agentEvents.ts";
 export * from "./agentHeartbeat.ts";
@@ -522,6 +522,9 @@ export interface ScheduleTask {
   whenFull?: "new-session" | "compact";
   /** Keep the rolling session's prompt cache warm between scheduled wakes. */
   keepWarm?: "off" | "auto";
+  /** `auto`: the person never picks a conversation; Polyth chooses by time,
+   *  context and a small-model topic check (`autoThreadDecision`). */
+  conversations?: "auto";
   /** Keep-alives sent, newest last (last 24 h). */
   warmPings?: number[];
   /** Light, frequent checks inside the rolling conversation. */
@@ -592,6 +595,7 @@ export interface ScheduleTaskInput {
   approvals?: AgentApprovalPolicy | null;
   whenFull?: "new-session" | "compact";
   keepWarm?: "off" | "auto";
+  conversations?: AgentConversations;
   /** `null` turns the heartbeat off. Validated. */
   heartbeat?: unknown | null;
   /** Replaces the notebook (the person edited it). */
@@ -714,6 +718,10 @@ export const isAgentContinuation = (value: unknown): value is AgentContinuation 
  *  pair (`sessionId` only with `continue`). */
 export const CONTINUATION_VALUES = "auto, continue, new or close";
 
+/** Refusal of a conversation choice for an agent whose conversations are
+ *  automatic (`ScheduleTask.conversations`). */
+export const AUTO_CONVERSATIONS_REFUSAL = "This agent chooses its conversations automatically, so a message cannot pick, start or close one.";
+
 /** Files the person sent with a message, rebuilt from untrusted input: only
  *  uploads in the project's `_inbox/` (file or image), with the same path
  *  rule the session's own message route enforces. The session validates and
@@ -764,7 +772,7 @@ interface WaitingStart {
   messages: AgentQueuedMessage[];
 }
 
-const FRESH_REASONS: readonly AgentFreshReason[] = ["asked", "idle", "instructions-changed", "context-full", "compacted", "unavailable", "none", "closed"];
+const FRESH_REASONS: readonly AgentFreshReason[] = ["asked", "idle", "instructions-changed", "context-full", "compacted", "unavailable", "none", "closed", "topic-changed"];
 
 /** Saved waiting messages as the page lists them; malformed ones are dropped. */
 function restoreQueued(raw: unknown): AgentQueuedMessage[] {
@@ -1226,6 +1234,11 @@ function applyAgentFields(t: ScheduleTask, input: Partial<ScheduleTaskInput>): R
     if (input.keepWarm === "auto") t.keepWarm = "auto";
     else delete t.keepWarm;
   }
+  if (input.conversations !== undefined) {
+    if (input.conversations !== "manual" && input.conversations !== "auto") throw err("conversations must be manual or auto");
+    if (input.conversations === "auto") t.conversations = "auto";
+    else delete t.conversations;
+  }
   if (input.approvals !== undefined) {
     if (input.approvals === null) delete t.approvals;
     else {
@@ -1332,6 +1345,7 @@ function applyFileSpec(t: ScheduleTask, spec: AgentFileSpec): void {
   set("rotateAt", spec.rotateAt);
   set("whenFull", spec.whenFull === "compact" ? "compact" : undefined);
   set("keepWarm", spec.keepWarm === "auto" ? "auto" : undefined);
+  set("conversations", spec.conversations === "auto" ? "auto" : undefined);
   set("overlapPolicy", spec.overlap);
   set("catchUp", spec.catchUp);
   set("agentProfile", spec.agentProfile);
@@ -1373,6 +1387,7 @@ export function agentSpecOf(t: ScheduleTask, id: string): AgentFileSpec {
     ...(t.rotateAt !== undefined ? { rotateAt: t.rotateAt } : {}),
     ...(t.whenFull === "compact" ? { whenFull: "compact" as const } : {}),
     ...(t.keepWarm === "auto" ? { keepWarm: "auto" as const } : {}),
+    ...(t.conversations === "auto" ? { conversations: "auto" as const } : {}),
     ...(t.overlapPolicy ? { overlap: t.overlapPolicy } : {}),
     ...(t.catchUp ? { catchUp: t.catchUp } : {}),
     ...(t.agentProfile ? { agentProfile: t.agentProfile } : {}),
@@ -2931,6 +2946,9 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
       if ((continuation === "new" || continuation === "close" || chosen) && targetModeOf(t) === "existing-session") {
         throw err("This agent always works in the session chosen for it, so a message cannot start or close a new conversation.");
       }
+      if (((continuation && continuation !== "auto") || chosen) && t.conversations === "auto") {
+        throw err(AUTO_CONVERSATIONS_REFUSAL);
+      }
       await fire(t, t, {
         trigger: "manual",
         ...(input ? { input } : {}),
@@ -2943,6 +2961,7 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
     },
     async closeConversation(id, closeOpts) {
       const t = mustGet(id);
+      if (t.conversations === "auto") throw err(AUTO_CONVERSATIONS_REFUSAL);
       if (t.source === "loop-file" && t.trustState !== "trusted-current-version") {
         throw err("this repository-managed loop version is blocked pending trust", "content-trust-required");
       }

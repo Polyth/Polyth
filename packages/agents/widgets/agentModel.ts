@@ -80,6 +80,8 @@ export interface AgentDraftState {
   approvalMinutes: number;
   whenFull: "new-session" | "compact";
   keepWarm: "off" | "auto";
+  /** `auto`: Polyth chooses each message's conversation; the person never picks. */
+  conversations: "manual" | "auto";
   /** Light, frequent checks inside the rolling conversation. */
   heartbeatOn: boolean;
   heartbeatEvery: number;
@@ -123,6 +125,7 @@ export function emptyDraft(projectId: string): AgentDraftState {
     approvalMinutes: 30,
     whenFull: "new-session",
     keepWarm: "off",
+    conversations: "manual",
     heartbeatOn: false,
     heartbeatEvery: 30,
     heartbeatAllDay: false,
@@ -170,6 +173,7 @@ export function draftFromTask(task: ScheduleTaskDto, locale: string): AgentDraft
     approvalMinutes: task.approvals?.timeoutMinutes ?? 30,
     whenFull: task.whenFull ?? "new-session",
     keepWarm: task.keepWarm ?? "off",
+    conversations: task.conversations === "auto" ? "auto" : "manual",
     ...heartbeatFields(task.heartbeat),
     notify: task.notify ?? "alerts",
   };
@@ -310,6 +314,7 @@ export function draftToInput(draft: AgentDraftState, enabled: boolean): Schedule
     eventTriggers: draft.eventTriggers,
     whenFull: draft.whenFull,
     keepWarm: context === "rolling" ? draft.keepWarm : "off",
+    conversations: mode === "existing-session" ? "manual" : draft.conversations,
     approvals: draft.approvalAction === "wait" ? null : { timeoutMinutes: draft.approvalMinutes, onTimeout: draft.approvalAction },
     model: draft.model ?? null,
     harness: draft.harness.mode === "pinned" ? draft.harness : null,
@@ -511,6 +516,7 @@ export function draftToSpec(draft: AgentDraftState, id: string): { spec: AgentFi
       ...(rolling ? { rotateAt: draft.rotateAtPercent / 100 } : {}),
       ...(draft.whenFull === "compact" ? { whenFull: "compact" as const } : {}),
       ...(draft.keepWarm === "auto" && rolling ? { keepWarm: "auto" as const } : {}),
+      ...(draft.conversations === "auto" ? { conversations: "auto" as const } : {}),
       overlap: draft.overlap,
       catchUp: draft.catchUp,
       ...(model ? { model } : {}),
@@ -547,6 +553,7 @@ export function specToDraft(spec: AgentFileSpec, base: AgentDraftState, locale: 
     rotateAtPercent: Math.round((spec.rotateAt ?? 0.6) * 100),
     whenFull: spec.whenFull ?? "new-session",
     keepWarm: spec.keepWarm ?? "off",
+    conversations: spec.conversations === "auto" ? "auto" : "manual",
     overlap: spec.overlap ?? "skip",
     catchUp: spec.catchUp ?? "once",
     ...(model ? { model } : { model: undefined }),

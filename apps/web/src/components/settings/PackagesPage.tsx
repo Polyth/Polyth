@@ -25,7 +25,7 @@ import {
   type PackageFilter,
   type PackageStatusFilter,
 } from "./packageManagement.ts";
-import { tr, type TranslationKey } from "../../i18n/index.ts";
+import { getLocale, tr, type TranslationKey } from "../../i18n/index.ts";
 import { Badge, Button, Checkbox, Dialog, Icon, IconButton, Notice, Select, Spinner, Switch, TextInput, VisuallyHidden } from "../ui/index.ts";
 import { CloseIcon, HelpIcon, LockIcon, SearchIcon } from "../ui/icons.ts";
 import { isImeComposing } from "../input/editorCore.ts";
@@ -93,6 +93,14 @@ const packageName = (descriptor: PackageDescriptorDto): string => {
 const packageDescription = (descriptor: PackageDescriptorDto): string => {
   const key = PACKAGE_DESCRIPTION_KEYS[descriptor.id];
   return key ? tr(key) : descriptor.description;
+};
+
+/** The package's own warning about turning it on, in the interface's
+ *  language when it ships one (else its base language, else English). */
+export const enableNoticeText = (descriptor: Pick<PackageDescriptorDto, "enableNotice">, locale: string = getLocale()): string | undefined => {
+  const notice = descriptor.enableNotice;
+  if (!notice) return undefined;
+  return notice[locale] ?? notice[locale.split("-")[0]!] ?? notice.en;
 };
 
 const categoryLabel = (id: string): string => {
@@ -225,6 +233,8 @@ export default function PackagesPage({ targetPackageId }: {
   const [ownedSessions, setOwnedSessions] = useState<{ descriptor: PackageDescriptorDto; owner: PackageSessionOwner } | null>(null);
   // The whole batch a prompt interrupted, so a bulk disable continues after.
   const [ownerBatch, setOwnerBatch] = useState<readonly PackageDescriptorDto[]>([]);
+  // Packages waiting to be turned on until the person accepts what they cost.
+  const [noticeBatch, setNoticeBatch] = useState<readonly PackageDescriptorDto[] | null>(null);
   const [sessionBusy, setSessionBusy] = useState(false);
   const [sessionError, setSessionError] = useState("");
   const rootRef = useRef<HTMLDivElement>(null);
@@ -404,6 +414,12 @@ export default function PackagesPage({ targetPackageId }: {
   const setEnabled = async (descriptors: readonly PackageDescriptorDto[], enabled: boolean) => {
     const targets = descriptors.filter((item) => !item.core && item.enabled !== enabled && !inFlight.current.has(item.id));
     if (targets.length === 0) return;
+    // A package that costs extra (model requests, server work) says so first,
+    // and nothing turns on until the person accepts it.
+    if (enabled && targets.some((item) => enableNoticeText(item))) {
+      setNoticeBatch(targets);
+      return;
+    }
     // Turning a package off leaves the chats of its own lane behind. Its
     // purpose is package-owned for the session's life, so ask once: clean them
     // up, hide them, or cancel. Nothing is touched until the person chooses.
@@ -417,6 +433,15 @@ export default function PackagesPage({ targetPackageId }: {
       }
     }
     await applyEnabled(targets, enabled);
+  };
+
+  /** The person accepted the warnings: turn the waiting batch on. */
+  const acceptNotices = async () => {
+    const batch = noticeBatch;
+    setNoticeBatch(null);
+    if (!batch) return;
+    const fresh = batch.map((item) => packages?.find((entry) => entry.id === item.id) ?? item);
+    await applyEnabled(fresh.filter((item) => !item.enabled && !inFlight.current.has(item.id)), true);
   };
 
   /** First target that still owns lane chats, in the batch's order. */
@@ -684,6 +709,34 @@ export default function PackagesPage({ targetPackageId }: {
         </div>
       )}
       <VisuallyHidden><span role="status" aria-live="polite">{announcement}</span></VisuallyHidden>
+      {noticeBatch && (
+        <Dialog
+          title={noticeBatch.length === 1
+            ? tr("settings.packagespage.enableNoticeTitle", { name: packageName(noticeBatch[0]!) })
+            : tr("settings.packagespage.enableNoticeTitleMany", { count: noticeBatch.length })}
+          onClose={() => setNoticeBatch(null)}
+          size="sm"
+          className="package-enable-notice-dialog"
+          footer={(
+            <>
+              <Button size="sm" onClick={() => setNoticeBatch(null)}>{tr("common.cancel")}</Button>
+              <Button size="sm" variant="primary" onClick={() => { void acceptNotices(); }}>
+                {tr("settings.packagespage.enableNoticeAccept")}
+              </Button>
+            </>
+          )}
+        >
+          {noticeBatch.flatMap((item) => {
+            const text = enableNoticeText(item);
+            if (!text) return [];
+            return [(
+              <Notice key={item.id} tone="warning" {...(noticeBatch.length > 1 ? { heading: packageName(item) } : {})}>
+                {text}
+              </Notice>
+            )];
+          })}
+        </Dialog>
+      )}
       {ownedSessions && (
         <Dialog
           title={tr("settings.packagespage.ownedSessionsTitle", { name: packageName(ownedSessions.descriptor) })}

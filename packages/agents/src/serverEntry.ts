@@ -8,6 +8,7 @@ import {
   type AgentCapabilityContributionRegistry,
   type Disposable,
   type HarnessRegistry,
+  type JsonObject,
   type RouteHandler,
   type SessionProjection,
   type SessionService,
@@ -58,6 +59,7 @@ import {
   type AgentEventTrigger,
   isAgentContinuation,
   CONTINUATION_VALUES,
+  AUTO_CONVERSATIONS_REFUSAL,
   rollingKeyOf,
   scanLoopsDir,
   harnessSignInRefusal,
@@ -85,6 +87,8 @@ import {
   validateRunAttachments,
 } from "./index.ts";
 import {
+  AUTO_RECALL_WINDOW_MS,
+  autoThreadDecision,
   exchangeAt,
   followUpRun,
   FOLLOW_UP_WINDOW_MS,
@@ -94,7 +98,16 @@ import {
   type ThreadDecision,
   type ThreadSession,
   type ThreadTarget,
+  type TopicVerdict,
 } from "./agentThread.ts";
+import {
+  parseTopicVerdict,
+  TOPIC_MAX_OUTPUT_TOKENS,
+  TOPIC_RESPONSE_SCHEMA,
+  TOPIC_SYSTEM_PROMPT,
+  TOPIC_TIMEOUT_MS,
+  topicPrompt,
+} from "./agentTopic.ts";
 
 const cadenceOf = (raw: unknown): ScheduleCadence | undefined => {
   const cadence = raw as Record<string, unknown> | undefined;
@@ -345,7 +358,7 @@ export interface AgentThreadChoice {
  *  conversation, which may have moved on while the message waited. */
 export async function chooseThread(
   task: ScheduleTask,
-  input: { continuation: AgentContinuation; personal: boolean; now: number; excludeRunId?: string; fixed?: ThreadTarget },
+  input: { continuation: AgentContinuation; personal: boolean; now: number; excludeRunId?: string; fixed?: ThreadTarget; followUpWindowMs?: number },
   sessionOf: ThreadSessionReader,
 ): Promise<AgentThreadChoice> {
   const mode = contextModeOf(task) === "dedicated-session" ? "rolling" : "fresh";
@@ -394,6 +407,7 @@ export async function chooseThread(
     ...(mode === "rolling" && task.rotateAt !== undefined ? { rotateAt: task.rotateAt } : {}),
     ...(mode === "rolling" && task.whenFull ? { whenFull: task.whenFull } : {}),
     ...(resume ? { resume: true } : {}),
+    ...(input.followUpWindowMs !== undefined ? { followUpWindowMs: input.followUpWindowMs } : {}),
   });
   return { decision, currentKey, ...(candidate ? { candidate } : {}), ...(run ? { run } : {}) };
 }
@@ -503,6 +517,7 @@ export function scheduleRoutes(deps: {
       ...(typeof input.manualOnly === "boolean" ? { manualOnly: input.manualOnly } : {}),
       ...(input.whenFull === "new-session" || input.whenFull === "compact" ? { whenFull: input.whenFull } : {}),
       ...(input.keepWarm === "off" || input.keepWarm === "auto" ? { keepWarm: input.keepWarm } : {}),
+      ...(input.conversations === "manual" || input.conversations === "auto" ? { conversations: input.conversations } : {}),
       ...(input.rotateAt !== undefined ? { rotateAt: Number(input.rotateAt) } : {}),
       ...(input.budget === null ? { budget: null } : budgetOf(input.budget) ? { budget: budgetOf(input.budget)! } : {}),
       ...(Array.isArray(input.eventTriggers) ? { eventTriggers: input.eventTriggers } : {}),
@@ -958,6 +973,10 @@ export function scheduleRoutes(deps: {
         json(400, { error: "invalid-input", message: "This agent always works in the session chosen for it, so a message cannot start or close a new conversation." });
         return true;
       }
+      if (((continuation !== undefined && continuation !== "auto") || chosen) && task.conversations === "auto") {
+        json(400, { error: "invalid-input", message: AUTO_CONVERSATIONS_REFUSAL });
+        return true;
+      }
       // An unknown, foreign and unhealthy session are one answer: the page
       // must not learn whether another agent's or another project's ids exist.
       if (chosen) {
@@ -1127,6 +1146,37 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
     if (refusal) throw refusal;
   };
 
+  /** Automatic conversations: does the person's message stay on the subject
+   *  of `sessionId`? One direct small-model completion (never an agent turn:
+   *  the excerpt quotes agent output); anything but a clear answer is
+   *  `unknown`, which `autoThreadDecision` reads by the time rules alone. */
+  const topicVerdict = async (task: ScheduleTask, sessionId: string, message: string, runId: string): Promise<TopicVerdict> => {
+    const runs = (task.history ?? []).filter((record) => record.sessionId === sessionId && record.runId !== runId);
+    const prompt = topicPrompt(message, runs);
+    if (!prompt) return "unknown";
+    try {
+      const project = await host.projects.get(task.projectId);
+      if (!project) return "unknown";
+      const model = host.smallModel(task.ownerUserId);
+      const runtime = await host.runtimes.forProject(task.projectId, project.path, model?.harnessId);
+      const result = await host.smallModelComplete(runtime, {
+        cwd: project.path,
+        systemPrompt: TOPIC_SYSTEM_PROMPT,
+        prompt,
+        ...(model ? { model } : {}),
+        maxOutputTokens: TOPIC_MAX_OUTPUT_TOKENS,
+        timeoutMs: TOPIC_TIMEOUT_MS,
+        responseSchema: TOPIC_RESPONSE_SCHEMA as unknown as JsonObject,
+        purpose: "agent-conversation-topic",
+        requireDirect: true,
+      });
+      return parseTopicVerdict(result.text);
+    } catch (error) {
+      console.warn("[schedule] conversation topic check failed", error instanceof Error ? error.message : error);
+      return "unknown";
+    }
+  };
+
   const runner: ScheduleRunner = {
     thread: (task, continuation, at) => messageThread(task, continuation, threadSessionOf, at),
     run: async (task, runId, wake) => {
@@ -1167,10 +1217,21 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
         // words even when it joined an event wake.
         const personal = Boolean(wake.thread)
           || (wake.trigger === "manual" && Boolean(wake.input?.trim() || wake.attachments?.length));
+        // Automatic conversations decide when the run starts, not when a
+        // waiting message queued: the person was never shown a promise.
+        const automatic = task.conversations === "auto" && mode === "new-session-per-run";
         const choice = await chooseThread(task, {
-          continuation: wake.continuation ?? "auto", personal, now: wake.at, excludeRunId: runId,
-          ...(wake.thread ? { fixed: wake.thread } : {}),
+          continuation: automatic ? "auto" : wake.continuation ?? "auto", personal, now: wake.at, excludeRunId: runId,
+          ...(wake.thread && !automatic ? { fixed: wake.thread } : {}),
+          ...(automatic ? { followUpWindowMs: AUTO_RECALL_WINDOW_MS } : {}),
         }, threadSessionOf);
+        if (automatic && personal && choice.decision.continue && choice.candidate) {
+          const verdict = await topicVerdict(task, choice.decision.sessionId, wake.input ?? "", runId);
+          choice.decision = autoThreadDecision(choice.decision, {
+            lapsed: wake.at - choice.candidate.at > FOLLOW_UP_WINDOW_MS,
+            verdict,
+          });
+        }
         const { decision, currentKey } = choice;
         key = currentKey;
         if (decision.continue) {

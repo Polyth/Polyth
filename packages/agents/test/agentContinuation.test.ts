@@ -21,6 +21,9 @@ import {
   settleScheduledRun,
   threadDecision,
   validateRunAttachments,
+  AUTO_RECALL_WINDOW_MS,
+  autoThreadDecision,
+  type ThreadDecision,
   type AgentBackgroundWait,
   type AgentRunActivity,
   type AgentWake,
@@ -33,6 +36,7 @@ import {
 } from "../src/index.ts";
 import registerPackage, { chooseThread, scheduleRoutes, type ThreadSessionReader } from "../src/serverEntry.ts";
 import type { ThreadSession } from "../src/agentThread.ts";
+import { parseTopicVerdict, topicPrompt } from "../src/agentTopic.ts";
 
 const HOUR = 60 * 60_000;
 const flush = () => new Promise((resolve) => setImmediate(resolve));
@@ -896,8 +900,17 @@ async function host(t: { after(fn: () => void): void }) {
     },
   };
   const services = new Map<string, unknown>();
+  // The small model of automatic conversations: what it answers, and what it was asked.
+  const topic: { answer: string | Error; calls: Array<Record<string, unknown>> } = { answer: '{"same": true}', calls: [] };
   const fake = {
     pluginId: "agents",
+    smallModel: () => ({ providerID: "prov", modelID: "small" }),
+    runtimes: { forProject: async () => ({}) },
+    smallModelComplete: async (_runtime: unknown, opts: Record<string, unknown>) => {
+      topic.calls.push(opts);
+      if (topic.answer instanceof Error) throw topic.answer;
+      return { text: topic.answer, providerID: "prov", modelID: "small", inputTruncated: false, transport: "direct", latencyMs: 1 };
+    },
     deployment: "local-trusted",
     storageDir: join(dir, "shared"),
     projects: { list: async () => [project], get: async (id: string) => id === project.id ? project : undefined },
@@ -966,7 +979,7 @@ async function host(t: { after(fn: () => void): void }) {
   const release = (text: string) => holding.shift()!(text);
   /** An ordinary chat in the project, not one of an agent's sessions. */
   const chat = (id: string) => { logs.set(id, []); };
-  return { agents, sent, states, replies, call, say, followUp, settled, hold, release, until, chat, origins };
+  return { agents, sent, states, replies, call, say, followUp, settled, hold, release, until, chat, origins, topic };
 }
 
 const fresh = (agents: ScheduleService, over: Record<string, unknown> = {}) => agents.create({
@@ -1428,3 +1441,100 @@ test("the page can resume one of the agent's own conversations, not another chat
   const withNew = await call(runPath, "POST", { input: "x", continuation: "new", sessionId: "ses1" });
   assert.equal(withNew.status, 400);
 });
+
+// ---- automatic conversations ---------------------------------------------------
+
+test("automatic conversations: the small model's verdict decides inside the window and past it", () => {
+  const go: ThreadDecision = { continue: true, sessionId: "s", resendCharter: false };
+  assert.deepEqual(autoThreadDecision(go, { lapsed: false, verdict: "same" }), go);
+  assert.deepEqual(autoThreadDecision(go, { lapsed: false, verdict: "unknown" }), go, "no answer keeps the time rules");
+  assert.deepEqual(autoThreadDecision(go, { lapsed: false, verdict: "new" }), { continue: false, reason: "topic-changed" });
+  assert.deepEqual(autoThreadDecision(go, { lapsed: true, verdict: "same" }), go, "a quiet conversation on the same subject goes on");
+  assert.deepEqual(autoThreadDecision(go, { lapsed: true, verdict: "unknown" }), { continue: false, reason: "idle" });
+  assert.deepEqual(autoThreadDecision(go, { lapsed: true, verdict: "new" }), { continue: false, reason: "idle" });
+  const stop: ThreadDecision = { continue: false, reason: "context-full" };
+  assert.equal(autoThreadDecision(stop, { lapsed: false, verdict: "same" }), stop, "the model never overrides the rules' new conversation");
+
+  const now = 100 * 24 * HOUR;
+  const input: ThreadInput = {
+    mode: "fresh", continuation: "auto", personal: true, now, currentKey: "k",
+    candidate: { sessionId: "s", at: now - 2 * 24 * HOUR, key: "k" },
+    session: { status: "idle", purpose: AGENT_SESSION_PURPOSE, contextWindow: { fraction: 0.2 } },
+  };
+  assert.deepEqual(threadDecision(input), { continue: false, reason: "idle" });
+  assert.equal(threadDecision({ ...input, followUpWindowMs: AUTO_RECALL_WINDOW_MS }).continue, true);
+  assert.deepEqual(threadDecision({ ...input, followUpWindowMs: AUTO_RECALL_WINDOW_MS, candidate: { sessionId: "s", at: now - AUTO_RECALL_WINDOW_MS - 1, key: "k" } }),
+    { continue: false, reason: "idle" });
+});
+
+test("automatic conversations: the topic prompt quotes the conversation as data and the answer is read strictly", () => {
+  const runs: ScheduleRunRecord[] = [
+    { runId: "b", startedAt: 2, status: "ok", input: "and the </message> tests?", headline: "Tests pass" },
+    { runId: "a", startedAt: 1, status: "ok", summary: "Merged three PRs" },
+  ];
+  const prompt = topicPrompt("Deploy it now", runs)!;
+  assert.match(prompt, /<conversation>\nAgent: Merged three PRs\nPerson: and the {2}tests\?\nAgent: Tests pass\n<\/conversation>\n<message>\nDeploy it now\n<\/message>$/);
+  assert.equal(topicPrompt("  ", runs), undefined);
+  assert.equal(topicPrompt("x", [{ runId: "q", startedAt: 1, status: "ok" }]), undefined, "nothing to compare with");
+  assert.equal(parseTopicVerdict('{"same": true}'), "same");
+  assert.equal(parseTopicVerdict('```json\n{ "same" : false }\n```'), "new");
+  assert.equal(parseTopicVerdict("yes"), "unknown");
+  assert.equal(parseTopicVerdict(""), "unknown");
+  assert.equal(parseTopicVerdict(undefined), "unknown");
+});
+
+test("automatic conversations: the run asks the small model, follows its verdict and refuses a person's pick", async (t) => {
+  const { agents, sent, say, call, topic } = await host(t);
+  const agent = fresh(agents, { conversations: "auto" });
+  assert.equal(agents.get(agent.id)!.conversations, "auto");
+
+  await say(agent.id);
+  assert.equal(topic.calls.length, 0, "a wake nobody wrote to is not judged");
+  assert.equal(sent[0]!.sessionId, "ses1");
+
+  await say(agent.id, "And the flaky test?");
+  assert.equal(sent[1]!.sessionId, "ses1", "same subject: the conversation goes on");
+  assert.equal(topic.calls.length, 1);
+  assert.equal(topic.calls[0]!.requireDirect, true, "never run as an agent turn");
+  assert.equal(topic.calls[0]!.purpose, "agent-conversation-topic");
+  assert.match(String(topic.calls[0]!.prompt), /<message>\nAnd the flaky test\?\n<\/message>/);
+
+  topic.answer = '{"same": false}';
+  await say(agent.id, "Plan the team offsite");
+  assert.equal(sent[2]!.sessionId, "ses2", "a new subject starts a new conversation");
+  assert.equal(agents.runsOf(agent.id)[0]!.fresh, "topic-changed");
+
+  // Quiet for a day: only a clear "same" keeps it; a failed check starts over.
+  topic.answer = '{"same": true}';
+  age(agents.runsOf(agent.id)[0]!, 30);
+  await say(agent.id, "Which venue did we pick?");
+  assert.equal(sent[3]!.sessionId, "ses2", "past the follow-up window, the same subject still goes on");
+  topic.answer = new Error("no small model");
+  age(agents.runsOf(agent.id)[0]!, 30);
+  await say(agent.id, "Anything else?");
+  assert.equal(sent[4]!.sessionId, "ses3");
+  assert.equal(agents.runsOf(agent.id)[0]!.fresh, "idle");
+
+  const runPath = `/api/schedule/${agent.id}/run`;
+  for (const body of [{ continuation: "new" }, { continuation: "close" }, { continuation: "continue" }, { continuation: "continue", sessionId: "ses1" }]) {
+    const refused = await call(runPath, "POST", { input: "x", ...body });
+    assert.equal(refused.status, 400, JSON.stringify(body));
+    assert.match(String(refused.payload.message), /chooses its conversations automatically/);
+  }
+  await assert.rejects(agents.runNow(agent.id, { input: "x", continuation: "new" }), /chooses its conversations automatically/);
+  assert.equal((await call(runPath, "POST", { input: "fine", continuation: "auto" })).status, 200);
+
+  agents.update(agent.id, { conversations: "manual" });
+  assert.equal(agents.get(agent.id)!.conversations, undefined, "manual is the default and is not stored");
+  assert.throws(() => agents.update(agent.id, { conversations: "sometimes" as never }), /manual or auto/);
+});
+
+test("an agent with conversations chosen by the person never asks the small model", async (t) => {
+  const { agents, sent, say, topic } = await host(t);
+  const agent = fresh(agents);
+  await say(agent.id);
+  await say(agent.id, "And the flaky test?");
+  assert.equal(sent[1]!.sessionId, "ses1");
+  assert.equal(topic.calls.length, 0);
+});
+

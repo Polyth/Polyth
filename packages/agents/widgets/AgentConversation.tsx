@@ -738,6 +738,7 @@ const FRESH_KEYS: Partial<Record<string, Parameters<typeof tr>[0]>> = {
   compacted: "agents.freshCompacted",
   unavailable: "agents.freshUnavailable",
   closed: "agents.freshClosed",
+  "topic-changed": "agents.freshTopicChanged",
 };
 
 type WaitingRequest = NonNullable<ScheduleRunDto["waiting"]>[number];
@@ -1096,7 +1097,8 @@ export default function AgentConversation({ host, agent, live, jump, onShownDay,
   });
   const folded = segments.filter((segment) => !openSegments.has(segment.key));
   const hidden = new Set(showEarlier ? [] : folded.slice(0, Math.max(0, folded.length - FOLDED_SHOWN)).map((segment) => segment.key));
-  const fixed = agent.target?.mode === "existing-session";
+  // Nothing to pick: a chosen chat, or conversations Polyth chooses itself.
+  const fixed = agent.target?.mode === "existing-session" || agent.conversations === "auto";
   const into = continuesInto(agent.followUp);
   // "Continue here" hands the composer a conversation to go on in.
   const [pick, setPick] = useState<{ sessionId: string; label: string; nonce: number }>();

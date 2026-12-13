@@ -20,7 +20,7 @@ import AttachmentPills from "../../../apps/web/src/components/AttachmentPills.ts
 import ImageSizePrompt, { useImageSizeChoice } from "../../../apps/web/src/components/ImageSizePrompt.tsx";
 import {
   AttachmentIcon, ChevronDownIcon, ClockIcon, HistoryIcon, Icon, IconButton, Menu, NewChatIcon, NotebookIcon, QueueSendIcon,
-  ReplyIcon, SendIcon,
+  ReplyIcon, SendIcon, AssistIcon,
   Spinner, StopIcon, Textarea, type MenuEntry,
 } from "../../../apps/web/src/components/ui/index.ts";
 // The box takes no more than the agent keeps, so what was sent is what the
@@ -114,6 +114,7 @@ const REASON_KEYS: Partial<Record<string, Parameters<typeof tr>[0]>> = {
   unavailable: "agents.freshUnavailable",
   asked: "agents.freshAsked",
   closed: "agents.freshClosed",
+  "topic-changed": "agents.freshTopicChanged",
 };
 
 /** A conversation's name on the chip and in the menu, kept short. */
@@ -154,8 +155,10 @@ function ThreadChip({ agent, continuation, chosen, later, files, running, onChan
   }, [until, agent.followUp?.sessionId]);
   const choice = threadChoice(agent, continuation, now);
   const rolling = agent.target?.mode === "dedicated-session";
-  // An agent that works in one chosen chat has nowhere else to go now.
-  const fixed = agent.target?.mode === "existing-session";
+  // An agent that works in one chosen chat has nowhere else to go now, and
+  // one with automatic conversations never asks where a message goes.
+  const automatic = agent.conversations === "auto" && agent.target?.mode !== "existing-session";
+  const fixed = automatic || agent.target?.mode === "existing-session";
   const when = choice.at ? exchangeLabel(choice.at, now) : "";
   const conversations = agentConversations(agent, 50);
   const currentId = agent.followUp?.sessionId;
@@ -164,6 +167,7 @@ function ThreadChip({ agent, continuation, chosen, later, files, running, onChan
   const older = conversations.filter((conversation) => conversation.sessionId !== currentId && !conversation.live);
   const closing = !later && !chosen && continuation === "close";
   const label = later ? tr("agents.threadNextWake")
+    : automatic ? tr("agents.threadAuto")
     : fixed ? tr("agents.threadNow")
       : chosen ? tr("agents.threadIntoValue", { name: clip(chosen.label, 24) })
         : closing ? tr("agents.threadClosing")
@@ -200,7 +204,7 @@ function ThreadChip({ agent, continuation, chosen, later, files, running, onChan
       checked: !later,
       icon: ReplyIcon,
       label: tr("agents.threadNowAction"),
-      detail: tr("agents.threadNowDetail"),
+      detail: automatic ? tr("agents.threadAutoDetail") : tr("agents.threadNowDetail"),
       onSelect: () => onChange("auto"),
     },
     nextWake,
@@ -250,7 +254,7 @@ function ThreadChip({ agent, continuation, chosen, later, files, running, onChan
       } satisfies MenuEntry] : []),
     ] : []),
   ];
-  const icon = later ? ClockIcon : closing ? NotebookIcon : fixed || chosen || choice.target === "continue" ? ReplyIcon : NewChatIcon;
+  const icon = later ? ClockIcon : automatic ? AssistIcon : closing ? NotebookIcon : fixed || chosen || choice.target === "continue" ? ReplyIcon : NewChatIcon;
   return (
     <Menu label={tr("agents.threadMenu")} title={tr("agents.threadMenu")} align="start" entries={entries}>
       {(trigger) => (
@@ -258,7 +262,7 @@ function ThreadChip({ agent, continuation, chosen, later, files, running, onChan
           {...trigger}
           type="button"
           className="config-chip agent-thread-chip"
-          data-target={later ? "next-wake" : fixed || chosen ? "continue" : closing ? "close" : choice.target}
+          data-target={later ? "next-wake" : automatic ? "auto" : fixed || chosen ? "continue" : closing ? "close" : choice.target}
           title={why ? `${label} · ${why}` : label}
         >
           <span className="config-chip-icon" aria-hidden="true">

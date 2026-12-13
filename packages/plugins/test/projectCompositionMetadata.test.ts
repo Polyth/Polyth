@@ -64,6 +64,18 @@ test("preview maturity is carried, validated and requires off-by-default", async
   }
 });
 
+test("enableNotice is carried by locale and needs an English text", async (t) => {
+  const [plain] = await discoverServerPackages(fixture(t, { enableNotice: " Reads your history. " }));
+  assert.deepEqual(plain!.descriptor.enableNotice, { en: "Reads your history." });
+  const [localized] = await discoverServerPackages(fixture(t, { enableNotice: { en: "Costs more.", uk: "Коштує більше.", "pt-BR": "Custa mais." } }));
+  assert.deepEqual(localized!.descriptor.enableNotice, { en: "Costs more.", uk: "Коштує більше.", "pt-BR": "Custa mais." });
+  const [none] = await discoverServerPackages(fixture(t, {}));
+  assert.equal(none!.descriptor.enableNotice, undefined);
+  for (const enableNotice of [{ uk: "Лише українською" }, "", { en: 1 }, ["x"], { en: "x".repeat(1_001) }, { "../en": "x", en: "x" }]) {
+    await assert.rejects(() => discoverServerPackages(fixture(t, { enableNotice })), { code: "invalid-input", message: /enableNotice/ });
+  }
+});
+
 test("resetChoice is carried and must be a positive integer on a non-core package", async (t) => {
   const [pkg] = await discoverServerPackages(fixture(t, { enabled: false, maturity: "beta", resetChoice: 2 }));
   assert.equal(pkg!.descriptor.resetChoice, 2);

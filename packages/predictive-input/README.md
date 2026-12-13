@@ -2,7 +2,9 @@
 
 Offers the rest of a phrase inline while the person types in the composer,
 learned from the prompts they sent before. Off by default (Settings →
-Packages). No model and no network beyond Polyth's own history route.
+Packages); turning it on first shows its `enableNotice` (the history reads
+below, on every send) and waits for the person to accept. No model and no
+network beyond Polyth's own history route.
 
 - **What it reads.** `GET /api/prompt-history?scope=space&limit=200`: the
   signed-in person's own prompts in the current Space, as the server scopes

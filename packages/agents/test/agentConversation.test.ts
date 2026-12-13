@@ -369,6 +369,41 @@ test("the composer says the message goes on in the conversation, and sends a new
   await view.unmount();
 });
 
+test("an agent with automatic conversations offers no conversation to pick", async () => {
+  resetRegistry();
+  localStorage.clear();
+  // An older conversation, which a person who picks may go back to.
+  const older = (auto: boolean) => {
+    const agent = answered();
+    return { ...agent, history: [...agent.history!, run({ runId: "r0", ago: 3 * 24 * HOUR, trigger: "manual", input: "Rotate the logs", sessionId: "s-a", headline: "Rotated" })], ...(auto ? { conversations: "auto" as const } : {}) };
+  };
+  fakeServer([older(false)]);
+  const manual = await mounted(createElement(AgentsPage, { host: fakeHost().host, resource: "agent-w" }));
+  await act(async () => { await delay(30); });
+  assert.ok(manual.container.querySelector(".agent-seg-continue"), "a person who picks may go back to the older conversation");
+  await manual.unmount();
+
+  resetRegistry();
+  const writes = fakeServer([older(true)]);
+  const { host } = fakeHost();
+  const view = await mounted(createElement(AgentsPage, { host, resource: "agent-w" }));
+  await act(async () => { await delay(30); });
+  const chip = () => view.container.querySelector<HTMLButtonElement>(".agent-thread-chip")!;
+  assert.equal(chip().dataset.target, "auto");
+  assert.match(chip().textContent ?? "", /Automatic/);
+  assert.equal(view.container.querySelector(".agent-seg-continue"), null, "no “Continue here” on older conversations");
+  await act(async () => { chip().click(); await delay(10); });
+  const items = [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')].map((item) => item.textContent ?? "");
+  assert.ok(items.some((text) => /Send now/.test(text) && /Polyth chooses the conversation/.test(text)), items.join(" | "));
+  assert.ok(!items.some((text) => /Start a new conversation|Close/.test(text)), items.join(" | "));
+  await act(async () => { (document.activeElement as HTMLElement | null)?.blur(); document.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true })); await delay(10); });
+  const box = view.container.querySelector<HTMLTextAreaElement>(".agent-composer textarea")!;
+  await act(async () => { typeInto(box, "Something else"); await delay(0); });
+  await act(async () => { view.container.querySelector<HTMLFormElement>(".agent-composer")!.requestSubmit(); await delay(30); });
+  assert.deepEqual(writes.find((write) => write.url.endsWith("/run"))!.body, { input: "Something else" }, "the message carries no choice");
+  await view.unmount();
+});
+
 test("files pasted into the box are uploaded to the inbox and sent with the words", async () => {
   resetRegistry();
   localStorage.clear();
