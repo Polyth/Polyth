@@ -10,7 +10,7 @@ cargo-fuzz = true
 [dependencies]
 libfuzzer-sys = "=0.4.13"
 polyth-link-core = { path = "../crates/polyth-link-core" }
-serde = { version = "=1.0.229" }
+serde = { version = "=1.0.230" }
 tokio = { version = "=1.54.1", features = ["rt", "time", "io-util"] }
 
 # Not a member of the root workspace: its own lockfile and build output.
