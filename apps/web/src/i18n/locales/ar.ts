@@ -2259,6 +2259,7 @@ export const ar: AppMessages = {
   "sidebar.navigatorActionsMore": "المزيد…",
   "sidebar.navigatorActionsNote": "تظهر أول {count} كصفوف، والباقي ضمن «المزيد…»",
   "sidebar.showInList": "إظهار في القائمة",
+  "sidebar.sectionAtTop": "{value} من كل المشاريع في الأعلى",
   "sidebar.navigatorActionsReset": "إعادة التعيين إلى الافتراضي",
   "sidebar.serverConnectionDetails": "تفاصيل اتصال الخادم",
   "sidebar.serverConnectionValue": "اتصال الخادم: {syncStatus}",

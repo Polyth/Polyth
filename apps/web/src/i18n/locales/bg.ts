@@ -2259,6 +2259,7 @@ export const bg: AppMessages = {
   "sidebar.navigatorActionsMore": "Още…",
   "sidebar.navigatorActionsNote": "Първите {count} се виждат като редове, останалите чакат в „Още…“",
   "sidebar.showInList": "Показване в списъка",
+  "sidebar.sectionAtTop": "{value} от всички проекти най-горе",
   "sidebar.navigatorActionsReset": "Възстановяване по подразбиране",
   "sidebar.serverConnectionDetails": "Подробности за връзката със сървъра",
   "sidebar.serverConnectionValue": "Връзка със сървъра: {syncStatus}",

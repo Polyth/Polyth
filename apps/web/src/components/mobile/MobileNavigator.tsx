@@ -82,7 +82,8 @@ import { useModalSurface } from "../a11y/Dialog.tsx";
 import UiIcon from "../ui/Icon.tsx";
 import Badge from "../ui/Badge.tsx";
 import SlotHost from "../slots/SlotHost.ts";
-import { excludedSections, useNavigatorSections } from "../sidebar/navigatorSections.ts";
+import { excludedSections, navigatorSectionEntries, topSections, useNavigatorSections } from "../sidebar/navigatorSections.ts";
+import { NavigatorTopSections } from "../sidebar/NavigatorTopSections.tsx";
 import { RepositoryFilterChips, RepositoryMark, repositoryMarkLabel } from "../sidebar/RepositoryFilter.tsx";
 import {
   filterRepositoriesOf, newChatOptions, sessionMatchesRepositoryFilter, sessionRepositoryMark, useRepositoryFilters,
@@ -163,7 +164,6 @@ import {
   readNavigatorState,
   SHOW_ALL_PROJECTS_KEY,
   writeNavigatorState,
-  setNavigatorSectionHidden,
 } from "../../navigatorState.ts";
 import { ARRANGE_LIST_LIFT_MS, useArrange, type ArrangeItem } from "../../workspaceArrange.ts";
 import {
@@ -1764,16 +1764,7 @@ export default function MobileNavigator() {
     ...(navSections.sections.length === 0 && !disabledPeopleEntry ? [] : [
       "separator" as const,
       { heading: tr("sidebar.showInList") },
-      ...navSections.sections.map((section): MenuEntry => {
-        const shown = !navSections.state.hidden.includes(section.id);
-        return {
-          id: `navigator-section:${section.id}`,
-          label: section.label,
-          kind: "checkbox",
-          checked: shown,
-          onSelect: () => setNavigatorSectionHidden(section.id, shown),
-        };
-      }),
+      ...navigatorSectionEntries(navSections.sections, navSections.state),
       ...(disabledPeopleEntry ? [{
         id: "team-disabled",
         label: tr("team.showDisabled"),
@@ -2002,6 +1993,13 @@ export default function MobileNavigator() {
                 onContextMenu={(event) => event.preventDefault()}
               />
             </div>
+          )}
+          {!searchMode && registry.status === "ready" && (
+            <NavigatorTopSections
+              sections={topSections(navSections.sections, navSections.state)}
+              className="mobile-nav-top-sections"
+              context={{ activeSessionId, surface: "phone", onNavigate: () => setSidebarOpen(false) }}
+            />
           )}
           {!searchMode && registry.status === "ready" && (
             <TeamSection

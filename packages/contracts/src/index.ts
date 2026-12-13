@@ -7589,7 +7589,9 @@ export const UI_SLOTS = [
   // Package rows at the top of a project's session list, above pinned chats
   // (for example agents). Context: projectId, activeSessionId, onNavigate?.
   // `meta.navigatorSection` (NavigatorSectionSlotMeta in @polyth/web-sdk)
-  // makes it hideable and lets it unfold from its capability's action row.
+  // makes it hideable and lets it unfold from its capability's action row;
+  // with `navigatorTop` the person can draw it once, for every project, at the
+  // top of the navigator (`placement: "navigator"`, `scope: "all"`).
   "sidebar.project.leading",
   // Buttons right beside a project's New chat in the navigator (the desktop
   // and phone project rows). Context:

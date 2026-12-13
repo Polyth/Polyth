@@ -3439,11 +3439,21 @@ chevron on its trailing edge only shows which way; folded, the row carries the
 section's summary. A section with nothing to show has no chevron, and its row
 opens the capability. There it renders with `placement: "action"`, `folded` and
 `reportContent(hasContent)` (`NavigatorSectionSlotContext`); `false` drops the
-chevron. Both choices are device-local under `polyth.sidebar.navigatorSections`
-(`{hidden, folded}`, `navigatorState.ts`); the host never names the package
+chevron. A section whose meta sets `navigatorTop: true` also gets a second
+switch under its own, "<label> from all projects on top" (shown only while the section is
+shown): it then leaves every project's list and is drawn once for every
+project — `scope: "all"`, no `projectId` — under its action row when that row
+is shown, otherwise at the top of the list above Team and the projects
+(`placement: "navigator"`, `NavigatorTopSections.tsx`): the desktop tree and
+Project rail sessions column, the compact drawer and the phone Navigator alike.
+The choices are device-local under `polyth.sidebar.navigatorSections`
+(`{hidden, folded, top}`, `navigatorState.ts`; Reset in the list options clears
+`top` too); the host never names the package
 (`apps/web/src/components/sidebar/navigatorSections.ts`, covered by
 `apps/web/test/navigatorSections.test.ts`). Agents declares one for capability
-`schedule`.
+`schedule` with `navigatorTop`; at the top it lists every project's agents in
+the navigator's project order, names each row's project in its tooltip and
+accessible name, and folds under its own key.
 `host.sessions.claimListing(purpose)` lets a package present the sessions of
 one `purpose` (and their delegated children) in its own UI instead of the
 ordinary lists — an agent's runs are read from its diary. Claims are

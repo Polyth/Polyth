@@ -2259,6 +2259,7 @@ export const zhCN: AppMessages = {
   "sidebar.navigatorActionsMore": "更多…",
   "sidebar.navigatorActionsNote": "前 {count} 项显示为行，其余在“更多…”中",
   "sidebar.showInList": "在列表中显示",
+  "sidebar.sectionAtTop": "所有项目的{value}显示在顶部",
   "sidebar.navigatorActionsReset": "恢复默认",
   "sidebar.serverConnectionDetails": "服务器连接详情",
   "sidebar.serverConnectionValue": "服务器连接：{syncStatus}",

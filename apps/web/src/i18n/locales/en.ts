@@ -2262,6 +2262,7 @@ export const en = {
   "sidebar.navigatorActionsMore": "More…",
   "sidebar.navigatorActionsNote": "The first {count} show as rows; the rest wait under More…",
   "sidebar.showInList": "Show in list",
+  "sidebar.sectionAtTop": "{value} from all projects on top",
   "sidebar.navigatorActionsReset": "Reset to default",
   "sidebar.serverConnectionDetails": "Server connection details",
   "sidebar.serverConnectionValue": "Server connection: {syncStatus}",

@@ -44,12 +44,13 @@ import { swipeZoneInHost } from "../shellSwipe.ts";
 import { guardedProjectAddAllowed, limitedProjectAddAllowed, useAccountLimits, useGuardrails } from "../guardrails.ts";
 import {
   DEFAULT_NAVIGATOR_ACTIONS, NAVIGATOR_ACTIONS_VISIBLE_MAX,
-  readNavigatorActions, setNavigatorSectionFolded, setNavigatorSectionHidden,
+  readNavigatorActions, setNavigatorSectionFolded, setNavigatorSectionHidden, setNavigatorSectionTop,
   subscribeNavigatorActions, writeNavigatorActions,
 } from "../navigatorState.ts";
 import {
-  excludedSections, NAVIGATOR_SECTION_SLOT, useNavigatorSections, type NavigatorSection,
+  excludedSections, NAVIGATOR_SECTION_SLOT, navigatorSectionEntries, topSections, useNavigatorSections, type NavigatorSection,
 } from "./sidebar/navigatorSections.ts";
+import { NavigatorTopSections } from "./sidebar/NavigatorTopSections.tsx";
 import { useResolvedCapabilities, type CapabilityDescriptor } from "../capabilities.ts";
 import { railIconFor } from "../railIcons.ts";
 import { commandHint, listCommands } from "../commands.ts";
@@ -1124,16 +1125,7 @@ export default function Sidebar() {
   // Package sections (agents): hidden from the list options, or moved under
   // their capability's action row while that row is shown above the list.
   const showInListEntries: MenuEntry[] = [
-    ...navSections.sections.map((section): MenuEntry => {
-      const shown = !navSections.state.hidden.includes(section.id);
-      return {
-        id: `navigator-section:${section.id}`,
-        label: section.label,
-        kind: "checkbox",
-        checked: shown,
-        onSelect: () => setNavigatorSectionHidden(section.id, shown),
-      };
-    }),
+    ...navigatorSectionEntries(navSections.sections, navSections.state),
     ...(disabledPeopleEntry ? [{
       id: "team-disabled",
       label: tr("team.showDisabled"),
@@ -1156,15 +1148,22 @@ export default function Sidebar() {
     navSections.state,
     projectId === actionRowsProjectId ? attachedCapabilities : [],
   );
+  // Sections at the top of the navigator list every project's items. One
+  // whose action row is shown unfolds from that row instead; the rest sit
+  // above the projects in the list.
+  const liftedSections = topSections(navSections.sections, navSections.state);
+  const listTopSections = liftedSections.filter((section) => section.capability === undefined
+    || !attachedCapabilities.includes(section.capability));
   const attachedSection = (capabilityId: string): AttachedNavigatorSection | null => {
     const section = navSections.sections.find((candidate) => candidate.capability === capabilityId
       && !navSections.state.hidden.includes(candidate.id));
     if (!section || !actionRowsProjectId) return null;
+    const everyProject = liftedSections.includes(section);
     return {
       section,
       folded: navSections.state.folded.includes(section.id),
       context: {
-        projectId: actionRowsProjectId,
+        ...(everyProject ? { scope: "all" } : { projectId: actionRowsProjectId }),
         activeSessionId,
         query: "",
         attentionOnly,
@@ -1194,15 +1193,9 @@ export default function Sidebar() {
   // Desktop list options panel (NavigatorListOptions.tsx): the same settings
   // as the compact drawer's menus, one segmented row or switch each.
   const shownInList: ListOptionToggle[] = [
-    ...navSections.sections.map((section): ListOptionToggle => {
-      const shown = !navSections.state.hidden.includes(section.id);
-      return {
-        id: `navigator-section:${section.id}`,
-        label: section.label,
-        checked: shown,
-        onToggle: () => setNavigatorSectionHidden(section.id, shown),
-      };
-    }),
+    ...navigatorSectionEntries(navSections.sections, navSections.state).map((entry): ListOptionToggle => ({
+      id: entry.id, label: entry.label, checked: entry.checked === true, onToggle: () => entry.onSelect(),
+    })),
     ...(disabledPeopleEntry ? [{
       id: "team-disabled",
       label: tr("team.showDisabled"),
@@ -1213,7 +1206,8 @@ export default function Sidebar() {
   const hiddenSections = navSections.sections.filter((section) => navSections.state.hidden.includes(section.id));
   const listOptionsChanged = sort !== PROJECT_SORT_DEFAULT || grouping.id !== GROUPING_DEFAULT
     || sessionSort !== SESSION_SORT_DEFAULT || pinnedAbove !== (PINNED_PLACEMENT_DEFAULT === "top")
-    || hiddenSections.length > 0 || Boolean(disabledPeopleEntry?.checked) || listFiltered;
+    || hiddenSections.length > 0 || navSections.state.top.length > 0
+    || Boolean(disabledPeopleEntry?.checked) || listFiltered;
   /** Back to a fresh install's list; Tree/Rail is the shell's, not the list's. */
   const resetListOptions = () => {
     setSort(PROJECT_SORT_DEFAULT);
@@ -1221,6 +1215,7 @@ export default function Sidebar() {
     setSessionSortMode(SESSION_SORT_DEFAULT);
     setPinnedPlacement(PINNED_PLACEMENT_DEFAULT);
     for (const section of hiddenSections) setNavigatorSectionHidden(section.id, false);
+    for (const id of navSections.state.top) setNavigatorSectionTop(id, false);
     if (disabledPeopleEntry?.checked) disabledPeopleEntry.toggle();
     setAttentionOnly(false);
     setDateFilter(EMPTY_SESSION_DATE_FILTER);
@@ -2106,6 +2101,18 @@ export default function Sidebar() {
                 ];
               })}
             </div>
+          )}
+          {query.trim() === "" && registry.status === "ready" && (
+            <NavigatorTopSections
+              sections={listTopSections}
+              className="sidebar-top-sections"
+              context={{
+                activeSessionId,
+                query: "",
+                attentionOnly,
+                onNavigate: closeDrawer,
+              }}
+            />
           )}
           {query.trim() === "" && registry.status === "ready" && compact && project && teamSection(project, "desktop")}
           {query.trim() === "" && pinnedAbove && registry.status === "ready" && (

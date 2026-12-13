@@ -2259,6 +2259,7 @@ export const ptBR: AppMessages = {
   "sidebar.navigatorActionsMore": "Mais…",
   "sidebar.navigatorActionsNote": "As primeiras {count} aparecem como linhas; o resto fica em Mais…",
   "sidebar.showInList": "Mostrar na lista",
+  "sidebar.sectionAtTop": "{value} de todos os projetos no topo",
   "sidebar.navigatorActionsReset": "Restaurar padrão",
   "sidebar.serverConnectionDetails": "Detalhes da conexão com o servidor",
   "sidebar.serverConnectionValue": "Conexão com o servidor: {syncStatus}",

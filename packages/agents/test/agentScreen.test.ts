@@ -522,6 +522,34 @@ test("the agents group folds away, still says who waits or works, and Alt folds 
   localStorage.clear();
 });
 
+test("at the top of the navigator every project's agents form one group, in project order, named by project", async () => {
+  resetRegistry();
+  applyProjectUpsert({ id: "pr-other", name: "Other", path: "/tmp/pr-other", createdAt: 2 });
+  fakeServer([
+    digest({ id: "agent-o", projectId: "pr-other", title: "Elsewhere", createdAt: 1, history: [] }),
+    digest({ id: "agent-1", title: "Morning digest", createdAt: 5, history: [] }),
+    digest({ id: "agent-m", title: "Standup reminder", createdAt: 6, target: { mode: "existing-session", sessionId: "chat-1" } }),
+  ]);
+  const { host, opened } = fakeHost();
+  const top = await mounted(createElement(AgentNavSection, { host, context: { placement: "navigator", scope: "all" } }));
+  await act(async () => { await delay(30); });
+  const rows = () => [...top.container.querySelectorAll(".agent-nav-row")];
+  assert.deepEqual(rows().map((row) => row.querySelector(".agent-nav-title")!.textContent), ["Morning digest", "Elsewhere"],
+    "every project's agents, the navigator's project order first; a scheduled message still belongs to its chat");
+  assert.match(rows()[1]!.querySelector(".agent-nav-btn")!.getAttribute("title") ?? "", /Elsewhere · Other/, "the row names its project");
+  assert.equal(top.container.querySelector(".agent-nav")!.getAttribute("data-placement"), "navigator");
+
+  await act(async () => { rows()[1]!.querySelector<HTMLButtonElement>(".agent-nav-btn")!.click(); await delay(10); });
+  assert.deepEqual(opened, [{ pageId: "agents", resource: "agent-o", projectId: "pr-other" }], "a row opens its own agent");
+
+  // Folding the group at the top is its own choice, not any project's.
+  await act(async () => { top.container.querySelector<HTMLButtonElement>(".agent-nav-toggle")!.click(); await delay(0); });
+  assert.equal(top.container.querySelector(".agent-nav-row"), null);
+  assert.deepEqual(JSON.parse(localStorage.getItem("polyth.agents.navCollapsed.v1") ?? "{}"), { "*": true });
+  await top.unmount();
+  localStorage.clear();
+});
+
 test("an agent without an icon reads as a robot in the navigator, and a chosen glyph still wins", async () => {
   resetRegistry();
   // agent-1 has no `icon` (a legacy or freshly created agent): the default is

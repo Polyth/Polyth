@@ -2259,6 +2259,7 @@ export const de: AppMessages = {
   "sidebar.navigatorActionsMore": "Mehr…",
   "sidebar.navigatorActionsNote": "Die ersten {count} erscheinen als Zeilen, der Rest unter „Mehr…“",
   "sidebar.showInList": "In der Liste zeigen",
+  "sidebar.sectionAtTop": "{value} aller Projekte oben",
   "sidebar.navigatorActionsReset": "Auf Standard zurücksetzen",
   "sidebar.serverConnectionDetails": "Serververbindungsdetails",
   "sidebar.serverConnectionValue": "Serververbindung: {syncStatus}",

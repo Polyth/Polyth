@@ -2259,6 +2259,7 @@ export const uk: AppMessages = {
   "sidebar.navigatorActionsMore": "Ще…",
   "sidebar.navigatorActionsNote": "Перші {count} видно рядками, решта чекає в «Ще…»",
   "sidebar.showInList": "Показувати в списку",
+  "sidebar.sectionAtTop": "{value} всіх проєктів зверху",
   "sidebar.navigatorActionsReset": "Скинути до типових",
   "sidebar.serverConnectionDetails": "Параметри підключення до сервера",
   "sidebar.serverConnectionValue": "З’єднання із сервером: {syncStatus}",
