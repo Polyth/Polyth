@@ -1010,7 +1010,7 @@ test("discarding after an AI repair backup keeps the backup and drops the receip
   assert.equal(await git.readRef(root, `refs/polyth/isolation/${created.id}`), null);
 });
 
-test("AI repair returns to conflict instead of corrupt when the target moved after the backup", async () => {
+test("an applied AI repair the target outgrew is taken back out, leaving an ordinary conflict where later edits overlap it", async () => {
   const root = repo();
   const { isolation, sessions } = harness(root);
   const created = await isolation.createIsolatedSession({ projectId: "p1" });
@@ -1032,11 +1032,95 @@ test("AI repair returns to conflict instead of corrupt when the target moved aft
   runGit(root, "add", "other.txt");
   runGit(root, "commit", "-qm", "unrelated target commit", "--", "other.txt");
 
-  await assert.rejects(() => isolation.mergeBack(created.id), /moved after its local changes were backed up/);
+  const backupSha = (await sessions.snapshot(created.id)).isolation!.targetRepair!.snapshotSha;
+  // Before: the receipt pinned the session in a conflict nothing could clear.
+  assert.equal((await isolation.getStatus(created.id)).actions?.canMerge, true);
+
+  await assert.rejects(() => isolation.mergeBack(created.id), /later edits here overlap it/);
   const after = (await sessions.snapshot(created.id)).isolation!;
   assert.equal(after.state, "conflict");
-  assert.ok(after.targetRepair);
+  assert.equal(after.targetRepair, undefined);
+  assert.deepEqual(after.conflict?.files, ["README.md"]);
+  assert.match(readFileSync(join(after.worktreePath, "README.md"), "utf8"), /<<<<<<<|>>>>>>>/);
+  assert.equal(await git.readRef(root, `refs/polyth/isolation-repair/${created.id}`), null);
+  assert.equal(await git.readRef(root, `refs/polyth/isolation-repair-retired/${created.id}/${backupSha}`), backupSha);
   assert.equal(readFileSync(join(root, "README.md"), "utf8"), "parent work\n");
+
+  // An ordinary resolve follows, told about the taken-out work.
+  let prompt = "";
+  sessions.sendImpl = async (sessionId, message) => {
+    prompt = typeof message === "string" ? message : JSON.stringify(message);
+    const current = await sessions.snapshot(sessionId);
+    writeFileSync(join(current.isolation!.worktreePath, "README.md"), "isolated\n");
+    runGit(current.isolation!.worktreePath, "add", "README.md");
+    runGit(current.isolation!.worktreePath, "commit", "-qm", "keep only the session's work");
+    return {};
+  };
+  await isolation.resolveWithAgent(created.id);
+  assert.match(prompt, /took that local work back out/);
+  await isolation.onTurnCompleted(created.id, [completedTurn(created.id)]);
+  // The local work is still in the target checkout, so it is captured afresh.
+  await assert.rejects(() => isolation.mergeBack(created.id), /overlap this integration/);
+  const recaptured = (await sessions.snapshot(created.id)).isolation!.targetRepair!;
+  assert.notEqual(recaptured.snapshotSha, backupSha);
+  assert.equal(recaptured.targetHead, runGit(root, "rev-parse", "HEAD"));
+});
+
+test("an unfinished AI repair merge the target outgrew is aborted, and work its owner committed is not published twice", async () => {
+  const root = repo();
+  const { isolation, sessions } = harness(root);
+  const created = await isolation.createIsolatedSession({ projectId: "p1" });
+  const source = (await sessions.snapshot(created.id)).isolation!.worktreePath;
+  writeFileSync(join(source, "README.md"), "isolated\n");
+  writeFileSync(join(root, "README.md"), "parent work\n");
+  runGit(root, "add", "README.md");
+  await assert.rejects(() => isolation.mergeBack(created.id), /overlap this integration/);
+  sessions.sendImpl = async () => ({});
+  await isolation.resolveWithAgent(created.id);
+  assert.ok(runGit(source, "rev-parse", "-q", "--verify", "MERGE_HEAD"));
+  // The local work's owner commits it themselves.
+  runGit(root, "commit", "-qm", "parent work", "--", "README.md");
+
+  await assert.rejects(() => isolation.mergeBack(created.id), /conflicting areas/);
+  const after = (await sessions.snapshot(created.id)).isolation!;
+  assert.equal(after.targetRepair, undefined);
+  assert.equal(readFileSync(join(source, "README.md"), "utf8"), "isolated\n");
+  assert.equal(runGit(root, "log", "-1", "--format=%s"), "parent work");
+});
+
+test("an applied AI repair the target outgrew comes back out cleanly and the session merges without the local work", async () => {
+  const root = repo();
+  const { isolation, sessions } = harness(root);
+  const created = await isolation.createIsolatedSession({ projectId: "p1" });
+  const source = (await sessions.snapshot(created.id)).isolation!.worktreePath;
+  writeFileSync(join(source, "README.md"), "isolated\n");
+  writeFileSync(join(source, "chat.txt"), "session work\n");
+  writeFileSync(join(root, "README.md"), "parent work\n");
+  writeFileSync(join(root, "wip.txt"), "local only\n");
+  runGit(root, "add", "README.md", "wip.txt");
+  await assert.rejects(() => isolation.mergeBack(created.id), /overlap this integration/);
+  sessions.sendImpl = async (sessionId) => {
+    const current = await sessions.snapshot(sessionId);
+    // The agent keeps the local side of the overlap.
+    writeFileSync(join(current.isolation!.worktreePath, "README.md"), "parent work\n");
+    runGit(current.isolation!.worktreePath, "add", "README.md");
+    runGit(current.isolation!.worktreePath, "commit", "-qm", "resolve target-local overlap");
+    return {};
+  };
+  await isolation.resolveWithAgent(created.id);
+  await isolation.onTurnCompleted(created.id, [completedTurn(created.id)]);
+  // The owner commits the local work, then edits wip.txt further.
+  runGit(root, "commit", "-qm", "parent work", "--", "README.md", "wip.txt");
+  writeFileSync(join(root, "wip.txt"), "local only, edited again\n");
+
+  const merged = await isolation.mergeBack(created.id);
+  assert.equal(merged.ok, true);
+  assert.equal(readFileSync(join(root, "chat.txt"), "utf8"), "session work\n");
+  assert.equal(readFileSync(join(root, "README.md"), "utf8"), "parent work\n");
+  // The owner's newer edit is neither overwritten nor committed by the merge.
+  assert.equal(readFileSync(join(root, "wip.txt"), "utf8"), "local only, edited again\n");
+  assert.equal(runGit(root, "show", "HEAD:wip.txt"), "local only");
+  assert.deepEqual(runGit(root, "show", "--name-only", "--format=", "HEAD").split("\n").filter(Boolean), ["chat.txt"]);
 });
 
 test("AI repair recovery installs the backed-up result after a publication crash", async () => {

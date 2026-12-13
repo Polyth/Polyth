@@ -342,6 +342,13 @@ export interface GitService {
    *  computed merge base, as in `mergeSquash`. */
   mergeConflicts(root: string, input: { target: string; source: string; base?: string }): Promise<GitMergeConflicts>;
   abortMerge(root: string): Promise<void>;
+  /** Take the change from commit `from` to commit `to` back out of the
+   *  working tree and index (a three-way reverse apply, like `git revert` of
+   *  that range). Clean: everything is staged and `{ ok: true }`. Overlapping
+   *  later edits leave conflict markers and unmerged entries, reported in
+   *  `conflicted`. A change Git cannot reverse at all throws and writes
+   *  nothing. Never moves HEAD or a ref. */
+  revertChange(root: string, input: { from: string; to: string }): Promise<{ ok: true } | { ok: false; conflicted: string[] }>;
   commitWithIdentity(root: string, message: string, identity?: { name: string; email: string }): Promise<{ sha: string }>;
   /** Commit the current index as a child of HEAD without moving HEAD or running hooks/signing. */
   commitStagedTree(root: string, message: string, identity?: { name: string; email: string }): Promise<{ sha: string }>;
@@ -2208,6 +2215,24 @@ export function createGitService(opts: GitServiceOptions = {}): GitService {
       await run(root, ["merge", "--abort"], true);
       // A based `mergeSquash` is a cherry-pick; `merge --abort` cannot end it.
       await run(root, ["cherry-pick", "--abort"], true);
+    },
+
+    async revertChange(root, { from, to }) {
+      assertRev(from, "commit");
+      assertRev(to, "commit");
+      const patch = (await run(root, ["diff", "--binary", "--full-index", "--no-renames", from, to])).stdout;
+      if (!patch.trim()) return { ok: true };
+      const result = await run(root, ["apply", "-R", "--3way", "--index", "--whitespace=nowarn"], {
+        allowFail: true,
+        input: patch,
+        timeoutMs: Math.max(timeout, 120_000),
+      });
+      if (result.code === 0) return { ok: true };
+      const conflicted = (await service.status(root)).conflicted.map((file) => file.path);
+      if (conflicted.length > 0) return { ok: false, conflicted };
+      throw Object.assign(new Error(shortErr(result.stderr || result.stdout || "could not reverse the change")), {
+        code: "git-failed",
+      });
     },
 
     async commitWithIdentity(root, message, identity) {

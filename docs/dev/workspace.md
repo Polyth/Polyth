@@ -397,6 +397,19 @@ check. A changed target aborts without overwriting it, and the recovery ref
 remains available for manual restoration. This is intentionally different from
 blindly running `reset`, `clean`, `checkout`, or dropping a stash.
 
+A receipt answers one target head and one set of local changes. Once the
+target branch moves or that local work changes, the next Merge or Resolve sets
+the receipt aside (its backup moves to
+`refs/polyth/isolation-repair-retired/<session>/<sha>`) and checks the target
+as it is now. If the snapshot was already merged into the isolated workspace,
+Polyth first takes it back out: an unfinished repair merge is aborted, a
+finished one is reversed on the isolated branch (`revertChange`, one
+`polyth: take the outdated … snapshot back out` commit), so the local work is
+never published from a stale copy — it stays in, was committed from, or was
+dropped in the target checkout by its owner. Where the session's later edits
+overlap that reversal, the isolation is left in an ordinary conflict on those
+files, which **Resolve with AI and proceed** settles.
+
 In the session's isolation card, **Resolve with AI and proceed** is the one
 resolve action for both kinds of conflict. Once pressed, the conflict card
 hides while the agent's resolve turn runs. When that turn ends, the card retries

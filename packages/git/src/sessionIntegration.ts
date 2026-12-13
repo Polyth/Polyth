@@ -371,6 +371,11 @@ const isolationOf = (session: SessionProjection): SessionIsolation | null => {
   return normalizeIsolationContract(value);
 };
 
+/** The conflict left when an outdated applied AI repair snapshot is taken
+ *  back out of an isolated branch and the session's later edits overlap it. */
+const takeOutConflictMessage = (branch: string): string =>
+  `${branch} moved after its local changes were merged in for the AI repair. Polyth took that local work back out of this isolated workspace (it stays in ${branch}'s checkout), but later edits here overlap it. Resolve these files so they hold only this session's work, then integrate again.`;
+
 const withoutTargetRepair = (isolation: SessionIsolation): SessionIsolation => {
   const { targetRepair: _targetRepair, ...rest } = isolation;
   return rest as SessionIsolation;
@@ -973,15 +978,16 @@ export function createIsolationService(deps: IsolationIntegrationDeps) {
       return { eligible: false, hasChanges: true, targetBranch, targetDirty: target.dirty, revision, reason: "dismissed", ...switched };
     }
     // An unapplied receipt only ever records the overlap that stopped an
-    // integration, so its conflict is that overlap. Once the target moved the
-    // receipt can no longer be applied: the next integration sets it aside and
-    // checks again, so the work reads as ready instead of as a conflict
-    // nothing can resolve. (Changed local work alone is found by the actions,
-    // which hash the target checkout; a status read does not.)
-    const unappliedRepair = isolation.targetRepair && !isolation.targetRepair.applied ? isolation.targetRepair : null;
-    if (unappliedRepair && inspectedTarget && inspectedTarget.liveHead !== unappliedRepair.targetHead) {
+    // integration, so its conflict is that overlap. Once the target moved a
+    // receipt, applied or not, can no longer be applied or published: the next
+    // integration sets it aside (taking an applied snapshot back out of the
+    // branch) and checks again, so the work reads as ready instead of as a
+    // conflict nothing can resolve. (Changed local work alone is found by the
+    // actions, which hash the target checkout; a status read does not.)
+    if (isolation.targetRepair && inspectedTarget && inspectedTarget.liveHead !== isolation.targetRepair.targetHead) {
       return { eligible: true, hasChanges: true, targetBranch, targetDirty: target.dirty, revision, ...switched };
     }
+    const unappliedRepair = isolation.targetRepair && !isolation.targetRepair.applied ? isolation.targetRepair : null;
     if (unappliedRepair) {
       return {
         eligible: false,
@@ -1197,41 +1203,128 @@ export function createIsolationService(deps: IsolationIntegrationDeps) {
     return target;
   };
 
-  /** An unapplied receipt answers one target head and one set of local
-   *  changes. Once either moved, applyTargetRepair refuses it for good, so the
-   *  session would stay in a conflict nothing can resolve. `headOnly` is the
-   *  cheap check for status reads; actions also compare the local changes. */
+  /** A receipt answers one target head and one set of local changes. Once
+   *  either moved, applyTargetRepair and publish refuse it for good, applied
+   *  or not, so the session would stay in a conflict nothing can resolve.
+   *  `headOnly` is the cheap check for status reads; actions also compare the
+   *  local changes. */
   const targetRepairStale = async (
     isolation: SessionIsolation,
     repair: IsolationTargetRepair,
     headOnly = false,
   ): Promise<boolean> => {
-    if (repair.applied) return false;
     const target = await inspectTarget(isolation);
     if (target.liveHead !== repair.targetHead) return true;
     if (headOnly) return false;
     return await git.workingFingerprint(target.path) !== repair.targetFingerprint;
   };
 
-  /** Set aside an unapplied receipt the target outgrew. Such a receipt reached
-   *  neither the target nor the isolated branch (applying it is what records
-   *  `applied`), so only the record and its backup ref hold it. The backup is
-   *  kept, moved to a retired ref, because repair backups are never released
-   *  automatically; the session's own ref is freed for the next capture. The
-   *  next integration checks the overlap against the current target again.
+  /** Commit the isolated workspace's uncommitted work as a private checkpoint
+   *  on its own branch, so a repair step operates on a stable source tree
+   *  without discarding that work. commit-tree + CAS rather than
+   *  `git commit`, so hooks and signing cannot mutate or block the step. */
+  const checkpointIsolatedWork = async (
+    sessionId: string,
+    isolation: SessionIsolation,
+    message: string,
+  ): Promise<void> => {
+    const source = await assertOwnedSource(sessionId, isolation);
+    const before = await git.status(isolation.worktreePath);
+    if (before.branch !== source.branch) {
+      throw err("conflict", "the isolated workspace branch changed while preparing the target repair");
+    }
+    if (before.conflicted.length > 0) {
+      throw err("conflict", "the isolated workspace already has unresolved conflicts; resolve them before changing the target repair");
+    }
+    if (before.clean) return;
+    const beforeHead = await git.revParse(isolation.worktreePath, "HEAD");
+    await git.stageAll(isolation.worktreePath);
+    const identity = await commitIdentityFor(isolation.worktreePath);
+    const checkpoint = await git.commitStagedTree(isolation.worktreePath, message, identity);
+    if (!await git.updateRef(
+      isolation.worktreePath,
+      `refs/heads/${localBranchName(source.branch)}`,
+      checkpoint.sha,
+      beforeHead,
+    )) {
+      throw err("conflict", "the isolated workspace changed while preparing the target repair");
+    }
+  };
+
+  /** An applied receipt merged a snapshot of the target checkout's local
+   *  work into the isolated branch. Once the target outgrew it, that work is
+   *  no longer this session's to publish: it still lives (or was committed,
+   *  or dropped) in the target checkout, and publishing it again would commit
+   *  it twice or bring back what its owner discarded. Take it back out: abort
+   *  an unfinished repair merge, or reverse the snapshot's own change on the
+   *  branch. Returns the files a reverse left conflicted (the session's later
+   *  edits overlap it), or an empty list when the branch is clean again. */
+  const takeOutStaleTargetRepair = async (
+    sessionId: string,
+    isolation: SessionIsolation,
+    repair: IsolationTargetRepair,
+  ): Promise<string[]> => {
+    await assertOwnedSource(sessionId, isolation);
+    const mergeHead = await git.revParse(isolation.worktreePath, "MERGE_HEAD").catch(() => null);
+    if (mergeHead === repair.snapshotSha) {
+      // The repair merge was never finished: aborting returns the branch to
+      // the checkpoint taken before it, so nothing of the session is lost.
+      await git.abortMerge(isolation.worktreePath);
+      if (await git.revParse(isolation.worktreePath, "MERGE_HEAD").catch(() => null)) {
+        throw err("conflict", "the outdated AI repair merge could not be stopped; resolve the isolated workspace by hand");
+      }
+    }
+    const head = await git.revParse(isolation.worktreePath, "HEAD");
+    if (!await git.isAncestor(isolation.worktreePath, repair.snapshotSha, head).catch(() => false)) return [];
+    await checkpointIsolatedWork(sessionId, isolation, "polyth: checkpoint before setting aside an outdated AI repair");
+    const reversed = await git.revertChange(isolation.worktreePath, { from: repair.targetHead, to: repair.snapshotSha });
+    if (!reversed.ok) return reversed.conflicted;
+    const source = await assertOwnedSource(sessionId, isolation);
+    const beforeHead = await git.revParse(isolation.worktreePath, "HEAD");
+    const identity = await commitIdentityFor(isolation.worktreePath);
+    const committed = await git.commitStagedTree(
+      isolation.worktreePath,
+      `polyth: take the outdated ${isolation.targetBranch} local-work snapshot back out (${sessionId.slice(0, 8)})`,
+      identity,
+    );
+    if (!await git.updateRef(
+      isolation.worktreePath,
+      `refs/heads/${localBranchName(source.branch)}`,
+      committed.sha,
+      beforeHead,
+    )) {
+      throw err("conflict", "the isolated workspace changed while setting aside the outdated AI repair");
+    }
+    return [];
+  };
+
+  /** Set aside a receipt the target outgrew. An unapplied one reached neither
+   *  the target nor the isolated branch (applying it is what records
+   *  `applied`), so only the record and its backup ref hold it. An applied one
+   *  is first taken back out of the isolated branch (takeOutStaleTargetRepair).
+   *  Either way the backup is kept, moved to a retired ref, because repair
+   *  backups are never released automatically; the session's own ref is freed
+   *  for the next capture. The next integration checks the overlap against the
+   *  current target again. When taking an applied snapshot out conflicts with
+   *  the session's later edits, the isolation is left in an ordinary conflict
+   *  on those files and a `conflict` error tagged `takeOutConflict` is thrown.
    *  Call under the session lock; returns the isolation as persisted. */
   const setAsideStaleTargetRepair = async (
     sessionId: string,
     isolation: SessionIsolation,
   ): Promise<SessionIsolation> => {
     const repair = isolation.targetRepair;
-    if (!repair || repair.applied) return isolation;
+    if (!repair) return isolation;
     // An unreadable target proves nothing; the caller's own checks report it.
     if (!await targetRepairStale(isolation, repair).catch(() => false)) return isolation;
-    // A receipt whose snapshot already reached the branch was applied without
-    // the flag being written; that is applyTargetRepair's case, not this one.
+    // A receipt whose snapshot already reached the branch was applied even
+    // when the flag was not written.
     const head = await git.revParse(isolation.worktreePath, "HEAD").catch(() => null);
-    if (head && await git.isAncestor(isolation.worktreePath, repair.snapshotSha, head).catch(() => false)) return isolation;
+    const mergeHead = await git.revParse(isolation.worktreePath, "MERGE_HEAD").catch(() => null);
+    const incorporated = repair.applied === true
+      || mergeHead === repair.snapshotSha
+      || (head !== null && await git.isAncestor(isolation.worktreePath, repair.snapshotSha, head).catch(() => false));
+    const leftConflicted = incorporated ? await takeOutStaleTargetRepair(sessionId, isolation, repair) : [];
     const ref = repairRef(sessionId);
     const anchored = await git.readRef(isolation.targetPath, ref);
     if (anchored === repair.snapshotSha) {
@@ -1242,16 +1335,28 @@ export function createIsolationService(deps: IsolationIntegrationDeps) {
         throw err("conflict", "the outdated AI repair backup changed while it was being set aside; try again");
       }
     }
-    const next = isolation.state === "conflict"
-      ? transitionIsolation(withoutTargetRepair(isolation), { phase: "merge-ready" })
-      : withoutTargetRepair(isolation);
+    const takeOutMessage = takeOutConflictMessage(isolation.targetBranch);
+    const next = leftConflicted.length > 0
+      ? transitionIsolation(withoutTargetRepair(isolation), {
+        phase: "conflict",
+        conflict: { message: takeOutMessage, files: leftConflicted },
+      })
+      : isolation.state === "conflict"
+        ? transitionIsolation(withoutTargetRepair(isolation), { phase: "merge-ready" })
+        : withoutTargetRepair(isolation);
     await persist(sessionId, next);
     isolationLog("target-repair-stale", {
       sessionId,
       targetBranch: isolation.targetBranch,
       preparedHead: repair.targetHead,
       snapshotSha: repair.snapshotSha,
+      takenOut: incorporated,
+      conflictedFiles: leftConflicted,
     });
+    if (leftConflicted.length > 0) {
+      await notice(sessionId, "isolation/conflict", { targetBranch: isolation.targetBranch, files: leftConflicted });
+      throw Object.assign(err("conflict", takeOutMessage), { files: leftConflicted, takeOutConflict: true });
+    }
     return next;
   };
 
@@ -2562,36 +2667,7 @@ export function createIsolationService(deps: IsolationIntegrationDeps) {
     if (!incorporated) {
       // The checkout may be on a branch its agent made; the checkpoint lands
       // on whichever branch is checked out, as in an ordinary checkout.
-      const source = await assertOwnedSource(session.id, isolation);
-      const before = await git.status(isolation.worktreePath);
-      if (before.branch !== source.branch) {
-        throw err("conflict", "the isolated workspace branch changed while preparing the target repair");
-      }
-      if (before.conflicted.length > 0) {
-        throw err("conflict", "the isolated workspace already has unresolved conflicts; resolve them before applying the target repair");
-      }
-      if (!before.clean) {
-        // A private checkpoint makes the repair merge operate on a stable
-        // source tree without discarding the session's uncommitted work. Use
-        // commit-tree + CAS rather than `git commit`, so hooks and signing
-        // cannot mutate or block the repair boundary.
-        const beforeHead = await git.revParse(isolation.worktreePath, "HEAD");
-        await git.stageAll(isolation.worktreePath);
-        const identity = await commitIdentityFor(isolation.worktreePath);
-        const checkpoint = await git.commitStagedTree(
-          isolation.worktreePath,
-          "polyth: checkpoint before target-local AI repair",
-          identity,
-        );
-        if (!await git.updateRef(
-          isolation.worktreePath,
-          `refs/heads/${localBranchName(source.branch)}`,
-          checkpoint.sha,
-          beforeHead,
-        )) {
-          throw err("conflict", "the isolated workspace changed while preparing the target repair");
-        }
-      }
+      await checkpointIsolatedWork(session.id, isolation, "polyth: checkpoint before target-local AI repair");
       const merged = await git.merge(isolation.worktreePath, repair.snapshotSha);
       if (!merged.ok) {
         isolationLog("target-repair-conflict", {
@@ -3912,14 +3988,25 @@ export function createIsolationService(deps: IsolationIntegrationDeps) {
           throw err("not-found", "the isolated workspace is no longer available");
         }
         await assertOwnedSource(sessionId, isolation);
-        if (isolation.targetRepair && !isolation.targetRepair.applied
-          && !(await setAsideStaleTargetRepair(sessionId, isolation)).targetRepair) {
-          // Nothing an agent could reconcile is left: the overlap it described
-          // is gone or different. The session is back to ready to integrate.
-          throw err(
-            "conflict",
-            `${isolation.targetBranch} changed since the AI repair was prepared, so that repair was set aside and nothing was overwritten. Integrate again to check ${isolation.targetBranch} as it is now.`,
-          );
+        if (isolation.targetRepair) {
+          let setAside: SessionIsolation | null = null;
+          try {
+            setAside = await setAsideStaleTargetRepair(sessionId, isolation);
+          } catch (error) {
+            // Taking an applied snapshot back out overlapped later edits: that
+            // is an ordinary conflict now, resolved below like any other.
+            if (!(error && typeof error === "object" && "takeOutConflict" in error)) throw error;
+            ({ session, isolation } = await load(sessionId));
+          }
+          if (setAside && !setAside.targetRepair) {
+            // Nothing an agent could reconcile is left: the overlap it
+            // described is gone or different. The session is back to ready
+            // to integrate.
+            throw err(
+              "conflict",
+              `${isolation.targetBranch} changed since the AI repair was prepared, so that repair was set aside and nothing was overwritten. Integrate again to check ${isolation.targetBranch} as it is now.`,
+            );
+          }
         }
         let targetHead = isolation.baseCommit;
         try { targetHead = await git.revParse(isolation.targetPath, isolation.targetBranch); } catch { /* keep base */ }
@@ -3973,6 +4060,11 @@ export function createIsolationService(deps: IsolationIntegrationDeps) {
               : `- No stored conflict paths; merge ${isolation.targetBranch} into this workspace.`,
             "",
             "Required steps:",
+            // Taking an outdated AI repair snapshot back out leaves its own
+            // conflicts in this workspace, to settle before merging.
+            ...(isolation.conflict?.message === takeOutConflictMessage(isolation.targetBranch)
+              ? [`- First settle the conflicts already in this workspace: ${isolation.conflict.message} Commit that before merging ${isolation.targetBranch}.`]
+              : []),
             `- Merge or rebase ${isolation.targetBranch} INTO this workspace.`,
             "- Resolve every conflict by understanding both sides; explain each non-obvious decision.",
             "- Do not push, force-update, or checkout the user's original workspace.",
