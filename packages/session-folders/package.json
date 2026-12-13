@@ -21,7 +21,8 @@
       "settingsGroup": "Customize",
       "icon": "folder",
       "hasSettings": false,
-      "category": "workspace"
+      "category": "workspace",
+      "projectAffinity": { "recommended": true }
     }
   },
   "dependencies": {

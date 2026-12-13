@@ -15,7 +15,8 @@
       "enabled": true,
       "icon": "link",
       "hasSettings": false,
-      "category": "research"
+      "category": "research",
+      "projectAffinity": { "recommended": true }
     }
   },
   "dependencies": {
