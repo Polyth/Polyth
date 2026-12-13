@@ -84,3 +84,17 @@ test("restoring relevance does not require modifying a globally enabled package"
   assert.deepEqual(finance, before);
   assert.equal(projectPackageDecision(engineering(), finance).relevant, false, "another project is unaffected");
 });
+
+test("a template id round-trips, and absent stays absent", () => {
+  const base = { version: 1, directions: [], packageOverrides: {} };
+  assert.deepEqual(parseProjectComposition({ ...base, template: "coach.home" }), { ...base, template: "coach.home" });
+  assert.equal("template" in parseProjectComposition(base), false);
+  assert.equal("template" in parseProjectComposition({ ...base, template: undefined }), false);
+});
+
+test("an invalid template id is refused", () => {
+  const base = { version: 1, directions: [], packageOverrides: {} };
+  for (const template of ["", "Upper", "-a", "a b", "x".repeat(129), "__proto__", "prototype", "constructor", 7, null]) {
+    assert.throws(() => parseProjectComposition({ ...base, template }), /template/, String(template));
+  }
+});

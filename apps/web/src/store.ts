@@ -348,6 +348,25 @@ function hasNewSessionDraftContent(record: { text: string; attachments: readonly
   return !!record.text || record.attachments.length > 0 || (record.nativeStaged?.length ?? 0) > 0;
 }
 
+/** Whether the person asked for the new chat of this project, or has begun it
+ *  in this window: then the new-chat screen stays, whatever else could take its
+ *  place. True for any `newSessionIntent` of the project (New chat, a seed, a
+ *  start from an answer, a title or a restored draft), a first send in flight
+ *  and a chat being opened. Pure state, safe in a selector. Stored unsent words
+ *  or attachments are not read here: ask `hasUnsentNewChatDraft`. */
+export function newChatWasChosen(current: AppState, projectId: string): boolean {
+  if (current.newSessionIntent?.projectId === projectId) return true;
+  return current.sessionSpawn !== null || current.pendingSends.length > 0 || current.openingSessionId !== null;
+}
+
+/** Whether this project has an unsent new-chat draft (words or attachments).
+ *  Asynchronous on purpose: on the native app drafts load from the device, so
+ *  nothing may decide before this settles. */
+export async function hasUnsentNewChatDraft(projectId: string): Promise<boolean> {
+  const record = await hydrateScopedDraftRecord(null, newSessionPersistenceScope(projectId));
+  return hasNewSessionDraftContent(record);
+}
+
 // First sends whose chat is still being created. Until the create settles the
 // stored new-chat record keeps the sent message as that send's recovery copy
 // (a reload mid-create must bring the words back). In this page it is not an

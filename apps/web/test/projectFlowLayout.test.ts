@@ -139,6 +139,13 @@ async function measure(options: { phone?: boolean; height?: number; rtl?: boolea
     await page.goto(`${ORIGIN}/`);
     await page.waitForFunction(() => (window as unknown as { __ready?: boolean }).__ready === true);
     await page.waitForSelector(".project-setup-flow-dialog");
+    // The dialog enters with a surface motion; measure the settled panel (as
+    // step 2 does), not a frame in the middle of it.
+    await page.waitForFunction(() => {
+      const panel = document.querySelector<HTMLElement>(".project-setup-flow-dialog");
+      return panel !== null && getComputedStyle(panel).transform === "none";
+    });
+    await page.waitForTimeout(80);
     const step1 = await page.evaluate(readStage(STEP1_SELECTORS), { selectors: STEP1_SELECTORS });
     // Engineering is the path whose second step is the folder picker; any other
     // direction goes straight to the naming window.

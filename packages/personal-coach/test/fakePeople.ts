@@ -29,5 +29,9 @@ export function fakePeople(root: string): PeopleHost {
   };
 }
 
-export const personFile = (root: string, userId: string, spaceId: string): string =>
+export const personFile = (root: string, userId: string, spaceId: string, projectId: string): string =>
+  join(root, "people", userId, "packages", "personal-coach", "spaces", spaceId, "projects", projectId, "coach.db");
+
+/** The pre-project store of a person in a Space. */
+export const legacyPersonFile = (root: string, userId: string, spaceId: string): string =>
   join(root, "people", userId, "packages", "personal-coach", "spaces", spaceId, "coach.db");

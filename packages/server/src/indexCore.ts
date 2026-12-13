@@ -80,6 +80,7 @@ import {
   SERVER_PERSON_DATA_VOLUME,
   SERVER_PERSON_NOTICES,
   SERVER_VOICE_NOTICES,
+  SERVER_CALENDAR_SOURCES,
   SERVER_SELF_UPDATE,
   SESSION_ATTENTION_SERVICE,
   SESSION_PURPOSES,
@@ -157,6 +158,7 @@ import { notificationRoutes } from "./routes/notifications.ts";
 import { apnsFromDir, createNativePushService, nativePushRoutes, relaySender } from "./nativePush.ts";
 import { createNotificationSounds, notificationSoundRoutes } from "./notificationSounds.ts";
 import { createVoiceNotices } from "./voiceNotices.ts";
+import { createCalendarSources } from "./calendarSources.ts";
 import { workstationPushDisabled } from "./workstationPolicy.ts";
 import { registerDiscoveredPackages, registerServerPackage } from "./packageDiscovery.ts";
 import { queueRoutes } from "./routes/queue.ts";
@@ -800,7 +802,8 @@ export async function boot(opts: BootOptions = {}) {
     formerIds: Object.fromEntries(packageRenames.map(({ id, formerIds }) => [id, formerIds])),
     onSetEnabled: (id, enabled) => enabled
       ? packageLifecycle.enable(id)
-      : packageLifecycle.disable(id),
+      // Whatever templates the package still holds go with it, disposed or not.
+      : packageLifecycle.disable(id).then(() => projects.projectTemplates.dropOwner(id)),
     onChanged: (pkg) => {
       broadcast.packageChanged?.(pkg);
       if (capabilityController) {
@@ -2547,6 +2550,8 @@ export async function boot(opts: BootOptions = {}) {
   const deliverToRecipient = async (...[recipient, payload, extra]: Parameters<RecipientDelivery>): Promise<void> => {
     await (await recipientDelivery.deliver(recipient, payload, extra))?.sent;
   };
+  // Calendars a package can read for one person (server.calendar-sources).
+  services.provide(SERVER_CALENDAR_SOURCES, createCalendarSources());
   // Spoken reminders a package files for one person (server.voice-notices).
   services.provide(SERVER_VOICE_NOTICES, createVoiceNotices({
     sounds: notificationSounds,
@@ -2991,6 +2996,11 @@ export async function boot(opts: BootOptions = {}) {
     pluginId: id,
     services: bindPackageServices(services, id),
     ...(/^[a-z0-9][a-z0-9-]{0,63}$/.test(id) ? { people: people.forPackage(id) } : {}),
+    // The owner id is bound here, never taken from the package.
+    projectTemplates: {
+      register: (definition) => projects.projectTemplates.register(id, definition),
+      projects: (templateId) => projects.projectsOfTemplate(templateId, id),
+    },
     ...(id === "plugins" ? {
       packageSpaces,
       managedPackageServices: (packageId: string) => bindPackageServices(services, packageId),

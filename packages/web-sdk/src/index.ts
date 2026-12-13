@@ -13,6 +13,7 @@ import type {
 } from "@polyth/contracts";
 import { errorBodyText, readErrorDiagnostics } from "@polyth/contracts";
 import { fetchWithReadRetry, type ReadRetryOptions } from "@polyth/contracts/transport-retry";
+import type { ProjectDirection } from "@polyth/contracts/project-composition";
 
 export type Unregister = () => void;
 export type CapabilityTier = "primary" | "more" | "technical";
@@ -546,6 +547,12 @@ export interface PageComponentProps {
   resource: string | null;
   /** Canonical workspace project while the page is open. */
   projectId: string | null;
+  /** True while the page stands as its project's home (a template's
+   * `homePageId`) in place of the new-chat screen. The shell keeps its own
+   * chrome over it, on a phone the floating menu and chat actions, so the
+   * page draws no navigator button of its own and keeps its first row inside
+   * `--page-head-lane-inline-start` / `--page-head-lane-inline-end`. */
+  projectHome?: boolean;
 }
 
 /** A package page: content that takes Chat's place in the main canvas, the
@@ -562,6 +569,36 @@ export interface PageDefinition {
   /** Accessible name of the canvas while the page is shown. */
   title: string;
   component: (props: PageComponentProps) => ReactNode;
+}
+
+/** A ready-made kind of project the creation wizard offers. The server side
+ * registers the same `id` (`ServerPackageHost.projectTemplates`), which decides
+ * who may create it and who may see the project; this is its look and start. */
+export interface ProjectTemplateDefinition {
+  /** Unique; prefix with the package id. Equals `ServerProjectTemplate.id`. */
+  id: string;
+  /** Host-bound owner package id. Package callers omit it. */
+  ownerPackageId?: string;
+  label(): string;
+  /** One sentence shown under the label in the wizard. */
+  description(): string;
+  /** Semantic icon key, as in a package descriptor. */
+  icon: string;
+  /** Name the identity step starts with (selected, so typing replaces it). */
+  defaultName?(): string;
+  /** Heading of the identity step; the host's own otherwise. */
+  identityTitle?(): string;
+  /** One line shown in the identity step where the folder row is for ordinary
+   * projects (for example who can see it). */
+  identityNote?(): string;
+  /** Directions and package overrides a project created from it starts with. */
+  composition?: {
+    directions?: readonly ProjectDirection[];
+    packageOverrides?: Readonly<Record<string, "include" | "exclude">>;
+  };
+  /** A page registered with `host.pages` by the same package: the project
+   * opens on it instead of the new-chat screen. */
+  homePageId?: string;
 }
 
 /** The page shown in place of Chat, if any. */
@@ -2041,6 +2078,12 @@ export interface WebPackageHost {
      *  so the control disappears with the page instead of doing nothing.
      *  Optional for older hosts; treat a missing answer as "unknown". */
     has?(pageId: string): boolean;
+  };
+  /** Project templates the creation wizard offers. Optional for older hosts. */
+  projectTemplates?: {
+    register(definition: ProjectTemplateDefinition): Unregister;
+    /** The template a project was created from, when it is registered right now. */
+    of?(projectId: string): ProjectTemplateDefinition | undefined;
   };
   capabilities: {
     register(definition: CapabilityDefinition): Unregister;

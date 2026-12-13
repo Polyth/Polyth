@@ -4,6 +4,7 @@ import ResourceLink from "../components/ResourceLink.tsx";
 import { openResource } from "../resources/navigation.ts";
 import type {
   CapabilityDefinition,
+  ProjectTemplateDefinition,
   PageDefinition,
   SettingsPageDefinition,
   SettingsSearchItem,
@@ -85,6 +86,7 @@ import { hasPackageWindow, registerSurface, type RailSurface } from "../surfaces
 import { useWindowBack } from "../components/ui/windowBack.ts";
 import { hostConfirm, hostIconSet, hostTabIds, hostUiComponents } from "./hostUiParts.tsx";
 import { getPage, registerPage } from "../pages.ts";
+import { getProjectTemplate, registerProjectTemplate } from "../projectTemplates.ts";
 import { registerSettingsItems } from "../settings/registry.ts";
 import { installSettingsPage } from "./settingsPage.ts";
 import {
@@ -228,6 +230,12 @@ export const webPackageHost: WebPackageHost = {
       };
     },
     has: (pageId: string) => getPage(pageId) !== undefined,
+  },
+  projectTemplates: {
+    register: (definition: ProjectTemplateDefinition) => registerProjectTemplate(definition),
+    of: (projectId: string) => getProjectTemplate(
+      getState().projectRegistry.projects.find((project) => project.id === projectId)?.composition?.template,
+    ),
   },
   capabilities: {
     register: (definition: CapabilityDefinition) =>

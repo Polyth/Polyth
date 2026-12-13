@@ -11,6 +11,8 @@ export interface CoachClientSnapshot {
   sessionId?: string;
 }
 
+export interface MoveResult { ok: boolean; reminderCleared: boolean }
+
 export interface CoachClient {
   getSnapshot(): CoachClientSnapshot;
   subscribe(listener: () => void): () => void;
@@ -18,12 +20,28 @@ export interface CoachClient {
   refresh(): Promise<void>;
   complete(id: string): Promise<void>;
   skip(id: string, reason?: string): Promise<void>;
-  checkIn(energy: number, focus: number): Promise<void>;
+  checkIn(energy: number, focus: number, note?: string): Promise<void>;
   /** Open (or continue) the one Coach conversation, optionally with context. */
   talk(context?: string): Promise<void>;
   start(text: string, timeZone: string): Promise<boolean>;
   finishSetup(input: CoachSetupPreferences): Promise<boolean>;
-  reschedule(id: string, plannedFor: number): Promise<boolean>;
+  reschedule(id: string, plannedFor: number, dueAt?: number | null): Promise<boolean>;
+  /** Tick a task: it leaves the open lists at once and the count follows. `false` = refused, rolled back. */
+  tick(id: string): Promise<boolean>;
+  /** Undo of a tick; `reminderAt` sets the task's previous reminder again. */
+  untick(id: string, reminderAt?: string | null): Promise<boolean>;
+  tickRoutine(id: string): Promise<boolean>;
+  untickRoutine(id: string): Promise<boolean>;
+  edit(id: string, patch: { title?: string; dueAt?: number | null; plannedFor?: number }): Promise<MoveResult>;
+  setReminder(id: string, at: string | null): Promise<boolean>;
+  /** Say something in today's conversation and open it. `false` = nothing was sent. */
+  sendToDay(text: string, timeZone?: string, clientId?: string): Promise<boolean>;
+  /** Move a task (day, and time when it has one); `reminderCleared` says the notice had to go. */
+  move(id: string, target: { plannedFor: number; dueAt?: number | null }): Promise<MoveResult>;
+  /** Open today's conversation without sending anything. */
+  openToday(): Promise<boolean>;
+  /** Open one of the Coach's chats. */
+  openChat(sessionId: string): Promise<void>;
   resolveRoutine(id: string, action: "done" | "skip" | "reopen", reason?: string): Promise<boolean>;
   dispose(): void;
 }
@@ -75,7 +93,7 @@ function withBucket(
   return { ...home, upcoming };
 }
 
-interface CommitmentSlot {
+export interface CommitmentSlot {
   bucket: CommitmentBucket;
   index: number;
   item: CoachCommitmentDto;
@@ -101,6 +119,54 @@ function restoreCommitment(home: CoachHomeDto, slot: CommitmentSlot): CoachHomeD
   const next = [...items];
   next.splice(Math.min(slot.index, next.length), 0, slot.item);
   return withBucket(home, slot.bucket, next, 1);
+}
+
+const todayCount = (home: CoachHomeDto): { done: number; total: number } => home.today.count
+  ?? { done: home.today.done?.length ?? 0, total: (home.today.done?.length ?? 0) + home.today.actions.length };
+
+/** A tick, shown at once: the task leaves its open list, joins today's done and the count follows. */
+export function tickHome(home: CoachHomeDto, slot: CommitmentSlot, now: number): CoachHomeDto {
+  const next = removeCommitment(home, slot);
+  const count = todayCount(home);
+  const doneItem: CoachCommitmentDto = { ...slot.item, status: "done", completedAt: now };
+  return {
+    ...next,
+    today: {
+      ...next.today,
+      done: [doneItem, ...(next.today.done ?? []).filter((item) => item.id !== slot.item.id)],
+      count: { done: count.done + 1, total: count.total + (slot.bucket === "today" ? 0 : 1) },
+    },
+  };
+}
+
+/** The inverse of `tickHome`: the task returns to where it was and the count steps back. */
+export function untickHome(home: CoachHomeDto, slot: CommitmentSlot): CoachHomeDto {
+  const count = todayCount(home);
+  const without: CoachHomeDto = {
+    ...home,
+    today: { ...home.today, done: (home.today.done ?? []).filter((item) => item.id !== slot.item.id) },
+  };
+  const restored = restoreCommitment(without, slot);
+  return {
+    ...restored,
+    today: {
+      ...restored.today,
+      count: { done: Math.max(0, count.done - 1), total: Math.max(0, count.total - (slot.bucket === "today" ? 0 : 1)) },
+    },
+  };
+}
+
+function setRoutineStatus(home: CoachHomeDto, id: string, status: "done" | undefined): CoachHomeDto {
+  const count = todayCount(home);
+  const was = home.today.routines.find((due) => due.routine.id === id)?.status;
+  if (was === status) return home;
+  const routines = home.today.routines.map((due) => {
+    if (due.routine.id !== id) return due;
+    const { status: _drop, ...rest } = due;
+    return status ? { ...rest, status } : rest;
+  });
+  const delta = (status === "done" ? 1 : 0) - (was === "done" ? 1 : 0);
+  return { ...home, today: { ...home.today, routines, count: { done: Math.max(0, count.done + delta), total: count.total } } };
 }
 
 export function createCoachClient(input: {
@@ -139,6 +205,44 @@ export function createCoachClient(input: {
   };
   // A GET started before a mutation cannot satisfy that mutation's refresh.
   const reconcile = async () => { if (load) await load; await refresh(); };
+
+  const ticks = new Map<string, CommitmentSlot>();
+  const inflight = new Map<string, Promise<unknown>>();
+  const locateDone = (home: CoachHomeDto, id: string): CommitmentSlot | undefined => {
+    const item = home.today.done?.find((entry) => entry.id === id);
+    return item ? { bucket: "today", index: 0, item: { ...item, status: "open" } } : undefined;
+  };
+  /** A call whose failure is the caller's to report (it returns `false`, no banner). */
+  const plain = async (key: string, run: () => Promise<unknown>): Promise<boolean> => {
+    if (disposed || snapshot.busy.has(key)) return false;
+    setBusy(key, true);
+    try { await run(); await reconcile(); return true; }
+    catch { return false; }
+    finally { setBusy(key, false); }
+  };
+  const changed = async (key: string, run: () => Promise<CoachCommitmentDto>): Promise<MoveResult> => {
+    if (disposed || snapshot.busy.has(key)) return { ok: false, reminderCleared: false };
+    setBusy(key, true);
+    try {
+      const result = await run();
+      await reconcile();
+      return { ok: true, reminderCleared: result.reminderCleared === true };
+    } catch { return { ok: false, reminderCleared: false }; }
+    finally { setBusy(key, false); }
+  };
+  const routineStep = async (id: string, action: "done" | "reopen"): Promise<boolean> => {
+    const key = `routine:${id}`;
+    const before = snapshot.home;
+    if (!before || disposed || snapshot.busy.has(key)) return false;
+    publish({ ...snapshot, home: setRoutineStatus(before, id, action === "done" ? "done" : undefined), error: undefined });
+    setBusy(key, true);
+    try { await input.api.resolveRoutineDay(id, action); await reconcile(); return true; }
+    catch {
+      const current = snapshot.home;
+      if (current) publish({ ...snapshot, home: setRoutineStatus(current, id, action === "done" ? undefined : "done") });
+      return false;
+    } finally { setBusy(key, false); }
+  };
 
   const mutateCommitment = async (id: string, run: () => Promise<unknown>, action: string) => {
     const before = snapshot.home;
@@ -196,11 +300,11 @@ export function createCoachClient(input: {
     refresh,
     complete: (id) => mutateCommitment(id, () => input.api.completeCommitment(id), t("coach.error.completeCommitment")),
     skip: (id, reason) => mutateCommitment(id, () => input.api.skipCommitment(id, reason), t("coach.error.skipCommitment")),
-    async checkIn(energy, focus) {
+    async checkIn(energy, focus, note) {
       if (disposed || snapshot.busy.has("checkin")) return;
       setBusy("checkin", true);
       try {
-        const checkIn = await input.api.recordCheckIn({ energy, focus });
+        const checkIn = await input.api.recordCheckIn({ energy, focus, ...(note ? { note } : {}) });
         if (snapshot.home) publish({ ...snapshot, home: { ...snapshot.home, checkIn }, error: undefined });
       } catch (cause) { fail(t("coach.error.saveCheckIn"), cause); }
       finally { setBusy("checkin", false); }
@@ -223,18 +327,83 @@ export function createCoachClient(input: {
       } catch (cause) { fail(t("coach.error.finishSetup"), cause); return false; }
       finally { setBusy("setup", false); }
     },
-    async reschedule(id, plannedFor) {
+    async reschedule(id, plannedFor, dueAt) {
       const key = `commitment:${id}`;
       if (disposed || snapshot.busy.has(key)) return false;
       setBusy(key, true);
       try {
         if (!input.api.rescheduleCommitment) throw new Error(t("coach.client.rescheduleUnavailable"));
-        await input.api.rescheduleCommitment(id, plannedFor);
+        await input.api.rescheduleCommitment(id, plannedFor, dueAt);
         await reconcile();
         return true;
       } catch (cause) { fail(t("coach.error.moveCommitment"), cause); return false; }
       finally { setBusy(key, false); }
     },
+    async tick(id) {
+      const before = snapshot.home;
+      const key = `commitment:${id}`;
+      if (!before || disposed || snapshot.busy.has(key)) return false;
+      const slot = locate(before, id);
+      if (!slot) return false;
+      publish({ ...snapshot, home: tickHome(before, slot, Date.now()), error: undefined });
+      ticks.set(id, slot);
+      setBusy(key, true);
+      const run = (async () => {
+        try { await input.api.completeCommitment(id); await reconcile(); return true; }
+        catch {
+          // Roll back only this row, not a newer check-in or another mutation.
+          const current = snapshot.home;
+          if (current) publish({ ...snapshot, home: untickHome(current, slot) });
+          ticks.delete(id);
+          return false;
+        } finally { setBusy(key, false); }
+      })();
+      inflight.set(key, run);
+      try { return await run; } finally { if (inflight.get(key) === run) inflight.delete(key); }
+    },
+    async untick(id, reminderAt) {
+      const key = `commitment:${id}`;
+      if (disposed) return false;
+      await inflight.get(key);
+      const before = snapshot.home;
+      const slot = ticks.get(id) ?? (before ? locateDone(before, id) : undefined);
+      if (!before || !slot || !input.api.reopenCommitment) return false;
+      publish({ ...snapshot, home: untickHome(before, slot), error: undefined });
+      setBusy(key, true);
+      const run = (async () => {
+        try { await input.api.reopenCommitment!(id, reminderAt ?? null); ticks.delete(id); await reconcile(); return true; }
+        catch {
+          const current = snapshot.home;
+          if (current) publish({ ...snapshot, home: tickHome(current, slot, Date.now()) });
+          return false;
+        } finally { setBusy(key, false); }
+      })();
+      inflight.set(key, run);
+      try { return await run; } finally { if (inflight.get(key) === run) inflight.delete(key); }
+    },
+    async tickRoutine(id) { return routineStep(id, "done"); },
+    async untickRoutine(id) { return routineStep(id, "reopen"); },
+    async edit(id, patch) {
+      return changed(`commitment:${id}`, async () => {
+        if (!input.api.editCommitment) throw new Error(t("coach.client.rescheduleUnavailable"));
+        return input.api.editCommitment(id, patch);
+      });
+    },
+    async move(id, target) {
+      return changed(`commitment:${id}`, async () => {
+        if (!input.api.rescheduleCommitment) throw new Error(t("coach.client.rescheduleUnavailable"));
+        return input.api.rescheduleCommitment(id, target.plannedFor, target.dueAt);
+      });
+    },
+    async setReminder(id, at) {
+      return plain(`commitment:${id}`, async () => {
+        if (!input.api.setReminder) throw new Error(t("coach.client.rescheduleUnavailable"));
+        await input.api.setReminder(id, at);
+      });
+    },
+    sendToDay: (text, timeZone, clientId) => launch({ day: true, text, ...(timeZone ? { timeZone } : {}), ...(clientId ? { clientId } : {}) }),
+    openToday: () => launch({ day: true }),
+    openChat: (sessionId) => input.openSession(sessionId),
     async resolveRoutine(id, action, reason) {
       const key = `routine:${id}`;
       if (disposed || snapshot.busy.has(key)) return false;

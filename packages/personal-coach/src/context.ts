@@ -15,6 +15,7 @@ const commitmentFact = (item: CoachCommitment) => ({
   plannedFor: item.plannedFor,
   dueAt: item.dueAt,
   estimateMinutes: item.estimateMinutes,
+  reminder: item.reminder,
 });
 
 const compactEvent = (event: CoachEvent) => ({

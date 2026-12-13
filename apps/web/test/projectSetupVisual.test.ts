@@ -33,7 +33,7 @@ test("new-project step 1 pins its primary action and shares step 2's head grid",
 
   // Only the directions scroll; the Continue bar is a pinned sibling, exactly
   // like the picker's footer on step 2.
-  assert.match(setupTsx, /<div className="project-setup-scroll">\s*<ProjectCompositionEditor[^>]*\/>\s*<\/div>\s*<div className="project-setup-actions">/);
+  assert.match(setupTsx, /<div className="project-setup-scroll"(?: ref=\{scrollEdgeRef\})?>\s*<ProjectCompositionEditor[^>]*\/>\s*<\/div>\s*<div className="project-setup-actions">/);
   assert.match(setupCss, /\.project-setup-scroll \{[^}]*min-height:\s*0;[^}]*overflow-y:\s*auto;/s);
 
   // One head anatomy: flow label and the single X on an icon-height line,

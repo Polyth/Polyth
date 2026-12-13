@@ -1,41 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import type { WebPackageHost } from "@polyth/web-sdk";
-import type {
-  CoachApi,
-  CoachProfileDto,
-  CoachReminderPatch,
-  CoachRemindersDto,
-  CoachSettingsPatch,
-} from "./api.ts";
+import type { CoachApi, CoachProfileDto, CoachSettingsPatch } from "./api.ts";
+import { RemindersForm, useReminders } from "./RemindersForm.tsx";
 import type { CoachUi } from "./parts.tsx";
 import type { CoachClient } from "./store.ts";
 import { t } from "./strings.ts";
-
-const minuteText = (value: number): string => {
-  const minute = Math.max(0, Math.min(1439, Math.trunc(value)));
-  return `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
-};
-
-const minuteValue = (value: string): number | undefined => {
-  const match = /^(\d{2}):(\d{2})$/.exec(value);
-  if (!match) return undefined;
-  const hour = Number(match[1]);
-  const minute = Number(match[2]);
-  if (hour < 0 || hour > 23 || minute < 0 || minute > 59) return undefined;
-  return hour * 60 + minute;
-};
-
-const reminderPatch = (response: CoachRemindersDto): CoachReminderPatch | null => {
-  const settings = response.settings;
-  if (!response.available || !settings) return null;
-  return {
-    dailyCheckIn: settings.dailyCheckIn.enabled,
-    dailyMinuteOfDay: settings.dailyCheckIn.minuteOfDay,
-    weeklyReview: settings.weeklyReview.enabled,
-    weeklyDay: settings.weeklyReview.day,
-    weeklyMinuteOfDay: settings.weeklyReview.minuteOfDay,
-  };
-};
 
 const profileDraft = (profile: CoachProfileDto): CoachSettingsPatch => ({
   tone: profile.tone,
@@ -63,11 +32,13 @@ export default function CoachSettingsPage({
   Dialog: WebPackageHost["ui"]["Dialog"];
   friendlyError(action: string, cause: unknown): string;
 }) {
-  const { Button, Checkbox, Select, TextInput } = ui;
+  const { Button, Select, TextInput } = ui;
+  const Switch = ui.Switch;
+  const challengeId = useId();
+  const [complete, setComplete] = useState(false);
+  const reminders = useReminders(api, friendlyError, complete);
   const [profile, setProfile] = useState<CoachProfileDto | null>(null);
   const [draft, setDraft] = useState<CoachSettingsPatch>({});
-  const [reminders, setReminders] = useState<CoachRemindersDto | null>(null);
-  const [reminderDraft, setReminderDraft] = useState<CoachReminderPatch | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
@@ -79,14 +50,7 @@ export default function CoachSettingsPage({
       const settings = await api.settings();
       setProfile(settings.profile);
       setDraft(profileDraft(settings.profile));
-      if (settings.profile.onboardingState === "complete") {
-        const nextReminders = await api.reminders();
-        setReminders(nextReminders);
-        setReminderDraft(reminderPatch(nextReminders));
-      } else {
-        setReminders(null);
-        setReminderDraft(null);
-      }
+      setComplete(settings.profile.onboardingState === "complete");
     } catch (cause) {
       setError(friendlyError(t("coach.error.loadSettings"), cause));
     }
@@ -103,11 +67,7 @@ export default function CoachSettingsPage({
       const next = await api.updateSettings(draft);
       setProfile(next);
       setDraft(profileDraft(next));
-      if (next.onboardingState === "complete" && reminders?.available && reminderDraft) {
-        const nextReminders = await api.updateReminders(reminderDraft);
-        setReminders(nextReminders);
-        setReminderDraft(reminderPatch(nextReminders));
-      }
+      setComplete(next.onboardingState === "complete");
       setSaved(true);
       await client.refresh();
     } catch (cause) {
@@ -126,8 +86,7 @@ export default function CoachSettingsPage({
       const result = await api.resetState();
       setProfile(result.profile);
       setDraft(profileDraft(result.profile));
-      setReminders(null);
-      setReminderDraft(null);
+      setComplete(result.profile.onboardingState === "complete");
       setConfirmReset(false);
       await client.refresh();
     } catch (cause) {
@@ -135,10 +94,6 @@ export default function CoachSettingsPage({
     } finally {
       setBusy(false);
     }
-  };
-
-  const updateReminder = (patch: Partial<CoachReminderPatch>) => {
-    setReminderDraft((current) => current ? { ...current, ...patch } : current);
   };
 
   return (
@@ -195,12 +150,15 @@ export default function CoachSettingsPage({
 
           <div className="set-row">
             <div className="set-row-text">
-              <Checkbox
+              <div className="set-row-label" id={challengeId}>{t("coach.settings.challenge")}</div>
+              <div className="set-row-hint">{t("coach.settings.challengeHint")}</div>
+            </div>
+            <div className="set-row-control">
+              {Switch && <Switch
                 checked={draft.challengeAssumptions ?? profile.challengeAssumptions}
+                labelledBy={challengeId}
                 onChange={(challengeAssumptions: boolean) => setDraft((current) => ({ ...current, challengeAssumptions }))}
-                label={t("coach.settings.challenge")}
-                description={t("coach.settings.challengeHint")}
-              />
+              />}
             </div>
           </div>
 
@@ -219,79 +177,13 @@ export default function CoachSettingsPage({
             </div>
           </div>
 
-          {profile.onboardingState === "complete" && reminders?.available && reminderDraft && (
-            <>
-              <div className="set-row" data-settings-item="personal-coach-reminders">
-                <div className="set-row-text">
-                  <Checkbox
-                    checked={reminderDraft.dailyCheckIn}
-                    onChange={(dailyCheckIn: boolean) => updateReminder({ dailyCheckIn })}
-                    label={t("coach.settings.daily")}
-                    description={t("coach.settings.dailyHint")}
-                  />
-                </div>
-                <div className="set-row-control set-add-form">
-                  <TextInput
-                    type="time"
-                    aria-label={t("coach.settings.dailyTime")}
-                    disabled={!reminderDraft.dailyCheckIn}
-                    value={minuteText(reminderDraft.dailyMinuteOfDay)}
-                    onChange={(event) => {
-                      const value = minuteValue(event.target.value);
-                      if (value !== undefined) updateReminder({ dailyMinuteOfDay: value });
-                    }}
-                  />
-                </div>
-              </div>
-
-              <div className="set-row">
-                <div className="set-row-text">
-                  <Checkbox
-                    checked={reminderDraft.weeklyReview}
-                    onChange={(weeklyReview: boolean) => updateReminder({ weeklyReview })}
-                    label={t("coach.settings.weekly")}
-                    description={t("coach.settings.weeklyHint")}
-                  />
-                </div>
-                <div className="set-row-control set-add-form">
-                  <Select
-                    label={t("coach.settings.weeklyDay")}
-                    ariaLabel={t("coach.settings.weeklyDay")}
-                    disabled={!reminderDraft.weeklyReview}
-                    value={String(reminderDraft.weeklyDay)}
-                    onChange={(value: string) => updateReminder({ weeklyDay: Number(value) })}
-                    options={[
-                      { value: "1", label: t("coach.settings.day.monday") },
-                      { value: "2", label: t("coach.settings.day.tuesday") },
-                      { value: "3", label: t("coach.settings.day.wednesday") },
-                      { value: "4", label: t("coach.settings.day.thursday") },
-                      { value: "5", label: t("coach.settings.day.friday") },
-                      { value: "6", label: t("coach.settings.day.saturday") },
-                      { value: "0", label: t("coach.settings.day.sunday") },
-                    ]}
-                  />
-                  <TextInput
-                    type="time"
-                    aria-label={t("coach.settings.weeklyTime")}
-                    disabled={!reminderDraft.weeklyReview}
-                    value={minuteText(reminderDraft.weeklyMinuteOfDay)}
-                    onChange={(event) => {
-                      const value = minuteValue(event.target.value);
-                      if (value !== undefined) updateReminder({ weeklyMinuteOfDay: value });
-                    }}
-                  />
-                </div>
-              </div>
-            </>
-          )}
-
-          {profile.onboardingState === "complete" && reminders && !reminders.available && (
-            <div className="set-row">
+          {profile.onboardingState === "complete" && (
+            <div className="set-row coach-settings-reminders" data-settings-item="personal-coach-reminders">
               <div className="set-row-text">
                 <div className="set-row-label">{t("coach.settings.scheduled")}</div>
-                <div className="set-row-hint">{t("coach.settings.scheduleUnavailable")}</div>
+                <div className="set-row-hint">{t("coach.reminders.settingsHint")}</div>
+                <RemindersForm state={reminders} ui={ui} />
               </div>
-              <div className="set-row-control"><span className="tag">{t("coach.settings.unavailable")}</span></div>
             </div>
           )}
 
@@ -302,7 +194,7 @@ export default function CoachSettingsPage({
                 {profile.onboardingState === "complete" ? t("coach.settings.setupComplete") : t("coach.settings.setupPending")}
               </div>
             </div>
-            <div className="set-row-control"><span className="tag">{setupStatus(profile.onboardingState)}</span></div>
+            <div className="set-row-control"><span className="coach-settings-value">{setupStatus(profile.onboardingState)}</span></div>
           </div>
 
           <div className="set-row" data-settings-item="personal-coach-data">
@@ -311,12 +203,12 @@ export default function CoachSettingsPage({
               <div className="set-row-hint">{t("coach.settings.stateHint")}</div>
             </div>
             <div className="set-row-control">
-              <Button variant="danger" disabled={busy} onClick={() => setConfirmReset(true)}>{t("coach.settings.reset")}</Button>
+              <Button variant="ghost" className="coach-settings-reset" disabled={busy} onClick={() => setConfirmReset(true)}>{t("coach.settings.reset")}</Button>
             </div>
           </div>
 
           <div className="set-add-form">
-            <Button variant="primary" busy={busy} onClick={() => void save()}>{t("coach.settings.save")}</Button>
+            <Button busy={busy} onClick={() => void save()}>{t("coach.settings.save")}</Button>
             {saved && <span className="set-row-hint" role="status">{t("coach.settings.saved")}</span>}
           </div>
         </>

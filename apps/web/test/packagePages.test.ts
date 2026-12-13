@@ -178,3 +178,196 @@ test.after(() => {
   offPage();
   offChat();
 });
+
+// ---- project templates -------------------------------------------------------
+
+const { updateScopedDraftRecord } = await import("../src/draftRecord.ts");
+const { registerProjectTemplate, getProjectTemplate, listProjectTemplates, subscribeProjectTemplates, projectTemplatesVersion } =
+  await import("../src/projectTemplates.ts");
+
+const template = (over: Record<string, unknown> = {}) => ({
+  id: "t.home", label: () => "T", description: () => "d", icon: "target", homePageId: "t.page", ...over,
+});
+const COMPOSITION = { version: 1 as const, directions: [], packageOverrides: {}, template: "t.home" };
+function seedTemplated(id: string): void {
+  store.publishProjectList(store.beginProjectListRequest(), [{ id, name: id, path: `/tmp/${id}`, createdAt: 1, composition: COMPOSITION }]);
+}
+
+test("the template registry registers, replaces and unregisters only its own", () => {
+  let notified = 0;
+  const off = subscribeProjectTemplates(() => { notified += 1; });
+  const first = template();
+  const second = template({ label: () => "T2" });
+  const disposeFirst = registerProjectTemplate(first);
+  const disposeSecond = registerProjectTemplate(second);
+  assert.equal(listProjectTemplates().filter((item) => item.id === "t.home").length, 1);
+  assert.equal(getProjectTemplate("t.home")!.label(), "T2");
+  disposeFirst();
+  assert.equal(getProjectTemplate("t.home")!.label(), "T2", "a superseded registration is a no-op");
+  const version = projectTemplatesVersion();
+  disposeSecond();
+  assert.equal(getProjectTemplate("t.home"), undefined);
+  assert.equal(projectTemplatesVersion(), version + 1);
+  assert.equal(notified >= 3, true);
+  off();
+});
+
+test("the package host reports the template of a project and drops it with the package", () => {
+  seedTemplated("p1");
+  assert.equal(webPackageHost.projectTemplates?.of?.("p1"), undefined, "unregistered: nothing");
+  const dispose = webPackageHost.projectTemplates!.register(template());
+  assert.equal(webPackageHost.projectTemplates!.of!("p1")?.id, "t.home");
+  dispose();
+  assert.equal(webPackageHost.projectTemplates!.of!("p1"), undefined);
+});
+
+test("a templated project opens on its home page; a page opened on purpose or a missing one changes that", async () => {
+  const offPage2 = registerPage({ id: "t.page", title: "T page", component: ({ projectId, projectHome }) => createElement("div", { className: "probe-home" }, `home ${projectId ?? "-"} ${projectHome ? "as-home" : "opened"}`) });
+  const offTemplate = registerProjectTemplate(template());
+  seedTemplated("p1");
+  store.activateProject("p1");
+  store.activateSession(null);
+  const view = await mountHost();
+  const shows = (selector: string): boolean => view.container.querySelector(selector) !== null;
+  try {
+    assert.equal(shows(".probe-home"), true, "the home page replaces the hero");
+    assert.equal(shows(".probe-chat"), false);
+    assert.match(view.container.textContent ?? "", /home p1 as-home/);
+    // The shell keeps its own chrome over a home page: the page is told, and
+    // the canvas carries the mark the phone lane rule keys on.
+    assert.equal(view.container.querySelector(".page-canvas")?.getAttribute("data-project-home"), "true");
+
+    await act(async () => { store.openPage("agents", "a1"); });
+    assert.equal(shows(".probe-home"), false, "an explicitly opened page still wins");
+    assert.equal(shows(".probe-page"), true);
+    assert.equal(view.container.querySelector(".page-canvas")?.hasAttribute("data-project-home"), false, "an opened page owns its whole canvas");
+    await act(async () => { store.closePage(); });
+    assert.equal(shows(".probe-home"), true);
+
+    await act(async () => { offTemplate(); });
+    assert.equal(shows(".probe-home"), false, "an unregistered template is an ordinary project");
+    assert.equal(shows(".probe-chat"), true);
+    const offTemplate2 = registerProjectTemplate(template());
+    await act(async () => { offPage2(); });
+    assert.equal(shows(".probe-home"), false, "an unregistered page falls back without a crash");
+    assert.equal(shows(".probe-chat"), true);
+    offTemplate2();
+  } finally {
+    await view.unmount();
+  }
+});
+
+test("a new chat the person chose keeps the chat screen over the home page", async () => {
+  const offPage2 = registerPage({ id: "t.page", title: "T page", component: () => createElement("div", { className: "probe-home" }, "home") });
+  const offTemplate = registerProjectTemplate(template());
+  seedTemplated("p1");
+  seedProjects("p2");
+  store.publishProjectList(store.beginProjectListRequest(), [
+    { id: "p1", name: "p1", path: "/tmp/p1", createdAt: 1, composition: COMPOSITION },
+    { id: "p2", name: "p2", path: "/tmp/p2", createdAt: 1 },
+  ]);
+  const view = await mountHost();
+  const shows = (selector: string): boolean => view.container.querySelector(selector) !== null;
+  const enter = async () => { await act(async () => { store.activateProject("p2"); store.activateProject("p1"); store.activateSession(null); }); };
+  try {
+    await enter();
+    assert.equal(shows(".probe-home"), true, "entered with no intent: the home page");
+
+    // A seed (Start a new session from this answer), a draft, a title, or a bare New chat.
+    for (const options of [
+      { seedMessage: { role: "assistant", text: "an answer" } as never },
+      { draft: "half a thought" },
+      { title: "Named" },
+    ]) {
+      await enter();
+      await act(async () => { store.startNewSession("p1", options); });
+      assert.equal(store.getState().newSessionIntent?.projectId, "p1");
+      assert.equal(shows(".probe-home"), false, `kept the chat for ${Object.keys(options)[0]}`);
+      assert.equal(shows(".probe-chat"), true);
+    }
+
+    // An open chat is Chat.
+    await enter();
+    assert.equal(shows(".probe-home"), true);
+    await act(async () => { store.activateSession("s-1"); });
+    assert.equal(shows(".probe-home"), false, "opening a chat shows Chat");
+  } finally {
+    offTemplate();
+    offPage2();
+    await view.unmount();
+  }
+});
+
+// ---- review round ---------------------------------------------------------------
+
+test("a template id belongs to its package on the web side too", () => {
+  const dispose = registerProjectTemplate(template({ id: "alpha.home", ownerPackageId: "alpha" }));
+  assert.throws(() => registerProjectTemplate(template({ id: "alpha.home", ownerPackageId: "beta" })), /must start with|already registered/);
+  assert.throws(() => registerProjectTemplate(template({ id: "beta.home", ownerPackageId: "alpha" })), /must start with/);
+  assert.throws(() => registerProjectTemplate(template({ id: "alphabet.home", ownerPackageId: "alpha" })), /must start with/);
+  const replaced = registerProjectTemplate(template({ id: "alpha.home", ownerPackageId: "alpha", label: () => "again" }));
+  assert.equal(getProjectTemplate("alpha.home")!.label(), "again", "the same owner replaces");
+  replaced();
+  dispose();
+});
+
+test("a home page must belong to the template's own package", async () => {
+  const offPage2 = registerPage({ id: "t.page", ownerPackageId: "t", title: "T page", component: () => createElement("div", { className: "probe-home" }, "home") });
+  const offTemplate = registerProjectTemplate(template({ ownerPackageId: "t" }));
+  seedTemplated("p1");
+  store.activateProject("p1");
+  store.activateSession(null);
+  const view = await mountHost();
+  const shows = (selector: string): boolean => view.container.querySelector(selector) !== null;
+  try {
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    assert.equal(shows(".probe-home"), true, "the same package's page");
+    await act(async () => { offTemplate(); });
+    const offOther = registerProjectTemplate(template({ id: "t.home", ownerPackageId: "t", homePageId: "agents" }));
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    assert.equal(shows(".probe-home"), false);
+    assert.equal(shows(".probe-chat"), true, "another package's page is the ordinary hero");
+    offOther();
+  } finally {
+    offPage2();
+    await view.unmount();
+  }
+});
+
+test("a draft that arrives late keeps the hero; no draft shows the home page after it is known", async () => {
+  const offPage2 = registerPage({ id: "t.page", title: "T page", component: () => createElement("div", { className: "probe-home" }, "home") });
+  const offTemplate = registerProjectTemplate(template());
+  store.publishProjectList(store.beginProjectListRequest(), [
+    { id: "p1", name: "p1", path: "/tmp/p1", createdAt: 1, composition: COMPOSITION },
+    { id: "p2", name: "p2", path: "/tmp/p2", createdAt: 1 },
+  ]);
+  store.activateProject("p1");
+  store.activateSession(null);
+  const view = await mountHost();
+  const shows = (selector: string): boolean => view.container.querySelector(selector) !== null;
+  try {
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+    assert.equal(shows(".probe-home"), true, "no draft: the home page once known");
+
+    // A project with an unsent draft keeps the hero, and never shows the page first.
+    updateScopedDraftRecord(null, { text: "unsent words" });
+    await act(async () => { store.activateProject("p2"); });
+    let everShown = false;
+    const observer = new (globalThis as unknown as { window: { MutationObserver: typeof MutationObserver } }).window.MutationObserver(() => {
+      if (view.container.querySelector(".probe-home")) everShown = true;
+    });
+    observer.observe(view.container as unknown as Node, { childList: true, subtree: true });
+    await act(async () => { store.activateProject("p1"); store.activateSession(null); });
+    assert.equal(shows(".probe-home"), false, "the hero is there at once");
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+    assert.equal(shows(".probe-home"), false, "and stays once the draft is known");
+    assert.equal(shows(".probe-chat"), true);
+    observer.disconnect();
+    assert.equal(everShown, false, "the home page never flashed before the draft was known");
+    updateScopedDraftRecord(null, { text: "", attachments: [] });
+  } finally {
+    offTemplate();
+    offPage2();
+    await view.unmount();
+  }
+});

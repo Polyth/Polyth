@@ -7,6 +7,15 @@ import type { RouteHandler, SpaceContext } from "@polyth/contracts";
 import { createCoachStore } from "../src/index.ts";
 import { createCoachProposalReviewStore } from "../src/proposals.ts";
 import { personalCoachProposalRoutes } from "../src/proposalRoutes.ts";
+import { COACH_PROJECT, scoped } from "./projectHarness.ts";
+
+const resolver = (review: ReturnType<typeof createCoachProposalReviewStore>) => ({
+  coachProject: async (_space: SpaceContext, projectId: unknown) => {
+    if (projectId !== COACH_PROJECT) throw Object.assign(new Error("Coach project not found"), { code: "not-found" });
+    return { id: COACH_PROJECT };
+  },
+  reviewForProject: async () => review,
+});
 
 const ctx: SpaceContext = {
   spaceId: "space-a",
@@ -20,7 +29,7 @@ const ctx: SpaceContext = {
 async function invoke(route: RouteHandler, target: string, method: string) {
   let status = 0;
   let value: unknown;
-  const url = new URL(`http://local${target}`);
+  const { url, body } = scoped(target, method, {});
   const handled = await route({
     req: {} as never,
     res: {} as never,
@@ -31,7 +40,7 @@ async function invoke(route: RouteHandler, target: string, method: string) {
     principal: { kind: "internal-service", serviceId: "test" },
     space: ctx,
     requireCapability: () => {},
-    body: async () => ({}),
+    body: async () => body,
     json: (code, body) => { status = code; value = body; },
   });
   assert.equal(handled, true);
@@ -48,7 +57,7 @@ test("proposal review route materializes once and terminal decisions cannot flip
     payload: { title: "Practice Spanish for 30 minutes" },
     reason: "Keep the next step concrete",
   });
-  const route = personalCoachProposalRoutes({ proposalReviewForSpace: () => review });
+  const route = personalCoachProposalRoutes(resolver(review));
 
   const loaded = await invoke(route, `/api/personal-coach/proposals/${proposal.id}`, "GET");
   assert.equal((loaded.value as { status: string }).status, "pending");
@@ -72,6 +81,26 @@ test("proposal review route materializes once and terminal decisions cannot flip
   coach.close();
 });
 
+test("proposal routes refuse a project that is not the caller's Coach project", async () => {
+  const root = mkdtempSync(join(tmpdir(), "polyth-coach-proposal-foreign-"));
+  const file = join(root, "coach.db");
+  const coach = createCoachStore(file);
+  const review = createCoachProposalReviewStore(file);
+  const route = personalCoachProposalRoutes(resolver(review));
+  const url = new URL("http://local/api/personal-coach/proposals?projectId=foreign");
+  await assert.rejects(
+    () => route({
+      req: {} as never, res: {} as never, path: url.pathname, method: "GET", url,
+      ingress: { kind: "internal", serviceId: "test" },
+      principal: { kind: "internal-service", serviceId: "test" },
+      space: ctx, requireCapability: () => {}, body: async () => ({}), json: () => {},
+    }),
+    (cause: Error & { code?: string }) => cause.code === "not-found",
+  );
+  review.close();
+  coach.close();
+});
+
 test("proposal and plan listing are bounded and status is validated", async () => {
   const root = mkdtempSync(join(tmpdir(), "polyth-coach-proposal-list-"));
   const file = join(root, "coach.db");
@@ -82,7 +111,7 @@ test("proposal and plan listing are bounded and status is validated", async () =
     payload: { summary: "Use mornings", changes: { preferredMinuteOfDay: 540 } },
   });
   coach.createProposal({ type: "goal", payload: { title: "Two" } });
-  const route = personalCoachProposalRoutes({ proposalReviewForSpace: () => review });
+  const route = personalCoachProposalRoutes(resolver(review));
 
   const listed = await invoke(route, "/api/personal-coach/proposals?status=pending", "GET");
   assert.equal((listed.value as { proposals: unknown[] }).proposals.length, 2);

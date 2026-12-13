@@ -2361,6 +2361,45 @@ actually taken, and step 1 updates as Engineering is toggled.
 | Includes Engineering | Folder picker (`ProjectFolderDialog` with `onBack`), then the window. Three steps | When the folder is opened |
 | Anything else, including General | The window, with files in the Polyth folder. Two steps | When the window is confirmed |
 
+**Templates.** A package can offer a ready-made project kind
+(`host.projectTemplates.register`, `apps/web/src/projectTemplates.ts`;
+`ServerPackageHost.projectTemplates` registers the same id on the server). Step 1
+lists them under the direction grid, only when at least one is registered and the
+flow is not the shared-interface one (that variant starts at the name, so it has no
+step to choose on): a dim caption and one full-width `.project-template-card` per
+template, built from the direction card's own markup and rules. A template is
+single-choice and exclusive with the directions: choosing it deselects every
+direction and General, choosing any of them deselects it, and while it is selected
+the Workspace/Customize row gives way to a one-line note. With one chosen the flow
+is two steps and never the folder picker. The window takes its heading
+(`identityTitle`), name (`defaultName`, selected on a fine pointer only), icon (the
+bundled project icon named by the template's `icon` key, when the starter set has
+it) and a lock-marked line (`identityNote`) in the folder row's place, and creates
+with `createManagedProject` carrying `composition.template`. A template
+unregistered meanwhile surfaces the server's refusal in the window. Afterwards the
+new project is activated, so its home page shows; ordinary projects keep today's
+behaviour. The template id lives in `ProjectComposition.template`: set at creation,
+immutable (a composition patch never adds, changes or removes it), retained when
+unknown so disabling and re-enabling its package keeps the project's intent.
+A project with a template that is not registered behaves as an ordinary project. The wizard keeps only the
+chosen id and looks the definition up in the offered list on every render, so a
+template that disappears clears the highlight, the identity step and the request
+together. The folder row is never shown for a template: `identityNote` (or
+nothing) is all that appears there. A `private` server template makes an owner-only
+project that shares with the Personal project a canonical private resource, a
+folder in the reserved personal storage, erasure with private data and no private
+room, and differs in being several per person, carrying a template id and not
+being `personal` (`docs/architecture/spaces-and-tenancy.md`).
+
+**Home page.** When the canvas would show the plain new-chat screen for the
+active project and its template resolves to a registered `homePageId`,
+`WorkspaceHost` renders that page (the `PageCanvas` path, same failure isolation)
+instead. The hero stays whenever `newChatWasChosen` holds: a `newSessionIntent`
+for the project (New chat, a seed, a start from an answer, a title, a restored
+draft), a first send in flight, a chat being opened, or stored unsent words or
+attachments (read asynchronously, so until it is known the hero shows). An explicitly opened page still wins, and an open chat shows Chat.
+Pinned by `apps/web/test/packagePages.test.ts` and `projectSetupFlow.test.ts`.
+
 **The window** is `ProjectIdentityStep`: name, colour (`ProjectColorPresets`) and
 icon, all with defaults from `projectIdentity.ts`, so one press is enough: a name
 from the single chosen direction or "New project" (numbered if taken), a colour
@@ -6343,6 +6382,17 @@ that opens the navigator). Rules, pinned by `apps/web/test/packagePages.test.ts`
   chat row current.
 - `host.store.getSnapshot().activePage` reports the open page; disposing a
   package's registration closes its open page.
+- A project made from a template (`host.projectTemplates`, see §3.4) opens on
+  the page named by the template's `homePageId` (a page of the same package) in
+  place of the new-chat screen, once its stored unsent draft is known to be
+  empty; `activePage` semantics are unchanged. The shell keeps its own chrome
+  over a home page (it is the project's chat home, not an opened page): the
+  page receives `projectHome: true`, the canvas carries
+  `data-project-home="true"`, and the page draws no navigator button of its
+  own. On a phone the floating menu button and chat actions sit over the top
+  row only, so the host publishes `--page-head-lane-inline-start` /
+  `--page-head-lane-inline-end` for the page's header (equal to the page lane
+  below everywhere else) and the content under the header keeps its width.
 - On a wide shell (≥961px) the idle launcher strip floats over the canvas.
   Chat keeps a lane clear of it; a page gets the same lane as
   `--page-lane-inline-start` / `--page-lane-inline-end` on `.page-canvas`

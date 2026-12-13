@@ -1,0 +1,93 @@
+/* The Coach project's page. Tokens only; the lane variables are the canvas's
+   (0px when no launcher strip floats over it). */
+.personal-coach-root.coach-page {
+  display: flex;
+  flex-direction: column;
+  block-size: 100%;
+  min-block-size: 0;
+  min-inline-size: 0;
+  overflow: hidden;
+}
+.personal-coach-root .coach-page-bar {
+  flex: none;
+  padding-block-start: max(var(--space-4), var(--safe-top, 0px));
+  padding-inline:
+    calc(var(--space-5) + var(--page-head-lane-inline-start, var(--page-lane-inline-start, 0px)))
+    calc(var(--space-5) + var(--page-head-lane-inline-end, var(--page-lane-inline-end, 0px)));
+}
+.personal-coach-root .coach-page-bar-inner {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--control-h);
+  min-inline-size: 0;
+}
+.personal-coach-root .coach-page-nav { flex: none; margin-inline-start: calc(var(--space-2) * -1); }
+.personal-coach-root .coach-page-titles { flex: 1 1 auto; min-inline-size: 0; container-type: inline-size; }
+/* Both date forms are rendered; the lane decides, and display:none keeps one out of the accessibility tree. */
+.personal-coach-root .coach-page-sub-short { display: none; }
+@container (max-width: 11rem) {
+  .personal-coach-root .coach-page-sub-long { display: none; }
+  .personal-coach-root .coach-page-sub-short { display: inline; }
+}
+.personal-coach-root .coach-page-sub {
+  margin: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: var(--font-meta);
+  line-height: var(--font-meta-lh);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.personal-coach-root .coach-page-actions {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  margin-inline-end: calc(var(--space-2) * -1);
+}
+.personal-coach-root :where(.coach-page-more, .coach-page-bell) {
+  flex: none;
+  min-inline-size: var(--hit-min);
+  min-block-size: var(--hit-min);
+}
+.personal-coach-root .coach-page-title {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  color: var(--text);
+  font-size: var(--font-heading);
+  font-weight: 650;
+  letter-spacing: -0.015em;
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* A lane the shell's islands squeeze to ~7rem still shows the whole name. */
+@container (max-width: 9rem) {
+  .personal-coach-root .coach-page-title { font-size: var(--font-label); letter-spacing: 0; }
+}
+.personal-coach-root .coach-page-body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-block-size: 0;
+  padding-block: 0;
+  padding-inline:
+    calc(var(--space-5) + var(--page-lane-inline-start, 0px))
+    calc(var(--space-5) + var(--page-lane-inline-end, 0px));
+}
+.personal-coach-root.coach-outside {
+  margin: 0;
+  padding: var(--space-3);
+  color: var(--text-dim);
+  font-size: var(--font-meta);
+  line-height: var(--font-meta-lh);
+}
+
+/* One reading column on a wide canvas: the header and the day share the chat's measure. */
+.personal-coach-root .coach-page-bar-inner,
+.personal-coach-root .coach-page-body > .coach-workspace {
+  inline-size: 100%;
+  max-inline-size: var(--chat-measure, 720px);
+  margin-inline: auto;
+}

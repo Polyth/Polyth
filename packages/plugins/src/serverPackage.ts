@@ -468,6 +468,61 @@ export interface ServerVoiceNotices {
 export const SERVER_VOICE_NOTICES =
   serverServiceKey<ServerVoiceNotices>("server.voice-notices");
 
+/** One event as a calendar source reports it: enough to plan a day around,
+ *  nothing about who else attends or what the invitation says. */
+export interface CalendarEventSummary {
+  /** Opaque, unique within its source and calendar. */
+  id: string;
+  calendarId: string;
+  /** Empty when the calendar hides it from this person. */
+  title: string;
+  /** ISO-8601 instant; for an all-day event the local date `YYYY-MM-DD`. */
+  start: string;
+  /** Exclusive end, in the same form as `start`. */
+  end: string;
+  allDay: boolean;
+  status: "confirmed" | "tentative";
+  /** False when the event does not block the person's time. */
+  busy: boolean;
+}
+
+/** A calendar a package can read for one person (Google, Outlook…). Read-only:
+ *  changing events stays with the owning package's own agent tools. */
+export interface CalendarSource {
+  /** Lowercase id, the owning package's: `google`. */
+  id: string;
+  label: string;
+  /** This person's OWN connected accounts that may read calendars in this
+   *  Space; never a Space-wide service account. Empty when none. `label` is
+   *  what the person recognises the account by (often its address): show it
+   *  to that person only, never log it. */
+  accounts(person: { userId: string; spaceId: string }): Promise<Array<{ id: string; label: string }>>;
+  /** Events overlapping `[timeMin, timeMax)` (ISO-8601 instants) in that
+   *  account's calendars the person keeps visible, cancelled ones left out,
+   *  ordered by start. Rejects with `code: "not-found"` for an account that is
+   *  not this person's, `"unavailable"` when the provider cannot be reached or
+   *  its grant is gone. `complete: false` when the provider cut the list. */
+  listEvents(person: { userId: string; spaceId: string }, input: {
+    accountId: string;
+    timeMin: string;
+    timeMax: string;
+    signal?: AbortSignal;
+  }): Promise<{ events: CalendarEventSummary[]; timeZone?: string; complete: boolean }>;
+}
+
+/** Where calendar packages offer their source and others find them. The
+ *  caller passes the person it already authenticated (a route's `rc.space`, a
+ *  tool's acting person), never an id a client sent. */
+export interface ServerCalendarSources {
+  /** One source per id; a second registration of an id replaces the first. */
+  register(source: CalendarSource): Disposable;
+  list(): CalendarSource[];
+  get(id: string): CalendarSource | undefined;
+}
+
+export const SERVER_CALENDAR_SOURCES =
+  serverServiceKey<ServerCalendarSources>("server.calendar-sources");
+
 /** True for an id shaped like a joined Space's (not proof that it is one). */
 export const isJoinedSpaceId = (value: string | null | undefined): value is string =>
   typeof value === "string" && /^rmt_[0-9a-f]{24}$/.test(value);
@@ -1224,7 +1279,35 @@ export function assertPackageServices(services: ServerServiceRegistry, pluginId:
  *  plugin host with the shared core services the composition root constructs,
  *  so cross-dependent packages resolve autonomously instead of being hand-wired
  *  in `packages/server/src/index.ts`. */
+/** A kind of project the creation wizard offers, contributed by a package. The
+ *  web side registers the same `id` with its look (`host.projectTemplates`). */
+export interface ServerProjectTemplate {
+  /** Unique; prefix with the package id. */
+  id: string;
+  /** `private`: only its creator can open the project. Default `space`. */
+  visibility?: "private" | "space";
+  /** Called once after managed creation provisioned a project of this
+   *  template, so the package can prepare it (register its agent tools) before
+   *  any chat exists. A failure is swallowed: creation never depends on it, and
+   *  a package must also prepare lazily and on startup. Not called for an
+   *  idempotent replay of an earlier creation. */
+  onProjectCreated?(project: { id: string; spaceId: string; ownerUserId: string }): void | Promise<void>;
+}
+
 export interface ServerPackageHost extends TrustedServerPluginHost {
+  /** Offer a project template. The owner package is bound by the host; the
+   *  returned function removes it: call it when the package is disabled.
+   *  Absent on hosts older than this seam. */
+  projectTemplates?: {
+    register(definition: ServerProjectTemplate): () => void;
+    /** The projects made from a template THIS package registered, in every
+     *  Space, for work that no request starts (a timer, a startup walk).
+     *  `ownerUserId` is the one person who can open a `private` template's
+     *  project; a `space` template's project has none. Another package's
+     *  template, or an unregistered one, answers an empty list. Absent on
+     *  hosts older than this method. */
+    projects?(templateId: string): Array<{ id: string; spaceId: string; ownerUserId?: string }>;
+  };
   /**
    * Tenancy seam. A package should NOT answer "who is the user / which Space /
    * where is my data / may this be accessed" for itself — it receives an

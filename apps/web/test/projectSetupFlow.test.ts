@@ -340,3 +340,116 @@ test("an empty name cannot be submitted", async () => {
   assert.equal(document.querySelector<HTMLButtonElement>(CREATE)?.disabled, true);
   await unmount();
 });
+
+// ---- project templates -------------------------------------------------------
+
+const { registerProjectTemplate } = await import("../src/projectTemplates.ts");
+const TEMPLATE_ROW = ".project-template-card";
+const fakeTemplate = {
+  id: "fake.home",
+  label: () => "Fake coach",
+  description: () => "A ready-made project.",
+  icon: "target",
+  defaultName: () => "My coach",
+  identityTitle: () => "Name your coach",
+  identityNote: () => "Only you can see it.",
+  composition: { directions: ["wellbeing" as const] },
+  homePageId: "fake.page",
+};
+const pressed = (selector: string): boolean => document.querySelector(selector)?.getAttribute("aria-pressed") === "true";
+
+test("with no template registered the first step has no template section", async () => {
+  const { unmount } = await mount();
+  assert.equal(has(".project-template-list"), false);
+  assert.equal(has(".project-template-caption"), false);
+  assert.equal(has(".project-template-includes"), false);
+  assert.equal(has(".project-composition-review"), true);
+  await unmount();
+});
+
+test("a template is single-choice and exclusive with the directions", async () => {
+  const off = registerProjectTemplate(fakeTemplate);
+  try {
+    const { unmount } = await mount();
+    assert.equal(has(TEMPLATE_ROW), true);
+    assert.match(text(".project-template-caption"), /Or start with a ready-made project/);
+    assert.match(text(TEMPLATE_ROW), /Fake coach/);
+    assert.equal(has(`${TEMPLATE_ROW} .project-direction-icon`), true, "the same markup as a direction card");
+
+    await click(directionCard(2));
+    assert.equal(pressed(directionCard(2)), true);
+    await click(TEMPLATE_ROW);
+    assert.equal(pressed(TEMPLATE_ROW), true);
+    assert.equal(pressed(directionCard(2)), false, "the direction is deselected");
+    assert.equal(pressed(directionCard(1)), false, "so is General");
+    assert.equal(has(".project-composition-review"), false, "the Workspace row is replaced");
+    assert.match(text(".project-template-includes"), /Includes its own tools/);
+    assert.match(text(".project-setup-step"), /Step 1 of 2/);
+
+    await click(directionCard(3));
+    assert.equal(pressed(TEMPLATE_ROW), false, "choosing a direction deselects the template");
+    assert.equal(pressed(directionCard(3)), true);
+    assert.equal(has(".project-composition-review"), true);
+
+    await click(TEMPLATE_ROW);
+    await click(directionCard(1));
+    assert.equal(pressed(TEMPLATE_ROW), false, "General deselects it too");
+    assert.equal(pressed(directionCard(1)), true);
+    await unmount();
+  } finally { off(); }
+});
+
+test("a template skips the folder, names the step, and creates with its id", async () => {
+  const off = registerProjectTemplate(fakeTemplate);
+  try {
+    const { closed, unmount } = await mount();
+    await click(TEMPLATE_ROW);
+    await click(CONTINUE);
+    assert.equal(has(PICKER), false);
+    assert.match(text(".project-setup-step"), /Step 2 of 2/);
+    assert.equal(text(".project-identity-heading"), "Name your coach");
+    assert.equal(nameValue(), "My coach");
+    assert.match(text(".project-identity-folder"), /Only you can see it\./);
+    assert.equal(has(".project-identity-folder .ui-btn"), false, "no folder choice");
+    assert.equal(document.querySelector(".project-identity-starters > button.selected")?.getAttribute("aria-label"), "target");
+
+    await click(CREATE);
+    const [create] = writes("/api/projects/managed");
+    assert.deepEqual(create!.body.composition, { version: 1, directions: ["wellbeing"], packageOverrides: {}, template: "fake.home" });
+    assert.equal(closed.count, 1);
+    assert.equal(store.getState().activeProjectId, server.projects[0]!.id, "the new project is opened");
+    assert.equal(store.getState().activeSessionId, null);
+    await unmount();
+  } finally { off(); }
+});
+
+test("a template whose icon key the starter set does not know preselects no icon", async () => {
+  const off = registerProjectTemplate({ ...fakeTemplate, id: "fake.unknown-icon", icon: "no-such-glyph" });
+  try {
+    const { unmount } = await mount();
+    await click(TEMPLATE_ROW);
+    await click(CONTINUE);
+    assert.equal(document.querySelector(".project-identity-starters > button.selected"), null, "no arbitrary starter is selected");
+    await unmount();
+  } finally { off(); }
+});
+
+test("a template that disappears leaves the screen and the request together", async () => {
+  const off = registerProjectTemplate(fakeTemplate);
+  const { unmount } = await mount();
+  await click(TEMPLATE_ROW);
+  assert.equal(pressed(TEMPLATE_ROW), true);
+  await act(async () => { off(); });
+  await flush();
+  assert.equal(has(TEMPLATE_ROW), false);
+  assert.equal(has(".project-composition-review"), true, "the ordinary Workspace row is back");
+  assert.equal(document.querySelectorAll(".project-direction-card.is-selected").length, 1, "General is highlighted again");
+  await click(CONTINUE);
+  assert.equal(nameValue(), "New project", "the template's name default is gone");
+  assert.equal(text(".project-identity-heading") === "Name your coach", false);
+  assert.match(text(".project-identity-folder"), /Polyth folder/);
+  await click(CREATE);
+  const [create] = writes("/api/projects/managed");
+  assert.deepEqual(create!.body.composition, { version: 1, directions: [], packageOverrides: {} }, "no template in the request");
+  await unmount();
+});

@@ -1,4 +1,4 @@
-import { createApiTransport } from "@polyth/web-sdk";
+import { createCoachTransport, type CoachTransport } from "./scopedTransport.ts";
 
 export interface CoachProfileDto {
   tone: "supportive" | "balanced" | "direct";
@@ -26,15 +26,26 @@ interface CoachResetDto {
   profile: CoachProfileDto;
 }
 
-interface CoachReminderSettingsDto {
+export interface CoachReminderSettingsDto {
   dailyCheckIn: { enabled: boolean; minuteOfDay: number };
   weeklyReview: { enabled: boolean; day: number; minuteOfDay: number };
+  /** Absent from a server older than the evening wrap-up. */
+  eveningWrapUp?: { enabled: boolean; minuteOfDay: number };
   timeZone: string;
+}
+
+/** Notification preferences of the project; always present, kept in the Coach store. */
+export interface CoachReminderPrefsDto {
+  enabled: boolean;
+  /** Minutes before a task's time; `null` is Off. */
+  taskLeadMinutes: number | null;
+  quietHours: { startMinute: number; endMinute: number } | null;
 }
 
 export interface CoachRemindersDto {
   available: boolean;
   settings?: CoachReminderSettingsDto;
+  prefs?: CoachReminderPrefsDto;
 }
 
 export interface CoachReminderPatch {
@@ -43,7 +54,22 @@ export interface CoachReminderPatch {
   weeklyReview: boolean;
   weeklyDay: number;
   weeklyMinuteOfDay: number;
+  eveningWrapUp?: boolean;
+  eveningMinuteOfDay?: number;
 }
+
+export type CoachReminderPrefsPatch = Partial<CoachReminderPrefsDto>;
+
+export interface CoachCalendarSelectionDto { sourceId: string; accountId: string; missing?: true }
+export interface CoachCalendarOfferDto {
+  sourceId: string;
+  label: string;
+  accounts: Array<{ id: string; label: string }>;
+  /** The source could not answer; its accounts are unknown. */
+  unavailable?: true;
+}
+/** `GET|PUT /calendars`: what the person may choose and what is chosen. */
+export interface CoachCalendarsDto { available: CoachCalendarOfferDto[]; selected: CoachCalendarSelectionDto[] }
 
 export interface CoachGoalDto {
   id: string;
@@ -65,6 +91,11 @@ export interface CoachCommitmentDto {
   dueAt?: number;
   estimateMinutes?: number;
   lastReason?: string;
+  /** Set by edit/reschedule when a pending reminder had to be dropped. */
+  reminderCleared?: true;
+  completedAt?: number;
+  /** At most one; `at` is an ISO instant. */
+  reminder?: { at: string; state: "pending" | "delivered" | "missed" } | null;
 }
 
 export interface CoachRoutineDto {
@@ -133,6 +164,8 @@ export interface CoachDueRoutineDto {
  * component has to guess whether an action belongs to the day it is rendering.
  */
 export interface CoachHomeDto {
+  /** The Coach project's current name, for the page heading. */
+  projectName?: string;
   revision: number;
   date: string;
   profile: CoachProfileDto;
@@ -141,7 +174,15 @@ export interface CoachHomeDto {
     actions: CoachCommitmentDto[];
     total: number;
     routines: CoachDueRoutineDto[];
+    /** Done today, newest first (CONTRACT §1). */
+    done?: CoachCommitmentDto[];
+    /** Done and total for the caption; the only source of "X of Y". */
+    count?: { done: number; total: number };
   };
+  /** Titles of the goals the projection references. */
+  goalTitles?: Record<string, string>;
+  /** Whether the person chose calendars to plan around. */
+  calendar?: { enabled: boolean };
   attention: {
     overdue: CoachCommitmentDto[];
     overdueTotal: number;
@@ -162,6 +203,10 @@ export interface CoachHomeDto {
 
 export interface CoachSessionOptions {
   resume?: boolean;
+  /** The day's conversation (CONTRACT §6). */
+  day?: boolean;
+  /** One id per composed message; reused when the same draft is retried. */
+  clientId?: string;
   text?: string;
   timeZone?: string;
 }
@@ -170,6 +215,46 @@ export interface CoachSessionReply {
   sessionId: string;
   resumed?: boolean;
   startError?: string;
+  dayKey?: string;
+}
+
+export interface CoachConversationDto {
+  sessionId: string;
+  kind: "day" | "checkin" | "review" | "other";
+  dayKey: string;
+  title: string;
+  updatedAt: number;
+  busy: boolean;
+  preview?: string;
+  previewAt?: number;
+}
+
+export interface CoachWhisperDto { sessionId: string; text: string; at: number; replying: boolean }
+
+export interface CoachConversationsDto {
+  today: string;
+  conversations: CoachConversationDto[];
+  whisper?: CoachWhisperDto;
+}
+
+export interface CoachCalendarEventDto {
+  id: string;
+  title: string;
+  /** ISO instant, or `YYYY-MM-DD` for an all-day event. */
+  start: string;
+  end: string;
+  allDay: boolean;
+  busy?: boolean;
+  status?: string;
+}
+
+export interface CoachCalendarDayDto {
+  day: string;
+  timeZone: string;
+  events: CoachCalendarEventDto[];
+  complete?: boolean;
+  /** Selected accounts that could not be read. */
+  unavailable?: Array<{ sourceId: string; accountId: string }>;
 }
 
 export interface CoachApi {
@@ -179,6 +264,9 @@ export interface CoachApi {
   resetState(): Promise<CoachResetDto>;
   reminders(): Promise<CoachRemindersDto>;
   updateReminders(patch: CoachReminderPatch): Promise<CoachRemindersDto>;
+  updateReminderPrefs(patch: CoachReminderPrefsPatch): Promise<CoachRemindersDto>;
+  calendars(): Promise<CoachCalendarsDto>;
+  selectCalendars(selected: Array<{ sourceId: string; accountId: string }>): Promise<CoachCalendarsDto>;
   completeCommitment(id: string): Promise<CoachCommitmentDto>;
   skipCommitment(id: string, reason?: string): Promise<CoachCommitmentDto>;
   recordCheckIn(input: { energy: number; focus: number; note?: string }): Promise<CoachCheckInDto>;
@@ -191,8 +279,8 @@ export interface CoachApi {
   resolveRoutineDay(id: string, action: "done" | "skip" | "reopen", reason?: string): Promise<unknown>;
 }
 
-export function createCoachApi(): CoachApi {
-  const api = createApiTransport();
+/** The API of ONE Coach project: every call carries its `projectId`. */
+export function createCoachApi(projectId: string, api: CoachTransport = createCoachTransport(projectId)): CoachApi {
   const insightPath = (id: string) => `/api/personal-coach/insights/${encodeURIComponent(id)}`;
   const proposalPath = (id: string) => `/api/personal-coach/proposals/${encodeURIComponent(id)}`;
   return {
@@ -202,6 +290,9 @@ export function createCoachApi(): CoachApi {
     resetState: () => api.post<CoachResetDto>("/api/personal-coach/reset", {}),
     reminders: () => api.get<CoachRemindersDto>("/api/personal-coach/reminders"),
     updateReminders: (patch) => api.put<CoachRemindersDto>("/api/personal-coach/reminders", patch),
+    updateReminderPrefs: (patch) => api.put<CoachRemindersDto>("/api/personal-coach/reminders/prefs", patch),
+    calendars: () => api.get<CoachCalendarsDto>("/api/personal-coach/calendars"),
+    selectCalendars: (selected) => api.put<CoachCalendarsDto>("/api/personal-coach/calendars", { selected }),
     completeCommitment: (id) => api.post<CoachCommitmentDto>(
       `/api/personal-coach/commitments/${encodeURIComponent(id)}/complete`,
       {},

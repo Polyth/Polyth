@@ -11,7 +11,8 @@ import {
   startOfToday,
   type CoachUiProps,
 } from "./parts.tsx";
-import { PendingRows, usePendingAdds } from "./pendingAdds.tsx";
+import { QuietAdd } from "./QuietAdd.tsx";
+import { ChevronLeftGlyph, EllipsisGlyph, TargetGlyph } from "./glyphs.tsx";
 import { useCoach } from "./store.ts";
 import { t } from "./strings.ts";
 
@@ -93,7 +94,7 @@ function GoalEditor({ goal, draft, onSave, onCancel, props }: {
         onChange={(event: ChangeEvent<HTMLTextAreaElement>) => setWhy(event.target.value)} />
     </label>
     <div className="coach-row-actions">
-      <Button type="submit" size="sm" disabled={!title.trim()}>{t("coach.goal.save")}</Button>
+      <Button type="submit" size="sm" variant="ghost" disabled={!title.trim()}>{t("coach.goal.save")}</Button>
       <Button size="sm" variant="ghost" onClick={onCancel}>{t("coach.goal.cancel")}</Button>
     </div>
   </form>;
@@ -103,30 +104,22 @@ function GoalEditor({ goal, draft, onSave, onCancel, props }: {
  *  day stays an explicit, separate decision. */
 function AddNextAction({ goalId, reload, props }: { goalId: string; reload(): void; props: CoachUiProps }) {
   const { api, client, ui, friendlyError } = props;
-  const { Button, TextInput } = ui;
-  const adds = usePendingAdds(friendlyError);
-  const id = useId();
-  return <form className="coach-add" onSubmit={(event) => {
-    event.preventDefault();
-    adds.submit(
-      t("coach.error.addAction"),
-      (title) => api.createCommitment({ title, goalId }),
-      async () => { await client.refresh(); reload(); },
-    );
-  }}>
-    <PendingRows items={adds.pending} ui={ui} onEdit={adds.edit} onDismiss={adds.dismiss} />
-    <label className="coach-field" htmlFor={id}>
-      <span>{t("coach.goal.nextActionLabel")}</span>
-      <TextInput {...{ id, maxLength: 240 }} value={adds.text} placeholder={t("coach.goal.nextActionPlaceholder")}
-        onChange={(event) => adds.setText(event.target.value)} />
-    </label>
-    <Button type="submit" size="sm" disabled={!adds.text.trim()}>{t("coach.goal.addNextAction")}</Button>
-    <p className="coach-meta">{t("coach.goal.nextActionHint")}</p>
-    {adds.error && <CoachError message={adds.error} ui={ui} />}
-  </form>;
+  return <div className="coach-quietadd"><QuietAdd
+    ui={ui}
+    friendlyError={friendlyError}
+    row={t("coach.goal.addStep")}
+    placeholder={t("coach.goal.nextActionLabel")}
+    submitLabel={t("coach.goal.addNextAction")}
+    failLabel={t("coach.error.addAction")}
+    hint={t("coach.goal.nextActionHint")}
+    create={(title) => api.createCommitment({ title, goalId })}
+    after={async () => { await client.refresh(); reload(); }}
+  /></div>;
 }
 
-function GoalDetail({ goal, data, onBack, reload, patchGoals, props }: {
+function GoalDetail({ goal, data, onBack, reload, patchGoals, props, ask }: {
+  /** Puts a sentence in the day composer; without it the coach chat opens. */
+  ask?: ((text: string) => void) | undefined;
   goal: CoachGoalDto;
   data: GoalsData;
   onBack(): void;
@@ -135,7 +128,7 @@ function GoalDetail({ goal, data, onBack, reload, patchGoals, props }: {
   props: CoachUiProps;
 }) {
   const { api, client, ui, friendlyError } = props;
-  const { Button, Menu } = ui;
+  const { Button, Menu, IconButton } = ui;
   const snapshot = useCoach(client);
   // An edit the server refused after this goal was left comes back here.
   const [refused] = useState(() => refusedGoalEdits.get(goal.id));
@@ -231,26 +224,27 @@ function GoalDetail({ goal, data, onBack, reload, patchGoals, props }: {
       : { id: "resume", label: t("coach.goal.resume"), onSelect: () => setStatus("active") },
     { id: "complete", label: t("coach.goal.complete"), onSelect: () => setStatus("completed") },
     { id: "archive", label: t("coach.goal.archive"), danger: true, onSelect: () => setStatus("cancelled") },
+    "separator" as const,
+    {
+      id: "ask",
+      label: t("coach.goal.askMenu"),
+      onSelect: () => {
+        if (ask) ask(t("coach.goal.askPrefill", { title: goal.title }));
+        else void client.talk(`Let's look at goal ${goal.id}: ${goal.title}. Read its stored details and open actions first, then help me choose one realistic next step. Strategic changes need my approval.`);
+      },
+    },
   ];
 
   return <div className="coach-stack coach-goal-detail">
     <div className="coach-detail-head">
-      <Button size="sm" variant="ghost" onClick={onBack}>{t("coach.goals.back")}</Button>
-      <div className="coach-detail-actions">
-        <Button
-          size="sm"
-          variant="ghost"
-          busy={snapshot.busy.has("talk")}
-          onClick={() => void client.talk(
-            `Let's look at goal ${goal.id}: ${goal.title}. Read its stored details and open actions first, then help me choose one realistic next step. Strategic changes need my approval.`,
-          )}
-        >{t("coach.ask.aboutGoal", { title: goal.title })}</Button>
-        <Menu label={t("coach.action.moreFor", { title: goal.title })} title={goal.title} entries={menuEntries}>
-          {(trigger) => (
-            <Button {...trigger} size="sm" variant="ghost">{t("coach.action.more")}</Button>
-          )}
-        </Menu>
-      </div>
+      <Button size="sm" variant="ghost" className="coach-back" onClick={onBack}>
+        <ChevronLeftGlyph size={16} />{t("coach.goals.back")}
+      </Button>
+      <Menu label={t("coach.action.moreFor", { title: goal.title })} title={goal.title} align="end" entries={menuEntries}>
+        {(trigger) => (
+          <IconButton {...trigger} icon={EllipsisGlyph} size="lg" variant="ghost" label={t("coach.action.moreFor", { title: goal.title })} />
+        )}
+      </Menu>
     </div>
 
     {editing ? <GoalEditor
@@ -288,7 +282,7 @@ function GoalDetail({ goal, data, onBack, reload, patchGoals, props }: {
                 {...(timeZone ? { timeZone } : {})}
                 trailing={item.plannedFor || item.dueAt ? undefined : (
                   <div className="coach-row-actions">
-                    <Button size="sm" disabled={snapshot.busy.has(`commitment:${item.id}`)}
+                    <Button size="sm" variant="ghost" disabled={snapshot.busy.has(`commitment:${item.id}`)}
                       onClick={() => void client.reschedule(item.id, startOfToday())}>
                       {t("coach.upcoming.moveToToday")}
                     </Button>
@@ -323,15 +317,15 @@ function GoalDetail({ goal, data, onBack, reload, patchGoals, props }: {
 }
 
 export default function GoalsPanel(props: CoachUiProps & {
+  /** Puts a sentence in the day composer. */
+  ask?: (text: string) => void;
   selectedGoalId: string | null;
   onSelectGoal(id: string | null): void;
 }) {
   const { api, client, ui, friendlyError, selectedGoalId, onSelectGoal } = props;
-  const { Button, TextInput, Select } = ui;
+  const { Select } = ui;
   const { data, error, reload, patchGoals } = useGoalsData(props);
   const [filter, setFilter] = useState("active");
-  const adds = usePendingAdds(friendlyError);
-  const id = useId();
 
   const selected = selectedGoalId ? data?.goals.find((goal) => goal.id === selectedGoalId) : undefined;
   if (selected && data) {
@@ -342,42 +336,23 @@ export default function GoalsPanel(props: CoachUiProps & {
       props={props}
       reload={reload}
       patchGoals={patchGoals}
+      ask={props.ask}
       onBack={() => onSelectGoal(null)}
     />;
   }
 
   const goals = data?.goals.filter((goal) => filter === "all" || goal.status === filter) ?? [];
   return <div className="coach-stack">
-    <form className="coach-add" onSubmit={(event) => {
-      event.preventDefault();
-      if (!adds.text.trim()) return;
-      // A new goal is active: show the list it lands in.
-      setFilter("active");
-      adds.submit(
-        t("coach.error.addGoal"),
-        (title) => api.createGoal({ title }),
-        async () => { await client.refresh(); reload(); },
-      );
-    }}>
-      <label className="coach-field" htmlFor={id}>
-        <span>{t("coach.goals.addLabel")}</span>
-        <TextInput {...{ id, maxLength: 240 }} value={adds.text}
-          placeholder={t("coach.goals.addPlaceholder")} onChange={(event) => adds.setText(event.target.value)} />
-      </label>
-      <Button type="submit" size="sm" disabled={!adds.text.trim()}>{t("coach.goals.add")}</Button>
-      <PendingRows items={adds.pending} ui={ui} onEdit={adds.edit} onDismiss={adds.dismiss} />
-      {adds.error && <CoachError message={adds.error} ui={ui} />}
-    </form>
-
     <section className="coach-panel" aria-label={t("coach.goals.heading")}>
       <header className="coach-panel-head">
-        <h3>{t("coach.goals.heading")}</h3>
-        <Select label={t("coach.goals.filter")} ariaLabel={t("coach.goals.filter")} value={filter} onChange={setFilter} options={[
+        <h3 className="coach-sr">{t("coach.goals.heading")}</h3>
+        <Select className="coach-filter" label={t("coach.goals.filter")} ariaLabel={t("coach.goals.filter")} value={filter} onChange={setFilter} options={[
           { value: "active", label: t("coach.goals.statusActive") },
           { value: "paused", label: t("coach.goals.statusPaused") },
           { value: "completed", label: t("coach.goals.statusCompleted") },
           { value: "all", label: t("coach.goals.statusAll") },
         ]} />
+        {data && <span className="coach-filter-count">· {goals.length}</span>}
       </header>
       {error && <CoachError message={error} ui={ui} onRetry={reload} />}
       {!data && !error && <p className="coach-meta" role="status">{t("coach.workspace.loading")}</p>}
@@ -390,22 +365,35 @@ export default function GoalsPanel(props: CoachUiProps & {
           return <button
             key={goal.id}
             type="button"
-            className="coach-row coach-row--button"
+            className="coach-row coach-row--button coach-goalrow"
             aria-label={t("coach.goals.open", { title: goal.title })}
             onClick={() => onSelectGoal(goal.id)}
           >
+            <TargetGlyph size={18} className="coach-goalrow-mark" />
             <span className="coach-row-copy">
-              <span className="coach-row-title">{goal.title}</span>
+              <span className="coach-row-title">
+                {goal.title}
+                {isPrimaryGoal(goal) && <span className="coach-badge">{t("coach.goals.primary")}</span>}
+                {goal.status !== "active" && <span className="coach-badge coach-badge--quiet">{goalStatusLabel(goal.status)}</span>}
+              </span>
               {goal.desiredOutcome && <span className="coach-meta">{goal.desiredOutcome}</span>}
               {next && <span className="coach-meta">{t("coach.goal.nextAction")}: {next.title}</span>}
-            </span>
-            <span className="coach-row-tags">
-              {isPrimaryGoal(goal) && <span className="coach-badge">{t("coach.goals.primary")}</span>}
-              {goal.status !== "active" && <span className="coach-badge coach-badge--quiet">{goalStatusLabel(goal.status)}</span>}
             </span>
           </button>;
         })}
       </div>
+      <div className="coach-quietadd"><QuietAdd
+        ui={ui}
+        friendlyError={friendlyError}
+        row={t("coach.goals.addRow")}
+        placeholder={t("coach.goals.addLabel")}
+        submitLabel={t("coach.goals.add")}
+        failLabel={t("coach.error.addGoal")}
+        // A new goal is active: show the list it lands in.
+        beforeSubmit={() => setFilter("active")}
+        create={(title) => api.createGoal({ title })}
+        after={async () => { await client.refresh(); reload(); }}
+      /></div>
     </section>
   </div>;
 }

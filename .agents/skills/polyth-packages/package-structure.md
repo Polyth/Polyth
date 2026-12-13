@@ -46,6 +46,32 @@ A removable package must satisfy all of these. The test enforces 1–3.
    Routes, capability/widget/slot ids, service keys and event types are the
    package's own contracts and do not move with it; rename them only with
    their own compatibility plan. Package workspaces keep their recorded id.
+
+   **Project templates.** A package may contribute a ready-made project kind:
+   `host.projectTemplates.register({ id, visibility? })` on the server
+   (`ServerProjectTemplate`; the id must be the package id or start with
+   `<package id>.`, and one package cannot take another's; the host drops a
+   disabled package's templates). A `private` template's projects share with the
+   Personal project a canonical `private` resource (owner = creator), a folder
+   in the reserved personal storage (`personal/<hash>/<uuid>`, a sibling of the
+   Personal folder), erasure with the person's private data, and no private room
+   of their own. They differ in that a person may make several, each carries a
+   template id, and none is `personal`. `space` templates are ordinary managed
+   projects. The web side registers the same id
+   (`ProjectTemplateDefinition`: label, icon, identity-step copy, composition,
+   optional `homePageId`, which must be a page of the same package). `ServerProjectTemplate.onProjectCreated` runs once after managed creation provisioned a project of the template (not for an idempotent replay; a failure never fails creation), so the package can prepare it before any chat exists. For work no request starts (a timer, a startup walk), `host.projectTemplates.projects(templateId)` lists the projects of a template the calling package holds, with the `ownerUserId` of a private one; another package's template answers an empty list. A package
+   rename moves the template id's prefix like `packageOverrides`. The host never names the package. A project records
+   it in `composition.template` (immutable after creation; managed creation only,
+   `POST /api/projects/managed`; an unregistered id is refused there and
+   retained, as ordinary behaviour, once its package is gone). Wizard and home
+   page rules: `docs/dev/ui.md` §3.4.
+   **Calendars are read through `SERVER_CALENDAR_SOURCES`**
+   (`@polyth/plugins`, `server.calendar-sources`), never by importing a
+   calendar package: a provider package registers one read-only
+   `CalendarSource` (its own id, the person's OWN accounts, events in a time
+   window as `CalendarEventSummary`) and disposes it when disabled; a consumer
+   resolves the registry lazily, passes the person it already authenticated,
+   and works with no source at all.
 4. **Its tests, strings, styles and docs travel with it**: `packages/<id>/test`,
    `packages/<id>/src/i18n`, scoped CSS in the package. Host tests do not
    import package internals. A catalog has all 12 locales, exports `./i18n`

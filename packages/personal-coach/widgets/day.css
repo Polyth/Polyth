@@ -1,0 +1,463 @@
+/* The day as one thread (Coach page and side pane). A hairline, ring beads for
+   tasks, small marks for events, type instead of boxes. Canonical tokens only;
+   every rule sits under `.personal-coach-root`, composition follows the
+   container width (the root is an inline-size container), never the device. */
+
+.personal-coach-root :where(.coach-day) {
+  --coach-axis: 28px;
+  --coach-bead: 22px;
+  --coach-trail: 76px;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  inline-size: 100%;
+  min-inline-size: 0;
+  font-variant-numeric: tabular-nums;
+}
+.personal-coach-root :where(.coach-day)::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: 7px;
+  inset-block: 0;
+  inline-size: 1px;
+  background: var(--border);
+}
+@media (hover: hover) and (pointer: fine) {
+  .personal-coach-root :where(.coach-day) { --coach-trail: 108px; }
+}
+
+/* captions */
+.personal-coach-root :where(.coach-day-cap) {
+  margin: var(--space-4) 0 var(--space-1) var(--coach-axis);
+  color: var(--muted);
+  font-size: var(--font-meta);
+  font-weight: 550;
+  line-height: var(--font-meta-lh);
+}
+.personal-coach-root :where(.coach-day-cap--dim) { color: var(--faint); }
+.personal-coach-root :where(.coach-day-cap):first-child { margin-block-start: var(--space-2); }
+
+/* rows: pitch comes from type and --space only */
+.personal-coach-root :where(.coach-day-row) {
+  position: relative;
+  min-block-size: var(--tap);
+  padding: 0 0 0 var(--coach-axis);
+}
+.personal-coach-root :where(button.coach-day-row, .coach-day-addform) {
+  display: block;
+  inline-size: 100%;
+  padding-block: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.personal-coach-root :where(.coach-day-mark) {
+  position: absolute;
+  inset-block-start: calc(var(--space-1) + .7 * var(--font-label) - 22px);
+  inset-inline-start: -14.5px;
+  display: grid;
+  place-items: center;
+  inline-size: var(--tap);
+  block-size: var(--tap);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+.personal-coach-root :where(.coach-day-row[data-focal] .coach-day-mark) {
+  inset-block-start: calc(var(--space-1) + .675 * var(--font-heading) - 22px);
+}
+.personal-coach-root :where(.coach-day-add .coach-day-mark) { inset-block-start: 0; }
+.personal-coach-root :where(.coach-day-event .coach-day-mark, .coach-day-row[data-event] .coach-day-mark) { pointer-events: none; }
+.personal-coach-root :where(.coach-day-bead) {
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  inline-size: var(--coach-bead);
+  block-size: var(--coach-bead);
+  /* The ring is an inset shadow, not a border: borderless mode (the default)
+     forces every border colour transparent, which hid the circle entirely. */
+  border: 0;
+  box-shadow: inset 0 0 0 1.5px var(--text-dim);
+  border-radius: var(--radius-circle);
+  background: var(--bg);
+  color: var(--muted);
+}
+.personal-coach-root :where(.coach-day-bead[data-focal]) { box-shadow: inset 0 0 0 2px var(--text); }
+.personal-coach-root :where(.coach-day-bead[data-done]) { box-shadow: inset 0 0 0 1.5px var(--faint); }
+.personal-coach-root :where(.coach-day-glyph) {
+  display: grid;
+  place-items: center;
+  inline-size: var(--coach-bead);
+  block-size: var(--coach-bead);
+  background: var(--bg);
+  color: var(--faint);
+}
+.personal-coach-root :where(.coach-day-ink) { color: var(--text-dim); background: none; }
+
+.personal-coach-root :where(.coach-day-title) {
+  display: block;
+  color: var(--text);
+  font-size: var(--font-label);
+  font-weight: 550;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.personal-coach-root :where(.coach-day-row[data-focal] .coach-day-title) {
+  font-size: var(--font-heading);
+  font-weight: 650;
+  line-height: 1.35;
+}
+.personal-coach-root :where(.coach-day-row[data-done] .coach-day-title) { color: var(--muted); }
+.personal-coach-root :where(.coach-day-row[data-event] .coach-day-title) { color: var(--text-dim); font-weight: 400; }
+.personal-coach-root :where(.coach-day-add .coach-day-title) {
+  padding-block: calc((var(--tap) - 1.4 * var(--font-label)) / 2);
+  color: var(--text-dim);
+  font-weight: 400;
+}
+.personal-coach-root :where(.coach-day-dur) {
+  margin-inline-start: var(--space-2);
+  color: var(--muted);
+  font-size: var(--font-meta);
+  font-weight: 400;
+}
+.personal-coach-root :where(.coach-day-meta) {
+  display: block;
+  margin-block: 2px 0;
+  color: var(--muted);
+  font-size: var(--font-meta);
+  line-height: var(--font-meta-lh);
+}
+.personal-coach-root :where(.coach-day-ell) {
+  overflow: hidden;
+  padding-inline-end: var(--space-1);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.personal-coach-root :where(.coach-day-inline-glyph) {
+  display: inline-block;
+  vertical-align: -2px;
+  margin-inline-end: var(--space-1);
+  color: var(--faint);
+}
+.personal-coach-root :where(.coach-day-attn) {
+  color: color-mix(in oklab, var(--amber) 72%, var(--muted));
+  font-weight: 550;
+}
+.personal-coach-root :where(.coach-day-mt) { display: none; }
+
+.personal-coach-root :where(.coach-day-main) {
+  /* a <button> centres its content vertically; the title must sit on the first line */
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  inline-size: 100%;
+  min-inline-size: 0;
+  box-sizing: border-box;
+  min-block-size: var(--tap);
+  margin: 0;
+  padding: var(--space-1) var(--coach-trail) var(--space-1) 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.personal-coach-root :where(.coach-day-main[data-static]) { cursor: default; }
+.personal-coach-root :where(.coach-day-row[data-untimed] > .coach-day-main) { padding-inline-end: var(--space-1); }
+.personal-coach-root :where(.coach-day-time) {
+  position: absolute;
+  inset-block-start: var(--space-1);
+  inset-inline-end: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  block-size: calc(1.4 * var(--font-label));
+  color: var(--muted);
+  font-size: var(--font-meta);
+  white-space: nowrap;
+}
+.personal-coach-root :where(.coach-day-row[data-done] .coach-day-time, .coach-day-row[data-event] .coach-day-time) { color: var(--faint); }
+.personal-coach-root .coach-day-more {
+  min-inline-size: var(--hit-min);
+  min-block-size: var(--hit-min);
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-end: -8px;
+  opacity: 0;
+}
+@media (pointer: coarse) { .personal-coach-root .coach-day-more { display: none; } }
+@media (hover: hover) and (pointer: fine) {
+  .personal-coach-root :where(.coach-day-time) { inset-inline-end: 32px; }
+  .personal-coach-root :where(.coach-day-row):where(:not(:disabled)):hover .coach-day-more, .personal-coach-root :where(.coach-day-row):focus-within .coach-day-more { opacity: 1; }
+  /* hover is a change of text colour only; no band behind the row */
+  .personal-coach-root :where(.coach-day-row:not([data-event])):where(:not(:disabled)):hover .coach-day-title { color: var(--text); }
+  .personal-coach-root :where(.coach-day-start):where(:not(:disabled)):hover { color: var(--text); }
+}
+/* Narrow container: the start time leaves the trailing column and leads the meta. */
+/* 359px of viewport = 319px of container once the page gutters are out. */
+@container (max-width: 319px) {
+  .personal-coach-root :where(.coach-day-row .coach-day-time) { display: none; }
+  .personal-coach-root :where(.coach-day-mt) { display: inline; }
+  .personal-coach-root :where(.coach-day) { --coach-trail: 0px; }
+  .personal-coach-root :where(.coach-day-main) { padding-inline-end: var(--space-1); }
+}
+
+/* focus rings */
+.personal-coach-root :where(.coach-day-main, .coach-day-mark, .coach-day-row, .coach-day-start, .coach-word, .coach-whisper, .coach-whisper-undo, .coach-day-inlinebtn, .coach-scale-dot):focus-visible {
+  outline: 0;
+  box-shadow: 0 0 0 2px var(--focus-ring);
+  border-radius: var(--radius-control);
+}
+
+/* inline text lines and actions */
+.personal-coach-root :where(.coach-day-line) {
+  margin: var(--space-2) 0 0 var(--coach-axis);
+  color: var(--muted);
+  font-size: var(--font-meta);
+  line-height: 1.5;
+}
+.personal-coach-root :where(.coach-day-inlinebtn) {
+  display: inline;
+  min-block-size: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-weight: 550;
+  cursor: pointer;
+}
+.personal-coach-root :where(.coach-day-inline) {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding-inline-end: var(--space-1);
+  margin-block: var(--space-1);
+}
+.personal-coach-root :where(.coach-day-inline) > :where(input) { flex: 1 1 9rem; min-inline-size: 0; }
+.personal-coach-root :where(.coach-day-edit) { display: grid; gap: var(--space-1); }
+.personal-coach-root :where(.coach-day-edit) > :where(input) { inline-size: 100%; }
+.personal-coach-root :where(.coach-day-edit-line) { display: flex; align-items: center; gap: var(--space-2); min-inline-size: 0; }
+/* Save and Cancel are one pair at the trailing end; they never split. */
+.personal-coach-root :where(.coach-day-edit-acts) { display: inline-flex; flex: none; align-items: center; margin-inline-start: auto; }
+.personal-coach-root .coach-day-timefield input { inline-size: 5.75rem; min-inline-size: 0; }
+/* The native clock button took a third of the field and cut "03:30 PM" short.
+   Without it the field still opens the picker on touch and takes typed digits. */
+.personal-coach-root .coach-day-timefield input::-webkit-calendar-picker-indicator { display: none; }
+.personal-coach-root :where(.coach-day-timefield) { display: inline-flex; flex: 0 1 auto; min-inline-size: 0; align-items: center; gap: var(--space-2); min-block-size: var(--tap); color: var(--muted); font-size: var(--font-label); }
+/* a time reads as text with a hairline under it, not as a box */
+.personal-coach-root :is(.coach-day-timefield, .coach-day-addform, .coach-day-edit) input.ui-input {
+  border: 0;
+  min-inline-size: 0;
+  padding-inline: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: inset 0 -1px 0 var(--borderless-edge);
+  color: var(--text);
+}
+.personal-coach-root :where(.coach-day-act) { min-block-size: var(--tap); padding-inline: var(--space-2); color: var(--text); font-weight: 550; }
+.personal-coach-root :where(.coach-day-act--dim) { color: var(--muted); }
+.personal-coach-root :where(.coach-day-acts) { display: flex; gap: var(--space-1); margin-block-start: var(--space-2); }
+.personal-coach-root :where(.coach-day-start) {
+  display: block;
+  inline-size: 100%;
+  min-block-size: var(--tap);
+  padding: 0 var(--space-3) 0 var(--coach-axis);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--text-dim);
+  font: inherit;
+  font-size: var(--font-label);
+  text-align: start;
+  cursor: pointer;
+}
+.personal-coach-root :where(.coach-day-greet) {
+  margin: 0 0 var(--space-3) var(--coach-axis);
+  color: var(--text);
+  font-size: var(--font-heading);
+  font-weight: 650;
+  line-height: 1.35;
+}
+.personal-coach-root :where(.coach-day-starters) { display: flex; flex-direction: column; margin-block-start: var(--space-3); }
+.personal-coach-root :where(.coach-day-busy) { display: inline-grid; margin-inline-start: var(--space-2); vertical-align: middle; }
+.personal-coach-root :where(.coach-day-skeleton) { pointer-events: none; }
+.personal-coach-root :where(.coach-day-bone) {
+  display: block;
+  block-size: 1em;
+  border-radius: var(--radius-control);
+  background: var(--surface-overlay);
+}
+
+/* check-in popover */
+.personal-coach-root:where(.coach-checkin-pop) { display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-2) var(--space-3); min-inline-size: 16rem; }
+.personal-coach-root :where(.coach-scale-block) { display: flex; flex-direction: column; }
+.personal-coach-root :where(.coach-scale-name) { color: var(--muted); font-size: var(--font-meta); font-weight: 550; }
+.personal-coach-root :where(.coach-scale-dots) { display: flex; justify-content: space-between; }
+.personal-coach-root :where(.coach-scale-dot) { display: grid; place-items: center; inline-size: var(--tap); block-size: var(--tap); padding: 0; border: 0; background: none; cursor: pointer; }
+.personal-coach-root :where(.coach-scale-ring) { box-sizing: border-box; inline-size: 22px; block-size: 22px; border: 1.5px solid var(--text-dim); border-radius: var(--radius-circle); }
+.personal-coach-root :where(.coach-scale-ring[data-on]) { background: var(--text-dim); }
+
+/* section word row; on a phone the page's `⋯` rides its trailing end */
+.personal-coach-root :where(.coach-wordbar) { display: flex; flex: none; align-items: center; justify-content: space-between; min-inline-size: 0; }
+.personal-coach-root :where(.coach-wordbar) > :where(.coach-words) { flex: 0 1 auto; min-inline-size: 0; }
+.personal-coach-root :where(.coach-wordbar) > :where(.coach-page-actions) { flex: none; }
+@container (max-width: 359px) {
+  .personal-coach-root :where(.coach-words) { gap: var(--space-2); }
+}
+.personal-coach-root :where(.coach-words) {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-4);
+  white-space: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.personal-coach-root :where(.coach-word) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-inline-size: var(--hit-min);
+  min-block-size: var(--hit-min);
+  color: var(--muted);
+  font-size: var(--font-label);
+  font-weight: 400;
+  text-decoration: none;
+}
+.personal-coach-root :where(.coach-word[aria-current="page"]) { color: var(--text); font-weight: 550; }
+
+/* the page: scroll, then the dock */
+.personal-coach-root.coach-workspace[data-variant="page"] {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  block-size: 100%;
+  min-block-size: 0;
+}
+.personal-coach-root :where(.coach-scroll) {
+  flex: 1 1 auto;
+  min-block-size: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  /* the beads hang left of the text; the gutter keeps them inside the scroll box */
+  margin-inline: calc(var(--space-4) * -1);
+  padding-block-end: var(--space-4);
+  padding-inline: var(--space-4);
+}
+.personal-coach-root :where(.coach-dock) {
+  position: relative;
+  z-index: 1;
+  flex: none;
+  padding-block: var(--space-2) max(var(--space-4), var(--safe-bottom, 0px));
+  background: var(--bg);
+}
+.personal-coach-root :where(.coach-whisper) {
+  position: relative;
+  display: block;
+  inline-size: 100%;
+  min-inline-size: 0;
+  min-block-size: var(--tap);
+  padding: var(--space-1) 0 var(--space-1) var(--coach-axis, 28px);
+  margin-block-end: var(--space-1);
+  border: 0;
+  background: var(--bg);
+  color: inherit;
+  font: inherit;
+  font-size: var(--font-meta);
+  text-align: start;
+  cursor: pointer;
+}
+.personal-coach-root :where(.coach-whisper)::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: 7px;
+  inset-block: calc(var(--space-2) * -1) 0;
+  inline-size: 1px;
+  background: var(--border);
+}
+.personal-coach-root :where(.coach-whisper[data-flex]) { display: flex; align-items: center; gap: var(--space-2); }
+.personal-coach-root :where(div.coach-whisper[data-flex]) { cursor: default; }
+.personal-coach-root :where(.coach-whisper-text) {
+  display: -webkit-box;
+  flex: 1;
+  min-inline-size: 0;
+  overflow: hidden;
+  overflow-wrap: break-word;
+  color: var(--text-dim);
+  line-height: 1.5;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.personal-coach-root :where(.coach-whisper-cap) { color: var(--muted); }
+.personal-coach-root :where(.coach-whisper-undo) {
+  flex: none;
+  min-block-size: var(--tap);
+  padding: 0 var(--space-2);
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-weight: 550;
+  cursor: pointer;
+}
+.personal-coach-root :where(.coach-whisper-mark) {
+  flex: none;
+  inline-size: 14px;
+  block-size: 14px;
+  border: 0;
+  background: conic-gradient(from 0deg, transparent 0 70%, var(--text-dim) 70% 100%);
+  mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 1.5px));
+  border-radius: var(--radius-circle);
+  animation: coach-spin 900ms linear infinite;
+}
+@keyframes coach-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .personal-coach-root :where(.coach-whisper-mark) { animation: none; } }
+
+/* the composer: the standard field frame and one send button */
+.personal-coach-root :where(.coach-composer) {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-1);
+  min-inline-size: 0;
+  padding: var(--space-1) var(--space-2) var(--space-1) 0;
+  border: 1px solid var(--material-glass-border);
+  border-radius: var(--radius-composer);
+  background: var(--material-glass-strong);
+  box-shadow: var(--material-glass-highlight), var(--shadow-md);
+}
+.personal-coach-root :where(.coach-composer):focus-within { border-color: var(--accent-line); }
+.personal-coach-root :where(.coach-composer) :where(.coach-composer-input) {
+  flex: 1 1 auto;
+  min-block-size: var(--tap);
+  min-inline-size: 0;
+  padding: var(--space-3) var(--space-1) var(--space-3) var(--space-4);
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text);
+  font-size: max(var(--font-response), var(--font-input));
+  line-height: var(--font-response-lh);
+  resize: none;
+}
+.personal-coach-root :where(.coach-composer) :where(.coach-composer-input):focus,
+.personal-coach-root :where(.coach-composer) :where(.coach-composer-input):focus-visible { outline: 0; box-shadow: none; }
+.personal-coach-root .coach-composer .coach-composer-send {
+  flex: none;
+  inline-size: var(--tap);
+  block-size: var(--tap);
+  border-radius: var(--radius-round);
+  background: transparent;
+  color: var(--text);
+}
+.personal-coach-root .coach-composer .coach-composer-send:disabled { color: var(--faint); }
+.personal-coach-root.coach-workspace[data-variant="side"] { padding-inline: var(--space-4); padding-block-end: var(--space-4); }

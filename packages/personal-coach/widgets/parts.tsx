@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import type { WebPackageHost } from "@polyth/web-sdk";
-import type { CoachCommitmentDto, CoachDueRoutineDto, CoachGoalDto } from "./api.ts";
+import type { CoachCommitmentDto, CoachGoalDto } from "./api.ts";
 import { coachMoveTarget, type CoachMoveTarget } from "./coachTime.ts";
 import type { CoachJourneyApi } from "./journeyApi.ts";
 import type { CoachClient } from "./store.ts";
@@ -158,36 +158,6 @@ export function ActionRow({ item, client, ui, goal, timeZone, trailing }: {
       {meta.length > 0 && <span className="coach-meta">{meta.join(" · ")}</span>}
     </div>
     {trailing ?? <ActionControls item={item} client={client} ui={ui} />}
-  </div>;
-}
-
-export function RoutineRow({ due, client, ui }: { due: CoachDueRoutineDto; client: CoachClient; ui: CoachUi }) {
-  const { Button } = ui;
-  const { busy } = useCoach(client);
-  const pending = busy.has(`routine:${due.routine.id}`);
-  const clock = formatClock(due.routine.preferredMinuteOfDay);
-  return <div className={`coach-row coach-routine${due.status ? ` coach-routine--${due.status}` : ""}`}>
-    <div className="coach-row-copy">
-      <span className="coach-row-title">{due.routine.title}</span>
-      <span className="coach-meta">
-        {[clock, due.status === "done" ? t("coach.routines.doneState") : due.status === "skipped" ? t("coach.routines.skippedState") : null]
-          .filter(Boolean).join(" · ")}
-      </span>
-    </div>
-    <div className="coach-row-actions">
-      {due.status
-        ? <Button size="sm" variant="ghost" disabled={pending} onClick={() => void client.resolveRoutine(due.routine.id, "reopen")}>
-            {t("coach.routines.reopen")}
-          </Button>
-        : <>
-            <Button size="sm" disabled={pending} onClick={() => void client.resolveRoutine(due.routine.id, "done")}>
-              {t("coach.routines.done")}
-            </Button>
-            <Button size="sm" variant="ghost" disabled={pending} onClick={() => void client.resolveRoutine(due.routine.id, "skip")}>
-              {t("coach.routines.skip")}
-            </Button>
-          </>}
-    </div>
   </div>;
 }
 

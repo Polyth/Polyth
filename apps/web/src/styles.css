@@ -3170,6 +3170,11 @@ pre code { background: none; border: none; padding: 0; display: block; white-spa
 .page-canvas {
   --page-lane-inline-start: 0px;
   --page-lane-inline-end: 0px;
+  /* The lane of the page's first row alone: what floats over the top of the
+     canvas only (a phone's islands over a project's home page) narrows the
+     header, never the content under it. */
+  --page-head-lane-inline-start: var(--page-lane-inline-start);
+  --page-head-lane-inline-end: var(--page-lane-inline-end);
   position: relative;
   display: flex;
   flex: 1 1 auto;
@@ -20827,6 +20832,16 @@ body[data-activity-style="chip"]:is(:not([data-shell-look]), [data-shell-look="s
 /* Folded, the front camera sits in the column below the status items. */
 @media (max-width: 480px), (max-height: 480px) and (pointer: coarse) {
   .railbar[data-side-strip] > .rail-icon-col.plugin-strip { --side-strip-head: 120px; }
+}
+/* A project's template home page opens under the phone's floating islands (the
+   menu button at the start, compose and layers at the end), which an explicitly
+   opened page replaces. They float over the top row only, so the page keeps its
+   header clear of them through the head lane and its content keeps the width. */
+@media (max-width: 480px), (max-height: 480px) and (pointer: coarse) {
+  .page-canvas[data-project-home="true"] {
+    --page-head-lane-inline-start: calc(var(--tap) + var(--space-2));
+    --page-head-lane-inline-end: calc(var(--control-h-lg) * 2 + var(--space-5));
+  }
 }
 @container app-shell (min-width: 961px) {
   .app-shell:not(:has(.railbar-open:not(.railbar-dynamic))):not(:has(.railbar[data-rail-motion="exiting"]:not(.railbar-dynamic))):not(:has(> .railbar[data-rail-strip="none"])) .stage-new,

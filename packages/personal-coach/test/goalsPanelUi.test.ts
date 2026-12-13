@@ -30,6 +30,8 @@ type Props = Record<string, unknown> & { children?: ReactNode };
 const ui = {
   Button: ({ children, busy: _busy, variant: _variant, size: _size, ...rest }: Props) =>
     h("button", { type: "button", ...rest }, children),
+  IconButton: ({ icon: _icon, size: _size, variant: _variant, label, ...rest }: Props) =>
+    h("button", { type: "button", "aria-label": label, ...rest }),
   TextInput: (props: Props) => h("input", props),
   Textarea: (props: Props) => h("textarea", props),
   Select: ({ value, onChange, options, ariaLabel }: Props) => h("select", {
@@ -106,7 +108,8 @@ test("a new goal shows as pending at once and keeps its title when the server re
   try {
     await view.render();
     await settle();
-    const input = view.container.querySelector<HTMLInputElement>("form.coach-add input")!;
+    await act(async () => { button(view.container, "Add a goal")!.click(); }); // the quiet row opens the field
+    const input = view.container.querySelector<HTMLInputElement>("form.coach-day-addform input")!;
     await act(async () => { typeInto(input, "Learn Spanish"); });
     await act(async () => { button(view.container, "Add goal")!.click(); });
     assert.equal(input.value, "", "the field clears at once");

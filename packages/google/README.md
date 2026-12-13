@@ -23,6 +23,7 @@ src/accounts.ts   personal and Space service accounts, owner resolution, secrets
 src/http.ts       the only Google HTTP seam: auth, retries, size limits, error codes
 src/gmail.ts      Gmail REST v1 (src/mime.ts parses and composes MIME)
 src/calendar.ts   Calendar v3, free/busy and free-slot search
+src/calendarSource.ts  read-only `CalendarSource` for other packages (see below)
 src/drive.ts      Drive v3, Workspace export, multipart/resumable upload, sharing
 src/tools.ts      agent tools (contextual capability contributions)
 src/routes.ts     /api/google settings and sign-in routes
@@ -333,3 +334,7 @@ variables, Docker images and source checkouts have no built-in app: operators
 use their own client or set the variables in the server environment. The
 settings routes are local-only for paired devices (`remoteAccess`), because
 they manage OAuth credentials.
+
+## Calendar source for other packages
+
+While enabled, the package registers one read-only `CalendarSource` (`google`) with the host's `SERVER_CALENDAR_SOURCES`. It offers only the acting person's own accounts turned on in the Space with `calendar.read` (never a Space service account) and returns the events of the calendars they keep visible, without caching or storing anything.

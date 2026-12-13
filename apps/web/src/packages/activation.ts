@@ -114,6 +114,7 @@ export function createPackageActivation(
 
   const markdown = host.markdown;
   const pages = host.pages;
+  const projectTemplates = host.projectTemplates;
   const notifications = host.notifications
     ? scopeNotifications(ownerPackageId, host.notifications, () => disposed)
     : null;
@@ -166,6 +167,18 @@ export function createPackageActivation(
             // A read, not a grant: a package that offers a way into another
             // package's page has to know whether that page exists yet.
             ...(pages.has ? { has: (pageId: string) => pages.has!(pageId) } : {}),
+          },
+        }
+      : {}),
+    ...(projectTemplates
+      ? {
+          projectTemplates: {
+            register: (definition) => {
+              if (disposed) return reject("projectTemplates.register");
+              return track(projectTemplates.register({ ...definition, ownerPackageId }));
+            },
+            // A read, not a grant.
+            ...(projectTemplates.of ? { of: (projectId: string) => projectTemplates.of!(projectId) } : {}),
           },
         }
       : {}),

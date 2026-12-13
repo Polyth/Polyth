@@ -1,17 +1,25 @@
 import type { SpaceContext, SessionProjection, SessionService } from "@polyth/contracts";
 import type { CoachStore } from "./index.ts";
+import { isCoachTimeZone, localDateAt } from "./home.ts";
 
 interface CoachSessionInput {
   title?: string;
   resume?: boolean;
+  /** The day's conversation: one chat per (project, local day). */
+  day?: boolean;
   text?: string;
   timeZone?: string;
+  /** Day mode: the caller's id for this one message. A repeat of the same id
+   *  (a retry, a second tab) is not sent again. */
+  clientId?: string;
 }
 
 interface CoachSessionResult {
   sessionId: string;
   resumed?: boolean;
   startError?: string;
+  /** Set by the day mode: the local day (`YYYY-MM-DD`) the chat belongs to. */
+  dayKey?: string;
 }
 
 const invalid = (message: string) => Object.assign(new Error(message), { code: "invalid-input" });
@@ -19,7 +27,7 @@ const invalid = (message: string) => Object.assign(new Error(message), { code: "
 export function parseCoachSessionInput(value: Record<string, unknown>): CoachSessionInput {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw invalid("Expected an object");
   const result: CoachSessionInput = {};
-  for (const [key, limit] of [["title", 120], ["text", 4000], ["timeZone", 120]] as const) {
+  for (const [key, limit] of [["title", 120], ["text", 4000], ["timeZone", 120], ["clientId", 64]] as const) {
     const raw = value[key];
     if (raw === undefined || raw === null || raw === "") continue;
     if (typeof raw !== "string" || !raw.trim() || raw.trim().length > limit) {
@@ -31,6 +39,10 @@ export function parseCoachSessionInput(value: Record<string, unknown>): CoachSes
     if (typeof value.resume !== "boolean") throw invalid("resume must be a boolean");
     result.resume = value.resume;
   }
+  if (value.day !== undefined) {
+    if (typeof value.day !== "boolean") throw invalid("day must be a boolean");
+    result.day = value.day;
+  }
   if (result.timeZone) {
     try { new Intl.DateTimeFormat("en", { timeZone: result.timeZone }).format(0); }
     catch { throw invalid("timeZone must be a valid IANA time zone"); }
@@ -39,6 +51,10 @@ export function parseCoachSessionInput(value: Record<string, unknown>): CoachSes
 }
 
 export const COACH_SESSION_TITLE = "Coach";
+
+/** The title of a day chat: the date in English, e.g. `Saturday, Dec 12`. */
+export const dayTitle = (epochMs: number, timeZone: string): string =>
+  new Intl.DateTimeFormat("en-US", { timeZone, weekday: "long", month: "short", day: "numeric" }).format(epochMs);
 
 /**
  * Resolve the one session "Ask Coach" resumes.
@@ -62,48 +78,41 @@ export function resolveCanonicalCoachSession(
   if (recorded || !input.adopt) return recorded;
   return owned
     .filter((session) => session.title === COACH_SESSION_TITLE || session.title.startsWith("Coach · "))
-    .filter((session) => !session.title.startsWith("Coach · Daily") && !session.title.startsWith("Coach · Weekly"))
+    .filter((session) => !session.title.startsWith("Coach · Daily") && !session.title.startsWith("Coach · Weekly") && !session.title.startsWith("Coach · Evening"))
     .sort((a, b) => (b.lastTurnAt ?? b.createdAt) - (a.lastTurnAt ?? a.createdAt))[0];
 }
 
 /** One launch at a time per person in a Space. Canonical sessions remain the durable resume
  * authority; no second session registry, guessed project, or automatic replay. */
 export function createCoachSessionFlow(deps: {
-  workspace(space: SpaceContext): Promise<{ projectId: string }>;
-  store(space: SpaceContext): CoachStore;
+  /** Validates that `projectId` is the caller's Coach project (one identical `not-found` otherwise). */
+  store(space: SpaceContext, projectId: string): Promise<CoachStore>;
   sessions(space: SpaceContext): Pick<SessionService, "list" | "create" | "send">;
   prepare(space: SpaceContext, projectId: string): void | Promise<void>;
   context(sessionId: string, store: CoachStore): Promise<void>;
+  now?(): number;
 }) {
   const pending = new Map<string, Promise<CoachSessionResult>>();
-  // Last text admitted per person and Space. A second tab or a double click repeats the
+  // Last text admitted per person, Space and Coach project. A second tab or a double click repeats the
   // exact same message, and replaying it into a resumed conversation is never
   // what the user meant. Deliberately in-memory: after a restart one duplicate
   // is possible, which is strictly better than a durable replay ledger.
   const lastDelivered = new Map<string, string>();
-  return async (space: SpaceContext, raw: Record<string, unknown>): Promise<CoachSessionResult> => {
-    // Validate before creating a workspace, touching a profile, or spawning.
+  // The day's composer is used many times a day, and "ok" twice is two
+  // messages: there a repeat is told by the caller's id, never by the text.
+  const lastDayMessage = new Map<string, string>();
+  return async (space: SpaceContext, projectId: string, raw: Record<string, unknown>): Promise<CoachSessionResult> => {
+    // Validate before touching a profile, or spawning.
     const input = parseCoachSessionInput(raw);
-    const key = `${space.spaceId}\0${space.userId}`;
+    const key = `${space.spaceId}\0${space.userId}\0${projectId}`;
     const previous = pending.get(key);
     const work = (async () => {
       if (previous) await previous.catch(() => undefined);
-      const { projectId } = await deps.workspace(space);
-      const store = deps.store(space);
+      const store = await deps.store(space, projectId);
       const sessions = deps.sessions(space);
       const profile = store.profile();
       await deps.prepare(space, projectId);
       const onboarding = profile.onboardingState !== "complete";
-      // A reset sets the profile to `new`: old chats must not resurrect setup.
-      const existing = input.resume && profile.onboardingState !== "new"
-        ? resolveCanonicalCoachSession(await sessions.list(projectId), {
-            projectId,
-            spaceId: space.spaceId,
-            ...(store.canonicalSessionId() ? { recordedId: store.canonicalSessionId()! } : {}),
-            adopt: store.canonicalSessionId() === undefined,
-          })
-        : undefined;
-      const interactive = input.resume !== undefined || input.text !== undefined;
       const deliver = async (sessionId: string, text: string): Promise<CoachSessionResult | undefined> => {
         // Recorded BEFORE the send: an uncertain admission may already have
         // persisted the message, so the retry path must not replay it either.
@@ -122,6 +131,45 @@ export function createCoachSessionFlow(deps: {
         }
       };
 
+      if (input.day) {
+        const timeZone = isCoachTimeZone(profile.timeZone) ? profile.timeZone : "UTC";
+        const dayKey = localDateAt((deps.now ?? Date.now)(), timeZone).key;
+        const recorded = store.daySessionId(dayKey);
+        const live = recorded
+          ? (await sessions.list(projectId)).find((session) => session.id === recorded
+            && session.projectId === projectId
+            && session.spaceId === space.spaceId
+            && session.status !== "archived")
+          : undefined;
+        let sessionId: string;
+        if (live) {
+          sessionId = live.id;
+        } else {
+          const created = await sessions.create({ projectId, title: dayTitle((deps.now ?? Date.now)(), timeZone) });
+          sessionId = created.id;
+          store.setDaySessionId(dayKey, sessionId);
+        }
+        await deps.context(sessionId, store);
+        const repeated = input.clientId !== undefined && lastDayMessage.get(key) === input.clientId;
+        if (input.text && !repeated) {
+          // Recorded BEFORE the send, like `lastDelivered`: an uncertain
+          // admission may already have persisted the message.
+          if (input.clientId !== undefined) lastDayMessage.set(key, input.clientId);
+          const failed = await deliver(sessionId, input.text);
+          if (failed) return { ...failed, ...(live ? { resumed: true } : {}), dayKey };
+        }
+        return { sessionId, ...(live ? { resumed: true } : {}), dayKey };
+      }
+      // A reset sets the profile to `new`: old chats must not resurrect setup.
+      const existing = input.resume && profile.onboardingState !== "new"
+        ? resolveCanonicalCoachSession(await sessions.list(projectId), {
+            projectId,
+            spaceId: space.spaceId,
+            ...(store.canonicalSessionId() ? { recordedId: store.canonicalSessionId()! } : {}),
+            adopt: store.canonicalSessionId() === undefined,
+          })
+        : undefined;
+      const interactive = input.resume !== undefined || input.text !== undefined;
       if (existing) {
         // Resuming re-publishes current durable state, so a day-old chat never
         // reasons from a stale snapshot of goals or today.

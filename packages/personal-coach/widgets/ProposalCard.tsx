@@ -90,8 +90,10 @@ function changeLines(proposal: CoachProposalDto, timeZone?: string): string[] {
   return lines;
 }
 
-export default function ProposalCard({ event, proposalId: suppliedId, api, client, ui, friendlyError }: {
+export default function ProposalCard({ event, proposalId: suppliedId, api, client, ui, friendlyError, ask }: {
   event?: SessionEvent;
+  /** Puts a sentence in the day composer; without it Discuss opens the coach chat. */
+  ask?: (text: string) => void;
   proposalId?: string;
   api: CoachApi;
   client: CoachClient;
@@ -157,16 +159,17 @@ export default function ProposalCard({ event, proposalId: suppliedId, api, clien
       ? <Button size="sm" variant="ghost" onClick={() => setRetry((n) => n + 1)}>{t("coach.proposal.retry")}</Button>
       : <span className="coach-proposal-loading ui-meta" role="status">{t("coach.proposal.loading")}</span>)}
     {proposal?.status === "pending" && <div className="coach-proposal-actions">
-      <Button size="sm" variant="primary" busy={busy === "accept"} disabled={busy !== null} onClick={() => void act("accept")}>
+      <Button size="sm" variant="ghost" busy={busy === "accept"} disabled={busy !== null} onClick={() => void act("accept")}>
         {t("coach.proposal.apply")}
       </Button>
       <Button
         size="sm"
         variant="ghost"
         disabled={busy !== null}
-        onClick={() => void client.talk(
-          `Let's talk about your suggestion ${proposal.id}: ${summary}. Read the proposal and the state it would change before answering. Do not apply it.`,
-        )}
+        onClick={() => {
+          if (ask) ask(t("coach.proposal.askPrefill", { title: summary }));
+          else void client.talk(`Let's talk about your suggestion ${proposal.id}: ${summary}. Read the proposal and the state it would change before answering. Do not apply it.`);
+        }}
       >{t("coach.proposal.discuss")}</Button>
       <Button size="sm" variant="ghost" busy={busy === "reject"} disabled={busy !== null} onClick={() => void act("reject")}>
         {t("coach.proposal.notNow")}

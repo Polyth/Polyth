@@ -1,12 +1,14 @@
 import type { AgentCapabilityContributionRegistry, Disposable, RouteHandler } from "@polyth/contracts";
 import {
   localOnlyRemoteAccess,
+  SERVER_CALENDAR_SOURCES,
   serverServiceKey,
   SPACE_SECURE_SAFE,
   type ServerPackage,
   type ServerPackageHost,
 } from "@polyth/plugins";
 import { createGoogleConnector, GOOGLE_PACKAGE_ID, type GoogleConnector } from "./accounts.ts";
+import { createGoogleCalendarSource } from "./calendarSource.ts";
 import { createOAuthFlows, type OAuthFlows } from "./oauth.ts";
 import { googleRoutes } from "./routes.ts";
 import { createGoogleTools } from "./tools.ts";
@@ -53,6 +55,14 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
       );
       try {
         for (const tool of createGoogleTools(active)) registrations.push(capabilities.register(GOOGLE_PACKAGE_ID, tool));
+      } catch (error) {
+        await teardown();
+        throw error;
+      }
+      // Resolved now, not at registration; an older host has no registry.
+      try {
+        const sources = host.services.get(SERVER_CALENDAR_SOURCES);
+        if (sources) registrations.push(sources.register(createGoogleCalendarSource(active)));
       } catch (error) {
         await teardown();
         throw error;

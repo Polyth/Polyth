@@ -10,8 +10,8 @@
 // stripping cannot load JSX, and the DOM-free node:test suite must be able to
 // import this file to test gating, fallback, empty states, and failure
 // isolation through a real React root.
-import { createElement, useSyncExternalStore, type ReactNode } from "react";
-import { closeAllModules, useStore, workspaceProjectId, workspaceSessionId } from "../../store.ts";
+import { createElement, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import { closeAllModules, hasUnsentNewChatDraft, newChatWasChosen, useStore, workspaceProjectId, workspaceSessionId } from "../../store.ts";
 import ViewErrorBoundary from "../ViewErrorBoundary.ts";
 import ModuleView from "../ui/ModuleView.ts";
 import ProjectEmptyState from "./ProjectEmptyState.ts";
@@ -25,6 +25,7 @@ import {
 } from "../../workspace/surfaceRegistry.ts";
 import { tr } from "../../i18n/index.ts";
 import { getPage, pagesVersion, subscribePages } from "../../pages.ts";
+import { getProjectTemplate, projectTemplatesVersion, subscribeProjectTemplates } from "../../projectTemplates.ts";
 
 /** Re-render whenever any surface registers, replaces, or disposes. */
 function useWorkspaceSurfaceVersion(): number {
@@ -84,17 +85,28 @@ function NoSurfaceEmptyState(): ReactNode {
 
 /** A package page in place of Chat (an agent opened from the navigator). The
  *  page owns the whole canvas, its header included; the host isolates it. */
-function PageCanvas({ pageId, resource, projectId }: { pageId: string; resource: string | null; projectId: string | null }): ReactNode {
+function PageCanvas({ pageId, resource, projectId, projectHome = false }: {
+  pageId: string;
+  resource: string | null;
+  projectId: string | null;
+  /** The page stands as its project's home, under the shell's own chrome. */
+  projectHome?: boolean;
+}): ReactNode {
   useSyncExternalStore(subscribePages, pagesVersion);
   const page = getPage(pageId);
   if (!page) return null;
   return createElement(
     "section",
-    { className: "page-canvas", "data-page-id": page.id, "aria-label": page.title },
+    {
+      className: "page-canvas",
+      "data-page-id": page.id,
+      "data-project-home": projectHome ? "true" : undefined,
+      "aria-label": page.title,
+    },
     createElement(
       ViewErrorBoundary,
       { inline: true, resetKey: `page:${page.id}:${resource ?? ""}:${projectId ?? ""}` },
-      createElement(page.component, { resource, projectId }),
+      createElement(page.component, { resource, projectId, projectHome }),
     ),
   );
 }
@@ -108,9 +120,40 @@ export default function WorkspaceHost(): ReactNode {
   const view = useStore((s) => s.activeView);
   const registry = useStore((s) => s.projectRegistry);
   const activePage = useStore((s) => s.activePage);
+  // The page a project made from a template would open on, before the draft
+  // check: its template is registered and names a page of the SAME package.
+  const homeCandidate = useStore((s) => {
+    const id = workspaceProjectId(s);
+    if (id === null || s.activeSessionId !== null || s.activeProjectId !== id) return undefined;
+    const template = getProjectTemplate(s.projectRegistry.projects.find((project) => project.id === id)?.composition?.template);
+    const page = template?.homePageId === undefined ? undefined : getPage(template.homePageId);
+    return page !== undefined && page.ownerPackageId === template!.ownerPackageId && !newChatWasChosen(s, id)
+      ? `${id}\n${page.id}`
+      : undefined;
+  });
+  // Stored unsent words are read asynchronously (the native app loads drafts
+  // late): until they are known the ordinary screen shows, so the home page is
+  // never shown and then replaced.
+  const [draftFree, setDraftFree] = useState<string | null>(null);
+  const [candidateProject, candidatePage] = homeCandidate?.split("\n") ?? [];
+  useEffect(() => {
+    if (candidateProject === undefined) return undefined;
+    let live = true;
+    void hasUnsentNewChatDraft(candidateProject).then((has) => { if (live && !has) setDraftFree(candidateProject); }, () => undefined);
+    return () => { live = false; setDraftFree(null); };
+  }, [candidateProject]);
+  const homePageId = candidateProject !== undefined && draftFree === candidateProject ? candidatePage : undefined;
+  useSyncExternalStore(subscribeProjectTemplates, projectTemplatesVersion);
 
   if (activePage && getPage(activePage.pageId)) {
     return createElement(PageCanvas, { pageId: activePage.pageId, resource: activePage.resource, projectId });
+  }
+
+  // A project made from a template opens on its package's page instead of the
+  // plain new-chat screen. Never over a chat, and never when the person chose
+  // the new chat (`newChatWasChosen`); an unknown template or page is the hero.
+  if (homePageId && view === "session") {
+    return createElement(PageCanvas, { pageId: homePageId, resource: null, projectId, projectHome: true });
   }
 
   const surface = resolveWorkspaceSurface(view, listWorkspaceSurfaces(), []);

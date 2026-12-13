@@ -11,6 +11,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { PROJECT_PRESENTATION_SETTING_KEYS } from "@polyth/contracts";
 import { parseProjectComposition } from "@polyth/contracts/project-composition";
+import { createProjectTemplateRegistry, type ProjectTemplateRegistry } from "./projectTemplates.ts";
 import type { ProjectRepository } from "@polyth/contracts/workspace";
 import type {
   JsonValue,
@@ -34,6 +35,9 @@ type StoredProject = Project & {
   personalOwner?: string;
   /** Principal whose private room this is (`Project.parentProjectId`). */
   roomOwner?: string;
+  /** Principal this owner-only project belongs to when it is neither a
+   *  personal project nor a room (a private project template's). Server-only. */
+  privateOwner?: string;
   /** Retry key of the request that created this project in the Polyth folder. */
   managedOperation?: string;
   /** The Space's people room (`Project.people`); one per Space. */
@@ -59,6 +63,8 @@ interface ProjectProvisionInput {
   personalOwner?: string;
   /** Provision `owner`'s private room in `parentId` (local, directory created). */
   room?: { owner: string; parentId: string };
+  /** Provision an owner-only project of `ownerId` that is neither personal nor a room. */
+  privateOwner?: string;
   composition?: ProjectComposition;
   /** A project in the Polyth folder; see `managedOperationKey`. */
   managedOperation?: string;
@@ -73,6 +79,8 @@ interface ProjectProvisionInput {
  *  Everything that serves a request must go through `forSpace(ctx)`, which
  *  returns a ProjectService that cannot see or touch another Space's rows. */
 export interface ProjectRegistry extends ProjectService {
+  /** Project templates packages contributed on the server (`host.projectTemplates`). */
+  projectTemplates: ProjectTemplateRegistry;
   forSpace(ctx: Pick<SpaceContext, "spaceId">): ProjectService;
   /** Canonical provisioning seam. The control plane reserves `id` before this
    * domain write; request-facing code must never accept the id from a client. */
@@ -99,6 +107,10 @@ export interface ProjectRegistry extends ProjectService {
   /** Every room and personal project one person owns, in any Space. Used when
    *  their account goes. */
   privateProjectsOwnedBy(ownerId: string): Project[];
+  /** The projects made from one template, each with the person a private one
+   *  belongs to. Answers only the package that holds the template (anyone else
+   *  gets nothing), and is never returned to a request. */
+  projectsOfTemplate(templateId: string, ownerPackageId: string): Array<{ id: string; spaceId: string; ownerUserId?: string }>;
   /** Whether a local path lies in the server's own data. Only server-made
    *  folders live there: registered by hand it would open every person's chats
    *  and notes through the file views. */
@@ -484,6 +496,7 @@ const publicProject = (project: StoredProject): Project => {
     repositoryIdentities: _repositoryIdentities,
     personalOwner: _personalOwner,
     roomOwner: _roomOwner,
+    privateOwner: _privateOwner,
     managedOperation: _managedOperation,
     peopleRoom,
     ...visible
@@ -514,6 +527,7 @@ export function createProjectService(
       return rel !== undefined && rel !== "" && rel.split(sep)[1] === "personal";
     }));
   const dataRoots = [...new Set([resolve(dataDir), canonicalExistingPath(resolve(dataDir))])];
+  const projectTemplates = createProjectTemplateRegistry();
   let items: StoredProject[] = [];
   /** A room looks like its project: same name, appearance and composition. */
   const presented = (project: StoredProject): Project => {
@@ -600,10 +614,15 @@ export function createProjectService(
     room?: { owner: string; parentId: string },
     managedOperation?: string,
     people?: true,
+    privateOwner?: string,
   ): Promise<Project> => {
     const parsedComposition = composition === undefined ? undefined : parseProjectComposition(composition);
+    // Templates are managed-only: a folder someone picked is never a templated project.
+    if (parsedComposition?.template && !managedOperation) {
+      throw Object.assign(new Error("a project template needs a Polyth-made folder"), { code: "invalid-input" });
+    }
     const abs = resolve(path);
-    if (!personalOwner && !room && insidePersonalStorage(abs)) {
+    if (!personalOwner && !room && !privateOwner && insidePersonalStorage(abs)) {
       throw Object.assign(new Error("this folder is reserved for a personal project"), { code: "invalid-path" });
     }
     if (!existsSync(abs)) throw Object.assign(new Error(`path does not exist: ${abs}`), { code: "invalid-path" });
@@ -630,6 +649,7 @@ export function createProjectService(
       ...(spaceId ? { spaceId } : {}),
       ...(personalOwner ? { personal: true as const, personalOwner, icon: PERSONAL_PROJECT_ICON } : {}),
       ...(room ? { roomOwner: room.owner, parentProjectId: room.parentId } : {}),
+      ...(privateOwner ? { privateOwner } : {}),
       ...(managedOperation ? { managedOperation } : {}),
       ...(people ? { peopleRoom: true as const } : {}),
     };
@@ -835,8 +855,16 @@ export function createProjectService(
           }
         }
         if (patch.composition !== undefined) {
-          if (patch.composition === null) delete project.composition;
-          else project.composition = parseProjectComposition(patch.composition);
+          // The template is fixed at creation: whatever the patch says, the
+          // stored one is carried over.
+          const template = project.composition?.template;
+          if (patch.composition === null) {
+            if (template) project.composition = { version: 1, directions: [], packageOverrides: {}, template };
+            else delete project.composition;
+          } else {
+            const { template: _ignored, ...parsed } = parseProjectComposition(patch.composition);
+            project.composition = template ? { ...parsed, template } : parsed;
+          }
         }
         if (patch.name !== undefined) {
           if (typeof patch.name !== "string") throw Object.assign(new Error("name must be text"), { code: "invalid-input" });
@@ -956,13 +984,14 @@ export function createProjectService(
 
   return {
     ...view(undefined),
+    projectTemplates,
     forSpace: (ctx) => view(ctx.spaceId),
     async provision(input) {
       if (!input.spaceId || !CANONICAL_PROJECT_ID.test(input.id)) {
         throw Object.assign(new Error("canonical project id and Space are required"), { code: "invalid-input" });
       }
       if (input.remote) {
-        if (input.personalOwner || input.room || input.people) throw Object.assign(new Error("a personal project is local"), { code: "invalid-input" });
+        if (input.personalOwner || input.room || input.people || input.privateOwner) throw Object.assign(new Error("a personal project is local"), { code: "invalid-input" });
         if (input.createDirectory) throw Object.assign(new Error("remote provisioning cannot create a local directory"), { code: "invalid-input" });
         return addRemote(input.path, input.remote, input.name, input.spaceId, input.id);
       }
@@ -988,10 +1017,10 @@ export function createProjectService(
         const existing = items.find((p) => p.peopleRoom && p.spaceId === input.spaceId);
         if (existing) return publicProject(existing);
       }
-      if (input.createDirectory || input.personalOwner || input.room || input.people) mkdirSync(path, { recursive: true });
+      if (input.createDirectory || input.personalOwner || input.room || input.people || input.privateOwner) mkdirSync(path, { recursive: true });
       // The file every reader is shown instead of the folder.
       if (input.people) ensureNoWorkspaceFile(path);
-      return add(path, input.name, input.spaceId, input.composition, input.id, input.personalOwner, input.room, input.managedOperation, input.people);
+      return add(path, input.name, input.spaceId, input.composition, input.id, input.personalOwner, input.room, input.managedOperation, input.people, input.privateOwner);
     },
     spaceOfProject: (id) => items.find((p) => p.id === id)?.spaceId,
     holdsServerData: (path) => {
@@ -1027,7 +1056,13 @@ export function createProjectService(
       const project = items.find((p) => p.id === id);
       return project ? presented(project) : undefined;
     },
-    privateProjectsOwnedBy: (ownerId) => items.filter((p) => p.roomOwner === ownerId || p.personalOwner === ownerId).map(presented),
+    privateProjectsOwnedBy: (ownerId) => items.filter((p) => p.roomOwner === ownerId || p.personalOwner === ownerId || p.privateOwner === ownerId).map(presented),
+    projectsOfTemplate(templateId, ownerPackageId) {
+      if (projectTemplates.get(templateId)?.ownerPackageId !== ownerPackageId) return [];
+      return items.flatMap((p) => p.spaceId && p.composition?.template === templateId
+        ? [{ id: p.id, spaceId: p.spaceId, ...(p.privateOwner ? { ownerUserId: p.privateOwner } : {}) }]
+        : []);
+    },
     adoptIntoSpace(spaceId) {
       const orphans = items.filter((p) => !p.spaceId && !isPackageWorkspace(p));
       if (orphans.length === 0) return 0;
@@ -1039,19 +1074,28 @@ export function createProjectService(
       let changed = 0;
       const next = items.map((project) => {
         const overrides = project.composition?.packageOverrides;
-        if (!overrides) return project;
+        if (!project.composition || !overrides) return project;
         let moved: Record<string, "include" | "exclude"> | undefined;
+        let template = project.composition.template;
         for (const { id, formerIds } of renames) {
           for (const former of formerIds) {
-            if (!Object.hasOwn(moved ?? overrides, former)) continue;
-            moved ??= { ...overrides };
-            if (!Object.hasOwn(moved, id)) moved[id] = moved[former]!;
-            delete moved[former];
+            if (Object.hasOwn(moved ?? overrides, former)) {
+              moved ??= { ...overrides };
+              if (!Object.hasOwn(moved, id)) moved[id] = moved[former]!;
+              delete moved[former];
+            }
+            // The one sanctioned rewrite of `template`: ids carry their
+            // package's id as a prefix, so they follow a rename.
+            if (template === former || template?.startsWith(`${former}.`)) {
+              template = id + template.slice(former.length);
+              moved ??= { ...overrides };
+            }
           }
         }
         if (!moved) return project;
         changed += 1;
-        return { ...project, composition: { ...project.composition!, packageOverrides: moved } };
+        const { template: _old, ...rest } = project.composition;
+        return { ...project, composition: { ...rest, packageOverrides: moved, ...(template ? { template } : {}) } };
       });
       if (changed > 0) persist(next);
       return changed;

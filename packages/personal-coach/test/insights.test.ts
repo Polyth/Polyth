@@ -8,6 +8,7 @@ import { createCapabilityContributionRegistry } from "@polyth/harness-runtime";
 import { buildCoachHome } from "../src/home.ts";
 import { personalCoachInsightRoutes } from "../src/insightRoutes.ts";
 import { registerCoachInsightCapabilities } from "../src/insights.ts";
+import { scoped } from "./projectHarness.ts";
 import { createCoachStore } from "../src/index.ts";
 
 const projectId = "__polyth_pkg_insights0123456789";
@@ -31,7 +32,7 @@ const fresh = (now: () => number = Date.now) =>
 
 async function invoke(route: RouteHandler, target: string, method: string) {
   let value: unknown;
-  const url = new URL(`http://local${target}`);
+  const { url, body } = scoped(target, method, {});
   const handled = await route({
     req: {} as never,
     res: {} as never,
@@ -42,7 +43,7 @@ async function invoke(route: RouteHandler, target: string, method: string) {
     principal: { kind: "internal-service", serviceId: "test" },
     space,
     requireCapability: () => {},
-    body: async () => ({}),
+    body: async () => body,
     json: (_status, body) => { value = body; },
   });
   assert.equal(handled, true);
@@ -94,7 +95,7 @@ test("insight tool requires recent durable evidence and weekly review tool persi
     registry,
     space: { spaceId: "space-a" },
     projectId,
-    storeFor: () => store,
+    storeFor: async () => store,
     onInsightCreated: (insight) => { emitted.push(insight.id); },
   });
   const resolved = registry.resolve(toolContext);
@@ -135,7 +136,7 @@ test("insight review is user-correctable and terminal transitions do not flip", 
     confidence: "medium",
     evidence: [{ eventSeq: evidence.seq }],
   });
-  const route = personalCoachInsightRoutes({ forSpace: () => store });
+  const route = personalCoachInsightRoutes({ coachProject: async () => ({ id: "coach-1" }), forProject: async () => store });
 
   const accepted = await invoke(route, `/api/personal-coach/insights/${insight.id}/accept`, "POST") as { status: string };
   assert.equal(accepted.status, "accepted");

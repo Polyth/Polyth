@@ -17,6 +17,7 @@ const OVERDUE_VISIBLE = 3;
 const UPCOMING_VISIBLE = 3;
 const GOALS_VISIBLE = 3;
 const ROUTINES_VISIBLE = 5;
+const DONE_VISIBLE = 50;
 
 /** A routine that falls due on the projected day, with the user's decision for
  *  that day when one exists. Undefined status means "still open". */
@@ -35,7 +36,12 @@ interface CoachToday {
   focus?: CoachCommitment;
   actions: CoachCommitment[];
   total: number;
+  /** Today's due routines, each with its status once resolved (done ones stay here). */
   routines: CoachDueRoutine[];
+  /** Commitments completed today (any planned day), newest first. */
+  done: CoachCommitment[];
+  /** Done over total for the day; carried-over open work is not counted. */
+  count: { done: number; total: number };
 }
 
 /** Work that needs replanning rather than doing. Never merged into Today. */
@@ -63,12 +69,16 @@ interface CoachHomeProjection {
   upcoming: CoachUpcoming;
   activeGoals: CoachGoal[];
   activeGoalTotal: number;
+  /** Title of every goal a commitment or routine in this projection points at. */
+  goalTitles: Record<string, string>;
   /** Today's check-in if one was recorded. Absent means unrecorded — never a
    *  fabricated default the user did not observe. */
   checkIn?: CoachCheckIn;
   insight?: CoachInsight;
   suggestionCount: number;
   reviewDue: boolean;
+  /** Whether the person chose calendars to plan around; events are read separately. */
+  calendar: { enabled: boolean };
 }
 
 interface LocalDate {
@@ -170,6 +180,23 @@ export function startOfLocalDay(date: Pick<LocalDate, "year" | "month" | "day">,
   return guess - offsetAt(first, timeZone);
 }
 
+/** Minutes since local midnight (0–1439) at an instant, in the given zone. */
+export function localMinuteOfDay(epochMs: number, timeZone: string): number {
+  const local = epochMs + offsetAt(epochMs, timeZone);
+  return Math.floor((((local % 86_400_000) + 86_400_000) % 86_400_000) / 60_000);
+}
+
+/**
+ * Epoch milliseconds of `minuteOfDay` on a local day. Re-reads the zone offset
+ * at the corrected instant (like `startOfLocalDay`), so a day that changes
+ * offset before that minute still lands on the right wall-clock time.
+ */
+export function localInstant(date: Pick<LocalDate, "year" | "month" | "day">, minuteOfDay: number, timeZone: string): number {
+  const guess = Date.UTC(date.year, date.month - 1, date.day) + minuteOfDay * 60_000;
+  const first = guess - offsetAt(guess, timeZone);
+  return guess - offsetAt(first, timeZone);
+}
+
 /** The half-open `[midnight, next midnight)` window of the given local day. */
 export function localDayWindow(date: LocalDate, timeZone: string): CoachDayWindow {
   const start = startOfLocalDay(date, timeZone);
@@ -210,13 +237,27 @@ export function buildCoachHome(
   const upcomingTotal = store.countBucket("upcoming", day);
 
   const allActiveGoals = store.listGoals("active");
-  const dueRoutines = store.listRoutines("active")
-    .filter((routine) => dueToday(routine, todayDate, timeZone))
-    .slice(0, ROUTINES_VISIBLE);
+  const allDueRoutines = store.listRoutines("active")
+    .filter((routine) => dueToday(routine, todayDate, timeZone));
+  const dueRoutines = allDueRoutines.slice(0, ROUTINES_VISIBLE);
   const resolved = new Map(
-    store.listRoutineOccurrences({ dateKeys: [todayDate.key], limit: ROUTINES_VISIBLE })
+    store.listOccurrencesForDay(todayDate.key)
       .map((occurrence) => [occurrence.routineId, occurrence.status] as const),
   );
+  const done = store.listDoneBetween(day, DONE_VISIBLE);
+  const routinesDone = allDueRoutines.filter((routine) => resolved.get(routine.id) === "done").length;
+  const routinesOpen = allDueRoutines.filter((routine) => !resolved.has(routine.id)).length;
+  const doneCount = store.countDoneBetween(day) + routinesDone;
+  const countTotal = doneCount + todayTotal + routinesOpen;
+
+  const goalTitles: Record<string, string> = {};
+  const noteGoal = (goalId: string | undefined): void => {
+    if (!goalId || goalId in goalTitles) return;
+    const goal = store.getGoal(goalId);
+    if (goal) goalTitles[goalId] = goal.title;
+  };
+  for (const item of [...actions, ...done, ...overdue, ...upcomingItems.slice(0, UPCOMING_VISIBLE)]) noteGoal(item.goalId);
+  for (const routine of dueRoutines) noteGoal(routine.goalId);
 
   const latestCheckIn = store.listCheckIns({ limit: 1 })[0];
   const checkIn = latestCheckIn
@@ -254,6 +295,8 @@ export function buildCoachHome(
         dateKey: todayDate.key,
         ...(resolved.has(routine.id) ? { status: resolved.get(routine.id)! } : {}),
       })),
+      done,
+      count: { done: doneCount, total: countTotal },
     },
     attention: {
       overdue,
@@ -267,9 +310,11 @@ export function buildCoachHome(
     },
     activeGoals: allActiveGoals.slice(0, GOALS_VISIBLE),
     activeGoalTotal: allActiveGoals.length,
+    goalTitles,
     ...(checkIn ? { checkIn } : {}),
     ...(insight ? { insight } : {}),
     suggestionCount: store.countProposals("pending"),
     reviewDue,
+    calendar: { enabled: store.calendars().length > 0 },
   };
 }

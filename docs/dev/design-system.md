@@ -579,7 +579,9 @@ does not fit scrolls sideways the same way: the primitive marks the edge that
 hides tabs (`data-overflow-start` / `data-overflow-end`), CSS fades that edge,
 and the selected tab is scrolled into the visible part, so a phone never shows
 a tab cut at the border with nothing hinting at more. Strips that opt into
-`.ui-scroll-tabs` keep that class's own edge fade.
+`.ui-scroll-tabs` keep that class's own edge fade. The new-project window's
+vertical `.project-setup-scroll` does the same with `useScrollEdgeMarks` (the
+same `data-overflow-*` marks, a bottom/top fade).
 
 ## 12. Mobile rules
 
