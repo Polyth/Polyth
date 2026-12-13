@@ -84,6 +84,12 @@ const GENERIC_SHELL_IMPORTS = new Set([
   // question about how large a photo goes up.
   "components/AttachmentPills.tsx",
   "components/ImageSizePrompt.tsx",
+  // An agent's page writes with Chat's composer parts: the same editor, its
+  // growth, and the file row with its restore slots.
+  "components/input/AdaptiveTextInput.tsx",
+  "components/composer/AttachmentTray.tsx",
+  "composer/attachmentTray.ts",
+  "composerAutoGrow.ts",
   // An agent's live turn reads its steps like the chat's activity block: the
   // same line swap, the same step presentation and the same step glyph.
   "components/ActivityTicker.tsx",

@@ -418,7 +418,7 @@ test("files pasted into the box are uploaded to the inbox and sent with the word
   await act(async () => { box.dispatchEvent(paste); await delay(40); });
   const upload = writes.find((write) => write.url === "/api/files/upload")!;
   assert.match(String(upload.body.path), /^_inbox\/.+-notes\.txt$/);
-  assert.match(view.container.querySelector(".agent-composer-files")?.textContent ?? "", /notes\.txt/, "the file shows as a pill");
+  assert.match(view.container.querySelector(".agent-composer .composer-tray")?.textContent ?? "", /notes\.txt/, "the file shows as a pill");
   await act(async () => { view.container.querySelector<HTMLFormElement>(".agent-composer")!.requestSubmit(); await delay(30); });
   const sent = writes.find((write) => write.url.endsWith("/run"))!;
   const files = sent.body.attachments as Array<{ name: string; path: string; kind: string }>;
@@ -579,7 +579,13 @@ test("while the agent works, its step shows at the end of its conversation, a me
   assert.ok(liveTurn.querySelector('.agent-mark[data-working]'), "its glyph has the travelling arc");
   assert.match(liveTurn.textContent ?? "", /Steps: 4/);
   assert.match(liveTurn.querySelector(".agent-live-line")?.textContent ?? "", /journalctl|Shell/, "the step reads as the chat's live line");
+  // As in Chat: with nothing to send, Stop is the composer's one action;
+  // words turn it into Send that waits for the run.
+  assert.equal(view.container.querySelector(".agent-composer-send"), null, "an empty box offers no Send while the run works");
+  const box = view.container.querySelector<HTMLTextAreaElement>(".agent-composer textarea")!;
+  await act(async () => { typeInto(box, "And the disk?"); await delay(0); });
   assert.equal(view.container.querySelector(".agent-composer-send")!.getAttribute("aria-label"), "Send when the current run ends");
+  await act(async () => { typeInto(box, ""); await delay(0); });
   await act(async () => { view.container.querySelector<HTMLButtonElement>(".agent-composer-stop")!.click(); await delay(30); });
   assert.ok(writes.some((write) => write.url.endsWith("/stop")), "Stop in the composer stops the run");
   await view.unmount();

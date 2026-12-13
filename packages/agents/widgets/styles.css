@@ -2234,109 +2234,22 @@
 }
 .agents-page .agent-next-wake-drop { flex: none; margin-inline-end: calc(var(--space-1) * -1); }
 
-/* The message box: Chat's composer material — the editor over one quiet
-   row of controls (files, where the message goes, Stop, Send). */
-.agents-page .agent-composer {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  border: 1px solid var(--material-glass-border);
-  border-radius: var(--radius-composer);
-  background: var(--material-glass-strong);
-  box-shadow: var(--material-glass-highlight), var(--shadow-md);
-  transition: border-color var(--motion-normal) var(--motion-ease), box-shadow var(--motion-normal) var(--motion-ease);
-}
-/* Borderless appearance keeps the composer's soft edge, as in Chat. */
-.agents-page:is(body[data-hide-borders="true"] *) .agent-composer { border-color: var(--borderless-edge) !important; }
-.agents-page .agent-composer:focus-within {
-  border-color: var(--accent-line);
-  box-shadow: var(--material-glass-highlight), var(--shadow-md), 0 0 0 3px var(--focus-wash);
-}
-.agents-page .agent-composer-files {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-3) var(--space-3) 0;
-}
+/* The message box is Chat's composer (.composer-simple / .composer-card from
+   the host): only the frame differs, since the dock column already sets the
+   width Chat's composer pads itself to, and the rail's middle holds where
+   the message goes. */
+.agents-page .agent-composer.composer { padding: 0; }
 .agents-page .agent-composer-uploading {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  color: var(--muted);
-  font-size: var(--font-meta);
-}
-.agents-page .agent-composer .agent-composer-input {
-  min-height: 44px;
-  padding: var(--space-3) var(--space-4) var(--space-1);
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
-  color: var(--text);
-  font-size: max(var(--font-response), var(--font-input));
-  line-height: var(--font-response-lh);
-  resize: none;
-}
-.agents-page .agent-composer .agent-composer-input:focus,
-.agents-page .agent-composer .agent-composer-input:focus-visible { outline: 0; box-shadow: none; }
-.agents-page .agent-composer .agent-composer-input::placeholder {
-  overflow: hidden;
-  color: var(--faint);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.agents-page .agent-composer-bar {
   display: flex;
   align-items: center;
-  gap: var(--space-1);
-  min-width: 0;
-  padding: var(--space-1) var(--space-2) var(--space-2);
+  gap: var(--space-2);
 }
-.agents-page .agent-composer-attach { flex: none; color: var(--muted); }
 .agents-page .agent-thread-chip { flex: 0 1 auto; max-width: min(100%, 22rem); }
 /* A touch box like its neighbours' on a coarse pointer. */
 @media (pointer: coarse) {
   .agents-page .agent-thread-chip { min-block-size: max(var(--control-h-sm), var(--hit-min)); }
 }
 .agents-page .agent-thread-chip[data-target="continue"] .config-chip-icon { color: color-mix(in srgb, var(--agent-tint, var(--accent-text)) 80%, var(--muted)); }
-.agents-page .agent-composer-actions {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: var(--space-2);
-  margin-inline-start: auto;
-}
-/* Stop: a filled square in a quiet round well, beside Send. */
-.agents-page .agent-composer .agent-composer-stop {
-  flex: none;
-  width: 34px;
-  height: 34px;
-  border-radius: var(--radius-round);
-  background: color-mix(in srgb, var(--text) 8%, transparent);
-  color: var(--text-dim);
-}
-.agents-page .agent-composer .agent-composer-stop svg { width: 13px; height: 13px; }
-.agents-page .agent-composer .agent-composer-stop svg :is(rect, path) { fill: currentColor; }
-@media (hover: hover) {
-  .agents-page .agent-composer .agent-composer-stop:hover:not(:disabled) { background: color-mix(in srgb, var(--red) 14%, transparent); color: var(--red); }
-}
-.agents-page .agent-composer .agent-composer-send {
-  flex: none;
-  width: 34px;
-  height: 34px;
-  border-radius: var(--radius-round);
-  background: var(--composer-green, var(--accent));
-  color: var(--accent-ink);
-}
-@media (hover: hover) {
-  .agents-page .agent-composer .agent-composer-send:hover:not(:disabled) { background: var(--accent-hi); }
-}
-.agents-page .agent-composer .agent-composer-send:disabled {
-  background: color-mix(in srgb, var(--text) 8%, transparent);
-  box-shadow: none;
-  color: var(--faint);
-}
 
 /* Files dragged over the conversation: one calm sheet says where they go. */
 .agents-page .agent-conversation { position: relative; }

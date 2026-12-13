@@ -1,27 +1,30 @@
-// The person's composer on an agent's page: Chat's composer material with the
-// controls a conversation with an agent needs — files, where the message goes
-// (on in the current conversation, a new one, or set aside for the agent's
-// next wake), queueing behind a run that works, Stop, a kept draft and recall
-// of the last message.
+// The person's composer on an agent's page. It is Chat's composer — the same
+// card, editor, file row, rail and Send/Stop controls, from the same host
+// parts — with what a conversation with an agent needs in the rail's middle:
+// where the message goes (on in the current conversation, a new one, or set
+// aside for the agent's next wake). Queueing behind a run that works, Stop, a
+// kept draft and recall of the last message behave as in Chat.
 import {
-  useEffect, useRef, useState,
+  useEffect, useLayoutEffect, useRef, useState,
   type ClipboardEvent, type KeyboardEvent,
 } from "react";
 import type { AttachmentRef } from "@polyth/contracts";
 import type { AgentContinuationDto, ScheduleTaskDto } from "@polyth/session/web-api";
-import { isImeComposing } from "@polyth/web-sdk";
 import { getLocale, tr } from "../../../apps/web/src/i18n/index.ts";
 import { useStore, setUiError } from "../../../apps/web/src/store.ts";
 import { useShellMode } from "../../../apps/web/src/responsiveShell.ts";
 import { matchesSendShortcut } from "../../../apps/web/src/settings.ts";
 import { getUiSettings } from "../../../apps/web/src/uiPrefs.ts";
 import { isLargeTextPaste, MAX_PENDING_ATTACHMENTS, PASTED_TEXT_NAME, uploadInboxFile } from "../../../apps/web/src/attachments.ts";
-import AttachmentPills from "../../../apps/web/src/components/AttachmentPills.tsx";
 import ImageSizePrompt, { useImageSizeChoice } from "../../../apps/web/src/components/ImageSizePrompt.tsx";
+import AdaptiveTextInput, { type TextInputHandle } from "../../../apps/web/src/components/input/AdaptiveTextInput.tsx";
+import AttachmentTray from "../../../apps/web/src/components/composer/AttachmentTray.tsx";
+import { useAttachmentTray } from "../../../apps/web/src/composer/attachmentTray.ts";
+import { applyComposerEditorHeight, measureComposerEditor } from "../../../apps/web/src/composerAutoGrow.ts";
+import { Icon as Glyph } from "../../../apps/web/src/icons.tsx";
 import {
-  AttachmentIcon, ChevronDownIcon, ClockIcon, HistoryIcon, Icon, IconButton, Menu, NewChatIcon, NotebookIcon, QueueSendIcon,
-  ReplyIcon, SendIcon, AssistIcon,
-  Spinner, StopIcon, Textarea, type MenuEntry,
+  AssistIcon, ChevronDownIcon, ClockIcon, GlassDock, HistoryIcon, Icon, Menu, NewChatIcon, NotebookIcon, PlusIcon, QueueSendIcon,
+  ReplyIcon, Spinner, StopIcon, type MenuEntry,
 } from "../../../apps/web/src/components/ui/index.ts";
 // The box takes no more than the agent keeps, so what was sent is what the
 // run shows.
@@ -310,7 +313,12 @@ export default function AgentComposer({ agent, name, placeholder, disabled, runn
 }) {
   const phone = useShellMode() === "phone";
   const settings = useStore((state) => state.settings);
-  const [text, setText] = useState(() => readAgentDraft(agent.id));
+  // The editor is Chat's uncontrolled one: `text` mirrors what it holds, and
+  // every programmatic change goes through `put`.
+  const [initialText] = useState(() => readAgentDraft(agent.id));
+  const [text, setText] = useState(initialText);
+  // A phone keyboard composes whole words: Send follows what the field shows.
+  const [composing, setComposing] = useState<string | null>(null);
   const [attachments, setAttachments] = useState<AttachmentRef[]>([]);
   const [uploading, setUploading] = useState(0);
   const [continuation, setContinuation] = useState<AgentContinuationDto>("auto");
@@ -320,13 +328,33 @@ export default function AgentComposer({ agent, name, placeholder, disabled, runn
   const [stopping, setStopping] = useState(false);
   const mounted = useRef(true);
   const fileInput = useRef<HTMLInputElement>(null);
-  const field = useRef<HTMLTextAreaElement>(null);
+  const field = useRef<TextInputHandle>(null);
+  const root = useRef<HTMLFormElement>(null);
 
   useEffect(() => {
     mounted.current = true;
     return () => { mounted.current = false; };
   }, []);
   useEffect(() => { writeAgentDraft(agent.id, text); }, [agent.id, text]);
+  // The box takes no more than the agent keeps.
+  useEffect(() => {
+    const element = field.current?.element();
+    if (element) element.maxLength = AGENT_INPUT_LIMIT;
+  }, []);
+
+  const put = (next: string): void => {
+    field.current?.replaceText(next, undefined, { silent: true });
+    setText(next);
+  };
+
+  // Chat's growth: three resting rows on a wide screen, one on a phone, up to
+  // the shared five-line cap (CSS) or 42% of the viewport, then it scrolls.
+  useLayoutEffect(() => {
+    const element = field.current?.element();
+    if (!element) return;
+    const natural = measureComposerEditor(element, phone);
+    applyComposerEditorHeight(element, Math.min(natural + 2, Math.max(44, window.innerHeight * 0.42)));
+  }, [text, composing, phone, attachments.length]);
 
   const imageChoice = useImageSizeChoice({
     scopeKey: agent.id,
@@ -353,6 +381,12 @@ export default function AgentComposer({ agent, name, placeholder, disabled, runn
       },
     })));
   };
+  // The file row is Chat's: a removed file keeps its place for a moment as a
+  // restore slot, and the row opens and closes with Chat's motion.
+  const tray = useAttachmentTray(attachments, `agent:${agent.id}`, true);
+  const removedSlots = new Map(tray.slots.flatMap((slot) => (slot.removed ? [[slot.attachment.id, slot.removed] as const] : [])));
+  const trayAttachments = tray.slots.map((slot) => slot.attachment);
+
   // A batch dropped before this composer existed (on another agent) is not
   // taken: only a new drop on this agent is.
   const handedIn = useRef<number | null>(files?.batch ?? null);
@@ -373,13 +407,18 @@ export default function AgentComposer({ agent, name, placeholder, disabled, runn
     field.current?.focus();
   }, [pick]);
 
+  const shown = composing ?? text;
   // What waits for the next wake is words only: files go with a message now.
-  const empty = later ? !text.trim() : !text.trim() && attachments.length === 0;
+  const empty = later ? !shown.trim() : !shown.trim() && attachments.length === 0;
   const submit = async (): Promise<void> => {
-    if (empty || sending || disabled || uploading > 0) return;
+    // A Send tap while a phone keyboard still holds the last word sends it.
+    if (field.current?.isComposing()) field.current.finishComposition();
+    const words = field.current?.getText() ?? text;
+    const nothing = later ? !words.trim() : !words.trim() && attachments.length === 0;
+    if (nothing || sending || disabled || uploading > 0) return;
     if (later && attachments.length) return;
     const message: AgentMessage = {
-      text: text.trim().slice(0, AGENT_INPUT_LIMIT).trimEnd(),
+      text: words.trim().slice(0, AGENT_INPUT_LIMIT).trimEnd(),
       attachments,
       continuation: chosen ? "continue" : continuation,
       ...(chosen && !later ? { sessionId: chosen.sessionId } : {}),
@@ -391,7 +430,7 @@ export default function AgentComposer({ agent, name, placeholder, disabled, runn
     // run, so the box empties now. A refused message comes back ahead of
     // anything typed since, to the agent it was written to: into the box, or
     // into that agent's kept draft when the person has moved on.
-    setText("");
+    put("");
     setAttachments([]);
     setContinuation("auto");
     setChosen(null);
@@ -401,7 +440,7 @@ export default function AgentComposer({ agent, name, placeholder, disabled, runn
     try {
       if (await onSend(message)) return;
       if (mounted.current) {
-        setText(ahead);
+        put(ahead(field.current?.getText() ?? ""));
         setAttachments((current) => [...message.attachments, ...current].slice(0, MAX_PENDING_ATTACHMENTS));
         setContinuation(message.continuation);
         setChosen(chosenBefore);
@@ -431,9 +470,9 @@ export default function AgentComposer({ agent, name, placeholder, disabled, runn
   const keepFocus = (): void => {
     if (phone) return;
     const active = document.activeElement;
-    const form = field.current?.form;
+    const form = root.current;
     if (!active || active === document.body || (form && form.contains(active))) {
-      requestAnimationFrame(() => field.current?.focus({ preventScroll: true }));
+      requestAnimationFrame(() => field.current?.element()?.focus({ preventScroll: true }));
     }
   };
 
@@ -441,23 +480,23 @@ export default function AgentComposer({ agent, name, placeholder, disabled, runn
   const lastSaid = (): string | undefined =>
     [...(agent.history ?? [])].sort((a, b) => b.startedAt - a.startedAt).find((run) => run.input?.trim())?.input;
 
-  const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    // Enter that commits an IME candidate (Safari: keyCode 229) never sends.
-    if (isImeComposing(event)) return;
-    if (event.key === "ArrowUp" && !text && !event.shiftKey && !event.altKey && !event.metaKey && !event.ctrlKey) {
+  const onKeyIntercept = (event: KeyboardEvent<HTMLTextAreaElement>, imeComposing: boolean): boolean => {
+    // Enter that commits an IME candidate never sends.
+    if (imeComposing) return false;
+    const current = field.current?.getText() ?? text;
+    if (event.key === "ArrowUp" && !current && !event.shiftKey && !event.altKey && !event.metaKey && !event.ctrlKey) {
       const last = lastSaid();
-      if (last) {
-        event.preventDefault();
-        setText(last);
-      }
-      return;
+      if (!last) return false;
+      put(last.slice(0, AGENT_INPUT_LIMIT));
+      return true;
     }
-    if (event.key !== "Enter") return;
+    if (event.key !== "Enter") return false;
     const shortcut = phone ? settings.mobileSendShortcut : settings.desktopSendShortcut;
     if (event.metaKey || event.ctrlKey || matchesSendShortcut(shortcut, event.shiftKey)) {
-      event.preventDefault();
       void submit();
+      return true;
     }
+    return false;
   };
   const onPaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
     const pasted = [...(event.clipboardData?.files ?? [])];
@@ -476,46 +515,125 @@ export default function AgentComposer({ agent, name, placeholder, disabled, runn
   };
 
   const sendLabel = later ? tr("agents.setAsideSend") : running ? tr("agents.sendAfterRun") : tr("agents.talkSend");
+  const sendDisabled = disabled || sending || empty || uploading > 0 || (later && attachments.length > 0);
+  // Chat's primary control: Send; while a run works and there are words,
+  // Send queues them and its menu holds Stop; with nothing to send, Stop.
+  const primary = running && !later && empty ? (
+    <button
+      type="button"
+      className="stop composer-stop-primary agent-composer-stop"
+      title={tr("agents.stop")}
+      aria-label={tr("agents.stop")}
+      aria-busy={stopping || undefined}
+      disabled={stopping}
+      onClick={() => void stop()}
+    >
+      <Glyph.stop /><span className="composer-action-label">{tr("agents.stop")}</span>
+    </button>
+  ) : running && !later ? (
+    <div className="composer-send-split">
+      <button
+        type="submit"
+        className="send composer-delivery composer-running-send agent-composer-send"
+        title={sendLabel}
+        aria-label={sendLabel}
+        aria-busy={sending || undefined}
+        disabled={sendDisabled}
+      >
+        <QueueSendIcon aria-hidden="true" />
+        <span className="composer-action-label">{sendLabel}</span>
+      </button>
+      <Menu
+        label={tr("composer.moreActiveRunActions")}
+        align="end"
+        className="composer-send-menu"
+        entries={[{
+          id: "stop",
+          label: tr("agents.stop"),
+          icon: StopIcon,
+          disabled: stopping,
+          onSelect: () => void stop(),
+        }]}
+      >
+        {(trigger) => (
+          <button {...trigger} type="button" className="composer-send-options" aria-label={tr("composer.moreActiveRunActions")}>
+            <ChevronDownIcon />
+          </button>
+        )}
+      </Menu>
+    </div>
+  ) : (
+    <button
+      type="submit"
+      className="send agent-composer-send"
+      title={sendLabel}
+      aria-label={sendLabel}
+      aria-busy={sending || undefined}
+      disabled={sendDisabled}
+    >
+      <span className="send-plane" aria-hidden="true">{later ? <Icon icon={ClockIcon} /> : <Glyph.send />}</span>
+    </button>
+  );
+
   return (
     <form
-      className="agent-composer ui-field-frame"
+      ref={root}
+      className="composer composer-simple composer-focus-light agent-composer"
       data-running={running || undefined}
+      data-keep-keyboard=""
       aria-label={tr("agents.composerLabelValue", { name })}
       onSubmit={(event) => { event.preventDefault(); void submit(); }}
     >
-      <ImageSizePrompt choice={imageChoice} />
-      {(attachments.length > 0 || uploading > 0) && (
-        <div className="agent-composer-files">
-          {attachments.length > 0 && (
-            <AttachmentPills
-              attachments={attachments}
-              onRemove={(id) => setAttachments((current) => current.filter((item) => item.id !== id))}
-            />
-          )}
-          {uploading > 0 && (
-            <span className="agent-composer-uploading" role="status">
-              <Spinner size="sm" />
-              {tr("agents.uploadingValue", { count: uploading })}
-            </span>
-          )}
+      <GlassDock className="composer-card">
+        <ImageSizePrompt choice={imageChoice} />
+        {tray.slots.length > 0 && (
+          <AttachmentTray
+            tray={tray}
+            attachments={trayAttachments}
+            removed={removedSlots}
+            onRemove={(id, width) => {
+              const attachment = attachments.find((candidate) => candidate.id === id);
+              if (!attachment) return;
+              tray.remove(attachment, width);
+              setAttachments((current) => current.filter((item) => item.id !== id));
+            }}
+            onRestore={(id) => {
+              tray.restore(id, (attachment, index) => {
+                if (attachments.length + uploading >= MAX_PENDING_ATTACHMENTS) {
+                  setUiError(tr("agents.tooManyFilesValue", { count: MAX_PENDING_ATTACHMENTS }), null, undefined, "info");
+                  return false;
+                }
+                setAttachments((current) => [...current.slice(0, index), attachment, ...current.slice(index)]);
+                return true;
+              });
+            }}
+          />
+        )}
+        {uploading > 0 && (
+          <div className="composer-attach-note ui-meta agent-composer-uploading" role="status">
+            <Spinner size="sm" />
+            {tr("agents.uploadingValue", { count: uploading })}
+          </div>
+        )}
+        <div className="composer-input" data-private="">
+          <AdaptiveTextInput
+            ref={field}
+            initialText={initialText}
+            rows={3}
+            className="composer-editor"
+            disabled={disabled}
+            ariaLabel={tr("agents.talkPlaceholderValue", { name })}
+            placeholder={placeholder}
+            onTextChange={(next) => {
+              const kept = next.length > AGENT_INPUT_LIMIT ? next.slice(0, AGENT_INPUT_LIMIT) : next;
+              if (kept !== next) field.current?.replaceText(kept, undefined, { silent: true });
+              setText(kept);
+            }}
+            onComposingText={setComposing}
+            onKeyIntercept={onKeyIntercept}
+            onPaste={onPaste}
+          />
         </div>
-      )}
-      <Textarea
-        ref={field}
-        className="agent-composer-input"
-        autoGrow
-        minRows={1}
-        maxRows={10}
-        value={text}
-        maxLength={AGENT_INPUT_LIMIT}
-        disabled={disabled}
-        aria-label={tr("agents.talkPlaceholderValue", { name })}
-        placeholder={placeholder}
-        onChange={(event) => setText(event.target.value)}
-        onKeyDown={onKeyDown}
-        onPaste={onPaste}
-      />
-      <div className="agent-composer-bar">
         <input
           ref={fileInput}
           type="file"
@@ -527,48 +645,39 @@ export default function AgentComposer({ agent, name, placeholder, disabled, runn
             if (picked.length) attach(picked);
           }}
         />
-        <IconButton
-          icon={AttachmentIcon}
-          size={phone ? "lg" : "sm"}
-          className="agent-composer-attach"
-          label={tr("agents.attachFiles")}
-          disabled={disabled || later || attachments.length + uploading >= MAX_PENDING_ATTACHMENTS}
-          onClick={() => fileInput.current?.click()}
-        />
-        <ThreadChip
-          agent={agent}
-          continuation={continuation}
-          chosen={chosen}
-          later={later}
-          files={attachments.length + uploading > 0}
-          running={running}
-          onChange={(next) => { setLater(false); setChosen(null); setContinuation(next); }}
-          onChoose={(conversation) => { setLater(false); setContinuation("continue"); setChosen(conversation); }}
-          onLater={() => { setChosen(null); setLater(true); }}
-        />
-        <span className="agent-composer-actions">
-          {running && (
-            <IconButton
-              icon={StopIcon}
-              size={phone ? "lg" : "sm"}
-              className="agent-composer-stop"
-              label={tr("agents.stop")}
-              busy={stopping}
-              disabled={stopping}
-              onClick={() => void stop()}
+        <div className="composer-rail">
+          <span className="composer-leading-zone">
+            <span className="composer-add">
+              <button
+                type="button"
+                className="chip composer-add-trigger agent-composer-attach"
+                aria-label={tr("agents.attachFiles")}
+                title={tr("agents.attachFiles")}
+                disabled={disabled || later || attachments.length + uploading >= MAX_PENDING_ATTACHMENTS}
+                onClick={() => fileInput.current?.click()}
+              >
+                <span aria-hidden="true" className="composer-add-icon"><PlusIcon /></span>
+              </button>
+            </span>
+          </span>
+          <span className="composer-execution">
+            <ThreadChip
+              agent={agent}
+              continuation={continuation}
+              chosen={chosen}
+              later={later}
+              files={attachments.length + uploading > 0}
+              running={running}
+              onChange={(next) => { setLater(false); setChosen(null); setContinuation(next); }}
+              onChoose={(conversation) => { setLater(false); setContinuation("continue"); setChosen(conversation); }}
+              onLater={() => { setChosen(null); setLater(true); }}
             />
-          )}
-          <IconButton
-            icon={later ? ClockIcon : running ? QueueSendIcon : SendIcon}
-            type="submit"
-            className="agent-composer-send"
-            label={sendLabel}
-            title={sendLabel}
-            busy={sending}
-            disabled={disabled || sending || empty || uploading > 0 || (later && attachments.length > 0)}
-          />
-        </span>
-      </div>
+          </span>
+          <div className="composer-actions">
+            <span className="composer-primary">{primary}</span>
+          </div>
+        </div>
+      </GlassDock>
     </form>
   );
 }
