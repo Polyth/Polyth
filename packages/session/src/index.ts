@@ -5446,33 +5446,9 @@ export function createStore(dbPath: string): Store {
        INNER JOIN projections p ON p.session_id = e.session_id`;
     const chunk = Math.min(200, Math.max(PROMPT_HISTORY_CHUNK, limit));
     const newestFirst: PromptHistoryEntryDto[] = [];
-    let cursor: { seq: number } | { time: number; rowid: number } | null = null;
-    while (newestFirst.length < limit) {
-      const rows = (sessionId
-        ? (cursor && "seq" in cursor
-            ? prep(
-                `${selectSql}
-                 WHERE p.space_id = ? AND e.session_id = ? AND (${candidateSql}) AND e.seq < ?
-                 ORDER BY e.seq DESC LIMIT ?`,
-              ).all(opts.spaceId, sessionId, cursor.seq, chunk)
-            : prep(
-                `${selectSql}
-                 WHERE p.space_id = ? AND e.session_id = ? AND (${candidateSql})
-                 ORDER BY e.seq DESC LIMIT ?`,
-              ).all(opts.spaceId, sessionId, chunk))
-        : (cursor && "time" in cursor
-            ? prep(
-                `${selectSql}
-                 WHERE p.space_id = ? AND (${candidateSql})
-                   AND (e.time < ? OR (e.time = ? AND e.rowid < ?))
-                 ORDER BY e.time DESC, e.rowid DESC LIMIT ?`,
-              ).all(opts.spaceId, cursor.time, cursor.time, cursor.rowid, chunk)
-            : prep(
-                `${selectSql}
-                 WHERE p.space_id = ? AND (${candidateSql})
-                 ORDER BY e.time DESC, e.rowid DESC LIMIT ?`,
-              ).all(opts.spaceId, chunk))) as unknown as Array<PromptHistoryCandidateRow & { rowid: number }>;
-      if (rows.length === 0) break;
+    type CandidateRow = PromptHistoryCandidateRow & { rowid: number };
+    /** Adds the rows that are recalled; true once the limit is reached. */
+    const take = (rows: readonly CandidateRow[]): boolean => {
       ensureRewindHiders(rows.map((row) => row.sessionId));
       for (const row of rows) {
         if (unreadable(row.sessionId)) continue;
@@ -5481,13 +5457,67 @@ export function createStore(dbPath: string): Store {
         const entry = parsePromptHistoryCandidate(row);
         if (!entry) continue;
         newestFirst.push(entry);
-        if (newestFirst.length >= limit) break;
+        if (newestFirst.length >= limit) return true;
       }
-      const last = rows[rows.length - 1]!;
-      cursor = sessionId
-        ? { seq: last.seq }
-        : { time: last.time, rowid: last.rowid };
-      if (rows.length < chunk) break;
+      return false;
+    };
+    if (sessionId) {
+      let beforeSeq: number | undefined;
+      for (;;) {
+        const rows = (beforeSeq === undefined
+          ? prep(
+              `${selectSql}
+               WHERE p.space_id = ? AND e.session_id = ? AND (${candidateSql})
+               ORDER BY e.seq DESC LIMIT ?`,
+            ).all(opts.spaceId, sessionId, chunk)
+          : prep(
+              `${selectSql}
+               WHERE p.space_id = ? AND e.session_id = ? AND (${candidateSql}) AND e.seq < ?
+               ORDER BY e.seq DESC LIMIT ?`,
+            ).all(opts.spaceId, sessionId, beforeSeq, chunk)) as unknown as CandidateRow[];
+        if (rows.length === 0 || take(rows) || rows.length < chunk) break;
+        beforeSeq = rows[rows.length - 1]!.seq;
+      }
+    } else {
+      // Space scope reads prompts and composer-shell calls as two statements,
+      // each walking `idx_events_type_time` newest-first, and merges them. One
+      // statement over `type = A OR (type = B AND producer = ...)` makes SQLite
+      // collect and sort every prompt and every tool call in the database for
+      // each page: about half a second per page of a blocked server on a
+      // database with 250k tool calls, so a few seconds per request.
+      type PageKey = { time: number; rowid: number };
+      const newer = (a: PageKey, b: PageKey): boolean => a.time > b.time || (a.time === b.time && a.rowid > b.rowid);
+      const page = (shell: boolean, upper: PageKey | undefined, lower: PageKey | undefined): CandidateRow[] => prep(
+        `SELECT e.session_id AS sessionId, e.seq, e.id, e.time, e.type, e.data,
+                e.rowid AS rowid, p.project_id AS projectId,
+                json_extract(p.data, '$.worktreePath') AS worktreePath
+         FROM events e INDEXED BY idx_events_type_time
+         CROSS JOIN projections p ON p.session_id = e.session_id
+         WHERE e.type = '${shell ? "tool/call" : "user/message"}'${shell ? " AND e.producer = 'composer-shell'" : ""}
+           AND p.space_id = ?
+           ${upper ? "AND e.time <= ? AND (e.time < ? OR e.rowid < ?)" : ""}
+           ${lower ? "AND e.time >= ? AND (e.time > ? OR e.rowid > ?)" : ""}
+         ORDER BY e.time DESC, e.rowid DESC LIMIT ?`,
+      ).all(
+        opts.spaceId,
+        ...(upper ? [upper.time, upper.time, upper.rowid] : []),
+        ...(lower ? [lower.time, lower.time, lower.rowid] : []),
+        chunk,
+      ) as unknown as CandidateRow[];
+      let cursor: PageKey | undefined;
+      for (;;) {
+        const prompts = page(false, cursor, undefined);
+        // A full page of prompts is complete down to its last row only, so
+        // shell calls are read for that same span: the tool-call index is
+        // then walked across the time the prompts cover, never to its start.
+        const promptFloor = prompts.length === chunk ? prompts[prompts.length - 1]! : undefined;
+        const shell = page(true, cursor, promptFloor);
+        const floor = shell.length === chunk ? shell[shell.length - 1]! : promptFloor;
+        const rows = (shell.length === 0 ? prompts : [...prompts, ...shell].sort((a, b) => (newer(a, b) ? -1 : 1)))
+          .filter((row) => !floor || !newer(floor, row));
+        if (take(rows) || !floor) break;
+        cursor = { time: floor.time, rowid: floor.rowid };
+      }
     }
     newestFirst.reverse();
     return Promise.resolve(newestFirst);

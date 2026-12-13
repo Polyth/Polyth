@@ -132,3 +132,48 @@ test("package routes list packages and update enablement", async () => {
   assert.equal((updated.payload as { enabled: boolean }).enabled, false);
   assert.equal(packageRegistry.isEnabled("browser"), false);
 });
+
+test("a raised resetChoice returns a saved choice to the package default once", async () => {
+  const file = temporaryFile();
+  const preview = (resetChoice?: number): PackageDescriptorDto[] => [
+    ...FEATURE_PACKAGES,
+    { id: "preview", name: "Preview", description: "Preview test package.", core: false, enabled: false, hasSettings: false, maturity: "beta", ...(resetChoice ? { resetChoice } : {}) },
+  ];
+  const boot = (resetChoice?: number) => createPackageRegistry({ file, descriptors: preview(resetChoice) });
+  const saved = () => JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>;
+
+  // The person turned the preview on and switched another package off.
+  const before = boot();
+  await before.setEnabled("preview", true);
+  await before.setEnabled("git", false);
+  assert.equal(saved().$choiceResets, undefined);
+
+  // The update that asks for the reset: off again, other choices untouched.
+  const updated = boot(1);
+  assert.equal(updated.isEnabled("preview"), false);
+  assert.equal(updated.isEnabled("git"), false);
+  assert.deepEqual(saved().$choiceResets, { preview: 1 });
+
+  // Their next choice stands across restarts of the same build.
+  await updated.setEnabled("preview", true);
+  assert.deepEqual(saved().$choiceResets, { preview: 1 });
+  assert.equal(boot(1).isEnabled("preview"), true);
+
+  // A later reset applies once more; a build that asks for less changes nothing.
+  assert.equal(boot(2).isEnabled("preview"), false);
+  const later = boot(2);
+  await later.setEnabled("preview", true);
+  assert.equal(boot(1).isEnabled("preview"), true);
+  assert.deepEqual(saved().$choiceResets, { preview: 2 });
+});
+
+test("a fresh install records the reset it starts from", async () => {
+  const file = temporaryFile();
+  const descriptors: PackageDescriptorDto[] = [
+    { id: "preview", name: "Preview", description: "Preview test package.", core: false, enabled: false, hasSettings: false, maturity: "beta", resetChoice: 3 },
+  ];
+  const first = createPackageRegistry({ file, descriptors });
+  assert.equal(first.isEnabled("preview"), false);
+  await first.setEnabled("preview", true);
+  assert.equal(createPackageRegistry({ file, descriptors }).isEnabled("preview"), true);
+});

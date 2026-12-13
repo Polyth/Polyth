@@ -1456,6 +1456,12 @@ function packageDescriptor(id: string, value: unknown): PackageDescriptorDto {
   if ((descriptor.maturity === "in-progress" || descriptor.maturity === "beta") && descriptor.enabled) {
     throw err("invalid-input", `${descriptor.maturity} package "${id}" must be disabled by default`);
   }
+  if (
+    descriptor.resetChoice !== undefined
+    && (!Number.isSafeInteger(descriptor.resetChoice) || (descriptor.resetChoice as number) < 1 || descriptor.core)
+  ) {
+    throw err("invalid-input", `package "${id}" polyth.descriptor.resetChoice must be a positive integer on a package that is not core`);
+  }
   return {
     id,
     name: descriptor.name,
@@ -1470,6 +1476,7 @@ function packageDescriptor(id: string, value: unknown): PackageDescriptorDto {
     ...(descriptor.maturity === "in-progress" || descriptor.maturity === "beta"
       ? { maturity: descriptor.maturity as "in-progress" | "beta" }
       : {}),
+    ...(descriptor.resetChoice !== undefined ? { resetChoice: descriptor.resetChoice as number } : {}),
   };
 }
 

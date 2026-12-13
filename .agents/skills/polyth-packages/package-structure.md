@@ -126,7 +126,13 @@ package has tests, docs and green gates. `in-progress` packages also stay on
 `devel`: a promotion to `master` deletes their folders, so no kept package may
 depend on one ([branches](../../../docs/operations/releases.md#branches-devel-and-master)).
 Changing a default affects only fresh installs: persisted `packages.json`
-choices win.
+choices win. To switch a package off for the people who turned it on (a preview
+that misbehaved), add or raise `"resetChoice": <positive integer>` in
+`polyth.descriptor`: at its first start, the release that carries it forgets
+each install's saved choice for that package once and returns it to `enabled`;
+whatever the person chooses afterwards stands. The registry records the applied
+value under `$choiceResets` in `packages.json`
+(`packages/server/src/packages.ts`). Not for core packages.
 
 Adapters may differ only where the host contracts differ (`ServerPackageHost`
 vs `TrustedServerPluginHost`, `defineWebPackage` vs `modules`). If an adapter

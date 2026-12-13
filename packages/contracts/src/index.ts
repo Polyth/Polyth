@@ -6884,6 +6884,10 @@ export interface PackageDescriptorDto {
    *  labelled, with a warning while enabled, in the package library.
    *  Absent = stable. */
   maturity?: PackageMaturity;
+  /** Positive integer. Raising it makes every install forget its saved on/off
+   *  choice for this package once and return to `enabled`: how a release
+   *  switches a package off for the people who had turned it on. */
+  resetChoice?: number;
   settingsGroup?: PackageSettingsGroup;
   /** Emoji or short icon label for the settings navigation. */
   icon?: string;

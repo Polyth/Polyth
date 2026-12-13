@@ -64,6 +64,16 @@ test("preview maturity is carried, validated and requires off-by-default", async
   }
 });
 
+test("resetChoice is carried and must be a positive integer on a non-core package", async (t) => {
+  const [pkg] = await discoverServerPackages(fixture(t, { enabled: false, maturity: "beta", resetChoice: 2 }));
+  assert.equal(pkg!.descriptor.resetChoice, 2);
+  const [plain] = await discoverServerPackages(fixture(t, {}));
+  assert.equal(plain!.descriptor.resetChoice, undefined);
+  for (const value of [{ resetChoice: 0 }, { resetChoice: 1.5 }, { resetChoice: "1" }, { core: true, enabled: true, resetChoice: 1 }]) {
+    await assert.rejects(() => discoverServerPackages(fixture(t, value)), { code: "invalid-input", message: /resetChoice/ });
+  }
+});
+
 test("every optional package that ships off by default declares a preview maturity", async () => {
   const packages = (await discoverServerPackages(fileURLToPath(new URL("../../", import.meta.url)))).map((p) => p.descriptor);
   const unlabelled = packages.filter((p) => !p.core && !p.enabled && !p.maturity).map((p) => p.id);

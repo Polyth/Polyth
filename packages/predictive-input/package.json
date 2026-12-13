@@ -16,6 +16,7 @@
       "core": false,
       "enabled": false,
       "maturity": "beta",
+      "resetChoice": 1,
       "settingsGroup": "Workspace",
       "icon": "sparkles",
       "hasSettings": false,
