@@ -15,11 +15,15 @@ running a turn, its queued tool and its model request after the viewer was
 SIGKILLed. Polyth therefore never attaches to an ambient daemon: the profile's
 `prepareLaunch` hook gives **every local launch its own home**, through the
 shared `AcpProfile.prepareLaunch` in `packages/backend-acp` (session launches,
-model discovery and the sign-in check alike). `src/overlay.ts` builds it:
+model discovery and the sign-in check alike). `src/overlay.ts` builds it. A
+session's home sits beside its state file; discovery and sign-in launches get a
+`polyth-acp-launch-*` folder in the temp directory, and any such folder older
+than an hour (one whose release could not remove it) is swept before the next
+temporary launch:
 
 | in the launch home | why |
 | --- | --- |
-| linked: `SOUL.md`, `skills`, `memories`, `hooks`, `plugins`, `tools`, `auth.json`, `.env`, `config.yaml` (only when present) | the person's own settings, skills and credentials. Hermes writes through a link (`utils/files.py:226-268` renames onto `os.path.realpath`), so a sign-in or `hermes config set` inside a session lands in the real home. `.env` and `auth.json` are linked, never read or copied. |
+| linked: `SOUL.md`, `skills`, `memories`, `hooks`, `plugins`, `tools`, `auth.json`, `.env`, `config.yaml`, `installs` (only when present) | the person's own settings, skills and credentials. Hermes writes through a link (`utils/files.py:226-268` renames onto `os.path.realpath`), so a sign-in or `hermes config set` inside a session lands in the real home. `.env` and `auth.json` are linked, never read or copied. |
 | copied: `models_dev_cache.json` | read-mostly cache that rewrites itself |
 | private (absent): `cron/`, `kanban*`, `pairing/`, `platforms/`, `state.db*`, `sessions/`, `logs/`, `gateway.*`, `cache/`, `runtime/` | per-launch state; the daemon must own nothing another launch or the person's own CLI sees |
 

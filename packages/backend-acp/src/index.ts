@@ -22,7 +22,7 @@ export {
 } from "./sessionConfig.ts";
 export { acpToolName, type AcpToolCallOptions } from "./acpToolCall.ts";
 import { randomUUID } from "node:crypto";
-import { mkdir, mkdtemp, open, readFile, realpath, rm, stat } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, open, readdir, readFile, realpath, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -404,6 +404,25 @@ export const acpRejectionMessage = (harnessName: string, error: unknown): string
         return `${harnessName} is not signed in (${text}). Sign in from Settings → Harnesses, then try again.`;
     return `ACP agent rejected the request: ${text}`;
 };
+const LAUNCH_DIR_PREFIX = "polyth-acp-launch-";
+/** A temporary launch (model discovery, a sign-in check) lives seconds to minutes. */
+export const STALE_LAUNCH_DIR_MS = 60 * 60_000;
+
+/**
+ * Removes temporary launch directories a release could not: an agent's
+ * descendants still writing as it exits (a Hermes environment build left
+ * ~650 MB per discovery launch) or a server stopped mid-launch. Best effort.
+ */
+export async function sweepStaleLaunchDirs(root = tmpdir(), now = Date.now()): Promise<void> {
+    const names = await readdir(root).catch(() => [] as string[]);
+    await Promise.all(names.filter((name) => name.startsWith(LAUNCH_DIR_PREFIX)).map(async (name) => {
+        const path = join(root, name);
+        const info = await lstat(path).catch(() => undefined);
+        if (info?.isDirectory() && now - info.mtimeMs > STALE_LAUNCH_DIR_MS)
+            await rm(path, { recursive: true, force: true }).catch(() => {});
+    }));
+}
+
 /** One local launch's private directory, environment and arguments
  *  ({@link AcpProfile.prepareLaunch}); undefined for a profile without the hook. */
 async function prepareLocalLaunch(profile: AcpProfile, context: HarnessContext, stateFile?: string) {
@@ -417,7 +436,8 @@ async function prepareLocalLaunch(profile: AcpProfile, context: HarnessContext, 
         await rm(dir, { recursive: true, force: true });
         await mkdir(dir, { recursive: true, mode: 0o700 });
     } else {
-        dir = await mkdtemp(join(tmpdir(), "polyth-acp-launch-"));
+        await sweepStaleLaunchDirs();
+        dir = await mkdtemp(join(tmpdir(), LAUNCH_DIR_PREFIX));
     }
     const env = withLaunchEnv(profile.env ?? process.env, context);
     let added: AcpPreparedLaunch;

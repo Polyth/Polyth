@@ -1,13 +1,13 @@
 // `AcpProfile.prepareLaunch`: a private directory and environment for every
 // local launch, released and removed once its process is closed.
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import type { HarnessContext } from "@polyth/contracts";
 import type { AcpProfile } from "../src/index.ts";
-import { connectAcp } from "../src/index.ts";
+import { connectAcp, STALE_LAUNCH_DIR_MS, sweepStaleLaunchDirs } from "../src/index.ts";
 
 const root = mkdtempSync(join(tmpdir(), "polyth-acp-prepare-"));
 const agent = join(root, "agent.mjs");
@@ -108,4 +108,20 @@ test("a launch that cannot start still releases and removes the directory", asyn
     await assert.rejects(connectAcp(failing, context));
     assert.equal(releases, 1);
     assert.equal(existsSync(dir), false);
+});
+
+test("a stale temporary launch directory is swept; a fresh one and other folders stay", async () => {
+    const tmp = mkdtempSync(join(root, "sweep-"));
+    const now = Date.now();
+    const stale = join(tmp, "polyth-acp-launch-stale");
+    const fresh = join(tmp, "polyth-acp-launch-fresh");
+    const other = join(tmp, "polyth-other-old");
+    for (const dir of [stale, fresh, other]) mkdirSync(join(dir, "home"), { recursive: true });
+    const old = new Date(now - STALE_LAUNCH_DIR_MS - 60_000);
+    utimesSync(stale, old, old);
+    utimesSync(other, old, old);
+    await sweepStaleLaunchDirs(tmp, now);
+    assert.equal(existsSync(stale), false);
+    assert.equal(existsSync(fresh), true);
+    assert.equal(existsSync(other), true);
 });
