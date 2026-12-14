@@ -257,6 +257,8 @@ test("disabling Custom Titles cancels pending generation and re-enable permits n
 test("title generation uses its selected harness and worktree even when the conversation harness is unavailable", async (t) => {
   const f = fixture(t);
   assert.equal((await f.generator.policy("session"))?.mode, "always");
+  // Drafts are named only when the person turned it on.
+  assert.equal((await f.generator.policy("session"))?.drafts, undefined);
   assert.equal(await f.generator.generate({ sessionId: "session", prompt: "Fix title generation" }), "Fix custom title generation");
   assert.equal(f.calls(), 1);
   assert.equal(f.completion()?.cwd, "/project-worktree");

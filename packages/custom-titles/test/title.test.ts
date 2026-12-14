@@ -26,6 +26,16 @@ test("default Custom Titles policy is a five-second keyless fallback", () => {
   assert.equal(settings.language, "auto");
 });
 
+test("naming drafts is off by default, also for settings saved before it existed", () => {
+  assert.equal(parseCustomTitleSettings(DEFAULT_CUSTOM_TITLE_SETTINGS).draftTitles, false);
+  const { draftTitles: _omitted, ...legacy } = DEFAULT_CUSTOM_TITLE_SETTINGS;
+  assert.equal(parseCustomTitleSettings(legacy).draftTitles, false);
+  const on = parseCustomTitleSettings({ ...DEFAULT_CUSTOM_TITLE_SETTINGS, draftTitles: true });
+  assert.equal(on.draftTitles, true);
+  assert.equal(customTitleSettingsEqual(on, parseCustomTitleSettings(DEFAULT_CUSTOM_TITLE_SETTINGS)), false);
+  assert.throws(() => parseCustomTitleSettings({ ...DEFAULT_CUSTOM_TITLE_SETTINGS, draftTitles: "yes" }), { code: "invalid-input" });
+});
+
 test("settings saved before project rules existed read as shared-only", () => {
   const { projectRules: _omitted, ...legacy } = DEFAULT_CUSTOM_TITLE_SETTINGS;
   const settings = parseCustomTitleSettings({ ...legacy, rules: "Shared" });

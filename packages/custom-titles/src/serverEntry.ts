@@ -260,7 +260,11 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
     async policy(sessionId) {
       if (!enabled) return undefined;
       const { settings } = await sessionContext(sessionId);
-      return { mode: settings.mode, fallbackDelayMs: CUSTOM_TITLE_FALLBACK_DELAY_MS };
+      return {
+        mode: settings.mode,
+        fallbackDelayMs: CUSTOM_TITLE_FALLBACK_DELAY_MS,
+        ...(settings.draftTitles ? { drafts: true } : {}),
+      };
     },
     generate: ({ sessionId, prompt }) => generateWithin(sessionId, prompt, AUTOMATIC_TITLE_TIMEOUT_MS),
   };

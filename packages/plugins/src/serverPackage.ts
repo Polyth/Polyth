@@ -985,6 +985,8 @@ export type ServerSessionTitleMode = "fallback" | "always";
 export interface ServerSessionTitlePolicy {
   mode: ServerSessionTitleMode;
   fallbackDelayMs: number;
+  /** Also name a chat that never ran after its owner's unsent draft. */
+  drafts?: boolean;
 }
 
 /** Optional package-owned semantic title generator. The canonical session

@@ -18,6 +18,18 @@ another Space's project id is dropped like an unknown one.
 - **Always use Custom Titles** starts generation after the first turn's
   admission is confirmed and prevents native titles from replacing it.
 
+**Name drafts** (off by default, shared like the mode) also names a chat that
+has never run after its unsent composer draft. The policy reports it as
+`drafts: true`; the session service owns the timing. Every draft save re-arms a
+6-second pause, and the title is generated only for a chat that is still
+unnamed, has no turn yet, and only from its owner's own draft, at least 12
+characters long, because a title is shared with everyone who can see the chat
+and a draft is not. The title is recorded as generated
+(`session/metadata-changed` with source `custom-titles-draft`), so the first
+send keeps it, the same as a regenerated draft title. A failed generation
+persists nothing, so the navigator keeps showing the live draft; a send, rename
+or native title during generation wins.
+
 The request a session is named after is the person's: its first visible message.
 A hidden message (a delegated-permission wake) never names a session and never
 cancels naming already in progress. A session that receives its request without

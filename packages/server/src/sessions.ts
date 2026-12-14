@@ -860,6 +860,8 @@ type ExpandInput = (
 export interface SessionTitlePolicy {
   mode: "fallback" | "always";
   fallbackDelayMs: number;
+  /** Name a chat that never ran after its owner's unsent draft. */
+  drafts?: boolean;
 }
 
 interface SessionTitleGenerator {
@@ -993,6 +995,8 @@ export function createSessionService(deps: {
   /** Optional package-owned semantic title generation. Core retains arbitration,
    * manual-title precedence, and native harness observation. */
   titleGenerator?: SessionTitleGenerator;
+  /** Typing pause before an unsent draft is named (tests override). */
+  draftTitleIdleMs?: number;
   expand?: ExpandInput;
   /** In-memory spawn timing recorder (diagnostic only; never history). */
   spawnTelemetry?: SpawnTelemetry;
@@ -4569,6 +4573,77 @@ export function createSessionService(deps: {
     });
     clearAutomaticTitleTracking(sessionId);
     void Promise.resolve(hooks.onSessionTitleChanged?.(sessionId, fallback, "fallback"))
+      .catch((error) => console.error("[polyth] session title follow-up failed", error));
+  }
+
+  // Naming a draft: opt-in through the title generator's policy (Custom
+  // Titles' "Name drafts"). Only a chat that never ran and is still unnamed,
+  // and only from its owner's own draft: the title is shared, a draft is not.
+  // A failed generation leaves the chat unnamed, so the navigator keeps
+  // showing the live draft instead of a stale copy of it.
+  const DRAFT_TITLE_IDLE_MS = deps.draftTitleIdleMs ?? 6_000;
+  const DRAFT_TITLE_MIN_CHARS = 12;
+  const draftTitleTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  const draftTitleInFlight = new Set<string>();
+
+  const draftTitleCandidate = (projection: SessionProjection | undefined, sessionId: string): projection is SessionProjection =>
+    Boolean(projection)
+    && projection!.lastTurnAt == null
+    && isPlaceholderTitle(projection!.title, sessionId)
+    && projection!.titleSource !== "manual"
+    && projection!.titleSource !== "native"
+    && !autoTitleRequested.has(sessionId);
+
+  const ownDraftText = async (sessionId: string, personId: string | undefined): Promise<string> =>
+    (personId && store.personStates
+      ? store.personStates([sessionId], personId)[sessionId]?.draft
+      : (await store.projection(sessionId))?.draft) ?? "";
+
+  /** Re-armed by every save, so a draft is named once its author pauses. */
+  const scheduleDraftTitle = (sessionId: string, text: string, personId: string | undefined): void => {
+    const pending = draftTitleTimers.get(sessionId);
+    if (pending) clearTimeout(pending);
+    draftTitleTimers.delete(sessionId);
+    if (!deps.titleGenerator || text.trim().length < DRAFT_TITLE_MIN_CHARS) return;
+    if (personId && !ownsLegacySessionState(sessionId, personId)) return;
+    const timer = setTimeout(() => {
+      draftTitleTimers.delete(sessionId);
+      void nameDraft(sessionId, personId).catch((error) => {
+        console.warn(`[polyth] draft title failed for ${sessionId}`, error);
+      });
+    }, DRAFT_TITLE_IDLE_MS);
+    timer.unref?.();
+    draftTitleTimers.set(sessionId, timer);
+  };
+
+  async function nameDraft(sessionId: string, personId: string | undefined): Promise<void> {
+    if (serviceDisposed || deps.isShuttingDown?.() || !deps.titleGenerator) return;
+    if (draftTitleInFlight.has(sessionId)) return;
+    if (!draftTitleCandidate(await store.projection(sessionId), sessionId)) return;
+    const draft = await ownDraftText(sessionId, personId);
+    if (draft.trim().length < DRAFT_TITLE_MIN_CHARS) return;
+    // Read per draft, never cached: the setting may change at any time.
+    const policy = await deps.titleGenerator.policy(sessionId);
+    if (!policy?.drafts) return;
+    let title = "";
+    draftTitleInFlight.add(sessionId);
+    try {
+      title = (await deps.titleGenerator.generate({ sessionId, prompt: draft }))?.trim().slice(0, 200) ?? "";
+    } finally {
+      draftTitleInFlight.delete(sessionId);
+    }
+    // A send, rename or native title during generation owns the name now.
+    if (!title || serviceDisposed || !draftTitleCandidate(await store.projection(sessionId), sessionId)) return;
+    await appendAndBroadcast(
+      sessionId,
+      "session/metadata-changed",
+      { title, source: "custom-titles-draft" },
+      { ignorable: true, producerPlugin: "custom-titles" },
+    );
+    await applyProjection(sessionId, (projection) => draftTitleCandidate(projection, sessionId)
+      ? { ...projection, title, titleSource: "generated", updatedAt: Date.now() }
+      : projection);
+    void Promise.resolve(hooks.onSessionTitleChanged?.(sessionId, title, "fallback"))
       .catch((error) => console.error("[polyth] session title follow-up failed", error));
   }
 
@@ -13611,6 +13686,8 @@ export function createSessionService(deps: {
       quietTurnChecks.clear();
       for (const timer of titleFallbackTimers.values()) clearTimeout(timer);
       titleFallbackTimers.clear();
+      for (const timer of draftTitleTimers.values()) clearTimeout(timer);
+      draftTitleTimers.clear();
       for (const timer of titleRefreshTimers.values()) clearTimeout(timer);
       titleRefreshTimers.clear();
       titleRefreshInFlight.clear();
@@ -18090,6 +18167,7 @@ export function createSessionService(deps: {
             ? ownState?.draftAttachments
             : legacyOwner ? proj.draftAttachments : undefined) ?? [];
           await store.savePersonDraft!(sessionId, personId, text, now, kept);
+          if (draftTitleCandidate(proj, sessionId)) scheduleDraftTitle(sessionId, text, personId);
           if (legacyOwner && (proj.draft !== undefined || proj.draftUpdatedAt !== undefined || proj.draftAttachments !== undefined)) {
             // The owner's draft has moved to their own row; drop the shared
             // copy so no other read path can still show it to someone else.
@@ -18120,6 +18198,7 @@ export function createSessionService(deps: {
           updatedAt: now,
         }));
         if (!next) throw Object.assign(new Error("session not found"), { code: "not-found" });
+        if (draftTitleCandidate(next, sessionId)) scheduleDraftTitle(sessionId, text, undefined);
         return { draftUpdatedAt: next.draftUpdatedAt! };
       });
     },

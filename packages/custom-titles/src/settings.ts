@@ -23,6 +23,9 @@ export interface CustomTitleRules {
 
 export interface CustomTitleSettings extends CustomTitleRules {
   mode: CustomTitleMode;
+  /** Name a chat that never ran after its unsent draft. Off by default: the
+   * title is shared with everyone who can see the chat, the draft is not. */
+  draftTitles: boolean;
   generator: CustomTitleGenerator;
   /** Projects with their own language, style and rules, keyed by project id.
    * Such a project uses them in place of the shared ones above; every other
@@ -35,6 +38,7 @@ export const CUSTOM_TITLE_PROJECT_RULES_MAX = 500;
 
 export const DEFAULT_CUSTOM_TITLE_SETTINGS: Readonly<CustomTitleSettings> = Object.freeze({
   mode: "fallback",
+  draftTitles: false,
   generator: Object.freeze({ kind: "opencode-free" }),
   language: "auto",
   style: "Concise and specific, usually 3–7 words",
@@ -99,6 +103,10 @@ export function parseCustomTitleSettings(value: unknown): CustomTitleSettings {
   if (input.mode !== "fallback" && input.mode !== "always") {
     return invalid("mode must be fallback or always");
   }
+  // Settings saved before drafts could be named have no value: off.
+  if (input.draftTitles !== undefined && typeof input.draftTitles !== "boolean") {
+    return invalid("draftTitles must be a boolean");
+  }
   if (!input.generator || typeof input.generator !== "object" || Array.isArray(input.generator)) {
     return invalid("generator must be an object");
   }
@@ -118,6 +126,7 @@ export function parseCustomTitleSettings(value: unknown): CustomTitleSettings {
   }
   return {
     mode: input.mode,
+    draftTitles: input.draftTitles === true,
     generator: parsedGenerator,
     ...parseRules(input),
     projectRules: parseProjectRules(input.projectRules),
@@ -130,6 +139,7 @@ const rulesEqual = (left: CustomTitleRules, right: CustomTitleRules): boolean =>
 export function customTitleSettingsEqual(left: CustomTitleSettings, right: CustomTitleSettings): boolean {
   const leftProjects = Object.keys(left.projectRules);
   return left.mode === right.mode
+    && left.draftTitles === right.draftTitles
     && rulesEqual(left, right)
     && leftProjects.length === Object.keys(right.projectRules).length
     && leftProjects.every((id) => Object.hasOwn(right.projectRules, id)

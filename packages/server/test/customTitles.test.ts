@@ -85,6 +85,7 @@ function fixture(
     permissions: { evaluate: () => "allow" } as unknown as PermissionService,
     broadcast: { event() {}, projection() {} },
     queue: store,
+    draftTitleIdleMs: 40,
     titleGenerator: {
       policy: () => policy,
       generate: async ({ prompt }) => {
@@ -337,5 +338,50 @@ test("a hidden message neither names a session nor cancels its pending title", a
   await sleep(400);
   assert.equal((await f.store.projection(quiet.id))?.titleSource, "placeholder");
   assert.equal(f.generated(), 1);
+  await f.store.close();
+});
+
+test("with draft naming on, an unsent chat is named after its draft once typing pauses", async () => {
+  const f = fixture({ mode: "fallback", fallbackDelayMs: 10_000, drafts: true });
+  const session = await f.sessions.create({ projectId: "p" });
+  await f.sessions.saveDraft!(session.id, "Fix the schedule");
+  await f.sessions.saveDraft!(session.id, "Fix the schedule package date picker");
+  await waitUntil(async () => (await f.store.projection(session.id))?.titleSource === "generated");
+
+  // Each save re-arms the pause: one generation, from the latest draft.
+  assert.equal(f.generated(), 1);
+  assert.equal(f.generatedPrompt(), "Fix the schedule package date picker");
+  assert.equal((await f.store.projection(session.id))?.title, "Generated semantic title");
+  const metadata = (await f.store.events(session.id)).find((event) => event.type === "session/metadata-changed");
+  assert.deepEqual(metadata?.data, { title: "Generated semantic title", source: "custom-titles-draft" });
+  await f.store.close();
+});
+
+test("draft naming is off unless the policy asks for it", async () => {
+  const f = fixture({ mode: "always", fallbackDelayMs: 250 });
+  const session = await f.sessions.create({ projectId: "p" });
+  await f.sessions.saveDraft!(session.id, "Fix the schedule package date picker");
+  await sleep(200);
+  assert.equal((await f.store.projection(session.id))?.titleSource, "placeholder");
+  assert.equal(f.generated(), 0);
+  await f.store.close();
+});
+
+test("a short draft, a named chat or a failed generation leaves drafts unnamed", async () => {
+  const f = fixture({ mode: "fallback", fallbackDelayMs: 10_000, drafts: true }, { generationFails: true });
+  const short = await f.sessions.create({ projectId: "p" });
+  await f.sessions.saveDraft!(short.id, "Fix it");
+  const failing = await f.sessions.create({ projectId: "p" });
+  await f.sessions.saveDraft!(failing.id, "Fix the schedule package date picker");
+  const named = await f.sessions.create({ projectId: "p", title: "Chosen by the person" });
+  await f.sessions.saveDraft!(named.id, "Fix the schedule package date picker");
+  await sleep(200);
+
+  assert.equal((await f.store.projection(short.id))?.titleSource, "placeholder");
+  // The generator was asked once, for the failing chat only; nothing was
+  // persisted, so the navigator keeps showing the live draft.
+  assert.equal(f.generated(), 1);
+  assert.equal((await f.store.projection(failing.id))?.titleSource, "placeholder");
+  assert.equal((await f.store.projection(named.id))?.title, "Chosen by the person");
   await f.store.close();
 });

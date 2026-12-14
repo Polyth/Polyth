@@ -26,6 +26,14 @@ export default defineWebPackage((host) => () => {
         focusTarget: "custom-titles.mode",
       },
       {
+        id: "custom-titles.drafts",
+        pageId: "custom-titles",
+        label: copy.draftTitlesLabel,
+        description: copy.draftTitlesHint,
+        keywords: ["title", "draft", "unsent", "name"],
+        focusTarget: "custom-titles.drafts",
+      },
+      {
         id: "custom-titles.model",
         pageId: "custom-titles",
         label: copy.itemModelLabel,
