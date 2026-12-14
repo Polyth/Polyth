@@ -29,6 +29,7 @@ const context = (over: Partial<ComposerContributionContext> = {}): ComposerContr
 const host = {
   surfaces: { register: () => () => {} },
   capabilities: { register: () => () => {} },
+  slots: { register: () => () => {} },
   widgets: { registerPlugin: () => () => {} },
   composer: {
     registerAddMenuItem: (item: ComposerAddMenuItem) => { menu.push(item); return () => { menu.splice(menu.indexOf(item), 1); }; },

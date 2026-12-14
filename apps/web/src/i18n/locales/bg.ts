@@ -463,7 +463,6 @@ export const bg: AppMessages = {
   "composer.stopTheCurrentResponse": "Спиране на текущия отговор",
   "composer.technicalOptions": "Технически опции",
   "composer.theNewSessionDidNotBecomeActive": "Новата сесия не стана активна.",
-  "composer.thisMessageWillBeSavedAsTheGoal": "Това съобщение ще бъде запазено като цел, когато го изпратите.",
   "composer.thinking": "Мислене",
   "composer.thinkingEffortValue": "Усилие на мислене: {value}",
   "composer.thinkingValue": "Мислене: {value}",

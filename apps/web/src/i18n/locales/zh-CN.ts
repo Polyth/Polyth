@@ -463,7 +463,6 @@ export const zhCN: AppMessages = {
   "composer.stopTheCurrentResponse": "停止当前响应",
   "composer.technicalOptions": "技术选项",
   "composer.theNewSessionDidNotBecomeActive": "新会话未激活。",
-  "composer.thisMessageWillBeSavedAsTheGoal": "发送后，此消息将保存为目标。",
   "composer.thinking": "思考",
   "composer.thinkingEffortValue": "思考强度：{value}",
   "composer.thinkingValue": "思考：{value}",

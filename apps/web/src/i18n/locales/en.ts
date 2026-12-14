@@ -466,7 +466,6 @@ export const en = {
   "composer.stopTheCurrentResponse": "Stop the current response",
   "composer.technicalOptions": "Technical options",
   "composer.theNewSessionDidNotBecomeActive": "The new session did not become active.",
-  "composer.thisMessageWillBeSavedAsTheGoal": "This message will be saved as the goal when you send it.",
   "composer.thinking": "Thinking",
   "composer.thinkingEffortValue": "Thinking effort: {value}",
   "composer.thinkingValue": "Thinking: {value}",

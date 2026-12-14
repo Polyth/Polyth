@@ -463,7 +463,6 @@ export const uk: AppMessages = {
   "composer.stopTheCurrentResponse": "Зупинити поточну відповідь",
   "composer.technicalOptions": "Технічні параметри",
   "composer.theNewSessionDidNotBecomeActive": "Нова сесія не стала активною.",
-  "composer.thisMessageWillBeSavedAsTheGoal": "Це повідомлення буде збережено як ціль, коли ви його надішлете.",
   "composer.thinking": "Міркування",
   "composer.thinkingEffortValue": "Рівень міркування: {value}",
   "composer.thinkingValue": "Міркування: {value}",

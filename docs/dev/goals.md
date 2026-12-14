@@ -10,6 +10,18 @@ instead of the small model (done/stuck/progressing plus a 0–4 progress score);
 any failure falls back to the small-model audit. See
 [packages/goals/README.md](../../packages/goals/README.md).
 
+## Goal button and header mark
+
+The goal button (`session.goal-composer-action`, `session.goal-action`) opens
+the attach dialog when the chat has no goal. In a new chat there is no session
+yet: the dialog hands the objective to the composer (`setDraftGoal` /
+`draftGoal` in the slot context) and the create request carries it as the
+`goals.attach` start step. With a session and a typed draft, the composer's
+`toggleGoal` attaches that text. Once a goal is attached (any status but
+`stopped`) the button lights and opens the Goals pane instead, and a target
+mark in `session.header.status` beside the title opens it too. Both read the
+server's goal (`widgets/sessionGoal.ts`), refetched after every `goal/*` event.
+
 ## Delegated work
 
 An audit reads the parent's latest canonical reply and bounded reports from its

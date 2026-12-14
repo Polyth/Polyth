@@ -196,7 +196,7 @@ test("an isolated new chat starts through the isolation route with the same star
 test("approval, goal and the worktree routes are part of the one start request", async () => {
   const composer = await readFile(new URL("../src/components/Composer.tsx", import.meta.url), "utf8");
   assert.match(composer, /newSessionAutoApprove !== "inherit" \? \{ autoAccept: newSessionAutoApprove \}/);
-  assert.match(composer, /newSessionGoal \? \{ "goals\.attach": \{ objective: t \} \}/);
+  assert.match(composer, /newSessionGoal \? \{ "goals\.attach": \{ objective: newSessionGoal \} \}/);
   assert.match(composer, /\.\.\.\(wire !== undefined \? \{ agentProfileId: wire \} : \{\}\),\n\s*\.\.\.\(newSessionAutoApprove/);
   assert.match(composer, /startWorktreeSession\(projectId, newSessionTarget\.kind === "branch"/);
   // The older-server fallback is marked for removal.

@@ -1087,7 +1087,9 @@ function ComposerBody({
   // "inherit" until a level is picked: the new chat then follows the Space's
   // "Full access always" default, which the approval widget shows.
   const [newSessionAutoApprove, setNewSessionAutoApprove] = useState<"inherit" | "off" | "on" | "all">("inherit");
-  const [newSessionGoal, setNewSessionGoal] = useState(false);
+  // The goal a new chat starts with, set from the goals package's dialog;
+  // the create request carries it (`goals.attach`).
+  const [newSessionGoal, setNewSessionGoal] = useState<string | null>(null);
   const creatingSession = useStore(isActiveSessionSpawning);
   const activeProjectId = useStore(workspaceProjectId);
   const [draftExecutionRevision, setDraftExecutionRevision] = useState(0);
@@ -3853,7 +3855,7 @@ function ComposerBody({
           await api.autoAcceptSet(created, newSessionAutoApprove);
           setNewSessionAutoApprove("inherit");
         }
-        setNewSessionGoal(false);
+        setNewSessionGoal(null);
         assertScopeStillCurrent();
         const operationKey = [created, t, atts.map((attachment) => attachment.id).join(","), JSON.stringify(recipients)].join("\u0000");
         await postPersonMessage(created, {
@@ -3961,7 +3963,7 @@ function ComposerBody({
           ? collectComposerSessionStartExtensions({ projectId: activeProjectId, text: t })
           : [];
         const extensions: Record<string, JsonObject> = {
-          ...(newSessionGoal ? { "goals.attach": { objective: t } } : {}),
+          ...(newSessionGoal ? { "goals.attach": { objective: newSessionGoal } } : {}),
         };
         for (const { extension, payload } of collectedStarts) extensions[extension.id] = payload as JsonObject;
         const autoTitleFirstTurn = getState().settings.autoTitleSessions && !newSessionIntent?.title;
@@ -4005,7 +4007,7 @@ function ComposerBody({
           consumeComposerConfig(target, cfgSent);
           if (sessionIdRef.current === target) setCfg(loadComposerConfig(target));
           setNewSessionAutoApprove("inherit");
-          setNewSessionGoal(false);
+          setNewSessionGoal(null);
           return;
         }
         // ponytail: an older server ignored `start` (no queueId/turnId): run
@@ -4035,7 +4037,7 @@ function ComposerBody({
         }
         if (newSessionGoal) {
           assertScopeStillCurrent();
-          await api.goalAttach(created, t);
+          await api.goalAttach(created, newSessionGoal);
         }
         assertScopeStillCurrent();
         await runComposerSessionCreatedHooks({ projectId: activeProjectId, sessionId: created, text: t });
@@ -4047,7 +4049,7 @@ function ComposerBody({
         await deliver(created, createdDraft, true);
         carryDraft(created);
         setNewSessionAutoApprove("inherit");
-        setNewSessionGoal(false);
+        setNewSessionGoal(null);
       })()
         .catch((error) => {
           // A dropped Polyth Link/network transport rejects the create request
@@ -4922,20 +4924,12 @@ function ComposerBody({
   const autoApproveAll = session
     ? session.autoAcceptAll === true
     : newSessionAutoApprove === "inherit" ? undefined : newSessionAutoApprove === "all";
+  // With a session and a typed draft, the goal button attaches that text.
+  // Otherwise the goals package opens its own dialog (and, in a new chat,
+  // hands the objective back through `setDraftGoal`).
   const toggleGoal = () => {
     const objective = (inputRef.current?.getText() ?? text).trim();
-    if (!objective) {
-      // With a session the package-owned mini-widget opens its own attach form
-      // (the host supplies no toggle for the empty-draft session case); here the
-      // draft is empty with no session, so toggle "first message is the goal".
-      setNewSessionGoal((current) => !current);
-      return;
-    }
-    if (!session) {
-      setNewSessionGoal(true);
-      announce(tr("composer.thisMessageWillBeSavedAsTheGoal"));
-      return;
-    }
+    if (!objective || !session) return;
     if (goalAttachBusy) return;
     const target = sessionIdRef.current;
     if (!target || target !== session.id) return;
@@ -5133,11 +5127,12 @@ function ComposerBody({
     autoApproveOn,
     autoApproveAll,
     setDraftAutoApprove: setNewSessionAutoApprove,
-    goalOn: newSessionGoal,
+    // A new chat holds its goal here until the create carries it; with a
+    // session the goals package reads the server's goal itself.
+    draftGoal: session ? null : newSessionGoal,
+    ...(session ? {} : { setDraftGoal: (objective: string | null) => setNewSessionGoal(objective?.trim() || null) }),
     goalBusy: goalAttachBusy,
-    // With a session and an empty draft the package mini-widget opens its own
-    // attach form, so no host toggle is offered for that case.
-    ...(session && !text.trim() ? {} : { toggleGoal }),
+    ...(session && text.trim() ? { toggleGoal } : {}),
     workflowDraftText: text,
     workflowAttachmentCount: attachments.length,
     workflowAttachments: attachments,

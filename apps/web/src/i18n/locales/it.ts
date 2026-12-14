@@ -463,7 +463,6 @@ export const it: AppMessages = {
   "composer.stopTheCurrentResponse": "Interrompi la risposta corrente",
   "composer.technicalOptions": "Opzioni tecniche",
   "composer.theNewSessionDidNotBecomeActive": "La nuova sessione non è stata attivata.",
-  "composer.thisMessageWillBeSavedAsTheGoal": "Questo messaggio verrà salvato come obiettivo quando lo invii.",
   "composer.thinking": "Pensiero",
   "composer.thinkingEffortValue": "Sforzo di ragionamento: {value}",
   "composer.thinkingValue": "Ragionamento: {value}",

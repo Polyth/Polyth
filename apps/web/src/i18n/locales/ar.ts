@@ -463,7 +463,6 @@ export const ar: AppMessages = {
   "composer.stopTheCurrentResponse": "أوقف الاستجابة الحالية",
   "composer.technicalOptions": "الخيارات التقنية",
   "composer.theNewSessionDidNotBecomeActive": "لم يتم تفعيل الجلسة الجديدة.",
-  "composer.thisMessageWillBeSavedAsTheGoal": "سيتم حفظ هذه الرسالة كهدف عند إرسالها.",
   "composer.thinking": "التفكير",
   "composer.thinkingEffortValue": "جهد التفكير: {value}",
   "composer.thinkingValue": "التفكير: {value}",
