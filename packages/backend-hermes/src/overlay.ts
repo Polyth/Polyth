@@ -21,9 +21,18 @@ const exec = promisify(execFile);
  * `os.path.realpath`), so a sign-in or a `hermes config set` inside a session
  * lands in the person's real home; directories are linked for read-mostly use.
  * `.env` and `auth.json` are linked, never read or copied.
+ *
+ * `installs` holds the home's dependency environments (`pm/environments.py:26-59`).
+ * Since 1.0.3 a home whose `installs/<key>` is not the checkout owner's is a
+ * "borrowing" root that builds an environment of its own on every first launch
+ * (`hermes_cli/venv_sync.py:648-680`): about 20 s and ~500 MB per launch, which
+ * outlasts the 20 s `initialize` limit, so model discovery never finished.
+ * Linked, it resolves to the owner's folder and Hermes treats the launch as the
+ * owner's (`pm/environments.py:104`), reusing the environment the person's own
+ * `hermes` runs on.
  */
 export const HERMES_OVERLAY_LINKS = [
-    "SOUL.md", "skills", "memories", "hooks", "plugins", "tools", "auth.json", ".env", "config.yaml",
+    "SOUL.md", "skills", "memories", "hooks", "plugins", "tools", "auth.json", ".env", "config.yaml", "installs",
 ] as const;
 /** Read-mostly cache Hermes rewrites; copied so a rewrite cannot land in the real home. */
 export const HERMES_OVERLAY_COPY = "models_dev_cache.json";

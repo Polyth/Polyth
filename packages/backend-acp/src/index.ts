@@ -434,7 +434,9 @@ async function prepareLocalLaunch(profile: AcpProfile, context: HarnessContext, 
         release: (): Promise<void> => released ??= (async () => {
             try { await added.release?.(); }
             catch { /* best effort: the directory goes regardless */ }
-            finally { await rm(dir, { recursive: true, force: true }).catch(() => {}); }
+            // A daemon the agent started may still be writing into the
+            // directory as it exits (ENOTEMPTY); retry rather than leave it.
+            finally { await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {}); }
         })(),
     };
 }

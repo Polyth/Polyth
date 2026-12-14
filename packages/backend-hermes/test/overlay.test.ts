@@ -56,6 +56,8 @@ test("the launch home links what exists, keeps state private, and pins the overr
     writeFileSync(join(real, "config.yaml"), "model:\n  default: custom/x\nagent:\n  disabled_toolsets: [desktop]\nother_key: kept\n");
     mkdirSync(join(real, "skills"));
     mkdirSync(join(real, "memories"));
+    // Dependency environments: shared so a launch does not rebuild them.
+    mkdirSync(join(real, "installs"));
     if (process.platform !== "win32") {
         // Polyth must never read these: an unreadable file proves the overlay
         // only links them.
@@ -78,7 +80,7 @@ test("the launch home links what exists, keeps state private, and pins the overr
         HERMES_GATEWAY_LOCK_DIR: join(dir, "locks"),
     });
     assert.equal(overlay.delegationDisabled, true);
-    for (const linked of ["SOUL.md", "skills", "memories", ".env", "auth.json", "config.yaml"]) {
+    for (const linked of ["SOUL.md", "skills", "memories", ".env", "auth.json", "config.yaml", "installs"]) {
         assert.equal(lstatSync(join(dir, "home", linked)).isSymbolicLink(), true, `${linked} is a link`);
         if (process.platform !== "win32") assert.equal(readlinkSync(join(dir, "home", linked)), join(real, linked));
     }
