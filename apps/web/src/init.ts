@@ -24,7 +24,7 @@ import { creationModelAndAgent } from "./creationDefaults.ts";
 import { CONNECTION_RESTORED_EVENT, setConnectionGate } from "@polyth/contracts/transport-retry";
 import type { AttachmentRef, HarnessSelection, JsonObject, ManagedProjectInput, ModelRef, Project, ProjectCloneInput, ProjectDefaults, ProjectPatch, ResumeTurnOptions, SessionDeleteOptions, SessionCreationSharing, SessionEvent, SessionProjection, SessionStartRequest, StartSessionResult, StartWorktreeSessionInput } from "@polyth/contracts";
 import { suggestWorktreeBranch, temporaryWorktreeBranch } from "./worktreeSessions.ts";
-import { installPushDeepLinks, reconcilePushSubscription, registerServiceWorker } from "./push.ts";
+import { installPushDeepLinks, installPushPresence, reconcilePushSubscription, registerServiceWorker } from "./push.ts";
 import { openNotifiedSession } from "./notificationTarget.ts";
 import { takeNativePushBootTarget } from "./nativePushOpen.ts";
 import { alertPersonMessage, installNotify } from "./notify.ts";
@@ -910,6 +910,8 @@ export function init(): Promise<void> {
   // Auth has already succeeded before init(), so register without prompting.
   void registerServiceWorker()
     .then(() => reconcilePushSubscription())
+    // Tell the server when this window is on screen so it does not push to it.
+    .then(() => { installPushPresence(); })
     .catch((err) => console.warn("push registration reconcile failed", err));
   // One record of this launch's timings, sent a moment after its veil lifts.
   reportLaunchTimelineOnce((record) => api.reportLaunchTimeline(record), {

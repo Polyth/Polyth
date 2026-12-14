@@ -575,6 +575,12 @@ While a device is in use:
 - native push and browser Web Push go only to that device (an older browser
   subscription that does not name its device counts as another device); a
   test push the person asks for still goes everywhere;
+- browser Web Push is also skipped for a subscription whose Polyth window is on
+  screen: each window reports `{endpoint, windowId, visible}` to
+  `POST /api/push/presence` (visibility change, focus, pagehide with keepalive,
+  a 20 s heartbeat while visible), the server keeps up to 8 windows per owned
+  subscription in memory for 45 s and sends nothing while one is fresh; unknown
+  and foreign endpoints answer alike, and the test push ignores it;
 - a phone that is not in use loses its Live Activity at once (the server
   pushes `end` with immediate dismissal, and that phone's page ends it
   locally when open);

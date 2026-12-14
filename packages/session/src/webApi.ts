@@ -2542,6 +2542,9 @@ export const api = {
   pushKey: () => jfetch<{ publicKey: string; subscriptions: number }>(`/api/push/key`),
   pushSubscribe: (sub: unknown) => jfetch<{ ok: boolean }>(`/api/push/subscribe`, json("POST", sub)),
   pushUnsubscribe: (endpoint: string) => jfetch<{ ok: boolean }>(`/api/push/subscribe`, json("DELETE", { endpoint })),
+  /** Keepalive so the hide report survives the page going away. */
+  pushPresence: (report: { endpoint: string; windowId: string; visible: boolean }) =>
+    jfetch<{ ok: boolean }>(`/api/push/presence`, { ...json("POST", report), keepalive: true }),
   pushTest: (endpoint?: string) => jfetch<{ sent: number; dropped: number; failed: number; ownDropped: boolean }>(
     `/api/push/test`, json("POST", endpoint ? { endpoint } : {}),
   ),
