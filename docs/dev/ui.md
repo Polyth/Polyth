@@ -966,6 +966,15 @@ the split view's `SESSION_MIME`, because the open chat can move yet can't open b
 itself. One drop listener on the navigator serves every row
 (`useSessionMoveDropZones`, `apps/web/src/sessionMove.ts`).
 
+A parent's delegated children list one batch (the top-level page size,
+`defaultVisibleSessionCount`) with the list's Show more / Show less row inside
+the children container; a child that is, or holds, the open chat stays listed.
+A detached `HEAD` is never a branch or worktree label (`namedBranch`,
+`worktreeSessions.ts`): the stored worktree name stays. The row menu's
+*Export as Markdown* (`exportSessionMarkdown(id)`, also the palette command for
+the open chat) loads the session's earlier history first and marks the file
+partial, never silently cut, when that fails; children are not included.
+
 The row menu's **Move to** list (*Project…*) is the keyboard and touch way, in both navigators
 and the phone's ⋯ menu: `MoveSessionDialog` lists the projects (a Sheet on the phone).
 Both ways end at the same `requestSessionMove`: it asks for the server's preview
@@ -4515,7 +4524,9 @@ the waiting clock on `--composer-stack-mark`, words from `--composer-stack-text`
 `--text` at weight 550 as the line's one stronger ink, then faint
 "· until 2:30 PM" for a bounded wait (the locale's clock without a leading
 zero; "tomorrow", a weekday or the date when it is not today) and "· +N more"
-for several (a `polyth_wait` reads "Continues after <label>"; a file wait names
+for several: that is a button (`aria-expanded`; a press never takes focus from
+the composer) which lists the other waits under the line, one row each with its
+own text and deadline, and a second press or Escape folds them (a `polyth_wait` reads "Continues after <label>"; a file wait names
 only the file, "Continues when merge.done appears", its whole path on the
 tooltip's second line). A `polyth_wait`
 timer (`kind: "seconds"`) never shows its raw label ("14400 seconds"): it reads
