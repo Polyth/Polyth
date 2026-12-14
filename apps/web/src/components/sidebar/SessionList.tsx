@@ -993,6 +993,8 @@ export default function SessionList({
   const [worktrees, setWorktrees] = useState<Worktree[]>([]);
   const [collapsed, setCollapsed] = useState<ReadonlyMap<string, boolean>>(new Map());
   const [expandedSubagents, setExpandedSubagents] = useState<ReadonlySet<string>>(new Set());
+  // How many delegated children each parent lists; absent = one batch.
+  const [childCounts, setChildCounts] = useState<ReadonlyMap<string, number>>(new Map());
   const summaryQuery = useMemo(() => {
     const from = dateFilter.mode === "date" ? dateFilter.date : dateFilter.mode === "range" ? dateFilter.from : "";
     const to = dateFilter.mode === "date" ? dateFilter.date : dateFilter.mode === "range" ? dateFilter.to : "";
@@ -1306,6 +1308,17 @@ export default function SessionList({
     if (getState().sidebarOpen) setSidebarOpen(false);
   };
   const subagentsExpanded = (id: string): boolean => expandedSubagents.has(id);
+  const setChildCount = (parentId: string, count: number, focus: "more" | "less"): void => {
+    setChildCounts((previous) => new Map(previous).set(parentId, count));
+    // The button that was pressed may unmount; keep focus on its sibling.
+    requestAnimationFrame(() => {
+      const scope = [...document.querySelectorAll<HTMLElement>("[data-children-pager]")]
+        .find((node) => node.dataset.childrenPager === parentId);
+      const target = scope?.querySelector<HTMLElement>(`[data-children-${focus}]`)
+        ?? scope?.querySelector<HTMLElement>("button");
+      target?.focus();
+    });
+  };
   const renderNode = (
     item: SessionProjection,
     contextLabel?: string,
@@ -1331,12 +1344,43 @@ export default function SessionList({
       }),
     } : undefined;
     const path = new Set([...seen, item.id]);
+    // One batch of children, plus any child that is, or holds, the open chat.
+    const batch = Math.max(1, initialVisibleSessions);
+    const childCount = Math.max(batch, childCounts.get(item.id) ?? batch);
+    const holdsActive = (child: SessionProjection): boolean =>
+      child.id === activeSessionId || activeAncestors.includes(child.id);
+    const shownChildren = children.filter((child, index) => index < childCount || holdsActive(child));
+    const hasMoreChildren = shownChildren.length < children.length;
     return (
       <div className="session-subagent-parent" key={item.id}>
         {row(item, contextLabel, pinnedWorktreeLabel, subagents)}
         {expanded && children.length > 0 && (
           <div className="session-subagent-children">
-            {children.map((child) => renderNode(child, undefined, undefined, path))}
+            {shownChildren.map((child) => renderNode(child, undefined, undefined, path))}
+            {(hasMoreChildren || childCount > batch) && (
+              <div className="session-pagination" data-children-pager={item.id}>
+                {hasMoreChildren && (
+                  <button
+                    type="button"
+                    className="show-more-sessions ui-meta ui-ellipsis"
+                    data-children-more
+                    onClick={() => setChildCount(item.id, childCount + batch, "more")}
+                  >
+                    {tr("sidebar.sessionlist.showMoreSessions")}
+                  </button>
+                )}
+                {childCount > batch && (
+                  <button
+                    type="button"
+                    className="show-less-sessions ui-meta ui-ellipsis"
+                    data-children-less
+                    onClick={() => setChildCount(item.id, Math.max(batch, childCount - batch), "less")}
+                  >
+                    {tr("sidebar.sessionlist.showLessSessions")}
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         )}
       </div>
