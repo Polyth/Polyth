@@ -109,6 +109,8 @@ export function displayProvider(providerId: string): string {
     google: "Gemini",
     "github-copilot": "GitHub Copilot",
     xai: "xAI",
+    // Cursor's CLI became part of Grok; the id stays `cursor` (see KNOWN_HARNESSES).
+    cursor: "Grok (ex Cursor)",
     antigravity: "Antigravity",
     commandcode: "CommandCode",
     "command-code": "CommandCode",

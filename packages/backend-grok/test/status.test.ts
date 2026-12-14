@@ -41,6 +41,16 @@ test("parseGrokModelsStatus keeps a signed-in login without an email", () => {
   assert.deepEqual(status, { loggedIn: true });
 });
 
+test("parseGrokModelsStatus reads a unified build's Cursor sign-in as signed in", () => {
+  // Banner of grok 2.0.21 [unified] after `grok login`, observed 2026-12-14.
+  const status = parseGrokModelsStatus({
+    stdout: "You are logged in with cursor.com.\n\nDefault model: grok-4.7\n",
+    stderr: "",
+    ok: true,
+  });
+  assert.deepEqual(status, { loggedIn: true });
+});
+
 test("parseGrokModelsStatus treats a failed run as unknown", () => {
   const status = parseGrokModelsStatus({ stdout: "", stderr: "boom\n", ok: false });
   assert.deepEqual(status, { loggedIn: "unknown" });

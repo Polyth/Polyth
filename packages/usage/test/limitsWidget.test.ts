@@ -216,7 +216,7 @@ test("the current model hides other models' windows; selected and all keep every
 
 test("a source with an error keeps its message; one with nothing at all is dropped", () => {
   const [group] = model.limitGroups([cursor], DEFAULT_USAGE_LIMITS_PREFS, now);
-  assert.deepEqual({ name: group!.name, error: group!.error, rows: group!.rows.length, stale: group!.stale }, { name: "Cursor", error: "no limit data yet", rows: 0, stale: true });
+  assert.deepEqual({ name: group!.name, error: group!.error, rows: group!.rows.length, stale: group!.stale }, { name: "Grok (ex Cursor)", error: "no limit data yet", rows: 0, stale: true });
   assert.deepEqual(model.limitGroups([snapshot("empty", [])], DEFAULT_USAGE_LIMITS_PREFS, now), []);
 });
 
@@ -400,7 +400,7 @@ test("all shows every visible source, keeps an unreachable one as a note, and ho
   try {
     assert.deepEqual(everything.all(".usage-limits-group > h3 > span").map((node) => node.textContent), ["Claude", "Codex", "OpenCode Go"]);
     assert.equal(everything.element.querySelector(".usage-widget-heading strong"), null);
-    assert.match(everything.all(".usage-widget-note").map((node) => node.textContent).join("|"), /Cursor: no limit data yet/);
+    assert.match(everything.all(".usage-widget-note").map((node) => node.textContent).join("|"), /Grok \(ex Cursor\): no limit data yet/);
     assert.doesNotMatch(everything.text(), /Showing the last successful report/, "a source with nothing to show is not stale data");
     assert.equal(everything.all(".usage-limits-group > h3 small")[0]!.textContent, "Max 5x");
     assert.equal(everything.element.querySelector(".usage-limits-plan"), null, "several sources keep their own headings and plans");
@@ -621,7 +621,7 @@ test("settings list every detected source plus a vanished selection, and togglin
   }));
   try {
     const labels = settings.all(".ui-checkbox-label").map((node) => node.textContent);
-    assert.deepEqual(labels.slice(0, 5), ["Claude", "Codex", "OpenCode Go", "Cursor", "Gone"]);
+    assert.deepEqual(labels.slice(0, 5), ["Claude", "Codex", "OpenCode Go", "Grok (ex Cursor)", "Gone"]);
     const inputs = settings.all('.usage-widget-settings fieldset input[type="checkbox"]') as HTMLInputElement[];
     assert.deepEqual(inputs.map((input) => input.checked), [false, true, false, false, true]);
     await act(async () => { inputs[0]!.click(); });

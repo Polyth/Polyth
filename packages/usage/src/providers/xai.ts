@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { join, resolve } from "node:path";
 import type { QuotaProvider } from "../index.ts";
 import type { UsageLimitAccount } from "../limits.ts";
@@ -10,7 +11,12 @@ import {
   type QuotaRuntime,
 } from "../opencodeAuth.ts";
 import { mapProviderUsage, usageWindow } from "../ocWindows.ts";
-import type { DiscoverableProvider } from "./adapters.ts";
+import {
+  CursorDashboardRejected,
+  grokPlanLabel,
+  readCursorDashboard,
+  type DiscoverableProvider,
+} from "./adapters.ts";
 
 const USAGE_URL = "https://grok.com/grok_api_v2.GrokBuildBilling/GetGrokCreditsConfig";
 const TOKEN_URL = "https://auth.x.ai/oauth2/token";
@@ -207,11 +213,15 @@ const freshAccess = async (
 };
 
 const XAI_ISSUER = "https://auth.x.ai";
+/** The login of a Grok Build 2.x ("unified") build, on Cursor's backend. */
+const UNIFIED_LOGIN = "cursor::session";
 
-/** A Grok Build sign-in. Grok keeps one login per `GROK_HOME`
- *  (`~/.grok` by default) in `auth.json`, keyed `<issuer>::<client id>`; the
- *  access token is the entry's `key`. */
+/** A Grok Build sign-in. Grok keeps its logins per `GROK_HOME` (`~/.grok` by
+ *  default) in `auth.json`: an xAI login keyed `<issuer>::<client id>` (1.x
+ *  builds) or the unified builds' `cursor::session`. Either way the access
+ *  token is the entry's `key`. */
 interface GrokCliLogin {
+  backend: "xai" | "cursor";
   access: string;
   expiresAt: number | null;
 }
@@ -221,10 +231,11 @@ export const grokHome = (runtime: QuotaRuntime): string => {
   return configured ? resolve(configured.replace(/^~(?=\/|$)/, runtime.home)) : join(runtime.home, ".grok");
 };
 
-/** The Grok CLI's own xAI sign-ins under `home`. The file belongs to the CLI,
- *  which rotates its tokens under its own locks, so it is only ever read: an
- *  expired token waits for Grok's next run to renew it. An API-key entry is
- *  not a billing credential and is skipped. */
+/** The Grok CLI's own sign-ins under `home`, the unified login first: a
+ *  unified build runs on it. The file belongs to the CLI, which rotates its
+ *  tokens under its own locks, so it is only ever read: an expired token waits
+ *  for Grok's next run to renew it. An API-key entry is not a billing
+ *  credential and is skipped. */
 const readGrokCliLogins = (runtime: QuotaRuntime, home: string): GrokCliLogin[] => {
   let store: Record<string, unknown> | null;
   try {
@@ -232,17 +243,37 @@ const readGrokCliLogins = (runtime: QuotaRuntime, home: string): GrokCliLogin[] 
   } catch {
     return [];
   }
-  return Object.entries(store ?? {}).flatMap(([key, value]) => {
+  const logins = Object.entries(store ?? {}).flatMap(([key, value]): GrokCliLogin[] => {
     const entry = objectValue(value);
-    const issuer = stringValue(entry?.oidc_issuer) ?? key.split("::")[0];
     const access = stringValue(entry?.key);
-    if (issuer !== XAI_ISSUER || !access || access.split(".").length !== 3) return [];
+    if (!access) return [];
     const expiry = jwtExpiry(access);
-    return [{ access, expiresAt: expiry !== null ? expiry * 1000 : timestampValue(entry?.expires_at) }];
+    const expiresAt = expiry !== null ? expiry * 1000 : timestampValue(entry?.expires_at);
+    if (key === UNIFIED_LOGIN) return [{ backend: "cursor", access, expiresAt }];
+    const issuer = stringValue(entry?.oidc_issuer) ?? key.split("::")[0];
+    if (issuer !== XAI_ISSUER || access.split(".").length !== 3) return [];
+    return [{ backend: "xai", access, expiresAt }];
   });
+  return [...logins.filter((login) => login.backend === "cursor"), ...logins.filter((login) => login.backend === "xai")];
+};
+
+/** Whether `home` runs a unified build. Such a build signs in on Cursor's
+ *  backend and never renews an xAI login left from a 1.x build; the CLI
+ *  records its release channel in `channel-switch.json`. */
+const runsUnifiedBuild = (runtime: QuotaRuntime, home: string): boolean => {
+  try {
+    const record = objectValue(JSON.parse(runtime.readFile(join(home, "channel-switch.json"))));
+    return stringValue(record?.channel)?.toLowerCase().startsWith("unified") ?? false;
+  } catch {
+    return false;
+  }
 };
 
 type XaiLogin = { kind: "opencode"; entry: XaiEntry } | { kind: "grok"; login: GrokCliLogin };
+
+const loginSecret = (login: XaiLogin): string => login.kind === "opencode"
+  ? `${stringValue(login.entry.access) ?? ""}\0${stringValue(login.entry.refresh) ?? ""}`
+  : login.login.access;
 
 class XaiAuthRejected extends Error {}
 
@@ -278,18 +309,21 @@ const fetchBilling = async (runtime: QuotaRuntime, access: string, signal: Abort
 };
 
 /**
- * The Grok Build / SuperGrok credit window. Without `source` it is the default
- * `xai` source: OpenCode's `xai` sign-in (refreshed in OpenCode's store as
- * before), then the Grok CLI's own login, trying the next one when xAI refuses
- * a login. With `source` it is one extra Grok account and reads only that
- * account's `<configDir>/auth.json` (its `GROK_HOME`).
+ * The Grok Build / SuperGrok usage. Without `source` it is the default `xai`
+ * source: OpenCode's `xai` sign-in (refreshed in OpenCode's store as before),
+ * then the Grok CLI's own logins, trying the next one when a login is refused.
+ * With `source` it is one extra Grok account and reads only that account's
+ * `<configDir>/auth.json` (its `GROK_HOME`). An xAI login reads xAI's credit
+ * window; a unified build's login reads its plan on Cursor's backend, the
+ * backend that build runs on.
  */
 export const createXaiProvider = (
   runtime: QuotaRuntime,
   source?: { configDir: string; account(): UsageLimitAccount },
 ): DiscoverableProvider => {
+  const home = () => source ? source.configDir : grokHome(runtime);
   const logins = (): XaiLogin[] => {
-    const grok = readGrokCliLogins(runtime, source ? source.configDir : grokHome(runtime))
+    const grok = readGrokCliLogins(runtime, home())
       .map((login): XaiLogin => ({ kind: "grok", login }));
     if (source) return grok;
     const entry = xaiEntry(runtime);
@@ -312,11 +346,32 @@ export const createXaiProvider = (
               throw new XaiAuthRejected(error instanceof Error ? error.message : String(error));
             });
           } else {
-            const { expiresAt } = candidate.login;
+            const { backend, expiresAt } = candidate.login;
             if (expiresAt !== null && expiresAt <= runtime.now() + 60_000) {
-              throw new XaiAuthRejected("Grok sign-in expired — it renews on Grok's next run");
+              // A unified build left signed out never renews its old xAI login.
+              throw new XaiAuthRejected(backend === "xai" && runsUnifiedBuild(runtime, home())
+                ? "Not signed in to Grok — run `grok login`"
+                : "Grok sign-in expired — it renews on Grok's next run");
             }
             access = candidate.login.access;
+            if (backend === "cursor") {
+              const plan = await readCursorDashboard(runtime, access, signal, {
+                name: "Grok",
+                rejected: "Grok sign-in rejected — sign in to Grok again",
+              }).catch((error: unknown) => {
+                if (error instanceof CursorDashboardRejected) throw new XaiAuthRejected(error.message);
+                throw error;
+              });
+              const windows = mapProviderUsage(plan.usage);
+              if (windows.length === 0) throw new Error("Grok usage data could not be parsed");
+              return {
+                providerId: id,
+                accountLabel: plan.planName ? grokPlanLabel(plan.planName) : "Grok",
+                windows,
+                fetchedAt: runtime.now(),
+                stale: false,
+              };
+            }
           }
           const usage = await fetchBilling(runtime, access, signal);
           return {
@@ -339,6 +394,11 @@ export const createXaiProvider = (
       throw firstError ?? new Error("xAI is not configured");
     },
     ...(source ? { account: source.account } : {}),
+    // A `grok login` after a failed fetch is read at once, not after the backoff.
+    credentialFingerprint() {
+      const secrets = logins().map(loginSecret);
+      return secrets.length > 0 ? createHash("sha256").update(secrets.join("\0\0")).digest("hex") : null;
+    },
   };
   return { ...provider, isConfigured: () => logins().length > 0 };
 };

@@ -156,6 +156,107 @@ test("a refused OpenCode xAI login falls through to the Grok CLI login", async (
   assert.deepEqual(seen.map((call) => header(call.init, "Authorization")), [`Bearer ${openCodeAccess}`, `Bearer ${grokAccess}`]);
 });
 
+const DAY = 86_400_000;
+const weekEnding = (end: number) => ({ billingCycleStart: String(end - 7 * DAY), billingCycleEnd: String(end) });
+
+test("Cursor's int64 epochs give a window its reset and period; a plan merged into Grok reads as Grok's week", async () => {
+  const end = Date.now() + 2 * DAY;
+  const { fetchImpl } = recorder((url) => {
+    if (url.endsWith("/GetCurrentPeriodUsage")) return json({ ...weekEnding(end), planUsage: { autoPercentUsed: 12, totalPercentUsed: 30 } });
+    if (url.endsWith("/GetPlanInfo")) {
+      return json({
+        planInfo: { planName: "Free", billingCycleEnd: String(end + 20 * DAY), includedUsagePeriod: "INCLUDED_USAGE_PERIOD_WEEKLY", includedUsageResetsAt: String(end) },
+        isMerged: true,
+      });
+    }
+    return json({});
+  });
+  const opts: QuotaDiscoveryOptions = {
+    env: {},
+    homedir: HOME,
+    readAuth: () => ({}),
+    fetchImpl,
+    readFile: files({ [join(HOME, ".config/cursor/auth.json")]: { accessToken: jwt({ exp: inHours(24) }) } }),
+  };
+  const snapshot = await byId(discoverQuotaProviders(opts), "cursor").fetch(signal());
+  assert.equal(snapshot.accountLabel, "Grok Free");
+  const window = (id: string) => snapshot.windows.find((entry) => entry.id === id);
+  assert.deepEqual(
+    { label: window("billing_cycle")?.label, used: window("billing_cycle")?.used, resetsAt: window("billing_cycle")?.resetsAt, periodMs: window("billing_cycle")?.periodMs },
+    { label: "7d", used: 30, resetsAt: end, periodMs: 7 * DAY },
+  );
+  assert.deepEqual([window("auto")?.used, window("auto")?.resetsAt], [12, end]);
+});
+
+test("a unified Grok build's login reads its plan on Cursor's backend before an old xAI login", async () => {
+  const unified = jwt({ exp: inHours(5), sub: "unified" });
+  const end = Date.now() + 3 * DAY;
+  const { seen, fetchImpl } = recorder((url) => {
+    if (url.endsWith("/GetCurrentPeriodUsage")) return json({ ...weekEnding(end), planUsage: { totalPercentUsed: 42 } });
+    if (url.endsWith("/GetPlanInfo")) return json({ planInfo: { planName: "SuperGrok", includedUsagePeriod: "INCLUDED_USAGE_PERIOD_WEEKLY" }, isMerged: true });
+    return json({});
+  });
+  const opts: QuotaDiscoveryOptions = {
+    env: {},
+    homedir: HOME,
+    readAuth: () => ({}),
+    fetchImpl,
+    readFile: files({
+      [join(HOME, ".grok/auth.json")]: {
+        "https://auth.x.ai::client": { key: jwt({ exp: inHours(-300) }), oidc_issuer: "https://auth.x.ai" },
+        "cursor::session": { key: unified, refresh_token: "kept-by-the-cli" },
+      },
+    }),
+  };
+  assert.ok(listConfiguredQuotaProviders(opts).includes("xai"));
+  const snapshot = await byId(discoverQuotaProviders(opts), "xai").fetch(signal());
+  assert.equal(snapshot.accountLabel, "SuperGrok");
+  const cycle = snapshot.windows.find((window) => window.id === "billing_cycle");
+  assert.deepEqual([cycle?.label, cycle?.used, cycle?.resetsAt], ["7d", 42, end]);
+  assert.ok(seen.length > 0);
+  assert.ok(seen.every((call) => call.url.startsWith("https://api2.cursor.sh/aiserver.v1.DashboardService/")
+    && header(call.init, "Authorization") === `Bearer ${unified}`));
+});
+
+test("a unified build left signed out asks for `grok login`, not for a renewal that never comes", async () => {
+  const { seen, fetchImpl } = recorder(() => assert.fail("no request with an expired login"));
+  const opts: QuotaDiscoveryOptions = {
+    env: {},
+    homedir: HOME,
+    readAuth: () => ({}),
+    fetchImpl,
+    readFile: files({
+      [join(HOME, ".grok/auth.json")]: { "https://auth.x.ai::client": { key: jwt({ exp: inHours(-300) }), oidc_issuer: "https://auth.x.ai" } },
+      [join(HOME, ".grok/channel-switch.json")]: { channel: "unified", binary: "agent-host" },
+    }),
+  };
+  await assert.rejects(byId(discoverQuotaProviders(opts), "xai").fetch(signal()), /Not signed in to Grok — run `grok login`/);
+  assert.equal(seen.length, 0);
+});
+
+test("a refused unified login falls through to the xAI login, and a new sign-in changes the fingerprint", async () => {
+  const unified = jwt({ exp: inHours(5), sub: "unified" });
+  const xai = jwt({ exp: inHours(5), sub: "xai" });
+  const { seen, fetchImpl } = recorder((url) => url.startsWith("https://api2.cursor.sh/")
+    ? json({ code: "unauthenticated" }, 401)
+    : new Response(new Uint8Array([0, 0, 0, 0, 0]), { status: 200, headers: { "grpc-status": "0" } }));
+  const stored: Record<string, unknown> = {
+    [join(HOME, ".grok/auth.json")]: {
+      "cursor::session": { key: unified },
+      "https://auth.x.ai::client": { key: xai, oidc_issuer: "https://auth.x.ai" },
+    },
+  };
+  const opts: QuotaDiscoveryOptions = { env: {}, homedir: HOME, readAuth: () => ({}), fetchImpl, readFile: files(stored) };
+  const provider = byId(discoverQuotaProviders(opts), "xai");
+  await assert.rejects(provider.fetch(signal()), /no usable current-period usage/);
+  assert.deepEqual(seen.map((call) => header(call.init, "Authorization")), [`Bearer ${unified}`, `Bearer ${xai}`]);
+
+  const before = provider.credentialFingerprint?.();
+  assert.match(before ?? "", /^[0-9a-f]{64}$/);
+  stored[join(HOME, ".grok/auth.json")] = { "cursor::session": { key: jwt({ exp: inHours(9), sub: "signed-in-again" }) } };
+  assert.notEqual(provider.credentialFingerprint?.(), before);
+});
+
 test("Cursor and Grok accounts read only their own login", async () => {
   const registered = new Map<string, QuotaProvider>();
   const harness = (id: string, family: string, configDir: string): HarnessProvider => ({
