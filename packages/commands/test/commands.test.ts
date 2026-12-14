@@ -130,3 +130,25 @@ test("#snippet expansion; unknown alias untouched", async () => {
     assert.match(got.text, /Hi Best regards and #unknown/);
   });
 });
+
+test("slash commands resolve case-insensitively: exact wins, ambiguity is left raw", async () => {
+  await withDirs(async (root, home) => {
+    await mkdir(path.join(root, ".polyth", "commands"), { recursive: true });
+    const write = (name: string, body: string) =>
+      writeFile(path.join(root, ".polyth", "commands", name), `---\ndescription: d\n---\n${body}\n`);
+    await write("Deploy.md", "upper deploy");
+    await write("lintonly.md", "lint body");
+    await write("Twin.md", "twin upper");
+    await write("twin.md", "twin lower");
+    const svc = createCommandService({ home });
+    const loose = await svc.expand(root, "/LINTONLY now");
+    assert.equal(loose.usedCommand, "lintonly");
+    assert.match(loose.text, /lint body/);
+    const exact = await svc.expand(root, "/twin x");
+    assert.equal(exact.usedCommand, "twin");
+    assert.match(exact.text, /twin lower/);
+    const ambiguous = await svc.expand(root, "/TWIN x");
+    assert.equal(ambiguous.usedCommand, undefined);
+    assert.equal(ambiguous.text, "/TWIN x");
+  });
+});

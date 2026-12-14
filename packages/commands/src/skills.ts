@@ -21,7 +21,7 @@ import type {
   SkillReachDto,
 } from "@polyth/contracts/capability-installations";
 import type { CommandService } from "./index.ts";
-import { skillCommandId, type SlashCommand } from "./catalog.ts";
+import { resolveNameCaseInsensitive, skillCommandId, type SlashCommand } from "./catalog.ts";
 import { capabilityRule, reachHasAlways, sameReach, skillReach, validReach } from "./skillReach.ts";
 import {
   BUNDLE_LIMITS,
@@ -201,8 +201,7 @@ export function resolveSkillInvocation(
   const restLines = firstNl === -1 ? "" : text.slice(firstNl + 1);
   const match = firstLine.match(/^\/([A-Za-z0-9_-]+)(?:[ \t]+(.*))?$/);
   if (!match) return undefined;
-  const name = match[1]!.toLowerCase();
-  const skill = skills.find((candidate) => candidate.name.toLowerCase() === name);
+  const skill = resolveNameCaseInsensitive(match[1]!, skills, (candidate) => candidate.name);
   if (!skill || !skill.instructions.trim() || skill.disallowedTools?.length || skill.reach?.default === "none") return undefined;
   const args = [match[2] ?? "", restLines].filter((part) => part.length > 0).join("\n");
   return { skill, args, raw: text };
