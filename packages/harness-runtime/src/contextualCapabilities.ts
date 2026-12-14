@@ -5,7 +5,7 @@ import type {
   Disposable,
   HarnessContext,
 } from "@polyth/contracts";
-import { createCapabilityContributionRegistry as createBaseRegistry } from "./capabilities.ts";
+import { createCapabilityContributionRegistry as createBaseRegistry, type CapabilityContributionRegistryOptions } from "./capabilities.ts";
 
 /**
  * Package-owned desired state sometimes depends on the active project (for
@@ -24,8 +24,10 @@ const contextual = (
 ): contribution is ContextualCapabilityContribution =>
   typeof (contribution as Partial<ContextualCapabilityContribution>).resolveCapabilities === "function";
 
-export function createCapabilityContributionRegistry(): AgentCapabilityContributionRegistry {
-  const base = createBaseRegistry();
+export function createCapabilityContributionRegistry(
+  options: CapabilityContributionRegistryOptions = {},
+): AgentCapabilityContributionRegistry {
+  const base = createBaseRegistry(options);
   const resolvers = new Map<string, {
     owner: string;
     resolve(context: HarnessContext): readonly AgentCapabilityDescriptor[];

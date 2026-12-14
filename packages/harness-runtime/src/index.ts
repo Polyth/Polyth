@@ -29,6 +29,7 @@ export {
   desiredBundleRevision,
   mcpNativeNameCollision,
   overlayKey,
+  packageCapabilityContributions,
   planHarnessCapabilities,
   provisioningTarget,
   provisioningTargetKey,
@@ -38,6 +39,7 @@ export {
   setCapabilityReceiptSink,
 } from "./capabilities.ts";
 export type {
+  CapabilityContributionRegistryOptions,
   CapabilityLaunchCapture,
   LaunchOverlayRecord,
   LaunchOverlayStore,

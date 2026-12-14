@@ -12,7 +12,7 @@ import { DatabaseSync } from "node:sqlite";
 import { chmodSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { dirname, join, posix, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createCapabilityContributionRegistry, createHarnessPool, createHarnessRegistry, releaseProcessExecution, type RuntimeAcquisitionInfo } from "@polyth/harness-runtime";
+import { createCapabilityContributionRegistry, createHarnessPool, createHarnessRegistry, packageCapabilityContributions, releaseProcessExecution, type RuntimeAcquisitionInfo } from "@polyth/harness-runtime";
 import { createContext, loadPlugin } from "@polyth/kernel";
 import {
   activePinnedMessages,
@@ -942,8 +942,13 @@ export async function boot(opts: BootOptions = {}) {
   // The people room is no workspace: no harness probes, discovers or runs there.
   const harnesses = createHarnessRegistry({ refusesProject: (projectId) => projects.isPeopleRoom(projectId) });
   services.provide(serverServiceKey("harnesses"), harnesses);
-  const capabilityContributions = createCapabilityContributionRegistry();
-  services.provide(serverServiceKey("harness.capabilities"), capabilityContributions);
+  // The server's own registry: built-in tools register as `polyth.*`. Packages
+  // get the view below, so that namespace stays the server's.
+  const capabilityContributions = createCapabilityContributionRegistry({ serverOwner: true });
+  services.provide(
+    serverServiceKey("harness.capabilities"),
+    packageCapabilityContributions(capabilityContributions),
+  );
   const provideService = <T,>(name: string, service: T): void =>
     services.provide(serverServiceKey<T>(name), service);
   const svc = <T,>(name: string): T | undefined => services.get(serverServiceKey<T>(name));
