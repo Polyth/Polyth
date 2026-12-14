@@ -103,7 +103,7 @@ test("⋮ opens the session menu with its head, actions and package contribution
     const items = labels();
     for (const label of [
       tr("common.rename"), tr("sidebar.sessionlist.pinToTop"), tr("sidebar.sessionlist.fork"),
-      tr("sidebar.sessionlist.copySessionId"), tr("common.archive"), tr("common.delete"), "pkg:s-1",
+      tr("sidebar.sessionlist.copySessionLink"), tr("sidebar.sessionlist.copySessionId"), tr("common.archive"), tr("common.delete"), "pkg:s-1",
     ]) assert.ok(items.includes(label), `menu lists ${label}`);
     assert.ok(items[0]?.startsWith("Island chat"), "the head names the chat first");
 

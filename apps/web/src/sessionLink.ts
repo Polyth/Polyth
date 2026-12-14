@@ -1,0 +1,28 @@
+// A chat's shareable link: `<origin>/p/<project>/s/<chat>`, the very address
+// the router writes for it (`formatAppUrl`) and reads back (`parseAppUrl`).
+// One helper builds it for every "Copy link" entry so none can drift from the
+// parser that opens it.
+import { shareableAddress } from "./components/settings/usersModel.ts";
+import { formatAppUrl, parseAppUrl } from "./router.ts";
+
+/** The link for a chat, or null when this page has no web address to build on
+ *  (a native shell's own scheme). A local address is still a link that opens
+ *  back on this same device. */
+export function sessionLinkUrl(pageOrigin: string, projectId: string, sessionId: string): string | null {
+  let origin = shareableAddress(pageOrigin);
+  if (!origin) {
+    try {
+      const url = new URL(pageOrigin);
+      if (url.protocol === "http:" || url.protocol === "https:") origin = url.origin;
+    } catch { /* no address */ }
+  }
+  return origin && projectId && sessionId ? `${origin}${formatAppUrl(projectId, sessionId)}` : null;
+}
+
+/** The project and chat a link opens, or null when it names no chat. */
+export function parseSessionLink(link: string): { projectId: string; sessionId: string } | null {
+  let url: URL;
+  try { url = new URL(link); } catch { return null; }
+  const { projectId, sessionId } = parseAppUrl(url.pathname, url.search);
+  return projectId && sessionId ? { projectId, sessionId } : null;
+}

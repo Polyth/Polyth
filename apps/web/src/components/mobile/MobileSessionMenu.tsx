@@ -14,6 +14,7 @@ import { chatExitEntries, chatMuteEntry, toggleChatMute } from "../../chatExits.
 import { getState, openSessionMove, openSessionSharing, setUiError } from "../../store.ts";
 import { canMoveSession } from "../../sessionMove.ts";
 import { friendlyError } from "../../settings.ts";
+import { sessionLinkUrl } from "../../sessionLink.ts";
 import { copyText } from "../../utils.ts";
 import { errorFeedback, successFeedback, tapFeedback } from "../../haptics.ts";
 import type { SessionRowStatus } from "../../sessionStatus.ts";
@@ -99,6 +100,16 @@ export default function MobileSessionMenu({
     }
   };
 
+  const chatLink = typeof location === "undefined" ? null : sessionLinkUrl(location.origin, session.projectId, session.id);
+  const copySessionLink = async () => {
+    if (chatLink && await copyText(chatLink)) {
+      successFeedback();
+      announce(tr("sidebar.sessionlist.sessionLinkCopied"));
+    } else {
+      setUiError(tr("questioncards.copyFailedClipboardUnavailable"));
+    }
+  };
+
   // `origin`: the chosen menu row's rect. On a phone a confirmation then grows
   // out of that row as a card, as the Navigator row menu's does, instead of a
   // bottom sheet rising from the screen edge under a full-screen blur.
@@ -165,6 +176,7 @@ export default function MobileSessionMenu({
       onSelect: () => void continuePrivately(session),
     } satisfies MenuEntry] : []),
     ...chatMuteEntry(session, () => void run(() => toggleChatMute(session)), { icon: true }),
+    ...(chatLink ? [{ id: "copy-link", label: tr("sidebar.sessionlist.copySessionLink"), icon: CopyIcon, onSelect: () => void copySessionLink() } satisfies MenuEntry] : []),
     { id: "copy-id", label: tr("sidebar.sessionlist.copySessionId"), icon: CopyIcon, onSelect: () => void copySessionId() },
     ...chatExitEntries(session, { manage, canArchive: verbs.archive, canDelete: verbs.delete, icons: true }, {
       archive: (origin) => void archive(origin),

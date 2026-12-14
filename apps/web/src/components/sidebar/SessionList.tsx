@@ -35,6 +35,7 @@ import {
   toggleSessionPin,
   type ArchiveSessionOptions,
 } from "../../sessionActions.ts";
+import { sessionLinkUrl } from "../../sessionLink.ts";
 import { copyText, firstUserTextCached } from "../../utils.ts";
 import { announce } from "../a11y/live.tsx";
 import { namedBranch, worktreeLabel } from "../../worktreeSessions.ts";
@@ -462,6 +463,15 @@ export function SessionRow({
       setUiError(tr("questioncards.copyFailedClipboardUnavailable"));
     }
   };
+  const chatLink = typeof location === "undefined" ? null : sessionLinkUrl(location.origin, s.projectId, s.id);
+  const copySessionLink = async () => {
+    setMenuOpen(false);
+    if (chatLink && await copyText(chatLink)) {
+      announce(tr("sidebar.sessionlist.sessionLinkCopied"));
+    } else {
+      setUiError(tr("questioncards.copyFailedClipboardUnavailable"));
+    }
+  };
   const toggleMute = async () => {
     try {
       await setSessionMuted(s.id, !s.muted);
@@ -553,6 +563,7 @@ export function SessionRow({
       ...(rowDragPointer ? { detail: tr("window.shiftClickHint") } : {}),
     } satisfies MenuEntry] : []),
     ...moveEntry,
+    ...(chatLink ? [{ id: "copy-link", label: tr("sidebar.sessionlist.copySessionLink"), onSelect: () => void copySessionLink() } satisfies MenuEntry] : []),
     { id: "copy-id", label: tr("sidebar.sessionlist.copySessionId"), onSelect: () => void copySessionId() },
     { id: "export-markdown", label: tr("sidebar.sessionlist.exportMarkdown"), onSelect: () => void exportSessionMarkdown(s.id) },
     {
