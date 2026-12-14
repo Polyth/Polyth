@@ -175,6 +175,7 @@ test("parse: file names, versions, e-mail, identifiers and code never become lin
     "src/utils.io apps/web/app.dev foo.com.bar",
     "unknown.tld example.xyzzy",
     "file:///tmp/a.com javascript:alert(1)//a.com",
+    "logger.info console.info(x) this.app(req) config.dev() server.me(1)",
   ]) assert.deepEqual(bareLinks(text), [], text);
   // The text of a link is not linked a second time.
   assert.deepEqual(bareLinks("[example.com](https://other.dev)"), ["https://other.dev"]);

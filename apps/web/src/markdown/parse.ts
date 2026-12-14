@@ -40,12 +40,12 @@ export type Block =
 // (`obj.prop`) never end in one of these, and an unknown one stays text.
 const BARE_TLDS = [
   "com", "org", "net", "io", "dev", "app", "ai", "co", "gov", "edu", "uk", "de",
-  "ua", "eu", "me", "info", "fr", "nl", "pl", "ca", "us", "xyz", "tech", "cloud",
+  "ua", "eu", "me", "fr", "nl", "pl", "ca", "us", "xyz", "tech", "cloud",
 ];
 const BARE_HOST = String.raw`(?:www\.)?(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?\.)+(?:${BARE_TLDS.join("|")})`;
 // Not glued to a word, an e-mail, a path or a scheme on the left; not followed
-// by a word, `@` or `-` (a longer label, an e-mail) on the right.
-const BARE_ADDRESS = String.raw`(?<![\p{L}\p{N}_@./:#%=\-])${BARE_HOST}(?![\p{L}\p{N}_@-]|\.[\p{L}\p{N}_])(?::\d{1,5}(?![\p{L}\p{N}_]))?(?:[/?#][^\s<>"\]]*)?`;
+// by a word, `@`, `-` (a longer label, an e-mail) or `(` (a call) on the right.
+const BARE_ADDRESS = String.raw`(?<![\p{L}\p{N}_@./:#%=\-])${BARE_HOST}(?![\p{L}\p{N}_@(-]|\.[\p{L}\p{N}_])(?::\d{1,5}(?![\p{L}\p{N}_]))?(?:[/?#][^\s<>"\]]*)?`;
 
 // One alternative per inline construct. `_` emphasis must not touch a word
 // on either side, so snake_case identifiers stay text. A bare URL may contain
