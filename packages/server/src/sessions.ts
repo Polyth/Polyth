@@ -279,7 +279,7 @@ const mergeMemoryNarrowing = (
 };
 
 // The author is server-stamped from the signed-in person, not client intent.
-const fingerprintClientAdmission = ({ author: _author, ...input }: UserTurnInput): string =>
+const fingerprintClientAdmission = ({ author: _author, sentBySessionId: _sentBy, ...input }: UserTurnInput): string =>
   createHash("sha256")
     .update(JSON.stringify(canonicalClientValue(input)))
     .digest("hex");
@@ -9440,6 +9440,7 @@ export function createSessionService(deps: {
       } : {}),
       ...(input.autoResume === true ? { autoResume: true } : {}),
       ...(input.author ? { author: input.author as unknown as JsonObject } : {}),
+      ...(input.sentBySessionId ? { sentBySessionId: input.sentBySessionId } : {}),
     };
     let operation = reserved?.operation;
     const existingEvents = await eventsOfTypeList(sessionId, ["user/message", "queue/enqueued", "context/memory-prepared"]);
@@ -14380,18 +14381,19 @@ export function createSessionService(deps: {
     },
 
     async send(sessionId, input: UserTurnInput, admission?: TurnAdmission): Promise<SendResult> {
-      // The author is the server's admission fact, never caller input.
-      {
-        const { author: _callerAuthor, ...rest } = input;
-        const author = normalizeSessionPerson(admission?.author);
-        input = author ? { ...rest, author } : rest;
-      }
-      // The agent chat that sent this (session.send), also a server fact: an
-      // interrupt it causes is its own stop, not news to report back to it.
+      // The author and the sending agent chat are the server's admission
+      // facts, never caller input. The latter (session.send) also means an
+      // interrupt it causes is its own stop, not news to report back to it,
+      // and stamps the prompt so navigation can tell it from a person's.
       const sentBySessionId = typeof admission?.bySessionId === "string" && admission.bySessionId
         && admission.bySessionId !== sessionId && admission.bySessionId.length <= 128
         ? admission.bySessionId
         : undefined;
+      {
+        const { author: _callerAuthor, sentBySessionId: _callerSentBy, ...rest } = input;
+        const author = normalizeSessionPerson(admission?.author);
+        input = { ...rest, ...(author ? { author } : {}), ...(sentBySessionId ? { sentBySessionId } : {}) };
+      }
       const execute = async (): Promise<SendResult> => {
       const validatedMemory = validateMemoryNarrowing(input.memory);
       if (validatedMemory !== input.memory) {
@@ -15160,6 +15162,7 @@ export function createSessionService(deps: {
                   text: input.text,
                   delivery: "steer",
                   ...(input.author ? { author: input.author as unknown as JsonObject } : {}),
+                  ...(input.sentBySessionId ? { sentBySessionId: input.sentBySessionId } : {}),
                   ...(hiddenUserMessage ? { hiddenUserMessage: true } : {}),
                 },
               },

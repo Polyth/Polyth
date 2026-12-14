@@ -1933,6 +1933,11 @@ export interface UserTurnInput {
   /** Server-stamped only. `SessionService.send` replaces whatever a caller put
    *  here with `TurnAdmission.author`; it is never read from request input. */
   author?: SessionPerson;
+  /** Server-stamped only, like `author`: the agent chat whose `session.send`
+   *  wrote this prompt (`TurnAdmission.bySessionId`). Prompt navigation and
+   *  recall skip such prompts when a person wrote others; the timeline shows
+   *  them. Older events lack it; request input never supplies it. */
+  sentBySessionId?: string;
 }
 
 /** A person in a session: who wrote a message, or on whose behalf the

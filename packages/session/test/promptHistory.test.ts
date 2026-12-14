@@ -444,3 +444,29 @@ test("space history pages prompts and composer-shell calls in one newest-first o
   assert.deepEqual(await store.listPromptHistory({ spaceId: "space-4", limit: 40 }), []);
   await store.close();
 });
+
+test("agent-sent prompts are skipped by navigation only while a person wrote one, and never recalled", async () => {
+  const store = tmpStore();
+  try {
+    await store.upsertProjection(proj({ id: "mixed", projectId: "p", spaceId: "sp" }));
+    await store.upsertProjection(proj({ id: "child", projectId: "p", spaceId: "sp" }));
+    const mine = await store.append("mixed", "user/message", { text: "mine" });
+    const sent = await store.append("mixed", "user/message", { text: "from agent", sentBySessionId: "parent" });
+    const c1 = await store.append("child", "user/message", { text: "task one", sentBySessionId: "parent" });
+    const c2 = await store.append("child", "user/message", { text: "task two", sentBySessionId: "parent" });
+    const ids = async (sessionId: string) => (await store.listSessionPrompts({ spaceId: "sp", sessionId, limit: 40 })).prompts.map((p) => p.id);
+    assert.deepEqual(await ids("mixed"), [mine.id]);
+    assert.deepEqual(await ids("child"), [c2.id, c1.id]);
+    // A person's prompt hidden by a rewind does not count as written.
+    const lateAgent = await store.append("child", "user/message", { text: "late", sentBySessionId: "parent" });
+    const person = await store.append("child", "user/message", { text: "person" });
+    const marker = await store.append("child", "session/rewound", { atSeq: person.seq });
+    assert.deepEqual(await ids("child"), [lateAgent.id, c2.id, c1.id]);
+    await store.append("child", "session/rewind-cleared", { rewindSeq: marker.seq, replaced: false });
+    assert.deepEqual(await ids("child"), [person.id]);
+    assert.notEqual(sent.id, mine.id);
+  } finally { await store.close(); }
+  const row = { sessionId: "s", projectId: null, worktreePath: null, id: "r", seq: 2, time: 1, type: "user/message" };
+  assert.equal(parsePromptHistoryCandidate({ ...row, data: JSON.stringify({ text: "x", sentBySessionId: "parent" }) }), null);
+  assert.equal(parsePromptHistoryCandidate({ ...row, data: JSON.stringify({ text: "x" }) })?.text, "x");
+});

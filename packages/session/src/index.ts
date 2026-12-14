@@ -83,7 +83,7 @@ import { polythCompactionForEpoch } from "./compaction.ts";
 import { PACKAGE_CONTEXT_OPEN } from "./packageContext.ts";
 import {
   parsePromptHistoryCandidate,
-  parseSessionPrompt,
+  parseSessionPromptRow,
   rewindVisibility,
   type PromptHistoryCandidateRow,
   type RewindMarkerRow,
@@ -5364,18 +5364,38 @@ export function createStore(dbPath: string): Store {
         'text', e.data -> '$.text',
         'githubConflictResolution', e.data -> '$.githubConflictResolution',
         'hiddenUserMessage', e.data -> '$.hiddenUserMessage',
-        'autoResume', e.data -> '$.autoResume'
+        'autoResume', e.data -> '$.autoResume',
+        'sentBySessionId', e.data -> '$.sentBySessionId'
       ) ELSE 'null' END AS data FROM events e
       INNER JOIN projections p ON p.session_id = e.session_id
       WHERE p.space_id = ? AND e.session_id = ? AND e.type = 'user/message' AND e.seq < ?
+        AND (? = 0 OR (json_valid(e.data) AND e.data -> '$.sentBySessionId' IS NULL))
       ORDER BY e.seq DESC LIMIT ?`);
+    // Agent-sent prompts (another chat's session.send) are navigated only when
+    // no person wrote a visible one: a delegated child keeps its parent's.
+    let personWrote: boolean | undefined;
+    const hasPersonPrompt = (): boolean => {
+      if (personWrote !== undefined) return personWrote;
+      personWrote = false;
+      let cursor = Number.MAX_SAFE_INTEGER;
+      for (;;) {
+        const rows = select.all(opts.spaceId, opts.sessionId, cursor, 1, 50) as unknown as Array<Pick<PromptHistoryCandidateRow, "id" | "seq" | "data">>;
+        if (!rows.length) break;
+        for (const row of rows) {
+          if (!hidden(row.seq) && parseSessionPromptRow(row)) { personWrote = true; return true; }
+        }
+        cursor = rows.at(-1)!.seq;
+        if (rows.length < 50) break;
+      }
+      return false;
+    };
     while (prompts.length <= limit) {
-      const rows = select.all(opts.spaceId, opts.sessionId, before, limit + 1) as unknown as Array<Pick<PromptHistoryCandidateRow, "id" | "seq" | "data">>;
+      const rows = select.all(opts.spaceId, opts.sessionId, before, 0, limit + 1) as unknown as Array<Pick<PromptHistoryCandidateRow, "id" | "seq" | "data">>;
       if (!rows.length) break;
       for (const row of rows) {
         if (hidden(row.seq)) continue;
-        const prompt = parseSessionPrompt(row);
-        if (prompt) prompts.push(prompt);
+        const parsed = parseSessionPromptRow(row);
+        if (parsed && (!parsed.agentSent || !hasPersonPrompt())) prompts.push(parsed.prompt);
         if (prompts.length > limit) break;
       }
       before = rows.at(-1)!.seq;

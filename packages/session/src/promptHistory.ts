@@ -30,10 +30,21 @@ export interface RewindMarkerRow {
 /** Match visible user rows, including attachment-only/empty prompts. Parse
  * only user payloads, and keep the navigation response independent of their size. */
 export function parseSessionPrompt(row: Pick<PromptHistoryCandidateRow, "id" | "seq" | "data">): SessionPromptDto | null {
+  return parseSessionPromptRow(row)?.prompt ?? null;
+}
+
+/** A stored `sentBySessionId` is a server stamp: another agent chat wrote it. */
+export function isAgentSentPrompt(payload: { sentBySessionId?: unknown }): boolean {
+  return typeof payload.sentBySessionId === "string" && payload.sentBySessionId.length > 0;
+}
+
+/** As `parseSessionPrompt`, also saying whether an agent chat sent the prompt,
+ * so navigation can skip it once a person has written others. */
+export function parseSessionPromptRow(row: Pick<PromptHistoryCandidateRow, "id" | "seq" | "data">): { prompt: SessionPromptDto; agentSent: boolean } | null {
   let data: unknown;
   try { data = JSON.parse(row.data); } catch { return null; }
   if (!data || typeof data !== "object" || Array.isArray(data)) return null;
-  const payload = data as { text?: unknown; displayText?: unknown; githubConflictResolution?: unknown; hiddenUserMessage?: unknown; autoResume?: unknown };
+  const payload = data as { text?: unknown; displayText?: unknown; githubConflictResolution?: unknown; hiddenUserMessage?: unknown; autoResume?: unknown; sentBySessionId?: unknown };
   if (payload.githubConflictResolution === true || payload.hiddenUserMessage === true || payload.autoResume === true) return null;
   // A prompt shown as other words (an agent's composed wake) is navigated by
   // those words; an empty one is not on screen to navigate to.
@@ -41,7 +52,10 @@ export function parseSessionPrompt(row: Pick<PromptHistoryCandidateRow, "id" | "
   const shown = typeof payload.displayText === "string" ? payload.displayText : payload.text;
   const text = stripRecoveryContextBlocks(typeof shown === "string" ? shown : "");
   const first = text.split("\n", 1)[0]?.trim() || text.trim().split("\n", 1)[0] || "";
-  return { id: row.id, seq: row.seq, preview: first.length > 128 ? `${first.slice(0, 127)}…` : first };
+  return {
+    prompt: { id: row.id, seq: row.seq, preview: first.length > 128 ? `${first.slice(0, 127)}…` : first },
+    agentSent: isAgentSentPrompt(payload),
+  };
 }
 
 function parseStoredAttachments(raw: unknown): AttachmentRef[] {
@@ -122,6 +136,7 @@ export function parsePromptHistoryCandidate(row: PromptHistoryCandidateRow): Pro
     githubConflictResolution?: unknown;
     hiddenUserMessage?: unknown;
     autoResume?: unknown;
+    sentBySessionId?: unknown;
   };
   let text = "";
   let attachments: AttachmentRef[] = [];
@@ -129,6 +144,8 @@ export function parsePromptHistoryCandidate(row: PromptHistoryCandidateRow): Pro
     if (payload.githubConflictResolution === true
       || payload.hiddenUserMessage === true
       || payload.autoResume === true) return null;
+    // Recall offers what a person wrote, never what another agent chat sent.
+    if (isAgentSentPrompt(payload)) return null;
     text = promptTextFromEventData(payload);
     attachments = parseStoredAttachments(payload.attachments);
   } else if (row.type === "tool/call") {
