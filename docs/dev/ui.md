@@ -966,7 +966,7 @@ the split view's `SESSION_MIME`, because the open chat can move yet can't open b
 itself. One drop listener on the navigator serves every row
 (`useSessionMoveDropZones`, `apps/web/src/sessionMove.ts`).
 
-The row menu's *Move to project…* is the keyboard and touch way, in both navigators
+The row menu's **Move to** list (*Project…*) is the keyboard and touch way, in both navigators
 and the phone's ⋯ menu: `MoveSessionDialog` lists the projects (a Sheet on the phone).
 Both ways end at the same `requestSessionMove`: it asks for the server's preview
 first, words a refusal from its stable reason, and otherwise confirms with
@@ -1000,7 +1000,7 @@ records the drop (`usePendingCheckoutMove`) and mounts the
 `session.checkout.move` slot; the Git package's contribution renders the
 confirmation (target branch: keep, the chat's own, another, or a new one; and,
 when the chat was the worktree's last, an unchecked *Remove this worktree*), asks
-the server and words its answer. The package's ⋯ item *Move to checkout…* is the
+the server and words its answer. The package's *Checkout…* row in the menu's **Move to** list is the
 keyboard and touch way. Server mechanics: [workspace](workspace.md#branch-changes-and-checkout-moves).
 
 The project row's highlight is the whole row — its glyph and title together
@@ -3446,6 +3446,18 @@ menu after an action succeeds. Use
 the shared menu-item styling and semantics so keyboard navigation includes the
 contributed action; unregister it when the package is disabled.
 
+Every move a chat menu offers sits in one **Move to** drill-in row
+(`useSessionMoveEntry`, `apps/web/src/components/sessionMoveEntry.ts`): the
+host's *Project…* first (when the chat can go to another project), then the
+`sidebar.session.move` contributions in order: the folder package's
+*Folder…*, the Git package's *Checkout…* and *Isolated workspace*. The list
+already says "Move to", so a row names only the destination. Contributions get
+the same context as `sidebar.session.actions` and render through the Menu's
+drill-in `content`; every host of `sidebar.session.actions` (both navigators,
+the phone ⋯ and Recent row menus) hosts this slot too. With no contribution
+registered the row stays the plain *Move to project…*. The chat row menus are
+`flat` (no separators, in the main list or under the Move to Back row).
+
 `sidebar.project.actions` renders in the footer of a project's action menu
 (the desktop card menu and the project rail menu). Contributions receive
 `projectId` and `closeMenu()`; close the menu as soon as an action takes over
@@ -3652,10 +3664,17 @@ choice: `host.sessions.registerContainers({ id, containersOf(projectId),
 containerOf(session), pageQuery?, drop?, subscribe? })` (`SessionContainerDefinition`)
 files a project's chats into nested, collapsible containers drawn at the top
 of its list, under Pinned and above the loose chats, on the desktop list
-(`SessionList`, in the worktree heading's form) and the phone navigator. One
+(`SessionList`, in the worktree heading's form, on the chat rows' column grid:
+a heading's sign sits in the rows' state column, its glyph on their title axis
+and its name one column further; each level steps in by one column,
+`--nav-container-step` = text axis − glyph inset, so a folder's chats and
+subfolders stand under its glyph and their titles under its name) and the phone navigator (its body indented by `--nav-tree-indent`). One
 definition is active at a time; a key that names no container leaves the chat
 loose, and a container with an unknown or cyclic parent stands at the top.
-Containers hold their chats outside the paged worktree lists and sort them
+A pinned chat filed in a container is listed in it, pinned to its top, and
+leaves the project's Pinned section (`containerKeyOf`, `pinnedFirst`), so a
+chat moved into a folder always shows there; the *Pinned chats above
+projects* group still lists every pin. Containers hold their chats outside the paged worktree lists and sort them
 without group headings; a search lists flat results; a narrowed list (chip,
 date, attention) hides containers with nothing that matches. Each container's
 open/closed choice is device-local (`polyth.sidebar.containerOpen`); without
@@ -3667,8 +3686,14 @@ chats the client does not hold (`sessionContainerPages.ts`, which walks by
 cursor alone, ignoring the catalog revision, and stops after a few pages of
 shown chats) and only then ends with a quiet "Show older" row
 (`ContainerOlderRow`: chevron in the chats' state column, label on their title
-line) that loads the next page and checks again. Drag a chat onto a heading
-to call `drop`. Each heading mounts `sidebar.container.actions`
+line) that loads the next page and checks again. On the desktop list any row
+of a project that draws containers is draggable (`SESSION_FILE_MIME`, the open
+chat's row included): dropped on a container, its heading or its open rows
+(the innermost under the pointer, whose heading lights up), it calls `drop`,
+unless it already sits there, and the container opens.
+`host.sessions.revealContainer(projectId, key)` opens a container and those
+around it, so a package shows where it just filed a chat (the folder picker
+does). Each heading mounts `sidebar.container.actions`
 (`ContainerActionsSlotContext`: projectId, containerKey, surface, expand()),
 and `sidebar.project.create` (`ProjectCreateSlotContext`: projectId, surface,
 placement, closeMenu(), openList()) puts a package's compact button right after

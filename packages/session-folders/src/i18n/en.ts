@@ -13,6 +13,7 @@ export const en = {
   "sessionfolders.description": "Description…",
   "sessionfolders.delete": "Delete",
   "sessionfolders.moveTo": "Move to folder…",
+  "sessionfolders.moveShort": "Folder…",
   "sessionfolders.noFolder": "No folder",
   "sessionfolders.newFolderInline": "New folder…",
   "sessionfolders.renameTitle": "Rename folder",

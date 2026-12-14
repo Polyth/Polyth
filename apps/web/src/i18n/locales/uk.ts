@@ -2319,6 +2319,8 @@ export const uk: AppMessages = {
   "subagentdock.hideSubagents": "Сховати субагентів",
   "subagentdock.showSubagents": "Показати субагентів: {count}",
   "sessionMove.menu": "Перенести в проєкт…",
+  "sessionMove.group": "Перемістити",
+  "sessionMove.toProject": "Проєкт…",
   "sessionMove.pickTitle": "Перенести чат в інший проєкт",
   "sessionMove.noOtherProjects": "Немає іншого проєкту, куди можна перенести цей чат.",
   "sessionMove.unknownProject": "інший проєкт",

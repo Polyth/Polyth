@@ -82,6 +82,7 @@ import { useModalSurface } from "../a11y/Dialog.tsx";
 import UiIcon from "../ui/Icon.tsx";
 import Badge from "../ui/Badge.tsx";
 import SlotHost from "../slots/SlotHost.ts";
+import { useSessionMoveEntry } from "../sessionMoveEntry.ts";
 import { excludedSections, navigatorSectionEntries, topSections, useNavigatorSections } from "../sidebar/navigatorSections.ts";
 import { NavigatorTopSections } from "../sidebar/NavigatorTopSections.tsx";
 import { RepositoryFilterChips, RepositoryMark, repositoryMarkLabel } from "../sidebar/RepositoryFilter.tsx";
@@ -107,6 +108,8 @@ import {
 } from "../ui/icons.ts";
 import {
   arrangeContainers,
+  containerKeyOf,
+  pinnedFirst,
   containerHolds,
   setContainerOpen,
   useContainerOpen,
@@ -586,6 +589,17 @@ function SessionRow({
   const leadCommit = fullSwipeAction(leadingActions, quickActions.rowSwipeFull);
   const trailCommit = fullSwipeAction(trailingActions, quickActions.rowSwipeFull);
   const sharedLabel = conversation || !chatReadByOthers(session) ? undefined : sharingMarkerLabel(session.sharing);
+  const closeRowMenu = () => {
+    setMenuOpen(false);
+    requestAnimationFrame(() => rowButtonRef.current?.focus());
+  };
+  // Project, folder, checkout and isolated workspace: one Move to list.
+  const moveEntry = useSessionMoveEntry({
+    sessionId: session.id,
+    status: session.status,
+    toProject: canMoveSession(session, getState().projectRegistry.projects) ? () => openSessionMove(session.id) : undefined,
+    closeMenu: closeRowMenu,
+  });
   const entries: MenuEntry[] = [
     ...(verbs.rename ? [{
       id: "rename",
@@ -610,11 +624,7 @@ function SessionRow({
       label: manage ? tr("sharing.share") : tr("sharing.whoHasAccess"),
       onSelect: () => openSessionSharing(session.id),
     } satisfies MenuEntry] : []),
-    ...(canMoveSession(session, getState().projectRegistry.projects) ? [{
-      id: "move",
-      label: tr("sessionMove.menu"),
-      onSelect: () => openSessionMove(session.id),
-    } satisfies MenuEntry] : []),
+    ...moveEntry,
     ...chatMuteEntry(session, () => void toggleMute()),
     ...chatExitEntries(session, { manage, canArchive: verbs.archive, canDelete: verbs.delete }, {
       archive: (origin) => void archive(0, origin ? { origin } : {}),
@@ -935,13 +945,11 @@ function SessionRow({
           open={menuOpen}
           onOpenChange={setMenuOpen}
           returnFocusRef={menuReturnRef}
+          flat
           footer={<SlotHost slot="sidebar.session.actions" context={{
             sessionId: session.id,
             status: session.status,
-            closeMenu: () => {
-              setMenuOpen(false);
-              requestAnimationFrame(() => rowButtonRef.current?.focus());
-            },
+            closeMenu: closeRowMenu,
           }} />}
         >
           {(trigger) => (
@@ -2113,7 +2121,19 @@ export default function MobileNavigator() {
               ? datedAll.filter((session) => sessionMatchesSearch(session, searchTermList))
               : datedAll;
             const matching = activeRepository ? matchingAll.filter(inRepository) : matchingAll;
-            const pinned = matching.filter((session) => session.pinned !== undefined);
+            // A package's containers (session folders) hold their chats above
+            // the loose, paged list; a search lists flat results.
+            const containers = containerDefinition && !searchMode ? containerDefinition.containersOf(project.id) : null;
+            const filedIn = containers && containerDefinition
+              ? containerKeyOf<SessionProjection>(containers, {
+                containerOf: (session) => (session.projectId === project.id ? containerDefinition.containerOf(session) : undefined),
+              })
+              : null;
+            // A pinned chat filed in a folder is listed there, on top; the
+            // project's pinned rows keep the loose ones.
+            const allPinned = matching.filter((session) => session.pinned !== undefined);
+            const pinned = filedIn ? allPinned.filter((session) => filedIn(session) === undefined) : allPinned;
+            const pinnedFiled = filedIn ? allPinned.filter((session) => filedIn(session) !== undefined) : [];
             const normal = matching.filter((session) => session.pinned === undefined);
             const expanded = searchMode || soloPersonal !== null || expandedProjects.has(project.id);
             const showAll = searchMode || showAllProjects.has(project.id);
@@ -2126,14 +2146,8 @@ export default function MobileNavigator() {
             // with its listed parent, pinned or not.
             const listedIds = new Set(matching.map((session) => session.id));
             const rootCandidates = normal.filter((session) => isNavigatorRoot(session, listedIds, parentPending));
-            // A package's containers (session folders) hold their chats above
-            // the loose, paged list; a search lists flat results.
-            const containerLayout = containerDefinition && !searchMode
-              ? arrangeContainers(
-                containerDefinition.containersOf(project.id),
-                rootCandidates,
-                (session) => (session.projectId === project.id ? containerDefinition.containerOf(session) : undefined),
-              )
+            const containerLayout = containers && filedIn
+              ? arrangeContainers(containers, [...pinnedFiled, ...rootCandidates], filedIn)
               : null;
             const listNarrowed = !!activeRepository || dateFilter.mode === "date" || dateFilter.mode === "range";
             const normalRoots = arrangeSessions(
@@ -2264,9 +2278,9 @@ export default function MobileNavigator() {
             };
             // A folder's chats keep the sort but no "Group by" headings.
             const renderFiled = (items: readonly SessionProjection[]): ReactNode => {
-              const roots = buildSessionTree(includeSessionTreeContext(normalTreeItems, items));
+              const roots = buildSessionTree(includeSessionTreeContext([...pinnedFiled, ...normalTreeItems], items));
               const rootById = new Map(roots.map((node) => [node.item.id, node]));
-              return arrangeSessions(roots.map((node) => node.item), plainGrouping, sessionSort).map((session) => {
+              return pinnedFirst(roots.map((node) => node.item), (rest) => arrangeSessions(rest, plainGrouping, sessionSort)).map((session) => {
                 const node = rootById.get(session.id);
                 return node ? renderNode(node, 0) : null;
               });

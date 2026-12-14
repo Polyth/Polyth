@@ -1365,7 +1365,7 @@ agent is deciding and keeps Deny/Allow. `push.ts` registers the root-scope servi
 `contextRail.tabs`, `settings.pages`,
 `commandPalette.commands`, `workspace.main.tabs`, `workspace.right.tabs`,
 `session.timeline.before/after`, `session.message.actions`, `session.code.actions`,
-`sidebar.project.actions`, `sidebar.session.actions`, `sidebar.sessions.bulk.actions`, `sidebar.project.leading`,
+`sidebar.project.actions`, `sidebar.session.actions`, `sidebar.session.move`, `sidebar.sessions.bulk.actions`, `sidebar.project.leading`,
 the widget placement slots (`workspace.header/left/main/right/bottom/floating`,
 `widget.catalog`, `widget.settings`), and the fine-grained toolbar areas
 (`app.header.leading/center`, `app.statusbar.leading/trailing`,

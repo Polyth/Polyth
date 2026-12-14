@@ -1,4 +1,4 @@
-// Session-menu entry "Move to checkout…" and the app-layer that renders its
+// The Move to list's "Checkout…" row and the app-layer that renders its
 // dialog (the menu closes at once, so the dialog cannot live inside it).
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { api, type Worktree } from "@polyth/session/web-api";
@@ -38,7 +38,7 @@ export function MoveToCheckoutMenuAction({ sessionId, closeMenu }: { sessionId: 
   return (
     <button type="button" role="menuitem" className="ui-menu-item" onClick={() => { closeMenu?.(); set({ sessionId, projectId, targets }); }}>
       <Icon icon={BranchIcon} size="sm" />
-      <span className="ui-menu-item-copy"><span className="ui-menu-item-label">{tr("gitmove.menuItem")}</span></span>
+      <span className="ui-menu-item-copy"><span className="ui-menu-item-label">{tr("gitmove.menuItemShort")}</span></span>
     </button>
   );
 }

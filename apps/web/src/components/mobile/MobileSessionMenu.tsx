@@ -19,13 +19,13 @@ import { errorFeedback, successFeedback, tapFeedback } from "../../haptics.ts";
 import type { SessionRowStatus } from "../../sessionStatus.ts";
 import { announce } from "../a11y/live.tsx";
 import SlotHost from "../slots/SlotHost.ts";
+import { useSessionMoveEntry } from "../sessionMoveEntry.ts";
 import SessionHeaderStatus from "../SessionHeaderStatus.tsx";
 import {
   ChevronRightIcon,
   LockIcon,
   CopyIcon,
   EditIcon,
-  FolderOpenIcon,
   ForkIcon,
   Icon,
   IconButton,
@@ -121,6 +121,18 @@ export default function MobileSessionMenu({
   // Rename, archive, delete and sharing changes need manage access.
   const manage = canManageSession(session);
   const verbs = sessionVerbs(session, manage);
+  const closeMenu = () => {
+    setOpen(false);
+    requestAnimationFrame(() => triggerRef.current?.focus());
+  };
+  // Project, folder, checkout and isolated workspace: one Move to list.
+  const moveEntry = useSessionMoveEntry({
+    sessionId: session.id,
+    status: session.status,
+    toProject: canMoveSession(session, getState().projectRegistry.projects) ? () => openSessionMove(session.id) : undefined,
+    closeMenu,
+    icon: true,
+  });
   const entries: MenuEntry[] = [
     ...(onOpenTools ? [
       { id: "tools", label: tr("mobile.island.openTools"), icon: LayersIcon, onSelect: onOpenTools } satisfies MenuEntry,
@@ -139,12 +151,7 @@ export default function MobileSessionMenu({
       icon: SharedIcon,
       onSelect: () => openSessionSharing(session.id),
     } satisfies MenuEntry] : []),
-    ...(canMoveSession(session, getState().projectRegistry.projects) ? [{
-      id: "move",
-      label: tr("sessionMove.menu"),
-      icon: FolderOpenIcon,
-      onSelect: () => openSessionMove(session.id),
-    } satisfies MenuEntry] : []),
+    ...moveEntry,
     ...(!session.isolation ? [{
       id: "fork",
       label: tr("sidebar.sessionlist.fork"),
@@ -224,10 +231,7 @@ export default function MobileSessionMenu({
       footer={<SlotHost slot="sidebar.session.actions" context={{
         sessionId: session.id,
         status: session.status,
-        closeMenu: () => {
-          setOpen(false);
-          requestAnimationFrame(() => triggerRef.current?.focus());
-        },
+        closeMenu,
       }} />}
     >
       {(trigger) => (

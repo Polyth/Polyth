@@ -11,6 +11,7 @@ export const ar: SessionFoldersMessages = {
   "sessionfolders.description": "الوصف…",
   "sessionfolders.delete": "حذف",
   "sessionfolders.moveTo": "نقل إلى مجلد…",
+  "sessionfolders.moveShort": "مجلد…",
   "sessionfolders.noFolder": "بلا مجلد",
   "sessionfolders.newFolderInline": "مجلد جديد…",
   "sessionfolders.renameTitle": "إعادة تسمية المجلد",

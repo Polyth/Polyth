@@ -1,6 +1,6 @@
 // Folder actions where the person already is: the heading of a folder in the
 // session list (new chat, rename, subfolder, description, delete) and the row
-// and selection menus ("Move to folder…").
+// menus (the Move to list's "Folder…", the selection bar's "Move to folder…").
 import { useSyncExternalStore } from "react";
 import { Icon, IconButton, Menu, type MenuEntry } from "../../../apps/web/src/components/ui/index.ts";
 import { AddIcon, FolderIcon, MoreIcon } from "../../../apps/web/src/components/ui/icons.ts";
@@ -67,8 +67,9 @@ export function ContainerActions({ host, projectId, containerKey, expand }: Cont
   );
 }
 
-/** One row in a row menu: the picker for this chat's folder. The slot names
- *  the chat, not its project, so the project is read from the host's session. */
+/** The Folder… row of a chat menu's Move to list: the picker for this chat's
+ *  folder. The slot names the chat, not its project, so the project is read
+ *  from the host's session. */
 export function SessionFolderMenu({ host, sessionId, closeMenu }: {
   host: WebPackageHost;
   sessionId: string;
@@ -81,21 +82,18 @@ export function SessionFolderMenu({ host, sessionId, closeMenu }: {
   );
   if (!projectId) return null;
   return (
-    <div className="session-folders-menu" role="group" aria-label={tr("sessionfolders.menu")}>
-      <div className="ui-separator ui-separator--horizontal" role="separator" />
-      <button
-        type="button"
-        role="menuitem"
-        className="ui-menu-item session-folders-menu-item"
-        onClick={() => {
-          closeMenu?.();
-          openFolderDialog({ kind: "move", projectId, sessionIds: [sessionId] });
-        }}
-      >
-        <Icon icon={FolderIcon} size="sm" />
-        <span className="ui-menu-item-copy"><span className="ui-menu-item-label">{tr("sessionfolders.moveTo")}</span></span>
-      </button>
-    </div>
+    <button
+      type="button"
+      role="menuitem"
+      className="ui-menu-item session-folders-menu-item"
+      onClick={() => {
+        closeMenu?.();
+        openFolderDialog({ kind: "move", projectId, sessionIds: [sessionId] });
+      }}
+    >
+      <Icon icon={FolderIcon} size="sm" />
+      <span className="ui-menu-item-copy"><span className="ui-menu-item-label">{tr("sessionfolders.moveShort")}</span></span>
+    </button>
   );
 }
 

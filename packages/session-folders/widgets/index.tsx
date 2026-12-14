@@ -52,10 +52,10 @@ export default defineWebPackage((host) => () => {
           : null,
     }),
     host.slots.register({
-      slot: "sidebar.session.actions",
+      slot: "sidebar.session.move",
       id: "session-folders.move",
-      // After the other package actions, so the host's own entries stay together.
-      order: 90,
+      // First after the host's Project…: the destination people pick most.
+      order: 10,
       render: ({ sessionId, closeMenu }) => typeof sessionId === "string"
         ? createElement(SessionFolderMenu, {
           key: sessionId,

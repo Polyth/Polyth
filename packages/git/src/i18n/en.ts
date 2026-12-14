@@ -537,7 +537,7 @@ export const en = {
   "isolation.returningWorkspace": "Returning to original workspace…",
   "isolation.returnedWorkspace": "Returned to original workspace",
   "isolation.returnTo": "Return to {branch}",
-  "isolation.moveToIsolation": "Move to isolated workspace",
+  "isolation.moveShort": "Isolated workspace",
   "isolation.moveTitle": "Move this chat to an isolated workspace?",
   "isolation.moveConfirm": "The chat continues in its own temporary Git workspace, branched from the last commit of the checkout it works in now. Uncommitted changes stay where they are. When it is done, integrate it back or return.",
   "isolation.moveAction": "Move",
@@ -1133,7 +1133,7 @@ export const en = {
   "gitmove.movedNoBranch": "Moved to {target}",
   "gitmove.movedButBranch": "Moved, but couldn't switch the branch: {reason}",
   "gitmove.movedButRemove": "Moved, but couldn't remove the worktree: {reason}",
-  "gitmove.menuItem": "Move to checkout…",
+  "gitmove.menuItemShort": "Checkout…",
 } as const;
 
 export type GitMessageKey = keyof typeof en;

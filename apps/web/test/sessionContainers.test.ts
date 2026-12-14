@@ -55,3 +55,52 @@ test("one container definition is active at a time and the next takes over", () 
   releaseSecond();
   assert.throws(() => registerContainers({ id: "", containersOf: () => [], containerOf: () => undefined }));
 });
+
+test("a pinned chat sits on top of its container, in pin order", async () => {
+  const { pinnedFirst } = await import("../src/sessionContainers.ts");
+  const row = (id: string, pinned?: number) => ({
+    id, projectId: "p", title: id, status: "idle", createdAt: 1, updatedAt: 1,
+    ...(pinned === undefined ? {} : { pinned: { position: pinned } }),
+  }) as import("@polyth/contracts").SessionProjection;
+  const arranged: string[][] = [];
+  const order = pinnedFirst([row("a"), row("p2", 2), row("b"), row("p1", 1)], (rest) => {
+    arranged.push(rest.map((item) => item.id));
+    return [...rest].reverse();
+  });
+  assert.deepEqual(order.map((item) => item.id), ["p1", "p2", "b", "a"]);
+  assert.deepEqual(arranged, [["a", "b"]], "only the unpinned chats keep the list's own arrangement");
+  assert.deepEqual(pinnedFirst([row("a"), row("b")], (rest) => [...rest]).map((item) => item.id), ["a", "b"]);
+});
+
+test("a chat counts as filed only in a container the list draws", async () => {
+  const { containerKeyOf } = await import("../src/sessionContainers.ts");
+  const filedIn = containerKeyOf<{ folder?: string }>(
+    [{ key: "voice", label: "Voice" }],
+    { containerOf: (item) => item.folder },
+  );
+  assert.equal(filedIn({ folder: "voice" }), "voice");
+  assert.equal(filedIn({ folder: "gone" }), undefined);
+  assert.equal(filedIn({}), undefined);
+});
+
+test("revealing a container opens it and every container around it", async () => {
+  const { containerOpenChoice, revealContainer, setContainerOpen } = await import("../src/sessionContainers.ts");
+  const release = registerContainers({
+    id: "reveal-test",
+    containersOf: () => [
+      { key: "voice", label: "Voice" },
+      { key: "bugs", parentKey: "voice", label: "Bugs" },
+      { key: "design", label: "Design" },
+    ],
+    containerOf: () => undefined,
+  });
+  try {
+    setContainerOpen("p-reveal", "voice", false);
+    revealContainer("p-reveal", "bugs");
+    assert.equal(containerOpenChoice("p-reveal", "bugs"), true);
+    assert.equal(containerOpenChoice("p-reveal", "voice"), true, "a closed parent opens too");
+    assert.equal(containerOpenChoice("p-reveal", "design"), undefined, "a sibling is left alone");
+  } finally {
+    release();
+  }
+});

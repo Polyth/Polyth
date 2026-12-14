@@ -7576,6 +7576,12 @@ export const UI_SLOTS = [
   // (CodeBlockActionSlotMeta) limits it to those fence languages.
   "session.code.actions",
   "sidebar.project.actions", "sidebar.session.actions",
+  // Rows of a chat menu's one **Move to** list (folder, checkout, isolated
+  // workspace), drawn after the host's own Project… row. The list already says
+  // "Move to", so a row names only the destination ("Folder…"). Every host of
+  // `sidebar.session.actions` hosts this slot too. Context: sessionId, status,
+  // closeMenu().
+  "sidebar.session.move",
   // A chat dropped on another checkout of its own project in the navigator.
   // The host mounts it only while that drop waits for its confirmation, which
   // the contribution renders. Context: sessionId, projectId, target

@@ -51,6 +51,7 @@ import { scheduleSurfaceExit } from "../../motionPresence.ts";
 import { Button, ComposeIcon, GlassIsland, IconButton, LayersIcon, Menu, MenuIcon, type MenuEntry } from "../ui/index.ts";
 import { setHeroEditing, useHeroEditing } from "../../heroEditing.ts";
 import SlotHost from "../slots/SlotHost.ts";
+import { useSessionMoveEntry } from "../sessionMoveEntry.ts";
 import SessionHeaderStatus from "../SessionHeaderStatus.tsx";
 import Sheet, { SheetRow, SheetSection } from "./Sheet.tsx";
 import { isImeComposing } from "../input/editorCore.ts";
@@ -334,12 +335,16 @@ function RecentSessionRow({
 
   const manage = canManageSession(item);
   const verbs = sessionVerbs(item, manage);
+  const closeMenu = () => setMenuOpen(false);
+  // Folder, checkout and isolated workspace: the packages' Move to list.
+  const moveEntry = useSessionMoveEntry({ sessionId: item.id, status: item.status, closeMenu });
   const entries: MenuEntry[] = [
     ...(verbs.rename ? [{
       id: "rename",
       label: tr("common.rename"),
       onSelect: () => { setTitle(item.title); setRenaming(true); },
     } satisfies MenuEntry] : []),
+    ...moveEntry,
     {
       id: "copy-id",
       label: tr("sidebar.sessionlist.copySessionId"),
@@ -401,10 +406,11 @@ function RecentSessionRow({
       open={menuOpen}
       onOpenChange={setMenuOpen}
       returnFocusRef={rowRef}
+      flat
       footer={<SlotHost slot="sidebar.session.actions" context={{
         sessionId: item.id,
         status: item.status,
-        closeMenu: () => setMenuOpen(false),
+        closeMenu,
       }} />}
     >
       {/* The row itself anchors the menu: it opens by hold or context menu,

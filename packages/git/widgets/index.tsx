@@ -17,7 +17,7 @@ import SourceControlIdentity from "./SourceControlIdentity.tsx";
 import ProjectGitIdentity from "./ProjectGitIdentity.tsx";
 import { tr } from "../../../apps/web/src/i18n/index.ts";
 import { IsolationCard, IsolationListBadge, IsolationLock } from "./IsolationCard.tsx";
-import { IsolationMenuAction } from "./IsolationMenuAction.tsx";
+import { IsolateMoveItem, IsolationMenuAction } from "./IsolationMenuAction.tsx";
 import MoveToCheckoutDialog from "./MoveToCheckoutDialog.tsx";
 import { MoveToCheckoutLayer, MoveToCheckoutMenuAction } from "./MoveToCheckoutLayer.tsx";
 import { IsolationBulkAction, type BulkReport } from "./IsolationBulkAction.tsx";
@@ -138,9 +138,22 @@ export default defineWebPackage((host) => () => {
         : null,
     }),
     host.slots.register({
-      slot: "sidebar.session.actions",
+      slot: "sidebar.session.move",
+      id: "git-move-to-isolation",
+      order: 30,
+      render: ({ sessionId, status, closeMenu }) => typeof sessionId === "string"
+        ? createElement(IsolateMoveItem, {
+          key: sessionId,
+          sessionId,
+          ...(typeof status === "string" ? { status: status as SessionStatus } : {}),
+          ...(typeof closeMenu === "function" ? { closeMenu: closeMenu as () => void } : {}),
+        })
+        : null,
+    }),
+    host.slots.register({
+      slot: "sidebar.session.move",
       id: "git-move-to-checkout",
-      order: 21,
+      order: 20,
       render: ({ sessionId, closeMenu }) => typeof sessionId === "string"
         ? createElement(MoveToCheckoutMenuAction, {
           key: sessionId,

@@ -535,7 +535,7 @@ export const fr: GitMessages = {
   "isolation.returningWorkspace": "Retour à l’espace de travail d’origine…",
   "isolation.returnedWorkspace": "Retour à l’espace de travail d’origine effectué",
   "isolation.returnTo": "Revenir à {branch}",
-  "isolation.moveToIsolation": "Déplacer vers un espace isolé",
+  "isolation.moveShort": "Espace isolé",
   "isolation.moveTitle": "Déplacer ce chat vers un espace de travail isolé ?",
   "isolation.moveConfirm": "Le chat continue dans son propre espace Git temporaire, créé à partir du dernier commit du checkout où il travaille. Les modifications non commitées restent en place. Une fois terminé, réintégrez-le ou revenez.",
   "isolation.moveAction": "Déplacer",
@@ -1131,5 +1131,5 @@ export const fr: GitMessages = {
   "gitmove.movedNoBranch": "Moved to {target}",
   "gitmove.movedButBranch": "Moved, but couldn't switch the branch: {reason}",
   "gitmove.movedButRemove": "Moved, but couldn't remove the worktree: {reason}",
-  "gitmove.menuItem": "Move to checkout…",
+  "gitmove.menuItemShort": "Copie de travail…",
 };

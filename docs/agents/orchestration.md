@@ -31,7 +31,7 @@ An isolated spawn returns the worktree, branch and merge target, reports how man
 
 A person may pause a child from the subagent list. The delegator is woken with `paused` (the watch stays armed), sees `paused: true` in `session.get`, and must not message, replace or restart that child: only the person continues or stops it ([watch semantics](architecture.md)).
 
-`session.isolate` (`sessionId`) moves an existing chat at rest into isolation after the fact, for example a shared child that should be kept apart before parallel or risky edits. It runs the same Git-owned flow as the session menu's **Move to isolated workspace** (see [workspace isolation](../dev/workspace.md#mutation-release-and-recovery)), through the acting person's scoped sessions. The rules:
+`session.isolate` (`sessionId`) moves an existing chat at rest into isolation after the fact, for example a shared child that should be kept apart before parallel or risky edits. It runs the same Git-owned flow as the session menu's **Move to › Isolated workspace** (see [workspace isolation](../dev/workspace.md#mutation-release-and-recovery)), through the acting person's scoped sessions. The rules:
 
 - A running, archived or already isolated chat is refused, and so are a people-only conversation and the caller's own running session.
 - The worktree branches from the last commit of the checkout the chat worked in, and merge-back returns there.

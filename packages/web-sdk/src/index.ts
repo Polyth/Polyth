@@ -2166,6 +2166,10 @@ export interface WebPackageHost {
      *  session list (see `SessionContainerDefinition`). Optional for older
      *  hosts. */
     registerContainers?(containers: SessionContainerDefinition): Unregister;
+    /** Open a container heading, and the ones around it, in the session
+     *  lists, so chats just filed there are in view. Optional for older
+     *  hosts. */
+    revealContainer?(projectId: string, containerKey: string): void;
   };
   /** The host's reading of a tool call, as the timeline cards show it.
    *  Optional for older hosts; package entries should feature-detect it. */

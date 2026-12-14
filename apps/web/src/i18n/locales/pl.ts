@@ -2319,6 +2319,8 @@ export const pl: AppMessages = {
   "subagentdock.hideSubagents": "Ukryj podagentów",
   "subagentdock.showSubagents": "Pokaż podagentów: {count}",
   "sessionMove.menu": "Przenieś do projektu…",
+  "sessionMove.group": "Przenieś do",
+  "sessionMove.toProject": "Projekt…",
   "sessionMove.pickTitle": "Przenieś czat do innego projektu",
   "sessionMove.noOtherProjects": "Nie ma innego projektu, do którego można przenieść ten czat.",
   "sessionMove.unknownProject": "inny projekt",

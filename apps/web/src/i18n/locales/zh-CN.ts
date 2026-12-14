@@ -2319,6 +2319,8 @@ export const zhCN: AppMessages = {
   "subagentdock.hideSubagents": "隐藏子代理",
   "subagentdock.showSubagents": "显示子代理：{count}",
   "sessionMove.menu": "移动到项目…",
+  "sessionMove.group": "移动到",
+  "sessionMove.toProject": "项目…",
   "sessionMove.pickTitle": "将聊天移动到其他项目",
   "sessionMove.noOtherProjects": "没有其他项目可供移动此聊天。",
   "sessionMove.unknownProject": "其他项目",

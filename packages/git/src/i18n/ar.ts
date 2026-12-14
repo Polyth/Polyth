@@ -535,7 +535,7 @@ export const ar: GitMessages = {
   "isolation.returningWorkspace": "العودة إلى مساحة العمل الأصلية…",
   "isolation.returnedWorkspace": "تم الرجوع إلى مساحة العمل الأصلية",
   "isolation.returnTo": "العودة إلى {branch}",
-  "isolation.moveToIsolation": "نقل إلى مساحة عمل معزولة",
+  "isolation.moveShort": "مساحة عمل معزولة",
   "isolation.moveTitle": "هل تريد نقل هذه المحادثة إلى مساحة عمل معزولة؟",
   "isolation.moveConfirm": "تتابع المحادثة في مساحة عمل Git مؤقتة خاصة بها، متفرعة من آخر إيداع في نسخة العمل الحالية. تبقى التغييرات غير المودعة في مكانها. وعند الانتهاء، يمكنك دمجها أو العودة.",
   "isolation.moveAction": "نقل",
@@ -1131,5 +1131,5 @@ export const ar: GitMessages = {
   "gitmove.movedNoBranch": "Moved to {target}",
   "gitmove.movedButBranch": "Moved, but couldn't switch the branch: {reason}",
   "gitmove.movedButRemove": "Moved, but couldn't remove the worktree: {reason}",
-  "gitmove.menuItem": "Move to checkout…",
+  "gitmove.menuItemShort": "نسخة عمل…",
 };

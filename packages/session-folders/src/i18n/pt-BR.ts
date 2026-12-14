@@ -11,6 +11,7 @@ export const ptBR: SessionFoldersMessages = {
   "sessionfolders.description": "Descrição…",
   "sessionfolders.delete": "Excluir",
   "sessionfolders.moveTo": "Mover para pasta…",
+  "sessionfolders.moveShort": "Pasta…",
   "sessionfolders.noFolder": "Sem pasta",
   "sessionfolders.newFolderInline": "Nova pasta…",
   "sessionfolders.renameTitle": "Renomear pasta",

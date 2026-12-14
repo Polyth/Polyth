@@ -11,6 +11,7 @@ export const it: SessionFoldersMessages = {
   "sessionfolders.description": "Descrizione…",
   "sessionfolders.delete": "Elimina",
   "sessionfolders.moveTo": "Sposta nella cartella…",
+  "sessionfolders.moveShort": "Cartella…",
   "sessionfolders.noFolder": "Nessuna cartella",
   "sessionfolders.newFolderInline": "Nuova cartella…",
   "sessionfolders.renameTitle": "Rinomina cartella",

@@ -2177,9 +2177,16 @@ pre code { background: none; border: none; padding: 0; display: block; white-spa
   .session-worktree-toggle:hover:where(:not(:disabled)) { color: var(--text); background: transparent; }
   .session-worktree-head:hover:where(:not([data-session-drop-over="true"]))::before { background: var(--elevated); opacity: 1; }
 }
-.session-worktree-toggle > svg { width: 14px; height: 14px; flex: none; color: var(--muted); }
+/* The chat rows' grid: the sign in their state column, the glyph on their
+   title axis and the name one step further, so a heading's columns are the
+   rows' columns (the fallbacks serve a heading outside a session list). The
+   name and its count keep the plain 4px gap. */
+.session-worktree-toggle > :is(svg, .session-worktree-toggle-sign) {
+  margin-inline-end: calc(var(--session-lead-gap, 4px) - 4px);
+}
+.session-worktree-toggle > svg { width: var(--session-lead-size, 14px); height: var(--session-lead-size, 14px); flex: none; color: var(--muted); }
 .session-worktree-toggle-sign {
-  width: 14px;
+  width: var(--session-lead-size, 14px);
   flex: none;
   color: var(--muted);
    font-size: calc(var(--ui-font-size, 15px) * 1.3);
@@ -2267,9 +2274,12 @@ pre code { background: none; border: none; padding: 0; display: block; white-spa
 /* Under a worktree heading the state column shares the heading's +/− axis. */
 .session-worktree-group { --nav-indent-session: var(--nav-worktree-row-indent, var(--nav-indent-worktree)); }
 /* Session containers (a package's folders, `sessions.registerContainers`)
-   reuse the worktree heading; each nesting level steps its sign, pill and
-   rows in by one sign width. */
-.session-container { --nav-container-step: 14px; }
+   reuse the worktree heading. Each nesting level steps in by one column of
+   the rows' grid (state mark + its gap = text axis − glyph inset), so what a
+   folder holds stands under it: a chat's state mark and a subfolder's sign
+   under the folder's glyph, their title and glyph under its name. */
+.session-container { --nav-container-step: calc(var(--nav-text-inset) - var(--nav-glyph-inset)); }
+.session-container-sessions { --nav-indent-session: calc(var(--nav-worktree-row-indent, var(--nav-indent-worktree)) + var(--nav-container-step)); }
 .session-container[data-depth="1"] { --nav-worktree-row-indent: calc(var(--nav-indent-worktree) + var(--nav-container-step)); }
 .session-container[data-depth="2"] { --nav-worktree-row-indent: calc(var(--nav-indent-worktree) + 2 * var(--nav-container-step)); }
 .session-container[data-depth="3"] { --nav-worktree-row-indent: calc(var(--nav-indent-worktree) + 3 * var(--nav-container-step)); }
@@ -19384,6 +19394,8 @@ body .ui-btn .ui-spinner {
 .ui-menu-item-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ui-menu-item-detail { line-height: var(--font-meta-lh); }
 .ui-menu .ui-separator--horizontal { margin: 0 calc(-1 * var(--space-1)); }
+/* A flat menu (the chat row menu) draws no rules, package rows included. */
+.ui-menu--flat .ui-separator { display: none; }
 /* The sheet draws the same list on a phone: same even rhythm, same divider,
  * and the same flex-column `gap` so nothing can add to it. */
 .ui-menu-sheet-list { --menu-row-gap: var(--space-1); gap: var(--menu-row-gap); }

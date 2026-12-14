@@ -39,6 +39,7 @@ import { copyText, firstUserTextCached } from "../../utils.ts";
 import { announce } from "../a11y/live.tsx";
 import { worktreeLabel } from "../../worktreeSessions.ts";
 import SlotHost from "../slots/SlotHost.ts";
+import { useSessionMoveEntry } from "../sessionMoveEntry.ts";
 import SessionHoverCard from "./SessionHoverCard.tsx";
 import ProjectGlyph from "../ProjectGlyph.tsx";
 import { SealGlyph } from "../StatusSeal.tsx";
@@ -71,10 +72,13 @@ import { useShiftArmed } from "../../useShiftArmed.ts";
 import { useShellMode } from "../../responsiveShell.ts";
 import { companionSessionId, openSessionInSplit, useSessionSplit, useSessionSplitPresented } from "../../sessionSplit.ts";
 import { isSecondaryWindow, openChatWindow, useChatWindowSessions } from "../../secondWindow.ts";
-import { getDragSession, SESSION_MIME, setDragSession } from "../../dnd.ts";
+import { draggedFileProject, endDragSessionFile, getDragSessionFile, SESSION_FILE_MIME, setDragSession, setDragSessionFile } from "../../dnd.ts";
 import {
   arrangeContainers,
   containerHolds,
+  containerKeyOf,
+  pinnedFirst,
+  revealContainer,
   setContainerOpen,
   useContainerOpen,
   useSessionContainers,
@@ -259,6 +263,8 @@ export interface RowProps {
   /** The project has another checkout (a linked worktree or its main one) the
    *  chat could be dragged to. */
   otherCheckouts?: boolean;
+  /** The project draws folders a dragged row can be filed in. */
+  fileable?: boolean;
   /** A row of the navigator's Pinned group above the projects: its project's
    *  glyph takes the state column. */
   projectMark?: SessionProjectMark;
@@ -268,7 +274,7 @@ export function SessionRow({
   s, activeSessionId, labels, eventsTitle, opening, selectMode, selected,
   onToggleSelect, onChanged, onOpen, onTogglePin,
   projectName, branch, workspacePath, contextLabel, pinnedWorktreeLabel, shiftQuick, subagents, repositoryMark,
-  otherCheckouts = false, projectMark,
+  otherCheckouts = false, fileable = false, projectMark,
 }: RowProps) {
   const statusId = useId();
   const repositoryMarkId = useId();
@@ -505,8 +511,22 @@ export function SessionRow({
   const movable = canMoveSession(s, projects) || (otherCheckouts && canMoveSessionAnywhere(s, projects));
   // Moving works from the open chat's row too, which can't open beside itself.
   const moveDraggable = movable && !selectMode && rowDragPointer;
+  // Any row, the open chat's too, can be dropped on one of its project's folders.
+  const fileDraggable = fileable && !selectMode && rowDragPointer;
+  const rowDraggable = splitDraggable || moveDraggable || fileDraggable;
   // A conversation is shared by nature; its lead mark already says so.
   const sharedLabel = conversation || !chatReadByOthers(s) ? undefined : sharingMarkerLabel(s.sharing);
+  const closeRowMenu = () => {
+    setMenuOpen(false);
+    requestAnimationFrame(() => (menuReturnRef.current ?? menuTriggerRef.current)?.focus());
+  };
+  // Project, folder, checkout and isolated workspace: one Move to list.
+  const moveEntry = useSessionMoveEntry({
+    sessionId: s.id,
+    status: s.status,
+    toProject: movable ? () => openSessionMove(s.id) : undefined,
+    closeMenu: closeRowMenu,
+  });
   const menuEntries: MenuEntry[] = [
     ...(verbs.rename ? [{ id: "rename", label: tr("common.rename"), onSelect: () => { setTitle(s.title); setRenaming(true); } } satisfies MenuEntry] : []),
     ...(!s.isolation ? [{
@@ -532,11 +552,7 @@ export function SessionRow({
       onSelect: openInWindow,
       ...(rowDragPointer ? { detail: tr("window.shiftClickHint") } : {}),
     } satisfies MenuEntry] : []),
-    ...(movable ? [{
-      id: "move",
-      label: tr("sessionMove.menu"),
-      onSelect: () => openSessionMove(s.id),
-    } satisfies MenuEntry] : []),
+    ...moveEntry,
     { id: "copy-id", label: tr("sidebar.sessionlist.copySessionId"), onSelect: () => void copySessionId() },
     {
       id: "pin",
@@ -657,17 +673,23 @@ export function SessionRow({
             }}
             onDoubleClick={() => { if (verbs.rename && !selectMode) { setTitle(s.title); setRenaming(true); } }}
             // A row dragged onto the workspace opens beside the open chat.
-            // Dragged onto a project row, it moves there.
-            draggable={splitDraggable || moveDraggable ? true : undefined}
-            onDragStart={splitDraggable || moveDraggable ? (event) => {
+            // Dragged onto a project row, it moves there; onto a folder, it
+            // is filed there.
+            draggable={rowDraggable ? true : undefined}
+            onDragStart={rowDraggable ? (event) => {
               if (splitDraggable) {
                 setDragSession(event.dataTransfer, s.id);
                 prefetchSessionTail(s.id);
               }
               if (moveDraggable) beginSessionMoveDrag(event.dataTransfer, s);
-              event.dataTransfer.effectAllowed = splitDraggable && moveDraggable ? "linkMove" : moveDraggable ? "move" : "link";
+              if (fileDraggable) setDragSessionFile(event.dataTransfer, s);
+              const moves = moveDraggable || fileDraggable;
+              event.dataTransfer.effectAllowed = splitDraggable && moves ? "linkMove" : moves ? "move" : "link";
             } : undefined}
-            onDragEnd={moveDraggable ? endSessionMoveDrag : undefined}
+            onDragEnd={rowDraggable ? () => {
+              if (moveDraggable) endSessionMoveDrag();
+              endDragSessionFile();
+            } : undefined}
             onTouchStart={startLongPress}
             onTouchEnd={cancelLongPress}
             onTouchCancel={cancelLongPress}
@@ -781,14 +803,12 @@ export function SessionRow({
           open={menuOpen}
           onOpenChange={setMenuOpen}
           returnFocusRef={menuReturnRef}
+          flat
           entries={menuEntries}
           footer={<SlotHost slot="sidebar.session.actions" context={{
             sessionId: s.id,
             status: s.status,
-            closeMenu: () => {
-              setMenuOpen(false);
-              requestAnimationFrame(() => (menuReturnRef.current ?? menuTriggerRef.current)?.focus());
-            },
+            closeMenu: closeRowMenu,
           }} />}
         >
           {(trigger) => (
@@ -949,6 +969,19 @@ export default function SessionList({
   const containerDefinition = useSessionContainers();
   const containerOpen = useContainerOpen();
   const [containerDropOver, setContainerDropOver] = useState<string | null>(null);
+  // A drag that ends anywhere (dropped, cancelled with Escape) lets go of the
+  // folder it lit up; dragleave alone misses a cancel.
+  const folderDropLit = containerDropOver !== null;
+  useEffect(() => {
+    if (!folderDropLit) return;
+    const clear = () => setContainerDropOver(null);
+    window.addEventListener("dragend", clear, true);
+    window.addEventListener("drop", clear, true);
+    return () => {
+      window.removeEventListener("dragend", clear, true);
+      window.removeEventListener("drop", clear, true);
+    };
+  }, [folderDropLit]);
   const shellMode = useShellMode();
   const sidebarViewMode = useSidebarViewMode();
   // The project rail now renders in compact drawers too, so pagination follows
@@ -1070,12 +1103,21 @@ export default function SessionList({
     setVisibleSessionCount(projectId, sessionViewMode, next, key);
   };
 
+  // A package's containers (session folders) hold their chats at the top of
+  // the project; the rest stay loose in the worktree lists below. A search
+  // lists flat results instead.
+  const containers = containerDefinition && !searchMode ? containerDefinition.containersOf(projectId) : null;
+  const filedIn = containers && containerDefinition ? containerKeyOf(containers, containerDefinition) : null;
   // Pinned chats belong to one project-level section, rather than their
   // individual worktree buckets. This keeps them at the top even when their
-  // worktree is collapsed or appears later in the list.
-  const pinned = sortPinnedSessions(matchingActive);
+  // worktree is collapsed or appears later in the list. A pinned chat filed in
+  // a folder is listed in that folder instead, pinned to its top: a chat moved
+  // into a folder always shows there.
+  const allPinned = sortPinnedSessions(matchingActive);
+  const pinned = filedIn ? allPinned.filter((session) => filedIn(session) === undefined) : allPinned;
+  const pinnedFiled = filedIn ? allPinned.filter((session) => filedIn(session) !== undefined) : [];
   const unpinnedActive = matchingActive.filter((session) => session.pinned === undefined);
-  const orderedActive = [...pinned, ...unpinnedActive];
+  const orderedActive = [...allPinned, ...unpinnedActive];
 
   // Delegated children (subagents, workflow units) ride inside their listed
   // parent's disclosure and never take a row, or a page slot, of their own.
@@ -1091,16 +1133,11 @@ export default function SessionList({
     .map(([parentId, children]) => [parentId, children.filter((child) => child.pinned === undefined)] as const)
     .filter(([, children]) => children.length > 0));
   const navigatorRoots = unpinnedActive.filter((session) => isNavigatorRoot(session, listedIds, parentPending));
-  // A package's containers (session folders) hold their chats at the top of
-  // the project; the rest stay loose in the worktree lists below. A search
-  // lists flat results instead.
-  const containerLayout = containerDefinition && !searchMode
-    ? arrangeContainers(
-      containerDefinition.containersOf(projectId),
-      navigatorRoots,
-      (session) => containerDefinition.containerOf(session),
-    )
+  const containerLayout = containers && filedIn
+    ? arrangeContainers(containers, [...pinnedFiled, ...navigatorRoots], filedIn)
     : null;
+  // A row can be dragged onto a folder whenever the project draws one.
+  const fileable = !!containerDefinition?.drop && !!containers && containers.length > 0;
   const unpinnedRoots = containerLayout ? containerLayout.loose : navigatorRoots;
   // A narrowed list hides the containers with nothing that matches.
   const listNarrowed = attentionOnly || !!activeRepository || dateFilter.mode === "date" || dateFilter.mode === "range";
@@ -1243,6 +1280,7 @@ export default function SessionList({
         subagents={subagents}
         repositoryMark={markedRepositories ? { repositories: markedRepositories, active: activeRepository } : undefined}
         otherCheckouts={linkedWorktrees > 0}
+        fileable={fileable}
       />
     );
   };
@@ -1315,7 +1353,9 @@ export default function SessionList({
   // A container (session folder) heading in the worktree heading's form:
   // +/− sign, folder glyph, name and count, with the package's actions
   // (`sidebar.container.actions`) on hover. Its chats keep the sort but no
-  // "Group by" headings; a chat dragged onto the heading is filed there.
+  // "Group by" headings. A chat dragged onto the folder (its heading or its
+  // open rows) is filed there; the innermost folder under the pointer takes
+  // it, and its heading lights up.
   const containerSection = (node: ContainerNode<SessionProjection>): ReactNode => {
     if (listNarrowed && node.total === 0) return null;
     const key = node.container.key;
@@ -1327,28 +1367,35 @@ export default function SessionList({
         key={key}
         data-container={key}
         data-depth={node.depth > 0 ? Math.min(node.depth, 3) : undefined}
+        onDragOver={(event) => {
+          // Only this project's chats: another project's chat goes on to the
+          // project row's move target around this list.
+          if (!drop || draggedFileProject() !== projectId || !Array.from(event.dataTransfer.types).includes(SESSION_FILE_MIME)) return;
+          event.preventDefault();
+          event.stopPropagation();
+          event.dataTransfer.dropEffect = "move";
+          if (containerDropOver !== key) setContainerDropOver(key);
+        }}
+        onDragLeave={(event) => {
+          if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
+          setContainerDropOver((over) => (over === key ? null : over));
+        }}
+        onDrop={(event) => {
+          setContainerDropOver(null);
+          if (draggedFileProject() !== projectId) return;
+          endDragSessionFile();
+          const sessionId = getDragSessionFile(event.dataTransfer);
+          const session = sessionId ? projectSessions.find((candidate) => candidate.id === sessionId) : undefined;
+          if (!drop || !session) return;
+          event.preventDefault();
+          event.stopPropagation();
+          if (containerDefinition?.containerOf(session) !== key) drop(projectId, key, [session.id]);
+          revealContainer(projectId, key);
+        }}
       >
         <div
           className="session-worktree-head session-container-head"
           data-session-drop-over={containerDropOver === key ? "true" : undefined}
-          onDragOver={(event) => {
-            if (!drop || !event.dataTransfer.types.includes(SESSION_MIME)) return;
-            event.preventDefault();
-            event.dataTransfer.dropEffect = "move";
-            if (containerDropOver !== key) setContainerDropOver(key);
-          }}
-          onDragLeave={(event) => {
-            if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
-            setContainerDropOver((over) => (over === key ? null : over));
-          }}
-          onDrop={(event) => {
-            setContainerDropOver(null);
-            const sessionId = getDragSession(event.dataTransfer);
-            if (!drop || !sessionId || !projectSessions.some((session) => session.id === sessionId)) return;
-            event.preventDefault();
-            drop(projectId, key, [sessionId]);
-            setContainerOpen(projectId, key, true);
-          }}
         >
           <button
             type="button"
@@ -1371,7 +1418,7 @@ export default function SessionList({
         {open && (
           <div className="session-worktree-sessions session-container-sessions">
             {node.children.map(containerSection)}
-            {arrangeSessions(node.items, plainGrouping, sessionSort).map((session) => renderNode(session))}
+            {pinnedFirst(node.items, (items) => arrangeSessions(items, plainGrouping, sessionSort)).map((session) => renderNode(session))}
             <ContainerOlderRow
               className="session-container-older"
               query={containerDefinition?.pageQuery ? pageQueryOf(summaryQuery, containerDefinition.pageQuery(projectId, key)) : undefined}

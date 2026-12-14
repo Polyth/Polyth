@@ -173,8 +173,9 @@ the server's reason. Without `canDiscard` (an unavailable origin, delegated
 work, an older server) the card keeps **Delete session** as its only action.
 
 An existing ordinary chat can move into isolation:
-`POST /api/isolation/:sessionId/isolate` (`isolateSession`). The session menu
-offers **Move to isolated workspace** (after a confirmation) for a chat at rest
+`POST /api/isolation/:sessionId/isolate` (`isolateSession`). The session menu's
+**Move to** list offers **Isolated workspace** (`sidebar.session.move`, after a
+confirmation) for a chat at rest
 in a local project whose isolation level is not `off`. Agents reach the same
 operation through the Polyth control tool's `session.isolate`
 ([orchestration](../agents/orchestration.md#choosing-the-workers-workspace)). Under the session lock,

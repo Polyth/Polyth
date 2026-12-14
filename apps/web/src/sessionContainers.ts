@@ -3,7 +3,9 @@
 // arrangement both navigators draw (desktop SessionList, phone
 // MobileNavigator) and the device-local open/closed state of each container.
 import { useSyncExternalStore } from "react";
+import type { SessionProjection } from "@polyth/contracts";
 import type { SessionContainer, SessionContainerDefinition } from "@polyth/web-sdk";
+import { sortPinnedSessions } from "./sessionDates.ts";
 
 const definitions: SessionContainerDefinition[] = [];
 const listeners = new Set<() => void>();
@@ -119,6 +121,30 @@ export function arrangeContainers<T>(
   return { roots, loose };
 }
 
+/** The container a chat is filed in, among the ones drawn: a key the
+ *  definition names but the list doesn't draw counts as loose. */
+export function containerKeyOf<T>(
+  containers: readonly SessionContainer[],
+  definition: { containerOf(item: T): string | undefined },
+): (item: T) => string | undefined {
+  const drawn = new Set(containers.map((container) => container.key));
+  return (item) => {
+    const key = definition.containerOf(item);
+    return key !== undefined && drawn.has(key) ? key : undefined;
+  };
+}
+
+/** A container's chats with the pinned ones on top, in pin order, and the
+ *  rest as `arrange` lays them out. A pinned chat filed in a container is
+ *  listed there rather than in the project's Pinned section. */
+export function pinnedFirst(
+  items: readonly SessionProjection[],
+  arrange: (items: readonly SessionProjection[]) => SessionProjection[],
+): SessionProjection[] {
+  const pinned = sortPinnedSessions(items);
+  return pinned.length ? [...pinned, ...arrange(items.filter((item) => item.pinned === undefined))] : arrange(items);
+}
+
 /** Whether a container, or one below it, holds the item `has` accepts. */
 export function containerHolds<T>(node: ContainerNode<T>, has: (item: T) => boolean): boolean {
   return node.items.some(has) || node.children.some((child) => containerHolds(child, has));
@@ -162,6 +188,19 @@ export function setContainerOpen(projectId: string, containerKey: string, open: 
   for (const listener of [...openListeners]) listener();
 }
 
+/** Open a container and every container around it, so chats just filed
+ *  there are in view (`host.sessions.revealContainer`). */
+export function revealContainer(projectId: string, containerKey: string): void {
+  const containers = active?.containersOf(projectId) ?? [];
+  const byKey = new Map(containers.map((container) => [container.key, container]));
+  const state = readOpenState();
+  const seen = new Set<string>();
+  for (let key: string | undefined = containerKey; key !== undefined && !seen.has(key); key = byKey.get(key)?.parentKey) {
+    seen.add(key);
+    if (state[openKey(projectId, key)] !== true) setContainerOpen(projectId, key, true);
+  }
+}
+
 /** `open(projectId, key, holdsActive)` answers the person's choice, or
  *  `holdsActive` while they made none. */
 export function useContainerOpen(): (projectId: string, containerKey: string, holdsActive: boolean) => boolean {
@@ -170,6 +209,10 @@ export function useContainerOpen(): (projectId: string, containerKey: string, ho
     () => openRevision,
     () => openRevision,
   );
-  const state = readOpenState();
-  return (projectId, containerKey, holdsActive) => state[openKey(projectId, containerKey)] ?? holdsActive;
+  return (projectId, containerKey, holdsActive) => containerOpenChoice(projectId, containerKey) ?? holdsActive;
+}
+
+/** The person's open/closed choice for a container; undefined is automatic. */
+export function containerOpenChoice(projectId: string, containerKey: string): boolean | undefined {
+  return readOpenState()[openKey(projectId, containerKey)];
 }

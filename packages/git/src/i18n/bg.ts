@@ -535,7 +535,7 @@ export const bg: GitMessages = {
   "isolation.returningWorkspace": "Връщане към оригиналното работно пространство…",
   "isolation.returnedWorkspace": "Връщането към оригиналното работно пространство е завършено",
   "isolation.returnTo": "Върни в {branch}",
-  "isolation.moveToIsolation": "Премести в изолирано пространство",
+  "isolation.moveShort": "Изолирано пространство",
   "isolation.moveTitle": "Да се премести ли този чат в изолирано работно пространство?",
   "isolation.moveConfirm": "Чатът продължава в собствено временно Git пространство, отклонено от последния commit на текущия checkout. Некомитнатите промени остават на мястото си. Когато е готов, го интегрирайте обратно или се върнете.",
   "isolation.moveAction": "Премести",
@@ -1131,5 +1131,5 @@ export const bg: GitMessages = {
   "gitmove.movedNoBranch": "Moved to {target}",
   "gitmove.movedButBranch": "Moved, but couldn't switch the branch: {reason}",
   "gitmove.movedButRemove": "Moved, but couldn't remove the worktree: {reason}",
-  "gitmove.menuItem": "Move to checkout…",
+  "gitmove.menuItemShort": "Работно копие…",
 };

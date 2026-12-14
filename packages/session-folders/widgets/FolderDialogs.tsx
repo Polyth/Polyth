@@ -228,6 +228,8 @@ function MoveDialog({ host, projectId, sessionIds, after, report, onClose }: {
     setBusy(true);
     setError(null);
     const outcome = await moveSessions(host.sessions, sessionIds, folderId);
+    // The chats show where they went: the folder opens in the lists.
+    if (folderId !== null && outcome.succeeded.length > 0) host.sessions.revealContainer?.(projectId, folderId);
     if (outcome.failed.length === 0) {
       if (report) report.report(tr("sessionfolders.moveTo"), outcome.succeeded.length, []);
       after?.();

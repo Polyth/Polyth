@@ -2322,6 +2322,8 @@ export const en = {
   "subagentdock.hideSubagents": "Hide subagents",
   "subagentdock.showSubagents": "Show subagents: {count}",
   "sessionMove.menu": "Move to project…",
+  "sessionMove.group": "Move to",
+  "sessionMove.toProject": "Project…",
   "sessionMove.pickTitle": "Move chat to another project",
   "sessionMove.noOtherProjects": "There is no other project to move this chat to.",
   "sessionMove.unknownProject": "another project",

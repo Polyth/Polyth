@@ -11,6 +11,7 @@ export const uk: SessionFoldersMessages = {
   "sessionfolders.description": "Опис…",
   "sessionfolders.delete": "Видалити",
   "sessionfolders.moveTo": "Перемістити в теку…",
+  "sessionfolders.moveShort": "Тека…",
   "sessionfolders.noFolder": "Без теки",
   "sessionfolders.newFolderInline": "Нова тека…",
   "sessionfolders.renameTitle": "Перейменувати теку",

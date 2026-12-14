@@ -2319,6 +2319,8 @@ export const ar: AppMessages = {
   "subagentdock.hideSubagents": "إخفاء الوكلاء الفرعيين",
   "subagentdock.showSubagents": "إظهار الوكلاء الفرعيين: {count}",
   "sessionMove.menu": "نقل إلى مشروع…",
+  "sessionMove.group": "نقل إلى",
+  "sessionMove.toProject": "مشروع…",
   "sessionMove.pickTitle": "نقل المحادثة إلى مشروع آخر",
   "sessionMove.noOtherProjects": "لا يوجد مشروع آخر لنقل هذه المحادثة إليه.",
   "sessionMove.unknownProject": "مشروع آخر",

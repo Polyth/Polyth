@@ -16,6 +16,8 @@
 // An entry with `entries` is a drill-in row: it shows its current `value` and a
 // chevron, and opens its own list in place of the menu (a Back row returns),
 // so a setting with several choices costs the menu one row, not one per choice.
+// `content` adds custom rows (package slot contributions) after those entries;
+// it alone makes a row a drill-in, so packages can fill one list.
 //
 // `trailing` draws a quiet decoration at a row's end (a status seal);
 // `secondary` adds an icon-only action on the same line, its own menu item.
@@ -52,6 +54,9 @@ export interface MenuAction {
   keywords?: readonly string[];
   /** Drill-in list opened in place of the menu; `onSelect` is not called. */
   entries?: readonly MenuEntry[];
+  /** Custom rows of the drill-in list, after `entries` (slot contributions
+   *  drawn as `role="menuitem"` buttons). Makes the row a drill-in by itself. */
+  content?: ReactNode;
   /** Current choice, shown at the trailing edge of a drill-in row. */
   value?: string;
   /** Decoration at the row's trailing edge (a status seal). Not interactive. */
@@ -127,6 +132,10 @@ export interface MenuProps {
   /** Replace the flat entry list while keeping Menu's anchoring, dismissal, and
    *  focus behavior. Used by searchable catalog surfaces. */
   renderContent?: (context: { close: () => void; sheet: boolean }) => ReactNode;
+  /** No separators: the entries' `"separator"`s, the rule under a drill-in's
+   *  Back row and package-drawn `.ui-separator` rows are left out, so a short
+   *  menu reads as one list (the chat row menu). Headings still group. */
+  flat?: boolean;
   /** Leave focus where it is (a selection toolbar over an editor): the menu
    *  does not take focus, typing outside it dismisses it while the keys reach
    *  their target, and choosing an entry returns focus to the element that
@@ -138,6 +147,11 @@ function isHeading(entry: MenuEntry): entry is MenuHeading {
   return typeof entry === "object" && "heading" in entry;
 }
 
+/** A row that opens its own list in place of the menu. */
+function drillsIn(action: MenuAction): boolean {
+  return !!action.entries || action.content !== undefined;
+}
+
 function roleOf(action: MenuAction): "menuitem" | "menuitemradio" | "menuitemcheckbox" {
   if (action.kind === "radio") return "menuitemradio";
   if (action.kind === "checkbox" || action.kind === "switch") return "menuitemcheckbox";
@@ -147,7 +161,7 @@ function roleOf(action: MenuAction): "menuitem" | "menuitemradio" | "menuitemche
 export default function Menu({
   label, title, entries, children, align = "start", className,
   phonePresentation = "popover", open: controlledOpen, onOpenChange, returnFocusRef, anchorRef, header, footer,
-  renderContent, passive = false,
+  renderContent, passive = false, flat = false,
 }: MenuProps) {
   const packageWindowOwner = usePackageWindowOwner();
   const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
@@ -173,8 +187,8 @@ export default function Menu({
   const returnToRef = useRef<string | null>(null);
   useEffect(() => { if (!open) setDrillId(null); }, [open]);
   const drill = drillId === null ? undefined : entries.find((entry): entry is MenuAction =>
-    typeof entry === "object" && !isHeading(entry) && entry.id === drillId && !!entry.entries);
-  const shownEntries = drill?.entries ?? entries;
+    typeof entry === "object" && !isHeading(entry) && entry.id === drillId && drillsIn(entry));
+  const shownEntries = drill ? drill.entries ?? [] : entries;
   useEffect(() => {
     if (!open || asSheet) return;
     const surface = surfaceRef.current;
@@ -240,7 +254,7 @@ export default function Menu({
   const select = (action: MenuAction, row?: HTMLElement) => {
     if (action.disabled) return;
     if (asSheet) tapFeedback();
-    if (action.entries) {
+    if (drillsIn(action)) {
       setDrillId(action.id);
       return;
     }
@@ -285,7 +299,7 @@ export default function Menu({
         <span className="ui-menu-item-label">{entry.label}</span>
         {entry.detail && <span className="ui-menu-item-detail ui-meta">{entry.detail}</span>}
       </span>
-      {entry.entries && (
+      {drillsIn(entry) && (
         <>
           {entry.value && <span className="ui-menu-item-value">{entry.value}</span>}
           <Icon icon={ChevronRightIcon} size={iconSize} className="ui-menu-item-chevron" />
@@ -309,6 +323,7 @@ export default function Menu({
 
   const renderEntry = (entry: MenuEntry, index: number, sheet: boolean) => {
     if (entry === "separator") {
+      if (flat) return null;
       return sheet
         ? <div key={`separator-${index}`} className="ui-separator ui-separator--horizontal" aria-hidden="true" />
         : <div key={`separator-${index}`} className="ui-separator ui-separator--horizontal" role="separator" />;
@@ -329,7 +344,7 @@ export default function Menu({
         role={sheet ? undefined : role}
         aria-checked={!sheet && role !== "menuitem" ? entry.checked === true : undefined}
         aria-pressed={sheet && role !== "menuitem" ? entry.checked === true : undefined}
-        aria-haspopup={!sheet && entry.entries ? "menu" : undefined}
+        aria-haspopup={!sheet && drillsIn(entry) ? "menu" : undefined}
         data-menu-entry={entry.id}
         className={`${sheet ? "ui-menu-sheet-item" : "ui-menu-item"}${entry.danger ? " ui-menu-item--danger" : ""}${entry.checked && entry.kind !== "switch" ? " ui-menu-item--checked" : ""}`}
         disabled={entry.disabled}
@@ -376,8 +391,9 @@ export default function Menu({
       {/* Header and footer belong to the top level, not to a drilled-in list. */}
       {!drill && header}
       {backRow(sheet)}
-      {drill && <div className="ui-separator ui-separator--horizontal" aria-hidden="true" />}
+      {drill && !flat && <div className="ui-separator ui-separator--horizontal" aria-hidden="true" />}
       {shownEntries.map((entry, index) => renderEntry(entry, index, sheet))}
+      {drill?.content}
       {!drill && footer}
     </>
   );
@@ -389,7 +405,7 @@ export default function Menu({
         <Sheet
           title={title ?? label}
           onClose={close}
-          className={`ui-menu-sheet${renderContent ? " ui-menu-sheet-custom" : ""}`}
+          className={`ui-menu-sheet${renderContent ? " ui-menu-sheet-custom" : ""}${flat ? " ui-menu--flat" : ""}`}
         >
           <div className="ui-menu-sheet-list">
             {renderContent
@@ -403,7 +419,7 @@ export default function Menu({
           ref={surfaceGhostRef}
           role="menu"
           aria-label={label}
-          className={`ui-popover ui-menu${className ? ` ${className}` : ""}`}
+          className={`ui-popover ui-menu${flat ? " ui-menu--flat" : ""}${className ? ` ${className}` : ""}`}
           style={{
             top: position.top,
             left: position.left,

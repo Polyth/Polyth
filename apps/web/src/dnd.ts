@@ -20,6 +20,10 @@ export const SESSION_MIME = "application/x-polyth-session";
 /** A navigator chat row dragged onto a project row moves it there. Its own type:
  *  the open chat can move, yet can't open beside itself. */
 export const SESSION_MOVE_MIME = "application/x-polyth-session-move";
+/** A navigator chat row dragged onto a folder of its project files it there.
+ *  Its own type: any row of a project with folders carries it, the open chat
+ *  and a project's only chat list included. */
+export const SESSION_FILE_MIME = "application/x-polyth-session-file";
 
 interface DataLike {
   setData(type: string, value: string): void;
@@ -57,6 +61,31 @@ export function setDragSessionMove(dt: DataLike, sessionId: string): void {
 /** Drag data is untrusted: only an id-shaped value can name a chat. */
 export function getDragSessionMove(dt: Pick<DataLike, "getData">): string | null {
   const raw = dt.getData(SESSION_MOVE_MIME).trim();
+  return raw && raw.length <= 128 && /^[A-Za-z0-9_.:-]+$/.test(raw) ? raw : null;
+}
+
+// The chat a row is filing right now. A dragover can't read the payload, so a
+// folder asks here whether the chat is one of its project's; a chat of another
+// project passes through to that project's own drop target.
+let filing: { sessionId: string; projectId: string } | null = null;
+
+export function setDragSessionFile(dt: DataLike, session: { id: string; projectId: string }): void {
+  dt.setData(SESSION_FILE_MIME, session.id);
+  filing = { sessionId: session.id, projectId: session.projectId };
+}
+
+export function endDragSessionFile(): void {
+  filing = null;
+}
+
+/** The project of the chat being dragged for filing, if any. */
+export function draggedFileProject(): string | null {
+  return filing?.projectId ?? null;
+}
+
+/** Drag data is untrusted: only an id-shaped value can name a chat. */
+export function getDragSessionFile(dt: Pick<DataLike, "getData">): string | null {
+  const raw = dt.getData(SESSION_FILE_MIME).trim();
   return raw && raw.length <= 128 && /^[A-Za-z0-9_.:-]+$/.test(raw) ? raw : null;
 }
 

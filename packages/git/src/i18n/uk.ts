@@ -535,7 +535,7 @@ export const uk: GitMessages = {
   "isolation.returningWorkspace": "Повернення до початкового робочого простору…",
   "isolation.returnedWorkspace": "Повернено до початкового робочого простору",
   "isolation.returnTo": "Повернутися до {branch}",
-  "isolation.moveToIsolation": "Перенести в ізольований робочий простір",
+  "isolation.moveShort": "Ізольований простір",
   "isolation.moveTitle": "Перенести цей чат в ізольований робочий простір?",
   "isolation.moveConfirm": "Чат продовжить роботу у власному тимчасовому робочому просторі Git, відгалуженому від останнього коміту робочої копії, у якій він працює зараз. Незакомічені зміни залишаться на місці. Коли робота буде готова, інтегруйте її назад або поверніться.",
   "isolation.moveAction": "Перенести",
@@ -1131,5 +1131,5 @@ export const uk: GitMessages = {
   "gitmove.movedNoBranch": "Перенесено в {target}",
   "gitmove.movedButBranch": "Перенесено, але не вдалося перемкнути гілку: {reason}",
   "gitmove.movedButRemove": "Перенесено, але не вдалося видалити робоче дерево: {reason}",
-  "gitmove.menuItem": "Перенести в іншу теку…",
+  "gitmove.menuItemShort": "Робоча копія…",
 };

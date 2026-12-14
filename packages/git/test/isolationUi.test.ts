@@ -1552,6 +1552,19 @@ async function mountMenuAction(session: SessionProjection, closeMenu: () => void
   return { container, async close() { await act(async () => root.unmount()); container.remove(); } };
 }
 
+async function mountMoveItem(session: SessionProjection, closeMenu: () => void = () => {}) {
+  const { IsolateMoveItem } = await import("../widgets/IsolationMenuAction.tsx");
+  seedSessionCache(session);
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  await act(async () => {
+    root.render(createElement(IsolateMoveItem, { sessionId: session.id, status: session.status, closeMenu }));
+    await wait();
+  });
+  return { container, async close() { await act(async () => root.unmount()); container.remove(); } };
+}
+
 const allowAll = { canReview: true, canMerge: true, canKeep: true, canResolve: false, canDiscard: true, canRecover: false, canAbandon: false };
 
 test("session menu returns an isolation with nothing to integrate", async () => {
@@ -1703,15 +1716,20 @@ test("an ordinary chat in a project with isolation is offered the move into an i
     return { ok: true as const, targetBranch: "main", originUncommitted: 0, session: projection(id, { ...base, state: "active" }) };
   };
   const plain = { ...projection("menu-plain", { ...base, state: "active" }), isolation: undefined };
-  const view = await mountMenuAction(plain);
+  // The move lives in the menu's Move to list; the actions entry has nothing
+  // to say about an ordinary chat.
+  const actions = await mountMenuAction(plain);
+  assert.equal(buttons(actions.container).length, 0, "no isolation action for an ordinary chat");
+  await actions.close();
+  const view = await mountMoveItem(plain);
   try {
-    const entry = buttons(view.container).find((b) => b.textContent === tr("isolation.moveToIsolation"));
-    assert.ok(entry);
+    const entry = buttons(view.container).find((b) => b.textContent === tr("isolation.moveShort"));
+    assert.ok(entry, "the Move to list offers the isolated workspace");
     await act(async () => { entry!.click(); await wait(); });
     assert.deepEqual(calls, [], "an ordinary chat needs no status read, and nothing moves before the confirmation");
     await act(async () => { resolveAlert(true); await wait(); await wait(); });
-    // The now-isolated chat reads its isolation status like any other.
-    assert.deepEqual(calls, ["isolate:menu-plain", "status"]);
+    assert.deepEqual(calls, ["isolate:menu-plain"]);
+    assert.equal(buttons(view.container).length, 0, "an isolated chat is not offered the move again");
   } finally {
     await view.close();
     api.isolationStatus = originalStatus;

@@ -11,6 +11,7 @@ export const bg: SessionFoldersMessages = {
   "sessionfolders.description": "Описание…",
   "sessionfolders.delete": "Изтриване",
   "sessionfolders.moveTo": "Преместване в папка…",
+  "sessionfolders.moveShort": "Папка…",
   "sessionfolders.noFolder": "Без папка",
   "sessionfolders.newFolderInline": "Нова папка…",
   "sessionfolders.renameTitle": "Преименуване на папка",

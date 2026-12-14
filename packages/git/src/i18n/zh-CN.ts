@@ -535,7 +535,7 @@ export const zhCN: GitMessages = {
   "isolation.returningWorkspace": "正在返回原始工作区…",
   "isolation.returnedWorkspace": "已返回原始工作区",
   "isolation.returnTo": "返回 {branch}",
-  "isolation.moveToIsolation": "移到隔离工作区",
+  "isolation.moveShort": "隔离工作区",
   "isolation.moveTitle": "将此聊天移到隔离工作区？",
   "isolation.moveConfirm": "聊天将在自己的临时 Git 工作区中继续，该工作区基于当前所在检出的最新提交创建。未提交的更改保留在原处。完成后，可将其集成回去或返回。",
   "isolation.moveAction": "移动",
@@ -1131,5 +1131,5 @@ export const zhCN: GitMessages = {
   "gitmove.movedNoBranch": "Moved to {target}",
   "gitmove.movedButBranch": "Moved, but couldn't switch the branch: {reason}",
   "gitmove.movedButRemove": "Moved, but couldn't remove the worktree: {reason}",
-  "gitmove.menuItem": "Move to checkout…",
+  "gitmove.menuItemShort": "工作副本…",
 };

@@ -14,11 +14,11 @@ survive the package being disabled and are readable from every harness.
 
 | Surface | Seam | What it does |
 | --- | --- | --- |
-| Session lists | `host.sessions.registerContainers` | One container per folder in tree order (parents before children, siblings by position); the host draws the headings, rows, counts, collapse state and drag targets and files a dropped chat through `drop`. |
+| Session lists | `host.sessions.registerContainers` | One container per folder in tree order (parents before children, siblings by position); the host draws the headings, rows, counts, collapse state and drag targets (a row dropped on a folder's heading or its rows) and files a dropped chat through `drop`. A pinned chat filed in a folder is listed in it, on top. |
 | Project row | `sidebar.project.create` | A compact **New folder** button on the desktop row; on the phone a **New folder** entry at the top of the project's ⋯ menu. Either starts naming a folder and opens the project's list so the row is in view. |
 | Project list | `sidebar.project.leading` | While a folder is being named, one inline row: folder glyph, name field, Enter to create, Escape or an empty blur to cancel, a server error (a duplicate name) underneath, and “in «Parent»” for a subfolder. Nothing otherwise. |
 | Folder heading | `sidebar.container.actions` | **New chat in «Name»** (starts a chat filed in the folder, with `ConversationSeed.folderId`) and a ⋯ menu: Rename, New subfolder, Description…, Delete. |
-| Chat row menu | `sidebar.session.actions` | **Move to folder…** opens the picker with the chat's current folder marked. |
+| Chat row menu | `sidebar.session.move` | **Folder…** in the menu's **Move to** list opens the picker with the chat's current folder marked; after a move the folder opens (`host.sessions.revealContainer`). |
 | Selection bar menu | `sidebar.sessions.bulk.actions` | **Move to folder…** for every selected chat; the result is announced through the slot's `report` and ends the selection with `done`. |
 | Folder picker | `app.layers` | The indented folder tree, **No folder**, and **New folder…** inline at the bottom without leaving the dialog. |
 | Rename / description / delete dialogs | `app.layers` | Small dialogs over the shell; Delete says where the chats go: “Chats in it move to «Parent»” or “Chats in it stay in the project without a folder”. |

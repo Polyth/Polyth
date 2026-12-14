@@ -1156,7 +1156,7 @@ export function registerPolythSessionControl(
         // The turn running this call is the caller's own: its runtime cannot
         // be released and rebound from inside it.
         if (ctx.sessionId === session.id) {
-          return invalid("session.isolate cannot move your own running session; the user can choose Move to isolated workspace in its session menu when it is idle");
+          return invalid("session.isolate cannot move your own running session; the user can choose Move to › Isolated workspace in its session menu when it is idle");
         }
         if (session.status === "archived") return invalid(`"${session.title}" is archived; session.restore it first`);
         if (isolationBlocksUserMutation(session.status)) {
