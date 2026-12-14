@@ -1,5 +1,6 @@
 // Delegation shortlist: the account's favorites plus its most-used
-// harness/model pairs, each annotated with live quota headroom. Pure — the
+// harness/model pairs, each annotated with live quota headroom, then every
+// other model the enabled harnesses offer, so nothing is invisible. Pure — the
 // server entry supplies observations, quota snapshots, favorites, the live
 // model catalog and the harness roster. Output is sized for an agent's
 // context, not a dashboard.
@@ -8,6 +9,7 @@ import { friendlyModelId } from "@polyth/contracts/model-presentation";
 import type {
   ServerModelRoutingCandidate,
   ServerModelRoutingOrder,
+  ServerModelRoutingOtherModels,
   ServerModelRoutingPlacement,
   ServerModelRoutingQuota,
   ServerModelRoutingReport,
@@ -23,6 +25,11 @@ export const DEFAULT_ROUTING_WINDOW_DAYS = 30;
 /** Oldest server catalog copy a shortlist may be built from. Harness-level
  *  discovery TTLs still apply beneath it. */
 export const ROUTING_CATALOG_MAX_AGE_MS = 60_000;
+/** Other (unstarred, unused) models the text names per harness; the rest are
+ *  one `harnessId` call away. */
+const OTHER_MODELS_PER_HARNESS = 15;
+/** The same bound when the caller asked for one harness. */
+const OTHER_MODELS_ONE_HARNESS = 200;
 
 interface ModelRoutingInput {
   observations: readonly UsageObservation[];
@@ -167,7 +174,7 @@ const createCatalogResolver = (catalog: readonly ModelDescriptor[]) => {
 
 export function buildModelRouting(input: ModelRoutingInput): ServerModelRoutingReport {
   const { report, textReport } = rankModelRouting(input);
-  return { ...report, text: formatModelRouting(textReport) };
+  return { ...report, text: formatModelRouting(textReport, Boolean(input.harnessId)) };
 }
 
 type RankedReport = Omit<ServerModelRoutingReport, "text">;
@@ -426,6 +433,34 @@ function rankModelRouting(input: ModelRoutingInput): { report: RankedReport; tex
     || (favoriteRank.get(rankKey(a)) ?? 0) - (favoriteRank.get(rankKey(b)) ?? 0)
     || (b.lastUsedAt ?? 0) - (a.lastUsedAt ?? 0));
 
+  // Everything else the enabled harnesses offer, so an agent never mistakes
+  // "not starred and not used lately" for "not available". An allow-list
+  // caller asked for exactly its pairs; never-delegate models and providers
+  // without credentials stay out.
+  const others: ServerModelRoutingOtherModels[] = [];
+  if (!only) {
+    const byHarness = new Map<string, ServerModelRoutingOtherModels>();
+    for (const row of input.catalog ?? []) {
+      if (!row.harnessId || row.connected === false) continue;
+      const harnessId = canonicalHarnessId(row.harnessId);
+      if (onlyHarness && harnessId !== onlyHarness) continue;
+      if (excludedHarnesses.has(harnessId) || relayOf(harnessId) || !input.available(harnessId)) continue;
+      const key = pairKey(harnessId, row.providerID, row.modelID);
+      const runs = row.resolvedModelID && row.resolvedModelID !== row.modelID ? row.resolvedModelID : undefined;
+      if (tallies.has(key) || excludedRows.has(key)
+        || excludedModels.has(sameModel(harnessId, row.providerID, runs ?? row.modelID))) continue;
+      let group = byHarness.get(harnessId);
+      if (!group) {
+        const harnessName = input.harnessName?.(harnessId);
+        group = { harnessId, ...(harnessName ? { harnessName } : {}), models: [] };
+        byHarness.set(harnessId, group);
+        others.push(group);
+      }
+      if (group.models.some((model) => model.providerID === row.providerID && model.modelID === row.modelID)) continue;
+      group.models.push({ providerID: row.providerID, modelID: row.modelID, ...(runs ? { runs: friendlyModelId(runs) } : {}) });
+    }
+  }
+
   const cut = (rows: number): RankedReport => {
     const shown = candidates.slice(0, rows);
     const quotas: ServerModelRoutingQuota[] = snapshots
@@ -468,6 +503,7 @@ function rankModelRouting(input: ModelRoutingInput): { report: RankedReport; tex
       unlisted: unlisted.size,
       ...(excluded ? { excluded } : {}),
       ...(input.catalog?.length ? {} : { catalogUnavailable: true }),
+      ...(others.length ? { others } : {}),
     };
   };
   const report = cut(limit);
@@ -486,7 +522,7 @@ export function formatDuration(ms: number): string {
 }
 
 /** One line per candidate and per quota source — the agent-facing form. */
-function formatModelRouting(report: Omit<ServerModelRoutingReport, "text">): string {
+function formatModelRouting(report: Omit<ServerModelRoutingReport, "text">, oneHarness: boolean): string {
   const naming = report.catalogUnavailable ? "" : "; models as each harness's live catalog names them";
   const lines = [
     `Delegation candidates (★=favorite, ${report.windowDays}d use, quota = fullest applicable window used${naming}). Spawn: agent.spawn harnessId=<harness> model={providerID,modelID}.`,
@@ -517,6 +553,16 @@ function formatModelRouting(report: Omit<ServerModelRoutingReport, "text">): str
   }
   if (report.excluded) {
     lines.push(`(${report.excluded} model${report.excluded === 1 ? " is" : "s are"} hidden by the person's routing policy; never delegate to ${report.excluded === 1 ? "it" : "them"})`);
+  }
+  if (report.others?.length) {
+    const shown = oneHarness ? OTHER_MODELS_ONE_HARNESS : OTHER_MODELS_PER_HARNESS;
+    lines.push(`Other models the enabled harnesses offer (not starred, unused in ${report.windowDays}d). Prefer the list above; when it has nothing usable or nothing fit for this task, propose one of these and ask the person before spawning it:`);
+    for (const group of report.others) {
+      const models = group.models.slice(0, shown)
+        .map((model) => `${model.providerID}/${model.modelID}${model.runs ? ` (${model.runs})` : ""}`);
+      const more = group.models.length - models.length;
+      lines.push(`- ${group.harnessId}: ${models.join(", ")}${more > 0 ? ` (+${more} more: agent.models harnessId=${group.harnessId})` : ""}`);
+    }
   }
   if (report.quotas.length) {
     lines.push("Quotas:");

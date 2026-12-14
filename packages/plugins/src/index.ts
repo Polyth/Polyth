@@ -103,6 +103,7 @@ export {
   type ServerSessionIsolationService,
   type ServerModelFavoritesService,
   type ServerModelRoutingCandidate,
+  type ServerModelRoutingOtherModels,
   type ServerModelRoutingQuota,
   type ServerModelRoutingReport,
   type ServerModelRoutingService,

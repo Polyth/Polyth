@@ -909,8 +909,21 @@ export interface ServerModelRoutingReport {
   /** No live model catalog could be read: candidates keep the names
    *  telemetry and favorites used, unverified. */
   catalogUnavailable?: boolean;
+  /** Every other model the enabled harnesses' live catalogs offer that is not
+   *  a candidate (neither starred nor used in the window), grouped by harness
+   *  in catalog order. Never-delegate models and disconnected providers are
+   *  left out; absent under an explicit `pairs` allow-list. Listed so an
+   *  agent can see everything and ask the person when the favorites have
+   *  nothing fit for the task. */
+  others?: ServerModelRoutingOtherModels[];
   /** Compact agent-facing rendering: one line per candidate and quota source. */
   text: string;
+}
+
+export interface ServerModelRoutingOtherModels {
+  harnessId: string;
+  harnessName?: string;
+  models: Array<{ providerID: string; modelID: string; runs?: string }>;
 }
 
 export interface ServerModelRoutingOptions {
