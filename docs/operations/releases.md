@@ -584,7 +584,7 @@ The captain's authority is deliberately wider than an ordinary session's: it wor
 
 One tool boundary currently bounds that authority: `agent.merge`, `agent.discard` and `agent.resolve` accept only a session the caller itself spawned (`sessionControlTool.ts`, the `session.parentId !== ctx.sessionId` guard), so the captain cannot merge or de-isolate an isolated worktree that belongs to another top-level session. For such a session the captain reviews the diff, reports it, and either delegates a child it owns to carry the work to `master` or records the pending decision for a person; it does not leave the claim that it merged work it cannot reach.
 
-Create it from **Agents → Templates → Nightly release captain** (or start empty and pick the template). It replaces the earlier *Nightly reviewer* template, which only reviewed merged pull requests. Its defaults: daily at 02:30 local time, one rolling conversation, at most 2 runs a day, catch up once after downtime, skip an overlapping run, pause after 2 consecutive failures, decline a request nobody answers within 20 minutes so the run still reports, and notify on every finished run.
+Create it from **Agents → Templates → For developers → Nightly release captain** (or start empty and pick the template). It replaces the earlier *Nightly reviewer* template, which only reviewed merged pull requests. Its defaults: daily at 02:30 local time, one rolling conversation, at most 2 runs a day, catch up once after downtime, skip an overlapping run, pause after 2 consecutive failures, decline a request nobody answers within 20 minutes so the run still reports, and notify on every finished run.
 
 ### Release notes
 

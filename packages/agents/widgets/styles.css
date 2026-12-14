@@ -669,6 +669,21 @@
 .agents-page .agents-template-copy strong { color: var(--text); font-size: var(--font-label); font-weight: 550; }
 .agents-page .agents-template-copy span { color: var(--muted); font-size: var(--agents-hint); line-height: var(--font-meta-lh); }
 .agents-page .agents-start-templates { display: flex; flex-direction: column; gap: var(--space-2); margin-top: var(--space-5); }
+.agents-page .agents-templates-more > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: max(var(--control-h-sm), var(--hit-min));
+  color: var(--text-dim);
+  font-size: var(--agents-hint);
+  font-weight: 600;
+  list-style: none;
+  cursor: pointer;
+}
+.agents-page .agents-templates-more > summary::-webkit-details-marker { display: none; }
+.agents-page .agents-templates-more > summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; border-radius: var(--radius-control); }
+.agents-page .agents-templates-more > summary svg { transition: transform var(--motion-fast) var(--motion-ease); }
+.agents-page .agents-templates-more[open] > summary svg { transform: rotate(90deg); }
 
 .agents-page .agents-new { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
 

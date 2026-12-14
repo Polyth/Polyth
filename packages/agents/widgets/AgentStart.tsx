@@ -17,7 +17,7 @@ import type { AgentTemplate } from "./agentModel.ts";
 import { TemplateGrid } from "./AgentTemplates.tsx";
 import PlannerProjectPicker from "./PlannerProjectPicker.tsx";
 
-const EXAMPLES = ["agents.exampleDigest", "agents.exampleTriage", "agents.exampleReview"] as const;
+const EXAMPLES = ["agents.exampleMorning", "agents.examplePrice", "agents.exampleMeals"] as const;
 
 /** Step 0 of a new agent: describe it, let the small model draft the fields,
  *  or start from an empty form. Nothing is saved here. */

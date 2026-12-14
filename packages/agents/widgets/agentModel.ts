@@ -351,7 +351,72 @@ export interface AgentTemplate {
     "runsPerDay" | "pauseAfterFailures" | "approvalAction" | "approvalMinutes" | "notify" | "catchUp" | "overlap">>;
 }
 
-export const AGENT_TEMPLATES: readonly AgentTemplate[] = [
+const DAILY = [0, 1, 2, 3, 4, 5, 6];
+
+/** Everyday templates for anyone. Each asks for what it needs on its first
+ *  run, keeps it in its notebook, and stays quiet when nothing is new; a
+ *  report worth reading notifies. */
+const EVERYDAY_TEMPLATES: readonly AgentTemplate[] = [
+  {
+    id: "reminders",
+    icon: "bell",
+    color: "amber",
+    name: () => tr("agents.templateRemindersName"),
+    description: () => tr("agents.templateRemindersDescription"),
+    charter: () => tr("agents.templateRemindersCharter"),
+    schedule: { days: DAILY, hour: 8, minute: 0 },
+    context: "rolling",
+    settings: { notify: "updates" },
+  },
+  {
+    id: "price-watch",
+    icon: "chart",
+    color: "green",
+    name: () => tr("agents.templatePriceName"),
+    description: () => tr("agents.templatePriceDescription"),
+    charter: () => tr("agents.templatePriceCharter"),
+    schedule: { days: DAILY, hour: 9, minute: 0 },
+    context: "rolling",
+    settings: { notify: "updates" },
+  },
+  {
+    id: "topic-news",
+    icon: "docs",
+    color: "blue",
+    name: () => tr("agents.templateNewsName"),
+    description: () => tr("agents.templateNewsDescription"),
+    charter: () => tr("agents.templateNewsCharter"),
+    schedule: { days: DAILY, hour: 7, minute: 30 },
+    context: "rolling",
+    settings: { notify: "updates" },
+  },
+  {
+    id: "meals-groceries",
+    icon: "schedule",
+    color: "purple",
+    name: () => tr("agents.templateMealsName"),
+    description: () => tr("agents.templateMealsDescription"),
+    charter: () => tr("agents.templateMealsCharter"),
+    schedule: { days: [0], hour: 10, minute: 0 },
+    context: "rolling",
+    settings: { notify: "updates" },
+  },
+  {
+    id: "listings-search",
+    icon: "search",
+    color: "red",
+    name: () => tr("agents.templateListingsName"),
+    description: () => tr("agents.templateListingsDescription"),
+    charter: () => tr("agents.templateListingsCharter"),
+    schedule: { days: DAILY, hour: 12, minute: 0 },
+    context: "rolling",
+    settings: { notify: "updates" },
+  },
+];
+
+/** Templates that work on a code repository, listed apart under "For
+ *  developers". */
+const DEVELOPER_TEMPLATES: readonly AgentTemplate[] = [
   {
     id: "nightly-release-captain",
     icon: "review",
@@ -428,6 +493,8 @@ export const AGENT_TEMPLATES: readonly AgentTemplate[] = [
     context: "fresh",
   },
 ];
+
+export const AGENT_TEMPLATES = { everyday: EVERYDAY_TEMPLATES, developer: DEVELOPER_TEMPLATES } as const;
 
 export function draftFromTemplate(template: AgentTemplate, projectId: string): AgentDraftState {
   const base = emptyDraft(projectId);
