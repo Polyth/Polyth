@@ -2359,6 +2359,8 @@ export const ar: AppMessages = {
   "timeline.movedToAnotherProject": "تم النقل من مشروع آخر",
   "sidebar.sessionlist.fork": "تفريغ",
   "sidebar.sessionlist.copySessionId": "نسخ معرّف الجلسة",
+  "sidebar.sessionlist.exportMarkdown": "التصدير بصيغة Markdown",
+  "sidebar.sessionlist.exportPartial": "تصدير جزئي: تعذّر تحميل السجل الأقدم لهذه المحادثة.",
   "sidebar.sessionlist.labels": "التسميات",
   "sidebar.sessionlist.labelsMenu": "التسميات…",
   "sidebar.sessionlist.searchLabels": "البحث في التسميات",

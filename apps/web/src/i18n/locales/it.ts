@@ -2359,6 +2359,8 @@ export const it: AppMessages = {
   "timeline.movedToAnotherProject": "Spostata da un altro progetto",
   "sidebar.sessionlist.fork": "Fork",
   "sidebar.sessionlist.copySessionId": "Copia ID sessione",
+  "sidebar.sessionlist.exportMarkdown": "Esporta come Markdown",
+  "sidebar.sessionlist.exportPartial": "Esportazione parziale: non è stato possibile caricare la cronologia precedente di questa chat.",
   "sidebar.sessionlist.labels": "Etichette",
   "sidebar.sessionlist.labelsMenu": "Etichette…",
   "sidebar.sessionlist.searchLabels": "Cerca etichette",

@@ -3063,18 +3063,41 @@ export async function replySecret(
   }
 }
 
-export function exportSessionMarkdown(): void {
+/** The Markdown of one session, with its history loaded first. A session whose
+ *  earlier history cannot be loaded is marked partial, never silently cut. */
+export async function buildSessionMarkdown(
+  sessionId: string,
+): Promise<{ title: string; markdown: string; complete: boolean }> {
+  if (!store.getState().events[sessionId]?.length) await requestSessionTail(sessionId, true).catch(() => []);
+  // One more chunk per round trip; the cap keeps a runaway log from looping.
+  for (let round = 0; round < 500 && !store.hasFullHistory(sessionId); round += 1) {
+    const added = await loadOlderEvents(sessionId).catch(() => false);
+    if (!added) break;
+  }
   const s = store.getState();
-  if (!s.activeSessionId) return;
-  const model = store.reduceSessionModel(s.activeSessionId, s.events[s.activeSessionId] ?? []);
-  const stored = s.sessions.find((x) => x.id === s.activeSessionId)?.title ?? "";
+  const events = s.events[sessionId] ?? [];
+  const complete = events.length === 0 || store.hasFullHistory(sessionId);
+  const model = store.reduceSessionModel(sessionId, events);
+  const stored = s.sessions.find((x) => x.id === sessionId)?.title ?? "";
   const firstUser = model.messages.find((m) => m.kind === "user");
-  const title = displaySessionTitle(stored, s.activeSessionId, firstUser?.kind === "user" ? firstUser.text : undefined);
-  const blob = new Blob([modelToMarkdown(model)], { type: "text/markdown" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = `${title}.md`;
-  a.click();
-  URL.revokeObjectURL(url);
+  const title = displaySessionTitle(stored, sessionId, firstUser?.kind === "user" ? firstUser.text : undefined);
+  const note = complete ? "" : `> ${tr("sidebar.sessionlist.exportPartial")}\n\n`;
+  return { title, markdown: note + modelToMarkdown(model), complete };
+}
+
+/** Download a session (the open one by default) as a Markdown file. */
+export async function exportSessionMarkdown(sessionId: string | null = store.getState().activeSessionId): Promise<void> {
+  if (!sessionId) return;
+  try {
+    const { title, markdown, complete } = await buildSessionMarkdown(sessionId);
+    const blob = new Blob([markdown], { type: "text/markdown" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${title}${complete ? "" : " (partial)"}.md`;
+    a.click();
+    URL.revokeObjectURL(url);
+  } catch (err) {
+    store.setUiError(friendlyError(tr("common.error"), err));
+  }
 }

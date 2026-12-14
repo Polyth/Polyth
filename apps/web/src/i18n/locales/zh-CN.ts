@@ -2359,6 +2359,8 @@ export const zhCN: AppMessages = {
   "timeline.movedToAnotherProject": "已从其他项目移入",
   "sidebar.sessionlist.fork": "分叉",
   "sidebar.sessionlist.copySessionId": "复制会话 ID",
+  "sidebar.sessionlist.exportMarkdown": "导出为 Markdown",
+  "sidebar.sessionlist.exportPartial": "部分导出：无法加载此对话的更早历史记录。",
   "sidebar.sessionlist.labels": "标签",
   "sidebar.sessionlist.labelsMenu": "标签…",
   "sidebar.sessionlist.searchLabels": "搜索标签",

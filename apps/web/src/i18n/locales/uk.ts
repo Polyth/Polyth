@@ -2359,6 +2359,8 @@ export const uk: AppMessages = {
   "timeline.movedToAnotherProject": "Перенесено з іншого проєкту",
   "sidebar.sessionlist.fork": "Відгалузити",
   "sidebar.sessionlist.copySessionId": "Копіювати ID сесії",
+  "sidebar.sessionlist.exportMarkdown": "Експортувати як Markdown",
+  "sidebar.sessionlist.exportPartial": "Частковий експорт: не вдалося завантажити ранішу історію цього чату.",
   "sidebar.sessionlist.labels": "Мітки",
   "sidebar.sessionlist.labelsMenu": "Мітки…",
   "sidebar.sessionlist.searchLabels": "Пошук міток",

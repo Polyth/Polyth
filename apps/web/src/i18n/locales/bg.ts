@@ -2359,6 +2359,8 @@ export const bg: AppMessages = {
   "timeline.movedToAnotherProject": "Преместено от друг проект",
   "sidebar.sessionlist.fork": "Разклоняване",
   "sidebar.sessionlist.copySessionId": "Копиране на ID на сесията",
+  "sidebar.sessionlist.exportMarkdown": "Експортиране като Markdown",
+  "sidebar.sessionlist.exportPartial": "Частичен експорт: по-ранната история на този чат не можа да бъде заредена.",
   "sidebar.sessionlist.labels": "Етикети",
   "sidebar.sessionlist.labelsMenu": "Етикети…",
   "sidebar.sessionlist.searchLabels": "Търсене на етикети",

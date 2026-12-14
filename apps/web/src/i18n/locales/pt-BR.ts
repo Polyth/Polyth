@@ -2359,6 +2359,8 @@ export const ptBR: AppMessages = {
   "timeline.movedToAnotherProject": "Movida de outro projeto",
   "sidebar.sessionlist.fork": "Bifurcar",
   "sidebar.sessionlist.copySessionId": "Copiar ID da sessão",
+  "sidebar.sessionlist.exportMarkdown": "Exportar como Markdown",
+  "sidebar.sessionlist.exportPartial": "Exportação parcial: não foi possível carregar o histórico anterior desta conversa.",
   "sidebar.sessionlist.labels": "Etiquetas",
   "sidebar.sessionlist.labelsMenu": "Rótulos…",
   "sidebar.sessionlist.searchLabels": "Pesquisar rótulos",

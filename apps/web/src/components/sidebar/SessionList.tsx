@@ -16,7 +16,7 @@ import { chatExitEntries, chatMuteEntry } from "../../chatExits.ts";
 import { directPartner, isPeopleRoom, sessionDisplayTitle, teamSelfId, useTeamPerson } from "../../team.ts";
 import { useHasArchivedSessions } from "../../useHasArchivedSessions.ts";
 import { chatReadByOthers, continuePrivately } from "../../privateRoom.ts";
-import { openSession, prefetchSessionTail, deleteSession, restoreSession, forkSession, ensureSessionsListed, refreshSessions, withOptimisticSessionChange } from "../../init.ts";
+import { exportSessionMarkdown, openSession, prefetchSessionTail, deleteSession, restoreSession, forkSession, ensureSessionsListed, refreshSessions, withOptimisticSessionChange } from "../../init.ts";
 import { markSessionPerformance } from "../../sessionPerformance.ts";
 import { collectSessionSummaries } from "../../sessionSummaryPages.ts";
 import { useSessionSummaryPages } from "../../useSessionSummaryPages.ts";
@@ -554,6 +554,7 @@ export function SessionRow({
     } satisfies MenuEntry] : []),
     ...moveEntry,
     { id: "copy-id", label: tr("sidebar.sessionlist.copySessionId"), onSelect: () => void copySessionId() },
+    { id: "export-markdown", label: tr("sidebar.sessionlist.exportMarkdown"), onSelect: () => void exportSessionMarkdown(s.id) },
     {
       id: "pin",
       label: s.pinned ? tr("sidebar.sessionlist.unpin") : tr("sidebar.sessionlist.pinToTop"),

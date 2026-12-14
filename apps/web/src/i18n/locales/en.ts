@@ -2362,6 +2362,8 @@ export const en = {
   "timeline.movedToAnotherProject": "Moved from another project",
   "sidebar.sessionlist.fork": "Fork",
   "sidebar.sessionlist.copySessionId": "Copy session ID",
+  "sidebar.sessionlist.exportMarkdown": "Export as Markdown",
+  "sidebar.sessionlist.exportPartial": "Partial export: this chat's earlier history could not be loaded.",
   "sidebar.sessionlist.labels": "Labels",
   "sidebar.sessionlist.labelsMenu": "Labels…",
   "sidebar.sessionlist.searchLabels": "Search labels",

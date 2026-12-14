@@ -2359,6 +2359,8 @@ export const fr: AppMessages = {
   "timeline.movedToAnotherProject": "Déplacée depuis un autre projet",
   "sidebar.sessionlist.fork": "Fourchette",
   "sidebar.sessionlist.copySessionId": "Copier l’identifiant de session",
+  "sidebar.sessionlist.exportMarkdown": "Exporter en Markdown",
+  "sidebar.sessionlist.exportPartial": "Export partiel : l'historique antérieur de cette discussion n'a pas pu être chargé.",
   "sidebar.sessionlist.labels": "Étiquettes",
   "sidebar.sessionlist.labelsMenu": "Étiquettes…",
   "sidebar.sessionlist.searchLabels": "Rechercher des étiquettes",
