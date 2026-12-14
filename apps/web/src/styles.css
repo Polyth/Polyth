@@ -23570,6 +23570,9 @@ body.desktop-app .lock-screen {
   color: var(--accent-text);
   font: inherit;
   font-weight: 550;
+  /* A <button> centres its label by default; a pill too long for the rest of
+     its line wraps as a box, and its words read as the sentence's own. */
+  text-align: start;
   cursor: pointer;
 }
 .chat-mention:not(.chat-mention-plain) .chat-mention-icon {
@@ -23591,19 +23594,6 @@ body.desktop-app .lock-screen {
 /* Inline in a sentence: the shared 3px ring offset reached into the
    neighbouring words, so the ring hugs the pill. */
 .chat-mention:focus-visible { outline-offset: 1px; }
-/* The chat is busy right now: a small light closes the pill, in the ink while
-   its agent works and amber while it waits for an answer. The tooltip says
-   which, so colour is never the only word for it. */
-.chat-mention-state {
-  display: inline-block;
-  inline-size: .42em;
-  block-size: .42em;
-  margin-inline-start: .38em;
-  border-radius: 50%;
-  background: currentColor;
-  vertical-align: .14em;
-}
-.chat-mention[data-state="waiting"] .chat-mention-state { background: var(--amber); }
 .chat-mention-plain { background: var(--surface-overlay, transparent); color: var(--muted); cursor: default; }
 /* The reader's own name carries the room's one emphasis. */
 .person-mention.is-self { background: var(--accent); color: var(--accent-ink); }

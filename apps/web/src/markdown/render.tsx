@@ -499,17 +499,15 @@ function ChatPill({ chat }: { chat: ReferencedChat }) {
   const stateLabel = state === "working" ? tr("sessionStatus.working") : state === "waiting" ? tr("sessionStatus.waitingForYou") : "";
   return (
     // The glyph tells a chat link from a person's name (same pill family);
-    // the tooltip says what a click does.
+    // the tooltip says what a click does and whether the chat is busy.
     <button
       type="button"
       className="chat-mention"
-      data-state={state}
       title={stateLabel ? `${open} \u00b7 ${stateLabel}` : open}
       onClick={() => { void openSession(chat.id).catch(() => undefined); }}
     >
       <Icon icon={ChatIcon} size="sm" className="chat-mention-icon" />
       {title}
-      {state && <span className="chat-mention-state" aria-hidden="true" />}
     </button>
   );
 }
