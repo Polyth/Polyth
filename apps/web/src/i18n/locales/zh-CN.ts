@@ -3111,6 +3111,7 @@ export const zhCN: AppMessages = {
   "workspace.builtinsurfaces.whatAreWeWorkingOnIn": "一起在",
   "personalproject.name": "个人",
   "personalproject.greeting": "今天做点什么？",
+  "session.draft.note": "草稿 · 尚未发送",
   "workspace.builtinsurfaces.workflows": "工作流",
   "workspace.builtinsurfaces.working": "工作中…",
   "workspace.builtinsurfaces.activityItems": "正在读取上下文…|正在核对细节…|正在准备回复…|正在启动星系…|正在分裂原子…|正在寻找生与死的答案…|正在校准平行宇宙…|正在冲泡数字咖啡…|正在教企鹅 TypeScript…|正在数像素…|正在打磨黑洞…|正在和橡皮鸭谈判…|正在解开时空连续体…|正在预热量子通量电容器…|正在驱赶电子…|正在征求月亮的第二意见…|正在掸去神经网上的灰尘…|正在校准宇宙罗盘…|正在把鲸歌翻译成代码…|正在另一个维度寻找分号…|正在说服编译器这是特性…|正在意味深长地盯着终端…|正在重新排列星座…|正在给想象力充电…|正在喂代码小精灵…|正在寻找最后一个缺失的括号…|正在重新计算样条曲线…|正在计算不可能之事…|正在重启模拟…|正在咨询神谕…",

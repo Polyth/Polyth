@@ -3111,6 +3111,7 @@ export const pl: AppMessages = {
   "workspace.builtinsurfaces.whatAreWeWorkingOnIn": "Pobawmy się w",
   "personalproject.name": "Osobiste",
   "personalproject.greeting": "Nad czym dziś pracujemy?",
+  "session.draft.note": "Szkic · jeszcze nie wysłany",
   "workspace.builtinsurfaces.workflows": "Przepływy pracy",
   "workspace.builtinsurfaces.working": "Pracujący…",
   "workspace.builtinsurfaces.activityItems": "Wczytywanie kontekstu…|Sprawdzanie szczegółów…|Przygotowywanie odpowiedzi…|Rozkręcanie galaktyki…|Rozszczepianie atomów…|Poszukiwanie odpowiedzi na sens życia i śmierci…|Wyrównywanie wszechświatów równoległych…|Parzenie cyfrowej kawy…|Uczenie pingwina TypeScriptu…|Liczenie pikseli…|Polerowanie czarnej dziury…|Negocjacje z gumową kaczką…|Rozplątywanie czasoprzestrzeni…|Rozgrzewanie kondensatora strumienia…|Wypasanie elektronów…|Pytanie księżyca o drugą opinię…|Odkurzanie pajęczyn neuronowych…|Kalibrowanie kosmicznego kompasu…|Tłumaczenie pieśni wielorybów na kod…|Szukanie średnika w innym wymiarze…|Przekonywanie kompilatora, że to funkcja, a nie błąd…|Wymowne wpatrywanie się w terminal…|Przestawianie konstelacji…|Ładowanie wyobraźni…|Karmienie kodowych chochlików…|Szukanie ostatniego brakującego nawiasu…|Siatkowanie splajnów…|Obliczanie nieprawdopodobnego…|Restartowanie symulacji…|Konsultacja z wyrocznią…",

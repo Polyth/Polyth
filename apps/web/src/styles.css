@@ -13332,6 +13332,31 @@ html[data-sheet="open"], html[data-sheet="open"] body { overflow: hidden; }
   line-height: 1.5;
   text-align: center;
 }
+/* A draft chat (builtinSurfaces.tsx DraftHeroBody): one quiet mark instead of
+   the New chat greeting — a large, faint silhouette of the draft glyph, a
+   watermark rather than a badge. Thin stroke so the size stays light; sizes
+   follow the icon scale and density; the entry settles once and is still
+   under reduced motion. */
+.stage-new[data-draft] .hero-draft-mark {
+  --draft-mark-size: calc(var(--icon-xl) * 6 * var(--density-scale, 1));
+  align-self: center;
+  display: grid;
+  place-items: center;
+  color: color-mix(in srgb, var(--text) 9%, transparent);
+  animation: hero-draft-mark-in var(--motion-surface) var(--motion-ease) both;
+}
+.stage-new[data-draft] .hero-draft-mark .ui-icon {
+  width: var(--draft-mark-size);
+  height: var(--draft-mark-size);
+  stroke-width: 1;
+}
+@keyframes hero-draft-mark-in {
+  from { opacity: 0; transform: scale(.94); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .stage-new[data-draft] .hero-draft-mark { animation: none; }
+}
+:is(html[data-reduce-animations="true"], body[data-desktop-low-resource="true"]) .stage-new[data-draft] .hero-draft-mark { animation: none; }
 .hero-starters {
   display: flex;
   flex-wrap: wrap;
