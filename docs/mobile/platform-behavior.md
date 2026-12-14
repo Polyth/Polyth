@@ -276,6 +276,10 @@ loading is shown in between.
     never pushes, an edit made meanwhile wins for its own field, and a part the
     server has no word on goes back to what the client had, so the memory never
     seeds the account.
+  - It is written after every server answer and after every local edit
+    (2 s later, or at once when the app leaves the screen), not only after a
+    confirmed push: with **Sync appearance with server** OFF a look edit is
+    never pushed, and the app is often killed without a `pagehide`.
 - A custom wallpaper image has its own record in that store
   (`apps/web/src/customWallpaperMemory.ts`, `custom-wallpaper-v1`, per connection
   and account). The uploaded image lives in origin storage and can reach about

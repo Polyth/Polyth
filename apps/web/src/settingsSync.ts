@@ -931,7 +931,14 @@ function undoFor(previousJson: string, sentJson: string): (() => void) | undefin
 }
 
 function schedulePush(): void {
-  if (!applying) trackChanged(CLIENT_SETTINGS_CHANNEL);
+  if (!applying) {
+    trackChanged(CLIENT_SETTINGS_CHANNEL);
+    // A local edit is remembered whether or not it ever reaches the server:
+    // with "Sync appearance" OFF a theme change leaves the pushed blob as it
+    // was, so no confirmed push would save it and the next phone launch put
+    // back the previous look.
+    rememberLook();
+  }
   if (applying || timer !== undefined) return;
   timer = setTimeout(push, PUSH_DEBOUNCE_MS);
 }
@@ -1127,6 +1134,11 @@ export function initSettingsSync(): void {
     if (typeof window !== "undefined") {
       window.addEventListener("pagehide", flushSettingsSync);
       window.addEventListener("online", retryClientSettingsNow);
+      // The phone app is backgrounded and then killed without a pagehide:
+      // write the look as the app leaves the screen, not 2 s later.
+      document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState === "hidden") writeLookNow();
+      });
     }
     const fallback = setTimeout(markSettled, SETTLE_FALLBACK_MS) as unknown as { unref?: () => void };
     fallback.unref?.();
