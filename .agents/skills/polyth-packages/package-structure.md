@@ -28,7 +28,14 @@ A removable package must satisfy all of these. The test enforces 1–3.
    lists it in `package.json` `dependencies`; removing the dependency then
    visibly removes or breaks only its declared dependents. Prefer a service
    key plus a local structural type over importing a removable package's
-   types.
+   types. **Web code is bundled per package** (`apps/web/buildPackages.ts`):
+   a module of package A imported by package B is copied into B's bundle
+   unless the shell itself imports it, so module-level state (a registry,
+   listeners, a cached preference) splits into two copies that never see each
+   other. A seam one package fills and another reads keeps that state in a
+   page-wide store under a `Symbol.for` key (see
+   `packages/harness-runtime/widgets/sharedPageState.ts`), and its test
+   imports the module twice (`?bundle=a`, `?bundle=b`) to prove it.
 3. **Its data lives under its id.** Deployment-wide files go under
    `packageDataDir(host)` (`<dataDir>/packages/<id>`), Space data under
    `host.spaceStorage(ctx).packageDir(host.pluginId)`. Never write into
