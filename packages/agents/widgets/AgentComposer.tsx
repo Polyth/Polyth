@@ -17,6 +17,8 @@ import { matchesSendShortcut } from "../../../apps/web/src/settings.ts";
 import { getUiSettings } from "../../../apps/web/src/uiPrefs.ts";
 import { isLargeTextPaste, MAX_PENDING_ATTACHMENTS, PASTED_TEXT_NAME, uploadInboxFile } from "../../../apps/web/src/attachments.ts";
 import ImageSizePrompt, { useImageSizeChoice } from "../../../apps/web/src/components/ImageSizePrompt.tsx";
+import type { WebPackageHost } from "@polyth/web-sdk";
+import AgentModelChip from "./AgentModelChip.tsx";
 import AdaptiveTextInput, { type TextInputHandle } from "../../../apps/web/src/components/input/AdaptiveTextInput.tsx";
 import AttachmentTray from "../../../apps/web/src/components/composer/AttachmentTray.tsx";
 import { useAttachmentTray } from "../../../apps/web/src/composer/attachmentTray.ts";
@@ -296,7 +298,9 @@ export interface DroppedFiles { batch: number; agentId: string; files: File[] }
 
 /** One agent's composer. The page keys it by agent, so nothing typed,
  *  attached or in flight carries over to another agent. */
-export default function AgentComposer({ agent, name, placeholder, disabled, running, onSend, onStop, files, pick }: {
+export default function AgentComposer({ host, agent, name, placeholder, disabled, running, onSend, onStop, files, pick }: {
+  /** The package host, for the picker's harness header when it can offer one. */
+  host?: WebPackageHost;
   agent: ScheduleTaskDto;
   name: string;
   placeholder: string;
@@ -586,6 +590,14 @@ export default function AgentComposer({ agent, name, placeholder, disabled, runn
     >
       <GlassDock className="composer-card">
         <ImageSizePrompt choice={imageChoice} />
+        {/* The route this message and every later run take, on the quiet line
+            above the editor where Chat keeps its own model chip. An agent
+            defined by a repository file takes its model from that file. */}
+        {agent.source !== "loop-file" && (
+          <div className="composer-config composer-config-row">
+            <AgentModelChip {...(host ? { host } : {})} agent={agent} />
+          </div>
+        )}
         {tray.slots.length > 0 && (
           <AttachmentTray
             tray={tray}

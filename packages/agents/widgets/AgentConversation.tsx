@@ -1333,6 +1333,7 @@ export default function AgentConversation({ host, agent, live, jump, onShownDay,
           <WakeNotes task={agent} />
           <AgentComposer
             key={agent.id}
+            {...(host ? { host } : {})}
             agent={agent}
             name={name}
             placeholder={phone
