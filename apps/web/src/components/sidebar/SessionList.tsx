@@ -37,7 +37,7 @@ import {
 } from "../../sessionActions.ts";
 import { copyText, firstUserTextCached } from "../../utils.ts";
 import { announce } from "../a11y/live.tsx";
-import { worktreeLabel } from "../../worktreeSessions.ts";
+import { namedBranch, worktreeLabel } from "../../worktreeSessions.ts";
 import SlotHost from "../slots/SlotHost.ts";
 import { useSessionMoveEntry } from "../sessionMoveEntry.ts";
 import SessionHoverCard from "./SessionHoverCard.tsx";
@@ -1202,7 +1202,7 @@ export default function SessionList({
   const allWorktreeGroups = [
     ...worktrees.filter((worktree) => !worktree.isMain).map((worktree) => ({
       key: worktree.path,
-      label: worktree.branch || worktreeLabel(null, worktree.path),
+      label: namedBranch(worktree.branch) || worktreeLabel(null, worktree.path),
       sessions: visibleByWorktree.get(worktree.path) ?? [],
       allSessions: allByWorktree.get(worktree.path) ?? [],
       worktree,
@@ -1293,12 +1293,13 @@ export default function SessionList({
     // A branch name is never translated; "Main" names the checkout only when
     // its branch is unknown. An isolated chat's own branch is internal.
     if (key === SESSION_MAIN_WORKTREE_KEY) {
-      return (!isIsolatedSession(session) && session.branch)
-        || mainWorktree?.branch
+      return (!isIsolatedSession(session) && namedBranch(session.branch))
+        || namedBranch(mainWorktree?.branch)
         || tr("sidebar.sessionlist.mainWorktree");
     }
-    if (session.branch) return session.branch;
-    return worktrees.find((worktree) => worktree.path === key)?.branch || worktreeLabel(null, key);
+    return namedBranch(session.branch)
+      || namedBranch(worktrees.find((worktree) => worktree.path === key)?.branch)
+      || worktreeLabel(null, key);
   };
   const startInWorktree = (key: string) => {
     startFreshSession(projectId, key === "__main__" ? {} : { worktreePath: key });

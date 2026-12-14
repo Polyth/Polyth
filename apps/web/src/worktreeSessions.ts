@@ -39,6 +39,16 @@ export function suggestWorktreeBranch(
   return `${base.slice(0, 102)}-${now.getTime()}`;
 }
 
+/**
+ * A branch name worth showing, or "" when git reports none. A detached HEAD
+ * (a rebase, a checked-out commit) surfaces as a raw `HEAD` /
+ * `refs/heads/HEAD` — that is "no branch", never a name.
+ */
+export function namedBranch(raw: string | null | undefined): string {
+  const name = raw?.replace(/^refs\/heads\//, "").trim() ?? "";
+  return name === "HEAD" ? "" : name;
+}
+
 export function worktreeLabel(branch: string | null | undefined, path: string): string {
-  return branch || path.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || "worktree";
+  return namedBranch(branch) || path.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || "worktree";
 }
