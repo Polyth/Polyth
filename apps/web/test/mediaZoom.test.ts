@@ -141,3 +141,19 @@ test("a drag over the dim does not reach its close click", () => {
   assert.equal(clicks, 1, "a plain tap still clicks");
   zoom.detach();
 });
+
+test("panBy moves a zoomed image within its bounds and does nothing at rest", () => {
+  const { img, zoom, transform } = fixture();
+  assert.equal(zoom.panBy(80, 0), false, "at rest there is nothing to pan");
+  zoom.zoomIn();
+  zoom.zoomIn();
+  const scale = 1.5 * 1.5;
+  assert.equal(transform(), `translate3d(0px, 0px, 0) scale(${scale})`);
+  assert.equal(zoom.panBy(50, 0), true);
+  assert.match(transform(), /^translate3d\(50px, 0px, 0\) scale\(2\.25\)$/);
+  zoom.panBy(9999, 9999);
+  // 2.25× of 400×300 = 900×675 in an 800×600 view: ±50 / ±37.5.
+  assert.equal(transform(), "translate3d(50px, 37.5px, 0) scale(2.25)", "clamped to the edge");
+  void img;
+  zoom.detach();
+});

@@ -8444,6 +8444,16 @@ a card image) passes it as `MarkdownImage.caption`; the viewer repeats it in
 full on a glass island under the stage (AttachmentPreview `caption`), so text
 the tile truncated is readable once the picture is open.
 
+The viewer's bar also carries Save (an `<a download>` on the same URL; the
+mobile bridge turns it into a native share) and, only when
+`navigator.canShare({ files })` is true, Share (`mediaViewerShare.ts`). Keys:
+`+`/`=`/`-` zoom, `0` resets to fit, arrows pan while zoomed and page
+otherwise; none fire from a text field. Transparent pictures sit on a
+token-based checkerboard. Every shown name goes through `mediaViewerName.ts`
+(bidi/control characters stripped, 120-character cap, localized "Image N"
+fallback; the download name also loses path separators), and one polite
+`role="status"` region announces "picture n of m" and load/share failures.
+
 ## 7. Disposal, lifecycle, and failure isolation
 
 - Every `host.*.register*` returns an `Unregister`. The activation scope also

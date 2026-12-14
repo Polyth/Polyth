@@ -344,3 +344,52 @@ test("the viewer shows the shown item's caption and follows paging", async () =>
     container.remove();
   }
 });
+
+test("the viewer names pictures safely, announces the page and offers Save without a dead Share", async () => {
+  const container = doc.createElement("div");
+  doc.body.appendChild(container);
+  const root = createRoot(container);
+  const hostile = [
+    { id: "h1", kind: "image", name: "evil\u202Egpj.exe", mime: "image/png", url: "https://x.dev/1.png" },
+    { id: "h2", kind: "image", name: "  \u202E ", mime: "image/png", url: "https://x.dev/2.png" },
+  ] as never[];
+  const status = () => doc.querySelector('[role="status"][aria-live="polite"]')?.textContent;
+  try {
+    await act(async () => { root.render(createElement(AttachmentPreview, { attachments: hostile, start: 0, onClose: () => {} })); });
+    assert.match(status() ?? "", /1.*2/, "picture n of m is announced");
+    const save = doc.querySelector<HTMLAnchorElement>(".attachment-preview-tools a[download]")!;
+    assert.equal(save.getAttribute("download"), "evil gpj.exe");
+    assert.equal(save.getAttribute("href"), "https://x.dev/1.png");
+    assert.equal(doc.querySelector(".attachment-preview-tools button"), null, "no Share where the browser cannot share files");
+    assert.equal(doc.querySelector(".attachment-preview-thumb")!.getAttribute("aria-label")!.includes("\u202E"), false);
+    await act(async () => { doc.querySelector<HTMLButtonElement>(".attachment-preview-nav--next")!.click(); });
+    assert.match(status() ?? "", /2.*2/, "a page change re-announces");
+    assert.equal(doc.querySelector(".attachment-preview-media")!.getAttribute("alt"), "Image 2", "an empty name falls back");
+    await act(async () => { doc.querySelector(".attachment-preview-media")!.dispatchEvent(new dom.Event("error") as unknown as Event); });
+    assert.ok((status() ?? "").length > 0);
+  } finally {
+    await act(async () => { root.unmount(); });
+    container.remove();
+  }
+});
+
+test("keys page at rest, are ignored in a text field, and the zoom keys never page", async () => {
+  const view = await mount();
+  const content = () => doc.querySelector(".attachment-preview-content")!;
+  const key = (target: Element, k: string) => act(async () => {
+    target.dispatchEvent(new dom.KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true }) as unknown as Event);
+  });
+  try {
+    await key(content(), "ArrowRight");
+    assert.equal(view.count(), "2 / 3");
+    for (const k of ["+", "-", "0", "="]) await key(content(), k);
+    assert.equal(view.count(), "2 / 3", "zoom keys do not page");
+    const input = doc.createElement("input");
+    content().appendChild(input);
+    await key(input, "ArrowRight");
+    assert.equal(view.count(), "2 / 3", "a text field keeps its keys");
+    input.remove();
+  } finally {
+    await view.unmount();
+  }
+});

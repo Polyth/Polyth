@@ -89,6 +89,8 @@ export interface MediaZoom {
   zoomOut(): void;
   /** Back to rest, keeping the current item (the viewer's reset control). */
   resetView(): void;
+  /** Move a zoomed picture by a screen offset (keyboard); false when it is at rest. */
+  panBy(dx: number, dy: number): boolean;
   detach(): void;
 }
 
@@ -348,6 +350,13 @@ export function attachMediaZoom(options: MediaZoomOptions): MediaZoom {
       lastTap = null;
       moved = false;
       if (el && view.scale !== 1) paint(REST_VIEW, true);
+    },
+    panBy(dx, dy) {
+      if (!track() || view.scale <= 1) return false;
+      const b = box();
+      if (!b) return false;
+      paint(clampView({ scale: view.scale, x: view.x + dx, y: view.y + dy }, b), true);
+      return true;
     },
     detach() {
       surface?.removeEventListener("pointerdown", onPointerDown);
