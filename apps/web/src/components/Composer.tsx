@@ -303,6 +303,7 @@ import { activeLanePurpose } from "../workbench/profileNavigation.ts";
 import { newSessionLaneDraftId } from "../workbench/lanes.ts";
 import { stripRecoveryContextBlocks } from "../recoveryDisplay.ts";
 import { forgetComposerSelection, loadChatMentions, rememberComposerSelection, saveChatMentions, takeComposerSelection, visibleComposerDraft } from "../drafts.ts";
+import { captureSentDraft, planDraftRestore } from "../composer/rejectedDraft.ts";
 import { chatMentionKeyEdit, chatMentionSpans, collapseChatMentions, expandChatMentions, folderMentionInsert, folderPathText, isChatMentionRef, liveChatMentions, mergeChatMentions, pastedHostPath, type ChatMentionRef } from "../composer/chatMentionDraft.ts";
 import { droppedChatInsert, linkChatReferences, pasteLandsInProse, pastedChatReferences, swappableChatReferences, type PasteChat } from "../composer/sessionPaste.ts";
 import { holdLaunchReveal } from "../launchReveal.ts";
@@ -3238,6 +3239,7 @@ function ComposerBody({
     if (firstPeopleMessage && (peopleSendingRef.current || peopleSendAwaitsAnswer())) return;
     const noTurn = parkAsDraft || firstPeopleMessage;
     // `@Title` chat mentions leave as their link tokens (chatMentionDraft.ts).
+    const shownAtSend = override === undefined ? (inputRef.current?.getText() ?? text).trim() : undefined;
     const t = expandChatMentions((override ?? inputRef.current?.getText() ?? text).trim(), draftChatLinks());
     const target = sessionIdRef.current;
     // Sending ends any offer to restore a cleared draft; never restore after a send.
@@ -3365,6 +3367,7 @@ function ComposerBody({
     // Keep text/pills in the scoped draft until admission is authoritative.
     // This costs one brief pending state and survives response loss/process kill
     // without inventing a second client mutation ledger.
+    const mentionsAtSend = draftChatLinks();
     const recalled = promptHistoryNav.takeDisplayedForSend();
     const atts = command === null ? (recalled ?? pendingAttachments(target)) : [];
     const nativeStagedAtSend = command === null
@@ -3522,9 +3525,22 @@ function ComposerBody({
         return;
       }
       if (draftRevisionRef.current !== revisionAfterSubmit) return;
-      if (inputRef.current.getText() !== "") return;
-      setText(t);
-      inputRef.current.replaceText(t);
+      // The whole staged draft comes back: chips as refs, files as the refs
+      // they already are (no second upload; a held one is not added twice).
+      const restore = planDraftRestore(
+        captureSentDraft({
+          sent: t,
+          ...(shownAtSend !== undefined ? { shown: shownAtSend } : {}),
+          mentions: mentionsAtSend,
+          attachments: atts,
+        }),
+        { inputText: inputRef.current.getText(), mentions: chatMentionsRef.current },
+      );
+      if (!restore) return;
+      if (restore.mentions.length !== chatMentionsRef.current.length) setDraftChatMentions(restore.mentions);
+      for (const attachment of restore.attachments) addAttachment(targetSessionId, attachment);
+      setText(restore.text);
+      inputRef.current.replaceText(restore.text);
     };
     const deliver = (targetSessionId: string, stagedDraft?: StagedDraft, deleteIfFailedToStart = false) => {
       const deliveryScope = stagedDraft?.scope

@@ -39,6 +39,9 @@ const { activateProject, activateSession, applyEvent, applyProjectRemoved, apply
 const { draftWireKey, loadScopedDraftRecord, trackOutboundDraftWrite } = await import("../src/draftRecord.ts");
 const { clientPersistenceScope } = await import("../src/reliabilityContext.ts");
 const { cancelDraftSync } = await import("../src/utils.ts");
+const { addAttachment, clearAttachments, pendingAttachments } = await import("../src/attachments.ts");
+const { loadChatMentions, saveChatMentions } = await import("../src/drafts.ts");
+const { captureSentDraft, planDraftRestore } = await import("../src/composer/rejectedDraft.ts");
 
 function deferred() {
   let resolve!: () => void;
@@ -364,3 +367,44 @@ for (const elsewhere of ["session", "project"] as const) {
     }
   });
 }
+
+const fileRef = { id: "att-1", kind: "file", name: "a.txt", path: "_inbox/a.txt", size: 1, mime: "text/plain" } as never;
+const chatRef = { label: "Other chat", sessionId: "other-session" };
+
+test("a rejected send gives back the chat mention and the already-uploaded file exactly once", async () => {
+  await withComposer("rejected-whole", true, async ({ input, settleSend, sessionId }) => {
+    addAttachment(sessionId, fileRef);
+    // The composer loads a chat's saved links when it opens that chat.
+    seedSessionCache({ id: "other-session", projectId: getState().activeProjectId ?? "", title: "Other chat", status: "idle", createdAt: 1, updatedAt: 1, draft: "", draftUpdatedAt: 1 });
+    await act(async () => { activateSession("other-session"); });
+    saveChatMentions(sessionId, [chatRef]);
+    await act(async () => { activateSession(sessionId); });
+    await act(async () => {
+      input.value = "see @Other chat";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    const button = document.querySelector<HTMLButtonElement>("button.send")!;
+    await act(async () => { button.click(); await new Promise<void>((resolve) => setImmediate(resolve)); });
+    assert.equal(input.value, "");
+    await settleSend();
+    assert.equal(input.value, "see @Other chat", "chips come back as @Title, not link tokens");
+    assert.deepEqual(loadChatMentions(sessionId), [chatRef]);
+    assert.deepEqual(pendingAttachments(sessionId).map((item) => item.id), ["att-1"]);
+    clearAttachments(sessionId);
+    saveChatMentions(sessionId, []);
+  });
+});
+
+test("restore plan never double-inserts and leaves a newer draft alone", () => {
+  const sent = captureSentDraft({
+    sent: "see [@Other chat](polyth://session/other-session)",
+    mentions: [],
+    attachments: [fileRef],
+  });
+  assert.equal(sent.text, "see @Other chat");
+  assert.deepEqual(sent.mentions, [chatRef]);
+  assert.equal(planDraftRestore(sent, { inputText: "newer", mentions: [] }), null);
+  const held = planDraftRestore(sent, { inputText: "", mentions: [chatRef] });
+  assert.deepEqual(held?.mentions, [chatRef]);
+  assert.deepEqual(planDraftRestore(sent, { inputText: "", mentions: [] })?.attachments, [fileRef]);
+});
