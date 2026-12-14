@@ -161,3 +161,20 @@ test("a unified build compares by its public version, so stable-channel updates 
   assert.match(version, /^1\.0\.96\b/);
   assert.equal(grokComparableVersion("grok 9.9.9"), "grok 9.9.9");
 });
+
+test("a launcher left pointing at a removed install reads as a broken install, not an installed one", posixOnly, async () => {
+  const dir = await mkdtemp(join(tmpdir(), "polyth-grok-broken-"));
+  const launcher = join(dir, "grok");
+  await writeFile(launcher, `#!/bin/sh\nexec ${join(dir, "removed", "grok")} "$@"\n`);
+  await chmod(launcher, 0o755);
+  process.env.POLYTH_GROK_BIN = launcher;
+  try {
+    const probe = await createGrokProfile().probe({} as never);
+    assert.equal(probe.installed, false);
+    assert.equal(probe.state, "not-installed");
+    assert.equal(probe.installBroken?.command, launcher);
+  } finally {
+    process.env.POLYTH_GROK_BIN = fixtureBin;
+    await rm(dir, { recursive: true, force: true });
+  }
+});

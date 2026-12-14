@@ -81,6 +81,7 @@ const availabilityKeys = {
 export const availabilityLabel = (row: HarnessSnapshot, check: HarnessCheckState = {}, t: Translate = englishTranslate): string => {
   const state = row.availability.state;
   if (check.checking && (state === "unknown" || state === "starting")) return t("presentation.checking");
+  if (row.availability.installBroken) return t("presentation.installBroken");
   const label = t(`presentation.${availabilityKeys[state]}`);
   return lastKnown(row) ? t("presentation.lastKnown", { label }) : label;
 };
@@ -88,6 +89,7 @@ export const availabilityLabel = (row: HarnessSnapshot, check: HarnessCheckState
 /** One status family per state, so color always pairs with the label. */
 type HarnessStatusTone = "success" | "warning" | "danger" | "neutral";
 export const statusTone = (row: HarnessSnapshot): HarnessStatusTone => {
+  if (row.availability.installBroken) return "danger";
   switch (row.availability.state) {
     case "ready": return "success";
     case "auth-required":
@@ -151,6 +153,8 @@ export function harnessSummary(rows: HarnessSnapshot[], options: { checking?: Re
     if (row.policy.enabled && signInEndsSoon(row, options.now)) signInEnding += 1;
     const state = row.availability.state;
     if (!row.policy.enabled) off += 1;
+    // Installed once but no longer starting: something to repair, not a gap.
+    else if (row.availability.installBroken) attention += 1;
     else if (state === "not-installed" || state === "incompatible") missing += 1;
     else if (state === "ready") ready += 1;
     else if (state === "unknown" || state === "starting") {

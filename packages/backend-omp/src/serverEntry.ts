@@ -9,7 +9,7 @@ import { createAcpProvider } from "@polyth/backend-acp";
 import { createFolderSkillManager, nativeSkillFolders } from "@polyth/harness-runtime/native-skills";
 import type { RegisteredAcpProfile } from "@polyth/backend-acp/profile";
 import { createHarnessAccountFamily, harnessCommandLine, type HarnessAccountStatus, type ResolvedHarnessAccount } from "@polyth/harness-runtime/accounts";
-import { discoverHarnessExecutable, harnessExecutableChildEnv } from "@polyth/harness-runtime/executable-discovery";
+import { brokenInstallProbe, discoverHarnessExecutable, harnessBrokenInstallError, harnessExecutableChildEnv, harnessInstallBrokenOf } from "@polyth/harness-runtime/executable-discovery";
 import { vendorScriptInstallCommand } from "@polyth/harness-runtime/installers";
 import { localOnlyRemoteAccess, serverServiceKey, type ServerPackageHost } from "@polyth/plugins";
 const exec = promisify(execFile);
@@ -42,8 +42,9 @@ const resolveOmpBinary = async () => {
     const report = await discoverHarnessExecutable(process.env.POLYTH_OMP_BIN?.trim() || "omp");
     if (!report.hit) throw Object.assign(new Error("OMP CLI was not found"), { code: "not-installed" });
     const env = await harnessExecutableChildEnv(report.hit.executablePath);
-    knownOmpCommand = report.hit.launcherPath ?? report.hit.executablePath;
-    return { command: report.hit.executablePath, env };
+    const launcher = report.hit.launcherPath ?? report.hit.executablePath;
+    knownOmpCommand = launcher;
+    return { command: report.hit.executablePath, launcher, env };
 };
 const windowsShim = (command: string) => process.platform === "win32" && /\.(?:cmd|bat)$/i.test(command);
 
@@ -54,14 +55,18 @@ const accountEnv = (account?: ResolvedHarnessAccount): Record<string, string> =>
 
 /** `omp models` lists the configured catalog locally; it runs no model turn. */
 const ompAccountStatus = async (account?: ResolvedHarnessAccount): Promise<HarnessAccountStatus> => {
-    const { command, env } = await resolveOmpBinary();
+    const { command, launcher, env } = await resolveOmpBinary();
     const { text, ok } = await exec(windowsShim(command) ? `"${command}"` : command, ["models"], {
         timeout: 30_000,
         maxBuffer: 256 * 1024,
         env: { ...env, ...accountEnv(account) },
         shell: windowsShim(command),
-    }).then(({ stdout, stderr }) => ({ text: `${stdout}\n${stderr}`, ok: true }), (error: { stdout?: string; stderr?: string }) =>
-        ({ text: `${error.stdout ?? ""}\n${error.stderr ?? ""}`, ok: false }));
+    }).then(({ stdout, stderr }) => ({ text: `${stdout}\n${stderr}`, ok: true }), (error: { stdout?: string; stderr?: string }) => {
+        // Found but not starting is a broken install: the accounts route maps it.
+        const broken = harnessBrokenInstallError(launcher, error);
+        if (broken) throw broken;
+        return { text: `${error.stdout ?? ""}\n${error.stderr ?? ""}`, ok: false };
+    });
     if (/no models available/i.test(text)) return { loggedIn: false };
     return ok && text.trim() ? { loggedIn: true } : { loggedIn: "unknown" };
 };
@@ -90,13 +95,18 @@ export function createOmpProfile(account?: ResolvedHarnessAccount): RegisteredAc
             if (context.remote)
                 return { harnessId, installed: false, authenticated: "unknown", healthy: false, message: "Local execution only" };
             try {
-                const { command, env: baseEnv } = await resolveOmpBinary();
+                const { command, launcher, env: baseEnv } = await resolveOmpBinary();
                 const env = { ...baseEnv, ...accountEnv(account) };
                 profile.command = command;
                 profile.env = withPolythOverlay(env);
                 const version = await exec(windowsShim(command) ? `"${command}"` : command, ["--version"], { timeout: 5000, maxBuffer: 4096, env, shell: windowsShim(command) })
                     .then(({ stdout, stderr }) => (stdout || stderr).trim())
-                    .catch(() => undefined);
+                    .catch((error: unknown) => {
+                        // Found but not starting is a broken install; any other failure keeps the version unknown.
+                        const broken = harnessBrokenInstallError(launcher, error);
+                        if (broken) throw broken;
+                        return undefined;
+                    });
                 return {
                     harnessId,
                     installed: true,
@@ -106,7 +116,9 @@ export function createOmpProfile(account?: ResolvedHarnessAccount): RegisteredAc
                     message: "Provider authentication is verified by the native ACP session",
                 };
             }
-            catch {
+            catch (error) {
+                const broken = harnessInstallBrokenOf(error);
+                if (broken) return brokenInstallProbe(harnessId, "OMP", broken);
                 return { harnessId, installed: false, authenticated: "unknown", healthy: false };
             }
         },

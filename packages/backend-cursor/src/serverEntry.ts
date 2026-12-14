@@ -5,7 +5,7 @@ import { basename, dirname, join } from "node:path";
 import type { HarnessRegistry, HarnessVersionStore } from "@polyth/contracts";
 import { createAcpProvider } from "@polyth/backend-acp";
 import { createFolderSkillManager, nativeSkillFolders } from "@polyth/harness-runtime/native-skills";
-import { discoverHarnessExecutable, harnessExecutableChildEnv } from "@polyth/backend-acp/executable-discovery";
+import { brokenInstallProbe, discoverHarnessExecutable, harnessBrokenInstallError, harnessExecutableChildEnv, harnessInstallBrokenOf } from "@polyth/harness-runtime/executable-discovery";
 import type { RegisteredAcpProfile } from "@polyth/backend-acp/profile";
 import { createHarnessAccountFamily, harnessCommandLine, linkAccountOverlay, type HarnessAccountStatus, type ResolvedHarnessAccount } from "@polyth/harness-runtime/accounts";
 import { vendorScriptInstallCommand } from "@polyth/harness-runtime/installers";
@@ -109,6 +109,8 @@ const windowsShim = (command: string) => process.platform === "win32" && /\.(?:c
 /** Last resolved executable, for the synchronous sign-in command. */
 let knownCursorCommand: string | undefined;
 const resolveCursorBinary = async () => {
+    // A candidate that was found but did not start; reported when no other one works.
+    let broken: unknown;
     const configured = process.env.POLYTH_CURSOR_BIN?.trim();
     for (const binary of configured ? [configured] : ["agent", "cursor-agent"]) {
         const report = await discoverHarnessExecutable(binary);
@@ -122,8 +124,13 @@ const resolveCursorBinary = async () => {
                 && !/^\d{4}\.\d{2}\.\d{2}(?:-|$)/.test(version)) continue;
             knownCursorCommand = report.hit.launcherPath ?? command;
             return { command, version, env };
-        } catch { /* try the next candidate */ }
+        } catch (error) {
+            // Found but not starting is a broken install, which reinstalling repairs.
+            broken ??= harnessBrokenInstallError(report.hit.launcherPath ?? command, error);
+            /* try the next candidate */
+        }
     }
+    if (broken) throw broken;
     throw Object.assign(new Error("Cursor Agent CLI was not found"), { code: "not-installed" });
 };
 
@@ -250,7 +257,9 @@ export function createCursorProfile(account?: ResolvedHarnessAccount): Registere
                     ...(auth.loggedIn !== true && auth.reason ? { message: auth.reason } : {}),
                 };
             }
-            catch {
+            catch (error) {
+                const broken = harnessInstallBrokenOf(error);
+                if (broken) return brokenInstallProbe(harnessId, "Cursor Agent", broken);
                 return { harnessId, installed: false, authenticated: "unknown", healthy: false };
             }
         },

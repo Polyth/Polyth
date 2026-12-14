@@ -27,7 +27,9 @@ import {
 
 const api = createApiTransport();
 
-const stateLabel = (row: AccountRow, t: AccountsTranslate) => row.status.loggedIn === true ? t("state.signedIn") : row.status.loggedIn === false ? t("state.signedOut") : t("state.unverified");
+const stateLabel = (row: AccountRow, t: AccountsTranslate) => row.status.unavailable === "broken" ? t("state.broken")
+  : row.status.unavailable === "not-installed" ? t("state.notInstalled")
+  : row.status.loggedIn === true ? t("state.signedIn") : row.status.loggedIn === false ? t("state.signedOut") : t("state.unverified");
 
 /** People and Spaces an access editor can name. Best-effort: a failed list
  *  keeps saved ids editable under a neutral label. */
@@ -154,7 +156,9 @@ function AccountList({ host, accounts, projectId, kit }: { host: WebPackageHost;
     const expiry = usable && row.status.loggedIn === true ? signInExpiryNote(row.status.expiresAt, hostTranslate(host.ui.locale.translate), host.ui.locale.get()) : undefined;
     const renew = expiry !== undefined && expiry.level !== "none";
     // An account the caller can't use keeps a neutral dot: its sign-in isn't theirs to fix.
-    const state = !usable ? "off" : row.status.loggedIn === true ? "ready" : row.status.loggedIn === false ? "auth-required" : "unknown";
+    // A CLI that is missing or does not start: signing in cannot help.
+    const unavailable = row.status.unavailable;
+    const state = !usable ? "off" : unavailable === "broken" ? "offline" : unavailable ? "not-installed" : row.status.loggedIn === true ? "ready" : row.status.loggedIn === false ? "auth-required" : "unknown";
     const canEdit = row.removable && list.manageable;
     // Relay and picker switches: only once Relay has something to rotate,
     // and only for an account this person may run.
@@ -220,7 +224,7 @@ function AccountList({ host, accounts, projectId, kit }: { host: WebPackageHost;
             onClick={() => { if (!switching) picker.set(row.harnessId, !shown); }}
           >{t("picker")}</Button>}
         </span>}
-        {row.signInCommand && usable && <Button size="sm" variant={row.status.loggedIn === true && !renew ? "ghost" : "primary"} iconStart={KeyIcon} disabled={Boolean(busy) || !list.manageable} onClick={() => signIn(row)}>{row.status.loggedIn === true ? t("signInAgain") : t("signIn")}</Button>}
+        {row.signInCommand && usable && !unavailable && <Button size="sm" variant={row.status.loggedIn === true && !renew ? "ghost" : "primary"} iconStart={KeyIcon} disabled={Boolean(busy) || !list.manageable} onClick={() => signIn(row)}>{row.status.loggedIn === true ? t("signInAgain") : t("signIn")}</Button>}
         {row.accessEditable && <Button size="sm" variant="ghost" iconStart={SharedIcon} disabled={Boolean(busy)} aria-label={t("accessAria", { name: label })} onClick={() => { setFailure(""); setEditingAccess(row); }}>{t("access")}</Button>}
         {(canEdit || movable) && <Menu label={t("menuLabel", { name: label })} align="end" entries={[
           // Drag needs a mouse; the menu moves a member on touch too.

@@ -22,6 +22,7 @@ import {
   discoverOpenCodeBinary,
   type OpenCodeSearchReport,
 } from "./binaryDiscovery.ts";
+import { harnessBrokenInstallError } from "@polyth/harness-runtime/executable-discovery";
 import type { OwnedRuntimeIncarnation } from "./ownedRuntimeState.ts";
 
 export const OPENCODE_PROTOCOL_GENERATION = 1;
@@ -391,7 +392,10 @@ const inspectOpenCodeEngineUncached = async (
         return version;
       } catch (error) {
         if ((error as { code?: string }).code === "unavailable") throw error;
-        throw unavailable(`could not read the OpenCode version from ${executable}`, error);
+        // Found but not starting (a launcher left pointing at a removed
+        // install) is a broken install, which reinstalling repairs.
+        throw harnessBrokenInstallError(executable, error)
+          ?? unavailable(`could not read the OpenCode version from ${executable}`, error);
       }
     };
     const versionPromise = versionProbe();

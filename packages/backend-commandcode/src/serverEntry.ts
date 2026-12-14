@@ -4,7 +4,7 @@ import { homedir } from "node:os";
 import { dirname, join, posix } from "node:path";
 import type { HarnessContext, HarnessProvider, HarnessRegistry, RuntimeSessionBinding, SmallModelCompletionRequest } from "@polyth/contracts";
 import { releaseHarnessProcessExecution, withLaunchEnv } from "@polyth/harness-runtime";
-import { harnessExecutableChildEnv } from "@polyth/harness-runtime/executable-discovery";
+import { brokenInstallProbe, harnessExecutableChildEnv, harnessInstallBrokenOf } from "@polyth/harness-runtime/executable-discovery";
 import { npmCliInstallCommand } from "@polyth/harness-runtime/installers";
 import {
   execRemoteHarness,
@@ -208,11 +208,21 @@ export function createCommandCodeProvider(host: ServerPackageHost, account?: Res
           state: "not-installed" as const,
         };
       }
-      const [version, status, compatibility] = await Promise.all([
-        commandCodeVersion(command),
-        commandCodeStatus(command, context.cwd, env).catch((): CommandCodeStatus => ({ authenticated: "unknown" })),
-        compatibilityOrUndefined(command),
-      ]);
+      let version: string | undefined;
+      let status: CommandCodeStatus;
+      let compatibility: CommandCodeCompatibility | undefined;
+      try {
+        [version, status, compatibility] = await Promise.all([
+          commandCodeVersion(command),
+          commandCodeStatus(command, context.cwd, env).catch((): CommandCodeStatus => ({ authenticated: "unknown" })),
+          compatibilityOrUndefined(command),
+        ]);
+      } catch (error) {
+        // `--version` found the CLI but it does not start.
+        const broken = harnessInstallBrokenOf(error);
+        if (broken) return brokenInstallProbe(harnessId, "Command Code", broken);
+        throw error;
+      }
       if (!compatibility) {
         return {
           harnessId,

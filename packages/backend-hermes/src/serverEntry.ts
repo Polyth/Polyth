@@ -6,7 +6,7 @@ import type { HarnessRegistry, RuntimeEvent, TokenUsage } from "@polyth/contract
 import { createAcpProvider } from "@polyth/backend-acp";
 import type { RegisteredAcpProfile } from "@polyth/backend-acp/profile";
 import { createHarnessAccountFamily, harnessCommandLine, type HarnessAccountStatus, type ResolvedHarnessAccount } from "@polyth/harness-runtime/accounts";
-import { discoverHarnessExecutable, harnessExecutableChildEnv } from "@polyth/harness-runtime/executable-discovery";
+import { brokenInstallProbe, discoverHarnessExecutable, harnessBrokenInstallError, harnessExecutableChildEnv, harnessInstallBrokenOf } from "@polyth/harness-runtime/executable-discovery";
 import { vendorScriptInstallCommand } from "@polyth/harness-runtime/installers";
 import { createFolderSkillManager, nativeSkillFolders } from "@polyth/harness-runtime/native-skills";
 import { localOnlyRemoteAccess, serverServiceKey, type ServerPackageHost } from "@polyth/plugins";
@@ -86,7 +86,14 @@ export const resolveHermesBinary = async (): Promise<{ command: string; version:
         knownHermesCommand = report.hit.launcherPath ?? command;
         return { command, version: known, env };
     }
-    const version = parseHermesVersion(await run(command, ["--version"], env, 10_000).then(({ stdout, stderr }) => `${stdout}\n${stderr}`));
+    const launcher = report.hit.launcherPath ?? command;
+    const output = await run(command, ["--version"], env, 10_000).then(({ stdout, stderr }) => `${stdout}\n${stderr}`, (error: unknown) => {
+        verified.delete(command);
+        // Found but not starting (a launcher left pointing at a removed
+        // install) is a broken install, which reinstalling repairs.
+        throw harnessBrokenInstallError(launcher, error) ?? error;
+    });
+    const version = parseHermesVersion(output);
     if (!version) throw Object.assign(new Error(`${command} is not Hermes Agent`), { code: "not-installed" });
     verified.set(command, version);
     versionReadAt = Date.now();
@@ -221,7 +228,9 @@ export function createHermesProfile(account?: ResolvedHarnessAccount): Registere
                     ...(signIn ? {} : { message: "Hermes sign-in is verified when the agent answers initialize" }),
                 };
             }
-            catch {
+            catch (error) {
+                const broken = harnessInstallBrokenOf(error);
+                if (broken) return brokenInstallProbe(harnessId, "Hermes Agent", broken);
                 return { harnessId, installed: false, authenticated: "unknown", healthy: false };
             }
         },

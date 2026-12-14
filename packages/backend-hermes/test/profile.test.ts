@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
-import { homedir } from "node:os";
+import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { vendorScriptInstallCommand } from "@polyth/harness-runtime/installers";
 import type { ResolvedHarnessAccount } from "@polyth/harness-runtime/accounts";
 import {
     accountChildEnv, createHermesProfile, HERMES_ACP_ARGS, HERMES_INSTALLER, hermesInstallDirectories,
-    hermesTurnUsage, parseHermesVersion,
+    hermesTurnUsage, parseHermesVersion, resolveHermesBinary,
 } from "../src/serverEntry.ts";
 import { environmentSignIn, readHermesSignIn, signInFromAuthMethods, TERMINAL_SETUP_AUTH_METHOD_ID } from "../src/signIn.ts";
 
@@ -101,6 +102,28 @@ test("a missing executable reads as unknown, never as a sign-in", async () => {
     } finally {
         if (previous === undefined) delete process.env.POLYTH_HERMES_BIN;
         else process.env.POLYTH_HERMES_BIN = previous;
+    }
+});
+
+test("a launcher left pointing at a removed install reads as a broken install, not an installed one", { skip: process.platform === "win32" }, async () => {
+    const dir = await mkdtemp(join(tmpdir(), "hermes-broken-"));
+    const launcher = join(dir, "hermes");
+    await writeFile(launcher, `#!/bin/sh\nexec ${join(dir, "removed", "hermes")} "$@"\n`);
+    await chmod(launcher, 0o755);
+    const previous = process.env.POLYTH_HERMES_BIN;
+    process.env.POLYTH_HERMES_BIN = launcher;
+    try {
+        const probe = await createHermesProfile().probe({ spaceId: "s", projectId: "p", cwd: dir, remote: false });
+        assert.equal(probe.installed, false);
+        assert.equal(probe.state, "not-installed");
+        assert.equal(probe.installBroken?.command, launcher);
+        assert.match(probe.installBroken?.reason ?? "", /not found/);
+        assert.match(probe.message ?? "", /does not start/);
+        await assert.rejects(resolveHermesBinary(), (error: { code?: string }) => error.code === "broken");
+    } finally {
+        if (previous === undefined) delete process.env.POLYTH_HERMES_BIN;
+        else process.env.POLYTH_HERMES_BIN = previous;
+        await rm(dir, { recursive: true, force: true });
     }
 });
 

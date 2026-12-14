@@ -9,6 +9,7 @@ import { createStdioRpc, releaseHarnessProcessExecution, withLaunchEnv, harnessR
 import { discoverHarnessExecutable, harnessExecutableChildEnv } from "@polyth/harness-runtime/executable-discovery";
 import { npmCliInstallCommand } from "@polyth/harness-runtime/installers";
 import { probeRemoteHarness, remoteHarnessLaunch, resolveRemoteHarnessHost, type RemoteProcessHost } from "@polyth/harness-runtime/remote-host";
+import { brokenInstallProbe, harnessBrokenInstallError, harnessInstallBrokenOf } from "@polyth/harness-runtime/executable-discovery";
 import { createHarnessAccountFamily, harnessCommandLine, type HarnessAccountStatus, type ResolvedHarnessAccount } from "@polyth/harness-runtime/accounts";
 import { localOnlyRemoteAccess, serverServiceKey, type ServerPackageHost } from "@polyth/plugins";
 import { createCodexRuntime, CODEX_CAPABILITIES, type Thread } from "./index.ts";
@@ -137,8 +138,10 @@ const codexAccountStatus = async (
         timeout: 10_000,
         maxBuffer: 8192,
         env: resolved?.env ?? await codexEnv(command, account),
-    }).then(({ stdout, stderr }) => ({ ok: true, text: `${stdout}\n${stderr}` }), (error: { code?: unknown; stdout?: string; stderr?: string }) =>
-        ({ ok: false, exit: error.code, text: `${error.stdout ?? ""}\n${error.stderr ?? ""}` }));
+    }).then(({ stdout, stderr }) => ({ ok: true, text: `${stdout}\n${stderr}`, broken: undefined }), (error: { code?: unknown; stdout?: string; stderr?: string }) =>
+        ({ ok: false, exit: error.code, text: `${error.stdout ?? ""}\n${error.stderr ?? ""}`, broken: harnessBrokenInstallError(command, error) }));
+    // A CLI that does not start is a broken install, not an unknown sign-in.
+    if (!result.ok && result.broken) throw result.broken;
     if (result.ok && /logged in/i.test(result.text) && !/not logged in/i.test(result.text)) {
         const plan = /using ([^\n]+)/i.exec(result.text)?.[1]?.trim();
         return { loggedIn: true, ...(plan ? { plan } : {}) };
@@ -193,7 +196,8 @@ export function createCodexProvider(host: ServerPackageHost, account?: ResolvedH
             try {
                 const command = await resolveCodexBinary();
                 const env = await codexEnv(command, account);
-                const version = (await execCli(command, ["--version"], { timeout: 5000, maxBuffer: 4096, env })).stdout.trim();
+                const version = (await execCli(command, ["--version"], { timeout: 5000, maxBuffer: 4096, env })
+                    .catch((error) => { throw harnessBrokenInstallError(command, error) ?? error; })).stdout.trim();
                 // The cheap probe never starts the App Server. Sign-in is the
                 // CLI's own local report (a file read, ~0.1 s) — the same
                 // evidence detail discovery trusts. With an API key in the
@@ -211,7 +215,9 @@ export function createCodexProvider(host: ServerPackageHost, account?: ResolvedH
                 }
                 return { harnessId, installed: true, authenticated: "unknown", healthy: true, state: "unknown", version };
             }
-            catch {
+            catch (error) {
+                const broken = harnessInstallBrokenOf(error);
+                if (broken) return brokenInstallProbe(harnessId, "Codex", broken);
                 return { harnessId, installed: false, authenticated: "unknown", healthy: false };
             }
         },

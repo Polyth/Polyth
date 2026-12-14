@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as zlib from "node:zlib";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -17,7 +17,7 @@ import {
     readNativeSession,
     zstdFrames,
 } from "../src/nativeLog.ts";
-import { ACP_PATCH, createDeepSeekProfile, SIGN_IN_SCRIPT } from "../src/serverEntry.ts";
+import { ACP_PATCH, createDeepSeekProfile, resolveDshBinary, SIGN_IN_SCRIPT } from "../src/serverEntry.ts";
 
 const compress = (zlib as unknown as { zstdCompressSync?: (input: Buffer) => Buffer }).zstdCompressSync;
 const zstd = { skip: compress ? false : "node:zlib has no Zstandard on this Node" };
@@ -188,4 +188,24 @@ test("MCP refusals: dsh names the server by position or by name", () => {
     assert.equal(dshFailedMcpServer({ message: "Invalid params: mcpServers[7].command must be an absolute path" }, servers), undefined);
     assert.equal(dshFailedMcpServer({ message: "Internal error", data: { details: "mcp-client(other): failed" } }, servers), undefined);
     assert.equal(dshFailedMcpServer({ message: "cwd must be absolute" }, servers), undefined);
+});
+
+test("a launcher left pointing at a removed install reads as a broken install, not an installed one", { skip: process.platform === "win32" }, async () => {
+    const dir = await mkdtemp(join(tmpdir(), "dsh-broken-"));
+    const launcher = join(dir, "dsh");
+    await writeFile(launcher, `#!/bin/sh\nexec ${join(dir, "removed", "dsh")} "$@"\n`);
+    await chmod(launcher, 0o755);
+    const previous = process.env.POLYTH_DEEPSEEK_BIN;
+    process.env.POLYTH_DEEPSEEK_BIN = launcher;
+    try {
+        const probe = await createDeepSeekProfile().probe({ spaceId: "s", projectId: "p", cwd: dir, remote: false });
+        assert.equal(probe.installed, false);
+        assert.equal(probe.state, "not-installed");
+        assert.equal(probe.installBroken?.command, launcher);
+        await assert.rejects(resolveDshBinary(), (error: { code?: string }) => error.code === "broken");
+    } finally {
+        if (previous === undefined) delete process.env.POLYTH_DEEPSEEK_BIN;
+        else process.env.POLYTH_DEEPSEEK_BIN = previous;
+        await rm(dir, { recursive: true, force: true });
+    }
 });

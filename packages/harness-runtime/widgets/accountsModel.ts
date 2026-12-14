@@ -22,7 +22,7 @@ export type AccountRow = {
   allowedUserIds?: string[];
   allowedSpaceIds?: string[];
   signInCommand?: string;
-  status: { loggedIn: boolean | "unknown"; email?: string; plan?: string; expiresAt?: number };
+  status: { loggedIn: boolean | "unknown"; email?: string; plan?: string; expiresAt?: number; unavailable?: "not-installed" | "broken" };
 };
 
 /** `manageable`: this caller may add its own accounts here. `canAddShared`:

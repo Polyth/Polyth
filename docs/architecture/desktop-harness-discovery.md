@@ -72,6 +72,7 @@ Cursor, DeepSeek, fx, GitHub Copilot, Grok Build, Mistral Vibe, OMP and Pi remai
 ## Failure semantics
 
 - Missing CLI: `not-installed`.
+- CLI found but it does not start (a launcher left pointing at a removed install, a file that cannot be executed): still `installed: false` / `not-installed`, plus `installBroken: { command, reason }` from `harnessStartFailure` (`@polyth/harness-runtime/executable-discovery`). Settings labels it "Installation broken" and offers Reinstall; the Accounts list gets `status.unavailable: "broken"` (or `"not-installed"`) from the error `code` a family's `status` throws and offers no sign-in. A client that does not know the field still shows Install. Every local backend reports it: where its probe or account `status` first runs the CLI, it throws `harnessBrokenInstallError(launcher, error) ?? error` and the probe answers `brokenInstallProbe(...)` (helpers in `@polyth/harness-runtime/executable-discovery`, re-exported by `@polyth/backend-acp/executable-discovery`). Remote-host probes do not classify it.
 - Installed but native sign-in/configuration required: `auth-required` when the native detail path can prove it.
 - Installed but a verified protocol contract is unavailable: `incompatible`; no current first-party desktop harness intentionally ships in this state.
 - Probe/detail failure after a previously healthy snapshot: existing degraded/stale snapshot semantics apply.

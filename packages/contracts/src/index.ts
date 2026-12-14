@@ -5455,6 +5455,17 @@ export interface HarnessProbe {
    *  tools reach the host (`SshHarnessPlacement` `local`), so it is installed
    *  and signed in here. */
   runsHere?: boolean;
+  /** The harness command is on this machine but does not start: a launcher
+   *  left pointing at a removed install, a file that cannot be executed. Sent
+   *  with `installed: false` and `state: "not-installed"`, so a client that
+   *  does not know this field still offers Install. */
+  installBroken?: HarnessInstallBroken;
+}
+export interface HarnessInstallBroken {
+  /** The command that was found, as a person would look for it. */
+  command: string;
+  /** Why it does not start, in the system's own words (one line). */
+  reason: string;
 }
 /** How close a harness sign-in is to its end. `soon` starts 10 days ahead,
  *  as Claude Code's own warning does; `imminent` in the last 48 hours. */

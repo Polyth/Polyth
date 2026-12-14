@@ -11,6 +11,7 @@ import { createHarnessProcessAuthority } from "@polyth/harness-runtime/process-a
 import { execRemoteHarness, probeRemoteHarness, readRemoteFileBytes, remoteHarnessLaunch, remoteHarnessPlacement, resolveRemoteHarnessHost, type RemoteProcessHost } from "@polyth/harness-runtime/remote-host";
 import { createRemoteWorkspace } from "@polyth/harness-runtime/remote-workspace";
 import { restrictingRulesFromSettings, type WorkspacePolicyRules } from "@polyth/permissions/workspace-policy";
+import { brokenInstallProbe, harnessBrokenInstallError, harnessInstallBrokenOf } from "@polyth/harness-runtime/executable-discovery";
 import { createHarnessAccountFamily, harnessCommandLine, type HarnessAccountStatus, type ResolvedHarnessAccount } from "@polyth/harness-runtime/accounts";
 import { vendorScriptInstallCommand } from "@polyth/harness-runtime/installers";
 import { localOnlyRemoteAccess, serverServiceKey, type ServerPackageHost } from "@polyth/plugins";
@@ -235,7 +236,13 @@ const claudeAuthReport = (command: string, env: NodeJS.ProcessEnv) =>
 
 const claudeAccountStatus = async (account?: ResolvedHarnessAccount): Promise<HarnessAccountStatus> => {
     const { command, env } = await resolveClaudeBinary();
-    const { reason: _reason, ...status } = await claudeAuthReport(command, { ...env, ...accountEnv(account) });
+    // A CLI that does not start is a broken install, not an unknown sign-in:
+    // the report reader swallows the failure, so keep it to rethrow.
+    let broken: unknown;
+    const { reason: _reason, ...status } = await readClaudeAuthReport(() =>
+        execCli(command, ["auth", "status", "--json"], { timeout: 5000, maxBuffer: 8192, env: { ...env, ...accountEnv(account) } })
+            .catch((error) => { broken = harnessBrokenInstallError(command, error); throw error; }));
+    if (broken) throw broken;
     return status;
 };
 
@@ -349,7 +356,8 @@ export function createClaudeProvider(host: ServerPackageHost, account?: Resolved
             }
             try {
                 const { command, env } = await resolveBinary();
-                const version = (await execCli(command, ["--version"], { timeout: 5000, maxBuffer: 4096, env })).stdout.trim();
+                const version = (await execCli(command, ["--version"], { timeout: 5000, maxBuffer: 4096, env })
+                    .catch((error) => { throw harnessBrokenInstallError(command, error) ?? error; })).stdout.trim();
                 const auth = await claudeAuthReport(command, env);
                 const authenticated = auth.loggedIn;
                 if (authenticated === "unknown") {
@@ -369,6 +377,8 @@ export function createClaudeProvider(host: ServerPackageHost, account?: Resolved
                 };
             }
             catch (error) {
+                const broken = harnessInstallBrokenOf(error);
+                if (broken) return brokenInstallProbe(harnessId, "Claude Code", broken);
                 // The reason reaches Providers & Models; without it a CLI
                 // that exists but fails to start looks simply absent.
                 const message = probeFailureMessage(error);

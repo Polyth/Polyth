@@ -123,3 +123,21 @@ test("binding receipts round-trip through the host's filesystem", async () => {
   await writeRemoteFile(remote, file, "replaced", { ifAbsent: true });
   assert.equal(await readRemoteFile(remote, file), '{"version":1}');
 });
+
+test("a launcher left pointing at a removed install reads as a broken install, not an installed one", { skip: process.platform === "win32" }, async () => {
+  const launcher = join(root, "broken", "command-code");
+  mkdirSync(dirname(launcher));
+  writeFileSync(launcher, `#!/bin/sh\nexec ${join(root, "broken", "removed", "command-code")} "$@"\n`);
+  chmodSync(launcher, 0o755);
+  const previous = process.env.POLYTH_COMMANDCODE_BIN;
+  process.env.POLYTH_COMMANDCODE_BIN = launcher;
+  try {
+    const probe = await createCommandCodeProvider(host).probe({ ...context, remote: false });
+    assert.equal(probe.installed, false);
+    assert.equal(probe.state, "not-installed");
+    assert.equal(probe.installBroken?.command, launcher);
+  } finally {
+    if (previous === undefined) delete process.env.POLYTH_COMMANDCODE_BIN;
+    else process.env.POLYTH_COMMANDCODE_BIN = previous;
+  }
+});

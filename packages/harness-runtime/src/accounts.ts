@@ -71,6 +71,10 @@ export interface HarnessAccountStatus {
     /** When this login's stored sign-in ends (epoch ms), from the CLI's own
      *  report; signed-in logins only, absent when the CLI does not say. */
     expiresAt?: number;
+    /** Why no sign-in could be read: the CLI is missing, or found but does
+     *  not start. A sign-in cannot help either, so none is offered. Set from
+     *  the `code` (`not-installed` | `broken`) of the error `status` throws. */
+    unavailable?: "not-installed" | "broken";
 }
 
 /** A stored or submitted Relay setting, repaired to a valid one. */
@@ -582,8 +586,9 @@ export function createHarnessAccountFamily(options: HarnessAccountFamilyOptions)
         try {
             if (account) await options.prepare?.(account);
             return await options.status(account);
-        } catch {
-            return { loggedIn: "unknown" };
+        } catch (error) {
+            const code = (error as { code?: unknown } | undefined)?.code;
+            return code === "not-installed" || code === "broken" ? { loggedIn: "unknown", unavailable: code } : { loggedIn: "unknown" };
         }
     };
     const routes: RouteHandler = async (request) => {

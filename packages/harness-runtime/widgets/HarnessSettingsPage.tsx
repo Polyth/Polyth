@@ -318,7 +318,7 @@ export function HarnessSettings({ host, settingsTarget }: { host: WebPackageHost
       const active = installIsActive(installs.jobs.get(row.identity.id));
       return active
         ? <Button size="sm" variant="ghost" onClick={() => installer.open(row)}>{t("action.viewProgress")}</Button>
-        : <Button size="sm" variant={options.quiet ? "ghost" : "primary"} iconStart={DownloadIcon} onClick={() => installer.open(row)}>{t("action.install")}</Button>;
+        : <Button size="sm" variant={options.quiet ? "ghost" : "primary"} iconStart={DownloadIcon} onClick={() => installer.open(row)}>{t(row.availability.installBroken ? "action.reinstall" : "action.install")}</Button>;
     }
     if (step.kind === "sign-in") return <Button size="sm" variant={options.quiet ? "ghost" : "primary"} iconStart={KeyIcon} onClick={() => start("sign-in", step.command)}>{t("action.signIn")}</Button>;
     if (step.kind === "guide") return <a className="ui-btn ui-btn--ghost ui-btn--sm" href={step.url} target="_blank" rel="noreferrer">{t("action.guide")}<Icon icon={ExternalLinkIcon} size="sm" /></a>;
@@ -472,7 +472,7 @@ export function HarnessSettings({ host, settingsTarget }: { host: WebPackageHost
               <small className="pkg-harnesses-row-meta ui-meta">
                 {install
                   ? <span className="pkg-harnesses-status ui-meta" data-state={install.failed ? "install-failed" : "installing"} data-checking={install.busy ? "true" : undefined}>{install.busy && <Spinner size="sm" />}{install.label}</span>
-                  : <span className="pkg-harnesses-status ui-meta" data-state={row.availability.state} data-checking={checking ? "true" : undefined}>{checking && <Spinner size="sm" />}{availabilityLabel(row, { checking })}</span>}
+                  : <span className="pkg-harnesses-status ui-meta" data-state={row.availability.installBroken ? "broken" : row.availability.state} data-checking={checking ? "true" : undefined}>{checking && <Spinner size="sm" />}{availabilityLabel(row, { checking })}</span>}
                 {(() => {
                   // Only a sign-in that needs renewing earns room in the list.
                   const expiry = row.policy.enabled && signInEndsSoon(row) ? signInExpiryNote(row.availability.authExpiresAt, hostTranslate(host.ui.locale.translate), host.ui.locale.get()) : undefined;
@@ -614,7 +614,7 @@ function HarnessDetail({
         <p className="pkg-harnesses-hero-meta ui-meta">
           {installStatus
             ? <span className="pkg-harnesses-status ui-meta" data-state={installStatus.failed ? "install-failed" : "installing"} data-checking={installStatus.busy ? "true" : undefined}>{installStatus.busy && <Spinner size="sm" />}{installStatus.label}</span>
-            : <span className="pkg-harnesses-status ui-meta" data-state={detail.availability.state} data-checking={checking ? "true" : undefined}>{checking && <Spinner size="sm" />}{availabilityLabel(detail, { checking })}</span>}
+            : <span className="pkg-harnesses-status ui-meta" data-state={detail.availability.installBroken ? "broken" : detail.availability.state} data-checking={checking ? "true" : undefined}>{checking && <Spinner size="sm" />}{availabilityLabel(detail, { checking })}</span>}
           <VersionText t={t} row={detail} {...(update ? { update } : {})} />
           <span>{detail.identity.integration}</span>
         </p>
@@ -623,7 +623,9 @@ function HarnessDetail({
         </p>}
         {expiry && <p className="pkg-harnesses-hero-expiry" data-level={expiry.level} title={expiry.date}><Icon icon={ClockIcon} size="sm" /><span>{expiry.text}</span></p>}
         {update?.available && !update.canUpdate && update.latest && <p className="pkg-harnesses-hero-message ui-meta">{t(update.reason === "remote" ? "versionAvailableRemote" : "versionAvailableOwner", { version: displayVersion(update.latest) ?? "" })}</p>}
-        {detail.message && detail.availability.state !== "ready" && !checking && <p className="pkg-harnesses-hero-message ui-meta">{detail.message}</p>}
+        {detail.availability.installBroken && !checking
+          ? <p className="pkg-harnesses-hero-message ui-meta">{t("brokenDetail", { command: detail.availability.installBroken.command, reason: detail.availability.installBroken.reason })}</p>
+          : detail.message && detail.availability.state !== "ready" && !checking && <p className="pkg-harnesses-hero-message ui-meta">{detail.message}</p>}
       </div>
       <div className="pkg-harnesses-hero-actions">
         {(needsSetup || installableUpdate(update) || running || howToUpdate) && <div className="pkg-harnesses-hero-primary">

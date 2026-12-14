@@ -7,7 +7,7 @@ import { createAcpProvider } from "@polyth/backend-acp";
 import { createFolderSkillManager, nativeSkillFolders } from "@polyth/harness-runtime/native-skills";
 import type { RegisteredAcpProfile } from "@polyth/backend-acp/profile";
 import { createHarnessAccountFamily, harnessCommandLine, type HarnessAccountStatus, type ResolvedHarnessAccount } from "@polyth/harness-runtime/accounts";
-import { discoverHarnessExecutable, harnessExecutableChildEnv } from "@polyth/harness-runtime/executable-discovery";
+import { brokenInstallProbe, discoverHarnessExecutable, harnessBrokenInstallError, harnessExecutableChildEnv, harnessInstallBrokenOf } from "@polyth/harness-runtime/executable-discovery";
 import { vendorScriptInstallCommand } from "@polyth/harness-runtime/installers";
 
 /** xAI's per-user installers: `~/.grok/bin` on macOS/Linux, and on Windows
@@ -24,7 +24,7 @@ const resolveGrokBinary = async () => {
     if (!report.hit) throw Object.assign(new Error("Grok CLI was not found"), { code: "not-installed" });
     const env = await harnessExecutableChildEnv(report.hit.executablePath);
     knownGrokCommand = report.hit.launcherPath ?? report.hit.executablePath;
-    return { command: report.hit.executablePath, env };
+    return { command: report.hit.executablePath, launcher: knownGrokCommand, env };
 };
 const windowsShim = (command: string) => process.platform === "win32" && /\.(?:cmd|bat)$/i.test(command);
 
@@ -79,7 +79,7 @@ export function parseGrokModelsStatus(output: { stdout: string; stderr: string; 
 }
 
 /** `grok models` never runs a model turn; a launch failure is never "signed out". */
-const readGrokModelsStatus = async (command: string, env: NodeJS.ProcessEnv): Promise<HarnessAccountStatus> =>
+const readGrokModelsStatus = async (command: string, env: NodeJS.ProcessEnv, launcher = command): Promise<HarnessAccountStatus> =>
     exec(windowsShim(command) ? `"${command}"` : command, ["models"], {
         timeout: 20_000,
         maxBuffer: 64 * 1024,
@@ -87,13 +87,16 @@ const readGrokModelsStatus = async (command: string, env: NodeJS.ProcessEnv): Pr
         shell: windowsShim(command),
     }).then(({ stdout, stderr }) => parseGrokModelsStatus({ stdout, stderr, ok: true }),
         (error: { stdout?: string; stderr?: string; killed?: boolean; timedOut?: boolean; code?: string }) => {
+            // Found but not starting is a broken install, which reinstalling repairs.
+            const broken = harnessBrokenInstallError(launcher, error);
+            if (broken) throw broken;
             if (error.killed || error.timedOut || error.code === "ETIMEDOUT") return { loggedIn: "unknown" as const };
             return parseGrokModelsStatus({ stdout: error.stdout ?? "", stderr: error.stderr ?? "", ok: false });
         });
 
 const grokAccountStatus = async (account?: ResolvedHarnessAccount): Promise<HarnessAccountStatus> => {
-    const { command, env } = await resolveGrokBinary();
-    return readGrokModelsStatus(command, accountChildEnv(env, account));
+    const { command, launcher, env } = await resolveGrokBinary();
+    return readGrokModelsStatus(command, accountChildEnv(env, account), launcher);
 };
 
 export function createGrokProfile(account?: ResolvedHarnessAccount): RegisteredAcpProfile {
@@ -119,7 +122,7 @@ export function createGrokProfile(account?: ResolvedHarnessAccount): RegisteredA
             if (context.remote)
                 return { harnessId, installed: false, authenticated: "unknown", healthy: false, message: "Local execution only" };
             try {
-                const { command, env: baseEnv } = await resolveGrokBinary();
+                const { command, launcher, env: baseEnv } = await resolveGrokBinary();
                 const env = accountChildEnv(baseEnv, account);
                 profile.command = command;
                 profile.env = env;
@@ -130,7 +133,7 @@ export function createGrokProfile(account?: ResolvedHarnessAccount): RegisteredA
                     exec(windowsShim(command) ? `"${command}"` : command, ["version"], { timeout: 5000, maxBuffer: 4096, env, shell: windowsShim(command) })
                         .then(({ stdout, stderr }) => grokComparableVersion(stdout || stderr) || undefined)
                         .catch(() => undefined),
-                    readGrokModelsStatus(command, env),
+                    readGrokModelsStatus(command, env, launcher),
                 ]);
                 return {
                     harnessId,
@@ -141,7 +144,9 @@ export function createGrokProfile(account?: ResolvedHarnessAccount): RegisteredA
                     ...(status.loggedIn === "unknown" ? { message: "Native sign-in is verified when the ACP agent initializes" } : {}),
                 };
             }
-            catch {
+            catch (error) {
+                const broken = harnessInstallBrokenOf(error);
+                if (broken) return brokenInstallProbe(harnessId, "Grok Build", broken);
                 return { harnessId, installed: false, authenticated: "unknown", healthy: false };
             }
         },
