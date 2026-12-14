@@ -3229,6 +3229,8 @@ export const zhCN: AppMessages = {
   "sessionwaits.anotherChat": "另一个聊天",
   "sessionwaits.until": "至 {time}",
   "sessionwaits.more": "另外 {count} 项",
+  "sessionwaits.showOthers": "显示其他等待",
+  "sessionwaits.hideOthers": "隐藏其他等待",
   "sessionwaits.wakes": "完成后，此聊天会自行继续。",
   "sessionwaits.open": "打开：{text}",
   "sessionStatus.autoRetry": "正在自动重试",

@@ -136,3 +136,41 @@ test("the navigator's awaiting mark is the waiting clock", () => {
   assert.equal(markup.includes("lucide-clock-fading"), true, markup);
   assert.equal(markup.includes("lucide-hourglass"), false, markup);
 });
+
+test("+N opens the other waits as rows with their own text and deadline; a second click or Escape folds", async () => {
+  const host = document.createElement("div");
+  document.body.appendChild(host);
+  const root = createRoot(host as unknown as Element);
+  const soon = Date.now() + 2 * 3_600_000;
+  const waits: SessionWait[] = [
+    timer(Date.now() + 14_400_000),
+    { id: "w2", kind: "pid", label: "process 42 (node)", since: Date.now(), deadline: soon },
+    { id: "w3", kind: "pid", label: "process 77 (npm)", since: Date.now() },
+  ];
+  await act(async () => { root.render(createElement(SessionWaitsLine, { waits, idle: true })); });
+  const toggle = () => host.querySelector<HTMLButtonElement>(".session-waits-more")!;
+  assert.equal(host.querySelector(".session-waits-line")?.getAttribute("role"), "status");
+  assert.equal(toggle().getAttribute("aria-expanded"), "false");
+  assert.equal(host.querySelectorAll(".session-waits-item").length, 0);
+  assert.ok(plain(toggle().textContent ?? "").includes("+2"));
+  await act(async () => { toggle().click(); });
+  assert.equal(toggle().getAttribute("aria-expanded"), "true");
+  const items = [...host.querySelectorAll(".session-waits-item")].map((node) => plain(node.textContent ?? ""));
+  assert.equal(items.length, 2);
+  assert.ok(items[0]!.includes("process 42 (node)") && items[0]!.includes(plain(waitClockText(soon))), items[0]);
+  assert.ok(items[1]!.includes("process 77 (npm)"), items[1]);
+  await act(async () => { toggle().click(); });
+  assert.equal(host.querySelectorAll(".session-waits-item").length, 0, "a second click folds");
+  await act(async () => { toggle().click(); });
+  assert.equal(host.querySelectorAll(".session-waits-item").length, 2);
+  await act(async () => {
+    host.querySelector(".session-waits-item")!.dispatchEvent(new (dom as unknown as { KeyboardEvent: typeof KeyboardEvent }).KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  });
+  assert.equal(host.querySelectorAll(".session-waits-item").length, 0, "Escape folds");
+  // The press never takes focus from the composer's caret.
+  const down = new (dom as unknown as { MouseEvent: typeof MouseEvent }).MouseEvent("mousedown", { bubbles: true, cancelable: true });
+  toggle().dispatchEvent(down);
+  assert.equal(down.defaultPrevented, true);
+  await act(async () => { root.unmount(); });
+  host.remove();
+});

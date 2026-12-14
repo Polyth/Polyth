@@ -3229,6 +3229,8 @@ export const bg: AppMessages = {
   "sessionwaits.anotherChat": "друг чат",
   "sessionwaits.until": "до {time}",
   "sessionwaits.more": "още {count}",
+  "sessionwaits.showOthers": "Показване на другите изчаквания",
+  "sessionwaits.hideOthers": "Скриване на другите изчаквания",
   "sessionwaits.wakes": "Този чат ще продължи сам, когато това приключи.",
   "sessionwaits.open": "Отвори: {text}",
   "sessionStatus.autoRetry": "Автоматичен повторен опит",

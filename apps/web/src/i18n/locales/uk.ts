@@ -3229,6 +3229,8 @@ export const uk: AppMessages = {
   "sessionwaits.anotherChat": "інший чат",
   "sessionwaits.until": "до {time}",
   "sessionwaits.more": "ще {count}",
+  "sessionwaits.showOthers": "Показати інші очікування",
+  "sessionwaits.hideOthers": "Сховати інші очікування",
   "sessionwaits.wakes": "Цей чат продовжить сам, коли те завершиться.",
   "sessionwaits.open": "Відкрити: {text}",
   "sessionStatus.autoRetry": "Автоповтор",

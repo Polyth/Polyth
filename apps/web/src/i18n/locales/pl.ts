@@ -3229,6 +3229,8 @@ export const pl: AppMessages = {
   "sessionwaits.anotherChat": "inny czat",
   "sessionwaits.until": "do {time}",
   "sessionwaits.more": "jeszcze {count}",
+  "sessionwaits.showOthers": "Pokaż pozostałe oczekiwania",
+  "sessionwaits.hideOthers": "Ukryj pozostałe oczekiwania",
   "sessionwaits.wakes": "Ten czat sam wznowi pracę, gdy to się zakończy.",
   "sessionwaits.open": "Otwórz: {text}",
   "sessionStatus.autoRetry": "Automatyczne ponawianie",

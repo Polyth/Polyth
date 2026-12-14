@@ -3232,6 +3232,8 @@ export const en = {
   "sessionwaits.anotherChat": "another chat",
   "sessionwaits.until": "until {time}",
   "sessionwaits.more": "+{count} more",
+  "sessionwaits.showOthers": "Show the other waits",
+  "sessionwaits.hideOthers": "Hide the other waits",
   "sessionwaits.wakes": "This chat continues by itself when that ends.",
   "sessionwaits.open": "Open: {text}",
   "sessionStatus.autoRetry": "Auto-retrying",

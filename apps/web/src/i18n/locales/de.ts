@@ -3229,6 +3229,8 @@ export const de: AppMessages = {
   "sessionwaits.anotherChat": "ein anderer Chat",
   "sessionwaits.until": "bis {time}",
   "sessionwaits.more": "+{count} weitere",
+  "sessionwaits.showOthers": "Weitere Wartezustände anzeigen",
+  "sessionwaits.hideOthers": "Weitere Wartezustände ausblenden",
   "sessionwaits.wakes": "Dieser Chat macht von selbst weiter, sobald das endet.",
   "sessionwaits.open": "Öffnen: {text}",
   "sessionStatus.autoRetry": "Automatischer neuer Versuch",

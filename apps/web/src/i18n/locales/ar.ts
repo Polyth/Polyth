@@ -3229,6 +3229,8 @@ export const ar: AppMessages = {
   "sessionwaits.anotherChat": "محادثة أخرى",
   "sessionwaits.until": "حتى {time}",
   "sessionwaits.more": "{count} أخرى",
+  "sessionwaits.showOthers": "إظهار عمليات الانتظار الأخرى",
+  "sessionwaits.hideOthers": "إخفاء عمليات الانتظار الأخرى",
   "sessionwaits.wakes": "ستتابع هذه المحادثة تلقائيًا عند انتهاء ذلك.",
   "sessionwaits.open": "فتح: {text}",
   "sessionStatus.autoRetry": "إعادة محاولة تلقائية",
