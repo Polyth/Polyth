@@ -1,7 +1,8 @@
 // Reading the catalog from disk. Server-only: the browser never sees the
 // filesystem, it receives the validated list from the route in `serverEntry.ts`.
+import { existsSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   validateCatalog,
@@ -9,8 +10,18 @@ import {
   type IntegrationManifest,
 } from "./manifest.ts";
 
+/** A top-level folder of this package (`catalog`, `assets/logos`). Desktop and
+ *  the server bundle compile this code into one main.js, where a module-relative
+ *  path does not exist; they ship the folder to
+ *  `resources/packages/integration-catalog/<name>` instead. */
+export const packageFolder = (name: string): string => {
+  const local = fileURLToPath(new URL(`../${name}`, import.meta.url));
+  const resources = process.env.POLYTH_RESOURCES_DIR;
+  return existsSync(local) || !resources ? local : join(resources, "packages", "integration-catalog", name);
+};
+
 /** `packages/integration-catalog/catalog` — one folder per entry. */
-export const CATALOG_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "catalog");
+export const CATALOG_DIR = packageFolder("catalog");
 
 export const MANIFEST_FILE = "integration.json";
 

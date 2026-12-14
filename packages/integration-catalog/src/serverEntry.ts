@@ -8,7 +8,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import type { RouteHandler, SpaceContext } from "@polyth/contracts";
 import {
   localOnlyRemoteAccess,
@@ -18,7 +17,7 @@ import {
 } from "@polyth/plugins";
 import { brandMarkFor } from "./brand.ts";
 import { catalogStats } from "./catalog.ts";
-import { loadCatalog, readAgentSkill, type CatalogLoad } from "./entries.ts";
+import { loadCatalog, packageFolder, readAgentSkill, type CatalogLoad } from "./entries.ts";
 import {
   installedFrom,
   planInstall,
@@ -43,7 +42,7 @@ export const UNINSTALL_PATH = "/api/integration-catalog/uninstall";
 export const LOGO_PATH = "/api/integration-catalog/logo";
 
 /** `packages/integration-catalog/assets/logos`. */
-const LOGO_DIR = fileURLToPath(new URL("../assets/logos/", import.meta.url));
+const LOGO_DIR = packageFolder("assets/logos");
 
 const LOGO_TYPE: Record<"svg" | "png", string> = {
   svg: "image/svg+xml",

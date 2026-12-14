@@ -13,7 +13,7 @@
 //     dist/agentToolsMcp.mjs  agent tools MCP bridge (a child process script)
 //     resources/              POLYTH_RESOURCES_DIR, the same layout as Desktop's:
 //       web/                  apps/web/dist
-//       packages/<id>/        each package's dist/web and assets
+//       packages/<id>/        each package's dist/web, assets and catalog
 //       polyth-link/          polyth-link-host
 //       runtime-supervisor/   linux-<arch>/polyth-supervisor, win32/polyth-job.exe
 //       THIRD_PARTY_NOTICES.txt

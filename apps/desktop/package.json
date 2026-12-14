@@ -73,7 +73,8 @@
         "to": "packages",
         "filter": [
           "*/dist/web/**/*",
-          "*/assets/**/*"
+          "*/assets/**/*",
+          "*/catalog/**/*"
         ]
       },
       {

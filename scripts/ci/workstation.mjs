@@ -80,7 +80,7 @@ export function workstationBuildConfig(baseConfig, { packageIds }) {
       if (typeof entry === "string" || entry.to !== "packages") return entry;
       return {
         ...entry,
-        filter: packageIds.flatMap((id) => [`${id}/dist/web/**/*`, `${id}/assets/**/*`]),
+        filter: packageIds.flatMap((id) => [`${id}/dist/web/**/*`, `${id}/assets/**/*`, `${id}/catalog/**/*`]),
       };
     });
   config.publish = { ...(Array.isArray(config.publish) ? config.publish[0] : config.publish), channel: WORKSTATION_CHANNEL };
