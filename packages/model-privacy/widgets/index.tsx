@@ -46,7 +46,6 @@ export default defineWebPackage((host) => () => {
       label: copy.page,
       group: "Engineering",
       icon: "shield",
-      order: 37,
       component: ModelPrivacySettings,
       settingsItems: [
         {

@@ -88,7 +88,8 @@ function templateComposition(template: ProjectTemplateDefinition): ProjectCompos
 export default function ProjectSetupFlowDialog({ onClose }: { onClose: () => void }) {
   const scrollEdgeRef = useScrollEdgeMarks();
   // With one interface for every project the directions step has nothing to
-  // shape: the project starts as General and the flow starts at its name.
+  // shape: the flow starts at the name, and the project is General unless that
+  // step's "Project type" row picks a template.
   const [sharedInterface] = useState(isSharedProjectInterface);
   const [stage, setStage] = useState<"compose" | "picker" | "identity" | "finalizing" | "error">(() => sharedInterface ? "identity" : "compose");
   /** Coming back from the picker to the directions returns focus to Continue,
@@ -96,9 +97,10 @@ export default function ProjectSetupFlowDialog({ onClose }: { onClose: () => voi
   const [returning, setReturning] = useState(false);
   const [directionChoice, setComposition] = useState<ProjectComposition>(() => emptyProjectComposition());
   useSyncExternalStore(subscribeProjectTemplates, projectTemplatesVersion);
-  // Step 1 only: with one interface for all projects the flow starts at the
-  // name and has no step to choose a template on.
-  const offered = sharedInterface ? [] : listProjectTemplates();
+  // Step 1 offers them beside the directions. With one interface for all
+  // projects there is no step 1, so the name step has a "Project type" row: a
+  // template is a kind of project, not a way it looks, and stays on offer.
+  const offered = listProjectTemplates();
   // Single-choice and exclusive with the directions. Only the id is kept: the
   // definition is looked up in what is offered on every render, so a template
   // that disappears meanwhile leaves the highlight, the identity step and the
@@ -139,6 +141,17 @@ export default function ProjectSetupFlowDialog({ onClose }: { onClose: () => voi
   const totalSteps = folderFirst ? 3 : 2;
 
   const chooseTemplate = (id: string | undefined) => setTemplateId(id !== undefined && offered.some((item) => item.id === id) ? id : undefined);
+
+  /** The name step's "Project type" row: the defaults the person has not
+   *  touched follow the kind, as if it had been chosen on step 1. */
+  const chooseKind = (id: string) => {
+    const next = offered.find((item) => item.id === id);
+    setTemplateId(next?.id);
+    setDraft((current) => refreshProjectIdentityDraft(current, next
+      ? templateDefaults(next, templateComposition(next))
+      : identityDefaults(directionChoice)));
+    setIdentityError("");
+  };
 
   const cancel = () => {
     setNextProjectComposition(undefined);
@@ -333,6 +346,18 @@ export default function ProjectSetupFlowDialog({ onClose }: { onClose: () => voi
         {...(template?.identityTitle ? { title: template.identityTitle() } : {})}
         {...(template ? { folderNote: template.identityNote?.() ?? "" } : {})}
         {...(stepLabel ? { stepLabel } : {})}
+        {...(sharedInterface && !chosenFolder && offered.length > 0
+          ? {
+            kinds: {
+              options: [
+                { id: "", label: tr("projectcomposition.general"), description: tr("projectcomposition.generalDescription") },
+                ...offered.map((item) => ({ id: item.id, label: item.label(), description: item.description() })),
+              ],
+              value: template?.id ?? "",
+              onChange: chooseKind,
+            },
+          }
+          : {})}
         hint={tr(chosenFolder && !draft.nameEdited ? "projectcomposition.identityHintFromFolder" : "projectcomposition.identityHint")}
         {...(chosenFolder ? { folderPath: chosenFolder.path } : {})}
         {...(location?.rootLabel ? { folderRootLabel: location.rootLabel } : {})}

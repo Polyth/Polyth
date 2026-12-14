@@ -56,7 +56,6 @@ export default defineWebPackage((host) => () => {
     label: translate("memory.name"),
     group: "Workspace",
     icon: "brain",
-    order: 44,
     component: () => (
       <MemoryUiContext.Provider value={ui}>
         <MemoryOverviewPage

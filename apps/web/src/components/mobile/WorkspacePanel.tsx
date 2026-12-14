@@ -356,12 +356,12 @@ export default function WorkspacePanel({ onClose, closing = false, stackPhase, p
   const kindWidgets = useMemo(() => {
     const plan = projectRailPlanContext(projectId);
     if (plan === null) return [];
-    return defaultPanelWidgetIds(projectKinds(plan.composition, { personal: plan.personal })).filter((id) => {
+    return defaultPanelWidgetIds(projectKinds(plan.composition, { personal: plan.personal }), widgets).filter((id) => {
       const definition = definitions.get(`widget:${id}`);
       return definition !== undefined
         && isProjectContributionRelevant(definition.sourcePackage, getWidget(id)?.projectAffinity);
     });
-  }, [definitions, projectId, relevanceVersion]);
+  }, [definitions, widgets, projectId, relevanceVersion]);
   const kindWidgetsKey = kindWidgets.join("|");
   const railLaunchersKey = railLaunchers.join("|");
   const defaults = useMemo<PanelDefaults>(

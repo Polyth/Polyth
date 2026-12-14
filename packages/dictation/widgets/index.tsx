@@ -37,7 +37,7 @@ export default defineWebPackage((host) => () => {
       label: host.ui.locale.translate("voicepage.title"),
       group: "Workspace",
       icon: "mic",
-      order: 30,
+      order: 50,
       component: Page,
     }),
     installVoice(host),

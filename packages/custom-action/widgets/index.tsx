@@ -145,7 +145,6 @@ export default defineWebPackage((host) => () => {
       label: tr("customaction.title"),
       group: "Customize",
       icon: "zap",
-      order: 40,
       component: () => createElement(ActionLibrary, { variant: "settings" }),
       settingsItems: [{
         id: "custom-actions.library",

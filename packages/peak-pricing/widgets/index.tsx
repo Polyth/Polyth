@@ -35,7 +35,6 @@ export default defineWebPackage((host) => () => {
       group: "Engineering",
       // The settings glyph map has no plain clock; CalendarClock is its clock.
       icon: "schedule",
-      order: 36,
       component: PeakPricingSettings,
       settingsItems: [
         {

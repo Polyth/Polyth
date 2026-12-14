@@ -106,6 +106,8 @@ export const GITHUB_WIDGET_PLUGIN = defineWidgetPlugin({
   widgets: [
     {
       id: "github.pr-summary",
+      // Shown on a fresh phone Workspace of these project kinds (rank, lower first).
+      panelDefaultRanks: { engineering: 0, operations: 1 },
       title: tr("widgets.githubplugin.currentPullRequest"),
       description: tr("widgets.githubplugin.changedFilesAndAddedRemovedLinesFor"),
       kind: "widget",

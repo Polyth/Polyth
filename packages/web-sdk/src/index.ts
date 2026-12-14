@@ -13,7 +13,7 @@ import type {
 } from "@polyth/contracts";
 import { errorBodyText, readErrorDiagnostics } from "@polyth/contracts";
 import { fetchWithReadRetry, type ReadRetryOptions } from "@polyth/contracts/transport-retry";
-import type { ProjectDirection } from "@polyth/contracts/project-composition";
+import type { ProjectDirection, ProjectKind } from "@polyth/contracts/project-composition";
 
 export type Unregister = () => void;
 export type CapabilityTier = "primary" | "more" | "technical";
@@ -497,6 +497,10 @@ export interface WidgetDefinition {
   /** Semantic sizes supported when this widget is rendered in Workspace panel chrome. */
   panelSizes?: readonly PanelItemSize[];
   panelDefaultSize?: PanelItemSize;
+  /** Where a fresh phone Workspace shows this widget among the summary
+   *  widgets under its launchers, per project kind: lower ranks first, ties by
+   *  widget id. A kind not listed does not show it by default. */
+  panelDefaultRanks?: Readonly<Partial<Record<ProjectKind, number>>>;
   panelTitle?: string;
   settingsSchema?: Readonly<Record<string, unknown>>;
   /** Whether the widget has anything to show in this context (for example a
@@ -994,7 +998,8 @@ export interface SettingsPageRedirect {
   target?: SettingsNavigationTarget;
 }
 
-export type SettingsPageGroup = "Workspace" | "Engineering" | "Customize" | "System";
+/** Settings navigation groups. `Engineering` is the older name of `Code`. */
+export type SettingsPageGroup = "Workspace" | "Agents" | "Code" | "Integrations" | "Customize" | "System" | "Engineering";
 
 export interface ProjectContextItem {
   label: string;
@@ -1051,8 +1056,12 @@ export interface SettingsPageDefinition {
    */
   packageId?: string;
   label: string;
+  /** Where Settings lists the page; the host never places a package's page itself. */
   group: SettingsPageGroup;
+  /** Semantic icon key of the nav row. */
   icon?: string;
+  /** Position within the group, lower first. The host's own pages hold
+   * multiples of 10; a page without one comes after every ordered page, by label. */
   order?: number;
   /** Keep compatibility aliases addressable without showing another nav row. */
   nav?: boolean;

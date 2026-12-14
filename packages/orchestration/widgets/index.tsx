@@ -28,7 +28,6 @@ export default defineWebPackage((host) => () => {
       label: tr("orchestration.page.label"),
       group: "Workspace",
       icon: "hierarchy",
-      order: 46,
       component: ({ settingsTarget }) => createElement(OrchestrationSettingsPage, { host, settingsTarget }),
       settingsItems: [
         item("orchestration.mode", tr("orchestration.mode.title"), tr("orchestration.mode.autoHint")),

@@ -111,7 +111,7 @@ export default defineWebPackage((host) => () => {
       { id: "git.display", pageId: "git", label: tr("gitsettings.searchDisplay"), description: tr("gitsettings.searchDisplayHint"), keywords: ["tree", "list", "density", "diff", "split", "unified", "wrap", "whitespace", "graph", "dates", "line counts"], focusTarget: "git.display" },
       { id: "git.servicePolicy", pageId: "git", label: tr("gitsettings.spacePolicyTitle"), description: tr("gitsettings.agentsMayUse"), keywords: ["service", "shared", "agents", "space", "policy", "account"], focusTarget: "git.servicePolicy" },
     ]),
-    host.settings.registerPage({ id: "git", packageId: "git", label: tr("gitreg.sourceControl"), group: "Engineering", icon: "git", order: 30, component: ({ settingsTarget }) => <GitSettings host={host} {...(settingsTarget ? { settingsTarget } : {})} /> }),
+    host.settings.registerPage({ id: "git", packageId: "git", label: tr("gitreg.sourceControl"), group: "Code", icon: "git", order: 20, component: ({ settingsTarget }) => <GitSettings host={host} {...(settingsTarget ? { settingsTarget } : {})} /> }),
     host.projectSettings.register({
       id: "git.identity",
       order: 30,

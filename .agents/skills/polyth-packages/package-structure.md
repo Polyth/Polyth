@@ -23,7 +23,11 @@ A removable package must satisfy all of these. The test enforces 1–3.
    `./i18n` exports), UI slots and widget areas, web-sdk registrations,
    server services resolved lazily by key (`host.services.get`). A host file
    may not import its modules, CSS or translation catalogs, not even
-   type-only, and not by relative `../../packages/<id>/` paths.
+   type-only, and not by relative `../../packages/<id>/` paths. Nor does a
+   host table place it: the package declares where it goes itself (rail mark
+   = `polyth.descriptor.icon`; Settings = the page's `group`, `order` and
+   `icon`; fresh phone Workspace = a widget's `panelDefaultRanks`), and the
+   placement guard in the same test rejects its id in those host tables.
 2. **Dependents declare it.** Another package that genuinely builds on it
    lists it in `package.json` `dependencies`; removing the dependency then
    visibly removes or breaks only its declared dependents. Prefer a service

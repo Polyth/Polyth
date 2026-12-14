@@ -1,9 +1,9 @@
 import { createElement, type ComponentType } from "react";
-import type { SettingsNavigationTarget, SettingsPageRedirect } from "@polyth/web-sdk";
+import type { SettingsNavigationTarget, SettingsPageGroup, SettingsPageRedirect } from "@polyth/web-sdk";
 import { registerSlot } from "../slots.ts";
 import type { SettingsSearchItem } from "../settings/registry.ts";
 
-export type SettingsPageGroup = "Workspace" | "Engineering" | "Customize" | "System";
+export type { SettingsPageGroup };
 
 interface PackageSettingsPage {
   id: string;
@@ -32,6 +32,7 @@ export function installSettingsPage(page: PackageSettingsPage): () => void {
       label: page.label,
       group: page.group,
       ...(page.icon ? { icon: page.icon } : {}),
+      ...(typeof page.order === "number" ? { order: page.order } : {}),
       ...(page.nav === false ? { nav: false } : {}),
       ...(page.redirect ? { redirect: page.redirect } : {}),
       packageId: ownerPackageId,

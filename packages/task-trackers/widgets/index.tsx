@@ -84,7 +84,7 @@ export default defineWebPackage((host) => {
       host.settings.registerPage({
         id: "task-trackers",
         label: tt("tasktrackers.surface.settingsLabel"),
-        group: "Engineering",
+        group: "Code",
         icon: "tasks",
         order: 40,
         component: TaskTrackerSettingsPage,

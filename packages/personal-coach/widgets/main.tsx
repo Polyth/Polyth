@@ -147,7 +147,7 @@ export default defineWebPackage((host) => () => {
       label: t("coach.settings.title"),
       group: "Workspace",
       icon: "coach",
-      order: 34,
+      order: 80,
       component: () => createElement(ActiveCoachGate, {
         scope,
         store: host.store,
@@ -192,6 +192,8 @@ export default defineWebPackage((host) => () => {
       widgets: [
         {
           id: "personal-coach.today",
+          // Shown on a fresh phone Workspace of these project kinds (rank, lower first).
+          panelDefaultRanks: { wellbeing: 0 },
           title: t("coach.tab.today"),
           description: t("coach.widget.todayDescription"),
           defaultSlot: "workspace.main",
@@ -230,6 +232,8 @@ export default defineWebPackage((host) => () => {
         },
         {
           id: "personal-coach.goal",
+          // Shown on a fresh phone Workspace of these project kinds (rank, lower first).
+          panelDefaultRanks: { wellbeing: 2 },
           title: t("coach.goals.title"),
           description: t("coach.widget.goalDescription"),
           defaultSlot: "workspace.right",
@@ -242,6 +246,8 @@ export default defineWebPackage((host) => () => {
         },
         {
           id: "personal-coach.check-in",
+          // Shown on a fresh phone Workspace of these project kinds (rank, lower first).
+          panelDefaultRanks: { wellbeing: 1 },
           title: t("coach.checkin.title"),
           description: t("coach.widget.checkinDescription"),
           defaultSlot: "workspace.right",

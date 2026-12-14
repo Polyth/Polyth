@@ -88,9 +88,9 @@ export default defineWebPackage((host) => () => {
       id: "browser",
       packageId: "browser",
       label: translate("previewview.browser"),
-      group: "Engineering",
+      group: "Integrations",
       icon: "globe",
-      order: 35,
+      order: 0,
       component: () => createElement(BrowserSettingsPage, { host }),
       settingsItems: [
         { id: "browser.agent-auto-approve", pageId: "browser", label: translate("browser.settings.agentAutoApprove"), keywords: ["browser", "auto-approve", "permission", "agent", "tool"], focusTarget: "browser.agent-auto-approve" },

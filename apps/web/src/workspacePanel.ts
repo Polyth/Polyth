@@ -24,6 +24,8 @@ export interface PanelItemDefinition {
   singleton: boolean;
   capabilityId?: string;
   widgetId?: string;
+  /** The widget's `panelDefaultRanks`: where it starts on a fresh Workspace. */
+  panelDefaultRanks?: WidgetDef["panelDefaultRanks"];
 }
 
 export interface PanelItemInstance {
@@ -49,32 +51,39 @@ const DEFAULT_LAUNCHERS = ["files", "browser", "terminal", "git", "goals", "know
 
 /**
  * Glanceable summary widgets a fresh phone Workspace shows below its
- * launchers, per project kind, most useful first. Full-surface views
+ * launchers, per project kind, most useful first. A widget asks for it with
+ * `panelDefaultRanks` (lower first, ties by id); the host names none itself,
+ * so a removed package takes its defaults with it. Full-surface views
  * (Planner, Terminal, Browser, Multi-run, Fusion…) are reached through their
  * launchers instead of being squeezed into a card. The session-internals
  * widgets — Agent actions (`session.work-status`) and Activity timeline
  * (`session.activity`) — are deep technical diagnostics and are never a
- * default; they stay in the library.
+ * default; they stay in the library. A Personal project's Workspace is its
+ * few launchers and nothing else, unless a widget asks for `personal`.
  */
-export const DEFAULT_PANEL_WIDGETS: Readonly<Record<ProjectKind, readonly string[]>> = {
-  general: ["usage.limits"],
-  // The Personal project's Workspace is its few launchers and nothing else.
-  personal: [],
-  engineering: ["github.pr-summary", "task-trackers.overview", "usage.limits"],
-  research: ["usage.limits"],
-  wellbeing: ["personal-coach.today", "personal-coach.check-in", "personal-coach.goal"],
-  finance: ["markets.watchlist", "markets.portfolio-summary", "markets.news"],
-  home: [],
-  operations: ["task-trackers.overview", "github.pr-summary"],
-};
+export function defaultPanelWidgetsFor(
+  kind: ProjectKind,
+  widgets: readonly Pick<WidgetDef, "id" | "panelDefaultRanks">[],
+): string[] {
+  return widgets
+    .flatMap((widget) => {
+      const rank = widget.panelDefaultRanks?.[kind];
+      return typeof rank === "number" && Number.isFinite(rank) ? [{ id: widget.id, rank }] : [];
+    })
+    .sort((a, b) => a.rank - b.rank || a.id.localeCompare(b.id))
+    .map(({ id }) => id);
+}
 /** A project with several directions still starts with a short list. */
 export const MAX_DEFAULT_PANEL_WIDGETS = 4;
 
 /** Default widget ids for a project's kinds, taken round-robin so every
  * direction of a mixed project is represented, deduplicated and capped at
  * `MAX_DEFAULT_PANEL_WIDGETS`. */
-export function defaultPanelWidgetIds(kinds: readonly ProjectKind[]): string[] {
-  const lists = kinds.map((kind) => DEFAULT_PANEL_WIDGETS[kind] ?? []);
+export function defaultPanelWidgetIds(
+  kinds: readonly ProjectKind[],
+  widgets: readonly Pick<WidgetDef, "id" | "panelDefaultRanks">[],
+): string[] {
+  const lists = kinds.map((kind) => defaultPanelWidgetsFor(kind, widgets));
   const ids: string[] = [];
   const depth = Math.max(0, ...lists.map((list) => list.length));
   for (let rank = 0; rank < depth; rank++) {
@@ -232,6 +241,7 @@ export function panelItemCatalog(
         defaultSize: widget.panelDefaultSize ?? "compact",
         singleton: widget.duplicatable !== true,
         widgetId: widget.id,
+        ...(widget.panelDefaultRanks ? { panelDefaultRanks: widget.panelDefaultRanks } : {}),
         capabilityId: widget.capabilities?.[0] ?? (capabilities.some(({ descriptor }) => descriptor.id === widget.pluginId) ? widget.pluginId : undefined),
       };
     });
@@ -247,6 +257,7 @@ const sameDefinition = (a: PanelItemDefinition, b: PanelItemDefinition): boolean
   a.id === b.id && a.sourcePackage === b.sourcePackage && a.packageLabel === b.packageLabel && a.type === b.type
   && a.title === b.title && a.description === b.description && a.defaultSize === b.defaultSize
   && a.singleton === b.singleton && a.capabilityId === b.capabilityId && a.widgetId === b.widgetId
+  && JSON.stringify(a.panelDefaultRanks ?? null) === JSON.stringify(b.panelDefaultRanks ?? null)
   && a.supportedSizes.length === b.supportedSizes.length
   && a.supportedSizes.every((size, index) => size === b.supportedSizes[index]);
 
@@ -275,10 +286,17 @@ export function stablePanelCatalog(
  * launchers. Ids missing from the catalog (package disabled or not loaded) are
  * skipped. Nothing here is persisted until the person edits the panel.
  */
+/** The widgets of a panel catalog, as `defaultPanelWidgetIds` reads them. */
+function catalogWidgets(catalog: readonly PanelItemDefinition[]): Pick<WidgetDef, "id" | "panelDefaultRanks">[] {
+  return catalog.flatMap((item) => item.widgetId
+    ? [{ id: item.widgetId, ...(item.panelDefaultRanks ? { panelDefaultRanks: item.panelDefaultRanks } : {}) }]
+    : []);
+}
+
 export function createWorkspacePanelLayout(
   catalog: readonly PanelItemDefinition[],
   railCapabilityIds: readonly string[] = [],
-  widgetIds: readonly string[] = defaultPanelWidgetIds(["general"]),
+  widgetIds: readonly string[] = defaultPanelWidgetIds(["general"], catalogWidgets(catalog)),
 ): WorkspacePanelLayout {
   const byId = new Map(catalog.map((item) => [item.id, item]));
   const requested = [

@@ -2200,8 +2200,9 @@ rearrangement by the person drops the `defaults` marker, so neither a later
 plan nor project setup ever replaces it. The mobile Workspace panel, until
 customized, lists the same launchers in rail order (an unarranged project gets
 the standard launcher set), followed by its project kind's glanceable summary
-widgets — `DEFAULT_PANEL_WIDGETS` in `workspacePanel.ts`, taken round-robin
-across directions, capped at `MAX_DEFAULT_PANEL_WIDGETS` (4), skipping widgets
+widgets — each widget asks for that with `panelDefaultRanks` (per project
+kind, lower first, ties by id; `defaultPanelWidgetIds` in `workspacePanel.ts`
+names no package), taken round-robin across directions, capped at `MAX_DEFAULT_PANEL_WIDGETS` (4), skipping widgets
 of disabled or project-irrelevant packages and showing none until the
 project's composition is known. A widget that reports itself unavailable (`isAvailable`) is omitted outside
 edit mode: a session card such as Session usage, or Usage limits in its
@@ -2407,9 +2408,9 @@ actually taken, and step 1 updates as Engineering is toggled.
 **Templates.** A package can offer a ready-made project kind
 (`host.projectTemplates.register`, `apps/web/src/projectTemplates.ts`;
 `ServerPackageHost.projectTemplates` registers the same id on the server). Step 1
-lists them under the direction grid, only when at least one is registered and the
-flow is not the shared-interface one (that variant starts at the name, so it has no
-step to choose on): a dim caption and one full-width `.project-template-card` per
+lists them under the direction grid, only when at least one is registered (the
+shared-interface flow has no step 1 and offers them on the window instead, see
+below): a dim caption and one full-width `.project-template-card` per
 template, built from the direction card's own markup and rules. A template is
 single-choice and exclusive with the directions: choosing it deselects every
 direction and General, choosing any of them deselects it, and while it is selected
@@ -2517,7 +2518,14 @@ When the account uses one interface for every project (Settings → Projects →
 Interface across projects, `projectInterfaceScope.ts`), directions shape nothing,
 so the flow opens the window directly as General: no step labels, Cancel instead of
 Back, and the shared arrangement is never reseeded (`seedInitialProjectWorkspace`
-is skipped). Settings reuse the same picker without `onBack`.
+is skipped). A template is a kind of project, not a look, so this setting does not
+hide it: with at least one registered, the window opens with a **Project type**
+row above the name (`ProjectIdentityStep` `kinds`, a `.seg` radiogroup of General
+and each template's `label`). Choosing a kind re-applies the defaults the person has
+not touched (name, colour, icon) as step 1 would, and a template then brings its
+heading, `identityNote` and no folder choice, exactly as above. The row is absent
+when no template is registered and once a chosen folder already is the project.
+Settings reuse the same picker without `onBack`.
 
 `ProjectFolderDialog` keeps its contract in its header comment. The main rules:
 
@@ -6370,11 +6378,15 @@ host.surfaces.register({
   streamed event moves the counts) never remounts the panel. Only a
   re-registration, such as an updated package, starts it again. That matters
   for a sandboxed package, whose iframe and in-memory state a remount discards.
-- In-repo marks: rail launchers and widget pickers resolve by id through
-  `RAIL_ICONS` (`railIcons.ts`; unmatched ids get the neutral package glyph),
-  and Settings/package tiles resolve the manifest's semantic `descriptor.icon`
-  key through `packageIcons.tsx`. A new package adds its id and key to both
-  (`railIconsOnly.test.ts` / `packageIcons.test.ts` guard the fallback).
+- In-repo marks: rail launchers and widget pickers resolve by id: a
+  capability's own `icon` first, then `RAIL_ICONS` (`railIcons.ts`, the host's
+  own ids and framework packages only), then the package's semantic
+  `polyth.descriptor.icon` (also for its sub-ids, its capabilities without an
+  icon and its widgets), else the neutral package glyph. Settings/package tiles
+  resolve the same key; the key → glyph vocabulary is `packageIconKeys.ts`. A
+  new package declares its key and never edits a host table
+  (`railIconsOnly.test.ts`, `packageIcons.test.ts` and the placement guard in
+  `packageRemovability.test.ts`).
 - Managed trusted plugins cannot pass components through manifest JSON, so
   their UI entry may export `icon` (a `currentColor` package mark taking
   `size`/`strokeWidth`) and `surfaces` (`{ [moduleKey]: { title,
@@ -7040,12 +7052,14 @@ empty or error markup.
   `data-settings-item` and a registered item (`registerItems`) with
   `keywords` for synonyms (e.g. secret/password/token).
 
-**Shell (host-owned, `SettingsView.tsx`).** The host owns navigation
-placement: `NAV_LAYOUT` maps first-party page ids to the groups Workspace /
-Agents / Code / Integrations / Customize / System and their order, and
-`SETTINGS_ICON_BY_PAGE` gives each a distinct glyph (it wins over the package
-`icon`). A package's declared `group` only places pages the host does not
-list (`Engineering` → Code), after the curated ones. Until the first package
+**Shell (host-owned, `SettingsView.tsx`).** The host owns the groups
+Workspace / Agents / Code / Integrations / Customize / System and places only
+its own pages (`HOST_PAGE_PLACEMENT`, `HOST_PAGE_ICONS`). A package's page says
+where it goes on `host.settings.registerPage`: `group` (`Engineering` is the
+older name of Code; an unknown group lands in Customize), `order` within the
+group (the host's own pages hold multiples of 10; a page without one comes
+after the ordered pages, by label) and `icon`. The host never names a package
+there, so removing one leaves nothing behind. Until the first package
 boot settles (`whenPackagesSettled`) the nav shows a skeleton instead of a
 partial list. Search matches page titles, `SETTINGS_PAGE_KEYWORDS` page
 synonyms (`settings/registry.ts`) and registered items, and groups results

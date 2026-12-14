@@ -12,9 +12,9 @@ export default defineWebPackage((host) => () => {
     id: "custom-titles",
     packageId: "custom-titles",
     label: copy.pageLabel,
-    group: "Customize",
+    group: "Agents",
     icon: "edit",
-    order: 34,
+    order: 70,
     component: () => createElement(CustomTitlesSettingsPage, { host }),
     settingsItems: [
       {

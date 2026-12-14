@@ -45,7 +45,7 @@ export default defineWebPackage((host) => () => {
       presentation: { kind: "workspace", defaultRatio: 0.6, minWidth: 320, preferredMaxWidth: 1100, keepAlive: false, escape: "close" },
     }),
     host.settings.registerPage({
-      id: "monitoring", label: title, group: "Engineering", icon: "activity", order: 56,
+      id: "monitoring", label: title, group: "Code", icon: "activity", order: 50,
       component: () => <MonitoringView host={host} presentation="settings" />,
       settingsItems: [{ id: "monitoring.access", pageId: "monitoring", label: t("What agents can read", "Що можуть читати агенти"),
         focusTarget: "monitoring.access", keywords: ["monitoring", "sysadmin", "hosts", "logs", "permissions", "моніторинг", "дозволи"] }],

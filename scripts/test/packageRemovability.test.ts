@@ -252,3 +252,29 @@ test("the web shell uses only its own and framework translation keys", async () 
   }
   assert.deepEqual([...new Set(offenders)].sort(), [], "move the string into the shell catalog, or the UI into the package");
 });
+
+/** Host tables that place package contributions. A package says where it goes
+ *  (settings page `group`/`order`/`icon`, `polyth.descriptor.icon`, a widget's
+ *  `panelDefaultRanks`), so these name only the host's own ids. */
+const HOST_PLACEMENT_TABLES: ReadonlyArray<{ file: string; start: string }> = [
+  { file: "apps/web/src/components/SettingsView.tsx", start: "const HOST_PAGE_PLACEMENT" },
+  { file: "apps/web/src/components/SettingsView.tsx", start: "const HOST_PAGE_ICONS" },
+  { file: "apps/web/src/railIcons.ts", start: "export const RAIL_ICONS" },
+  { file: "apps/web/src/workspacePanel.ts", start: "export function defaultPanelWidgetsFor" },
+];
+
+test("host placement tables never name a removable package", () => {
+  const leaks: string[] = [];
+  for (const { file, start } of HOST_PLACEMENT_TABLES) {
+    const source = readFileSync(join(root, file), "utf8");
+    const from = source.indexOf(start);
+    assert.ok(from >= 0, `${file}: ${start} moved; update HOST_PLACEMENT_TABLES`);
+    const body = source.slice(from, source.indexOf("\n}", from) + 2);
+    for (const id of removable) {
+      // A quoted id (or one of its sub-ids) or a bare object key.
+      const pattern = new RegExp(`["'\`]${escape(id)}(?:\\.[\\w-]+)?["'\`]|^\\s+${escape(id)}:`, "m");
+      if (pattern.test(body)) leaks.push(`${file} (${start}) -> ${id}`);
+    }
+  }
+  assert.deepEqual(leaks, [], "a package declares its own place; see docs/dev/ui.md §3.4 and widgets.md");
+});

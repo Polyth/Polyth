@@ -5,6 +5,7 @@ import type { HarnessNativePluginManager, HarnessNativeSkillManager } from "./ca
 import type { ProjectRepository, SessionRepositoryScope, SessionWorkspace, SessionWorkspaceSelection, WorkspaceContext } from "./workspace.ts";
 export type { ProjectRepository, SessionRepositoryScope, SessionWorkspace, SessionWorkspaceSelection, WorkspaceContext, WorkspaceRepository } from "./workspace.ts";
 import type { CompactionPreference } from "./compactionPolicy.ts";
+import type { ProjectKind } from "./projectComposition.ts";
 export type { CompactionMode, CompactionPreference } from "./compactionPolicy.ts";
 
 export type JsonValue = string | number | boolean | null | JsonValue[] | { [k: string]: JsonValue };
@@ -7682,6 +7683,10 @@ export interface WidgetContributionDescriptor {
   defaultVisible?: boolean;
   panelSizes?: PanelItemSize[];
   panelDefaultSize?: PanelItemSize;
+  /** Where a fresh phone Workspace shows this widget among the summary
+   *  widgets under its launchers, per project kind: lower ranks first, ties by
+   *  widget id. A kind not listed does not show it by default. */
+  panelDefaultRanks?: Partial<Record<ProjectKind, number>>;
   panelTitle?: string;
   /** JSON Schema-shaped, browser-visible per-instance settings metadata. */
   settingsSchema?: JsonObject;

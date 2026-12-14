@@ -77,6 +77,8 @@ export const USAGE_WIDGETS: readonly WidgetContributionDescriptor[] = [
   },
   {
     id: "usage.limits",
+    // Shown on a fresh phone Workspace of these project kinds (rank, lower first).
+    panelDefaultRanks: { general: 0, engineering: 2, research: 0 },
     module: "usage.limits",
     title: "Usage limits",
     description: "Provider rate limits, quotas, pace forecasts, and resets.",

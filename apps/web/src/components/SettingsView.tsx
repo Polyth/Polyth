@@ -56,7 +56,7 @@ import { SettingsSubpageContext, type SettingsSubpage } from "./settings/subpage
 import { AutosaveStatus, noteSettingsClosed, noteSettingsOpened } from "./settings/autosaveUi.tsx";
 import { noteSettingsInteraction } from "../settings/saveTracker.ts";
 
-type DeclaredGroup = "Workspace" | "Engineering" | "Customize" | "System";
+type DeclaredGroup = "Workspace" | "Agents" | "Code" | "Integrations" | "Engineering" | "Customize" | "System";
 type NavGroup = "Workspace" | "Agents" | "Code" | "Integrations" | "Customize" | "System";
 
 interface PageDef {
@@ -131,27 +131,41 @@ function useMobileSettings() {
   return mobile;
 }
 
-// The host owns the settings navigation: grouping, order and icons. Package
-// metas declare a coarse group; first-party pages get a curated place here so
-// the nav reads as task groups, not one long "Engineering" list.
-const NAV_LAYOUT: Readonly<Record<NavGroup, readonly string[]>> = {
-  Workspace: ["general", "appearance", "chat", "notifications", "sessions", "voice", "voice-mode", "recap", "personal-coach", "usage"],
-  Agents: ["harnesses", "behavior", "permissions", "mcp", "skills", "commands", "judgment", "custom-titles", "todos"],
-  Code: ["projects", "files", "git", "ssh", "task-trackers", "monitoring"],
-  Integrations: ["browser", "web-search", "secure-safe", "home-assistant"],
-  Customize: ["shortcuts", "packages"],
-  System: ["users", "spaces", "command-line", "tunnel", "about"],
-};
+// The host owns the settings navigation's groups and the place of its own
+// pages. A package's page says where it goes (`group`, `order`, `icon` on
+// `host.settings.registerPage`): the host never names a package here, so a
+// removed package leaves nothing behind. Orders are per group; the host's own
+// pages hold multiples of 10, and a page without one sorts after the ordered
+// pages, by label.
+const HOST_PAGE_PLACEMENT: ReadonlyMap<string, { group: NavGroup; order: number }> = new Map([
+  ["general", { group: "Workspace", order: 0 }],
+  ["appearance", { group: "Workspace", order: 10 }],
+  ["chat", { group: "Workspace", order: 20 }],
+  ["notifications", { group: "Workspace", order: 30 }],
+  ["sessions", { group: "Workspace", order: 40 }],
+  ["behavior", { group: "Agents", order: 10 }],
+  ["projects", { group: "Code", order: 0 }],
+  ["packages", { group: "Customize", order: 10 }],
+  ["users", { group: "System", order: 0 }],
+  ["spaces", { group: "System", order: 10 }],
+  ["command-line", { group: "System", order: 20 }],
+  ["about", { group: "System", order: 40 }],
+] as const);
 
-const PAGE_PLACEMENT: ReadonlyMap<string, { group: NavGroup; order: number }> = new Map(
-  (Object.entries(NAV_LAYOUT) as [NavGroup, readonly string[]][]).flatMap(([group, ids]) =>
-    ids.map((id, order) => [id, { group, order }] as const)),
-);
+const GROUP_ORDER: NavGroup[] = ["Workspace", "Agents", "Code", "Integrations", "Customize", "System"];
 
-/** Unknown (third-party) pages keep their declared group; "Engineering" is
- *  retired from the nav and maps to Code. They sort after curated pages. */
-function placePage(id: string, declared: DeclaredGroup): { group: NavGroup; order: number } {
-  return PAGE_PLACEMENT.get(id) ?? { group: declared === "Engineering" ? "Code" : declared, order: 1000 };
+const UNORDERED = 1000;
+
+const navGroupOf = (declared: unknown): NavGroup =>
+  declared === "Engineering" ? "Code"
+    : typeof declared === "string" && (GROUP_ORDER as readonly string[]).includes(declared) ? declared as NavGroup
+      : "Customize";
+
+/** The host's own pages sit where the table above puts them; every other page
+ *  where it says. An unknown group lands in Customize; `Engineering` is Code. */
+function placePage(id: string, declared: unknown, order?: unknown): { group: NavGroup; order: number } {
+  return HOST_PAGE_PLACEMENT.get(id)
+    ?? { group: navGroupOf(declared), order: typeof order === "number" && Number.isFinite(order) ? order : UNORDERED };
 }
 
 const BUILTIN: PageDef[] = ([
@@ -172,7 +186,6 @@ const BUILTIN: PageDef[] = ([
   ...placePage(page.id, declared),
 }));
 
-const GROUP_ORDER: NavGroup[] = ["Workspace", "Agents", "Code", "Integrations", "Customize", "System"];
 
 const GROUP_LABELS: Record<NavGroup, string> = {
   Workspace: tr("settingsview.workspace"),
@@ -183,53 +196,25 @@ const GROUP_LABELS: Record<NavGroup, string> = {
   System: tr("settingsview.system"),
 };
 
-// Curated, distinct glyph per first-party page; wins over the package meta so
-// two pages never share an icon in the nav. Third-party pages use their meta.
-const SETTINGS_ICON_BY_PAGE: Readonly<Record<string, string>> = {
+// The host's own pages' glyphs; a package's page wears the icon it declares.
+const HOST_PAGE_ICONS: Readonly<Record<string, string>> = {
   general: "settings",
   appearance: "palette",
   chat: "chat",
   notifications: "bell",
   sessions: "layers",
-  voice: "mic",
-  "voice-mode": "voice-mode",
-  recap: "recap",
-  "personal-coach": "coach",
-  usage: "usage",
-  harnesses: "cpu",
   behavior: "brain",
-  permissions: "shield",
-  mcp: "server",
-  skills: "knowledge",
-  commands: "command",
-  judgment: "circle-check",
-  "custom-titles": "edit",
-  todos: "check",
   projects: "files",
-  files: "file",
-  git: "git",
-  ssh: "terminal",
-  "task-trackers": "tasks",
-  monitoring: "activity",
-  browser: "globe",
-  "web-search": "telescope",
-  "secure-safe": "lock",
-  "home-assistant": "home",
-  shortcuts: "keyboard",
   packages: "package",
   users: "user",
   spaces: "layout-grid",
   "command-line": "terminal",
-  tunnel: "qr",
   about: "info",
   desktop: "network",
-  models: "database",
-  integrations: "link",
-  plugins: "plugin",
 };
 
 function SettingsNavIcon({ pageId, icon }: { pageId: string; icon?: string }) {
-  return <PackageGlyph icon={SETTINGS_ICON_BY_PAGE[pageId] ?? icon ?? "settings"} size={16} strokeWidth={1.8} />;
+  return <PackageGlyph icon={HOST_PAGE_ICONS[pageId] ?? icon ?? "settings"} size={16} strokeWidth={1.8} />;
 }
 
 // Package pages register asynchronously after boot. Until the first boot has
@@ -572,6 +557,7 @@ export default function SettingsView({ onClose = () => setOverlay(null) }: { onC
         label?: unknown;
         group?: unknown;
         icon?: unknown;
+        order?: unknown;
         pageId?: unknown;
         nav?: unknown;
         redirect?: unknown;
@@ -587,9 +573,7 @@ export default function SettingsView({ onClose = () => setOverlay(null) }: { onC
         label: typeof meta?.label === "string"
           ? meta.label
           : item.id.replace(/^[^.]*\./, "").replace(/[-_]/g, " ").replace(/^\w/, (c) => c.toUpperCase()),
-        ...placePage(id, group === "Workspace" || group === "Engineering" || group === "Customize" || group === "System"
-          ? group
-          : "Customize"),
+        ...placePage(id, group, meta?.order),
         ...(typeof meta?.icon === "string" ? { icon: meta.icon } : {}),
         ...(meta?.nav === false ? { nav: false } : {}),
         ...(meta?.redirect && typeof meta.redirect === "object" && typeof (meta.redirect as { pageId?: unknown }).pageId === "string"

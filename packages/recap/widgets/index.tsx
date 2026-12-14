@@ -16,7 +16,7 @@ export default defineWebPackage((host) => () => {
       label: host.ui.locale.translate("settings.packagespage.sessionAssist"),
       group: "Workspace",
       icon: "recap",
-      order: 45,
+      order: 70,
       component: () => createElement(RecapSettings, { host }),
     }),
     // Automatic next prompts ride on the host's suggestion chip from a

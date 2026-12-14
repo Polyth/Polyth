@@ -11,9 +11,9 @@ export default defineWebPackage((host) => () => {
       id: "secure-safe",
       packageId: "secure-safe",
       label: tr("settings.securesafepage.secureSafe"),
-      group: "Engineering",
+      group: "Integrations",
       icon: "lock",
-      order: 50,
+      order: 20,
       component: CredentialVaultPage,
     }),
     host.slots.register({

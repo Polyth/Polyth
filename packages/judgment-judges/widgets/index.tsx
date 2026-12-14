@@ -15,7 +15,7 @@ export default defineWebPackage((host) => () => {
     return <JudgesSettings key={projectId} projectId={projectId} openJudgment={() => host.navigation.openSettingsPage("judgment")} />;
   }
   const off = [
-    host.settings.registerPage({ id: "judges", packageId: "judgment-judges", label: translate("judgesui.pageLabel"), group: "Engineering", order: 56, icon: "circle-check", component: SettingsPage }),
+    host.settings.registerPage({ id: "judges", packageId: "judgment-judges", label: translate("judgesui.pageLabel"), group: "Engineering", icon: "circle-check", component: SettingsPage }),
     host.settings.registerItems([
       { id: "judges.list", pageId: "judges", label: translate("judgesui.itemJudges"), description: translate("judgesui.itemJudgesDescription"),
         keywords: ["judges", "judgment", "rules", "checks", "backtest", "starter", "templates", "permissions", "approve", "continue"], focusTarget: "judges.list" },

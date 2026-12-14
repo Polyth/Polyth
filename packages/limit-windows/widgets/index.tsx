@@ -16,7 +16,6 @@ export default defineWebPackage((host) => () => {
       label: copy.page,
       group: "Workspace",
       icon: "schedule",
-      order: 42,
       component: LimitWindowsSettings,
       settingsItems: [
         {

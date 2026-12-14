@@ -15,7 +15,6 @@ export default defineWebPackage((host) => () => {
       label: t("terminalsettings.title"),
       group: "Engineering",
       icon: "terminal",
-      order: 33,
       component: () => <TerminalSettingsPage host={host} />,
       settingsItems: [
         { id: "terminal.shell", pageId: "terminal", label: t("terminalsettings.shell"), keywords: ["terminal", "shell", "bash", "zsh", "fish", "powershell", "login shell"], focusTarget: "terminal.shell" },
