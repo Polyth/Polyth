@@ -48,7 +48,6 @@ import {
   type GitService,
 } from "./index.ts";
 import { agentSafePush, createGitPublishTool, gitCurrentBranch, gitPublishInstruction, gitToplevel } from "./agentPublish.ts";
-import { registerGitHandoffSources } from "./handoffSources.ts";
 import {
   createSourceControlAccountService,
   createSourceControlCredentialRegistry,
@@ -1919,10 +1918,6 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
       // One service under the shared key: core consumers read the full
       // lifecycle, Polyth delegation reads the narrow typed contract.
       host.services.provide(SERVER_SESSION_ISOLATION, isolation);
-      const handoffRegistry = host.services.get(serverServiceKey<import("@polyth/handoff").ContextSourceRegistry>("handoff.sources"));
-      if (handoffRegistry) {
-        registerGitHandoffSources({ registry: handoffRegistry, git, projects: host.projects });
-      }
       const gitHandler = gitRoutes({
         projects: host.projects,
         sessions: host.sessions,

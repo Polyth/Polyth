@@ -13,7 +13,7 @@ import { join } from "node:path";
 import type { AgentRuntime, HarnessProvider, SpaceContext } from "@polyth/contracts";
 import { createCapabilityContributionRegistry } from "@polyth/harness-runtime";
 import { createClaudeProvisioner, claudeOverlays } from "@polyth/backend-claude";
-import { createCodexProvisioner } from "../../backend-codex/src/provisioner.ts";
+import { createCodexProvisioner } from "@polyth/backend-codex/provisioner";
 import {
   createOpenCodeProvisioner,
   peekOpenCodeLaunchOverlay,

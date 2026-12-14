@@ -5,7 +5,7 @@ import { promisify } from "node:util";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { HarnessContext, HarnessProvider, HarnessRegistry, RuntimeSessionBinding, SmallModelCompletionRequest } from "@polyth/contracts";
-import { agentBetaEnabled, captureCapabilityLaunch, provisioningTarget, releaseHarnessProcessExecution, withLaunchEnv } from "@polyth/harness-runtime";
+import { agentBetaEnabled, captureCapabilityLaunch, provisioningTarget, releaseHarnessProcessExecution, withLaunchEnv, harnessRuntimeStateFile } from "@polyth/harness-runtime";
 import { discoverHarnessExecutable, harnessExecutableChildEnv } from "@polyth/harness-runtime/executable-discovery";
 import { npmCliInstallCommand } from "@polyth/harness-runtime/installers";
 import { probeRemoteHarness, readRemoteFileBytes, remoteHarnessConfigSource, remoteHarnessLaunch, resolveRemoteHarnessHost, type RemoteProcessHost } from "@polyth/harness-runtime/remote-host";
@@ -156,7 +156,7 @@ export function createPiProvider(host: ServerPackageHost, account?: ResolvedHarn
     const key = createHash("sha256")
       .update(JSON.stringify([context.projectId, context.cwd, context.sessionId ?? "catalog"]))
       .digest("hex");
-    return host.spaceStorage(context.space!).path(`runtime/${harnessId}/${key}.json`);
+    return harnessRuntimeStateFile(host.spaceStorage(context.space!), harnessId, key);
   };
 
   // Extra accounts are local `PI_CODING_AGENT_DIR`s; only the default

@@ -8,7 +8,7 @@ import type {
   HarnessContext, HarnessProvider, HarnessRegistry, HarnessReleaseSource, ModelDescriptor, AgentRuntime, RuntimeCommandDescriptor,
   SmallModelCompletionRequest,
 } from "@polyth/contracts";
-import { releaseHarnessProcessExecution } from "@polyth/harness-runtime";
+import { releaseHarnessProcessExecution, harnessRuntimeStateFile } from "@polyth/harness-runtime";
 import { discoverHarnessExecutable, harnessExecutableChildEnv } from "@polyth/harness-runtime/executable-discovery";
 import { vendorScriptInstallCommand } from "@polyth/harness-runtime/installers";
 import { createHarnessProcessAuthority } from "@polyth/harness-runtime/process-authority";
@@ -150,7 +150,7 @@ export function createAntigravityPackage(
     const stateFile = (context: HarnessContext) => {
       if (!context.space || context.space.spaceId !== context.spaceId || context.remote || !context.sessionId)
         throw agyError("unsupported", "A validated local Space and canonical session are required");
-      return host.spaceStorage(context.space).path(`runtime/${harnessId}/${runtimeKey(context)}.json`);
+      return harnessRuntimeStateFile(host.spaceStorage(context.space), harnessId, runtimeKey(context));
     };
     const generatedPaths = (context: HarnessContext) => {
       if (!context.space) throw agyError("unsupported", "A validated local Space is required");

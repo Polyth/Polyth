@@ -3,7 +3,7 @@
 // each step is rebuilt by folding the ordered tool results, so nothing lives
 // in memory beyond the caller's own playback cursor. Browser-safe (no Node).
 import type { SessionEvent } from "@polyth/contracts";
-import { unifiedDiff } from "../../../apps/web/src/diff.ts";
+import { unifiedDiff } from "@polyth/git/text-diff";
 
 const FILE_TOOLS = new Set(["write", "edit", "patch"]);
 

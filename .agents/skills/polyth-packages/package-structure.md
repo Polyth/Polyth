@@ -15,7 +15,8 @@ only for host seams and services so many features build on them that a
 separate folder would be fiction (contracts, session, plugins, models, git,
 terminal, …).
 
-A removable package must satisfy all of these. The test enforces 1–3.
+A removable package must satisfy all of these. The test enforces 1–3 and the
+folder rules below them.
 
 1. **Nothing outside its folder names it.** The host (`apps/*`,
    `packages/server`, framework packages, `scripts/`) reaches it only through
@@ -102,8 +103,29 @@ Install forms: drop a workspace package folder into `packages/` and rebuild;
 upload a managed package archive or give a GitHub/GitLab/Codeberg URL in
 Settings → Packages (see `docs/dev/extensions.md` "Installation sources").
 
-`KNOWN_REFERENCES` / `SHARED_ROOT_WRITERS` in the test record remaining,
-reasoned debt. They may only shrink; the test fails on stale entries.
+**Every package stays in its folder** (framework packages too):
+
+- A framework package or app never declares a removable package, not even as
+  a devDependency for a test. Invert it: the removable package registers into
+  the framework's seam and resolves its services lazily (handoff owns its
+  git/files context sources and reads the `git` / `files` services per
+  collection). Shared test tooling lives in a framework export
+  (`@polyth/kernel/chromium-executable`).
+- Another package is imported by name and an exported subpath, never by a
+  relative path into its folder. Add the export when it is missing
+  (`@polyth/backend-codex/provisioner`, `@polyth/git/text-diff`). Only tests of
+  framework packages may still reach the composition root's internals.
+- Shipped code outside `widgets/` never imports an app module by path; widget
+  shell imports follow the reviewed list in
+  `apps/web/test/packageContainment.test.ts`.
+- In a Space a removable package names no root child but
+  `packages/<its id>`. Harness adapters ask harness-runtime for their runtime
+  state file (`harnessRuntimeStateFile`); older data moves once (rename, never
+  overwrite, never through a link) into the package directory.
+
+`KNOWN_REFERENCES` / `SHARED_ROOT_WRITERS` / `APP_REACH` / `LEGACY_SPACE_DATA`
+in the test record remaining, reasoned debt. They may only shrink; the test
+fails on stale entries.
 
 ## 1. Pick the delivery form first
 

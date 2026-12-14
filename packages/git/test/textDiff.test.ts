@@ -9,7 +9,7 @@ import {
   revertUnifiedDiff,
   splitFileDiffs,
   unifiedDiff,
-} from "../src/diff.ts";
+} from "../src/textDiff.ts";
 
 test("unifiedDiff returns empty string when text is unchanged", () => {
   assert.equal(unifiedDiff("a\nb\n", "a\nb\n"), "");

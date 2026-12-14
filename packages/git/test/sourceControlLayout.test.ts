@@ -3,10 +3,10 @@ import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import type { Browser, Page } from "playwright-core";
-import { findChromiumExecutable } from "@polyth/browser/chromium";
+import { findChromiumExecutable } from "@polyth/kernel/chromium-executable";
 import { en } from "../src/i18n/en.ts";
 
-const CHROME = await findChromiumExecutable();
+const CHROME = await findChromiumExecutable(process.env, async () => (await import("playwright-core")).chromium.executablePath());
 const css = [
   "../../../apps/web/src/tokens.css",
   "../../../apps/web/src/styles.css",

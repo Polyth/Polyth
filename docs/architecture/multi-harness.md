@@ -1647,7 +1647,8 @@ rule stays `canRebindPersistedSession`: a new generation rebinds only when the
 persisted binding and the new endpoint are both `verified` and the authority id
 is the same. Both adapters keep a stable authority id per Space, project,
 working directory, chat and account (`stableAuthority`, the per-chat state
-file under `spaceStorage(space).path("runtime/<harnessId>/")`) and declare
+file `<space>/runtime/<harnessId>/<key>.json`, which adapters get from
+harness-runtime's `harnessRuntimeStateFile`) and declare
 `verified` only when Polyth checked the native session:
 
 - `prepareNativeResume` runs the recorder's `continuity(sessionId, harnessId)`

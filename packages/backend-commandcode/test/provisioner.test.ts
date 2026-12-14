@@ -195,8 +195,8 @@ test("Command Code provisions transient prompt/context and native skills without
   const skill = readFileSync(join(overlay.skillRoot, "review", "SKILL.md"), "utf8");
   assert.match(skill, /^---\nname: "review"\n/);
   assert.match(skill, /Follow repository evidence\./);
-  assert.ok(overlay.promptModFile.startsWith(`${storage}/runtime/commandcode/`));
-  assert.ok(overlay.skillRoot.startsWith(`${storage}/runtime/commandcode/`));
+  assert.ok(overlay.promptModFile.startsWith(`${storage}/packages/backend-commandcode/capabilities/commandcode/`));
+  assert.ok(overlay.skillRoot.startsWith(`${storage}/packages/backend-commandcode/capabilities/commandcode/`));
 
   assert.equal(result.records.find((row) => row.capabilityId === "polyth.behavior")?.status, "pending");
   assert.equal(result.records.find((row) => row.capabilityId === "harness-runtime.system-prompt.commandcode")?.status, "pending");
@@ -289,8 +289,8 @@ test("Command Code capability revisions are immutable", async () => {
 test("Command Code refuses a symlinked package capability root", async () => {
   const storage = temporaryDirectory();
   const outside = temporaryDirectory();
-  mkdirSync(join(storage, "runtime"), { recursive: true });
-  symlinkSync(outside, join(storage, "runtime", "commandcode"));
+  mkdirSync(join(storage, "packages"), { recursive: true });
+  symlinkSync(outside, join(storage, "packages", "backend-commandcode"));
   const context = contextAt(storage);
 
   await assert.rejects(

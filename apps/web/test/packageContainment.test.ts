@@ -337,6 +337,9 @@ const GENERIC_PACKAGE_IMPORTS = new Map<string, ReadonlySet<string>>([
   ["mobileIsland.ts", new Set(["@polyth/todos"])],
   // Tool rows read todo calls (native and `polyth_todo`) with that same normalizer.
   ["toolCallView.ts", new Set(["@polyth/todos"])],
+  // The shell's diff helpers are git's DOM-free text-diff module, re-exported
+  // under the path the shell and reviewed package widgets already import.
+  ["diff.ts", new Set(["@polyth/git/text-diff"])],
 ]);
 
 const hasExactGenericPackageImport = (appPath: string, specifier: string): boolean =>

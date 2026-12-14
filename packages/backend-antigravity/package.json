@@ -3,7 +3,8 @@
   "version": "0.1.0",
   "license": "Apache-2.0",
   "type": "module",
-  "exports": { ".": "./src/index.ts" },
+  "exports": { ".": "./src/index.ts",
+    "./provisioner": "./src/provisioner.ts" },
   "dependencies": {
     "@polyth/contracts": "1.2.0",
     "@polyth/harness-runtime": "0.1.0",

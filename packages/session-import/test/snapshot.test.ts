@@ -96,3 +96,28 @@ test("Space validation rejects known valid other-Space ids; opaque refs survive 
     await store.close();
     await rm(dir, { recursive: true, force: true });
 });
+
+test("the ref key lives in the package's Space directory and an older Space's key moves there once", async () => {
+  const { refKeyFile } = await import("../src/refs.ts");
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "polyth-import-refkey-"));
+  try {
+    const storage = {
+      packageDir(id: string) { const dir = path.join(root, "packages", id); fs.mkdirSync(dir, { recursive: true }); return dir; },
+      path: (relative: string) => path.join(root, relative),
+    };
+    fs.mkdirSync(path.join(root, "session-import"));
+    fs.writeFileSync(path.join(root, "session-import", "ref-key"), Buffer.alloc(32, 7));
+    const file = await refKeyFile(storage);
+    assert.equal(file, path.join(root, "packages", "session-import", "ref-key"));
+    assert.deepEqual(fs.readFileSync(file), Buffer.alloc(32, 7), "a picker's handles keep decoding");
+    assert.equal(fs.existsSync(path.join(root, "session-import")), false);
+    const refs = await sourceRefs(file);
+    const ref = { spaceId: "s", projectId: "p", providerId: "codex", nativeRef: "n", title: "t", expires: Date.now() + 60_000 };
+    assert.deepEqual((await sourceRefs(await refKeyFile(storage))).decode(refs.encode(ref), "s", "p"), ref);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

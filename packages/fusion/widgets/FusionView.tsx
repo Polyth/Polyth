@@ -6,7 +6,7 @@ import { renderMarkdown } from "../../../apps/web/src/markdown.tsx";
 import EmptyState from "../../../apps/web/src/components/EmptyState.tsx";
 import { modelSupportsTextWorkflow } from "../../../apps/web/src/composer/discovery.ts";
 import ModelPicker from "@polyth/models/model-picker";
-import ProviderLogo from "../../models/widgets/ProviderLogo.tsx";
+import ProviderLogo from "@polyth/models/provider-logo";
 import { tr } from "../../../apps/web/src/i18n/index.ts";
 import { Badge, Button, Spinner, Textarea } from "../../../apps/web/src/components/ui/index.ts";
 import { requestComposerInsert } from "../../../apps/web/src/composerInsert.ts";

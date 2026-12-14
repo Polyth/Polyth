@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { unifiedDiff } from "../../../apps/web/src/diff.ts";
+import { unifiedDiff } from "@polyth/git/text-diff";
 import { fragmentFromReplace, fragmentsFromDiff, toolEditFragments } from "../widgets/editor/editFragments.ts";
 import {
   assignTones,

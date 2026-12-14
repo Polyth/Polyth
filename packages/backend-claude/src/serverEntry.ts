@@ -5,7 +5,7 @@ import { readFile, stat } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { promisify } from "node:util";
 import type { HarnessProvider, HarnessRegistry, HarnessVersionStore, SmallModelCompletionRequest } from "@polyth/contracts";
-import { releaseHarnessProcessExecution } from "@polyth/harness-runtime";
+import { releaseHarnessProcessExecution, harnessRuntimeStateFile } from "@polyth/harness-runtime";
 import { discoverHarnessExecutable, harnessExecutableChildEnv, windowsCmdShimTarget } from "@polyth/harness-runtime/executable-discovery";
 import { createHarnessProcessAuthority } from "@polyth/harness-runtime/process-authority";
 import { execRemoteHarness, probeRemoteHarness, readRemoteFileBytes, remoteHarnessLaunch, remoteHarnessPlacement, resolveRemoteHarnessHost, type RemoteProcessHost } from "@polyth/harness-runtime/remote-host";
@@ -282,7 +282,7 @@ export function createClaudeProvider(host: ServerPackageHost, account?: Resolved
     const settings = preferences;
     const stateFile = (context: Parameters<HarnessProvider["createRuntime"]>[0]) => {
         const key = createHash("sha256").update(JSON.stringify([context.projectId, context.cwd, context.sessionId ?? "catalog"])).digest("hex");
-        return host.spaceStorage(context.space!).path(`runtime/${harnessId}/${key}.json`);
+        return harnessRuntimeStateFile(host.spaceStorage(context.space!), harnessId, key);
     };
     /** A remote project whose connection keeps Claude Code on this machine
      *  ("harness here, tools on the host"): its SSH host and the local

@@ -17,7 +17,6 @@ import { bindCanonicalSecurity } from "../../server/src/runtimeSecurity.ts";
 import { createSessionService } from "../../server/src/sessions.ts";
 import { createSessionSharingService } from "../../server/src/sessionSharing.ts";
 import { createSpaceGuard, createSpaceServices } from "../../server/src/spaceScope.ts";
-import { registerFilesHandoffSources } from "../src/handoffSources.ts";
 import { createFileService } from "../src/index.ts";
 import { workspaceRoutes } from "../src/serverEntry.ts";
 
@@ -217,9 +216,11 @@ test("only a chat's people reach its attachment; nobody reaches the room folder"
   await assert.rejects(h.call("usr_ann", "upload-local", { ...at, source: "/etc/hostname", size: "1" }));
   assert.equal(readFileSync(join(h.roomFolder, FILE), "utf8"), "only us");
 
-  const sources: Array<{ collect(ctx: unknown): Promise<unknown> }> = [];
-  registerFilesHandoffSources({ registry: { register: (source: never) => sources.push(source) } as never, files: h.files, projects: h.registry });
-  const collected = await sources[0]!.collect({ projectId: room.id, params: { paths: [FILE] } }).catch(() => undefined);
+  // Context collectors (handoff's "Selected files") read a project's files
+  // through this service at the project's path; for the room that path is a
+  // file, so nothing under the room's folder is read.
+  const roomProject = await h.registry.get(room.id);
+  const collected = roomProject ? await h.files.read(roomProject.path, FILE).catch(() => undefined) : undefined;
   assert.doesNotMatch(JSON.stringify(collected ?? null), /only us/);
   assert.deepEqual(stored(), before, "no route changed the room's folder");
   assert.deepEqual(readdirSync(dirname(room.path)), ["no-workspace"]);

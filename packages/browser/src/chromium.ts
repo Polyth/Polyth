@@ -2,69 +2,26 @@
 // executable (POLYTH_CHROMIUM_PATH or a well-known path); never downloads a
 // browser. Isolated context: no downloads, popups, permissions, or storage
 // reuse. Navigation hops run through the manager's policy guard via routing.
-import { access } from "node:fs/promises";
-import { constants } from "node:fs";
 import type { BrowserTarget, JsonObject } from "@polyth/contracts";
 import type { BrowserDriver, DriverFrame, DriverNav, DriverPage, DriverPageEvent } from "./driver.ts";
 import { isInternalBrowserUrl } from "./policy.ts";
 import { describeHit } from "./pageProbe.ts";
 import { redactUrl } from "./redact.ts";
 
-export const CHROMIUM_CANDIDATE_PATHS = [
-  "/usr/bin/chromium",
-  "/usr/bin/chromium-browser",
-  "/usr/local/bin/chromium",
-  "/usr/bin/google-chrome",
-  "/usr/bin/google-chrome-stable",
-  "/usr/local/bin/google-chrome",
-  "/opt/google/chrome/google-chrome",
-  "/snap/bin/chromium",
-  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-  "/Applications/Chromium.app/Contents/MacOS/Chromium",
-];
+// The locator is the kernel's, shared with layout tests of other packages;
+// this package adds playwright-core's own Chrome as the last candidate.
+import { findChromiumExecutable as locateChromium } from "@polyth/kernel/chromium-executable";
 
-const executable = async (path: string): Promise<string | null> => {
-  try {
-    await access(path, constants.X_OK);
-    return path;
-  } catch {
-    return null;
-  }
-};
+export { CHROMIUM_CANDIDATE_PATHS } from "@polyth/kernel/chromium-executable";
+
+/** playwright-core's bundled Chrome, when that file is already on disk. */
+export const playwrightBundledChromium = async (): Promise<string | undefined> =>
+  (await import("playwright-core")).chromium.executablePath();
 
 /** Configured or well-known Chromium executable, or null (fallback mode).
- *  Never downloads a browser; playwright-core's bundled Chrome is used only
- *  when that file is already on disk.
- *  With POLYTH_REQUIRE_CHROMIUM=1 a missing browser throws instead of
- *  returning null, so a layout-test job fails loudly rather than skipping. */
-export async function findChromiumExecutable(env: NodeJS.ProcessEnv = process.env): Promise<string | null> {
-  const located = await locateChromiumExecutable(env);
-  if (located === null && env.POLYTH_REQUIRE_CHROMIUM === "1") {
-    throw new Error(
-      "POLYTH_REQUIRE_CHROMIUM=1 but no Chromium executable was found. "
-      + `Set POLYTH_CHROMIUM_PATH or install Chromium at one of: ${CHROMIUM_CANDIDATE_PATHS.join(", ")}.`,
-    );
-  }
-  return located;
-}
-
-async function locateChromiumExecutable(env: NodeJS.ProcessEnv): Promise<string | null> {
-  const configured = env.POLYTH_CHROMIUM_PATH?.trim();
-  if (configured) return executable(configured);
-  if (env.POLYTH_REQUIRE_BUNDLED_CHROMIUM === "1") return null;
-  for (const path of CHROMIUM_CANDIDATE_PATHS) {
-    const found = await executable(path);
-    if (found) return found;
-  }
-  try {
-    const { chromium } = await import("playwright-core");
-    const bundled = chromium.executablePath();
-    if (bundled) return executable(bundled);
-  } catch {
-    // playwright-core absent or no local browser install
-  }
-  return null;
-}
+ *  Never downloads a browser. See `@polyth/kernel/chromium-executable`. */
+export const findChromiumExecutable = (env: NodeJS.ProcessEnv = process.env): Promise<string | null> =>
+  locateChromium(env, playwrightBundledChromium);
 
 export function createChromiumDriver(executablePath: string): BrowserDriver {
   // Lazy import: the package loads and typechecks even where playwright-core

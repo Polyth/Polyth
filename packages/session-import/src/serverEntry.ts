@@ -1,7 +1,7 @@
 import type { HarnessContext, HarnessRegistry, RouteHandler, SecureSafeService } from "@polyth/contracts";
 import { localOnlyRemoteAccess, serverServiceKey, type ServerPackageHost } from "@polyth/plugins";
 import { importSnapshot, snapshotRequestId, snapshotSessionId } from "./index.ts";
-import { sourceRefs } from "./refs.ts";
+import { refKeyFile, sourceRefs } from "./refs.ts";
 import { redactContinuity } from "@polyth/session";
 const fail = (code: string, message: string) => Object.assign(new Error(message), { code });
 export default function registerPackage(host: ServerPackageHost) {
@@ -18,7 +18,7 @@ export default function registerPackage(host: ServerPackageHost) {
         const project = typeof input.projectId === "string" ? await scoped.projects.get(input.projectId) : undefined;
         if (!project)
             throw fail("not-found", "project not found");
-        const refs = await sourceRefs(host.spaceStorage(request.space).path("session-import/ref-key"));
+        const refs = await sourceRefs(await refKeyFile(host.spaceStorage(request.space)));
         const context: HarnessContext = { spaceId: request.space.spaceId, space: request.space, projectId: project.id, cwd: project.path, remote: Boolean(project.remote) };
         // Native transcripts live under the host's one OS account, whoever's
         // chat they were. Only the person who owns the machine may browse them,

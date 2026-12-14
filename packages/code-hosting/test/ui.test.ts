@@ -5,10 +5,10 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { build } from "esbuild";
-import { findChromiumExecutable } from "@polyth/browser/chromium";
+import { findChromiumExecutable } from "@polyth/kernel/chromium-executable";
 import { summarizeChecks } from "../src/checks.ts";
 
-const CHROME = await findChromiumExecutable();
+const CHROME = await findChromiumExecutable(process.env, async () => (await import("playwright-core")).chromium.executablePath());
 test("shared hosting tabs, discussion writes, and provider switching work at desktop/mobile widths", { skip: !CHROME, timeout: 60_000 }, async () => {
   const directory = await mkdtemp(join(tmpdir(), "hosting-ui-"));
   const calls: string[] = [];

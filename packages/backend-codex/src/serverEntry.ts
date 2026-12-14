@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import type { HarnessContext, HarnessProvider, HarnessRegistry, SmallModelCompletionRequest } from "@polyth/contracts";
-import { createStdioRpc, releaseHarnessProcessExecution, withLaunchEnv } from "@polyth/harness-runtime";
+import { createStdioRpc, releaseHarnessProcessExecution, withLaunchEnv, harnessRuntimeStateFile } from "@polyth/harness-runtime";
 import { discoverHarnessExecutable, harnessExecutableChildEnv } from "@polyth/harness-runtime/executable-discovery";
 import { npmCliInstallCommand } from "@polyth/harness-runtime/installers";
 import { probeRemoteHarness, remoteHarnessLaunch, resolveRemoteHarnessHost, type RemoteProcessHost } from "@polyth/harness-runtime/remote-host";
@@ -159,7 +159,7 @@ export function createCodexProvider(host: ServerPackageHost, account?: ResolvedH
     const harnessId = account ? account.harnessId : "codex";
     const stateFile = (context: HarnessContext) => {
         const key = createHash("sha256").update(JSON.stringify([context.projectId, context.cwd, context.sessionId ?? "catalog"])).digest("hex");
-        return host.spaceStorage(context.space!).path(`runtime/${harnessId}/${key}.json`);
+        return harnessRuntimeStateFile(host.spaceStorage(context.space!), harnessId, key);
     };
     // Extra accounts are local `CODEX_HOME` directories; only the default
     // harness runs on a remote host, there on the host's own login.

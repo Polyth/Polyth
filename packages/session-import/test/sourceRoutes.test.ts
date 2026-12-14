@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
+import { mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { RouteRequest, SpaceContext } from "@polyth/contracts";
@@ -46,7 +47,7 @@ test("source listing hides imported sessions and deterministic identity makes re
   const host = {
     forSpace: () => ({ projects: { get: async (id: string) => (id === project.id ? project : undefined) } }),
     services: { require: () => registry, get: () => undefined },
-    spaceStorage: () => ({ path: (relative: string) => join(dir, relative) }),
+    spaceStorage: () => ({ path: (relative: string) => join(dir, relative), packageDir: (id: string) => { const packageDir = join(dir, "packages", id); mkdirSync(packageDir, { recursive: true }); return packageDir; } }),
     store,
     broadcast: { projection: () => {} },
   } as unknown as ServerPackageHost;
@@ -113,7 +114,7 @@ test("snapshot publication rejects a project that is not in the caller's Space",
   const host = {
     forSpace: () => ({ projects: { get: async () => ({ ...project, spaceId: "other-space" }) } }),
     services: { require: () => registry, get: () => undefined },
-    spaceStorage: () => ({ path: (relative: string) => join(dir, relative) }),
+    spaceStorage: () => ({ path: (relative: string) => join(dir, relative), packageDir: (id: string) => { const packageDir = join(dir, "packages", id); mkdirSync(packageDir, { recursive: true }); return packageDir; } }),
     store,
     broadcast: { projection: () => {} },
   } as unknown as ServerPackageHost;
@@ -169,7 +170,7 @@ test("native transcripts are the machine owner's to browse, and never one behind
       systemSpaceContext: () => ({ ...space, userId: "system" }),
       personSpaceContext: (userId: string) => ({ ...space, userId }),
       services: { require: () => ({ providers: () => [provider] }), get: () => undefined },
-      spaceStorage: () => ({ path: (relative: string) => join(dir, relative) }),
+      spaceStorage: () => ({ path: (relative: string) => join(dir, relative), packageDir: (id: string) => { const packageDir = join(dir, "packages", id); mkdirSync(packageDir, { recursive: true }); return packageDir; } }),
       store,
       broadcast: { projection: () => {} },
     } as unknown as ServerPackageHost;
