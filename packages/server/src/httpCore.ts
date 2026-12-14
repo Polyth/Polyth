@@ -1441,7 +1441,16 @@ async function dispatchHttp(
           // ?all=1 → unfiltered catalog (settings); default → enabled + connected.
           // Visibility is the requesting account's own list, not a host-global one.
           if (url.searchParams.get("all") === "1") return json(res, 200, allModels);
-          return json(res, 200, vis.filter(allModels, { userId: space().ctx.userId }));
+          // Providers & Models owns the OpenCode catalog. Its provider/model keys
+          // (for example openrouter or anthropic/<id>) collide with other
+          // harnesses' ids, so filtering the aggregate wholesale hid unrelated
+          // Pi/harness models from the composer's first paint.
+          const opencode = allModels.filter((model) => (model.harnessId ?? "opencode") === "opencode");
+          const visible = new Set(vis.filter(opencode, { userId: space().ctx.userId })
+            .map((model) => `${model.providerID}\0${model.modelID}`));
+          return json(res, 200, allModels.filter((model) =>
+            (model.harnessId ?? "opencode") !== "opencode"
+            || visible.has(`${model.providerID}\0${model.modelID}`)));
         }
         if (path === "/api/providers" && method === "GET") {
           // ?refresh=1 busts the server-lifetime model cache — used while
