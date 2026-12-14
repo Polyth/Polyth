@@ -8375,10 +8375,15 @@ click everywhere else.
   `meta.codeAction.languages` limits the fence languages). The host mounts them
   (`markdown/codeBlockActions.ts`) before Copy only for a completed block with
   a language, never while it streams; contributions render a `Button`
-  `size="sm" variant="ghost"`. Terminal contributes *Run in Terminal* for a
-  single-command shell block (`sh`, `bash`, `zsh`, `shell`, `console` with its
-  `$`/`>` prompts stripped, PowerShell): it opens the chat's terminal and types
-  the command without Enter, so the person confirms. The floating control reserves the first line's end (`pre`
+  `size="sm" variant="ghost"`. Terminal contributes *Run in Terminal* for every
+  shell block (`sh`, `bash`, `zsh`, `fish`, `shell`, `console`/`shell-session`
+  with its `$`/`>` prompts stripped, PowerShell) up to 200 lines: it opens the
+  chat's terminal and types the block without Enter, so the person confirms. A
+  multi-line block goes in as one bracketed paste (the line editor holds it
+  until Enter; a starting shell gets 4 s to switch the mode on). A shell not in
+  that mode gets the commands as one `&&` line (PowerShell `;`) when that is the
+  same script; a loop, heredoc, open quote or inline comment is refused with a
+  notice rather than run line by line (`packages/terminal/widgets/typeIntoTerminal.ts`). The floating control reserves the first line's end (`pre`
   `padding-inline-end`), so a long line scrolls rather than passing beneath it.
   While a message streams, a still-open fence is not re-tokenized per delta: it
   renders the last highlighted snapshot plus the escaped new tail in the same

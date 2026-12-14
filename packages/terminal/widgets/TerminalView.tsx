@@ -23,7 +23,8 @@ import { measureTerminalGrid } from "./terminal/measurement.ts";
 import { useTouchPrefs } from "./terminal/touchPrefs.ts";
 import EmptyState, { ProjectRequiredEmpty } from "../../../apps/web/src/components/EmptyState.tsx";
 import TermPane from "./TermPane.tsx";
-import { hasTypeRequest, subscribeTypeRequests, takeTypeRequest, typeRequestVersion } from "./typeIntoTerminal.ts";
+import { hasTypeRequest, peekTypeRequest, subscribeTypeRequests, takeTypeRequest, typedBytes, typeRequestVersion } from "./typeIntoTerminal.ts";
+import { encodePaste } from "./terminal/keymap.ts";
 import { tr } from "../../../apps/web/src/i18n/index.ts";
 import {
   AddIcon,
@@ -38,6 +39,10 @@ import {
 import { isImeComposing } from "@polyth/web-sdk";
 
 type ConnectionState = "connecting" | "connected" | "reconnecting" | "disconnected";
+
+/** How long a starting shell gets to switch bracketed paste on before a
+ *  multi-line "Run in terminal" block falls back to one `&&` line. */
+const SHELL_START_MS = 4000;
 
 function connectionLabel(connection: ConnectionState): string {
   if (connection === "connected") return tr("terminalview.connected");
@@ -315,16 +320,37 @@ export default function TerminalView({
 
   // "Run in terminal" on a code fence: the command is TYPED into the active
   // shell (never with Enter) once one is attached, spawning one when the pane
-  // opened with none.
+  // opened with none. Several lines go in as one bracketed paste, so the line
+  // editor holds them until Enter. A shell that is still starting has not
+  // switched that mode on yet: a multi-line block waits for it (briefly)
+  // instead of falling back to one `&&` line.
   useSyncExternalStore(subscribeTypeRequests, typeRequestVersion);
   const typeSpawned = useRef(false);
+  const spawnedAt = useRef(new Map<string, number>());
+  const typeSeen = useRef<{ id: number; at: number } | null>(null);
+  const [typeRecheck, setTypeRecheck] = useState(0);
   useEffect(() => {
     if (!hasTypeRequest(sessionId) || !listLoaded) return;
     const target = tabs.find((tab) => tab.id === active && tab.running);
     if (target) {
-      const request = takeTypeRequest(sessionId!);
-      if (request) sendTo(target.id, request.text);
       typeSpawned.current = false;
+      const request = peekTypeRequest(sessionId!);
+      if (!request) return;
+      const bracketed = getEmu(target.id).modes().bracketedPaste;
+      if (request.block.multiline && !bracketed) {
+        const now = Date.now();
+        if (typeSeen.current?.id !== request.id) typeSeen.current = { id: request.id, at: now };
+        const starting = target.connection !== "connected" || now - (spawnedAt.current.get(target.id) ?? 0) < SHELL_START_MS;
+        if (starting && now - typeSeen.current.at < SHELL_START_MS) {
+          const timer = setTimeout(() => setTypeRecheck((n) => n + 1), 150);
+          return () => clearTimeout(timer);
+        }
+      }
+      takeTypeRequest(sessionId!);
+      typeSeen.current = null;
+      const bytes = typedBytes(request.block, bracketed, encodePaste);
+      if (bytes) sendTo(target.id, bytes);
+      else request.onRefused?.();
       return;
     }
     // While the one-click auto-spawn is still armed it opens the shell itself.
@@ -333,7 +359,7 @@ export default function TerminalView({
       void spawn().catch(() => { typeSpawned.current = false; });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tabs, active, listLoaded, sessionId, typeRequestVersion()]);
+  }, [tabs, active, listLoaded, sessionId, typeRecheck, typeRequestVersion()]);
 
   const spawn = async (cmd?: string) => {
     if (!projectId || workspaceInvalid) return;
@@ -349,6 +375,7 @@ export default function TerminalView({
       cols: lastSize.current.cols,
       rows: lastSize.current.rows,
     });
+    spawnedAt.current.set(terminalId, Date.now());
     const tab: Tab = {
       id: terminalId,
       title: cmd ?? selectedRepository?.alias ?? tr("terminalview.shellValue", { value: tabs.length + 1 }),
