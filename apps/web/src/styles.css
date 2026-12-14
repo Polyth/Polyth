@@ -6323,13 +6323,27 @@ body[data-desktop-low-resource="true"] .lock-mark-frame {
   .strip-btn:hover:where(:not(:disabled)) { color: var(--text); background: var(--elevated); }
 }
 .strip-btn.active { color: var(--accent-text); background: var(--accent-wash); }
+/* The full count in a capsule as tall as it is wide at one digit. Its figures
+   centre on their cap height (see .status-seal): a line box adds the font's
+   ascent and descent unevenly, which set the old monospace count 1.6-1.9px
+   high. 11px Inter has an 8px cap, so in 16px its baseline lands on a whole
+   pixel (12) and the figures sit exactly mid-capsule. The fill is opaque so
+   the icon's strokes never show through the figures; tabular figures keep
+   "19" and "11" the same width. */
 .strip-badge {
-  position: absolute; top: 0; inset-inline-end: 0; min-width: 13px; height: 13px; padding: 0 3px;
-  border-radius: calc(var(--radius-control) - 1px);
+  position: absolute; top: 0; inset-inline-end: 0;
+  box-sizing: border-box; display: flex; align-items: center; justify-content: center;
+  min-width: 16px; height: 16px; padding: 0 4px;
+  border-radius: var(--radius-control);
   /* A launcher's count (changes, items) is no chat status: neutral ink, so
      it never borrows the accent or a --status-* kind colour. */
-  background: color-mix(in srgb, var(--text) 62%, transparent); color: var(--panel);
-  font: 700 9px/13px var(--mono); text-align: center;
+  background: color-mix(in srgb, var(--text) 62%, var(--panel)); color: var(--panel);
+  font: 650 11px/1 var(--ui-font-family); font-variant-numeric: tabular-nums; letter-spacing: 0;
+  white-space: nowrap; pointer-events: none;
+}
+.strip-badge > bdi { display: block; text-box: trim-both cap alphabetic; }
+@supports not (text-box: trim-both cap alphabetic) {
+  .strip-badge > bdi { translate: 0 -0.08em; }
 }
 /* Shift-key customization mode: the rail edit control overlays the strip,
    borderless like every strip button, accent-tinted as a customize verb. */

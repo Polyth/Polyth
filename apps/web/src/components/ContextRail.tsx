@@ -28,8 +28,7 @@ import {
   getState, setRailPlugin, setSidebarOpen, setUiError, toggleRailPlugin, useActiveModel, useStore, workspaceProjectId, workspaceSessionId,
 } from "../store.ts";
 import { openPaneWindow, windowRole } from "../secondWindow.ts";
-import { useGitStatus } from "../../../../packages/git/widgets/gitStatusStore.ts";
-import { gitChangedFiles } from "../pendingChanges.ts";
+import { useSourceControlChangeCount } from "../../../../packages/git/widgets/sourceControlChangeCount.ts";
 import {
   CHAT_FLOOR, clampDockWidth, commitFocusedChatWidth, decideDock, decideFocusedSplit, FOCUSED_WORK_MAX, FOCUSED_WORK_MIN, keptSurfaces, listSurfaces, paneDockEdge, paneDockOptions, paneWindowLayout, slotSurfaces, useSurfaceVersion, visibleSurfaces,
   type DockDecision, type DockGeometry, type FocusedSplitDecision, type RailSurface, type RailSurfaceContext, type WorkspacePaneDock, type WorkspacePaneMode,
@@ -124,7 +123,8 @@ function popOutPane(surfaceId: string): void {
 
 function Badge({ n }: { n: number }) {
   if (n <= 0) return null;
-  return <span className="strip-badge">{n > 9 ? "9+" : n}</span>;
+  // The whole count: only past three digits would it cover the icon.
+  return <span className="strip-badge"><bdi>{n > 999 ? "999+" : n}</bdi></span>;
 }
 
 /** Measured workspace widths within this distance are the SAME geometry: the
@@ -196,10 +196,8 @@ interface RailButton {
 export function useRailSurfaceModel(): RailSurfaceModel {
   const rail = useStore((s) => s.railPlugin);
   const projectId = useStore(workspaceProjectId);
-  const session = useStore((s) => {
-    const id = workspaceSessionId(s);
-    return s.sessions.find((x) => x.id === id) ?? null;
-  });
+  const sessionId = useStore(workspaceSessionId);
+  const session = useStore((s) => s.sessions.find((x) => x.id === sessionId) ?? null);
   const model = useActiveModel();
   const events = useStore((s) => {
     const id = workspaceSessionId(s);
@@ -207,16 +205,15 @@ export function useRailSurfaceModel(): RailSurfaceModel {
   });
   const resolved = useResolvedCapabilities();
 
-  // Sessions without a worktree resolve to the project's primary checkout, so
-  // they share the project-scoped status entry (already fetched by the hero)
-  // instead of fetching a fresh per-session copy on every spawn/switch.
-  const gitStatus = useGitStatus(
+  // The count Source control shows, read from the status entry the Git view
+  // reads (same chat, same repository): its poll keeps this fresh while open.
+  const changeCount = useSourceControlChangeCount(
     projectId,
+    sessionId,
     model.turn?.status === "working" ? "turn" : false,
-    session?.worktreePath ? session.id : null,
   );
   const ctx: RailSurfaceContext = {
-    changeCount: gitStatus ? gitChangedFiles(gitStatus).length : 0,
+    changeCount,
     eventCount: events.length,
     totalTokens: session ? model.totals.input + model.totals.output : 0,
     hasSession: session !== null,

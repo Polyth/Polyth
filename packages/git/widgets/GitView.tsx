@@ -8,7 +8,7 @@ import { useCallback, useEffect, useMemo, useRef, useId, useState, type DragEven
 import { useShellMode } from "../../../apps/web/src/responsiveShell.ts";
 import { usePaneVisible } from "../../../apps/web/src/workspace/paneVisibility.ts";
 import { isManagedIsolationBranch, isolationBlocksUserMutation, projectIsolationLevel } from "@polyth/contracts";
-import { defaultSourceControlRepository, sourceControlGitRepositories, sourceControlRepositories, type SourceControlRepository } from "./sourceControlRepositories.ts";
+import { resolveSourceControlTarget } from "./sourceControlRepositories.ts";
 import { markGitFolder, useNotGitFolders } from "./notGitFolders.ts";
 import { api, errorCodeOf, errorChangesOf, type GitBranches, type GitFileEntry, type GitGraphEntry, type GitStash, type GitStatus, type Worktree } from "@polyth/session/web-api";
 import { layoutGraph, type GraphRow } from "./git/graph.ts";
@@ -179,7 +179,6 @@ interface RepositoryOverviewEntry {
   error?: string;
 }
 
-const EMPTY_REPOSITORIES: readonly SourceControlRepository[] = [];
 const NO_PICKS: CommitPicks = new Map();
 
 const refusalField = (cause: unknown): { refusal?: GitRefusal } => {
@@ -613,13 +612,20 @@ export default function GitView({
   const viewSessionId = scopedSessionId === undefined ? storeSessionId : scopedSessionId;
   const project = useStore((state) => state.projectRegistry.projects.find((candidate) => candidate.id === projectId) ?? null);
   const viewSession = useStore((state) => state.sessions.find((candidate) => candidate.id === viewSessionId) ?? null);
-  const workspace = useMemo(() => project ? sourceControlRepositories(project, viewSession) : null, [project, viewSession]);
-  const workspaceInvalid = project !== null && (workspace === null || (viewSessionId !== null && viewSessionId !== undefined && viewSession === null));
-  const workspaceRows: readonly SourceControlRepository[] = workspace ?? EMPTY_REPOSITORIES;
   // A plain project root (a folder holding the repositories) is not offered
   // once a status read says it has no Git: the view opens on a repository.
   const notGitPaths = useNotGitFolders();
-  const repositoryRows = useMemo(() => sourceControlGitRepositories(workspaceRows, notGitPaths), [notGitPaths, workspaceRows]);
+  const [storedRepositoryId, setStoredRepositoryId] = useState<string | null | undefined>(undefined);
+  useEffect(() => {
+    setStoredRepositoryId(projectId ? getGitRepositorySelection(projectId, viewSessionId) : undefined);
+  }, [projectId, viewSessionId]);
+  const {
+    workspaceInvalid, workspaceRows, repositoryRows, primaryRepositoryId, selectedRepositoryId,
+    allRepositoriesSelected, outsideSession, sessionId, repositoryId,
+  } = useMemo(
+    () => resolveSourceControlTarget({ project, viewSessionId, viewSession, notGitPaths, storedRepositoryId }),
+    [notGitPaths, project, storedRepositoryId, viewSession, viewSessionId],
+  );
   const outsideGroup = tr("gitview.otherProjectRepositories");
   const repositoryOptions = repositoryRows.map((repository) => ({
     id: repository.repositoryId,
@@ -627,31 +633,7 @@ export default function GitView({
     detail: repository.state === "missing" ? `${repository.path} · missing` : repository.path,
     ...(repository.outsideSession ? { group: outsideGroup } : {}),
   }));
-  const primaryRepositoryId = useMemo(() => {
-    if (!workspace || !project) return null;
-    if (project.primaryRepositoryId) return project.primaryRepositoryId;
-    const root = workspaceRows.find((repository) => repository.path === project.path);
-    return root?.repositoryId ?? (workspaceRows.length === 1 ? workspaceRows[0]!.repositoryId : null);
-  }, [project, workspaceRows, workspace]);
-  const [storedRepositoryId, setStoredRepositoryId] = useState<string | null | undefined>(undefined);
-  useEffect(() => {
-    setStoredRepositoryId(projectId ? getGitRepositorySelection(projectId, viewSessionId) : undefined);
-  }, [projectId, viewSessionId]);
-  const selectedRepositoryId = useMemo(() => {
-    if (repositoryRows.length === 0) return undefined;
-    if (storedRepositoryId === null && repositoryRows.length > 1) return null;
-    if (storedRepositoryId && repositoryRows.some((repository) => repository.repositoryId === storedRepositoryId)) return storedRepositoryId;
-    return defaultSourceControlRepository(repositoryRows, primaryRepositoryId, viewSession?.workspace?.executionRepositoryId);
-  }, [primaryRepositoryId, repositoryRows, storedRepositoryId, viewSession]);
-  const allRepositoriesSelected = !workspaceInvalid && selectedRepositoryId === null && repositoryRows.length > 1;
-  const outsideSession = !allRepositoriesSelected
-    && repositoryRows.some((repository) => repository.repositoryId === selectedRepositoryId && repository.outsideSession);
-  const sessionId = outsideSession ? null : viewSessionId;
   const session = outsideSession ? null : viewSession;
-  // Preserve the legacy API shape for projects without an explicit inventory.
-  const repositoryId = workspaceInvalid
-    ? "__invalid_workspace__"
-    : allRepositoriesSelected ? undefined : project?.repositories ? (selectedRepositoryId ?? undefined) : undefined;
   const [storedRemoteName, setStoredRemoteName] = useState<string | undefined>(undefined);
   const [remoteOptions, setRemoteOptions] = useState<RepositorySourceControlRemote[]>([]);
   const [remoteOptionsError, setRemoteOptionsError] = useState("");
