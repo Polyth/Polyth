@@ -7,7 +7,7 @@ import type {
   RuntimeSessionBinding,
 } from "@polyth/contracts";
 import { createProtocolAdapter } from "../src/protocol.ts";
-import { createLegacyProtocolAdapter } from "../src/protocolLegacy.ts";
+import { createLegacyProtocolAdapter, flattenLegacyModels } from "../src/protocolLegacy.ts";
 import { createV2ProtocolAdapter } from "../src/protocolV2.ts";
 
 const endpoint = (generation = 1): RuntimeEndpoint => ({
@@ -535,4 +535,21 @@ test("V2 does not advertise command discovery or compaction, but maps released n
     text: "",
     delivery: "queue",
   });
+});
+
+test("legacy model discovery falls back to display_name, never preferring it over name", () => {
+  const models = flattenLegacyModels({
+    all: [{
+      id: "acme",
+      models: {
+        "only-display": { id: "only-display", display_name: "Only Display" },
+        "both": { id: "both", name: "Plain Name", display_name: "Fancy Name" },
+        "neither": { id: "neither" },
+      },
+    }],
+  });
+  const byId = new Map(models.map((model) => [model.modelID, model.name]));
+  assert.equal(byId.get("only-display"), "Only Display");
+  assert.equal(byId.get("both"), "Plain Name");
+  assert.equal(byId.get("neither"), "neither");
 });
