@@ -155,6 +155,17 @@ const SAMPLE_LIMIT = 16;
 /** At most one shell swipe moves at a time, whichever controller claimed it. */
 const claims = new WeakMap<Document, object>();
 
+/**
+ * A finger that rested this long before it moved is lifting something (every
+ * long-press drag: reordering a list, arranging widgets, native drag and drop),
+ * not swiping. Shorter than the shortest long-press that starts a drag.
+ */
+export const SWIPE_HOLD_MS = 300;
+/** …where resting means staying this close to where it landed. */
+const SWIPE_HOLD_RADIUS = 6;
+/** Cursors that say "this is dragged": a grip, a reorderable row, a pannable image. */
+const DRAG_CURSORS = new Set(["grab", "grabbing", "move"]);
+
 /** Whether `target` sits in content that owns horizontal movement in `direction`. */
 export function contentOwnsSwipe(
   target: Element,
@@ -166,8 +177,27 @@ export function contentOwnsSwipe(
     const style = win.getComputedStyle(node);
     // A drag handle, a canvas tool or a terminal surface handles its own touches.
     if (style.touchAction === "none") return true;
+    // So does anything styled as draggable (a grip, a row in an editor's arrange mode).
+    if (DRAG_CURSORS.has(style.cursor)) return true;
     const overflow = style.overflowX;
     if ((overflow === "auto" || overflow === "scroll") && scrollerTakesSwipe(node, direction)) return true;
+  }
+  return false;
+}
+
+/**
+ * Whether content around `target` has taken this touch's pointer for a drag of
+ * its own (`setPointerCapture` on a handle or row). The touch's own target is
+ * skipped: touch pointers are implicitly captured by the element they land on.
+ */
+function contentCapturedPointer(target: Element, surface: Element, pointerId: number | null): boolean {
+  if (pointerId === null) return false;
+  for (let node = target.parentElement; node && node !== surface; node = node.parentElement) {
+    try {
+      if (node.hasPointerCapture?.(pointerId)) return true;
+    } catch {
+      return false;
+    }
   }
   return false;
 }
@@ -354,6 +384,12 @@ export function attachSwipeSurface(options: SwipeSurfaceOptions, doc: Document =
   /** This drag began by catching a layer on its way home. */
   let caught = false;
   let armed = false;
+  /** While tracking: when the finger landed, whether it has left its landing spot yet, and the touch events the page has seen so far. */
+  let landedAt = 0;
+  let resting = true;
+  let seen: TouchEvent[] = [];
+  /** A move that would claim the touch, waiting for the page's own listeners to have had it. */
+  let deciding: TouchEvent | null = null;
   let samples: TravelSample[] = [];
   let session: SwipeSession | null = null;
   let frame = 0;
@@ -411,18 +447,25 @@ export function attachSwipeSurface(options: SwipeSurfaceOptions, doc: Document =
   // Non-passive, and only for the touch being followed: a claimed drag must be
   // able to cancel the browser's scroll and the click that would follow it.
   const active = { capture: true, passive: false } as const;
+  // The move that claims is decided where it ends, after every listener of
+  // the page's own. Added at touchstart: iOS lets only a listener that existed
+  // then cancel the touch's moves.
+  const lastToHear = { capture: false, passive: false } as const;
   let following = false;
   const follow = (): void => {
     if (following) return;
     following = true;
     doc.addEventListener("touchmove", onTouchMove, active);
+    win.addEventListener("touchmove", afterPage, lastToHear);
     doc.addEventListener("touchend", onTouchEnd, active);
     doc.addEventListener("touchcancel", onTouchCancel, active);
   };
   const unfollow = (): void => {
     if (!following) return;
     following = false;
+    deciding = null;
     doc.removeEventListener("touchmove", onTouchMove, active);
+    win.removeEventListener("touchmove", afterPage, lastToHear);
     doc.removeEventListener("touchend", onTouchEnd, active);
     doc.removeEventListener("touchcancel", onTouchCancel, active);
   };
@@ -451,6 +494,7 @@ export function attachSwipeSurface(options: SwipeSurfaceOptions, doc: Document =
     unfollow();
     session = null;
     startInfo = null;
+    seen = [];
     touchId = null;
     travel = 0;
     reach = 0;
@@ -732,6 +776,9 @@ export function attachSwipeSurface(options: SwipeSurfaceOptions, doc: Document =
     lastMove = null;
     base = 0;
     armed = false;
+    landedAt = event.timeStamp;
+    resting = true;
+    seen = [event];
     samples = [{ t: event.timeStamp, travel: 0 }];
     mode = "tracking";
     follow();
@@ -744,9 +791,12 @@ export function attachSwipeSurface(options: SwipeSurfaceOptions, doc: Document =
     // Content that scrolls or drags horizontally keeps the touch until it has
     // nowhere left to go. Measured once, at the moment of decision.
     if (!info.edge && contentOwnsSwipe(info.target, surface, options.direction, win)) return false;
+    // A drag the page has already started keeps its finger, even at the edge.
+    if (contentCapturedPointer(info.target, surface, lastDown?.id ?? null)) return false;
     const next = options.begin(info);
     if (!next) return false;
     session = next;
+    seen = [];
     claims.set(doc, owner);
     mode = "dragging";
     cancelPagePress();
@@ -764,24 +814,42 @@ export function attachSwipeSurface(options: SwipeSurfaceOptions, doc: Document =
     const finger = directedTravel(start.x, touch.clientX, startInfo.rtl, options.direction);
     const stamp = event.timeStamp;
     if (mode === "tracking") {
+      // The page cancelled an earlier event of this touch (a drag library, a
+      // reorder that owns its moves), or the finger rested before it moved (a
+      // long-press lift): either way it is dragging something, not the shell.
+      const takenByPage = seen.some((earlier) => earlier.defaultPrevented);
+      seen.push(event);
+      if (resting && Math.hypot(touch.clientX - start.x, touch.clientY - start.y) > SWIPE_HOLD_RADIUS) {
+        resting = false;
+        if (stamp - landedAt >= SWIPE_HOLD_MS) {
+          mode = "ignored";
+          unfollow();
+          return;
+        }
+      }
+      if (takenByPage) {
+        mode = "ignored";
+        unfollow();
+        return;
+      }
       const intent = swipeIntent(start, { x: touch.clientX, y: touch.clientY }, {
         rtl: startInfo.rtl,
         direction: options.direction,
         edge: startInfo.edge,
       });
       if (intent === "pending") return;
-      if (intent === "scroll" || !claim()) {
+      if (intent === "scroll") {
         // Not ours: stop listening to this touch at all.
         mode = "ignored";
         unfollow();
         return;
       }
-      // The layer is at rest and the finger is already this far along: the
-      // lead is closed over the next moment instead of in one frame.
-      openGap(finger, stamp);
-      claimStamp = stamp;
-      stallsLeft = CLAIM_STALLS_ABSORBED;
-    } else if (
+      // A swipe, unless the page takes this very move for a drag of its own:
+      // decided once its listeners have had it (`afterPage`).
+      deciding = event;
+      return;
+    }
+    if (
       stallsLeft > 0
       && lastMove
       && stamp - claimStamp <= CLAIM_SETTLE_WINDOW_MS
@@ -796,6 +864,31 @@ export function attachSwipeSurface(options: SwipeSurfaceOptions, doc: Document =
       stallsLeft -= 1;
       openGap(base + finger - travel, stamp);
     }
+    moveLayer(event, finger, stamp);
+  };
+
+  /** The page has handled the move that would claim: take it, unless the page did. */
+  const afterPage = (event: TouchEvent): void => {
+    if (event !== deciding) return;
+    deciding = null;
+    if (mode !== "tracking" || !startInfo) return;
+    if (event.defaultPrevented || !claim()) {
+      mode = "ignored";
+      unfollow();
+      return;
+    }
+    const touch = touchById(event.touches, touchId);
+    const finger = touch ? directedTravel(start.x, touch.clientX, startInfo.rtl, options.direction) : 0;
+    const stamp = event.timeStamp;
+    // The layer is at rest and the finger is already this far along: the
+    // lead is closed over the next moment instead of in one frame.
+    openGap(finger, stamp);
+    claimStamp = stamp;
+    stallsLeft = CLAIM_STALLS_ABSORBED;
+    moveLayer(event, finger, stamp);
+  };
+
+  const moveLayer = (event: TouchEvent, finger: number, stamp: number): void => {
     // The browser must not also scroll or rubber-band under a claimed drag.
     if (event.cancelable) event.preventDefault();
     const w = width();

@@ -5956,9 +5956,18 @@ host.surfaces.register({
     navigates over any owner), or in one marked `data-no-edge-swipe` (owns
     even the edge). At the moment of decision it
     also yields to an ancestor with `touch-action: none` (drag handles,
-    drawing/terminal surfaces) and to a horizontal scroller that can still
-    move that way; a scroller already at its end hands the swipe on. Packages
-    with horizontal gestures that are neither should mark them.
+    drawing/terminal surfaces) or a `grab`/`grabbing`/`move` cursor (grips,
+    rows in an arrange mode, a zoomed image) and to a horizontal scroller
+    that can still move that way; a scroller already at its end hands the
+    swipe on. A drag the page has evidently started keeps its finger even
+    from the edge: a finger that rested 300ms (`SWIPE_HOLD_MS`) within 6px of
+    where it landed before moving (every long-press lift), a touch whose
+    `touchstart` or any `touchmove` the page cancelled (the claiming move is
+    decided in a non-passive window bubble listener added at touchstart, after
+    the page's own listeners), and a pointer captured by an ancestor of the
+    touch's target (`setPointerCapture`; the target itself is skipped, it
+    holds the implicit touch capture). Packages with horizontal gestures that
+    show none of these should mark them.
   - *Peek:* a Chat swipe mounts the surface the moment it claims the touch
     (`flushSync`), as an inert, non-modal peek resting off-screen and moved by
     an inline transform. A release past the commit point (35% or a flick,
