@@ -115,7 +115,7 @@ test("agent notes are the assistant's finished replies, newest first", () => {
 });
 
 test("a chat-less start adopts only a fresh studio-lane chat without a studio", () => {
-  const start = { projectId: "p1", at: 10_000, spec: defaultSpec(), song: null, lyricsFile: null, lyricsText: "", phase: "submitted" as const };
+  const start = { projectId: "p1", at: 10_000, spec: defaultSpec(), song: null, lyricsFile: null, lyricsText: "", footage: [], phase: "submitted" as const };
   assert.equal(adoptable(start, { createdAt: 10_500, purpose: "creative-studio" }, false, 11_000), true);
   assert.equal(adoptable(start, { createdAt: 10_500, purpose: "creative-studio" }, true, 11_000), false, "never over an existing studio");
   assert.equal(adoptable(start, { createdAt: 10_500 }, false, 11_000), false, "an ordinary chat is not the studio's");
@@ -134,4 +134,45 @@ test("a chat-less start adopts only a fresh studio-lane chat without a studio", 
   assert.equal(pendingStarts.get("p1"), null);
   off();
   assert.equal(calls, 3);
+});
+
+import { mediaFailed, mediaPending, mediaRequest, scenesUsing } from "../widgets/studioModel.ts";
+import { checkMediaFile, formatBytes, MEDIA_ACCEPT } from "../widgets/mediaUploads.ts";
+
+const mediaAsset = (id: string, status: "uploaded" | "analyzing" | "ready" | "failed", name = `${id}.mp4`) =>
+  ({ id: `m-${id}aaaa`, kind: "video", name, file: `x/${name}`, bytes: 1, addedAt: 1, status }) as never;
+
+test("footage moments: analysing files and failed files surface, and the brief stage reports their progress", () => {
+  const state = studio();
+  state.media = [mediaAsset("one", "ready"), mediaAsset("two", "analyzing"), mediaAsset("tri", "uploaded")];
+  assert.equal(mediaPending(state).length, 2);
+  const moment = nextMoment(state, "working");
+  assert.equal(moment?.kind, "media-analyzing");
+  assert.deepEqual(moment?.values, { done: 1, total: 3, count: 2 });
+  assert.deepEqual(stageProgress(state, "brief"), { done: 1, total: 3 });
+  state.media = [mediaAsset("one", "ready"), mediaAsset("bad", "failed", "bad.mov")];
+  assert.equal(mediaFailed(state).length, 1);
+  assert.equal(nextMoment(state, "working")?.kind === "media-failed", false, "no nag while the agent works");
+  const idle = nextMoment(state, "idle");
+  assert.equal(idle?.kind, "media-failed");
+  assert.equal(idle?.values.name, "bad.mov");
+});
+
+test("a request about a file names it and its id; scenes using a file are found", () => {
+  const state = studio();
+  state.scenes[0]!.media = [{ name: "a", asset: "m-oneaaaa" }];
+  assert.equal(scenesUsing(state, "m-oneaaaa").length, 1);
+  assert.equal(scenesUsing(state, "m-other").length, 0);
+  assert.equal(mediaRequest(" trim it ", { id: "m-oneaaaa", name: "beach.mp4", kind: "video" }), '[Creative Studio] About the video "beach.mp4" (media m-oneaaaa): trim it');
+  assert.equal(mediaRequest("crop", { id: "m-pic", name: "a.jpg", kind: "image" }), '[Creative Studio] About the photo "a.jpg" (media m-pic): crop');
+});
+
+test("client-side file checks: HEIC and unsupported refused, kinds and size limits enforced", () => {
+  assert.deepEqual(checkMediaFile({ name: "IMG.HEIC", size: 1, type: "" }), { ok: false, reason: "heic" });
+  assert.deepEqual(checkMediaFile({ name: "x.bin", size: 1, type: "" }), { ok: false, reason: "unsupported" });
+  assert.deepEqual(checkMediaFile({ name: "a.MOV", size: 1, type: "" }), { ok: true, kind: "video" });
+  assert.deepEqual(checkMediaFile({ name: "a.jpg", size: 61 * 1024 * 1024, type: "" }), { ok: false, reason: "too-large" });
+  assert.deepEqual(checkMediaFile({ name: "a.jpg", size: 1, type: "" }, 200), { ok: false, reason: "limit" });
+  assert.equal(formatBytes(1536 * 1024), "1.5 MB");
+  assert.equal(MEDIA_ACCEPT.includes("image/*"), false);
 });

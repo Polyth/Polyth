@@ -7,6 +7,7 @@ import {
   effectiveDuration,
   EFFORT_PROFILES,
   finalSpec,
+  footageSoundtrack,
   frameSize,
   fmtTime,
   pushActivity,
@@ -22,7 +23,11 @@ import { decodeAudio, toFloat32 } from "../audio/decode.ts";
 import { alignPlainLyrics, isLrc, parseLrc, vocalSpans } from "../audio/lyrics.ts";
 import { summarizeAnalysis, type AudioAnalysis, type LyricLine } from "../audio/analysis.ts";
 import { needsThree, runtimeInput } from "../render/runtime.ts";
+import { buildAudioMix } from "../render/audioMix.ts";
+import { createMediaSource, findSourceFile, type MediaSource } from "../render/mediaFrames.ts";
+import { clipAudioSegments } from "../media.ts";
 import { loadThreeSource, openRuntime, startEncoder, verifyVideo, type FrameStats, type RendererDeps, type SceneError } from "../render/renderer.ts";
+import { createMediaEngine } from "../media/engine.ts";
 import { StudioStore, type StudioRef } from "./store.ts";
 
 /** Structural view of the dictation package's service (no package import). */
@@ -38,6 +43,7 @@ interface StudioServiceDeps {
   store: StudioStore;
   renderer: RendererDeps;
   dictation?: () => DictationLike | undefined;
+  ffprobePath?: string;
   /** Max concurrent render jobs on this host (CPU-bound software rendering). */
   maxConcurrentRenders?: number;
   now?: () => number;
@@ -245,6 +251,18 @@ export function createStudioService(deps: StudioServiceDeps) {
     return lines;
   }
 
+  // ------------------------------------------------------------- media
+
+  const mediaEngine = createMediaEngine({
+    store,
+    ...(deps.renderer.ffmpegPath ? { ffmpegPath: deps.renderer.ffmpegPath } : {}),
+    ...(deps.ffprobePath ? { ffprobePath: deps.ffprobePath } : {}),
+    ...(deps.dictation ? { dictation: deps.dictation } : {}),
+    analyzeSong: (ref, input) => analyze(ref, input),
+    assertLive,
+    now,
+  });
+
   // ------------------------------------------------------------ helpers
 
   async function prepare(ref: StudioRef, kind: RenderKind, sceneFilter?: readonly string[]) {
@@ -267,6 +285,18 @@ export function createStudioService(deps: StudioServiceDeps) {
     const three = needsThree(state.scenes.filter((scene) => codes[scene.id])) ? await loadThreeSource() : null;
     const input = runtimeInput({ state, analysis, codes, width: size.width, height: size.height, three });
     return { state, scenes, analysis, codes, input, fps, size };
+  }
+
+  /** Media for one render: photos decoded at init, video frames per time. */
+  async function openMedia(ref: StudioRef, prepared: Awaited<ReturnType<typeof prepare>>, preferProxy: boolean, signal: AbortSignal): Promise<MediaSource> {
+    const source = createMediaSource({
+      studioDir: await store.file(ref, studioPaths(ref.studioId).dir),
+      assets: prepared.state.media ?? [], scenes: prepared.scenes,
+      width: prepared.size.width, height: prepared.size.height, fps: prepared.fps, preferProxy, signal,
+      ...(deps.renderer.ffmpegPath ? { ffmpegPath: deps.renderer.ffmpegPath } : {}),
+    });
+    if (prepared.input.media) prepared.input.media.data = await source.imageData();
+    return source;
   }
 
   function qaFindings(samples: Array<{ t: number; sceneId: string; stats: FrameStats }>): StillsResult["findings"] {
@@ -300,7 +330,8 @@ export function createStudioService(deps: StudioServiceDeps) {
   async function renderStills(ref: StudioRef, options: { sceneIds?: string[]; signal?: AbortSignal } = {}): Promise<StillsResult> {
     assertLive();
     const started = now();
-    const { state, scenes, input } = await prepare(ref, "stills", options.sceneIds);
+    const prepared = await prepare(ref, "stills", options.sceneIds);
+    const { state, scenes, input } = prepared;
     const controller = new AbortController();
     pending.add(controller);
     const forward = () => controller.abort();
@@ -308,7 +339,9 @@ export function createStudioService(deps: StudioServiceDeps) {
     const release = await gate.acquire(controller.signal);
     const paths = studioPaths(ref.studioId);
     let runtime: Awaited<ReturnType<typeof openRuntime>> | undefined;
+    let media: MediaSource | undefined;
     try {
+      media = await openMedia(ref, prepared, true, controller.signal);
       runtime = await openRuntime(deps.renderer, input, controller.signal);
       const rendered: StillsResult["scenes"] = [];
       const samples: Array<{ t: number; sceneId: string; stats: FrameStats }> = [];
@@ -320,7 +353,7 @@ export function createStudioService(deps: StudioServiceDeps) {
         const stats: FrameStats[] = [];
         let middle: Buffer | undefined;
         for (const [index, t] of times.entries()) {
-          const frame = await runtime.renderJpeg(t, 0.86, true);
+          const frame = await runtime.renderJpeg(t, 0.86, true, await media.framesAt(t, "still"));
           if (frame.stats) { stats.push(frame.stats); samples.push({ t, sceneId: scene.id, stats: frame.stats }); }
           if (index === 1) middle = frame.jpeg;
         }
@@ -328,7 +361,7 @@ export function createStudioService(deps: StudioServiceDeps) {
         sheet.push({ jpeg: middle!, label: `${scene.id} · ${fmtTime(scene.start)}` });
         rendered.push({ sceneId: scene.id, still: paths.still(scene.id), stats });
       }
-      const errors = await runtime.errors();
+      const errors = [...await runtime.errors(), ...media.errors()];
       // A contact sheet of the whole storyboard (all scenes' current stills).
       let contactSheet: string | undefined;
       if (!options.sceneIds?.length || options.sceneIds.length === state.scenes.length) {
@@ -364,6 +397,7 @@ export function createStudioService(deps: StudioServiceDeps) {
       });
       return { scenes: rendered, ...(contactSheet ? { contactSheet } : {}), errors, findings, elapsedMs: now() - started };
     } finally {
+      await media?.close();
       await runtime?.close();
       release();
       options.signal?.removeEventListener("abort", forward);
@@ -426,11 +460,20 @@ export function createStudioService(deps: StudioServiceDeps) {
 
     async function run(): Promise<RenderJob> {
       const audioFile = state.audio?.path ? await store.file(ref, state.audio.path).catch(() => undefined) : undefined;
+      const studioDir = await store.file(ref, paths.dir);
+      const segments = clipAudioSegments(state.scenes, state.media ?? [], duration);
+      const assetFiles: Record<string, string> = {};
+      for (const segment of segments) {
+        const file = assetFiles[segment.asset] ?? await findSourceFile(studioDir, segment.asset);
+        if (file) assetFiles[segment.asset] = file;
+      }
+      const mix = buildAudioMix({ songPath: audioFile, footage: footageSoundtrack(state), segments, assetFiles, durationSec: duration });
       const output = await store.file(ref, paths.render(kind));
       const temp = `${output}.${job.id}.part.mp4`;
       let release: (() => void) | undefined;
       let runtime: Awaited<ReturnType<typeof openRuntime>> | undefined;
       let encoder: ReturnType<typeof startEncoder> | undefined;
+      let media: MediaSource | undefined;
       const samples: Array<{ t: number; sceneId: string; stats: FrameStats }> = [];
       const finish = async (patch: Partial<RenderJob>, activity: string) => {
         Object.assign(job, patch, { finishedAt: now(), heartbeatAt: now() });
@@ -447,10 +490,10 @@ export function createStudioService(deps: StudioServiceDeps) {
         const { mkdir, rename, rm } = await import("node:fs/promises");
         const path = await import("node:path");
         await mkdir(path.dirname(output), { recursive: true });
+        media = await openMedia(ref, prepared, kind === "preview", controller.signal);
         runtime = await openRuntime(deps.renderer, input, controller.signal);
         encoder = startEncoder({
-          output: temp, fps, durationSec: duration, quality: kind,
-          ...(audioFile ? { audioPath: audioFile } : {}),
+          output: temp, fps, durationSec: duration, quality: kind, mix,
           ...(deps.renderer.ffmpegPath ? { ffmpegPath: deps.renderer.ffmpegPath } : {}),
         });
         const statsEvery = Math.max(1, Math.round(fps / 2));
@@ -461,7 +504,7 @@ export function createStudioService(deps: StudioServiceDeps) {
           if (controller.signal.aborted) throw Object.assign(new Error("cancelled"), { code: "aborted" });
           const t = frameIndex / fps;
           const withStats = frameIndex % statsEvery === 0;
-          const frame = await runtime.renderJpeg(t, kind === "final" ? 0.92 : 0.8, withStats);
+          const frame = await runtime.renderJpeg(t, kind === "final" ? 0.92 : 0.8, withStats, await media.framesAt(t, "sequential"));
           if (frame.stats) samples.push({ t, sceneId: sceneAt(t)?.id ?? "", stats: frame.stats });
           await encoder.write(frame.jpeg);
           job.framesDone = frameIndex + 1;
@@ -485,7 +528,7 @@ export function createStudioService(deps: StudioServiceDeps) {
         encoder = undefined;
         await rm(output, { force: true });
         await rename(temp, output);
-        const errors = await runtime.errors();
+        const errors = [...await runtime.errors(), ...media.errors()];
         const findings = [
           ...errors.map((error) => ({ severity: "error" as const, ...(error.sceneId !== "runtime" ? { sceneId: error.sceneId } : {}), ...(error.t !== undefined ? { time: error.t } : {}), message: `Runtime error: ${error.message}` })),
           ...qaFindings(samples.filter((sample) => sample.sceneId)),
@@ -499,15 +542,13 @@ export function createStudioService(deps: StudioServiceDeps) {
         // Final delivery: verify the file, then copy it to the requested path.
         let delivery: Partial<RenderJob> = {};
         if (kind === "final") {
-          const songSec = state.delivery?.matchSongLength ? state.audio?.durationSec : undefined;
+          const songSec = state.delivery?.matchSongLength && !footageSoundtrack(state) ? state.audio?.durationSec : undefined;
           const verification = await verifyVideo(output, {
             width: size.width, height: size.height, fps, durationSec: duration,
             ...(songSec ? { songSec } : {}),
             ...(deps.renderer.ffmpegPath ? { ffmpegPath: deps.renderer.ffmpegPath } : {}),
             signal: controller.signal,
           });
-          if (!audioFile) verification.problems = verification.problems.filter((problem) => !/audio/.test(problem));
-          verification.ok = verification.problems.length === 0;
           delivery = { verification };
           const target = state.delivery?.outputPath;
           if (verification.ok && target) {
@@ -537,6 +578,7 @@ export function createStudioService(deps: StudioServiceDeps) {
         );
       } finally {
         encoder?.kill();
+        await media?.close();
         await runtime?.close();
         release?.();
       }
@@ -571,13 +613,17 @@ export function createStudioService(deps: StudioServiceDeps) {
 
   async function dispose(): Promise<void> {
     disposed = true;
+    await mediaEngine.dispose();
     for (const controller of pending) controller.abort();
     const live = [...jobs.values()];
     for (const job of live) job.controller.abort();
     await Promise.allSettled(live.map((job) => job.done));
   }
 
-  return { store, analyze, renderStills, startRender, waitRender, cancelRender, reconcile, isStale, dispose, activeJobs: () => [...jobs.values()].map((live) => live.job) };
+  /** Render jobs and media analyses left running without an owner are marked interrupted/failed. */
+  const reconcileAll = async (ref: StudioRef) => mediaEngine.reconcile(ref, await reconcile(ref));
+
+  return { store, media: mediaEngine, analyze, renderStills, startRender, waitRender, cancelRender, reconcile: reconcileAll, isStale, dispose, activeJobs: () => [...jobs.values()].map((live) => live.job) };
 }
 
 export type StudioService = ReturnType<typeof createStudioService>;

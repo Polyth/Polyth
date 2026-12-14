@@ -8,35 +8,42 @@ export const PREVIEW_CHANNEL = "polyth-creative-studio-v1";
 const BRIDGE = `
 (function () {
   var CH = ${JSON.stringify(PREVIEW_CHANNEL)};
-  var S = globalThis.__studio, ready = false, busy = false, queued = null, lastErrors = 0, generation = 0;
+  var S = globalThis.__studio, ready = false, busy = false, queued = null, queuedFrames = null, lastErrors = 0, generation = 0;
   function post(message) { message.channel = CH; parent.postMessage(message, "*"); }
-  function draw(t) {
+  // Video frames (transferred ImageBitmaps) queued with a time: newest per key wins, replaced ones are closed.
+  function merge(a, b) {
+    if (!b) return a;
+    if (!a) return b;
+    for (var k in b) { if (a[k] && a[k].close) a[k].close(); a[k] = b[k]; }
+    return a;
+  }
+  function drop(frames) { if (frames) for (var k in frames) if (frames[k] && frames[k].close) frames[k].close(); }
+  function draw(t, frames) {
     // Frames requested while (re)initialising are kept, newest wins.
-    if (!ready) { queued = t; return; }
-    if (busy) { queued = t; return; }
+    if (!ready || busy) { queued = t; queuedFrames = merge(queuedFrames, frames); return; }
     busy = true;
     var mine = generation;
-    S.renderFrame(t).then(function () {
+    S.renderFrame(t, frames).then(function () {
       busy = false;
       if (mine !== generation) return;
       if (S.errors.length !== lastErrors) { lastErrors = S.errors.length; post({ kind: "errors", errors: S.errors.slice(0, 20) }); }
-      if (queued !== null) { var next = queued; queued = null; draw(next); }
+      if (queued !== null) { var next = queued, nextFrames = queuedFrames; queued = null; queuedFrames = null; draw(next, nextFrames); }
     }, function (error) { busy = false; post({ kind: "failed", message: String(error && error.message || error) }); });
   }
   window.addEventListener("message", function (event) {
     var data = event.data;
     if (event.source !== parent || !data || data.channel !== CH) return;
     if (data.kind === "init") {
-      generation++; ready = false; queued = null;
+      generation++; ready = false; queued = null; drop(queuedFrames); queuedFrames = null;
       S.init(data.input).then(function () {
         ready = true; lastErrors = S.errors.length;
         post({ kind: "ready", errors: S.errors.slice(0, 20) });
-        var first = queued !== null ? queued : typeof data.t === "number" ? data.t : 0;
-        queued = null;
-        draw(first);
+        var first = queued !== null ? queued : typeof data.t === "number" ? data.t : 0, firstFrames = queuedFrames;
+        queued = null; queuedFrames = null;
+        draw(first, firstFrames);
       }, function (error) { post({ kind: "failed", message: String(error && error.message || error) }); });
     } else if (data.kind === "frame" && typeof data.t === "number") {
-      draw(data.t);
+      draw(data.t, data.frames);
     }
   });
   post({ kind: "loaded" });

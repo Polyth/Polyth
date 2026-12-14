@@ -7,6 +7,7 @@ import type { StudioClient } from "./client.ts";
 import { useClockValue, type PlayClock } from "./clock.ts";
 import { AlertGlyph, PauseGlyph, PlayGlyph, RestartGlyph } from "./glyphs.tsx";
 import { PREVIEW_CHANNEL, previewDocument, previewSize } from "./preview.ts";
+import { createMediaFeed, type MediaFeed } from "./mediaFeed.ts";
 import { fill, type StudioStrings } from "./strings.ts";
 import { clockTime, sceneAt } from "./studioModel.ts";
 
@@ -34,6 +35,8 @@ interface Props {
   analysis: AudioAnalysis | null;
   codes: Record<string, string | undefined>;
   audioUrl: string | null;
+  /** URL of a studio media file (library photos and clip proxies). */
+  mediaUrl(path: string): string;
   clock: PlayClock;
   controlRef: { current: StageControl | null };
   stillUrl(scene: StudioScene): string | null;
@@ -67,7 +70,7 @@ export function glowColors(palette: readonly string[] | undefined): string[] {
 const glowStyle = (palette: readonly string[] | undefined): CSSProperties =>
   Object.fromEntries(glowColors(palette).map((color, index) => [`--cs-glow-${index + 1}`, color])) as CSSProperties;
 
-function Stage({ host, t, client, state, scenes, analysis, codes, audioUrl, clock, controlRef, stillUrl, active, live, render, onBackToLive, onShowErrors }: Props) {
+function Stage({ host, t, client, state, scenes, analysis, codes, audioUrl, mediaUrl, clock, controlRef, stillUrl, active, live, render, onBackToLive, onShowErrors }: Props) {
   const { IconButton } = host.ui.components;
   const frame = useRef<HTMLIFrameElement>(null);
   const audio = useRef<HTMLAudioElement>(null);
@@ -84,12 +87,35 @@ function Stage({ host, t, client, state, scenes, analysis, codes, audioUrl, cloc
   const wall = useRef({ origin: 0, offset: 0 });
   const documentHtml = useMemo(() => previewDocument(), []);
   const size = previewSize(state.format.aspect);
+  // Library photos/clips for the preview: loaded here (the iframe has no network).
+  const feed = useRef<MediaFeed | null>(null);
+  const feedBusy = useRef(false);
+  const feedPending = useRef<number | null>(null);
 
   // Re-initialise when anything the runtime reads changes.
-  const inputKey = JSON.stringify([state.scenes.map((scene) => [scene.id, scene.start, scene.end, scene.renderer, scene.revision, scene.title, scene.transition]), state.styleGuide, state.format, analysis?.source, analysis?.lyrics?.lines.length, Object.keys(codes).length]);
-  const post = useCallback((message: Record<string, unknown>) => {
-    frame.current?.contentWindow?.postMessage({ channel: PREVIEW_CHANNEL, ...message }, "*");
+  const inputKey = JSON.stringify([state.scenes.map((scene) => [scene.id, scene.start, scene.end, scene.renderer, scene.revision, scene.title, scene.transition, scene.media]), state.media?.map((asset) => [asset.id, asset.status, asset.width, asset.height, asset.durationSec]), state.styleGuide, state.format, analysis?.source, analysis?.lyrics?.lines.length, Object.keys(codes).length]);
+  const post = useCallback((message: Record<string, unknown>, transfer: Transferable[] = []) => {
+    frame.current?.contentWindow?.postMessage({ channel: PREVIEW_CHANNEL, ...message }, "*", transfer);
   }, []);
+
+  // One frame to the iframe. With library clips the matching pictures are
+  // captured first (one capture at a time, newest time wins) and transferred.
+  const postFrame = useCallback((t: number, play = playingRef.current) => {
+    const current = feed.current;
+    if (!current) { post({ kind: "frame", t }); return; }
+    if (feedBusy.current) { feedPending.current = t; return; }
+    feedBusy.current = true;
+    void current.capture(t, play).then((frames) => {
+      const bitmaps = Object.values(frames);
+      if (feed.current !== current) { for (const bitmap of bitmaps) bitmap.close(); return; }
+      post({ kind: "frame", t, frames }, bitmaps);
+    }).catch(() => post({ kind: "frame", t })).finally(() => {
+      feedBusy.current = false;
+      const next = feedPending.current;
+      feedPending.current = null;
+      if (next !== null && feed.current === current) postFrame(next, playingRef.current);
+    });
+  }, [post]);
 
   // Listen before the frame can load: a srcdoc frame may run its bridge and
   // post "loaded" before passive effects run, and that message would be lost.
@@ -112,7 +138,21 @@ function Stage({ host, t, client, state, scenes, analysis, codes, audioUrl, cloc
     void (async () => {
       const three = needsThree(state.scenes.filter((scene) => codes[scene.id])) ? await loadThree(client) : null;
       if (cancelled) return;
-      post({ kind: "init", input: runtimeInput({ state, analysis, codes, ...size, three }), t: clock.get() });
+      feed.current?.dispose();
+      feed.current = null;
+      feedBusy.current = false;
+      feedPending.current = null;
+      const input = runtimeInput({ state, analysis, codes, ...size, three });
+      if (input.media) {
+        const created = createMediaFeed({ studioId: state.id, scenes: state.scenes, assets: state.media ?? [], ...size, mediaUrl });
+        feed.current = created;
+        const images = await created.images();
+        if (cancelled) { for (const bitmap of Object.values(images)) bitmap.close(); return; }
+        input.media = { ...input.media, images };
+        post({ kind: "init", input, t: clock.get() }, Object.values(images));
+        return;
+      }
+      post({ kind: "init", input, t: clock.get() });
     })();
     return () => { cancelled = true; };
   }, [frameGeneration, inputKey]); // inputKey summarises state/analysis/codes
@@ -132,16 +172,17 @@ function Stage({ host, t, client, state, scenes, analysis, codes, audioUrl, cloc
         audio.current?.pause();
         setPlaying(false);
         clock.set(duration);
-        post({ kind: "frame", t: Math.max(0, duration - 0.001) });
+        feed.current?.pause();
+        postFrame(Math.max(0, duration - 0.001), false);
         return;
       }
       clock.set(current);
-      post({ kind: "frame", t: current });
+      postFrame(current);
       raf = requestAnimationFrame(step);
     };
     raf = requestAnimationFrame(step);
     return () => cancelAnimationFrame(raf);
-  }, [playing, duration, now, clock, post]);
+  }, [playing, duration, now, clock, postFrame]);
 
   const start = useCallback(async (from: number) => {
     const at = Math.max(0, Math.min(from, duration - 0.05));
@@ -159,6 +200,7 @@ function Stage({ host, t, client, state, scenes, analysis, codes, audioUrl, cloc
     if (!playingRef.current) return;
     const current = now();
     audio.current?.pause();
+    feed.current?.pause();
     setPlaying(false);
     clock.set(current);
   }, [now, clock]);
@@ -180,18 +222,23 @@ function Stage({ host, t, client, state, scenes, analysis, codes, audioUrl, cloc
         if (options?.play) { void start(time); return; }
         if (playingRef.current) { wall.current = { origin: performance.now(), offset: time }; return; }
         cancelAnimationFrame(pendingFrame.current);
-        pendingFrame.current = requestAnimationFrame(() => post({ kind: "frame", t: Math.min(clock.get(), Math.max(0, duration - 0.001)) }));
+        pendingFrame.current = requestAnimationFrame(() => postFrame(Math.min(clock.get(), Math.max(0, duration - 0.001)), false));
       },
       toggle,
       pause,
     };
     return () => { controlRef.current = null; };
-  }, [controlRef, duration, audioUrl, clock, start, toggle, pause, post]);
+  }, [controlRef, duration, audioUrl, clock, start, toggle, pause, postFrame]);
 
   useEffect(() => { if (!active || render) pause(); }, [active, render, pause]);
   // A rendered file replaces the frame; the next frame announces itself.
   useEffect(() => { if (render) setReady(false); }, [render]);
-  useEffect(() => () => { audio.current?.pause(); cancelAnimationFrame(pendingFrame.current); }, []);
+  useEffect(() => () => {
+    audio.current?.pause();
+    cancelAnimationFrame(pendingFrame.current);
+    feed.current?.dispose();
+    feed.current = null;
+  }, []);
 
   const currentSceneId = useClockValue(clock, useCallback((time: number) => sceneAt(scenes, time)?.id ?? "", [scenes]));
   const currentScene = scenes.find((scene) => scene.id === currentSceneId) ?? scenes[0];

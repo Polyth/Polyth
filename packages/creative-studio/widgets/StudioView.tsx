@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent, type KeyboardEvent } from "react";
 import type { SurfaceComponentProps, WebPackageHost } from "@polyth/web-sdk";
 import {
   CREATIVE_STUDIO_PACKAGE_ID,
@@ -7,6 +7,7 @@ import {
   effectiveDuration,
   fmtTime,
   studioPaths,
+  type MediaAsset,
   type QaFinding,
   type RenderJob,
   type StudioModelRef,
@@ -32,6 +33,8 @@ import {
   fixRequest,
   isDelivered,
   latestDone,
+  mediaPending,
+  mediaRequest,
   nextMoment,
   openFindings,
   sortedScenes,
@@ -41,6 +44,11 @@ import {
   type StudioViewId,
 } from "./studioModel.ts";
 import Timeline from "./Timeline.tsx";
+import { MediaView, type MediaViewActions } from "./MediaView.tsx";
+import { MediaLibraryGlyph } from "./MediaGlyphs.tsx";
+import { mediaStrings } from "./mediaStrings.ts";
+import { isMediaFile, useMediaUploads } from "./mediaUploads.ts";
+import { footageKindOf } from "./wizardModel.ts";
 import { useStudio } from "./useStudio.ts";
 import { ExportView, ProgressView, ReviewView, ScenesView, SoundView } from "./Views.tsx";
 import Wizard, { type WizardResult } from "./Wizard.tsx";
@@ -72,17 +80,17 @@ function applySessionModel(host: WebPackageHost, projectId: string, route: Studi
 
 interface Props extends SurfaceComponentProps { host: WebPackageHost }
 
-type SetupStepId = "chat" | "song" | "lyrics" | "brief";
+type SetupStepId = "chat" | "song" | "lyrics" | "media" | "brief";
 interface SetupStep { id: SetupStepId; status: "pending" | "active" | "done" | "failed" }
 
 /** The view a studio opens on before the person picks one. */
 function defaultView(state: StudioState): StudioViewId {
   if (state.scenes.length) return state.stages.export.status === "done" || state.renders.some((job) => job.kind === "final" && job.status === "running") ? "export" : "scenes";
-  if (!state.audio?.analyzedAt) return "sound";
+  if (!state.audio?.analyzedAt) return state.media?.length || state.format.soundtrack === "footage" ? "media" : "sound";
   return viewForStage(currentStage(state));
 }
 
-const VIEW_GLYPHS = { scenes: FilmGlyph, sound: WaveGlyph, export: ExportGlyph, review: ReviewGlyph, progress: ProgressGlyph } as const;
+const VIEW_GLYPHS = { scenes: FilmGlyph, media: MediaLibraryGlyph, sound: WaveGlyph, export: ExportGlyph, review: ReviewGlyph, progress: ProgressGlyph } as const;
 
 export default function StudioView({ host, projectId: scopedProjectId, sessionId: scopedSessionId, active }: Props) {
   const snapshot = useSyncExternalStore(host.store.subscribe, host.store.getSnapshot, host.store.getSnapshot);
@@ -133,13 +141,14 @@ export default function StudioView({ host, projectId: scopedProjectId, sessionId
   /** Create the studio in an existing chat, add the song and lyrics, then
    * brief the agent. `brief` null = the brief already started this chat;
    * a string is an expert's edited brief, sent as written. */
-  const runSetup = useCallback(async (target: StudioScope, start: Pick<PendingStart, "spec" | "song" | "lyricsFile" | "lyricsText">, brief: string | "generate" | null) => {
+  const runSetup = useCallback(async (target: StudioScope, start: Pick<PendingStart, "spec" | "song" | "lyricsFile" | "lyricsText" | "footage">, brief: string | "generate" | null) => {
     const hasLyrics = Boolean(start.lyricsFile || start.lyricsText.trim());
     const sendBrief = brief !== null;
     const steps: SetupStep[] = [
       ...(sendBrief ? [] : [{ id: "chat" as const, status: "done" as const }]),
       ...(start.song ? [{ id: "song" as const, status: "pending" as const }] : []),
       ...(hasLyrics ? [{ id: "lyrics" as const, status: "pending" as const }] : []),
+      ...(start.footage.length ? [{ id: "media" as const, status: "pending" as const }] : []),
       { id: "brief", status: sendBrief ? "pending" : "done" },
     ];
     const mark = (id: SetupStepId, status: SetupStep["status"]) => {
@@ -163,9 +172,17 @@ export default function StudioView({ host, projectId: scopedProjectId, sessionId
         spec.lyricsPath = (await client.upload(target, file)).path;
         mark("lyrics", "done");
       }
+      if (start.footage.length) {
+        mark("media", "active");
+        // Sequential: each file streams to disk; the analysis runs on the server meanwhile.
+        for (const file of start.footage) await client.uploadMedia(target, file, () => undefined).done;
+        mark("media", "done");
+      }
       if (sendBrief) {
         mark("brief", "active");
-        const text = brief === "generate" ? buildBrief(spec, { studioId: target.sessionId }) : brief;
+        const text = brief === "generate"
+          ? buildBrief(spec, { studioId: target.sessionId, ...(start.footage.length ? { footage: start.footage.map((file) => ({ name: file.name, kind: footageKindOf(file.name) ?? "image" })) } : {}) })
+          : brief;
         const sent = await host.conversation.send(target.sessionId, text);
         if (!sent) throw new Error(t.dockFailed);
         mark("brief", "done");
@@ -189,15 +206,16 @@ export default function StudioView({ host, projectId: scopedProjectId, sessionId
       applySessionModel(host, projectId, result.spec.models.default);
       if (scope && studioChat) {
         // The chat exists: set the studio up, then brief the agent with paths.
-        await runSetup(scope, { spec: result.spec, song: result.song, lyricsFile: result.lyricsFile, lyricsText: result.lyricsText }, result.brief ?? "generate");
+        await runSetup(scope, { spec: result.spec, song: result.song, lyricsFile: result.lyricsFile, lyricsText: result.lyricsText, footage: result.footage }, result.brief ?? "generate");
         return;
       }
       // No chat yet: the brief creates it through the composer; the song
       // follows as soon as the studio sees the new chat.
       const brief = result.brief ?? buildBrief(result.spec, {
-        uploading: { song: Boolean(result.song), lyrics: Boolean(result.lyricsFile || result.lyricsText.trim()) },
+        uploading: { song: Boolean(result.song), lyrics: Boolean(result.lyricsFile || result.lyricsText.trim()), footage: result.footage.length > 0 },
+        ...(result.footage.length ? { footage: result.footage.map((file) => ({ name: file.name, kind: footageKindOf(file.name) ?? "image" as const })) } : {}),
       });
-      pendingStarts.set({ projectId, at: Date.now(), spec: result.spec, song: result.song, lyricsFile: result.lyricsFile, lyricsText: result.lyricsText, phase: "seeding" });
+      pendingStarts.set({ projectId, at: Date.now(), spec: result.spec, song: result.song, lyricsFile: result.lyricsFile, lyricsText: result.lyricsText, footage: result.footage, phase: "seeding" });
       host.conversation.startNewSession(projectId, { title: result.spec.idea.trim().slice(0, 60), draft: brief, purpose: CREATIVE_STUDIO_PURPOSE });
       await afterPaint();
       const submitted = host.conversation.submitDraft?.() ?? false;
@@ -313,6 +331,16 @@ function Studio({ host, t, client, scope, state, studio, session, agent, active,
   const [error, setError] = useState("");
   const [now, setNow] = useState(() => Date.now());
   const [modelsOpen, setModelsOpen] = useState(false);
+  const [dockAsset, setDockAsset] = useState<MediaAsset | null>(null);
+  const locale = host.ui.locale.get();
+  const m = useMemo(() => mediaStrings(locale), [locale]);
+  const uploads = useMediaUploads({
+    client,
+    scope,
+    existing: state.media?.length ?? 0,
+    onStored: () => void studio.refresh().catch(() => undefined),
+    errorText: (cause) => host.errors.friendly(m.uploadFailedShort, cause),
+  });
 
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 15_000);
@@ -401,7 +429,41 @@ function Studio({ host, t, client, scope, state, studio, session, agent, active,
     if (!outcome) throw new Error(t.dockFailed);
   }), [run, send, state.scenes, t.dockFailed]);
 
+  const mediaActions = useMemo<MediaViewActions>(() => ({
+    add: (files) => { setView("media"); uploads.add(files); },
+    cancel: uploads.cancel,
+    retry: uploads.retry,
+    dismissRejected: uploads.dismissRejected,
+    analyze: async (asset, transcribe) => { await client.mediaAnalyze(scope, asset.id, transcribe); await studio.refresh(); },
+    remove: async (asset) => {
+      await client.mediaRemove(scope, asset.id);
+      setDockAsset((current) => (current?.id === asset.id ? null : current));
+      await studio.refresh();
+    },
+    soundtrack: async (asset) => { await client.mediaSoundtrack(scope, asset.id); await studio.refresh(); },
+    ask: (asset) => { setDockScope(null); setDockAsset(asset); setFocusRequest((value) => value + 1); },
+    openScene: (scene) => { setView("scenes"); selectScene(scene); },
+  }), [client, scope, selectScene, studio, uploads.add, uploads.cancel, uploads.dismissRejected, uploads.retry]);
+
+  const setSoundtrack = useCallback((mode: "song" | "footage") => void run("soundtrack", () => patch({ format: { soundtrack: mode } })), [patch, run]);
+
+  // Files dropped anywhere on the studio land in the library.
+  const [dropping, setDropping] = useState(false);
+  const onDragOver = (event: DragEvent<HTMLDivElement>) => {
+    if (!event.dataTransfer?.types?.includes("Files")) return;
+    event.preventDefault();
+    setDropping(true);
+  };
+  const onDrop = (event: DragEvent<HTMLDivElement>) => {
+    setDropping(false);
+    const files = [...(event.dataTransfer?.files ?? [])].filter(isMediaFile);
+    if (!files.length) return;
+    event.preventDefault();
+    mediaActions.add(files);
+  };
+
   const changeScene = useCallback((scene: StudioScene) => {
+    setDockAsset(null);
     setDockScope(scene.id);
     setSelected(scene.id);
     setFocusRequest((value) => value + 1);
@@ -437,6 +499,7 @@ function Studio({ host, t, client, scope, state, studio, session, agent, active,
       const outcome = await send(fixRequest(failed?.error || "The last step did not finish."));
       if (!outcome) throw new Error(t.dockFailed);
     }),
+    openMedia: () => setView("media"),
     continueWork: () => void run("continue", async () => {
       const outcome = await send(CONTINUE_REQUEST);
       if (!outcome) throw new Error(t.dockFailed);
@@ -451,10 +514,11 @@ function Studio({ host, t, client, scope, state, studio, session, agent, active,
   const notes = useAgentNotes(host, scope.sessionId, shownView === "progress");
   const tokens = session?.tokenTotals ? session.tokenTotals.input + session.tokenTotals.output : undefined;
   const meta = [
-    state.mediaKind ? label(t, `kind_${state.mediaKind}`) : null,
+    state.mediaKind ? (state.mediaKind === "montage" ? m.kind_montage : label(t, `kind_${state.mediaKind}`)) : null,
     label(t, `aspect_${state.format.aspect.replace(":", "_")}`),
     fmtClock(effectiveDuration(state)),
     state.audio?.bpm ? `${Math.round(state.audio.bpm)} BPM` : null,
+    state.format.soundtrack === "footage" ? m.soundtrackMeta : null,
   ].filter(Boolean).join(" · ");
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -470,7 +534,8 @@ function Studio({ host, t, client, scope, state, studio, session, agent, active,
     : null;
 
   return (
-    <div className="creative-studio" data-agent={agent} data-home={isHome || undefined} onKeyDown={onKeyDown}>
+    <div className="creative-studio" data-agent={agent} data-home={isHome || undefined} data-dropping={dropping || undefined} onKeyDown={onKeyDown} onDragOver={onDragOver} onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropping(false); }} onDrop={onDrop}>
+      {dropping && <div className="cs-dropveil" aria-hidden="true"><span><MediaLibraryGlyph />{m.mediaDrop}</span></div>}
       <div className="cs-studio" ref={studioRef} data-aspect={state.format.aspect}>
         <header className="cs-top">
           <div className="cs-top-title">
@@ -492,7 +557,7 @@ function Studio({ host, t, client, scope, state, studio, session, agent, active,
             {(trigger) => <IconButton icon={MoreGlyph} label={t.menuLabel} variant="ghost" size="md" {...trigger} />}
           </Menu>
         </header>
-        <Pipeline t={t} state={state} agent={agent} onOpen={() => setView("progress")} />
+        <Pipeline t={t} state={state} agent={agent} locale={locale} onOpen={() => setView("progress")} />
         <Stage
           host={host}
           t={t}
@@ -502,6 +567,7 @@ function Studio({ host, t, client, scope, state, studio, session, agent, active,
           analysis={studio.analysis}
           codes={studio.codes}
           audioUrl={audioUrl}
+          mediaUrl={media}
           clock={clock}
           controlRef={control}
           stillUrl={stillUrl}
@@ -535,7 +601,8 @@ function Studio({ host, t, client, scope, state, studio, session, agent, active,
             tabs={STUDIO_VIEWS.map((id) => {
               const Glyph = VIEW_GLYPHS[id];
               const count = id === "review" ? findingsOpen : 0;
-              return { id, label: <span className="cs-view-tab"><Glyph className="cs-view-glyph" />{label(t, `view_${id}`)}{count > 0 && <span className="cs-count">{count}</span>}{id === "export" && delivered && <CheckGlyph className="cs-view-done" />}</span> };
+              const pendingFiles = id === "media" ? uploads.items.length + mediaPending(state).length : 0;
+              return { id, label: <span className="cs-view-tab"><Glyph className="cs-view-glyph" />{id === "media" ? m.view_media : label(t, `view_${id}`)}{pendingFiles > 0 && <span className="cs-count" data-busy>{pendingFiles}</span>}{count > 0 && <span className="cs-count">{count}</span>}{id === "export" && delivered && <CheckGlyph className="cs-view-done" />}</span> };
             })}
             onChange={(value: string) => setView(value as StudioViewId)}
           />
@@ -544,8 +611,11 @@ function Studio({ host, t, client, scope, state, studio, session, agent, active,
             {shownView === "scenes" && (
               <ScenesView host={host} t={t} state={state} scenes={scenes} stillUrl={stillUrl} selected={selected} onSelect={selectScene} onPlayFrom={(scene) => { setRender(null); seekAndShow(scene.start, true); }} onChange={changeScene} />
             )}
+            {shownView === "media" && (
+              <MediaView host={host} m={m} state={state} scope={scope} client={client} scenes={scenes} items={uploads.items} rejected={uploads.rejected} mediaUrl={media} actions={mediaActions} />
+            )}
             {shownView === "sound" && (
-              <SoundView host={host} t={t} state={state} analysis={studio.analysis} busy={busy === "upload" || busy === "analyze"} onUpload={upload} onAnalyze={analyze} onSeek={(time) => seekAndShow(time)} />
+              <SoundView host={host} m={m} onSoundtrack={setSoundtrack} t={t} state={state} analysis={studio.analysis} busy={busy === "upload" || busy === "analyze"} onUpload={upload} onAnalyze={analyze} onSeek={(time) => seekAndShow(time)} />
             )}
             {shownView === "export" && (
               <ExportView host={host} t={t} state={state} now={now} busy={busy === "render"} mediaUrl={media} onRender={renderKind} onCancel={cancel} onOpen={openFile} onWatch={watch} />
@@ -571,12 +641,16 @@ function Studio({ host, t, client, scope, state, studio, session, agent, active,
           t={t}
           working={agent === "working"}
           scope={scopeScene ? { scene: scopeScene, index: scenes.indexOf(scopeScene) } : null}
+          asset={dockAsset}
+          m={m}
           focusRequest={focusRequest}
           onClearScope={() => setDockScope(null)}
+          onClearAsset={() => setDockAsset(null)}
           onSend={async (text) => {
-            const outcome = await send(studioRequest(text, scopeScene ?? null));
+            const outcome = await send(dockAsset ? mediaRequest(text, dockAsset) : studioRequest(text, scopeScene ?? null));
             if (outcome) {
               setDockScope(null);
+              setDockAsset(null);
               void patch({ activity: [{ role: "user", message: text.slice(0, 280), ...(scopeScene ? { sceneId: scopeScene.id } : {}) }] }).catch(() => undefined);
             }
             return outcome;
@@ -636,7 +710,7 @@ function SetupScreen({ host, t, steps, manual, error, onOpenConversation, onCanc
           {steps.map((step) => (
             <li key={step.id} data-status={step.status}>
               <span className="cs-setup-dot" aria-hidden="true">{step.status === "done" ? <CheckGlyph /> : null}</span>
-              <span>{label(t, `setup_${step.id}`)}</span>
+              <span>{step.id === "media" ? mediaStrings(host.ui.locale.get()).setup_media : label(t, `setup_${step.id}`)}</span>
             </li>
           ))}
         </ol>

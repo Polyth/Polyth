@@ -15,6 +15,8 @@ export interface PendingStart {
   song: File | null;
   lyricsFile: File | null;
   lyricsText: string;
+  /** Photos and videos, uploaded into the media library once the chat exists. */
+  footage: File[];
   /** seeding → the composer was asked to send; manual → the person sends it. */
   phase: "seeding" | "submitted" | "manual";
 }

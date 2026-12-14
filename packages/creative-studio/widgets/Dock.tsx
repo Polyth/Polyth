@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import type { WebPackageHost } from "@polyth/web-sdk";
-import type { StudioScene } from "../src/index.ts";
+import type { MediaAsset, StudioScene } from "../src/index.ts";
+import { PhotoGlyph, VideoGlyph } from "./MediaGlyphs.tsx";
+import type { MediaStrings } from "./mediaStrings.ts";
 import { CloseGlyph, SendGlyph } from "./glyphs.tsx";
 import { fill, type StudioStrings } from "./strings.ts";
 
@@ -11,15 +13,19 @@ interface Props {
   t: StudioStrings;
   working: boolean;
   scope: { scene: StudioScene; index: number } | null;
+  /** A library file the next request is about (mutually exclusive with `scope`). */
+  asset?: Pick<MediaAsset, "id" | "name" | "kind"> | null;
+  m?: MediaStrings;
   /** Bumped to move focus into the field ("Ask for changes", "Change"). */
   focusRequest: number;
   onClearScope(): void;
+  onClearAsset?(): void;
   onSend(text: string): Promise<DockOutcome>;
 }
 
 /** The studio's one way to talk to the agent: a request, optionally about one
  * scene. While the agent works the message waits for its current step. */
-export default function Dock({ host, t, working, scope, focusRequest, onClearScope, onSend }: Props) {
+export default function Dock({ host, t, working, scope, asset = null, m, focusRequest, onClearScope, onClearAsset, onSend }: Props) {
   const { IconButton, Textarea } = host.ui.components;
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
@@ -60,7 +66,7 @@ export default function Dock({ host, t, working, scope, focusRequest, onClearSco
     void submit();
   };
 
-  const placeholder = scope ? fill(t.dockPlaceholderScene, { title: scope.scene.title }) : working ? t.dockPlaceholderWorking : t.dockPlaceholder;
+  const placeholder = asset && m ? fill(m.dockAssetPlaceholder, { name: asset.name }) : scope ? fill(t.dockPlaceholderScene, { title: scope.scene.title }) : working ? t.dockPlaceholderWorking : t.dockPlaceholder;
   return (
     <form className="cs-dock" onSubmit={submit} aria-label={t.dockLabel}>
       {notice && <p className={notice.tone === "error" ? "cs-dock-notice cs-dock-notice--error" : "cs-dock-notice"} role="status">{notice.text}</p>}
@@ -70,6 +76,13 @@ export default function Dock({ host, t, working, scope, focusRequest, onClearSco
             <b>{scope.index + 1}</b>
             <span>{scope.scene.title}</span>
             <IconButton icon={CloseGlyph} label={t.dockClearScope} size="sm" variant="quiet" className="cs-dock-scope-clear" onClick={onClearScope} />
+          </span>
+        )}
+        {asset && m && (
+          <span className="cs-dock-scope cs-dock-asset" data-kind={asset.kind}>
+            {asset.kind === "video" ? <VideoGlyph className="cs-inline-glyph" /> : <PhotoGlyph className="cs-inline-glyph" />}
+            <span dir="auto">{asset.name}</span>
+            <IconButton icon={CloseGlyph} label={m.dockAssetClear} size="sm" variant="quiet" className="cs-dock-scope-clear" onClick={() => onClearAsset?.()} />
           </span>
         )}
         <Textarea

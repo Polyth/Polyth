@@ -6,6 +6,7 @@ import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { rendererPage, type RuntimeInput } from "./runtime.ts";
+import { buildAudioMix, type AudioMixPlan } from "./audioMix.ts";
 
 const CHROMIUM_RENDER_ARGS = [
   "--use-angle=swiftshader",
@@ -21,7 +22,8 @@ export interface FrameStats { mean: number; std: number; diff: number | null }
 export interface SceneError { sceneId: string; message: string; t?: number }
 
 export interface RuntimeSession {
-  renderJpeg(t: number, quality: number, withStats: boolean): Promise<{ jpeg: Buffer; stats?: FrameStats }>;
+  /** `frames`: base64 JPEG video frames by `<scene>/<name>` for this time. */
+  renderJpeg(t: number, quality: number, withStats: boolean, frames?: Record<string, string>): Promise<{ jpeg: Buffer; stats?: FrameStats }>;
   contactSheet(items: Array<{ jpeg: Buffer; label: string }>, columns: number): Promise<Buffer>;
   errors(): Promise<SceneError[]>;
   close(): Promise<void>;
@@ -76,14 +78,14 @@ export async function openRuntime(deps: RendererDeps, input: RuntimeInput, signa
       await runtime.init(value);
     }, input as unknown as Record<string, unknown>);
     return {
-      async renderJpeg(t, quality, withStats) {
-        const result = await page.evaluate(async ({ t, quality, withStats }) => {
+      async renderJpeg(t, quality, withStats, frames) {
+        const result = await page.evaluate(async ({ t, quality, withStats, frames }) => {
           const runtime = (globalThis as unknown as {
-            __studio: { renderFrame(t: number): Promise<void>; capture(type: string, q: number): string; stats(): unknown };
+            __studio: { renderFrame(t: number, frames?: Record<string, string>): Promise<void>; capture(type: string, q: number): string; stats(): unknown };
           }).__studio;
-          await runtime.renderFrame(t);
+          await runtime.renderFrame(t, frames);
           return { url: runtime.capture("image/jpeg", quality), stats: withStats ? runtime.stats() : undefined };
-        }, { t, quality, withStats });
+        }, { t, quality, withStats, frames });
         return { jpeg: decodeDataUrl(result.url), ...(result.stats ? { stats: result.stats as FrameStats } : {}) };
       },
       async contactSheet(items, columns) {
@@ -111,7 +113,10 @@ export async function openRuntime(deps: RendererDeps, input: RuntimeInput, signa
 interface EncoderOptions {
   output: string;
   fps: number;
+  /** Song only (no clip sound). Ignored when `mix` is given. */
   audioPath?: string;
+  /** Mixed soundtrack; without it and `audioPath` the file carries a silent AAC track. */
+  mix?: AudioMixPlan;
   durationSec: number;
   quality: "preview" | "final";
   ffmpegPath?: string;
@@ -126,10 +131,13 @@ interface Encoder {
 /** FFmpeg reading MJPEG frames from stdin, muxing the song, writing MP4. */
 export function startEncoder(options: EncoderOptions): Encoder {
   const final = options.quality === "final";
+  const mix = options.mix ?? buildAudioMix({ songPath: options.audioPath, footage: false, segments: [], assetFiles: {}, durationSec: options.durationSec });
   const args = [
     "-y", "-hide_banner", "-nostdin", "-v", "error",
     "-f", "image2pipe", "-framerate", String(options.fps), "-c:v", "mjpeg", "-i", "pipe:0",
-    ...(options.audioPath ? ["-i", options.audioPath, "-map", "0:v:0", "-map", "1:a:0", "-c:a", "aac", "-b:a", final ? "192k" : "96k"] : []),
+    ...mix.inputs.flatMap((file) => ["-i", file]),
+    "-filter_complex", mix.filterComplex,
+    "-map", "0:v:0", "-map", mix.label, "-c:a", "aac", "-b:a", final ? "192k" : "96k", "-ar", "48000",
     "-c:v", "libx264", "-preset", final ? "medium" : "veryfast", "-crf", final ? "20" : "30",
     ...(final ? ["-maxrate", "8M", "-bufsize", "16M"] : []),
     "-pix_fmt", "yuv420p", "-r", String(options.fps), "-t", String(options.durationSec),

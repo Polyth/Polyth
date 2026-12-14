@@ -12,7 +12,7 @@
     "webEntry": "./widgets/index.tsx",
     "descriptor": {
       "name": "Creative Studio",
-      "description": "Turn an idea and a song into a music video: audio analysis, storyboard, Canvas 2D / SVG / Three.js scenes, live previews, visual QA and an FFmpeg render.",
+      "description": "Turn an idea, a song and your own photos and footage into a video: audio and footage analysis, storyboard, clips and Canvas 2D / SVG / Three.js scenes, live previews, visual QA and an FFmpeg render.",
       "core": false,
       "enabled": false,
       "maturity": "in-progress",

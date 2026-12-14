@@ -7,7 +7,7 @@ import path from "node:path";
 import type { RouteHandler, RouteRequest } from "@polyth/contracts";
 import { workspaceExecutionPath } from "@polyth/contracts/workspace";
 import type { ServerPackageHost } from "@polyth/plugins";
-import { applyStudioPatch, normalizeStudioId, studioPaths, type StudioInit, type StudioPatch } from "../index.ts";
+import { applyStudioPatch, isMediaAssetId, normalizeStudioId, studioPaths, type StudioInit, type StudioPatch } from "../index.ts";
 import { loadThreeSource } from "../render/renderer.ts";
 import type { StudioService } from "./service.ts";
 import { stateView } from "./tools.ts";
@@ -21,6 +21,9 @@ const MEDIA_TYPES: Record<string, string> = {
   ".mp3": "audio/mpeg", ".wav": "audio/wav", ".m4a": "audio/mp4", ".aac": "audio/aac", ".flac": "audio/flac",
   ".ogg": "audio/ogg", ".oga": "audio/ogg", ".opus": "audio/ogg", ".webm": "audio/webm",
 };
+
+/** Derived files of a library asset; the original (`source.*`) is never served. */
+const SERVED_MEDIA = /^m-[a-z0-9]{6,24}\/(thumb\.jpg|sheet\.jpg|image\.jpg|proxy\.mp4|frames\/[\w.-]+\.jpg)$/;
 
 const fail = (message: string, code: string) => Object.assign(new Error(message), { code });
 
@@ -159,7 +162,8 @@ export function studioRoutes(host: ServerPackageHost, service: () => StudioServi
         const paths = studioPaths(ref.studioId);
         const state = await store.read(ref);
         // Only studio outputs and the studio's own song are served here.
-        const allowed = relative.startsWith(`${paths.stillsDir}/`) || relative.startsWith(`${paths.rendersDir}/`)
+        const mediaFile = relative.startsWith(`${paths.mediaDir}/`) && SERVED_MEDIA.test(relative.slice(paths.mediaDir.length + 1));
+        const allowed = mediaFile || relative.startsWith(`${paths.stillsDir}/`) || relative.startsWith(`${paths.rendersDir}/`)
           || relative.startsWith(`${paths.audioDir}/`) || (state?.audio?.path === relative);
         if (!allowed || !MEDIA_TYPES[path.extname(relative).toLowerCase()]) throw fail("not a studio media file", "invalid-path");
         await streamFile(rc, await store.file(ref, relative));
@@ -186,6 +190,45 @@ export function studioRoutes(host: ServerPackageHost, service: () => StudioServi
           }, { defaultRole: "user" }));
         }
         rc.json(200, { path: relative, kind, size: data.length });
+        return true;
+      }
+      if (route === "media/upload" && rc.method === "POST") {
+        const ref = await resolveRef(rc, query(rc, "projectId"), query(rc, "sessionId"));
+        const declared = Number(rc.req.headers["content-length"] ?? 0);
+        const asset = await studio.media.upload(ref, {
+          name: String(query(rc, "name") ?? ""), stream: rc.req,
+          ...(declared > 0 ? { declaredBytes: declared } : {}),
+        });
+        rc.json(200, { asset });
+        return true;
+      }
+      if (route === "media/remove" && rc.method === "POST") {
+        const input = await rc.body();
+        const ref = await resolveRef(rc, input.projectId, input.sessionId);
+        if (!isMediaAssetId(input.id)) throw fail("invalid media id", "invalid-input");
+        await studio.media.remove(ref, input.id);
+        rc.json(200, { removed: true });
+        return true;
+      }
+      if (route === "media/analyze" && rc.method === "POST") {
+        const input = await rc.body();
+        const ref = await resolveRef(rc, input.projectId, input.sessionId);
+        if (!isMediaAssetId(input.id)) throw fail("invalid media id", "invalid-input");
+        rc.json(200, { asset: await studio.media.analyzeAsset(ref, input.id, { transcribe: input.transcribe === true }) });
+        return true;
+      }
+      if (route === "media/soundtrack" && rc.method === "POST") {
+        const input = await rc.body();
+        const ref = await resolveRef(rc, input.projectId, input.sessionId);
+        if (!isMediaAssetId(input.id)) throw fail("invalid media id", "invalid-input");
+        rc.json(200, await studio.media.soundtrack(ref, input.id));
+        return true;
+      }
+      if (route === "media/analysis" && rc.method === "GET") {
+        const ref = await resolveRef(rc, query(rc, "projectId"), query(rc, "sessionId"));
+        const id = query(rc, "id");
+        if (!isMediaAssetId(id)) throw fail("invalid media id", "invalid-input");
+        rc.json(200, { analysis: await studio.media.readAnalysis(ref, id) });
         return true;
       }
       if (route === "analyze" && rc.method === "POST") {

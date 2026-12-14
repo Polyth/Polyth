@@ -33,12 +33,17 @@ import { clockTime } from "./studioModel.ts";
 import { IDEA_SEEDS, isAudioFile, isLyricsFile, readLevel, stepBlocker, stepsFor, writeLevel, type WizardStep } from "./wizardModel.ts";
 import { wizardStrings, wl, type WizardStrings } from "./wizardStrings.ts";
 import { studioStrings } from "./strings.ts";
+import { mediaStrings } from "./mediaStrings.ts";
+import MediaPicker from "./MediaPicker.tsx";
+import { footageKindOf } from "./wizardModel.ts";
 
 export interface WizardResult {
   spec: MediaSpec;
   song: File | null;
   lyricsFile: File | null;
   lyricsText: string;
+  /** Photos and videos to upload once the chat exists. */
+  footage: File[];
   /** Expert-edited brief, sent as written. Null = generate after upload. */
   brief: string | null;
 }
@@ -70,7 +75,8 @@ const clampLength = (seconds: number) => Math.max(5, Math.min(600, Math.round(se
  * beside it on a wide window, one primary action at the bottom. */
 export default function Wizard({ host, sessionId, busy, error, onStart }: Props) {
   const { Button, Checkbox, IconButton, Textarea, TextInput } = host.ui.components;
-  const t = wizardStrings(host.ui.locale.get());
+  const locale = host.ui.locale.get();
+  const t = useMemo(() => ({ ...wizardStrings(locale), ...mediaStrings(locale) }), [locale]);
   const id = useId();
   const [level, setLevelState] = useState<UserLevel>(() => readLevel());
   const [spec, setSpec] = useState<MediaSpec>(() => defaultSpec());
@@ -79,6 +85,7 @@ export default function Wizard({ host, sessionId, busy, error, onStart }: Props)
   const [song, setSong] = useState<File | null>(null);
   const [lyricsFile, setLyricsFile] = useState<File | null>(null);
   const [lyricsText, setLyricsText] = useState("");
+  const [footage, setFootage] = useState<File[]>([]);
   const [briefOverride, setBriefOverride] = useState<string | null>(null);
   const [models, setModels] = useState<StudioModels>({});
   const [touched, setTouched] = useState(false);
@@ -91,7 +98,9 @@ export default function Wizard({ host, sessionId, busy, error, onStart }: Props)
   const steps = stepsFor(level);
   const step: WizardStep = steps[Math.min(stepIndex, steps.length - 1)]!;
   const last = stepIndex >= steps.length - 1;
-  const blocker = stepBlocker(step, spec);
+  // Quick has no footage step of its own: a montage still needs its files there.
+  const blocker = stepBlocker(step, spec, footage.length)
+    ?? (level === "quick" && step === "kind" && spec.kind === "montage" && footage.length === 0 ? "footage" : null);
   const set = (patch: Partial<MediaSpec>) => setSpec((current) => ({ ...current, ...patch }));
   const setLevel = (next: UserLevel, goTo?: WizardStep) => {
     setLevelState(next);
@@ -114,9 +123,12 @@ export default function Wizard({ host, sessionId, busy, error, onStart }: Props)
       ? { lyricsPath: `${studioPaths(sessionId).audioDir}/${lyricsFile ? uploadName(lyricsFile.name) : "lyrics.txt"}` }
       : {}),
   }), [spec, song, lyricsFile, lyricsText, sessionId]);
-  const generated = useMemo(() => buildBrief(previewSpec, sessionId
-    ? { studioId: sessionId }
-    : { uploading: { song: Boolean(song), lyrics: Boolean(lyricsFile || lyricsText.trim()) } }), [previewSpec, sessionId, song, lyricsFile, lyricsText]);
+  const footageList = useMemo(() => footage.map((file) => ({ name: uploadName(file.name), kind: footageKindOf(file.name) ?? "image" })), [footage]);
+  const generated = useMemo(() => buildBrief(previewSpec, {
+    ...(sessionId ? { studioId: sessionId } : {}),
+    ...(footageList.length ? { footage: footageList } : {}),
+    ...(sessionId ? {} : { uploading: { song: Boolean(song), lyrics: Boolean(lyricsFile || lyricsText.trim()), footage: footageList.length > 0 } }),
+  }), [previewSpec, sessionId, song, lyricsFile, lyricsText, footageList]);
   const estimate = estimateCost({ effort: spec.effort, durationSec: spec.durationSec });
 
   const next = () => {
@@ -124,14 +136,14 @@ export default function Wizard({ host, sessionId, busy, error, onStart }: Props)
     if (blocker) return;
     setTouched(false);
     if (!last) { setDirection("forward"); setStepIndex(stepIndex + 1); return; }
-    onStart({ spec: { ...spec, models }, song, lyricsFile, lyricsText, brief: level === "expert" ? briefOverride : null });
+    onStart({ spec: { ...spec, models }, song, lyricsFile, lyricsText, footage, brief: level === "expert" ? briefOverride : null });
   };
   const back = () => { setDirection("back"); setStepIndex(Math.max(0, stepIndex - 1)); };
   const goTo = (target: WizardStep) => {
     const index = steps.indexOf(target);
     if (index < 0 || index === stepIndex) return;
     // Forward jumps only past complete steps.
-    for (let i = stepIndex; i < index; i++) if (stepBlocker(steps[i]!, spec)) return;
+    for (let i = stepIndex; i < index; i++) if (stepBlocker(steps[i]!, spec, footage.length)) return;
     setDirection(index > stepIndex ? "forward" : "back");
     setStepIndex(index);
   };
@@ -235,9 +247,45 @@ export default function Wizard({ host, sessionId, busy, error, onStart }: Props)
         <input ref={songInput} hidden type="file" accept={AUDIO_ACCEPT} onChange={(event) => { chooseSong(event.target.files?.[0]); event.target.value = ""; }} />
         {preview.url && <audio ref={preview.audio} src={preview.url} preload="metadata" onLoadedMetadata={preview.onMetadata} onPlay={() => preview.setPlaying(true)} onPause={() => preview.setPlaying(false)} onEnded={() => preview.setPlaying(false)} />}
       </div>
-      <p id={`${id}-song-hint`} className="cs-field-hint">{song ? t.songHint : t.songLater}</p>
+      <p id={`${id}-song-hint`} className="cs-field-hint">{song ? t.songHint : spec.soundtrack === "footage" ? t.songOptionalNote : t.songLater}</p>
     </div>
   );
+
+  const footageField = (
+    <div className="cs-field">
+      <span className={level === "quick" ? "cs-field-label" : "cs-sr-only"} id={`${id}-footage`}>
+        {t.footageHeading} {spec.kind !== "montage" && <span className="cs-optional">{t.footageOptional}</span>}
+      </span>
+      <MediaPicker
+        host={host}
+        m={t}
+        files={footage}
+        onChange={setFootage}
+        labelId={`${id}-footage`}
+        invalid={touched && blocker === "footage"}
+        hint={touched && blocker === "footage" ? t.footageRequired : t.footageHint}
+      />
+    </div>
+  );
+
+  const soundtrackChoice = (footage.length > 0 || spec.kind === "montage") && (
+    <ChoiceCards
+      label={t.soundtrackLabel}
+      name={`${id}-soundtrack`}
+      value={spec.soundtrack === "footage" ? "footage" : "song"}
+      options={(["footage", "song"] as const).map((value) => ({
+        value,
+        title: value === "footage" ? t.soundtrackFootage : t.soundtrackSong,
+        hint: value === "footage" ? t.soundtrackHintFootage : t.soundtrackHintSong,
+      }))}
+      onChange={(soundtrack) => setSpec((current) => {
+        const { soundtrack: _drop, ...rest } = current;
+        return soundtrack === "footage" ? { ...rest, soundtrack } : rest;
+      })}
+    />
+  );
+
+  const footageStep = <>{footageField}{soundtrackChoice}</>;
 
   const lyricsField = (
     <div className="cs-field">
@@ -409,6 +457,7 @@ export default function Wizard({ host, sessionId, busy, error, onStart }: Props)
   const summaryRows: Array<{ step: WizardStep; label: string; value: ReactNode }> = [
     { step: "kind", label: t.summaryKind, value: <>{wl(t, `kind_${spec.kind}`)}<small>{spec.idea.trim() || "—"}</small></> },
     { step: "song", label: t.summarySong, value: song ? song.name : t.noSong },
+    { step: "footage", label: t.summaryFootage, value: footage.length ? fill(t.footageFiles, { count: footage.length }) : t.noFootage },
     { step: "style", label: t.summaryStyle, value: [wl(t, `dimension_${spec.dimension}`), ...spec.moods.map((mood) => wl(t, `mood_${mood}`))].join(" · ") },
     { step: "format", label: t.summaryFormat, value: [spec.aspect, spec.durationMode === "song" ? t.wholeSong : fmtTime(spec.durationSec), wl(t, `effort_${spec.effort}`), spec.autonomy === "autonomous" ? t.autonomous : t.approval].join(" · ") },
     { step: "models", label: t.summaryModels, value: modelsSummary(models, level) },
@@ -465,8 +514,9 @@ export default function Wizard({ host, sessionId, busy, error, onStart }: Props)
   );
 
   const content: Record<WizardStep, ReactNode> = {
-    kind: level === "quick" ? <>{kindPicker}{ideaField}{songCard}{quickDefaults}</> : <>{kindPicker}{ideaField}</>,
+    kind: level === "quick" ? <>{kindPicker}{ideaField}{songCard}{footageField}{quickDefaults}</> : <>{kindPicker}{ideaField}</>,
     song: songStep,
+    footage: footageStep,
     style: styleStep,
     format: formatStep,
     models: modelsStep,
@@ -476,6 +526,7 @@ export default function Wizard({ host, sessionId, busy, error, onStart }: Props)
   const heading: Record<WizardStep, [string, string]> = {
     kind: [t.kindHeading, t.kindSub],
     song: [t.songHeading, t.songSub],
+    footage: [t.footageHeading, spec.kind === "montage" ? t.footageSubRequired : t.footageSub],
     style: [t.styleHeading, t.styleSub],
     format: [t.formatHeading, t.formatSub],
     models: [t.modelsHeading, t.modelsSub],
@@ -673,6 +724,15 @@ function KindArt({ kind }: { kind: MediaKind }) {
             return <line key={index} className="cs-art-line" x1={60 + Math.cos(angle) * 28} y1={36 + Math.sin(angle) * 28} x2={60 + Math.cos(angle) * (28 + length)} y2={36 + Math.sin(angle) * (28 + length)} />;
           })}
           <circle className="cs-art-b" cx="60" cy="36" r="8" />
+        </>
+      )}
+      {kind === "montage" && (
+        <>
+          <rect className="cs-art-a" x="12" y="14" width="40" height="26" rx="4" />
+          <rect className="cs-art-b" x="58" y="14" width="50" height="26" rx="4" />
+          <rect className="cs-art-c" x="12" y="46" width="28" height="14" rx="3" />
+          <rect className="cs-art-frame" x="46" y="46" width="62" height="14" rx="3" />
+          <path className="cs-art-line" d="M20 34 L28 26 L36 32 L44 24" />
         </>
       )}
       {kind === "teaser" && (

@@ -14,6 +14,7 @@
 
 import { CURVE_RATE, type AudioAnalysis } from "../audio/analysis.ts";
 import type { RendererKind, StudioScene, StudioState, TransitionKind } from "../index.ts";
+import type { MediaAsset, SceneMediaRef } from "../media.ts";
 
 interface RuntimeScene {
   id: string;
@@ -24,6 +25,18 @@ interface RuntimeScene {
   renderer: RendererKind;
   transition?: { kind: TransitionKind; duration: number };
   code?: string;
+  media?: SceneMediaRef[];
+}
+
+/** What the runtime needs to know about a library asset. */
+export interface RuntimeMediaAsset { kind: "video" | "image"; width: number; height: number; durationSec?: number }
+
+export interface RuntimeMedia {
+  assets: Record<string, RuntimeMediaAsset>;
+  /** Decoded photos by asset id (preview: transferred ImageBitmaps). */
+  images?: Record<string, unknown>;
+  /** Encoded photos by asset id, base64 (server renders; decoded in the page). */
+  data?: Record<string, string>;
 }
 
 interface RuntimeAnalysis {
@@ -49,6 +62,7 @@ export interface RuntimeInput {
   lyricsOverlay: boolean;
   /** three.core.js + three.module.js sources; only when a scene needs Three.js. */
   three?: { core: string; module: string } | null;
+  media?: RuntimeMedia;
 }
 
 function runtimeAnalysis(analysis: AudioAnalysis | null | undefined): RuntimeAnalysis | null {
@@ -73,6 +87,8 @@ export function runtimeInput(input: {
   height: number;
   three?: RuntimeInput["three"];
   scenes?: readonly StudioScene[];
+  /** The library; only assets the rendered scenes reference are passed on. */
+  assets?: readonly Pick<MediaAsset, "id" | "kind" | "width" | "height" | "durationSec">[];
 }): RuntimeInput {
   const guide = input.state.styleGuide;
   const palette = guide?.palette.length ? guide.palette : ["#101018", "#f2f2f7", "#7c6cff", "#ff6b8b", "#ffd166"];
@@ -85,7 +101,17 @@ export function runtimeInput(input: {
     renderer: scene.renderer,
     ...(scene.transition ? { transition: scene.transition } : {}),
     ...(input.codes[scene.id] ? { code: input.codes[scene.id] } : {}),
+    ...(scene.media?.length ? { media: scene.media.map((ref) => ({ ...ref })) } : {}),
   }));
+  const used = new Set(scenes.flatMap((scene) => (scene.media ?? []).map((ref) => ref.asset)));
+  const media: RuntimeMedia | undefined = used.size
+    ? {
+      assets: Object.fromEntries((input.assets ?? input.state.media ?? []).filter((asset) => used.has(asset.id)).map((asset) => [asset.id, {
+        kind: asset.kind, width: asset.width ?? 0, height: asset.height ?? 0,
+        ...(asset.durationSec !== undefined ? { durationSec: asset.durationSec } : {}),
+      }])),
+    }
+    : undefined;
   return {
     width: input.width,
     height: input.height,
@@ -97,6 +123,7 @@ export function runtimeInput(input: {
     typography: guide?.typography ?? "",
     lyricsOverlay: Boolean(input.state.format.lyricsOverlay),
     three: input.three ?? null,
+    ...(media ? { media } : {}),
   };
 }
 
@@ -111,6 +138,8 @@ export const STUDIO_RUNTIME_SOURCE = String.raw`
   var W = 0, H = 0, out = null, octx = null, input = null, scenes = [], A = null;
   var threeLib = null, threeRenderer = null, threeCanvas = null, statsCanvas = null, lastStats = null;
   var errorKeys = {};
+  // Media: decoded photos by asset id, newest decoded video frame by "scene/name".
+  var M = { assets: {}, images: {}, frames: {} };
 
   function msg(e) { return e && e.message ? String(e.message) : String(e); }
   function record(sceneId, e, t) {
@@ -134,6 +163,59 @@ export const STUDIO_RUNTIME_SOURCE = String.raw`
     var k = p - i; return values[i] * (1 - k) + values[i + 1] * k;
   }
 
+  // Source second for scene-local time: parity with clipSourceTime in src/media.ts.
+  function round3(v) { return Math.round(v * 1000) / 1000; }
+  function clipSourceTime(ref, dur, local) {
+    var inf = Number.POSITIVE_INFINITY;
+    var d = dur == null ? inf : dur;
+    var start = Math.max(0, ref["in"] == null ? 0 : ref["in"]);
+    var end = Math.max(start, Math.min(ref.out == null ? d : ref.out, d));
+    var span = end - start, advanced = Math.max(0, local) * (ref.speed == null ? 1 : ref.speed);
+    if (!isFinite(span)) return round3(start + advanced);
+    if (span <= 0) return round3(start);
+    if (ref.loop) return round3(start + (advanced % span));
+    return round3(Math.min(start + advanced, Math.max(start, end - 0.001)));
+  }
+  S.clipSourceTime = clipSourceTime;
+
+  function closeImage(v) { try { if (v && typeof v.close === "function") v.close(); } catch (e) { /* already closed */ } }
+  async function toImage(v) {
+    if (typeof v !== "string") return v;
+    var bin = atob(v), bytes = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return await createImageBitmap(new Blob([bytes]));
+  }
+
+  // frame.media(name): the scene's media handle at time t (null when unknown).
+  function mediaInfo(entry, name, t) {
+    var refs = entry.def.media || [];
+    for (var i = 0; i < refs.length; i++) {
+      var ref = refs[i];
+      if (ref.name !== name) continue;
+      var asset = M.assets[ref.asset];
+      if (!asset) return null;
+      var image = asset.kind === "image" ? M.images[ref.asset] : M.frames[entry.def.id + "/" + name];
+      var time = asset.kind === "image" ? 0 : clipSourceTime(ref, asset.durationSec, t - entry.def.start);
+      var w = image && image.width ? image.width : asset.width, h = image && image.height ? image.height : asset.height;
+      return { image: image || null, width: w, height: h, kind: asset.kind, time: time, ready: !!image, ref: ref };
+    }
+    return null;
+  }
+
+  function drawMediaOn(ctx, info, o, fallbackFit) {
+    if (!info || !info.ready || !info.width || !info.height) return;
+    o = o || {};
+    var x = o.x == null ? 0 : o.x, y = o.y == null ? 0 : o.y, w = o.w == null ? W : o.w, h = o.h == null ? H : o.h;
+    var fit = o.fit || info.ref.fit || fallbackFit || "cover", zoom = o.zoom == null ? 1 : o.zoom;
+    var k = (fit === "contain" ? Math.min(w / info.width, h / info.height) : Math.max(w / info.width, h / info.height)) * zoom;
+    var dw = info.width * k, dh = info.height * k;
+    ctx.save();
+    ctx.beginPath(); ctx.rect(x, y, w, h); ctx.clip();
+    if (o.alpha != null) ctx.globalAlpha = ctx.globalAlpha * clamp(o.alpha, 0, 1);
+    ctx.drawImage(info.image, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh);
+    ctx.restore();
+  }
+
   async function loadThree(src) {
     var coreUrl = URL.createObjectURL(new Blob([src.core], { type: "text/javascript" }));
     var text = src.module.split("'./three.core.js'").join(JSON.stringify(coreUrl)).split('"./three.core.js"').join(JSON.stringify(coreUrl));
@@ -149,6 +231,15 @@ export const STUDIO_RUNTIME_SOURCE = String.raw`
   S.init = async function (value) {
     input = value; W = value.width; H = value.height; A = value.analysis;
     S.errors = []; errorKeys = {}; lastStats = null;
+    for (var fk in M.frames) closeImage(M.frames[fk]);
+    for (var ik in M.images) closeImage(M.images[ik]);
+    M = { assets: (value.media && value.media.assets) || {}, images: {}, frames: {} };
+    if (value.media && value.media.images) for (var mk in value.media.images) M.images[mk] = value.media.images[mk];
+    if (value.media && value.media.data) {
+      for (var dk in value.media.data) {
+        try { M.images[dk] = await toImage(value.media.data[dk]); } catch (e) { record("runtime", new Error("could not decode photo " + dk + ": " + msg(e)), 0); }
+      }
+    }
     out = value.canvas || document.getElementById("studio-out") || canvas(W, H);
     out.width = W; out.height = H;
     octx = out.getContext("2d");
@@ -200,6 +291,8 @@ export const STUDIO_RUNTIME_SOURCE = String.raw`
       energy: 0, low: 0, mid: 0, high: 0, onset: 0, accent: 0,
       section: { kind: "verse", group: "A", index: 0, progress: 0, energy: 0 },
       lyric: null, scene: { id: d.id, title: d.title, index: index },
+      media: function (name) { var m = mediaInfo(entry, name, t); return m ? { image: m.image, width: m.width, height: m.height, kind: m.kind, time: m.time, ready: m.ready } : null; },
+      drawMedia: function (ctx, name, o) { drawMediaOn(ctx, mediaInfo(entry, name, t), o); },
       random: mulberry(hash(d.id) + Math.floor(t * 1000)),
       seeded: function (n) { return mulberry(hash(d.id) + (n | 0)); },
       util: { clamp: clamp, lerp: lerp, ease: ease }
@@ -270,6 +363,12 @@ export const STUDIO_RUNTIME_SOURCE = String.raw`
     var f = frame(entry, t, index);
     ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1; ctx.globalCompositeOperation = "source-over";
     ctx.clearRect(0, 0, W, H);
+    if (!entry.mod && !entry.failed && d.media && d.media.length) {
+      // Media-only scene: the first ref over the whole frame; photos push in slowly.
+      var first = mediaInfo(entry, d.media[0].name, t);
+      drawMediaOn(ctx, first, { zoom: first && first.kind === "image" ? 1 + 0.06 * f.progress : 1 });
+      return;
+    }
     if (!entry.mod || entry.failed) { placeholder(entry, f, ctx, entry.failed ? (S.errors.find(function (e) { return e.sceneId === d.id; }) || {}).message : null); return; }
     try {
       var m = entry.mod;
@@ -320,8 +419,18 @@ export const STUDIO_RUNTIME_SOURCE = String.raw`
     octx.restore();
   }
 
-  S.renderFrame = async function (t) {
+  S.renderFrame = async function (t, frames) {
     if (!S.ready) throw new Error("runtime not initialised");
+    if (frames) {
+      for (var key in frames) {
+        var next = null;
+        try { next = await toImage(frames[key]); } catch (e) { record(key.split("/")[0], new Error("could not decode a video frame: " + msg(e)), t); }
+        if (!next) continue;
+        var old = M.frames[key];
+        M.frames[key] = next;
+        if (old && old !== next) closeImage(old);
+      }
+    }
     octx.setTransform(1, 0, 0, 1, 0, 0); octx.globalAlpha = 1;
     octx.fillStyle = input.background || "#000"; octx.fillRect(0, 0, W, H);
     var i = sceneAt(t);

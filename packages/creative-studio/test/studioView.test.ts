@@ -45,7 +45,11 @@ after(async () => {
 
 // ------------------------------------------------------------ fake server
 
-interface Server { state: StudioState | null; requests: Array<{ method: string; path: string; body?: unknown; session?: string }>; revision: number }
+interface Server {
+  state: StudioState | null; requests: Array<{ method: string; path: string; body?: unknown; session?: string }>; revision: number;
+  /** Media routes (worker A's contract), answered per test. */
+  media?: (path: string, body: unknown, url: URL) => Response | undefined;
+}
 let server: Server;
 const analysis = {
   version: 1, source: "song.mp3", durationSec: 12, sampleRate: 22050, bpm: 120, bpmConfidence: 0.7,
@@ -99,6 +103,7 @@ beforeEach(() => {
       return json({ path: relative, kind: /\.mp3$/.test(name) ? "audio" : "lyrics", size: 3 });
     }
     if (path === "analysis") return json({ analysis: server.state?.audio?.analyzedAt ? analysis : null });
+    if (path.startsWith("media/")) { const answer = server.media?.(path, body, url); if (answer) return answer; }
     if (url.pathname === "/api/harnesses/snapshots") return json(harnessSnapshots);
     if (path === "scenes") return json({ codes: {} });
     if (path === "render/cancel") return json({ cancelled: true });
@@ -126,6 +131,8 @@ const Checkbox = (props: { checked: boolean; label: string; onChange(value: bool
 const Menu = (props: { entries: Array<{ id: string; label: string; onSelect(): void } | "separator">; children(trigger: Record<string, unknown>): unknown }) =>
   createElement(Fragment, null, props.children({ onClick: () => undefined }) as never, props.entries.map((entry) => entry === "separator" ? null : createElement("button", { key: entry.id, "data-menu": entry.id, onClick: entry.onSelect }, entry.label)));
 const EmptyState = (props: { title: string; description?: string }) => createElement("div", { className: "empty" }, props.title, props.description);
+const confirms: string[] = [];
+let confirmAnswer = true;
 const Dialog = (props: { title: string; onClose(): void; children?: unknown }) => createElement("div", { className: "test-dialog", role: "dialog" }, createElement("h2", null, props.title), props.children as never);
 
 interface MountOptions { sessionId?: string | null; locale?: string; status?: string; attention?: { questions: number; permissions: number }; submitDraft?: boolean | null; railPlugin?: string | null; purpose?: string }
@@ -145,7 +152,7 @@ async function mount(options: MountOptions = {}) {
       get: (id: string) => sessions[id],
       events: () => [],
     },
-    ui: { Dialog, locale: { get: () => options.locale ?? "en", translate: (key: string) => key }, components: { Button, IconButton, Tabs, Textarea, TextInput, Checkbox, Menu, EmptyState } },
+    ui: { Dialog, confirm: async (message: string) => { confirms.push(message); return confirmAnswer; }, locale: { get: () => options.locale ?? "en", translate: (key: string) => key }, components: { Button, IconButton, Tabs, Textarea, TextInput, Checkbox, Menu, EmptyState } },
     executionDraft: {
       get: () => ({ harnessSelection: { mode: "auto" } }),
       update: (_projectId: string, patch: unknown) => { calls.draft.push(patch); return patch; },
@@ -271,7 +278,7 @@ test("guided flow: five steps, presets, a local song card and a generated brief"
   const view = await mount();
   assert.equal(Boolean(view.container.querySelector(".cs-create")), true, "the create flow shows when no studio exists");
   assert.equal(view.container.querySelector(".cs-level[aria-checked=true]")?.textContent, "Guided");
-  assert.deepEqual([...view.container.querySelectorAll(".cs-step-label")].map((item) => item.textContent), ["Idea", "Song", "Style", "Format", "Review"]);
+  assert.deepEqual([...view.container.querySelectorAll(".cs-step-label")].map((item) => item.textContent), ["Idea", "Song", "Footage", "Style", "Format", "Review"]);
   await submit(view);
   assert.equal(stepLabel(view.container), "Idea", "an empty idea blocks the step");
   assert.match(view.container.textContent ?? "", /Describe the idea in at least a sentence/);
@@ -280,9 +287,11 @@ test("guided flow: five steps, presets, a local song card and a generated brief"
   assert.match((view.container.querySelector(".cs-hero-input") as HTMLTextAreaElement).value, /neon silhouettes/i);
   await submit(view);
   assert.equal(stepLabel(view.container), "Song");
-  await setFile(view.container.querySelector(".cs-songcard input[type=file]"), song());
+  await setFile(view.container.querySelector(".cs-songcard:not(.cs-footage-drop) input[type=file]"), song());
   assert.match(view.container.querySelector(".cs-songcard")?.textContent ?? "", /My Song!\.mp3/);
   assert.equal(view.container.querySelector(".cs-songcard")?.getAttribute("data-filled"), "true");
+  await submit(view);
+  assert.equal(stepLabel(view.container), "Footage");
   await submit(view);
   assert.equal(stepLabel(view.container), "Style");
   await click(byText(view.container, ".cs-chip-toggle", "Dark"));
@@ -332,9 +341,9 @@ test("quick flow: one screen, defaults one tap away", async () => {
 test("expert flow: delivery spec, rules and an editable brief sent as written", async () => {
   localStorage.setItem("polyth.creative-studio.level", "expert");
   const view = await mount();
-  assert.equal(view.container.querySelectorAll(".cs-steps li").length, 7);
+  assert.equal(view.container.querySelectorAll(".cs-steps li").length, 8);
   await type(view.container.querySelector(".cs-hero-input"), "Visualizer world of rings that breathe with the bass");
-  for (const expected of ["Song", "Style", "Format", "Models", "Delivery"]) {
+  for (const expected of ["Song", "Footage", "Style", "Format", "Models", "Delivery"]) {
     await submit(view);
     assert.equal(stepLabel(view.container), expected);
   }
@@ -389,7 +398,7 @@ test("without a chat: the brief creates it through the composer, then the song f
   const view = await mount({ sessionId: null });
   assert.equal(Boolean(view.container.querySelector(".cs-songcard")), true, "a song can be chosen before the chat exists");
   await type(view.container.querySelector(".cs-hero-input"), "Lyric video for a calm acoustic song");
-  await setFile(view.container.querySelector(".cs-songcard input[type=file]"), song());
+  await setFile(view.container.querySelector(".cs-songcard:not(.cs-footage-drop) input[type=file]"), song());
   await submit(view);
   await waitFor(view, () => view.calls.submitted > 0);
   assert.equal(view.calls.started.length, 1);
@@ -632,4 +641,295 @@ test("the studio's own chat offers the way back to the studio", async () => {
   assert.equal(container.textContent, "");
   await act(async () => root.unmount());
   container.remove();
+});
+
+
+// ------------------------------------------------------------ photos and footage
+
+class FakeXhr {
+  static all: FakeXhr[] = [];
+  static manual = false;
+  method = ""; url = ""; headers: Record<string, string> = {}; sent: unknown = null; aborted = false; status = 200; responseText = ""; responseType = "";
+  upload: { onprogress: ((event: { loaded: number; total: number; lengthComputable: boolean }) => void) | null } = { onprogress: null };
+  onload: (() => void) | null = null; onerror: (() => void) | null = null; onabort: (() => void) | null = null;
+  constructor() { FakeXhr.all.push(this); }
+  open(method: string, url: string) { this.method = method; this.url = url; }
+  setRequestHeader(name: string, value: string) { this.headers[name] = value; }
+  send(body: unknown) {
+    this.sent = body;
+    if (!FakeXhr.manual) { const timer = setTimeout(() => this.finish(), 0); timers.add(timer); }
+  }
+  abort() { this.aborted = true; this.onabort?.(); }
+  progress(loaded: number, total: number) { this.upload.onprogress?.({ loaded, total, lengthComputable: true }); }
+  finish(status = 200, body?: unknown) {
+    const name = new URL(this.url, "http://x").searchParams.get("name") ?? "file";
+    this.status = status;
+    this.responseText = JSON.stringify(body ?? { asset: asset(name.replace(/\W/g, ""), name, { status: "analyzing" }) });
+    this.onload?.();
+  }
+}
+(globalThis as { XMLHttpRequest?: unknown }).XMLHttpRequest = FakeXhr;
+
+function asset(id: string, name: string, extra: Record<string, unknown> = {}): import("../src/index.ts").MediaAsset {
+  return { id: `m-${id.toLowerCase().padEnd(6, "x").slice(0, 10)}`, kind: /\.(jpe?g|png)$/i.test(name) ? "image" : "video", name, file: `x/${name}`, bytes: 5_000_000, addedAt: 1, status: "ready", ...extra } as never;
+}
+const clip = asset("clipaa", "beach.mp4", { durationSec: 42, width: 1920, height: 1080, hasAudio: true, shots: 6, analyzedAt: 5, summary: "6 shots · bright · fast motion · speech", description: "Friends run into the surf at sunset", tags: ["beach", "friends"] });
+const photo = asset("photoa", "portrait.jpg", { width: 3000, height: 2000, analyzedAt: 5, summary: "warm tones" });
+const broken = asset("brokea", "broken.mov", { status: "failed", error: "No video stream found" });
+const reading = asset("readin", "long.mp4", { status: "analyzing", durationSec: 600 });
+const mediaStudio = (items = [clip, photo, broken, reading]) => {
+  const state = fixture();
+  state.media = items;
+  state.scenes[0]!.media = [{ name: "beach", asset: clip.id }];
+  return state;
+};
+const openMediaTab = async (view: Awaited<ReturnType<typeof mount>>) => {
+  await click(view.container.querySelector("[role=tablist] [data-id=media]"));
+  await view.settle();
+};
+const mediaFile = (name: string, size = 1000) => new dom.File([new Uint8Array(size)], name) as unknown as File;
+
+test("media view: cards from state with thumbnails, summaries, tags and scene usage", async () => {
+  FakeXhr.all = [];
+  server.state = mediaStudio();
+  const view = await mount();
+  await openMediaTab(view);
+  const cards = [...view.container.querySelectorAll(".cs-mcard")];
+  assert.equal(cards.length, 4);
+  const first = cards[0]!;
+  assert.match(first.textContent ?? "", /beach\.mp4/);
+  assert.match(first.textContent ?? "", /6 shots · bright · fast motion · speech/);
+  assert.match(first.textContent ?? "", /Friends run into the surf/);
+  assert.match(first.textContent ?? "", /Used in 1 scene/);
+  assert.deepEqual([...first.querySelectorAll(".cs-mcard-tags span")].map((tag) => tag.textContent), ["beach", "friends"]);
+  assert.match(decodeURIComponent(first.querySelector("img")!.getAttribute("src")!), /media\/m-clipaa\/thumb\.jpg/);
+  assert.equal(first.getAttribute("dir"), null);
+  assert.equal(first.querySelector("strong")?.getAttribute("dir"), "auto");
+  assert.match(cards[1]!.textContent ?? "", /Not used yet/);
+  assert.match(cards[2]!.textContent ?? "", /Could not read this file/);
+  assert.match(cards[2]!.textContent ?? "", /Analyse again/);
+  assert.match(cards[3]!.textContent ?? "", /Reading the shots/);
+  assert.equal(view.container.querySelector('[role=tablist] [data-id=media] .cs-count')?.textContent, "1", "one file still analysing");
+  await view.unmount();
+});
+
+test("media view: empty state, upload with progress, then the stored asset joins the library", async () => {
+  FakeXhr.all = []; FakeXhr.manual = true;
+  server.state = mediaStudio([]);
+  const view = await mount();
+  await openMediaTab(view);
+  assert.match(view.container.querySelector(".cs-media-empty")?.textContent ?? "", /Edit with your own footage/);
+  const input = view.container.querySelector("[data-testid=media-input]");
+  assert.equal(input?.getAttribute("accept")?.includes(".mp4"), true);
+  assert.equal(input?.getAttribute("accept")?.includes(".heic"), false);
+  await setFile(input, mediaFile("holiday clip.mp4", 2000));
+  await view.settle();
+  const xhr = FakeXhr.all.at(-1)!;
+  assert.equal(xhr.method, "POST");
+  assert.match(xhr.url, /\/api\/creative-studio\/media\/upload\?/);
+  assert.match(decodeURIComponent(xhr.url), /name=holiday clip\.mp4/);
+  assert.match(xhr.url, /sessionId=/);
+  await act(async () => { xhr.progress(1000, 2000); });
+  const row = view.container.querySelector(".cs-upload")!;
+  assert.match(row.textContent ?? "", /holiday clip\.mp4/);
+  assert.match(row.textContent ?? "", /50%/);
+  assert.equal(row.querySelector("[role=progressbar]")?.getAttribute("aria-valuenow"), "50");
+  // The server stored it and the next state poll lists it.
+  server.state!.media = [asset("holida", "holiday clip.mp4", { status: "analyzing" })];
+  server.revision++;
+  await act(async () => { xhr.finish(200, { asset: server.state!.media![0] }); });
+  await view.settle(8);
+  assert.equal(view.container.querySelectorAll(".cs-upload").length, 0, "the finished upload leaves the queue");
+  assert.equal(view.container.querySelectorAll(".cs-mcard").length, 1);
+  FakeXhr.manual = false;
+  await view.unmount();
+});
+
+test("media view: cancel aborts the request; HEIC and unsupported files are refused before any upload", async () => {
+  FakeXhr.all = []; FakeXhr.manual = true;
+  server.state = mediaStudio([]);
+  const view = await mount();
+  await openMediaTab(view);
+  const input = view.container.querySelector("[data-testid=media-input]");
+  await setFile(input, mediaFile("IMG_0001.HEIC"));
+  assert.equal(FakeXhr.all.length, 0, "HEIC never reaches the server");
+  assert.match(view.container.querySelector(".cs-media-notices")?.textContent ?? "", /IMG_0001\.HEIC: export it as JPEG first/);
+  await setFile(input, mediaFile("notes.pdf"));
+  assert.equal(FakeXhr.all.length, 0);
+  assert.match(view.container.querySelector(".cs-media-notices")?.textContent ?? "", /notes\.pdf: this file type is not supported/);
+  await setFile(input, mediaFile("a.mp4"));
+  await view.settle();
+  assert.equal(FakeXhr.all.length, 1);
+  await click(view.container.querySelector(".cs-upload .cs-media-x"));
+  assert.equal(FakeXhr.all[0]!.aborted, true);
+  assert.equal(view.container.querySelectorAll(".cs-upload").length, 0);
+  FakeXhr.manual = false;
+  await view.unmount();
+});
+
+test("media detail: shots and transcript from the analysis route, remove refusal names the scenes", async () => {
+  server.state = mediaStudio();
+  server.media = (path) => {
+    if (path === "media/analysis") return json({ analysis: {
+      version: 1, assetId: clip.id, kind: "video", analyzedAt: 5, probe: { width: 1920, height: 1080 }, colors: ["#ff7a59", "#1d2a44"], warnings: [],
+      shots: [
+        { index: 0, start: 0, end: 7, keyframe: `.polyth/creative-studio/${SESSION}/media/${clip.id}/frames/shot-000.jpg`, luma: 0.7, motion: 0.4, saturation: 0.5, colors: [] },
+        { index: 1, start: 7, end: 42, keyframe: `.polyth/creative-studio/${SESSION}/media/${clip.id}/frames/shot-001.jpg`, luma: 0.5, motion: 0.8, saturation: 0.5, colors: [] },
+      ],
+      audio: { loudness: 0.4, speech: [], transcript: { lines: [{ start: 3, end: 5, text: "look at the waves" }], machine: true } },
+    } });
+    if (path === "media/remove") return json({ error: "invalid-input", message: "beach.mp4 is used by scene Skyline; take it out of the scene first" }, 400);
+    return undefined;
+  };
+  const view = await mount();
+  await openMediaTab(view);
+  await click(view.container.querySelector(".cs-mcard-main"));
+  await view.settle(8);
+  const sheet = view.container.querySelector(".test-dialog")!;
+  assert.equal(sheet.querySelectorAll(".cs-shots li").length, 2);
+  assert.match(sheet.textContent ?? "", /Machine transcript, may contain mistakes/);
+  assert.match(sheet.textContent ?? "", /look at the waves/);
+  assert.match(sheet.textContent ?? "", /Scene 1 · Skyline/);
+  assert.equal(sheet.querySelectorAll(".cs-palette li").length, 2);
+  assert.equal(sheet.querySelector("video")?.getAttribute("src")?.includes("proxy.mp4"), true);
+  confirms.length = 0; confirmAnswer = true;
+  await click(byText(sheet, "button", "Remove"));
+  await view.settle(6);
+  assert.match(confirms[0] ?? "", /Remove "beach\.mp4"/);
+  assert.match(view.container.querySelector(".test-dialog [role=alert]")?.textContent ?? "", /used by scene Skyline/);
+  assert.ok(server.requests.some((request) => request.path === "media/remove" && (request.body as { id: string }).id === clip.id));
+  assert.equal(Boolean(view.container.querySelector(".test-dialog")), true, "the sheet stays open on a refusal");
+  server.media = undefined;
+  await view.unmount();
+});
+
+test("media detail: the video's sound becomes the soundtrack (confirmed when a song exists); transcription warns first", async () => {
+  server.state = mediaStudio();
+  server.media = (path) => {
+    if (path === "media/analysis") return json({ analysis: null });
+    if (path === "media/soundtrack") return json({ audio: { path: "x/audio/beach.m4a" } });
+    if (path === "media/analyze") return json({ asset: clip });
+    return undefined;
+  };
+  const view = await mount();
+  await openMediaTab(view);
+  await click(view.container.querySelector(".cs-mcard-main"));
+  await view.settle(6);
+  confirms.length = 0; confirmAnswer = false;
+  await click(byText(view.container, ".test-dialog button", "Use its sound as the soundtrack"));
+  await view.settle();
+  assert.match(confirms[0] ?? "", /already has a song/);
+  assert.equal(server.requests.some((request) => request.path === "media/soundtrack"), false, "declined: nothing posted");
+  confirmAnswer = true;
+  await click(byText(view.container, ".test-dialog button", "Use its sound as the soundtrack"));
+  await view.settle();
+  const post = server.requests.find((request) => request.path === "media/soundtrack")!;
+  assert.deepEqual({ id: (post.body as { id: string }).id, session: post.session }, { id: clip.id, session: SESSION });
+  confirms.length = 0;
+  await click(byText(view.container, ".test-dialog button", "Transcribe speech"));
+  await view.settle();
+  assert.match(confirms[0] ?? "", /dictation engine.*cloud/);
+  assert.equal((server.requests.find((request) => request.path === "media/analyze")!.body as { transcribe: boolean }).transcribe, true);
+  server.media = undefined;
+  await view.unmount();
+});
+
+test("an asset chip in the dock phrases the request with the asset id and name", async () => {
+  server.state = mediaStudio();
+  server.media = (path) => (path === "media/analysis" ? json({ analysis: null }) : undefined);
+  const view = await mount();
+  await openMediaTab(view);
+  await click(view.container.querySelector(".cs-mcard-main"));
+  await view.settle(4);
+  await click(byText(view.container, ".test-dialog button", "Ask the agent…"));
+  await view.settle(3);
+  assert.equal(Boolean(view.container.querySelector(".test-dialog")), false, "the sheet closes");
+  const chip = view.container.querySelector(".cs-dock-asset");
+  assert.match(chip?.textContent ?? "", /beach\.mp4/);
+  await type(view.container.querySelector(".cs-dock-input"), "cut the first three seconds");
+  await act(async () => { (view.container.querySelector(".cs-dock-send") as HTMLElement).click(); });
+  await view.settle(4);
+  assert.equal(view.calls.sent.at(-1)![1], `[Creative Studio] About the video "beach.mp4" (media ${clip.id}): cut the first three seconds`);
+  assert.equal(Boolean(view.container.querySelector(".cs-dock-asset")), false, "one request, then the chip clears");
+  server.media = undefined;
+  await view.unmount();
+});
+
+test("soundtrack switch: Sound view patches format.soundtrack and the top bar names the mode", async () => {
+  server.state = mediaStudio();
+  const view = await mount();
+  await click(view.container.querySelector("[role=tablist] [data-id=sound]"));
+  const radios = [...view.container.querySelectorAll(".cs-soundtrack [role=radio]")];
+  assert.deepEqual(radios.map((radio) => radio.textContent), ["A song", "The footage's own sound"]);
+  await click(radios[1]);
+  await view.settle(4);
+  const patch = server.requests.filter((request) => request.path === "state" && request.method === "POST").at(-1)!.body as { patch: { format: { soundtrack: string } } };
+  assert.equal(patch.patch.format.soundtrack, "footage");
+  assert.match(view.container.querySelector(".cs-top-meta")?.textContent ?? "", /Footage sound/);
+  await view.unmount();
+});
+
+test("montage flow: footage without a song validates, files upload after the chat is adopted, the brief lists them", async () => {
+  FakeXhr.all = []; FakeXhr.manual = false;
+  const view = await mount();
+  await click(byText(view.container, ".cs-kind strong", "Edit from my footage")?.closest("label"));
+  await type(view.container.querySelector(".cs-hero-input"), "A warm recap of our beach weekend with the best shots");
+  await submit(view); // Song (optional)
+  assert.equal(stepLabel(view.container), "Song");
+  await submit(view);
+  assert.equal(stepLabel(view.container), "Footage");
+  await submit(view);
+  assert.equal(stepLabel(view.container), "Footage", "a montage needs its files");
+  assert.match(view.container.textContent ?? "", /Add at least one photo or video/);
+  const input = view.container.querySelector("[data-testid=footage-input]");
+  await setFile(input, mediaFile("IMG.HEIC"));
+  assert.match(view.container.textContent ?? "", /IMG\.HEIC: export it as JPEG first/);
+  await setFile(input, mediaFile("beach.mp4", 3000));
+  assert.match(view.container.querySelector(".cs-footage-list")?.textContent ?? "", /beach\.mp4/);
+  assert.equal(view.container.querySelector(".cs-soundtrack, .cs-choices")?.textContent?.includes("The footage's own sound"), true);
+  for (const expected of ["Style", "Format", "Review"]) { await submit(view); assert.equal(stepLabel(view.container), expected); }
+  assert.match(view.container.querySelector(".cs-summary")?.textContent ?? "", /Footage1 files/);
+  await submit(view);
+  await view.settle(12);
+  const init = (server.requests.find((request) => request.method === "POST" && request.path === "state")!.body as { init: Record<string, unknown> }).init;
+  assert.equal(init.mediaKind, "montage");
+  assert.equal(init.soundtrack, "footage");
+  assert.equal(server.requests.some((request) => request.path === "upload"), false, "no song uploaded");
+  assert.equal(FakeXhr.all.length, 1);
+  assert.match(decodeURIComponent(FakeXhr.all[0]!.url), /media\/upload\?.*name=beach\.mp4/);
+  const [, brief] = view.calls.sent[0]!;
+  assert.match(brief, /Footage \(my own photos and videos\):\n- beach\.mp4 \(video\)/);
+  assert.match(brief, /creative_media_analyze/);
+  assert.match(brief, /the footage's own sound carries the video/);
+  assert.equal(brief.includes("The song:"), false);
+  await view.unmount();
+});
+
+test("montage quick flow needs footage on the one screen", async () => {
+  localStorage.setItem("polyth.creative-studio.level", "quick");
+  const view = await mount();
+  await click(byText(view.container, ".cs-kind strong", "Edit from my footage")?.closest("label"));
+  await type(view.container.querySelector(".cs-hero-input"), "A warm recap of our beach weekend with the best shots");
+  await submit(view);
+  assert.equal(view.calls.sent.length, 0);
+  assert.match(view.container.textContent ?? "", /Add at least one photo or video/);
+  await setFile(view.container.querySelector("[data-testid=footage-input]"), mediaFile("a.jpg"));
+  await submit(view);
+  await view.settle(10);
+  assert.equal(view.calls.sent.length, 1);
+  await view.unmount();
+});
+
+test("Ukrainian copy for the Media view, the empty state and the wizard step", async () => {
+  server.state = mediaStudio([]);
+  const view = await mount({ locale: "uk" });
+  assert.equal(view.container.querySelector("[role=tablist] [data-id=media]")?.textContent, "Медіа");
+  await openMediaTab(view);
+  assert.match(view.container.querySelector(".cs-media-empty")?.textContent ?? "", /Монтаж із вашого матеріалу/);
+  assert.match(view.container.querySelector(".cs-media-empty")?.textContent ?? "", /Додати фото й відео/);
+  await view.unmount();
+  server.state = null;
+  const wizard = await mount({ locale: "uk" });
+  assert.match(wizard.container.querySelector(".cs-kinds")?.textContent ?? "", /Монтаж із мого матеріалу/);
+  await wizard.unmount();
 });

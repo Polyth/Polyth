@@ -94,13 +94,13 @@ test("studio state honours the delivery spec and autonomy", () => {
 
 test("wizard levels: steps, blockers, reachability and persistence", () => {
   assert.deepEqual(stepsFor("quick"), ["kind"]);
-  assert.deepEqual(stepsFor("guided"), ["kind", "song", "style", "format", "review"]);
-  assert.deepEqual(stepsFor("expert"), ["kind", "song", "style", "format", "models", "delivery", "review"]);
+  assert.deepEqual(stepsFor("guided"), ["kind", "song", "footage", "style", "format", "review"]);
+  assert.deepEqual(stepsFor("expert"), ["kind", "song", "footage", "style", "format", "models", "delivery", "review"]);
   const empty = defaultSpec();
   assert.equal(stepBlocker("kind", empty), "idea");
   assert.deepEqual([...reachableSteps("guided", empty)], ["kind"]);
   const ready = { ...empty, idea: "A long enough idea for a video" };
-  assert.equal(reachableSteps("expert", ready).size, 7);
+  assert.equal(reachableSteps("expert", ready).size, 8);
   // The models step never blocks: every part is optional.
   assert.equal(stepBlocker("models", { ...ready, models: {} }), null);
   assert.equal(canStart(ready, "quick"), true);
@@ -146,4 +146,57 @@ test("modelRoutingLines lists only routed parts", () => {
   ]);
   const lines = modelRoutingLines({ roles: { plan: route } });
   assert.equal(lines[0], "- plan and storyboard: pi anthropic/sonnet.");
+});
+
+import { createHash } from "node:crypto";
+
+test("song-only briefs are byte-identical to the briefs before footage existed", () => {
+  // Hashes of the briefs the previous buildBrief produced for these specs.
+  const hashes: Record<string, string> = { dance: "d84c8673f744bb46", lyric: "0554b56dad8ac12d", teaser: "d2830b01fb6b457d" };
+  for (const kind of ["dance", "lyric", "teaser"] as const) {
+    const spec = { ...applyPreset(defaultSpec(), kind), idea: "Neon silhouettes learn one move per bar and finish in a perfectly synced finale.", audioPath: "song/song.mp3", lyricsPath: "song/lyrics.lrc" };
+    assert.equal(createHash("sha256").update(buildBrief(spec, { studioId: "x" })).digest("hex").slice(0, 16), hashes[kind], kind);
+  }
+});
+
+test("a montage brief lists the footage, forbids guessing and carries the footage soundtrack", () => {
+  const spec = { ...applyPreset(defaultSpec(), "montage"), idea: "A warm recap of our beach weekend with the best shots" };
+  assert.equal(spec.soundtrack, "footage");
+  const brief = buildBrief(spec, { studioId: ID, footage: [{ name: "beach.mp4", kind: "video" }, { name: "face.jpg", kind: "image" }], uploading: { footage: true } });
+  for (const phrase of [
+    "built from my own photos and videos",
+    "Footage (my own photos and videos):\n- beach.mp4 (video)\n- face.jpg (photo)",
+    "uploading these into the studio's media library right now",
+    "Call creative_media_analyze",
+    "Open the contact sheets and keyframes and read the transcripts before you describe or plan anything",
+    "build the scenes from real shots with `media` refs",
+    "the footage's own sound carries the video; no song is required",
+    "about 1:00 long",
+    "that the clips' sound is in sync with the picture",
+  ]) assert.ok(brief.includes(phrase), `missing: ${phrase}`);
+  assert.equal(brief.includes("The song:"), false);
+  assert.equal(brief.includes("creative_audio_analyze for beats"), false);
+  const settings = JSON.parse(brief.split("```json")[1]!.split("```")[0]!);
+  assert.equal(settings.soundtrack, "footage");
+  assert.equal(settings.mediaKind, "montage");
+  // A song stays an optional bed.
+  const bed = buildBrief({ ...spec, audioPath: "song/bed.mp3" }, { footage: [{ name: "a.mp4", kind: "video" }] });
+  assert.match(bed, /Music bed \(optional\):\n- song\/bed\.mp3: run creative_audio_analyze and keep it under the clips as a bed\./);
+  // Song mode with footage keeps the song brief and adds the section.
+  const songMode = buildBrief({ ...applyPreset(defaultSpec(), "story"), idea: "A story told over my own clips", audioPath: "song/s.mp3" }, { footage: [{ name: "a.mp4", kind: "video" }] });
+  assert.match(songMode, /Soundtrack: a song carries the video/);
+  assert.match(songMode, /The song file is song\/s\.mp3\./);
+});
+
+test("a montage needs footage; the song is never required", () => {
+  const spec = { ...applyPreset(defaultSpec(), "montage"), idea: "A warm recap of our beach weekend with the best shots" };
+  assert.equal(stepBlocker("footage", spec, 0), "footage");
+  assert.equal(stepBlocker("footage", spec, 2), null);
+  assert.equal(stepBlocker("song", spec, 0), null);
+  assert.equal(stepBlocker("footage", { ...spec, kind: "story" }, 0), null);
+  assert.equal(canStart(spec, "guided", 0), false);
+  assert.equal(canStart(spec, "guided", 1), true);
+  assert.equal(canStart(spec, "quick", 0), false);
+  assert.equal(applyPreset(spec, "story").soundtrack, "song");
+  assert.equal("soundtrack" in applyPreset(defaultSpec(), "dance"), false);
 });

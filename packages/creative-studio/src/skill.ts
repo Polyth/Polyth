@@ -30,6 +30,10 @@ The Studio shows a "needs you" prompt while you wait on a question or a permissi
 - creative_render — kind=stills (waits; stills + contact sheet + automatic QA), preview or final (background job; returns a job id).
 - creative_render_wait — wait up to timeoutSec (≤240) for a job; returns progress or the result, including the server's verification of a final (codecs, size, fps, length vs. the song, audio/video alignment, full decode) and the delivery copy path. creative_render_cancel stops one.
 - creative_report_write — write the delivery report to the studio's reportPath.
+- creative_media_import — copy photos/clips from the checkout (chat attachments are in _inbox/) into the media library and analyse them in the background.
+- creative_media_analyze — analyse assets and return shots, keyframe paths, the contact sheet, sound summary and transcript lines to look at; transcribe=true uses the user's dictation engine.
+- creative_media_frames — extract frames of a clip at chosen seconds for a closer look.
+- creative_media_soundtrack — make a clip's own sound the studio song.
 
 ## Stages and definition of done
 1. brief — idea ≥ 1 sentence, format (aspect, duration), audio analyzed. Ask at most one clarifying question, only if it changes the video.
@@ -66,6 +70,24 @@ section {kind, group, index, progress, energy}, lyric {text, index, progress} | 
 scene {id, title, index}, random() (deterministic per frame), seeded(n) → rng, util {clamp, lerp, ease}.
 Rules: draw the full frame every call (the layer is cleared); be deterministic — use f.random/f.seeded, never Math.random or Date; derive all motion from f (never from call counts); keep a frame under ~30 ms; text sizes relative to height; respect the palette. Canvas 2D for illustration/particles/typography, SVG for crisp vector shapes and type, Three.js for 3D scenes. Errors show as a red card and are reported by the tools.
 
+## Footage and photos (the media library)
+The user (Studio upload) or you (creative_media_import) can add photos and video clips; the Studio is then also a video editor. The library is in creative_studio_state → media (id, kind, status, size, duration, summary, description, tags). Photos: jpg, png, webp, gif (HEIC must be exported as JPEG). Location metadata (GPS) is never stored.
+1. Import: creative_media_import { paths }. Each asset is copied, probed and analysed in the background: shots, keyframes, contact sheet, brightness/motion/colour, the clip's own sound.
+2. Analyse: creative_media_analyze (waits). It returns per asset the shots (start, end, keyframe path, luma, motion, colours), the sheet path, the sound summary (speech spans) and, with transcribe=true, machine transcript lines.
+3. LOOK: open the contact sheet and the keyframes with your image viewer (creative_media_frames for a closer look at specific seconds). You cannot watch or hear footage: describe only what you looked at or read in the transcript. Never claim to have watched or heard a clip; say "from the keyframes" or "from the transcript".
+4. Record: creative_studio_update { patch: { media: [{ id, description, tags }] } } — one factual line per asset, plus tags. The user sees these in the library.
+5. Storyboard from real shots: scene in/out points sit on shot boundaries (shot.start/end) or on a chosen source second; in song mode put cuts on beats/downbeats; pick the shot whose content and brightness/motion fit the section (high-motion shots for choruses, calm ones for verses). A photo gets a slow push-in by default.
+6. Scenes with media: scenes[].media = [{ name, asset, in?, out?, speed?, loop?, volume?, fit? }] (name: 1–24 lowercase letters, digits or dashes, starting with a letter; at most 8 per scene). A scene with media and no code shows its first ref over the whole frame — no code needed. Write code only for overlays, titles, colour grades, masks and split screens (see the media API below).
+7. Soundtrack modes: format.soundtrack "song" (default) — the song is required and drives timing; "footage" — the clips' own sound (ref.volume > 0 mixes it at the scene's time, 0..2), the song is an optional music bed under the clips, no song required. creative_media_soundtrack { asset } turns a clip's own sound into the studio song (then beats, sections and BPM are available). Without any sound the render carries a silent AAC track.
+8. QA by looking: render stills (creative_render kind=stills) and open the stills and contact sheet; check framing (cover vs contain), that each shot starts where you meant, that text is readable over footage, and that no scene shows a blank frame. Never claim the cut feels right from the numbers alone.
+A library file used by a scene cannot be removed until the scene stops using it.
+
+### Scene runtime media API
+A scene's \`media: SceneMediaRef[]\` names library assets. Inside scene code: \`frame.media(name)\` → \`{ image, width, height, kind: "video"|"image", time, ready } | null\` (\`image\` is a CanvasImageSource; \`time\` = clip source seconds; \`ready\` false until a frame exists). \`frame.drawMedia(ctx, name, { fit?: "cover"|"contain", x?, y?, w?, h?, zoom?, alpha? })\` draws it (canvas2d; also usable on any 2D context).
+A scene with \`media\` and **no code** draws its first ref over the whole frame (ref.fit, default cover); photos get a deterministic slow push-in (scale 1.0 → 1.06 over the scene). Such scenes need no code; code is for overlays, titles, grades, masks, split screens.
+Three.js scenes: draw \`frame.media(name).image\` into their own canvas and use a \`THREE.CanvasTexture\` (\`needsUpdate = true\` per frame). SVG scenes cannot show media (use canvas2d).
+Clip sound: \`ref.volume > 0\` mixes the clip's own audio at the scene's time. Soundtrack \`footage\`: no song required; the song, if set, is a music bed under the clips.
+
 ## Quality bar
 Motion must react to the music: beats (pulse/beatPhase), downbeats for cuts, energy for intensity, sections for changes, accents for hits, lyrics when lyricsOverlay is on. Avoid blank, frozen or unreadable frames; the automatic QA flags them. Keep it accessible: no strobing faster than 3 flashes per second.`;
 
@@ -75,10 +97,10 @@ export const creativeStudioSkill: AgentCapabilityContribution = {
     kind: "skill",
     owner: CREATIVE_STUDIO_PACKAGE_ID,
     scope: "deployment",
-    revision: "4",
+    revision: "5",
     name: CREATIVE_STUDIO_SKILL_NAME,
     title: "Polyth Creative Studio",
-    description: "Make a music video from an idea and a song: stages, criteria, delegation, the Canvas 2D / SVG / Three.js scene API and the render tools.",
+    description: "Make a music video from an idea and a song, or edit one from the user's photos and clips: stages, criteria, delegation, the Canvas 2D / SVG / Three.js scene API and the render tools.",
     instructions: CREATIVE_STUDIO_REFERENCE,
   },
 };

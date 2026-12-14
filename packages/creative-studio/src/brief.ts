@@ -15,6 +15,7 @@ import {
   type AutonomyMode,
   type EffortId,
   type MediaKind,
+  type SoundtrackMode,
   type StudioInit,
   type StudioModels,
   type StudioWorkRole,
@@ -64,6 +65,9 @@ export interface MediaSpec {
   /** Model for the studio session, and optional Expert per-work-part routes. */
   models: StudioModels;
   lyricsOverlay: boolean;
+  /** `footage`: the clips' own sound carries the video and a song is an
+   * optional bed. Absent = `song`. */
+  soundtrack?: SoundtrackMode;
   outputPath: string;
   report: boolean;
   reportPath: string;
@@ -104,6 +108,10 @@ export const MEDIA_PRESETS: Readonly<Record<MediaKind, MediaPreset>> = {
     kind: "teaser", dimension: "mixed", moods: ["energetic"], lyricsOverlay: false, aspect: "9:16", durationMode: "custom", durationSec: 15,
     genre: "a short vertical teaser for social media built around the song's strongest hook, designed to stop the scroll in the first second",
   },
+  montage: {
+    kind: "montage", dimension: "2d", moods: [], lyricsOverlay: false, aspect: "16:9", durationMode: "custom", durationSec: 60,
+    genre: "an edited video cut from my own photos and videos: real shots chosen, trimmed and paced like a professional editor, with titles and graphics only where they help",
+  },
 };
 
 const DEFAULT_RULES: MediaRules = {
@@ -143,8 +151,11 @@ export function defaultSpec(kind: MediaKind = "story"): MediaSpec {
 /** Switch media kind: apply the preset's look and format, keep what the user wrote. */
 export function applyPreset(spec: MediaSpec, kind: MediaKind): MediaSpec {
   const preset = MEDIA_PRESETS[kind];
+  const soundtrack = kind === "montage" ? "footage" : spec.kind === "montage" ? "song" : spec.soundtrack;
+  const { soundtrack: _previous, ...rest } = spec;
   return {
-    ...spec,
+    ...rest,
+    ...(soundtrack ? { soundtrack } : {}),
     kind,
     dimension: preset.dimension,
     moods: [...preset.moods],
@@ -182,6 +193,7 @@ export function specToInit(spec: MediaSpec): StudioInit {
     ...(spec.models.default || spec.models.roles ? { models: spec.models } : {}),
     ...(spec.styleNotes.trim() ? { style: spec.styleNotes.trim() } : {}),
     ...(spec.audioPath ? { audioPath: spec.audioPath } : {}),
+    ...(spec.soundtrack === "footage" ? { soundtrack: "footage" as const } : {}),
     delivery: {
       height: spec.height,
       fps: spec.fps,
@@ -202,7 +214,10 @@ interface BriefOptions {
   studioId?: string;
   /** The studio uploads these right after the brief creates the chat (a
    * studio started without a chat cannot upload before its checkout exists). */
-  uploading?: { song?: boolean; lyrics?: boolean };
+  uploading?: { song?: boolean; lyrics?: boolean; footage?: boolean };
+  /** Photos and videos the person chose. They are uploaded and analysed after
+   * the brief creates the chat, so the agent must wait for them. */
+  footage?: ReadonlyArray<{ name: string; kind: "video" | "image" }>;
 }
 
 /**
@@ -216,25 +231,35 @@ export function buildBrief(spec: MediaSpec, options: BriefOptions = {}): string 
   const add = (...items: string[]) => lines.push(...items);
 
   add("[Creative Studio] New media", "", "What I want:");
-  add(`${capitalize(preset.genre)}, made as motion graphics only. No filmed footage. ${DIMENSION_TEXT[spec.dimension]}. What matters to me is that it's creative and unique.`);
+  const footage = options.footage ?? [];
+  const hasFootage = footage.length > 0;
+  const footageSound = spec.soundtrack === "footage";
+  add(hasFootage
+    ? `${capitalize(preset.genre)}, built from my own photos and videos (listed below) plus motion graphics where they help. ${DIMENSION_TEXT[spec.dimension]} for the graphics. What matters to me is that it's creative and unique.`
+    : `${capitalize(preset.genre)}, made as motion graphics only. No filmed footage. ${DIMENSION_TEXT[spec.dimension]}. What matters to me is that it's creative and unique.`);
   if (spec.idea.trim()) add("", "My idea:", quote(spec.idea));
   const look = [spec.moods.length ? `Mood: ${spec.moods.join(", ")}.` : "", spec.styleNotes.trim() ? `Look and feel: ${spec.styleNotes.trim()}` : ""].filter(Boolean);
   if (look.length) add("", ...look);
 
-  add("", "The song:");
-  add(spec.audioPath
-    ? `- The song file is ${spec.audioPath}.`
-    : options.uploading?.song
-      ? "- The Studio is uploading the song into this studio's audio folder right now. Before analyzing, read creative_studio_state until it lists the song; it takes a few seconds."
-      : "- The song will be added in the Studio panel; wait for it before analyzing.");
-  if (spec.songNotesPath) add(`- Read ${spec.songNotesPath} first. It explains what the song is about and may include the lyrics and measurements of the music.`);
-  if (spec.lyricsPath) add(`- Lyrics: ${spec.lyricsPath}${/\.lrc$/i.test(spec.lyricsPath) ? " (timed)." : "."}`);
-  else if (options.uploading?.lyrics) add("- The Studio is adding the lyrics to the same folder; creative_audio_analyze uses them once the studio state lists them.");
-  add("- Run creative_audio_analyze for beats, bars, sections, accents, loud and quiet parts, instrument activity and lyric timing; build the timing on that data.");
-  if (spec.toolsNotesPath) add(`- ${spec.toolsNotesPath} lists ready-made tools and what is installed on this machine. Using them is optional.`);
+  if (hasFootage) add(...footageLines(spec, footage, options.uploading?.footage === true));
+  if (!footageSound) {
+    add("", "The song:");
+    add(spec.audioPath
+      ? `- The song file is ${spec.audioPath}.`
+      : options.uploading?.song
+        ? "- The Studio is uploading the song into this studio's audio folder right now. Before analyzing, read creative_studio_state until it lists the song; it takes a few seconds."
+        : "- The song will be added in the Studio panel; wait for it before analyzing.");
+    if (spec.songNotesPath) add(`- Read ${spec.songNotesPath} first. It explains what the song is about and may include the lyrics and measurements of the music.`);
+    if (spec.lyricsPath) add(`- Lyrics: ${spec.lyricsPath}${/\.lrc$/i.test(spec.lyricsPath) ? " (timed)." : "."}`);
+    else if (options.uploading?.lyrics) add("- The Studio is adding the lyrics to the same folder; creative_audio_analyze uses them once the studio state lists them.");
+    add("- Run creative_audio_analyze for beats, bars, sections, accents, loud and quiet parts, instrument activity and lyric timing; build the timing on that data.");
+    if (spec.toolsNotesPath) add(`- ${spec.toolsNotesPath} lists ready-made tools and what is installed on this machine. Using them is optional.`);
+  } else if (spec.audioPath || options.uploading?.song) {
+    add("", "Music bed (optional):", spec.audioPath ? `- ${spec.audioPath}: run creative_audio_analyze and keep it under the clips as a bed.` : "- The Studio is uploading a song to use as a quiet bed under the clips. Read creative_studio_state until it lists the song, then run creative_audio_analyze.");
+  }
 
   add("", "Deliver:");
-  const length = spec.durationMode === "song" ? "the same length as the song file" : `exactly ${fmtTime(spec.durationSec)} long, starting at the beginning of the song`;
+  const length = spec.durationMode === "song" && !footageSound ? "the same length as the song file" : footageSound ? `about ${fmtTime(spec.durationSec)} long (the edit may run a little shorter or longer when the footage calls for it)` : `exactly ${fmtTime(spec.durationSec)} long, starting at the beginning of the song`;
   add(`- One finished video: ${spec.outputPath}, ${size.width}×${size.height}, ${spec.fps} fps, H.264 yuv420p with AAC audio, ${length}.`);
   if (spec.lyricsOverlay) add("- Show the lyrics on screen in sync with the vocals.");
   if (spec.report) add(`- ${spec.reportPath}: what you made and the idea behind it, how you made it, what you checked, and anything you could not do.`);
@@ -254,14 +279,16 @@ export function buildBrief(spec: MediaSpec, options: BriefOptions = {}): string 
   const ruleLines = [
     rules.keepInFolder ? "- Keep all your work inside this folder." : "",
     rules.installedToolsOnly ? "- Use only free tools already installed on this machine." : "",
-    rules.noDownloadedAssets ? "- Don't download footage or artwork; draw everything in code." : "",
+    rules.noDownloadedAssets ? (hasFootage ? "- Don't download footage or artwork; use my files and graphics drawn in code." : "- Don't download footage or artwork; draw everything in code.") : "",
     rules.openFonts ? "- Fonts must be open-licensed (for example OFL), with the licence file kept next to the font." : "",
-    rules.honestPerception ? "- You can't hear the audio or watch the video. Don't say you listened to or watched something you didn't; rely on the analysis, stills and contact sheets." : "",
+    rules.honestPerception ? (hasFootage ? "- You can't hear the audio or watch the video. Don't say you listened to or watched something you didn't; rely on the analysis, contact sheets, keyframes you opened, transcripts and stills." : "- You can't hear the audio or watch the video. Don't say you listened to or watched something you didn't; rely on the analysis, stills and contact sheets.") : "",
   ].filter(Boolean);
   if (ruleLines.length) add("", "Rules:", ...ruleLines);
 
   if (rules.verifyPlayback) {
-    add("", "Before you finish:", "- Check that the file plays to the end and that the music is in sync with the song file (creative_render_wait reports the server's verification of the final file).");
+    add("", "Before you finish:", footageSound
+      ? "- Check that the file plays to the end and that the clips' sound is in sync with the picture (creative_render_wait reports the server's verification of the final file)."
+      : "- Check that the file plays to the end and that the music is in sync with the song file (creative_render_wait reports the server's verification of the final file).");
   }
   if (spec.extraInstructions.trim()) add("", "Also:", spec.extraInstructions.trim());
 
@@ -269,6 +296,24 @@ export function buildBrief(spec: MediaSpec, options: BriefOptions = {}): string 
   add("", "Studio settings (pass to creative_studio_init unchanged):", "```json", JSON.stringify(settings, null, 2), "```");
   add(`Follow the ${CREATIVE_STUDIO_SKILL_NAME} skill and keep studio state current so I can watch progress.`);
   return lines.join("\n");
+}
+
+/** The Footage section: what was chosen, and how the agent must work with it. */
+function footageLines(spec: MediaSpec, footage: NonNullable<BriefOptions["footage"]>, uploading: boolean): string[] {
+  const lines = ["", "Footage (my own photos and videos):"];
+  for (const file of footage) lines.push(`- ${file.name} (${file.kind === "video" ? "video" : "photo"})`);
+  lines.push(uploading
+    ? "- The Studio is uploading these into the studio's media library right now and analysing them. Read creative_studio_state until it lists every file as ready; it can take a while for long videos."
+    : "- They are in the studio's media library. Read creative_studio_state and wait until every file is listed as ready.");
+  lines.push(
+    "- Call creative_media_analyze for anything not yet analysed.",
+    "- Open the contact sheets and keyframes and read the transcripts before you describe or plan anything. Don't guess what a file shows from its name.",
+    "- Record a description and tags for each file, then build the scenes from real shots with `media` refs (in/out points, speed, volume). Keep scene code for overlays, titles, grades and masks.",
+    spec.soundtrack === "footage"
+      ? "- Soundtrack: the footage's own sound carries the video; no song is required. Set soundtrack to footage in the studio settings."
+      : "- Soundtrack: a song carries the video (see below); the clips are muted unless a scene needs their sound.",
+  );
+  return lines;
 }
 
 function quote(text: string): string {

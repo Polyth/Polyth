@@ -19,6 +19,7 @@ import { CheckGlyph, ExportGlyph, MusicGlyph, OpenGlyph, PlayGlyph, SparkGlyph, 
 import { compact, fill, label, type StudioStrings } from "./strings.ts";
 import { clockTime, latestDone, openFindings, runningRender, stageProgress, type AgentNote } from "./studioModel.ts";
 import { curvePath } from "./Timeline.tsx";
+import type { MediaStrings } from "./mediaStrings.ts";
 
 const STALE_MS = 30_000;
 const relative = (at: number, now: number) => {
@@ -96,8 +97,26 @@ export function ScenesView({ host, t, state, scenes, stillUrl, selected, onSelec
 const AUDIO_ACCEPT = "audio/*,.mp3,.wav,.m4a,.flac,.ogg,.opus";
 const LYRICS_ACCEPT = ".lrc,.txt,text/plain";
 
-export function SoundView({ host, t, state, analysis, busy, onUpload, onAnalyze, onSeek }: {
-  host: WebPackageHost; t: StudioStrings; state: StudioState; analysis: AudioAnalysis | null; busy: boolean;
+/** Song or the footage's own sound: the one switch that decides what carries the video. */
+function SoundtrackSwitch({ m, state, onChange }: { m: MediaStrings; state: StudioState; onChange(mode: "song" | "footage"): void }) {
+  const mode = state.format.soundtrack === "footage" ? "footage" : "song";
+  return (
+    <div className="cs-field cs-soundtrack">
+      <span className="cs-label">{m.soundtrackLabel}</span>
+      <div className="cs-seg" role="radiogroup" aria-label={m.soundtrackLabel}>
+        {(["song", "footage"] as const).map((value) => (
+          <button key={value} type="button" role="radio" aria-checked={mode === value} onClick={() => { if (mode !== value) onChange(value); }}>
+            {value === "song" ? m.soundtrackSong : m.soundtrackFootage}
+          </button>
+        ))}
+      </div>
+      <p className="cs-hint">{mode === "footage" ? m.soundtrackHintFootage : m.soundtrackHintSong}</p>
+    </div>
+  );
+}
+
+export function SoundView({ host, m, onSoundtrack, t, state, analysis, busy, onUpload, onAnalyze, onSeek }: {
+  host: WebPackageHost; m: MediaStrings; onSoundtrack(mode: "song" | "footage"): void; t: StudioStrings; state: StudioState; analysis: AudioAnalysis | null; busy: boolean;
   onUpload(file: File): void; onAnalyze(): void; onSeek(time: number): void;
 }) {
   const { Button } = host.ui.components;
@@ -112,6 +131,7 @@ export function SoundView({ host, t, state, analysis, busy, onUpload, onAnalyze,
   if (!state.audio) {
     return (
       <div className="cs-view cs-sound">
+        <SoundtrackSwitch m={m} state={state} onChange={onSoundtrack} />
         <div className="cs-drop">
           <span className="cs-drop-art" aria-hidden="true"><MusicGlyph /></span>
           <strong>{t.noAudio}</strong>
@@ -125,6 +145,7 @@ export function SoundView({ host, t, state, analysis, busy, onUpload, onAnalyze,
   const duration = analysis?.durationSec ?? state.audio.durationSec ?? effectiveDuration(state);
   return (
     <div className="cs-view cs-sound">
+      <SoundtrackSwitch m={m} state={state} onChange={onSoundtrack} />
       <div className="cs-song">
         <span className="cs-song-art" aria-hidden="true"><MusicGlyph /></span>
         <span className="cs-song-text">

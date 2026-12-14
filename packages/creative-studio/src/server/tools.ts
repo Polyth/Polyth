@@ -9,6 +9,10 @@ import {
   AUTONOMY_MODES,
   finalSpec,
   MEDIA_KINDS,
+  isMediaAssetId,
+  mediaAssetPaths,
+  mediaView,
+  SOUNDTRACK_MODES,
   VISUAL_DIMENSIONS,
   CREATIVE_STUDIO_PACKAGE_ID,
   currentStage,
@@ -58,6 +62,8 @@ export function stateView(state: StudioState, service?: Pick<StudioService, "isS
     format: { ...state.format, effectiveDurationSec: effectiveDuration(state) },
     brief: state.brief,
     audio: state.audio ?? null,
+    soundtrack: state.format.soundtrack ?? "song",
+    media: (state.media ?? []).map(mediaView),
     styleGuide: state.styleGuide ?? null,
     currentStage: currentStage(state),
     stages: Object.fromEntries(STAGE_IDS.map((stage) => [stage, {
@@ -123,6 +129,7 @@ export function createStudioTools(service: StudioService): AgentCapabilityContri
         durationSec: { type: "number", minimum: 5, maximum: 600 },
         audioPath: { type: "string", description: "Song file relative to the checkout (mp3, wav, m4a, flac, ogg)." },
         lyricsOverlay: { type: "boolean" },
+        soundtrack: { type: "string", enum: [...SOUNDTRACK_MODES], description: "song (default): the song drives timing. footage: the clips' own sound; no song required, a song is an optional music bed." },
         style: { type: "string" },
         mood: { type: "string" },
         mediaKind: { type: "string", enum: [...MEDIA_KINDS] },
@@ -151,6 +158,7 @@ export function createStudioTools(service: StudioService): AgentCapabilityContri
           ...(typeof input.durationSec === "number" ? { durationSec: input.durationSec } : {}),
           ...(str(input.audioPath, 500) ? { audioPath: str(input.audioPath, 500)! } : {}),
           ...(input.lyricsOverlay === true ? { lyricsOverlay: true } : {}),
+          ...(input.soundtrack === "footage" ? { soundtrack: "footage" as const } : {}),
           ...(str(input.style, 600) ? { style: str(input.style, 600)! } : {}),
           ...(str(input.mood, 300) ? { mood: str(input.mood, 300)! } : {}),
           ...(typeof input.mediaKind === "string" ? { mediaKind: input.mediaKind as StudioInit["mediaKind"] } : {}),
@@ -183,7 +191,7 @@ export function createStudioTools(service: StudioService): AgentCapabilityContri
       {
         patch: {
           type: "object",
-          description: "StudioPatch. scenes: [{id, title, start, end, renderer: canvas2d|svg|three, description, section, transition: {kind: cut|fade|flash|wipe, duration}, status: planned|building|ready|needs-fix|approved, owner, notes}]. stages: {brief|concept|production|assembly|review|export: {status: pending|active|awaiting-approval|done|blocked|skipped, note}}.",
+          description: "StudioPatch. scenes: [{id, title, start, end, renderer: canvas2d|svg|three, description, section, transition: {kind: cut|fade|flash|wipe, duration}, status: planned|building|ready|needs-fix|approved, owner, notes, media: [{name, asset, in?, out?, speed?, loop?, volume?, fit?}] (library refs; null clears)}]. media: [{id, name?, description?, tags?}] notes on library assets (what is in them, after you looked at the keyframes). format: {aspect, durationSec, lyricsOverlay, soundtrack: song|footage}. stages: {brief|concept|production|assembly|review|export: {status: pending|active|awaiting-approval|done|blocked|skipped, note}}.",
         },
         role: { type: "string", enum: [...ROLE_IDS], description: "Default role for activity entries." },
       },
@@ -335,6 +343,107 @@ export function createStudioTools(service: StudioService): AgentCapabilityContri
       [],
       true,
       async (input, ctx) => json({ cancelled: await service.cancelRender(refOf(input, ctx), str(input.jobId, 40)) }),
+    ),
+    tool(
+      "creative_media_import",
+      "Add photos or video clips from this checkout (relative paths, or absolute paths inside it; chat attachments live in _inbox/) to the studio's media library. Each file is copied, probed and, unless analyze=false, analysed in the background (shots, keyframes, contact sheet, brightness/motion/colour, the clip's own sound). wait=true (default) waits up to 4 minutes for the analysis. Photos: jpg, png, webp, gif; HEIC must be exported as JPEG first.",
+      {
+        paths: { type: "array", items: { type: "string" }, minItems: 1, maxItems: 20 },
+        analyze: { type: "boolean", description: "Default true." },
+        wait: { type: "boolean", description: "Default true: wait for the analysis (up to 240 s)." },
+      },
+      ["paths"],
+      true,
+      async (input, ctx) => {
+        const ref = refOf(input, ctx);
+        const paths = Array.isArray(input.paths) ? input.paths.map((entry) => String(entry)).slice(0, 20) : [];
+        const result = await service.media.importPaths(ref, paths, { analyze: input.analyze !== false });
+        if (input.wait !== false && input.analyze !== false) await service.media.waitFor(ref, result.assets.map((asset) => asset.id), 240_000);
+        const state = await service.reconcile(ref);
+        const byId = new Map((state?.media ?? []).map((asset) => [asset.id, asset]));
+        return json({
+          imported: result.assets.map((asset) => mediaView(byId.get(asset.id) ?? asset)),
+          errors: result.errors,
+          ...(result.assets.some((asset) => (byId.get(asset.id)?.status ?? asset.status) === "analyzing") ? { next: "Still analysing: call creative_media_analyze with wait=true to collect the result." } : {}),
+        });
+      },
+    ),
+    tool(
+      "creative_media_analyze",
+      "Analyse library assets (default: every one not yet ready) and return what the server found: per asset its facts, shots (start, end, keyframe path, brightness, motion, colours), the contact sheet path, the clip's sound summary and transcript lines. transcribe=true runs the user's dictation engine over the speech (may be a paid cloud service).",
+      {
+        assets: { type: "array", items: { type: "string" }, maxItems: 40, description: "Asset ids; default all not ready." },
+        transcribe: { type: "boolean" },
+        wait: { type: "boolean", description: "Default true: wait up to 240 s." },
+      },
+      [],
+      true,
+      async (input, ctx) => {
+        const ref = refOf(input, ctx);
+        const state = await service.reconcile(ref);
+        if (!state) throw Object.assign(new Error(`no studio ${ref.studioId} in this checkout; call creative_studio_init`), { code: "not-found" });
+        const requested = Array.isArray(input.assets) ? input.assets.map(String).filter(isMediaAssetId) : [];
+        const targets = (requested.length ? (state.media ?? []).filter((asset) => requested.includes(asset.id)) : (state.media ?? []).filter((asset) => asset.status !== "ready")).slice(0, 40);
+        for (const asset of targets) {
+          if (input.transcribe === true || asset.status !== "analyzing") await service.media.analyzeAsset(ref, asset.id, { transcribe: input.transcribe === true });
+        }
+        if (input.wait !== false) await service.media.waitFor(ref, targets.map((asset) => asset.id), 240_000);
+        const fresh = await store.require(ref);
+        const results = [];
+        for (const asset of targets) {
+          const current = fresh.media?.find((entry) => entry.id === asset.id) ?? asset;
+          const analysis = current.status === "ready" ? await service.media.readAnalysis(ref, current.id).catch(() => null) : null;
+          results.push({
+            ...mediaView(current),
+            ...(analysis ? {
+              colors: analysis.colors,
+              shots: analysis.shots.slice(0, 40).map((shot) => ({ index: shot.index, start: shot.start, end: shot.end, keyframe: shot.keyframe, luma: shot.luma, motion: shot.motion, colors: shot.colors })),
+              ...(analysis.shots.length > 40 ? { shotsOmitted: analysis.shots.length - 40 } : {}),
+              ...(analysis.sheet ? { sheet: analysis.sheet } : {}),
+              thumb: mediaAssetPaths(studioPaths(ref.studioId).dir, current.id).thumb,
+              ...(analysis.audio ? { audio: { loudness: analysis.audio.loudness, speech: analysis.audio.speech.slice(0, 40), ...(analysis.audio.bpm ? { bpm: analysis.audio.bpm } : {}) } } : {}),
+              ...(analysis.audio?.transcript ? { transcript: analysis.audio.transcript.lines.slice(0, 60), transcriptEngine: analysis.audio.transcript.engine ?? "dictation" } : {}),
+              ...(analysis.warnings.length ? { warnings: analysis.warnings.slice(0, 8) } : {}),
+              look: "Open the contact sheet and keyframes with your image viewer before describing this footage; describe only what you looked at or read in the transcript; save it with creative_studio_update { media: [{ id, description, tags }] }.",
+            } : {}),
+          });
+        }
+        return json({ assets: results });
+      },
+    ),
+    tool(
+      "creative_media_frames",
+      "Extract JPEG frames of a library video at specific source seconds (≤ 12) for a closer look; returns their paths. For a photo returns its upright image. Open them with your image viewer.",
+      {
+        asset: { type: "string" },
+        times: { type: "array", items: { type: "number", minimum: 0 }, minItems: 1, maxItems: 12 },
+        width: { type: "number", minimum: 64, maximum: 1280 },
+      },
+      ["asset", "times"],
+      true,
+      async (input, ctx) => {
+        const ref = refOf(input, ctx);
+        const id = String(input.asset ?? "");
+        if (!isMediaAssetId(id)) throw invalid("invalid asset id");
+        const times = Array.isArray(input.times) ? input.times.map(Number).filter((value) => Number.isFinite(value)) : [];
+        if (!times.length) throw invalid("times is required");
+        const frames = await service.media.frames(ref, id, times, { ...(typeof input.width === "number" ? { width: input.width } : {}), ...(ctx.signal ? { signal: ctx.signal } : {}) });
+        return json({ frames });
+      },
+    ),
+    tool(
+      "creative_media_soundtrack",
+      "Use a library video's own sound as the studio song: its audio is extracted to audio/ and analysed like a song (BPM, beats, sections).",
+      { asset: { type: "string" } },
+      ["asset"],
+      true,
+      async (input, ctx) => {
+        const ref = refOf(input, ctx);
+        const id = String(input.asset ?? "");
+        if (!isMediaAssetId(id)) throw invalid("invalid asset id");
+        const { audio } = await service.media.soundtrack(ref, id, ctx.signal);
+        return json({ audio: audio ?? null });
+      },
     ),
   ];
 }

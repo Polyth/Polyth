@@ -2,10 +2,11 @@ import type { WebPackageHost } from "@polyth/web-sdk";
 import { currentStage, STAGE_IDS, type StageId, type StudioState } from "../src/index.ts";
 import { AlertGlyph, BellGlyph, CheckGlyph, ExportGlyph, PlayGlyph, ReviewGlyph, SparkGlyph } from "./glyphs.tsx";
 import { fill, label, type StudioStrings } from "./strings.ts";
-import { isDelivered, stageProgress, stagesDone, type AgentState, type Moment } from "./studioModel.ts";
+import { mediaStrings } from "./mediaStrings.ts";
+import { mediaPending, isDelivered, stageProgress, stagesDone, type AgentState, type Moment } from "./studioModel.ts";
 
 /** "Storyboard · needs your approval" — what the studio is on, in one line. */
-function pipelineLine(t: StudioStrings, state: StudioState): { stage: StageId; title: string; detail: string } {
+function pipelineLine(t: StudioStrings, state: StudioState, locale = "en"): { stage: StageId; title: string; detail: string } {
   if (isDelivered(state)) return { stage: "export", title: label(t, "stage_export"), detail: t.detail_delivered };
   const stage = currentStage(state);
   const status = state.stages[stage].status;
@@ -13,11 +14,12 @@ function pipelineLine(t: StudioStrings, state: StudioState): { stage: StageId; t
   if (status === "awaiting-approval" || status === "blocked") return { stage, title, detail: label(t, `status_${status}`) };
   if (status === "pending") return { stage, title, detail: label(t, "status_pending") };
   const progress = stageProgress(state, stage);
+  if (stage === "brief" && mediaPending(state).length) return { stage, title, detail: fill(mediaStrings(locale).detail_brief_media, { done: progress.done, total: progress.total }) };
   return { stage, title, detail: fill(label(t, `detail_${stage}`), { done: progress.done, total: progress.total }) };
 }
 
-export function Pipeline({ t, state, agent, onOpen }: { t: StudioStrings; state: StudioState; agent: AgentState; onOpen(): void }) {
-  const line = pipelineLine(t, state);
+export function Pipeline({ t, state, agent, onOpen, locale = "en" }: { t: StudioStrings; state: StudioState; agent: AgentState; onOpen(): void; locale?: string }) {
+  const line = pipelineLine(t, state, locale);
   return (
     <button type="button" className="cs-pipeline" data-agent={agent} onClick={onOpen} aria-label={`${t.pipelineLabel}: ${line.title}, ${line.detail}. ${fill(t.progressOf, { done: stagesDone(state), total: STAGE_IDS.length })}`}>
       <span className="cs-pipeline-bar" aria-hidden="true">
@@ -59,6 +61,7 @@ export interface MomentActions {
   review(): void;
   askFix(): void;
   continueWork(): void;
+  openMedia(): void;
 }
 
 export function MomentCard({ host, t, moment, busy, actions }: {
@@ -66,6 +69,7 @@ export function MomentCard({ host, t, moment, busy, actions }: {
 }) {
   const { Button } = host.ui.components;
   const v = moment.values;
+  const m = mediaStrings(host.ui.locale.get());
   const content = (() => {
     switch (moment.kind) {
       case "needs-you":
@@ -99,6 +103,14 @@ export function MomentCard({ host, t, moment, busy, actions }: {
           glyph: <AlertGlyph />, title: t.moment_failed_title, body: String(v.error || t.moment_failed_body),
           actions: <Button variant="quiet" busy={busy === "fix"} onClick={actions.askFix}>{t.askFix}</Button>,
         };
+      case "media-analyzing":
+        return {
+          glyph: <SparkGlyph />, title: fill(m.moment_media_analyzing_title, v), body: m.moment_media_analyzing_body,
+          progress: Math.round((Number(v.done) / Math.max(1, Number(v.total))) * 100),
+          actions: <Button variant="quiet" onClick={actions.openMedia}>{m.moment_media_open}</Button>,
+        };
+      case "media-failed":
+        return { glyph: <AlertGlyph />, title: m.moment_media_failed_title, body: fill(m.moment_media_failed_body, v), actions: <Button variant="quiet" onClick={actions.openMedia}>{m.moment_media_open}</Button> };
       case "paused":
         return {
           glyph: <SparkGlyph />, title: t.moment_paused_title, body: t.moment_paused_body,

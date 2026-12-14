@@ -8,6 +8,17 @@
 // every write goes through the server store (tools and package routes), which
 // validates and serializes it.
 
+import {
+  isMediaAssetId,
+  MAX_MEDIA,
+  normalizeSceneMedia,
+  type MediaAsset,
+  type SceneMediaRef,
+  type SoundtrackMode,
+} from "./media.ts";
+
+export * from "./media.ts";
+
 export const CREATIVE_STUDIO_PACKAGE_ID = "creative-studio";
 export const CREATIVE_STUDIO_PURPOSE = "creative-studio";
 export const CREATIVE_STUDIO_SKILL_NAME = "polyth-creative-studio";
@@ -49,6 +60,8 @@ export const studioPaths = (studioId: string) => {
     rendersDir: `${dir}/renders`,
     liveFrame: `${dir}/renders/live.jpg`,
     render: (kind: "preview" | "final") => `${dir}/renders/${kind}.mp4`,
+    /** Photo/video library; one folder per asset (`mediaAssetPaths`). */
+    mediaDir: `${dir}/media`,
   };
 };
 
@@ -66,7 +79,7 @@ export type AspectId = typeof ASPECT_IDS[number];
 export const DURATION_PRESETS = [15, 60, 180] as const;
 
 /** What kind of media the studio makes. Drives presets and the brief. */
-export const MEDIA_KINDS = ["story", "dance", "lyric", "visualizer", "teaser"] as const;
+export const MEDIA_KINDS = ["story", "dance", "lyric", "visualizer", "teaser", "montage"] as const;
 export type MediaKind = typeof MEDIA_KINDS[number];
 export const VISUAL_DIMENSIONS = ["2d", "3d", "mixed"] as const;
 export type VisualDimension = typeof VISUAL_DIMENSIONS[number];
@@ -102,6 +115,8 @@ export interface StudioFormat {
   durationSec: number;
   /** Burn timed lyrics into the frame. */
   lyricsOverlay?: boolean;
+  /** Where the sound comes from; absent = `song`. */
+  soundtrack?: SoundtrackMode;
 }
 
 export interface StyleGuide {
@@ -132,6 +147,9 @@ export interface StudioScene {
   owner?: string;
   notes?: string;
   lastError?: string;
+  /** Library photos/clips this scene shows. A scene with media and no code
+   * draws its first ref over the whole frame. Changing it bumps `revision`. */
+  media?: SceneMediaRef[];
 }
 
 export interface StageState {
@@ -290,6 +308,8 @@ export interface StudioState {
   delivery?: StudioDelivery;
   /** Set by the server when the report file is written through the tool. */
   reportWrittenAt?: number;
+  /** Photo/video library (server-maintained but for name/description/tags). */
+  media?: MediaAsset[];
 }
 
 // --------------------------------------------------------------- profiles
@@ -385,6 +405,8 @@ export function estimateCost(input: { effort: EffortId; durationSec: number; sce
 /** Video length: the chosen duration, cut short by a shorter song. The video
  * always starts at 0:00 of the track. */
 export function effectiveDuration(state: Pick<StudioState, "format" | "audio"> & { delivery?: StudioDelivery }): number {
+  // Footage edits run for the chosen length; a song there is only a music bed.
+  if (state.format.soundtrack === "footage") return state.format.durationSec;
   const audio = state.audio?.durationSec;
   if (audio && audio > 0 && state.delivery?.matchSongLength) return audio;
   return audio && audio > 0 ? Math.min(state.format.durationSec, audio) : state.format.durationSec;
@@ -396,6 +418,13 @@ export function finalSpec(state: Pick<StudioState, "effort" | "format"> & { deli
   const size = frameSize(state.format.aspect, state.delivery?.height ?? profile.finalHeight);
   return { ...size, fps: state.delivery?.fps ?? profile.finalFps };
 }
+
+/** True when the video's sound comes from the footage (song optional). */
+export const footageSoundtrack = (state: Pick<StudioState, "format">): boolean => state.format.soundtrack === "footage";
+
+/** Library assets that finished analysis. */
+export const readyMedia = (state: Pick<StudioState, "media">): MediaAsset[] =>
+  (state.media ?? []).filter((asset) => asset.status === "ready");
 
 /** Whether the storyboard waits for the user. */
 export const needsConceptApproval = (state: Pick<StudioState, "effort" | "autonomy">): boolean =>
@@ -445,7 +474,9 @@ export function stageCriteria(state: StudioState, stage: StageId): Criterion[] {
       return [
         { id: "idea", met: state.brief.idea.trim().length >= 12 },
         { id: "format", met: state.format.durationSec > 0 },
-        { id: "audio", met: Boolean(state.audio?.analyzedAt), ...(state.audio && !state.audio.analyzedAt ? { detail: "not analyzed" } : {}) },
+        footageSoundtrack(state)
+          ? { id: "media", met: readyMedia(state).length > 0, ...((state.media ?? []).some((asset) => asset.status !== "ready") ? { detail: "media still analyzing or failed" } : {}) }
+          : { id: "audio", met: Boolean(state.audio?.analyzedAt), ...(state.audio && !state.audio.analyzedAt ? { detail: "not analyzed" } : {}) },
       ];
     case "concept": {
       const problems = timelineProblems(scenes, effectiveDuration(state));
@@ -459,7 +490,8 @@ export function stageCriteria(state: StudioState, stage: StageId): Criterion[] {
     }
     case "production":
       return [
-        { id: "code", met: scenes.length > 0 && scenes.every((scene) => scene.hasCode) },
+        { id: "code", met: scenes.length > 0 && scenes.every((scene) => scene.hasCode || Boolean(scene.media?.length)) },
+        ...(scenes.some((scene) => scene.media?.length) ? [{ id: "media", met: scenes.every((scene) => (scene.media ?? []).every((ref) => readyMedia(state).some((asset) => asset.id === ref.asset))) }] : []),
         { id: "stills", met: scenes.length > 0 && scenes.every((scene) => scene.stillRevision === scene.revision) },
         { id: "errors", met: scenes.every((scene) => !scene.lastError) },
       ];
@@ -467,7 +499,7 @@ export function stageCriteria(state: StudioState, stage: StageId): Criterion[] {
       const preview = latestRender(state, "preview");
       return [
         { id: "preview", met: renderIsCurrent(state, preview) },
-        { id: "audio", met: Boolean(state.audio?.path) },
+        { id: "audio", met: footageSoundtrack(state) || Boolean(state.audio?.path) },
       ];
     }
     case "review":
@@ -514,6 +546,7 @@ export interface StudioInit {
   /** Model route for the studio session, and optionally per work part. */
   models?: StudioModels | null;
   delivery?: Partial<StudioDelivery>;
+  soundtrack?: SoundtrackMode;
 }
 
 const HARNESS_ID = /^[a-z][a-z0-9-]{0,39}$/;
@@ -615,6 +648,7 @@ export function createStudioState(studioId: string, init: StudioInit, now = Date
       aspect: oneOf(init.aspect, ASPECT_IDS, "16:9"),
       durationSec: clampNumber(init.durationSec ?? 60, 5, 600),
       ...(init.lyricsOverlay ? { lyricsOverlay: true } : {}),
+      ...(init.soundtrack === "footage" ? { soundtrack: "footage" as const } : {}),
     },
     effort: oneOf(init.effort, EFFORT_IDS, "balanced"),
     autonomy: oneOf(init.autonomy, AUTONOMY_MODES, "checkpoints"),
@@ -656,7 +690,7 @@ export interface StudioPatch {
   audio?: { path?: string; lyricsPath?: string } | null;
   styleGuide?: Partial<StyleGuide>;
   /** Upsert by id. `remove: true` deletes the scene. */
-  scenes?: Array<Partial<Omit<StudioScene, "revision" | "hasCode" | "stillRevision">> & { id: string; remove?: boolean }>;
+  scenes?: Array<Partial<Omit<StudioScene, "revision" | "hasCode" | "stillRevision" | "media">> & { id: string; remove?: boolean; media?: SceneMediaRef[] | null }>;
   /** Replace the scene order/set: ids not listed are removed. */
   sceneOrder?: string[];
   stages?: Partial<Record<StageId, { status?: StageStatus; note?: string }>>;
@@ -677,6 +711,9 @@ export interface StudioPatch {
   dimension?: VisualDimension;
   moods?: string[];
   delivery?: Partial<StudioDelivery> | null;
+  /** Notes on library assets, by id. Files, probe and analysis facts are
+   * server-maintained; adding and removing assets has its own route/tools. */
+  media?: Array<{ id: string; name?: string; description?: string; tags?: string[] }>;
 }
 
 const invalid = (message: string) => Object.assign(new Error(message), { code: "invalid-input" });
@@ -703,6 +740,25 @@ export function applyStudioPatch(
     if (patch.format.aspect !== undefined) next.format.aspect = oneOf(patch.format.aspect, ASPECT_IDS, next.format.aspect);
     if (patch.format.durationSec !== undefined) next.format.durationSec = clampNumber(patch.format.durationSec, 5, 600);
     if (patch.format.lyricsOverlay !== undefined) next.format.lyricsOverlay = Boolean(patch.format.lyricsOverlay);
+    if (patch.format.soundtrack !== undefined) {
+      if (patch.format.soundtrack === "footage") next.format.soundtrack = "footage";
+      else delete next.format.soundtrack;
+    }
+  }
+  for (const input of patch.media ?? []) {
+    const asset = next.media?.find((entry) => entry.id === input?.id);
+    if (!asset) throw invalid(`unknown media asset "${String(input?.id)}"`);
+    if (input.name !== undefined) asset.name = clip(String(input.name), 120).trim() || asset.name;
+    if (input.description !== undefined) {
+      const text = clip(String(input.description), 2000).trim();
+      if (text) asset.description = text;
+      else delete asset.description;
+    }
+    if (input.tags !== undefined) {
+      const tags = stringList(input.tags, 16, 40);
+      if (tags.length) asset.tags = tags;
+      else delete asset.tags;
+    }
   }
   if (patch.effort !== undefined) next.effort = oneOf(patch.effort, EFFORT_IDS, next.effort);
   if (patch.autonomy !== undefined) next.autonomy = oneOf(patch.autonomy, AUTONOMY_MODES, next.autonomy);
@@ -779,6 +835,15 @@ export function applyStudioPatch(
     if (input.status !== undefined) scene.status = oneOf(input.status, SCENE_STATUSES, scene.status);
     if (input.owner !== undefined) scene.owner = clip(String(input.owner), 80);
     if (input.notes !== undefined) scene.notes = clip(String(input.notes), 1000);
+    if (input.media !== undefined) {
+      const media = input.media === null ? [] : normalizeSceneMedia(input.media, next.media ?? []);
+      if (JSON.stringify(media) !== JSON.stringify(scene.media ?? [])) {
+        if (media.length) scene.media = media;
+        else delete scene.media;
+        // Renders and stills made with the old footage are no longer current.
+        scene.revision += 1;
+      }
+    }
     if (input.transition !== undefined) {
       const transition = input.transition as Partial<StudioScene["transition"]> | null;
       if (!transition) delete scene.transition;
@@ -866,9 +931,10 @@ export function parseStudioState(text: string, studioId?: string): StudioState {
     const value = raw.stages?.[stage];
     if (value && STAGE_STATUSES.includes(value.status)) stages[stage] = { ...value };
   }
+  const { media: rawMedia, ...rest } = raw;
   return {
     ...base,
-    ...raw,
+    ...rest,
     id,
     title: typeof raw.title === "string" ? raw.title : base.title,
     brief: { ...base.brief, ...(raw.brief ?? {}) },
@@ -883,7 +949,15 @@ export function parseStudioState(text: string, studioId?: string): StudioState {
     autonomy: oneOf(raw.autonomy, AUTONOMY_MODES, "checkpoints"),
     ...modelsField(raw.models),
     qaRounds: Number(raw.qaRounds) || 0,
+    ...mediaField(rawMedia),
   };
+}
+
+function mediaField(value: unknown): { media?: MediaAsset[] } {
+  if (!Array.isArray(value)) return {};
+  const media = value.filter((asset): asset is MediaAsset => Boolean(asset) && isMediaAssetId(asset.id)
+    && (asset.kind === "video" || asset.kind === "image") && typeof asset.file === "string").slice(0, MAX_MEDIA);
+  return media.length ? { media } : {};
 }
 
 // ---------------------------------------------------------------- prompts

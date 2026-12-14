@@ -12,13 +12,14 @@ import {
   renderIsCurrent,
   STAGE_IDS,
   stageCriteria,
+  type MediaAsset,
   type RenderJob,
   type StageId,
   type StudioScene,
   type StudioState,
 } from "../src/index.ts";
 
-export const STUDIO_VIEWS = ["scenes", "sound", "export", "review", "progress"] as const;
+export const STUDIO_VIEWS = ["scenes", "media", "sound", "export", "review", "progress"] as const;
 export type StudioViewId = typeof STUDIO_VIEWS[number];
 
 /** The view that shows the work of a stage. */
@@ -71,10 +72,27 @@ export function stageProgress(state: StudioState, stage: StageId): StageProgress
       const job = running("final");
       return job ? { done: Math.round(job.progress * 100), total: 100 } : criteriaProgress(state, stage);
     }
+    case "brief": {
+      const library = state.media ?? [];
+      if (library.length && library.some((asset) => asset.status === "uploaded" || asset.status === "analyzing")) {
+        return { done: library.filter((asset) => asset.status === "ready" || asset.status === "failed").length, total: library.length };
+      }
+      return criteriaProgress(state, stage);
+    }
     default:
       return criteriaProgress(state, stage);
   }
 }
+
+/** Files the server is still reading, and files it gave up on. */
+export const mediaPending = (state: Pick<StudioState, "media">): MediaAsset[] =>
+  (state.media ?? []).filter((asset) => asset.status === "uploaded" || asset.status === "analyzing");
+export const mediaFailed = (state: Pick<StudioState, "media">): MediaAsset[] =>
+  (state.media ?? []).filter((asset) => asset.status === "failed");
+
+/** Scenes that show one library file (for the "used in N scenes" line). */
+export const scenesUsing = (state: Pick<StudioState, "scenes">, assetId: string): StudioScene[] =>
+  state.scenes.filter((scene) => scene.media?.some((ref) => ref.asset === assetId));
 
 function criteriaProgress(state: StudioState, stage: StageId): StageProgress {
   const criteria = stageCriteria(state, stage);
@@ -106,7 +124,7 @@ const awaitingApproval = (state: StudioState): boolean =>
   state.stages.concept.status === "awaiting-approval" && !state.approvals.concept && needsConceptApproval(state);
 
 /** The one thing the person should look at now, or null while the agent simply works. */
-type MomentKind = "needs-you" | "approve" | "rendering" | "delivered" | "issues" | "failed" | "paused";
+type MomentKind = "needs-you" | "approve" | "rendering" | "delivered" | "issues" | "failed" | "paused" | "media-analyzing" | "media-failed";
 
 export interface Moment {
   kind: MomentKind;
@@ -126,8 +144,15 @@ export function nextMoment(state: StudioState, agent: AgentState): Moment | null
     const final = latestDone(state, "final");
     return { kind: "delivered", values: { length: clockTime(final?.verification?.durationSec ?? effectiveDuration(state)) }, ...(final ? { job: final } : {}) };
   }
+  const reading = mediaPending(state);
+  if (reading.length) {
+    const total = (state.media ?? []).length;
+    return { kind: "media-analyzing", values: { done: total - reading.length, total, count: reading.length } };
+  }
   const errors = openFindings(state).filter((finding) => finding.severity === "error").length;
   if (errors > 0 && agent !== "working") return { kind: "issues", values: { count: errors } };
+  const unreadable = mediaFailed(state);
+  if (unreadable.length && agent !== "working") return { kind: "media-failed", values: { count: unreadable.length, name: unreadable[0]!.name } };
   const failed = state.renders.at(-1);
   if (failed && failed.status === "failed" && agent !== "working") return { kind: "failed", values: { error: failed.error ?? "" }, job: failed };
   const blocked = STAGE_IDS.find((stage) => state.stages[stage].status === "blocked");
@@ -161,6 +186,11 @@ export function studioRequest(text: string, scene?: Pick<StudioScene, "id" | "ti
   const body = text.trim();
   if (!scene) return `[Creative Studio] ${body}`;
   return `[Creative Studio] Change scene "${scene.title}" (${scene.id}, ${fmtTime(scene.start)}–${fmtTime(scene.end)}): ${body}`;
+}
+
+/** A request about one library file, phrased for the agent. */
+export function mediaRequest(text: string, asset: Pick<MediaAsset, "id" | "name" | "kind">): string {
+  return `[Creative Studio] About the ${asset.kind === "video" ? "video" : "photo"} "${asset.name}" (media ${asset.id}): ${text.trim()}`;
 }
 
 export const CONTINUE_REQUEST = "[Creative Studio] Continue the video from where you stopped. Read the studio state first.";
