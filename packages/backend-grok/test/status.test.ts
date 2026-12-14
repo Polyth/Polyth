@@ -3,7 +3,7 @@ import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { after, before, test } from "node:test";
-import { createGrokProfile, parseGrokModelsStatus } from "../src/serverEntry.ts";
+import { createGrokProfile, grokComparableVersion, parseGrokModelsStatus } from "../src/serverEntry.ts";
 
 test("parseGrokModelsStatus reads the signed-out banner", () => {
   const status = parseGrokModelsStatus({
@@ -142,4 +142,12 @@ test("an account profile ignores a server-wide XAI_API_KEY", posixOnly, async ()
     restoreXaiKey();
     await rm(accountDir, { recursive: true, force: true });
   }
+});
+
+test("a unified build compares by its public version, so stable-channel updates show", () => {
+  const version = grokComparableVersion("grok 2.0.5 (d7d7ffad0170, public 1.0.96) [unified]\n");
+  assert.equal(version, "1.0.96 (build 2.0.5)");
+  // Polyth compares the first version token with x.ai/cli/stable (1.0.x).
+  assert.match(version, /^1\.0\.96\b/);
+  assert.equal(grokComparableVersion("grok 9.9.9"), "grok 9.9.9");
 });

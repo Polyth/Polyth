@@ -390,6 +390,20 @@ const parseAuthMethods = (value: unknown): AcpAuthMethod[] =>
             ...(typeof row!.description === "string" ? { description: row!.description } : {}),
         }];
     });
+
+/**
+ * What the person sees when the agent refuses a session request. The agent's
+ * own (already sanitized) reason is kept, so "Authentication required" reads
+ * as a sign-in problem instead of a bare protocol rejection.
+ */
+export const acpRejectionMessage = (harnessName: string, error: unknown): string => {
+    const reason = (error as { remoteMessage?: unknown })?.remoteMessage;
+    const text = typeof reason === "string" ? reason.trim().slice(0, 300) : "";
+    if (!text) return "ACP agent rejected the request";
+    if (/auth|log ?in|sign[ -]?in|credential|unauthori[sz]ed/i.test(text))
+        return `${harnessName} is not signed in (${text}). Sign in from Settings → Harnesses, then try again.`;
+    return `ACP agent rejected the request: ${text}`;
+};
 /** One local launch's private directory, environment and arguments
  *  ({@link AcpProfile.prepareLaunch}); undefined for a profile without the hook. */
 async function prepareLocalLaunch(profile: AcpProfile, context: HarnessContext, stateFile?: string) {
@@ -879,7 +893,7 @@ export function createAcpRuntime(
         catch (error) {
             return (error as {
                 code?: string;
-            }).code === "runtime-rejected" ? { kind: "rejected", code: "runtime-rejected", message: "ACP agent rejected the request" } : { kind: "unknown", operationId, message: "ACP agent did not confirm the request" };
+            }).code === "runtime-rejected" ? { kind: "rejected", code: "runtime-rejected", message: acpRejectionMessage(descriptorName, error) } : { kind: "unknown", operationId, message: "ACP agent did not confirm the request" };
         }
     };
     /** Send a session request with the staged MCP servers, leaving out each

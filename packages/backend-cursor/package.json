@@ -17,8 +17,8 @@
     "editions": ["workstation"],
     "serverEntry": "./src/serverEntry.ts",
     "descriptor": {
-      "name": "Cursor harness",
-      "description": "Cursor through shared ACP",
+      "name": "Grok (ex Cursor) harness",
+      "description": "Grok (ex Cursor) agent CLI through shared ACP",
       "core": false,
       "enabled": true,
       "icon": "cursor",

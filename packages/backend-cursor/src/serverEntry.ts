@@ -16,6 +16,10 @@ import { createCursorSmallModelRunner } from "./smallModel.ts";
 import { cursorSessionsDir, listCursorSessions, readCursorSession } from "./history.ts";
 import { readCursorAuthReport } from "./authStatus.ts";
 const exec = promisify(execFile);
+
+/** Cursor's CLI became part of Grok; the harness id stays `cursor` so existing
+ *  chats, accounts and settings keep working. */
+export const CURSOR_HARNESS_NAME = "Grok (ex Cursor)";
 /** Cursor's CLI installers (cursor.com/docs/cli/installation). */
 const CURSOR_INSTALLER = { posix: "https://cursor.com/install", windowsPowerShell: "https://cursor.com/install?win32=true" };
 /** The installer and `agent update` put each release in
@@ -185,7 +189,7 @@ export function createCursorProfile(account?: ResolvedHarnessAccount): Registere
     const profile: RegisteredAcpProfile = {
         descriptor: {
             id: harnessId,
-            name: "Cursor",
+            name: CURSOR_HARNESS_NAME,
             integration: "ACP v1",
             autoSelect: false,
             priority: 60,
@@ -267,7 +271,7 @@ export function createCursorProfile(account?: ResolvedHarnessAccount): Registere
 export default function registerPackage(host: ServerPackageHost) {
     const accounts = createHarnessAccountFamily({
         family: "cursor",
-        label: "Cursor",
+        label: CURSOR_HARNESS_NAME,
         relay: { policy: "tolerated" },
         packageId: "backend-cursor",
         storageDir: host.storageDir,
@@ -278,7 +282,7 @@ export default function registerPackage(host: ServerPackageHost) {
             // Paths from the CLI's own skill list. `skills-cursor` ships with it.
             provider.skills = createFolderSkillManager({
                 harnessId: provider.descriptor.id,
-                harnessName: "Cursor",
+                harnessName: CURSOR_HARNESS_NAME,
                 folders: (context) => nativeSkillFolders(context, {
                     project: [join(".cursor", "skills"), join(".agents", "skills"), join(".claude", "skills"), join(".codex", "skills")],
                     user: [join(homedir(), ".cursor", "skills"), join(homedir(), ".agents", "skills"), join(homedir(), ".claude", "skills"), join(homedir(), ".codex", "skills")],

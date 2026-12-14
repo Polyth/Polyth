@@ -218,7 +218,7 @@ const harnessDisplayLabels: Readonly<Record<string, string>> = {
   codex: "Codex",
   commandcode: "Command Code",
   copilot: "Copilot",
-  cursor: "Cursor",
+  cursor: "Grok (ex Cursor)",
   fx: "FX",
   grok: "Grok",
   omp: "OMP",

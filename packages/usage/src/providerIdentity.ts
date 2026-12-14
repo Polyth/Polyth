@@ -49,7 +49,7 @@ const KNOWN_HARNESSES: Readonly<Record<string, string>> = {
   codex: "Codex",
   commandcode: "Command Code",
   copilot: "GitHub Copilot",
-  cursor: "Cursor",
+  cursor: "Grok (ex Cursor)",
   deepseek: "DeepSeek",
   fx: "FX",
   grok: "Grok Build",

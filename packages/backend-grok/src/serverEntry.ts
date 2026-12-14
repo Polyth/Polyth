@@ -46,6 +46,20 @@ const accountChildEnv = (base: NodeJS.ProcessEnv, account?: ResolvedHarnessAccou
     return env;
 };
 
+/**
+ * The version Polyth compares with the stable channel. Unified builds print
+ * `grok 2.0.21 (87734434fd21, public 1.0.112) [unified]`: their own build
+ * number first, while `x.ai/cli/stable` publishes the public one. Comparing
+ * 2.0.21 with 1.0.112 would never offer an update, so the public number leads.
+ */
+export function grokComparableVersion(text: string): string {
+    const trimmed = text.trim();
+    const publicVersion = /\bpublic\s+(\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?)/i.exec(trimmed)?.[1];
+    if (!publicVersion) return trimmed;
+    const build = /\b(\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?)/.exec(trimmed)?.[1];
+    return build && build !== publicVersion ? `${publicVersion} (build ${build})` : publicVersion;
+}
+
 const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/;
 
 /**
@@ -114,7 +128,7 @@ export function createGrokProfile(account?: ResolvedHarnessAccount): RegisteredA
                 // the 60 s/5 min discovery lifetimes.
                 const [version, status] = await Promise.all([
                     exec(windowsShim(command) ? `"${command}"` : command, ["version"], { timeout: 5000, maxBuffer: 4096, env, shell: windowsShim(command) })
-                        .then(({ stdout, stderr }) => (stdout || stderr).trim())
+                        .then(({ stdout, stderr }) => grokComparableVersion(stdout || stderr) || undefined)
                         .catch(() => undefined),
                     readGrokModelsStatus(command, env),
                 ]);
