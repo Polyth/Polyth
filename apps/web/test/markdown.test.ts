@@ -235,6 +235,31 @@ test("images: traversal and unsafe schemes rejected; project paths rewritten", (
   assert.equal(sanitizeImageSrc("https://x.dev/i.png"), "https://x.dev/i.png");
 });
 
+test("images: an absolute path inside a workspace checkout is served as its relative path", () => {
+  const roots = [
+    { repositoryId: "main", path: "/work/app" },
+    { repositoryId: "wt", path: "/work/app-isolate/ab12/" },
+    { repositoryId: "lib", path: "/work/app/vendor/lib" },
+  ];
+  const at = (src: string) => sanitizeImageSrc(src, { projectId: "p1", sessionId: "s1", roots });
+  assert.equal(at("/work/app/shots/a b.png"), "/api/files/raw?projectId=p1&path=shots%2Fa%20b.png&sessionId=s1&repositoryId=main");
+  assert.equal(at("/work/app-isolate/ab12/.scratch/x/after.png"), "/api/files/raw?projectId=p1&path=.scratch%2Fx%2Fafter.png&sessionId=s1&repositoryId=wt");
+  // The longest root wins, so a nested checkout owns its own files.
+  assert.equal(at("/work/app/vendor/lib/logo.svg"), "/api/files/raw?projectId=p1&path=logo.svg&sessionId=s1&repositoryId=lib");
+  assert.equal(at("file:///work/app/shots/a%20b.png"), at("/work/app/shots/a b.png"));
+  assert.equal(at("file://localhost/work/app/shots/a.png"), "/api/files/raw?projectId=p1&path=shots%2Fa.png&sessionId=s1&repositoryId=main");
+  // Outside every checkout, at a checkout itself, or climbing: never a request.
+  for (const src of ["/etc/passwd", "/work/application/a.png", "/work/app", "/work/app/", "/work/app/../secret.png", "/work/app/shots/../../x.png", "file://evil.example/work/app/a.png", "file:///etc/passwd", "//work/app/a.png"]) {
+    assert.equal(at(src), null, src);
+  }
+  // No project, or no roots: the absolute path stays refused.
+  assert.equal(sanitizeImageSrc("/work/app/shots/a.png", { roots }), null);
+  assert.equal(sanitizeImageSrc("/work/app/shots/a.png", { projectId: "p1", roots: [] }), null);
+  // Relative and remote sources are untouched by the roots.
+  assert.equal(at("shots/a.png"), "/api/files/raw?projectId=p1&path=shots%2Fa.png&sessionId=s1");
+  assert.equal(at("https://x.dev/i.png"), "https://x.dev/i.png");
+});
+
 test("images: sanitizeImageSrc appends sessionId and repositoryId when provided", () => {
   assert.equal(
     sanitizeImageSrc(".polyth/screenshots/shot.jpg", { projectId: "p1", sessionId: "sess-123" }),

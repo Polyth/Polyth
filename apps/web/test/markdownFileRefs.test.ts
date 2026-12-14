@@ -108,3 +108,13 @@ test("a bare address renders as one safe https anchor; file names stay plain", a
   assert.equal((out.match(/<a /g) ?? []).length, 1);
   assert.doesNotMatch(out, /href="https:\/\/README/);
 });
+
+test("an image written with its full checkout path is shown; a path outside the workspace stays blocked", async () => {
+  const shown = await html("![after](/home/polyth/workspace/Business1/shots/after.png)");
+  assert.match(shown, /<img [^>]*src="\/api\/files\/raw\?projectId=refs-project&amp;path=shots%2Fafter\.png&amp;repositoryId=primary"/);
+  const relative = await html("![after](shots/after.png)");
+  assert.match(relative, /<img [^>]*src="\/api\/files\/raw\?projectId=refs-project&amp;path=shots%2Fafter\.png"/);
+  const outside = await html("![x](/etc/passwd) ![y](/home/polyth/workspace/Business10/a.png)");
+  assert.doesNotMatch(outside, /<img/);
+  assert.equal((outside.match(/md-blocked/g) ?? []).length, 2);
+});

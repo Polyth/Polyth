@@ -26,6 +26,7 @@ export function parseExaResults(value: unknown): RawSearchResult[] {
       url: row?.url,
       snippet: mcpExcerpt(row?.highlights),
       publishedAt: row?.publishedDate,
+      ...(row?.image === undefined ? {} : { image: row.image }),
     };
   });
 }

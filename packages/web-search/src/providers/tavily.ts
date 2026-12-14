@@ -18,6 +18,15 @@ const TIME_RANGE: Readonly<Record<string, string>> = {
 const object = (value: unknown): Record<string, unknown> | null =>
   value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
 
+/** Tavily lists a result's pictures as URLs, or as `{ url, description }` with descriptions on. */
+function firstImage(value: unknown): unknown {
+  if (!Array.isArray(value)) return undefined;
+  const first = value[0];
+  return typeof first === "string" ? first : object(first)?.url;
+}
+
+const imageField = (image: unknown): { image?: unknown } => (image === undefined ? {} : { image });
+
 export function parseTavilyResults(value: unknown): RawSearchResult[] {
   const root = object(value);
   if (!root || !Array.isArray(root.results)) {
@@ -30,6 +39,7 @@ export function parseTavilyResults(value: unknown): RawSearchResult[] {
       url: row?.url,
       snippet: row?.content,
       publishedAt: row?.published_date,
+      ...imageField(firstImage(row?.images)),
     };
   });
 }
@@ -51,7 +61,7 @@ export function createTavilyProvider(options: {
         topic: "general",
         include_answer: false,
         include_raw_content: false,
-        include_images: false,
+        include_images: true,
         include_published_date: true,
         safe_search: request.safeSearch !== "off",
       };
@@ -91,6 +101,8 @@ export function createTavilyProvider(options: {
       } catch {
         throw webSearchError("provider-invalid-response", "Tavily returned invalid JSON");
       }
+      const images = object(parsed)?.images;
+      if (Array.isArray(images)) request.reportImages?.(images);
       return parseTavilyResults(parsed);
     },
   };

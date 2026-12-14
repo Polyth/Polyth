@@ -18,6 +18,8 @@ export interface WebFetchResponse {
   contentType: string;
   title: string | null;
   description: string | null;
+  /** The page's main picture (`og:image`), an absolute http(s) URL. */
+  image?: string;
   /** One window of the readable content; `nextOffset` continues it. */
   content: string;
   offset: number;
@@ -85,6 +87,7 @@ function readable(contentType: string, body: string, finalUrl: string): CachedPa
       contentType,
       title: page.title,
       description: page.description,
+      ...(page.image ? { image: page.image } : {}),
       text: page.markdown,
       ...(page.likelyNeedsJavaScript ? { hint: JAVASCRIPT_HINT } : {}),
     };
@@ -182,6 +185,7 @@ export function formatWebFetchOutput(response: WebFetchResponse): string {
   if (response.finalUrl !== response.url) lines.push(`Requested: ${response.url}`);
   if (response.title) lines.push(`Title: ${response.title}`);
   if (response.description) lines.push(`Description: ${response.description}`);
+  if (response.image) lines.push(`Image: ${response.image}`);
   lines.push(`Content-Type: ${response.contentType}`);
   const end = response.offset + response.content.length;
   lines.push(response.nextOffset === null

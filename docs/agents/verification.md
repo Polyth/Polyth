@@ -22,7 +22,7 @@ Every change a person can see (layout, spacing, alignment, type, colour, icons, 
 - For a fix or redesign, show **before and after** side by side, rendered from the parent commit and from the change, so the difference can be judged directly. Look at the image yourself and fix what it shows before reporting.
 - Name what the screenshot covers and what it does not (synthetic fixture vs live app, browser vs native device). A browser screenshot is not device verification.
 - Screenshots and capture scripts live under `/.scratch/<task-slug>/` and are never committed; durable expectations go into a geometry/interaction test instead.
-- Show them in the reply with a ```` ```ui ```` `media` block whose image paths are **relative to the session's working checkout** (`.scratch/<task-slug>/after.png`). Chat refuses absolute paths and `..`, and a path into a different worktree does not resolve. The files must outlive the turn: the scratch cleanup before completion skips screenshots the reply links to.
+- Show them in the reply with a ```` ```ui ```` `media` block whose image paths are **relative to the session's working checkout** (`.scratch/<task-slug>/after.png`). Chat refuses `..` and absolute paths outside the session's checkouts (an absolute path inside one is read as its relative path, but write the relative one: older clients refuse it), and a path into a different worktree does not resolve. The files must outlive the turn: the scratch cleanup before completion skips screenshots the reply links to.
 - Name before/after captures `before*.png` / `after*.png` (`before-phone.png` ↔ `after-phone.png`, `menu-before.png` ↔ `menu-after.png`): the pull request section pairs them side by side.
 
 ## Screenshots in pull requests

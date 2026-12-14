@@ -1,6 +1,6 @@
 import { isIP } from "node:net";
 import { isBlockedIp } from "@polyth/outbound";
-import type { RawSearchResult, WebSearchResult } from "./types.ts";
+import type { RawSearchResult, WebSearchImage, WebSearchResult } from "./types.ts";
 
 const NAMED_ENTITIES: Readonly<Record<string, string>> = {
   amp: "&",
@@ -90,13 +90,33 @@ export function normalizeSearchResults(raw: readonly RawSearchResult[]): WebSear
     seen.add(key);
     const title = typeof item.title === "string" ? bounded(item.title, 500) : "";
     const snippet = typeof item.snippet === "string" ? bounded(item.snippet, 4_000) : "";
+    const image = normalizeResultUrl(item.image);
     results.push({
       rank: results.length + 1,
       title: title || new URL(url).hostname,
       url,
       snippet: snippet || null,
       publishedAt: normalizePublishedAt(item.publishedAt),
+      ...(image ? { image } : {}),
     });
   }
   return results;
+}
+
+const MAX_QUERY_IMAGES = 8;
+
+/** Query-level pictures as `{ url, description? }`, validated like result URLs, at most eight. */
+export function normalizeSearchImages(raw: readonly unknown[]): WebSearchImage[] {
+  const images: WebSearchImage[] = [];
+  const seen = new Set<string>();
+  for (const item of raw) {
+    const row = item && typeof item === "object" ? item as Record<string, unknown> : null;
+    const url = normalizeResultUrl(row ? row.url : item);
+    if (!url || seen.has(url)) continue;
+    seen.add(url);
+    const description = row && typeof row.description === "string" ? bounded(row.description, 300) : "";
+    images.push({ url, ...(description ? { description } : {}) });
+    if (images.length >= MAX_QUERY_IMAGES) break;
+  }
+  return images;
 }

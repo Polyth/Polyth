@@ -1,6 +1,10 @@
 // What models are told about ```ui fences. The always-on rule joins every
 // harness's global behavior while the package is enabled, so it stays short;
 // the full per-view reference is a skill the harness loads only when needed.
+// The rule opens with pictures on purpose: models of every size name the file
+// they made ("saved to shots/a.png") and stop there, and the person then sees
+// a path instead of the image. Both examples stay: weaker models copy the
+// example they are shown far more reliably than they follow the sentence.
 // Browser-safe.
 import type { AgentCapabilityContribution } from "@polyth/contracts";
 
@@ -9,14 +13,20 @@ export const CHAT_BLOCKS_SKILL_ID = "chat-blocks.skill";
 export const CHAT_BLOCKS_SKILL_NAME = "polyth-chat-blocks";
 
 export const CHAT_BLOCKS_RULE = [
-  "## Rich results in chat",
+  "## Rich results in chat (mandatory)",
   "",
+  "The person reads this chat, not your files: a file name or path in prose shows them nothing. Every picture a reply is about (a screenshot, an image you made, edited or found, a rendered chart) must be visible in the reply itself: `![caption](path)` for one, a ```ui media block for several. Write the path relative to your working folder and leave the file in place. Rows about products, places or people carry their picture: use the image URL from the page you read.",
   "When a result is a set of options, products, places, records, metrics or a plan, show it in a ```ui fence instead of a long list; keep explanations in prose. Clicks come back to you as a short message.",
-  "First line: `<view> <title> · key=value`, on its own line after the opening fence (anything written after the language on the opening fence line counts as it too). Rows: `- field | field`. cards/list rows: `- image | title | subtitle | value | badge | link` (optional; image = URL or relative path, not absolute); table: first row = headers; stats: `- label | value | +delta | 3,5,4,8`; choice: `- label | detail`. Also chart, compare, form, steps, media. pick=one|many, `- [x]` preselects, `tone=success|warning|danger` colours a badge. Big data: write a JSON/JSONL/CSV project file and use `from=<path>` instead of rows. Buttons: `> Label` or `> Label = message, {sel} = selected`. Full syntax: the polyth-chat-blocks skill.",
+  "First line: `<view> <title> · key=value`. Rows: `- field | field`. cards/list rows: `- image | title | subtitle | value | badge | link` (image and link optional; image = URL or relative path); media: `- image | caption`; table: first row = headers; stats: `- label | value | +delta | 3,5,4,8`; choice: `- label | detail`. Also chart, compare, form, steps. pick=one|many, `- [x]` preselects, `tone=success|warning|danger` colours a badge. Big data: write a JSON/JSONL/CSV project file and use `from=<path>` instead of rows. Buttons: `> Label` or `> Label = message, {sel} = selected`. Full syntax: the polyth-chat-blocks skill.",
   "```ui",
   "cards Laptops under $1000 · pick=many",
   "- https://example.com/a.jpg | Air 13 | M3, 16 GB | $999 | ★4.8 | https://example.com/a",
   "> Compare selected",
+  "```",
+  "```ui",
+  "media Checkout, before and after",
+  "- shots/before.png | Before",
+  "- shots/after.png | After",
   "```",
   "A self-contained HTML mockup, diagram or interactive chart goes in a ```page fence (no network; ```ui suits lists, tables, charts); `window.polyth.send(text)` in it offers a reply.",
 ].join("\n");
@@ -46,7 +56,12 @@ compare first row \`- | Air 13 | XPS 13\` names the objects; \`- image | url | u
 form   \`- name | Label * | type | default | extra\`; types text, textarea, number, select, toggle, date, email, url; * = required. extra: options for select (\`a, b\`), \`min..max\` for number and date (\`18..120\`, \`2026-01-01..\`), \`/regex/\` the whole value must match for text. Send stays disabled until the values are valid, then posts "title — Label: value; …".
 steps  \`- done|doing|todo|fail|skip | title | detail\` — a read-only plan or progress list (not clickable; for options the user picks, use choice).
 media  \`- image | caption | link\` — a gallery that opens a full-screen viewer.
-An image is an http(s) URL or a path relative to your working checkout (\`.scratch/shots/a.png\`). Absolute paths (\`/home/…\`, \`/tmp/…\`) and \`..\` never render, and the file must still exist when the user opens the chat, so do not delete it after replying.
+
+IMAGES
+The person sees only what the reply renders. Naming a file ("saved to shots/a.png") shows nothing, so whenever a reply is about a picture, show the picture: a screenshot you took, an image you generated, edited or downloaded, a chart you rendered to a file, a photo of the product or place you recommend.
+One picture inside the explanation: Markdown \`![caption](shots/a.png)\`. Two or more: a media block, with a caption that says what each one shows. Before/after pairs go in one media block, in that order. Options the person picks between: cards with an image per row.
+Results from the web: a search result may carry an \`image\` URL, and a page you fetch names its main picture (\`Image:\`) and keeps the pictures in its text as \`![alt](url)\`. Put that URL in the row's image field and the page in its link field; never invent an image URL, and leave the field empty when there is none.
+An image is an http(s) URL or a path relative to your working checkout (\`shots/a.png\`). Paths outside the checkout (\`/tmp/…\`, \`~/…\`) and \`..\` never render: save or copy the file into the checkout first. The file must still exist when the user opens the chat, so do not delete it after replying.
 
 DATA FILES (saves tokens)
 For more than a dozen rows, or data you already produced with a tool, write a file inside the project and reference it instead of writing rows:
@@ -72,7 +87,7 @@ export const chatBlocksSkill: AgentCapabilityContribution = {
     kind: "skill",
     owner: CHAT_BLOCKS_PACKAGE_ID,
     scope: "deployment",
-    revision: "2",
+    revision: "3",
     name: CHAT_BLOCKS_SKILL_NAME,
     title: "Polyth chat blocks",
     description: "Full ```ui fence syntax and the ```page HTML fence: cards, list, table, stats, choice, chart, compare, form, steps, media and from= data files.",

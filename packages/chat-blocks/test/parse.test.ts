@@ -188,13 +188,25 @@ test("the always-on rule stays small and names every view; the skill carries the
     assert.ok(CHAT_BLOCKS_REFERENCE.includes(`\n${view} `), `reference documents ${view}`);
   }
   assert.ok(CHAT_BLOCKS_RULE.includes("```ui") && CHAT_BLOCKS_RULE.includes("from=") && CHAT_BLOCKS_RULE.includes("polyth-chat-blocks"));
-  // ≈4 characters per token: the always-on cost stays near 300 tokens.
-  assert.ok(CHAT_BLOCKS_RULE.length < 1300, `rule is ${CHAT_BLOCKS_RULE.length} chars`);
-  const example = /```ui\n([\s\S]*?)\n```/.exec(CHAT_BLOCKS_RULE)![1]!;
-  const parsed = doc(example);
+  // ≈4 characters per token: the always-on cost stays near 450 tokens. The
+  // budget grew once, for the opening paragraph and the gallery example that
+  // make agents show a picture instead of naming its file.
+  assert.ok(CHAT_BLOCKS_RULE.length < 1800, `rule is ${CHAT_BLOCKS_RULE.length} chars`);
+  const [example, gallery] = [...CHAT_BLOCKS_RULE.matchAll(/```ui\n([\s\S]*?)\n```/g)].map((match) => match[1]!);
+  const parsed = doc(example!);
   assert.equal(parsed.view, "cards");
   assert.equal(parsed.items[0]!.link, "https://example.com/a");
   assert.equal(parsed.actions.length, 1);
+  // Pictures come first: the rule says a file name is not a picture, names
+  // both ways to show one, and its gallery example is a block that renders.
+  const body = CHAT_BLOCKS_RULE.split("\n").slice(2);
+  assert.match(body[0]!, /file name or path in prose shows them nothing/);
+  assert.ok(body[0]!.includes("![caption](path)") && body[0]!.includes("```ui media"));
+  const shots = doc(gallery!);
+  assert.equal(shots.view, "media");
+  assert.deepEqual(shots.items.map((item) => item.image), ["shots/before.png", "shots/after.png"]);
+  assert.equal(shots.invalid.length, 0);
+  assert.match(CHAT_BLOCKS_REFERENCE, /\nIMAGES\n/);
   // Every inline example in the reference parses to a known view.
   for (const line of CHAT_BLOCKS_REFERENCE.split("\n").filter((entry) => /^`(?:table|cards|chart) /.test(entry))) {
     const header = line.slice(1, line.indexOf("`", 1));

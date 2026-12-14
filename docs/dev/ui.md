@@ -8288,9 +8288,12 @@ code waits for a click everywhere else (files, issue/PR bodies, prompts).
   event. Anything model-visible goes through the normal conversation path
   (`host.conversation.send`/`insert`), triggered only by an explicit user
   action.
-- Reuse the Markdown URL policy (`sanitizeImageSrc`, `sanitizeLinkHref` from
+- Reuse the Markdown URL policy (`workspaceImageSrc`, `sanitizeLinkHref` from
   `apps/web/src/markdown.tsx`); never render agent-supplied HTML, CSS or
-  script.
+  script. `workspaceImageSrc` is `sanitizeImageSrc` plus the workspace's
+  checkouts: an image written with the absolute path of a file inside the
+  session's checkout is served as its relative path, and an absolute path
+  anywhere else stays refused.
 - **Actions on blocks.** `host.markdown.registerFenceAction({ id, languages,
   label, icon, order, run })` lets one package add a button to the blocks
   another package renders, without either naming the other (the Apps package
@@ -8456,6 +8459,28 @@ thumbnail strip. A picture with a visible title in the chat (a ```ui media tile,
 a card image) passes it as `MarkdownImage.caption`; the viewer repeats it in
 full on a glass island under the stage (AttachmentPreview `caption`), so text
 the tile truncated is readable once the picture is open.
+
+**Pictures an answer names without showing.** An agent's finished answer in
+the conversation (`MarkdownDoc` with `conversation`, not `streaming`) is read
+for image files it only names: a path in prose, in a code span or as a local
+link (`shots/after.png`, `` `.scratch/x/a.jpg` ``, `[shot](out/a.png)`), png,
+jpg, gif, webp, avif or svg (`markdown/mentionedImages.ts`). Web addresses,
+`~/…`, globs, anything in a fenced code block, and files the answer already
+shows as a Markdown image or lists in a ```` ```ui ```` block are not
+candidates; at most 24 are taken per answer. Each candidate is resolved under
+the image policy (`workspaceImageSrc`, so only the session's checkouts) and
+loaded once (`markdown/mentionedImageProbe.ts`): a file that loads becomes a
+tile in a strip under the answer (`.md-mentioned`), a file that does not is
+simply absent and is asked for again no sooner than two minutes later. A tile
+keeps the picture's own proportions (0.42–2.4; past that it is cut from its
+top), known from the probe, so a phone screenshot is whole and the row does
+not move when the pixels arrive; a remounted row draws known tiles in its first frame. One picture
+stands taller than a row of several, eight tiles show and the last counts the
+rest (`+3`), and every tile opens the document's viewer, which holds the
+answer's inline images and all mentioned ones, with the written path as the
+caption. The strip is a safety net for agents that ignore the instruction to
+show their pictures (`packages/chat-blocks/src/rule.ts`); that instruction
+never mentions it.
 
 The viewer's bar also carries Save (an `<a download>` on the same URL; the
 mobile bridge turns it into a native share) and, only when

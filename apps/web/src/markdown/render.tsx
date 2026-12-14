@@ -3,9 +3,12 @@ import ResourceLink from "../components/ResourceLink.tsx";
 // Shared sanitized Markdown renderer. One code path for chat bubbles,
 // multirun/fusion output and file preview: parse (pure AST) → sanitize URLs →
 // render. Rich leaves (mermaid/math/json tree/galleries) mount lazily.
-import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { parseMarkdown, collectImages, holdBackStreamingTail, splitFrontmatter, type Block, type Inline, type TableAlign } from "./parse.ts";
-import { sanitizeLinkHref, sanitizeImageSrc, isVideoSource } from "./sanitize.ts";
+import { sanitizeLinkHref, isVideoSource } from "./sanitize.ts";
+import { workspaceImageSrc } from "./imageSource.ts";
+import { collectMentionedImages, type MentionedImage } from "./mentionedImages.ts";
+import { forgetMentionedImage, useLoadedImages, type LoadedImage } from "./mentionedImageProbe.ts";
 import { findFileRefs, isLocalLinkHref, parseFileLinkHref } from "./fileReference.ts";
 import { workspaceFileRoots } from "../resources/resolveFile.ts";
 import { openSession } from "../init.ts";
@@ -138,7 +141,7 @@ function textWithRefs(text: string, keyBase: string, asCode: boolean, linkify: b
 
 function InlineImage({ src, alt }: { src: string; alt: string }) {
   const ctx = useContext(DocContext);
-  const resolved = sanitizeImageSrc(src, {
+  const resolved = workspaceImageSrc(src, {
     ...(ctx.projectId !== undefined ? { projectId: ctx.projectId } : {}),
     sessionId: ctx.sessionId ?? ctx.resourceContext?.sessionId,
     repositoryId: ctx.repositoryId ?? ctx.resourceContext?.repositoryId,
@@ -539,7 +542,7 @@ export function ChatIdText({ sessionId, text, asCode = false, explicit = false }
 
 function VideoAutolink({ href }: { href: string }) {
   const ctx = useContext(DocContext);
-  const resolved = sanitizeImageSrc(href, {
+  const resolved = workspaceImageSrc(href, {
     ...(ctx.projectId !== undefined ? { projectId: ctx.projectId } : {}),
     sessionId: ctx.sessionId ?? ctx.resourceContext?.sessionId,
     repositoryId: ctx.repositoryId ?? ctx.resourceContext?.repositoryId,
@@ -689,10 +692,10 @@ export function MarkdownDoc({ text, keyBase = "md", showGalleryShortcut = false,
     return renderedRef.current;
   }, [blocks, keyBase]);
   const imagesRef = useRef<MarkdownImage[]>([]);
-  const images = useMemo(() => {
+  const inlineImages = useMemo(() => {
     const next = collectImages(blocks)
       .map((im) => {
-        const src = sanitizeImageSrc(im.src, {
+        const src = workspaceImageSrc(im.src, {
           ...(projectId !== undefined ? { projectId } : {}),
           sessionId,
           repositoryId,
@@ -708,6 +711,18 @@ export function MarkdownDoc({ text, keyBase = "md", showGalleryShortcut = false,
     return next;
   }, [blocks, projectId, sessionId, repositoryId]);
   const [galleryAt, setGalleryAt] = useState<number | null>(null);
+  // Image files a finished answer names but does not show join it as a strip
+  // (and the gallery) once they prove to exist.
+  const mentionedCandidates = useMemo<readonly MentionedImage[]>(() => {
+    if (!conversation || streaming || projectId === undefined) return NO_MENTIONED_IMAGES;
+    const found = collectMentionedImages(blocks, (path) => workspaceImageSrc(path, { projectId, sessionId, repositoryId }), inlineImages.map((im) => im.src));
+    return found.length === 0 ? NO_MENTIONED_IMAGES : found;
+  }, [blocks, conversation, streaming, projectId, sessionId, repositoryId, inlineImages]);
+  const mentioned = useLoadedImages(mentionedCandidates);
+  const images = useMemo<MarkdownImage[]>(
+    () => mentioned.length === 0 ? inlineImages : [...inlineImages, ...mentioned.map((im) => ({ src: im.src, alt: im.name, caption: im.path }))],
+    [inlineImages, mentioned],
+  );
 
   const ctx = useMemo<DocContextValue>(() => ({
     ...(streaming ? { streaming: true } : {}),
@@ -745,7 +760,8 @@ export function MarkdownDoc({ text, keyBase = "md", showGalleryShortcut = false,
         </table>
       )}
       {rendered.nodes}
-      {showGalleryShortcut && images.length > 0 && (
+      {mentioned.length > 0 && <MentionedImages images={mentioned} onOpen={ctx.openGallery} />}
+      {showGalleryShortcut && inlineImages.length > 0 && (
         <Button size="sm" variant="ghost" className="gallery-shortcut" iconStart={ImageIcon} onClick={() => setGalleryAt(0)}>
           {tr("timeline.openAnswerImages")}
         </Button>
@@ -754,6 +770,32 @@ export function MarkdownDoc({ text, keyBase = "md", showGalleryShortcut = false,
         <ImageLightbox images={images} start={galleryAt} onClose={() => setGalleryAt(null)} />
       )}
     </DocContext.Provider>
+  );
+}
+
+const NO_MENTIONED_IMAGES: readonly MentionedImage[] = [];
+/** Tiles past this fold into the last one's "+N"; the viewer holds them all. */
+const MENTIONED_TILE_LIMIT = 8;
+
+/** The strip under an answer: image files it named without showing them. Each
+ *  tile keeps the picture's own proportions (known from the probe), so nothing
+ *  is cropped and nothing moves when the pixels arrive. */
+function MentionedImages({ images, onOpen }: { images: readonly LoadedImage[]; onOpen(src: string): void }) {
+  const tiles = images.slice(0, MENTIONED_TILE_LIMIT);
+  const folded = images.length - tiles.length;
+  return (
+    <div className="md-mentioned" data-count={tiles.length === 1 ? "one" : "many"}>
+      {tiles.map((im, i) => (
+        <button key={im.src} type="button" className="md-mentioned-tile" title={im.path}
+          style={{ "--md-mentioned-ratio": String(im.ratio) } as CSSProperties} onClick={() => onOpen(im.src)}>
+          <span className="md-mentioned-frame">
+            <img src={im.src} alt={im.name} loading="lazy" decoding="async" onError={() => forgetMentionedImage(im.src)} />
+            {folded > 0 && i === tiles.length - 1 && <span className="md-mentioned-more" aria-hidden="true">+{folded}</span>}
+          </span>
+          <span className="md-mentioned-name ui-meta" aria-hidden="true">{im.name}</span>
+        </button>
+      ))}
+    </div>
   );
 }
 

@@ -16,6 +16,8 @@ type Node = ElementNode | string;
 export interface ExtractedPage {
   title: string | null;
   description: string | null;
+  /** The page's own main picture (`og:image`, `twitter:image`) as an absolute http(s) URL. */
+  image: string | null;
   markdown: string;
   /** Little readable text but script-driven markup: a browser would render more. */
   likelyNeedsJavaScript: boolean;
@@ -27,7 +29,7 @@ const VOID = new Set([
 const RAW_TEXT = new Set(["script", "style", "textarea", "title", "noscript", "template", "xmp"]);
 const DROP = new Set([
   "script", "style", "noscript", "template", "svg", "math", "canvas", "iframe", "object", "embed", "head",
-  "form", "input", "select", "option", "button", "textarea", "label", "dialog", "audio", "video", "picture", "map",
+  "form", "input", "select", "option", "button", "textarea", "label", "dialog", "audio", "video", "map",
 ]);
 /** Always chrome, wherever they sit. */
 const CHROME = new Set(["nav", "aside"]);
@@ -336,7 +338,23 @@ function resolveUrl(raw: string | null, base: URL): string | null {
   }
 }
 
+/** Pictures met while rendering; each sits in the Markdown as a marker until the cap is applied. */
+interface ImageCollector {
+  entries: Array<{ markdown: string; hasAlt: boolean }>;
+  seen: Set<string>;
+}
+const MAX_IMAGES = 30;
+const MAX_TINY_EDGE = 64;
+/** Layout spacers and tracking pixels that carry no alt text. */
+const SPACER_NAME = /(?:^|[/_.-])(?:spacer|pixel|blank|clear|transparent|1x1|beacon)[^/]*\.(?:gif|png)$/i;
+const IMAGE_MARK = "\u0002";
+
 interface RenderContext {
+  images: ImageCollector;
+  /** Caption of the enclosing `<figure>`. */
+  caption?: string;
+  /** `srcset` of the `<source>` elements of the enclosing `<picture>`. */
+  pictureSrcset?: string;
   base: URL;
   /** Root is the whole body: page-level header/nav/footer are chrome. */
   keepChrome: boolean;
@@ -351,6 +369,75 @@ const block = (value: string): string => {
 
 const indentLines = (value: string, prefix: string): string =>
   value.split("\n").map((line, index) => (index === 0 || !line.trim() ? line : `${prefix}${line}`)).join("\n");
+
+/** The widest candidate of a `srcset` value (`w` descriptors, or `x` density). */
+function largestSrcsetCandidate(value: string | null): string | null {
+  if (!value) return null;
+  let best: string | null = null;
+  let bestScore = -1;
+  for (const part of value.split(/,\s+|,$/).slice(0, 64)) {
+    const [url, descriptor] = part.trim().split(/\s+/);
+    if (!url) continue;
+    const size = /^(\d+(?:\.\d+)?)([wx])$/i.exec(descriptor ?? "");
+    const score = size ? Number(size[1]) * (size[2]!.toLowerCase() === "x" ? 1_000 : 1) : 1;
+    if (score > bestScore) {
+      best = url;
+      bestScore = score;
+    }
+  }
+  return best;
+}
+
+const isPlaceholder = (value: string | null): boolean => !value || !value.trim() || /^\s*(?:data|blob):/i.test(value);
+
+/** A picture URL: `src`, else the lazy-loading attributes, else `srcset`, else the `<picture>` sources. */
+function imageSource(attrs: string, pictureSrcset: string | undefined): string | null {
+  const src = attribute(attrs, "src");
+  if (!isPlaceholder(src)) return src;
+  for (const name of ["data-src", "data-lazy-src", "data-original"]) {
+    const value = attribute(attrs, name);
+    if (!isPlaceholder(value)) return value;
+  }
+  return largestSrcsetCandidate(attribute(attrs, "srcset")) ?? largestSrcsetCandidate(attribute(attrs, "data-srcset"))
+    ?? largestSrcsetCandidate(pictureSrcset ?? null);
+}
+
+const isTinyEdge = (value: string | null): boolean => {
+  const match = value === null ? null : /^\s*(\d+)(?:px)?\s*$/i.exec(value);
+  return match !== null && Number(match[1]) <= MAX_TINY_EDGE;
+};
+
+function renderImage(node: ElementNode, context: RenderContext): string {
+  const attrs = node.attrs;
+  const role = attribute(attrs, "role")?.toLowerCase();
+  if (role === "presentation" || role === "none") return "";
+  if (isTinyEdge(attribute(attrs, "width")) || isTinyEdge(attribute(attrs, "height"))) return "";
+  const src = resolveUrl(imageSource(attrs, context.pictureSrcset), context.base);
+  if (!src || !/^https?:/i.test(src)) return "";
+  const alt = plain(attribute(attrs, "alt") ?? "");
+  if (!alt && SPACER_NAME.test(new URL(src).pathname)) return "";
+  const text = alt || plain(attribute(attrs, "title") ?? "") || context.caption || "";
+  const collector = context.images;
+  if (collector.seen.has(src) || collector.entries.length >= 1_000) return "";
+  collector.seen.add(src);
+  collector.entries.push({ markdown: `![${alt ? text : text.replace(/[\[\]]/g, " ").slice(0, 300).trim()}](${src})`, hasAlt: Boolean(alt) });
+  return `${IMAGE_MARK}${collector.entries.length - 1}${IMAGE_MARK}`;
+}
+
+/** Keeps at most MAX_IMAGES pictures, dropping those without alt text first. */
+function placeImages(markdown: string, collector: ImageCollector): string {
+  const kept = new Set<number>();
+  for (const withAlt of [true, false]) {
+    collector.entries.forEach((entry, index) => {
+      if (entry.hasAlt === withAlt && kept.size < MAX_IMAGES) kept.add(index);
+    });
+  }
+  return markdown
+    .replace(/\u0002(\d+)\u0002/g, (_, index: string) =>
+      kept.has(Number(index)) ? collector.entries[Number(index)]!.markdown : "")
+    // A link whose only picture was dropped has no text left.
+    .replace(/(?<!!)\[\]\([^()\s]*\)/g, "");
+}
 
 function renderChildren(node: ElementNode, context: RenderContext): string {
   return node.children.map((child) => render(child, context)).join("");
@@ -379,7 +466,7 @@ function renderTable(node: ElementNode, context: RenderContext): string {
 }
 
 function render(node: Node, context: RenderContext): string {
-  if (typeof node === "string") return decodeHtmlEntities(node.replace(/[\s\u0000\u0001]+/g, " ")).replace(/[\u0000\u0001]/g, " ");
+  if (typeof node === "string") return decodeHtmlEntities(node.replace(/[\s\u0000\u0001\u0002]+/g, " ")).replace(/[\u0000\u0001\u0002]/g, " ");
   if (isHidden(node, context.keepChrome)) return "";
   const tag = node.tag;
   switch (tag) {
@@ -402,10 +489,18 @@ function render(node: Node, context: RenderContext): string {
       if (!text) return "";
       return href ? `[${text}](${href})` : text;
     }
-    case "img": {
-      const alt = plain(attribute(node.attrs, "alt") ?? "");
-      const src = resolveUrl(attribute(node.attrs, "src"), context.base);
-      return alt && src && !src.startsWith("mailto:") ? `![${alt}](${src})` : "";
+    case "img":
+      return renderImage(node, context);
+    case "picture": {
+      const sources = elements(node).filter((child) => child.tag === "source")
+        .map((child) => attribute(child.attrs, "srcset"))
+        .filter((value): value is string => Boolean(value));
+      return renderChildren(node, sources.length ? { ...context, pictureSrcset: sources.join(", ") } : context);
+    }
+    case "figure": {
+      const figcaption = find(node, (child) => child.tag === "figcaption")[0];
+      const caption = figcaption ? plain(textOf(figcaption)).slice(0, 300) : "";
+      return block(renderChildren(node, caption ? { ...context, caption } : context));
     }
     case "strong": case "b": {
       const text = renderChildren(node, context).trim();
@@ -522,13 +617,19 @@ export function extractReadablePage(html: string, pageUrl: string): ExtractedPag
 
   const body = find(tree, (node) => node.tag === "body")[0] ?? tree;
   const { root, keepChrome } = chooseRoot(body);
-  const context: RenderContext = { base, keepChrome, listDepth: 0, pre: [] };
-  const markdown = finish(render(root === body ? { ...root, tag: "div" } : root, context), context.pre);
+  const context: RenderContext = { images: { entries: [], seen: new Set() }, base, keepChrome, listDepth: 0, pre: [] };
+  const markdown = placeImages(
+    finish(render(root === body ? { ...root, tag: "div" } : root, context), context.pre),
+    context.images,
+  );
+  const image = ["og:image", "og:image:secure_url", "twitter:image"]
+    .map((name) => resolveUrl(meta(name), base))
+    .find((url): url is string => url !== null && /^https?:/i.test(url)) ?? null;
 
   const scripts = find(tree, (node) => node.tag === "script").length;
   const noscript = find(tree, (node) => node.tag === "noscript").map((node) => textOf(node)).join(" ");
   const likelyNeedsJavaScript = markdown.length < 300
     && (scripts >= 3 || /enable javascript|requires javascript|javascript (?:is )?(?:disabled|required)/i.test(noscript)
       || find(body, (node) => /^(?:root|app|__next|__nuxt)$/i.test(attribute(node.attrs, "id") ?? "")).length > 0);
-  return { title: title ? title.slice(0, 500) : null, description, markdown, likelyNeedsJavaScript };
+  return { title: title ? title.slice(0, 500) : null, description, image, markdown, likelyNeedsJavaScript };
 }
