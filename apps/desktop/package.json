@@ -42,6 +42,9 @@
       "dist/**/*",
       "build/icon.png",
       "build/icon-win.png",
+      "build/icon-flat.png",
+      "build/icon-mono-ink.png",
+      "build/icon-mono-white.png",
       "opencode.json",
       "package.json",
       "!**/node_modules/playwright-core/.local-browsers/**/*"
@@ -117,6 +120,18 @@
       {
         "from": "build/icon-win.png",
         "to": "icon-win.png"
+      },
+      {
+        "from": "build/icon-flat.png",
+        "to": "icon-flat.png"
+      },
+      {
+        "from": "build/icon-mono-ink.png",
+        "to": "icon-mono-ink.png"
+      },
+      {
+        "from": "build/icon-mono-white.png",
+        "to": "icon-mono-white.png"
       }
     ],
     "linux": {

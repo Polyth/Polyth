@@ -78,6 +78,7 @@ import {
   reconcileNativePushForeground,
   startNativePushOpen,
 } from "./nativePush.ts";
+import { startAppIcon } from "./appIcon.ts";
 import { installLiveActivity } from "./nativeLiveActivity.ts";
 import { isClientSettingsSettled, restoreRememberedLook, subscribeClientSettingsSettled } from "./settingsSync.ts";
 import { launchVeil, reloadBehindVeil } from "./launchVeil.ts";
@@ -196,6 +197,7 @@ let booted = false;
 const bootOnce = (): void => {
   if (booted) return;
   booted = true;
+  startAppIcon();
   void bootPackages().catch((error: unknown) =>
     console.error("[polyth] web package boot failed", error)).finally(noteLaunchPackagesSettled);
   // A tapped notification's chat is looked up while the launch loads, so the

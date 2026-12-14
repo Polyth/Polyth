@@ -27,6 +27,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { boot } from "@polyth/server";
+import { appIconFileName } from "./appIcon.ts";
 import { bugReportOrigin, createBugReportClient, encodeScreenshot, MARKED_SCREENSHOT_MAX_BYTES, type BugReportClient } from "./bugReport.ts";
 import { cliLauncherPlan, installCliLauncher, openPathFromArgv } from "./cliInstall.ts";
 import { createDesktopLog, type DesktopLog } from "./desktopLog.ts";
@@ -273,14 +274,33 @@ const log = (message: string, error?: unknown): void => {
 
 const packagedResource = (name: string): string => join(process.resourcesPath, name);
 
-/** Both icons carry the same re-framed mark (scripts/prepare-icon.mjs);
- *  Windows gets the 256px build/icon-win.png its .ico tops out at, every
- *  other platform the 512px build/icon.png. */
-const appIconFileName = (): string => (process.platform === "win32" ? "icon-win.png" : "icon.png");
+/** The icon artwork the person picked (Settings → Appearance → App icon).
+ *  `original` carries the re-framed mark of scripts/prepare-icon.mjs, Windows
+ *  with the 256px build/icon-win.png its .ico tops out at; `flat` and `mono`
+ *  are 512px (appIcon.ts), the mono one following the OS theme. */
+const appIconPath = (): string => {
+  const name = appIconFileName(settings?.appIcon ?? "original", process.platform, nativeTheme.shouldUseDarkColors);
+  return app.isPackaged ? packagedResource(name) : join(app.getAppPath(), "build", name);
+};
 
-const appIconPath = (): string => app.isPackaged
-  ? packagedResource(appIconFileName())
-  : join(app.getAppPath(), "build", appIconFileName());
+/** Put the current icon on everything that draws it: the windows (Windows and
+ *  Linux; macOS draws the bundle icon, not a window one), the Dock and the
+ *  tray. A packaged app's file or bundle icon stays the one it was installed
+ *  with: the OS reads that at install time. */
+const applyAppIcon = (): void => {
+  const path = appIconPath();
+  const icon = nativeImage.createFromPath(path);
+  if (icon.isEmpty()) {
+    log(`App icon unreadable: ${path}`);
+    return;
+  }
+  if (process.platform === "darwin") app.dock?.setIcon(icon);
+  else for (const window of BrowserWindow.getAllWindows()) if (!window.isDestroyed()) window.setIcon(icon);
+  if (tray && !tray.isDestroyed()) {
+    const size = trayIconSize(process.platform);
+    tray.setImage(icon.resize({ width: size, height: size, quality: "best" }));
+  }
+};
 
 const opencodePath = (): string => {
   const executable = process.platform === "win32" ? "opencode.exe" : "opencode";
@@ -505,7 +525,9 @@ const persistSettings = async (patch: unknown): Promise<DesktopSettings> => {
     : {};
   const next = normalizeDesktopSettings({ ...settings, ...requested, ...explicitSide }, desktopSettingsDefaults);
   const channelChanged = next.updateChannel !== settings.updateChannel;
+  const iconChanged = next.appIcon !== settings.appIcon;
   settings = next;
+  if (iconChanged) applyAppIcon();
   await applyLoginSetting();
   applyKeepAwakeSetting();
   if (channelChanged) applyUpdateChannel();
@@ -2509,6 +2531,11 @@ async function start(): Promise<void> {
   await configureUpdater();
   await refreshLinkConnections();
   createTray();
+  // The Dock icon (macOS) is not set from a window, and a mono icon needs the
+  // OS theme at the time the app started.
+  if (settings.appIcon !== "original") applyAppIcon();
+  // The mono icon follows the OS light/dark theme while Polyth runs.
+  nativeTheme.on("updated", () => { if (settings.appIcon === "mono") applyAppIcon(); });
   installApplicationMenu();
   powerMonitor.on("resume", nudgeActiveLink);
   powerMonitor.on("unlock-screen", nudgeActiveLink);

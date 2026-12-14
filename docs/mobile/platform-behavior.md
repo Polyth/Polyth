@@ -154,6 +154,20 @@ loading is shown in between.
   tile (on white), 84% of the legacy Android bitmap, and 56% of the 108 dp
   adaptive foreground layer — about 83% of the visible 72 dp, still inside the
   66 dp safe circle. The adaptive layers carry no inset.
+- **Alternative app icons** (Settings → Appearance → App icon: original, flat,
+  mono) go through the `PolythAppIcon` plugin (`getIcon`/`setIcon`, web wrapper
+  `src/nativeAppIcon.ts`). iOS uses alternate icons: `AppIconFlat` and
+  `AppIconMono` asset sets named in `ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES`
+  (opaque 1024px; the mono set has a dark appearance, so iOS 18+ follows the
+  system theme); iOS always shows its own "icon changed" alert. Android lists
+  three launcher `activity-alias` entries (`.IconOriginal`, `.IconFlat`,
+  `.IconMono`) and the plugin enables exactly one; `MainActivity` itself is no
+  longer a launcher entry, which means a home-screen shortcut made before this
+  change may need to be added again. The mono entry carries a monochrome layer,
+  so Android 13+ themed icons follow the system theme. The alternative images
+  are not generator output (`generate-assets.mjs` and its stamp are unchanged);
+  `apps/mobile/test/appIcon.test.ts` keeps manifest, plugins, resources and the
+  Xcode project in step. Source-inspected only; not built or run on a device.
 - **The native splash is a curtain.** Each page lifts it once its own veil
   has decoded the mark (`releaseLaunchCurtain` from `apps/web/src/main.tsx`),
   so the hand-over cannot be seen. On iOS it is raised again

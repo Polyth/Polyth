@@ -24,6 +24,7 @@ test("desktop settings reject malformed persisted values", () => {
     reduceAnimations: "sometimes",
     controlsPosition: "middle",
     controlsTheme: "neon",
+    appIcon: "sparkly",
     updateChannel: "beta",
   }), {
     ...DEFAULT_DESKTOP_SETTINGS,
@@ -49,6 +50,7 @@ test("desktop settings round-trip atomically", async () => {
     controlsPosition: "left" as const,
     controlsFollowSystem: false,
     controlsTheme: "light" as const,
+    appIcon: "mono" as const,
   };
   await writeDesktopSettings(path, expected);
   assert.deepEqual(await readDesktopSettings(path), expected);

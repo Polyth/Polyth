@@ -310,6 +310,22 @@ neighbours. Both icons re-frame the same mark at the same aspect ratio onto an
 88% fill (`APP_ICON_FILL`). Keep that fill in sync with
 `apps/desktop/test/appIcon.test.ts` instead of editing the master.
 
+**Alternative app icons.** Settings → Appearance → App icon picks `original`,
+`flat` (flat colour) or `mono` (one colour that follows the OS light/dark
+theme); it is the `appIcon` desktop setting, a property of the computer, so it
+is not part of the synced account appearance. `src/appIcon.ts` maps the choice
+to the build resource (`icon-flat.png`, `icon-mono-ink.png` for a light OS theme,
+`icon-mono-white.png` for a dark one; `original` keeps `icon.png`/`icon-win.png`).
+`applyAppIcon` in `main.ts` puts it on every window (Windows/Linux), the Dock
+(macOS) and the tray when the setting changes, at start, and on the OS theme
+change for `mono`. The three alternative files are 512px, derived from the
+supplied artwork and committed as is (`prepare-icon.mjs` does not generate
+them, so they carry no freshness stamp); `appIconVariants.test.ts` pins that every
+file is built, listed in `files` and `extraResources`, and RGBA. Limit: the
+packaged app's own file/bundle icon (the `.exe`, `.app` and `.desktop` entry) is
+fixed at install time by the OS and keeps the original artwork; only what the
+running app draws changes.
+
 The exact OpenCode release and SHA-256 digests are locked in
 `apps/desktop/opencode.json`. `download-opencode.mjs` refuses a mismatched archive.
 Connection failures and registry 5xx responses are retried a few times with a growing

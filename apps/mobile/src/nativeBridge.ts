@@ -46,6 +46,12 @@ export {
   type NativePushOpen,
   type NativePushStatus,
 } from "./nativePush.ts";
+export {
+  nativeAppIcon,
+  nativeAppIconAvailable,
+  setNativeAppIcon,
+  type NativeAppIcon,
+} from "./nativeAppIcon.ts";
 export { NativePushController, type NativePushBridge, type NativePushServer } from "./nativePushController.ts";
 export {
   endNativeLiveActivity,

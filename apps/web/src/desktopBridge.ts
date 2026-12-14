@@ -5,6 +5,8 @@ export type DesktopWindowAction = "minimize" | "toggle-maximize" | "close";
 export type DesktopUpdateChannel = "stable" | "nightly";
 /** Keep-awake holds the blocker only while an agent works, or the whole run. */
 export type DesktopKeepAwakeMode = "working" | "always";
+/** The artwork the app icon wears (Settings → Appearance → App icon). */
+export type DesktopAppIcon = "original" | "flat" | "mono";
 
 export interface DesktopSettings {
   closeToTray: boolean;
@@ -25,6 +27,8 @@ export interface DesktopSettings {
    *  shells older than it (they always use controlsPosition). */
   controlsFollowSystem?: boolean;
   controlsTheme: DesktopControlTheme;
+  /** Absent from shells older than the alternative app icons. */
+  appIcon?: DesktopAppIcon;
 }
 
 export type DesktopCaptionButton = "minimize" | "maximize" | "close";

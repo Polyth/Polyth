@@ -73,6 +73,7 @@ import { useShellMode } from "../../responsiveShell.ts";
 import { CheckIcon, ChevronDownIcon, ChevronUpIcon, DeleteIcon, EditIcon, PlusIcon, SearchIcon } from "../ui/icons.ts";
 import { BackgroundPicker } from "../BackgroundPicker.tsx";
 import { ViewTabsSettingsButton } from "../HeaderViewTabs.tsx";
+import { APP_ICON_CHOICES, appIconSurface, getAppIcon, setAppIcon, subscribeAppIcon, type AppIconChoice } from "../../appIcon.ts";
 import { AppearanceThemePicker, useAppearanceThemeId } from "./AppearanceThemePicker.tsx";
 import { APPEARANCE_THEMES } from "../../appearanceThemes.ts";
 import ProjectAppearanceDialogCore from "../ProjectAppearanceDialogCore.tsx";
@@ -881,6 +882,31 @@ function useOpenForTarget(items: ReadonlySet<string>, target: string | undefined
   return [open, setOpen] as const;
 }
 
+const APP_ICON_LABELS: Record<AppIconChoice, () => string> = {
+  original: () => tr("settings.pages.appIconOriginal"),
+  flat: () => tr("settings.pages.appIconFlat"),
+  mono: () => tr("settings.pages.appIconMono"),
+};
+
+/** Original, flat or single-colour mark: the desktop app's window and tray, the
+ *  phone's home screen or a browser tab, whichever this page runs in. */
+function AppIconRow() {
+  const icon = useSyncExternalStore(subscribeAppIcon, getAppIcon);
+  const surface = appIconSurface();
+  const hint = tr(surface === "desktop" ? "settings.pages.appIconHintDesktop"
+    : surface === "mobile" ? "settings.pages.appIconHintMobile" : "settings.pages.appIconHintBrowser");
+  return (
+    <Row label={tr("settings.pages.appIconStyle")} hint={hint} itemId="appearance.appIcon.choice">
+      <Seg<AppIconChoice>
+        value={icon}
+        label={tr("settings.pages.appIconStyle")}
+        options={APP_ICON_CHOICES.map((id) => [id, APP_ICON_LABELS[id]()] as [AppIconChoice, string])}
+        onChange={setAppIcon}
+      />
+    </Row>
+  );
+}
+
 export function AppearancePage({ settingsTarget }: { settingsTarget?: SettingsNavigationTarget } = {}) {
   const ui = useUiSettings();
   const deviceEffects = useDeviceEffects();
@@ -1058,6 +1084,9 @@ export function AppearancePage({ settingsTarget }: { settingsTarget?: SettingsNa
       </Section>
       <Section title={tr("settings.pages.colorGroup")}>
         <ThemeSection />
+      </Section>
+      <Section title={tr("settings.pages.appIcon")} itemId="appearance.appIcon">
+        <AppIconRow />
       </Section>
       {/* A phone has no columns, top bar or status bar: its group of these
           rows waits with the other devices' settings at the end of the page. */}

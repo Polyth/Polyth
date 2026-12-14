@@ -9,6 +9,10 @@ import type { FeedbackKind, FeedbackProfile } from "@polyth/contracts/feedback";
 
 export type DesktopControlPosition = "left" | "right";
 export type DesktopControlTheme = "system" | "dark" | "light";
+/** Which artwork the app icon (window, taskbar/dock, tray) wears. `original`
+ *  is the shipped gradient mark, `flat` the flat colour one, `mono` a single
+ *  colour that follows the OS light/dark theme. */
+export type DesktopAppIcon = "original" | "flat" | "mono";
 export type DesktopWindowAction = "minimize" | "toggle-maximize" | "close";
 /** Release channel the desktop updater follows; see apps/desktop/src/updaterChannel.ts. */
 export type DesktopUpdateChannel = "stable" | "nightly";
@@ -35,6 +39,7 @@ export interface DesktopSettings {
    *  which stays the manual choice older renderers read. */
   controlsFollowSystem: boolean;
   controlsTheme: DesktopControlTheme;
+  appIcon: DesktopAppIcon;
 }
 
 export type DesktopCaptionButton = "minimize" | "maximize" | "close";

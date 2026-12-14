@@ -23,8 +23,10 @@ test("the committed Android and iOS branding assets are complete and framed like
     readdirSync(join(appRoot, directory), { recursive: true }).filter((name) => pattern.test(String(name))).length;
   // 6 densities x 4 mipmap PNGs, 5 launch densities x 2 drawables, 2 adaptive
   // XMLs (the generator reports these as 36 Android assets); 1 iOS icon + 6 splashes.
-  assert.equal(generatedCount("android/app/src/main/res", /(mipmap-.*ic_launcher.*\.(png|xml)|polyth_launch_(mark|icon)\.png)$/), 36);
-  assert.equal(generatedCount("ios/App/App/Assets.xcassets", /\.png$/), 7);
+  // The alternative app icons (ic_launcher_flat*, ic_launcher_mono*, AppIconFlat,
+  // AppIconMono) are not generator output and are covered by appIcon.test.ts.
+  assert.equal(generatedCount("android/app/src/main/res", /(mipmap-.*ic_launcher(_round|_foreground|_background)?\.(png|xml)|polyth_launch_(mark|icon)\.png)$/), 36);
+  assert.equal(generatedCount("ios/App/App/Assets.xcassets", /(AppIcon\.appiconset|Splash\.imageset).*\.png$/), 7);
 
   assert.equal(sizeOf("android/app/src/main/res/mipmap-mdpi/ic_launcher.png"), 48);
   assert.equal(sizeOf("android/app/src/main/res/mipmap-mdpi/ic_launcher_foreground.png"), 108);

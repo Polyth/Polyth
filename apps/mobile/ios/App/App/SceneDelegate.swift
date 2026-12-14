@@ -400,6 +400,7 @@ final class PolythRootBridgeViewController: CAPBridgeViewController {
         bridge?.registerPluginInstance(PolythNavigationPlugin())
         bridge?.registerPluginInstance(PolythKeyboardMotionPlugin())
         bridge?.registerPluginInstance(PolythPowerStatePlugin())
+        bridge?.registerPluginInstance(PolythAppIconPlugin())
         bridge?.registerPluginInstance(PolythLiveActivityPlugin())
         bridge?.registerPluginInstance(PolythAudioCapturePlugin())
         bridge?.registerPluginInstance(PolythPushPlugin.shared)
