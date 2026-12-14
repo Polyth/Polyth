@@ -772,6 +772,7 @@ export default function GitView({
   const [selected, setSelected] = useState<GitSelection | null>(null);
   const [diff, setDiff] = useState("");
   const [diffSnapshotDigest, setDiffSnapshotDigest] = useState("");
+  const selectedConflicted = Boolean(selected && status?.conflicted.some((file) => file.path === selected.path));
   const [diffLoading, setDiffLoading] = useState(false);
   const [diffError, setDiffError] = useState("");
   const [diffRetry, setDiffRetry] = useState(0);
@@ -1645,7 +1646,8 @@ export default function GitView({
                               path={selected.path}
                               staged={selected.staged}
                               busy={busy}
-                              canMutate={!!diffSnapshotDigest}
+                              canMutate={!!diffSnapshotDigest && !selectedConflicted}
+                              blockedReason={selectedConflicted ? tr("gitview.hunkUnmerged") : undefined}
                               onDragStart={host?.resources.drag ? (event) => dragHunk(event, hunk) : undefined}
                               onMutate={(operation) => runHunkAction(operation, hunk, index)}
                               onComment={isPrimaryRepository ? () => {

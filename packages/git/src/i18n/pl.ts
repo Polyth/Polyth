@@ -1009,6 +1009,7 @@ export const pl: GitMessages = {
   "gitview.prDiffFileN": "Plik {n}",
   "gitreg.inspectRemotesFailed": "Nie można sprawdzić zdalnych repozytoriów Git ({status}).",
   "gitview.hunkUpdateFailed": "Aktualizacja fragmentu Git nie powiodła się ({status})",
+  "gitview.hunkUnmerged": "Rozwiąż konflikt scalania w tym pliku, zanim zmienisz jego fragmenty",
   "gitphone.abortMerge": "Zatrzymaj scalanie",
   "gitphone.abortMergeDetail": "Wróć do stanu sprzed niego",
   "gitphone.abortMergeQuestion": "Zatrzymać to scalanie?",

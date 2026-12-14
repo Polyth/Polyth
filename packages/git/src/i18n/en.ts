@@ -1011,6 +1011,7 @@ export const en = {
   "gitview.prDiffFileN": "File {n}",
   "gitreg.inspectRemotesFailed": "Unable to inspect Git remotes ({status}).",
   "gitview.hunkUpdateFailed": "Git hunk update failed ({status})",
+  "gitview.hunkUnmerged": "Resolve the merge conflict in this file before changing its hunks",
   "gitphone.abortMerge": "Stop the merge",
   "gitphone.abortMergeDetail": "Back to before it started",
   "gitphone.abortMergeQuestion": "Stop this merge?",

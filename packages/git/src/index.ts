@@ -245,7 +245,7 @@ export interface GitService {
    *  `since` (epoch ms) diffs the working tree against the commit HEAD's
    *  first-parent line had reached by then, so committed, staged and unstaged
    *  changes since that moment all show; `base` names that commit. */
-  diff(root: string, opts?: { path?: string; staged?: boolean; ignoreWhitespace?: boolean; since?: number }): Promise<{ path: string | null; diff: string; base?: string }>;
+  diff(root: string, opts?: { path?: string; staged?: boolean; ignoreWhitespace?: boolean; since?: number }): Promise<{ path: string | null; diff: string; base?: string; unmerged?: true }>;
   /** +/- line counts for every changed file in a constant number of git
    *  processes. Each number equals what `summarizeUnifiedDiff` reports for
    *  `diff(root, { path, staged })`; a path that cannot be counted exactly
@@ -1549,9 +1549,25 @@ export function createGitService(opts: GitServiceOptions = {}): GitService {
       } else if (o.staged) {
         args.push("--cached");
       }
+      // An unmerged path has no single index stage to diff against: plain
+      // `git diff` prints a combined `diff --cc` (or "* Unmerged path" with
+      // --cached) that has no hunks the viewer can show. Read the working file,
+      // conflict markers included, against HEAD instead. Only a path git lists
+      // as unmerged takes this route; whole-tree and `since` reads never do.
+      let unmerged = false;
+      if (path && o.since === undefined) {
+        const stages = await run(root, ["ls-files", "-u", "-z", "--", path], true);
+        unmerged = stages.code === 0 && stages.stdout.length > 0;
+        if (unmerged) {
+          args.length = 0;
+          args.push("diff", "--no-color");
+          if (o.ignoreWhitespace) args.push("--ignore-all-space");
+          if ((await commitOf(root, "HEAD"))) args.push("HEAD");
+        }
+      }
       if (path) args.push("--", path);
       const r = await run(root, args, true);
-      const withBase = (diff: string) => ({ path, diff, ...(base ? { base } : {}) });
+      const withBase = (diff: string) => ({ path, diff, ...(base ? { base } : {}), ...(unmerged ? { unmerged: true as const } : {}) });
       if (r.stdout.trim() || !path) return withBase(r.stdout);
       // Only an *untracked* file needs a synthesised diff; an empty diff for a
       // tracked file genuinely means "no changes in this view".

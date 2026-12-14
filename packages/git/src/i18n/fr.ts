@@ -1009,6 +1009,7 @@ export const fr: GitMessages = {
   "gitview.prDiffFileN": "Fichier {n}",
   "gitreg.inspectRemotesFailed": "Impossible d’examiner les dépôts distants Git ({status}).",
   "gitview.hunkUpdateFailed": "Échec de la mise à jour du bloc Git ({status})",
+  "gitview.hunkUnmerged": "Résolvez le conflit de fusion dans ce fichier avant de modifier ses blocs",
   "gitphone.abortMerge": "Arrêter la fusion",
   "gitphone.abortMergeDetail": "Revenir à l’état d’avant",
   "gitphone.abortMergeQuestion": "Arrêter cette fusion ?",

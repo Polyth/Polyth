@@ -1009,6 +1009,7 @@ export const de: GitMessages = {
   "gitview.prDiffFileN": "Datei {n}",
   "gitreg.inspectRemotesFailed": "Git-Remotes konnten nicht geprüft werden ({status}).",
   "gitview.hunkUpdateFailed": "Aktualisierung des Git-Änderungsblocks fehlgeschlagen ({status})",
+  "gitview.hunkUnmerged": "Löse den Merge-Konflikt in dieser Datei, bevor du ihre Hunks änderst",
   "gitphone.abortMerge": "Merge abbrechen",
   "gitphone.abortMergeDetail": "Zurück zum Stand davor",
   "gitphone.abortMergeQuestion": "Diesen Merge abbrechen?",

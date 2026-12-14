@@ -1009,6 +1009,7 @@ export const uk: GitMessages = {
   "gitview.prDiffFileN": "Файл {n}",
   "gitreg.inspectRemotesFailed": "Не вдалося переглянути віддалені репозиторії Git ({status}).",
   "gitview.hunkUpdateFailed": "Не вдалося оновити фрагмент Git ({status})",
+  "gitview.hunkUnmerged": "Розв’яжіть конфлікт злиття в цьому файлі, перш ніж змінювати його фрагменти",
   "gitphone.abortMerge": "Зупинити злиття",
   "gitphone.abortMergeDetail": "Повернутись до стану перед ним",
   "gitphone.abortMergeQuestion": "Зупинити це злиття?",

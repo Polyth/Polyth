@@ -1009,6 +1009,7 @@ export const ar: GitMessages = {
   "gitview.prDiffFileN": "الملف {n}",
   "gitreg.inspectRemotesFailed": "تعذر فحص مستودعات Git البعيدة ({status}).",
   "gitview.hunkUpdateFailed": "فشل تحديث مقطع Git ({status})",
+  "gitview.hunkUnmerged": "حل تعارض الدمج في هذا الملف قبل تعديل أجزائه",
   "gitphone.abortMerge": "إيقاف الدمج",
   "gitphone.abortMergeDetail": "العودة إلى ما قبل البدء",
   "gitphone.abortMergeQuestion": "هل تريد إيقاف هذا الدمج؟",

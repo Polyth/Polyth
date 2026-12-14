@@ -172,3 +172,54 @@ test("binary diffs are rejected rather than corrupted", async (t) => {
   );
   assert.equal(git(root, "diff", "--cached", "--", path), "");
 });
+
+function conflictedRepo(t: test.TestContext): string {
+  const root = repo(t);
+  commitFile(root, "c.txt", "one\ntwo\nthree\n");
+  commitFile(root, "other.txt", "x\n");
+  git(root, "checkout", "-q", "-b", "side");
+  commitFile(root, "c.txt", "one\nSIDE\nthree\n");
+  git(root, "checkout", "-q", "-");
+  commitFile(root, "c.txt", "one\nMAIN\nthree\n");
+  try { git(root, "merge", "side"); } catch { /* the conflict is the fixture */ }
+  return root;
+}
+
+test("an unmerged path diffs against HEAD, and only that path", async (t) => {
+  const root = conflictedRepo(t);
+  const service = createGitService();
+  assert.match(git(root, "diff", "--no-color", "--", "c.txt"), /^diff --cc /m, "plain diff is the unreadable combined form");
+  for (const staged of [false, true]) {
+    const got = await service.diff(root, { path: "c.txt", staged });
+    assert.equal(got.unmerged, true);
+    assert.ok(!/^diff --cc /m.test(got.diff));
+    assert.ok(splitHunks(got.diff).length > 0, "hunks are readable");
+    assert.match(got.diff, /^\+<<<<<<< /m);
+  }
+  writeFileSync(join(root, "other.txt"), "y\n");
+  const other = await service.diff(root, { path: "other.txt" });
+  assert.equal(other.unmerged, undefined);
+  assert.match(other.diff, /^\+y$/m);
+  const whole = await service.diff(root);
+  assert.equal(whole.unmerged, undefined);
+  assert.match(whole.diff, /^diff --cc c\.txt/m, "whole-tree request is untouched");
+});
+
+test("hunk mutation on an unmerged path is refused with a typed error", async (t) => {
+  const root = conflictedRepo(t);
+  const service = createGitService();
+  const current = await service.diff(root, { path: "c.txt" });
+  const [hunk] = splitHunks(current.diff);
+  for (const operation of ["stage", "unstage", "discard"] as const) {
+    await assert.rejects(
+      mutateGitHunk(service, root, operation, {
+        path: "c.txt",
+        hunkIndex: 0,
+        hunkDigest: hunkDigest(hunk!),
+        expectedSnapshotDigest: gitDiffSnapshotDigest(current.diff),
+      }),
+      (error: unknown) => (error as { code?: string }).code === "unmerged-path",
+    );
+  }
+  assert.match(readFileSync(join(root, "c.txt"), "utf8"), /<<<<<<< /, "the file is untouched");
+});

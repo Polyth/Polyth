@@ -1009,6 +1009,7 @@ export const es: GitMessages = {
   "gitview.prDiffFileN": "Archivo {n}",
   "gitreg.inspectRemotesFailed": "No se pudieron inspeccionar los remotos de Git ({status}).",
   "gitview.hunkUpdateFailed": "Falló la actualización del fragmento de Git ({status})",
+  "gitview.hunkUnmerged": "Resuelve el conflicto de fusión en este archivo antes de cambiar sus fragmentos",
   "gitphone.abortMerge": "Detener la fusión",
   "gitphone.abortMergeDetail": "Volver a antes de empezar",
   "gitphone.abortMergeQuestion": "¿Detener esta fusión?",

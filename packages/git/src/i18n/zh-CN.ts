@@ -1009,6 +1009,7 @@ export const zhCN: GitMessages = {
   "gitview.prDiffFileN": "文件 {n}",
   "gitreg.inspectRemotesFailed": "无法检查 Git 远程仓库（{status}）。",
   "gitview.hunkUpdateFailed": "Git 差异块更新失败（{status}）",
+  "gitview.hunkUnmerged": "请先解决此文件中的合并冲突，再更改其差异块",
   "gitphone.abortMerge": "停止合并",
   "gitphone.abortMergeDetail": "回到合并开始前",
   "gitphone.abortMergeQuestion": "要停止此合并吗？",

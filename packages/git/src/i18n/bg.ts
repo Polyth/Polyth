@@ -1009,6 +1009,7 @@ export const bg: GitMessages = {
   "gitview.prDiffFileN": "Файл {n}",
   "gitreg.inspectRemotesFailed": "Отдалечените Git хранилища не можаха да се прегледат ({status}).",
   "gitview.hunkUpdateFailed": "Обновяването на Git блока не успя ({status})",
+  "gitview.hunkUnmerged": "Разрешете конфликта при сливане в този файл, преди да променяте частите му",
   "gitphone.abortMerge": "Спиране на сливането",
   "gitphone.abortMergeDetail": "Връщане отпреди началото",
   "gitphone.abortMergeQuestion": "Да се спре ли това сливане?",

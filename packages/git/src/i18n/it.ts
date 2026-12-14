@@ -1009,6 +1009,7 @@ export const it: GitMessages = {
   "gitview.prDiffFileN": "File {n}",
   "gitreg.inspectRemotesFailed": "Impossibile esaminare i remote Git ({status}).",
   "gitview.hunkUpdateFailed": "Aggiornamento dell’hunk Git non riuscito ({status})",
+  "gitview.hunkUnmerged": "Risolvi il conflitto di merge in questo file prima di modificarne i blocchi",
   "gitphone.abortMerge": "Interrompi il merge",
   "gitphone.abortMergeDetail": "Torna a prima dell’inizio",
   "gitphone.abortMergeQuestion": "Interrompere questo merge?",
