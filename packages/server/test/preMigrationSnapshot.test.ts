@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createStore, pendingSessionMigrations, SESSION_SCHEMA_VERSION } from "@polyth/session";
@@ -81,7 +81,7 @@ test("a snapshot that would fill the disk is skipped and the server still starts
   assert.deepEqual(readdirSync(join(dir, PRE_MIGRATION_DIR)), []);
 });
 
-test("old snapshots are pruned per database and a damaged one is left to its owner", (t) => {
+test("old, aged and cut-short snapshots are pruned per database and a damaged one is left to its owner", (t) => {
   const dir = dataDirectory(t);
   const file = join(dir, "sessions.db");
   sessionsAt(file, SESSION_SCHEMA_VERSION - 1);
@@ -91,7 +91,28 @@ test("old snapshots are pruned per database and a damaged one is left to its own
   }
   const kept = readdirSync(join(dir, PRE_MIGRATION_DIR)).sort();
   assert.equal(kept.length, PRE_MIGRATION_KEEP);
-  assert.match(kept.at(-1)!, /before-1\.2\.304-/, "the newest snapshot stays");
+  assert.ok(kept.at(-1)!.startsWith(`sessions-before-1.2.${300 + PRE_MIGRATION_KEEP + 1}-`), "the newest snapshot stays");
+
+  const partials = dataDirectory(t);
+  sessionsAt(join(partials, "sessions.db"), SESSION_SCHEMA_VERSION);
+  const snapshots = join(partials, PRE_MIGRATION_DIR);
+  mkdirSync(snapshots);
+  const day = 24 * 60 * 60 * 1000;
+  const write = (name: string, ageDays: number): void => {
+    writeFileSync(join(snapshots, name), "x");
+    const at = new Date(Date.now() - ageDays * day);
+    utimesSync(join(snapshots, name), at, at);
+  };
+  write("sessions-before-1.2.1-a.sqlite.partial", 3);
+  write("sessions-before-1.2.1-a.sqlite.partial-journal", 3);
+  write("sessions-before-1.2.0-old.sqlite", 10);
+  write("sessions-before-1.2.2-new.sqlite", 9);
+  write("control-plane-before-1.2.0-old.sqlite", 30);
+  assert.deepEqual(snapshotBeforeMigrations(partials, { version: "1.2.3", databases: canonicalDatabases(partials), log: () => {} }), []);
+  assert.deepEqual(readdirSync(snapshots).sort(), [
+    "control-plane-before-1.2.0-old.sqlite",
+    "sessions-before-1.2.2-new.sqlite",
+  ], "with nothing to migrate, cut-short copies and aged ones go; the newest copy of each database stays");
 
   const damaged = dataDirectory(t);
   mkdirSync(join(damaged, "control-plane"));
