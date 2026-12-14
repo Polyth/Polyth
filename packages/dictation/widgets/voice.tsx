@@ -1408,7 +1408,7 @@ function MicButton() {
       />
       {capturing && (
         <span className="mic-take" aria-hidden="true">
-          {waveMotion && wave ? <RecordingWave history={wave} /> : <span className="mic-take-dot" />}
+          {wave ? <RecordingWave history={wave} still={!waveMotion} /> : <span className="mic-take-dot" />}
           <span className="mic-timer">{formatElapsed(elapsedMs)}</span>
         </span>
       )}

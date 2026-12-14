@@ -134,24 +134,25 @@ test("record mode records, sends after stop, and keeps a failed recording for a 
     assert.ok(container.querySelector(".mic-take canvas.mic-wave"), "a recording draws the waveform of what it hears");
     assert.equal(container.querySelector(".mic-take-dot"), null);
 
-    // Low resource mode stills the take: a dot instead of the moving wave.
+    // Low resource mode and Reduce animations still the wave (it steps instead
+    // of gliding) but keep it: the take looks the same in every setting.
     await act(async () => {
       dom.document.body.dataset.desktopLowResource = "true";
       dom.dispatchEvent(new dom.CustomEvent("polyth:desktop-performance-changed"));
     });
-    assert.equal(container.querySelector(".mic-wave"), null, "Low resource mode draws no waveform");
-    assert.ok(container.querySelector(".mic-take .mic-take-dot"));
+    assert.ok(container.querySelector(".mic-take canvas.mic-wave"), "Low resource mode keeps the waveform");
+    assert.equal(container.querySelector(".mic-take-dot"), null);
     await act(async () => {
       delete dom.document.body.dataset.desktopLowResource;
       dom.document.documentElement.dataset.reduceAnimations = "true";
       dom.dispatchEvent(new dom.CustomEvent("polyth:desktop-performance-changed"));
     });
-    assert.equal(container.querySelector(".mic-wave"), null, "Reduce animations draws no waveform");
+    assert.ok(container.querySelector(".mic-take canvas.mic-wave"), "Reduce animations keeps the waveform");
     await act(async () => {
       delete dom.document.documentElement.dataset.reduceAnimations;
       dom.dispatchEvent(new dom.CustomEvent("polyth:desktop-performance-changed"));
     });
-    assert.ok(container.querySelector(".mic-wave"), "the waveform returns with motion");
+    assert.ok(container.querySelector(".mic-wave"), "the waveform glides again with motion");
     const before = requests.length;
     await act(async () => { speak(3_200); speak(3_200); });
     assert.equal(requests.length, before, "no audio leaves the device while recording");

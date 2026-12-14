@@ -1,9 +1,10 @@
 // The recording's waveform: measured speech drawn as bars that enter at the
 // strip's inline end and glide toward the microphone, fading as they go (on a
 // phone, inside the mic, they leave its middle). It is activity semantics, like a
-// spinner: it moves only while a recording runs and only when the person's
-// motion settings allow it. Reduced motion, Reduce animations and Low
-// resource mode get the still capsule instead (see styles.css).
+// spinner: it moves only while a recording runs. Reduced motion, Reduce
+// animations and Low resource mode keep the same strip but still: no glide,
+// the bars step one place per bar of audio and the canvas is redrawn only
+// then, like a level meter, so the take looks the same in every setting.
 //
 // One canvas, redrawn once per frame, so a 25-chunks-a-second level feed
 // never re-renders React or restyles the composer. Its geometry comes from
@@ -69,6 +70,12 @@ export class WaveHistory {
   }
 }
 
+/** The still strip's position: whole bars only, the newest bar fully in
+ *  view, so the bars step from place to place instead of gliding. */
+export function stillHead(head: number): number {
+  return Math.floor(head) + 1;
+}
+
 interface WaveGeometry {
   width: number;
   height: number;
@@ -102,7 +109,9 @@ export function waveBars(history: WaveHistory, head: number, g: WaveGeometry): W
     // pitch beyond the edge (or the middle) and glides one pitch per bar.
     const d = (head - k - 0.5) * pitch;
     if (d > span + pitch / 2) break;
-    if (d < -pitch / 2) continue;
+    // A bar still half a pitch out has not entered yet (it would sit wholly
+    // past the edge); this is also where the still strip's next bar waits.
+    if (d <= -pitch / 2) continue;
     const level = history.at(k);
     const height = Math.max(g.bar, Math.min(g.height, g.bar + level * (g.height - g.bar)));
     if (g.mode === "center") {
@@ -181,7 +190,7 @@ function measure(canvas: HTMLCanvasElement): Painter {
   };
 }
 
-function paint(ctx: CanvasRenderingContext2D, history: WaveHistory, p: Painter): void {
+function paint(ctx: CanvasRenderingContext2D, history: WaveHistory, p: Painter, still: boolean): void {
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
   ctx.setTransform(p.dpr, 0, 0, p.dpr, 0, 0);
@@ -189,7 +198,8 @@ function paint(ctx: CanvasRenderingContext2D, history: WaveHistory, p: Painter):
   const mid = p.height / 2;
   const radius = p.bar / 2;
   const rounded = typeof ctx.roundRect === "function";
-  for (const bar of waveBars(history, history.head(), p)) {
+  const head = still ? stillHead(history.head()) : history.head();
+  for (const bar of waveBars(history, head, p)) {
     ctx.globalAlpha = bar.alpha;
     const x = bar.x - p.bar / 2;
     const y = mid - bar.height / 2;
@@ -205,8 +215,9 @@ function paint(ctx: CanvasRenderingContext2D, history: WaveHistory, p: Painter):
 }
 
 /** The live waveform. Draws nothing (and schedules no frames) while CSS hides
- *  it, e.g. in a header placement. */
-export function RecordingWave({ history }: { history: WaveHistory }) {
+ *  it, e.g. in a header placement. `still` (the person's motion settings are
+ *  off) steps it once per bar instead of gliding it every frame. */
+export function RecordingWave({ history, still = false }: { history: WaveHistory; still?: boolean }) {
   const ref = useRef<HTMLCanvasElement | null>(null);
   useEffect(() => {
     const canvas = ref.current;
@@ -217,15 +228,28 @@ export function RecordingWave({ history }: { history: WaveHistory }) {
     const context = ctx;
     let painter = measure(canvas);
     let frame = 0;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let disposed = false;
+    // Still: one redraw per bar of audio, on the bar's own boundary.
+    const schedule = () => {
+      if (!still) {
+        frame = requestAnimationFrame(draw);
+        return;
+      }
+      const head = history.head();
+      const wait = Math.max(16, (Math.floor(head) + 1 - head) * WAVE_BAR_MS);
+      timer = setTimeout(() => { timer = null; frame = requestAnimationFrame(draw); }, wait);
+    };
     const draw = () => {
       frame = 0;
-      if (painter.width <= 0 || painter.height <= 0) return;
-      paint(context, history, painter);
-      frame = requestAnimationFrame(draw);
+      if (disposed || painter.width <= 0 || painter.height <= 0) return;
+      paint(context, history, painter, still);
+      schedule();
     };
     const restart = () => {
       painter = measure(canvas);
-      if (!frame) frame = requestAnimationFrame(draw);
+      if (disposed || frame || timer) return;
+      frame = requestAnimationFrame(draw);
     };
     const observer = typeof ResizeObserver === "function" ? new ResizeObserver(restart) : null;
     observer?.observe(canvas);
@@ -233,11 +257,12 @@ export function RecordingWave({ history }: { history: WaveHistory }) {
     window.addEventListener("polyth:theme", restart);
     frame = requestAnimationFrame(draw);
     return () => {
+      disposed = true;
       if (frame) cancelAnimationFrame(frame);
-      frame = -1;
+      if (timer) clearTimeout(timer);
       observer?.disconnect();
       window.removeEventListener("polyth:theme", restart);
     };
-  }, [history]);
+  }, [history, still]);
   return <canvas ref={ref} className="mic-wave" aria-hidden="true" />;
 }

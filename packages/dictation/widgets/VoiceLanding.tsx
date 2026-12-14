@@ -332,7 +332,7 @@ export default function VoiceLanding(props: VoiceViewProps) {
           >
             {tracing ? (
               <span className="vp-role-facts vp-you-line" role="status">
-                {run.waving && run.motion ? <span className="vp-wave"><RecordingWave history={run.wave} /></span> : null}
+                {run.waving ? <span className="vp-wave"><RecordingWave history={run.wave} still={!run.motion} /></span> : null}
                 {youLine}
               </span>
             ) : (
