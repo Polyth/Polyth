@@ -142,6 +142,44 @@ test("parse: inline code, links, images, math", () => {
   assert.deepEqual(kinds, ["text", "code", "text", "link", "text", "image", "text", "math"]);
 });
 
+const bareLinks = (text: string) => parseInline(text).flatMap((i) => i.kind === "link" ? [i.href] : []);
+
+test("parse: bare web addresses link to https, trailing punctuation trimmed", () => {
+  assert.deepEqual(bareLinks("example.com"), ["https://example.com"]);
+  assert.deepEqual(bareLinks("see www.example.com/path?q=1."), ["https://www.example.com/path?q=1"]);
+  assert.deepEqual(bareLinks("docs.github.io/x"), ["https://docs.github.io/x"]);
+  assert.deepEqual(bareLinks("(see a.dev/x), then e.co.uk:8080/y"), ["https://a.dev/x", "https://e.co.uk:8080/y"]);
+  assert.deepEqual(parseInline("**d.org**"), [{ kind: "strong", children: [
+    { kind: "link", href: "https://d.org", children: [{ kind: "text", text: "d.org" }] },
+  ] }]);
+  assert.deepEqual(parseInline("go example.com!"), [
+    { kind: "text", text: "go " },
+    { kind: "link", href: "https://example.com", children: [{ kind: "text", text: "example.com" }] },
+    { kind: "text", text: "!" },
+  ]);
+});
+
+test("parse: bare addresses link in every table cell", () => {
+  const table = parseMarkdown("| a | b |\n|---|---|\n| x.com | y.io |\n").find((block) => block.kind === "table");
+  assert.ok(table && table.kind === "table");
+  assert.deepEqual(table.rows[0]!.map((cell) => cell.map((i) => i.kind)), [["link"], ["link"]]);
+});
+
+test("parse: file names, versions, e-mail, identifiers and code never become links", () => {
+  for (const text of [
+    "README.md package.json index.ts foo.test.tsx next.config.js Node.js",
+    "v1.2.3 1.2.3 10.0.0.1",
+    "me@example.com user.name@mail.example.org",
+    "obj.prop this.state.value a.b",
+    "`example.com` and ```x.io```",
+    "src/utils.io apps/web/app.dev foo.com.bar",
+    "unknown.tld example.xyzzy",
+    "file:///tmp/a.com javascript:alert(1)//a.com",
+  ]) assert.deepEqual(bareLinks(text), [], text);
+  // The text of a link is not linked a second time.
+  assert.deepEqual(bareLinks("[example.com](https://other.dev)"), ["https://other.dev"]);
+});
+
 test("parse: escaped dollar stays literal", () => {
   const inline = parseInline("price \\$5 and \\$6");
   assert.deepEqual(inline, [{ kind: "text", text: "price $5 and $6" }]);

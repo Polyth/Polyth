@@ -101,3 +101,10 @@ test("a previewed document's relative links resolve from its own directory", asy
   assert.match(out, /title="docs\/dev\/guide\.md\s/);
   assert.match(out, /title="docs\/README\.md\s/);
 });
+
+test("a bare address renders as one safe https anchor; file names stay plain", async () => {
+  const out = await html("open docs.github.io/x and edit README.md");
+  assert.match(out, /<a [^>]*href="https:\/\/docs\.github\.io\/x"/);
+  assert.equal((out.match(/<a /g) ?? []).length, 1);
+  assert.doesNotMatch(out, /href="https:\/\/README/);
+});

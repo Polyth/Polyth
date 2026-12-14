@@ -8339,8 +8339,10 @@ click everywhere else.
   closes only on a run at least as long as its opener. Tables keep GFM column
   alignment (as logical `start`/`center`/`end`), `\|` inside a cell and the
   header's column count. Inline: backslash escapes, `_em_`/`__strong__` (never
-  inside a word, so `snake_case` stays text), `<br>`, `<url>` autolinks, `\(…\)`
-  and `\[ … \]` math; a bare URL or file path leaves the sentence's closing
+  inside a word, so `snake_case` stays text), `<br>`, `<url>` autolinks and bare web
+  addresses (`example.com/x`, `www.…`; an owned short top-level-domain list in
+  `parse.ts`, https only, never file names, versions, e-mail, identifiers, code
+  or a link's own text), `\(…\)` and `\[ … \]` math; a bare URL or file path leaves the sentence's closing
   punctuation (and an unbalanced `)`) outside the link. Chat bubbles keep a
   writer's single newlines (`white-space: pre-line`); file preview keeps
   CommonMark soft breaks. A quote renders `blockquote.md-quote` and a rule

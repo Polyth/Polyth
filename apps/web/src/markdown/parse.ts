@@ -1,6 +1,7 @@
 // Pure Markdown parser: DOM-free block+inline AST shared by chat and
 // file preview. Tolerates streaming/incomplete input (unterminated fences,
 // dangling emphasis) by degrading to literal text — it never throws.
+import { parseFileRef } from "./fileReference.ts";
 import { isVideoSource } from "./sanitize.ts";
 
 export type Inline =
@@ -33,6 +34,19 @@ export type Block =
 
 // ------------------------------------------------------------------- inline
 
+// Bare web addresses (`example.com/x`, `www.example.com`) link to https. The
+// top-level domain must be on this short owned list: file names (`index.ts`,
+// `README.md`, `package.json`), versions (`1.2.3`) and identifiers
+// (`obj.prop`) never end in one of these, and an unknown one stays text.
+const BARE_TLDS = [
+  "com", "org", "net", "io", "dev", "app", "ai", "co", "gov", "edu", "uk", "de",
+  "ua", "eu", "me", "info", "fr", "nl", "pl", "ca", "us", "xyz", "tech", "cloud",
+];
+const BARE_HOST = String.raw`(?:www\.)?(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?\.)+(?:${BARE_TLDS.join("|")})`;
+// Not glued to a word, an e-mail, a path or a scheme on the left; not followed
+// by a word, `@` or `-` (a longer label, an e-mail) on the right.
+const BARE_ADDRESS = String.raw`(?<![\p{L}\p{N}_@./:#%=\-])${BARE_HOST}(?![\p{L}\p{N}_@-]|\.[\p{L}\p{N}_])(?::\d{1,5}(?![\p{L}\p{N}_]))?(?:[/?#][^\s<>"\]]*)?`;
+
 // One alternative per inline construct. `_` emphasis must not touch a word
 // on either side, so snake_case identifiers stay text. A bare URL may contain
 // `)`; an unbalanced closing one is trimmed with trailing punctuation.
@@ -53,6 +67,7 @@ const INLINE_RE = new RegExp([
   String.raw`(?<lineBreak><br\s*\/?>)`,
   String.raw`(?<angleLink><https?:\/\/[^\s<>]+>)`,
   String.raw`(?<url>https?:\/\/[^\s<>"\]]+)`,
+  `(?<bareAddress>${BARE_ADDRESS})`,
 ].join("|"), "gu");
 
 /** A bare URL never ends on sentence punctuation, and keeps a closing paren
@@ -74,7 +89,7 @@ function trimAutolink(url: string): string {
 
 /** Parse inline Markdown. A backslash escape (`\*`, `\$`, `\_`) is the literal
  *  character; unmatched markers stay text. */
-export function parseInline(text: string): Inline[] {
+export function parseInline(text: string, inLink = false): Inline[] {
   const out: Inline[] = [];
   let last = 0;
   const pushText = (t: string) => {
@@ -103,7 +118,7 @@ export function parseInline(text: string): Inline[] {
       else pushText(s);
     } else if (g.link) {
       const lm = /^\[([^\]]+)\]\(([^)\s]+)(?:\s+"[^"]*")?\)$/.exec(s);
-      if (lm) out.push({ kind: "link", href: lm[2] ?? "", children: parseInline(lm[1] ?? "") });
+      if (lm) out.push({ kind: "link", href: lm[2] ?? "", children: parseInline(lm[1] ?? "", true) });
       else pushText(s);
     } else if (g.code) {
       out.push({ kind: "code", text: s.slice(1, -1) });
@@ -112,13 +127,13 @@ export function parseInline(text: string): Inline[] {
     } else if (g.inlineMath) {
       out.push({ kind: "math", tex: s.slice(1, -1) });
     } else if (g.strongEm) {
-      out.push({ kind: "strong", children: [{ kind: "em", children: parseInline(s.slice(3, -3)) }] });
+      out.push({ kind: "strong", children: [{ kind: "em", children: parseInline(s.slice(3, -3), inLink) }] });
     } else if (g.strong || g.strongUnder) {
-      out.push({ kind: "strong", children: parseInline(s.slice(2, -2)) });
+      out.push({ kind: "strong", children: parseInline(s.slice(2, -2), inLink) });
     } else if (g.em || g.emUnder) {
-      out.push({ kind: "em", children: parseInline(s.slice(1, -1)) });
+      out.push({ kind: "em", children: parseInline(s.slice(1, -1), inLink) });
     } else if (g.strike) {
-      out.push({ kind: "strike", children: parseInline(s.slice(2, -2)) });
+      out.push({ kind: "strike", children: parseInline(s.slice(2, -2), inLink) });
     } else if (g.lineBreak) {
       out.push({ kind: "break" });
     } else if (g.angleLink) {
@@ -129,6 +144,16 @@ export function parseInline(text: string): Inline[] {
       out.push({ kind: "link", href, children: [{ kind: "text", text: href }] });
       // The trimmed punctuation is read again as text (and may open a span).
       last = m.index + href.length;
+      re.lastIndex = last;
+    } else if (g.bareAddress) {
+      const shown = trimAutolink(s);
+      // A link's own text is never linked again; a file name is not a site.
+      if (inLink || (!/^www\./.test(shown) && parseFileRef(shown))) {
+        pushText(shown);
+      } else {
+        out.push({ kind: "link", href: `https://${shown}`, children: [{ kind: "text", text: shown }] });
+      }
+      last = m.index + shown.length;
       re.lastIndex = last;
     }
   }
@@ -408,7 +433,7 @@ export function parseMarkdown(text: string): Block[] {
         rows.push(header.map((_, c) => parseInline(cells[c] ?? "")));
       }
       i -= 1;
-      out.push({ kind: "table", header: header.map(parseInline), rows, ...(align.some(Boolean) ? { align } : {}) });
+      out.push({ kind: "table", header: header.map((cell) => parseInline(cell)), rows, ...(align.some(Boolean) ? { align } : {}) });
       continue;
     }
     // Any item starts a list, also right under a paragraph line: in chat a
