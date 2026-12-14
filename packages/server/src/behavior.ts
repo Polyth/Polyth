@@ -85,6 +85,12 @@ export const shellToolsBehaviorSection = `## Polyth tools from the shell
 
 In a chat on this machine, every Polyth tool in your list (polyth, memory_search and the rest) also runs from your shell, under this chat's own permissions: \`polyth-tools list\`, \`polyth-tools describe <tool>\`, \`polyth-tools call <tool> '<json arguments>'\`. Use it when a tool you need is not in your tool list. If it says the tools are not available in this shell, they are not.`;
 
+/** Server-owned default for every agent in every harness: where a rule for
+ *  every project goes (`polyth_behavior_update`, behaviorTools.ts). */
+export const globalRulesBehaviorSection = `## Rules for every project
+
+When the person asks for a rule or preference that every agent should follow in every project, add it to Polyth's global instructions with polyth_behavior_update (read them first with polyth_behavior). Only the instance owner can, and they approve each change. A rule for one project belongs in that project's AGENTS.md; do not put an all-projects rule into project files or memory instead.`;
+
 export function createBehaviorService(opts: {
   file: string;
   policyFile?: string;
@@ -139,6 +145,7 @@ export function createBehaviorService(opts: {
       serverSection("privacy", privacyBehaviorSection, true),
       serverSection("long-running", longRunningWorkBehaviorSection),
       serverSection("shell-tools", shellToolsBehaviorSection),
+      serverSection("global-rules", globalRulesBehaviorSection),
     ];
     if ((await readPolicy()).enabled) sections.push(serverSection("delegation-routing", favoriteSubagentRoutingSection));
     return sections.filter((section) => section.text);

@@ -163,6 +163,8 @@ import { workstationPushDisabled } from "./workstationPolicy.ts";
 import { registerDiscoveredPackages, registerServerPackage } from "./packageDiscovery.ts";
 import { queueRoutes } from "./routes/queue.ts";
 import { behaviorSectionTitle, createBehaviorSectionRegistry, createBehaviorService, type BehaviorSection } from "./behavior.ts";
+import { BEHAVIOR_UPDATE_TOOL_ID, behaviorUpdateApprovalMetadata, createBehaviorAgentTools } from "./behaviorTools.ts";
+import { alwaysAsksPerson } from "./sessions/personApprovedTools.ts";
 import { createContextSourceStates } from "./contextSources.ts";
 import { createSessionStartStepRegistry } from "./sessionStartSteps.ts";
 import { createTurnContextRegistry } from "./turnContext.ts";
@@ -2215,6 +2217,22 @@ export async function boot(opts: BootOptions = {}) {
     onChanged: reconcileLive,
     sections: serverBehaviorSections,
   });
+  // Read and change global instructions from a chat. Only the instance
+  // owner's own turn may change them, and a person approves every change.
+  for (const tool of createBehaviorAgentTools({
+    behavior,
+    isInstanceOwner: (userId, spaceId) => {
+      if (userId.startsWith("system:")) return false;
+      // A pre-canonical installation has one person, who owns it.
+      if (!canonicalSecurity()) return true;
+      if (!spaceId) return false;
+      try {
+        return (spaceGateway.resolver.forUser(userId, spaceId) as { instanceOwner?: boolean }).instanceOwner === true;
+      } catch {
+        return false;
+      }
+    },
+  })) capabilityContributions.register("polyth", tool);
   refreshSafeBehavior = async () => {
     try {
       await reconcileLive();
@@ -2353,8 +2371,9 @@ export async function boot(opts: BootOptions = {}) {
       }
       const guardedSpace = spaceHasGuardedMember(grant.spaceId);
       const rawVerdict = permissions?.evaluate("package-tool", [tool.id], grant.projectId, grant.sessionId) ?? "ask";
-      // Guarded Spaces never act on standing approvals or tool auto-approve.
-      const verdict = guardedSpace && rawVerdict === "allow" ? "ask" : rawVerdict;
+      // Guarded Spaces never act on standing approvals or tool auto-approve,
+      // and a global-instructions change never acts on an allow rule.
+      const verdict = (guardedSpace || alwaysAsksPerson(tool.id)) && rawVerdict === "allow" ? "ask" : rawVerdict;
       let storage: ReturnType<typeof createSpaceStorage> | undefined;
       try {
         storage = createSpaceStorage(spaceGateway.resolveInternal(grant.spaceId).storageDir);
@@ -2365,7 +2384,9 @@ export async function boot(opts: BootOptions = {}) {
       const summary = input
         ? tool.id === VAULT_RUN_TOOL_ID
           ? vaultRunApprovalMetadata(input, grant.cwd)
-          : summarizeToolInput(input)
+          : tool.id === BEHAVIOR_UPDATE_TOOL_ID
+            ? behaviorUpdateApprovalMetadata(input)
+            : summarizeToolInput(input)
         : undefined;
       return authorizePackageToolAfterPermissions({
         tool,

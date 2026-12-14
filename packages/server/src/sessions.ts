@@ -94,6 +94,7 @@ import { redactSecrets } from "@polyth/plugins";
 import type { SessionStartStep, WorkspaceCheckpointService } from "@polyth/plugins";
 import type { RewindFilesOutcome, RewindFilesPreview, RewindFilesUnavailableReason, RewindRestorePreview } from "@polyth/contracts";
 import { createApprovalPolicy, type PermissionDecisionInput } from "./sessions/approvalPolicy.ts";
+import { personApprovedToolError, personApprovedToolLabel, personApprovedToolOf } from "./sessions/personApprovedTools.ts";
 import { CHECKPOINT_AFTER_BUDGET_MS, createCheckpoints } from "./sessions/checkpoints.ts";
 import { liveBackgroundWork } from "@polyth/contracts";
 import { isolationBlocksUserMutation, isolationNeedsRecovery, isManagedIsolationBranch, normalizeIsolation, publishedIsolationMerge, sessionFinishedByMerge } from "@polyth/contracts";
@@ -13799,9 +13800,12 @@ export function createSessionService(deps: {
             // when its keys' levels left it, so `manual` keeps clients from
             // hiding it as if their auto-accept flags would answer it. The
             // keys travel with it, so a later policy change can re-judge it.
+            // A global-instructions change is answered once by a person too.
             ...(vaultRunPermission(request)
               ? { allowedScopes: ["once"], manual: true, ...(metadata ? { metadata } : {}) }
-              : { allowedScopes: [...PERMISSION_ALLOWED_SCOPES] }),
+              : personApprovedToolOf(request.patterns)
+                ? { allowedScopes: ["once"], manual: true }
+                : { allowedScopes: [...PERMISSION_ALLOWED_SCOPES] }),
           }, { ignorable: true, producerPlugin: input.owner });
           await syncToolWatchdogsForRequests(projection.id);
           const current = await store.projection(projection.id);
@@ -13811,7 +13815,7 @@ export function createSessionService(deps: {
           deps.notify?.attention(projection.id, "permission", requestId);
           // Policy re-checked above under the session lock: no automatic answer.
           deps.notify?.permissionWaiting?.(projection.id, requestId);
-          if (projection.parentId && input.toolId !== VAULT_RUN_TOOL_ID) {
+          if (projection.parentId && !personApprovedToolOf([input.toolId])) {
             await appendAndBroadcast(projection.parentId, "permission/requested", {
               ...event.data,
               sourceSessionId: projection.id,
@@ -17812,18 +17816,16 @@ export function createSessionService(deps: {
         const forwarded = (await logFacts(sessionId)).openPermissions.get(requestId)?.data as
           { sourceSessionId?: unknown; patterns?: unknown } | undefined;
         const target = typeof forwarded?.sourceSessionId === "string" ? forwarded.sourceSessionId : sessionId;
-        const vaultRun = Array.isArray(forwarded?.patterns)
-          && (forwarded.patterns as unknown[]).includes(VAULT_RUN_TOOL_ID);
-        if (vaultRun && target !== sessionId) {
-          throw Object.assign(new Error("a Credential Vault run stays with a person to approve"), { code: "forbidden" });
-        }
-        if (vaultRun && reply !== "reject") {
-          // The run resolves the turn person's own entries, so only that
-          // person may approve it in a shared chat. A card click never saves a
-          // standing rule for it: "always" would allow every future command.
+        const personOnly = personApprovedToolOf(forwarded?.patterns);
+        if (personOnly && target !== sessionId) throw personApprovedToolError(personOnly);
+        if (personOnly && reply !== "reject") {
+          // A Vault run resolves the turn person's own entries, and a global
+          // instructions change acts with that person's authority, so only
+          // that person may approve it in a shared chat. A card click never
+          // saves a standing rule: "always" would allow every future call.
           const actor = (await store.projection(target))?.actor?.userId;
           if (actor && person && person.userId !== actor) {
-            throw Object.assign(new Error("only the person whose turn it is can approve a Credential Vault run"), { code: "forbidden" });
+            throw Object.assign(new Error(`only the person whose turn it is can approve ${personApprovedToolLabel(personOnly)}`), { code: "forbidden" });
           }
           reply = "once";
         }
@@ -17866,11 +17868,9 @@ export function createSessionService(deps: {
         if (requested.producerPlugin === "composer-shell") {
           throw Object.assign(new Error("a command you ran yourself cannot be delegated"), { code: "invalid-input" });
         }
-        if (Array.isArray((requested.data as { patterns?: unknown }).patterns)
-          && ((requested.data as { patterns: unknown[] }).patterns).includes(VAULT_RUN_TOOL_ID)) {
-          // A Vault run is approved by a person, never by a subagent's parent.
-          throw Object.assign(new Error("a Credential Vault run stays with a person to approve"), { code: "forbidden" });
-        }
+        const personOnly = personApprovedToolOf((requested.data as { patterns?: unknown }).patterns);
+        // Approved by a person, never by a subagent's parent.
+        if (personOnly) throw personApprovedToolError(personOnly);
         const record = childFacts.delegatedPermissions.get(requestId)
           ?? { delegateSessionId: child.parentId, operationId: randomUUID() };
         if (!childFacts.delegatedPermissions.has(requestId)) {
@@ -17913,10 +17913,8 @@ export function createSessionService(deps: {
         }
         const facts = await logFacts(sessionId);
         const delegated = facts.openPermissions.get(requestId);
-        if (delegated && Array.isArray((delegated.data as { patterns?: unknown }).patterns)
-          && ((delegated.data as { patterns: unknown[] }).patterns).includes(VAULT_RUN_TOOL_ID)) {
-          throw Object.assign(new Error("a Credential Vault run stays with a person to approve"), { code: "forbidden" });
-        }
+        const personOnly = delegated ? personApprovedToolOf((delegated.data as { patterns?: unknown }).patterns) : undefined;
+        if (personOnly) throw personApprovedToolError(personOnly);
         // Without a person's delegation the request stays theirs to approve.
         // A resolved request falls through to the ordinary conflict answer.
         if (facts.openPermissions.has(requestId)
