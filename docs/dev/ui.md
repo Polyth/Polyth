@@ -2622,7 +2622,13 @@ what cannot be defaulted:
   (monogram, name, login); the first is picked. The server never lists logins
   to an anonymous caller, so a browser that has not signed in here sees the
   Login field (prefilled with the best guess); "Use another account" and
-  "Choose a saved account" switch between the two. The server answers the
+  "Choose a saved account" switch between the two and move focus to the
+  login or password field inside the tap (`flushSync`, then `focus()`), since
+  a phone moves its keyboard only for a focus made during the gesture. Behind
+  the tiles a hidden `autocomplete="username"` field carries the picked login
+  for password managers; a login they fill there picks its tile, or opens the
+  Login field with it, so a filled password is never sent under another
+  account's login. The server answers the
   same for an unknown login and a wrong password, so a failure says "Login or
   password is incorrect".
 - **A recovery code alone recovers the account.** The code (160 bits) is what
