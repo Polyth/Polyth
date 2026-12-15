@@ -174,10 +174,15 @@ export function usePendingSignIn(onReturn: () => Promise<void> | void) {
   const latest = useRef(onReturn);
   latest.current = onReturn;
   const active = pending !== undefined;
+  // A sign-in started after mount (the guide in this same component) writes
+  // its record later, so focus re-reads it instead of trusting the first read.
   useEffect(() => {
-    if (!active) return;
-    void latest.current();
-    const focus = () => { void latest.current(); };
+    if (active) void latest.current();
+    const focus = () => {
+      const current = readPendingSignIn();
+      setPending((before) => before?.startedAt === current?.startedAt && before?.harnessId === current?.harnessId ? before : current);
+      if (current) void latest.current();
+    };
     window.addEventListener("focus", focus);
     return () => window.removeEventListener("focus", focus);
   }, [active]);
