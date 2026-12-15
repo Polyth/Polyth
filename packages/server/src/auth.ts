@@ -266,6 +266,9 @@ export interface AuthService {
   tokenOf(req: AuthRequestLike): string | null;
   attachPairedDeviceResolver(resolver: PairedDeviceResolver): void;
   attachCompanionResolver(resolver: CompanionTokenResolver): void;
+  /** The principal as it stands now (revoked token, ended session, lost
+   *  pairing: null). Long-lived channels call it before each delivery. */
+  refreshPrincipal(principal: AuthPrincipal): AuthPrincipal | null;
   statusDto(resolution: AuthResolution): AuthStatusDto;
 }
 
@@ -407,6 +410,7 @@ function boundCanonicalAuthService(): AuthService | null {
     tokenOf,
     attachPairedDeviceResolver: (resolver) => gateway.attachPairedDeviceResolver(resolver),
     attachCompanionResolver: (resolver) => gateway.attachCompanionResolver(resolver),
+    refreshPrincipal: (principal) => gateway.refreshPrincipal(principal),
     statusDto(resolution) {
       return {
         required: resolution.principal.kind !== "paired-device",
@@ -509,6 +513,10 @@ export function createAuthService(opts: AuthServiceOptions): AuthService {
     // The legacy authority has no bearer tokens; a companion token presented
     // to it stays anonymous.
     attachCompanionResolver() {},
+
+    // The legacy authority issues no tokens; its principals keep their
+    // existing socket behaviour.
+    refreshPrincipal: (principal) => principal.kind === "access-token" ? null : principal,
 
     resolve(request, ingress) {
       if (ingress.kind === "polyth-link") {

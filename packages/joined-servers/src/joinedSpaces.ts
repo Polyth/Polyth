@@ -1,20 +1,28 @@
-// Spaces a person here joined on OTHER Polyth servers. This server is that
-// person's Link client: one client process and one set of device keys per
-// person, one permanently open connection per joined server. Every lookup is
-// keyed by the account id, so nobody sees another person's servers or Spaces.
+// Spaces a person here joined on OTHER Polyth servers. A transport (Polyth
+// Link today) owns each connection's identity or credential and opens it; this
+// core owns everything else: the cached Spaces, the person's labels, the Space
+// gate, forwarding and notices. Every lookup is keyed by the account id, so
+// nobody sees another person's servers or Spaces.
 //
-//   <rootDir>/<sha256(userId)>/account.json   our cached view
-//   <rootDir>/<sha256(userId)>/client/        owned by polyth-link-client
+//   <rootDir>/<sha256(userId) 32>/account.json   our cached view, per connection its transport kind
 import { createHash } from "node:crypto";
 import { chmodSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
-import { isSpaceColor, isSpaceIcon, type SpaceRole } from "@polyth/contracts";
-import type { JoinedSpace, JoinedSpacesService, ServerPersonNotices } from "@polyth/plugins";
-import { createLinkClientProcess, resolveClientBinary, type LinkClientProcess } from "./joinedClient.ts";
+import { isSpaceColor, isSpaceIcon, type Disposable, type SpaceRole } from "@polyth/contracts";
+import type {
+  JoinedEndpoint,
+  JoinedJoinAttempt,
+  JoinedJoinContext,
+  JoinedSpace,
+  JoinedSpacesService,
+  JoinedTransport,
+  JoinedTransports,
+  ServerPersonNotices,
+} from "@polyth/plugins";
 import {
-  claimProxySession,
   createSpaceGate,
+  endpointTarget,
   forwardedRequestHeaders,
   proxyJson,
   readBody,
@@ -22,7 +30,6 @@ import {
   relayHttp,
   relayUpgrade,
   sendError,
-  type ProxySession,
 } from "./joinedForward.ts";
 import { cleanServerName } from "./serverName.ts";
 import { createNoticeRelay, type NoticeRelay } from "./joinedNotices.ts";
@@ -43,6 +50,7 @@ const MUTATIONS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 const ROLES = new Set<string>(["viewer", "member", "admin", "owner"]);
 const REMOTE_ID = /^[A-Za-z0-9_-]{1,64}$/;
 const CONNECTION_ID = /^[A-Za-z0-9_-]{1,128}$/;
+const TRANSPORT_KIND = /^[a-z][a-z0-9-]{0,31}$/;
 /** Requests that change which Space the other server remembers for us. */
 const SELECTS_SPACE = /^\/api\/spaces(?:\/([^/]+)\/activate)?\/?$/;
 
@@ -86,11 +94,13 @@ interface RemoteSpace {
 
 interface Connection {
   connectionId: string;
+  /** The `kind` of the transport that owns this connection. */
+  transport: string;
   label: string;
   spaces: RemoteSpace[];
   /** This person's own names for some of the Spaces, by the other server's Space id. Never sent anywhere. */
   labels: Record<string, string>;
-  session: ProxySession | null;
+  session: JoinedEndpoint | null;
   online: boolean;
   revoked: boolean;
   /** Whether the other server honours `x-polyth-space`; absent until probed. */
@@ -113,14 +123,12 @@ interface Connection {
 interface Person {
   userId: string;
   connections: Map<string, Connection>;
-  /** Pairing attempts of this person: id → expiry. */
-  attempts: Map<string, number>;
+  /** Joins in progress of this person: id → expiry and the transport running it. */
+  attempts: Map<string, { expiry: number; transport: string }>;
   confirming: Set<string>;
-  client: LinkClientProcess | null;
   started: boolean;
-  /** A pairing may have been saved by the client but not yet by us. */
+  /** A join may have been saved by its transport but not yet by us. */
   unsynced: boolean;
-  crashes: number;
   removed: boolean;
 }
 
@@ -213,7 +221,6 @@ export function createJoinedSpaces(options: {
   rootDir: () => string;
   /** What the other server calls this device. */
   deviceLabel: () => string;
-  env?: NodeJS.ProcessEnv;
   timing?: Partial<JoinedTiming>;
   /** Where a person's notifications from joined Spaces go; resolved late. */
   notices?: () => Pick<ServerPersonNotices, "deliver" | "withdraw"> | undefined;
@@ -221,12 +228,16 @@ export function createJoinedSpaces(options: {
   const timing = { ...TIMING, ...options.timing };
   const people = new Map<string, Person>();
   const removing = new Set<string>();
+  const transports = new Map<string, JoinedTransport>();
+  /** People with no account file and no legacy state, so far: not read again
+   *  until a transport arrives or the person joins something. */
+  const absent = new Set<string>();
   let enabled = false;
 
   const personDir = (userId: string): string => join(options.rootDir(), sha256(userId).slice(0, 32));
 
-  const newConnection = (person: Person, connectionId: string, label: string, spaces: RemoteSpace[] = [], saved?: unknown): Connection => ({
-    connectionId, label, spaces, labels: noLabels(), session: null, online: false, revoked: false,
+  const newConnection = (person: Person, connectionId: string, transport: string, label: string, spaces: RemoteSpace[] = [], saved?: unknown): Connection => ({
+    connectionId, transport, label, spaces, labels: noLabels(), session: null, online: false, revoked: false,
     gate: createSpaceGate(), live: new Set(), ticking: null, failures: 0, refreshedAt: 0, dropped: false,
     notices: createNoticeRelay({
       userId: person.userId,
@@ -235,7 +246,7 @@ export function createJoinedSpaces(options: {
       saved,
       changed: () => {
         try { save(person); }
-        catch { console.error("[polyth-link] joined-server state could not be saved"); }
+        catch { console.error("[joined-servers] joined-server state could not be saved"); }
       },
     }),
   });
@@ -251,7 +262,7 @@ export function createJoinedSpaces(options: {
       userId: person.userId,
       unsynced: person.unsynced,
       connections: [...person.connections.values()].map((conn) => ({
-        connectionId: conn.connectionId, label: conn.label, spaces: conn.spaces.map(savedSpace),
+        connectionId: conn.connectionId, transport: conn.transport, label: conn.label, spaces: conn.spaces.map(savedSpace),
         ...(Object.keys(conn.labels).length ? { labels: conn.labels } : {}), notices: conn.notices.saved(),
         ...(conn.remoteUserId ? { remoteUserId: conn.remoteUserId } : {}),
       })),
@@ -263,8 +274,46 @@ export function createJoinedSpaces(options: {
     try {
       return record(JSON.parse(readFileSync(file, "utf8")));
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") console.error("[polyth-link] unreadable joined-server state");
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") console.error("[joined-servers] unreadable joined-server state");
       return null;
+    }
+  };
+
+  /** State a transport kept before this package existed, handed over once. */
+  const adoptLegacy = (userId: string): Record<string, unknown>[] => {
+    const entries: Record<string, unknown>[] = [];
+    let unsynced = false;
+    for (const transport of transports.values()) {
+      let legacy: Record<string, unknown> | null = null;
+      try { legacy = transport.takeLegacyAccount?.(userId) ?? null; }
+      catch { console.error("[joined-servers] a transport could not hand over its old state"); }
+      if (!legacy || legacy.userId !== userId) continue;
+      if (legacy.unsynced === true) unsynced = true;
+      for (const entry of Array.isArray(legacy.connections) ? legacy.connections : []) {
+        entries.push({ ...record(entry), transport: transport.kind });
+      }
+    }
+    return unsynced ? [...entries, { unsynced: true }] : entries;
+  };
+
+  /** Lets every transport drop its old copy once ours is on disk. */
+  const retireLegacy = (userId: string): void => {
+    for (const transport of transports.values()) {
+      try { transport.retireLegacyAccount?.(userId); }
+      catch { console.error("[joined-servers] a transport could not retire its old state"); }
+    }
+  };
+
+  const restore = (person: Person, entries: unknown[]): void => {
+    for (const entry of entries) {
+      const conn = record(entry);
+      if (typeof conn.connectionId !== "string" || !CONNECTION_ID.test(conn.connectionId)) continue;
+      if (typeof conn.transport !== "string" || !TRANSPORT_KIND.test(conn.transport)) continue;
+      if (person.connections.has(conn.connectionId)) continue;
+      const restored = newConnection(person, conn.connectionId, conn.transport, text(conn.label), remoteSpaces(conn.spaces), conn.notices);
+      restored.labels = savedLabels(conn.labels, restored.spaces);
+      if (typeof conn.remoteUserId === "string" && conn.remoteUserId) restored.remoteUserId = conn.remoteUserId;
+      person.connections.set(conn.connectionId, restored);
     }
   };
 
@@ -272,23 +321,35 @@ export function createJoinedSpaces(options: {
     const known = people.get(userId);
     if (known) return known;
     if (!enabled || removing.has(userId)) return undefined;
+    if (!create && absent.has(userId)) return undefined;
     const saved = readAccount(join(personDir(userId), "account.json"));
     const mine = saved?.userId === userId ? saved : null;
-    if (!mine && !create) return undefined;
-    const person: Person = {
-      userId, connections: new Map(), attempts: new Map(), confirming: new Set(), client: null,
-      started: false, unsynced: mine?.unsynced === true, crashes: 0, removed: false,
-    };
-    for (const entry of Array.isArray(mine?.connections) ? mine.connections : []) {
-      const conn = record(entry);
-      if (typeof conn.connectionId !== "string" || !CONNECTION_ID.test(conn.connectionId)) continue;
-      const restored = newConnection(person, conn.connectionId, text(conn.label), remoteSpaces(conn.spaces), conn.notices);
-      restored.labels = savedLabels(conn.labels, restored.spaces);
-      if (typeof conn.remoteUserId === "string" && conn.remoteUserId) restored.remoteUserId = conn.remoteUserId;
-      person.connections.set(conn.connectionId, restored);
+    const handed = adoptLegacy(userId);
+    if (!mine && !handed.length && !create) {
+      absent.add(userId);
+      return undefined;
     }
+    absent.delete(userId);
+    const person: Person = {
+      userId, connections: new Map(), attempts: new Map(), confirming: new Set(),
+      started: false, unsynced: mine?.unsynced === true || handed.some((entry) => entry.unsynced === true), removed: false,
+    };
+    restore(person, Array.isArray(mine?.connections) ? mine.connections : []);
+    restore(person, handed);
     people.set(userId, person);
-    if (!mine) save(person);
+    if (!mine || handed.length) {
+      save(person);
+      if (handed.length) retireLegacy(userId);
+    }
+    return person;
+  };
+
+  /** The person's state when they have any, loaded and running. */
+  const known = (userId: string): Person | undefined => {
+    if (!enabled) return undefined;
+    const loaded = people.has(userId);
+    const person = people.get(userId) ?? load(userId, false);
+    if (person && !loaded && (person.connections.size || person.unsynced)) startPerson(person);
     return person;
   };
 
@@ -302,39 +363,24 @@ export function createJoinedSpaces(options: {
     conn.live.clear();
   };
 
-  const clientFor = (person: Person): LinkClientProcess => {
-    if (!enabled || person.removed) throw new JoinedError(503, "unavailable", "Joining other servers is not available right now.");
-    if (person.client) return person.client;
-    const binary = resolveClientBinary(options.env ? { env: options.env } : {});
-    if (!binary) throw new JoinedError(503, "unavailable", "The Polyth Link client is not installed on this server.");
-    save(person);
-    const client = createLinkClientProcess({
-      binary,
-      dataDir: join(personDir(person.userId), "client"),
-      ...(options.env ? { env: options.env } : {}),
-    });
-    client.onExit((livedMs) => {
-      if (person.client !== client) return;
-      // The sessions died with it; restart each with a growing delay.
-      person.crashes = livedMs > timing.retryMaxMs ? 1 : person.crashes + 1;
-      person.attempts.clear();
-      for (const conn of person.connections.values()) {
-        goOffline(conn);
-        conn.failures = Math.max(conn.failures, person.crashes);
-        if (!conn.ticking) schedule(person, conn);
-      }
-    });
-    person.client = client;
-    return client;
+  const transportOf = (conn: Pick<Connection, "transport">): JoinedTransport => {
+    const transport = transports.get(conn.transport);
+    if (!transport) throw new JoinedError(503, "unavailable", "Joining other servers is not available right now.");
+    return transport;
   };
 
-  /** Stops a client that has nothing left to hold open. */
+  /** Lets every transport release what it holds open for a person who has
+   *  nothing left to hold. */
   const releaseIfIdle = async (person: Person): Promise<void> => {
-    if (person.connections.size || person.attempts.size || !person.client) return;
-    const client = person.client;
-    person.client = null;
+    if (person.connections.size || person.attempts.size) return;
     person.started = false;
-    await client.close();
+    await releaseAll(person.userId);
+  };
+
+  const releaseAll = async (userId: string): Promise<void> => {
+    await Promise.all([...transports.values()].map(async (transport) => {
+      try { await transport.release(userId); } catch { /* it closes its own on exit */ }
+    }));
   };
 
   /** Reads the other server's Spaces, and once per connection whether it
@@ -375,25 +421,22 @@ export function createJoinedSpaces(options: {
   };
 
   const maintain = async (person: Person, conn: Connection): Promise<void> => {
-    const client = clientFor(person);
-    const params = { connectionId: conn.connectionId };
+    const transport = transportOf(conn);
     if (!conn.session) {
-      const connected = record(await client.invoke("connect", params));
-      const session = await claimProxySession(connected.bootstrapUrl, timing.requestMs);
+      const endpoint = await transport.open(person.userId, conn.connectionId);
+      endpointTarget(endpoint);
       if (conn.dropped) return;
-      conn.session = session;
+      conn.session = endpoint;
       await refresh(person, conn);
-      conn.online = conn.session === session;
+      conn.online = conn.session === endpoint;
       return;
     }
     const session = conn.session;
-    const status = record(await client.invoke("status", params));
+    const state = await transport.status(person.userId, conn.connectionId, session);
     if (conn.dropped || conn.session !== session) return;
-    if (status.state === "revoked") throw new JoinedError(409, "device-revoked", "revoked");
-    if (status.state !== "connected" || (typeof status.origin === "string" && !status.origin.endsWith(`:${session.port}`))) {
-      throw new JoinedError(503, "unavailable", OFFLINE);
-    }
-    if (status.reconnecting === true) {
+    if (state === "revoked") throw new JoinedError(409, "device-revoked", "revoked");
+    if (state === "offline") throw new JoinedError(503, "unavailable", OFFLINE);
+    if (state === "reconnecting") {
       conn.online = false;
       // Listening starts over, with a catch-up read, once the link is back.
       conn.notices.offline();
@@ -408,7 +451,7 @@ export function createJoinedSpaces(options: {
   /** Selects the Space the other server remembers for us, which is where an
    *  upgrade lands: the upgrade itself carries none. Call it holding the
    *  exclusive gate. Returns the refusal's status, 0 once selected. */
-  const select = async (conn: Connection, session: ProxySession, spaceId: string): Promise<number> => {
+  const select = async (conn: Connection, session: JoinedEndpoint, spaceId: string): Promise<number> => {
     const before = conn.activeSpaceId;
     conn.activeSpaceId = undefined;
     const answer = await proxyJson(session, {
@@ -434,7 +477,7 @@ export function createJoinedSpaces(options: {
     const holds = (spaceId: string): boolean => conn.spaceHeader === true || conn.activeSpaceId === spaceId;
     conn.notices.sync({
       connectionId: conn.connectionId,
-      session,
+      endpoint: session,
       serverLabel: conn.label || fingerprint(conn.connectionId),
       spaces: conn.spaces.map((space) => ({
         id: space.id, name: shownName(conn, space), joinedId: joinedSpaceId(person.userId, conn.connectionId, space.id),
@@ -500,30 +543,40 @@ export function createJoinedSpaces(options: {
     return conn.ticking;
   };
 
-  /** Brings our list in line with the client's, which owns the identities. */
+  /** Brings our list in line with the transports', which own the identities. */
   const sync = async (person: Person): Promise<void> => {
-    const listed = await clientFor(person).invoke("connections.list");
-    if (!Array.isArray(listed)) return;
-    const present = new Set<string>();
-    for (const entry of listed) {
-      const item = record(entry);
-      if (typeof item.id !== "string" || !CONNECTION_ID.test(item.id)) continue;
-      present.add(item.id);
-      const conn = person.connections.get(item.id) ?? newConnection(person, item.id, "");
-      conn.label = text(item.hostLabel);
-      conn.revoked = item.revoked === true;
-      if (conn.revoked) conn.notices.leave();
-      person.connections.set(item.id, conn);
+    let complete = true;
+    for (const transport of transports.values()) {
+      let listed: Awaited<ReturnType<JoinedTransport["list"]>>;
+      try { listed = await transport.list(person.userId); }
+      catch (error) {
+        console.error("[joined-servers] joined servers could not be listed", transport.kind, (error as { code?: string }).code ?? "error");
+        complete = false;
+        continue;
+      }
+      if (!Array.isArray(listed)) continue;
+      const present = new Set<string>();
+      for (const item of listed) {
+        if (typeof item.id !== "string" || !CONNECTION_ID.test(item.id)) continue;
+        const own = person.connections.get(item.id);
+        if (own && own.transport !== transport.kind) continue;
+        present.add(item.id);
+        const conn = own ?? newConnection(person, item.id, transport.kind, "");
+        conn.label = text(item.label);
+        conn.revoked = item.revoked === true;
+        if (conn.revoked) conn.notices.leave();
+        person.connections.set(item.id, conn);
+      }
+      for (const [id, conn] of person.connections) {
+        if (conn.transport !== transport.kind || present.has(id)) continue;
+        conn.dropped = true;
+        clearTimeout(conn.timer);
+        conn.notices.leave();
+        goOffline(conn);
+        person.connections.delete(id);
+      }
     }
-    for (const [id, conn] of person.connections) {
-      if (present.has(id)) continue;
-      conn.dropped = true;
-      clearTimeout(conn.timer);
-      conn.notices.leave();
-      goOffline(conn);
-      person.connections.delete(id);
-    }
-    person.unsynced = false;
+    if (complete) person.unsynced = false;
     save(person);
   };
 
@@ -534,7 +587,7 @@ export function createJoinedSpaces(options: {
       try {
         await sync(person);
       } catch (error) {
-        console.error("[polyth-link] joined servers could not be listed", (error as { code?: string }).code ?? "error");
+        console.error("[joined-servers] joined servers could not be listed", (error as { code?: string }).code ?? "error");
       }
       for (const conn of person.connections.values()) void tick(person, conn);
     })();
@@ -546,9 +599,7 @@ export function createJoinedSpaces(options: {
       clearTimeout(conn.timer);
       goOffline(conn);
     }
-    const client = person.client;
-    person.client = null;
-    await client?.close();
+    await releaseAll(person.userId);
   };
 
   const serverDto = (conn: Connection): JoinedServer => ({
@@ -573,12 +624,12 @@ export function createJoinedSpaces(options: {
     conn.spaces.map((space) => joinedDto(userId, conn, space));
 
   const list = (userId: string): JoinedSpace[] => {
-    const person = enabled ? people.get(userId) : undefined;
+    const person = known(userId);
     return person ? [...person.connections.values()].flatMap((conn) => spacesOf(userId, conn)) : [];
   };
 
   const locate = (userId: string, id: string): { person: Person; conn: Connection; space: RemoteSpace } | undefined => {
-    const person = enabled ? people.get(userId) : undefined;
+    const person = known(userId);
     if (!person) return undefined;
     for (const conn of person.connections.values()) {
       const space = conn.spaces.find((candidate) => joinedSpaceId(userId, conn.connectionId, candidate.id) === id);
@@ -738,71 +789,131 @@ export function createJoinedSpaces(options: {
     return { person, conn };
   };
 
-  const ownAttempt = (userId: string, attemptId: string): Person => {
+  const ownAttempt = (userId: string, attemptId: string): { person: Person; transport: JoinedTransport } => {
     const person = load(userId, false);
-    if (!person || (person.attempts.get(attemptId) ?? 0) <= Date.now()) {
+    const attempt = person?.attempts.get(attemptId);
+    const transport = attempt && transports.get(attempt.transport);
+    if (!person || !attempt || !transport || attempt.expiry <= Date.now()) {
       throw new JoinedError(404, "not-found", "unknown pairing");
     }
-    return person;
+    return { person, transport };
   };
 
   const expireAttempts = (person: Person): void => {
-    for (const [id, expiry] of person.attempts) if (expiry <= Date.now()) person.attempts.delete(id);
+    for (const [id, attempt] of person.attempts) if (attempt.expiry <= Date.now()) person.attempts.delete(id);
+  };
+
+  /** The transport that recognises what the person typed or pasted. */
+  const accepting = (input: string): JoinedTransport => {
+    for (const transport of transports.values()) {
+      let accepted = false;
+      try { accepted = transport.accepts(input); } catch { /* a faulty transport accepts nothing */ }
+      if (accepted) return transport;
+    }
+    throw new JoinedError(400, "pairing-invalid", "That pairing link is not valid.");
   };
 
   return {
     service,
 
+    /** Where transports register; each one is released when its handle is disposed. */
+    transports: {
+      contribute(transport: JoinedTransport): Disposable {
+        if (!TRANSPORT_KIND.test(transport.kind) || transports.has(transport.kind)) {
+          throw new Error(`joined transport "${transport.kind}" is invalid or already contributed`);
+        }
+        transports.set(transport.kind, transport);
+        absent.clear();
+        for (const person of people.values()) {
+          // State this transport kept before this package existed, and its
+          // connections, which may have been waiting for it.
+          const handed = adoptLegacy(person.userId);
+          restore(person, handed);
+          if (handed.some((entry) => entry.unsynced === true)) person.unsynced = true;
+          if (handed.length) {
+            save(person);
+            retireLegacy(person.userId);
+          }
+          person.started = false;
+          startPerson(person);
+        }
+        // People only this transport knew about so far: open their
+        // connections now, not when they next visit, so notices keep coming.
+        let legacyIds: string[] = [];
+        try { legacyIds = transport.legacyUserIds?.() ?? []; }
+        catch { console.error("[joined-servers] a transport could not list its old state"); }
+        for (const userId of legacyIds) if (!people.has(userId)) known(userId);
+        return {
+          dispose() {
+            if (transports.get(transport.kind) !== transport) return;
+            transports.delete(transport.kind);
+            for (const person of people.values()) {
+              for (const conn of person.connections.values()) if (conn.transport === transport.kind) goOffline(conn);
+              for (const [id, attempt] of person.attempts) if (attempt.transport === transport.kind) person.attempts.delete(id);
+            }
+          },
+        };
+      },
+    } satisfies JoinedTransports,
+
+    /** This server's own name, from the first transport that has one. */
+    serverName(): string {
+      for (const transport of transports.values()) {
+        const name = transport.serverName?.();
+        if (name) return name;
+      }
+      return "";
+    },
+
     overview(userId: string): { servers: JoinedServer[]; spaces: JoinedSpace[] } {
-      const person = load(userId, false);
-      if (person?.connections.size) startPerson(person);
+      const person = known(userId);
       return {
         servers: person ? [...person.connections.values()].map(serverDto) : [],
         spaces: list(userId),
       };
     },
 
-    async parse(userId: string, ticket: string) {
-      const parsed = record(await clientFor(acting(userId)).invoke("pairing.parse", { ticket }));
-      return {
-        hostLabel: text(parsed.hostLabel),
-        fingerprint: text(parsed.hostFingerprint),
-        expiresAt: parsed.expiresAt,
-        // An invitation ticket has nobody on the other side to compare words
-        // with; the inviting server confirms it by itself.
-        invitation: parsed.invitation === true,
-      };
+    async parse(userId: string, input: string, context: JoinedJoinContext = { instanceOwner: false }) {
+      const transport = accepting(input);
+      acting(userId);
+      return { hostLabel: text((await transport.parse(userId, input, context)).label) };
     },
 
-    async begin(userId: string, ticket: string) {
+    async begin(userId: string, input: string, context: JoinedJoinContext = { instanceOwner: false }): Promise<JoinedJoinAttempt> {
+      const transport = accepting(input);
       const person = acting(userId);
       expireAttempts(person);
       if (person.attempts.size >= MAX_ATTEMPTS) {
         throw new JoinedError(429, "request-rate-limited", "Too many pairings are waiting. Cancel one first.");
       }
-      const begun = record(await clientFor(person).invoke("pairing.begin", { ticket, label: options.deviceLabel() }));
-      if (typeof begun.attemptId !== "string" || !begun.attemptId) {
+      const begun = await transport.begin(userId, input, options.deviceLabel(), context);
+      if (typeof begun?.attemptId !== "string" || !begun.attemptId) {
         throw new JoinedError(503, "unavailable", "The pairing did not start.");
       }
-      person.attempts.set(begun.attemptId, Date.now() + ATTEMPT_TTL_MS);
-      return { attemptId: begun.attemptId, safetyPhrase: begun.safetyPhrase };
+      // A transport that knows when its own authorization lapses says so (bounded).
+      const now = Date.now();
+      const expiry = Number.isFinite(begun.expiresAt) && begun.expiresAt > now
+        ? Math.min(begun.expiresAt, now + 2 * ATTEMPT_TTL_MS) : now + ATTEMPT_TTL_MS;
+      person.attempts.set(begun.attemptId, { expiry, transport: transport.kind });
+      return begun;
     },
 
     async confirm(userId: string, attemptId: string): Promise<{ server: JoinedServer; spaces: JoinedSpace[] }> {
-      const person = ownAttempt(userId, attemptId);
+      const { person, transport } = ownAttempt(userId, attemptId);
       if (person.confirming.has(attemptId)) {
         throw new JoinedError(409, "conflict", "This pairing is already being confirmed.");
       }
-      const client = clientFor(person);
       person.confirming.add(attemptId);
       person.unsynced = true;
       save(person);
-      let connectionId: string;
+      let confirmed: Awaited<ReturnType<JoinedTransport["confirm"]>>;
       try {
-        const confirmed = record(await client.invoke("pairing.confirm", { attemptId }));
-        connectionId = text(confirmed.connectionId, 256);
-        if (!CONNECTION_ID.test(connectionId)) throw new JoinedError(503, "unavailable", "The pairing did not finish.");
+        confirmed = await transport.confirm(userId, attemptId);
+        if (!CONNECTION_ID.test(String(confirmed?.id))) throw new JoinedError(503, "unavailable", "The pairing did not finish.");
       } catch (error) {
+        // Still waiting for the other server's decision: the attempt stays and
+        // the person's UI calls confirm again.
+        if ((error as { code?: unknown } | null)?.code === "authorization-pending") throw error;
         person.attempts.delete(attemptId);
         await releaseIfIdle(person);
         throw error;
@@ -810,8 +921,10 @@ export function createJoinedSpaces(options: {
         person.confirming.delete(attemptId);
       }
       person.attempts.delete(attemptId);
+      const connectionId = confirmed.id;
       const previous = person.connections.get(connectionId);
-      const conn = previous ?? newConnection(person, connectionId, "");
+      const conn = previous ?? newConnection(person, connectionId, transport.kind, "");
+      conn.transport = transport.kind;
       person.connections.set(connectionId, conn);
       person.started = true;
       // Paired again: whatever the old session was, it is replaced.
@@ -819,11 +932,7 @@ export function createJoinedSpaces(options: {
       goOffline(conn);
       conn.revoked = false;
       conn.failures = 0;
-      try {
-        const listed = await client.invoke("connections.list");
-        const item = Array.isArray(listed) ? listed.map(record).find((entry) => entry.id === connectionId) : undefined;
-        conn.label = text(item?.hostLabel) || conn.label;
-      } catch { /* the fingerprint stands in until the next start */ }
+      conn.label = text(confirmed.label) || conn.label;
       person.unsynced = false;
       save(person);
       await tick(person, conn);
@@ -831,16 +940,16 @@ export function createJoinedSpaces(options: {
     },
 
     async cancel(userId: string, attemptId: string): Promise<void> {
-      const person = ownAttempt(userId, attemptId);
-      await clientFor(person).invoke("pairing.cancel", { attemptId });
+      const { person, transport } = ownAttempt(userId, attemptId);
+      await transport.cancel(userId, attemptId);
       person.attempts.delete(attemptId);
       await releaseIfIdle(person);
     },
 
     async rename(userId: string, connectionId: string, label: string): Promise<JoinedServer> {
       const { person, conn } = existing(userId, connectionId);
-      const renamed = record(await clientFor(person).invoke("connections.rename", { connectionId, label }));
-      conn.label = text(renamed.hostLabel);
+      const renamed = await transportOf(conn).rename(userId, connectionId, label);
+      conn.label = text(renamed.label);
       relayNotices(person, conn);
       save(person);
       return serverDto(conn);
@@ -862,13 +971,13 @@ export function createJoinedSpaces(options: {
     /** Disconnects and forgets one server, its device identity included. */
     async remove(userId: string, connectionId: string): Promise<void> {
       const { person, conn } = existing(userId, connectionId);
-      const client = clientFor(person);
+      const transport = transportOf(conn);
       conn.dropped = true;
       clearTimeout(conn.timer);
       goOffline(conn);
       await conn.ticking;
       try {
-        await client.invoke("forget", { connectionId });
+        await transport.forget(userId, connectionId);
       } catch (error) {
         conn.dropped = false;
         schedule(person, conn, true);
@@ -881,7 +990,7 @@ export function createJoinedSpaces(options: {
       await releaseIfIdle(person);
     },
 
-    /** The account is being removed: its client stops and its keys go. */
+    /** The account is being removed: its transports drop what they keep and the keys go. */
     async removeAccount(userId: string): Promise<void> {
       removing.add(userId);
       try {
@@ -891,6 +1000,10 @@ export function createJoinedSpaces(options: {
           people.delete(userId);
           await stopPerson(person);
         }
+        absent.delete(userId);
+        await Promise.all([...transports.values()].map(async (transport) => {
+          try { await transport.removeAccount(userId); } catch { console.error("[joined-servers] a transport could not remove an account", transport.kind); }
+        }));
         await rm(personDir(userId), { recursive: true, force: true, maxRetries: 3 });
       } finally {
         // Held a little longer: the credential goes only after the listeners.
@@ -909,13 +1022,20 @@ export function createJoinedSpaces(options: {
       for (const name of names) {
         const userId = readAccount(join(options.rootDir(), name, "account.json"))?.userId;
         if (typeof userId !== "string" || personDir(userId) !== join(options.rootDir(), name)) continue;
-        const person = load(userId, false);
-        if (person && (person.connections.size || person.unsynced)) startPerson(person);
+        known(userId);
+      }
+      // Transports contributed before start: people only they knew about.
+      for (const transport of transports.values()) {
+        let legacyIds: string[] = [];
+        try { legacyIds = transport.legacyUserIds?.() ?? []; }
+        catch { console.error("[joined-servers] a transport could not list its old state"); }
+        for (const userId of legacyIds) if (!people.has(userId)) known(userId);
       }
     },
 
     async stop(): Promise<void> {
       enabled = false;
+      absent.clear();
       const all = [...people.values()];
       people.clear();
       await Promise.all(all.map(stopPerson));

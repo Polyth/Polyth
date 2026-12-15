@@ -324,6 +324,7 @@
       "skill": ".agents/skills/polyth-link/SKILL.md",
       "match": [
         "packages/tunnel/**",
+        "packages/joined-servers/**",
         "packages/pairing-qr/**",
         "crates/polyth-link-*/**",
         "packages/server/src/remotePolicy.ts"

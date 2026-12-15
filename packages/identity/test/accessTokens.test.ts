@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { fixture, installed } from './fixtures.ts';
 import type { AccessTokenPolicy } from '../src/index.ts';
+import { createAccessTokens } from '../src/accessTokens.ts';
 
 const GRANTABLE = ['core.health.read', 'core.sessions.read', 'core.sessions.create', 'core.sessions.message'];
 const policy: AccessTokenPolicy = {
@@ -143,4 +144,73 @@ test('without a host policy command-line access is unavailable and tokens never 
   const { owner } = await installed(f);
   assert.throws(() => f.identity.accessTokens.create(owner.token, { label: 'x', profile: 'read' }), { code: 'unavailable' });
   assert.equal(f.identity.accessTokens.resolve(`pth_${'a'.repeat(64)}`), null);
+});
+
+// A joined-server token is what ANOTHER Polyth server holds to act for one
+// person in their Spaces. It is minted only by the device flow with its own
+// profile, carries wider (still non-privileged) grants than an automation
+// token, and is never an automation or `control` token.
+const JOINED_GRANTS = [...GRANTABLE, 'core.requests.respond', 'core.notifications.read'];
+const joinedPolicy: AccessTokenPolicy = {
+  ...policy,
+  joinedServer: {
+    profile: 'joined-server',
+    grants: JOINED_GRANTS,
+    normalizeGrants(raw) {
+      if (!Array.isArray(raw) || raw.some((g) => typeof g !== 'string' || !JOINED_GRANTS.includes(g))) {
+        throw Object.assign(new Error('bad grants'), { code: 'invalid-input' });
+      }
+      return [...new Set(raw as string[])].sort();
+    },
+  },
+};
+
+async function joinedSetup(t: Parameters<typeof fixture>[0]) {
+  const f = fixture(t, { accessTokens: joinedPolicy });
+  const { owner } = await installed(f);
+  return { f, owner, tokens: f.identity.accessTokens };
+}
+
+function redeem(tokens: ReturnType<typeof fixture>['identity']['accessTokens'], ownerToken: string, profile: string) {
+  const start = tokens.device.start({ label: 'Another server', profile, address: '203.0.113.9' });
+  tokens.device.decide(ownerToken, start.userCode, true);
+  const issued = tokens.device.redeem(start.deviceCode);
+  assert.equal(issued.status, 'issued');
+  return issued.status === 'issued' ? issued : assert.fail('not issued');
+}
+
+test('joined-server profile: the device flow mints kind joined-server with its wider grants; control still mints a plain device token', async (t) => {
+  const { f, owner, tokens } = await joinedSetup(t);
+  const joined = redeem(tokens, owner.token, 'joined-server');
+  assert.equal(joined.summary.kind, 'joined-server');
+  const resolved = tokens.resolve(joined.token);
+  assert.equal(resolved?.kind, 'joined-server');
+  assert.ok(resolved?.grants.includes('core.requests.respond'));
+  assert.deepEqual(resolved?.grants, [...JOINED_GRANTS].sort());
+
+  const control = redeem(tokens, owner.token, 'control');
+  assert.equal(control.summary.kind, 'device');
+  assert.equal(tokens.resolve(control.token)?.grants.includes('core.requests.respond'), false);
+  // The ceiling is the profile's own: it lists in the person's tokens as such.
+  assert.deepEqual(tokens.list(owner.token).map((x) => x.kind).sort(), ['device', 'joined-server']);
+  void f;
+});
+
+test('joined-server profile: an automation token can never be given those grants or that profile', async (t) => {
+  const { owner, tokens } = await joinedSetup(t);
+  assert.throws(() => tokens.create(owner.token, { label: 'bot', grants: ['core.requests.respond'] }), { code: 'invalid-input' });
+  assert.throws(() => tokens.create(owner.token, { label: 'bot', grants: ['core.notifications.read'] }), { code: 'invalid-input' });
+  assert.throws(() => tokens.create(owner.token, { label: 'bot', profile: 'joined-server' }), { code: 'invalid-input' });
+  assert.deepEqual(tokens.list(owner.token), []);
+});
+
+test('joined-server profile: a stored joined-server token grants nothing when the policy has no joinedServer', async (t) => {
+  const { f, owner, tokens } = await joinedSetup(t);
+  const joined = redeem(tokens, owner.token, 'joined-server');
+  assert.ok(tokens.resolve(joined.token)?.grants.length);
+  // The same database read through a host that offers no such profile.
+  const without = createAccessTokens(f.control, f.identity.sessions, f.now, policy);
+  const resolved = without.resolve(joined.token);
+  assert.deepEqual(resolved?.grants ?? [], [], 'nothing is granted');
+  assert.throws(() => without.device.start({ profile: 'joined-server' }), { code: 'invalid-input' });
 });

@@ -6,6 +6,7 @@
 // (serverServiceKey). This file only composes infrastructure (session store,
 // runtime pool, HTTP/WS gateway) plus the few genuinely cross-cutting seams
 // (session service wiring and track workflow).
+import { mayOpenWebSocket, refreshWebSocketPrincipal } from "./wsAccess.ts";
 import { createHash } from "node:crypto";
 import { createConnection, createServer as createNetServer } from "node:net";
 import { DatabaseSync } from "node:sqlite";
@@ -4017,11 +4018,12 @@ export async function boot(opts: BootOptions = {}) {
     const proxied = publicProxies.secure(req);
     return publicHttpIngress(req, { listenerId: "public", secure: proxied, proxied });
   };
-  // Command-line tokens are HTTP-only (long-poll replaces live sockets), so a
-  // bearer credential never holds a WebSocket open past its revocation.
+  // Command-line tokens are HTTP-only (long-poll replaces live sockets). A
+  // joined-server token (another Polyth server carrying one person's own UI)
+  // needs the live stream; its socket re-checks the token before every
+  // delivery, so it never outlives the token's revocation.
   const wsAuthorize = (req: import("node:http").IncomingMessage) => {
-    const resolution = auth.resolve(authRequestLike(req), publicIngress(req));
-    return resolution.authenticated && resolution.principal.kind !== "access-token";
+    return mayOpenWebSocket(auth.resolve(authRequestLike(req), publicIngress(req)));
   };
   const wsIdentity = (req: import("node:http").IncomingMessage) =>
     auth.resolve(authRequestLike(req), publicIngress(req));
@@ -4032,7 +4034,7 @@ export async function boot(opts: BootOptions = {}) {
     resolve: (request, ingress) => auth.resolve(request, ingress),
     authorize: wsAuthorize,
     identity: wsIdentity,
-    refreshPrincipal: (principal) => principal.kind === "paired-device" ? null : principal,
+    refreshPrincipal: (principal) => refreshWebSocketPrincipal(auth, principal),
     pairedSockets,
   };
   attachHttpChannels(httpServerContext);

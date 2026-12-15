@@ -6,9 +6,13 @@ import test from "node:test";
 import {
   DEFAULT_SERVERS_STATE,
   isThisComputersServer,
+  joinInput,
+  markMigrated,
   normalizeServerAddress,
+  forgetServerKey,
   normalizeServersState,
   readServersStateSync,
+  pendingMigrations,
   rememberAddress,
   sameTarget,
   startupPlan,
@@ -33,6 +37,14 @@ test("someone who only connects boots no server of their own", () => {
 
 test("a window on another server leaves this computer's agents running", () => {
   assert.equal(startupPlan({ ...DEFAULT_SERVERS_STATE, active: { kind: "link", id: "abc" } }).bootLocal, true);
+});
+
+test("a computer that runs its own server opens it, even when the window last sat on another one", () => {
+  assert.deepEqual(startupPlan({ ...DEFAULT_SERVERS_STATE, active: { kind: "link", id: "abc" } }), { bootLocal: true, open: "local" });
+  assert.deepEqual(
+    startupPlan({ ...DEFAULT_SERVERS_STATE, active: { kind: "address", url: "https://a.example" } }),
+    { bootLocal: true, open: "local" },
+  );
 });
 
 test("the local server turned off while on screen waits for a choice", () => {
@@ -64,6 +76,7 @@ test("a damaged file keeps what is still good", () => {
     clipboardServers: ["address:https://a.example", "../x", null],
     zoneServers: ["link:abc", "local", "link:abc", {}],
     foldedZones: ["local", "address:https://a.example", "elsewhere"],
+    spaceMigrated: ["address:https://a.example", "link:abc", "bogus", 4],
   });
   assert.deepEqual(state, {
     active: { kind: "local" },
@@ -74,7 +87,52 @@ test("a damaged file keeps what is still good", () => {
     clipboardServers: ["address:https://a.example"],
     zoneServers: ["link:abc"],
     foldedZones: ["local", "address:https://a.example"],
+    spaceMigrated: ["address:https://a.example", "link:abc"],
   });
+});
+
+test("an older servers.json without the migration field still loads, with nothing handled", () => {
+  const state = normalizeServersState({ active: { kind: "local" }, runLocalServer: true, addresses: [{ url: "https://a.example", lastUsedAt: 1 }] });
+  assert.deepEqual(state.spaceMigrated, []);
+  assert.deepEqual(state.addresses, [{ url: "https://a.example", lastUsedAt: 1 }]);
+});
+
+test("saved servers still to migrate are listed by name, kind and address only, until each is handled", () => {
+  const links = [{ id: "abc", label: "Studio Mac" }, { id: "def", label: "" }];
+  const state = {
+    ...DEFAULT_SERVERS_STATE,
+    linkPorts: { abc: 41234 },
+    addresses: [{ url: "https://a.example", lastUsedAt: 1 }],
+  };
+  const pending = pendingMigrations(state, links);
+  assert.deepEqual(pending, [
+    { key: "link:abc", kind: "link", label: "Studio Mac" },
+    { key: "link:def", kind: "link", label: "Polyth" },
+    { key: "address:https://a.example", kind: "address", label: "a.example", url: "https://a.example" },
+  ]);
+  assert.doesNotMatch(JSON.stringify(pending), /41234|linkPorts/, "no proxy port leaves the main process");
+  let next = markMigrated(state, "link:abc");
+  next = markMigrated(markMigrated(next, "link:def"), "address:https://a.example");
+  assert.deepEqual(pendingMigrations(next, links), [], "the notice is gone once every entry is handled");
+  assert.equal(markMigrated(next, "link:abc"), next);
+  assert.deepEqual(pendingMigrations({ ...state, runLocalServer: false }, links), [], "connect-only computers keep window mode: nothing to migrate");
+});
+
+test("an address opened on purpose counts as handled, and forgetting clears the mark", () => {
+  const opened = rememberAddress(DEFAULT_SERVERS_STATE, "https://a.example", 5);
+  assert.deepEqual(pendingMigrations(opened, []), []);
+  assert.deepEqual(opened.spaceMigrated, ["address:https://a.example"]);
+  assert.deepEqual(forgetServerKey(opened, "address:https://a.example").spaceMigrated, []);
+});
+
+test("the join dialog is prefilled only with an https address or a pairing link", () => {
+  assert.equal(joinInput("https://team.example.com/p/x?y=1"), "https://team.example.com");
+  assert.equal(joinInput("  https://team.example.com:8443  "), "https://team.example.com:8443");
+  assert.equal(joinInput("polyth://pair?v=1&t=abc_DEF-123"), "polyth://pair?v=1&t=abc_DEF-123");
+  for (const bad of ["http://team.example.com", "team.example.com", "javascript:alert(1)", "file:///etc/passwd",
+    "https://user:pw@team.example.com", "polyth://pair?v=1&t=a b", "", "x".repeat(3000), 7, null, undefined]) {
+    assert.equal(joinInput(bad), null, String(bad));
+  }
 });
 
 test("the list keeps the newest addresses first, without duplicates", () => {

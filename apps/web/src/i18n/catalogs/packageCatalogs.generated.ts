@@ -22,6 +22,7 @@ import type { HarnessRelayMessageKey } from "@polyth/harness-relay/i18n";
 import type { HarnessRuntimeMessageKey } from "@polyth/harness-runtime/i18n";
 import type { HotkeysMessageKey } from "@polyth/hotkeys/i18n";
 import type { IdeModeMessageKey } from "@polyth/ide-mode/i18n";
+import type { JoinedServersMessageKey } from "@polyth/joined-servers/i18n";
 import type { JudgmentMessageKey } from "@polyth/judgment/i18n";
 import type { JudgmentJudgesMessageKey } from "@polyth/judgment-judges/i18n";
 import type { KeepWarmMessageKey } from "@polyth/keep-warm/i18n";
@@ -71,6 +72,7 @@ import { en as p_harness_relay } from "@polyth/harness-relay/i18n/en";
 import { en as p_harness_runtime } from "@polyth/harness-runtime/i18n/en";
 import { en as p_hotkeys } from "@polyth/hotkeys/i18n/en";
 import { en as p_ide_mode } from "@polyth/ide-mode/i18n/en";
+import { en as p_joined_servers } from "@polyth/joined-servers/i18n/en";
 import { en as p_judgment } from "@polyth/judgment/i18n/en";
 import { en as p_judgment_judges } from "@polyth/judgment-judges/i18n/en";
 import { en as p_keep_warm } from "@polyth/keep-warm/i18n/en";
@@ -121,6 +123,7 @@ export type PackageMessageKey =
   | HarnessRuntimeMessageKey
   | HotkeysMessageKey
   | IdeModeMessageKey
+  | JoinedServersMessageKey
   | JudgmentMessageKey
   | JudgmentJudgesMessageKey
   | KeepWarmMessageKey
@@ -171,6 +174,7 @@ export const packageEnCatalogs: ReadonlyArray<Record<string, string>> = [
   p_harness_runtime,
   p_hotkeys,
   p_ide_mode,
+  p_joined_servers,
   p_judgment,
   p_judgment_judges,
   p_keep_warm,

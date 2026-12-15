@@ -370,7 +370,8 @@ export const SERVER_SELF_UPDATE =
   serverServiceKey<ServerSelfUpdateDrivers>("server.self-update");
 
 /** A Space of another Polyth server that one person on this server joined
- *  through Polyth Link (docs/architecture/polyth-link.md "Joined Spaces").
+ *  through a joined-servers transport (Polyth Link today; see
+ *  docs/architecture/polyth-link.md "Joined Spaces").
  *  It belongs to that person alone: no one else on this server sees it. */
 export type JoinedSpace = import("@polyth/contracts").JoinedSpaceDto;
 
@@ -407,6 +408,112 @@ export interface JoinedSpacesService {
 
 export const SERVER_JOINED_SPACES =
   serverServiceKey<JoinedSpacesService>("server.joined-spaces");
+
+/** How the joined-servers core reaches one connection's other server: an
+ *  origin and the credential headers that server checks. The core sends only
+ *  these credentials, never anything a browser sent to this server, and never
+ *  logs or returns them. */
+export interface JoinedEndpoint {
+  /** `http://127.0.0.1:<port>` (a Link client's loopback proxy) or an
+   *  `https://` origin. Any other scheme is refused by the core. */
+  readonly origin: string;
+  /** `cookie` (Link proxy session) or `authorization` (`Bearer pth_…`). */
+  readonly auth: Readonly<Record<string, string>>;
+  /** An `https://` endpoint only: the person who joined it was the instance
+   *  owner, so loopback and private-network addresses may be reached. Absent
+   *  or false: public addresses only (the core vets every connection). */
+  readonly allowPrivateNetwork?: boolean;
+  /** TEST SEAM: PEM of an extra certificate authority to trust. Production
+   *  transports never set it; TLS verification is never turned off. */
+  readonly ca?: string;
+}
+
+/** One connection as its transport holds it. The transport owns the identity
+ *  or credential; the core owns the cached Spaces, labels and notices. */
+export interface JoinedTransportConnection {
+  /** Unique across transports. Link keeps its client's ids unchanged, so
+   *  existing joined Space ids (`rmt_…`, a hash over it) stay stable. */
+  readonly id: string;
+  /** The other server's name as the transport learned it; "" when unknown. */
+  readonly label: string;
+  readonly revoked: boolean;
+}
+
+export type JoinedTransportState = "connected" | "reconnecting" | "offline" | "revoked";
+
+/** A join in progress, as the person's UI renders it. Transport-specific
+ *  fields (safety words, a user code and the page to approve it on) live in
+ *  `detail`; they are never secrets. */
+export interface JoinedJoinAttempt {
+  readonly attemptId: string;
+  readonly transport: string;
+  /** What the person must do next. "confirm": compare and confirm (Link
+   *  safety words); "approve-elsewhere": approve on the other server, then
+   *  call confirm, which waits for the approval. `confirm` then answers the
+   *  retryable error code `authorization-pending` (HTTP 409) while the other
+   *  server has no decision yet; the attempt stays and confirm is called
+   *  again. */
+  readonly step: "confirm" | "approve-elsewhere";
+  readonly detail: Readonly<Record<string, string>>;
+  readonly expiresAt: number;
+}
+
+/** Who is joining, decided by the route from the signed-in account: only the
+ *  instance owner may point this server at a private or local network. */
+export interface JoinedJoinContext {
+  readonly instanceOwner: boolean;
+}
+
+/** One way to reach other Polyth servers (Polyth Link, an HTTPS address).
+ *  Every call is for one person, keyed by account id; a transport never
+ *  lets one person reach another's connections. */
+export interface JoinedTransport {
+  /** Lowercase id: `link`, `address`. */
+  readonly kind: string;
+  /** Whether this transport recognises what the person typed or pasted
+   *  (a pairing link, an `https://` address). Pure, no I/O. */
+  accepts(input: string): boolean;
+  /** The person's connections; the transport's list is authoritative. */
+  list(userId: string): Promise<JoinedTransportConnection[]>;
+  /** Opens (or reopens) the connection and returns how to reach it. */
+  open(userId: string, connectionId: string): Promise<JoinedEndpoint>;
+  /** Cheap liveness for an endpoint `open` returned. */
+  status(userId: string, connectionId: string, endpoint: JoinedEndpoint): Promise<JoinedTransportState>;
+  /** Reads what the input names before anything is stored (server name). */
+  parse(userId: string, input: string, context?: JoinedJoinContext): Promise<{ label: string }>;
+  begin(userId: string, input: string, deviceLabel: string, context?: JoinedJoinContext): Promise<JoinedJoinAttempt>;
+  /** Finishes a join; resolves with the new connection. */
+  confirm(userId: string, attemptId: string): Promise<JoinedTransportConnection>;
+  cancel(userId: string, attemptId: string): Promise<void>;
+  rename(userId: string, connectionId: string, label: string): Promise<JoinedTransportConnection>;
+  /** Drops the connection here and, where the protocol allows, revokes this
+   *  server's credential on the other server. */
+  forget(userId: string, connectionId: string): Promise<void>;
+  /** Releases what the person holds open when nothing needs it. */
+  release(userId: string): Promise<void>;
+  /** Deletes everything the transport keeps for an account. */
+  removeAccount(userId: string): Promise<void>;
+  /** One-time handover of state the core kept before it had its own package
+   *  (the Link package's `joined/<hash>/account.json`). `legacyUserIds`
+   *  names the people who still have such state, so their connections open
+   *  at start; `takeLegacyAccount` reads it without changing anything (null
+   *  when none); the core calls `retireLegacyAccount` only after it saved its
+   *  own copy, so a crash in between loses nothing. */
+  legacyUserIds?(): string[];
+  takeLegacyAccount?(userId: string): Record<string, unknown> | null;
+  retireLegacyAccount?(userId: string): void;
+  /** This server's own name as its owner chose it; "" when none. */
+  serverName?(): string;
+}
+
+/** Transports contributed by packages; provided by the joined-servers
+ *  package. Resolve it lazily (enable hook), never at registration. */
+export interface JoinedTransports {
+  contribute(transport: JoinedTransport): Disposable;
+}
+
+export const SERVER_JOINED_TRANSPORTS =
+  serverServiceKey<JoinedTransports>("server.joined-transports");
 
 /** Notices for one person that no session of this server owns: today, those
  *  a joined Space's own server raised for the person (a mention, a message,

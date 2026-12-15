@@ -12,8 +12,8 @@ import type { NotificationRecord } from "@polyth/contracts";
 import { WebSocketServer, type WebSocket } from "ws";
 import { createJoinedSpaces, joinedSpaceId } from "../src/joinedSpaces.ts";
 import { NOTICE_CATCH_UP, NOTICE_MAX_AGE_MS } from "../src/joinedNotices.ts";
+import { fakeTransport } from "./fakeTransport.ts";
 
-const FAKE = join(import.meta.dirname, "fixtures", "fake-link-client.mjs");
 const HOST_ID = "abcd0000000000000000000000001234";
 const MAYA = "usr_maya";
 const SPACES = ["spc_one", "spc_two"];
@@ -99,21 +99,26 @@ function rootFor(t: TestContext): string {
   return root;
 }
 
+const fakes = new Map<string, ReturnType<typeof fakeTransport>>();
+
 function manager(t: TestContext, root: string, timing: Record<string, number> = {}) {
   const delivered: Array<{ userId: string; record: NotificationRecord }> = [];
   const withdrawn: string[] = [];
   const joined = createJoinedSpaces({
     rootDir: () => join(root, "joined"),
     deviceLabel: () => "Home server",
-    env: { ...process.env, POLYTH_LINK_CLIENT: FAKE },
     timing: { statusMs: 30, retryMinMs: 30, retryMaxMs: 200, noticeMs: 60_000, ...timing },
     notices: () => ({
       deliver: (userId, record) => { delivered.push({ userId, record }); },
       withdraw: (userId, key) => { assert.equal(userId, MAYA); withdrawn.push(key); },
     }),
   });
+  // The same transport state across a restart on the same root, as a Link client's disk is.
+  const fake = fakes.get(root) ?? fakeTransport();
+  fakes.set(root, fake);
+  joined.transports.contribute(fake);
   joined.start();
-  t.after(() => joined.stop());
+  t.after(async () => { await joined.stop(); fake.stop(); });
   return { joined, delivered, withdrawn, keys: () => delivered.map((entry) => entry.record.key) };
 }
 

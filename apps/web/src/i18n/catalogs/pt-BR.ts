@@ -23,6 +23,7 @@ import { ptBR as p_harness_relay } from "@polyth/harness-relay/i18n/pt-BR";
 import { ptBR as p_harness_runtime } from "@polyth/harness-runtime/i18n/pt-BR";
 import { ptBR as p_hotkeys } from "@polyth/hotkeys/i18n/pt-BR";
 import { ptBR as p_ide_mode } from "@polyth/ide-mode/i18n/pt-BR";
+import { ptBR as p_joined_servers } from "@polyth/joined-servers/i18n/pt-BR";
 import { ptBR as p_judgment } from "@polyth/judgment/i18n/pt-BR";
 import { ptBR as p_judgment_judges } from "@polyth/judgment-judges/i18n/pt-BR";
 import { ptBR as p_keep_warm } from "@polyth/keep-warm/i18n/pt-BR";
@@ -73,6 +74,7 @@ const parts: Array<Record<string, string>> = [app,
   p_harness_runtime,
   p_hotkeys,
   p_ide_mode,
+  p_joined_servers,
   p_judgment,
   p_judgment_judges,
   p_keep_warm,

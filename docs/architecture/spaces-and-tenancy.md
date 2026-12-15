@@ -167,6 +167,15 @@ Spaces (`joined`, `serverName`) included (`current()` in
 answer, so one without them would drop the other servers' Spaces from the
 navigator.
 
+Joined Spaces (Spaces of other Polyth servers a person here joined) are owned
+by the removable package `packages/joined-servers`, which provides
+`server.joined-spaces`; the host only consumes that service. It keeps one
+`account.json` per person under its own package data directory and reaches each
+other server through a *transport* contributed by another package
+(`server.joined-transports`; Polyth Link, and the package's own HTTPS
+address transport with its `joined-server` token). See
+[Joined Spaces](polyth-link.md#joined-spaces).
+
 A person's first Space is called by this server's name: every Space list
 (`state()` in `packages/server/src/routes/spaces.ts`, `namedAfterServer`)
 reports the default Space that still carries its created name ("Personal")

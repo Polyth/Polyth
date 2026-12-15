@@ -1095,10 +1095,20 @@ previous prompts (Ctrl/Cmd+↑) are separate intents, not chat search.
 
 #### Server zones in the navigator
 
-In Polyth Desktop and the phone apps the navigator also lists the other servers
-the app can open (on Desktop this computer, servers paired through Link and
-servers saved by address; on a phone the other paired servers), each as a
-**zone**: a quiet heading (`--font-meta`, weight 600, `--muted`, the server's
+**Polyth Desktop with a server of its own shows no zones.** Other servers are
+joined Spaces there: the Space switcher and Settings → Spaces list them, and the
+window never moves to one unless the person chose *Open in window* from the
+server list. The desktop hides zones whenever this computer runs its own server
+(`zonesEnabled`, `apps/desktop/src/serverZones.ts`; the shell also checks
+`desktopJoinsServers()`), so what follows applies to a **connect-only desktop**
+(no server of its own, where the window is always on one server and the chip
+(`DesktopServerSwitcher`) shows) and to the phone apps. The chip also shows on any
+page that is another server's code, which in the normal flow never happens: it is
+the marker that the page on screen is foreign.
+
+In a connect-only Polyth Desktop and the phone apps the navigator lists the other
+servers the app can open (on Desktop servers paired through Link and servers
+saved by address; on a phone the other paired servers), each as a **zone**: a quiet heading (`--font-meta`, weight 600, `--muted`, the server's
 mark in the glyph column) over its projects as 34px rows on the navigator's own
 axes. While other zones are on show, the projects of the server on screen get
 the same heading with that server's name, so the list reads as one sequence of

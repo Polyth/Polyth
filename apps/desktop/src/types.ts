@@ -97,6 +97,9 @@ export interface DesktopWindowPlacement {
   surface: DesktopWindowSurface | null;
   /** A local Link proxy serves this page, so it can lose that proxy. */
   linkProxy: boolean;
+  /** This computer runs its own server: other servers are joined Spaces in its
+   *  shell, and the window moves to one only on an explicit "Open in window". */
+  joinsServers: boolean;
 }
 
 /** The server on screen. `label` is what the person calls it. */
@@ -185,7 +188,7 @@ export interface PolythDesktopWindowApi {
 }
 
 /** Native menu commands the renderer carries out with its own handlers. */
-export type DesktopCommand = "open-settings" | "new-session" | "search-sessions" | "command-palette" | "report-bug";
+export type DesktopCommand = "open-settings" | "new-session" | "search-sessions" | "command-palette" | "report-bug" | "join-server";
 
 /** Feedback (src/bugReport.ts). */
 export interface DesktopBugReportState {
@@ -298,6 +301,24 @@ export interface DesktopServersView {
   addresses: { url: string; lastUsedAt: number }[];
 }
 
+/** A saved server not yet dealt with after servers became joined Spaces: only
+ *  what the notice in this computer's own shell shows (src/servers.ts). */
+export interface DesktopServerMigrationEntry {
+  key: string;
+  kind: "link" | "address";
+  label: string;
+  /** An address entry's origin. */
+  url?: string;
+}
+
+export type DesktopServerMigrationAction = "added" | "keep" | "remove";
+
+/** What a join request carries to this computer's shell: an https origin or a
+ *  Link pairing link, already validated, or nothing. */
+export interface DesktopJoinRequest {
+  input?: string;
+}
+
 /** A failure travels as a value: IPC keeps only an error's message, and the
  *  list decides by code. */
 export type DesktopServersResult<T> = { ok: true; result: T } | { ok: false; code: string };
@@ -346,6 +367,15 @@ export interface PolythDesktopServersApi {
   link(method: string, params?: Record<string, unknown>): Promise<DesktopServersResult<unknown>>;
   forgetAddress(url: string): Promise<DesktopServersView>;
   setRunLocalServer(run: boolean): Promise<DesktopServersView>;
+  /** Joining another server: shows this computer's shell on Settings → Spaces,
+   *  join dialog open, optionally prefilled with an https address or a pairing
+   *  link. Where this computer runs no server the server list opens instead. */
+  join(input?: string): Promise<void>;
+  /** This computer's own page only: the join request main is holding, once. */
+  takeJoinRequest(): Promise<DesktopJoinRequest | null>;
+  /** This computer's own page only: saved servers still to deal with. */
+  migration(): Promise<DesktopServerMigrationEntry[]>;
+  resolveMigration(key: string, action: DesktopServerMigrationAction): Promise<DesktopServerMigrationEntry[]>;
   /** The other servers as zones, for the page of the server on screen. */
   zones(): Promise<DesktopServerZonesView>;
   /** This page's own projects, kept for the other servers' navigators. */
@@ -361,6 +391,7 @@ export interface PolythDesktopApi {
   /** Read once per page: the main process answers from the page's own origin. */
   surface: DesktopWindowSurface | null;
   linkProxy: boolean;
+  joinsServers: boolean;
   /** Absent in the workstation edition: it shows this computer's server only. */
   servers?: PolythDesktopServersApi;
   getInfo(): Promise<DesktopInfo>;

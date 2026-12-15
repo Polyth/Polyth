@@ -86,3 +86,36 @@ test('a service principal cannot be promoted to a user and immutable IDs cannot 
   assert.throws(() => c.transaction(() => c.run("UPDATE principals SET kind='user' WHERE id='svc_a'")), /immutable-identity/);
   assert.throws(() => c.transaction(() => c.run("UPDATE principals SET id='usr_a' WHERE id='svc_a'")), /immutable-identity/);
 });
+
+test('v17 keeps every existing access token row and accepts the joined-server kind', t => {
+  const dir = directory(t), id = randomUUID(), root = join(dir, 'control-plane');
+  const v17 = migrations.findIndex(sql => sql.includes("'joined-server'"));
+  assert.equal(v17, 16, 'joined-server is the 17th migration');
+  mkdirSync(root);
+  writeFileSync(join(root, 'installation.json'), JSON.stringify({ version: 1, id }));
+  const raw = new DatabaseSync(join(root, 'control.sqlite'));
+  raw.exec('PRAGMA foreign_keys=ON; CREATE TABLE schema_migrations(version INTEGER PRIMARY KEY, checksum TEXT NOT NULL, applied_at_ms INTEGER NOT NULL) STRICT');
+  migrations.slice(0, v17).forEach((sql, index) => {
+    raw.exec(sql);
+    raw.prepare('INSERT INTO schema_migrations VALUES(?,?,0)').run(index + 1, digest(sql));
+  });
+  raw.prepare("INSERT INTO installation(singleton,id,state) VALUES(1,?,'uninitialized')").run(id);
+  raw.exec("INSERT INTO principals(id,kind,status) VALUES('usr_a','user','active'); INSERT INTO users(id,display_name,created_at_ms,updated_at_ms) VALUES('usr_a','A',0,0)");
+  const insert = raw.prepare('INSERT INTO access_tokens(id,user_id,kind,label,token_hash,grants_json,space_id,auth_epoch,created_at_ms,last_used_at_ms,expires_at_ms,revoked_at_ms,revision) VALUES(?,?,?,?,?,?,NULL,1,?,?,?,?,?)');
+  insert.run('tok_device', 'usr_a', 'device', 'CLI on laptop', 'hash-device', '["core.health.read"]', 10, 20, null, null, 1);
+  insert.run('tok_auto', 'usr_a', 'automation', 'CI bot', 'hash-auto', '["core.sessions.read"]', 11, null, 99, 50, 3);
+  assert.throws(() => insert.run('tok_bad', 'usr_a', 'joined-server', 'x', 'hash-bad', '[]', 1, null, null, null, 1), /CHECK/, 'before v17 the kind is refused');
+  const before = raw.prepare('SELECT * FROM access_tokens ORDER BY id').all();
+  raw.close();
+
+  const c = openControlPlane({ directory: dir });
+  try {
+    assert.equal(c.all('SELECT * FROM schema_migrations').length, migrations.length);
+    assert.deepEqual(c.all('SELECT * FROM access_tokens ORDER BY id'), before, 'every row and column is unchanged');
+    c.transaction(() => c.run("INSERT INTO access_tokens(id,user_id,kind,label,token_hash,grants_json,auth_epoch,created_at_ms) VALUES('tok_joined','usr_a','joined-server','Another server','hash-joined','[]',1,5)"));
+    assert.equal(c.get<{ kind: string }>("SELECT kind FROM access_tokens WHERE id='tok_joined'")?.kind, 'joined-server');
+    assert.throws(() => c.transaction(() => c.run("INSERT INTO access_tokens(id,user_id,kind,label,token_hash,grants_json,auth_epoch,created_at_ms) VALUES('tok_other','usr_a','root','x','hash-x','[]',1,5)")), /CHECK/);
+    assert.deepEqual(c.all('PRAGMA foreign_key_check'), []);
+    assert.ok(c.all("SELECT name FROM sqlite_master WHERE name='access_tokens_by_user'").length === 1, 'the user index is back');
+  } finally { c.close(); }
+});

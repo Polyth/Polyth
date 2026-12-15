@@ -75,7 +75,7 @@ export type AuthPrincipal =
       readonly tokenId: string;
       /** `companion`: issued to a paired phone for its watch, bound to that
        *  device and reaching only the companion paths (`companionPathAllowed`). */
-      readonly tokenKind: "device" | "automation" | "companion";
+      readonly tokenKind: "device" | "automation" | "joined-server" | "companion";
       readonly grants: readonly string[];
       /** Present when the token is pinned to one Space. */
       readonly spaceId?: string;
@@ -347,7 +347,7 @@ export const isSpaceColor = (color: unknown): color is string =>
  * URL of at most `SPACE_ICON_MAX_BYTES`.
  *
  * Shape and size only. Every boundary that takes an icon from outside checks
- * it (the Space store, the list another server sends through Polyth Link, the
+ * it (the Space store, the list another server sends to a joined-servers transport, the
  * glyph that draws it); the HTTP route that accepts one also sanitizes an
  * SVG's content, and the glyph draws an image as a mask or an `<img>`, where
  * an SVG can neither run script nor load anything.
@@ -9481,6 +9481,41 @@ export const CLI_ACCESS_PROFILES: Record<CliAccessProfileId, readonly RemoteCapa
     REMOTE_CAPABILITY.coreSessionsControl,
   ],
 };
+
+/** Capabilities a joined-server token may hold: another Polyth server acting
+ *  for one person in that person's joined Spaces. Only the person's own UI
+ *  reaches a joined Space there (never a token, an agent or a grant-bound
+ *  device), so the token carries the person's non-privileged decisions,
+ *  answering approvals included. Privileged capabilities never. Minted only by
+ *  the device flow with the `joined-server` profile, after the person
+ *  approves it on this server. */
+export const JOINED_SERVER_TOKEN_GRANTABLE: readonly RemoteCapability[] = [
+  ...CLI_TOKEN_GRANTABLE,
+  REMOTE_CAPABILITY.coreRequestsRespond,
+  REMOTE_CAPABILITY.filesWrite,
+  REMOTE_CAPABILITY.gitWrite,
+  REMOTE_CAPABILITY.terminalOpen,
+  REMOTE_CAPABILITY.terminalInput,
+  REMOTE_CAPABILITY.terminalResize,
+  REMOTE_CAPABILITY.browserUse,
+  REMOTE_CAPABILITY.dictationUse,
+];
+
+export const JOINED_SERVER_ACCESS_PROFILE = "joined-server";
+
+/** Validate a joined-server token's grant list (see JOINED_SERVER_TOKEN_GRANTABLE). */
+export function normalizeJoinedServerTokenGrants(raw: unknown): string[] {
+  if (!Array.isArray(raw) || raw.length > 64 || raw.some((value) => typeof value !== "string")) {
+    throw Object.assign(new Error("grants must be a list of capability names"), { code: "invalid-input" });
+  }
+  const grants = normalizeRemoteGrants(raw as string[]);
+  const refused = grants.filter((grant) => !(JOINED_SERVER_TOKEN_GRANTABLE as readonly string[]).includes(grant)
+    || PRIVILEGED_REMOTE_CAPABILITIES.includes(grant));
+  if (refused.length) {
+    throw Object.assign(new Error(`not grantable to a joined-server token: ${refused.join(", ")}`), { code: "invalid-input" });
+  }
+  return grants;
+}
 
 /** Validate an explicit command-line grant list. */
 export function normalizeCliTokenGrants(raw: unknown): string[] {

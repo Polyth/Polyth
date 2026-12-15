@@ -9,6 +9,8 @@ import type {
   DesktopServersView,
   DesktopServerZonesView,
   DesktopWindowPlacement,
+  DesktopJoinRequest,
+  DesktopServerMigrationEntry,
   DesktopKeepAwakeState,
   DesktopLocalSetupResult,
   DesktopOwnerPasswordResetResult,
@@ -37,7 +39,7 @@ const placement = (): DesktopWindowPlacement => {
   try {
     return ipcRenderer.sendSync("desktop:surface") as DesktopWindowPlacement;
   } catch {
-    return { surface: null, linkProxy: false };
+    return { surface: null, linkProxy: false, joinsServers: false };
   }
 };
 
@@ -50,6 +52,11 @@ const servers: PolythDesktopServersApi = {
   link: (method, params) => ipcRenderer.invoke("desktop:link", method, params) as Promise<DesktopServersResult<unknown>>,
   forgetAddress: (url) => ipcRenderer.invoke("desktop:servers:forget-address", url) as Promise<DesktopServersView>,
   setRunLocalServer: (run) => ipcRenderer.invoke("desktop:servers:run-local", run === true) as Promise<DesktopServersView>,
+  join: (input) => ipcRenderer.invoke("desktop:servers:join", typeof input === "string" ? input : undefined) as Promise<void>,
+  takeJoinRequest: () => ipcRenderer.invoke("desktop:servers:join:take") as Promise<DesktopJoinRequest | null>,
+  migration: () => ipcRenderer.invoke("desktop:servers:migration") as Promise<DesktopServerMigrationEntry[]>,
+  resolveMigration: (key, action) =>
+    ipcRenderer.invoke("desktop:servers:migration:resolve", { key, action }) as Promise<DesktopServerMigrationEntry[]>,
   zones: () => ipcRenderer.invoke("desktop:servers:zones") as Promise<DesktopServerZonesView>,
   reportZoneProjects: (projects) => ipcRenderer.invoke("desktop:servers:zones:report", projects) as Promise<void>,
   allowZones: () => ipcRenderer.invoke("desktop:servers:zones:allow") as Promise<DesktopServerZonesView>,
@@ -73,6 +80,7 @@ const place = placement();
 const api: PolythDesktopApi = {
   surface: place.surface,
   linkProxy: place.linkProxy,
+  joinsServers: place.joinsServers,
   // The workstation edition has no other servers (src/edition.ts): without the
   // API the page shows no server switcher, and main refuses the channels anyway.
   ...(__POLYTH_DESKTOP_FLAVOR__ === "workstation" ? {} : { servers: Object.freeze(servers) }),

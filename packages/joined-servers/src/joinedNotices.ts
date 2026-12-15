@@ -6,7 +6,8 @@
 import type { ServerPersonNotices } from "@polyth/plugins";
 import type { NotificationRecord } from "@polyth/contracts";
 import { WebSocket } from "ws";
-import { proxyJson, type ProxySession } from "./joinedForward.ts";
+import type { JoinedEndpoint } from "@polyth/plugins";
+import { endpointTarget, proxyJson } from "./joinedForward.ts";
 
 /** A catch-up delivers at most this many unread rows, none older than this. */
 export const NOTICE_CATCH_UP = 50;
@@ -23,7 +24,7 @@ type SavedNotice = [remoteId: string, spaceId: string, key: string];
 
 interface NoticeLink {
   connectionId: string;
-  session: ProxySession;
+  endpoint: JoinedEndpoint;
   serverLabel: string;
   spaces: ReadonlyArray<{ id: string; name: string; joinedId: string }>;
   /** Reads one Space's list; null when the other server cannot be asked for
@@ -153,7 +154,7 @@ export function createNoticeRelay(options: {
         const known = [...tracked].filter(([, row]) => row.spaceId === spaceId).map(([id]) => id);
         const answer = await asked.read(spaceId);
         const items = (answer?.body as { items?: unknown } | null)?.items;
-        if (link?.session !== asked.session || answer?.status !== 200 || !Array.isArray(items)) return;
+        if (link?.endpoint !== asked.endpoint || answer?.status !== 200 || !Array.isArray(items)) return;
         watcher.readAt = Date.now();
         const rows = items.flatMap((item) => remoteRow(item) ?? []);
         const unread = new Set(rows.filter((row) => !row.read).map((row) => row.id));
@@ -184,12 +185,13 @@ export function createNoticeRelay(options: {
     const asked = link;
     if (!asked || watcher.socket || watcher.connecting || Date.now() < watcher.retryAt) return;
     watcher.connecting = true;
-    const current = (): boolean => link?.session === asked.session && watchers.get(spaceId) === watcher;
+    const current = (): boolean => link?.endpoint === asked.endpoint && watchers.get(spaceId) === watcher;
     try {
       const selected = await asked.inSpace(spaceId, () => new Promise<void>((resolve) => {
         if (!current()) return resolve();
-        const socket = new WebSocket(`ws://127.0.0.1:${asked.session.port}/ws`, {
-          headers: { cookie: asked.session.cookie }, handshakeTimeout: timing.requestMs, maxPayload: FRAME_LIMIT,
+        const target = endpointTarget(asked.endpoint);
+        const socket = new WebSocket(target.wsUrl("/ws"), {
+          headers: { ...target.auth }, ...target.connectOptions(), followRedirects: false, handshakeTimeout: timing.requestMs, maxPayload: FRAME_LIMIT,
         });
         watcher.socket = socket;
         socket.on("error", () => {});
@@ -236,7 +238,7 @@ export function createNoticeRelay(options: {
     /** One step while the connection is up: sockets opened and checked, lists
      *  read when due, Spaces the person left withdrawn. */
     sync(next: NoticeLink): void {
-      if (link && link.session !== next.session) offline();
+      if (link && link.endpoint !== next.endpoint) offline();
       link = next;
       const present = new Set(next.spaces.map((space) => space.id));
       for (const [id, watcher] of watchers) {

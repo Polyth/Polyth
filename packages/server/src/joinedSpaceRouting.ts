@@ -1,6 +1,6 @@
 // While a person has a joined Space open (a Space of another Polyth server,
-// reached through Polyth Link: docs/architecture/polyth-link.md "Joined
-// Spaces"), every API request takes one of three ways:
+// reached through a joined-server transport, Polyth Link today:
+// docs/architecture/polyth-link.md "Joined Spaces"), every API request takes one of three ways:
 //
 // - local: the person's own things and this computer's (sign-in, personal
 //   preferences, the Space list, the package bundle, Link, the CLI, health)
@@ -72,6 +72,7 @@ export function joinedSpaceRoute(
  *  an internal caller. The device's identity does not travel: the other
  *  server sees this server's device for the person, with the headers
  *  `forwardedRequestHeaders` lets through. Joining and leaving other servers
- *  stays with the person signed in here (`/api/tunnel/joined`). */
+ *  stays with the person signed in here (the routes of the package that
+ *  provides `server.joined-spaces`). */
 export const mayUseJoinedSpaces = (principal: AuthPrincipal): boolean =>
   principal.kind === "ui-session" || principal.kind === "local-user" || principalHasFullAccess(principal);

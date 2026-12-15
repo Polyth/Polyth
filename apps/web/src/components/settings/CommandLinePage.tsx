@@ -100,6 +100,9 @@ type WithReauth = ReturnType<typeof useOwnerReauth>["withReauth"];
 function DeviceConfirm({ withReauth, onDone }: { withReauth: WithReauth; onDone: () => Promise<void> }) {
   const [code, setCode] = useState(takeCodeFromUrl);
   const [request, setRequest] = useState<CliDeviceRequest | null>(null);
+  // Another Polyth server asking to carry this person's joined Spaces: it
+  // gets more than a command line does, so it says so in plain words.
+  const joinedServer = request?.profile === "joined-server";
   const [busy, setBusy] = useState<"lookup" | "approve" | "deny" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<"approved" | "denied" | null>(null);
@@ -174,11 +177,11 @@ function DeviceConfirm({ withReauth, onDone }: { withReauth: WithReauth; onDone:
         <div className="cli-request" role="group" aria-label={tr("settings.commandline.requestLabel")}>
           <dl className="cli-facts">
             <dt>{tr("settings.commandline.deviceName")}</dt><dd>{request.label}</dd>
-            <dt>{tr("settings.commandline.access")}</dt><dd>{accessText(accessLevel(request.grants))}</dd>
+            <dt>{tr("settings.commandline.access")}</dt><dd>{joinedServer ? tr("settings.commandline.accessJoinedServer") : accessText(accessLevel(request.grants))}</dd>
             <dt>{tr("settings.commandline.address")}</dt><dd>{request.clientAddress ?? tr("settings.commandline.unknown")}</dd>
             <dt>{tr("settings.commandline.codeExpires")}</dt><dd>{when(request.expiresAt)}</dd>
           </dl>
-          <Notice tone="warning">{tr("settings.commandline.confirmWarning")}</Notice>
+          <Notice tone="warning">{tr(joinedServer ? "settings.commandline.confirmWarningJoinedServer" : "settings.commandline.confirmWarning")}</Notice>
           <div className="cli-actions">
             <Button variant="primary" busy={busy === "approve"} disabled={busy !== null} onClick={() => void decide(true)}>
               {tr("settings.commandline.approve")}
@@ -230,8 +233,10 @@ function TokenList({ tokens, readOnly, onChanged }: { tokens: CliTokenSummary[];
             <li key={token.id} className="cli-token">
               <div className="cli-token-head">
                 <strong className="cli-token-name">{token.label}</strong>
-                <Badge tone={token.kind === "device" ? "info" : "neutral"}>
-                  {token.kind === "device" ? tr("settings.commandline.kindTerminal") : tr("settings.commandline.kindAutomation")}
+                <Badge tone={token.kind === "automation" ? "neutral" : "info"}>
+                  {token.kind === "device" ? tr("settings.commandline.kindTerminal")
+                    : token.kind === "joined-server" ? tr("settings.commandline.kindJoinedServer")
+                    : tr("settings.commandline.kindAutomation")}
                 </Badge>
                 {!readOnly && (
                   <Button

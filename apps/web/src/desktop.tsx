@@ -25,6 +25,10 @@ import { POLYTH_MARK_SRC } from "./brandAsset.ts";
 import { DesktopUpdateNotice } from "./desktopUpdateNotice.tsx";
 import { installDesktopKeepAwake } from "./desktopKeepAwake.tsx";
 import { installServerZones } from "./serverZones.ts";
+import DesktopServerMigrationNotice from "./components/DesktopServerMigrationNotice.tsx";
+import { desktopJoinsServers, joinDesktopServer } from "./nativeConnections.ts";
+import { SPACES_SETTINGS_PAGE } from "./components/spaceMenu.tsx";
+import { openSettingsPage } from "./store.ts";
 import { getState, subscribeStore } from "./store.ts";
 import { tr, type TranslationKey } from "./i18n/index.ts";
 
@@ -567,6 +571,7 @@ function DesktopSettingsPage() {
   // On another server's page this computer's own choices stay out of reach
   // (apps/desktop/src/windowSurface.ts): they are in the tray menu instead.
   const remote = api.surface === "remote";
+  const joins = desktopJoinsServers();
 
   useEffect(() => {
     void Promise.all([api.getSettings(), api.getInfo()]).then(([next, desktopInfo]) => {
@@ -627,6 +632,7 @@ function DesktopSettingsPage() {
         >
           <div className="desktop-update-action">
             <span className="tag" dir="auto">{info?.server?.kind === "local" || !info?.server ? tr("desktop.servers.thisComputer") : info.server.label}</span>
+            {joins && <Button size="sm" variant="primary" onClick={() => joinDesktopServer()}>{tr("nativeconnections.joinServer")}</Button>}
             <Button size="sm" onClick={() => void api.servers?.list()}>{tr("desktop.settings.serverManage")}</Button>
           </div>
         </Row>
@@ -828,6 +834,21 @@ function DesktopSettingsPage() {
   );
 }
 
+/**
+ * The main process asked for the join dialog (menu, tray, hub, another server's
+ * page): Settings → Spaces opens on it, prefilled when it was given an address.
+ * The request is read once; main validated it and the dialog validates it again.
+ */
+export async function openJoinFromMain(api: PolythDesktopApi): Promise<void> {
+  const take = api.servers?.takeJoinRequest;
+  if (!take || api.surface !== "local") return;
+  try {
+    const request = await take();
+    if (!request) return;
+    openSettingsPage(SPACES_SETTINGS_PAGE, { sectionId: "join", ...(request.input ? { input: request.input } : {}) });
+  } catch { /* an older main process has no request to take */ }
+}
+
 /** Native menu items run the same shell commands as the keymap and palette. */
 const DESKTOP_COMMANDS: Readonly<Record<DesktopCommand, string>> = {
   "open-settings": "cmd.settings",
@@ -835,6 +856,7 @@ const DESKTOP_COMMANDS: Readonly<Record<DesktopCommand, string>> = {
   "search-sessions": "cmd.search",
   "command-palette": "cmd.palette",
   "report-bug": REPORT_BUG_COMMAND,
+  "join-server": "",
 };
 
 export function installDesktopIntegration(): () => void {
@@ -852,8 +874,17 @@ export function installDesktopIntegration(): () => void {
   const overlay = windowControlsOverlay();
   overlay?.addEventListener?.("geometrychange", applyCaptionSide);
   const offCommand = api.onCommand((command: DesktopCommand) => {
+    if (command === "join-server") { void openJoinFromMain(api); return; }
     runCommand(DESKTOP_COMMANDS[command]);
   });
+  // A request left while the window moved to this computer's shell.
+  void openJoinFromMain(api);
+  const unregisterMigrationNotice = registerSlot(
+    "app.layers",
+    "desktop.server-migration",
+    () => <DesktopServerMigrationNotice />,
+    1_000,
+  );
   const unregisterControls = registerSlot(
     "app.window.controls",
     "desktop.window-controls",
@@ -909,6 +940,7 @@ export function installDesktopIntegration(): () => void {
     overlay?.removeEventListener?.("geometrychange", applyCaptionSide);
     unregisterSettings();
     unregisterUpdateNotice();
+    unregisterMigrationNotice();
     unregisterControls();
     clearWindowState();
     markDesktopApp(false);

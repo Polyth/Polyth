@@ -20,7 +20,7 @@ import { hasInstanceOwnerAuthority, requireInstanceOwnerAuthority } from "@polyt
 import {
   SERVER_ACCOUNT_REMOVAL_BUS,
   SERVER_APPLICATION_SURFACE,
-  SERVER_JOINED_SPACES,
+  SERVER_JOINED_TRANSPORTS,
   SERVER_PERSON_NOTICES,
   packageDataDir,
   serverServiceKey,
@@ -37,8 +37,7 @@ import { buildTunnelDiagnostics, buildTunnelStatus, type TunnelLiveSnapshot } fr
 import { fallbackServerName, type TunnelServerNameDto } from "./serverName.ts";
 import { deviceBaseLabel, distinctDeviceLabels } from "./deviceLabel.ts";
 import { linkIpcPaths } from "./localIpc.ts";
-import { createJoinedSpaces } from "./joinedSpaces.ts";
-import { joinedRoutes } from "./joinedRoutes.ts";
+import { createLinkTransport } from "./linkTransport.ts";
 
 const OWNER_USER_ID = "usr_owner";
 
@@ -914,14 +913,15 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
   };
   host.services.provide(serverServiceKey<NativePushAuthorityService>("tunnel.native-push"), nativePushAuthority);
 
-  // Spaces joined on other servers: this server as each person's Link client.
-  const joined = createJoinedSpaces({
+  // Spaces joined on other servers: this server as each person's Link client,
+  // contributed to the joined-servers package (when it is installed) as its
+  // `link` transport. The state keeps its place under this package's data.
+  const linkTransport = createLinkTransport({
     rootDir: () => join(packageDataDir({ storageDir: host.storageDir, pluginId: host.pluginId ?? "tunnel" }), "joined"),
     // The chosen server name only: the host name is not the other server's business.
-    deviceLabel: () => store.serverName() || "Polyth server",
-    notices: () => host.services.get(SERVER_PERSON_NOTICES),
+    serverName: () => store.serverName(),
   });
-  host.services.provide(SERVER_JOINED_SPACES, { ...joined.service, serverName: () => store.serverName() });
+  let linkContribution: { dispose(): void | Promise<void> } | undefined;
 
   const syncTrust = async (): Promise<void> => {
     if (!linkHost?.available) return;
@@ -1209,7 +1209,6 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
     },
   });
 
-  const handleJoined = joinedRoutes(joined);
   const handleHost = tunnelRoutes({
     store,
     events,
@@ -1229,27 +1228,25 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
 
   return {
     remoteAccess: TUNNEL_REMOTE_ACCESS,
-    routes: async (request) => await handleJoined(request) || handleHost(request),
+    routes: handleHost,
     async onEnable() {
       eventsEnabled = true;
       companionsLive = true;
       for (const ctx of httpContexts) attachEvents(ctx);
       accountRemoval?.dispose();
       accountRemoval = host.services.get(SERVER_ACCOUNT_REMOVAL_BUS)?.subscribe(async ({ userId }) => {
-        const joinedGone = joined.removeAccount(userId);
-        try {
-          await revokeAccountDevices(userId, {
-            store,
-            connections,
-            closeDeviceSockets: (deviceId) => host.closePairedDevice(deviceId),
-            host: lifecycle.ready ? linkHost : null,
-            events,
-          });
-        } finally {
-          await joinedGone;
-        }
+        await revokeAccountDevices(userId, {
+          store,
+          connections,
+          closeDeviceSockets: (deviceId) => host.closePairedDevice(deviceId),
+          host: lifecycle.ready ? linkHost : null,
+          events,
+        });
       });
-      joined.start();
+      // Resolved now, not at registration: the joined-servers package may be
+      // enabled after this one, or absent.
+      void linkContribution?.dispose();
+      linkContribution = host.services.get(SERVER_JOINED_TRANSPORTS)?.contribute(linkTransport);
       await lifecycle.enable();
     },
     async onDisable() {
@@ -1259,11 +1256,15 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
       companionsLive = false;
       for (const stop of detachers.values()) stop();
       detachers.clear();
-      await joined.stop();
+      void linkContribution?.dispose();
+      linkContribution = undefined;
+      await linkTransport.closeAll();
       await lifecycle.disable();
     },
     stopIngress() {
-      void joined.stop();
+      void linkContribution?.dispose();
+      linkContribution = undefined;
+      void linkTransport.closeAll();
       lifecycle.stop();
       eventsEnabled = false;
       companionsLive = false;

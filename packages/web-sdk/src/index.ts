@@ -991,6 +991,9 @@ export interface SettingsSearchItem {
 export interface SettingsNavigationTarget {
   itemId?: string;
   sectionId?: string;
+  /** A value to prefill the section with, read once by its owner, which
+   *  validates it (the join dialog accepts an https address or a pairing link). */
+  input?: string;
 }
 
 export interface SettingsPageRedirect {

@@ -25,7 +25,10 @@ import { controlError, type ControlPlane } from '@polyth/control-plane';
 import type { SessionService } from './sessions.ts';
 import { opaqueId, tokenHash } from './validation.ts';
 
-export type AccessTokenKind = 'device' | 'automation';
+/** `joined-server`: another Polyth server acting for one person in the Spaces
+ *  that person joined from there; minted only by the device flow with the
+ *  policy's joined-server profile, with that profile's own grant ceiling. */
+export type AccessTokenKind = 'device' | 'automation' | 'joined-server';
 export type CliTrustMode = 'off' | 'loopback' | 'private-network';
 export const CLI_TRUST_MODES: readonly CliTrustMode[] = ['off', 'loopback', 'private-network'];
 
@@ -87,6 +90,14 @@ export interface AccessTokenPolicy {
   normalizeGrants(raw: unknown): string[];
   /** Named grant profiles offered to people (e.g. read/control). */
   profiles: Readonly<Record<string, readonly string[]>>;
+  /** The device-flow profile that mints a `joined-server` token, and the
+   *  validator for that kind's wider (still non-privileged) grants. Absent:
+   *  no such token can be minted, and any stored one grants nothing. */
+  joinedServer?: {
+    profile: string;
+    grants: readonly string[];
+    normalizeGrants(raw: unknown): string[];
+  };
 }
 
 /** Token text: a recognizable prefix for secret scanners + 256 random bits. */
@@ -136,16 +147,18 @@ export function createAccessTokens(
     if (!policy) throw controlError('unavailable', 'Command-line access is unavailable');
     return policy;
   };
-  const parseGrants = (raw: string): string[] => {
+  const parseGrants = (raw: string, kind: AccessTokenKind): string[] => {
     try {
       const value = JSON.parse(raw) as unknown;
-      return requirePolicy().normalizeGrants(value);
+      const current = requirePolicy();
+      if (kind === 'joined-server') return current.joinedServer ? current.joinedServer.normalizeGrants(value) : [];
+      return current.normalizeGrants(value);
     } catch {
       return []; // A corrupt row grants nothing.
     }
   };
   const summary = (row: TokenRow): AccessTokenSummary => ({
-    id: row.id, kind: row.kind, label: row.label, grants: parseGrants(row.grants_json), spaceId: row.space_id,
+    id: row.id, kind: row.kind, label: row.label, grants: parseGrants(row.grants_json, row.kind), spaceId: row.space_id,
     createdAt: row.created_at_ms, lastUsedAt: row.last_used_at_ms, expiresAt: row.expires_at_ms, revision: row.revision,
   });
   const grantsFor = (input: { profile?: unknown; grants?: unknown }): { profile: string; grants: string[] } => {
@@ -159,6 +172,15 @@ export function createAccessTokens(
     const preset = Object.hasOwn(profiles, name) ? profiles[name] : undefined;
     if (!preset) throw controlError('invalid-input', `Unknown access profile; use one of ${Object.keys(profiles).join(', ')}`);
     return { profile: name, grants: normalizeGrants([...preset]) };
+  };
+  /** What a device-flow profile mints: the joined-server profile mints that
+   *  kind with its own ceiling; every other profile a `device` token. */
+  const deviceGrant = (name: unknown): { profile: string; grants: string[]; kind: AccessTokenKind } => {
+    const joined = requirePolicy().joinedServer;
+    if (joined && name === joined.profile) {
+      return { profile: joined.profile, grants: joined.normalizeGrants([...joined.grants]), kind: 'joined-server' };
+    }
+    return { ...grantsFor({ profile: name }), kind: 'device' };
   };
   const activeUser = (userId: string): { auth_epoch: number } | undefined => control.get<{ auth_epoch: number }>(
     "SELECT p.auth_epoch FROM users u JOIN principals p ON p.id=u.id WHERE u.id=? AND p.kind='user' AND p.status='active'",
@@ -225,7 +247,7 @@ export function createAccessTokens(
       if (row.last_used_at_ms === null || time - row.last_used_at_ms >= LAST_USED_WRITE_MS) {
         control.transaction(() => control.run('UPDATE access_tokens SET last_used_at_ms=? WHERE id=?', time, row.id));
       }
-      return { id: row.id, userId: row.user_id, kind: row.kind, grants: parseGrants(row.grants_json), spaceId: row.space_id };
+      return { id: row.id, userId: row.user_id, kind: row.kind, grants: parseGrants(row.grants_json, row.kind), spaceId: row.space_id };
     },
 
     /** Revalidate an already-authenticated channel by token id (no secret).
@@ -239,7 +261,7 @@ export function createAccessTokens(
             AND p.kind='user' AND p.status='active' AND t.auth_epoch=p.auth_epoch`,
         id, expectedUserId, time,
       );
-      return row ? { id: row.id, userId: row.user_id, kind: row.kind, grants: parseGrants(row.grants_json), spaceId: row.space_id } : null;
+      return row ? { id: row.id, userId: row.user_id, kind: row.kind, grants: parseGrants(row.grants_json, row.kind), spaceId: row.space_id } : null;
     },
 
     /** Tokens the signed-in person owns that can still be used. */
@@ -307,7 +329,7 @@ export function createAccessTokens(
     device: {
       /** Unauthenticated CLI call. Bounded so it cannot be used to flood. */
       start(input: { label?: unknown; profile?: unknown; address?: string }): DeviceAuthorizationStart {
-        const { profile } = grantsFor({ profile: input.profile ?? 'control' });
+        const { profile } = deviceGrant(input.profile ?? 'control');
         const name = label(input.label, 'Polyth CLI');
         const address = typeof input.address === 'string' ? input.address.slice(0, 64) : null;
         return control.transaction(() => {
@@ -346,7 +368,7 @@ export function createAccessTokens(
           code, now(),
         ) : undefined;
         if (!row) throw controlError('not-found', 'This code is unknown or has expired');
-        const { grants } = grantsFor({ profile: row.profile });
+        const { grants } = deviceGrant(row.profile);
         return {
           userCode: formatUserCode(row.user_code), label: row.label, profile: row.profile, grants,
           clientAddress: row.client_address, createdAt: row.created_at_ms, expiresAt: row.expires_at_ms,
@@ -391,8 +413,8 @@ export function createAccessTokens(
             control.run('UPDATE device_authorizations SET last_poll_at_ms=? WHERE id=?', time, row.id);
             return { status: 'pending', interval: DEVICE_POLL_INTERVAL_S };
           }
-          const { grants } = grantsFor({ profile: row.profile });
-          const issued = insertToken({ userId: row.user_id!, kind: 'device', label: row.label, grants, spaceId: null, expiresAt: null });
+          const { grants, kind } = deviceGrant(row.profile);
+          const issued = insertToken({ userId: row.user_id!, kind, label: row.label, grants, spaceId: null, expiresAt: null });
           control.run("UPDATE device_authorizations SET status='redeemed',token_id=? WHERE id=?", issued.summary.id, row.id);
           return { status: 'issued', ...issued };
         });

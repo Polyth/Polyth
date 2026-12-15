@@ -143,7 +143,7 @@ export interface PolythDesktopWindowApi {
 }
 
 /** Native menu commands the renderer carries out with its own handlers. */
-export type DesktopCommand = "open-settings" | "new-session" | "search-sessions" | "command-palette" | "report-bug";
+export type DesktopCommand = "open-settings" | "new-session" | "search-sessions" | "command-palette" | "report-bug" | "join-server";
 
 export interface DesktopUpdateState {
   phase:
@@ -233,6 +233,22 @@ export interface DesktopServerZonesView {
   zones: DesktopServerZone[];
 }
 
+/** A saved server not yet dealt with after servers became joined Spaces
+ *  (apps/desktop/src/servers.ts): names, kinds and addresses only. */
+export interface DesktopServerMigrationEntry {
+  key: string;
+  kind: "link" | "address";
+  label: string;
+  url?: string;
+}
+
+export type DesktopServerMigrationAction = "added" | "keep" | "remove";
+
+/** A join request main holds for this computer's shell: validated, or empty. */
+export interface DesktopJoinRequest {
+  input?: string;
+}
+
 export interface PolythDesktopServersApi {
   /** The native server menu at `anchor`; the page never reads the list. */
   menu(anchor?: DesktopServerAnchor): Promise<void>;
@@ -246,6 +262,15 @@ export interface PolythDesktopServersApi {
   link(method: string, params?: Record<string, unknown>): Promise<DesktopServersResult<unknown>>;
   forgetAddress(url: string): Promise<DesktopServersView>;
   setRunLocalServer(run: boolean): Promise<DesktopServersView>;
+  /** Join another server as a Space: this computer's shell opens Settings →
+   *  Spaces with the join dialog, optionally prefilled. Absent from shells older
+   *  than joined Spaces. */
+  join?(input?: string): Promise<void>;
+  /** This computer's own page only: the request `join` left, read once. */
+  takeJoinRequest?(): Promise<DesktopJoinRequest | null>;
+  /** This computer's own page only: saved servers still to deal with. */
+  migration?(): Promise<DesktopServerMigrationEntry[]>;
+  resolveMigration?(key: string, action: DesktopServerMigrationAction): Promise<DesktopServerMigrationEntry[]>;
   /** Server zones answer on a server's own page; absent from shells older
    *  than zones. The other servers, for the page of the one on screen. */
   zones?(): Promise<DesktopServerZonesView>;
@@ -263,6 +288,9 @@ export interface PolythDesktopApi {
   surface?: DesktopWindowSurface | null;
   /** A local Link proxy serves this page, so it can lose that proxy. */
   linkProxy?: boolean;
+  /** This computer runs its own server, so other servers are joined Spaces in
+   *  its shell and the window never moves to one unless asked ("Open in window"). */
+  joinsServers?: boolean;
   servers?: PolythDesktopServersApi;
   getInfo(): Promise<DesktopInfo>;
   requestSetupClaim(request?: DesktopSetupClaimRequest): Promise<DesktopSetupClaim>;

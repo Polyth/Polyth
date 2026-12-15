@@ -479,8 +479,14 @@ up to 7 days and it expires by wall clock.
 
 ## Joined Spaces
 
-A person here can join a Space on another Polyth server; this server is then
-that person's Link client (`packages/tunnel/src/joined*.ts`, driving one
+A person here can join a Space on another Polyth server. The core of that
+(state, Space list, labels, forwarding, notices, routes and the Settings UI)
+belongs to the removable package `packages/joined-servers` (`joined-servers`),
+which provides `server.joined-spaces` and the `server.joined-transports` seam;
+how each connection is reached is a *transport* it does not know. Polyth Link is
+one: `packages/tunnel/src/linkTransport.ts` contributes the `link` transport
+(resolved lazily in the tunnel's enable hook and disposed on teardown) and this
+server is then that person's Link client (`joinedClient.ts`, driving one
 `polyth-link-client stdio` process per person; `POLYTH_LINK_CLIENT` overrides
 the binary, then a packaged copy, then the newer of the `target/release` and
 `target/debug` builds, so a stale release build from before `stdio` existed
@@ -489,6 +495,78 @@ first answer is reported as `link-client-start-failed` ("could not start … may
 be older than this Polyth"), not as the other server being unreachable. The
 package decides nothing about routing: the host picks the
 requests that follow a joined Space and calls `server.joined-spaces`.
+
+**The transport seam** (`JoinedTransport` in `@polyth/plugins`; neither package
+imports the other). A transport lists the person's connections (authoritative),
+`open`s one to a `JoinedEndpoint` (`{origin, auth}`: `http://127.0.0.1:<port>`
+(Link's loopback proxy) or an `https://` origin (the address transport), with
+exactly `auth` as the credential headers; any other origin is refused with
+`endpoint-origin-refused`), reports
+`status` (`connected`/`reconnecting`/`offline`/`revoked`), and owns
+`parse`/`begin`/`confirm`/`cancel`/`rename`/`forget`/`release`/`removeAccount`.
+The core keeps each connection's transport `kind` in its `account.json` and the
+join routes use the transport whose `accepts(input)` is true. Link's `open` is
+`connect` plus claiming the proxy session; its `begin` returns step `confirm`
+with the safety words, the fingerprint and the invitation flag in `detail`.
+A transport may hand over state the core kept before it had its own package
+(`takeLegacyAccount`): Link gives up `joined/<hash>/account.json` once and
+renames it `account.json.migrated`; the connections are adopted as kind `link`
+with their Space ids unchanged. Without the joined-servers package the Link
+package works as before, minus joined Spaces.
+
+**The address transport** (`packages/joined-servers/src/addressTransport.ts`,
+the package's own transport, kind `address`; `outbound.ts` is its network
+guard). A person joins another Polyth server by typing its `https://` address
+(origin only; credentials in the URL are refused; plain `http://` only for
+loopback hosts, which only the instance owner may use anyway).
+
+- **Flow.** `parse` reads `GET <origin>/api/auth/status` (no credentials) to
+  confirm a Polyth server and take its name, else the host name. `begin` posts
+  `/api/auth/cli/device {label, profile: "joined-server"}` with no `Origin` or
+  `Sec-Fetch-Site` header (the endpoint refuses browser-originated calls) and
+  returns step `approve-elsewhere` with `{userCode, verificationUrl}`: the
+  person opens that page on the other server, signs in there and approves the
+  code. The device code is a secret: memory only, per person, at most 5 waiting,
+  gone at its `expiresIn`. `confirm` polls `/api/auth/cli/device/token` for up
+  to 60 s, then answers the retryable `authorization-pending` (HTTP 409, the
+  attempt stays and the UI calls `confirm` again); a denial is
+  `authorization-denied` (403), an expiry `authorization-expired` (410).
+  `forget` calls `/api/auth/cli/logout` with the bearer (best effort), then
+  deletes the entry; `rename` is local.
+- **The joined-server token.** The approval mints an access token of kind
+  `joined-server` (profile `joined-server`; `JOINED_SERVER_TOKEN_GRANTABLE`).
+  It is not an automation or `control` token: only the device flow with that
+  profile mints it, it holds grants no automation token may hold (answering
+  approvals and questions, file and Git writes, terminal, browser, dictation),
+  and it is the only token
+  kind allowed to open `/ws` (`packages/server/src/wsAccess.ts`; its socket
+  re-checks the token before every delivery, so revoking it closes the socket).
+  It may act only as the person who approved it, in the Spaces that person is a
+  member of. It never reaches administration, secrets, devices, packages or
+  tokens. Why this shape: only the person's own UI ever reaches a joined Space
+  here (`mayUseJoinedSpaces` in `joinedSpaceRouting.ts`), so what the other
+  server must accept is a person's UI traffic, not an automation. A host
+  policy without the `joinedServer` profile grants a stored one nothing.
+- **Storage.** `<dataDir>/packages/joined-servers/<hash of account>/address.json`
+  (0600 in a 0700 directory, atomic write): `{id: "adr_<24 hex>", origin,
+  label, token, allowPrivate}`. The token is in no DTO, route answer, log line,
+  error or notice; the core sees only `Authorization: Bearer …` inside the
+  endpoint it forwards with.
+- **HTTPS only, and SSRF.** The address is typed by a signed-in person and
+  fetched by this server, so every connection resolves the name itself and pins
+  the socket to the vetted IP (a custom `lookup`, re-run on every connect, so
+  a rebinding answer is re-checked; every answer must pass). Refused for
+  everyone with `address-forbidden` (403): link-local (169.254/16, fe80::/10),
+  unspecified, multicast, reserved, cloud-metadata names and addresses (also
+  inside IPv4-mapped/NAT64 forms). Loopback and private ranges (10/8,
+  172.16/12, 192.168/16, 100.64/10, fc00::/7) only when the acting person is
+  the instance owner (`hasInstanceOwnerAuthority` in the route, passed to
+  `parse`/`begin` as `{instanceOwner}`; stored as `allowPrivate`); others get
+  `address-private-forbidden` (403). TLS verification is always on (default CAs;
+  a test-only `ca` option adds one); redirects are never followed. Forwarding
+  (`joinedForward.ts`, JSON, streamed HTTP and WebSocket upgrade) uses the same
+  rules, SNI and `Host` = the origin's host, the same header lists, and sends
+  only the endpoint's own `Authorization`.
 
 The other server's Space list is untrusted data. A joined Space's `color` and
 `icon` are kept only when they pass the same rule as a local Space's
@@ -510,7 +588,7 @@ dropped and the Space stays listed.
   must not migrate into a joined Space (the Git profile cache reads the
   `polyth_space` cookie for this).
 
-- **Who.** Every account, for itself only. `/api/tunnel/joined/*` needs a
+- **Who.** Every account, for itself only. `/api/joined-servers/*` needs a
   signed-in session (or the verified loopback user) on public HTTP; paired
   devices, access tokens and internal services are refused, and the routes are
   not in the paired-device table. *Using* a joined Space (it is listed in
@@ -523,7 +601,7 @@ dropped and the Space stays listed.
   (`rmt_` + hash of account, connection and remote Space) answer 404 to anyone
   else.
 - **Where.** Settings → Spaces: the package's `settings.spaces.sections`
-  contribution (`JoinedServers.tsx`) lists the servers joined (rename, leave)
+  contribution (`packages/joined-servers/widgets/JoinedServers.tsx`) lists the servers joined (rename, leave)
   and joins one more from a pairing link; it handles the page's `join` target,
   and the Link page forwards an older `join` link there. The user menu's
   **Join another server…** (`Header.tsx`, shown while something fills
@@ -536,18 +614,20 @@ dropped and the Space stays listed.
   person's own `label` for it when set; else the connection's label
   (`serverLabel`) when that server currently shares exactly one Space with
   them; else `name`. The label is the person's own (Settings → Spaces →
-  **Rename for me…**, `PATCH /api/tunnel/joined/<connection>/spaces/<rmt_ id>`
+  **Rename for me…**, `PATCH /api/joined-servers/<connection>/spaces/<rmt_ id>`
   `{ label }`, empty clears it): cleaned and bounded like a server name, kept
   in that person's `account.json` beside the connection, dropped with the
   connection or when the Space is no longer shared, and never sent to the
   other server or visible to another member here. A foreign or unknown id
   answers the same 404. Notifications from a joined Space carry the displayed
   name as `joinedSpace.name` and name the server only when it differs.
-- **Keys.** `<dataDir>/packages/tunnel/joined/<hash of account>/` (mode 0700,
-  outside every Space): the client's device identities and a cached Space list.
+- **Keys.** `<dataDir>/packages/tunnel/joined/<hash of account>/client/` (mode
+  0700, outside every Space): the Link client's device identities, which stay
+  where they were. The core's cached view (Space list, labels, notices) is
+  `<dataDir>/packages/joined-servers/<hash of account>/account.json` (0600).
   The client's environment carries no provider credentials. The other server
   sees the chosen server name, or "Polyth server", never the host name.
-- **Why a join failed** (`joinedRoutes.ts` `joinErrorFor`). A live pairing
+- **Why a join failed** (`linkTransport.ts` `joinErrorFor`; the core's routes only relay a transport's status, code and message). A live pairing
   link lives 2 minutes and dies when its owner closes the pairing window
   (that rejects it). The Link host answers a hello for such a link with
   `ConnectionRejected { code }` (`pairing-expired` for an expired, cancelled,
@@ -558,14 +638,15 @@ dropped and the Space stays listed.
   client stops at the link's expiry (+5 s) or 120 s and returns
   `pairing-expired`; at `confirm` the timeouts an older client returns read as
   "did not approve in time". Only an unanswered connection reads as
-  unreachable. Each failure logs `[polyth-link] joining another server failed
+  unreachable. Each failure logs `[joined-servers] joining another server failed
   {step, code}` and nothing of the link.
-- **Connection.** Opened at package enable for everyone who has one and kept
+- **Connection.** Opened at package enable for everyone who has one (a person
+  whose only state is the Link package's old file is loaded on first use) and kept
   open, with backoff after a lost link or a dead client. Spaces are re-read on
   connect and every 5 minutes; offline, the last list stays with
   `online: false`.
-- **Forwarding.** Only `/api/*` and `/ws`, through the client's loopback proxy
-  with its proxy-session cookie. This server's cookies, authorization, CSRF,
+- **Forwarding.** Only `/api/*` and `/ws`, through the endpoint the transport opened
+  (for Link, the client's loopback proxy with its proxy-session cookie). This server's cookies, authorization, CSRF,
   origin and forwarding headers never cross; Link also drops `Idempotency-Key`
   and every header outside its allowlist. Bodies are buffered (25 MiB, else
   413) because the proxy needs `content-length`. Responses lose `set-cookie`
@@ -581,7 +662,7 @@ dropped and the Space stays listed.
 - **Removal.** Deleting a server runs the client's `forget` (identity
   included). Removing an account stops its client and deletes its directory.
   Neither revokes the device on the other server; its owner does that there.
-- **Notifications** (`joinedNotices.ts`). The person's notifications there
+- **Notifications** (`packages/joined-servers/src/joinedNotices.ts`). The person's notifications there
   reach them here whichever Space they have open. Each joined Space gets one
   `/ws` socket (notification frames are per Space; the Space is selected like
   any upgrade) and a read of `/api/notifications` on every (re)connect and each

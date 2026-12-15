@@ -247,12 +247,29 @@ function DesktopServerList({ servers, query }: { servers: PolythDesktopServersAp
     if (connection && !connection.revoked && connection.hasSecureIdentity) openLink(connection);
   }, [listLoaded, state?.phase, trusted]);
 
+  /** This computer runs its own server: another server is joined as a Space in
+   *  its shell (Settings → Spaces) and the window stays here. Only a computer
+   *  that just connects keeps the old "move the window" flow. */
+  const joining = view?.runLocalServer === true && typeof servers.join === "function";
+  const join = (value?: string): void => {
+    setOwnError(null);
+    void servers.join?.(value);
+  };
+
   const submitAdd = (event: FormEvent): void => {
     event.preventDefault();
     const typed = input.trim();
     if (!typed) return;
     const value = pairingLinkFromText(typed) ?? typed;
     setOwnError(null);
+    if (joining) {
+      // A plain-http address cannot be joined (only https can approve a device);
+      // it stays an explicit open-in-window further down.
+      if (isPairingDeepLink(value)) join(value);
+      else if (!/^http:\/\//i.test(value)) join(/^[a-z][a-z\d+.-]*:\/\//i.test(value) ? value : `https://${value}`);
+      else openDirect(`address:${value}`, () => servers.open({ kind: "address", url: value }));
+      return;
+    }
     if (isPairingDeepLink(value)) {
       if (view?.linkAvailable === false) {
         setOwnError("link-unavailable");
@@ -393,6 +410,7 @@ function DesktopServerList({ servers, query }: { servers: PolythDesktopServersAp
               disabled={busy || unusable}
               menuLabel={tr("desktop.servers.moreFor", { name })}
               menu={[
+                ...(joining ? [{ id: "open-window", label: tr("desktop.servers.openInWindow"), onSelect: () => openLink(connection) }] : []),
                 { id: "rename", label: tr("desktop.servers.rename"), onSelect: () => setRenaming({ id: connection.id, draft: connection.customLabel || connection.hostLabel || "" }) },
                 {
                   id: "forget",
@@ -400,7 +418,7 @@ function DesktopServerList({ servers, query }: { servers: PolythDesktopServersAp
                   onSelect: () => setForgetting({ title: name, run: () => void controller.forget(connection.id) }),
                 },
               ]}
-              onOpen={() => openLink(connection)}
+              onOpen={() => (joining ? join() : openLink(connection))}
             />
           );
         })}
@@ -417,15 +435,18 @@ function DesktopServerList({ servers, query }: { servers: PolythDesktopServersAp
               disabled={busy}
               busy={opening === key}
               menuLabel={tr("desktop.servers.moreFor", { name })}
-              menu={[{
-                id: "forget",
-                label: tr("desktop.servers.forget"),
-                onSelect: () => setForgetting({
-                  title: name,
-                  run: () => void servers.forgetAddress(address.url).then(setView),
-                }),
-              }]}
-              onOpen={() => openDirect(key, () => servers.open({ kind: "address", url: address.url }))}
+              menu={[
+                ...(joining ? [{ id: "open-window", label: tr("desktop.servers.openInWindow"), onSelect: () => openDirect(key, () => servers.open({ kind: "address", url: address.url })) }] : []),
+                {
+                  id: "forget",
+                  label: tr("desktop.servers.forget"),
+                  onSelect: () => setForgetting({
+                    title: name,
+                    run: () => void servers.forgetAddress(address.url).then(setView),
+                  }),
+                },
+              ]}
+              onOpen={() => (joining && address.url.startsWith("https:") ? join(address.url) : openDirect(key, () => servers.open({ kind: "address", url: address.url })))}
             />
           );
         })}
@@ -458,10 +479,10 @@ function DesktopServerList({ servers, query }: { servers: PolythDesktopServersAp
             onChange={(event) => { setInput(event.target.value); setOwnError(null); }}
           />
           <Button type="submit" variant={onlyLocal ? "primary" : "quiet"} disabled={busy || !input.trim()}>
-            {tr("desktop.servers.connect")}
+            {joining ? tr("desktop.servers.join") : tr("desktop.servers.connect")}
           </Button>
         </div>
-        <p>{tr("desktop.servers.addHint")}</p>
+        <p>{joining ? tr("desktop.servers.joinHint") : tr("desktop.servers.addHint")}</p>
       </form>
 
       {view && others > 0 && (

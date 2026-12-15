@@ -119,6 +119,20 @@ test("this computer's page reads the clipboard; another server's page asks; noth
   assert.equal(clipboardReadAccess("not a url", "not a url", true, origins), "deny");
 });
 
+test("joining a server: any page may ask for this computer's shell, only this computer's page reads what it holds", () => {
+  const origin = "http://127.0.0.1:4400";
+  assert.equal(channelAllowed(windowSurface(origin, origins), "desktop:servers:join"), true);
+  assert.equal(channelAllowed("hub", "desktop:servers:join"), true);
+  assert.equal(channelAllowed("remote", "desktop:servers:join"), true);
+  for (const channel of ["desktop:servers:join:take", "desktop:servers:migration", "desktop:servers:migration:resolve"]) {
+    assert.equal(channelAllowed("local", channel), true, `${channel} for this computer's page`);
+    assert.equal(channelAllowed("remote", channel), false, `${channel} never for another server's page`);
+    assert.equal(channelAllowed("hub", channel), false, `${channel} never for the server list`);
+    assert.equal(channelAllowed(null, channel), false, `${channel} never for an unknown page`);
+  }
+  assert.equal(channelAllowed(null, "desktop:servers:join"), false);
+});
+
 test("a page navigates inside its origin; only the list hands the window to a server", () => {
   const hub = `${HUB_ORIGIN}/`;
   assert.equal(navigationAllowed("http://127.0.0.1:41234/a", "http://127.0.0.1:41234/b", origins), true);

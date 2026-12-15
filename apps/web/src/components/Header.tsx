@@ -27,7 +27,7 @@ import { undoEditModeChange, useEditModeCanUndo } from "../editModeHistory.ts";
 import { useEditModeLongPress } from "./editModeLongPress.ts";
 import { SPACES_SECTIONS_SLOT, SPACES_SETTINGS_PAGE } from "./spaceMenu.tsx";
 import { onRemoteDesktopSurface } from "../desktopBridge.ts";
-import { canSwitchDesktopServer, switchDesktopServer } from "../nativeConnections.ts";
+import { canSwitchDesktopServer, desktopJoinsServers, joinDesktopServer, switchDesktopServer } from "../nativeConnections.ts";
 import DesktopServerSwitcher from "./DesktopServerSwitcher.tsx";
 import { OWN_ACCOUNT_TARGET } from "./settings/usersModel.ts";
 import { openShellIntro } from "../shellIntro.ts";
@@ -533,8 +533,14 @@ export function UserMenu({ account, editing, className = "", railSource = false 
           ...(canJoinServer
             ? [{ id: "join-server", label: tr("header.joinServer"), icon: GlobeIcon, onSelect: () => openSettingsPage(SPACES_SETTINGS_PAGE, { sectionId: "join" }) }]
             : []),
-          ...(canSwitchDesktopServer()
+          // With a server of its own the desktop joins others as Spaces (the item
+          // above, when this server offers it); the window moves only when the
+          // computer connects without one, or from a server opened on purpose.
+          ...(canSwitchDesktopServer() && !desktopJoinsServers()
             ? [{ id: "switch-server", label: tr("sidebar.switchServer"), icon: ServerIcon, onSelect: () => switchDesktopServer() }]
+            : []),
+          ...(canSwitchDesktopServer() && desktopJoinsServers() && !canJoinServer
+            ? [{ id: "join-desktop-server", label: tr("nativeconnections.joinServer"), icon: ServerIcon, onSelect: () => joinDesktopServer() }]
             : []),
           { id: "about", label: tr("header.aboutPolyth"), icon: InfoIcon, onSelect: () => openSettingsPage("about") },
           { id: "interface-tour", label: tr("shellintro.menuEntry"), icon: CompassIcon, onSelect: () => openShellIntro() },

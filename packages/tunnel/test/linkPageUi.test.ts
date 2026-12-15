@@ -56,15 +56,8 @@ let serverName = { name: "", fallback: "studio", editable: true };
 // The instance owner's view of teammates; off for everyone else.
 let instanceOwner = false;
 let issued: Array<TunnelDeviceDto & { accountId: string }> = [];
-// Joined servers: empty unless a test fills them in.
+// The Space the page has open; a test sets it to a joined one.
 let activeSpaceId = "s1";
-let joined: { servers: Array<Record<string, unknown>>; spaces: Array<Record<string, unknown>> } = { servers: [], spaces: [] };
-let beginFailure: { error: string; message: string } | null = null;
-// A one-time invitation ticket: no words, only the host and one confirmation.
-let invitation = false;
-// Holds confirm open, as the other server's owner does until they approve.
-let approval: Promise<void> | null = null;
-const otherServer = { connectionId: "c1", label: "Team box", fingerprint: "ab12…cd34", online: true };
 const otherSpace = {
   id: "rmt_0123456789abcdef01234567", name: "Design crew", role: "member", memberCount: 3,
   serverLabel: "Team box", connectionId: "c1", online: true,
@@ -84,33 +77,6 @@ globalThis.fetch = async (input, init) => {
   }
   if (path === "/api/auth/accounts") return json({ currentAccountId: "owner", canManage: instanceOwner, accounts: [] });
   if (path === "/api/spaces") return json({ activeSpaceId });
-  if (path === "/api/tunnel/joined") return json(joined);
-  if (path === "/api/tunnel/joined/pair/parse") {
-    return json({ hostLabel: "Team box", fingerprint: "ab12cd34ef56", expiresAt: new Date(Date.now() + 120_000).toISOString(), invitation });
-  }
-  if (path === "/api/tunnel/joined/pair/begin") {
-    if (beginFailure) return json(beginFailure, 410);
-    return json({ attemptId: "a1", safetyPhrase: ["amber", "river", "lantern", "moss"] });
-  }
-  if (path === "/api/tunnel/joined/pair/confirm") {
-    await approval;
-    joined = { servers: [otherServer], spaces: [otherSpace] };
-    return json({ server: otherServer, spaces: [otherSpace] });
-  }
-  if (path === "/api/tunnel/joined/c1" && method === "PATCH") {
-    return json({ server: { ...otherServer, label: (body as { label: string }).label } });
-  }
-  if (path === `/api/tunnel/joined/c1/spaces/${otherSpace.id}` && method === "PATCH") {
-    const label = (body as { label: string }).label;
-    const space = { ...otherSpace, displayName: label || "Team box", ...(label ? { label } : {}) };
-    joined = { ...joined, spaces: [space] };
-    return json({ space });
-  }
-  if (path === "/api/tunnel/joined/c1" && method === "DELETE") {
-    joined = { servers: [], spaces: [] };
-    activeSpaceId = "s1";
-    return json({ ok: true });
-  }
   if (path === "/api/spaces/s1/members") {
     return json([{ userId: "owner", name: "Olena" }, { userId: "sam", name: "Sam Rivers" }]);
   }
@@ -250,16 +216,6 @@ async function mountLinkPage(props: Record<string, unknown> = {}) {
   return mountComponent(LinkPage as never, props);
 }
 
-/** The other servers joined, and joining one: Settings → Spaces mounts it
- *  through `settings.spaces.sections`, with the package's transport. */
-async function mountJoinedServers(props: Record<string, unknown> = {}) {
-  const { createApiTransport } = await import("@polyth/web-sdk");
-  const { createTranslate } = await import("../widgets/i18n.ts");
-  const { default: JoinedServers } = await import("../widgets/JoinedServers.tsx");
-  const api = createApiTransport({ fetch: (url, init) => fetch(url, { credentials: "include", ...init }) });
-  return mountComponent(JoinedServers as never, { api, t: createTranslate(), ...props });
-}
-
 async function mountComponent(Component: import("react").ComponentType<Record<string, unknown>>, props: Record<string, unknown>) {
   const { act, createElement } = await import("react");
   const { createRoot } = await import("react-dom/client");
@@ -371,217 +327,7 @@ test("devices paired for others are listed by person and can be revoked", async 
   instanceOwner = false;
 });
 
-const joinedCalls = () => requests
-  .filter((entry) => entry.method !== "GET" && entry.path.startsWith("/api/tunnel/joined"))
-  .map((entry) => [entry.method, entry.path.slice("/api/tunnel/joined".length), entry.body]);
-
-async function typeInto(input: Element | null, value: string) {
-  const { act } = await import("react");
-  assert.ok(input, "the field exists");
-  const setter = Object.getOwnPropertyDescriptor(dom.HTMLInputElement.prototype, "value")!.set!;
-  await act(async () => {
-    setter.call(input, value);
-    input.dispatchEvent(new dom.Event("input", { bubbles: true }) as never);
-  });
-}
-
-const TICKET = "polyth://pair?v=1&t=abc";
-
-test("joining another server compares the safety words, then lists it with its Spaces", async () => {
-  joined = { servers: [], spaces: [] };
-  let approve!: () => void;
-  approval = new Promise<void>((resolve) => { approve = resolve; });
-  requests.length = 0;
-  const page = await mountJoinedServers();
-  assert.match(page.host.textContent ?? "", /Other Polyth servers/);
-  assert.equal(page.button("Join")!.disabled, true, "nothing to join yet");
-
-  await typeInto(page.host.querySelector("input[name='pairing-link']"), TICKET);
-  await page.click(page.button("Join"));
-  const text = () => page.dialog()?.textContent ?? "";
-  assert.match(text(), /Join Team box/);
-  assert.match(text(), /ab12cd34ef56/);
-  assert.match(text(), /amber.*river.*lantern.*moss/);
-  assert.match(text(), /shows these same words/);
-  assert.deepEqual(joinedCalls(), [
-    ["POST", "/pair/parse", { ticket: TICKET }],
-    ["POST", "/pair/begin", { ticket: TICKET }],
-  ], "nothing is confirmed before the person compares the words");
-
-  await page.click(page.button("Words match"));
-  assert.match(text(), /Waiting for the owner of Team box to approve/);
-  assert.match(text(), /amber/, "the words stay up while the owner compares them");
-  assert.ok(page.button("Cancel"));
-  assert.deepEqual(joinedCalls().at(-1), ["POST", "/pair/confirm", { attemptId: "a1" }]);
-
-  approve();
-  await page.flush();
-  assert.equal(page.dialog(), null);
-  assert.match(page.host.textContent ?? "", /You joined Team box.*Space switcher/);
-  assert.match(page.host.querySelector(".pkg-tunnel-server")?.textContent ?? "", /Team box.*Design crew.*Online/);
-  assert.equal((page.host.querySelector("input[name='pairing-link']") as HTMLInputElement).value, "");
-
-  await page.click(page.button("Rename"));
-  await typeInto(page.host.querySelector("input[name='server-label']"), "Studio");
-  await page.click(page.button("Save"));
-  assert.deepEqual(joinedCalls().at(-1), ["PATCH", "/c1", { label: "Studio" }]);
-  assert.match(page.host.querySelector(".pkg-tunnel-server")?.textContent ?? "", /Studio/);
-
-  // One Space, no label of the person's own: the server's Rename already names it.
-  assert.equal(page.host.querySelector("button[aria-label='Rename for me…']"), null, "a single unlabelled Space needs no control");
-  assert.match(page.host.querySelector(".pkg-tunnel-server")?.textContent ?? "", /Design crew/, "the line under the server is the other server's name for the Space");
-  approval = null;
-  joined = { servers: [], spaces: [] };
-  await page.unmount();
-});
-
-test("a Space is renamed for the person only where it is needed", async () => {
-  const second = { ...otherSpace, id: "rmt_89abcdef0123456789abcdef", name: "Research" };
-  joined = { servers: [otherServer], spaces: [otherSpace, second] };
-  let page = await mountJoinedServers();
-  const control = () => page.host.querySelector("button[aria-label='Rename for me…']") as HTMLButtonElement | null;
-  assert.equal(page.host.querySelectorAll("button[aria-label='Rename for me…']").length, 2, "two Spaces: one control each");
-  await page.click(control());
-  assert.match(page.host.textContent ?? "", /Leave empty to use the default name/);
-  const field = () => page.host.querySelector("input[name='space-label']") as HTMLInputElement;
-  assert.equal(field().value, "");
-  assert.equal(field().placeholder, "Design crew", "empty means the other server's name");
-  await typeInto(field(), "Crew");
-  await page.click(page.button("Save"));
-  assert.deepEqual(joinedCalls().at(-1), ["PATCH", `/c1/spaces/${otherSpace.id}`, { label: "Crew" }]);
-  assert.match(page.host.querySelector(".pkg-tunnel-server")?.textContent ?? "", /Crew · Design crew/, "the label first, the other server's name after");
-  assert.equal(field() === null, true, "the form closes after saving");
-  await page.unmount();
-
-  // A single Space that carries a label keeps the control, so the label can be cleared.
-  joined = { servers: [otherServer], spaces: [{ ...otherSpace, label: "Crew", displayName: "Crew" }] };
-  page = await mountJoinedServers();
-  assert.ok(control(), "a labelled single Space can be cleared");
-  await page.click(control());
-  assert.equal(field().value, "Crew");
-  assert.equal(field().placeholder, "Team box", "a lone Space falls back to the server's label");
-  await page.unmount();
-  joined = { servers: [], spaces: [] };
-});
-
-test("an invitation link skips the words and asks for one confirmation", async () => {
-  joined = { servers: [], spaces: [] };
-  invitation = true;
-  let approve!: () => void;
-  approval = new Promise<void>((resolve) => { approve = resolve; });
-  requests.length = 0;
-  const page = await mountJoinedServers();
-  const link = "https://polyth.app/join#v=1&t=abc";
-  await typeInto(page.host.querySelector("input[name='pairing-link']"), link);
-  await page.click(page.button("Join"));
-  const text = () => page.dialog()?.textContent ?? "";
-  assert.match(text(), /Join Team box/);
-  assert.doesNotMatch(text(), /amber|shows these same words/);
-  assert.deepEqual(joinedCalls(), [
-    ["POST", "/pair/parse", { ticket: TICKET }],
-    ["POST", "/pair/begin", { ticket: TICKET }],
-  ]);
-  assert.equal(page.button("Words match"), undefined);
-  const confirm = [...page.dialog()!.querySelectorAll("button")].find((item) => item.textContent?.trim() === "Join") as HTMLButtonElement;
-  await page.click(confirm);
-  assert.deepEqual(joinedCalls().at(-1), ["POST", "/pair/confirm", { attemptId: "a1" }]);
-  approve();
-  await page.flush();
-  assert.match(page.host.textContent ?? "", /You joined Team box/);
-  invitation = false;
-  approval = null;
-  joined = { servers: [], spaces: [] };
-  await page.unmount();
-});
-
-test("a refused pairing link shows the server's message", async () => {
-  joined = { servers: [], spaces: [] };
-  beginFailure = { error: "pairing-expired", message: "That pairing link has expired." };
-  requests.length = 0;
-  const page = await mountJoinedServers();
-  await typeInto(page.host.querySelector("input[name='pairing-link']"), TICKET);
-  await page.click(page.button("Join"));
-  assert.equal(page.dialog(), null);
-  assert.match(page.host.textContent ?? "", /That pairing link has expired\./);
-  // The page loaded; it is the join that failed.
-  assert.equal(page.host.querySelector(".settings-error-title")?.textContent, "Couldn’t join that server");
-  assert.equal(joinedCalls().some(([, path]) => path === "/pair/confirm"), false);
-  beginFailure = null;
-  await page.unmount();
-});
-
-test("cancelling a pairing, or leaving the page, drops the attempt", async () => {
-  joined = { servers: [], spaces: [] };
-  requests.length = 0;
-  const page = await mountJoinedServers();
-  await typeInto(page.host.querySelector("input[name='pairing-link']"), TICKET);
-  await page.click(page.button("Join"));
-  await page.click(page.button("Cancel"));
-  assert.equal(page.dialog(), null);
-  assert.deepEqual(joinedCalls().at(-1), ["POST", "/pair/cancel", { attemptId: "a1" }]);
-
-  requests.length = 0;
-  await page.click(page.button("Join"));
-  await page.unmount();
-  assert.deepEqual(joinedCalls().at(-1), ["POST", "/pair/cancel", { attemptId: "a1" }]);
-});
-
-test("leaving a server asks first, then removes it", async () => {
-  const { resolveAlert } = await import("../../../apps/web/src/alerts.ts");
-  const { act } = await import("react");
-  joined = { servers: [otherServer], spaces: [otherSpace] };
-  requests.length = 0;
-  const page = await mountJoinedServers();
-  const answer = async (value: boolean) => {
-    await act(async () => { resolveAlert(value); });
-    await page.flush();
-  };
-  await page.click(page.button("Leave"));
-  await answer(false);
-  assert.deepEqual(joinedCalls(), [], "declining keeps the server");
-
-  await page.click(page.button("Leave"));
-  assert.deepEqual(joinedCalls(), [], "nothing is removed before the answer");
-  await answer(true);
-  assert.deepEqual(joinedCalls(), [["DELETE", "/c1", undefined]]);
-  assert.equal(page.host.querySelector(".pkg-tunnel-server"), null);
-  await page.unmount();
-});
-
-test("leaving the server whose Space is open says so and reloads", async () => {
-  const { resolveAlert } = await import("../../../apps/web/src/alerts.ts");
-  const { act } = await import("react");
-  joined = { servers: [otherServer], spaces: [otherSpace] };
-  activeSpaceId = otherSpace.id;
-  let reloads = 0;
-  const original = dom.location.reload;
-  Object.defineProperty(dom.location, "reload", { value: () => { reloads += 1; }, configurable: true });
-  const page = await mountJoinedServers();
-  await page.click(page.button("Leave"));
-  await act(async () => { resolveAlert(true); });
-  await page.flush();
-  assert.equal(reloads, 0, "the person is told first");
-  await act(async () => { resolveAlert(true); });
-  await page.flush();
-  assert.equal(reloads, 1);
-  Object.defineProperty(dom.location, "reload", { value: original, configurable: true });
-  await page.unmount();
-});
-
-test("a join settings target focuses the pairing link field once", async () => {
-  joined = { servers: [], spaces: [] };
-  const settingsTarget = { sectionId: "join" };
-  const page = await mountJoinedServers({ settingsTarget });
-  const field = () => document.querySelector("input[name='pairing-link']");
-  assert.equal(document.activeElement === field(), true);
-  await page.unmount();
-  const again = await mountJoinedServers({ settingsTarget });
-  assert.equal(document.activeElement === field(), false, "a remount does not steal focus again");
-  await again.unmount();
-});
-
 test("joining moved to Settings → Spaces: the Link page sends an old join link there", async () => {
-  joined = { servers: [], spaces: [] };
   const opened: Array<[string, unknown]> = [];
   const host = { navigation: { openSettingsPage: (id: string, target?: unknown) => { opened.push([id, target]); } } };
   const settingsTarget = { sectionId: "join" };

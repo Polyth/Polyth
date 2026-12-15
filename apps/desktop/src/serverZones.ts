@@ -10,6 +10,10 @@ import {
 } from "./servers.ts";
 import type { DesktopServerZone, DesktopServerZoneProject, DesktopServerZonesView } from "./types.ts";
 
+/** Zones exist only on a computer that just connects. With a server of its own,
+ *  other servers are joined Spaces in the navigator, not places the window moves to. */
+export const zonesEnabled = (servers: Pick<DesktopServersState, "runLocalServer">): boolean => !servers.runLocalServer;
+
 /**
  * Server zones: every Polyth this app can open, listed in the navigator with
  * its projects, so a person works on this computer and in any number of teams
