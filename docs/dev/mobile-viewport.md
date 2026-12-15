@@ -251,10 +251,46 @@ truth. Electron retains its original frame and transparent-window handling.
     report 2026-12-07: the composer vanished while the keyboard closed).
     When the WebView has grown, `landGrowth` takes the growth out of the
     rides with `holdRidesAcrossFrame` and sets them off from where they
-    waited (`releaseHeldRide`), so the glide trails the keyboard by that
-    wait, as the pixel frame's does; a residual glide cleans up after
-    `max(slide + 80 ms, 1 s)` in case the WebView never grew back. The
-    column grows with the WebView at its tail, which clamps the scroll
+    waited (`releaseHeldRide`), all on one start time, on the keyboard's
+    curve run in the time the keyboard has left (never under 180 ms): the
+    composer sets off late by the wait but lands with the keyboard. Set off
+    on the whole curve it trailed the keyboard to the end and landed late
+    by the wait. The wait itself (the plugin's 10 ms plus the page's commit
+    at the grown size, about 100 ms on a device) cannot be ridden from the
+    page, so the page avoids it where it starts the close itself (below);
+    this held ride is what is left for a keyboard that leaves on its own
+    and for an app build without `growWebView`. A residual glide cleans up
+    after
+    `max(slide + 80 ms, 1 s)` in case the WebView never grew back.
+    **The WebView grows back before the keyboard sets off.** Nearly every
+    close starts in the page: a tap elsewhere (the mousedown that takes
+    focus from the editor) or `releaseKeyboard()` (`dismissKeyboard`,
+    `afterKeyboardClosed`). For a docked editor on the dynamic frame whose
+    keyboard has landed, `growBeforeRelease` holds that blur back (the
+    mousedown is cancelled; the click still follows), captures the riders
+    and asks the shell to set the WebView back to its keyboard-closed size
+    behind the keyboard: `PolythKeyboardMotion.growWebView`
+    (`SceneDelegate.swift`), handed over as `setWebViewGrowth`
+    (`nativeBridge.ts`, offered only when the shell lists the method). On
+    the resize that follows, `landPreGrowth` takes the keyboard out of the
+    layout's account (`frameNativeInset = 0`), holds every rider where it
+    was with a `hold` ride (`keyboardRide.ts`), and blurs the editor. The
+    keyboard's hide then finds the page committed at the grown size, the
+    closing ride is an ordinary one aligned with the keyboard, and the
+    composer sits on the keyboard from its first frame (Chromium replay:
+    4–8 px every frame, against a gap of up to 165 px that closed over
+    200 ms). The cost is the growth's round trip between the tap and the
+    keyboard setting off, never more than `PRE_GROWTH_WAIT_MS` (160 ms):
+    the editor is blurred then whatever the shell did, and a growth that
+    lands later is the held ride above. While the WebView is grown under a
+    keyboard that is still up (`preGrown`) the frame is the layout
+    viewport whatever the visual viewport reports. A keyboard that stays
+    after all (focus went to another field) gets its WebView back from the
+    shell after 0.3 s, unless the keyboard moved meanwhile, and the frame
+    lands as after an opening (`settleOnResize`). Not device-verified: the
+    Swift compiles only in CI, and what WKWebView reports while it reaches
+    under a visible keyboard has not been observed.
+    The column grows with the WebView at its tail, which clamps the scroll
     offset of a transcript at (or near) its tail: those rows ride down with
     the composer by that much from the start, as the projected pixel frame
     glides them. Held only on the docks, the column was left the
@@ -407,7 +443,16 @@ truth. Electron retains its original frame and transparent-window handling.
   wall-clock `sentAt`. `apps/mobile/src/keyboardMotion.ts` keeps only plain
   numbers; `setNativeKeyboardMotion` → `apps/web/src/keyboardMotion.ts` keeps
   the timing in memory (spring sampled into a CSS `linear()`; skipped where
-  `linear()` is unsupported) for `keyboardMotion()` (`motionPresence.ts`). It
+  `linear()` is unsupported) for `keyboardMotion()` (`motionPresence.ts`).
+  The spring is sampled as Core Animation runs it: a damping ratio of 1 or
+  more is the critically damped motion on the natural frequency
+  (`1 − (1 + ωt)e^(−ωt)`), as in WebKit's `SpringSolver` and Flutter's port
+  of the keyboard curve. The keyboard's own spring is one (mass 3, stiffness
+  1000, damping 500: ratio 4.6, 0.5 s). Solved as the physical overdamped
+  spring it reached 18 % where the keyboard is at 54 % and 63 % at its end:
+  the composer crawled behind the keyboard, under it while it opened, and
+  jumped the last third in one frame when it closed. Not device-verified:
+  the values the plugin reports on a given iOS have not been logged. It
   used to write the two tokens inline on `<html>` — a whole-app restyle at the
   moment the keyboard set off. Running rides are re-sampled to the reported
   curve (`retimeKeyboardRide`), and `syncKeyboardRiders` re-times the composer

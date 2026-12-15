@@ -178,6 +178,25 @@ let publishedFrame: { top: number; height: number; bottom: number; vh: number; i
 let publishedUnits: "px" | "dvh" | null = null;
 let publishedSource: "native" | "viewport" | null = null;
 let publishedBand: "short" | "tall" | null = null;
+/** Native shell seam: grows the WebView back to its keyboard-closed size
+ *  under a keyboard that is still up (setNativeWebViewGrowth). */
+let growNativeWebView: (() => Promise<boolean>) | null = null;
+/** A docked editor about to be blurred, waiting for that growth. */
+let preGrowth: PreGrowth | null = null;
+/** The WebView has grown back under a keyboard that is still up: the docks
+ *  hold their place by their rides, on the keyboard-closed layout. */
+let preGrown = false;
+/** The editor is blurred at the latest this long after the growth was asked for. */
+const PRE_GROWTH_WAIT_MS = 160;
+
+interface PreGrowth {
+  snapshot: RideSnapshot | null;
+  entry: HTMLElement;
+  /** The dynamic frame's height when the growth was asked for. */
+  from: number;
+  timer: ReturnType<typeof setTimeout> | null;
+  released: boolean;
+}
 const listeners = new Set<() => void>();
 // "Periodic jump": Safari dispatches the keyboard resize
 // (shrinks visualViewport.height) and the pan that reveals a focused
@@ -516,7 +535,13 @@ function measure(): void {
         ? { width, height: Math.max(closedLayout.height, layoutHeight) }
         : { width, height: layoutHeight };
     }
-    const frame = frameNativeInset === nativeKeyboardInset ? state : metricsFor(frameNativeInset);
+    // A WebView grown back under a keyboard that is still up may report that
+    // keyboard as covering its visual viewport. The layout is the grown
+    // WebView's all the same: the docks hold their place over it by their
+    // rides, and a frame cut to the visual viewport would lift them twice.
+    const frame = preGrown
+      ? { next: metricsFrom(layoutHeight, layoutHeight, 0, 0), projected: null }
+      : frameNativeInset === nativeKeyboardInset ? state : metricsFor(frameNativeInset);
     // A closing keyboard's frame is the closed layout the WebView is about to
     // grow back to; the frame of an open keyboard is its own visible height.
     const frameLayoutHeight = !frame.next.covering && frame.projected !== null ? frame.projected : layoutHeight;
@@ -618,6 +643,7 @@ export function startMobileViewport(options: MobileViewportOptions = {}): void {
   watchShortViewport();
   measure();
   const onChange = () => {
+    if (landPreGrowth()) return;
     if (!settleOnResize()) measure();
     landGrowth();
   };
@@ -669,8 +695,16 @@ function noteKeyboardTap(event: PointerEvent): void {
 }
 
 function holdKeyboardOnTap(event: MouseEvent): void {
-  if (!heldKeyboardEntry()) return;
   const target = event.target as Element | null;
+  if (!heldKeyboardEntry()) {
+    // A tap elsewhere takes focus from the editor, and the keyboard with it.
+    // A docked editor in the native app keeps it until the WebView has grown
+    // back behind the keyboard (growBeforeRelease); the click still follows.
+    const active = document.activeElement as HTMLElement | null;
+    if (active?.matches?.(TEXT_ENTRY) && target?.closest && !target.closest(FOCUS_TAKING_ENTRY)
+      && !active.contains(target) && growBeforeRelease(active)) event.preventDefault();
+    return;
+  }
   if (!target?.closest || target.closest(FOCUS_TAKING_ENTRY)) return;
   event.preventDefault();
 }
@@ -720,6 +754,7 @@ function scheduleSettle(): void {
  *  residual between where the riders ended and where the layout put them. */
 function settleRide(): void {
   cancelSettle();
+  preGrown = false;
   if (frameNativeInset === nativeKeyboardInset) return;
   // A dynamic frame has already followed the WebView resize that lands the
   // keyboard, under the docks' rides: they still hold where the keyboard
@@ -802,6 +837,11 @@ export function setNativeKeyboardInset(height: number, options: NativeKeyboardOp
     return;
   }
   cancelGrowth();
+  // The keyboard moved: a growth still awaited lands as any other from here
+  // on, and a WebView already grown is the layout this move starts from.
+  if (preGrowth?.timer) clearTimeout(preGrowth.timer);
+  preGrowth = null;
+  preGrown = false;
   // Only a keyboard serving a docked composer is ridden; any other field
   // (Settings, the navigator search, a module layer) takes the band at once.
   const opening = next > frameNativeInset;
@@ -855,6 +895,79 @@ export function setNativeKeyboardInset(height: number, options: NativeKeyboardOp
   }
 }
 
+/**
+ * Native shell seam: `grow` sets the WebView back to its keyboard-closed size
+ * while the keyboard is still up, and resolves whether it did. With it a
+ * docked composer leaves with its keyboard instead of after it: the page can
+ * only paint inside the WebView, and the plugin grows the WebView back only
+ * once the keyboard has set off, so a composer gliding down had nowhere to go
+ * until the page had committed at the grown size (about 100 ms on a device,
+ * the keyboard half way down by then). releaseKeyboard() asks for the growth
+ * first, behind the keyboard, and blurs the editor when it has landed.
+ */
+export function setNativeWebViewGrowth(grow: (() => Promise<boolean>) | null): void {
+  growNativeWebView = grow;
+}
+
+/** Blur the editor a growth was asked for, once. */
+function releaseEntry(pending: PreGrowth): void {
+  if (pending.timer) clearTimeout(pending.timer);
+  pending.timer = null;
+  if (pending.released) return;
+  pending.released = true;
+  // Only the editor it was asked for: focus may have moved on since.
+  if (document.activeElement === pending.entry) pending.entry.blur();
+}
+
+/**
+ * A docked editor is about to give up the keyboard it rides: ask the shell to
+ * grow the WebView back first. True when the blur is taken over: it follows
+ * the growth (landPreGrowth), or PRE_GROWTH_WAIT_MS at the latest.
+ */
+function growBeforeRelease(entry: HTMLElement): boolean {
+  if (preGrowth) return preGrowth.entry === entry && !preGrowth.released;
+  const grow = growNativeWebView;
+  if (!grow || !followNativeKeyboard || publishedUnits !== "dvh" || !ridingDock || motionIsReduced()) return false;
+  // Only a keyboard that has landed on a layout that carries it.
+  if (nativeKeyboardInset <= 0 || frameNativeInset !== nativeKeyboardInset || settleTimer || preGrown) return false;
+  if (!closedLayout || closedLayout.width !== viewportWidth() || closedLayout.height - dynamicHeight <= 1) return false;
+  if (!entry.closest(".conversation-composer-dock, .stage-new .hero-dock") || !focusRidesKeyboard()) return false;
+  const pending: PreGrowth = { snapshot: captureRide(), entry, from: dynamicHeight, timer: null, released: false };
+  pending.timer = setTimeout(() => releaseEntry(pending), PRE_GROWTH_WAIT_MS);
+  preGrowth = pending;
+  const refused = () => {
+    // No growth is coming: the keyboard closes as it did without the shell.
+    if (preGrowth === pending) preGrowth = null;
+    releaseEntry(pending);
+  };
+  grow().then((grown) => { if (!grown) refused(); }, refused);
+  return true;
+}
+
+/**
+ * The WebView grew back under a keyboard that is still up. The layout no
+ * longer carries the keyboard, so the riders hold where they were by their
+ * rides, and the editor is blurred: the keyboard's hide then finds the page
+ * already committed at the grown size, and the riders set off with it. Should
+ * the keyboard stay after all, the shell shrinks the WebView again and the
+ * frame lands as it does after an opening (settleOnResize).
+ */
+function landPreGrowth(): boolean {
+  const pending = preGrowth;
+  if (!pending) return false;
+  const height = dynamicViewportHeight();
+  if (height <= pending.from + 1) return false;
+  preGrowth = null;
+  preGrown = true;
+  frameNativeInset = 0;
+  rideFrameHeight = height;
+  measure();
+  rideKeyboard(pending.snapshot, { dockOffset: -nativeKeyboardInset, mode: "hold" });
+  scheduleSettle();
+  releaseEntry(pending);
+  return true;
+}
+
 /** Native shell seam: the keyboard's real slide for the move being reported
  *  (keyboardMotion.ts). It may arrive just before or just after the inset;
  *  either way the riders and the composer end up on the keyboard's own curve. */
@@ -902,7 +1015,7 @@ export function dismissKeyboard(): Promise<void> {
 export function releaseKeyboard(): void {
   if (typeof document === "undefined") return;
   const active = document.activeElement as HTMLElement | null;
-  if (active?.matches?.(TEXT_ENTRY)) active.blur();
+  if (active?.matches?.(TEXT_ENTRY) && !growBeforeRelease(active)) active.blur();
 }
 
 /** A text entry leaving while the keyboard covers the frame sets it off. */

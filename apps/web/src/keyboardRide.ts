@@ -86,8 +86,11 @@ interface RideTarget {
   /** Where the docks must end up relative to the layout now in place: the
    *  part of the keyboard move the layout does not reflect yet (negative = up). */
   dockOffset: number;
-  /** A fresh move on the keyboard's curve, or a short residual glide. */
-  mode: "keyboard" | "residual";
+  /** A fresh move on the keyboard's curve, a short residual glide, or no
+   *  move at all: `hold` keeps every rider where the snapshot saw it over a
+   *  layout that has moved under it (a native WebView grown back under a
+   *  keyboard that is still up, mobileViewport.ts), until the next ride. */
+  mode: "keyboard" | "residual" | "hold";
   /** How far the keyboard has already travelled, read the moment the ride
    *  is placed: work done in between would otherwise leave it behind. */
   elapsedMs?: () => number;
@@ -101,8 +104,14 @@ interface RideTarget {
    *  there. A native WebView growing back under a dynamic frame shows only
    *  what the page last committed at the keyboard's size until it commits at
    *  the grown one: a dock gliding down at once rode out of that frame, and
-   *  the composer vanished until the commit. */
+   *  the composer vanished until the commit. Released, it runs the keyboard's
+   *  curve in the time the keyboard has left. */
   held?: boolean;
+  /** When the keyboard set off on the timeline's clock: read with the first
+   *  rider placed and shared by the rest. Read again for each, a dock and
+   *  its transcript started a millisecond apart, and at the keyboard's speed
+   *  the rows slid a pixel or two against the composer. */
+  startTime?: number;
 }
 
 const animations = new Map<HTMLElement, Animation>();
@@ -269,12 +278,43 @@ function keyboardRideActive(): boolean {
 
 /** The rides placed with `held` wait at their start. */
 let heldRide = false;
+/** When the keyboard those rides wait for set off (performance.now()). */
+let heldSince = 0;
+/** A released ride takes at least this long, however late its release. */
+const MIN_RELEASED_MS = 180;
 
-/** Set the held rides off from their start, on the next frame. */
+/**
+ * Set the held rides off from their start, all on one clock. The keyboard
+ * went on while they waited, so they run its curve in the time it has left
+ * and land with it: the same motion, a little quicker. Set off on the whole
+ * curve they trailed the keyboard to the end and landed late by the wait
+ * (a fifth of the slide in the app).
+ */
 export function releaseHeldRide(): void {
   if (!heldRide) return;
   heldRide = false;
-  for (const animation of animations.values()) if (animation.playState === "paused") animation.play();
+  const waited = Math.max(0, performance.now() - heldSince);
+  // The frame being produced, so the rides show their start on it.
+  const frame = typeof document === "undefined" ? null : document.timeline?.currentTime;
+  const start = typeof frame === "number" ? frame : performance.now();
+  for (const animation of animations.values()) {
+    if (animation.playState !== "paused") continue;
+    const duration = animation.effect?.getTiming().duration;
+    let from = typeof animation.currentTime === "number" ? animation.currentTime : 0;
+    if (typeof duration === "number" && duration > 0 && waited > 0) {
+      const left = Math.max(Math.min(duration, MIN_RELEASED_MS), duration - waited);
+      animation.effect!.updateTiming({ duration: left });
+      // It waits at its start; wherever it waits, it goes on from there.
+      from = (from / duration) * left;
+    }
+    try {
+      // One clock for the dock, its column and the column's children: a ride
+      // that began a frame after another sheared the rows against it.
+      animation.startTime = start - from;
+    } catch {
+      animation.play();
+    }
+  }
 }
 
 /** The height the scroller's content really takes. `scrollHeight` is never
@@ -446,16 +486,22 @@ function play(el: HTMLElement, from: number, to: number, target: RideTarget): vo
   if (!el.matches(HERO)) prime(el);
   const curve = residual ? keyboardCurve("ease-out") : keyboardCurve(motion.easing);
   // The ride holds its end until the next commit replaces it (fill), and is
-  // cancelled the moment the layout reflects where it ended.
+  // cancelled the moment the layout reflects where it ended. It holds its
+  // start too: a ride whose start time is a moment ahead of the frame being
+  // produced showed the rider at its layout place for that frame (a closing
+  // composer flashed at the bottom of the screen, behind the keyboard).
   const animation = el.animate(keyframes(from, to, curve), {
     duration,
-    fill: "forwards",
+    fill: "both",
     easing: "linear",
     id: KEYBOARD_RIDE_TRANSFORM_ID,
   });
   const elapsed = residual ? 0 : Math.max(0, Math.min(target.elapsedMs?.() ?? 0, duration));
   if (target.held) animation.pause();
-  else if (!target.afterCommit && elapsed > 0) alignWithKeyboard(animation, elapsed);
+  else if (!target.afterCommit && elapsed > 0) {
+    target.startTime ??= performance.now() - elapsed;
+    alignWithKeyboard(animation, target.startTime);
+  }
   animations.set(el, animation);
   if (Math.abs(to) < MIN_OFFSET) releaseOnFinish(el, animation);
   // Landed (keyboardDip.ts): the rider is not on show and goes straight to
@@ -514,7 +560,7 @@ function shiftRide(el: HTMLElement, by: number, clock?: Animation): void {
     if (!el.matches(HERO)) prime(el);
     const held = el.animate([{ transform: translate(by) }, { transform: translate(by) }], {
       duration,
-      fill: "forwards",
+      fill: "both",
       easing: "linear",
       id: KEYBOARD_RIDE_TRANSFORM_ID,
     });
@@ -544,6 +590,7 @@ function shiftRide(el: HTMLElement, by: number, clock?: Animation): void {
 export function rideKeyboard(snapshot: RideSnapshot | null, target: RideTarget): void {
   if (!snapshot) return;
   heldRide = target.held === true;
+  if (heldRide) heldSince = performance.now() - Math.max(0, target.elapsedMs?.() ?? 0);
   residualObserver?.done();
   const contents: ContentRide[] = [];
   // The move of the dock a transcript column belongs to (captureRide lists
@@ -557,20 +604,24 @@ export function rideKeyboard(snapshot: RideSnapshot | null, target: RideTarget):
     }
     // Read the new layout without the old ride: its offset is in `top`.
     stop(rider.el);
+    const hold = target.mode === "hold";
     if (rider.role === "dock") {
       const layoutEdge = dockAnchor(rider.el).getBoundingClientRect().bottom;
-      column = { from: rider.edge - layoutEdge, to: target.dockOffset };
+      const from = rider.edge - layoutEdge;
+      column = { from, to: hold ? from : target.dockOffset };
       play(rider.el, column.from, column.to, target);
     } else if (rider.role === "hero") {
       // From where it was to its new place, less the part of the frame's
       // move still to come (a dynamic frame grows back after the keyboard).
-      play(rider.el, rider.edge - heroTop(rider.el), target.dockOffset * heroShare(rider.el), target);
+      const from = rider.edge - heroTop(rider.el);
+      play(rider.el, from, hold ? from : target.dockOffset * heroShare(rider.el), target);
     } else {
       for (const child of innerOf(rider.el)) stop(child);
+      const from = contentFrom(rider);
       const ride: ContentRide = {
         rider,
         column,
-        content: { from: contentFrom(rider), to: contentOffset(snapshot, rider, target.dockOffset) },
+        content: { from, to: hold ? from : contentOffset(snapshot, rider, target.dockOffset) },
         scrollTop: scrollerOf(rider.el)?.scrollTop ?? 0,
       };
       contents.push(ride);
@@ -629,7 +680,7 @@ function watchContent(contents: ContentRide[], target: RideTarget): void {
       const from = contentFrom(rider);
       // Re-aim only when Timeline's follow moved the transcript under it.
       if (Math.abs(from - content.from) < MIN_OFFSET) continue;
-      ride.content = { from, to: content.to };
+      ride.content = { from, to: target.mode === "hold" ? from : content.to };
       ride.scrollTop = scrollerOf(rider.el)?.scrollTop ?? ride.scrollTop;
       // The re-aimed ride keeps the clock the first one was set on; the
       // column keeps riding with its dock.
@@ -659,11 +710,11 @@ function watchContent(contents: ContentRide[], target: RideTarget): void {
  *  timeline time, so a new animation would show the keyboard's position of a
  *  frame or two ago; a start time on the clock the timeline runs on
  *  (`performance.now()`) does not. */
-function alignWithKeyboard(animation: Animation, elapsedMs: number): void {
+function alignWithKeyboard(animation: Animation, startTime: number): void {
   try {
-    animation.startTime = performance.now() - elapsedMs;
+    animation.startTime = startTime;
   } catch {
-    animation.currentTime = elapsedMs;
+    animation.currentTime = Math.max(0, performance.now() - startTime);
   }
 }
 
@@ -677,6 +728,8 @@ function nextFrame(callback: () => void): void {
 export function retimeKeyboardRide(elapsedMs: () => number): void {
   // A landed ride is at its end; a longer curve would set it moving again.
   if (keyboardRidersLanded()) return;
+  // One clock for every ride caught up.
+  let retimed: number | undefined;
   for (const [el, animation] of [...animations]) {
     const effect = animation.effect as KeyframeEffect | null;
     const frames = effect?.getKeyframes?.();
@@ -692,8 +745,14 @@ export function retimeKeyboardRide(elapsedMs: () => number): void {
     effect.updateTiming({ duration: motion.duration });
     const current = typeof animation.currentTime === "number" ? animation.currentTime : 0;
     const elapsed = elapsedMs();
-    // A held ride sets off from its start when released.
-    if (!heldRide && elapsed > current) alignWithKeyboard(animation, Math.min(elapsed, motion.duration));
+    // A held ride sets off from its start when released; the report says
+    // when the keyboard it waits for really set off.
+    if (heldRide) {
+      if (elapsed > 0) heldSince = performance.now() - elapsed;
+    } else if (elapsed > current) {
+      retimed ??= performance.now() - Math.min(elapsed, motion.duration);
+      alignWithKeyboard(animation, retimed);
+    }
     animations.set(el, animation);
   }
 }
