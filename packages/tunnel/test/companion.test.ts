@@ -108,6 +108,11 @@ test("without a public origin the phone keeps relaying and a token left from bef
   assert.equal(resolver.resolve(token), null);
 });
 
+function grantsOf(principal: AuthPrincipal | null): readonly string[] {
+  assert.ok(principal && "grants" in principal, "a companion token resolves to a principal with grants");
+  return principal.grants;
+}
+
 test("a watch token carries the watch's capabilities, never more than its phone holds", (t) => {
   const r = rig(t);
   const observe = companionGrants({ grants: grantsForProfile("observe") });
@@ -121,9 +126,9 @@ test("a watch token carries the watch's capabilities, never more than its phone 
   const phone = r.device("ep-phone", grantsForProfile("interact"));
   const token = r.store.issueCompanion(phone.id);
   const resolver = companionResolver(r.store);
-  assert.ok((resolver.resolve(token) as { grants: string[] }).grants.includes(REMOTE_CAPABILITY.coreSessionsMessage));
+  assert.ok(grantsOf(resolver.resolve(token)).includes(REMOTE_CAPABILITY.coreSessionsMessage));
   r.store.setGrants(phone.id, [REMOTE_CAPABILITY.coreSessionsRead]);
-  assert.deepEqual((resolver.resolve(token) as { grants: string[] }).grants, [REMOTE_CAPABILITY.coreSessionsRead]);
+  assert.deepEqual(grantsOf(resolver.resolve(token)), [REMOTE_CAPABILITY.coreSessionsRead]);
 });
 
 test("malformed or unknown tokens resolve to nothing", (t) => {
