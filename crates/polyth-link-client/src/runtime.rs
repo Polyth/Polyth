@@ -2422,8 +2422,12 @@ async fn proxy_http(
         return Err(LinkError::RequestHeaderInvalid);
     }
     let content_length = parsed.content_length()?;
-    if mutation_method(method) && content_length.is_none() {
-        write_http(&mut stream, 411, "content-length required").await?;
+    // HTTP/1.1 framing: no Content-Length and no Transfer-Encoding means no
+    // body, for every method (Chromium omits the header on body-less
+    // DELETE/PATCH). Bytes that already followed the head would be silently
+    // dropped, so refuse them instead.
+    if content_length.is_none() && !parsed.leftover.is_empty() {
+        write_http(&mut stream, 400, "content-length required for a body").await?;
         return Err(LinkError::RequestHeaderInvalid);
     }
     let body_length = content_length.or(Some(0));
@@ -3443,6 +3447,10 @@ mod tests {
                         let mut framed = (payload.len() as u32).to_be_bytes().to_vec();
                         framed.extend_from_slice(&payload);
                         let (head, _): (HttpRequestHeadV1, usize) = decode_head(&framed).unwrap();
+                        SEEN_REQUESTS
+                            .lock()
+                            .unwrap()
+                            .push((head.method.clone(), head.path_and_query.clone(), head.body_length));
                         let body = format!("conn-{index}");
                         let response = HttpResponseHeadV1 {
                             version: PROTOCOL_VERSION,
@@ -3550,6 +3558,62 @@ mod tests {
         let mut response = String::new();
         stream.read_to_string(&mut response).await?;
         Ok(response)
+    }
+
+    /// Every request head the fake host received: (method, path, body_length).
+    static SEEN_REQUESTS: std::sync::Mutex<Vec<(String, String, Option<u64>)>> =
+        std::sync::Mutex::new(Vec::new());
+
+    async fn proxied_raw(port: u16, cookie: &str, request_line: &str, tail: &[u8]) -> std::io::Result<String> {
+        let mut stream = TcpStream::connect(("127.0.0.1", port)).await?;
+        let mut request = format!(
+            "{request_line}\r\nHost: 127.0.0.1:{port}\r\nCookie: {cookie}\r\n\r\n"
+        )
+        .into_bytes();
+        request.extend_from_slice(tail);
+        stream.write_all(&request).await?;
+        let mut response = String::new();
+        stream.read_to_string(&mut response).await?;
+        Ok(response)
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn bodyless_delete_and_patch_without_content_length_are_forwarded() {
+        let (fixture, mut connections) = link_fixture(vec![FakeHostAnswer::Accept]).await;
+        connections.recv().await.unwrap();
+        for method in ["DELETE", "PATCH"] {
+            let response = proxied_raw(
+                fixture.port,
+                &fixture.cookie,
+                &format!("{method} /api/schedule/{method} HTTP/1.1"),
+                b"",
+            )
+            .await
+            .unwrap();
+            assert!(response.starts_with("HTTP/1.1 200"), "{method}: {response}");
+            assert!(response.ends_with("conn-1"), "{method}: {response}");
+            let path = format!("/api/schedule/{method}");
+            let seen = SEEN_REQUESTS.lock().unwrap();
+            assert!(
+                seen.iter().any(|(m, p, len)| m == method && *p == path && *len == Some(0)),
+                "{method}: {seen:?}"
+            );
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_mutation_with_bytes_but_no_content_length_is_rejected() {
+        let (fixture, mut connections) = link_fixture(vec![FakeHostAnswer::Accept]).await;
+        connections.recv().await.unwrap();
+        let response = proxied_raw(
+            fixture.port,
+            &fixture.cookie,
+            "DELETE /api/schedule/abc HTTP/1.1",
+            b"smuggled",
+        )
+        .await
+        .unwrap();
+        assert!(response.starts_with("HTTP/1.1 400"), "{response}");
     }
 
     fn decoded_body(result: &Value) -> String {
