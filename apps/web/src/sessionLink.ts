@@ -19,6 +19,15 @@ export function sessionLinkUrl(pageOrigin: string, projectId: string, sessionId:
   return origin && projectId && sessionId ? `${origin}${formatAppUrl(projectId, sessionId)}` : null;
 }
 
+/** What a chat menu's one copy row copies: the chat's link where the page has
+ *  a web address, else its bare id. Both name the same chat wherever they are
+ *  pasted (the composer and agents read the id inside a link), so a menu never
+ *  offers the two side by side. */
+export function sessionCopyTarget(pageOrigin: string | null, projectId: string, sessionId: string): { text: string; link: boolean } {
+  const link = pageOrigin == null ? null : sessionLinkUrl(pageOrigin, projectId, sessionId);
+  return link ? { text: link, link: true } : { text: sessionId, link: false };
+}
+
 /** The project and chat a link opens, or null when it names no chat. */
 export function parseSessionLink(link: string): { projectId: string; sessionId: string } | null {
   let url: URL;

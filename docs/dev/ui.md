@@ -1368,8 +1368,12 @@ Contract and server rules: [Spaces §14.8](../architecture/spaces-and-tenancy.md
   closes the pill (ink while working, amber while waiting) and the tooltip adds
   "Working" / "Waiting for you". Accepted trade-off: the label inside the
   token and the raw text still contain the title the author saw at send time.
-- **A chat's id is that chat**: "Copy session ID" gives a bare UUID, and people
-  and agents pass such ids around. One scanner finds every way a text names a
+- **A chat's id is that chat**: every chat menu has one copy row,
+  `sessionCopyTarget` (`apps/web/src/sessionLink.ts`): "Copy chat link" gives
+  the chat's `/p/<project>/s/<chat>` address, and only a page with no web
+  address (a native shell's own scheme) gets "Copy session ID", a bare UUID.
+  The two are never offered side by side, since both name the same chat
+  wherever they are pasted. People and agents pass such ids around. One scanner finds every way a text names a
   chat (`sessionReferences`, `@polyth/contracts`): the mention token, a bare
   `polyth://session/<id>` link, and a UUID that is not glued into a longer
   word; `standalone` says whether it is a word of its own or sits inside a
@@ -4187,7 +4191,7 @@ tool returns focus to it. A new chat has no ⋯ and keeps ✎ then the ⧉ butto
 title and one status · model · context line (a tap opens the session
 overview, which a hidden title would otherwise open; a conversation's head
 only names it), then Rename (shared prompt), Pin, Share/Who has access, Fork
-(not for an isolated chat), Mute for a conversation, Copy session ID, Archive
+(not for an isolated chat), Mute for a conversation, Copy chat link (Copy session ID without a web address), Archive
 and Delete, the same routes and manage gates as the Navigator row menu, and
 the `sidebar.session.actions` contributions. Every island button presses and
 stays open as an accent glyph colour only ([design system](design-system.md),

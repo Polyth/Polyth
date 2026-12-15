@@ -67,6 +67,7 @@ import {
 } from "../../sessionActions.ts";
 import { selectionFeedback, successFeedback, tapFeedback } from "../../haptics.ts";
 import { copyText } from "../../utils.ts";
+import { sessionCopyTarget } from "../../sessionLink.ts";
 import { canManageSession, sharingMarkerLabel } from "../../sessionSharing.ts";
 import { conversationUnread, hasMentionAttention, unreadBadgeText } from "../../sessionPeople.ts";
 import { archiveChatForMe, chatExitEntries, chatExitVerbs, chatMuteEntry, toggleChatMute } from "../../chatExits.ts";
@@ -557,10 +558,11 @@ function SessionRow({
     }
   };
 
-  const copySessionId = async () => {
-    if (await copyText(session.id)) {
+  const copyTarget = sessionCopyTarget(typeof location === "undefined" ? null : location.origin, session.projectId, session.id);
+  const copySession = async () => {
+    if (await copyText(copyTarget.text)) {
       successFeedback();
-      announce(tr("sidebar.sessionlist.sessionIdCopied"));
+      announce(tr(copyTarget.link ? "sidebar.sessionlist.sessionLinkCopied" : "sidebar.sessionlist.sessionIdCopied"));
     } else {
       setUiError(tr("questioncards.copyFailedClipboardUnavailable"));
     }
@@ -610,9 +612,9 @@ function SessionRow({
       },
     } satisfies MenuEntry] : []),
     {
-      id: "copy-id",
-      label: tr("sidebar.sessionlist.copySessionId"),
-      onSelect: () => void copySessionId(),
+      id: "copy",
+      label: tr(copyTarget.link ? "sidebar.sessionlist.copySessionLink" : "sidebar.sessionlist.copySessionId"),
+      onSelect: () => void copySession(),
     },
     {
       id: "pin",

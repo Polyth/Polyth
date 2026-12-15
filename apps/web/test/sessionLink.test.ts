@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseSessionLink, sessionLinkUrl } from "../src/sessionLink.ts";
+import { parseSessionLink, sessionCopyTarget, sessionLinkUrl } from "../src/sessionLink.ts";
 
 test("a chat link opens back to the same project and chat", () => {
   for (const [origin, project, session] of [
@@ -20,4 +20,10 @@ test("a page without a web address gives no link, and a link without a chat open
   assert.equal(sessionLinkUrl("https://a.example.org", "", "s"), null);
   assert.equal(parseSessionLink("https://a.example.org/p/proj"), null);
   assert.equal(parseSessionLink("not a url"), null);
+});
+
+test("a chat menu copies one thing: the link where there is one, else the bare id", () => {
+  assert.deepEqual(sessionCopyTarget("https://a.example.org", "p", "s"), { text: "https://a.example.org/p/p/s/s", link: true });
+  assert.deepEqual(sessionCopyTarget("capacitor://localhost", "p", "s"), { text: "s", link: false });
+  assert.deepEqual(sessionCopyTarget(null, "p", "s"), { text: "s", link: false });
 });

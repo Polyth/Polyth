@@ -34,6 +34,9 @@ milestones are named after what shipped.
 
 - A chat picked from the `@` list in an empty field and sent at once could
   leave as plain text instead of a link.
+- Chat menus offered both "Copy chat link" and "Copy session ID", two rows for
+  the same thing. Each menu now has one: "Copy chat link", or "Copy session
+  ID" where the app has no web address to link to.
 
 ---
 

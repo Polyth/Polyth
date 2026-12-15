@@ -35,7 +35,7 @@ import {
   toggleSessionPin,
   type ArchiveSessionOptions,
 } from "../../sessionActions.ts";
-import { sessionLinkUrl } from "../../sessionLink.ts";
+import { sessionCopyTarget } from "../../sessionLink.ts";
 import { copyText, firstUserTextCached } from "../../utils.ts";
 import { announce } from "../a11y/live.tsx";
 import { namedBranch, worktreeLabel } from "../../worktreeSessions.ts";
@@ -455,19 +455,11 @@ export function SessionRow({
       setUiError(friendlyError(tr("sidebar.sessionlist.couldnTUpdateSessionLabels"), e));
     }
   };
-  const copySessionId = async () => {
+  const copyTarget = sessionCopyTarget(typeof location === "undefined" ? null : location.origin, s.projectId, s.id);
+  const copySession = async () => {
     setMenuOpen(false);
-    if (await copyText(s.id)) {
-      announce(tr("sidebar.sessionlist.sessionIdCopied"));
-    } else {
-      setUiError(tr("questioncards.copyFailedClipboardUnavailable"));
-    }
-  };
-  const chatLink = typeof location === "undefined" ? null : sessionLinkUrl(location.origin, s.projectId, s.id);
-  const copySessionLink = async () => {
-    setMenuOpen(false);
-    if (chatLink && await copyText(chatLink)) {
-      announce(tr("sidebar.sessionlist.sessionLinkCopied"));
+    if (await copyText(copyTarget.text)) {
+      announce(tr(copyTarget.link ? "sidebar.sessionlist.sessionLinkCopied" : "sidebar.sessionlist.sessionIdCopied"));
     } else {
       setUiError(tr("questioncards.copyFailedClipboardUnavailable"));
     }
@@ -563,8 +555,7 @@ export function SessionRow({
       ...(rowDragPointer ? { detail: tr("window.shiftClickHint") } : {}),
     } satisfies MenuEntry] : []),
     ...moveEntry,
-    ...(chatLink ? [{ id: "copy-link", label: tr("sidebar.sessionlist.copySessionLink"), onSelect: () => void copySessionLink() } satisfies MenuEntry] : []),
-    { id: "copy-id", label: tr("sidebar.sessionlist.copySessionId"), onSelect: () => void copySessionId() },
+    { id: "copy", label: tr(copyTarget.link ? "sidebar.sessionlist.copySessionLink" : "sidebar.sessionlist.copySessionId"), onSelect: () => void copySession() },
     { id: "export-markdown", label: tr("sidebar.sessionlist.exportMarkdown"), onSelect: () => void exportSessionMarkdown(s.id) },
     {
       id: "pin",

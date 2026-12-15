@@ -103,9 +103,10 @@ test("⋮ opens the session menu with its head, actions and package contribution
     const items = labels();
     for (const label of [
       tr("common.rename"), tr("sidebar.sessionlist.pinToTop"), tr("sidebar.sessionlist.fork"),
-      tr("sidebar.sessionlist.copySessionLink"), tr("sidebar.sessionlist.copySessionId"), tr("common.archive"), tr("common.delete"), "pkg:s-1",
+      tr("sidebar.sessionlist.copySessionLink"), tr("common.archive"), tr("common.delete"), "pkg:s-1",
     ]) assert.ok(items.includes(label), `menu lists ${label}`);
     assert.ok(items[0]?.startsWith("Island chat"), "the head names the chat first");
+    assert.ok(!items.includes(tr("sidebar.sessionlist.copySessionId")), "a chat with a link offers no second copy row for its bare id");
 
     const head = menu()!.querySelector<HTMLButtonElement>(".mobile-session-menu-head")!;
     assert.match(head.textContent ?? "", /Idle · Opus/);

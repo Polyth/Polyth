@@ -14,7 +14,7 @@ import { chatExitEntries, chatMuteEntry, toggleChatMute } from "../../chatExits.
 import { getState, openSessionMove, openSessionSharing, setUiError } from "../../store.ts";
 import { canMoveSession } from "../../sessionMove.ts";
 import { friendlyError } from "../../settings.ts";
-import { sessionLinkUrl } from "../../sessionLink.ts";
+import { sessionCopyTarget } from "../../sessionLink.ts";
 import { copyText } from "../../utils.ts";
 import { errorFeedback, successFeedback, tapFeedback } from "../../haptics.ts";
 import type { SessionRowStatus } from "../../sessionStatus.ts";
@@ -91,20 +91,11 @@ export default function MobileSessionMenu({
     }
   };
 
-  const copySessionId = async () => {
-    if (await copyText(session.id)) {
+  const copyTarget = sessionCopyTarget(typeof location === "undefined" ? null : location.origin, session.projectId, session.id);
+  const copySession = async () => {
+    if (await copyText(copyTarget.text)) {
       successFeedback();
-      announce(tr("sidebar.sessionlist.sessionIdCopied"));
-    } else {
-      setUiError(tr("questioncards.copyFailedClipboardUnavailable"));
-    }
-  };
-
-  const chatLink = typeof location === "undefined" ? null : sessionLinkUrl(location.origin, session.projectId, session.id);
-  const copySessionLink = async () => {
-    if (chatLink && await copyText(chatLink)) {
-      successFeedback();
-      announce(tr("sidebar.sessionlist.sessionLinkCopied"));
+      announce(tr(copyTarget.link ? "sidebar.sessionlist.sessionLinkCopied" : "sidebar.sessionlist.sessionIdCopied"));
     } else {
       setUiError(tr("questioncards.copyFailedClipboardUnavailable"));
     }
@@ -176,8 +167,7 @@ export default function MobileSessionMenu({
       onSelect: () => void continuePrivately(session),
     } satisfies MenuEntry] : []),
     ...chatMuteEntry(session, () => void run(() => toggleChatMute(session)), { icon: true }),
-    ...(chatLink ? [{ id: "copy-link", label: tr("sidebar.sessionlist.copySessionLink"), icon: CopyIcon, onSelect: () => void copySessionLink() } satisfies MenuEntry] : []),
-    { id: "copy-id", label: tr("sidebar.sessionlist.copySessionId"), icon: CopyIcon, onSelect: () => void copySessionId() },
+    { id: "copy", label: tr(copyTarget.link ? "sidebar.sessionlist.copySessionLink" : "sidebar.sessionlist.copySessionId"), icon: CopyIcon, onSelect: () => void copySession() },
     ...chatExitEntries(session, { manage, canArchive: verbs.archive, canDelete: verbs.delete, icons: true }, {
       archive: (origin) => void archive(origin),
       restore: () => void run(() => restoreSession(session.id)),

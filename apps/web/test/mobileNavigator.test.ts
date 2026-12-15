@@ -261,11 +261,11 @@ test("the pin lives in the status slot while package identity badges use the sha
   assert.match(css, /\.mobile-nav-session-flags \.ui-icon\s*\{[^}]*width:\s*calc\(var\(--icon-sm\) - 3px\);[^}]*stroke-width:\s*2;/s);
 });
 
-test("session actions stay a nested menu and can copy the session id", async () => {
+test("session actions stay a nested menu and copy the chat's link (its id without one)", async () => {
   const source = await read("../src/components/mobile/MobileNavigator.tsx");
 
-  assert.match(source, /copyText\(session\.id\)/);
-  assert.match(source, /id:\s*"copy-id"[\s\S]*?label:\s*tr\("sidebar\.sessionlist\.copySessionId"\)/);
+  assert.match(source, /sessionCopyTarget\([^)]*session\.projectId, session\.id\)/);
+  assert.match(source, /id:\s*"copy"[\s\S]*?label:\s*tr\(copyTarget\.link \? "sidebar\.sessionlist\.copySessionLink" : "sidebar\.sessionlist\.copySessionId"\)/);
   // Delete is in the closing group every chat menu shares (chatExitEntries),
   // which hands the chosen row to the confirmation.
   const exits = await read("../src/chatExits.ts");

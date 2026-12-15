@@ -47,6 +47,7 @@ import {
   useMobileWorkspaceNavigation,
 } from "../../mobileWorkspaceNavigation.ts";
 import { copyText, firstUserTextCached } from "../../utils.ts";
+import { sessionCopyTarget } from "../../sessionLink.ts";
 import { scheduleSurfaceExit } from "../../motionPresence.ts";
 import { Button, ComposeIcon, GlassIsland, IconButton, LayersIcon, Menu, MenuIcon, type MenuEntry } from "../ui/index.ts";
 import { setHeroEditing, useHeroEditing } from "../../heroEditing.ts";
@@ -324,10 +325,11 @@ function RecentSessionRow({
     }
   };
 
-  const copySessionId = async () => {
-    if (await copyText(item.id)) {
+  const copyTarget = sessionCopyTarget(typeof location === "undefined" ? null : location.origin, item.projectId, item.id);
+  const copySession = async () => {
+    if (await copyText(copyTarget.text)) {
       successFeedback();
-      announce(tr("sidebar.sessionlist.sessionIdCopied"));
+      announce(tr(copyTarget.link ? "sidebar.sessionlist.sessionLinkCopied" : "sidebar.sessionlist.sessionIdCopied"));
     } else {
       setUiError(tr("questioncards.copyFailedClipboardUnavailable"));
     }
@@ -346,9 +348,9 @@ function RecentSessionRow({
     } satisfies MenuEntry] : []),
     ...moveEntry,
     {
-      id: "copy-id",
-      label: tr("sidebar.sessionlist.copySessionId"),
-      onSelect: () => void copySessionId(),
+      id: "copy",
+      label: tr(copyTarget.link ? "sidebar.sessionlist.copySessionLink" : "sidebar.sessionlist.copySessionId"),
+      onSelect: () => void copySession(),
     },
     {
       id: "pin",
