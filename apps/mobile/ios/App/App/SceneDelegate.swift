@@ -131,10 +131,16 @@ final class PolythNavigationPlugin: CAPPlugin, CAPBridgedPlugin {
 final class PolythKeyboardMotionPlugin: CAPPlugin, CAPBridgedPlugin {
     let identifier = "PolythKeyboardMotionPlugin"
     let jsName = "PolythKeyboardMotion"
-    let pluginMethods: [CAPPluginMethod] = []
+    let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "growWebView", returnType: CAPPluginReturnPromise),
+    ]
 
     private let probe = UIView(frame: CGRect(x: 0, y: 0, width: 1, height: 1))
     private var probeOffset: CGFloat = 0
+    /// True while the keyboard's frame ends on screen.
+    private var keyboardUp = false
+    /// Shrinks a WebView grown by growWebView() again if the keyboard stays.
+    private var restoreShrunkWebView: DispatchWorkItem?
 
     override public func load() {
         // No background: invisible while still a real, animatable view.
@@ -153,6 +159,14 @@ final class PolythKeyboardMotionPlugin: CAPPlugin, CAPBridgedPlugin {
 
     @objc private func keyboardWillChangeFrame(_ notification: Notification) {
         guard let info = notification.userInfo else { return }
+        // Whatever the keyboard does next, the Keyboard plugin sizes the
+        // WebView for it: a pending restore would undo that.
+        restoreShrunkWebView?.cancel()
+        restoreShrunkWebView = nil
+        if let end = (info[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue,
+           let window = bridge?.webView?.window {
+            keyboardUp = window.convert(end, from: nil).minY < window.bounds.height - 1
+        }
         let duration = (info[UIResponder.keyboardAnimationDurationUserInfoKey] as? NSNumber)?.doubleValue ?? 0
         let curve = (info[UIResponder.keyboardAnimationCurveUserInfoKey] as? NSNumber)?.uintValue ?? 7
         var payload: [String: Any] = [
@@ -168,6 +182,43 @@ final class PolythKeyboardMotionPlugin: CAPPlugin, CAPBridgedPlugin {
             }
         }
         notifyListeners("keyboardMotion", data: payload)
+    }
+
+    /// Set the WebView back to its keyboard-closed size while the keyboard is
+    /// still up. The Keyboard plugin (KeyboardResize.Native) grows it back
+    /// only 10 ms after the keyboard has set off, and the page can paint in
+    /// the grown area only once it has committed at that size: a docked
+    /// composer stood still for about 100 ms while the keyboard fell away
+    /// under it. The page asks for the growth before it blurs its editor, so
+    /// the keyboard's hide finds the page already laid out behind it. Should
+    /// the keyboard stay after all, the WebView shrinks again.
+    @objc func growWebView(_ call: CAPPluginCall) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self = self,
+                  let webView = self.bridge?.webView,
+                  let window = webView.window,
+                  self.keyboardUp
+            else {
+                call.resolve(["grown": false])
+                return
+            }
+            let shrunk = webView.frame
+            let fullHeight = window.bounds.height - shrunk.origin.y
+            guard fullHeight - shrunk.height > 1 else {
+                call.resolve(["grown": false])
+                return
+            }
+            webView.frame = CGRect(x: shrunk.origin.x, y: shrunk.origin.y, width: shrunk.width, height: fullHeight)
+            self.restoreShrunkWebView?.cancel()
+            let restore = DispatchWorkItem { [weak self, weak webView] in
+                guard let self = self, let webView = webView, self.keyboardUp else { return }
+                guard abs(webView.frame.height - fullHeight) < 1 else { return }
+                webView.frame = shrunk
+            }
+            self.restoreShrunkWebView = restore
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: restore)
+            call.resolve(["grown": true])
+        }
     }
 
     private func sampledCurve(duration: TimeInterval, curve: UInt) -> [String: Any] {
