@@ -279,11 +279,27 @@ but neither the loopback listener nor its session cookie is involved and the
 exchange works while the page's origin is suspended. The request allowlist of
 headers applies, the body is capped at 2 MiB and the answer at 1 MiB, and a
 mutation whose answer is lost reports `transport-outcome-unknown`, never a
-plain failure. Its one caller is the Apple Watch relay on the phone
+plain failure. Its one caller is the Apple Watch bridge on the phone
 (`PolythLinkRuntime.request` in `AppDelegate.swift`, used by
 `PolythWatchBridge.swift`), which forwards only `/api/watch/*` and the read of
-one notification; the watch
-itself holds no identity, token or server address. See
+one notification, and asks for the watch's companion token.
+
+**Companion tokens.** A watch cannot run the link, so when the server has a
+public HTTPS origin (`POLYTH_PUBLIC_ORIGIN`) the paired phone asks over its
+link for a token of the watch's own: `POST /api/tunnel/companion` (tunnel
+package, paired-device principal on `polyth-link` ingress only, capability
+`core.sessions.read`) answers `{origin, token}` or `{origin: null}`. The token
+(`pwc_` + 256 random bits, SHA-256 stored in `tunnel_companion` of
+`tunnel.db`, one per device, replaced on each request) resolves through the
+tunnel's `attachCompanionResolver` into an `access-token` principal with
+`tokenKind: "companion"`, the device's owner and `WATCH_COMPANION_GRANTS`
+narrowed to the device's live grants. It is accepted only over TLS on the
+public listener and only for `companionPathAllowed` paths (checked on the raw
+path in `canonicalAuth.ts`, then by route owner in `httpCore.ts`: the `watch`
+package's rules and `GET /api/notifications/:id`), never on a WebSocket.
+Revoking, failing or forgetting the device, a disabled tunnel package or a
+suspended account ends it; a restored device starts without one. The phone's
+identity and the link itself never reach the watch. See
 [the Apple Watch app](../mobile/platform-behavior.md#apple-watch-app).
 
 Static mobile assets are served by the local proxy, not tunneled from the host.

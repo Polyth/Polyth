@@ -73,7 +73,9 @@ export type AuthPrincipal =
        *  Default-deny like a paired device: only `grants` are reachable. */
       readonly kind: "access-token";
       readonly tokenId: string;
-      readonly tokenKind: "device" | "automation";
+      /** `companion`: issued to a paired phone for its watch, bound to that
+       *  device and reaching only the companion paths (`companionPathAllowed`). */
+      readonly tokenKind: "device" | "automation" | "companion";
       readonly grants: readonly string[];
       /** Present when the token is pinned to one Space. */
       readonly spaceId?: string;
@@ -9923,6 +9925,35 @@ export function principalHasFullAccess(principal: AuthPrincipal): boolean {
 /** Principals that only reach the default-deny remote route table. */
 export function isGrantBoundPrincipal(principal: AuthPrincipal): boolean {
   return (principal.kind === "paired-device" && !principalHasFullAccess(principal)) || principal.kind === "access-token";
+}
+
+/** Bearer tokens a paired phone fetches over Polyth Link for its Apple Watch,
+ *  so the watch can reach this server's public HTTPS origin itself. One per
+ *  device; it dies with the device's grant. */
+export const COMPANION_TOKEN_PREFIX = "pwc_";
+
+/** The most a companion token may carry: what the watch routes need, never
+ *  more than the issuing device itself holds. */
+export const WATCH_COMPANION_GRANTS: readonly string[] = Object.freeze([
+  REMOTE_CAPABILITY.coreProjectsRead,
+  REMOTE_CAPABILITY.coreSessionsRead,
+  REMOTE_CAPABILITY.coreSessionsMessage,
+  REMOTE_CAPABILITY.coreSessionsCreate,
+  REMOTE_CAPABILITY.coreRequestsRespond,
+  REMOTE_CAPABILITY.coreNotificationsRead,
+  REMOTE_CAPABILITY.dictationUse,
+]);
+
+const COMPANION_NOTIFICATION = /^\/api\/notifications\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const COMPANION_WATCH = /^\/api\/watch\/[A-Za-z0-9._~-]+(?:\/[A-Za-z0-9._~-]+)*$/;
+
+/** Paths a companion token reaches: the watch package's routes and the read
+ *  of one notification. `path` excludes the query. A dot segment or an
+ *  encoded byte is refused before any route table is consulted. */
+export function companionPathAllowed(method: string, path: string): boolean {
+  if (path.length > 1024 || path.split("/").some((segment) => segment === "." || segment === "..")) return false;
+  if (method === "GET" && COMPANION_NOTIFICATION.test(path)) return true;
+  return (method === "GET" || method === "POST") && COMPANION_WATCH.test(path);
 }
 
 /** Local web UI principals keep existing unrestricted WS/HTTP behavior unless

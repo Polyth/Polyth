@@ -2822,6 +2822,13 @@ export async function boot(opts: BootOptions = {}) {
     attachLivePairedResolver?.(resolver);
   };
 
+  let companionResolver: import("./auth.ts").CompanionTokenResolver | null = null;
+  let attachLiveCompanionResolver: ((resolver: import("./auth.ts").CompanionTokenResolver) => void) | null = null;
+  const attachCompanionResolver = (resolver: import("./auth.ts").CompanionTokenResolver): void => {
+    companionResolver = resolver;
+    attachLiveCompanionResolver?.(resolver);
+  };
+
   const smallModels = createSmallModelService(store, {
     modelCatalogStale: (signal) => { runtimeCatalog.modelsStale(signal); },
   });
@@ -3077,6 +3084,7 @@ export async function boot(opts: BootOptions = {}) {
     startTunnelIngress,
     remotePolicies: () => routeRegistry.policies(),
     attachPairedDeviceResolver,
+    attachCompanionResolver,
     closePairedDevice: (deviceId: string) => pairedSockets.closeDevice(deviceId),
     pairedSockets,
   };
@@ -3632,6 +3640,8 @@ export async function boot(opts: BootOptions = {}) {
   notificationAccountExists = (userId) => userId === "usr_owner" || auth.hasCredential(userId);
   attachLivePairedResolver = (resolver) => auth.attachPairedDeviceResolver(resolver);
   for (const resolver of queuedPairedResolvers) auth.attachPairedDeviceResolver(resolver);
+  attachLiveCompanionResolver = (resolver) => auth.attachCompanionResolver(resolver);
+  if (companionResolver) auth.attachCompanionResolver(companionResolver);
 
   const registerPackageRoute = (
     id: string,

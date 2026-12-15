@@ -1182,6 +1182,9 @@ export const CONTEXT_SOURCES = serverServiceKey<ContextSourceRegistry>("context.
  */
 export interface ServerApplicationSurface {
   controlledBrowserSelfOrigins(): readonly string[];
+  /** The operator-declared public HTTPS origin (`POLYTH_PUBLIC_ORIGIN`), or
+   *  null when this server is reachable only locally or over Polyth Link. */
+  publicOrigin?(): string | null;
 }
 
 export const SERVER_APPLICATION_SURFACE =
@@ -1427,6 +1430,14 @@ export interface ServerPackageHost extends TrustedServerPluginHost {
   attachPairedDeviceResolver(
     resolver: (ingress: Extract<RequestIngress, { kind: "polyth-link" }>) => AuthPrincipal | null,
   ): void;
+  /** Tunnel supplies its companion tokens (`pwc_…`, one per paired device,
+   *  for that device's Apple Watch on the public HTTPS origin). `resolve`
+   *  maps a presented token, `refresh` re-reads one by token id; both answer
+   *  null once the device is revoked or forgotten. */
+  attachCompanionResolver(resolver: {
+    resolve(token: string): AuthPrincipal | null;
+    refresh(tokenId: string): AuthPrincipal | null;
+  }): void;
   /** Close WebSocket/proxy sockets belonging to one paired device. */
   closePairedDevice(deviceId: string): void;
   pairedSockets: PairedSocketRegistry;

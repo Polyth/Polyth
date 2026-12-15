@@ -46,6 +46,7 @@ argv, into logs or into output.
 | Control socket, `server-trusted` / `multi-tenant-sandboxed` | `internal-service` | **Only** `GET /api/health` and `GET /api/agent`. Every agent runs as the server's OS user and could open the socket, so it no longer speaks for an owner there (`httpCore.ts`, `CONTROL_SOCKET_RESTRICTED_ALLOW`) |
 | `polyth login <url>` (device code) | `access-token` (`tokenKind: device`) | The chosen profile's grants |
 | Automation token (Settings → Command line) | `access-token` (`tokenKind: automation`) | The chosen profile's grants, optionally pinned to one Space |
+| Apple Watch companion token (not a CLI credential) | `access-token` (`tokenKind: companion`) | `/api/watch/*` and one notification read only; see [the Apple Watch app](../mobile/platform-behavior.md#apple-watch-app) |
 | No-token mode (owner opt-in) | `local-user` (`sessionId: trusted-cli`) as the owner who enabled it | Full owner authority, including approving agent requests |
 
 **Access tokens** (`packages/identity/src/accessTokens.ts`, control-plane

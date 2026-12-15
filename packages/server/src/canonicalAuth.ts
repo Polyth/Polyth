@@ -1,7 +1,11 @@
 import type { ControlPlane } from "@polyth/control-plane";
 import type { IdentityService, IdentitySession } from "@polyth/identity";
 import type { AccountGuardrails, AuthPrincipal, AuthResolution, RequestIngress } from "@polyth/contracts";
-import { bearerToken, isCommandLineRequest, isPrivateNetworkAddress, type AuthRequestLike, type GateDenial, type PairedDeviceResolver } from "./auth.ts";
+import { COMPANION_TOKEN_PREFIX, companionPathAllowed } from "@polyth/contracts";
+import {
+  bearerToken, isCommandLineRequest, isPrivateNetworkAddress,
+  type AuthRequestLike, type CompanionTokenResolver, type GateDenial, type PairedDeviceResolver,
+} from "./auth.ts";
 
 type IdentifiedPrincipal = AuthPrincipal & { userId?: string };
 const ANONYMOUS: AuthPrincipal = { kind: "anonymous" };
@@ -33,6 +37,7 @@ export interface CanonicalAuthGateway {
   gate(request: AuthRequestLike, ingress: RequestIngress): GateDenial | null;
   refreshPrincipal(principal: AuthPrincipal): AuthPrincipal | null;
   attachPairedDeviceResolver(resolver: PairedDeviceResolver): void;
+  attachCompanionResolver(resolver: CompanionTokenResolver): void;
   userIdForPrincipal(principal: AuthPrincipal): string | undefined;
   accountExists(userId: string): boolean;
   /** Current owner-set guardrails of an account; null = unrestricted. Read
@@ -56,6 +61,7 @@ export function createCanonicalAuthGateway(options: {
 }): CanonicalAuthGateway {
   const debugAgentAccess = options.debugAgentAccess === true;
   let pairedResolver = options.resolvePairedDevice;
+  let companionResolver: CompanionTokenResolver | null = null;
   const accountExists = (userId: string): boolean => !!options.control.get(
     "SELECT 1 FROM users u JOIN principals p ON p.id=u.id WHERE u.id=? AND p.kind='user' AND p.status='active'",
     userId,
@@ -112,6 +118,16 @@ export function createCanonicalAuthGateway(options: {
     } as Extract<AuthPrincipal, { kind: "access-token" }>;
     return withTokenCeiling(principal, token.userId);
   };
+  /** A companion token is issued by the tunnel for one paired device: the
+   *  resolver answers from that device's live grant, and the token
+   *  authenticates only the companion paths (never a WebSocket, never the
+   *  rest of the API, whatever its grants). */
+  const companionPrincipal = (principal: AuthPrincipal | null | undefined): AuthPrincipal | null => {
+    if (!principal || principal.kind !== "access-token" || principal.tokenKind !== "companion") return null;
+    const userId = directUser(principal);
+    if (!userId || !accountExists(userId) || changePending(userId)) return null;
+    return withTokenCeiling(principal, userId);
+  };
   const withTokenCeiling = (principal: Extract<AuthPrincipal, { kind: "access-token" }>, userId: string): AuthPrincipal => {
     const { accountGrants: _stale, ...rest } = principal;
     const guardrails = guardrailsFor(userId);
@@ -141,6 +157,12 @@ export function createCanonicalAuthGateway(options: {
       // anonymous, never a fallback to cookies or local trust. Tokens travel
       // only over TLS (direct or via a trusted proxy) or loopback.
       if (!ingress.secure && !ingress.loopback) return { principal: ANONYMOUS, authenticated: false };
+      if (bearer.startsWith(COMPANION_TOKEN_PREFIX)) {
+        const allowed = typeof request.method === "string" && typeof request.path === "string"
+          && companionPathAllowed(request.method, request.path);
+        const principal = allowed ? companionPrincipal(companionResolver?.resolve(bearer)) : null;
+        return principal ? { principal, authenticated: true } : { principal: ANONYMOUS, authenticated: false };
+      }
       const principal = tokenPrincipal(options.identity.accessTokens.resolve(bearer));
       return principal ? { principal, authenticated: true } : { principal: ANONYMOUS, authenticated: false };
     }
@@ -160,6 +182,7 @@ export function createCanonicalAuthGateway(options: {
   const gateway: CanonicalAuthGateway = {
     cookieName: () => options.cookieName,
     attachPairedDeviceResolver(resolver) { pairedResolver = resolver; },
+    attachCompanionResolver(resolver) { companionResolver = resolver; },
     accountExists,
     guardrailsFor,
     userIdForPrincipal: directUser,
@@ -210,6 +233,10 @@ export function createCanonicalAuthGateway(options: {
         case "access-token": {
           const userId = directUser(principal);
           if (!userId) return null;
+          if (principal.tokenKind === "companion") {
+            const live = companionPrincipal(companionResolver?.refresh(principal.tokenId));
+            return live && directUser(live) === userId ? live : null;
+          }
           const live = options.identity.accessTokens.live(principal.tokenId, userId);
           return live ? tokenPrincipal(live) : null;
         }

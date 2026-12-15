@@ -8,6 +8,7 @@ import { extname, join, normalize, resolve, sep, dirname } from "node:path";
 import {
   canonicalizeRemotePath,
   isGrantBoundPrincipal,
+  companionPathAllowed,
   principalAccountGrants,
   type AgentRuntime,
   type AuthPrincipal,
@@ -845,6 +846,13 @@ async function dispatchHttp(
           ...(deps.remotePolicies?.() ?? []),
         ];
         const match = assertPairedHttpAllowed(principal, method, path, policies, contentLengthOf(req));
+        // A watch's companion token: the watch package's rules and the core
+        // read of one notification, nothing else its grants would reach.
+        if (principal.kind === "access-token" && principal.tokenKind === "companion"
+          && !(companionPathAllowed(method, path)
+            && (match.owner === "watch" || (match.owner === "core" && method === "GET" && match.rule.path === "/api/notifications/:id")))) {
+          throw new AuthorizationError("forbidden", "not allowed");
+        }
         bodyLimit = match.rule.maxBodyBytes ?? MAX_BODY_BYTES;
         if (match.rule.mutation) {
           await loadBody();

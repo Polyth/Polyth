@@ -167,3 +167,59 @@ test("a password an owner chose opens nothing but /api/auth until its holder rep
   // The owner's own account, set at setup, never is.
   assert.equal(f.identity.accounts.passwordChangeRequired(f.owner.userId), false);
 });
+
+test("a companion token authenticates only the watch paths, only over TLS, only while its device lives", async t => {
+  const f = await fixture(t);
+  const token = `pwc_${"A".repeat(43)}`;
+  let live = true;
+  const principal = {
+    kind: "access-token", tokenId: "companion:dev:tag", tokenKind: "companion",
+    grants: ["core.sessions.read"], userId: f.owner.userId,
+  } as AuthPrincipal & { userId: string };
+  f.gateway.attachCompanionResolver({
+    resolve: (presented) => live && presented === token ? principal : null,
+    refresh: (id) => live && id === "companion:dev:tag" ? principal : null,
+  });
+  const secure = { kind: "public-http", listenerId: "public", loopback: false, secure: true, proxied: true } as const;
+  const plain = { kind: "public-http", listenerId: "public", loopback: false, secure: false } as const;
+  const call = (method: string | undefined, path: string | undefined, bearer = token) => ({
+    headers: { authorization: `Bearer ${bearer}` }, socket: { remoteAddress: "10.0.0.2" },
+    ...(method ? { method } : {}), ...(path !== undefined ? { path } : {}),
+  });
+
+  const ok = f.gateway.resolve(call("GET", "/api/watch/overview"), secure);
+  assert.equal(ok.authenticated, true);
+  assert.equal(ok.principal.kind === "access-token" && ok.principal.tokenKind, "companion");
+  assert.equal(f.gateway.resolve(call("POST", "/api/watch/chats/abc/messages"), secure).authenticated, true);
+  assert.equal(f.gateway.resolve(call("GET", "/api/notifications/0b8f0c6e-4d0e-4a7b-9b1e-1f2a3b4c5d6e"), secure).authenticated, true);
+
+  // Anything else, however the grants read: the rest of the API, a WebSocket
+  // (no path), traversal, an encoded byte, a write to a notification.
+  for (const [method, path] of [
+    ["GET", "/api/sessions"], ["GET", "/ws"], [undefined, undefined], ["GET", "/api/watch/../sessions"],
+    ["GET", "/api/watch/%2e%2e/sessions"], ["GET", "/api/watch/./overview"], ["GET", "/api/watch"],
+    ["DELETE", "/api/watch/overview"], ["POST", "/api/notifications/0b8f0c6e-4d0e-4a7b-9b1e-1f2a3b4c5d6e"],
+    ["GET", "/api/notifications/read-all"],
+  ] as const) {
+    assert.equal(f.gateway.resolve(call(method, path), secure).authenticated, false, `${method} ${path}`);
+  }
+  assert.equal(f.gateway.resolve(call("GET", "/api/watch/overview"), plain).authenticated, false, "plain HTTP");
+  assert.equal(f.gateway.resolve(call("GET", "/api/watch/overview", `pwc_${"B".repeat(43)}`), secure).authenticated, false);
+  // Never a fallback to the command-line tokens' store, nor the reverse.
+  assert.equal(f.gateway.resolve(call("GET", "/api/watch/overview", `pth_${"A".repeat(43)}`), secure).authenticated, false);
+
+  assert.ok(f.gateway.refreshPrincipal(ok.principal));
+  live = false;
+  assert.equal(f.gateway.resolve(call("GET", "/api/watch/overview"), secure).authenticated, false);
+  assert.equal(f.gateway.refreshPrincipal(ok.principal), null);
+
+  // A suspended account's watch is out as well.
+  live = true;
+  f.control.transaction(() => {
+    f.control.run("INSERT INTO principals(id,kind,status) VALUES('usr_backup','user','active')");
+    f.control.run("INSERT INTO users(id,display_name,created_at_ms,updated_at_ms) VALUES('usr_backup','Backup',0,0)");
+    f.control.run("INSERT INTO instance_roles(user_id,role) VALUES('usr_backup','owner')");
+    f.control.run("UPDATE principals SET status='suspended',auth_epoch=auth_epoch+1 WHERE id=?", f.owner.userId);
+  });
+  assert.equal(f.gateway.resolve(call("GET", "/api/watch/overview"), secure).authenticated, false);
+});
