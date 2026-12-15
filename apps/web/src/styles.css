@@ -3479,6 +3479,24 @@ body[data-desktop-low-resource="true"] .timeline > .rewind-leaving { animation: 
 .timeline > .msg.activity-group + .msg.activity-group {
   margin-block-start: calc(max(var(--space-1), 2 * var(--activity-row-trim)) - var(--timeline-gap) - var(--activity-row-trim));
 }
+/* Files an agent edited or created this turn, under its final answer. */
+.turn-files {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  max-width: 100%;
+  margin-top: var(--space-2);
+}
+.turn-files .resource-link.file-ref {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.turn-files-more { color: var(--muted); }
+
 .bubble {
   max-width: 100%; padding: 12px 14px; border-radius: var(--radius-card);
   border: 1px solid var(--border-soft); background: var(--panel);

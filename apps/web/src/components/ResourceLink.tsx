@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { OpenResourceOptions, ResourceRef } from "@polyth/web-sdk";
-import { openResource } from "../resources/navigation.ts";
+import { openFileFromChat, openResource } from "../resources/navigation.ts";
 import { resolveFileReference, type ResolvedFile } from "../resources/resolveFile.ts";
 import { getState } from "../store.ts";
 import { setDragResource } from "../dnd.ts";
@@ -19,9 +19,12 @@ interface ResourceLinkProps {
   /** Extra class on the control (and on its not-found text), e.g. a markdown
    *  link that keeps the link look instead of the monospace path look. */
   className?: string;
+  /** A file link returned in chat or a tool card: open the pinned file and
+   *  reveal it in Files; Cmd/Ctrl-click keeps the quick preview tab. */
+  fromChat?: boolean;
 }
 
-export default function ResourceLink({ resource, children, alias, mode = "qualified", selection, resolve = true, className }: ResourceLinkProps) {
+export default function ResourceLink({ resource, children, alias, mode = "qualified", selection, resolve = true, className, fromChat = false }: ResourceLinkProps) {
   const key = JSON.stringify([resource, selection]);
   const anchor = useRef<HTMLButtonElement>(null);
   const epoch = useRef(0);
@@ -30,6 +33,7 @@ export default function ResourceLink({ resource, children, alias, mode = "qualif
   const [choices, setChoices] = useState<ResolvedFile[]>([]);
   const [deleted, setDeleted] = useState<ResolvedFile | null>(null);
   const preview = useRef(true);
+  const chat = useRef(false);
   useEffect(() => {
     epoch.current++;
     setMissing(false); setBusy(false); setChoices([]); setDeleted(null);
@@ -41,6 +45,7 @@ export default function ResourceLink({ resource, children, alias, mode = "qualif
   const choose = (match: ResolvedFile) => {
     setChoices([]);
     if (match.deletedDiff) setDeleted(match);
+    else if (chat.current) openFileFromChat(match.ref, { preview: !preview.current, ...(selection ? { selection } : {}) });
     else openResource(match.ref, { preview: preview.current, ...(selection ? { selection } : {}) });
   };
   const extra = className ? ` ${className}` : "";
@@ -51,6 +56,7 @@ export default function ResourceLink({ resource, children, alias, mode = "qualif
       onDragStart={(event) => setDragResource(event.dataTransfer, resource, selection)}
       onClick={(event) => {
         preview.current = !(event.metaKey || event.ctrlKey);
+        chat.current = fromChat;
         if (!resolve) { choose({ ref: resource, alias: alias ?? "" }); return; }
         const sequence = ++epoch.current;
         const origin = getState();

@@ -1382,6 +1382,8 @@ export default function EditorView({
                 sort={effectiveTreePrefs.sort}
                 refreshToken={treeRefreshToken}
                 changes={changesByRepository.get(activeRepository.repositoryId)}
+                forceRevealPath={editorOpenRequest?.reveal ? editorOpenRequest.path : null}
+                forceRevealToken={editorOpenRequest?.reveal ? editorOpenRequest.id : undefined}
                 onOpenFile={openFile}
                 onPinFile={pinFile}
                 onContextMenu={onTreeContextMenu}
@@ -1396,6 +1398,8 @@ export default function EditorView({
                 visible={visible}
                 activePath={activeTab?.repositoryId === repository.repositoryId ? activePath : null}
                 revealToken={editorOpenRequest?.id}
+                forceRevealPath={editorOpenRequest?.reveal ? editorOpenRequest.path : null}
+                forceRevealToken={editorOpenRequest?.reveal ? editorOpenRequest.id : undefined}
                 showHidden={effectiveTreePrefs.showHidden}
                 hideIgnored={effectiveTreePrefs.hideIgnored}
                 autoReveal={effectiveTreePrefs.autoReveal}

@@ -4,6 +4,9 @@ import { createTimelineDerivation } from "../timelineDerivation.ts";
 import type { HarnessSelection, RewindFilesOutcome, RewindFilesPreview, SessionEvent, SessionPerson } from "@polyth/contracts";
 import { renderMarkdown } from "../markdown.tsx";
 import { ChatRunChip } from "../markdown/render.tsx";
+import { parseFileLinkHref } from "../markdown/fileReference.ts";
+import { workspaceFileRoots } from "../resources/resolveFile.ts";
+import ResourceLink from "./ResourceLink.tsx";
 import { chatRuns, type ChatRun } from "../sessionRefs.ts";
 import { ConversationRepliesContext, createConversationReplies, followingReplies } from "../markdown/conversationReplies.ts";
 import { chatDividerParts, emojiOnlyCount, fmtDuration } from "../format.ts";
@@ -307,6 +310,26 @@ const openThoughts = new Set<string>();
 
 type TimelineResourceContext = { projectId: string; sessionId: string | null; repositoryId?: string };
 
+/** The files an agent edited or created this turn, under its final answer.
+ *  They are links into Project files even when the answer never named them. */
+function TurnFiles({ files, resourceContext }: { files: readonly string[]; resourceContext?: TimelineResourceContext }) {
+  const projectId = resourceContext?.projectId;
+  if (!projectId || files.length === 0) return null;
+  const sessionId = resourceContext?.sessionId ?? null;
+  const shown = files.slice(0, 8);
+  return (
+    <div className="turn-files" role="group" aria-label={tr("statusbar.widgetChanges")}>
+      {shown.map((path) => (
+        <ResourceLink key={path} fromChat mode="compact"
+          resource={{ scheme: "file", locator: path, projectId, sessionId }}>
+          {path.split("/").pop() ?? path}
+        </ResourceLink>
+      ))}
+      {files.length > shown.length && <span className="turn-files-more ui-meta">+{files.length - shown.length}</span>}
+    </div>
+  );
+}
+
 function AssistantProse({ m, live, entering = false, resourceContext }: { m: AssistantMsg; live: boolean; entering?: boolean; resourceContext?: TimelineResourceContext }) {
   return (
     <div className={`msg assistant${entering ? " timeline-row-enter" : ""}`} data-message-seq={m.eventSeq}>
@@ -514,6 +537,7 @@ function AssistantView({
   leaving = false,
   progress = false,
   resourceContext,
+  turnFiles,
 }: {
   m: AssistantMsg;
   announce?: Announce;
@@ -533,6 +557,7 @@ function AssistantView({
    *  row insertion and reflowed stale on older touch WebKit). */
   progress?: boolean;
   resourceContext?: TimelineResourceContext;
+  turnFiles?: readonly string[];
 }) {
   const reasoningOnly = m.text.trim() === "" && m.reasoning.trim() !== "";
   const hasAnswer = m.text.trim() !== "" || (!m.finalized && !reasoningOnly);
@@ -552,6 +577,7 @@ function AssistantView({
             // stopped turn never finalizes and must show its whole text.
             ...(live && !m.finalized ? { streaming: true } : {}),
             ...(resourceContext ? { resourceContext } : {}),
+            ...(turnFiles && turnFiles.length > 0 ? { knownFiles: turnFiles } : {}),
           })}
           {showsStreamingCaret(m, live) && <span className="caret" />}
         </div>
@@ -559,6 +585,9 @@ function AssistantView({
       {/* Only a turn's last answer carries the footer (model identity and
           quick actions), also while the turn still works; an answer that more
           of its turn follows shows none. */}
+      {m.finalized && terminal && turnFiles && turnFiles.length > 0 && (
+        <TurnFiles files={turnFiles} resourceContext={resourceContext} />
+      )}
       {m.finalized && hasAnswer && terminal && (
         <ChatResponseFooter
           m={m}
@@ -1346,7 +1375,7 @@ function PendingPrompt({ send }: { send: PendingSend }) {
   );
 }
 
-function MessageView({ m, announce, plan, regeneratePrompt, turn, terminal, progress, segmentStartedAt, live, entering, leaving = false, answerLeaving = false, onRevert, onFork, revert, fork, sessionId, resourceContext, canContinue = false }: {
+function MessageView({ m, announce, plan, regeneratePrompt, turn, terminal, progress, segmentStartedAt, live, entering, leaving = false, answerLeaving = false, onRevert, onFork, revert, fork, sessionId, resourceContext, canContinue = false, turnFiles }: {
   m: RenderMessage;
   /** A turn-incomplete notice that is the chat's newest row of an idle turn. */
   canContinue?: boolean;
@@ -1368,6 +1397,7 @@ function MessageView({ m, announce, plan, regeneratePrompt, turn, terminal, prog
   fork?: ActionAvailability;
   sessionId: string | null;
   resourceContext?: TimelineResourceContext;
+  turnFiles?: readonly string[];
 }) {
   if (m.kind === "person-message") return <PersonMessageView m={m} entering={entering} />;
   if (m.kind === "conversation-started") return <ConversationStartedView m={m} />;
@@ -1436,6 +1466,7 @@ function MessageView({ m, announce, plan, regeneratePrompt, turn, terminal, prog
          entering={entering}
          leaving={leaving}
          resourceContext={resourceContext}
+         {...(turnFiles ? { turnFiles } : {})}
       />
     );
   }
@@ -1546,6 +1577,7 @@ const MessageRow = memo(function MessageRow(props: Parameters<typeof MessageView
   && prev.canContinue === next.canContinue
   && prev.resourceContext?.projectId === next.resourceContext?.projectId
   && prev.resourceContext?.sessionId === next.resourceContext?.sessionId
+  && prev.turnFiles === next.turnFiles
   && availabilityEqual(prev.revert, next.revert)
   && availabilityEqual(prev.fork, next.fork));
 
@@ -2357,6 +2389,8 @@ export default function Timeline({
     return false;
   }, [conversation, chatPeople, model.messages, messageCount]);
   const projectId = session?.projectId ?? null;
+  const project = useStore((s) => projectId ? s.projectRegistry.projects.find((row) => row.id === projectId) : undefined);
+  const fileRoots = useMemo(() => workspaceFileRoots(project, session ?? undefined), [project, session]);
   const resourceContext = projectId ? { projectId, sessionId } : undefined;
   const sessionEvents = useStore((s) => sessionId
     ? s.events[sessionId] ?? EMPTY_SESSION_EVENTS
@@ -4091,6 +4125,35 @@ export default function Timeline({
   // activity dock above the composer keeps showing that work with its Stop,
   // so the transcript itself stays calm while the prompt is being edited.
   const rewindRunning = model.rewind !== null && turnWorking;
+  // Files each turn edited or created, keyed to every assistant answer of
+  // that turn. The chat uses them to resolve bare file names and to show the
+  // turn's file links under its final answer without any agent instruction.
+  const turnFilesBySeq = useMemo(() => {
+    const map = new Map<number, string[]>();
+    let files = new Set<string>();
+    let answers: number[] = [];
+    const flush = () => {
+      if (files.size > 0 && answers.length > 0) {
+        const list = [...files];
+        for (const seq of answers) map.set(seq, list);
+      }
+      files = new Set();
+      answers = [];
+    };
+    for (const message of renderedMessages) {
+      if (message.kind === "user" || message.kind === "notice" || message.kind === "github-conflict") { flush(); continue; }
+      if (message.kind === "tool" && message.changedFiles?.length) {
+        for (const raw of message.changedFiles) {
+          const loc = parseFileLinkHref(raw, { roots: fileRoots });
+          if (loc && !files.has(loc.path)) files.add(loc.path);
+        }
+      }
+      if (message.kind === "assistant") answers.push(message.eventSeq);
+    }
+    flush();
+    return map;
+  }, [renderedMessages, fileRoots, derived.epoch, model.version]);
+
   // Each answer's turn-opening time, keyed by the turn's terminal answer (the
   // last assistant message before the next prompt or the log tail), so its
   // footer's duration covers the whole turn.
@@ -5179,6 +5242,7 @@ export default function Timeline({
                 fork={forkOk}
                 sessionId={sessionId}
                 resourceContext={resourceContext}
+                turnFiles={r.kind === "assistant" ? turnFilesBySeq.get(r.eventSeq) : undefined}
               />
             );
         })}

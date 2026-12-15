@@ -4,8 +4,30 @@ import { openSession } from "../init.ts";
 import { friendlyError } from "../settings.ts";
 import { activateProject, activateSession, getState, openEditorFile, openWorkspacePane, setUiError, upsertSession } from "../store.ts";
 
+interface OpenFileFromChatOptions {
+  selection?: OpenResourceOptions["selection"];
+  /** True only for a modifier-click (a quick look); a chat link pins by default. */
+  preview?: boolean;
+}
+
 let resourceOpenSequence = 0;
+/** An explicit file link in chat or a tool card: open Project files, pin the
+ *  exact file, and reveal it in the tree even when auto-reveal or a filter
+ *  would hide it. Preview surfaces stay on their own path. */
+export function openFileFromChat(ref: ResourceRef, options: OpenFileFromChatOptions = {}): void {
+  const internal: OpenResourceOptions & { reveal?: boolean } = {
+    preview: options.preview === true,
+    ...(options.selection ? { selection: options.selection } : {}),
+    reveal: true,
+  };
+  openResourceInternal(ref, internal);
+}
+
 export function openResource(ref: ResourceRef, options: OpenResourceOptions = {}): void {
+  openResourceInternal(ref, options);
+}
+
+function openResourceInternal(ref: ResourceRef, options: OpenResourceOptions & { reveal?: boolean } = {}): void {
   const sequence = ++resourceOpenSequence;
   const initial = getState();
   const open = () => {
@@ -42,7 +64,7 @@ export function openResource(ref: ResourceRef, options: OpenResourceOptions = {}
   });
 }
 
-function showResource(ref: ResourceRef, options: OpenResourceOptions): void {
+function showResource(ref: ResourceRef, options: OpenResourceOptions & { reveal?: boolean }): void {
   // View routing is deferred — files open through the legacy editor path until
   // ResourceView selection is wired end-to-end.
   if (ref.scheme === "file") {
@@ -51,7 +73,7 @@ function showResource(ref: ResourceRef, options: OpenResourceOptions): void {
       startLine: options.selection.startLine,
       endLine: options.selection.endLine,
       column: options.selection.column,
-    } : undefined, { preview: options.preview, repositoryId: ref.repositoryId });
+    } : undefined, { preview: options.preview, repositoryId: ref.repositoryId, reveal: options.reveal === true });
     return;
   }
   openWorkspacePane(ref.scheme, `${ref.scheme}:${ref.locator}`);

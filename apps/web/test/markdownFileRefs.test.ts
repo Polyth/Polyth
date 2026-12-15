@@ -90,6 +90,18 @@ test("relative and file:// links open in Project files; web links stay links", a
   assert.match(out, /<a class="md-link" href="https:\/\/example\.com\/a\.md" target="_blank" rel="noopener noreferrer">web<\/a>/);
 });
 
+test("bare absolute paths and artifact files in the answer open Project files", async () => {
+  const out = await html("Звіт: `/home/polyth/workspace/Business1/shots/report.pdf` і /home/polyth/workspace/Business1/out/archive.zip.");
+  assert.match(out, /title="shots\/report\.pdf\s/);
+  assert.match(out, /title="out\/archive\.zip\s/);
+  assert.doesNotMatch(out, /<code>\/home\/polyth/);
+});
+
+test("a code span with a space in the file name stays one file control", async () => {
+  const out = await html("`shots/after fix.png`");
+  assert.match(out, /class="resource-link file-ref"[^>]*>shots\/after fix\.png<\/button>/);
+});
+
 test("a link that climbs out of the workspace is plain text, not a broken link", async () => {
   const out = await html("[secret](../../etc/passwd)");
   assert.match(out, /<span title="\.\.\/\.\.\/etc\/passwd">secret<\/span>/);

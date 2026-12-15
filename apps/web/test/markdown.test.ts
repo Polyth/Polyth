@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert";
 import { parseMarkdown, parseInline, collectImages, holdBackStreamingTail, splitFrontmatter } from "../src/markdown/parse.ts";
 import { sanitizeLinkHref, sanitizeImageSrc, isVideoSource } from "../src/markdown/sanitize.ts";
-import { parseFileRef, findFileRefs, isLocalLinkHref, parseFileLinkHref } from "../src/markdown/fileReference.ts";
+import { parseFileRef, parseWholeFileRef, findFileRefs, isLocalLinkHref, parseFileLinkHref } from "../src/markdown/fileReference.ts";
 
 test("file references retain Unicode repository-relative names and ranges", () => {
   assert.deepEqual(parseFileRef("документи/опис.md:3-8"), { path: "документи/опис.md", startLine: 3, endLine: 8 });
@@ -328,6 +328,38 @@ test("file refs: a file name keeps working, with or without a directory", () => 
   // A bare extension-less name stays prose.
   assert.equal(parseFileRef("README"), null);
   assert.equal(findFileRefs("see the README").filter((s) => s.kind === "ref").length, 0);
+});
+
+test("file refs: absolute workspace paths and common artifact extensions linkify", () => {
+  const roots = [{ repositoryId: "primary", path: "/work/app" }];
+  assert.deepEqual(parseFileRef("/work/app/docs/report.pdf", { roots }), { path: "docs/report.pdf", repositoryId: "primary" });
+  assert.deepEqual(parseFileRef("/work/app/.scratch/demo/out.zip:2", { roots }), { path: ".scratch/demo/out.zip", repositoryId: "primary", startLine: 2 });
+  assert.deepEqual(parseFileRef("file:///work/app/data/table.csv", { roots }), { path: "data/table.csv", repositoryId: "primary" });
+  assert.equal(parseFileRef("/etc/passwd"), null);
+  assert.equal(parseFileRef("/etc/passwd", { roots }), null);
+  assert.deepEqual(parseFileRef("docs/report.pdf"), { path: "docs/report.pdf" });
+  assert.deepEqual(parseFileRef("archive.zip"), { path: "archive.zip" });
+  // Unknown extensions inside a path still look like files; bare `obj.prop` does not.
+  assert.deepEqual(parseFileRef("data/sample.parquet"), { path: "data/sample.parquet" });
+  assert.equal(parseFileRef("obj.prop"), null);
+  const segs = findFileRefs("Готово: /work/app/docs/report.pdf і data/table.csv.", { roots });
+  assert.deepEqual(segs.filter((s) => s.kind === "ref").map((s) => s.loc.path), ["docs/report.pdf", "data/table.csv"]);
+});
+
+test("file refs: code spans may hold a path with spaces", () => {
+  assert.deepEqual(parseWholeFileRef("shots/after fix.png"), { path: "shots/after fix.png" });
+  assert.deepEqual(parseWholeFileRef("docs/my report.pdf:3-5"), { path: "docs/my report.pdf", startLine: 3, endLine: 5 });
+  assert.equal(parseWholeFileRef("npm run build"), null);
+  assert.equal(parseWholeFileRef("cp in.png out.png"), null);
+});
+
+test("file refs: a touched file resolves a bare basename to its exact path", () => {
+  const knownFiles = ["docs/report.pdf", "src/app.ts"];
+  assert.deepEqual(parseFileRef("report.pdf", { knownFiles }), { path: "docs/report.pdf" });
+  assert.deepEqual(parseWholeFileRef("report.pdf", { knownFiles }), { path: "docs/report.pdf" });
+  assert.deepEqual(parseFileRef("other.pdf", { knownFiles }), { path: "other.pdf" });
+  // An ambiguous basename stays the written path (the chooser resolves it).
+  assert.deepEqual(parseFileRef("app.ts", { knownFiles: ["a/app.ts", "b/app.ts"] }), { path: "app.ts" });
 });
 
 test("file refs: trailing punctuation trimmed inside prose", () => {

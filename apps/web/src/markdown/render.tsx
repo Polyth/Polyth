@@ -9,7 +9,7 @@ import { sanitizeLinkHref, isVideoSource } from "./sanitize.ts";
 import { workspaceImageSrc } from "./imageSource.ts";
 import { collectMentionedImages, type MentionedImage } from "./mentionedImages.ts";
 import { forgetMentionedImage, useLoadedImages, type LoadedImage } from "./mentionedImageProbe.ts";
-import { findFileRefs, isLocalLinkHref, parseFileLinkHref } from "./fileReference.ts";
+import { findFileRefs, isLocalLinkHref, parseFileLinkHref, parseWholeFileRef, type FileReferenceContext, type FileReferenceLocation } from "./fileReference.ts";
 import { workspaceFileRoots } from "../resources/resolveFile.ts";
 import { openSession } from "../init.ts";
 import { chatRuns, useReferencedChat, type ChatRun, type ReferencedChat } from "../sessionRefs.ts";
@@ -52,18 +52,20 @@ interface DocContextValue {
   messageId?: string;
   /** Directory of the previewed file, for its relative links. */
   documentDir?: string;
+  /** Workspace roots and files this turn touched, for file linkification. */
+  fileContext?: FileReferenceContext;
 }
 
 const DocContext = createContext<DocContextValue>({ images: [], openGallery: () => {}, projectId: undefined });
 
 // ---------------------------------------------------------------- inline
 
-function FileRefLink({ text, path, startLine, endLine, column }: {
-  text: string; path: string; startLine?: number; endLine?: number; column?: number;
+function FileRefLink({ text, path, repositoryId, startLine, endLine, column }: {
+  text: string; path: string; repositoryId?: string; startLine?: number; endLine?: number; column?: number;
 }) {
   const context = useContext(DocContext).resourceContext;
   if (!context) return <code>{text}</code>;
-  return <ResourceLink resource={{ ...context, scheme: "file", locator: path }}
+  return <ResourceLink fromChat resource={{ ...context, ...(repositoryId ? { repositoryId } : {}), scheme: "file", locator: path }}
     {...(startLine === undefined ? {} : { selection: { startLine, endLine: endLine ?? startLine, ...(column === undefined ? {} : { column }) } })}>{text}</ResourceLink>;
 }
 
@@ -85,7 +87,7 @@ function MarkdownFileLink({ href, children }: { href: string; children: ReactNod
   );
   if (!context || !target) return <span title={href}>{children}</span>;
   const { path, repositoryId, startLine, endLine, column } = target;
-  return <ResourceLink className="md-file-link" resource={{ ...context, ...(repositoryId ? { repositoryId } : {}), scheme: "file", locator: path }}
+  return <ResourceLink fromChat className="md-file-link" resource={{ ...context, ...(repositoryId ? { repositoryId } : {}), scheme: "file", locator: path }}
     {...(startLine === undefined ? {} : { selection: { startLine, endLine: endLine ?? startLine, ...(column === undefined ? {} : { column }) } })}>{children}</ResourceLink>;
 }
 
@@ -119,21 +121,41 @@ function textWithChatIds(text: string, key: string, asCode: boolean): ReactNode[
  *  `linkify` is false inside a markdown link: that text is already inside an
  *  anchor, and a `.file-ref` button there is invalid nested interactive
  *  content that fires two actions (the link and the editor jump) on one tap. */
-function textWithRefs(text: string, keyBase: string, asCode: boolean, linkify: boolean): ReactNode[] {
+function refNode(text: string, loc: FileReferenceLocation, key: string): ReactNode {
+  return <FileRefLink
+    key={key}
+    text={text}
+    path={loc.path}
+    {...(loc.repositoryId ? { repositoryId: loc.repositoryId } : {})}
+    {...(loc.startLine !== undefined ? { startLine: loc.startLine } : {})}
+    {...(loc.endLine !== undefined ? { endLine: loc.endLine } : {})}
+    {...(loc.column !== undefined ? { column: loc.column } : {})}
+  />;
+}
+
+function textWithRefs(text: string, keyBase: string, asCode: boolean, linkify: boolean, fileContext?: FileReferenceContext): ReactNode[] {
   if (!linkify) return [asCode ? <code key={`${keyBase}-t0`}>{text}</code> : text];
-  const segs = findFileRefs(text);
+  if (asCode) {
+    const trimmed = text.trim();
+    if (trimmed) {
+      const whole = parseWholeFileRef(trimmed, fileContext ?? {});
+      if (whole) {
+        const start = text.indexOf(trimmed);
+        const end = start + trimmed.length;
+        const before = text.slice(0, start);
+        const after = text.slice(end);
+        return [
+          ...(before ? [<code key={`${keyBase}-b`}>{before}</code>] : []),
+          refNode(trimmed, whole, `${keyBase}-r0`),
+          ...(after ? [<code key={`${keyBase}-a`}>{after}</code>] : []),
+        ];
+      }
+    }
+  }
+  const segs = findFileRefs(text, fileContext ?? {});
   return segs.flatMap((s, i): ReactNode[] => {
     if (s.kind === "ref") {
-      return [
-        <FileRefLink
-          key={`${keyBase}-r${i}`}
-          text={s.text}
-          path={s.loc.path}
-          {...(s.loc.startLine !== undefined ? { startLine: s.loc.startLine } : {})}
-          {...(s.loc.endLine !== undefined ? { endLine: s.loc.endLine } : {})}
-          {...(s.loc.column !== undefined ? { column: s.loc.column } : {})}
-        />,
-      ];
+      return [refNode(s.text, s.loc, `${keyBase}-r${i}`)];
     }
     return textWithChatIds(s.text, `${keyBase}-t${i}`, asCode);
   });
@@ -178,25 +200,25 @@ function renderBareUrl(text: string): ReactNode {
   return <><span className="md-link-scheme">{m[1]}</span>{m[2]}</>;
 }
 
-function renderInline(nodes: Inline[], keyBase: string, linkify = true): ReactNode[] {
+function renderInline(nodes: Inline[], keyBase: string, linkify = true, fileContext?: FileReferenceContext): ReactNode[] {
   const out: ReactNode[] = [];
   nodes.forEach((n, i) => {
     const k = `${keyBase}-${i}`;
     switch (n.kind) {
       case "text":
-        out.push(...textWithRefs(n.text, k, false, linkify));
+        out.push(...textWithRefs(n.text, k, false, linkify, fileContext));
         break;
       case "code":
-        out.push(...textWithRefs(n.text, k, true, linkify));
+        out.push(...textWithRefs(n.text, k, true, linkify, fileContext));
         break;
       case "strong":
-        out.push(<strong key={k}>{renderInline(n.children, k, linkify)}</strong>);
+        out.push(<strong key={k}>{renderInline(n.children, k, linkify, fileContext)}</strong>);
         break;
       case "em":
-        out.push(<em key={k}>{renderInline(n.children, k, linkify)}</em>);
+        out.push(<em key={k}>{renderInline(n.children, k, linkify, fileContext)}</em>);
         break;
       case "strike":
-        out.push(<del key={k}>{renderInline(n.children, k, linkify)}</del>);
+        out.push(<del key={k}>{renderInline(n.children, k, linkify, fileContext)}</del>);
         break;
       case "link": {
         const chatId = SESSION_LINK_RE.exec(n.href.trim())?.[1];
@@ -208,19 +230,19 @@ function renderInline(nodes: Inline[], keyBase: string, linkify = true): ReactNo
         if (isLocalLinkHref(n.href)) {
           // An image inside would put its gallery button inside the file
           // button (nested controls): such a link keeps only its content.
-          const label = renderInline(n.children, k, false);
+          const label = renderInline(n.children, k, false, fileContext);
           out.push(n.children.some((child) => child.kind === "image")
             ? <span key={k}>{label}</span>
             : <MarkdownFileLink key={k} href={n.href}>{label}</MarkdownFileLink>);
           break;
         }
         const href = sanitizeLinkHref(n.href);
-        if (href === null) out.push(<span key={k}>{renderInline(n.children, k, false)}</span>);
+        if (href === null) out.push(<span key={k}>{renderInline(n.children, k, false, fileContext)}</span>);
         else {
           const bare = bareUrlText(n);
           out.push(
             <a key={k} className={bare ? "md-link md-link-url" : "md-link"} href={href} target="_blank" rel="noopener noreferrer">
-              {bare ? renderBareUrl(bare) : renderInline(n.children, k, false)}
+              {bare ? renderBareUrl(bare) : renderInline(n.children, k, false, fileContext)}
             </a>,
           );
         }
@@ -562,8 +584,8 @@ function cellAlign(align: TableAlign | undefined): { style?: { textAlign: "start
   return align ? { style: { textAlign: ALIGN_STYLE[align] } } : {};
 }
 
-export function renderBlocks(blocks: Block[], keyBase: string): ReactNode[] {
-  return blocks.map((b, i) => renderBlock(b, `${keyBase}-b${i}`));
+export function renderBlocks(blocks: Block[], keyBase: string, fileContext?: FileReferenceContext): ReactNode[] {
+  return blocks.map((b, i) => renderBlock(b, `${keyBase}-b${i}`, fileContext));
 }
 
 /** One document's top-level blocks as last rendered. `identity` is what an
@@ -575,26 +597,27 @@ interface RenderedBlocks { identity: string; sources: string[]; nodes: ReactNode
  *  every block whose content is unchanged. A streaming answer re-parses on
  *  each flush but only its last block grows; React skips a subtree whose
  *  element is the same object, so the finished blocks above cost nothing. */
-export function renderBlocksReusing(previous: RenderedBlocks | null, blocks: Block[], keyBase: string): RenderedBlocks {
-  const identity = `${getLocale()}\n${keyBase}`;
+export function renderBlocksReusing(previous: RenderedBlocks | null, blocks: Block[], keyBase: string, fileContext?: FileReferenceContext): RenderedBlocks {
+  const contextKey = fileContext ? JSON.stringify(fileContext) : "";
+  const identity = `${getLocale()}\n${keyBase}\n${contextKey}`;
   const reuse = previous?.identity === identity ? previous : null;
   const sources = blocks.map((block) => JSON.stringify(block));
   const nodes = blocks.map((block, i) => reuse && reuse.sources[i] === sources[i]
     ? reuse.nodes[i]
-    : renderBlock(block, `${keyBase}-b${i}`));
+    : renderBlock(block, `${keyBase}-b${i}`, fileContext));
   return { identity, sources, nodes };
 }
 
-function renderBlock(b: Block, k: string): ReactNode {
+function renderBlock(b: Block, k: string, fileContext?: FileReferenceContext): ReactNode {
     switch (b.kind) {
       case "heading": {
         const H = HEADING_TAGS[Math.min(Math.max(b.level, 1), 6) - 1]!;
-        return <H key={k}>{renderInline(b.inline, k)}</H>;
+        return <H key={k}>{renderInline(b.inline, k, true, fileContext)}</H>;
       }
       case "para": {
         const video = bareVideoAutolink(b.inline);
         if (video) return <VideoAutolink key={k} href={video} />;
-        return <p key={k} className="md-para">{renderInline(b.inline, k)}</p>;
+        return <p key={k} className="md-para">{renderInline(b.inline, k, true, fileContext)}</p>;
       }
       case "code":
         return <CodeBlock key={k} lang={b.lang} text={b.text} info={b.info ?? ""} closed={b.closed} blockKey={k} />;
@@ -610,8 +633,8 @@ function renderBlock(b: Block, k: string): ReactNode {
               const ik = `${k}-i${j}`;
               const content = (
                 <>
-                  {item.inline.length > 0 && <span className="md-li-text">{renderInline(item.inline, ik)}</span>}
-                  {item.blocks && renderBlocks(item.blocks, ik)}
+                  {item.inline.length > 0 && <span className="md-li-text">{renderInline(item.inline, ik, true, fileContext)}</span>}
+                  {item.blocks && renderBlocks(item.blocks, ik, fileContext)}
                 </>
               );
               if (item.checked === undefined) return <li key={j}>{content}</li>;
@@ -629,7 +652,7 @@ function renderBlock(b: Block, k: string): ReactNode {
         );
       }
       case "quote":
-        return <blockquote key={k} className="md-quote">{renderBlocks(b.blocks, k)}</blockquote>;
+        return <blockquote key={k} className="md-quote">{renderBlocks(b.blocks, k, fileContext)}</blockquote>;
       case "table":
         // The table owns its own horizontal overflow: a narrow message column
         // (phone, split pane, enlarged text) scrolls the grid instead of
@@ -638,11 +661,11 @@ function renderBlock(b: Block, k: string): ReactNode {
           <div key={k} className="md-table-scroll" role="region" tabIndex={0} aria-label={tr("markdown.table")}>
             <table className="md-table">
               <thead>
-                <tr>{b.header.map((c, j) => <th key={j} {...cellAlign(b.align?.[j])}><span className="md-cell">{renderInline(c, `${k}-h${j}`)}</span></th>)}</tr>
+                <tr>{b.header.map((c, j) => <th key={j} {...cellAlign(b.align?.[j])}><span className="md-cell">{renderInline(c, `${k}-h${j}`, true, fileContext)}</span></th>)}</tr>
               </thead>
               <tbody>
                 {b.rows.map((r, ri) => (
-                  <tr key={ri}>{r.map((c, ci) => <td key={ci} {...cellAlign(b.align?.[ci])}><span className="md-cell">{renderInline(c, `${k}-r${ri}c${ci}`)}</span></td>)}</tr>
+                  <tr key={ri}>{r.map((c, ci) => <td key={ci} {...cellAlign(b.align?.[ci])}><span className="md-cell">{renderInline(c, `${k}-r${ri}c${ci}`, true, fileContext)}</span></td>)}</tr>
                 ))}
               </tbody>
             </table>
@@ -657,7 +680,7 @@ function renderBlock(b: Block, k: string): ReactNode {
 
 // ---------------------------------------------------------------- document
 
-export function MarkdownDoc({ text, keyBase = "md", showGalleryShortcut = false, streaming = false, frontmatter = false, conversation = false, resourceContext, documentPath }: {
+export function MarkdownDoc({ text, keyBase = "md", showGalleryShortcut = false, streaming = false, frontmatter = false, conversation = false, resourceContext, documentPath, knownFiles }: {
   text: string;
   keyBase?: string;
   showGalleryShortcut?: boolean;
@@ -674,6 +697,9 @@ export function MarkdownDoc({ text, keyBase = "md", showGalleryShortcut = false,
   /** Workspace-relative path of the file this document previews: its
    *  relative links resolve from that file's directory, not the root. */
   documentPath?: string;
+  /** Repository-relative files the current turn/session touched, so a bare
+   *  basename in the answer resolves to its exact file. */
+  knownFiles?: readonly string[];
 }) {
   const documentDir = documentPath?.includes("/") ? documentPath.slice(0, documentPath.lastIndexOf("/")) : undefined;
   const activeProjectId = useStore((s) => s.activeProjectId);
@@ -681,14 +707,32 @@ export function MarkdownDoc({ text, keyBase = "md", showGalleryShortcut = false,
   const projectId = resourceContext?.projectId ?? activeProjectId ?? undefined;
   const sessionId = resourceContext ? resourceContext.sessionId ?? null : activeSessionId;
   const repositoryId = resourceContext?.repositoryId;
+  const project = useStore((s) => projectId === undefined ? undefined : s.projectRegistry.projects.find((row) => row.id === projectId));
+  const session = useStore((s) => sessionId === undefined || sessionId === null ? undefined : s.sessions.find((row) => row.id === sessionId));
+  const roots = useMemo(() => workspaceFileRoots(project, session), [project, session]);
+  const normalizedKnownFiles = useMemo(() => {
+    if (!knownFiles || knownFiles.length === 0) return undefined;
+    const out: string[] = [];
+    for (const file of knownFiles) {
+      const loc = parseFileLinkHref(file, { roots });
+      const path = loc?.path ?? file;
+      if (path && !out.includes(path)) out.push(path);
+    }
+    return out.length > 0 ? out : undefined;
+  }, [knownFiles, roots]);
+  const fileContext = useMemo<FileReferenceContext>(() => ({
+    roots,
+    ...(documentDir ? { baseDir: documentDir } : {}),
+    ...(normalizedKnownFiles ? { knownFiles: normalizedKnownFiles } : {}),
+  }), [roots, documentDir, normalizedKnownFiles]);
   const fm = useMemo(() => (frontmatter ? splitFrontmatter(text) : null), [text, frontmatter]);
   const parseSource = fm ? fm.body : text;
   const blocks = useMemo(() => parseMarkdown(streaming ? holdBackStreamingTail(parseSource) : parseSource), [parseSource, streaming]);
   const renderedRef = useRef<RenderedBlocks | null>(null);
   const rendered = useMemo(() => {
-    renderedRef.current = renderBlocksReusing(renderedRef.current, blocks, keyBase);
+    renderedRef.current = renderBlocksReusing(renderedRef.current, blocks, keyBase, fileContext);
     return renderedRef.current;
-  }, [blocks, keyBase]);
+  }, [blocks, keyBase, fileContext]);
   const imagesRef = useRef<MarkdownImage[]>([]);
   const inlineImages = useMemo(() => {
     const next = collectImages(blocks)
@@ -731,11 +775,12 @@ export function MarkdownDoc({ text, keyBase = "md", showGalleryShortcut = false,
     ...(projectId ? { resourceContext: { projectId, sessionId, ...(repositoryId ? { repositoryId } : {}) } } : {}),
     ...(conversation ? { conversation: true, messageId: keyBase } : {}),
     ...(documentDir ? { documentDir } : {}),
+    fileContext,
     openGallery: (src: string) => {
       const at = images.findIndex((im) => im.src === src);
       setGalleryAt(at >= 0 ? at : 0);
     },
-  }), [images, projectId, sessionId, repositoryId, conversation, keyBase, streaming, documentDir]);
+  }), [images, projectId, sessionId, repositoryId, conversation, keyBase, streaming, documentDir, fileContext]);
 
   return (
     <DocContext.Provider value={ctx}>
@@ -798,8 +843,8 @@ function MentionedImages({ images, onOpen }: { images: readonly LoadedImage[]; o
 }
 
 /** Compatibility face for existing call sites: same signature as Markdown-lite. */
-export function renderMarkdown(text: string, keyBase = "md", opts: { showGalleryShortcut?: boolean; streaming?: boolean; conversation?: boolean; resourceContext?: DocContextValue["resourceContext"] } = {}): ReactNode[] {
-  return [<MarkdownDoc key={keyBase} text={text} keyBase={keyBase} {...(opts.resourceContext ? { resourceContext: opts.resourceContext } : {})} {...(opts.showGalleryShortcut ? { showGalleryShortcut: true } : {})} {...(opts.streaming ? { streaming: true } : {})} {...(opts.conversation ? { conversation: true } : {})} />];
+export function renderMarkdown(text: string, keyBase = "md", opts: { showGalleryShortcut?: boolean; streaming?: boolean; conversation?: boolean; resourceContext?: DocContextValue["resourceContext"]; knownFiles?: readonly string[] } = {}): ReactNode[] {
+  return [<MarkdownDoc key={keyBase} text={text} keyBase={keyBase} {...(opts.resourceContext ? { resourceContext: opts.resourceContext } : {})} {...(opts.showGalleryShortcut ? { showGalleryShortcut: true } : {})} {...(opts.streaming ? { streaming: true } : {})} {...(opts.conversation ? { conversation: true } : {})} {...(opts.knownFiles ? { knownFiles: opts.knownFiles } : {})} />];
 }
 
 /** Escape hatch used by non-hook contexts. */

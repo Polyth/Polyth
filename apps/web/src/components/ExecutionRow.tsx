@@ -247,7 +247,7 @@ function FileTarget({ path, parts, onOpen, resource }: {
   </>;
   return (
     <section className="execution-detail-section execution-file-summary" aria-label={tr("execution.file")}>
-      {resource ? <ResourceLink resource={{ scheme: "file", locator: path, projectId: resource.projectId, sessionId: resource.sessionId, ...(resource.repositoryId ? { repositoryId: resource.repositoryId } : {}) }} resolve={resource.resolve ?? true} mode="qualified">
+      {resource ? <ResourceLink fromChat resource={{ scheme: "file", locator: path, projectId: resource.projectId, sessionId: resource.sessionId, ...(resource.repositoryId ? { repositoryId: resource.repositoryId } : {}) }} resolve={resource.resolve ?? true} mode="qualified">
         <span className="execution-file-open">{content}</span>
       </ResourceLink> : <button type="button" className="execution-file-open" onClick={onOpen} title={path}>{content}</button>}
       <CopyButton text={path} label={tr("execution.copyFilePath")} />
@@ -455,6 +455,7 @@ function FileDiffActions({
       <div className="execution-file-actions-end">
         {file.status !== "deleted" && (resource && safeRelativeFilePath(file.path) ? (
           <ResourceLink
+            fromChat
             resource={{ scheme: "file", locator: file.path, ...(resource.repositoryId ? { repositoryId: resource.repositoryId } : {}) , projectId: resource.projectId, sessionId: resource.sessionId }}
             resolve={resource.resolve ?? true}
             mode="compact"
@@ -613,7 +614,7 @@ function SearchResults({ text, onOpenFull }: { text: string; onOpenFull: () => v
             <button
               type="button"
               key={`${index}:${result.raw}`}
-              onClick={() => openEditorFile(result.path ?? null, { path: result.path!, startLine: result.line })}
+              onClick={() => openEditorFile(result.path ?? null, { path: result.path!, startLine: result.line }, { preview: false, reveal: true })}
             >
               <span><code>{result.path}</code><small>:{result.line}</small></span>
               {result.context && <span>{result.context}</span>}
@@ -1187,7 +1188,7 @@ export function ExecutionRow({
   const terminalCommand = presentation.kind !== "subagent" && !presentation.files?.length ? presentation.command : undefined;
 
   const openFile = () => {
-    if (presentation.path) openEditorFile(presentation.path);
+    if (presentation.path) openEditorFile(presentation.path, undefined, { preview: false, reveal: true });
   };
   const openViewer = (title: string, text: string, mode: "text" | "diff" = "text") => {
     const timeline = rowRef.current?.closest<HTMLElement>(".timeline");
@@ -1302,7 +1303,7 @@ export function ExecutionRow({
                         return nextSet;
                       });
                     }}
-                    onOpenFile={(path) => openEditorFile(path)}
+                    onOpenFile={(path) => openEditorFile(path, undefined, { preview: false, reveal: true })}
                     onOpenFull={(file) => openViewer(`${presentation.label} ${file.path}`, file.diff, "diff")}
                     resource={canonicalFileResource}
                   />

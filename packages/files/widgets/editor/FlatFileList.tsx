@@ -25,6 +25,8 @@ interface FlatFileListProps {
   repository: WorkspaceRepository;
   visible: boolean;
   activePath: string | null;
+  forceRevealPath?: string | null;
+  forceRevealToken?: number;
   showHidden: boolean;
   hideIgnored: boolean;
   changedOnly: boolean;
@@ -42,6 +44,8 @@ export default function FlatFileList({
   repository,
   visible,
   activePath,
+  forceRevealPath = null,
+  forceRevealToken,
   showHidden,
   hideIgnored,
   changedOnly,
@@ -55,7 +59,9 @@ export default function FlatFileList({
   const [listing, setListing] = useState<{ scope: string; entries: FileEntry[]; truncated: boolean } | null>(null);
   const [error, setError] = useState("");
   const [shown, setShown] = useState(FLAT_PAGE);
-  const scope = `${projectId}\0${sessionId ?? ""}\0${repository.repositoryId}\0${showHidden}`;
+  const forcedHidden = forceRevealPath !== null && forceRevealPath.split("/").some((part) => part.startsWith("."));
+  const hiddenListing = showHidden || forcedHidden;
+  const scope = `${projectId}\0${sessionId ?? ""}\0${repository.repositoryId}\0${hiddenListing}`;
   const request = useRef(0);
 
   useEffect(() => {
@@ -64,7 +70,7 @@ export default function FlatFileList({
     const load = () => {
       if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
       const id = ++request.current;
-      void listFiles({ projectId, sessionId, repositoryId: repository.repositoryId, dir: "", hidden: showHidden })
+      void listFiles({ projectId, sessionId, repositoryId: repository.repositoryId, dir: "", hidden: hiddenListing })
         .then((result) => {
           if (cancelled || id !== request.current) return;
           setListing({ scope, ...result });
@@ -88,10 +94,26 @@ export default function FlatFileList({
 
   const rows = useMemo(() => {
     if (!listing || listing.scope !== scope) return null;
-    const kept = listing.entries.filter((entry) =>
-      (!hideIgnored || !entry.ignored) && (!changedOnly || changes?.has(entry.path)));
+    const kept = listing.entries.filter((entry) => {
+      if (entry.path === forceRevealPath) return true;
+      return (!hideIgnored || !entry.ignored) && (!changedOnly || changes?.has(entry.path));
+    });
     return sortFlat(kept, sort);
-  }, [listing, scope, hideIgnored, changedOnly, changes, sort]);
+  }, [listing, scope, hideIgnored, changedOnly, changes, sort, forceRevealPath]);
+  const forcedIndex = forceRevealPath !== null && rows ? rows.findIndex((entry) => entry.path === forceRevealPath) : -1;
+  useEffect(() => {
+    if (forcedIndex >= shown) setShown(forcedIndex + 1);
+  }, [forcedIndex, shown]);
+  const revealedTokenRef = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    if (forceRevealToken === undefined || forceRevealToken === revealedTokenRef.current || !forceRevealPath || !rows) return;
+    if (forcedIndex < 0) return;
+    revealedTokenRef.current = forceRevealToken;
+    requestAnimationFrame(() => {
+      const row = [...document.querySelectorAll<HTMLElement>(".files-flat-row")].find((element) => element.dataset.path === forceRevealPath);
+      row?.scrollIntoView({ block: "nearest" });
+    });
+  }, [forceRevealPath, forceRevealToken, rows, forcedIndex]);
   const now = Date.now();
 
   if (error && !rows) return <div className="form-error">{error}</div>;
@@ -120,6 +142,7 @@ export default function FlatFileList({
             <button
               type="button"
               className={`files-row-main files-flat-row${activePath === entry.path ? " active" : ""}${entry.ignored ? " ft-ignored" : ""}`}
+              data-path={entry.path}
               draggable
               title={entry.path}
               onDragStart={(event) => setDragResource(event.dataTransfer, { scheme: "file", projectId, sessionId, repositoryId: repository.repositoryId, locator: entry.path })}

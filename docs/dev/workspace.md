@@ -680,6 +680,28 @@ workspace root in chat. `#L12`, `#L12-L20` and `:12` select lines, and `?query`
 is dropped. A path that climbs above the root, names a directory, or is a remote
 `file://host/` stays plain text. http(s) and mailto links keep the URL policy.
 
+Chat answers and tool cards link more than Markdown syntax: bare relative paths,
+absolute paths inside a workspace root, `file://` URLs and whole code spans
+(including names with spaces) are recognised, with common artifact extensions
+(`pdf`, archives, images, media, office files, data) and newer extensions inside
+a path. A bare basename (`report.pdf`) resolves to the exact repository-relative
+file when this turn changed exactly one file with that name; an ambiguous name
+keeps the written path and lets the repository chooser ask. The same resolver
+also serves the automatic "files this turn" links under an agent's final answer:
+`RenderModel`'s canonical edit-tool `changedFiles` feed that row, so the files an
+agent created or changed are reachable even when its answer never names them.
+
+An explicit file link from chat or a tool card opens a **pinned** tab and calls
+`openFileFromChat`: Project files opens on that file, the tree expands its
+ancestors and selects the row even when auto-reveal is off or hidden/ignored/
+changed-only filters would hide it, and the List view reveals and selects the
+same row. Cmd/Ctrl-click keeps a replaceable preview tab. Preview surfaces
+(images, video, inline previews, diff/version previews) keep their own viewers
+and are not forced into Files; a preview tab from the tree or Quick Open still
+behaves as before. Files outside a checkout that the external-read policy allows
+(`/tmp/...`) route through the same read-only server reach; writes never leave
+the Project.
+
 File and selected-line drag payloads retain repository identity. Editor drops
 open the referenced location; composer drops attach the scoped file/range;
 terminal drops insert a quoted path without executing it. Attachments preserve
@@ -697,8 +719,11 @@ PaneHost owns tabs and dirty close guards. A single click or Quick Open Enter
 opens a replaceable preview; double click, Ctrl/Cmd+Enter or editing pins it.
 Each pane has at most one clean preview. Preview replacement releases the old
 document through its provider, and dirty tabs never disappear during replacement.
-The phone Open Files sheet uses the same tabs and close guards. CodeMirror state
-remains owned by the editor package.
+An explicit chat/tool file link pins instead (see "Resource identity and
+links"), and its one-shot `openEditorRequest.reveal` asks the tree/list to force
+the hidden or filtered target into view without changing the saved tree
+preferences. The phone Open Files sheet uses the same tabs and close guards.
+CodeMirror state remains owned by the editor package.
 
 `workspacePresentationKey` includes connection, account, Space, Project and
 session; tree state additionally includes repository. Expansion, selection,

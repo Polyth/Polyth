@@ -5700,6 +5700,12 @@ turn still works: hiding it until the turn ended made the model line and actions
 vanish during every run. An interim answer that tools, a question or more prose
 of the same turn follow shows none; a row per interim answer was noise and set
 the activity rows apart from the prose. The streaming answer has none yet.
+The turn's final answer also carries the compact `.turn-files` row of files its
+edit tools changed (`ToolMsg.changedFiles`, deduplicated and normalised against
+the session's workspace roots), each a `ResourceLink` into Project files. That
+row and the prose basename resolution use the same canonical changed-files set,
+so an answer reaches its files with no prompt instruction; preview surfaces keep
+their own viewers.
 Next to prose an activity block's gap counts the
 empty band around a 36px row's title (`--activity-row-band`, `--space-2`), so
 the title stands the group gap from the text's ink on both sides (measured

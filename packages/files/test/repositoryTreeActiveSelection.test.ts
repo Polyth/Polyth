@@ -33,7 +33,9 @@ const { api } = await import("@polyth/session/web-api");
 const { default: RepositoryTree } = await import("../widgets/editor/RepositoryTree.tsx");
 
 const FS: Record<string, string[]> = {
-  "": [".github/", ".gitignore", "docs/", "src/", "README.md"],
+  "": [".github/", ".gitignore", ".scratch/", "docs/", "src/", "README.md"],
+  ".scratch": ["out/"],
+  ".scratch/out": ["report.pdf"],
   docs: ["guide.md"],
   src: ["components/", "main.ts"],
   "src/components": ["Button.tsx", "Menu.tsx"],
@@ -99,4 +101,19 @@ test("an externally opened file becomes the tree's selected row", async () => {
   assert.ok(readme.classList.contains("ft-open"), "the thin open highlight still marks it");
   assert.equal(tree.row("src")!.classList.contains("ft-selected"), false);
   await tree.unmount();
+});
+
+test("a forced chat-link reveal opens a hidden ignored file even when auto-reveal is off", async () => {
+  const tree = await mount({
+    activePath: null, autoReveal: false, showHidden: false, hideIgnored: true,
+    forceRevealPath: ".scratch/out/report.pdf", forceRevealToken: 1,
+  });
+  try {
+    await tree.render({ activePath: ".scratch/out/report.pdf" });
+    await settle();
+    assert.ok(tree.row("report.pdf"), "the hidden file's row is revealed despite the hidden/ignored filters");
+    assert.equal(tree.active(), "report.pdf", "and the revealed row owns the selection");
+  } finally {
+    await tree.unmount();
+  }
 });

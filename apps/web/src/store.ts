@@ -935,7 +935,7 @@ export interface AppState {
   /** File open in the full-screen editor (files view); null = tree only. */
   editorFile: string | null;
   /** Explicit opens are distinct from tab-selection synchronization. */
-  editorOpenRequest: { id: number; preview: boolean; projectId: string | null; sessionId: string | null; repositoryId?: string } | null;
+  editorOpenRequest: { id: number; preview: boolean; reveal: boolean; path: string; projectId: string | null; sessionId: string | null; repositoryId?: string } | null;
   editorRepositoryId: string | null;
   /** Requested cursor placement for the open file (file refs; go-to-line). */
   editorLocation: EditorLocation | null;
@@ -1996,7 +1996,7 @@ let editorOpenSequence = 0;
 /** Compatibility adapter: open the Files surface and the stable
  *  "file:<path>" provider resource. Never sets the primary view. A location
  *  asks the editor to select/center that range once loaded. */
-export function openEditorFile(path: string | null, location?: EditorLocation, options: { preview?: boolean; repositoryId?: string } = {}): void {
+export function openEditorFile(path: string | null, location?: EditorLocation, options: { preview?: boolean; repositoryId?: string; reveal?: boolean } = {}): void {
   set({
     editorFile: path,
     editorRepositoryId: options.repositoryId ?? null,
@@ -2004,6 +2004,8 @@ export function openEditorFile(path: string | null, location?: EditorLocation, o
     editorOpenRequest: path === null ? null : {
       id: ++editorOpenSequence,
       preview: options.preview !== false,
+      reveal: options.reveal === true,
+      path,
       ...(options.repositoryId ? { repositoryId: options.repositoryId } : {}),
       projectId: workspaceProjectId(state),
       sessionId: workspaceSessionId(state),
