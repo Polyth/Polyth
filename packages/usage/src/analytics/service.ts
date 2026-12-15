@@ -53,6 +53,9 @@ export interface UsageAnalyticsServiceOptions {
   /** Live name of a registered harness, e.g. an account's `Claude Code · Work`.
    * Harnesses it does not name keep their static label. */
   harnessLabel?: (harnessId: string) => string | undefined;
+  /** A chat or tail read that failed and was left out of a report. Logs a
+   *  warning by default. */
+  onSkipped?: (item: string, error: unknown) => void;
 }
 
 interface SessionState {
@@ -338,6 +341,20 @@ export function createUsageAnalyticsService(
     if (failure?.status === "rejected") throw failure.reason;
   };
 
+  /** What a report left out and why, once per item every ten minutes: a
+   *  chat that keeps failing would otherwise log on every dashboard refresh. */
+  const skippedAt = new Map<string, number>();
+  const reportSkipped = (what: string, error: unknown): void => {
+    const at = now();
+    const last = skippedAt.get(what);
+    if (last !== undefined && at - last < 600_000) return;
+    skippedAt.set(what, at);
+    if (skippedAt.size > 256) skippedAt.delete(skippedAt.keys().next().value!);
+    (options.onSkipped ?? ((item, cause) => {
+      console.warn(`[usage] left ${item} out of the report:`, cause instanceof Error ? cause.message : cause);
+    }))(what, error);
+  };
+
   const loading = new Map<string, Promise<SpaceState>>();
 
   const pathsFor = (space: SpaceContext): { legacy: string; shards: string } | undefined => {
@@ -492,8 +509,13 @@ export function createUsageAnalyticsService(
     const changed: SessionProjection[] = [];
     // One read for every tail; a session scope is a handful of ids and keeps
     // the per-session check.
+    // A store that cannot answer in one read keeps the per-session check.
     const tails = options.source.latestSeqs && !scope?.sessionIds
       ? await options.source.latestSeqs(space, scope?.projectId ? { projectId: scope.projectId } : undefined)
+        .catch((error: unknown) => {
+          reportSkipped("session tails", error);
+          return undefined;
+        })
       : undefined;
     let projectionCursor = 0;
     const inspectProjection = async (): Promise<void> => {
@@ -514,7 +536,12 @@ export function createUsageAnalyticsService(
           // Check durable tails even when projection side effects lag behind.
           const latest = tails
             ? tails.get(projection.id) ?? previous.seq
-            : options.source.latestSeq ? await options.source.latestSeq(space, projection.id) : previous.seq;
+            : options.source.latestSeq
+              ? await options.source.latestSeq(space, projection.id).catch((error: unknown) => {
+                reportSkipped(`session ${projection.id} tail`, error);
+                return previous.seq;
+              })
+              : previous.seq;
           if (latest > previous.seq) changed.push(projection);
           const metadata = { id: projection.id, title: projection.title, status: projection.status };
           if (previous.metadata.title !== metadata.title || previous.metadata.status !== metadata.status) {
@@ -553,8 +580,17 @@ export function createUsageAnalyticsService(
     const worker = async (): Promise<void> => {
       while (cursor < changed.length) {
         const projection = changed[cursor++]!;
-        const events = await options.source.events(space, projection.id);
-        const observations = collectSessionObservations(projection, events);
+        let events: SessionEvent[];
+        let observations: UsageObservation[];
+        try {
+          events = await options.source.events(space, projection.id);
+          observations = collectSessionObservations(projection, events);
+        } catch (error) {
+          // One unreadable chat must not blank the whole report. It keeps what
+          // it last counted (if anything) and is read again on the next sync.
+          reportSkipped(`session ${projection.id}`, error);
+          continue;
+        }
         state.sessions.set(projection.id, {
           metadata: { id: projection.id, title: projection.title, status: projection.status },
           fingerprint: projectionFingerprint(projection),

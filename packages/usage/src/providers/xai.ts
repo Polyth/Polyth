@@ -13,6 +13,7 @@ import {
 import { mapProviderUsage, usageWindow } from "../ocWindows.ts";
 import {
   CursorDashboardRejected,
+  CursorNoSubscription,
   grokPlanLabel,
   readCursorDashboard,
   type DiscoverableProvider,
@@ -276,6 +277,8 @@ const loginSecret = (login: XaiLogin): string => login.kind === "opencode"
   : login.login.access;
 
 class XaiAuthRejected extends Error {}
+/** This login reads, but its account has no plan; another login may have one. */
+class XaiNoPlan extends Error {}
 
 const fetchBilling = async (runtime: QuotaRuntime, access: string, signal: AbortSignal) => {
   let response: Response;
@@ -360,6 +363,7 @@ export const createXaiProvider = (
                 rejected: "Grok sign-in rejected — sign in to Grok again",
               }).catch((error: unknown) => {
                 if (error instanceof CursorDashboardRejected) throw new XaiAuthRejected(error.message);
+                if (error instanceof CursorNoSubscription) throw new XaiNoPlan(error.message);
                 throw error;
               });
               const windows = mapProviderUsage(plan.usage);
@@ -386,9 +390,11 @@ export const createXaiProvider = (
             stale: false,
           };
         } catch (error) {
-          // Only an authentication failure says another login may still work.
-          if (signal.aborted || !(error instanceof XaiAuthRejected)) throw error;
-          firstError ??= error;
+          // Only a refused login, or one whose account has no plan, says
+          // another login may still work.
+          if (signal.aborted || !(error instanceof XaiAuthRejected || error instanceof XaiNoPlan)) throw error;
+          // "No plan" is the more useful answer than a stale login's refusal.
+          if (!firstError || (error instanceof XaiNoPlan && !(firstError instanceof XaiNoPlan))) firstError = error;
         }
       }
       throw firstError ?? new Error("xAI is not configured");

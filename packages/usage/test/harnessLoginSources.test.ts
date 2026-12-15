@@ -257,6 +257,49 @@ test("a refused unified login falls through to the xAI login, and a new sign-in 
   assert.notEqual(provider.credentialFingerprint?.(), before);
 });
 
+test("a unified login without a plan falls through to an xAI login that has one", async () => {
+  const unified = jwt({ exp: inHours(5), sub: "unified" });
+  const xai = jwt({ exp: inHours(5), sub: "xai" });
+  const { seen, fetchImpl } = recorder((url) => url.startsWith("https://api2.cursor.sh/")
+    ? json(url.endsWith("/GetCurrentPeriodUsage") ? { enabled: false } : {})
+    // gRPC-web frame: field 1 (fixed32) = 25 % used.
+    : new Response(new Uint8Array([0, 0, 0, 0, 5, 0x0d, 0, 0, 0xc8, 0x41]), { status: 200, headers: { "grpc-status": "0" } }));
+  const opts: QuotaDiscoveryOptions = {
+    env: {},
+    homedir: HOME,
+    readAuth: () => ({}),
+    fetchImpl,
+    readFile: files({
+      [join(HOME, ".grok/auth.json")]: {
+        "cursor::session": { key: unified },
+        "https://auth.x.ai::client": { key: xai, oidc_issuer: "https://auth.x.ai" },
+      },
+    }),
+  };
+  const snapshot = await byId(discoverQuotaProviders(opts), "xai").fetch(signal());
+  assert.equal(snapshot.windows.find((window) => window.id === "billing_cycle")?.used, 25);
+  assert.equal(header(seen.at(-1)!.init, "Authorization"), `Bearer ${xai}`);
+});
+
+test("with no login holding a plan, Grok reports the missing plan rather than a refused login", async () => {
+  const { fetchImpl } = recorder((url) => url.startsWith("https://api2.cursor.sh/")
+    ? json(url.endsWith("/GetCurrentPeriodUsage") ? { enabled: false } : {})
+    : new Response("", { status: 401 }));
+  const opts: QuotaDiscoveryOptions = {
+    env: {},
+    homedir: HOME,
+    readAuth: () => ({}),
+    fetchImpl,
+    readFile: files({
+      [join(HOME, ".grok/auth.json")]: {
+        "https://auth.x.ai::client": { key: jwt({ exp: inHours(5) }), oidc_issuer: "https://auth.x.ai" },
+        "cursor::session": { key: jwt({ exp: inHours(5) }) },
+      },
+    }),
+  };
+  await assert.rejects(byId(discoverQuotaProviders(opts), "xai").fetch(signal()), /No active Grok subscription/);
+});
+
 test("Cursor and Grok accounts read only their own login", async () => {
   const registered = new Map<string, QuotaProvider>();
   const harness = (id: string, family: string, configDir: string): HarnessProvider => ({

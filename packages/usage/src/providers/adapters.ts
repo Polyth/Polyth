@@ -908,6 +908,9 @@ export const grokPlanLabel = (planName: string): string => /grok/i.test(planName
 /** The Cursor backend refused this token (HTTP 401/403). */
 export class CursorDashboardRejected extends Error {}
 
+/** The login is valid but its account has no active plan. */
+export class CursorNoSubscription extends Error {}
+
 export interface CursorDashboardPlan {
   usage: ProviderUsage;
   planName: string | null;
@@ -942,7 +945,7 @@ export const readCursorDashboard = async (
     connect("GetPlanInfo").catch((): Record<string, unknown> => ({})),
     connect("GetCreditGrantsBalance").catch((): Record<string, unknown> => ({})),
   ]);
-  if (usage.enabled === false || !objectValue(usage.planUsage)) throw new Error(`No active ${brand.name} subscription`);
+  if (usage.enabled === false || !objectValue(usage.planUsage)) throw new CursorNoSubscription(`No active ${brand.name} subscription`);
   const planInfo = objectValue(plan.planInfo) ?? {};
   const planUsage = objectValue(usage.planUsage) ?? {};
   const spendLimit = objectValue(usage.spendLimitUsage) ?? {};
