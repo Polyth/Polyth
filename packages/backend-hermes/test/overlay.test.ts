@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -58,6 +58,8 @@ test("the launch home links what exists, keeps state private, and pins the overr
     mkdirSync(join(real, "memories"));
     // Dependency environments: shared so a launch does not rebuild them.
     mkdirSync(join(real, "installs"));
+    // The managed tool store: named through HERMES_RUNTIME_DIR, never linked.
+    mkdirSync(join(real, "tools"));
     if (process.platform !== "win32") {
         // Polyth must never read these: an unreadable file proves the overlay
         // only links them.
@@ -78,6 +80,7 @@ test("the launch home links what exists, keeps state private, and pins the overr
         HERMES_HOME: join(dir, "home"),
         HERMES_MANAGED_DIR: join(dir, "managed"),
         HERMES_GATEWAY_LOCK_DIR: join(dir, "locks"),
+        HERMES_RUNTIME_DIR: realpathSync(join(real, "tools")),
     });
     assert.equal(overlay.delegationDisabled, true);
     for (const linked of ["SOUL.md", "skills", "memories", ".env", "auth.json", "config.yaml", "installs"]) {
@@ -85,6 +88,8 @@ test("the launch home links what exists, keeps state private, and pins the overr
         if (process.platform !== "win32") assert.equal(readlinkSync(join(dir, "home", linked)), join(real, linked));
     }
     // Not present in the real home (or deliberately private): never created.
+    // A linked `tools` would make Hermes bake the launch home into the
+    // checkout's shared launchers, which break once the launch is removed.
     for (const absent of ["plugins", "tools", "hooks", "gateway.pid", "sessions", "state.db", "cron", "kanban"]) {
         assert.equal(existsSync(join(dir, "home", absent)), false, `${absent} stays absent`);
     }

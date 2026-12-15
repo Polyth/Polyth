@@ -23,8 +23,9 @@ temporary launch:
 
 | in the launch home | why |
 | --- | --- |
-| linked: `SOUL.md`, `skills`, `memories`, `hooks`, `plugins`, `tools`, `auth.json`, `.env`, `config.yaml`, `installs` (only when present) | the person's own settings, skills and credentials. Hermes writes through a link (`utils/files.py:226-268` renames onto `os.path.realpath`), so a sign-in or `hermes config set` inside a session lands in the real home. `.env` and `auth.json` are linked, never read or copied. |
+| linked: `SOUL.md`, `skills`, `memories`, `hooks`, `plugins`, `auth.json`, `.env`, `config.yaml`, `installs` (only when present) | the person's own settings, skills and credentials. Hermes writes through a link (`utils/files.py:226-268` renames onto `os.path.realpath`), so a sign-in or `hermes config set` inside a session lands in the real home. `.env` and `auth.json` are linked, never read or copied. |
 | copied: `models_dev_cache.json` | read-mostly cache that rewrites itself |
+| not linked: `tools` (passed as `HERMES_RUNTIME_DIR`, resolved, unless the person already set one) | with `installs` linked the launch counts as the checkout's owner and republishes `<checkout>/.hermes/bin/hermes{,-acp}` with `<HERMES_HOME>/tools/python-…` taken literally. A linked `tools` baked the temporary launch home into those shared launchers, so after the launch was removed every `hermes` exited 127 and Polyth showed Hermes as broken with no models. |
 | private (absent): `cron/`, `kanban*`, `pairing/`, `platforms/`, `state.db*`, `sessions/`, `logs/`, `gateway.*`, `cache/`, `runtime/` | per-launch state; the daemon must own nothing another launch or the person's own CLI sees |
 
 On Windows a directory link falls back to a junction; a file link has no

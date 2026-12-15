@@ -8,7 +8,7 @@
 // its own home, with the person's settings and credentials linked in and
 // everything the daemon keeps as state private to the launch.
 import { execFile } from "node:child_process";
-import { copyFile, lstat, mkdir, readFile, symlink, writeFile } from "node:fs/promises";
+import { copyFile, lstat, mkdir, readFile, realpath, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -30,10 +30,22 @@ const exec = promisify(execFile);
  * Linked, it resolves to the owner's folder and Hermes treats the launch as the
  * owner's (`pm/environments.py:104`), reusing the environment the person's own
  * `hermes` runs on.
+ *
+ * `tools` (the managed Python/Node store) is deliberately not linked. A launch
+ * that counts as the owner republishes the checkout's shared launchers
+ * (`<checkout>/.hermes/bin/hermes{,-acp}`) with the interpreter path
+ * `<HERMES_HOME>/tools/python-…/bin/python3` taken literally
+ * (`hermes_cli/_launchers.py` `ensure_install_launchers`/`_store_python`), and
+ * a linked `tools` makes that the launch home's path. Once the launch folder
+ * is removed, every `hermes` on the machine exits 127 and Polyth reports
+ * Hermes as broken with no models. `HERMES_RUNTIME_DIR` names the real store
+ * instead (see `createHermesOverlay`).
  */
 export const HERMES_OVERLAY_LINKS = [
-    "SOUL.md", "skills", "memories", "hooks", "plugins", "tools", "auth.json", ".env", "config.yaml", "installs",
+    "SOUL.md", "skills", "memories", "hooks", "plugins", "auth.json", ".env", "config.yaml", "installs",
 ] as const;
+/** The person's managed tool store, passed through `HERMES_RUNTIME_DIR` rather than linked. */
+export const HERMES_TOOL_STORE = "tools";
 /** Read-mostly cache Hermes rewrites; copied so a rewrite cannot land in the real home. */
 export const HERMES_OVERLAY_COPY = "models_dev_cache.json";
 
@@ -267,6 +279,12 @@ export async function createHermesOverlay(input: HermesOverlayInput): Promise<He
         // The host-gateway rendezvous lock otherwise lands in the person's
         // `$XDG_STATE_HOME/hermes/gateway-locks` (`gateway/host_rendezvous.py:13`).
         HERMES_GATEWAY_LOCK_DIR: locks,
+        // The real store, resolved, so whatever Hermes persists (launchers,
+        // service units) names a path that outlives the launch. An inherited
+        // override is the person's own choice and stays.
+        ...(!input.env.HERMES_RUNTIME_DIR?.trim() && await exists(join(realHome, HERMES_TOOL_STORE))
+            ? { HERMES_RUNTIME_DIR: await realpath(join(realHome, HERMES_TOOL_STORE)) }
+            : {}),
     };
 
     return {
