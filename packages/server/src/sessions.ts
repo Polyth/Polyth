@@ -1205,6 +1205,10 @@ export function createSessionService(deps: {
   /** How long a call is quiet before `notify.toolQuiet` hears it, once per
    *  quiet stretch. Defaults to one minute before the silence stop. */
   toolQuietNoticeMs?: number;
+  /** How long a permission request and the queue head behind it may both
+   *  wait before the request is declined so the queue can move. Defaults to
+   *  fifteen minutes; 0 never declines. */
+  requestQueueHoldMs?: number;
   /** Refuse every provider turn at admission (agent-beta without opt-in). */
   modelTurnsDisabled?: boolean;
   /** Test seam: grace after a restart before a rehydrated call's hard ceiling may fire (default 60 s). */
@@ -1282,10 +1286,13 @@ export function createSessionService(deps: {
   // reconciliation). Its parent's replyable mirror closes with it: a card a
   // person sees always has a live request behind it.
   let childRequestClosed: ((event: SessionEvent) => void) | undefined;
+  /** Sees a permission request open or a message join the queue (below). */
+  let requestHoldStarted: ((event: SessionEvent) => void) | undefined;
   const broadcast: Broadcaster = Object.assign(Object.create(deps.broadcast) as Broadcaster, {
     event: (event: SessionEvent) => {
       deps.broadcast.event(event);
       childRequestClosed?.(event);
+      requestHoldStarted?.(event);
     },
   });
   // Catalog repair is advisory: it must never change the refusal or terminal
@@ -5792,6 +5799,10 @@ export function createSessionService(deps: {
     if (blockingRequestTotal(facts) > 0) return;
     if (turnActive(sessionId) || facts.turnOpen) {
       await updateProjection(sessionId, { status: "working" });
+      // Nothing looks at this turn again unless the runtime speaks. A harness
+      // that dropped it while the request waited would leave the chat working
+      // with its queue held (2026-12-15), so ask it once the log goes quiet.
+      scheduleQuietTurnCheck(sessionId);
       return;
     }
     const next = stoppedStatus(facts.lastStopReason, facts, false);
@@ -8212,6 +8223,70 @@ export function createSessionService(deps: {
     await closeParentRequestMirror(sessionId, requestId, "permission", data, true);
   }
 
+  // A permission nobody answers must not hold queued work for ever: a chat
+  // that asked while its person was away kept its own wake-up queued behind
+  // the card all night (2026-12-15). Once a request and the queue head have
+  // both waited REQUEST_QUEUE_HOLD_MS, the request is declined the way a Deny
+  // on the card would be (recorded `auto`), so the turn ends and the queue
+  // moves. A chat with nothing queued keeps its card for as long as it likes.
+  // ponytail: permissions only, timers in memory only. A question or a Vault
+  // form still holds a queue, and a restart drops the timers (the epoch
+  // change that comes with it expires the requests). Extend here if it bites.
+  const REQUEST_QUEUE_HOLD_MS = Math.max(0, Math.floor(deps.requestQueueHoldMs ?? 15 * 60_000));
+  const unansweredTimers = new Map<string, NodeJS.Timeout>();
+  const armUnansweredRequests = (sessionId: string, delay = REQUEST_QUEUE_HOLD_MS): void => {
+    if (serviceDisposed || REQUEST_QUEUE_HOLD_MS <= 0 || unansweredTimers.has(sessionId)) return;
+    const timer = setTimeout(() => {
+      unansweredTimers.delete(sessionId);
+      void declineUnansweredRequests(sessionId).catch((error: unknown) =>
+        console.warn(`[polyth] declining unanswered requests failed for ${sessionId}`, error));
+    }, Math.max(0, delay));
+    timer.unref?.();
+    unansweredTimers.set(sessionId, timer);
+  };
+  const declineUnansweredRequests = async (sessionId: string): Promise<void> => {
+    if (serviceDisposed || deps.isShuttingDown?.()) return;
+    // Either side missing: the next request or queued message arms this again.
+    const head = (await deps.queue?.queueList(sessionId))?.[0];
+    const open = head ? [...(await logFacts(sessionId)).openPermissions] : [];
+    const now = Date.now();
+    let next = Number.POSITIVE_INFINITY;
+    for (const [requestId, requested] of open) {
+      const due = Math.max(requested.time, head!.createdAt) + REQUEST_QUEUE_HOLD_MS;
+      if (due > now) {
+        next = Math.min(next, due);
+        continue;
+      }
+      await withSessionLock(sessionId, async () => {
+        const current = (await logFacts(sessionId)).openPermissions.get(requestId);
+        if (!current) return;
+        // A parent's mirror is answered in the child that asked, as a card click is.
+        const { sourceSessionId: source, patterns } = current.data as { sourceSessionId?: unknown; patterns?: unknown };
+        const target = typeof source === "string" ? source : sessionId;
+        // The same boundary as a card click: a person-approved tool's mirror
+        // is never answered from the parent, not even with a refusal.
+        if (target !== sessionId && personApprovedToolOf(patterns)) return;
+        if (target !== sessionId && await closeStaleMirror(sessionId, target, requestId, "permission")) return;
+        console.warn(`[polyth] permission ${requestId} in ${sessionId} went unanswered with queued work behind it; declined`);
+        await replyPermissionCore(target, requestId, "reject", undefined, true);
+        if (target !== sessionId) await settleAfterLastRequest(sessionId);
+      }).catch((error: unknown) =>
+        console.warn(`[polyth] declining unanswered permission ${requestId} failed for ${sessionId}`, error));
+    }
+    if (Number.isFinite(next)) armUnansweredRequests(sessionId, next - now);
+  };
+  requestHoldStarted = (event) => {
+    if (event.type !== "permission/requested" && event.type !== "queue/enqueued") return;
+    const { sessionId } = event;
+    armUnansweredRequests(sessionId);
+    // The dispatcher is not asked while a card is open, so the reason a queue
+    // waits behind one is written here, once the event's own writer is done.
+    void withSessionLock(sessionId, async () => {
+      if (serviceDisposed) return;
+      if ((await store.projection(sessionId))?.status === "waiting") await noteDispatchHeld(sessionId, "request-open");
+    }).catch(() => undefined);
+  };
+
   const replyPermissionCore = async (
     sessionId: string,
     requestId: string,
@@ -8909,7 +8984,14 @@ export function createSessionService(deps: {
           if (proj?.status === "idle") await noteDispatchHeld(sessionId, "turn-open");
           return;
         }
-        if (!proj || proj.harnessTransition || proj.status !== "idle") return;
+        if (!proj || proj.harnessTransition) return;
+        if (proj.status !== "idle") {
+          // No turn runs (that returned above), yet the chat is not free: an
+          // unanswered request or a failed start holds the queue.
+          if (proj.status === "waiting") await noteDispatchHeld(sessionId, "request-open");
+          else if (proj.status === "failed") await noteDispatchHeld(sessionId, "status-failed");
+          return;
+        }
         // Drained once the compaction ends.
         if (compactions.has(sessionId)) {
           await noteDispatchHeld(sessionId, "compaction");
@@ -8952,9 +9034,16 @@ export function createSessionService(deps: {
         }
         assertIsolationExecutable(proj);
         const reconciliation = await durable.reconciliation(sessionId);
+        // `unknown` with the turn's stop on record is the state the reconciler
+        // itself settles as idle and send admission accepts (`admissionBlock`):
+        // the runtime gave no status, but no turn of ours can still be running.
+        // Holding the queue there stranded every queued message behind a Codex
+        // stream disconnect until the runtime was replaced, while a message
+        // sent into an empty queue went straight through (2026-12-15). Nothing
+        // is restarted here; an unknown turn with no recorded stop still holds.
         if (reconciliation?.state === "reconciling"
           || reconciliation?.state === "blocked"
-          || reconciliation?.state === "unknown") {
+          || (reconciliation?.state === "unknown" && !(await stoppedTurnPersisted(sessionId)))) {
           if (reconciliation.state !== "reconciling") await noteDispatchHeld(sessionId, `reconciliation-${reconciliation.state}`);
           return;
         }
@@ -13685,6 +13774,8 @@ export function createSessionService(deps: {
       for (const sessionId of [...reconcileRetries.keys()]) clearReconcileRetry(sessionId);
       for (const timer of quietTurnChecks.values()) clearTimeout(timer);
       quietTurnChecks.clear();
+      for (const timer of unansweredTimers.values()) clearTimeout(timer);
+      unansweredTimers.clear();
       for (const timer of titleFallbackTimers.values()) clearTimeout(timer);
       titleFallbackTimers.clear();
       for (const timer of draftTitleTimers.values()) clearTimeout(timer);

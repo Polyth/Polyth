@@ -33,7 +33,7 @@ const waitFor = async (
 const harness = (options: {
   continueLimit?: number; dir?: string; reconcileRetryDelaysMs?: number[];
   toolExecutionTimeoutMs?: number; toolExecutionHardLimitMs?: number; toolRehydrateGraceMs?: number;
-  toolQuietNoticeMs?: number;
+  toolQuietNoticeMs?: number; requestQueueHoldMs?: number; quietTurnCheckMs?: number;
 } = {}) => {
   const listeners = new Set<(sessionId: string, event: RuntimeEvent) => void>();
   const observers = new Set<(sessionId: string, observation: RuntimeObservation) => void>();
@@ -126,6 +126,8 @@ const harness = (options: {
       notify: { attention: () => {}, turnStopped: () => {}, toolQuiet: (event) => { quiet.push({ ...event, at: Date.now() }); } },
     }),
     ...(options.reconcileRetryDelaysMs ? { reconcileRetryDelaysMs: options.reconcileRetryDelaysMs } : {}),
+    ...(options.requestQueueHoldMs === undefined ? {} : { requestQueueHoldMs: options.requestQueueHoldMs }),
+    ...(options.quietTurnCheckMs === undefined ? {} : { quietTurnCheckMs: options.quietTurnCheckMs }),
     ...(options.continueLimit === undefined
       ? {}
       : { toolTimeoutContinueLimit: options.continueLimit }),
@@ -791,4 +793,73 @@ test("a judge keeps a quiet call: no stop, the event says judge, and a kept call
   assert.equal(h.quiet.filter((event) => event.callId === "other").length, 0);
   const person = (await h.store.events(id)).filter((event) => event.type === "tool/keep-running").at(-1)!;
   assert.deepEqual(person.data, { callId: "other", byUserId: "usr_max" });
+});
+
+// 2026-12-15: an unattended chat asked for a permission, its own wake-up queued
+// behind the card, and nothing ever moved the queue again.
+const askForPeer = (h: ReturnType<typeof harness>, id: string, signal: AbortSignal) =>
+  h.sessions.requestAgentToolPermission({
+    spaceId: "space-a", projectId: "p1", sessionId: id, cwd: h.dir,
+    toolId: "harness-runtime.peer-observations", toolName: "polyth_peer", owner: "harness-runtime",
+    signal,
+  });
+const eventsOf = async (h: ReturnType<typeof harness>, id: string, type: string) =>
+  (await h.store.events(id)).filter((event) => event.type === type);
+
+test("a permission nobody answers is declined once queued work has waited behind it", async (t) => {
+  const h = harness({ continueLimit: 0, requestQueueHoldMs: 80 });
+  t.after(() => { h.sessions.dispose(); return h.store.close(); });
+  const { id } = await h.sessions.create({ projectId: "p1", title: "Unattended" });
+  await h.sessions.send(id, { text: "work" });
+  const controller = new AbortController();
+  t.after(() => controller.abort());
+  const decision = askForPeer(h, id, controller.signal);
+  await waitFor(async () => (await eventsOf(h, id, "permission/requested")).length === 1);
+  await h.sessions.send(id, { text: "wake", delivery: "queue" });
+  // The turn ends; the open card alone keeps the chat from being free.
+  h.emit(id, { type: "turn/stopped", reason: "completed" });
+  await waitFor(async () => (await eventsOf(h, id, "queue/dispatch-held")).some((event) => event.data.reason === "request-open"));
+  assert.deepEqual(h.startedTexts, ["work"], "the queue waits while the card is open");
+
+  // The server's timer is unref'd: poll, so the test keeps the loop alive.
+  await waitFor(async () => (await eventsOf(h, id, "permission/resolved")).length === 1);
+  assert.equal(await decision, "deny");
+  const [request] = await eventsOf(h, id, "permission/requested");
+  const [resolved] = await eventsOf(h, id, "permission/resolved");
+  assert.deepEqual(resolved!.data, { requestId: request!.data.requestId, reply: "reject", auto: true });
+  await waitFor(() => h.startedTexts.includes("wake"));
+});
+
+test("an unanswered permission keeps its card while nothing is queued", async (t) => {
+  const h = harness({ continueLimit: 0, requestQueueHoldMs: 40 });
+  t.after(() => { h.sessions.dispose(); return h.store.close(); });
+  const { id } = await h.sessions.create({ projectId: "p1", title: "Attended later" });
+  await h.sessions.send(id, { text: "work" });
+  const controller = new AbortController();
+  t.after(() => controller.abort());
+  void askForPeer(h, id, controller.signal);
+  await waitFor(async () => (await eventsOf(h, id, "permission/requested")).length === 1);
+  await flush(200);
+  assert.equal((await eventsOf(h, id, "permission/resolved")).length, 0);
+  assert.equal((await eventsOf(h, id, "permission/expired")).length, 0);
+  assert.equal((await h.store.projection(id))?.status, "waiting");
+});
+
+test("a turn left open behind an expired request is checked with the runtime, so the queue moves", async (t) => {
+  const h = harness({ continueLimit: 0, requestQueueHoldMs: 0, quietTurnCheckMs: 30 });
+  t.after(() => { h.sessions.dispose(); return h.store.close(); });
+  const { id } = await h.sessions.create({ projectId: "p1", title: "Dropped turn" });
+  await h.sessions.send(id, { text: "work" });
+  const controller = new AbortController();
+  const decision = askForPeer(h, id, controller.signal);
+  await waitFor(async () => (await eventsOf(h, id, "permission/requested")).length === 1);
+  await h.sessions.send(id, { text: "wake", delivery: "queue" });
+  // Long enough for the check that the turn's start armed to find the chat
+  // waiting and give up; only the expiry can arm another.
+  await flush(120);
+  controller.abort();
+  assert.equal(await decision, "deny");
+  await waitFor(async () => (await eventsOf(h, id, "permission/expired")).length === 1);
+  // The harness never reports the turn's end; asked, it says it is idle.
+  await waitFor(() => h.startedTexts.includes("wake"));
 });

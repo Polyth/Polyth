@@ -77,6 +77,11 @@ const waitTool = (manager: WaitManager): AgentCapabilityContribution => ({
     // Starts a durable wait that can later wake this chat.
     mutating: true,
   },
+  // A wait only ever wakes the chat that set it, and it ends by itself. Asking
+  // a person for it strands the chat it was meant to wake: an unattended agent
+  // that set a wake while nobody was there waited on the card (2026-12-15).
+  // Deny rules still win.
+  autoApprove: () => true,
   async execute(input: JsonObject, context) {
     return { output: await manager.runTool(input, context) };
   },

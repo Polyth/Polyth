@@ -342,7 +342,12 @@ quota error whose resume was cancelled) has queued messages the idle-only
 dispatcher can never drain. Only runtimes whose live endpoint is owned qualify
 (the projection's `runtimeControl` is not trusted for this), with
 `source: "send-recovery"`. Borrowed endpoints still need explicit confirmation,
-and automatic resumes and queue dispatch never restart. After a proven restart, the existing FIFO rule puts
+and automatic resumes and queue dispatch never restart. Queue dispatch
+follows the same admission rule as `send` without the restart: an `unknown`
+barrier holds the queue only while the last turn has no recorded stop. With the
+stop on record the reconciler already settles the chat `idle`, so the head is
+dispatched to the runtime as it is; before 2026-12-15 the dispatcher held there
+and a queue behind a Codex stream disconnect waited for a runtime replacement. After a proven restart, the existing FIFO rule puts
 the new message behind messages that were already queued, and the dispatcher
 drains them on the fresh leg. Without proof the message stays queued (or the
 existing `session-not-idle` error is reported), and the next user send may try

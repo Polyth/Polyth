@@ -1063,7 +1063,19 @@ Delivery: `queue/enqueued`, `queue/dispatched`, `queue/reordered`, `queue/remove
 `delivery/steered`, `delivery/fallback-queued`, and the diagnostic
 `queue/dispatch-held` `{ reason, queueId }` (ignorable), written once per reason
 while a waiting queue stays held: `turn-open` (idle with a turn still held),
-`compaction`, `reconciliation-blocked` / `reconciliation-unknown`. A compaction
+`compaction`, `reconciliation-blocked` / `reconciliation-unknown` (the latter
+only while the last turn has no recorded stop; see
+[multi-harness](../architecture/multi-harness.md)),
+`request-open` (an unanswered permission, question or Vault form keeps the chat
+`waiting`; written when a card and a queued message meet, because the
+dispatcher is not asked while a card is open) and `status-failed`. A permission
+request does not hold a queue for ever: once the request and the queue head
+have both waited `requestQueueHoldMs` (default 15 min, `0` never) the server
+declines it as a Deny on the card would, recorded `auto`, so the turn ends and
+the queue moves; a chat with nothing queued keeps its card, and questions and
+Vault forms are not declined. A request that expires while its turn is still
+open returns the chat to `working` and arms the quiet-turn check, so a turn the
+runtime no longer runs is reconciled instead of holding the queue. A compaction
 started before a queued message holds the queue until it ends; until its own
 phase takes over (native: 10 min backstop; a Polyth summary ends itself) it is
 bounded by `compactionStartMaxMs` (default 2 min). Queued items keep their
