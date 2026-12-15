@@ -33,6 +33,8 @@ export interface ProviderExpansionInputs {
   query: string;
   sessionOverride?: boolean;
   persistedExpanded: boolean;
+  /** Closed on purpose and remembered (synced) across devices. */
+  persistedCollapsed?: boolean;
   selectedProvider: boolean;
 }
 
@@ -40,13 +42,14 @@ export interface ProviderExpansionInputs {
  * Provider expansion precedence:
  * 1. Search reveals every matching provider.
  * 2. A choice made in this open picker wins after search is cleared.
- * 3. Persisted explicit expansions win next.
+ * 3. Persisted explicit expansions win next, then persisted explicit closes.
  * 4. The selected model's provider expands as the fresh default.
  */
 export function providerIsExpanded(inputs: ProviderExpansionInputs): boolean {
   if (inputs.query.trim() !== "") return true;
   if (inputs.sessionOverride !== undefined) return inputs.sessionOverride;
   if (inputs.persistedExpanded) return true;
+  if (inputs.persistedCollapsed) return false;
   return inputs.selectedProvider;
 }
 

@@ -396,6 +396,7 @@ export default function ModelPicker({
     const ownHarnessId = harnessId ?? unanimousHarnessId(models);
     const lastModels = getLastHarnessModels();
     const expandedKeys = new Set(prefs.expandedProviders);
+    const collapsedKeys = new Set(prefs.collapsedProviders);
     let most = 0;
     for (const group of otherHarnesses) {
       if (group.harnessId === ownHarnessId) continue;
@@ -413,8 +414,9 @@ export default function ModelPicker({
           if (!providerRows.has(model.providerID)) providerRows.set(model.providerID, 0);
         }
         for (const [providerID, count] of providerRows) {
-          const open = expandedKeys.has(providerPreferenceKey(group.harnessId, providerID))
-            || last?.providerID === providerID;
+          const providerKey = providerPreferenceKey(group.harnessId, providerID);
+          const open = expandedKeys.has(providerKey)
+            || (last?.providerID === providerID && !collapsedKeys.has(providerKey));
           rows += 1 + (open ? count : 0);
         }
       }
@@ -636,6 +638,10 @@ export default function ModelPicker({
     () => new Set(prefs.expandedProviders),
     [prefs.expandedProviders],
   );
+  const collapsedProviders = useMemo(
+    () => new Set(prefs.collapsedProviders),
+    [prefs.collapsedProviders],
+  );
   const selectedProviderPreferenceId = selectedModel
     ? providerPreferenceKey(selectedModel.harnessId ?? harnessId ?? "opencode", selectedModel.providerID)
     : undefined;
@@ -647,6 +653,7 @@ export default function ModelPicker({
     query: pickerState.query,
     sessionOverride: pickerState.expansion[providerId],
     persistedExpanded: expandedProviders.has(providerPreferenceKey(preferenceHarnessId, providerId)),
+    persistedCollapsed: collapsedProviders.has(providerPreferenceKey(preferenceHarnessId, providerId)),
     selectedProvider: providerId === (selectedProviderPreferenceId ?? defaultExpandedProviderId),
   });
   const setExpanded = (providerId: string, expanded: boolean) => {
@@ -673,7 +680,7 @@ export default function ModelPicker({
     for (const group of elsewhere) rows.push(...group.models.slice(0, Math.max(0, renderLimit - rows.length)));
     return rows;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [flatCatalog, filtered, favorites, recents, providers, elsewhere, prefs.favorites, prefs.recents, pickerState, expandedProviders, selectedModel, renderLimit]);
+  }, [flatCatalog, filtered, favorites, recents, providers, elsewhere, prefs.favorites, prefs.recents, pickerState, expandedProviders, collapsedProviders, selectedModel, renderLimit]);
   // The empty row is not a model, so it is not in `flatRows`; it is the first
   // keyboard stop ahead of them and only exists while no search filters it out.
   const emptyRowShown = allowsEmpty && !q;

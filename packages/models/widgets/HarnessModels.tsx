@@ -13,7 +13,7 @@ import { EmptyState, Section } from "../../../apps/web/src/components/settings/p
 import ProviderLogo from "./ProviderLogo.tsx";
 import { modelContextLabel, providerLabel } from "./modelPresentation.ts";
 import { pickerCatalogModels } from "./modelPickerState.ts";
-import { setModelProviderHidden, setPickerModelsHidden, showAllHarnessModels, useModelPrefs } from "./modelPrefs.ts";
+import { setModelProviderExpanded, setModelProviderHidden, setPickerModelsHidden, showAllHarnessModels, useModelPrefs } from "./modelPrefs.ts";
 
 /** Rows rendered per provider before "Show more": a 400-model provider stays
  *  one calm screen until someone asks for the rest or searches. */
@@ -27,12 +27,15 @@ type ProviderGroup = { id: string; name: string; models: ModelDescriptor[] };
 export default function HarnessModels({ harnessId, snapshot }: { harnessId: string; snapshot?: HarnessSnapshot }) {
   const prefs = useModelPrefs();
   const [query, setQuery] = useState("");
-  const [open, setOpen] = useState<Readonly<Record<string, boolean>>>({});
   const [pages, setPages] = useState<Readonly<Record<string, number>>>({});
   const models = useMemo(() => pickerCatalogModels(snapshot?.catalog?.models ?? [], harnessId), [snapshot?.catalog?.models, harnessId]);
   const catalog = useMemo(() => models.map((model) => modelKey({ ...model, harnessId })), [models, harnessId]);
   const isHidden = useMemo(() => hiddenModelMatcher(prefs), [prefs]);
   const hiddenProviders = useMemo(() => new Set(prefs.hiddenProviders), [prefs.hiddenProviders]);
+  // Open/closed folders are remembered per account and synced with the rest of
+  // the model preferences; a folder nobody touched follows the size default.
+  const openProviders = useMemo(() => new Set(prefs.expandedProviders), [prefs.expandedProviders]);
+  const closedProviders = useMemo(() => new Set(prefs.collapsedProviders), [prefs.collapsedProviders]);
   const providers = useMemo(() => {
     const byId = new Map<string, ProviderGroup>();
     for (const model of models) {
@@ -94,11 +97,12 @@ export default function HarnessModels({ harnessId, snapshot }: { harnessId: stri
         ? <div className="models-visibility-group" data-single="true">{list(single, single.models.filter(matches))}</div>
         : visibleGroups.map(({ group, rows }) => {
           const off = providerOff(group);
-          const expanded = q ? true : open[group.id] ?? group.models.length <= OPEN_BY_DEFAULT;
+          const foldKey = providerPreferenceKey(harnessId, group.id);
+          const expanded = q ? true : openProviders.has(foldKey) ? true : closedProviders.has(foldKey) ? false : group.models.length <= OPEN_BY_DEFAULT;
           const shown = group.models.filter((model) => !isHidden(model, harnessId)).length;
           return <section key={group.id} className="models-visibility-group" data-hidden={shown === 0 ? "true" : undefined} aria-label={group.name}>
             <div className="models-visibility-provider">
-              <button type="button" className="models-visibility-expand" aria-expanded={expanded} disabled={Boolean(q)} onClick={() => setOpen((current) => ({ ...current, [group.id]: !expanded }))}>
+              <button type="button" className="models-visibility-expand" aria-expanded={expanded} disabled={Boolean(q)} onClick={() => setModelProviderExpanded(group.id, !expanded, harnessId)}>
                 <Icon icon={ChevronRightIcon} size="sm" className="models-visibility-chevron" />
                 <ProviderLogo providerID={group.id} providerName={group.name} size="compact" />
                 <span className="models-visibility-provider-copy">
