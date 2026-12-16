@@ -4,8 +4,9 @@
 `sysadmin` workbench profile and `monitoring_read` agent tool. Its manifest opts
 into normal package discovery; disabling it removes its UI/capability
 registrations and fences results from older requests. Its only background work
-is the one-minute alert loop and a one-minute history reading of the Polyth
-server itself, and it never spawns a local shell; local journal, service and
+is the one-minute alert loop (which also runs the address checks) and a
+one-minute history reading of the Polyth server itself, and it never spawns a
+local shell; local journal, service and
 system-constant reads run the fixed `journalctl`/`systemctl`/`getconf` binaries
 with an argument vector, a 10 s kill timeout and a 4 MiB output cap (`runLocal`
 in `src/collect.ts`).
@@ -117,7 +118,52 @@ polling until they return. The tabs and source picker stay in reach (sticky), li
 wrap instead of scrolling inside a box, and a client-side filter shows just the lines
 that look like problems.
 
-There is no external alert delivery or Prometheus integration.
+Address checks appear under the readings: one row per check that has a result,
+problems first, with its state and latency or reason (`Down: status 503`,
+`Certificate expires in 6 days`). There is no external alert delivery or
+Prometheus integration.
+
+The Settings page (`presentation="settings"` of `MonitoringView.tsx`) starts
+with the Space's **Monitoring agent** (`AgentSection.tsx`: its name, project and
+the machines that hand it incidents, *Open agent*, or *Create agent* / *Create
+again*), then one project's policy: *What to watch* (a switch and limit per
+signal), *Timing*, *Addresses* (`AddressesSection.tsx`: name, HTTP/TCP, target,
+on/off and, under *More*, expected status, page text, slow limit and
+certificate days), and *When something is wrong*, whose switch reads "Hand
+incidents to the Monitoring agent", or "Open a chat for each incident" when
+the agent is removed or the Agents package is off. Saves carry the page
+`locale` (the agent is created in that language) and never send `network`.
+
+## What is watched, and how
+
+Each machine's policy decides what raises a warning, independently of what
+agents may read:
+
+- `watch` — memory, load, disk and services, each on or off (absent: all on). An
+  unwatched signal is still shown; it just never warns.
+- The limits (`memoryWarningPercent`, `loadWarningRatio`, `diskWarningPercent`).
+- `sustainMinutes` (0–60, absent 0) — a warning is news only once it has lasted
+  that long; a gap restarts the clock.
+- `repeatMinutes` (5–1440, absent 15) — a warning back within that long after it
+  cleared is the same episode and is told once (`stepAlerts` in `src/alerts.ts`).
+- `endpoints` — up to 16 address checks (`src/endpoints.ts`), so Monitoring is
+  not limited to the machines Polyth runs on: `http` checks an http(s) URL
+  (`expectStatus`, else any 2xx/3xx; optional `expectText` in the first 64 KiB;
+  redirects are not followed), `tcp` checks that `host:port` accepts a
+  connection. Optional `slowMs`, and for https `certDays` (absent 14, 0 never)
+  before the certificate expires. Checks run from the Polyth server once a
+  minute (10 s timeout, at most 4 at once, results shared by the loop and open
+  screens) with no credentials, cookies or custom headers. Each check's
+  `network` is server-owned: a Space administrator's checks reach only public
+  addresses, validated on the resolved address that is actually connected (no
+  DNS-rebinding window); only the instance owner can add or retarget a check to
+  loopback, private or link-local addresses, and a check whose target is
+  unchanged keeps what is stored. Their results are readings: an address-check
+  warning (`endpoint`, alert `endpoint-down`, problem `endpoint:<id>`) reaches
+  agents under the `metrics` grant. A project with checks is checked even when
+  agents may read nothing; its host is then not probed.
+
+Older writers that omit any of these keep the stored value.
 
 ## The widget
 
@@ -202,11 +248,46 @@ Monitoring policy is not a system-wide shell sandbox.
 ## Warnings, agents and incident chats
 
 `src/alerts.ts` samples every minute the projects whose policy grants agents
-metrics or services access. A warning is news only when it appears: the first
-sample after start is a baseline, and a warning type seen within the last
-15 minutes (`ALERT_CLEAR_MS`) is the same episode, so a threshold that flaps
-never alerts twice. A project with an agent waking on Monitoring gets an agent
-event instead of a chat.
+metrics or services access, or that have address checks. A warning is news once
+per episode (see *What is watched*): the first sample after start is a
+baseline, so a threshold that flaps never alerts twice. A project whose own
+agents wake on Monitoring always gets the agent event; without an active
+Monitoring agent it gets it instead of a chat, as before.
+
+### The Monitoring agent
+
+Monitoring does not run an agent of its own out of sight. With the Agents
+package on, the Space has one **Monitoring agent**: an ordinary agent on the
+Agents page (`src/agent.ts`), which the person can rename, re-charter, give a
+model, approvals, pace and notifications, pause or remove. Monitoring creates it
+when a machine first hands it incidents — the policy save that turns
+`onIncident.agent` on (acting for the saver, in that project), "Ask an agent",
+or the alert loop for a policy stored before (acting for `notifyUserId`; at most
+one attempt per process, so an uncertain create is never repeated). A Space
+administrator can also create it, or create it again after removal, from
+Settings (`POST /api/monitoring/agent`, a person only). The Space-owned record
+`packages/monitoring/agent.json` keeps its id; a lost record finds the agent
+again by its wake. It is event-only (`manualOnly`), keeps one rolling
+conversation and wakes on the `monitoring` source through the trigger
+`monitoring-responder`, filtered on `route = agent`.
+
+A new warning on a machine whose policy hands incidents to an agent is
+published to that agent alone (`target` = the agent and that trigger, in the
+agent's project) with the machine's id and name. Paused, tripped, or with that
+wake taken off it, the agent is not woken and no chat opens: the incident is
+only recorded. Removed, or with the Agents package off, Monitoring falls back
+to one chat per incident in the machine's project, titled `Monitoring · …`
+(`chatTitle`); it never recreates a removed agent by itself.
+`GET /api/monitoring/agent` returns its state (`unavailable`, `none`, `active`,
+`paused`, `removed`), name, project and the machines that hand it incidents.
+
+**Other machines.** `monitoring_read` takes an optional `machine` (a project id
+of the same Space). Only a session of the Space's Monitoring agent may pass
+another machine's id, and only of a machine whose policy hands it its incidents;
+that machine's own grants then apply, and are rechecked with the routing before
+any result returns. Everything else — another Space, a machine that does not
+route to it, any other session — reads as not found or forbidden. Action
+`machines` lists what it may read; `endpoints` returns address-check results.
 
 Every sample also updates the project's **incident** (`src/incidents.ts`,
 Space-owned `packages/monitoring/incidents.json`, v2; a v1 file reads as v2 with
@@ -219,12 +300,12 @@ happen when the set of problems changes, otherwise at most every 5 minutes; a
 damaged file is empty state. `src/problems.ts` computes the problem keys (the
 browser twin is `widgets/incidentModel.ts`).
 
-Whether a chat opens by itself is the policy's `onIncident.agent`. A stored
+Whether an agent starts by itself is the policy's `onIncident.agent`. A stored
 policy without `onIncident` behaves as `agent = agentAccess.metrics`; a project
 with no stored policy defaults to `false`. With it off the incident is recorded
-and no chat opens. With it on, the project gets one `sysadmin` chat per
-incident, and later alerts inside the window only notify on it (an attention
-mark, never a message to the agent). A chat the person archived or deleted
+and nobody is woken. With it on and no Monitoring agent to wake, the project
+gets one `sysadmin` chat per incident, and later alerts inside the window only
+notify on it (an attention mark, never a message to the agent). A chat the person archived or deleted
 inside the window stays closed to alerts; an unreadable session state counts as
 open, so uncertainty never opens a duplicate. Incident chats carry `origin`
 `{source: "monitoring", wake: "alert", label: "Monitoring"}`. At most
@@ -256,8 +337,14 @@ its last `Summary:` line, else its first sentence without markdown, at most
 
 `POST /api/monitoring/ask` is "make the agent look at what is wrong now". It
 needs the `metrics` grant and a person: internal services and limited paired
-devices are refused. With no open chat it opens a `sysadmin` chat as the person
-(no automation `origin`), sends every current problem as data and records `told`.
+devices are refused. When the Monitoring agent is active and may read the
+machine (the machine hands it incidents, or it lives in that project), the
+request goes to it as the person's message (`runNow`) with the machine's id; a
+busy agent gets nothing and an idle one the same follow-up rules as a chat. The
+incident then records `agentId`, and its card shows the agent's current
+conversation. Otherwise, with no open chat it opens a `sysadmin` chat titled
+`Monitoring · Check …` as the person (no automation `origin`), sends every
+current problem as data and records `told`.
 A running or waiting chat gets nothing. An idle chat gets a follow-up (new,
 still over the limit, cleared) only when a problem is not in `told.keys` or the
 last report is older than 15 minutes (`ASK_AGAIN_MS`); `told` is recorded before
@@ -267,7 +354,10 @@ as the GET.
 ## Verification
 
 Run the package's behavior and security tests with Node type stripping:
-`node --experimental-strip-types --test packages/monitoring/test/*.test.ts`.
+`node scripts/run-tests.mjs packages/monitoring/test/*.test.ts`.
+`test/monitoringAgent.test.ts` covers the Monitoring agent (creation, states,
+routed events, the chat fallback and cross-machine reads) and the episode
+timing; `test/endpoints.test.ts` the address checks and their network rule.
 Use the repository's bounded-check wrapper on shared Linux hosts. Package entry
 changes also require server discovery, plugin lifecycle, web containment and
 `npm run build:web`. Inspect the Monitoring surface and the widget in an isolated

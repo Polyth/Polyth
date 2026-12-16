@@ -219,9 +219,13 @@ account ([tenancy §14.7](../architecture/spaces-and-tenancy.md#147-the-executio
 Every server, however it was installed, copies a canonical database before it
 migrates its schema: the control plane (`control-plane/control.sqlite`) and the
 session history (`sessions.db`) go to
-`<data>/pre-migration/<name>-before-<version>-<time>.sqlite`, the three newest per
-database are kept, and a copy that would leave less than 512 MB free is skipped with
-a log line. Schema changes are forward-only and an older server refuses a control
+`<data>/pre-migration/<name>-before-<version>-<time>.sqlite`. The newest copy per
+database is always kept, plus the one before it while it is under seven days old; a
+copy is as large as its database. Each start removes older copies and the
+`.partial` files of a copy cut short by a restart. The copy is made before the
+server answers, which takes minutes for a large `sessions.db` (a log line says so;
+do not restart meanwhile), and a copy that would leave less than 512 MB free is
+skipped with a log line. Schema changes are forward-only and an older server refuses a control
 plane migrated past it, so going back to an older version after a migration means
 restoring these copies: stop the server, copy each snapshot over its database,
 delete that database's `-wal` and `-shm` files, start the older version. `polyth

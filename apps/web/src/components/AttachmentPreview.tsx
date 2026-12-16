@@ -22,7 +22,9 @@ import {
   CollapseIcon,
   DownloadIcon,
   ExternalLinkIcon,
+  Icon,
   IconButton,
+  ShareIcon,
   ZoomInIcon,
   ZoomOutIcon,
 } from "./ui/index.ts";
@@ -35,6 +37,8 @@ import { attachSheetDrag } from "../sheetDrag.ts";
 import { leaveExitGhost } from "../exitGhost.ts";
 import { MEDIA_ZOOM_MAX, attachMediaZoom, type MediaZoom } from "../mediaZoom.ts";
 import type { InlineDirection } from "../mobileGestures.ts";
+import { safeDownloadName, safeViewerName } from "../mediaViewerName.ts";
+import { canShareImageFile, shareImageFile } from "../mediaViewerShare.ts";
 
 const TEXT_EXTENSIONS = /\.(?:c|cc|cpp|css|csv|go|h|hpp|html?|java|js|jsx|json|log|md|mjs|py|rb|rs|scss|sh|sql|svg|toml|ts|tsx|txt|vue|xml|yaml|yml)$/i;
 const VIDEO_EXTENSIONS = /\.(?:m4v|mov|mp4|ogv|webm)$/i;
@@ -97,12 +101,12 @@ function TextPreview({ attachment }: { attachment: AttachmentRef }) {
 }
 
 /** Files the browser cannot render inline: a calm card with one clear action. */
-function FileCard({ attachment, kind }: { attachment: AttachmentRef; kind: PreviewKind }) {
+function FileCard({ attachment, kind, name }: { attachment: AttachmentRef; kind: PreviewKind; name: string }) {
   const isLink = kind === "link";
   return (
     <div className="attachment-preview-card">
       <span className="attachment-preview-card-badge" aria-hidden="true">{typeBadge(attachment, kind)}</span>
-      <span className="attachment-preview-card-name">{isLink ? attachment.url : attachment.name}</span>
+      <span className="attachment-preview-card-name">{isLink ? attachment.url : name}</span>
       {kind === "audio" && attachment.url && (
         <audio className="attachment-preview-audio" src={attachment.url} controls preload="metadata" />
       )}
@@ -113,10 +117,10 @@ function FileCard({ attachment, kind }: { attachment: AttachmentRef; kind: Previ
           href={attachment.url}
           target="_blank"
           rel="noreferrer"
-          {...(isLink ? {} : { download: attachment.name })}
+          {...(isLink ? {} : { download: safeDownloadName(name, name) })}
         >
           {isLink ? <ExternalLinkIcon aria-hidden="true" /> : <DownloadIcon aria-hidden="true" />}
-          <span>{isLink ? attachment.name : tr("attachmentpills.download")}</span>
+          <span>{isLink ? name : tr("attachmentpills.download")}</span>
         </a>
       )}
     </div>
@@ -127,7 +131,7 @@ function FileCard({ attachment, kind }: { attachment: AttachmentRef; kind: Previ
  *  is sized from the image's natural size and the slide's content box (not
  *  object-fit letterboxing, which would offset every overlay coordinate), and
  *  the frame, not the image, is what zooms. */
-function FramedImage({ attachment, overlay }: { attachment: AttachmentRef; overlay: ReactNode }) {
+function FramedImage({ attachment, overlay, name, onError }: { attachment: AttachmentRef; overlay: ReactNode; name: string; onError?: () => void }) {
   const frameRef = useRef<HTMLDivElement>(null);
   const imageRef = useRef<HTMLImageElement>(null);
   const [natural, setNatural] = useState<{ w: number; h: number } | null>(null);
@@ -168,8 +172,9 @@ function FramedImage({ attachment, overlay }: { attachment: AttachmentRef; overl
         ref={imageRef}
         className="attachment-preview-frame-image"
         src={attachment.url}
-        alt={attachment.name}
+        alt={name}
         draggable={false}
+        onError={onError}
         onLoad={(event) => setNatural({ w: event.currentTarget.naturalWidth, h: event.currentTarget.naturalHeight })}
       />
       {scale > 0 && <div className="attachment-preview-overlay">{overlay}</div>}
@@ -177,15 +182,15 @@ function FramedImage({ attachment, overlay }: { attachment: AttachmentRef; overl
   );
 }
 
-function AttachmentContent({ attachment, kind, overlay }: { attachment: AttachmentRef; kind: PreviewKind; overlay?: ReactNode }) {
+function AttachmentContent({ attachment, kind, overlay, name, onError }: { attachment: AttachmentRef; kind: PreviewKind; overlay?: ReactNode; name: string; onError?: () => void }) {
   if (!attachment.url || kind === "audio" || kind === "link" || kind === "unsupported") {
-    return <FileCard attachment={attachment} kind={kind} />;
+    return <FileCard attachment={attachment} kind={kind} name={name} />;
   }
-  if (kind === "image" && overlay !== undefined) return <FramedImage attachment={attachment} overlay={overlay} />;
-  if (kind === "image") return <img className="attachment-preview-media" src={attachment.url} alt={attachment.name} draggable={false} />;
+  if (kind === "image" && overlay !== undefined) return <FramedImage attachment={attachment} overlay={overlay} name={name} onError={onError} />;
+  if (kind === "image") return <img className="attachment-preview-media" src={attachment.url} alt={name} draggable={false} onError={onError} />;
   if (kind === "video") return <video className="attachment-preview-media" src={attachment.url} controls preload="metadata" />;
   if (kind === "pdf") {
-    return <div className="attachment-preview-doc"><iframe className="attachment-preview-pdf" src={attachment.url} title={attachment.name} /></div>;
+    return <div className="attachment-preview-doc"><iframe className="attachment-preview-pdf" src={attachment.url} title={name} /></div>;
   }
   return <div className="attachment-preview-doc"><TextPreview attachment={attachment} /></div>;
 }
@@ -212,6 +217,14 @@ interface AttachmentPreviewProps {
 }
 
 const NO_MODES: readonly MediaViewerMode[] = [];
+/** Arrow keys pan a zoomed picture by this many pixels, toward the picture's own edge. */
+const PAN_STEP = 80;
+const PAN_KEYS: Record<string, readonly [number, number] | undefined> = {
+  ArrowLeft: [1, 0],
+  ArrowRight: [-1, 0],
+  ArrowUp: [0, 1],
+  ArrowDown: [0, -1],
+};
 
 /** A package mode that throws leaves the mode; the viewer stays. */
 class ViewerModeBoundary extends Component<{ onError: () => void; children: ReactNode }, { failed: boolean }> {
@@ -224,8 +237,11 @@ class ViewerModeBoundary extends Component<{ onError: () => void; children: Reac
   render() { return this.state.failed ? null : this.props.children; }
 }
 
-const isTypingTarget = (target: EventTarget | null): boolean =>
-  target instanceof HTMLElement && (target.isContentEditable || /^(?:INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
+// Duck-typed (no `instanceof`): the target may come from another realm (an iframe, a test DOM).
+const isTypingTarget = (target: EventTarget | null): boolean => {
+  const element = target as Partial<HTMLElement> | null;
+  return typeof element?.tagName === "string" && (element.isContentEditable === true || /^(?:INPUT|TEXTAREA|SELECT)$/.test(element.tagName));
+};
 
 export default function AttachmentPreview({
   attachments,
@@ -251,6 +267,8 @@ export default function AttachmentPreview({
   const slideRef = useRef<HTMLDivElement>(null);
   const zoomRef = useRef<MediaZoom | null>(null);
   const [scale, setScale] = useState(1);
+  const [announcement, setAnnouncement] = useState("");
+  const [sharing, setSharing] = useState(false);
   const count = attachments.length;
 
   // Package modes (`host.media.registerViewerMode`): offered for an image of
@@ -365,6 +383,12 @@ export default function AttachmentPreview({
     setScale(1);
   }, [index]);
 
+  // One polite live region: "picture n of m" on a page change (a single item
+  // has nothing to announce), and a failed load or share.
+  useEffect(() => {
+    setAnnouncement(count > 1 ? tr("attachmentpills.pictureOfValue", { n: index + 1, m: count }) : "");
+  }, [index, count]);
+
   // Pull down to dismiss, following the finger; the dim behind lifts with it.
   useEffect(() => attachSheetDrag({
     sheet: () => slideRef.current,
@@ -434,6 +458,18 @@ export default function AttachmentPreview({
   const attachment = attachments[index];
   if (!attachment) return null;
   const kind = previewKind(attachment);
+  const nameOf = (item: AttachmentRef, at: number) => safeViewerName(item.name, tr("attachmentpills.imageFallbackValue", { n: at + 1 }));
+  const name = nameOf(attachment, index);
+  const fileName = safeDownloadName(attachment.name, tr("attachmentpills.imageFallbackValue", { n: index + 1 }));
+  const canSave = kind === "image" && Boolean(attachment.url);
+  const canShare = canSave && canShareImageFile(attachment.mime, fileName);
+  const share = () => {
+    if (!attachment.url || sharing) return;
+    setSharing(true);
+    void shareImageFile(attachment.url, fileName, attachment.mime)
+      .catch(() => setAnnouncement(tr("attachmentpills.shareFailedValue", { name })))
+      .finally(() => setSharing(false));
+  };
   const modeProps: MediaViewerModeProps | null = mode && shownItem
     ? { item: shownItem, context: viewerContext, exit: () => setModeId(null), closeViewer: onClose }
     : null;
@@ -454,7 +490,7 @@ export default function AttachmentPreview({
 
   return (
     <A11yDialog
-      title={attachment.name}
+      title={name}
       size="full"
       className={`attachment-preview-dialog attachment-preview-dialog--${kind}${className ? ` ${className}` : ""}`}
       backdropClassName="attachment-preview-backdrop"
@@ -472,6 +508,19 @@ export default function AttachmentPreview({
           if (!event.metaKey && !event.ctrlKey && !event.altKey && event.key.length === 1) {
             const byKey = modes.find((candidate) => candidate.shortcut === event.key.toLowerCase());
             if (byKey) { event.preventDefault(); toggleMode(byKey.id); return; }
+          }
+          const zoom = zoomRef.current;
+          if (kind === "image" && !modeOn && !event.metaKey && !event.ctrlKey && !event.altKey && zoom) {
+            if (event.key === "+" || event.key === "=") { event.preventDefault(); zoom.zoomIn(); return; }
+            if (event.key === "-" || event.key === "_") { event.preventDefault(); zoom.zoomOut(); return; }
+            if (event.key === "0") { event.preventDefault(); zoom.resetView(); return; }
+            // A zoomed picture is panned with the arrows; paging waits until it is back at rest.
+            const pan = PAN_KEYS[event.key];
+            if (pan && zoom.engaged()) {
+              event.preventDefault();
+              zoom.panBy(pan[0] * PAN_STEP, pan[1] * PAN_STEP);
+              return;
+            }
           }
           if (!hasNavigation) return;
           if (event.key === "ArrowLeft") { event.preventDefault(); previous(); }
@@ -492,7 +541,13 @@ export default function AttachmentPreview({
             data-swiped={swiped ? "" : undefined}
             onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}
           >
-            <AttachmentContent attachment={attachment} kind={kind} overlay={overlay} />
+            <AttachmentContent
+              attachment={attachment}
+              kind={kind}
+              overlay={overlay}
+              name={name}
+              onError={() => setAnnouncement(tr("attachmentpills.loadFailedValue", { name }))}
+            />
           </div>
         </div>
 
@@ -501,6 +556,8 @@ export default function AttachmentPreview({
         )}
         {aside && <aside className="attachment-preview-aside" aria-label={asideLabel}>{aside}</aside>}
         {(actions || modeActions) && <div className="attachment-preview-actions">{modeActions}{actions}</div>}
+
+        <p className="sr-only" role="status" aria-live="polite" aria-atomic="true">{announcement}</p>
 
         <div className="attachment-preview-bar">
           {hasNavigation && <span className="attachment-preview-count">{index + 1} / {count}</span>}
@@ -553,6 +610,28 @@ export default function AttachmentPreview({
               />
             </div>
           )}
+          {canSave && (
+            <div className="attachment-preview-zoom attachment-preview-tools">
+              <a
+                className="ui-icon-btn ui-icon-btn--ghost ui-icon-btn--sm"
+                href={attachment.url}
+                download={fileName}
+                aria-label={tr("attachmentpills.saveImage")}
+                title={tr("attachmentpills.saveImage")}
+              >
+                <Icon icon={DownloadIcon} size="sm" />
+              </a>
+              {canShare && (
+                <IconButton
+                  icon={ShareIcon}
+                  label={tr("attachmentpills.shareImage")}
+                  size="sm"
+                  busy={sharing}
+                  onClick={share}
+                />
+              )}
+            </div>
+          )}
           <IconButton icon={CloseIcon} label={tr("common.close")} size="lg" className="attachment-preview-close" onClick={onClose} />
         </div>
 
@@ -581,7 +660,7 @@ export default function AttachmentPreview({
                     type="button"
                     className="attachment-preview-thumb ui-meta"
                     aria-current={i === index ? "true" : undefined}
-                    aria-label={tr("attachmentpills.previewAttachmentValue", { name: item.name })}
+                    aria-label={tr("attachmentpills.previewAttachmentValue", { name: nameOf(item, i) })}
                     onClick={() => { if (i !== index) go(i, i < index ? "prev" : "next"); }}
                   >
                     {itemKind === "image" && item.url

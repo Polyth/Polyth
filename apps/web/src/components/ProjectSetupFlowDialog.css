@@ -108,6 +108,23 @@
   overscroll-behavior: contain;
 }
 
+/* Rows hidden below (or above) fade out, as a Tabs strip fades its hidden edge
+   (design-system §11): the marks come from useScrollEdgeMarks. */
+.project-setup-scroll[data-overflow-end="true"] {
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent);
+}
+
+.project-setup-scroll[data-overflow-start="true"] {
+  -webkit-mask-image: linear-gradient(to top, #000 calc(100% - 28px), transparent);
+  mask-image: linear-gradient(to top, #000 calc(100% - 28px), transparent);
+}
+
+.project-setup-scroll[data-overflow-start="true"][data-overflow-end="true"] {
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 28px, #000 calc(100% - 28px), transparent);
+  mask-image: linear-gradient(to bottom, transparent, #000 28px, #000 calc(100% - 28px), transparent);
+}
+
 .project-setup-scroll > .project-composition-editor {
   flex: none;
   /* 16px foot clearance, not 24: the scroll box is exactly the head-to-foot

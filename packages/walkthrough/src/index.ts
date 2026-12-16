@@ -5,7 +5,7 @@
 // GET re-derives the list, so a server restart cannot lose or duplicate a
 // decision.
 import type { JsonObject, SessionEvent, WalkthroughStepDto, WalkthroughStepStatus } from "@polyth/contracts";
-import { unifiedDiff } from "../../../apps/web/src/diff.ts";
+import { unifiedDiff } from "@polyth/git/text-diff";
 
 export type { WalkthroughStepDto, WalkthroughStepStatus } from "@polyth/contracts";
 export {

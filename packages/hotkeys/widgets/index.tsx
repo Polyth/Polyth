@@ -23,7 +23,7 @@ export default defineWebPackage((host) => () => {
       label: tr("settings.shortcutspage.shortcuts"),
       group: "Customize",
       icon: "keyboard",
-      order: 40,
+      order: 0,
       component: ShortcutsPage,
     }),
     host.slots.register({

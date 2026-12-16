@@ -6,7 +6,7 @@ import { randomUUID } from "node:crypto";
 import { resolve } from "node:path";
 import { installWorkspaceReferences, projectionUsesWorkspace, workspaceReferences } from "./workspaceReferences.ts";
 
-import { MODEL_VISIBLE_TYPES, RAIL_STATUS_LIMIT_MAX, RAIL_STATUS_UNREAD_PER_PROJECT, SESSION_SUMMARY_FIELDS, formatBrowserContextForModel, sessionDraftPreview, clampPromptHistoryLimit, normalizeSessionPerson } from "@polyth/contracts";
+import { MODEL_VISIBLE_TYPES, RAIL_STATUS_LIMIT_MAX, RAIL_STATUS_UNREAD_PER_PROJECT, SESSION_FOLDER_NOTE_MAX, SESSION_START_FAILED_EVENT, SESSION_SUMMARY_FIELDS, formatBrowserContextForModel, sessionDraftPreview, clampPromptHistoryLimit, normalizeSessionPerson } from "@polyth/contracts";
 import { withImmediateTransaction, type SyncOnly } from "./syncTransaction.ts";
 import { REPOSITORY_SCOPE_ID_MAX, sessionRepositoryScope, type SessionRepositoryScope, type SessionWorkspace } from "@polyth/contracts/workspace";
 import type {
@@ -25,6 +25,7 @@ import type {
   EventPage,
   SessionSummaryQuery,
   SessionSummaryPage,
+  SessionFoundFacts,
   JsonObject,
   ModelMessage,
   MutationOutcome,
@@ -82,7 +83,7 @@ import { polythCompactionForEpoch } from "./compaction.ts";
 import { PACKAGE_CONTEXT_OPEN } from "./packageContext.ts";
 import {
   parsePromptHistoryCandidate,
-  parseSessionPrompt,
+  parseSessionPromptRow,
   rewindVisibility,
   type PromptHistoryCandidateRow,
   type RewindMarkerRow,
@@ -93,7 +94,7 @@ const PROMPT_HISTORY_CHUNK = 32;
 export { redactContinuity } from "./continuity.ts";
 export type { ContinuityWorkspace } from "./continuity.ts";
 export type { SessionPersonState } from "@polyth/contracts";
-export { archivedSessionRetentionSummary, isPristineSessionLog, normalizedRetentionDays, sessionOwnsIsolatedCheckout, sessionRetentionSummary } from "./retention.ts";
+export { archivedSessionRetentionSummary, isPristineSessionLog, normalizedRetentionDays, sessionOwnsIsolatedCheckout, sessionRetentionSummary, sessionStillInUse } from "./retention.ts";
 export type { SessionRetentionOptions, SessionRetentionSummary } from "./retention.ts";
 
 /** Unresolved-request counters derived from durable events (never cached). */
@@ -143,6 +144,20 @@ export interface MessageSearchOptions {
   broaden?: { sessions: number; scanMessages: number };
 }
 
+/** A stored draft's pills (v26 `draft_attachments`, or a projection's
+ *  `draftAttachments`). They were sanitized on write; a damaged value reads as
+ *  none rather than failing the row. */
+function parseDraftAttachments(raw: unknown): AttachmentRef[] {
+  let value = raw;
+  if (typeof raw === "string") {
+    try { value = JSON.parse(raw); } catch { return []; }
+  }
+  if (!Array.isArray(value)) return [];
+  return value.filter((item): item is AttachmentRef =>
+    typeof item === "object" && item !== null
+    && typeof (item as AttachmentRef).id === "string" && typeof (item as AttachmentRef).name === "string");
+}
+
 /** One folded term as an FTS5 expression: a phrase, or a prefix that also accepts its stem. */
 function ftsTermExpression(term: string): string {
   if (term.includes(" ")) return `"${term}"`;
@@ -162,6 +177,19 @@ export function toFtsMatchQuery(raw: string): string {
 }
 
 const SNIPPET_MAX_CHARS = 160;
+/** Statuses of a chat whose work is under way; any other is at rest. */
+const BUSY_SESSION_STATUSES: ReadonlySet<string> = new Set(["working", "reconciling", "waiting", "epoch-pending"]);
+/** 1 when a projection row failed, or rests after a turn (or a start) that
+ *  ended in an error; 0 otherwise. The newest stop is found walking the
+ *  session's log back from its end, so it reads few rows. */
+const ERRORED_SESSION_SQL = `json_extract(data, '$.status') = 'failed' OR (json_extract(data, '$.status') NOT IN (${[...BUSY_SESSION_STATUSES].map((status) => `'${status}'`).join(", ")})
+  AND COALESCE((SELECT e.type = '${SESSION_START_FAILED_EVENT}' OR json_extract(e.data, '$.reason') = 'error' FROM events e
+    WHERE e.session_id = projections.session_id AND e.type IN ('turn/stopped', '${SESSION_START_FAILED_EVENT}') ORDER BY e.seq DESC LIMIT 1), 0) = 1)`;
+/** One line of at most 160 characters. */
+const shortError = (error: string): string => {
+  const line = error.replace(/\s+/g, " ").trim();
+  return line.length > 160 ? `${line.slice(0, 159)}…` : line;
+};
 const SNIPPET_OPEN = "\u0001";
 const SNIPPET_CLOSE = "\u0002";
 
@@ -432,6 +460,9 @@ export interface Store extends SessionPersistence {
   directConversation(directKey: string): Promise<string | undefined>;
   /** A muted conversation notifies this person only of mentions. */
   setPersonMute(sessionId: string, personId: string, muted: boolean): Promise<void>;
+  /** Archive (`at`, ms) or restore (null) a chat for this person alone; true
+   *  when their view changed. */
+  setPersonArchived(sessionId: string, personId: string, at: number | null): Promise<boolean>;
   // -- durable cross-session terminal watches --
   createSessionWatch(input: DurableSessionWatchCreate): Promise<{ watch: DurableSessionWatch; created: boolean }>;
   sessionWatch(id: string): Promise<DurableSessionWatch | undefined>;
@@ -551,7 +582,7 @@ export interface Store extends SessionPersistence {
   folderProject(id: string): string | undefined;
   folderCreate(projectId: string, name: string, parentId?: string): Promise<SessionFolderDto>;
   /** Stale expectedRevision → conflict; parent move validates same-project + acyclic. */
-  folderUpdate(id: string, patch: { name?: string; parentId?: string | null; position?: number }, expectedRevision: number): Promise<SessionFolderDto>;
+  folderUpdate(id: string, patch: { name?: string; parentId?: string | null; position?: number; note?: string | null }, expectedRevision: number): Promise<SessionFolderDto>;
   /** Children reparent to the removed folder's parent. Returns false when absent. */
   folderRemove(id: string): Promise<boolean>;
   /** `spaceId` scopes the listing to one tenant; callers holding a
@@ -570,10 +601,14 @@ export interface Store extends SessionPersistence {
   unreadFor(sessionIds: readonly string[], personId: string): Record<string, number>;
   /** Synchronous: each person's own draft, read cursor and pin (v21). */
   personStates(sessionIds: readonly string[], personId: string): Record<string, SessionPersonState>;
+  /** Synchronous: the ids among these that any person pinned. Automatic
+   *  cleanup decides for a whole Space, so it cannot scan `personStates` one
+   *  member at a time. */
+  pinnedSessionIds(sessionIds: readonly string[]): ReadonlySet<string>;
   /** Monotonic; returns whether that person's cursor moved. */
   setPersonReadCursor(sessionId: string, personId: string, seq: number): Promise<boolean>;
   /** An empty text records a clear; the stamp orders concurrent writers. */
-  savePersonDraft(sessionId: string, personId: string, text: string, draftUpdatedAt: number): Promise<void>;
+  savePersonDraft(sessionId: string, personId: string, text: string, draftUpdatedAt: number, attachments?: readonly AttachmentRef[]): Promise<void>;
   /** `null` records an explicit unpin that hides any pre-v21 shared pin. */
   setPersonPin(sessionId: string, personId: string, pinned: { position: number } | null): Promise<void>;
   /** Compatibility wrapper over `searchMessages`: one bounded snippet per hit,
@@ -755,7 +790,7 @@ export async function executeDurableRuntimeMutation<T>(
 }
 
 /** How many forward-only migrations createStore applies (its MIGRATIONS list). */
-export const SESSION_SCHEMA_VERSION = 24;
+export const SESSION_SCHEMA_VERSION = 27;
 
 /** Migrations createStore would apply to an existing sessions database, read
  *  without changing it; 0 for a current or empty one. A host snapshots the
@@ -1443,6 +1478,31 @@ export function createStore(dbPath: string): Store {
       const queueColumns = sqlitePrepare("PRAGMA table_info(session_queue)").all() as Array<{ name: string }>;
       if (!queueColumns.some((column) => column.name === "display_text")) {
         sqliteExec("ALTER TABLE session_queue ADD COLUMN display_text TEXT");
+      }
+    },
+    // v25: a folder's optional short note (`SessionFolderDto.note`), cleared by
+    // an empty/null patch. NULL keeps it absent, as before.
+    () => {
+      const folderColumns = sqlitePrepare("PRAGMA table_info(folders)").all() as Array<{ name: string }>;
+      if (!folderColumns.some((column) => column.name === "note")) {
+        sqliteExec("ALTER TABLE folders ADD COLUMN note TEXT");
+      }
+    },
+    // v26: a person's draft keeps its attachment pills (JSON AttachmentRef[],
+    // server-sanitized) beside its text, so another device opens the same
+    // draft. NULL means none, as before.
+    () => {
+      const personColumns = sqlitePrepare("PRAGMA table_info(session_person_state)").all() as Array<{ name: string }>;
+      if (!personColumns.some((column) => column.name === "draft_attachments")) {
+        sqliteExec("ALTER TABLE session_person_state ADD COLUMN draft_attachments TEXT");
+      }
+    },
+    // v27: a person may archive a chat for themselves alone (ms timestamp).
+    // NULL means they did not, as before; the chat's own status is untouched.
+    () => {
+      const personColumns = sqlitePrepare("PRAGMA table_info(session_person_state)").all() as Array<{ name: string }>;
+      if (!personColumns.some((column) => column.name === "archived_at")) {
+        sqliteExec("ALTER TABLE session_person_state ADD COLUMN archived_at INTEGER");
       }
     },
   ];
@@ -2144,7 +2204,8 @@ export function createStore(dbPath: string): Store {
       (settlement.kind === "confirmed" && ["executing", "unknown"].includes(before.state))
       || (settlement.kind === "rejected" && ["prepared", "executing"].includes(before.state))
       || (settlement.kind === "unknown" && before.state === "executing")
-      || (settlement.kind === "not-applied" && before.state === "unknown");
+      || (settlement.kind === "not-applied" && before.state === "unknown")
+      || (settlement.kind === "fenced" && before.state === "unknown");
     if (!allowed) {
       throw Object.assign(
         new Error(`invalid operation transition ${before.state} -> ${settlement.kind}`),
@@ -2166,7 +2227,9 @@ export function createStore(dbPath: string): Store {
         ? "mutation/rejected"
         : settlement.kind === "unknown"
           ? "mutation/uncertainty-recorded"
-          : "mutation/nonapplication-confirmed";
+          : settlement.kind === "fenced"
+            ? "mutation/fenced"
+            : "mutation/nonapplication-confirmed";
     return {
       operation: updated,
       event: appendMutationState(updated, type, {
@@ -3112,6 +3175,7 @@ export function createStore(dbPath: string): Store {
     const args: Array<string | number> = [input.spaceId ?? ""];
     if (input.projectId !== undefined) { conditions.push("project_id = ?"); args.push(input.projectId); }
     if (input.worktreePath !== undefined) { conditions.push("json_extract(data, '$.worktreePath') = ?"); args.push(input.worktreePath); }
+    if (input.folderId !== undefined) { conditions.push("json_extract(data, '$.folderId') = ?"); args.push(input.folderId); }
     if (input.ids !== undefined) {
       const ids = [...new Set(input.ids)].slice(0, 100);
       conditions.push(ids.length > 0 ? `session_id IN (${ids.map(() => "?").join(", ")})` : "0");
@@ -3130,7 +3194,24 @@ export function createStore(dbPath: string): Store {
         args.push(JSON.stringify(terms));
       }
     }
-    if (input.archived !== undefined) { conditions.push("(json_extract(data, '$.status') = 'archived') = ?"); args.push(input.archived ? 1 : 0); }
+    // A chat the reader archived for themselves (v27) is archived as they see
+    // it, as `personalizeRow` presents it.
+    const archivedByReader = (alias: string): string =>
+      `EXISTS(SELECT 1 FROM session_person_state pa WHERE pa.session_id = ${alias}.session_id AND pa.user_id = ? AND pa.archived_at IS NOT NULL)`;
+    if (input.archived !== undefined) {
+      if (input.personId !== undefined) {
+        conditions.push(`(json_extract(data, '$.status') = 'archived' OR ${archivedByReader("projections")}) = ?`);
+        args.push(input.personId, input.archived ? 1 : 0);
+      } else {
+        conditions.push("(json_extract(data, '$.status') = 'archived') = ?");
+        args.push(input.archived ? 1 : 0);
+      }
+    }
+    // What asks for attention never includes a chat the reader put away.
+    if ((input.attentionOnly || input.railStatus) && input.personId !== undefined) {
+      conditions.push(`NOT ${archivedByReader("projections")}`);
+      args.push(input.personId);
+    }
     if (input.fromTime !== undefined) { conditions.push("COALESCE(json_extract(data, '$.lastTurnAt'), json_extract(data, '$.createdAt')) >= ?"); args.push(input.fromTime); }
     if (input.toTime !== undefined) { conditions.push("COALESCE(json_extract(data, '$.lastTurnAt'), json_extract(data, '$.createdAt')) <= ?"); args.push(input.toTime); }
     if (input.attentionOnly) {
@@ -3149,7 +3230,7 @@ export function createStore(dbPath: string): Store {
         ? "COALESCE((SELECT p.read_seq FROM session_person_state p WHERE p.session_id = pr.session_id AND p.user_id = ? AND p.read_seq IS NOT NULL), (SELECT r.seq FROM session_read r WHERE r.session_id = pr.session_id))"
         : "(SELECT r.seq FROM session_read r WHERE r.session_id = pr.session_id)";
       const muted = own
-        ? " AND COALESCE((SELECT p.muted FROM session_person_state p WHERE p.session_id = pr.session_id AND p.user_id = ?), 0) = 0"
+        ? ` AND COALESCE((SELECT p.muted FROM session_person_state p WHERE p.session_id = pr.session_id AND p.user_id = ?), 0) = 0 AND NOT ${archivedByReader("pr")}`
         : "";
       conditions.push(`(json_extract(data, '$.status') IN ('working','waiting','reconciling','unknown','epoch-pending') OR EXISTS(SELECT 1 FROM attention_open a WHERE a.session_id = projections.session_id) OR session_id IN (
         SELECT session_id FROM (
@@ -3158,9 +3239,10 @@ export function createStore(dbPath: string): Store {
           WHERE COALESCE(pr.space_id, '') = ? AND json_extract(pr.data, '$.parentId') IS NULL AND json_extract(pr.data, '$.status') <> 'archived'${muted}
             AND EXISTS(SELECT 1 FROM events e WHERE e.session_id = pr.session_id AND e.type = 'assistant/message' AND e.seq > ${cursor})
         ) WHERE rn <= ${RAIL_STATUS_UNREAD_PER_PROJECT}))`);
-      // Placeholders appear in this order: space, muted person, cursor person.
+      // Placeholders appear in this order: space, muted person, archived
+      // person, cursor person.
       args.push(input.spaceId ?? "");
-      if (own) args.push(input.personId!, input.personId!);
+      if (own) args.push(input.personId!, input.personId!, input.personId!);
     }
     if (input.repositoryId !== undefined && input.projectId !== undefined) {
       // Mirrors sessionInRepositoryScope (contracts/workspace.ts): an explicit
@@ -3199,12 +3281,71 @@ export function createStore(dbPath: string): Store {
         conditions.push("json_extract(data, '$.pinned') IS NOT NULL");
       }
     }
+    const find = input.find;
+    let labelNames: Map<string, string> | undefined;
+    if (find) {
+      const placeholders = (values: readonly unknown[]): string => values.map(() => "?").join(", ");
+      const status = "json_extract(data, '$.status')";
+      if (find.statuses?.length) { conditions.push(`${status} IN (${placeholders(find.statuses)})`); args.push(...find.statuses); }
+      if (find.notStatuses?.length) { conditions.push(`${status} NOT IN (${placeholders(find.notStatuses)})`); args.push(...find.notStatuses); }
+      if (find.topLevel !== undefined) conditions.push(`json_extract(data, '$.parentId') IS ${find.topLevel ? "" : "NOT "}NULL`);
+      if (find.parentId !== undefined) { conditions.push("json_extract(data, '$.parentId') = ?"); args.push(find.parentId); }
+      if (find.isolated !== undefined) conditions.push(`json_extract(data, '$.isolation') IS ${find.isolated ? "NOT " : ""}NULL`);
+      if (find.isolationStates?.length) { conditions.push(`json_extract(data, '$.isolation.state') IN (${placeholders(find.isolationStates)})`); args.push(...find.isolationStates); }
+      if (find.paused !== undefined) conditions.push(`json_extract(data, '$.paused') IS ${find.paused ? "NOT " : ""}NULL`);
+      if (find.harness !== undefined) {
+        conditions.push("(json_extract(data, '$.resolvedHarnessId') = ? OR json_extract(data, '$.harness.harnessId') = ?)");
+        args.push(find.harness, find.harness);
+      }
+      if (find.model !== undefined) {
+        conditions.push("instr(lower(COALESCE(json_extract(data, '$.model.providerID'), '') || '/' || COALESCE(json_extract(data, '$.model.modelID'), '')), ?) > 0");
+        args.push(find.model.toLowerCase());
+      }
+      if (find.idPrefix !== undefined) { conditions.push("lower(substr(session_id, 1, ?)) = ?"); args.push(find.idPrefix.length, find.idPrefix.toLowerCase()); }
+      if (find.unpinned) {
+        // The negation of the `pinned` rule above, for the same reader.
+        if (input.personId !== undefined) {
+          conditions.push(`NOT COALESCE(
+            (SELECT p.pin_position >= 0 FROM session_person_state p WHERE p.session_id = projections.session_id AND p.user_id = ? AND p.pin_position IS NOT NULL),
+            json_extract(data, '$.pinned') IS NOT NULL)`);
+          args.push(input.personId);
+        } else {
+          conditions.push("json_extract(data, '$.pinned') IS NULL");
+        }
+      }
+      // This Space's labels name the found rows' labels too. Names fold in
+      // JS (SQLite's lower() is ASCII-only); a name no label carries matches
+      // nothing.
+      labelNames = new Map((prep("SELECT id, name FROM labels WHERE COALESCE(space_id, '') = ?").all(input.spaceId ?? "") as Array<{ id: string; name: string }>)
+        .map((label) => [label.id, label.name]));
+      for (const wanted of find.labels ?? []) {
+        const folded = wanted.toLowerCase();
+        const ids = [...labelNames].filter(([, name]) => name.toLowerCase() === folded).map(([id]) => id);
+        conditions.push(ids.length ? `EXISTS(SELECT 1 FROM json_each(projections.data, '$.labelIds') j WHERE j.value IN (${placeholders(ids)}))` : "0");
+        args.push(...ids);
+      }
+      if (find.errored !== undefined) { conditions.push(`(${ERRORED_SESSION_SQL}) = ?`); args.push(find.errored ? 1 : 0); }
+      if (find.text) {
+        const match = toFtsMatchQuery(find.text.slice(0, 200));
+        // Every word in one indexed message of the chat.
+        if (match) { conditions.push("session_id IN (SELECT f.session_id FROM events_fts f WHERE events_fts MATCH ?)"); args.push(match); }
+      }
+    }
     const limit = Math.min(input.railStatus ? RAIL_STATUS_LIMIT_MAX : 100, Math.max(1, Number.isSafeInteger(input.limit) ? input.limit! : 50));
-    const sql = `SELECT json_object('isolationSummary', json_extract(data, '$.isolation.kind'), ${fields.map((key) => `'${key}', json_extract(data, '$.${key}')`).join(",")}) AS summary, substr(json_extract(data, '$.draft'), 1, 4096) AS draft, json_extract(data, '$.workspace') AS workspace FROM projections
+    const sql = `SELECT json_object('isolationSummary', json_extract(data, '$.isolation.kind'), ${fields.map((key) => `'${key}', json_extract(data, '$.${key}')`).join(",")}) AS summary, substr(json_extract(data, '$.draft'), 1, 4096) AS draft, json_extract(data, '$.draftAttachments') AS draftAttachments, json_extract(data, '$.workspace') AS workspace${find ? ", json_extract(data, '$.isolation.state') AS isolation" : ""} FROM projections
       WHERE ${conditions.join(" AND ")} ORDER BY CAST(json_extract(data, '$.updatedAt') AS INTEGER) DESC, session_id DESC LIMIT ?`;
-    const rows = prepShaped(sql).all(...args, limit + 1) as Array<{ summary: string; draft: string | null; workspace: string | null }>;
+    type SummaryRow = { summary: string; draft: string | null; draftAttachments: string | null; workspace: string | null; isolation?: string | null };
+    let rows: SummaryRow[];
+    try {
+      rows = prepShaped(sql).all(...args, limit + 1) as SummaryRow[];
+    } catch (error) {
+      // As in searchMessages: a MATCH only a tokenizer edge case could break
+      // finds nothing rather than failing the read.
+      if (!find?.text || !(error instanceof Error && /fts5/i.test(error.message))) throw error;
+      rows = [];
+    }
     const sessions = rows.slice(0, limit).map((row) => {
-      const draftPreview = sessionDraftPreview(row.draft);
+      const draftPreview = sessionDraftPreview(row.draft, parseDraftAttachments(row.draftAttachments));
       const repositoryScope = summaryRepositoryScope(row.workspace);
       return {
         ...Object.fromEntries(Object.entries(JSON.parse(row.summary)).filter(([, value]) => value !== null)), summary: true,
@@ -3215,7 +3356,31 @@ export function createStore(dbPath: string): Store {
     const last = sessions.at(-1);
     return Promise.resolve({ sessions, revision, complete: rows.length <= limit,
       ...(rows.length > limit && last ? { next: { updatedAt: last.updatedAt, id: last.id } } : {}),
+      ...(find ? { found: foundFacts(sessions, rows, labelNames ?? new Map()) } : {}),
     });
+  }
+
+  /** What a finder row shows beyond the summary: isolation state, label
+   *  names and the error its last turn (or start) ended with. */
+  function foundFacts(sessions: readonly SessionProjection[], rows: readonly { isolation?: string | null }[], labelNames: ReadonlyMap<string, string>): Record<string, SessionFoundFacts> {
+    const lastStop = prep(`SELECT type, data FROM events WHERE session_id = ? AND type IN ('turn/stopped', '${SESSION_START_FAILED_EVENT}') ORDER BY seq DESC LIMIT 1`);
+    const found: Record<string, SessionFoundFacts> = {};
+    sessions.forEach((session, index) => {
+      const facts: SessionFoundFacts = {};
+      const isolation = rows[index]?.isolation;
+      if (isolation) facts.isolation = isolation;
+      const labels = (session.labelIds ?? []).flatMap((id) => labelNames.get(id) ?? []);
+      if (labels.length) facts.labels = labels;
+      if (!BUSY_SESSION_STATUSES.has(session.status)) {
+        const stop = lastStop.get(session.id) as { type: string; data: string } | undefined;
+        const data = stop ? JSON.parse(stop.data) as { reason?: string; error?: string; code?: string; message?: string } : undefined;
+        const error = stop?.type === SESSION_START_FAILED_EVENT ? data?.message ?? data?.code
+          : data?.reason === "error" ? data.error ?? data.code ?? "error" : undefined;
+        if (error) facts.error = shortError(error);
+      }
+      if (Object.keys(facts).length) found[session.id] = facts;
+    });
+    return found;
   }
 
   function exportJsonl(sessionId: string): Promise<string> {
@@ -4493,12 +4658,13 @@ export function createStore(dbPath: string): Store {
 
   // ------------------------------------------------------------- folders + labels
 
-  interface FolderRow { id: string; project_id: string; parent_id: string | null; name: string; position: number; revision: number }
+  interface FolderRow { id: string; project_id: string; parent_id: string | null; name: string; note: string | null; position: number; revision: number }
   const rowToFolder = (r: FolderRow): SessionFolderDto => ({
     id: r.id,
     projectId: r.project_id,
     ...(r.parent_id !== null ? { parentId: r.parent_id } : {}),
     name: r.name,
+    ...(r.note !== null && r.note !== "" ? { note: r.note } : {}),
     position: Number(r.position),
     revision: Number(r.revision),
   });
@@ -4564,7 +4730,7 @@ export function createStore(dbPath: string): Store {
 
   async function folderUpdate(
     id: string,
-    patch: { name?: string; parentId?: string | null; position?: number },
+    patch: { name?: string; parentId?: string | null; position?: number; note?: string | null },
     expectedRevision: number,
   ): Promise<SessionFolderDto> {
     return transaction(() => {
@@ -4596,9 +4762,17 @@ export function createStore(dbPath: string): Store {
         }
       }
       assertUniqueFolderName(row.project_id, parentId, name, [id]);
+      let note = row.note;
+      if (patch.note !== undefined) {
+        note = patch.note === null ? null : patch.note.trim();
+        if (note !== null && note.length > SESSION_FOLDER_NOTE_MAX) {
+          throw Object.assign(new Error(`folder note must be ≤${SESSION_FOLDER_NOTE_MAX} characters`), { code: "invalid-input" });
+        }
+        if (note === "") note = null;
+      }
       const position = patch.position !== undefined ? patch.position : Number(row.position);
-      sqlitePrepare("UPDATE folders SET name = ?, parent_id = ?, position = ?, revision = revision + 1 WHERE id = ?")
-        .run(name, parentId, position, id);
+      sqlitePrepare("UPDATE folders SET name = ?, parent_id = ?, position = ?, note = ?, revision = revision + 1 WHERE id = ?")
+        .run(name, parentId, position, note, id);
       return rowToFolder(folderRow(id)!);
     });
   }
@@ -4873,29 +5047,48 @@ export function createStore(dbPath: string): Store {
     if (sessionIds.length === 0 || !personId) return out;
     const rows = prep(
       `SELECT p.session_id AS sessionId, p.read_seq AS readSeq, p.draft, p.draft_updated_at AS draftUpdatedAt,
-              p.pin_position AS pinPosition, p.last_mention_seq AS lastMentionSeq, p.muted AS muted
+              p.draft_attachments AS draftAttachments, p.pin_position AS pinPosition, p.last_mention_seq AS lastMentionSeq, p.muted AS muted,
+              p.archived_at AS archivedAt
        FROM session_person_state p JOIN json_each(?) s ON s.value = p.session_id
        WHERE p.user_id = ?`,
     ).all(JSON.stringify(sessionIds), personId) as Array<{
       sessionId: string; readSeq: number | null; draft: string | null;
-      draftUpdatedAt: number | null; pinPosition: number | null;
-      lastMentionSeq: number | null; muted: number | null;
+      draftUpdatedAt: number | null; draftAttachments: string | null; pinPosition: number | null;
+      lastMentionSeq: number | null; muted: number | null; archivedAt: number | null;
     }>;
     for (const row of rows) {
+      const draftAttachments = parseDraftAttachments(row.draftAttachments);
       out[row.sessionId] = {
         ...(row.readSeq !== null ? { readSeq: Number(row.readSeq) } : {}),
         ...(row.draftUpdatedAt !== null ? {
           draftUpdatedAt: Number(row.draftUpdatedAt),
           ...(row.draft ? { draft: row.draft } : {}),
+          ...(draftAttachments.length ? { draftAttachments } : {}),
         } : {}),
         ...(row.pinPosition !== null
           ? { pinned: Number(row.pinPosition) >= 0 ? { position: Number(row.pinPosition) } : null }
           : {}),
         ...(row.lastMentionSeq !== null ? { lastMentionSeq: Number(row.lastMentionSeq) } : {}),
         ...(row.muted !== null ? { muted: Number(row.muted) !== 0 } : {}),
+        ...(row.archivedAt !== null ? { archivedAt: Number(row.archivedAt) } : {}),
       };
     }
     return out;
+  }
+
+  /** Every id among these that any person pinned. One indexed read, so cleanup
+   *  that decides for a whole Space does not scan member by member; an explicit
+   *  unpin (`pin_position` -1) is not a pin. */
+  function pinnedSessionIds(sessionIds: readonly string[]): ReadonlySet<string> {
+    const pinned = new Set<string>();
+    if (sessionIds.length === 0) return pinned;
+    const rows = prep(
+      `SELECT DISTINCT p.session_id AS sessionId
+       FROM session_person_state p JOIN json_each(?) s ON s.value = p.session_id
+       WHERE p.pin_position >= 0`,
+    ).all(JSON.stringify(sessionIds)) as Array<{ sessionId: string }>;
+    for (const row of rows) pinned.add(row.sessionId);
+    return pinned;
   }
 
   function setPersonReadCursor(sessionId: string, personId: string, seq: number): Promise<boolean> {
@@ -4913,14 +5106,17 @@ export function createStore(dbPath: string): Store {
   }
 
   /** The caller owns ordering (the session lock) and the stamp. */
-  function savePersonDraft(sessionId: string, personId: string, text: string, draftUpdatedAt: number): Promise<void> {
+  function savePersonDraft(
+    sessionId: string, personId: string, text: string, draftUpdatedAt: number, attachments: readonly AttachmentRef[] = [],
+  ): Promise<void> {
     if (!personId || !Number.isSafeInteger(draftUpdatedAt)) {
       return Promise.reject(Object.assign(new Error("invalid draft owner"), { code: "invalid-input" }));
     }
     prep(
-      `INSERT INTO session_person_state (session_id, user_id, draft, draft_updated_at) VALUES (?, ?, ?, ?)
-       ON CONFLICT(session_id, user_id) DO UPDATE SET draft = excluded.draft, draft_updated_at = excluded.draft_updated_at`,
-    ).run(sessionId, personId, text || null, draftUpdatedAt);
+      `INSERT INTO session_person_state (session_id, user_id, draft, draft_updated_at, draft_attachments) VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(session_id, user_id) DO UPDATE SET draft = excluded.draft, draft_updated_at = excluded.draft_updated_at,
+         draft_attachments = excluded.draft_attachments`,
+    ).run(sessionId, personId, text || null, draftUpdatedAt, attachments.length ? JSON.stringify(attachments) : null);
     return Promise.resolve();
   }
 
@@ -4955,6 +5151,30 @@ export function createStore(dbPath: string): Store {
        ON CONFLICT(session_id, user_id) DO UPDATE SET muted = excluded.muted`,
     ).run(sessionId, personId, muted ? 1 : 0);
     return Promise.resolve();
+  }
+
+  /** `at` archives the chat for this person alone; null restores it. Restoring
+   *  a chat the person never archived writes nothing. Returns whether the
+   *  person's view changed. */
+  function setPersonArchived(sessionId: string, personId: string, at: number | null): Promise<boolean> {
+    if (!personId || (at !== null && (!Number.isSafeInteger(at) || at <= 0))) {
+      return Promise.reject(Object.assign(new Error("invalid archive owner"), { code: "invalid-input" }));
+    }
+    return Promise.resolve(transaction(() => {
+      const row = prep("SELECT archived_at AS at FROM session_person_state WHERE session_id = ? AND user_id = ?")
+        .get(sessionId, personId) as { at: number | null } | undefined;
+      const was = row?.at !== null && row?.at !== undefined;
+      if (at === null ? !was : was) return false;
+      if (at === null) {
+        prep("UPDATE session_person_state SET archived_at = NULL WHERE session_id = ? AND user_id = ?").run(sessionId, personId);
+      } else {
+        prep(
+          `INSERT INTO session_person_state (session_id, user_id, archived_at) VALUES (?, ?, ?)
+           ON CONFLICT(session_id, user_id) DO UPDATE SET archived_at = excluded.archived_at`,
+        ).run(sessionId, personId, at);
+      }
+      return true;
+    }));
   }
 
   /** Global retry lookup for conversation creation. This is a rare path (a
@@ -5144,18 +5364,38 @@ export function createStore(dbPath: string): Store {
         'text', e.data -> '$.text',
         'githubConflictResolution', e.data -> '$.githubConflictResolution',
         'hiddenUserMessage', e.data -> '$.hiddenUserMessage',
-        'autoResume', e.data -> '$.autoResume'
+        'autoResume', e.data -> '$.autoResume',
+        'sentBySessionId', e.data -> '$.sentBySessionId'
       ) ELSE 'null' END AS data FROM events e
       INNER JOIN projections p ON p.session_id = e.session_id
       WHERE p.space_id = ? AND e.session_id = ? AND e.type = 'user/message' AND e.seq < ?
+        AND (? = 0 OR (json_valid(e.data) AND e.data -> '$.sentBySessionId' IS NULL))
       ORDER BY e.seq DESC LIMIT ?`);
+    // Agent-sent prompts (another chat's session.send) are navigated only when
+    // no person wrote a visible one: a delegated child keeps its parent's.
+    let personWrote: boolean | undefined;
+    const hasPersonPrompt = (): boolean => {
+      if (personWrote !== undefined) return personWrote;
+      personWrote = false;
+      let cursor = Number.MAX_SAFE_INTEGER;
+      for (;;) {
+        const rows = select.all(opts.spaceId, opts.sessionId, cursor, 1, 50) as unknown as Array<Pick<PromptHistoryCandidateRow, "id" | "seq" | "data">>;
+        if (!rows.length) break;
+        for (const row of rows) {
+          if (!hidden(row.seq) && parseSessionPromptRow(row)) { personWrote = true; return true; }
+        }
+        cursor = rows.at(-1)!.seq;
+        if (rows.length < 50) break;
+      }
+      return false;
+    };
     while (prompts.length <= limit) {
-      const rows = select.all(opts.spaceId, opts.sessionId, before, limit + 1) as unknown as Array<Pick<PromptHistoryCandidateRow, "id" | "seq" | "data">>;
+      const rows = select.all(opts.spaceId, opts.sessionId, before, 0, limit + 1) as unknown as Array<Pick<PromptHistoryCandidateRow, "id" | "seq" | "data">>;
       if (!rows.length) break;
       for (const row of rows) {
         if (hidden(row.seq)) continue;
-        const prompt = parseSessionPrompt(row);
-        if (prompt) prompts.push(prompt);
+        const parsed = parseSessionPromptRow(row);
+        if (parsed && (!parsed.agentSent || !hasPersonPrompt())) prompts.push(parsed.prompt);
         if (prompts.length > limit) break;
       }
       before = rows.at(-1)!.seq;
@@ -5226,33 +5466,9 @@ export function createStore(dbPath: string): Store {
        INNER JOIN projections p ON p.session_id = e.session_id`;
     const chunk = Math.min(200, Math.max(PROMPT_HISTORY_CHUNK, limit));
     const newestFirst: PromptHistoryEntryDto[] = [];
-    let cursor: { seq: number } | { time: number; rowid: number } | null = null;
-    while (newestFirst.length < limit) {
-      const rows = (sessionId
-        ? (cursor && "seq" in cursor
-            ? prep(
-                `${selectSql}
-                 WHERE p.space_id = ? AND e.session_id = ? AND (${candidateSql}) AND e.seq < ?
-                 ORDER BY e.seq DESC LIMIT ?`,
-              ).all(opts.spaceId, sessionId, cursor.seq, chunk)
-            : prep(
-                `${selectSql}
-                 WHERE p.space_id = ? AND e.session_id = ? AND (${candidateSql})
-                 ORDER BY e.seq DESC LIMIT ?`,
-              ).all(opts.spaceId, sessionId, chunk))
-        : (cursor && "time" in cursor
-            ? prep(
-                `${selectSql}
-                 WHERE p.space_id = ? AND (${candidateSql})
-                   AND (e.time < ? OR (e.time = ? AND e.rowid < ?))
-                 ORDER BY e.time DESC, e.rowid DESC LIMIT ?`,
-              ).all(opts.spaceId, cursor.time, cursor.time, cursor.rowid, chunk)
-            : prep(
-                `${selectSql}
-                 WHERE p.space_id = ? AND (${candidateSql})
-                 ORDER BY e.time DESC, e.rowid DESC LIMIT ?`,
-              ).all(opts.spaceId, chunk))) as unknown as Array<PromptHistoryCandidateRow & { rowid: number }>;
-      if (rows.length === 0) break;
+    type CandidateRow = PromptHistoryCandidateRow & { rowid: number };
+    /** Adds the rows that are recalled; true once the limit is reached. */
+    const take = (rows: readonly CandidateRow[]): boolean => {
       ensureRewindHiders(rows.map((row) => row.sessionId));
       for (const row of rows) {
         if (unreadable(row.sessionId)) continue;
@@ -5261,13 +5477,67 @@ export function createStore(dbPath: string): Store {
         const entry = parsePromptHistoryCandidate(row);
         if (!entry) continue;
         newestFirst.push(entry);
-        if (newestFirst.length >= limit) break;
+        if (newestFirst.length >= limit) return true;
       }
-      const last = rows[rows.length - 1]!;
-      cursor = sessionId
-        ? { seq: last.seq }
-        : { time: last.time, rowid: last.rowid };
-      if (rows.length < chunk) break;
+      return false;
+    };
+    if (sessionId) {
+      let beforeSeq: number | undefined;
+      for (;;) {
+        const rows = (beforeSeq === undefined
+          ? prep(
+              `${selectSql}
+               WHERE p.space_id = ? AND e.session_id = ? AND (${candidateSql})
+               ORDER BY e.seq DESC LIMIT ?`,
+            ).all(opts.spaceId, sessionId, chunk)
+          : prep(
+              `${selectSql}
+               WHERE p.space_id = ? AND e.session_id = ? AND (${candidateSql}) AND e.seq < ?
+               ORDER BY e.seq DESC LIMIT ?`,
+            ).all(opts.spaceId, sessionId, beforeSeq, chunk)) as unknown as CandidateRow[];
+        if (rows.length === 0 || take(rows) || rows.length < chunk) break;
+        beforeSeq = rows[rows.length - 1]!.seq;
+      }
+    } else {
+      // Space scope reads prompts and composer-shell calls as two statements,
+      // each walking `idx_events_type_time` newest-first, and merges them. One
+      // statement over `type = A OR (type = B AND producer = ...)` makes SQLite
+      // collect and sort every prompt and every tool call in the database for
+      // each page: about half a second per page of a blocked server on a
+      // database with 250k tool calls, so a few seconds per request.
+      type PageKey = { time: number; rowid: number };
+      const newer = (a: PageKey, b: PageKey): boolean => a.time > b.time || (a.time === b.time && a.rowid > b.rowid);
+      const page = (shell: boolean, upper: PageKey | undefined, lower: PageKey | undefined): CandidateRow[] => prep(
+        `SELECT e.session_id AS sessionId, e.seq, e.id, e.time, e.type, e.data,
+                e.rowid AS rowid, p.project_id AS projectId,
+                json_extract(p.data, '$.worktreePath') AS worktreePath
+         FROM events e INDEXED BY idx_events_type_time
+         CROSS JOIN projections p ON p.session_id = e.session_id
+         WHERE e.type = '${shell ? "tool/call" : "user/message"}'${shell ? " AND e.producer = 'composer-shell'" : ""}
+           AND p.space_id = ?
+           ${upper ? "AND e.time <= ? AND (e.time < ? OR e.rowid < ?)" : ""}
+           ${lower ? "AND e.time >= ? AND (e.time > ? OR e.rowid > ?)" : ""}
+         ORDER BY e.time DESC, e.rowid DESC LIMIT ?`,
+      ).all(
+        opts.spaceId,
+        ...(upper ? [upper.time, upper.time, upper.rowid] : []),
+        ...(lower ? [lower.time, lower.time, lower.rowid] : []),
+        chunk,
+      ) as unknown as CandidateRow[];
+      let cursor: PageKey | undefined;
+      for (;;) {
+        const prompts = page(false, cursor, undefined);
+        // A full page of prompts is complete down to its last row only, so
+        // shell calls are read for that same span: the tool-call index is
+        // then walked across the time the prompts cover, never to its start.
+        const promptFloor = prompts.length === chunk ? prompts[prompts.length - 1]! : undefined;
+        const shell = page(true, cursor, promptFloor);
+        const floor = shell.length === chunk ? shell[shell.length - 1]! : promptFloor;
+        const rows = (shell.length === 0 ? prompts : [...prompts, ...shell].sort((a, b) => (newer(a, b) ? -1 : 1)))
+          .filter((row) => !floor || !newer(floor, row));
+        if (take(rows) || !floor) break;
+        cursor = { time: floor.time, rowid: floor.rowid };
+      }
     }
     newestFirst.reverse();
     return Promise.resolve(newestFirst);
@@ -5374,11 +5644,13 @@ export function createStore(dbPath: string): Store {
     setReadCursor,
     unreadFor,
     personStates,
+    pinnedSessionIds,
     setPersonReadCursor,
     savePersonDraft,
     setPersonPin,
     setPersonMentionSeq,
     setPersonMute,
+    setPersonArchived,
     personMessageByOperation,
     conversationByClientOperation,
     directConversation,

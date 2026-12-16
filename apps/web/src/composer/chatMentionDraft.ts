@@ -3,14 +3,15 @@
 // `{ label, sessionId }` next to its text (drafts.ts), so a reload keeps the
 // link; a label edited away simply sends as plain text.
 //
-// A folder dropped on the composer rides the same list as `{ label, path }`:
-// the field shows `@Name`, drawn as a folder mark, and the message carries the
-// folder's absolute path for the agent.
+// A folder dropped on the composer, and a file or folder path pasted into it
+// that the host has, ride the same list as `{ label, path }`: the field shows
+// `@Name`, drawn as a folder or file mark, and the message carries the
+// absolute path for the agent.
 import { sessionMentionToken } from "@polyth/contracts";
 
 export type ChatMentionRef =
-  | { label: string; sessionId: string; path?: undefined }
-  | { label: string; path: string; sessionId?: undefined };
+  | { label: string; sessionId: string; path?: undefined; kind?: undefined }
+  | { label: string; path: string; sessionId?: undefined; kind?: "file" };
 
 /** Longest folder path a draft keeps (PATH_MAX on Linux). */
 const MAX_FOLDER_PATH = 4096;
@@ -36,12 +37,27 @@ export function folderPathText(path: string): string {
   return /\s/.test(path) ? `"${path}"` : path;
 }
 
-/** What the composer inserts for a dropped folder, and the ref to remember:
- *  the folder's own name, with the characters a label cannot hold dropped. */
-export function folderMentionInsert(path: string): { text: string; ref: ChatMentionRef } {
+/** What the composer inserts for a dropped folder (or a pasted file, with
+ *  `kind: "file"`), and the ref to remember: its own name, with the
+ *  characters a label cannot hold dropped. */
+export function folderMentionInsert(path: string, kind?: "file"): { text: string; ref: ChatMentionRef } {
   const name = path.replace(/[\\/]+$/, "").split(/[\\/]/).pop() ?? "";
-  const label = name.replace(/[\]\[\n\r\t]/g, "").trim().slice(0, 80) || "folder";
-  return { text: `@${label} `, ref: { label, path } };
+  const label = name.replace(/[\]\[\n\r\t]/g, "").trim().slice(0, 80) || (kind ?? "folder");
+  return { text: `@${label} `, ref: kind ? { label, path, kind } : { label, path } };
+}
+
+/** The host path a paste is, and nothing else: one line, absolute or `~/`,
+ *  optionally in quotes (Finder's and terminals' "copy path" forms). A
+ *  sentence or several paths pastes as written. */
+export function pastedHostPath(pasted: string): string | null {
+  let path = pasted.trim();
+  const quoted = /^(["'])(.*)\1$/s.exec(path);
+  if (quoted) path = quoted[2]!;
+  if (!path || path.length > MAX_FOLDER_PATH || /[\n\r"]/.test(path)) return null;
+  // A first segment that names something: `//x` and a bare `~/` are not paths.
+  if (!/^(?:\/[^/\s]|~\/[^/\s])/.test(path)) return null;
+  // `/name` alone is a command being pasted; a path holds a second segment.
+  return path.startsWith("~/") || path.indexOf("/", 1) > 0 ? path : null;
 }
 
 const wordChar = (char: string | undefined): boolean => char !== undefined && /[\p{L}\p{N}_]/u.test(char);
@@ -81,6 +97,60 @@ export function chatMentionSpans(text: string, refs: readonly ChatMentionRef[]):
     used.push({ start, end: start + length, ref });
   }
   return used.sort((a, b) => a.start - b.start);
+}
+
+/** A mention is one object in the field: these keys act on the whole pill. */
+export type MentionKey = "Backspace" | "Delete" | "ArrowLeft" | "ArrowRight";
+
+/** What a key does at the caret: remove the mention, or step the caret over it. */
+export type MentionKeyEdit =
+  | { kind: "delete"; from: number; to: number }
+  | { kind: "move"; caret: number };
+
+const spaceBetween = (char: string | undefined): boolean => char === " ";
+
+/** The edit a Backspace/Delete/ArrowLeft/ArrowRight makes when the caret
+ *  touches a mention: the whole `@label` goes at once, the arrows jump over it
+ *  instead of walking its letters. A collapsed caret only; a selection deletes
+ *  as usual. Deleting a mention between two spaces also takes one of them, so
+ *  the sentence does not close up around a double space. */
+export function mentionKeyEdit(
+  text: string,
+  spans: ReadonlyArray<{ start: number; end: number }>,
+  selection: { start: number; end: number },
+  key: MentionKey,
+): MentionKeyEdit | null {
+  if (selection.start !== selection.end) return null;
+  const caret = selection.start;
+  for (const span of spans) {
+    if (span.end <= span.start) continue;
+    if (key === "Backspace") {
+      if (caret > span.start && caret <= span.end) {
+        const to = spaceBetween(text[span.start - 1]) && spaceBetween(text[span.end]) ? span.end + 1 : span.end;
+        return { kind: "delete", from: span.start, to };
+      }
+    } else if (key === "Delete") {
+      if (caret >= span.start && caret < span.end) {
+        const to = spaceBetween(text[span.start - 1]) && spaceBetween(text[span.end]) ? span.end + 1 : span.end;
+        return { kind: "delete", from: span.start, to };
+      }
+    } else if (key === "ArrowLeft") {
+      if (caret > span.start && caret <= span.end) return { kind: "move", caret: span.start };
+    } else if (caret >= span.start && caret < span.end) {
+      return { kind: "move", caret: span.end };
+    }
+  }
+  return null;
+}
+
+/** The same for a draft's linked mentions, with the spans the field draws. */
+export function chatMentionKeyEdit(
+  text: string,
+  refs: readonly ChatMentionRef[],
+  selection: { start: number; end: number },
+  key: MentionKey,
+): MentionKeyEdit | null {
+  return mentionKeyEdit(text, chatMentionSpans(text, refs), selection, key);
 }
 
 /** Rewrites the first not-yet-used `@label` of each ref into its token, in
@@ -125,16 +195,16 @@ export function mergeChatMentions(current: readonly ChatMentionRef[], added: rea
 }
 
 export function isChatMentionRef(value: unknown): value is ChatMentionRef {
-  const ref = value as { label?: unknown; sessionId?: unknown; path?: unknown } | null;
+  const ref = value as { label?: unknown; sessionId?: unknown; path?: unknown; kind?: unknown } | null;
   if (!ref || typeof ref.label !== "string" || ref.label.length > 120) return false;
   if (typeof ref.path === "string") {
-    return ref.sessionId === undefined && ref.path.length > 0 && ref.path.length <= MAX_FOLDER_PATH && !/[\n\r"]/.test(ref.path);
+    return ref.sessionId === undefined && (ref.kind === undefined || ref.kind === "file") && ref.path.length > 0 && ref.path.length <= MAX_FOLDER_PATH && !/[\n\r"]/.test(ref.path);
   }
   return typeof ref.sessionId === "string" && ref.sessionId.length > 0 && ref.sessionId.length <= 128
     && !/[\s)]/.test(ref.sessionId);
 }
 
-/** Whether two refs name the same chat or folder under the same label. */
+/** Whether two refs name the same chat, file or folder under the same label. */
 export function sameChatMentionRef(a: ChatMentionRef, b: ChatMentionRef): boolean {
-  return a.label === b.label && a.sessionId === b.sessionId && a.path === b.path;
+  return a.label === b.label && a.sessionId === b.sessionId && a.path === b.path && a.kind === b.kind;
 }

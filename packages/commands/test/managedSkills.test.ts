@@ -176,6 +176,11 @@ test("managed skills isolate projects, persist, and never inherit host-native sk
   );
   assert.equal(invocation?.args, "inspect src\nthen report");
   assert.match(renderSkillInvocation(invocation!), /A instructions/);
+  const projectSkills = await reloaded.list(spaceA, "project-a");
+  assert.equal(resolveSkillInvocation("/SAME go", projectSkills)?.skill.name, "same", "unique case-insensitive match resolves");
+  const twin = (name: string) => ({ ...projectSkills.find((row) => row.name === "same")!, name });
+  assert.equal(resolveSkillInvocation("/twin go", [twin("Twin"), twin("twin")])?.skill.name, "twin", "exact match wins");
+  assert.equal(resolveSkillInvocation("/TWIN go", [twin("Twin"), twin("twin")]), undefined, "ambiguous match resolves to nothing");
   assert.equal(
     resolveSkillInvocation("/a-only inspect", await reloaded.list(spaceA, "project-a")),
     undefined,

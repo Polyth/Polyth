@@ -98,17 +98,49 @@ lease).
 
 ## Connecting to another Polyth
 
-The app is a client as well as a server: its window can show this computer's
-Polyth or one elsewhere, and someone who only connects need not run a server at
-all. There are two ways to reach a server.
+The app is a client as well as a server. **With this computer's server running
+(the normal case), another Polyth is a joined Space** in that server's navigator,
+joined through the `joined-servers` package (Settings → Spaces): the window stays
+on this computer's shell, the other server's Spaces appear in the Space switcher
+and the window never moves to another origin. **A desktop that runs no server of
+its own** (connect-only) keeps the older mode: its window shows one server at a
+time and moves between them. A server that cannot be joined (too old: no
+`/api/auth/cli/device`, or a Link host without joined support) can still be opened
+in the window on purpose.
+
+How a server is reached:
 
 - **Polyth Link.** On the other computer: Polyth Link → Pair device → *Copy pairing
   link*, because a computer cannot scan its own screen. The same invitation as the
   QR code, with the same safety words and approval. Every desktop build ships the
   Link host, Windows included (named-pipe IPC). The connection works across networks
   and keeps its device grants.
-- **By address.** Any server already open in a browser, such as an HTTPS origin.
-  The page is that server's own code, and it signs in like any browser.
+- **By address.** An `https://` origin. The join dialog starts a device
+  authorization on that server and shows a code to approve there ("approve
+  elsewhere"); in window mode the address is the server's own page, signed in like a
+  browser.
+
+### Joining from the desktop
+
+Every way to add a server asks this computer's shell to open the join dialog; none
+moves the window. They are *Add* in the server list, the app menu's *Join a
+Server…* (*Switch Server…* where the computer only connects), the tray's *Servers →
+Join a Server…*, the account menu, the command palette and Settings → Desktop.
+
+- `desktop:servers:join` (optionally with an address or pairing link) records a
+  **join request** in the main process (`joinServer` in `src/main.ts`) and focuses
+  the local shell: if the window is on this computer's page the main process sends
+  the `join-server` command, otherwise it opens this computer's server and the shell
+  takes the request when it starts. The shell reads it once through
+  `desktop:servers:join:take` and calls `openSettingsPage("spaces", { sectionId:
+  "join", input })`. `SettingsNavigationTarget.input` carries the prefill.
+- The prefill is validated twice: `joinInput` in the main process and `joinPrefill`
+  in the join dialog (`packages/joined-servers/widgets/prefill.ts`). Only an `https:`
+  address (reduced to its origin, no credentials) or a `polyth://pair?` link goes in;
+  plain `http:` and everything else is dropped. The dialog reads it once, when the
+  settings target arrives.
+- Where this computer runs no server, the same actions fall back to the server list
+  and the window mode below.
 
 ### Parts
 
@@ -116,8 +148,10 @@ all. There are two ways to reach a server.
   build's shell on its own origin, `polyth-app://hub/`, answered from the shipped
   files with no server behind it (`src/hubProtocol.ts`, CSP by hash). It is the only
   page that may pair, connect or forget, and it reuses the phones' connection state
-  machine (`ConnectionController`) over the main process. It opens whenever there is a
-  choice to make; a server that opens takes over the window.
+  machine (`ConnectionController`) over the main process. With a server of its own,
+  its add field and a saved server's row *join* (the row opens the join dialog with
+  the address) and each saved server's menu has **Open in window**, the explicit
+  fallback; connect-only, a row opens the server as before.
 - **Link client** (`src/polythLinkClient.ts`). One `polyth-link-client stdio
   <data dir>` process, started on first use, JSON lines over stdin/stdout on all three
   platforms. When the app dies for any reason, stdin closes and the client ends; if
@@ -127,23 +161,48 @@ all. There are two ways to reach a server.
   has no OS keychain, so the private key is protected like an SSH key.
 - **Saved state** (`src/servers.ts`, `desktop/servers.json`). The server on screen,
   whether to run this computer's server, saved addresses, per-server microphone,
-  clipboard and [zone](#server-zones) choices, folded zones, and each Link server's
-  proxy port. Any number of servers may be saved; the file bounds addresses at 64. The port is part of the page's origin, so
-  keeping it keeps that server's shell state between launches. It is kept apart from
-  `settings.json`, which pages may read and write. Rollback: an older build ignores
-  the file and opens this computer's server.
-- **Switching.** The chip beside the Space switcher names the server when it is
-  elsewhere and opens the native server menu; the same menu is in the account menu,
-  the tray (Servers) and the app menu (Switch Server…). The command palette and
-  Settings → Desktop open the list. Screens with no shell (sign-in, setup, "couldn't
-  reach") carry *Choose another server*.
+  clipboard and [zone](#server-zones) choices, folded zones,
+  `spaceMigrated` (saved servers already dealt with, see
+  [Servers saved before joined Spaces](#servers-saved-before-joined-spaces)) and each
+  Link server's proxy port. Any number of servers may be saved; the file bounds
+  addresses at 64. The port is part of the page's origin, so keeping it keeps that
+  server's shell state between launches. It is kept apart from `settings.json`,
+  which pages may read and write. Rollback: an older build ignores the file's new
+  fields (and drops `spaceMigrated` on its next write, so the notice returns once).
+- **Window mode.** The server chip names the server when it is elsewhere and opens
+  the native server menu (This computer, saved servers, *Join a Server…* or *Add
+  Server…*, *Manage Servers…*). The same menu is in the account menu (*Switch
+  server*, connect-only only), the tray (Servers) and the app menu (*Switch
+  Server…* connect-only). Screens with no shell (sign-in, setup, "couldn't reach")
+  carry *Choose another server*.
+
+### Servers saved before joined Spaces
+
+A computer that already saved servers (Link or address, `desktop/servers.json`)
+shows a **one-time dismissible notice** in its own shell
+(`components/DesktopServerMigrationNotice.tsx`, a `Notice` pinned to the start
+corner) listing them by name. An address offers *Add as Space* (the join dialog
+opens prefilled with its origin); a Link server explains it needs a fresh pairing
+link from that server and opens the dialog empty (*Pair again*). Each entry can
+also stay as **Open in window** or be removed. Every choice is recorded per entry in
+`spaceMigrated` (`link:<id>` / `address:<url>`), so the notice does not come back,
+and it is gone once every entry is handled; *Later* hides it only until the next
+launch. An address opened on purpose in the window counts as handled
+(`rememberAddress`). Connect-only computers see no notice.
+
+The page learns about saved servers through two channels only
+(`desktop:servers:migration`, `desktop:servers:migration:resolve`): names, kinds and
+addresses, never a Link proxy port, a data path or a key. Their surface rule is in
+[What another server's page may do](#what-another-servers-page-may-do).
 
 ### Server zones
 
-The app works on this computer and in any number of other servers at once: the
-navigator lists every saved server as a **zone** with its projects, and a click on a
-project moves the window to that server at that project (`src/serverZones.ts`, the
-shell's `apps/web/src/serverZones.ts` and `components/sidebar/ServerZones.tsx`; UI in
+**Zones are for a connect-only desktop. A desktop with a server of its own has none** (`zonesEnabled`): the
+navigator lists the joined Spaces' own projects, not other origins. A connect-only
+desktop works in any number of servers: the navigator lists every saved server as a
+**zone** with its projects, and a click on a project moves the window to that
+server at that project (`src/serverZones.ts`, the shell's
+`apps/web/src/serverZones.ts` and `components/sidebar/ServerZones.tsx`; UI in
 [ui.md](ui.md#server-zones-in-the-navigator)).
 
 - **No connection is kept for a zone.** Only the server on screen has a page, and a
@@ -165,17 +224,20 @@ shell's `apps/web/src/serverZones.ts` and `components/sidebar/ServerZones.tsx`; 
 - **Zones are ordered to stay put**: this computer, paired servers by name, addresses
   by host. Folding a zone is saved in `servers.json` (`foldedZones`), never in a
   server's synced preferences, where it would name the person's other servers.
-- Forgetting a server drops its list, its fold and its permissions. The workstation
-  edition has no zones.
+- Forgetting a server drops its list, its fold, its migration mark and its
+  permissions. The workstation edition has no zones and keeps its single-server
+  behaviour.
 
 ### Launch
 
-`startupPlan` decides. The window returns to the server it was last on, through
-the list for Link (`?open=<id>`) and directly for an address. *Keep this computer's
-server running* in the list applies from the next launch; turning it off never stops
-work in progress. If first-run setup never finished and the person goes to another
-server, the setup server stops and the app counts as connect-only, since it held
-nothing. Choosing This computer starts it again.
+`startupPlan` decides. **A computer that runs its own server always opens it**,
+even if the window was last on another server (a server opened with *Open in
+window* is a visit, not a home). A connect-only computer returns to the server it
+was last on, through the list for Link (`?open=<id>`) and directly for an address.
+*Keep this computer's server running* in the list applies from the next launch;
+turning it off never stops work in progress. If first-run setup never finished and
+the person goes to another server, the setup server stops and the app counts as
+connect-only, since it held nothing. Choosing This computer starts it again.
 
 The main window's user agent is the Chromium default plus `userAgent.ts`'s token
 (`PolythDesktop/<version>`, or `PolythDesktop-Workstation/<version>` in the
@@ -190,6 +252,13 @@ account settings), so this changes nothing about authorization.
 nothing, and `channelAllowed` decides per channel. A `remote` page runs packages from
 that server, so treat it as untrusted code in this window.
 
+- It may ask for this computer's shell to open the join dialog
+  (`desktop:servers:join`, with a validated address or link): that only focuses this
+  computer's page. It may not read the held request, the saved servers or the
+  migration notice's list: `desktop:servers:join:take` and
+  `desktop:servers:migration*` answer **this computer's own page only** (they are in
+  neither the `remote` nor the `hub` channel set; `channelAllowed` in
+  `src/windowSurface.ts`, tested in `test/windowSurface.test.ts`).
 - It may move and report on the window, read display settings, go back to the list, quit
   the app and start an update it has already been offered. The last two are a nuisance at
   worst: updates stay signed, and quitting loses nothing durable.
@@ -228,10 +297,15 @@ other's session cookie. This computer's session stays out of that, in both direc
 
 ### Not verified
 
-Server zones have unit tests for the main-process rules and the shell's store, and a
-browser screenshot of the navigator against a stand-in bridge. No Electron window has
-run them: the native question, the hand-over to a Link server at a project and the
-saved files are untested on every platform.
+Joined-Space routing, the migration notice and the channel rules have unit tests
+(`test/servers.test.ts`, `test/windowSurface.test.ts`,
+`apps/web/test/desktopServerList.test.ts`) and a browser screenshot against a stand-in
+bridge. No Electron window has run them: the `join-server` command, the hand-over from
+a foreign page back to this computer's shell and the saved files are untested on every
+platform. Server zones (connect-only) have unit tests for the main-process rules and
+the shell's store, and a browser screenshot of the navigator against a stand-in bridge;
+the native question and the hand-over to a Link server at a project are likewise
+untested.
 
 Live-tested only on Linux arm64 with debug binaries in an unpackaged Electron: pairing,
 Link and address sessions, restart, connect-only launch, client crash, revocation and
@@ -309,6 +383,22 @@ into their whole slot, so that margin made Polyth read smaller than its
 neighbours. Both icons re-frame the same mark at the same aspect ratio onto an
 88% fill (`APP_ICON_FILL`). Keep that fill in sync with
 `apps/desktop/test/appIcon.test.ts` instead of editing the master.
+
+**Alternative app icons.** Settings → Appearance → App icon picks `original`,
+`flat` (flat colour) or `mono` (one colour that follows the OS light/dark
+theme); it is the `appIcon` desktop setting, a property of the computer, so it
+is not part of the synced account appearance. `src/appIcon.ts` maps the choice
+to the build resource (`icon-flat.png`, `icon-mono-ink.png` for a light OS theme,
+`icon-mono-white.png` for a dark one; `original` keeps `icon.png`/`icon-win.png`).
+`applyAppIcon` in `main.ts` puts it on every window (Windows/Linux), the Dock
+(macOS) and the tray when the setting changes, at start, and on the OS theme
+change for `mono`. The three alternative files are 512px, derived from the
+supplied artwork and committed as is (`prepare-icon.mjs` does not generate
+them, so they carry no freshness stamp); `appIconVariants.test.ts` pins that every
+file is built, listed in `files` and `extraResources`, and RGBA. Limit: the
+packaged app's own file/bundle icon (the `.exe`, `.app` and `.desktop` entry) is
+fixed at install time by the OS and keeps the original artwork; only what the
+running app draws changes.
 
 The exact OpenCode release and SHA-256 digests are locked in
 `apps/desktop/opencode.json`. `download-opencode.mjs` refuses a mismatched archive.
@@ -562,7 +652,10 @@ honours remapping) stays the single owner, and a menu click sends a `desktop:com
 the renderer maps to the shell's `cmd.*` commands. Electron draws no context menu by itself,
 so main supplies one for text fields (undo/redo, cut/copy/paste, select all), selections,
 external links, and spelling suggestions; a page that draws its own menu calls
-`preventDefault()` and suppresses it. Windows sets the AppUserModelID to the installer
+`preventDefault()` and suppresses it. View's page zoom uses Electron's zoom roles; their
+`CommandOrControl+Plus` registers as Ctrl+Shift+= on Windows/Linux and no role registers the
+numeric keypad, so hidden items there (`zoomShortcuts.ts`) add Ctrl+=, Ctrl+Numpad+/− and
+Ctrl+Numpad0. Windows sets the AppUserModelID to the installer
 `appId` (`com.polyth.desktop`) so toast notifications and taskbar grouping are attributed to
 Polyth. The tray glyph uses each platform's notification-area size (16/18/22 px).
 
@@ -603,6 +696,14 @@ cases apart:
   process kept running.
 - Neither line during a freeze points outside this process: harness children, the
   disk or a scanner. Compare with Task Manager while it happens.
+
+When a write to `polyth-desktop.log` fails (a full disk, a file another program
+holds), the line goes to `polyth-desktop.log.fallback` beside it, the console gets
+one error for the whole run of failures, and every later line tries the main file
+again; the first line that lands there again is preceded by a note with the time,
+the error code and how many lines went to the fallback or were lost
+(`apps/desktop/src/desktopLog.ts`). A log that stops with no fallback file means
+nothing more was logged, or the disk refused both files.
 
 ## Low-resource mode
 

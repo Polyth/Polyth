@@ -83,7 +83,9 @@ function PersonalLines({ needs, go, browserEngine, part, afterStop = false }: Pi
 export function Freshness({ guide }: { guide: VoiceGuideState }) {
   const view = guide.view;
   if (!view) return null;
-  const when = relativeDay(view.catalog.updated);
+  // Revision 0 is the server's empty stand-in (no list shipped or fetched):
+  // its 1970 date is not a real update.
+  const when = view.catalog.revision > 0 ? relativeDay(view.catalog.updated) : null;
   return (
     <span className="vp-fresh">
       {when && <span className="vp-meta">{tr("voicepage.fresh.updated", { when })}</span>}
@@ -332,7 +334,7 @@ export default function VoiceLanding(props: VoiceViewProps) {
           >
             {tracing ? (
               <span className="vp-role-facts vp-you-line" role="status">
-                {run.waving && run.motion ? <span className="vp-wave"><RecordingWave history={run.wave} /></span> : null}
+                {run.waving ? <span className="vp-wave"><RecordingWave history={run.wave} still={!run.motion} /></span> : null}
                 {youLine}
               </span>
             ) : (

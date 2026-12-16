@@ -9,6 +9,7 @@ import { createAntigravityProvider } from "./providers/antigravity.ts";
 import { createClaudeProvider } from "./providers/claude.ts";
 import { createCursorProvider } from "./providers/adapters.ts";
 import { createCodexProvider } from "./providers/codex.ts";
+import { createDeepSeekProvider } from "./providers/adapters.ts";
 import { createVibeProvider } from "./providers/vibe.ts";
 import { createXaiProvider } from "./providers/xai.ts";
 
@@ -21,6 +22,7 @@ type AccountSourceFactory = (
 const ACCOUNT_SOURCES: Readonly<Record<string, AccountSourceFactory>> = {
   claude: createClaudeProvider,
   codex: createCodexProvider,
+  deepseek: createDeepSeekProvider,
   antigravity: createAntigravityProvider,
   vibe: createVibeProvider,
   // `configDir` is the account's `XDG_CONFIG_HOME`; its login is `cursor/auth.json`.

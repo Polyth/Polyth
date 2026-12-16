@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { register } from "node:module";
 import { Window } from "happy-dom";
-import { getMobileRailMap, MOBILE_RAIL_GAP, mobileRailColumns, mobileRailFromSlots, mobileRailKey, mobileRailMapEntry, mobileRailPreference, mobileRailSpaceId, moveMobileRailLauncher, parseMobileRail, parseMobileRailMap, readEffectiveMobileRail, readMobileRail, replaceMobileRailMap, writeMobileRail } from "../src/composer/mobileRail.ts";
+import { getMobileRailMap, MOBILE_RAIL_GAP, mobileRailColumns, mobileRailCompactCapacity, mobileRailIds, mobileRailFromSlots, mobileRailKey, mobileRailMapEntry, mobileRailPreference, mobileRailSpaceId, moveMobileRailLauncher, parseMobileRail, parseMobileRailMap, readEffectiveMobileRail, readMobileRail, replaceMobileRailMap, sameMobileRail, writeMobileRail } from "../src/composer/mobileRail.ts";
 import { composerLayoutState } from "../src/composerLayout.ts";
 
 register("./tsxHooks.mjs", import.meta.url);
@@ -107,11 +107,38 @@ test("lane counts follow width without moving any saved launcher", () => {
   assert.equal(mobileRailColumns(0), 2);
   assert.equal(composerLayoutState({ phoneLayout: true, inputFocused: false, shellMode: false, hasDraft: false, railEditing: true }), "phone-engaged");
   assert.equal(composerLayoutState({ phoneLayout: true, inputFocused: false, shellMode: false, hasDraft: false, railEditing: false }), "phone-resting");
+  // Arranging the resting row shows it as it rests, keyboard up or a draft written.
+  assert.equal(composerLayoutState({ phoneLayout: true, inputFocused: true, shellMode: false, hasDraft: true, railEditing: true, railView: "compact" }), "phone-resting");
+  assert.equal(composerLayoutState({ phoneLayout: true, inputFocused: false, shellMode: false, hasDraft: false, railEditing: true, railView: "full" }), "phone-engaged");
+  assert.equal(composerLayoutState({ phoneLayout: true, inputFocused: true, shellMode: false, hasDraft: false, railEditing: false, railView: "compact" }), "phone-engaged", "the view means nothing outside arranging");
+});
+
+test("the resting row keeps its own buttons beside the full rail's, in the same record", () => {
+  const compact = parseMobileRail(JSON.stringify({ v: 1, slots: ["host:add", MOBILE_RAIL_GAP, "widget:mic"], compact: ["host:add", MOBILE_RAIL_GAP, "widget:voice", "widget:mic"] }));
+  assert.deepEqual(ids(compact), [["host:add"], ["widget:mic"]]);
+  assert.deepEqual(ids(compact?.compact ?? null), [["host:add"], ["widget:voice", "widget:mic"]]);
+  assert.equal(parseMobileRail(JSON.stringify({ v: 1, slots: ["host:add"] }))?.compact, undefined, "no compact record: the row keeps deriving its buttons");
+  assert.deepEqual(ids(parseMobileRail(JSON.stringify({ v: 1, slots: [], compact: ["widget:a", "widget:a", "../x", null, 3] }))?.compact ?? null), [["widget:a"], []], "malformed, repeated and positional entries are dropped");
+  // Moving a launcher in the full rail never drops the resting row.
+  const moved = moveMobileRailLauncher(compact!, "widget:mic", "start", 1);
+  assert.deepEqual(ids(moved.compact ?? null), [["host:add"], ["widget:voice", "widget:mic"]]);
+  assert.equal(sameMobileRail(moved, { ...moved, compact: undefined }), false);
+  localStorage.clear();
+  const key = mobileRailKey("space-compact", "project-compact");
+  writeMobileRail(key, { start: ["host:add"], end: [], compact: { start: [], end: ["widget:mic"] } });
+  assert.equal(readMobileRail(key), JSON.stringify({ v: 1, slots: ["host:add"], compact: [MOBILE_RAIL_GAP, "widget:mic"] }));
+  // A Space-wide copy (synced from another client) keeps the field.
+  replaceMobileRailMap(getMobileRailMap());
+  assert.deepEqual(ids(parseMobileRail(readMobileRail(key))?.compact ?? null), [[], ["widget:mic"]]);
+  // Two buttons and a legible editor always fit; never more than four.
+  assert.equal(mobileRailCompactCapacity(240), 2);
+  assert.equal(mobileRailCompactCapacity(350), 3);
+  assert.equal(mobileRailCompactCapacity(900), 4);
 });
 
 test("an idle phone composer rests as one row and keeps every launcher mounted", async () => {
   const composer = await readFile(new URL("../src/components/Composer.tsx", import.meta.url), "utf8");
-  assert.match(composer, /const layoutInput = \{[^}]*railEditing: mobileRailEditing \};[\s\S]*?composerLayoutState\(\{ \.\.\.layoutInput,/, "only rail editing, not the rail itself, keeps an idle composer engaged");
+  assert.match(composer, /const layoutInput = \{[^}]*railEditing: mobileRailEditing, railView: mobileRailView \};[\s\S]*?composerLayoutState\(\{ \.\.\.layoutInput,/, "only rail editing (and the look it arranges), not the rail itself, decides an idle composer's look");
   // Presented resting only once the card has shrunk to the row (composerMorph.ts).
   assert.match(composer, /resting=\{!presentedExpanded\}/);
   assert.doesNotMatch(composer, /MobileComposerEditButton/, "no pencil: holding a button is the way in");
@@ -317,12 +344,14 @@ test("holding a composer button starts arranging; taps, pans and the mouse do no
     defaultVisible: true, render: () => createElement("button", { onClick: () => launches++ }, "hold.one"),
   });
   const changes: boolean[] = [];
+  const views: (string | undefined)[] = [];
   let editing = false;
+  let resting = false;
   const { root, container } = host();
   const render = () => root.render(createElement(MobileComposerRail, {
     storageKey: mobileRailKey("space-hold", "project-hold"), context: {},
     add: createElement("button", null, "Add"), primary: createElement("button", { onClick: () => launches++ }, "Send"),
-    editing, onEditingChange: (value: boolean) => { changes.push(value); editing = value; render(); },
+    resting, editing, onEditingChange: (value: boolean, view?: string) => { changes.push(value); if (value) views.push(view); editing = value; render(); },
   }));
   const launcher = () => container.querySelector<HTMLButtonElement>('[data-launcher-id="widget:hold.one"] button')!;
   const tap = (node: Element) => node.dispatchEvent(new dom.MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }) as unknown as Event);
@@ -346,6 +375,10 @@ test("holding a composer button starts arranging; taps, pans and the mouse do no
     assert.deepEqual(changes, [true, false], "a tap elsewhere ends arranging");
     await act(async () => { container.querySelector(".mobile-composer-rail")!.dispatchEvent(new dom.MouseEvent("contextmenu", { bubbles: true, cancelable: true }) as unknown as Event); });
     assert.deepEqual(changes, [true, false, true], "a right click arranges straight away");
+    assert.deepEqual(views, ["full", "full"], "a hold on the engaged card arranges the engaged card");
+    await act(async () => { editing = false; resting = true; render(); });
+    await act(async () => { container.querySelector(".mobile-composer-rail")!.dispatchEvent(new dom.MouseEvent("contextmenu", { bubbles: true, cancelable: true }) as unknown as Event); });
+    assert.equal(views.at(-1), "compact", "and one on the resting row arranges the resting row");
   } finally {
     await act(async () => root.unmount());
     container.remove();
@@ -452,7 +485,7 @@ test("arranging drags a launcher beside Send, removes, adds and resets without t
     assert.equal(readMobileRail(key), persisted);
 
     // Reset is the package defaults, saved for this project.
-    const reset = Array.from(container.querySelectorAll<HTMLButtonElement>(".mobile-composer-editor-bar button")).find((button) => button.textContent === "Reset")!;
+    const reset = container.querySelector<HTMLButtonElement>('.mobile-composer-editor-bar button[aria-label="Reset"]')!;
     await act(async () => reset.click());
     assert.deepEqual(saved(), [["host:add", "widget:test.one", "widget:test.required", "widget:test.two"], []]);
     await act(async () => { window.dispatchEvent(new dom.KeyboardEvent("keydown", { key: "Escape" }) as unknown as Event); });
@@ -463,4 +496,89 @@ test("arranging drags a launcher beside Send, removes, adds and resets without t
     offOne(); offTwo(); offRequired();
     width = 358;
   }
+});
+
+test("arranging the resting row edits its own buttons and leaves the full rail alone", async () => {
+  localStorage.clear();
+  const key = mobileRailKey("space-compact-ui", "project-compact-ui");
+  const widget = (id: string) => ({
+    id, pluginId: "test", title: id, description: id, kind: "mini-widget" as const,
+    defaultSlot: "composer.leading" as const, supportedSlots: ["composer.leading" as const],
+    defaultVisible: true, render: () => createElement("button", null, id),
+  });
+  const offs = ["compact.a", "compact.b", "compact.c"].map((id) => registerWidget(widget(id)));
+  const full = { start: ["host:add", "widget:compact.a", "widget:compact.b"], end: ["widget:compact.c"] };
+  writeMobileRail(key, full);
+  const { root, container } = host();
+  let editing = true;
+  let view: "compact" | "full" = "compact";
+  const render = () => root.render(createElement(MobileComposerRail, {
+    storageKey: key, context: {},
+    add: createElement("button", null, "Add"), primary: createElement("button", null, "Send"),
+    resting: view === "compact", editing, view,
+    onEditingChange: (value: boolean) => { editing = value; render(); },
+    onViewChange: (next: "compact" | "full") => { view = next; render(); },
+  }));
+  // In the order the row shows them (`--rest-order`), not the DOM's.
+  const resting = () => Array.from(container.querySelectorAll<HTMLElement>(".mobile-composer-cell[data-resting]"), (node) => [node.dataset.launcherId, node.style.getPropertyValue("--rest-order")])
+    .sort((a, b) => Number(a[1]) - Number(b[1]));
+  const tray = () => Array.from(container.querySelectorAll<HTMLButtonElement>(".mobile-composer-tray-item"));
+  const saved = () => parseMobileRail(readMobileRail(key));
+  const removeFrom = (id: string) => container.querySelector<HTMLButtonElement>(`[data-launcher-id="${id}"] .mobile-composer-cell-remove`)!;
+  try {
+    await act(async () => render());
+    assert.deepEqual(resting(), [["host:add", "10"], ["widget:compact.c", "30"]], "until arranged, the row keeps Add and the launcher beside Send");
+    assert.equal(container.querySelector('[data-launcher-id="widget:compact.a"] .mobile-composer-cell-grab'), null, "only the row's own buttons are arranged");
+    assert.deepEqual(tray().map((button) => button.getAttribute("aria-label")), ["Add compact.a", "Add compact.b"]);
+
+    await act(async () => tray()[0]!.click());
+    assert.deepEqual(ids(saved()?.compact ?? null), [["host:add"], ["widget:compact.c", "widget:compact.a"]], "an added button joins the side beside Send");
+    assert.deepEqual(ids(saved()), [full.start, full.end], "and the full rail is untouched");
+    assert.deepEqual(resting().map(([id]) => id), ["host:add", "widget:compact.c", "widget:compact.a"]);
+
+    await act(async () => removeFrom("widget:compact.c").click());
+    assert.deepEqual(ids(saved()?.compact ?? null), [["host:add"], ["widget:compact.a"]]);
+    assert.ok(container.querySelector('[data-launcher-id="widget:compact.c"][data-run="end"]'), "removing it from the row keeps it in the full rail");
+
+    // A full row says so and adds nothing more.
+    await act(async () => tray().find((button) => button.getAttribute("aria-label") === "Add compact.b")!.click());
+    assert.equal(mobileRailIds(saved()!.compact!).length, 3);
+    assert.equal(container.querySelector(".mobile-composer-tray")!.hasAttribute("data-full"), true);
+    assert.equal(tray()[0]!.getAttribute("aria-disabled"), "true");
+    assert.equal(container.querySelector(".mobile-composer-tip")?.textContent, "The compact row is full");
+    const before = readMobileRail(key);
+    await act(async () => tray()[0]!.click());
+    assert.equal(readMobileRail(key), before);
+
+    // Arrow keys cross the editor: the first button beside Send moves before it.
+    const grab = container.querySelector<HTMLButtonElement>('[data-launcher-id="widget:compact.a"] .mobile-composer-cell-grab')!;
+    await act(async () => { grab.dispatchEvent(new dom.KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }) as unknown as Event); });
+    assert.deepEqual(ids(saved()?.compact ?? null), [["host:add", "widget:compact.a"], ["widget:compact.b"]]);
+
+    // Reset gives the derived row back, only for the row.
+    await act(async () => container.querySelector<HTMLButtonElement>('.mobile-composer-editor-bar button[aria-label="Reset"]')!.click());
+    assert.equal(saved()?.compact, undefined);
+    assert.deepEqual(ids(saved()), [full.start, full.end]);
+    assert.equal(container.querySelector('.mobile-composer-editor-bar button[aria-label="Reset"]'), null, "nothing to reset, no Reset");
+
+    // The switch arranges the other look.
+    const views = () => Array.from(container.querySelectorAll<HTMLButtonElement>(".mobile-composer-views button"));
+    assert.deepEqual(views().map((button) => [button.textContent, button.getAttribute("aria-pressed")]), [["Compact", "true"], ["Full", "false"]]);
+    await act(async () => views()[1]!.click());
+    assert.equal(view, "full");
+    assert.deepEqual(tray().map((button) => button.getAttribute("aria-label")), [], "the full rail already carries every button");
+    assert.ok(container.querySelector('[data-launcher-id="widget:compact.a"] .mobile-composer-cell-grab'));
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    offs.forEach((off) => off());
+  }
+});
+
+test("arranging leaves the software keyboard as it was", async () => {
+  const composer = await readFile(new URL("../src/components/Composer.tsx", import.meta.url), "utf8");
+  const edit = composer.slice(composer.indexOf("const editMobileRail"), composer.indexOf("const newSessionHarnessSelection"));
+  assert.ok(edit.length > 0);
+  assert.doesNotMatch(edit, /\.blur\(\)/, "entering arranging never blurs the editor");
+  assert.match(composer, /data-keep-keyboard=""/, "the card keeps a held editor focused through taps on its controls");
 });

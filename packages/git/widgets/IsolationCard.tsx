@@ -1,12 +1,15 @@
 import { handoffReviewScope } from "./reviewScopeHandoff.ts";
 import { cloneElement, useCallback, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactElement, type ReactNode, type RefObject } from "react";
-import type { IsolationStatusDto, ModelRef, SessionIsolation, SessionProjection } from "@polyth/contracts";
+import type { HarnessSelection, IsolationStatusDto, ModelRef, SessionIsolation, SessionProjection } from "@polyth/contracts";
+import type { WebPackageHost } from "@polyth/web-sdk";
 import ModelPicker from "@polyth/models/model-picker";
-import { useRuntimeCatalog } from "@polyth/models/runtime-catalog";
-import { delegatedChildRunning, isManagedIsolationBranch, isolationActions, isolationBlocksUserMutation, isolationNeedsRecovery, isolationRuntimeUnsettled, runningSubagents } from "@polyth/contracts";
+import { useHarnessColors, useHarnessName, useOtherHarnessModels, useRuntimeCatalog } from "@polyth/models/runtime-catalog";
+import { delegatedChildRunning, isManagedIsolationBranch, isolationActions, isolationBlocksUserMutation, isolationNeedsRecovery, isolationRuntimeUnsettled, runningSubagents, SESSION_PURPOSE_CONVERSATION } from "@polyth/contracts";
 import { api } from "@polyth/session/web-api";
 import { reportGitError } from "./gitRefusal.ts";
+import { canIsolateSession } from "./IsolationMenuAction.tsx";
 import { activateSession, clearRuntimeFeatures, getState, openChanges, setSessions, upsertSession, useStore, workspacePresentationKey, type AppState } from "../../../apps/web/src/store.ts";
+import { announce } from "../../../apps/web/src/components/a11y/announce.ts";
 import { tr } from "../../../apps/web/src/i18n/index.ts";
 import { createIsolationClient } from "./isolationClient.ts";
 import { useIntegrationMark } from "./isolationIntegrating.ts";
@@ -64,7 +67,7 @@ const ISOLATION_STATE_KEYS = {
 const STALLED_PHASE_MS = 4_000;
 const RESOLVE_START_GRACE_MS = 15_000;
 
-type BusyKind = "merge" | "resolve" | "recover" | "delete" | "abandon" | "push";
+type BusyKind = "merge" | "resolve" | "recover" | "delete" | "abandon" | "push" | "return" | "reisolate";
 
 /** Backoff for a status read that failed in transit. A phone resumed from the
  *  background can spend longer than the shared read retry (about 4 s) getting
@@ -430,26 +433,96 @@ const sameModel = (left: ModelRef | undefined, right: ModelRef | undefined): boo
   left?.providerID === right?.providerID && left?.modelID === right?.modelID
   && (left?.variant ?? null) === (right?.variant ?? null);
 
+/** The route the AI resolve runs on, chosen in the conflict card: another
+ *  harness, another model, or both. A missing field keeps the chat's own;
+ *  a harness without a model runs on that harness's default. */
+export type ResolveRoute = { harnessId?: string; model?: ModelRef };
+
+/** What "Resolve with AI and proceed" sends for a chosen route. */
+export function resolveRequest(route: ResolveRoute | undefined): { model?: ModelRef; harness?: HarnessSelection } {
+  return {
+    ...(route?.model ? { model: route.model } : {}),
+    ...(route?.harnessId ? { harness: { mode: "pinned", harnessId: route.harnessId } } : {}),
+  };
+}
+
 /**
- * The model the AI resolve runs on: one quiet row of the conflict card,
- * "Model  Same as the chat  [Opus 5.5 ⌄]". The trigger is the composer's own
- * model chip for this session's harness, so nothing unfolds inside the card
- * and nobody is asked about models they did not need. Picking only chooses:
- * "Resolve with AI and proceed" sends the turn, and a model picked here stays
- * the chat's model afterwards, like one picked in the composer.
+ * The route the AI resolve runs on: one quiet row of the conflict card,
+ * "Model  Same as the chat  [Opus 5.5 ⌄]". The trigger opens the composer's
+ * own picker: the harness tabs in its header, the chosen harness's models,
+ * and a search that also finds other harnesses' models. Nothing unfolds
+ * inside the card and nobody is asked about models they did not need.
+ * Picking only chooses (no harness switch starts from here): "Resolve with
+ * AI and proceed" sends the turn, and a harness or model picked here stays
+ * the chat's afterwards, like one picked in the composer.
  */
 function ResolveModelRow({
-  session, model, disabled, onPick,
+  host, session, route, disabled, onPick,
 }: {
+  host: WebPackageHost | undefined;
   session: SessionProjection;
-  model: ModelRef | undefined;
+  route: ResolveRoute | undefined;
   disabled: boolean;
-  onPick: (model: ModelRef | undefined) => void;
+  onPick: (route: ResolveRoute | undefined) => void;
 }) {
-  const { models, harnessId, loading } = useSessionModels(session);
-  const shown = model ?? session.model;
+  const stagedHarnessId = route?.harnessId;
+  const { models, harnessId, loading, otherHarnesses, harnessColors, spaceId, stagedHarnessName } = useResolveCatalog(session, stagedHarnessId);
+  // Another harness has no use for the chat's model: until one is picked
+  // there, the turn runs on that harness's default.
+  const shown = route?.model ?? (stagedHarnessId ? undefined : session.model);
+  const chatLabel = tr("isolation.resolveModelChat");
+  const emptyLabel = stagedHarnessId
+    ? tr("isolation.resolveModelHarnessDefault", { harness: stagedHarnessName ?? stagedHarnessId })
+    : chatLabel;
   // Without a chat model the chip itself reads "Same as the chat".
-  const hint = model ? tr("isolation.resolveModelStays") : shown ? tr("isolation.resolveModelChat") : null;
+  const hint = route ? tr("isolation.resolveModelStays") : shown ? chatLabel : null;
+  const selectHarness = (next: HarnessSelection) => {
+    const id = next.mode === "pinned" ? next.harnessId : undefined;
+    // Back on the chat's own harness: nothing to switch.
+    if (!id || id === session.resolvedHarnessId) {
+      onPick(undefined);
+      return;
+    }
+    // A model belongs to its harness; another harness starts on its default.
+    onPick(id === stagedHarnessId ? route : { harnessId: id });
+  };
+  const pickModel = (picked?: ModelRef & { harnessId?: string }) => {
+    // The leading row: the chosen harness's default, or the chat's own route.
+    if (!picked) {
+      onPick(stagedHarnessId ? { harnessId: stagedHarnessId } : undefined);
+      return;
+    }
+    const model: ModelRef = {
+      providerID: picked.providerID,
+      modelID: picked.modelID,
+      ...(picked.variant ? { variant: picked.variant } : {}),
+    };
+    // A model found under another harness brings that harness with it.
+    const target = picked.harnessId ?? harnessId;
+    const switching = target && (target === stagedHarnessId || target !== (session.resolvedHarnessId ?? harnessId));
+    if (switching) {
+      onPick({ harnessId: target, model });
+      return;
+    }
+    // The chat's own model is no override: the turn runs on it anyway.
+    onPick(sameModel(model, session.model) ? undefined : { model });
+  };
+  const Slot = host?.ui.Slot;
+  const header = Slot ? (
+    <Slot
+      slot="modelPicker.header"
+      context={{
+        ...(spaceId ? { spaceId } : {}),
+        projectId: session.projectId,
+        harnessSelection: session.harness ?? { mode: "auto" },
+        ...(session.resolvedHarnessId ? { resolvedHarnessId: session.resolvedHarnessId } : {}),
+        ...(stagedHarnessId ? { pendingHarnessSelection: { mode: "pinned", harnessId: stagedHarnessId } } : {}),
+        // No `sessionId`: a tab only stages the choice for the resolve turn
+        // and never asks the server to switch this chat's harness.
+        onSelectHarness: selectHarness,
+      }}
+    />
+  ) : undefined;
   return (
     <div className="ui-dock-card-well isolation-model">
       <div className="ui-dock-card-row">
@@ -464,15 +537,12 @@ function ResolveModelRow({
             {...(shown ? { value: { ...shown, ...(harnessId ? { harnessId } : {}) } } : {})}
             direction="up"
             catalogLoading={loading}
-            emptyLabel={tr("isolation.resolveModelChat")}
+            emptyLabel={emptyLabel}
+            otherHarnesses={otherHarnesses}
+            harnessColors={harnessColors}
+            {...(header ? { header } : {})}
             className="isolation-model-trigger"
-            onPick={(picked) => {
-              const next = picked
-                ? { providerID: picked.providerID, modelID: picked.modelID, ...(picked.variant ? { variant: picked.variant } : {}) }
-                : undefined;
-              // The chat's own model is no override: the turn runs on it anyway.
-              onPick(next && !sameModel(next, session.model) ? next : undefined);
-            }}
+            onPick={pickModel}
           />
         </span>
       </div>
@@ -480,21 +550,40 @@ function ResolveModelRow({
   );
 }
 
-/** The session's own harness catalog, the one its next turn can run on. */
-function useSessionModels(session: SessionProjection) {
+/** The catalog the resolve turn can run on: the chosen harness's, else the
+ *  session's own, plus every other runnable harness's for the search. */
+function useResolveCatalog(session: SessionProjection, stagedHarnessId: string | undefined) {
   const globalModels = useStore((state) => state.models);
   const globalAgents = useStore((state) => state.agents);
   const spaceId = useStore((state) => state.projectRegistry.projects.find((project) => project.id === session.projectId)?.spaceId);
-  const catalog = useRuntimeCatalog(session, globalModels, globalAgents, {
+  // The project folder, as the composer reads it, so both share warmed catalogs.
+  const cwd = useStore((state) => state.projectRegistry.projects.find((project) => project.id === session.projectId)?.path);
+  const scope = {
     projectId: session.projectId,
     ...(spaceId ? { spaceId } : {}),
+    ...(cwd ? { cwd } : {}),
+  };
+  const catalog = useRuntimeCatalog(session, globalModels, globalAgents, {
+    ...scope,
+    ...(stagedHarnessId ? { harnessId: stagedHarnessId } : {}),
   });
-  const harnessId = catalog.harnessId ?? session.resolvedHarnessId;
+  const harnessId = stagedHarnessId ?? catalog.harnessId ?? session.resolvedHarnessId;
   const models = useMemo(
     () => harnessId ? catalog.models.filter((candidate) => !candidate.harnessId || candidate.harnessId === harnessId) : catalog.models,
     [catalog.models, harnessId],
   );
-  return { models, harnessId, loading: catalog.discovery.state === "pending" };
+  const otherHarnesses = useOtherHarnessModels({ ...scope, ...(harnessId ? { excludeHarnessId: harnessId } : {}) });
+  const harnessColors = useHarnessColors(session.projectId, spaceId);
+  const stagedHarnessName = useHarnessName(session.projectId, spaceId, stagedHarnessId);
+  return {
+    models,
+    harnessId,
+    loading: catalog.discovery.state === "pending",
+    otherHarnesses,
+    harnessColors,
+    spaceId,
+    stagedHarnessName,
+  };
 }
 
 /** Something the card points at: a conflicted file, a delegated agent. */
@@ -636,9 +725,13 @@ function mergedCard(cardRef: RefObject<HTMLElement | null>, targetBranch: string
  * takes over in the transcript. Nothing in the conversation jumps; see
  * isolationCardMotion.ts.
  */
-export function IsolationCard() {
+export function IsolationCard({ host }: {
+  /** Renders the model picker's harness tabs; without it the picker lists
+   *  the session's own harness (and finds other harnesses by search). */
+  host?: WebPackageHost;
+}) {
   const cardRef = useRef<HTMLElement | null>(null);
-  const { sessionId, card, done, overlays, integrating, mergedAt } = useIsolationCardView(cardRef);
+  const { sessionId, card, done, overlays, integrating, mergedAt } = useIsolationCardView(cardRef, host);
   const [, rerender] = useReducer((count: number) => count + 1, 0);
   const lastLive = useRef<{ sessionId: string; node: CardElement; integrating: boolean } | null>(null);
   const leaving = useRef<{ sessionId: string; node: CardElement; stage: "done" | "exit" } | null>(null);
@@ -759,7 +852,7 @@ export function IsolationCard() {
   );
 }
 
-function useIsolationCardView(cardRef: RefObject<HTMLElement | null>): CardView {
+function useIsolationCardView(cardRef: RefObject<HTMLElement | null>, host: WebPackageHost | undefined): CardView {
   const sessionId = useStore((state) => state.activeSessionId);
   const session = useStore((state) =>
     state.sessions.find((candidate) => candidate.id === state.activeSessionId) ?? null,
@@ -782,6 +875,18 @@ function useIsolationCardView(cardRef: RefObject<HTMLElement | null>): CardView 
   // stays out of the way exactly as it does for a held resume.
   const pausedPending = useStore((state) => sessionId !== null
     && state.sessions.find((candidate) => candidate.id === sessionId)?.paused !== undefined);
+  // The agent armed a wake (a polyth_wait on a test run, a watch on a child
+  // chat): its turn ended, but it will continue when the wait fires, so the
+  // work is unfinished and the card stays out of the way meanwhile.
+  const waitPending = useStore((state) => sessionId !== null
+    && (state.sessions.find((candidate) => candidate.id === sessionId)?.waits?.length ?? 0) > 0);
+  // Isolating again needs a project that still offers isolation on this
+  // machine. The server re-checks the checkout, membership and runtime.
+  const isolatable = useStore((state) => {
+    if (!session || session.purpose === SESSION_PURPOSE_CONVERSATION) return false;
+    const project = state.projectRegistry.projects.find((candidate) => candidate.id === session.projectId);
+    return canIsolateSession(project, session.status);
+  });
   // What a status answer describes: read while the agent worked, for an
   // earlier isolation state or for a target since changed, it says nothing
   // about the session now.
@@ -844,10 +949,10 @@ function useIsolationCardView(cardRef: RefObject<HTMLElement | null>): CardView 
   // open; both belong to the session they were chosen for.
   const [destinationFor, setDestinationFor] = useState<{ sessionId: string; key: string } | null>(null);
   const [destinationOpenFor, setDestinationOpenFor] = useState<{ sessionId: string; open: boolean } | null>(null);
-  // The model picked for the AI resolve, and whether its disclosure is open;
-  // both belong to the session they were chosen for and start collapsed.
-  const [resolveModelFor, setResolveModelFor] = useState<{ sessionId: string; model: ModelRef } | null>(null);
-  const resolveModel = resolveModelFor?.sessionId === sessionId ? resolveModelFor.model : undefined;
+  // The harness and model picked for the AI resolve; they belong to the
+  // session they were chosen for.
+  const [resolveRouteFor, setResolveRouteFor] = useState<{ sessionId: string; route: ResolveRoute } | null>(null);
+  const resolveRoute = resolveRouteFor?.sessionId === sessionId ? resolveRouteFor.route : undefined;
   const rowClient = useRef(createIsolationClient()).current;
 
   const refresh = useCallback(async () => {
@@ -981,7 +1086,7 @@ function useIsolationCardView(cardRef: RefObject<HTMLElement | null>): CardView 
     };
   }
 
-  const working = sessionWorking || promptPending || resumePending || pausedPending;
+  const working = sessionWorking || promptPending || resumePending || pausedPending || waitPending;
   // A new prompt hands the work back to the agent, and the server answers
   // "working" for a running turn. Until the session status and a fresh read
   // say so, an answer read while it rested must not keep offering Integrate:
@@ -1069,6 +1174,15 @@ function useIsolationCardView(cardRef: RefObject<HTMLElement | null>): CardView 
   const otherTargets = allTargets.filter((target) => !target.current);
   const originSwitched = destinationUnavailable ? otherTargets.find((target) => target.origin) : undefined;
   const canDelete = status !== null && !working && !recovering && !ownershipUnverified;
+  // A vanished checkout holds nothing left to lose: the chat can start over
+  // in a fresh isolated workspace, or leave isolation for the checkout it
+  // came from. Only the live server answer offers this, and the server
+  // re-checks the absence under the session lock. A wait, held resume or
+  // paused turn owns no work here, so only a running turn or a prompt about
+  // to start holds these back.
+  const vanished = unavailable && !ownershipUnverified && status?.actions?.canDiscard === true;
+  const canReisolate = vanished && isolatable;
+  const vanishedBlocked = busy !== null || sessionWorking || promptPending;
   // Once resolving is handed to the agent, the conflict is its work in
   // progress: the card steps aside until the turn ends and the merge runs.
   const resolving = conflict && (busy === "resolve" || pendingAutoMerge || working);
@@ -1081,7 +1195,7 @@ function useIsolationCardView(cardRef: RefObject<HTMLElement | null>): CardView 
   const stranded = destinationUnavailable && !originSwitched;
   const warn = conflict || unavailable || dirtyBlocked || stranded || delegatedPending || runtimeRecovering;
 
-  const run = async (kind: "merge" | "resolve" | "recover" | "abandon", action: () => Promise<void>) => {
+  const run = async (kind: "merge" | "resolve" | "recover" | "abandon" | "return" | "reisolate", action: () => Promise<void>) => {
     markBusy(sessionId, kind);
     try {
       await action();
@@ -1124,6 +1238,29 @@ function useIsolationCardView(cardRef: RefObject<HTMLElement | null>): CardView 
       applySession(await api.isolationAbandon(sessionId));
     });
   };
+
+  // Leave the vanished workspace: the chat goes on in the checkout it came
+  // from, and a branch that still holds commits stays in the repository.
+  const returnFromVanished = () => run("return", async () => {
+    applySession(await api.isolationReturn(sessionId));
+    announce(tr("timeline.returnedFromIsolation"));
+  });
+
+  // Start over in a fresh isolated workspace: leave the vanished one, then
+  // isolate again from the checkout the chat returned to. When the second
+  // step is refused the chat stays out of isolation, which is what it shows.
+  const reisolate = () => run("reisolate", async () => {
+    const returned = await api.isolationReturn(sessionId);
+    let result: Awaited<ReturnType<typeof api.isolationIsolate>>;
+    try {
+      result = await api.isolationIsolate(sessionId);
+    } catch (cause) {
+      applySession(returned);
+      throw cause;
+    }
+    applySession(result.session);
+    announce(tr("isolation.moved", { branch: targetLabel(result.targetBranch) }));
+  });
 
   const openPushDialog = () => {
     // A branch the agent made in the checkout is the one to publish.
@@ -1201,6 +1338,8 @@ function useIsolationCardView(cardRef: RefObject<HTMLElement | null>): CardView 
       ? tr("isolation.cleanupPendingDetail")
       : ownershipUnverified
         ? tr("isolation.ownershipDetail")
+        : canReisolate
+          ? tr("isolation.missingDetail", { branch: targetBranch })
         : recovering
           ? null
           : runtimeRecovering
@@ -1283,7 +1422,9 @@ function useIsolationCardView(cardRef: RefObject<HTMLElement | null>): CardView 
     icon: HideIcon,
     onSelect: () => setHiddenFor({ sessionId, turn }),
   });
-  if (canDelete && !unavailable) {
+  // A vanished workspace's card leads with starting over or returning, so
+  // deleting the chat moves behind the overflow there too.
+  if (canDelete && (!unavailable || vanished)) {
     overflow.push({
       id: "delete",
       label: tr("sidebar.sessionlist.deleteSession"),
@@ -1327,7 +1468,7 @@ function useIsolationCardView(cardRef: RefObject<HTMLElement | null>): CardView 
           {tr("isolation.commitAndPush")}
         </Button>
       )}
-      {unavailable && canDelete && (
+      {unavailable && canDelete && !vanished && (
         <Button
           size="sm"
           variant="danger"
@@ -1337,6 +1478,31 @@ function useIsolationCardView(cardRef: RefObject<HTMLElement | null>): CardView 
           onClick={() => setConfirmingDelete(true)}
         >
           {tr("sidebar.sessionlist.deleteSession")}
+        </Button>
+      )}
+      {vanished && (
+        <Button
+          size="sm"
+          variant={canReisolate ? "quiet" : "primary"}
+          className={canReisolate ? undefined : "ui-dock-card-lead"}
+          disabled={vanishedBlocked}
+          busy={busy === "return"}
+          onClick={() => void returnFromVanished()}
+        >
+          {tr("isolation.returnTo", { branch: targetBranch })}
+        </Button>
+      )}
+      {canReisolate && (
+        <Button
+          size="sm"
+          variant="primary"
+          className="ui-dock-card-lead"
+          iconStart={LockIcon}
+          disabled={vanishedBlocked}
+          busy={busy === "reisolate"}
+          onClick={() => void reisolate()}
+        >
+          {tr("isolation.isolateAgain")}
         </Button>
       )}
       {recoveryNeeded && actions?.canRecover === true && (
@@ -1358,7 +1524,7 @@ function useIsolationCardView(cardRef: RefObject<HTMLElement | null>): CardView 
           className="ui-dock-card-lead"
           disabled={busy !== null || working}
           onClick={() => void run("resolve", async () => {
-            await api.isolationResolve(sessionId, resolveModel ? { model: resolveModel } : {});
+            await api.isolationResolve(sessionId, resolveRequest(resolveRoute));
             setPendingAutoMergeOf({ sessionId, started: false });
           })}
         >
@@ -1461,10 +1627,11 @@ function useIsolationCardView(cardRef: RefObject<HTMLElement | null>): CardView 
         )}
         {conflict && actions?.canResolve === true && !chosenElsewhere && !resolving && (
           <ResolveModelRow
+            host={host}
             session={session}
-            model={resolveModel}
+            route={resolveRoute}
             disabled={busy !== null || working}
-            onPick={(model) => setResolveModelFor(model ? { sessionId, model } : null)}
+            onPick={(route) => setResolveRouteFor(route ? { sessionId, route } : null)}
           />
         )}
       </DockCard>

@@ -1,7 +1,7 @@
 import { useSyncExternalStore, type ReactNode } from "react";
 import { listSlots, slotVersion, subscribeSlots } from "../slots.ts";
 import { isUiSlot, type JsonObject, type PanelItemSize, type UiSlot, type WidgetKind } from "@polyth/contracts";
-import type { ProjectAffinity } from "@polyth/contracts/project-composition";
+import type { ProjectAffinity, ProjectKind } from "@polyth/contracts/project-composition";
 import {
   ensureWidgets,
   widgetSlotFromZone,
@@ -81,6 +81,8 @@ export interface WidgetDef {
   recommended?: boolean;
   panelSizes?: readonly PanelItemSize[];
   panelDefaultSize?: PanelItemSize;
+  /** Rank per project kind on a fresh phone Workspace (`defaultPanelWidgetIds`). */
+  panelDefaultRanks?: Readonly<Partial<Record<ProjectKind, number>>>;
   panelTitle?: string;
   settingsSchema?: Readonly<Record<string, unknown>>;
   /** Whether the widget has anything to show in this context (for example a

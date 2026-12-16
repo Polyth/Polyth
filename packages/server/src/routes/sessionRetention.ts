@@ -1,4 +1,4 @@
-import { archivedSessionRetentionSummary, sessionOwnsIsolatedCheckout, sessionRetentionSummary } from "@polyth/session";
+import { archivedSessionRetentionSummary, sessionOwnsIsolatedCheckout, sessionRetentionSummary, sessionStillInUse } from "@polyth/session";
 import type { RouteHandler } from "../http.ts";
 import type { SpaceServicesFor } from "../spaceScope.ts";
 
@@ -64,8 +64,11 @@ export function sessionRetentionRoutes(
     const succeeded: string[] = [];
     const failed: Array<{ id: string; code: string }> = [];
     const allArchives = target === "archives" && input?.all === true;
+    // A pin or an unsent draft is someone's promise to come back, so even an
+    // explicit "delete all archives" leaves those chats: the person unpins to
+    // remove one. Age-based lists never get here with one.
     const eligible = allArchives
-      ? rows.filter((session) => session.status === "archived")
+      ? rows.filter((session) => session.status === "archived" && !sessionStillInUse(session))
       : expired;
     const action = target === "archives"
       ? "delete"

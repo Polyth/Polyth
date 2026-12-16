@@ -10,6 +10,8 @@ import type {
   ProjectService,
   SessionProjection,
   SessionService,
+  SessionSummaryPage,
+  SessionSummaryQuery,
   SpaceContext,
   ToolExecutionContext,
   UserTurnInput,
@@ -1092,15 +1094,19 @@ test("session.send queues behind a busy chat by default, or interrupts or steers
     ["idle", projection("idle")],
     ["paused", { ...projection("paused"), paused: { at: 1, stopSeq: 4 } }],
   ]);
-  const sends: Array<{ id: string; delivery?: string }> = [];
+  const sends: Array<{ id: string; delivery?: string; by?: string }> = [];
   const sessions = {
     async snapshot(id: string) {
       const row = rows.get(id);
       if (!row) throw Object.assign(new Error("not found"), { code: "not-found" });
       return row;
     },
-    async send(id: string, input: UserTurnInput) {
-      sends.push({ id, ...(input.delivery ? { delivery: input.delivery } : {}) });
+    async send(id: string, input: UserTurnInput, admission?: { bySessionId?: string }) {
+      sends.push({
+        id,
+        ...(input.delivery ? { delivery: input.delivery } : {}),
+        ...(admission?.bySessionId ? { by: admission.bySessionId } : {}),
+      });
       if (rows.get(id)?.status !== "working") return { turnId: `turn-${sends.length}` };
       if (input.delivery === "interrupt") return { queueId: `q-${sends.length}`, queued: true, interrupting: true };
       if (input.delivery === "steer") return { turnId: "running" };
@@ -1141,6 +1147,10 @@ test("session.send queues behind a busy chat by default, or interrupts or steers
   await assert.rejects(send({ sessionId: "caller", delivery: "steer" }), /cannot target your own session/);
   assert.equal((await send({ sessionId: "caller" })).outcome, "queued", "a chat can still queue its own follow-up");
   assert.equal(sends.length, 7);
+  // Every send to another chat names the caller, so a stop its interrupt
+  // causes is not reported back to it; its own follow-up names no one.
+  assert.deepEqual(sends.slice(0, 6).map((row) => row.by), Array(6).fill(toolContext.sessionId));
+  assert.equal(sends[6]!.by, undefined);
   // A person's pause is theirs to continue: an agent's message never lands.
   await assert.rejects(send({ sessionId: "paused" }), /paused by a person; only they can continue it/);
   assert.equal(sends.length, 7);
@@ -1277,7 +1287,14 @@ test("agent.spawn refuses a model or thinking level the pinned harness does not 
 const readingHost = (
   rows: SessionProjection[],
   events: Array<{ seq: number; time: number; type: string; data: unknown }>,
-  extras: { projects?: Project[]; debug?: object; watches?: ServerSessionWatchDto[]; isolated?: DelegatedIsolationDto[] } = {},
+  extras: {
+    projects?: Project[];
+    debug?: object;
+    watches?: ServerSessionWatchDto[];
+    isolated?: DelegatedIsolationDto[];
+    withdrawObserved?: (input: { sourceSessionId: string; targetSessionId: string; throughSeq: number }) => Promise<number>;
+    summaries?: (query: SessionSummaryQuery) => Promise<SessionSummaryPage>;
+  } = {},
 ) => {
   const project: Project = { id: "p1", name: "Current", path: "/projects/p1", spaceId: space.spaceId, createdAt: 1 };
   const projects = extras.projects ?? [project];
@@ -1288,6 +1305,7 @@ const readingHost = (
     async create() { throw new Error("this host only reads"); },
     async list() { return extras.watches ?? []; },
     async remove() { return false; },
+    ...(extras.withdrawObserved ? { withdrawObserved: (_space: SpaceContext, input: Parameters<NonNullable<typeof extras.withdrawObserved>>[0]) => extras.withdrawObserved!(input) } : {}),
   });
   services.provide(SERVER_SESSION_ISOLATION, {
     async delegatedChildren() { return extras.isolated ?? []; },
@@ -1308,6 +1326,7 @@ const readingHost = (
         },
         async events() { return events; },
         ...(extras.debug ? { async debug() { return extras.debug; } } : {}),
+        ...(extras.summaries ? { summaries: extras.summaries } : {}),
       } as unknown as SessionService,
     }),
   } as unknown as ServerPackageHost;
@@ -1424,6 +1443,57 @@ test("session.messages pages and searches a long chat, one message per line", as
   await registration.dispose();
 });
 
+test("reading a chat's newest messages withdraws the completion wake queued for it", async () => {
+  const events = [
+    { seq: 4, time: 1, type: "user/message", data: { text: "inventory the agent page" } },
+    { seq: 9, time: 2, type: "assistant/message", data: { text: "Report: twelve controls" } },
+    { seq: 11, time: 3, type: "turn/stopped", data: { reason: "completed" } },
+    { seq: 12, time: 4, type: "workspace/checkpoint", data: {} },
+  ];
+  const calls: Array<{ sourceSessionId: string; targetSessionId: string; throughSeq: number }> = [];
+  let withdrawn = 1;
+  let failing = false;
+  const { execute, registration } = readingHost([projection("child")], events, {
+    async withdrawObserved(input) {
+      calls.push(input);
+      if (failing) throw new Error("store unavailable");
+      return withdrawn;
+    },
+  });
+  const read = async (parameters: JsonObject = {}) => JSON.parse((await execute(
+    { action: "session.messages", parameters: { sessionId: "child", ...parameters } },
+    toolContext,
+  )).output) as MessagesOutput & { notice?: string };
+
+  const newest = await read({ limit: 1 });
+  assert.deepEqual(calls, [{ sourceSessionId: "child", targetSessionId: "caller", throughSeq: 12 }],
+    "the whole log read so far is what the caller has seen");
+  assert.match(newest.notice ?? "", /queued wake was withdrawn/);
+  assert.deepEqual(newest.messages.map((message) => message.seq), [9]);
+
+  // Pages that stop short of the newest message, or a search, have not shown the result.
+  await read({ beforeSeq: 9 });
+  await read({ query: "inventory" });
+  await read({ afterSeq: 0, limit: 1 });
+  assert.equal(calls.length, 1);
+
+  // Nothing was queued, or the withdrawal failed: the read still answers, without a notice.
+  withdrawn = 0;
+  assert.equal((await read()).notice, undefined);
+  failing = true;
+  const answered = await read();
+  assert.equal(answered.notice, undefined);
+  assert.equal(answered.returned, 2);
+  assert.equal(calls.length, 3);
+
+  // A chat reading its own log has no wake from itself to withdraw.
+  const self = readingHost([projection("caller")], events, { async withdrawObserved(input) { calls.push(input); return 1; } });
+  await self.execute({ action: "session.messages", parameters: { sessionId: "caller" } }, toolContext);
+  assert.equal(calls.length, 3);
+  await self.registration.dispose();
+  await registration.dispose();
+});
+
 test("an oversized session.messages result is paged message by message", async () => {
   // Twenty long messages: far past what the agent-tool bridge delivers whole,
   // and past what one read of a single line can return.
@@ -1487,6 +1557,35 @@ test("session.list keeps to a limit and lists one chat per line", async () => {
   const emptyList = JSON.parse((await none.execute({ action: "session.list" }, toolContext)).output) as ListOutput;
   assert.deepEqual([emptyList.sessions, emptyList.total, emptyList.returned], [[], 0, 0]);
   await none.registration.dispose();
+  await registration.dispose();
+});
+
+test("session.find reads one finder line through summaries and answers one line per chat", async () => {
+  const reads: SessionSummaryQuery[] = [];
+  const now = Date.now();
+  const { execute, registration } = readingHost([], [], {
+    async summaries(query) {
+      reads.push(query);
+      return {
+        sessions: [
+          { ...projection("iso"), title: "Isolated work", updatedAt: now - 2 * 3_600_000, parentId: "caller" },
+          { ...projection("elsewhere", "p2") },
+        ],
+        found: { iso: { isolation: "merge-ready", labels: ["bug"], error: "rate limited" }, elsewhere: { error: "leak" } },
+        next: { updatedAt: 5, id: "iso" },
+        complete: false,
+        revision: 1,
+      };
+    },
+  });
+  const { output, metadata } = await execute({ action: "session.find", parameters: { query: "is:isolated parent:me auth", limit: 5 } }, toolContext);
+  assert.deepEqual(reads[0], {
+    find: { isolated: true, parentId: "caller" }, query: "auth", archived: false, projectId: "p1", limit: 5,
+  });
+  // Rows of another project never print, even when a summaries read returns them.
+  assert.equal(output, "1 chat in Current · more: add before:5~iso\niso · idle · 2h · Isolated work · sub · iso:merge-ready · #bug · error: rate limited");
+  assert.equal(metadata?.returned, 1);
+  await assert.rejects(execute({ action: "session.find", parameters: { query: "is:sleepy" } }, toolContext), { code: "invalid-input", message: /unknown is:sleepy/ });
   await registration.dispose();
 });
 

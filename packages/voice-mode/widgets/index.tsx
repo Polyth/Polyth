@@ -262,7 +262,7 @@ export default defineWebPackage((host) => () => {
       label: strings().title,
       group: "Workspace",
       icon: "voice-mode",
-      order: 31,
+      order: 60,
       nav: false,
       redirect: { pageId: "voice", target: { sectionId: CONVERSATION_SECTION_ID } },
       component: () => null,

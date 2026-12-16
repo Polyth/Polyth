@@ -14,10 +14,13 @@ covers package-local behaviour that is not described there.
   `@polyth/knowledge` only because this file names that database; drop both
   together.
 - `src/service.ts`: scoping, harvest, HTTP routes and the agent tools.
-- `src/upkeep.ts`, `src/upkeepReview.ts`, `src/upkeepService.ts`: daily upkeep
-  (the free pass plan; what a model review may change; schedule, file checks,
-  the opt-in model passes, `/api/memory/upkeep*`).
-  Behaviour: [Upkeep](../../docs/dev/memory.md#upkeep).
+- `src/upkeep.ts`, `src/upkeepReview.ts`, `src/upkeepSchedule.ts`,
+  `src/upkeepService.ts`: upkeep on a schedule and past a size limit (the free
+  pass plan; what a model review may change; when the next run is due; the
+  tick, file checks, the opt-in model passes, personal upkeep, the overview and
+  the Space's rules every project without its own follows, `/api/memory/upkeep*`).
+  `widgets/MemoryOverviewPage.tsx` is Settings → Memory (the rules, then each
+  project's memory). Behaviour: [Upkeep](../../docs/dev/memory.md#upkeep).
 - `src/contracts.ts`: browser-safe DTOs (`@polyth/memory/contracts`).
 
 ## Reflect: rules learned from user corrections

@@ -9,8 +9,8 @@ import type {
 } from "@polyth/contracts";
 import { createCapabilityContributionRegistry, planHarnessCapabilities } from "@polyth/harness-runtime";
 import { renderCapabilityText } from "@polyth/harness-runtime/capability-text";
-import { claudeOverlays, createClaudeProvisioner } from "../../backend-claude/src/provisioner.ts";
-import { codexOverlays, createCodexProvisioner } from "../../backend-codex/src/provisioner.ts";
+import { claudeOverlays, createClaudeProvisioner } from "@polyth/backend-claude/provisioner";
+import { codexOverlays, createCodexProvisioner } from "@polyth/backend-codex/provisioner";
 import { acpOverlays, createAcpProvisioner } from "../src/provisioner.ts";
 
 const context: HarnessContext = {

@@ -7,7 +7,12 @@
 // often than a file, so the last segment must name a file (see below).
 import type { EditorLocation } from "@polyth/contracts";
 
-const EXT_RE = /\.(ts|tsx|js|jsx|mjs|cjs|json|md|css|scss|html|py|rs|go|java|kt|c|h|cpp|hpp|cs|rb|php|sh|bash|zsh|yml|yaml|toml|ini|sql|txt|svg|vue|svelte|lock|env|xml|proto|graphql|prisma|tf|dockerfile)$/i;
+const EXT_RE = /\.(ts|tsx|js|jsx|mjs|cjs|json|md|markdown|mdx|css|scss|sass|less|html|htm|py|rs|go|java|kt|kts|c|h|cpp|hpp|cs|rb|php|sh|bash|zsh|fish|ps1|bat|cmd|yml|yaml|toml|ini|cfg|conf|properties|sql|txt|log|svg|png|jpe?g|gif|webp|avif|bmp|ico|tiff?|heic|pdf|zip|gz|tgz|tar|7z|rar|csv|tsv|doc|docx|xls|xlsx|ppt|pptx|odt|ods|odp|rtf|epub|mp3|wav|ogg|oga|flac|m4a|aac|mp4|m4v|mov|webm|ogv|mkv|avi|wasm|bin|exe|dll|dmg|apk|ipa|vue|svelte|astro|lock|env|xml|proto|graphql|gql|prisma|tf|tfvars|dockerfile|mk|cmake|nix|tex|typ|lua|swift|dart|r|scala|ex|exs|erl|hs|clj|zig|nim|v|sv|vhdl|gradle|jar|class)$/i;
+
+/** Any ordinary file extension, used only inside a path (`dir/file.xyz`) or
+ *  for a file the session is known to have touched. Keeps a bare `obj.prop`
+ *  in prose as prose while accepting newer artifact types. */
+const ANY_EXT_RE = /\.[A-Za-z][A-Za-z0-9+_-]{0,15}$/;
 
 /** Well-known extension-less file names. Accepted only inside a path
  *  (`docs/README`), never as a bare word: a lone `README` in prose is a file
@@ -16,6 +21,18 @@ const EXTENSIONLESS_FILES = new Set([
   "readme", "license", "licence", "notice", "changelog", "authors", "contributing",
   "copying", "dockerfile", "makefile", "procfile", "gemfile", "rakefile", "brewfile",
 ]);
+
+export interface FileReferenceContext {
+  /** Workspace checkouts an absolute path may live in. */
+  roots?: readonly FileLinkRoot[];
+  /** Directory of the document being rendered, for relative links. */
+  baseDir?: string;
+  /** Repository-relative files the turn/session touched, used to resolve a
+   *  bare basename (`report.pdf`) to its exact path. */
+  knownFiles?: readonly string[];
+}
+
+export type FileReferenceLocation = EditorLocation & { repositoryId?: string };
 
 const REF_RE = /^([\p{L}\p{N}_@][\p{L}\p{N}\p{M}_@\-./]*?)(?::(\d+)(?:(?::(\d+))|(?:-(\d+)))?)?$/u;
 
@@ -61,24 +78,55 @@ function precededByCommand(gap: string): boolean {
  *  look like a real repository path. */
 const TRAILING_PUNCTUATION_RE = /[.,;:)\]}>"']+$/;
 
-export function parseFileRef(token: string): EditorLocation | null {
+function isLikelyFilePath(path: string): boolean {
+  const base = path.split("/").pop() ?? "";
+  if (!base || base === "." || base === "..") return false;
+  if (EXT_RE.test(base)) return true;
+  if (path.includes("/") && ANY_EXT_RE.test(base)) return true;
+  if (path.includes("/") && EXTENSIONLESS_FILES.has(base.toLowerCase())) return true;
+  return false;
+}
+
+function resolveKnownFile(path: string, options: FileReferenceContext): string | null {
+  const known = options.knownFiles;
+  if (!known || known.length === 0) return null;
+  if (known.includes(path)) return path;
+  if (!path.includes("/")) {
+    const matches = known.filter((file) => (file.split("/").pop() ?? file) === path);
+    if (matches.length === 1) return matches[0]!;
+  }
+  return null;
+}
+
+/** Parse one candidate token into an EditorLocation, or null when it does not
+ *  look like a real repository path. Absolute paths and `file://` URLs need a
+ *  workspace context to map them into a checkout; without one they stay text. */
+export function parseFileRef(token: string, options: FileReferenceContext = {}): FileReferenceLocation | null {
   const t = token.replace(TRAILING_PUNCTUATION_RE, "");
   if (!t || t.length > 512) return null;
-  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(t)) return null; // URL
+  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(t) && !/^file:/i.test(t)) return null; // URL
   if (t.includes("\\")) return null;                        // windows-like separators stay text
-  if (t.startsWith("/") || t.split("/").includes("..")) return null; // absolute/traversal
+  if (t.startsWith("/") || t.startsWith("./") || t.startsWith("../") || /^file:/i.test(t)) {
+    if (options.roots === undefined) return null; // no workspace context: absolute stays text
+    const loc = parseFileLinkHref(t, { roots: options.roots, ...(options.baseDir ? { baseDir: options.baseDir } : {}) });
+    if (!loc) return null;
+    const known = resolveKnownFile(loc.path, options);
+    if (!isLikelyFilePath(loc.path) && known === null) return null;
+    return loc;
+  }
+  if (t.split("/").includes("..")) return null; // traversal
   const m = REF_RE.exec(t);
   if (!m) return null;
-  const path = m[1]!;
+  let path = m[1]!;
   if (path.endsWith("/")) return null;
+  path = resolveKnownFile(path, options) ?? path;
   // The last segment must name a file. Without this, any token containing a
   // slash becomes a link: `static/visible` and `fixed/hidden` (CSS value
   // pairs), `35/35` (a test count), `turn/stopped` (an event name), `v1/v2`
   // and `Europe/Kyiv` are hijacked, drop their inline-code styling and open a
   // nonexistent editor path when tapped.
-  const base = path.split("/").pop() ?? "";
-  if (!EXT_RE.test(base) && !(path.includes("/") && EXTENSIONLESS_FILES.has(base.toLowerCase()))) return null;
-  const loc: EditorLocation = { path };
+  if (!isLikelyFilePath(path) && resolveKnownFile(path, options) === null) return null;
+  const loc: FileReferenceLocation = { path };
   if (m[2]) {
     const start = Number(m[2]);
     if (!Number.isFinite(start) || start < 1 || start > 1_000_000) return null;
@@ -92,6 +140,25 @@ export function parseFileRef(token: string): EditorLocation | null {
       loc.endLine = end;
     }
   }
+  return loc;
+}
+
+/** Parse an entire code span as one file reference, allowing spaces in the
+ *  name (`shots/after fix.png`, `docs/my report.pdf`). Only a span that names
+ *  a plausible file (or a known touched file) is accepted, so ordinary code
+ *  such as `npm run build` stays code. */
+export function parseWholeFileRef(text: string, options: FileReferenceContext = {}): FileReferenceLocation | null {
+  const raw = text.trim();
+  if (!raw || raw.length > 512 || raw.includes("\n") || raw.includes("\0") || raw.includes("\\")) return null;
+  if (/[|&;<>`$]/.test(raw)) return null;
+  const known = resolveKnownFile(raw, options);
+  const pathLike = /^(?:\/|\.{1,2}\/|file:)/i.test(raw) || raw.includes("/") || known !== null;
+  if (!pathLike) return null;
+  const loc = parseFileLinkHref(raw, { ...(options.roots !== undefined ? { roots: options.roots } : {}), ...(options.baseDir ? { baseDir: options.baseDir } : {}) });
+  if (!loc) return null;
+  const resolved = resolveKnownFile(loc.path, options);
+  if (resolved !== null && resolved !== loc.path) loc.path = resolved;
+  if (!isLikelyFilePath(loc.path) && resolved === null) return null;
   return loc;
 }
 
@@ -228,15 +295,19 @@ export function parseFileLinkHref(
 
 /** Split a text run into literal/ref segments so plain prose (and code spans)
  *  can be linkified without touching non-path tokens. */
-export function findFileRefs(text: string): Array<{ kind: "text"; text: string } | { kind: "ref"; text: string; loc: EditorLocation }> {
-  const out: Array<{ kind: "text"; text: string } | { kind: "ref"; text: string; loc: EditorLocation }> = [];
-  const re = /[\p{L}\p{N}_@][\p{L}\p{N}\p{M}_@\-./:]*/gu;
+export function findFileRefs(
+  text: string,
+  options: FileReferenceContext = {},
+): Array<{ kind: "text"; text: string } | { kind: "ref"; text: string; loc: FileReferenceLocation }> {
+  const out: Array<{ kind: "text"; text: string } | { kind: "ref"; text: string; loc: FileReferenceLocation }> = [];
+  const re = /[\p{L}\p{N}_@][\p{L}\p{N}\p{M}_@\-./:]*|\.{1,2}\/[\p{L}\p{N}_@][\p{L}\p{N}\p{M}_@\-./:]*|\/[\p{L}\p{N}_@][\p{L}\p{N}\p{M}_@\-./:]*/gu;
   const commandRun = isCommandRun(text);
   let last = 0;
   let m: RegExpExecArray | null;
   while ((m = re.exec(text))) {
     const token = m[0];
-    const loc = parseFileRef(token);
+    if (token.startsWith("/") && m.index > 0 && /[:/]/.test(text[m.index - 1]!)) continue;
+    const loc = parseFileRef(token, options);
     if (!loc || commandRun || precededByCommand(text.slice(last, m.index))) continue;
     if (m.index > last) out.push({ kind: "text", text: text.slice(last, m.index) });
     // The link shows the reference itself; the sentence's closing period or

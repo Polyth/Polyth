@@ -364,7 +364,8 @@
   .project-direction-general { grid-column: 1 / -1; }
 
   /* Narrow layouts trade the per-direction blurb (still the card's title
-     tooltip) for a compact two-column grid; General keeps its sentence. */
+     tooltip) for a compact two-column grid; General and a template row keep
+     their sentence. */
   .project-direction-card {
     grid-template-columns: auto minmax(0, 1fr);
     align-items: center;
@@ -372,7 +373,7 @@
     padding: var(--space-2) var(--space-3);
   }
 
-  .project-direction-card:not(.project-direction-general) .project-direction-copy > span { display: none; }
+  .project-direction-card:not(.project-direction-general, .project-template-card) .project-direction-copy > span { display: none; }
 
   .project-direction-general {
     gap: var(--space-3);
@@ -433,4 +434,20 @@
     flex: 1;
   }
 
+}
+
+/* Templates: a full-width row per ready-made project kind, built from the
+   direction card's own rules (icon tile, label, description). */
+.project-template-caption {
+  margin: var(--space-3) 0 var(--space-2);
+}
+
+.project-template-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+}
+
+.project-template-includes {
+  margin: 0;
 }

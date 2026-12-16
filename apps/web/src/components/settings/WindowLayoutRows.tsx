@@ -2,7 +2,8 @@
 // the top bar share a wide window, one row per choice. A choice that exists
 // under one top bar only (the bar's shape, where its buttons go) opens as
 // dependent rows under the Top bar row, so no option is shown for a window
-// that does not draw it. The mirror applies to every window and closes the
+// that does not draw it. Search, notifications and the account can leave
+// the bar for a column under both full-height top bars. The mirror applies to every window and closes the
 // rows.
 import type { ReactNode } from "react";
 import { commandHint, listCommands } from "../../commands.ts";
@@ -12,6 +13,7 @@ import {
   UI_DEFAULTS,
   setUiSettings,
   useUiSettings,
+  type ShellBarDock,
   type ShellBarStyle,
   type ShellDockSide,
   type ShellLayout,
@@ -27,13 +29,15 @@ type ColumnsShape = "flush" | "floating";
  *  theme (appearanceThemes.ts), so they go back to the theme's shape, not to
  *  a fixed one. */
 type WindowPrefs = Pick<UiSettings,
-  "shellLayout" | "shellBarStyle" | "shellToolsDock" | "shellActionsDock" | "shellTitle" | "mirrorLayout" | "statusBar">;
+  "shellLayout" | "shellBarStyle" | "shellToolsDock" | "shellActionsDock" | "shellBarActionsDock" | "shellTitle"
+  | "mirrorLayout" | "statusBar">;
 
 const WINDOW_DEFAULTS: WindowPrefs = {
   shellLayout: UI_DEFAULTS.shellLayout,
   shellBarStyle: UI_DEFAULTS.shellBarStyle,
   shellToolsDock: UI_DEFAULTS.shellToolsDock,
   shellActionsDock: UI_DEFAULTS.shellActionsDock,
+  shellBarActionsDock: UI_DEFAULTS.shellBarActionsDock,
   shellTitle: UI_DEFAULTS.shellTitle,
   mirrorLayout: UI_DEFAULTS.mirrorLayout,
   statusBar: UI_DEFAULTS.statusBar,
@@ -61,8 +65,8 @@ function PlaceLabel({ icons, children }: { icons: ReactNode; children: ReactNode
 /** Every settings item these rows render, for a group that hides them. */
 export const WINDOW_LAYOUT_ITEMS = [
   "appearance.floatingColumns", "appearance.windowLayout", "appearance.shellBarStyle",
-  "appearance.shellToolsDock", "appearance.shellActionsDock", "appearance.shellTitle",
-  "appearance.mirrorLayout",
+  "appearance.shellToolsDock", "appearance.shellActionsDock", "appearance.shellBarActionsDock",
+  "appearance.shellTitle", "appearance.mirrorLayout",
 ] as const;
 
 export function WindowLayoutRows() {
@@ -80,6 +84,14 @@ export function WindowLayoutRows() {
     ["end", endLabel],
     ["hidden", tr("settings.shellLayout.hide")],
   ];
+  // The bar between the columns can keep them, so "In the bar" replaces
+  // "Hide" there.
+  const barDocks: Array<[ShellBarDock, string]> = [
+    ["bar", tr("settings.shellLayout.inBar")],
+    ["start", startLabel],
+    ["end", endLabel],
+  ];
+  const actionsLabel = <PlaceLabel icons={<><SearchIcon /><BellIcon /></>}>{tr("settings.shellLayout.actions")}</PlaceLabel>;
   // A bar across the window sits on top of the columns, so they cannot stand
   // off its edges (shellLayout.ts): the row shows what is drawn and waits.
   const across = ui.shellLayout === "classic";
@@ -134,6 +146,18 @@ export function WindowLayoutRows() {
               onChange={(shellBarStyle) => setUiSettings({ shellBarStyle })}
             />
           </Row>
+          <Row
+            label={actionsLabel}
+            hint={tr("settings.shellLayout.actionsAccountHint")}
+            itemId="appearance.shellBarActionsDock"
+          >
+            <Seg<ShellBarDock>
+              value={ui.shellBarActionsDock}
+              label={tr("settings.shellLayout.actions")}
+              options={barDocks}
+              onChange={(shellBarActionsDock) => setUiSettings({ shellBarActionsDock })}
+            />
+          </Row>
         </div>
       )}
       {ui.shellLayout === "bare" && (
@@ -150,7 +174,7 @@ export function WindowLayoutRows() {
             />
           </Row>
           <Row
-            label={<PlaceLabel icons={<><SearchIcon /><BellIcon /></>}>{tr("settings.shellLayout.actions")}</PlaceLabel>}
+            label={actionsLabel}
             itemId="appearance.shellActionsDock"
           >
             <Seg<ShellDockSide>

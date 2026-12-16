@@ -219,12 +219,12 @@ export function createExpiredSessionPolicy(
 export function sessionsKeptByPeople(
   sessionIds: readonly string[],
   people: readonly string[],
-  personStates: (sessionIds: readonly string[], personId: string) => Record<string, { pinned?: unknown; draft?: string }>,
+  personStates: (sessionIds: readonly string[], personId: string) => Record<string, { pinned?: unknown; draft?: string; draftAttachments?: readonly unknown[] }>,
 ): Set<string> {
   const kept = new Set<string>();
   for (const personId of people) {
     for (const [sessionId, state] of Object.entries(personStates(sessionIds, personId))) {
-      if (state.pinned || state.draft?.trim()) kept.add(sessionId);
+      if (state.pinned || state.draft?.trim() || state.draftAttachments?.length) kept.add(sessionId);
     }
   }
   return kept;

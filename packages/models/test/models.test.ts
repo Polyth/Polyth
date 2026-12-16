@@ -49,6 +49,30 @@ test("model providers are collapsed by default and expansion/order persist", () 
   assert.deepEqual(parsed.providerOrder, ["opencode::google", "opencode::openai", "opencode::anthropic"]);
 });
 
+test("an explicit close is remembered and the latest choice owns the folder", () => {
+  let prefs = setProviderExpanded(defaultModelPrefs(), "anthropic", false, "claude");
+  assert.deepEqual(prefs.collapsedProviders, ["claude::anthropic"]);
+  assert.deepEqual(prefs.expandedProviders, []);
+  prefs = setProviderExpanded(prefs, "anthropic", true, "claude");
+  assert.deepEqual(prefs.collapsedProviders, []);
+  assert.deepEqual(prefs.expandedProviders, ["claude::anthropic"]);
+  prefs = setProviderExpanded(prefs, "anthropic", false, "claude");
+  const parsed = parseModelPrefs(serializeModelPrefs(prefs));
+  assert.deepEqual(parsed.collapsedProviders, ["claude::anthropic"]);
+  assert.deepEqual(parsed.expandedProviders, []);
+  // A stale or hand-edited blob can never keep one folder both open and closed.
+  const both = parseModelPrefs(JSON.stringify({ expandedProviders: ["claude::a"], collapsedProviders: ["claude::a", "claude::b"] }));
+  assert.deepEqual(both.collapsedProviders, ["claude::b"]);
+  // Blobs from before the field existed parse with no closed folders.
+  assert.deepEqual(parseModelPrefs(JSON.stringify({ expandedProviders: [] })).collapsedProviders, []);
+});
+
+test("a remembered close beats the selected-provider default but not search or a session choice", () => {
+  assert.equal(providerIsExpanded({ query: "", persistedExpanded: false, persistedCollapsed: true, selectedProvider: true }), false);
+  assert.equal(providerIsExpanded({ query: "x", persistedExpanded: false, persistedCollapsed: true, selectedProvider: false }), true);
+  assert.equal(providerIsExpanded({ query: "", sessionOverride: true, persistedExpanded: false, persistedCollapsed: true, selectedProvider: false }), true);
+});
+
 test("provider auth interactive methods are the declared oauth/api methods", () => {
   assert.deepEqual(interactiveMethods({
     providerId: "openai",
@@ -284,6 +308,7 @@ test("favorite and recent updates are immutable and preserve ordering", () => {
     recents: ["p/b", "p/a"],
     providerOrder: [],
     expandedProviders: [],
+    collapsedProviders: [],
     hiddenProviders: [],
     hiddenModels: [],
     shownModels: [],

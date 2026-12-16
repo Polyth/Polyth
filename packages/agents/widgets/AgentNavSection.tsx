@@ -25,6 +25,7 @@ import {
   openNewAgent, pauseAgent, renameAgent, runAgent, stopAgent,
 } from "./agentActions.ts";
 import { isImeComposing } from "@polyth/web-sdk";
+import { useStore } from "../../../apps/web/src/store.ts";
 
 export interface AgentNavContext {
   projectId?: unknown;
@@ -35,9 +36,12 @@ export interface AgentNavContext {
   onNavigate?: unknown;
   /** "phone": the phone navigator, whose rows have their own metrics. */
   surface?: unknown;
-  /** "action": under the navigator's Agents row, which is the header
+  /** "action": under the navigator's Agents row, which is the header;
+   *  "navigator": once at the top of the whole navigator
    *  (NavigatorSectionSlotContext in @polyth/web-sdk). */
   placement?: unknown;
+  /** "all": every project's agents (no projectId). */
+  scope?: unknown;
   /** Under the row and folded: only the short summary. */
   folded?: unknown;
   reportContent?: unknown;
@@ -45,9 +49,11 @@ export interface AgentNavContext {
 
 // ---- collapsed groups --------------------------------------------------------
 // Presentation only: which projects show their agents folded. Kept on this
-// device, never in history.
+// device, never in history. The group at the top of the navigator, with every
+// project's agents, folds under its own key.
 
 const COLLAPSED_KEY = "polyth.agents.navCollapsed.v1";
+const ALL_PROJECTS_KEY = "*";
 const collapseListeners = new Set<() => void>();
 let collapsedCache: Readonly<Record<string, true>> | null = null;
 
@@ -170,8 +176,11 @@ function Meta({ agent, live, now }: { agent: ScheduleTaskDto; live: AgentLive; n
   return null;
 }
 
-function AgentRow({ host, agent, live, active, phone, onNavigate }: {
+function AgentRow({ host, agent, live, active, phone, projectName, onNavigate }: {
   host: WebPackageHost;
+  /** In a list of every project's agents: the agent's project, said in the
+   *  row's name and tooltip. */
+  projectName?: string;
   /** The phone navigator draws every row menu as horizontal dots. */
   phone: boolean;
   agent: ScheduleTaskDto;
@@ -280,9 +289,9 @@ function AgentRow({ host, agent, live, active, phone, onNavigate }: {
           ref={buttonRef}
           type="button"
           className="agent-nav-btn"
-          aria-label={tr("agents.navOpenValue", { name })}
+          aria-label={tr("agents.navOpenValue", { name: projectName ? `${name} · ${projectName}` : name })}
           aria-current={active ? "page" : undefined}
-          title={`${name} · ${statusLine(agent, live)}`}
+          title={[name, projectName, statusLine(agent, live)].filter(Boolean).join(" · ")}
           onClick={(event) => {
             if (longPress.current.opened) {
               event.preventDefault();
@@ -378,8 +387,9 @@ function FoldedSummary({ rows }: { rows: ReadonlyArray<{ live: AgentLive }> }) {
   );
 }
 
-/** A project's agents, above its pinned chats. A row opens the agent's own
- *  page in place of Chat; the header folds the group away. */
+/** A project's agents, above its pinned chats, or every project's agents at
+ *  the top of the navigator. A row opens the agent's own page in place of
+ *  Chat; the header folds the group away. */
 export default function AgentNavSection({ host, context }: { host: WebPackageHost; context: AgentNavContext }) {
   const projectId = typeof context.projectId === "string" ? context.projectId : "";
   const query = typeof context.query === "string" ? context.query.trim().toLocaleLowerCase() : "";
@@ -387,11 +397,16 @@ export default function AgentNavSection({ host, context }: { host: WebPackageHos
   const onNavigate = typeof context.onNavigate === "function" ? context.onNavigate as () => void : undefined;
   const phone = context.surface === "phone";
   const underRow = context.placement === "action";
+  // Every project's agents at once: at the top of the navigator, or under the
+  // Agents row while the section sits there.
+  const everyProject = context.scope === "all" || context.placement === "navigator";
+  const projects = useStore((state) => state.projectRegistry.projects);
   const reportContent = typeof context.reportContent === "function"
     ? context.reportContent as (hasContent: boolean) => void
     : undefined;
   const { agents } = useAgents();
-  const collapsed = useCollapsed(projectId);
+  const collapseKey = everyProject ? ALL_PROJECTS_KEY : projectId;
+  const collapsed = useCollapsed(collapseKey);
   const [menuOpen, setMenuOpen] = useState(false);
   const activePage = useSyncExternalStore(
     host.store.subscribe,
@@ -400,9 +415,18 @@ export default function AgentNavSection({ host, context }: { host: WebPackageHos
   );
   const activeAgentId = activePage?.pageId === AGENTS_PAGE_ID ? activePage.resource : null;
 
+  // Across projects, the navigator's project order keeps each project's
+  // agents together.
+  const projectRank = useMemo(() => new Map(projects.map((project, index) => [project.id, index])), [projects]);
+  const projectNames = useMemo(
+    () => new Map(projects.map((project) => [project.id, project.name || project.path])),
+    [projects],
+  );
   const all = useMemo(() => (agents ?? [])
-    .filter((agent) => agent.projectId === projectId && !isScheduledMessage(agent))
-    .sort((a, b) => a.createdAt - b.createdAt), [agents, projectId]);
+    .filter((agent) => (everyProject || agent.projectId === projectId) && !isScheduledMessage(agent))
+    .sort((a, b) => (everyProject
+      ? (projectRank.get(a.projectId) ?? Number.MAX_SAFE_INTEGER) - (projectRank.get(b.projectId) ?? Number.MAX_SAFE_INTEGER)
+      : 0) || a.createdAt - b.createdAt), [agents, projectId, everyProject, projectRank]);
   const rows = useMemo(() => all
     .filter((agent) => !query || agentName(agent).toLocaleLowerCase().includes(query))
     .map((agent) => ({ agent, live: agentLive(agent) }))
@@ -425,6 +449,7 @@ export default function AgentNavSection({ host, context }: { host: WebPackageHos
           live={live}
           active={activeAgentId === agent.id}
           phone={phone}
+          {...(everyProject ? { projectName: projectNames.get(agent.projectId) ?? "" } : {})}
           {...(onNavigate ? { onNavigate } : {})}
         />
       ))}
@@ -445,18 +470,28 @@ export default function AgentNavSection({ host, context }: { host: WebPackageHos
   // A search or the attention filter shows matches even in a folded group.
   const folded = collapsed && !query && !attentionOnly;
   const toggle = (everywhere: boolean): void => {
-    const ids = everywhere ? [...new Set((agents ?? []).map((agent) => agent.projectId))] : [projectId];
+    const ids = everywhere && !everyProject
+      ? [...new Set((agents ?? []).map((agent) => agent.projectId))]
+      : [collapseKey];
     setAgentsCollapsed(ids, !collapsed);
   };
   const headerEntries: MenuEntry[] = [
-    { id: "new", label: tr("agents.newAgent"), icon: PlusIcon, onSelect: () => { if (openNewAgent(host, projectId)) onNavigate?.(); } },
-    { id: "home", label: tr("agents.allAgents"), icon: BotIcon, onSelect: () => { if (openAgentsHome(host)) onNavigate?.(); } },
-    "separator",
     {
-      id: "fold-all",
-      label: collapsed ? tr("agents.expandEverywhere") : tr("agents.collapseEverywhere"),
-      onSelect: () => toggle(true),
+      id: "new",
+      label: tr("agents.newAgent"),
+      icon: PlusIcon,
+      onSelect: () => { if (openNewAgent(host, everyProject ? undefined : projectId)) onNavigate?.(); },
     },
+    { id: "home", label: tr("agents.allAgents"), icon: BotIcon, onSelect: () => { if (openAgentsHome(host)) onNavigate?.(); } },
+    // One group for every project: nothing else to fold with it.
+    ...(everyProject ? [] : [
+      "separator" as const,
+      {
+        id: "fold-all",
+        label: collapsed ? tr("agents.expandEverywhere") : tr("agents.collapseEverywhere"),
+        onSelect: () => toggle(true),
+      } satisfies MenuEntry,
+    ]),
   ];
   const groupLabel = tr("agents.navSection");
 
@@ -467,6 +502,7 @@ export default function AgentNavSection({ host, context }: { host: WebPackageHos
       aria-label={groupLabel}
       data-collapsed={folded || undefined}
       data-surface={phone ? "phone" : undefined}
+      data-placement={everyProject ? "navigator" : undefined}
     >
       <div
         className={`agent-nav-head${menuOpen ? " menu-open" : ""}`}

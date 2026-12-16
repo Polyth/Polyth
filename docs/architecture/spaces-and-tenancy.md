@@ -161,6 +161,21 @@ New:
 - `POST /api/spaces/:id/activate` (remembers the choice, sets `polyth_space`)
 - `GET|POST /api/spaces/:id/members`, `DELETE /api/spaces/:id/members/:userId`
 
+Every one of the first four answers with the whole `SpacesStateDto`, joined
+Spaces (`joined`, `serverName`) included (`current()` in
+`packages/server/src/routes/spaces.ts`): the client replaces its list with each
+answer, so one without them would drop the other servers' Spaces from the
+navigator.
+
+Joined Spaces (Spaces of other Polyth servers a person here joined) are owned
+by the removable package `packages/joined-servers`, which provides
+`server.joined-spaces`; the host only consumes that service. It keeps one
+`account.json` per person under its own package data directory and reaches each
+other server through a *transport* contributed by another package
+(`server.joined-transports`; Polyth Link, and the package's own HTTPS
+address transport with its `joined-server` token). See
+[Joined Spaces](polyth-link.md#joined-spaces).
+
 A person's first Space is called by this server's name: every Space list
 (`state()` in `packages/server/src/routes/spaces.ts`, `namedAfterServer`)
 reports the default Space that still carries its created name ("Personal")
@@ -263,7 +278,7 @@ packages/server/src/index.ts              composition
 packages/server/src/remotePolicy.ts       paired devices may list/switch Spaces
 packages/server/src/routes/{org,control,context,queue,projects,runtimeEpoch,sessionRetention,agentSessions,browse}.ts
 apps/web/src/spaces.ts                    new — client state
-apps/web/src/components/SpaceSwitcher.tsx new — the Space mark in the chat title's capsule (and the drawer's control)
+apps/web/src/components/sidebar/SpaceZones.tsx — every Space in the navigator (the switcher it replaced is gone; docs/dev/ui.md §3.7)
 apps/web/src/components/spaceMenu.tsx     its flat menu and the Space glyph, shared with the phone Navigator
 apps/web/src/components/settings/SpacesPage.tsx  Settings → Spaces (create, rename, delete; `settings.spaces.sections`)
 apps/web/src/components/{Header,Sidebar}.tsx  mount points
@@ -608,10 +623,13 @@ Known limits:
 
 Status: **implemented** for canonical identity mode. Independent of §11: any
 account except an instance owner may be limited, protected, both or neither.
-`AccountLimits` (`@polyth/contracts`) has four nullable fields — `projects`,
-`harnesses` (ordered; the first is the default for chats that do not pin one),
-`messagesPerDay`, `chatsPerDay`; `null` means no limit and all-null is stored as
-removed. Set only by the instance owner (elevated) in Settings → Users, stored
+`AccountLimits` (`@polyth/contracts`) has five nullable fields — `projects`,
+`createProjects`, `harnesses` (ordered; the first is the default for chats that
+do not pin one), `messagesPerDay`, `chatsPerDay`; `null` means no limit and
+all-null is stored as removed. `createProjects: false` (Settings → Users →
+Projects → "Can create projects") closes off adding, creating, cloning and
+Polyth-folder projects without narrowing which projects the account can see.
+Set only by the instance owner (elevated) in Settings → Users, stored
 in the control plane (`account_limits` + per-day counters `account_usage`,
 migration v9; NULL row = removed, revision monotonic, audited as
 `identity.limits-*`), served by `GET|POST /api/auth/accounts/:id/limits`
@@ -643,7 +661,7 @@ remembered sign-in login follows its own person's move (`changeCurrentLogin`).
 |---|---|---|
 | Canonical read policy | a project off the list is not readable, and neither is any resource under it (its sessions, including the account's own); every project/session/package route reads through it | `resourceAccess.ts` `projectAllowed`, wired in `canonicalSecurity.ts` |
 | Listings that bypass per-resource reads | navigator `summaries` filtered; WS `projection`, `worktrees/changed`, `project-presentation/changed` fan-out skips hidden projects | `accountLimits.ts`, `ws.ts` |
-| Projects | an account with a list cannot add/create/clone projects | `limitedProjectsForActor` |
+| Projects | an account with a list cannot add/create/clone projects; `createProjects: false` refuses the same writes without narrowing reads (a private room inside a project the account can already use is not blocked) | `limitedProjectsForActor` |
 | Harnesses | the list names shared harnesses; the account's own private logins (§13) are always allowed, other users' never. Create pins the first allowed harness when none is pinned; Auto or a disallowed pin is refused; a turn on a chat not pinned to an allowed harness is pinned first (to the harness it already runs on when allowed, so no switch); switch/resume checked; model catalogs drop models on other harnesses | `limitedSessionService`, `harnessAllowedFor`, `limitedCatalog` in `httpCore.ts` |
 | Harness listings | the gateway mints `allowedHarnesses` into the request context per resolution; `/api/harnesses`, `/roster`, `/snapshots`, maintenance routes and each family's `/api/<package>/accounts` rows show only allowed shared harnesses plus the account's own logins (`harnessUsableByUser`) | `canonicalSpaces.ts`, `harness-runtime` `serverEntry.ts`/`accounts.ts` |
 | New-chat route | the composer drops a remembered harness/model/agent pick or a pinned project default that is missing from the caller's `/roster` (nothing is rewritten) and quietly takes the harness of the first favorite, then recent, model the caller may use, else the first available one; the model falls back to a favorite, then a recent, then the first shown one. A pinned preview the server answers `harness not found` shows the first available harness instead of an error and drops the stored roster once. The chat is created on the harness the picker shows | `newChatDraftRoute`/`preferredVisibleHarness` (`executionDraft.ts`), `visibleFallbackModel` (`composer/discovery.ts`), `useVisibleHarnessIds` (`models` `runtimeCatalog.ts`) |
@@ -772,6 +790,7 @@ Decisions (2026-10-13, product owner):
 | Per-person view | `session_person_state(session_id, user_id, read_seq, draft, draft_updated_at, pin_position)` (store v21). Drafts, read cursors and pins written through the Space facade are the caller's own; folders and labels stay shared Space organization | `packages/session`, `sessions.ts` `saveDraft`/`markRead`/`organize` |
 | Reads | snapshot, list, sync and summaries are personalized per person in the facade; live projection fan-out personalizes per socket, once per person and synchronously so broadcasts never reorder | `spaceScope.ts`, `ws.ts` via `SpaceGateway.people` |
 | Composer recall | Space/session prompt history skips prompts another person wrote | `listPromptHistory({personId})` |
+| Agent-sent prompts | A `user/message` another agent chat wrote through `session.send` carries server-stamped `sentBySessionId` (from `TurnAdmission.bySessionId`, overwritten from request input like `author`; direct and steer sends only, a queued send is not stamped). Composer recall never offers it; turn navigation (`listSessionPrompts`) skips it once the chat has a visible person-written prompt, so a delegated child still navigates its parent's. The timeline shows every message; old events without the field behave as before | `parsePromptHistoryCandidate`, `listSessionPrompts` |
 | UI | A prompt someone else wrote shows their name, quiet, above the bubble, and its article label names them; one's own prompts are unlabeled | `Timeline.tsx`, `.msg-author` |
 
 Upgrade semantics: a NULL person column means "never chosen", so pre-v21
@@ -1026,7 +1045,8 @@ that hold one person's data each have an owner (a person or the Space).
 |---|---|
 | Workflows | A run acts for the person who started it (`launchers` beside the run in `workflows.json`); every unit goes through `host.personSpaceContext(launcher)`, refused before any child exists if they left. A retry acts for whoever asks (a system retry keeps the launcher). [`packages/workflow/README.md`](../../packages/workflow/README.md) |
 | Bookmarks | Per (person, Space) in `host.people.storage`, never in session history or a project. Access follows the chat at every read: a chat closed to the person hides its bookmarks, their own deleted chat keeps them, and someone else's deleted chat erases the copy ([package](../../packages/bookmarks/README.md)) |
-| Personal coach, markets | Per (person, Space) in `host.people.storage`; the pre-person Space data moves to the first Space owner who opens it. Agent tools need an acting person |
+| Personal coach | Per (person, Space, Coach project) in `host.people.storage`; Coach is a private project template, every route and tool is checked against the caller's own Coach project (one identical `not-found`). The pre-project (person, Space) store is adopted by the first Coach project that opens without a store ([package](../../packages/personal-coach/README.md)). Agent tools need an acting person |
+| Markets | Per (person, Space) in `host.people.storage`; the pre-person Space data moves to the first Space owner who opens it. Agent tools need an acting person |
 | Handoff bundles | Visible to their creator and to whoever can open the source chat; legacy creatorless bundles to Space admins only |
 | Slash commands, snippets | `user` scope is personal (person storage) and overrides `project` (shared, admin-written). Expansion on send runs as the message's author. Legacy `~/.config/polyth` files are copied once to the instance owner only |
 
@@ -1045,6 +1065,7 @@ which is the way to work with other people without that question ever arising.
 
 | Seam | Behavior | Owner |
 |---|---|---|
+| Private template project | A third owner-only project kind beside the Personal project and private rooms: a package registers a `visibility: "private"` project template (`host.projectTemplates`) and `POST /api/projects/managed` with `composition.template` creates a real project owned by the caller with `private` visibility, in the reserved personal storage (`personal/<hash>/<uuid>`, a sibling of the Personal folder, so `reservedForPersonal` refuses anyone adding it), on Desktop too. Shared with Personal: the canonical private resource, the reserved folder, a server-only `privateOwner` that makes erase-private-data and the private-data size report include it, and no private room of its own (`ensurePrivateRoom` refuses it). Different: a person may have several, it carries `composition.template` (immutable), it is not `personal`, and `system:*` principals cannot create one | `projects.ts`, `projectResourceAuthority.ts`, `managedProjects.ts` |
 | Private room | `POST /api/projects/:id/private-room` (`ensurePrivateRoom`): a real project owned by the caller with `private` visibility, in `personal/<person>/rooms/<project>`, created on first use. `list()` never returns it; `GET /api/projects` (`listForShell`) adds the reader's own rooms, `sharedWith` and `othersHere`. Appearance and composition follow the parent, and it can't be edited directly. If the project is deleted the room becomes an ordinary private project (`detachedFromProjectId`) | `projects.ts`, `projectResourceAuthority.ts` |
 | Who is here | `sharedWith` counts who could open a project. `othersHere` says someone else really works in it: they own it, have an active chat or a private room in it, or hold a grant on it. A grant on one chat doesn't count: that chat's `sharing.named` speaks for itself. People interface follows `othersHere` ([UI](../dev/ui.md)). Memory's write target stays on who could open it, so what a person saves alone stays theirs if someone opens the project later | `projectResourceAuthority.ts`, `sessionSharing.ts`, `apps/web/src/privateRoom.ts` |
 | Memory | A room shares its project's memory and policy (`service.scope`). `chatAccess` derives the layers from the chat's real audience (`host.sessionPrivacy`), never from a request or a model argument: a chat private to its owner gets `project` + that person's layers, any other chat gets `project` only | `packages/memory/src/service.ts` |
@@ -1196,7 +1217,7 @@ selected messages to an agent.
 | Author and mentions | The Space facade stamps the author like `send`. Mentions are deduplicated, capped (`PERSON_MESSAGE_MAX_MENTIONS`), exclude the author and keep only people who can open the chat (`sessionAudience`); a dropped id reveals nothing. `replyToSeq` must name a `person/message` of the same chat. A retry with the same `clientOperationId` returns the first result | `sessions.ts`, `sessionSharing.ts` |
 | Mentioning someone outside the chat | Anyone may be mentioned; opening the chat is a separate, explicit act. `GET /api/sharing/new-chat?projectId=` answers the same for a chat not started yet, for whoever can open that project: everyone is outside unless the Space's default audience lets the project's people in, `action` is `share` or `none`, and the chat is then created before its first message. `GET /api/sessions/:id/sharing/outsiders` (any reader, the names `GET …/sharing` already gives them) lists the active Space members who cannot open the chat and what the reader can do: `share` with the `levels` they may give, `request` with the `approver` asked, or `none`. **Sharing:** `shareWith: [{userId, access}]` on a message opens the chat under the sender's own rights (`SessionSharingService.addPeople`, through `update`, so its policy, cap and revision checks apply), after everything else that can refuse the message and before mentions are decided, so a mention lands and nobody is told about a chat they cannot open. A refusal rejects the whole message and records nothing. People already inside and ids that are not active members change nothing and reveal nothing; a delegated subagent's chat opens through the chat it follows. The opening is not a transaction with the append: a failed append leaves the chat open and a retry finds nobody to add. **Asking:** `requestAccessFor: [userId]` records `accessRequest {people, approver}` on the message. Nobody it names is told. The approver (`sessionShareApprover`: the owner when able, else the first member with `manage` who may widen) gets the one alert and the mention mark. No approver, or nobody really outside, drops the request without a trace | `sessions.ts`, `sessionSharing.ts`, `spaceScope.ts` (`PersonMessageAdmission.openChatTo`) |
 | Answering a request | `POST /api/sessions/:id/person-messages/:seq/access {decision: "share"\|"decline", access?}` needs `manage`; `share` (default level `view`) goes through the answerer's own sharing rights, so losing them refuses it and the request stays open. The answer is `person/access-resolved {messageSeq, outcome, by, people}` (`PersonAccessResolvedData`), stamped by the server, never model-visible, ignored by old reducers. The first answer stands and a repeat returns it. `shared` delivers the original message to the people now inside as a mention from its author, with their mention mark at its seq; `declined` tells nobody outside. The request records who was asked when the message was sent, so `shared` carries only those who can open the chat at the answer | `sessions.ts` `decidePersonAccess`, `apps/web` `reduce.ts` |
-| Access | `postPersonMessage`, `mentionCandidates` and `setPersonMute` need `view`; `carryToAgent: true` needs `collaborate`; `startSessionFromConversation` needs `collaborate`; `decidePersonAccess` needs `manage` | `sessionResourceAccess.ts` `METHOD_ACCESS`, `personMessageLevel` |
+| Access | `postPersonMessage`, `mentionCandidates`, `setPersonMute`, `setPersonArchived` and `leave` need `view` (the last two also on an archived chat); `carryToAgent: true` needs `collaborate`; `startSessionFromConversation` needs `collaborate`; `decidePersonAccess` and `decideChatRequest` need `manage` | `sessionResourceAccess.ts` `METHOD_ACCESS`, `personMessageLevel` |
 | Next prompt | A carried message after the latest `user/message` joins the `<polyth-package-context>` block of the next prompt as "Message from {name}" (reference data, not instructions); `deriveMessages` treats it like `package/context`. Its attachments are appended to that same prompt's attachment list, after the prompt's own and deduplicated against them (`attachmentDeliveryKey`), so words and files arrive together; the 16-attachment prompt bound applies to the combined list. An attachment-only carried message says "(attachment only)". Messages that are not carried never reach a model | `packages/session/src/packageContext.ts` (`pendingPackageContextItems`, `pendingPersonMessageAttachments`), `sessions.ts` `admitTurnCore`, `attachments.ts` |
 | Per person | `session_person_state.last_mention_seq` and `muted` (store v23). The reader's projection gets `muted` and `attention.mentions` (1 while a mention is newer than the reader's read cursor; `markRead` clears it). In a conversation, other people's messages count toward the reader's `attention.unread` | `packages/session` `setPersonMentionSeq`/`setPersonMute`/`unreadFor`, `sessionPeople.ts` |
 | Notifications | Kind `mention` to each kept mentioned person; in a conversation also kind `message` to every other participant who can open it and has not muted it. A request reaches its approver once, as kind `mention` so old clients still show the message: key suffix `access-request`, title "Ann asks you to share · Small talk", inbox field `accessRequest {messageSeq, people}`; a native push shows the generic mention text until opened. Access is rechecked at delivery. The key is `person-message:<sessionId>:<seq>:<kind>`; the title names sender and chat ("Ann · Small talk", "Ann mentioned you · Small talk"), the body is the message, and the inbox row (`NotificationRecord`) also carries `author: {userId, name}` and `chat`, so a client draws the sender (colour, monogram) without parsing the title; agent kinds and rows written before 2026-10-20 have neither. Delivery reuses the one per-recipient leg (inbox row, WS, Web Push, native push). Web Push carries one tag per chat (`polyth-people-<sessionId>`) plus `chat`/`line`, so the service worker stacks a burst into one re-alerting notification ("Small talk · 3 new messages", the last five lines); people kinds push with `urgency: high` and a 12-hour TTL (task kinds keep 5 minutes, also on native push) | `indexCore.ts` `deliverToRecipient`/`deliverPersonMessage`, `push.ts`, `apps/web/sw.js` |
@@ -1204,7 +1225,7 @@ selected messages to an agent.
 | Search | The FTS mirror indexes `person/message` text (role `user`) | store v23 triggers |
 | Conversations | `purpose: "conversation"` sessions are created by `createConversation` without a runtime or native session: an owned, active canonical resource, `restricted` with `collaborate` grants for the participants, then the opening message mentioning them. Every runtime path refuses or skips them ("A conversation has no agent. Start a session from its messages."): activate, session jobs, recovery, epoch recovery, send/queue/compact/shell/rewind/fork/harness switch/restart, package runtime bindings; `runtimeFeatures` answers no capabilities. Rename, archive, restore, delete, read cursor, drafts, people messages and mute work | `sessions.ts` `isConversation`, `sessionResourceAuthority.ts` |
 | Start a session | `startSessionFromConversation(id, {sourceSeqs, prompt?, title?, participants, harness?, model?})` creates an ordinary chat owned by the caller, shares it once with the edited participant copy (or keeps it private), sends a first prompt that quotes the selected messages as markdown ("reference data, not instructions") followed by the instruction, appends the selected messages' attachments to that prompt (deduplicated, at most 50, checked before the chat is created), and appends a `conversation/session-started` card. Access is not inherited afterwards | `sessions.ts`, `sessionResourceAuthority.ts` |
-| API | `POST /api/sessions/:id/person-messages`, `POST /api/sessions/:id/person-messages/:seq/access`, `GET /api/sessions/:id/mention-candidates`, `GET /api/sessions/:id/sharing/outsiders`, `PUT /api/sessions/:id/mute`, `POST /api/conversations`, `POST /api/sessions/:id/conversation/start`. `GET /api/spaces/:id/members` includes each member's display name, and `disabled: true` for a member whose account is not active (they stay members; people surfaces hide them and nobody can address them, [Team in the navigator](../dev/ui.md#team-in-the-navigator)) | `routes/org.ts`, `routes/spaces.ts` |
+| API | `POST /api/sessions/:id/person-messages`, `POST /api/sessions/:id/person-messages/:seq/access`, `GET /api/sessions/:id/mention-candidates`, `GET /api/sessions/:id/sharing/outsiders`, `PUT /api/sessions/:id/mute`, `PUT /api/sessions/:id/archived-for-me`, `POST /api/sessions/:id/leave`, `POST /api/sessions/:id/person-messages/:seq/chat-request`, `POST /api/conversations`, `POST /api/sessions/:id/conversation/start`. `GET /api/spaces/:id/members` includes each member's display name, and `disabled: true` for a member whose account is not active (they stay members; people surfaces hide them and nobody can address them, [Team in the navigator](../dev/ui.md#team-in-the-navigator)) | `routes/org.ts`, `routes/spaces.ts` |
 | UI | See [UI §3 "People in a chat"](../dev/ui.md) | `apps/web` |
 
 Known limits:
@@ -1231,6 +1252,34 @@ Known limits:
   afterwards in the share dialog. `access` on the route allows more.
 - If everyone a request names has left the Space by the time it is answered
   `share`, the note still reads "Shared with" the names it was asked for.
+
+#### Getting a chat out of one's way (implemented)
+
+Status: source-inspected and unit-tested; not device-verified. Decision:
+2026-12-11, product owner (a member added to an old chat could neither hide
+nor leave it).
+
+| Seam | Behavior | Owner |
+|---|---|---|
+| Archive for me | `session_person_state.archived_at` (store v27), set by `setPersonArchived(id, archived)` (`PUT /api/sessions/:id/archived-for-me {archived}`, needs `view`, works on an archived chat). The reader's projection then reads `status: "archived"` with `archivedForMe: true` while the chat itself is not archived, so every list, filter and read-only guard treats it as archived for that person only; `summaries` with a `personId` count it under `archived` and keep it out of attention and the rail. A delegated subagent refuses (archive its parent). It comes back on its own when a message names the person, when they are asked to answer a request, in a conversation on any other person's message unless they muted it, and when they post a message other than a request to archive or delete. Restoring a chat for everyone (`restore`) also clears the restorer's own archive | `packages/session` `setPersonArchived`, `sessions.ts` `setPersonArchived`/`postPersonMessage`, `sessionPeople.ts` `personalizeRow`, `spaceScope.ts` `restore` |
+| Leave | `leave(id)` (`POST /api/sessions/:id/leave`, needs `view`, works on an archived chat) removes only the reader's own grant through `security.sharing.leave`: a control-plane transaction that refuses the owner and someone with no grant, bumps `access_revision` and audits `resource.left` with the person as actor (it never adopts a system-owned chat, unlike `share`). Only a person added by name to a `restricted` chat may leave: a direct chat, a delegated subagent, the owner and a Space-wide chat answer `conflict` with a reason (`direct-chat`, `inherited`, `owner`, `space-wide`, `not-named`). The chat records `person/left {person}` (`PersonLeftData`, not model-visible), readers who lost it get `session/removed`, and `SessionSharingView.canLeave` says when the menu may offer it | `resourceSharing.ts` `leave`, `sessionSharing.ts` `leave`/`viewer`, `sessions.ts` `leave` |
+| Ask to archive or delete | `chatRequest: "archive" \| "delete"` on a person message (text may then be empty) records `chatRequest {action, approver}`. The approver (`sessionManager`: the owner when they manage the chat, else the first member with `manage`; the sharing policy does not matter) gets kind `mention` with key suffix `chat-request` and the title "Ann asks you to archive · Small talk"; `SessionSharingDto.requestsGoTo` names them in advance. Refused for someone who manages the chat (`invalid-input`), in a direct chat or a delegated subagent, while the author's earlier request is unanswered (neither resolved nor followed by `session/archived`) and when nobody manages it (`conflict`) | `sessions.ts` `admitChatRequest`, `sessionSharing.ts` `sessionManager`, `indexCore.ts` `deliverPersonMessage` |
+| Answering it | `POST /api/sessions/:id/person-messages/:seq/chat-request {decision: "archive"\|"delete"\|"decline"}` needs `manage`. `archive` archives the chat with its subagents through the Space facade and records `person/chat-request-resolved {messageSeq, outcome: "archived", by}`; `decline` records `outcome: "declined"`; `delete` deletes the chat and records nothing (no history is left). The first answer stands and a repeat returns it | `sessions.ts` `decideChatRequest`, `spaceScope.ts` |
+| Mute | `setPersonMute` already worked on any chat; the menus now offer it on every chat someone else reads. A muted or personally archived chat sends that person no `completed`, `failed` or `subagent` turn notifications; permission and question alerts still arrive | `indexCore.ts` `QUIET_TURN_KINDS` |
+| UI | Row and chat menus, phone swipes, the Archived dialog, the request card and the "left the chat" line; contract in [UI §3 "Shared chats"](../dev/ui.md) | `apps/web` `chatExits.ts` |
+
+Known limits:
+
+- Nobody tells the person who asked when their request is answered; they see
+  the answer in the chat (and an archived chat moves to their Archived list).
+- A turn that someone started before they left keeps acting for them until
+  it ends.
+- These routes, like the other people routes (`person-messages`, `mute`), are
+  not open to paired devices.
+- Looking for the author's earlier open request reads at most 10 000 events of
+  the chat.
+- A direct chat can be archived for oneself through the API, but no menu offers
+  it: it is listed on its person's row, which archiving would not move.
 
 ### 14.9 Team: the people room and direct chats (implemented)
 

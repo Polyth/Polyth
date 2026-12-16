@@ -7,6 +7,7 @@
 
 import type { AttachmentRef, SessionEvent } from "@polyth/contracts";
 import { startingQueueIds } from "./components/QueuedMessageList.tsx";
+import { tr } from "./i18n/index.ts";
 import type { PendingSend } from "./store.ts";
 
 type EventLike = Pick<SessionEvent, "type" | "data" | "seq">;
@@ -49,4 +50,17 @@ export function sessionStartingFromServer(
   events: readonly EventLike[],
 ): boolean {
   return status !== "failed" && status !== "archived" && startingQueueIds(events).size > 0;
+}
+
+/** The start-failure notice's text: the server's reason, then what the person
+ *  can do. A returned first prompt is back in the composer. The next send
+ *  starts the chat again with a fresh native create, whether the failed create
+ *  was refused or ended uncertain. A chat created without a prompt (an
+ *  automation's) has none to return. */
+export function startFailureText(failure: { message: string; promptReturned: boolean }): string {
+  // The runtime's own words often end without a stop; the hints are sentences.
+  const reason = failure.message.trim();
+  const sentence = reason && !/[.!?…。！？]$/u.test(reason) ? `${reason}.` : reason;
+  return [sentence, failure.promptReturned ? tr("timeline.startFailedHint") : "", tr("timeline.startFailedRetryHint")]
+    .filter(Boolean).join(" ");
 }

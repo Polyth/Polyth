@@ -26,6 +26,7 @@ import {
   refreshSessions,
   removeProject,
   renameProject,
+  restoreSession,
 } from "../../init.ts";
 import { resolveSessionStatus, sessionWorkingSince } from "../../sessionStatus.ts";
 import { useNowTick } from "../../nowTicker.ts";
@@ -38,6 +39,8 @@ import { Icon } from "../../icons.tsx";
 import { isImeComposing } from "../input/editorCore.ts";
 import ProjectGlyph from "../ProjectGlyph.tsx";
 import { ServerZonesTree } from "../sidebar/ServerZones.tsx";
+import { ActiveSpaceHeading, SpaceZonesTree } from "../sidebar/SpaceZones.tsx";
+import { useOpenSpaceProjects, useRememberedSpaceOrder } from "../../spaceZones.ts";
 import { soloPersonalProject } from "../../personalProject.ts";
 import { chatReadByOthers, offersPrivateRoom, privateRoomOf, rootProjectId, rootProjects, startPrivateChat } from "../../privateRoom.ts";
 import { searchTerms } from "@polyth/session/search-text";
@@ -62,10 +65,12 @@ import {
   renameSessionTitle,
   toggleSessionPin,
 } from "../../sessionActions.ts";
-import { successFeedback, tapFeedback } from "../../haptics.ts";
+import { selectionFeedback, successFeedback, tapFeedback } from "../../haptics.ts";
 import { copyText } from "../../utils.ts";
+import { sessionCopyTarget } from "../../sessionLink.ts";
 import { canManageSession, sharingMarkerLabel } from "../../sessionSharing.ts";
-import { conversationUnread, hasMentionAttention, setSessionMuted, unreadBadgeText } from "../../sessionPeople.ts";
+import { conversationUnread, hasMentionAttention, unreadBadgeText } from "../../sessionPeople.ts";
+import { archiveChatForMe, chatExitEntries, chatExitVerbs, chatMuteEntry, toggleChatMute } from "../../chatExits.ts";
 import { motionDurationMs, motionIsReduced, scheduleSurfaceExit } from "../../motionPresence.ts";
 import { attachNavigatorPins, rememberedDockLine, type NavigatorPins, type PinEdge } from "./navigatorPins.ts";
 import NavigatorAllProjects, { type AllProjectsFrame, type AllProjectsRequest } from "./NavigatorAllProjects.tsx";
@@ -78,7 +83,9 @@ import { useModalSurface } from "../a11y/Dialog.tsx";
 import UiIcon from "../ui/Icon.tsx";
 import Badge from "../ui/Badge.tsx";
 import SlotHost from "../slots/SlotHost.ts";
-import { excludedSections, useNavigatorSections } from "../sidebar/navigatorSections.ts";
+import { useSessionMoveEntry } from "../sessionMoveEntry.ts";
+import { excludedSections, navigatorSectionEntries, topSections, useNavigatorSections } from "../sidebar/navigatorSections.ts";
+import { NavigatorTopSections } from "../sidebar/NavigatorTopSections.tsx";
 import { RepositoryFilterChips, RepositoryMark, repositoryMarkLabel } from "../sidebar/RepositoryFilter.tsx";
 import {
   filterRepositoriesOf, newChatOptions, sessionMatchesRepositoryFilter, sessionRepositoryMark, useRepositoryFilters,
@@ -97,12 +104,25 @@ import {
   PinIcon,
   SelectIcon,
   SharedIcon,
+  FolderIcon,
+  FolderOpenIcon,
 } from "../ui/icons.ts";
+import {
+  arrangeContainers,
+  containerKeyOf,
+  pinnedFirst,
+  containerHolds,
+  setContainerOpen,
+  useContainerOpen,
+  useSessionContainers,
+  type ContainerNode,
+} from "../../sessionContainers.ts";
+import { ContainerOlderRow, pageQueryOf } from "../sidebar/ContainerOlderRow.tsx";
 import { activeJoinedSpace, activeSpace, getSpacesState, loadSpaces, useSpaces } from "../../spaces.ts";
-import { spaceMenuEntries, spaceName } from "../spaceMenu.tsx";
+import { spaceName } from "../spaceMenu.tsx";
 import { canSwitchMobileServer, switchMobileServer } from "../../nativeConnections.ts";
 import { MobileStatusIcon, type MobileStatusKind } from "./MobileStatusIcon.tsx";
-import { GlobeIcon, Menu, type MenuEntry } from "../ui/index.ts";
+import { Menu, type MenuEntry } from "../ui/index.ts";
 import SessionDateFilterControls from "../sidebar/SessionDateFilterControls.tsx";
 import SessionSelectionBar from "../sidebar/SessionSelectionBar.tsx";
 import { useSessionArrangementEntries } from "../sidebar/sessionArrangementEntries.ts";
@@ -130,23 +150,24 @@ import {
   PINNED_PROJECTS_CHOICES,
   sessionGroupsOf,
   setPinnedProjects,
-  setProjectOrder,
+  arrangeProjectOrder,
   setProjectSortMode,
   usePinnedProjects,
   useProjectOrder,
   useProjectSortMode,
   useSessionGrouping,
   useSessionSortMode,
+  BUILTIN_GROUPINGS,
   type ProjectSortMode,
 } from "../../sidebarPrefs.ts";
-import { useRecentlyActiveProjects } from "../../projectRecency.ts";
+import { activityByProject, useRecentlyActiveProjects, useSpaceActivity } from "../../projectRecency.ts";
+import { orderProjectsByAttention, statusPriority } from "../../projectAttentionOrder.ts";
+import { useExpandedProjects } from "../../expandedProjects.ts";
 import { guardedProjectAddAllowed, limitedProjectAddAllowed, useAccountLimits, useGuardrails } from "../../guardrails.ts";
 import {
-  EXPANDED_PROJECTS_KEY,
   readNavigatorState,
   SHOW_ALL_PROJECTS_KEY,
   writeNavigatorState,
-  setNavigatorSectionHidden,
 } from "../../navigatorState.ts";
 import { ARRANGE_LIST_LIFT_MS, useArrange, type ArrangeItem } from "../../workspaceArrange.ts";
 import {
@@ -162,7 +183,8 @@ const LONG_PRESS_MS = 550;
 /** Holding a pinned stack this long opens All projects under the finger
  *  (quicker than a row's menu: the finger goes on to choose). */
 const STACK_HOLD_MS = 350;
-/** Moving further first is a scroll of the list, not a hold. */
+/** Moving further first is a scroll of the list (on the bottom stack, a slide
+ *  through the projects), not a hold. */
 const STACK_HOLD_SLOP = 8;
 /** A drag this long keeps the tap that follows it from opening the chat. */
 const SWIPE_THRESHOLD = 38;
@@ -174,11 +196,14 @@ const ARCHIVE_FOLD_LEAD = 0.4;
 const FOLD_EASE_FALLBACK = "cubic-bezier(0.2, 0.8, 0.3, 1)";
 const SWIPE_ACTION_ICONS = { pin: PinIcon, archive: ArchiveIcon, mute: BellIcon, delete: DeleteIcon } as const;
 
-function swipeActionLabel(id: RowSwipeActionId, session: SessionProjection): string {
+function swipeActionLabel(id: RowSwipeActionId, session: SessionProjection, archiveForMe: boolean): string {
   if (id === "pin") return session.pinned ? tr("sidebar.sessionlist.unpin") : tr("sidebar.sessionlist.pinToTop");
-  if (id === "archive") return tr("common.archive");
+  if (id === "archive") return archiveForMe ? tr("chatExits.archiveForMe") : tr("common.archive");
   if (id === "mute") {
-    return session.muted ? tr("sidebar.sessionlist.unmuteConversation") : tr("sidebar.sessionlist.muteConversation");
+    const conversation = session.purpose === "conversation";
+    return session.muted
+      ? tr(conversation ? "sidebar.sessionlist.unmuteConversation" : "chatExits.unmuteChat")
+      : tr(conversation ? "sidebar.sessionlist.muteConversation" : "chatExits.muteChat");
   }
   return tr("common.delete");
 }
@@ -216,18 +241,6 @@ function revealProjectInList(scroller: HTMLElement, section: HTMLElement, row: H
   scroller.scrollTop = Math.min(max, Math.max(0, next));
 }
 
-function loadExpanded(activeProjectId: string | null): ReadonlySet<string> {
-  try {
-    const raw = JSON.parse(readNavigatorState(EXPANDED_PROJECTS_KEY) ?? "[]") as unknown;
-    if (Array.isArray(raw)) {
-      const ids = raw.filter((value): value is string => typeof value === "string");
-      if (ids.length > 0) return new Set(ids);
-    }
-  } catch {
-    // Best-effort UI persistence only.
-  }
-  return new Set(activeProjectId ? [activeProjectId] : []);
-}
 
 /** Projects whose session list the user opened up with "Show more". */
 function loadShowAll(): ReadonlySet<string> {
@@ -238,34 +251,6 @@ function loadShowAll(): ReadonlySet<string> {
     // Best-effort UI persistence only.
   }
   return new Set();
-}
-
-/** A projection is never changed in place and its rank does not depend on the
- *  time, so each one is ranked once however often the navigator renders. */
-const statusPriorityCache = new WeakMap<SessionProjection, number>();
-
-function statusPriority(session: SessionProjection): number {
-  let priority = statusPriorityCache.get(session);
-  if (priority === undefined) {
-    priority = rankSessionStatus(session);
-    statusPriorityCache.set(session, priority);
-  }
-  return priority;
-}
-
-function rankSessionStatus(session: SessionProjection): number {
-  const status = resolveSessionStatus(session);
-  if (status.kind === "working") return 0;
-  if (
-    status.kind === "needs-approval"
-    || status.kind === "needs-reply"
-    || status.kind === "failed"
-    || status.kind === "epoch-pending"
-    || status.kind === "reconciling"
-    || status.kind === "unknown"
-  ) return 1;
-  if ((session.attention?.unread ?? 0) > 0) return 2;
-  return 3;
 }
 
 function workingDuration(ms: number): string {
@@ -528,15 +513,17 @@ function SessionRow({
       slideOff(sign, "archive", slideMs);
     };
     if (committed) leave();
+    const beforeArchive = () => {
+      leave();
+      const foldAt = sign === 0 ? performance.now() : started + slideMs * ARCHIVE_FOLD_LEAD;
+      return foldSlot(Math.max(0, foldAt - performance.now()));
+    };
     try {
-      const archived = await archiveSessionWithPolicy(session, {
-        ...(origin ? { origin } : {}),
-        beforeArchive: () => {
-          leave();
-          const foldAt = sign === 0 ? performance.now() : started + slideMs * ARCHIVE_FOLD_LEAD;
-          return foldSlot(Math.max(0, foldAt - performance.now()));
-        },
-      });
+      // Someone who cannot archive the chat for everyone archives it for
+      // themselves: nobody else's list changes, so nothing asks first.
+      const archived = verbs.archive
+        ? await archiveSessionWithPolicy(session, { ...(origin ? { origin } : {}), beforeArchive })
+        : await beforeArchive().then(() => archiveChatForMe(session)).then(() => true);
       if (archived) {
         onChanged();
         return;
@@ -571,10 +558,11 @@ function SessionRow({
     }
   };
 
-  const copySessionId = async () => {
-    if (await copyText(session.id)) {
+  const copyTarget = sessionCopyTarget(typeof location === "undefined" ? null : location.origin, session.projectId, session.id);
+  const copySession = async () => {
+    if (await copyText(copyTarget.text)) {
       successFeedback();
-      announce(tr("sidebar.sessionlist.sessionIdCopied"));
+      announce(tr(copyTarget.link ? "sidebar.sessionlist.sessionLinkCopied" : "sidebar.sessionlist.sessionIdCopied"));
     } else {
       setUiError(tr("questioncards.copyFailedClipboardUnavailable"));
     }
@@ -582,7 +570,7 @@ function SessionRow({
 
   const toggleMute = async () => {
     try {
-      await setSessionMuted(session.id, !session.muted);
+      await toggleChatMute(session);
       onChanged();
     } catch (error) {
       setUiError(friendlyError(tr("common.error"), error));
@@ -592,15 +580,28 @@ function SessionRow({
   // Rename, archive and delete need manage access to a shared chat.
   const manage = canManageSession(session);
   const verbs = sessionVerbs(session, manage);
+  const exits = chatExitVerbs(session, manage);
   const direct = session.directPeople !== undefined;
   // Quick actions the row can offer on each swipe side, per the user's setting.
-  const leadingActions = availableRowSwipeActions(quickActions.rowSwipeLeading, { conversation, manage, direct });
-  const trailingActions = availableRowSwipeActions(quickActions.rowSwipeTrailing, { conversation, manage, direct });
+  const swipeContext = { conversation, manage, direct, muteable: exits.mute, archiveForMe: !verbs.archive && exits.archiveForMe };
+  const leadingActions = availableRowSwipeActions(quickActions.rowSwipeLeading, swipeContext);
+  const trailingActions = availableRowSwipeActions(quickActions.rowSwipeTrailing, swipeContext);
   const leadTray = trayWidth(leadingActions.length);
   const trailTray = trayWidth(trailingActions.length);
   const leadCommit = fullSwipeAction(leadingActions, quickActions.rowSwipeFull);
   const trailCommit = fullSwipeAction(trailingActions, quickActions.rowSwipeFull);
   const sharedLabel = conversation || !chatReadByOthers(session) ? undefined : sharingMarkerLabel(session.sharing);
+  const closeRowMenu = () => {
+    setMenuOpen(false);
+    requestAnimationFrame(() => rowButtonRef.current?.focus());
+  };
+  // Project, folder, checkout and isolated workspace: one Move to list.
+  const moveEntry = useSessionMoveEntry({
+    sessionId: session.id,
+    status: session.status,
+    toProject: canMoveSession(session, getState().projectRegistry.projects) ? () => openSessionMove(session.id) : undefined,
+    closeMenu: closeRowMenu,
+  });
   const entries: MenuEntry[] = [
     ...(verbs.rename ? [{
       id: "rename",
@@ -611,9 +612,9 @@ function SessionRow({
       },
     } satisfies MenuEntry] : []),
     {
-      id: "copy-id",
-      label: tr("sidebar.sessionlist.copySessionId"),
-      onSelect: () => void copySessionId(),
+      id: "copy",
+      label: tr(copyTarget.link ? "sidebar.sessionlist.copySessionLink" : "sidebar.sessionlist.copySessionId"),
+      onSelect: () => void copySession(),
     },
     {
       id: "pin",
@@ -625,30 +626,14 @@ function SessionRow({
       label: manage ? tr("sharing.share") : tr("sharing.whoHasAccess"),
       onSelect: () => openSessionSharing(session.id),
     } satisfies MenuEntry] : []),
-    ...(canMoveSession(session, getState().projectRegistry.projects) ? [{
-      id: "move",
-      label: tr("sessionMove.menu"),
-      onSelect: () => openSessionMove(session.id),
-    } satisfies MenuEntry] : []),
-    ...(session.purpose === "conversation" ? [{
-      id: "mute",
-      label: session.muted ? tr("sidebar.sessionlist.unmuteConversation") : tr("sidebar.sessionlist.muteConversation"),
-      onSelect: () => void toggleMute(),
-    } satisfies MenuEntry] : []),
-    ...(manage ? [
-      "separator",
-      ...(verbs.archive ? [{
-        id: "archive",
-        label: tr("common.archive"),
-        onSelect: (context) => void archive(0, context ? { origin: context.origin } : {}),
-      } satisfies MenuEntry] : []),
-      {
-        id: "delete",
-        label: tr("common.delete"),
-        danger: true,
-        onSelect: (context) => void remove(context?.origin),
-      },
-    ] satisfies MenuEntry[] : []),
+    ...moveEntry,
+    ...chatMuteEntry(session, () => void toggleMute()),
+    ...chatExitEntries(session, { manage, canArchive: verbs.archive, canDelete: verbs.delete }, {
+      archive: (origin) => void archive(0, origin ? { origin } : {}),
+      restore: () => void restoreSession(session.id).then(onChanged).catch((error) => setUiError(friendlyError(tr("common.error"), error))),
+      remove: (origin) => void remove(origin),
+      run: (action) => void action().then(onChanged).catch((error) => setUiError(friendlyError(tr("common.error"), error))),
+    }),
   ];
 
   const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -820,7 +805,7 @@ function SessionRow({
                   type="button"
                   className={`mobile-nav-swipe-action is-${id}${id === takingId ? " is-taking" : ""}`}
                   tabIndex={showing ? 0 : -1}
-                  aria-label={swipeActionLabel(id, session)}
+                  aria-label={swipeActionLabel(id, session, swipeContext.archiveForMe)}
                   onClick={(event) => runTrayAction(id, event.currentTarget)}
                 >
                   <UiIcon icon={SWIPE_ACTION_ICONS[id]} size="md" />
@@ -962,13 +947,11 @@ function SessionRow({
           open={menuOpen}
           onOpenChange={setMenuOpen}
           returnFocusRef={menuReturnRef}
+          flat
           footer={<SlotHost slot="sidebar.session.actions" context={{
             sessionId: session.id,
             status: session.status,
-            closeMenu: () => {
-              setMenuOpen(false);
-              requestAnimationFrame(() => rowButtonRef.current?.focus());
-            },
+            closeMenu: closeRowMenu,
           }} />}
         >
           {(trigger) => (
@@ -1028,13 +1011,12 @@ function MobileArchiveLink({ projectId }: { projectId: string }) {
 }
 
 /** The toolbar's title: the Space this list belongs to. In the native app it
- *  opens the server menu (paired servers and Add server) where a separate
- *  tool used to; with several Spaces it is the Space switcher as well. With
- *  nothing to choose it is plain text. The page never learns a paired
- *  server's name (the native menu keeps those), so the Space names the place. */
+ *  opens the server menu (paired servers and Add server). Spaces are not
+ *  chosen here: the list shows every Space's projects (spaceZones.ts). The
+ *  page never learns a paired server's name (the native menu keeps those),
+ *  so the Space names the place. */
 function NavigatorPlace() {
   const spaces = useSpaces();
-  const buttonRef = useRef<HTMLButtonElement | null>(null);
   useEffect(() => {
     if (getSpacesState().status === "idle") void loadSpaces();
   }, []);
@@ -1042,52 +1024,19 @@ function NavigatorPlace() {
   const name = spaces.status === "ready"
     ? (currentSpace ? spaceName(currentSpace) : "")
     : spaces.status === "error" ? "Polyth" : "";
-  const servers = canSwitchMobileServer();
-  const choose = spaces.status === "ready" && spaces.spaces.length + spaces.joined.length > 1;
   const label = <span className="mobile-nav-place-name" dir="auto">{name}</span>;
-  if (!servers && !choose) return <span className="mobile-nav-place">{label}</span>;
-  if (!choose) {
-    return (
-      <button
-        type="button"
-        className="mobile-nav-place"
-        aria-haspopup="menu"
-        onClick={(event) => { tapFeedback(); switchMobileServer(event.currentTarget); }}
-      >
-        {label}
-        <span className="sr-only">{tr("sidebar.switchServer")}</span>
-        <Icon.chevronDown />
-      </button>
-    );
-  }
-  // The header switcher's menu (spaceMenu.tsx): Spaces grouped by server,
-  // then the actions, here with the app's own "Switch server".
-  const entries: MenuEntry[] = spaceMenuEntries(spaces, servers ? [{
-    id: "server",
-    label: tr("sidebar.switchServer"),
-    icon: GlobeIcon,
-    // The native menu opens at the title, as it does with one Space.
-    onSelect: () => switchMobileServer(buttonRef.current),
-  }] : []);
+  if (!canSwitchMobileServer()) return <span className="mobile-nav-place">{label}</span>;
   return (
-    <Menu label={tr("spaces.switcherLabel", { name })} title={tr("spaces.title")} entries={entries} align="start" className="space-menu">
-      {(trigger) => (
-        <button
-          {...trigger}
-          ref={(node) => {
-            buttonRef.current = node;
-            if (typeof trigger.ref === "function") trigger.ref(node);
-            else if (trigger.ref) (trigger.ref as { current: HTMLButtonElement | null }).current = node;
-          }}
-          type="button"
-          className="mobile-nav-place"
-          disabled={spaces.switching}
-        >
-          {label}
-          <Icon.chevronDown />
-        </button>
-      )}
-    </Menu>
+    <button
+      type="button"
+      className="mobile-nav-place"
+      aria-haspopup="menu"
+      onClick={(event) => { tapFeedback(); switchMobileServer(event.currentTarget); }}
+    >
+      {label}
+      <span className="sr-only">{tr("sidebar.switchServer")}</span>
+      <Icon.chevronDown />
+    </button>
   );
 }
 
@@ -1233,14 +1182,22 @@ export default function MobileNavigator() {
   const projectOrder = useProjectOrder();
   const grouping = useSessionGrouping();
   const sessionSort = useSessionSortMode();
+  const containerDefinition = useSessionContainers();
+  const containerOpen = useContainerOpen();
+  const plainGrouping = BUILTIN_GROUPINGS.find((candidate) => candidate.id === "none") ?? grouping;
   const arrangementEntries = useSessionArrangementEntries();
   // Package sections (agents) the list options can hide. The phone has no
   // action rows, so nothing moves under one.
   const navSections = useNavigatorSections();
   const disabledPeopleEntry = useShowDisabledPeopleEntry();
   const hiddenSections = excludedSections(navSections.sections, navSections.state, []);
-  const [expandedProjects, setExpandedProjects] = useState<ReadonlySet<string>>(() => loadExpanded(activeProjectId));
+  // Shared with the desktop tree and other Spaces' groups (expandedProjects.ts).
+  const [expandedProjects, setExpandedProjects] = useExpandedProjects(activeProjectId);
   const [showAllProjects, setShowAllProjects] = useState<ReadonlySet<string>>(loadShowAll);
+  // The project whose ⋯ menu is open: controlled, so a package's create entry
+  // (`sidebar.project.create`, placement "menu") can close it without the
+  // menu handing focus back to ⋯ over the field the entry just opened.
+  const [projectMenuId, setProjectMenuId] = useState<string | null>(null);
   const [expandedSubagents, setExpandedSubagents] = useState<ReadonlySet<string>>(new Set());
   const [renamingProjectId, setRenamingProjectId] = useState<string | null>(null);
   const [appearanceProjectId, setAppearanceProjectId] = useState<string | null>(null);
@@ -1338,9 +1295,6 @@ export default function MobileNavigator() {
   });
 
   // Remembered across drawer remounts, reloads and, in the mobile app, launches.
-  useEffect(() => {
-    writeNavigatorState(EXPANDED_PROJECTS_KEY, JSON.stringify([...expandedProjects]));
-  }, [expandedProjects]);
 
   useEffect(() => {
     writeNavigatorState(SHOW_ALL_PROJECTS_KEY, JSON.stringify([...showAllProjects]));
@@ -1446,6 +1400,20 @@ export default function MobileNavigator() {
     for (const list of result.values()) list.sort(compareSessionNavigation);
     return result;
   }, [sessions]);
+  // An open project with no rows asks for them once, as the tree's list does
+  // when it mounts: after a launch or on entering another Space, an open
+  // project shows its chats rather than "No sessions".
+  const askedLists = useRef<{ projects: readonly unknown[]; ids: Set<string> }>({ projects, ids: new Set() });
+  useEffect(() => {
+    if (!drawerOpen) return;
+    if (askedLists.current.projects !== projects) askedLists.current = { projects, ids: new Set() };
+    const asked = askedLists.current.ids;
+    for (const project of projects) {
+      if (!expandedProjects.has(project.id) || projectSessions.has(project.id) || asked.has(project.id)) continue;
+      asked.add(project.id);
+      void ensureSessionsListed(project.id);
+    }
+  }, [drawerOpen, expandedProjects, projectSessions, projects]);
   const sessionsById = useMemo(() => new Map(sessions.map((session) => [session.id, session])), [sessions]);
   // Each multi-repository project's chosen repository chip (repositoryFilter.ts).
   const repositoryFilters = useRepositoryFilters(projects);
@@ -1465,25 +1433,26 @@ export default function MobileNavigator() {
   // projectArrange). Manual and name order are the sidebar's, so a drag lands
   // in the same list the sidebar saves; "frequent" is the new-chat ranking.
   const spaceId = useSpaces().activeSpaceId ?? "";
-  const frequentProjects = useRecentlyActiveProjects(projects, sort === "frequent", spaceId);
-  const orderedProjects = useMemo(() => {
+  // Ties keep the order the person last saw this Space in (spaceZones.ts).
+  const rememberedProjects = useRememberedSpaceOrder(projects);
+  const frequentProjects = useRecentlyActiveProjects(rememberedProjects, sort === "frequent", spaceId);
+  // The Space's recent chats stand in for the ones not loaded, so a project
+  // does not jump when its chats load (projectRecency.ts).
+  const recentActivity = useSpaceActivity(spaceId, sort === "recent");
+  const sortedProjects = useMemo(() => {
+    const projects = rememberedProjects;
     if (sort === "manual") return applyManualProjectOrder(projects, projectOrder);
     if (sort === "frequent") return frequentProjects;
     if (sort === "name") return [...projects].sort((a, b) => (a.name || a.path).localeCompare(b.name || b.path));
-    // Scored once per project, not once per comparison: a sort compares each
-    // project several times and a score reads every chat of the project.
-    const scores = new Map(projects.map((project) => {
-      const list = (projectSessions.get(project.id) ?? []).filter((session) => sessionMatchesDateFilter(session, dateFilter));
-      const bestPriority = list.reduce((best, session) => Math.min(best, statusPriority(session)), 4);
-      const latest = list.reduce((value, session) => Math.max(value, session.lastTurnAt ?? session.updatedAt ?? session.createdAt), 0);
-      return [project.id, { bestPriority, latest }] as const;
-    }));
-    return [...projects].sort((a, b) => {
-      const left = scores.get(a.id)!;
-      const right = scores.get(b.id)!;
-      return left.bestPriority - right.bestPriority || right.latest - left.latest;
-    });
-  }, [dateFilter, frequentProjects, projectOrder, projectSessions, projects, sort]);
+    const unloaded = activityByProject(recentActivity, sessionsById);
+    return orderProjectsByAttention(projects, (projectId) => [
+      ...(projectSessions.get(projectId) ?? []),
+      ...(unloaded.get(projectId) ?? []),
+    ].filter((session) => sessionMatchesDateFilter(session, dateFilter)));
+  }, [dateFilter, frequentProjects, projectOrder, projectSessions, recentActivity, rememberedProjects, sessionsById, sort]);
+  // The open Space's group follows the same "In the navigator" choice and
+  // keeps the same order as it does while another Space is open.
+  const orderedProjects = useOpenSpaceProjects(sortedProjects, activeProjectId ?? null);
 
   const searchTermList = useMemo(() => searchTerms(query), [query]);
   // The same query asks the one chat search for chats that match only in
@@ -1520,7 +1489,7 @@ export default function MobileNavigator() {
   const reorderable = !searchMode && query.trim() === "";
   const saveProjectMove = (shown: readonly string[]) => {
     const custom = sort === "manual";
-    setProjectOrder(permuteManualProjects(orderedProjects.map((project) => project.id), shown));
+    arrangeProjectOrder(permuteManualProjects(orderedProjects.map((project) => project.id), shown));
     if (!custom) setProjectSortMode("manual");
     announce(tr(custom ? "sidebar.projectsReordered" : "sidebar.projectsReorderedCustom"));
   };
@@ -1595,8 +1564,11 @@ export default function MobileNavigator() {
   const [allProjects, setAllProjects] = useState<{ request: AllProjectsRequest; frame: AllProjectsFrame; here: string | null } | null>(null);
   const allProjectsOpenRef = useRef(false);
   allProjectsOpenRef.current = allProjects !== null;
-  const stackHoldRef = useRef<{ pointerId: number; x: number; y: number; timer: number; engaged: boolean } | null>(null);
-  // The click that ends a hold (or a "+k" tap) is not a tap on a card.
+  const stackHoldRef = useRef<{ pointerId: number; x: number; y: number; timer: number; engaged: boolean; edge: PinEdge } | null>(null);
+  // A finger sliding over the bottom stack turns it into a wheel of the
+  // projects (navigatorPins.ts); lifted on another one, the list goes there.
+  const stackSlideRef = useRef<{ pointerId: number; focus: string | null } | null>(null);
+  // The click that ends a hold, a slide (or a "+k" tap) is not a tap on a card.
   const swallowStackClickRef = useRef(false);
   const openAllProjects = (edge: PinEdge, pointerId: number | null) => {
     const scroller = navScrollRef.current;
@@ -1620,19 +1592,29 @@ export default function MobileNavigator() {
     if (hold) window.clearTimeout(hold.timer);
     stackHoldRef.current = null;
   };
+  /** Ends a slide: `commit` sends the list to the project the finger left in
+   *  focus, if it is another one than where it started. */
+  const endStackSlide = (commit: boolean) => {
+    const slide = stackSlideRef.current;
+    if (!slide) return;
+    stackSlideRef.current = null;
+    const target = pinsRef.current?.slideEnd(commit) ?? null;
+    if (target) jumpToProjectRef.current(target);
+  };
   useEffect(() => {
     if (!pinsEnabled || !drawerOpen) {
       cancelStackHold();
+      endStackSlide(false);
       setAllProjects(null);
     }
   }, [pinsEnabled, drawerOpen]);
-  // Once a hold has opened the panel, the finger's moves scrub it: the list
-  // under the stack must not scroll. Registered up front, as iOS only lets a
-  // listener that existed at touchstart cancel a move.
+  // Once a hold has opened the panel, or a slide has begun, the finger's
+  // moves are theirs: the list under the stack must not scroll. Registered up
+  // front, as iOS only lets a listener that existed at touchstart cancel a move.
   useEffect(() => {
     if (!pinShield) return;
     const keep = (event: TouchEvent) => {
-      if (stackHoldRef.current?.engaged && event.cancelable) event.preventDefault();
+      if ((stackHoldRef.current?.engaged || stackSlideRef.current) && event.cancelable) event.preventDefault();
     };
     pinShield.addEventListener("touchmove", keep, { passive: false });
     return () => pinShield.removeEventListener("touchmove", keep);
@@ -1700,6 +1682,12 @@ export default function MobileNavigator() {
       else next.add(projectId);
       return next;
     });
+    void refreshSessions(projectId);
+  };
+  // `sidebar.project.create`'s openList: the row a package adds at the top of
+  // the project's list must be in view.
+  const openProjectList = (projectId: string) => {
+    setExpandedProjects((current) => (current.has(projectId) ? current : new Set(current).add(projectId)));
     void refreshSessions(projectId);
   };
 
@@ -1800,16 +1788,7 @@ export default function MobileNavigator() {
     ...(navSections.sections.length === 0 && !disabledPeopleEntry ? [] : [
       "separator" as const,
       { heading: tr("sidebar.showInList") },
-      ...navSections.sections.map((section): MenuEntry => {
-        const shown = !navSections.state.hidden.includes(section.id);
-        return {
-          id: `navigator-section:${section.id}`,
-          label: section.label,
-          kind: "checkbox",
-          checked: shown,
-          onSelect: () => setNavigatorSectionHidden(section.id, shown),
-        };
-      }),
+      ...navigatorSectionEntries(navSections.sections, navSections.state),
       ...(disabledPeopleEntry ? [{
         id: "team-disabled",
         label: tr("team.showDisabled"),
@@ -1985,19 +1964,22 @@ export default function MobileNavigator() {
           onKeyDownCapture={endReveal}
         >
           {pinsEnabled && (
-            // Over the pinned stacks a touch still scrolls the list but never
-            // presses a chat hidden under a card; a tap opens the card's project.
+            // Over the pinned stacks a touch never presses a chat hidden under
+            // a card; a tap opens the card's project. On the top stack a drag
+            // scrolls the list; on the bottom one it slides through the
+            // projects, and the list goes to the one the finger lifts on.
             <div className="mobile-nav-pin-shield" aria-hidden="true">
               <div
                 ref={setPinShield}
                 className="mobile-nav-pin-shield-hits"
                 onPointerDown={(event) => {
                   cancelStackHold();
+                  endStackSlide(false);
                   swallowStackClickRef.current = false;
                   if (event.pointerType === "mouse" && event.button !== 0) return;
                   const edge = pinsRef.current?.edgeAt(event.clientY);
                   if (!edge) return;
-                  const hold = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, timer: 0, engaged: false };
+                  const hold = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, timer: 0, engaged: false, edge };
                   hold.timer = window.setTimeout(() => {
                     hold.engaged = true;
                     swallowStackClickRef.current = true;
@@ -2007,19 +1989,53 @@ export default function MobileNavigator() {
                   stackHoldRef.current = hold;
                 }}
                 onPointerMove={(event) => {
+                  const slide = stackSlideRef.current;
+                  if (slide && slide.pointerId === event.pointerId) {
+                    const focus = pinsRef.current?.slideMove(event.clientY, event.timeStamp) ?? null;
+                    // A tick for each project the wheel brings into focus
+                    // (not for the one it starts on).
+                    if (focus && focus !== slide.focus) {
+                      if (slide.focus !== null) selectionFeedback();
+                      slide.focus = focus;
+                    }
+                    return;
+                  }
                   const hold = stackHoldRef.current;
                   if (!hold || hold.engaged || hold.pointerId !== event.pointerId) return;
-                  // Moving first is a scroll, not a hold.
-                  if (Math.hypot(event.clientX - hold.x, event.clientY - hold.y) > STACK_HOLD_SLOP) cancelStackHold();
+                  const dx = event.clientX - hold.x;
+                  const dy = event.clientY - hold.y;
+                  if (Math.hypot(dx, dy) <= STACK_HOLD_SLOP) return;
+                  // Moving first is no hold: on the top stack a scroll, on the
+                  // bottom one, upright, a slide through the projects (sideways
+                  // stays the drawer's own swipe).
+                  cancelStackHold();
+                  if (hold.edge !== "bottom" || Math.abs(dy) <= Math.abs(dx)) return;
+                  const pins = pinsRef.current;
+                  // From where the finger is now, so the wheel's first frame
+                  // shows the deck as it was.
+                  if (!pins?.slideStart(event.clientY, event.timeStamp)) return;
+                  // The wheel reaches above the stack: the finger stays its own.
+                  (event.target as Element).setPointerCapture?.(event.pointerId);
+                  swallowStackClickRef.current = true;
+                  stackSlideRef.current = { pointerId: event.pointerId, focus: null };
                 }}
                 onPointerUp={(event) => {
+                  if (stackSlideRef.current?.pointerId === event.pointerId) {
+                    endStackSlide(true);
+                    return;
+                  }
                   const hold = stackHoldRef.current;
                   if (!hold || hold.pointerId !== event.pointerId) return;
                   if (hold.engaged) stackHoldRef.current = null;
                   else cancelStackHold();
                 }}
                 onPointerCancel={(event) => {
+                  if (stackSlideRef.current?.pointerId === event.pointerId) endStackSlide(false);
                   if (stackHoldRef.current?.pointerId === event.pointerId) cancelStackHold();
+                }}
+                onLostPointerCapture={(event) => {
+                  // Taken away mid-slide (the drawer's swipe, the system): no jump.
+                  if (stackSlideRef.current?.pointerId === event.pointerId) endStackSlide(false);
                 }}
                 onClick={(event) => {
                   if (swallowStackClickRef.current) {
@@ -2038,6 +2054,13 @@ export default function MobileNavigator() {
                 onContextMenu={(event) => event.preventDefault()}
               />
             </div>
+          )}
+          {!searchMode && registry.status === "ready" && (
+            <NavigatorTopSections
+              sections={topSections(navSections.sections, navSections.state)}
+              className="mobile-nav-top-sections"
+              context={{ activeSessionId, surface: "phone", onNavigate: () => setSidebarOpen(false) }}
+            />
           )}
           {!searchMode && registry.status === "ready" && (
             <TeamSection
@@ -2073,6 +2096,9 @@ export default function MobileNavigator() {
           {visibleProjects.length === 0 && !searchingMessages && (
             <div className="mobile-nav-empty">{tr("sidebar.noMatchingSessions")}</div>
           )}
+          {/* Every Space at once (spaceZones.ts), as on the desktop tree. */}
+          {!searchMode && !selectMode && registry.status === "ready" && <SpaceZonesTree where="before" variant="phone" />}
+          {!searchMode && !selectMode && registry.status === "ready" && <ActiveSpaceHeading />}
           {shownProjects.map((project, projectIndex) => {
             const roomSessions = projectSessions.get(privateRoomOf(registry.projects, project.id)?.id ?? "") ?? [];
             // A search reaches the private chats; otherwise they keep to their row.
@@ -2097,7 +2123,19 @@ export default function MobileNavigator() {
               ? datedAll.filter((session) => sessionMatchesSearch(session, searchTermList))
               : datedAll;
             const matching = activeRepository ? matchingAll.filter(inRepository) : matchingAll;
-            const pinned = matching.filter((session) => session.pinned !== undefined);
+            // A package's containers (session folders) hold their chats above
+            // the loose, paged list; a search lists flat results.
+            const containers = containerDefinition && !searchMode ? containerDefinition.containersOf(project.id) : null;
+            const filedIn = containers && containerDefinition
+              ? containerKeyOf<SessionProjection>(containers, {
+                containerOf: (session) => (session.projectId === project.id ? containerDefinition.containerOf(session) : undefined),
+              })
+              : null;
+            // A pinned chat filed in a folder is listed there, on top; the
+            // project's pinned rows keep the loose ones.
+            const allPinned = matching.filter((session) => session.pinned !== undefined);
+            const pinned = filedIn ? allPinned.filter((session) => filedIn(session) === undefined) : allPinned;
+            const pinnedFiled = filedIn ? allPinned.filter((session) => filedIn(session) !== undefined) : [];
             const normal = matching.filter((session) => session.pinned === undefined);
             const expanded = searchMode || soloPersonal !== null || expandedProjects.has(project.id);
             const showAll = searchMode || showAllProjects.has(project.id);
@@ -2109,8 +2147,13 @@ export default function MobileNavigator() {
             // Only rows of their own take page slots: a delegated child rides
             // with its listed parent, pinned or not.
             const listedIds = new Set(matching.map((session) => session.id));
+            const rootCandidates = normal.filter((session) => isNavigatorRoot(session, listedIds, parentPending));
+            const containerLayout = containers && filedIn
+              ? arrangeContainers(containers, [...pinnedFiled, ...rootCandidates], filedIn)
+              : null;
+            const listNarrowed = !!activeRepository || dateFilter.mode === "date" || dateFilter.mode === "range";
             const normalRoots = arrangeSessions(
-              normal.filter((session) => isNavigatorRoot(session, listedIds, parentPending)),
+              containerLayout ? containerLayout.loose : rootCandidates,
               grouping,
               sessionSort,
             );
@@ -2234,6 +2277,61 @@ export default function MobileNavigator() {
                   </div>
                 );
               });
+            };
+            // A folder's chats keep the sort but no "Group by" headings.
+            const renderFiled = (items: readonly SessionProjection[]): ReactNode => {
+              const roots = buildSessionTree(includeSessionTreeContext([...pinnedFiled, ...normalTreeItems], items));
+              const rootById = new Map(roots.map((node) => [node.item.id, node]));
+              return pinnedFirst(roots.map((node) => node.item), (rest) => arrangeSessions(rest, plainGrouping, sessionSort)).map((session) => {
+                const node = rootById.get(session.id);
+                return node ? renderNode(node, 0) : null;
+              });
+            };
+            const containerSection = (node: ContainerNode<SessionProjection>): ReactNode => {
+              if (listNarrowed && node.total === 0) return null;
+              const key = node.container.key;
+              const open = containerOpen(project.id, key, containerHolds(node, (session) => session.id === activeSessionId));
+              return (
+                <div className="mobile-nav-container" key={key} data-container={key}>
+                  <div className="mobile-nav-container-head">
+                    <button
+                      type="button"
+                      className="mobile-nav-container-toggle"
+                      aria-expanded={open}
+                      onClick={() => setContainerOpen(project.id, key, !open)}
+                    >
+                      <UiIcon icon={open ? FolderOpenIcon : FolderIcon} size="sm" />
+                      <span className="mobile-nav-container-name" dir="auto">{node.container.label}</span>
+                      {node.total > 0 && <span className="mobile-nav-container-count" aria-hidden="true">{node.total}</span>}
+                    </button>
+                    <span className="mobile-nav-container-actions">
+                      <SlotHost
+                        slot="sidebar.container.actions"
+                        context={{ projectId: project.id, containerKey: key, surface: "phone", expand: () => setContainerOpen(project.id, key, true) }}
+                      />
+                    </span>
+                  </div>
+                  {open && (
+                    <div className="mobile-nav-container-body">
+                      {node.children.map(containerSection)}
+                      {renderFiled(node.items)}
+                      <ContainerOlderRow
+                        className="mobile-nav-container-older"
+                        query={containerDefinition?.pageQuery ? pageQueryOf({
+                          projectId: project.id,
+                          attentionOnly,
+                          archived: false,
+                          ...(from ? { fromTime: new Date(`${from}T00:00:00`).getTime() } : {}),
+                          ...(to ? { toTime: new Date(`${to}T23:59:59.999`).getTime() } : {}),
+                          ...(activeRepository ? { repositoryId: activeRepository } : {}),
+                        }, containerDefinition.pageQuery(project.id, key)) : undefined}
+                        listMore={pages.hasMore}
+                        listBusy={pages.busy}
+                      />
+                    </div>
+                  )}
+                </div>
+              );
             };
 
             const projectEntries: MenuEntry[] = [
@@ -2371,11 +2469,28 @@ export default function MobileNavigator() {
                     >
                       <UiIcon icon={NewChatIcon} size="lg" />
                     </button>
+                    {/* A package's create action (New folder) is an entry at
+                        the top of ⋯, not a third button: the header and its
+                        pinned card keep the same two actions at every scroll. */}
                     <Menu
                       label={tr("sidebar.actionsForValue", { value: project.name || project.path })}
                       align="end"
                       entries={projectEntries}
                       returnFocusRef={projectRenameRef}
+                      open={projectMenuId === project.id}
+                      onOpenChange={(open) => setProjectMenuId((current) => (open ? project.id : current === project.id ? null : current))}
+                      header={
+                        <SlotHost
+                          slot="sidebar.project.create"
+                          context={{
+                            projectId: project.id,
+                            surface: "phone",
+                            placement: "menu",
+                            closeMenu: () => setProjectMenuId(null),
+                            openList: () => openProjectList(project.id),
+                          }}
+                        />
+                      }
                     >
                       {(trigger) => (
                         <button className="mobile-nav-project-action" aria-label={tr("common.more")} {...trigger}>
@@ -2420,8 +2535,11 @@ export default function MobileNavigator() {
                         ))}
                       </div>
                     )}
+                    {containerLayout && containerLayout.roots.length > 0 && (
+                      <div className="mobile-nav-containers">{containerLayout.roots.map(containerSection)}</div>
+                    )}
                     {renderTreeGroups(visibleNormal)}
-                    {pinned.length === 0 && visibleNormal.length === 0 && hiddenCount === 0 && (
+                    {pinned.length === 0 && visibleNormal.length === 0 && hiddenCount === 0 && !containerLayout?.roots.length && (
                       <p className="mobile-nav-project-empty">
                         {tr(soloPersonal ? "sidebar.sessionlist.noChatsYet" : "sidebar.sessionlist.noSessions")}
                       </p>
@@ -2479,6 +2597,9 @@ export default function MobileNavigator() {
               </Fragment>
             );
           })}
+          {/* The Spaces after the open one close the Space groups, so Add
+              project stands in one place whichever Space is open. */}
+          {!searchMode && !selectMode && registry.status === "ready" && <SpaceZonesTree where="after" variant="phone" />}
           {showRemotePages && pages.hasMore && <button className="mobile-nav-more-sessions" disabled={pages.busy} onClick={() => void pages.more()}>{tr("mobile.island.loadMore")}</button>}
           {searchMode && (
             <ChatSearchMessageHits

@@ -5,10 +5,12 @@ import { createMonitoringService, monitoringRoutes } from "./service.ts";
 import { createMonitoringAlerts } from "./alerts.ts";
 import { localMetrics } from "./collect.ts";
 import { createHistorySampler } from "./history.ts";
+import { createResponders } from "./agent.ts";
 
 export default function registerPackage(host: ServerPackageHost): ServerPackage {
-  const service = createMonitoringService(host);
-  const alerts = createMonitoringAlerts(host, service);
+  const responders = createResponders(host);
+  const service = createMonitoringService(host, responders);
+  const alerts = createMonitoringAlerts(host, service, undefined, undefined, undefined, responders);
   const sampler = createHistorySampler(host, (spaceId, metrics) => service.recordLocal(spaceId, metrics), localMetrics);
   let registrations: Disposable[] = [];
   const dispose = () => {
@@ -30,10 +32,11 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
         if (registry) {
           registrations.push(registry.register("monitoring", {
             descriptor: {
-              id: "monitoring.monitoring_read", kind: "tool", owner: "monitoring", scope: "project", revision: "1",
-              name: "monitoring_read", description: "Read the current project's Monitoring policy, host metrics (memory, load, disk, pressure), their recent history, process names with CPU and memory, approved service health or approved log tails (project/host files, system or kernel journal, service journals). Read-only; each diagnostic operation requires its own project policy grant. History needs the metrics grant.",
+              id: "monitoring.monitoring_read", kind: "tool", owner: "monitoring", scope: "project", revision: "2",
+              name: "monitoring_read", description: "Read a machine's Monitoring policy, host metrics (memory, load, disk, pressure), their recent history, process names with CPU and memory, approved service health, approved log tails (project/host files, system or kernel journal, service journals) or its address checks (sites, APIs, ports). Read-only; each diagnostic operation requires that machine's own policy grant; history and address checks need the metrics grant. Without `machine` it reads the current project; the Space's Monitoring agent may pass the id of any machine that hands it its incidents (action `machines` lists them).",
               inputSchema: { type: "object", additionalProperties: false, required: ["action"], properties: {
-                action: { type: "string", enum: ["policy", "metrics", "history", "processes", "services", "logs"] },
+                action: { type: "string", enum: ["policy", "machines", "metrics", "history", "processes", "services", "logs", "endpoints"] },
+                machine: { type: "string", maxLength: 200, description: "A machine id from action machines. Only the Space's Monitoring agent reads other machines." },
                 range: { type: "string", enum: ["1h", "24h", "7d"], description: "Time range for history. Defaults to 1h." },
                 source: { type: "string", maxLength: 240, description: "An approved log source for logs: project .log path, absolute host file, journal, kernel or journal:<unit>.service. See policy.logPaths/serviceUnits." },
               } }, trust: "workspace", mutating: false,

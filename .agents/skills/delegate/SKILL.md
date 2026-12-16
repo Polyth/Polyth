@@ -102,6 +102,7 @@ Pass `watchCaller: true` so you are woken when the child's turn ends. Children r
 - Wait on the `watchCaller` wake or `session.watch` (`events: ["completed","error","aborted"]`). Never poll `session.get` in a loop.
 - After the first spawn of a fan-out, check that child once with `session.debug` (working, no recent errors) before spawning the rest: a returned session id does not prove the worker started.
 - A wake means a turn ended, not that the task is done. Read the child's last message; if it is not the report, re-arm with `session.watch` and do not merge, because merging removes a worktree its background checks may still use.
+- Reading a finished child's newest messages mid-turn withdraws its completion wake still queued behind your turn (the result says so in `notice`); do not end the turn waiting for that wake.
 - Message a child with `session.send`; `delivery` picks how it lands on a busy chat: `queue` (default, after its current turn), `interrupt` (stop that turn, run this next) or `steer` (join the running turn). Read bounded state with `session.messages`/`session.debug`; exchange findings with `polyth_peer`.
 - Parallel writers get `isolation: "isolated"` with non-overlapping write sets; commit your own overlapping edits before merging.
 - Read the actual diff and run the owning check on the **integrated** result — a green child branch is not integrated success.

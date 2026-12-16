@@ -1882,6 +1882,27 @@ test("an unmatched copied stop yields no duration and inherited totals never lea
   assert.equal(turnFooterLine(working), null);
 });
 
+test("a tail window without the turn's start labels it from the identity its stop carries", () => {
+  // A long turn's turn/started lies before the loaded tail: the server copies
+  // the turn's model, harness and start onto turn/stopped.
+  const stop = ev("turn/stopped", {
+    turnId: "long",
+    reason: "completed",
+    model: { providerID: "opencode-go", modelID: "deepseek-v4.1-flash" },
+    harnessId: "pi",
+    startedAt: 1_000,
+  });
+  stop.time = 91_000;
+  const m = buildModel([ev("assistant/message", { partId: "p", text: "done" }), stop]);
+  assert.deepEqual(m.turn?.model, { providerID: "opencode-go", modelID: "deepseek-v4.1-flash" });
+  assert.equal(m.turn?.harnessId, "pi");
+  assert.equal(turnDurationMs(m.turn), 90_000);
+  // A start that would come after the stop is not trusted.
+  const skewed = ev("turn/stopped", { turnId: "x", reason: "completed", startedAt: 99_000 });
+  skewed.time = 91_000;
+  assert.equal(turnDurationMs(buildModel([skewed]).turn), null);
+});
+
 test("assistant completion time is the final assistant/message time, not the first chunk", () => {
   const chunk = ev("assistant/chunk", { partId: "pt", text: "he" });
   const fin = ev("assistant/message", { partId: "pt", text: "hello" });
@@ -2140,6 +2161,17 @@ test("session surface: unresolved replay is loading, never the fresh-session her
     secrets: [{ status: "pending" }],
   } as unknown as SurfaceModel;
   assert.equal(sessionSurfaceKind("s1", "s1", pendingSecret, idle), "session");
+
+  // A chat whose start failed has no message, yet it is no new chat: it opens
+  // onto its timeline, which says why it never ran (an automation's chat whose
+  // native create stayed uncertain opened onto the New chat screen instead).
+  const startFailed = {
+    ...fresh,
+    startFailure: { code: "runtime-outcome-unknown", message: "Claude Code did not confirm the operation", eventSeq: 7, attachments: [], promptReturned: false },
+  } satisfies SurfaceModel;
+  assert.equal(sessionSurfaceKind("s1", null, startFailed, { status: "unknown" }), "session");
+  assert.equal(sessionSurfaceKind("s1", "s1", startFailed, { status: "unknown" }), "session", "never the loading row either");
+  assert.equal(sessionSurfaceKind("s1", null, { ...fresh, startFailure: null }, idle), "hero", "a cleared failure is fresh again");
 });
 
 test("truthful guards explain exactly why revert/fork are unavailable", () => {
@@ -2150,27 +2182,19 @@ test("truthful guards explain exactly why revert/fork are unavailable", () => {
     revertAvailability({ ...idle, turnWorking: true }),
     { enabled: true },
   );
+  // Revert is a soft marker: no live state refuses it, only an archived chat.
+  for (const busy of [
+    { pendingRequest: true },
+    { queuedCount: 2 },
+    { sessionBlocked: true },
+    { rewindActive: true },
+    { turnWorking: true, pendingRequest: true, queuedCount: 2, sessionBlocked: true, rewindActive: true },
+  ]) {
+    assert.deepEqual(revertAvailability({ ...idle, ...busy }), { enabled: true });
+  }
   assert.deepEqual(
-    revertAvailability({ ...idle, pendingRequest: true }),
-    { enabled: false, reason: "Revert unavailable while a request is waiting" },
-  );
-  assert.deepEqual(
-    revertAvailability({ ...idle, queuedCount: 2 }),
-    { enabled: false, reason: "Revert unavailable while messages are queued" },
-  );
-  assert.deepEqual(
-    revertAvailability({ ...idle, sessionBlocked: true }),
-    { enabled: false, reason: "Revert unavailable while the session is recovering" },
-  );
-  assert.deepEqual(
-    revertAvailability({ ...idle, rewindActive: true }),
-    { enabled: false, reason: "Restore or replace the current revert first" },
-  );
-  // Priority: the pending request outranks the open turn it is blocking —
-  // "answer the request" is the actionable reason, not the symptom.
-  assert.deepEqual(
-    revertAvailability({ ...idle, turnWorking: true, pendingRequest: true }),
-    { enabled: false, reason: "Revert unavailable while a request is waiting" },
+    revertAvailability({ ...idle, archived: true }),
+    { enabled: false, reason: "Revert unavailable in an archived session" },
   );
   // Fork never needs the source at rest: only an archived chat or an active
   // revert refuse it.

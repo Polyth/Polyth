@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert";
 import { parseMarkdown, parseInline, collectImages, holdBackStreamingTail, splitFrontmatter } from "../src/markdown/parse.ts";
 import { sanitizeLinkHref, sanitizeImageSrc, isVideoSource } from "../src/markdown/sanitize.ts";
-import { parseFileRef, findFileRefs, isLocalLinkHref, parseFileLinkHref } from "../src/markdown/fileReference.ts";
+import { parseFileRef, parseWholeFileRef, findFileRefs, isLocalLinkHref, parseFileLinkHref } from "../src/markdown/fileReference.ts";
 
 test("file references retain Unicode repository-relative names and ranges", () => {
   assert.deepEqual(parseFileRef("документи/опис.md:3-8"), { path: "документи/опис.md", startLine: 3, endLine: 8 });
@@ -142,6 +142,45 @@ test("parse: inline code, links, images, math", () => {
   assert.deepEqual(kinds, ["text", "code", "text", "link", "text", "image", "text", "math"]);
 });
 
+const bareLinks = (text: string) => parseInline(text).flatMap((i) => i.kind === "link" ? [i.href] : []);
+
+test("parse: bare web addresses link to https, trailing punctuation trimmed", () => {
+  assert.deepEqual(bareLinks("example.com"), ["https://example.com"]);
+  assert.deepEqual(bareLinks("see www.example.com/path?q=1."), ["https://www.example.com/path?q=1"]);
+  assert.deepEqual(bareLinks("docs.github.io/x"), ["https://docs.github.io/x"]);
+  assert.deepEqual(bareLinks("(see a.dev/x), then e.co.uk:8080/y"), ["https://a.dev/x", "https://e.co.uk:8080/y"]);
+  assert.deepEqual(parseInline("**d.org**"), [{ kind: "strong", children: [
+    { kind: "link", href: "https://d.org", children: [{ kind: "text", text: "d.org" }] },
+  ] }]);
+  assert.deepEqual(parseInline("go example.com!"), [
+    { kind: "text", text: "go " },
+    { kind: "link", href: "https://example.com", children: [{ kind: "text", text: "example.com" }] },
+    { kind: "text", text: "!" },
+  ]);
+});
+
+test("parse: bare addresses link in every table cell", () => {
+  const table = parseMarkdown("| a | b |\n|---|---|\n| x.com | y.io |\n").find((block) => block.kind === "table");
+  assert.ok(table && table.kind === "table");
+  assert.deepEqual(table.rows[0]!.map((cell) => cell.map((i) => i.kind)), [["link"], ["link"]]);
+});
+
+test("parse: file names, versions, e-mail, identifiers and code never become links", () => {
+  for (const text of [
+    "README.md package.json index.ts foo.test.tsx next.config.js Node.js",
+    "v1.2.3 1.2.3 10.0.0.1",
+    "me@example.com user.name@mail.example.org",
+    "obj.prop this.state.value a.b",
+    "`example.com` and ```x.io```",
+    "src/utils.io apps/web/app.dev foo.com.bar",
+    "unknown.tld example.xyzzy",
+    "file:///tmp/a.com javascript:alert(1)//a.com",
+    "logger.info console.info(x) this.app(req) config.dev() server.me(1)",
+  ]) assert.deepEqual(bareLinks(text), [], text);
+  // The text of a link is not linked a second time.
+  assert.deepEqual(bareLinks("[example.com](https://other.dev)"), ["https://other.dev"]);
+});
+
 test("parse: escaped dollar stays literal", () => {
   const inline = parseInline("price \\$5 and \\$6");
   assert.deepEqual(inline, [{ kind: "text", text: "price $5 and $6" }]);
@@ -194,6 +233,31 @@ test("images: traversal and unsafe schemes rejected; project paths rewritten", (
     "/api/files/raw?projectId=p%201&path=docs%2Fa%20b.png",
   );
   assert.equal(sanitizeImageSrc("https://x.dev/i.png"), "https://x.dev/i.png");
+});
+
+test("images: an absolute path inside a workspace checkout is served as its relative path", () => {
+  const roots = [
+    { repositoryId: "main", path: "/work/app" },
+    { repositoryId: "wt", path: "/work/app-isolate/ab12/" },
+    { repositoryId: "lib", path: "/work/app/vendor/lib" },
+  ];
+  const at = (src: string) => sanitizeImageSrc(src, { projectId: "p1", sessionId: "s1", roots });
+  assert.equal(at("/work/app/shots/a b.png"), "/api/files/raw?projectId=p1&path=shots%2Fa%20b.png&sessionId=s1&repositoryId=main");
+  assert.equal(at("/work/app-isolate/ab12/.scratch/x/after.png"), "/api/files/raw?projectId=p1&path=.scratch%2Fx%2Fafter.png&sessionId=s1&repositoryId=wt");
+  // The longest root wins, so a nested checkout owns its own files.
+  assert.equal(at("/work/app/vendor/lib/logo.svg"), "/api/files/raw?projectId=p1&path=logo.svg&sessionId=s1&repositoryId=lib");
+  assert.equal(at("file:///work/app/shots/a%20b.png"), at("/work/app/shots/a b.png"));
+  assert.equal(at("file://localhost/work/app/shots/a.png"), "/api/files/raw?projectId=p1&path=shots%2Fa.png&sessionId=s1&repositoryId=main");
+  // Outside every checkout, at a checkout itself, or climbing: never a request.
+  for (const src of ["/etc/passwd", "/work/application/a.png", "/work/app", "/work/app/", "/work/app/../secret.png", "/work/app/shots/../../x.png", "file://evil.example/work/app/a.png", "file:///etc/passwd", "//work/app/a.png"]) {
+    assert.equal(at(src), null, src);
+  }
+  // No project, or no roots: the absolute path stays refused.
+  assert.equal(sanitizeImageSrc("/work/app/shots/a.png", { roots }), null);
+  assert.equal(sanitizeImageSrc("/work/app/shots/a.png", { projectId: "p1", roots: [] }), null);
+  // Relative and remote sources are untouched by the roots.
+  assert.equal(at("shots/a.png"), "/api/files/raw?projectId=p1&path=shots%2Fa.png&sessionId=s1");
+  assert.equal(at("https://x.dev/i.png"), "https://x.dev/i.png");
 });
 
 test("images: sanitizeImageSrc appends sessionId and repositoryId when provided", () => {
@@ -264,6 +328,38 @@ test("file refs: a file name keeps working, with or without a directory", () => 
   // A bare extension-less name stays prose.
   assert.equal(parseFileRef("README"), null);
   assert.equal(findFileRefs("see the README").filter((s) => s.kind === "ref").length, 0);
+});
+
+test("file refs: absolute workspace paths and common artifact extensions linkify", () => {
+  const roots = [{ repositoryId: "primary", path: "/work/app" }];
+  assert.deepEqual(parseFileRef("/work/app/docs/report.pdf", { roots }), { path: "docs/report.pdf", repositoryId: "primary" });
+  assert.deepEqual(parseFileRef("/work/app/.scratch/demo/out.zip:2", { roots }), { path: ".scratch/demo/out.zip", repositoryId: "primary", startLine: 2 });
+  assert.deepEqual(parseFileRef("file:///work/app/data/table.csv", { roots }), { path: "data/table.csv", repositoryId: "primary" });
+  assert.equal(parseFileRef("/etc/passwd"), null);
+  assert.equal(parseFileRef("/etc/passwd", { roots }), null);
+  assert.deepEqual(parseFileRef("docs/report.pdf"), { path: "docs/report.pdf" });
+  assert.deepEqual(parseFileRef("archive.zip"), { path: "archive.zip" });
+  // Unknown extensions inside a path still look like files; bare `obj.prop` does not.
+  assert.deepEqual(parseFileRef("data/sample.parquet"), { path: "data/sample.parquet" });
+  assert.equal(parseFileRef("obj.prop"), null);
+  const segs = findFileRefs("Готово: /work/app/docs/report.pdf і data/table.csv.", { roots });
+  assert.deepEqual(segs.filter((s) => s.kind === "ref").map((s) => s.loc.path), ["docs/report.pdf", "data/table.csv"]);
+});
+
+test("file refs: code spans may hold a path with spaces", () => {
+  assert.deepEqual(parseWholeFileRef("shots/after fix.png"), { path: "shots/after fix.png" });
+  assert.deepEqual(parseWholeFileRef("docs/my report.pdf:3-5"), { path: "docs/my report.pdf", startLine: 3, endLine: 5 });
+  assert.equal(parseWholeFileRef("npm run build"), null);
+  assert.equal(parseWholeFileRef("cp in.png out.png"), null);
+});
+
+test("file refs: a touched file resolves a bare basename to its exact path", () => {
+  const knownFiles = ["docs/report.pdf", "src/app.ts"];
+  assert.deepEqual(parseFileRef("report.pdf", { knownFiles }), { path: "docs/report.pdf" });
+  assert.deepEqual(parseWholeFileRef("report.pdf", { knownFiles }), { path: "docs/report.pdf" });
+  assert.deepEqual(parseFileRef("other.pdf", { knownFiles }), { path: "other.pdf" });
+  // An ambiguous basename stays the written path (the chooser resolves it).
+  assert.deepEqual(parseFileRef("app.ts", { knownFiles: ["a/app.ts", "b/app.ts"] }), { path: "app.ts" });
 });
 
 test("file refs: trailing punctuation trimmed inside prose", () => {

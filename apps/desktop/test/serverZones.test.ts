@@ -15,6 +15,7 @@ import {
   recordZoneReport,
   serverZonesView,
   writeZoneSnapshots,
+  zonesEnabled,
   zoneProjectPath,
   zoneTarget,
   type ZoneSources,
@@ -219,4 +220,10 @@ test("the remembered lists survive a restart, private to the person, and a broke
     local: { projects: [{ id: "a", name: "A" }, { id: "../b", name: "B" }], reportedAt: "soon" },
     "link:abc": null,
   }), { local: { projects: [{ id: "a", name: "A" }], reportedAt: 0 } });
+});
+
+test("zones exist only on a computer that just connects", () => {
+  assert.equal(zonesEnabled({ runLocalServer: true }), false, "a server of its own joins others as Spaces");
+  assert.equal(zonesEnabled({ runLocalServer: false }), true);
+  assert.equal(zonesEnabled(DEFAULT_SERVERS_STATE), false);
 });

@@ -6,6 +6,8 @@ import WatchConnectivity
 enum WatchLinkError: Error, Equatable {
     /// The iPhone is out of range, off, or could not wake Polyth.
     case phoneUnreachable
+    /// Neither the server (directly) nor the iPhone answered.
+    case offline
     /// Polyth on the iPhone is not connected to any server yet.
     case needsPairing
     /// The phone reached no server (the link's own error code).
@@ -16,15 +18,22 @@ enum WatchLinkError: Error, Equatable {
     case invalid
 }
 
-/// The watch's only way out: it asks Polyth on the paired iPhone, which
-/// relays `/api/watch/*` to the server over Polyth Link (`PolythWatchBridge`).
-/// Nothing about the server, its address or a credential is stored here.
+/// How the watch reaches the server. When the server has a public HTTPS
+/// origin, the paired iPhone hands the watch that origin and a token issued
+/// for it (`WatchDirect`), and the watch talks to the server itself over
+/// Wi-Fi or cellular. Otherwise, or when that route does not answer, it asks
+/// Polyth on the iPhone, which relays `/api/watch/*` over Polyth Link
+/// (`PolythWatchBridge`).
 final class WatchLink: NSObject, WCSessionDelegate {
     static let shared = WatchLink()
 
     private let lock = NSLock()
     private var transcripts: [String: CheckedContinuation<String, Error>] = [:]
     private var transfers: [ObjectIdentifier: String] = [:]
+    private let direct = WatchDirect.shared
+    /// When the watch last asked the iPhone for its route.
+    private var routeAskedAt: Date?
+    private var routeAsking = false
 
     func start() {
         guard WCSession.isSupported() else { return }
@@ -52,6 +61,30 @@ final class WatchLink: NSObject, WCSessionDelegate {
     }
 
     private func exchange(_ method: String, _ path: String, body: Data?) async throws -> Data {
+        var directFailed = false
+        if let route = direct.route {
+            do {
+                return try await direct.exchange(route, method: method, path: path, contentType: body == nil ? nil : "application/json", body: body)
+            } catch DirectFailure.status(let status) {
+                throw WatchLinkError.server(status)
+            } catch DirectFailure.refused {
+                // Revoked, replaced or from another server: ask for a new one.
+                direct.forget()
+                Task { await self.refreshRoute(force: true) }
+            } catch {
+                directFailed = true
+            }
+        }
+        // A send or a new chat carries its key, so a request the server may
+        // already have taken lands once through the iPhone too.
+        do {
+            return try await relay(method, path, body: body)
+        } catch WatchLinkError.phoneUnreachable where directFailed {
+            throw WatchLinkError.offline
+        }
+    }
+
+    private func relay(_ method: String, _ path: String, body: Data?) async throws -> Data {
         let session = try await activeSession()
         guard session.isReachable else { throw WatchLinkError.phoneUnreachable }
         var message: [String: Any] = ["op": "request", "method": method, "path": path]
@@ -90,16 +123,96 @@ final class WatchLink: NSObject, WCSessionDelegate {
         return session
     }
 
+    // MARK: Direct route
+
+    /// Asks the iPhone which server it uses and, when that server has a
+    /// public origin, for a token of the watch's own. The phone answers
+    /// `keep` while the watch already holds the token of its current server,
+    /// so a token is replaced only when the server changed or the old one was
+    /// refused. At most once every five minutes unless `force`.
+    func refreshRoute(force: Bool = false) async {
+        guard let session = try? await activeSession(), session.isReachable, claimRouteAsk(force: force) else { return }
+        defer { releaseRouteAsk() }
+        var message: [String: Any] = ["op": "direct", "refresh": force]
+        if let server = direct.route?.server { message["have"] = server }
+        let outgoing = message
+        let reply: [String: Any]? = await withCheckedContinuation { continuation in
+            session.sendMessage(outgoing, replyHandler: { answer in
+                continuation.resume(returning: answer)
+            }, errorHandler: { _ in
+                continuation.resume(returning: nil)
+            })
+        }
+        guard let reply else { return }
+        if let code = reply["error"] as? String {
+            // The iPhone left its server or lost its pairing: so does the watch.
+            if code == "needs-pairing" || code == "device-revoked" { direct.forget() }
+            return
+        }
+        guard let server = reply["server"] as? String, !server.isEmpty else { return }
+        if reply["keep"] as? Bool == true, direct.route?.server == server { return }
+        guard let raw = reply["origin"] as? String, let origin = URL(string: raw), origin.scheme == "https",
+              let token = reply["token"] as? String, token.hasPrefix("pwc_"), token.count <= 128 else {
+            // This server has no public origin: the iPhone relays everything.
+            direct.forget()
+            return
+        }
+        direct.store(DirectRoute(server: server, origin: origin, token: token))
+    }
+
+    /// One question at a time, and not again within five minutes.
+    private func claimRouteAsk(force: Bool) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        let recent = routeAskedAt.map { Date().timeIntervalSince($0) < 300 } ?? false
+        if routeAsking || (recent && !force) { return false }
+        routeAsking = true
+        routeAskedAt = Date()
+        return true
+    }
+
+    private func releaseRouteAsk() {
+        lock.lock()
+        routeAsking = false
+        lock.unlock()
+    }
+
     // MARK: Dictation
 
     private struct Transcript: Decodable {
         let text: String
     }
 
-    /// Sends one recording to the phone and waits for the server's text. The
-    /// file travels as a transfer, because a recording is larger than an
+    /// Sends one recording to the server and waits for its text: directly
+    /// when the watch has a route, otherwise through the phone, where the
+    /// file travels as a transfer because a recording is larger than an
     /// interactive message may be.
     func transcribe(_ file: URL) async throws -> String {
+        var directFailed = false
+        if let route = direct.route, let audio = try? Data(contentsOf: file, options: .mappedIfSafe) {
+            do {
+                let data = try await direct.exchange(route, method: "POST", path: "/api/watch/transcribe", contentType: "audio/wav", body: audio, timeout: 60)
+                let transcript: Transcript = try decode(data)
+                return transcript.text
+            } catch DirectFailure.status(let status) {
+                throw WatchLinkError.server(status)
+            } catch DirectFailure.refused {
+                direct.forget()
+                Task { await self.refreshRoute(force: true) }
+            } catch let failure as WatchLinkError {
+                throw failure
+            } catch {
+                directFailed = true
+            }
+        }
+        do {
+            return try await transcribeOverPhone(file)
+        } catch WatchLinkError.phoneUnreachable where directFailed {
+            throw WatchLinkError.offline
+        }
+    }
+
+    private func transcribeOverPhone(_ file: URL) async throws -> String {
         let session = try await activeSession()
         guard session.isReachable else { throw WatchLinkError.phoneUnreachable }
         let id = UUID().uuidString

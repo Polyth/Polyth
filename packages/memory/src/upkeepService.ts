@@ -1,4 +1,6 @@
-/** Upkeep: keeps every project's memory tidy on the server, once a day.
+/** Upkeep: keeps every project's memory tidy on the server, on the schedule
+ * a person chose (every N hours, daily or weekly at an hour; once a day
+ * unless changed) and whenever the notes outgrow a chosen size.
  *
  * The free pass (`planUpkeep`) calls no model: it retires duplicates of agent
  * and harvest notes, archives notes no agent used for the configured days,
@@ -15,8 +17,10 @@
  *
  * Every change keeps the note's earlier revision and is recorded per run, so
  * the last run can be undone, and a note put back is left alone until someone
- * changes it. Project layer only: personal, Space and agent notes are never
- * touched. */
+ * changes it. Each project's run touches its project layer only. A person may
+ * also turn on the free pass for their own notes (`personal*`): it runs in a
+ * scope that reaches that person's layer and nothing else, and only they see
+ * or change it. Space and agent notes are never touched. */
 import { execFile } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, statSync } from "node:fs";
@@ -24,10 +28,15 @@ import { isAbsolute, join, normalize, sep } from "node:path";
 import type { RouteHandler, SpaceContext } from "@polyth/contracts";
 import { roleAtLeast } from "@polyth/contracts";
 import type { ServerPackageHost } from "@polyth/plugins";
-import type { MemoryCategory, MemoryPolicyDto, MemoryRecordDto, MemoryUpkeepReport, MemoryUpkeepSettings, MemoryUpkeepView } from "./contracts.ts";
+import type {
+  MemoryCategory, MemoryPolicyDto, MemoryRecordDto, MemoryUpkeepDefaultsView, MemoryUpkeepOverview, MemoryUpkeepProjectSummary,
+  MemoryUpkeepPatch, MemoryUpkeepReport, MemoryUpkeepSettings, MemoryUpkeepUsage, MemoryUpkeepView,
+} from "./contracts.ts";
+import { MEMORY_UPKEEP_THRESHOLD_GAP_MS } from "./contracts.ts";
 import { sanitizeHarvestText } from "./extraction.ts";
-import type { MemoryStore } from "./store.ts";
-import { DAY_MS, fileReferences, keeperOrder, planUpkeep, type UpkeepRecord } from "./upkeep.ts";
+import { personalUpkeepScope, spaceUpkeepScope, type MemoryScope, type MemoryStore } from "./store.ts";
+import { fileReferences, keeperOrder, planUpkeep, type UpkeepRecord } from "./upkeep.ts";
+import { nextScheduledRun, scheduleChanged } from "./upkeepSchedule.ts";
 import {
   REVIEW_OUTPUT_TOKENS, REVIEW_RESPONSE_SCHEMA, REVIEW_SYSTEM_PROMPT, REVIEW_VERSION,
   missKey, nextBatch, parseReview, reviewKey, reviewPrompt, reviewQueue, tagVocabulary,
@@ -35,18 +44,47 @@ import {
 
 interface UpkeepStoreAccess {
   scope(space: SpaceContext, projectId: string): Promise<{ store: MemoryStore; scope: { spaceId: string; projectId: string; principalId: string } }>;
+  /** The Space's store, for what belongs to no project (a person's own notes, the Space's rules). */
+  spaceStore(space: SpaceContext): Promise<MemoryStore>;
 }
 
 export interface MemoryUpkeepController {
   start(): void;
   stop(): Promise<void>;
   view(space: SpaceContext, projectId: string): Promise<MemoryUpkeepView>;
-  /** A person turning a model pass on makes their quick model the passes' model. */
-  update(space: SpaceContext, projectId: string, expectedRevision: string, patch: Partial<MemoryUpkeepSettings>): Promise<MemoryUpkeepView>;
+  /** A person turning a model pass on makes their quick model the passes'
+   * model. `ownRules` gives the project rules of its own or puts it back on
+   * the Space's. */
+  update(space: SpaceContext, projectId: string, expectedRevision: string, patch: MemoryUpkeepPatch): Promise<MemoryUpkeepView>;
   run(space: SpaceContext, projectId: string, trigger: MemoryUpkeepReport["trigger"]): Promise<MemoryUpkeepReport>;
   undo(space: SpaceContext, projectId: string, runId: string): Promise<MemoryUpkeepView>;
-  /** Run every project whose upkeep is due; returns how many ran. */
+  /** The caller's own notes (`space.userId` from the gateway), tidied by the
+   * Space's rules once `included`: free pass only. */
+  personalView(space: SpaceContext): Promise<MemoryUpkeepView>;
+  personalUpdate(space: SpaceContext, expectedRevision: string, patch: MemoryUpkeepPatch): Promise<MemoryUpkeepView>;
+  personalRun(space: SpaceContext): Promise<MemoryUpkeepReport>;
+  personalUndo(space: SpaceContext, runId: string): Promise<MemoryUpkeepView>;
+  /** The Space's upkeep rules, which every project without its own follows. */
+  defaults(space: SpaceContext): Promise<MemoryUpkeepDefaultsView>;
+  updateDefaults(space: SpaceContext, expectedRevision: string, patch: Partial<MemoryUpkeepSettings>): Promise<MemoryUpkeepDefaultsView>;
+  /** Every project the caller can open, with its upkeep. */
+  overview(space: SpaceContext): Promise<MemoryUpkeepOverview>;
+  /** Run every project (and person) whose upkeep is due; returns how many ran. */
   tick(): Promise<number>;
+}
+
+/** Whose notes a run tidies: a project's, or one person's own. */
+type UpkeepTarget = { kind: "project"; projectId: string } | { kind: "person"; userId: string };
+
+/** The notes outgrew a limit and grew since the last run, which ended at
+ * least an hour ago: notes upkeep may not touch never make it run again. */
+export function thresholdDue(settings: Pick<MemoryUpkeepSettings, "maxNotes" | "maxKib">, usage: MemoryUpkeepUsage, lastRun: Pick<MemoryUpkeepReport, "finishedAt" | "usage"> | undefined, at: number): boolean {
+  const over = (settings.maxNotes > 0 && usage.notes > settings.maxNotes) || (settings.maxKib > 0 && usage.bytes > settings.maxKib * 1024);
+  if (!over) return false;
+  if (!lastRun) return true;
+  if (at - lastRun.finishedAt < MEMORY_UPKEEP_THRESHOLD_GAP_MS) return false;
+  const after = lastRun.usage?.after;
+  return !after || usage.notes > after.notes || usage.bytes > after.bytes;
 }
 
 const error = (code: string, message: string): Error => Object.assign(new Error(message), { code });
@@ -57,8 +95,6 @@ const text = (value: unknown): string => typeof value === "string" ? value : "";
 const digest = (value: string): string => createHash("sha256").update(value, "utf8").digest("hex").slice(0, 24);
 
 const TICK_MS = 10 * 60 * 1000;
-/** Spread daily runs so a server's projects do not all run in the same minute. */
-const JITTER_MS = 30 * 60 * 1000;
 const MAX_PATHS = 2_000;
 /** Missing paths asked of git per run; each is one short `git log`. */
 const MAX_GIT_CHECKS = 200;
@@ -189,44 +225,91 @@ export function createUpkeepController(host: ServerPackageHost, access: UpkeepSt
     return account?.providerID && account.modelID ? { ...account, source: "account" } : undefined;
   };
 
-  const viewOf = (store: MemoryStore, scope: { spaceId: string; projectId: string; principalId: string }, viewer: string | undefined): MemoryUpkeepView => {
+  const viewOf = (store: MemoryStore, scope: MemoryScope, viewer: string | undefined, personal = false): MemoryUpkeepView => {
     const state = store.upkeepState(scope);
+    const usage = store.upkeepUsage(scope);
+    const base = {
+      settings: state.settings, revision: state.revision, trackingSince: state.trackingSince,
+      ...(state.ownRules !== undefined ? { ownRules: state.ownRules } : {}),
+      ...(state.included !== undefined ? { included: state.included } : {}),
+      ...(state.nextRunAt !== undefined ? { nextRunAt: state.nextRunAt } : {}),
+      ...(state.lastRun ? { lastRun: state.lastRun } : {}),
+      usage,
+    };
+    // A person's own notes: no project policy, and no model pass runs on them.
+    if (personal) return { ...base, modelReady: false, memoryOff: false };
     const policy = store.getPolicy(scope);
     const model = modelFor(policy, state.modelUser ?? viewer);
     return {
-      settings: state.settings, revision: state.revision, trackingSince: state.trackingSince,
-      ...(state.nextRunAt !== undefined ? { nextRunAt: state.nextRunAt } : {}),
-      ...(state.lastRun ? { lastRun: state.lastRun } : {}),
+      ...base,
       modelReady: Boolean(model), memoryOff: policy.mode === "off",
       ...(model ? { model: { providerID: model.providerID, modelID: model.modelID, source: model.source } } : {}),
     };
   };
 
+  /** The store and scope a target's upkeep works in. A person's scope is
+   * built here from a gateway or store-listed user id, never from input. */
+  const open = async (space: SpaceContext, target: UpkeepTarget): Promise<{ store: MemoryStore; scope: MemoryScope }> => {
+    if (target.kind === "project") return access.scope(space, target.projectId);
+    if (!target.userId.trim()) throw error("forbidden", "a signed-in person is required");
+    return { store: await access.spaceStore(space), scope: personalUpkeepScope(space.spaceId, target.userId) };
+  };
+  const personOf = (space: SpaceContext): UpkeepTarget => ({ kind: "person", userId: space.userId });
+
+  /** After a settings change: the next scheduled run under the new schedule. */
+  const reschedule = (store: MemoryStore, scope: MemoryScope, before: MemoryUpkeepSettings): void => {
+    const state = store.upkeepState(scope);
+    if (scheduleChanged(before, state.settings)) store.scheduleUpkeep(scope, nextScheduledRun(state.settings, now(), state.lastRun?.finishedAt));
+  };
+
+  /** Why a target's upkeep should run now, or undefined. */
+  const dueTrigger = (store: MemoryStore, scope: MemoryScope, at: number): MemoryUpkeepReport["trigger"] | undefined => {
+    const state = store.upkeepState(scope);
+    if (state.settings.enabled && (state.nextRunAt === undefined || state.nextRunAt <= at)) return "schedule";
+    if (!state.settings.maxNotes && !state.settings.maxKib) return undefined;
+    return thresholdDue(state.settings, store.upkeepUsage(scope), state.lastRun, at) ? "threshold" : undefined;
+  };
+
   const groupKey = (group: readonly UpkeepRecord[]): string => digest(group.map((record) => `${record.id}:${record.revision}`).sort().join("|"));
 
-  const run = async (space: SpaceContext, projectId: string, trigger: MemoryUpkeepReport["trigger"], userId?: string): Promise<MemoryUpkeepReport> => {
-    const { store, scope } = await access.scope(space, projectId);
+  const run = async (space: SpaceContext, target: UpkeepTarget, trigger: MemoryUpkeepReport["trigger"], userId?: string): Promise<MemoryUpkeepReport> => {
+    const { store, scope } = await open(space, target);
+    const personal = target.kind === "person";
     const key = `${scope.spaceId}:${scope.projectId}`;
-    if (running.has(key)) throw refused("busy", "memory upkeep is already running for this project");
-    const policy = store.getPolicy(scope);
-    if (policy.mode === "off") throw refused("memory-off", "project memory is off");
+    if (running.has(key)) throw refused("busy", personal ? "upkeep of your notes is already running" : "memory upkeep is already running for this project");
+    const policy = personal ? undefined : store.getPolicy(scope);
+    if (policy?.mode === "off") throw refused("memory-off", "project memory is off");
     running.add(key);
     try {
       const startedAt = now();
       const runId = randomUUID();
       const state = store.upkeepState(scope);
       const settings = state.settings;
-      const project = await host.forSpace(space).projects.get(scope.projectId);
+      const project = personal ? undefined : await host.forSpace(space).projects.get(scope.projectId);
       const local = project && !project.remote && project.path ? project.path : undefined;
+      const before = store.upkeepUsage(scope);
       const records = store.upkeepRecords(scope);
       const holds = store.upkeepVerdictKeys(scope, "hold:");
       const held = new Set(records.filter((record) => holds.has(`hold:${record.id}:${record.revision}`)).map((record) => record.id));
       const pathExists = local && settings.checkFileReferences ? await upkeepPathCheck(local, records) : undefined;
-      const plan = planUpkeep({
-        records, settings, now: startedAt, trackingSince: state.trackingSince,
-        ...(pathExists ? { pathExists } : {}),
-        flaggedByUpkeep: store.upkeepFlags(scope), held,
-      });
+      const flaggedByUpkeep = store.upkeepFlags(scope);
+      // Planned per project a note is bound to: a person's note bound to one
+      // project and its twin bound to another are each recalled where they
+      // belong, so neither retires the other. A project's notes are one group.
+      const bindings = new Map<string, UpkeepRecord[]>();
+      for (const record of records) {
+        const binding = record.projectId ?? "";
+        bindings.set(binding, [...(bindings.get(binding) ?? []), record]);
+      }
+      const plan: ReturnType<typeof planUpkeep> = { changes: [], groups: [], examined: 0 };
+      for (const group of bindings.values()) {
+        const part = planUpkeep({
+          records: group, settings, now: startedAt, trackingSince: state.trackingSince,
+          ...(pathExists ? { pathExists } : {}),
+          flaggedByUpkeep, held, layer: personal ? "person" : "project",
+        });
+        plan.changes.push(...part.changes); plan.groups.push(...part.groups); plan.examined += part.examined;
+      }
       const applied = store.applyUpkeep(scope, runId, plan.changes);
       const count = (action: string) => applied.filter((change) => change.action === action).length;
       const report: MemoryUpkeepReport = {
@@ -235,8 +318,8 @@ export function createUpkeepController(host: ServerPackageHost, access: UpkeepSt
         consolidated: 0, modelCalls: 0, modelTokens: 0, pendingGroups: 0,
       };
       const notes = new Set<string>();
-      const modelWanted = settings.modelConsolidation || settings.modelReview;
-      const model = modelWanted ? modelFor(policy, state.modelUser ?? userId) : undefined;
+      const modelWanted = Boolean(policy) && (settings.modelConsolidation || settings.modelReview);
+      const model = modelWanted && policy ? modelFor(policy, state.modelUser ?? userId) : undefined;
       if (modelWanted && (!model || !project?.path)) notes.add("utility-not-ready");
       const callsLeft = () => !stopped && report.modelCalls < settings.modelCallsPerRun;
 
@@ -288,7 +371,7 @@ export function createUpkeepController(host: ServerPackageHost, access: UpkeepSt
       report.pendingGroups = plan.groups.filter((group) => !store.upkeepVerdict(scope, groupKey(group))
         && group.every((record) => store.get(scope, record.id)?.lifecycle === "active")).length;
 
-      if (settings.modelReview) {
+      if (modelWanted && settings.modelReview) {
         const current = store.upkeepRecords(scope);
         const changed = new Set([...applied.map((change) => change.id), ...held]);
         const settled = store.upkeepVerdictKeys(scope, `${REVIEW_VERSION}:`);
@@ -338,7 +421,10 @@ export function createUpkeepController(host: ServerPackageHost, access: UpkeepSt
       }
       if (notes.size) report.notes = [...notes];
       report.finishedAt = now();
-      store.finishUpkeep(scope, report, report.finishedAt + DAY_MS + Math.floor(Math.random() * JITTER_MS));
+      report.usage = { before, after: store.upkeepUsage(scope) };
+      // Any run, a threshold or manual one too, starts the interval again; a
+      // daily or weekly time stays the next one after this run.
+      store.finishUpkeep(scope, report, nextScheduledRun(settings, report.finishedAt, report.finishedAt));
       return report;
     } finally {
       running.delete(key);
@@ -352,9 +438,12 @@ export function createUpkeepController(host: ServerPackageHost, access: UpkeepSt
       let projects: Awaited<ReturnType<ServerPackageHost["projects"]["list"]>> = [];
       try { projects = await host.projects.list(); } catch { return 0; }
       const seen = new Set<string>();
+      const spaces = new Set<string>();
       for (const project of projects) {
         if (stopped) break;
-        if (!project.spaceId || project.parentProjectId) continue;
+        if (!project.spaceId) continue;
+        spaces.add(project.spaceId);
+        if (project.parentProjectId) continue;
         try {
           const space = host.systemSpaceContext(project.spaceId);
           if (!await host.forSpace(space).projects.get(project.id)) continue;
@@ -362,19 +451,50 @@ export function createUpkeepController(host: ServerPackageHost, access: UpkeepSt
           const key = `${scope.spaceId}:${scope.projectId}`;
           if (seen.has(key)) continue;
           seen.add(key);
-          const state = store.upkeepState(scope);
-          if (!state.settings.enabled || store.getPolicy(scope).mode === "off") continue;
-          if (state.nextRunAt !== undefined && state.nextRunAt > now()) continue;
-          await run(space, project.id, "schedule");
+          if (store.getPolicy(scope).mode === "off") continue;
+          const trigger = dueTrigger(store, scope, now());
+          if (!trigger) continue;
+          await run(space, { kind: "project", projectId: project.id }, trigger);
           ran++;
         } catch {
           // One project failing never stops the others; it retries next tick.
         }
         await new Promise<void>((resolve) => setImmediate(resolve));
       }
+      // People's own notes, in each Space that has projects.
+      for (const spaceId of spaces) {
+        if (stopped) break;
+        try {
+          const space = host.systemSpaceContext(spaceId);
+          const store = await access.spaceStore(space);
+          for (const userId of store.personalUpkeepOwners()) {
+            if (stopped) break;
+            try {
+              const trigger = dueTrigger(store, personalUpkeepScope(spaceId, userId), now());
+              if (!trigger) continue;
+              await run(space, { kind: "person", userId }, trigger);
+              ran++;
+            } catch {
+              // As for projects: one person failing never stops the others.
+            }
+            await new Promise<void>((resolve) => setImmediate(resolve));
+          }
+        } catch {
+          // A Space whose store cannot open retries next tick.
+        }
+      }
       return ran;
     })().finally(() => { ticking = undefined; });
     return ticking;
+  };
+
+  const undoIn = async (space: SpaceContext, target: UpkeepTarget, runId: string): Promise<MemoryUpkeepView> => {
+    const { store, scope } = await open(space, target);
+    const state = store.upkeepState(scope);
+    if (!runId || state.lastRun?.runId !== runId) throw refused("not-last-run", "only the last upkeep run can be undone");
+    if (state.lastRun.undone) throw refused("already-undone", "this upkeep run was already undone");
+    store.undoUpkeep(scope, runId);
+    return viewOf(store, scope, space.userId, target.kind === "person");
   };
 
   const schedule = () => {
@@ -397,28 +517,75 @@ export function createUpkeepController(host: ServerPackageHost, access: UpkeepSt
     },
     async update(space, projectId, expectedRevision, patch) {
       const { store, scope } = await access.scope(space, projectId);
+      const before = store.upkeepState(scope).settings;
       store.updateUpkeep(scope, expectedRevision, patch, space.userId);
+      reschedule(store, scope, before);
       return viewOf(store, scope, space.userId);
     },
-    run: (space, projectId, trigger) => run(space, projectId, trigger, space.userId),
-    async undo(space, projectId, runId) {
-      const { store, scope } = await access.scope(space, projectId);
-      const state = store.upkeepState(scope);
-      if (!runId || state.lastRun?.runId !== runId) throw refused("not-last-run", "only the last upkeep run can be undone");
-      if (state.lastRun.undone) throw refused("already-undone", "this upkeep run was already undone");
-      store.undoUpkeep(scope, runId);
-      return viewOf(store, scope, space.userId);
+    run: (space, projectId, trigger) => run(space, { kind: "project", projectId }, trigger, space.userId),
+    undo: (space, projectId, runId) => undoIn(space, { kind: "project", projectId }, runId),
+    async personalView(space) {
+      const { store, scope } = await open(space, personOf(space));
+      return viewOf(store, scope, space.userId, true);
+    },
+    async personalUpdate(space, expectedRevision, patch) {
+      const { store, scope } = await open(space, personOf(space));
+      const before = store.upkeepState(scope).settings;
+      store.updateUpkeep(scope, expectedRevision, patch, space.userId);
+      reschedule(store, scope, before);
+      return viewOf(store, scope, space.userId, true);
+    },
+    personalRun: (space) => run(space, personOf(space), "manual", space.userId),
+    personalUndo: (space, runId) => undoIn(space, personOf(space), runId),
+    async defaults(space) {
+      const store = await access.spaceStore(space);
+      return store.upkeepDefaults(spaceUpkeepScope(space.spaceId, space.userId));
+    },
+    async updateDefaults(space, expectedRevision, patch) {
+      const store = await access.spaceStore(space);
+      return store.updateUpkeepDefaults(spaceUpkeepScope(space.spaceId, space.userId), expectedRevision, patch, now());
+    },
+    async overview(space) {
+      // The projects this person can open: the Space's canonical, access-checked list.
+      const listed = await host.forSpace(space).projects.list();
+      const projects: MemoryUpkeepProjectSummary[] = [];
+      for (const project of listed) {
+        // Sub-projects share their parent's memory; the people room has none of its own.
+        if (project.parentProjectId || project.people) continue;
+        try {
+          const { store, scope } = await access.scope(space, project.id);
+          const state = store.upkeepState(scope);
+          projects.push({
+            projectId: project.id, name: project.name, memoryOff: store.getPolicy(scope).mode === "off",
+            ...(project.icon ? { icon: project.icon } : {}), ...(project.color ? { color: project.color } : {}),
+            ...(project.remote ? { remote: { kind: project.remote.kind, connectionId: project.remote.connectionId } } : {}),
+            usage: store.upkeepUsage(scope), settings: state.settings, ownRules: state.ownRules === true,
+            ...(state.nextRunAt !== undefined ? { nextRunAt: state.nextRunAt } : {}),
+            ...(state.lastRun ? { lastRun: state.lastRun } : {}),
+          });
+        } catch {
+          // A project whose memory cannot open is left out of the list.
+        }
+      }
+      return { projects };
     },
     tick,
   };
 }
 
-/** `/api/memory/upkeep*`: read for members of the Space, change for members. */
+/** `/api/memory/upkeep*`: read for anyone in the Space, change for members.
+ * `/overview` lists only the projects the caller can open; `/personal*` is
+ * always the caller's own notes. */
 export function upkeepRoutes(controller: MemoryUpkeepController): RouteHandler {
   const projectOf = (value: unknown): string => {
     const projectId = text(value).trim();
     if (!projectId) throw error("invalid-input", "projectId is required");
     return projectId;
+  };
+  const patchOf = (input: Record<string, unknown>): MemoryUpkeepPatch =>
+    input.patch && typeof input.patch === "object" && !Array.isArray(input.patch) ? input.patch as MemoryUpkeepPatch : {};
+  const member = (space: SpaceContext): void => {
+    if (!roleAtLeast(space.role, "member")) throw error("forbidden", "memory management requires Space member access");
   };
   return async (rc) => {
     if (rc.path !== "/api/memory/upkeep" && !rc.path.startsWith("/api/memory/upkeep/")) return false;
@@ -426,13 +593,45 @@ export function upkeepRoutes(controller: MemoryUpkeepController): RouteHandler {
       rc.json(200, await controller.view(rc.space, projectOf(rc.url.searchParams.get("projectId"))));
       return true;
     }
+    if (rc.path === "/api/memory/upkeep/overview" && rc.method === "GET") {
+      rc.json(200, await controller.overview(rc.space));
+      return true;
+    }
+    if (rc.path === "/api/memory/upkeep/defaults") {
+      if (rc.method === "GET") { rc.json(200, await controller.defaults(rc.space)); return true; }
+      if (rc.method !== "PUT") return false;
+      member(rc.space);
+      const input = await rc.body();
+      rc.json(200, await controller.updateDefaults(rc.space, text(input.expectedRevision), patchOf(input)));
+      return true;
+    }
+    // The caller's own notes: the person is the gateway's, never the body's.
+    if (rc.path === "/api/memory/upkeep/personal" || rc.path.startsWith("/api/memory/upkeep/personal/")) {
+      if (rc.path === "/api/memory/upkeep/personal" && rc.method === "GET") { rc.json(200, await controller.personalView(rc.space)); return true; }
+      if (rc.method !== "POST" && rc.method !== "PUT") return false;
+      member(rc.space);
+      const input = await rc.body();
+      if (rc.path === "/api/memory/upkeep/personal" && rc.method === "PUT") {
+        rc.json(200, await controller.personalUpdate(rc.space, text(input.expectedRevision), patchOf(input)));
+        return true;
+      }
+      if (rc.path === "/api/memory/upkeep/personal/run" && rc.method === "POST") {
+        await controller.personalRun(rc.space);
+        rc.json(200, await controller.personalView(rc.space));
+        return true;
+      }
+      if (rc.path === "/api/memory/upkeep/personal/undo" && rc.method === "POST") {
+        rc.json(200, await controller.personalUndo(rc.space, text(input.runId)));
+        return true;
+      }
+      return false;
+    }
     if (rc.method !== "POST" && rc.method !== "PUT") return false;
-    if (!roleAtLeast(rc.space.role, "member")) throw error("forbidden", "memory management requires Space member access");
+    member(rc.space);
     const input = await rc.body();
     const projectId = projectOf(input.projectId);
     if (rc.path === "/api/memory/upkeep" && rc.method === "PUT") {
-      const patch = input.patch && typeof input.patch === "object" && !Array.isArray(input.patch) ? input.patch as Partial<MemoryUpkeepSettings> : {};
-      rc.json(200, await controller.update(rc.space, projectId, text(input.expectedRevision), patch));
+      rc.json(200, await controller.update(rc.space, projectId, text(input.expectedRevision), patchOf(input)));
       return true;
     }
     if (rc.path === "/api/memory/upkeep/run" && rc.method === "POST") {

@@ -8,7 +8,9 @@ import {
   type ProjectDirection,
 } from "@polyth/contracts/project-composition";
 import { api } from "@polyth/session/web-api";
+import type { ProjectTemplateDefinition } from "@polyth/web-sdk";
 import { tr, type TranslationKey } from "../i18n/index.ts";
+import { PackageGlyph } from "./settings/packageIcons.tsx";
 import { missingProjectPackageOverrides } from "../projectCompositionOverrides.ts";
 import { listRegisteredCapabilities, railLauncherPackageIds, useCapabilityVersion } from "../capabilities.ts";
 import {
@@ -77,9 +79,18 @@ export default function ProjectCompositionEditor({
   onChange,
   compact = false,
   purposeHeading = true,
+  templates = [],
+  template,
+  onTemplateChange,
 }: {
   value: ProjectComposition;
   onChange: (value: ProjectComposition) => void;
+  /** Ready-made project kinds (`host.projectTemplates`). The section shows only
+   *  when there are some and `onTemplateChange` is given. */
+  templates?: readonly ProjectTemplateDefinition[];
+  /** The selected template id. Exclusive with every direction and General. */
+  template?: string | undefined;
+  onTemplateChange?: (id: string | undefined) => void;
   compact?: boolean;
   /** Hosts that already ask "what are you working on?" in their own header
    *  (the new-project flow) hide the duplicate section heading. */
@@ -122,8 +133,19 @@ export default function ProjectCompositionEditor({
   const packageNames = useMemo(() => new Map(packages.map((pkg) => [pkg.id, pkg.name])), [packages]);
 
   const commit = (next: ProjectComposition) => onChange(parseProjectComposition(next));
-  const setGeneral = () => commit({ ...value, directions: [] });
+  const offersTemplates = templates.length > 0 && onTemplateChange !== undefined;
+  const templateSelected = offersTemplates && template !== undefined && templates.some((item) => item.id === template);
+  const setGeneral = () => {
+    if (templateSelected) onTemplateChange!(undefined);
+    commit({ ...value, directions: [] });
+  };
   const toggleDirection = (direction: ProjectDirection) => {
+    if (templateSelected) {
+      // Choosing a direction leaves the template: the direction starts alone.
+      onTemplateChange!(undefined);
+      commit({ ...value, directions: [direction] });
+      return;
+    }
     const selected = new Set(value.directions);
     if (selected.has(direction)) selected.delete(direction); else selected.add(direction);
     commit({ ...value, directions: PROJECT_DIRECTIONS.filter((item) => selected.has(item)) });
@@ -150,7 +172,7 @@ export default function ProjectCompositionEditor({
           </div>
         )}
         <div className="project-direction-grid">
-          <button type="button" className={`project-direction-card project-direction-general${value.directions.length === 0 ? " is-selected" : ""}`} aria-pressed={value.directions.length === 0} title={tr("projectcomposition.generalDescription")} onClick={setGeneral}>
+          <button type="button" className={`project-direction-card project-direction-general${value.directions.length === 0 && !templateSelected ? " is-selected" : ""}`} aria-pressed={value.directions.length === 0 && !templateSelected} title={tr("projectcomposition.generalDescription")} onClick={setGeneral}>
             <span className="project-direction-icon"><Icon icon={LayersIcon} size="lg" /></span>
             <span className="project-direction-copy">
               <strong>{tr("projectcomposition.general")}</strong>
@@ -159,7 +181,7 @@ export default function ProjectCompositionEditor({
           </button>
           {PROJECT_DIRECTIONS.map((direction) => {
             const copy = DIRECTION_COPY[direction];
-            const selected = value.directions.includes(direction);
+            const selected = !templateSelected && value.directions.includes(direction);
             return <button key={direction} type="button" className={`project-direction-card${selected ? " is-selected" : ""}`} aria-pressed={selected} title={tr(copy.description)} onClick={() => toggleDirection(direction)}>
               <span className="project-direction-icon"><Icon icon={copy.icon} size="lg" /></span>
               <span className="project-direction-copy">
@@ -169,11 +191,34 @@ export default function ProjectCompositionEditor({
             </button>;
           })}
         </div>
+        {offersTemplates && (
+          <>
+            <p className="project-template-caption ui-meta">{tr("projectcomposition.templatesCaption")}</p>
+            <div className="project-template-list">
+              {templates.map((item) => {
+                const selected = templateSelected && template === item.id;
+                return <button key={item.id} type="button" className={`project-direction-card project-template-card${selected ? " is-selected" : ""}`} aria-pressed={selected} title={item.description()} onClick={() => {
+                  // Exclusive with the directions: they are deselected, not merged.
+                  commit({ ...value, directions: [] });
+                  onTemplateChange!(selected ? undefined : item.id);
+                }}>
+                  <span className="project-direction-icon"><PackageGlyph icon={item.icon} size={20} /></span>
+                  <span className="project-direction-copy">
+                    <strong>{item.label()}</strong>
+                    <span>{item.description()}</span>
+                  </span>
+                </button>;
+              })}
+            </div>
+          </>
+        )}
       </section>
 
       {/* Per-package visibility is a pro refinement: an accordion whose
           collapsed header still summarises what the directions surface. */}
-      <section className={`project-composition-section project-composition-review${customize ? " is-open" : ""}`} aria-labelledby="project-composition-review">
+      {templateSelected
+        ? <p className="project-composition-section project-template-includes ui-meta">{tr("projectcomposition.templateIncludes")}</p>
+        : <section className={`project-composition-section project-composition-review${customize ? " is-open" : ""}`} aria-labelledby="project-composition-review">
         <button
           type="button"
           className="project-composition-disclosure"
@@ -229,7 +274,7 @@ export default function ProjectCompositionEditor({
             )}
           </div>
         )}
-      </section>
+      </section>}
     </div>
   );
 }

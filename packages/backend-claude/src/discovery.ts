@@ -6,9 +6,12 @@
 // That is still a process spawn, so it is cached and deduped here rather than
 // run per `models()` call. A live session's query is always preferred by the
 // runtime; this path only serves a cold composer.
+import { execFile } from "node:child_process";
 import { realpathSync, statSync } from "node:fs";
 import { delimiter, isAbsolute, join } from "node:path";
+import { promisify } from "node:util";
 import type { ModelDescriptor } from "@polyth/contracts";
+import { discoverHarnessExecutable, windowsCmdShimTarget } from "@polyth/harness-runtime/executable-discovery";
 import type { ModelInfo, Query, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 
 type ClaudeQueryFactory = (input: {
@@ -107,6 +110,102 @@ export const claudeBinaryIdentity = (executable: string, env: NodeJS.ProcessEnv 
     return executable;
   }
 };
+
+type ClaudeCliVersion = readonly [number, number, number];
+
+/**
+ * How the Agent SDK hands launch data to Claude Code. Both deliveries have a
+ * stdin form the SDK only uses when the CLI supports it:
+ *
+ * - MCP servers (`mcpServersDelivery`): the SDK default (`initialize`) sends
+ *   them over stdin, which Claude Code accepts from 2.1.326. An older CLI ends
+ *   the session instead, and Polyth's native create then settles unknown and
+ *   is never replayed — a permanently dead chat. `argv` works with any
+ *   version but puts server env/headers on the command line, so it is only a
+ *   fallback for those older CLIs.
+ * - Plugins (`pluginDelivery`): `initialize` needs 2.1.261. An older CLI exits
+ *   at startup on the unknown `--await-initialize` flag, which fails the same
+ *   way, so those get `argv` (`--plugin-dir`), which any version accepts.
+ *
+ * The version is probed once per executable and cached for the process. A
+ * missing, failing or unparseable `--version` keeps the modern default, so an
+ * unknown CLI gets today's behavior.
+ */
+export const CLAUDE_MCP_STDIN_MIN_VERSION = [2, 1, 326] as const;
+export const CLAUDE_PLUGIN_STDIN_MIN_VERSION = [2, 1, 261] as const;
+const CLAUDE_VERSION_PROBE_TIMEOUT_MS = 3_000;
+const execCliVersion = promisify(execFile);
+const versionCache = new Map<string, Promise<ClaudeCliVersion | undefined>>();
+
+const parseClaudeVersion = (output: string | undefined): ClaudeCliVersion | undefined => {
+  const match = /(?:^|[^\d.])(\d+)\.(\d+)\.(\d+)(?![\d.])/.exec(output ?? "");
+  if (!match) return undefined;
+  const parts = [Number(match[1]), Number(match[2]), Number(match[3])] as const;
+  return parts.every((part) => Number.isSafeInteger(part) && part >= 0) ? parts : undefined;
+};
+
+/**
+ * The program to ask, resolved the way the harness itself starts it. On
+ * Windows a bare `claude` on PATH is an npm `.cmd` shim, which neither
+ * `execFile` nor CreateProcess can start: prefer the native program the shim
+ * launches, and fall back to the shim itself, quoted and through `cmd.exe`
+ * (only `--version` is passed, so nothing else needs re-parsing).
+ */
+const versionProbeCommand = async (executable: string): Promise<{ command: string; shell: boolean } | undefined> => {
+  const launcher = (await discoverHarnessExecutable(executable)).hit?.executablePath;
+  if (!launcher) return undefined;
+  if (!/\.(?:cmd|bat)$/i.test(launcher)) return { command: launcher, shell: false };
+  const target = await windowsCmdShimTarget(launcher);
+  return target ? { command: target, shell: false } : { command: launcher, shell: true };
+};
+
+/** Asynchronous on purpose: reading the version must not block the server. */
+const probeClaudeVersion = async (executable: string): Promise<string | undefined> => {
+  try {
+    const probe = await versionProbeCommand(executable);
+    if (!probe) return undefined;
+    const { stdout } = await execCliVersion(probe.shell ? `"${probe.command}"` : probe.command, ["--version"], {
+      timeout: CLAUDE_VERSION_PROBE_TIMEOUT_MS,
+      maxBuffer: 4096,
+      shell: probe.shell,
+      windowsHide: true,
+    });
+    return stdout;
+  } catch {
+    return undefined;
+  }
+};
+
+/** The CLI version behind `executable`, or undefined when it cannot be read.
+ *  Probed once per executable: concurrent callers share the one promise. */
+export const claudeCliVersion = (executable: string): Promise<ClaudeCliVersion | undefined> => {
+  const cached = versionCache.get(executable);
+  if (cached) return cached;
+  const probed = probeClaudeVersion(executable).then(parseClaudeVersion);
+  versionCache.set(executable, probed);
+  return probed;
+};
+
+/** Whether a probed version reaches `minimum`; undefined when nothing was probed. */
+const atLeast = (version: ClaudeCliVersion | undefined, minimum: ClaudeCliVersion): boolean | undefined => {
+  if (!version) return undefined;
+  const [major, minor, patch] = version;
+  const [minMajor, minMinor, minPatch] = minimum;
+  return major !== minMajor ? major > minMajor : minor !== minMinor ? minor > minMinor : patch >= minPatch;
+};
+
+/** `mcpServersDelivery` for the SDK query options, or undefined to leave the
+ *  SDK default (`initialize`). Only used when MCP servers are passed. */
+export const claudeMcpServersDelivery = (version: ClaudeCliVersion | undefined): "argv" | "initialize" | undefined => {
+  const modern = atLeast(version, CLAUDE_MCP_STDIN_MIN_VERSION);
+  return modern === undefined ? undefined : modern ? "initialize" : "argv";
+};
+
+/** `pluginDelivery` for the SDK query options: `initialize` for a CLI that
+ *  knows `--await-initialize`, `argv` for an older one, and the default when
+ *  the version could not be read. */
+export const claudePluginDelivery = (version: ClaudeCliVersion | undefined): "argv" | "initialize" =>
+  atLeast(version, CLAUDE_PLUGIN_STDIN_MIN_VERSION) === false ? "argv" : "initialize";
 
 const cacheKey = (options: ClaudeDiscoveryOptions): string =>
   JSON.stringify(["claude", claudeBinaryIdentity(options.executable), options.authFingerprint]);

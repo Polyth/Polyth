@@ -29,6 +29,7 @@ const { api } = await import("@polyth/session/web-api");
 const store = await import("../src/store.ts");
 const { default: CommandPalette } = await import("../src/components/CommandPalette.tsx");
 const { webPackageHost } = await import("../src/packages/webHost.ts");
+const { openFileFromChat } = await import("../src/resources/navigation.ts");
 const { registerSurface } = await import("../src/surfaces.ts");
 registerSurface({ id: "files", title: "Files", order: 1, component: () => null, presentation: { kind: "workspace", defaultRatio: 0.6, minWidth: 380, preferredMaxWidth: 760, keepAlive: true, escape: "close" } });
 
@@ -144,6 +145,21 @@ test("canonical project resource navigation clears the old session and preserves
   assert.equal(store.getState().editorOpenRequest?.sessionId, null);
   assert.equal(store.getState().editorOpenRequest?.repositoryId, "api");
   assert.equal(store.getState().editorOpenRequest?.preview, false);
+});
+
+test("a file link from chat opens a pinned file and asks Files to reveal it", () => {
+  store.applyProjectUpsert(project);
+  store.activateProject(project.id);
+  store.activateSession(null);
+  openFileFromChat({ scheme: "file", locator: "docs/report.pdf", projectId: project.id, sessionId: null, repositoryId: "primary" });
+  const request = store.getState().editorOpenRequest;
+  assert.equal(request?.preview, false, "a plain chat click pins the file instead of replacing a preview");
+  assert.equal(request?.reveal, true, "Files reveals the linked file even with auto-reveal off");
+  assert.equal(request?.path, "docs/report.pdf");
+  assert.equal(request?.repositoryId, "primary");
+  openFileFromChat({ scheme: "file", locator: "docs/report.pdf", projectId: project.id, sessionId: null, repositoryId: "primary" }, { preview: true });
+  assert.equal(store.getState().editorOpenRequest?.preview, true, "modifier-click keeps a quick preview tab");
+  assert.equal(store.getState().editorOpenRequest?.reveal, true);
 });
 
 test("clearing editor selection does not reuse a consumed open request identity", () => {

@@ -2,6 +2,7 @@
 // keeping only the contiguous cursor makes replay memory proportional to active
 // sessions, rather than to the lifetime of the browser tab.
 import type { ClientSettingsDto, NotificationKind, NotificationRecord, PackageDescriptorDto, ProjectPresentationSettingsDto, SessionEvent, SessionProjection } from "@polyth/contracts";
+import { markLaunch } from "./launchTimeline.ts";
 import { clearToolProgress, clearToolProgressCall, clearToolProgressSession, noteToolProgress } from "./toolProgress.ts";
 import { syncNotificationSounds } from "./notificationSoundSync.ts";
 
@@ -429,6 +430,21 @@ export class SyncClient {
     this.startConnect(this.url, true);
   }
 
+  /** Drop the socket and dial afresh. The server binds a socket to the Space
+   *  that was active when it opened, so a Space switch needs a new one: the
+   *  old Space's socket must not outlive the switch, even while dialing has
+   *  to wait (offline, hidden); the next allowed dial opens the new one. */
+  restart(): void {
+    if (this.closed || this.url === null) return;
+    if (this.canRetry()) {
+      this.startConnect(this.url, true);
+      return;
+    }
+    this.clearTimer();
+    this.suspendSocket();
+    this.publishStatus(this.inactiveStatus());
+  }
+
   close(): void {
     if (this.closed) return;
     this.closed = true;
@@ -570,6 +586,7 @@ export class SyncClient {
     ws.onopen = () => {
       if (!this.isCurrent(ws, generation)) return;
       this.clearConnectTimeout();
+      markLaunch("ws-open");
       this.openedAt = this.now();
       this.publishStatus("connected");
       if (!this.sub) this.setFreshness({ session: true, sessions: true });
@@ -766,6 +783,7 @@ export class SyncClient {
       this.clearReceiptFallback();
       // A receipt for a superseded subscription confirms nothing on screen.
       if (parsed.token !== this.subscriptionGeneration) return;
+      markLaunch(`synced:${parsed.phase}`);
       this.setFreshness(parsed.phase === "sessions"
         ? { session: true, sessions: true }
         : { session: true, sessions: this.freshness.sessions });

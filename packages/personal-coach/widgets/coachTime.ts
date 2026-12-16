@@ -68,7 +68,7 @@ function addDays(dateKey: string, days: number): string {
 /** Resolve a wall-clock time in the Coach profile timezone to an epoch value.
  * Two offset passes keep targets correct across DST boundaries without making
  * the package depend on the browser/device timezone. */
-function coachLocalEpoch(dateKey: string, minuteOfDay: number, timeZone: string): number {
+export function coachLocalEpoch(dateKey: string, minuteOfDay: number, timeZone: string): number {
   const [year, month, day] = dateKey.split("-").map(Number);
   if (!year || !month || !day) throw new Error("invalid Coach date");
   const minute = Math.max(0, Math.min(1439, Math.trunc(minuteOfDay)));
@@ -103,4 +103,40 @@ export function coachMoveTarget(
     if (target === "week") return now + 7 * 24 * 60 * 60 * 1000;
     return now + 3 * 60 * 60 * 1000;
   }
+}
+
+/** `YYYY-MM-DD` for the given instant in the Coach time zone, shifted by `days`. */
+export function coachShiftedDay(epochMs: number, timeZone: string, days: number): string {
+  return addDays(coachLocalDateKey(epochMs, timeZone), days);
+}
+
+/** The minute of the Coach-local day an instant falls on. */
+export function coachMinuteOfDay(epochMs: number, timeZone: string): number {
+  const parts = offsetFormatter(timeZone).formatToParts(epochMs);
+  return part(parts, "hour") * 60 + part(parts, "minute");
+}
+
+export type CoachMoveRequest = "later" | "tomorrow" | "week" | { day: string };
+
+/**
+ * What a move sends (CONTRACT §6 AMENDED): a task with a time keeps its local
+ * clock time on the new day (`plannedFor` = start of that day, `dueAt` = same
+ * clock time, DST-safe); a task without a time sends `plannedFor` only. "Later
+ * today" sends a `dueAt` later today.
+ */
+export function coachMove(
+  timeZone: string,
+  request: CoachMoveRequest,
+  current: { dueAt?: number },
+  now = Date.now(),
+): { plannedFor: number; dueAt?: number } {
+  if (request === "later") {
+    const later = coachMoveTarget(timeZone, "later", now);
+    return { plannedFor: now, dueAt: later };
+  }
+  const today = coachLocalDateKey(now, timeZone);
+  const day = request === "tomorrow" ? addDays(today, 1) : request === "week" ? addDays(today, 7) : request.day;
+  const plannedFor = coachLocalEpoch(day, 0, timeZone);
+  if (current.dueAt === undefined) return { plannedFor };
+  return { plannedFor, dueAt: coachLocalEpoch(day, coachMinuteOfDay(current.dueAt, timeZone), timeZone) };
 }

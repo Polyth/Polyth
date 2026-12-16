@@ -68,7 +68,8 @@ test("wrapped calls classify by the tool they carry", () => {
 test("every step is drawn by what it is, not one generic glyph", () => {
   const glyph = (name: string, input: JsonObject = {}) => executionPresentation(tool({ tool: name, input })).glyph;
   // Native steps by kind; the web splits a search from a page read.
-  assert.equal(glyph("bash", { command: "ls -la" }), "shell");
+  assert.equal(glyph("bash", { command: "ls -la" }), "list");
+  assert.equal(glyph("bash", { command: "date" }), "shell");
   assert.equal(glyph("Read", { file_path: "/repo/a.ts" }), "read");
   assert.equal(glyph("Edit", { file_path: "/repo/a.ts", old_string: "a", new_string: "b" }), "edit");
   assert.equal(glyph("Grep", { pattern: "needle" }), "search");

@@ -8,10 +8,11 @@ import type {
   HarnessContext, HarnessProvider, HarnessRegistry, HarnessReleaseSource, ModelDescriptor, AgentRuntime, RuntimeCommandDescriptor,
   SmallModelCompletionRequest,
 } from "@polyth/contracts";
-import { releaseHarnessProcessExecution } from "@polyth/harness-runtime";
+import { releaseHarnessProcessExecution, harnessRuntimeStateFile } from "@polyth/harness-runtime";
 import { discoverHarnessExecutable, harnessExecutableChildEnv } from "@polyth/harness-runtime/executable-discovery";
 import { vendorScriptInstallCommand } from "@polyth/harness-runtime/installers";
 import { createHarnessProcessAuthority } from "@polyth/harness-runtime/process-authority";
+import { brokenInstallProbe, harnessBrokenInstallError } from "@polyth/harness-runtime/executable-discovery";
 import { createHarnessAccountFamily, harnessCommandLine, linkAccountOverlay, type HarnessAccountStatus, type ResolvedHarnessAccount } from "@polyth/harness-runtime/accounts";
 import { localOnlyRemoteAccess, serverServiceKey, type ServerPackageHost } from "@polyth/plugins";
 import { createFolderSkillManager, nativeSkillFolders } from "@polyth/harness-runtime/native-skills";
@@ -76,8 +77,10 @@ const antigravityAccountStatus = async (account?: ResolvedHarnessAccount): Promi
     maxBuffer: 256 * 1024,
     shell: windowsShim(binary.command),
     windowsHide: true,
-  }).then(({ stdout, stderr }) => ({ text: `${stdout}\n${stderr}`, ok: true }), (error: { stdout?: string; stderr?: string }) =>
-    ({ text: `${error.stdout ?? ""}\n${error.stderr ?? ""}`, ok: false }));
+  }).then(({ stdout, stderr }) => ({ text: `${stdout}\n${stderr}`, ok: true, broken: undefined }), (error: { stdout?: string; stderr?: string }) =>
+    ({ text: `${error.stdout ?? ""}\n${error.stderr ?? ""}`, ok: false, broken: harnessBrokenInstallError(binary.command, error) }));
+  // A CLI that does not start is a broken install, not an unknown sign-in.
+  if (!output.ok && output.broken) throw output.broken;
   if (/sign in/i.test(output.text)) return { loggedIn: false };
   return output.ok && parseAgyModels(output.text).length ? { loggedIn: true } : { loggedIn: "unknown" };
 };
@@ -150,7 +153,7 @@ export function createAntigravityPackage(
     const stateFile = (context: HarnessContext) => {
       if (!context.space || context.space.spaceId !== context.spaceId || context.remote || !context.sessionId)
         throw agyError("unsupported", "A validated local Space and canonical session are required");
-      return host.spaceStorage(context.space).path(`runtime/${harnessId}/${runtimeKey(context)}.json`);
+      return harnessRuntimeStateFile(host.spaceStorage(context.space), harnessId, runtimeKey(context));
     };
     const generatedPaths = (context: HarnessContext) => {
       if (!context.space) throw agyError("unsupported", "A validated local Space is required");
@@ -267,7 +270,11 @@ export function createAntigravityPackage(
               message: signedIn
                 ? "Signed in to the server's Google account; model, effort and agent are fixed at session launch."
                 : "Uses the server's native Google sign-in. Run agy interactively once; sign-in is confirmed by the model catalog, and model, effort and agent are fixed at session launch." };
-          } catch { return { harnessId, installed: true, authenticated: "unknown", healthy: false, message: "Antigravity CLI did not answer the version probe" }; }
+          } catch (error) {
+            const broken = harnessBrokenInstallError(binary.command, error);
+            if (broken) return brokenInstallProbe(harnessId, "Antigravity", broken.broken);
+            return { harnessId, installed: true, authenticated: "unknown", healthy: false, message: "Antigravity CLI did not answer the version probe" };
+          }
         } catch { return { harnessId, installed: false, authenticated: "unknown", healthy: false, message: "Install Antigravity CLI (agy) on the Polyth server" }; }
       },
       async discover(context) {

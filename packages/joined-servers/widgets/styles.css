@@ -1,0 +1,256 @@
+/* Settings → Spaces → Other Polyth servers. Scoped to this package. */
+
+/* Devices */
+
+.pkg-joined-servers-devices {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pkg-joined-servers-device {
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-card);
+  background: var(--elevated);
+  transition: border-color var(--motion-fast) var(--motion-ease);
+}
+
+.pkg-joined-servers-device.is-open {
+  border-color: var(--border);
+}
+
+.pkg-joined-servers-device-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+  padding: var(--space-3) var(--space-3) var(--space-3) var(--space-4);
+}
+
+.pkg-joined-servers-dot {
+  flex: 0 0 auto;
+  width: var(--space-2);
+  height: var(--space-2);
+  border-radius: var(--radius-circle);
+  background: var(--faint);
+}
+
+.pkg-joined-servers-dot.is-online {
+  background: var(--green);
+  box-shadow: 0 0 0 3px var(--green-wash);
+}
+
+.pkg-joined-servers-device-copy {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+/* A joined server: the dot sits on the name's line, the Spaces hang under it. */
+.pkg-joined-servers-server .pkg-joined-servers-device-copy {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  column-gap: var(--space-3);
+}
+
+.pkg-joined-servers-server .pkg-joined-servers-device-copy > .pkg-joined-servers-server-spaces {
+  grid-column: 2;
+}
+
+.pkg-joined-servers-server > .pkg-joined-servers-device-head {
+  align-items: start;
+}
+
+/* The name's line is as tall as the actions beside it, so the name, the
+   state and the actions share one centre line above the Spaces. */
+.pkg-joined-servers-server .pkg-joined-servers-device-copy > strong {
+  line-height: var(--control-h-sm);
+}
+
+.pkg-joined-servers-server-side {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--control-h-sm);
+}
+
+.pkg-joined-servers-device-copy strong {
+  overflow: hidden;
+  font-size: var(--font-label);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pkg-joined-servers-device-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: 0 var(--space-4) var(--space-4);
+  border-top: 1px solid var(--border-soft);
+}
+
+/* Who the device will act as: stated before the code, in full-strength text. */
+.pkg-joined-servers-for-notice {
+  margin: 0 0 var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-control);
+  background: var(--sunken);
+  color: var(--text);
+  font-size: var(--font-meta);
+  line-height: var(--font-meta-lh);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.pkg-joined-servers-pair {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-3);
+  text-align: center;
+}
+
+.pkg-joined-servers-pair.is-loading {
+  min-height: 18rem;
+  justify-content: center;
+  color: var(--muted);
+}
+
+.pkg-joined-servers-lead {
+  margin: 0;
+  max-width: 30ch;
+  color: var(--text);
+  font-size: var(--font-body);
+}
+
+.pkg-joined-servers-pair .pkg-joined-servers-meta {
+  margin: 0;
+  min-height: 1.4em;
+}
+
+.pkg-joined-servers-meta strong {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.06em;
+}
+
+.pkg-joined-servers-phrase {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-2);
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pkg-joined-servers-phrase li {
+  padding: var(--space-3);
+  border-radius: var(--radius-control);
+  background: var(--sunken);
+  font-family: var(--mono);
+  font-size: var(--font-title);
+  font-weight: 650;
+}
+
+/* The code to approve on the other server: large, one line, easy to compare. */
+.pkg-joined-servers-user-code {
+  display: block;
+  width: 100%;
+  padding: var(--space-4) var(--space-3);
+  border-radius: var(--radius-control);
+  background: var(--sunken);
+  font-family: var(--mono);
+  font-size: var(--font-title);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.12em;
+  text-align: center;
+  user-select: all;
+  overflow-wrap: anywhere;
+}
+
+/* Other Polyth servers (Settings → Spaces): the servers joined, then a
+   pairing link to join one more. */
+
+.pkg-joined-servers-join {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-block: var(--space-2);
+}
+
+.pkg-joined-servers-join > label,
+.pkg-joined-servers-rename > label {
+  color: var(--muted);
+  font-size: var(--font-meta);
+}
+
+.pkg-joined-servers-join-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.pkg-joined-servers-join-row > input {
+  flex: 1 1 14rem;
+  min-inline-size: 0;
+}
+
+.pkg-joined-servers-join .pkg-joined-servers-meta {
+  margin: 0;
+}
+
+.pkg-joined-servers-joined-done {
+  margin: 0 0 var(--space-2);
+  text-align: start;
+}
+
+.pkg-joined-servers-rename {
+  padding-top: var(--space-3);
+}
+
+/* Every Space name stays readable: long lists wrap. */
+.pkg-joined-servers-device-copy .pkg-joined-servers-server-spaces {
+  overflow-wrap: anywhere;
+}
+
+.pkg-joined-servers-join-progress {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+}
+
+.pkg-joined-servers-pair .pkg-joined-servers-join-fingerprint {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+/* A joined Space under its server's name: its name, then a quiet rename. */
+.pkg-joined-servers-server-space {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.pkg-joined-servers-device-copy span,
+.pkg-joined-servers-meta {
+  color: var(--muted);
+  font-size: var(--font-meta);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pkg-joined-servers-device {
+    transition: none;
+  }
+}

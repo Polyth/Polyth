@@ -6,7 +6,10 @@ import { adoptPreconnectedSync, adoptedSocketOpenBefore, syncSocketUrl } from ".
 import { sessionIdsToRefresh } from "./sessionStatus.ts";
 import { applyRemoteClientSettings, initSettingsSync, retryClientSettingsNow } from "./settingsSync.ts";
 import { initSettingsAutosave, retryWaitingSettingsDocuments } from "./settings/autosave.ts";
-import { loadSpaces, subscribeSpaces } from "./spaces.ts";
+import { installInPlaceSpaceSwitch, loadSpaces, subscribeSpaces, type SpaceSwitch } from "./spaces.ts";
+import { handOverSpaceRows, handOverSpaceZone, refreshSpaceZones, spaceZoneProjects, takeSpaceRows } from "./spaceZones.ts";
+import { latestProjectSession, setSpaceActivity, spaceActivity, withSpaceActivity } from "./projectRecency.ts";
+import { knownArchivedProjects } from "./useHasArchivedSessions.ts";
 import { displaySessionTitle, isPlaceholderTitle, modelToMarkdown } from "./format.ts";
 import { friendlyError } from "./settings.ts";
 import { formatAppUrl, PACKAGES_LINK_PARAMS, packagesLinkFromSearch, parseAppUrl, settingsPageFromSearch } from "./router.ts";
@@ -21,7 +24,7 @@ import { creationModelAndAgent } from "./creationDefaults.ts";
 import { CONNECTION_RESTORED_EVENT, setConnectionGate } from "@polyth/contracts/transport-retry";
 import type { AttachmentRef, HarnessSelection, JsonObject, ManagedProjectInput, ModelRef, Project, ProjectCloneInput, ProjectDefaults, ProjectPatch, ResumeTurnOptions, SessionDeleteOptions, SessionCreationSharing, SessionEvent, SessionProjection, SessionStartRequest, StartSessionResult, StartWorktreeSessionInput } from "@polyth/contracts";
 import { suggestWorktreeBranch, temporaryWorktreeBranch } from "./worktreeSessions.ts";
-import { installPushDeepLinks, reconcilePushSubscription, registerServiceWorker } from "./push.ts";
+import { installPushDeepLinks, installPushPresence, reconcilePushSubscription, registerServiceWorker } from "./push.ts";
 import { openNotifiedSession } from "./notificationTarget.ts";
 import { takeNativePushBootTarget } from "./nativePushOpen.ts";
 import { alertPersonMessage, installNotify } from "./notify.ts";
@@ -46,6 +49,7 @@ import { clearSendFailure, reportSendFailure } from "./sendFailure.ts";
 import { markSessionPerformance } from "./sessionPerformance.ts";
 import { shouldRefreshRuntimeFeatures } from "./runtimeFeaturesSync.ts";
 import { flushClientPersistence, type PersistenceScope } from "./clientPersistence.ts";
+import { reportLaunchTimelineOnce } from "./launchTimeline.ts";
 import { hydrateLocalMutationIntent, loadLocalMutationIntent, reconcileLocalMutationIntent, submitDirectPrompt } from "./mutationIntent.ts";
 import { createSessionWithRecovery } from "./sessionCreateRecovery.ts";
 import { reconcileInterruptedFirstSend } from "./interruptedFirstSend.ts";
@@ -57,6 +61,7 @@ import {
   forgetRememberedBranch,
   markProjectListAnswered,
   paintNavigatorSnapshot,
+  paintRememberedRows,
   rememberedBranchLabel,
   retireProvisionalRows,
   watchNavigatorSnapshot,
@@ -278,6 +283,8 @@ async function restoreDeletedStartupDraft(recovery: StartupDraftRecovery): Promi
     conflict: undefined,
   }, recovery.sourceScope);
 }
+
+declare const __POLYTH_WEB_BUILD_ID__: string;
 
 export function cleanupFailedStartupSession(sessionId: string, expectedFailureSeq?: number): Promise<void> {
   const fence = captureStartupCleanupFence(sessionId);
@@ -903,7 +910,14 @@ export function init(): Promise<void> {
   // Auth has already succeeded before init(), so register without prompting.
   void registerServiceWorker()
     .then(() => reconcilePushSubscription())
+    // Tell the server when this window is on screen so it does not push to it.
+    .then(() => { installPushPresence(); })
     .catch((err) => console.warn("push registration reconcile failed", err));
+  // One record of this launch's timings, sent a moment after its veil lifts.
+  reportLaunchTimelineOnce((record) => api.reportLaunchTimeline(record), {
+    native: isNativeMobile(),
+    build: typeof __POLYTH_WEB_BUILD_ID__ === "string" ? __POLYTH_WEB_BUILD_ID__ : "",
+  });
   // Project presentation records are server-backed, while the existing local
   // records remain the synchronous/offline rendering path.
   initProjectPresentationSync(store.subscribeStore, () => store.workspaceProjectId(store.getState()));
@@ -963,6 +977,9 @@ export function init(): Promise<void> {
     if (store.getState().activeProjectId) hydrateRuntimeCatalog();
   }
   startSync();
+  // Opening another Space's project moves this running app into that Space
+  // instead of reloading it (spaces.ts `switchSpace`).
+  installInPlaceSpaceSwitch(enterSpaceInPlace);
   // Shared client preferences: pull the server copy, then mirror local edits
   // and apply changes made on other devices.
   initSettingsSync();
@@ -1083,6 +1100,89 @@ export async function refreshProjects(reason: ProjectRefreshReason = "manual"): 
       }
     }
   }
+}
+
+/** Bumped by every in-place Space switch: a read the previous Space started
+ *  (a chat list, the pinned chats) must not land its rows in the next one. */
+let spaceEpoch = 0;
+
+/** Told to listeners with module state of their own when the app moved into
+ *  another Space in place; `detail.spaceId` is the Space now open. */
+export const SPACE_CHANGED_EVENT = "polyth:space-changed";
+
+/**
+ * Move the running app into another Space (spaces.ts `switchSpace`, after the
+ * server made it the active one). Like opening a project of the same Space:
+ * the shell and the navigator stay mounted, the next Space's projects (the
+ * navigator read them already) take the registry's place in the same publish
+ * that tells the navigator which Space is open, the left Space's projects stay
+ * on screen as its group, and the destination opens. Everything the previous
+ * Space held in memory goes (store.enterSpace), the live socket is dialed again
+ * (the server binds a socket to the Space active when it opened), and the
+ * server's own project list then confirms what was shown.
+ */
+export async function enterSpaceInPlace(change: SpaceSwitch): Promise<void> {
+  const link = change.destination ? new URL(change.destination, location.origin) : null;
+  const target = link ? parseAppUrl(link.pathname, link.search) : null;
+  const projectId = target?.projectId ?? null;
+  const sessionId = target?.sessionId ?? null;
+  // A project click opens its latest chat when a chat was open, as within a
+  // Space (Sidebar `enterProject`); that list is read now, beside the projects.
+  const wasInChat = store.getState().activeSessionId !== null;
+  const latestWanted = change.landing === "open" && sessionId === null && projectId !== null && wasInChat;
+  const known = spaceZoneProjects(change.to);
+  // The server is in the new Space already: plain reads answer from it.
+  const [projects, latestPage] = await Promise.all([
+    known && known.length > 0 ? Promise.resolve(known) : api.listProjects().catch(() => known ?? []),
+    latestWanted ? api.listSessionSummaries({ projectId: projectId!, limit: 50 }).catch(() => null) : Promise.resolve(null),
+  ]);
+
+  // One synchronous step, so no frame shows a mixed navigator.
+  spaceEpoch += 1;
+  openSessionGeneration += 1;
+  sessionListReads.clear();
+  pinnedSessionsRead = null;
+  hydratedSessions.clear();
+  sync?.restart();
+  const leaving = store.getState();
+  if (change.from && leaving.projectRegistry.status === "ready") {
+    handOverSpaceZone(change.from, leaving.projectRegistry.projects);
+    const leftRows = leaving.sessions.filter((row) => row.status !== "archived");
+    // Its group goes on showing these chats under its open projects, and
+    // coming back paints them at once.
+    handOverSpaceRows(change.from, leftRows, knownArchivedProjects(leaving.projectRegistry.projects.map((project) => project.id)));
+    // Its group goes on ranking its projects by the chats the open list did.
+    setSpaceActivity(change.from, withSpaceActivity(leftRows, spaceActivity(change.from)));
+  }
+  change.commit();
+  store.enterSpace(change.to, projects, projectId);
+  paintRememberedRows(takeSpaceRows(change.to).rows);
+  if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent(SPACE_CHANGED_EVENT, { detail: { spaceId: change.to } }));
+  void refreshSpaceZones(true);
+  // The inbox is the Space's too (the socket's catch-up would only add to it).
+  void notificationCentre.reload();
+
+  // A destination the remembered list did not hold waits for the server's.
+  const confirmed = refreshProjects("manual");
+  if (projectId && store.getState().activeProjectId !== projectId) {
+    await confirmed;
+    if (store.getState().projectRegistry.projects.some((project) => project.id === projectId)) store.activateProject(projectId);
+  }
+  const landed = store.getState().activeProjectId;
+  if (sessionId) {
+    await openSession(sessionId).catch(() => store.setUiError(tr("init.sessionLinkCouldNotOpen")));
+    return;
+  }
+  if (!landed) return;
+  if (latestPage && landed === projectId) {
+    store.upsertSessions(latestPage.sessions);
+    const latest = latestProjectSession(latestPage.sessions, store.getState().projectRegistry.projects, landed);
+    if (latest) {
+      await openSession(latest.id).catch(() => store.startFreshSession(landed));
+      return;
+    }
+  }
+  store.startFreshSession(landed);
 }
 
 /** The first-run personal project, at most one attempt per document. */
@@ -2084,6 +2184,7 @@ async function readSessionList(projectId: string): Promise<void> {
   // screen already (the remembered navigator), which the answer then updates.
   const rowsShown = store.getState().sessions.some((session) => session.projectId === projectId);
   const releaseLaunch = rowsShown ? () => undefined : holdLaunchReveal();
+  const epoch = spaceEpoch;
   try {
     // Pinned chats are read on their own: the recency page holds only the
     // newest fifty, and an old pinned chat must not vanish from the list.
@@ -2094,6 +2195,8 @@ async function readSessionList(projectId: string): Promise<void> {
         return undefined;
       }),
     ]);
+    // A list of the Space left meanwhile names nothing in this one.
+    if (epoch !== spaceEpoch) return;
     // A partial page cannot delete known sessions, folders, or active details.
     const listed = pinned ? [...page.sessions, ...pinned.sessions] : page.sessions;
     store.upsertSessions(listed);
@@ -2112,8 +2215,9 @@ let pinnedSessionsRead: Promise<void> | null = null;
  *  navigator's Pinned group above the projects (`pinnedPlacement: "top"`). A
  *  project's own read covers only the projects whose list was opened. */
 export function refreshPinnedSessions(): Promise<void> {
+  const epoch = spaceEpoch;
   pinnedSessionsRead ??= api.listSessionSummaries({ pinned: true, archived: false, limit: 100 })
-    .then((page) => { store.upsertSessions(page.sessions); })
+    .then((page) => { if (epoch === spaceEpoch) store.upsertSessions(page.sessions); })
     .catch((error: unknown) => { console.warn("list pinned sessions failed", error); })
     .finally(() => { pinnedSessionsRead = null; });
   return pinnedSessionsRead;
@@ -2301,6 +2405,8 @@ interface CreateSessionOptions {
   agent?: string;
   /** Active chat lane. Omitted for an ordinary conversation. */
   purpose?: string;
+  /** Session folder of the project the chat is filed in from the start. */
+  folderId?: string;
   worktreePath?: string;
   /** What the chat does once it exists, sent with the create (one request). */
   start?: SessionStartRequest;
@@ -2331,6 +2437,8 @@ export interface IsolatedSessionOptions {
   agent?: string;
   /** Active chat lane. Omitted for an ordinary conversation. */
   purpose?: string;
+  /** As for `createSession`; filed right after the create. */
+  folderId?: string;
   targetBranch?: string;
   sourceSessionId?: string;
   /** As for `createSession`. */
@@ -2427,7 +2535,9 @@ export async function startIsolatedSessionWithStart(
     ...(model ? { model } : {}),
     ...(agent ? { agent } : {}),
     ...(input.purpose ? { purpose: input.purpose } : {}),
+    ...(input.folderId ? { folderId: input.folderId } : {}),
   }, { precache, activate, starting: startTaken(result) });
+  fileCreatedSession(sessionId, input.folderId);
   return result;
 }
 
@@ -2534,6 +2644,7 @@ export async function createSessionWithStart(projectId: string, opts: CreateSess
       ...(opts.model ? { model: opts.model } : {}),
       ...(opts.agent ? { agent: opts.agent } : {}),
       ...(opts.purpose ? { purpose: opts.purpose } : {}),
+      ...(opts.folderId ? { folderId: opts.folderId } : {}),
       ...(personDefaultHarnessId ? { personDefaultHarnessId } : {}),
       ...(opts.sharing ? { sharing: opts.sharing } : {}),
       ...(start ? { start } : {}),
@@ -2574,9 +2685,17 @@ export async function createSessionWithStart(projectId: string, opts: CreateSess
     ...(model ? { model } : {}),
     ...(agent ? { agent } : {}),
     ...(input.purpose ? { purpose: input.purpose } : {}),
+    ...(input.folderId ? { folderId: input.folderId } : {}),
     ...(worktreePath ? { worktreePath } : {}),
   }, { precache, activate, starting: startTaken(result) });
   return result;
+}
+
+/** The isolated and worktree creates take no folder: file the new chat right
+ *  after. Best effort: a folder deleted meanwhile leaves the chat loose. */
+function fileCreatedSession(sessionId: string, folderId: string | undefined): void {
+  if (!folderId) return;
+  void api.organizeSession(sessionId, { folderId }).catch(() => undefined);
 }
 
 /** Start a chat in a linked worktree the server allocates (`new-worktree` or
@@ -2587,7 +2706,7 @@ export async function startWorktreeSession(
   target: StartWorktreeSessionInput["target"],
   opts: Omit<CreateSessionOptions, "worktreePath"> = {},
 ): Promise<StartSessionResult> {
-  const { precache = false, activate, personDefaultHarnessId, start, clientOperationId: createKey, ...requested } = opts;
+  const { precache = false, activate, personDefaultHarnessId, start, clientOperationId: createKey, folderId, ...requested } = opts;
   const input: typeof requested = personDefaultHarnessId ? withoutRoute(requested) : requested;
   const project = store.getState().projectRegistry.projects.find((candidate) => candidate.id === projectId);
   const { model, agent } = personDefaultHarnessId ? {} : compatibleCreationDefaults(project, opts);
@@ -2619,7 +2738,9 @@ export async function startWorktreeSession(
     ...(model ? { model } : {}),
     ...(agent ? { agent } : {}),
     ...(input.purpose ? { purpose: input.purpose } : {}),
+    ...(folderId ? { folderId } : {}),
   }, { precache, activate, starting: startTaken(result) });
+  fileCreatedSession(result.id, folderId);
   return result;
 }
 
@@ -2944,18 +3065,41 @@ export async function replySecret(
   }
 }
 
-export function exportSessionMarkdown(): void {
+/** The Markdown of one session, with its history loaded first. A session whose
+ *  earlier history cannot be loaded is marked partial, never silently cut. */
+export async function buildSessionMarkdown(
+  sessionId: string,
+): Promise<{ title: string; markdown: string; complete: boolean }> {
+  if (!store.getState().events[sessionId]?.length) await requestSessionTail(sessionId, true).catch(() => []);
+  // One more chunk per round trip; the cap keeps a runaway log from looping.
+  for (let round = 0; round < 500 && !store.hasFullHistory(sessionId); round += 1) {
+    const added = await loadOlderEvents(sessionId).catch(() => false);
+    if (!added) break;
+  }
   const s = store.getState();
-  if (!s.activeSessionId) return;
-  const model = store.reduceSessionModel(s.activeSessionId, s.events[s.activeSessionId] ?? []);
-  const stored = s.sessions.find((x) => x.id === s.activeSessionId)?.title ?? "";
+  const events = s.events[sessionId] ?? [];
+  const complete = events.length === 0 || store.hasFullHistory(sessionId);
+  const model = store.reduceSessionModel(sessionId, events);
+  const stored = s.sessions.find((x) => x.id === sessionId)?.title ?? "";
   const firstUser = model.messages.find((m) => m.kind === "user");
-  const title = displaySessionTitle(stored, s.activeSessionId, firstUser?.kind === "user" ? firstUser.text : undefined);
-  const blob = new Blob([modelToMarkdown(model)], { type: "text/markdown" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = `${title}.md`;
-  a.click();
-  URL.revokeObjectURL(url);
+  const title = displaySessionTitle(stored, sessionId, firstUser?.kind === "user" ? firstUser.text : undefined);
+  const note = complete ? "" : `> ${tr("sidebar.sessionlist.exportPartial")}\n\n`;
+  return { title, markdown: note + modelToMarkdown(model), complete };
+}
+
+/** Download a session (the open one by default) as a Markdown file. */
+export async function exportSessionMarkdown(sessionId: string | null = store.getState().activeSessionId): Promise<void> {
+  if (!sessionId) return;
+  try {
+    const { title, markdown, complete } = await buildSessionMarkdown(sessionId);
+    const blob = new Blob([markdown], { type: "text/markdown" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${title}${complete ? "" : " (partial)"}.md`;
+    a.click();
+    URL.revokeObjectURL(url);
+  } catch (err) {
+    store.setUiError(friendlyError(tr("common.error"), err));
+  }
 }

@@ -12,7 +12,7 @@ import { sessionRepositoryScope } from "@polyth/contracts/workspace";
 export function sessionSummary(row: SessionProjection): SessionProjection {
   return { ...Object.fromEntries(SESSION_SUMMARY_FIELDS.map((key) => [key, row[key]])),
     summary: true, isolationSummary: row.isolation?.kind === "git-worktree" ? "git-worktree" : undefined,
-    draftPreview: sessionDraftPreview(row.draft),
+    draftPreview: sessionDraftPreview(row.draft, row.draftAttachments),
     repositoryScope: sessionRepositoryScope(row),
   } as SessionProjection;
 }

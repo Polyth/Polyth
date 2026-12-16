@@ -65,3 +65,23 @@ button.session-waits-row {
 }
 button.session-waits-row:active { background: var(--surface-overlay-hover); }
 button.session-waits-row:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+
+/* "+N more" trails the first wait and opens the others beneath it: the same
+   rows, one per wait, in the stack's grid. A button, so the first row may be
+   one too; a press leaves the composer's caret where it was. */
+.session-waits-line { display: flex; align-items: center; min-inline-size: 0; max-inline-size: 100%; }
+.session-waits-line > .session-waits-row { flex: 0 1 auto; }
+.session-waits-more {
+  flex: none; margin: 0; padding-block: var(--space-1); padding-inline: 0 var(--space-2);
+  min-block-size: max(var(--composer-stack-row), var(--hit-min));
+  border: 0; border-radius: var(--radius-control);
+  background: none; color: inherit; font: inherit; line-height: 1.35; cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.session-waits-more[aria-expanded="true"] .session-waits-meta { color: var(--chat-ink-dim); }
+.session-waits-more:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+@media (hover: hover) {
+  .session-waits-more:hover .session-waits-meta { color: var(--chat-ink-dim); }
+}
+.session-waits-list { margin: 0; padding: 0; list-style: none; }
+.session-waits-item { margin: 0; padding: 0; }

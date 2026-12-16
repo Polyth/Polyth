@@ -105,6 +105,7 @@ function stubHost(storageDir: string, pluginId: string): ServerPackageHost {
     startTunnelIngress: async () => ({ close: async () => {} }),
     remotePolicies: () => [],
     attachPairedDeviceResolver() {},
+    attachCompanionResolver() {},
     closePairedDevice() {},
     pairedSockets: new PairedSocketRegistry(),
   };

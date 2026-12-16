@@ -27,10 +27,13 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { boot } from "@polyth/server";
+import { appIconFileName } from "./appIcon.ts";
 import { bugReportOrigin, createBugReportClient, encodeScreenshot, MARKED_SCREENSHOT_MAX_BYTES, type BugReportClient } from "./bugReport.ts";
 import { cliLauncherPlan, installCliLauncher, openPathFromArgv } from "./cliInstall.ts";
+import { createDesktopLog, type DesktopLog } from "./desktopLog.ts";
 import { setLinuxAutostartEnabled } from "./linuxAutostart.ts";
 import { validateAbsoluteLocalPath } from "./localPath.ts";
+import { extraZoomShortcuts } from "./zoomShortcuts.ts";
 import { desktopServerPackages } from "./serverPackages.ts";
 import { createDesktopSetupClaimBroker } from "./setupClaim.ts";
 import { hubResponse } from "./hubProtocol.ts";
@@ -44,6 +47,11 @@ import {
   forgetServerKey,
   isConnectionId,
   isThisComputersServer,
+  joinInput,
+  markMigrated,
+  MIGRATION_ACTIONS,
+  pendingMigrations,
+  type MigrationAction,
   normalizeServerAddress,
   readServersStateSync,
   rememberAddress,
@@ -62,6 +70,7 @@ import {
   recordZoneReport,
   serverZonesView,
   writeZoneSnapshots,
+  zonesEnabled,
   type ZoneSnapshots,
   type ZoneSources,
 } from "./serverZones.ts";
@@ -78,8 +87,10 @@ import type {
   DesktopKeepAwakeState,
   DesktopLocalSetupResult,
   DesktopOwnerPasswordResetResult,
+  DesktopJoinRequest,
   DesktopOpenServer,
   DesktopServerAnchor,
+  DesktopServerMigrationEntry,
   DesktopServerInfo,
   DesktopServersResult,
   DesktopServerZonesView,
@@ -212,6 +223,8 @@ let dataDir = "";
 /** Real Chromium pages behind the browser, hosted here for the in-process server. */
 let nativeWebViews: DesktopNativeWebViews | null = null;
 let logPath = "";
+/** Writes `logPath`; null until start() names it. */
+let desktopLog: DesktopLog | null = null;
 let settingsPath = "";
 let windowStatePath = "";
 let serverPortPath = "";
@@ -264,23 +277,38 @@ const log = (message: string, error?: unknown): void => {
     : ` ${error instanceof Error ? `${error.message}\n${error.stack ?? ""}` : String(error)}`;
   const line = `${new Date().toISOString()} ${message}${suffix}\n`;
   console.log(`[desktop] ${message}`, error ?? "");
-  if (!logPath) return;
-  try {
-    mkdirSync(dirname(logPath), { recursive: true });
-    appendFileSync(logPath, line, { encoding: "utf8", mode: 0o600 });
-  } catch {}
+  desktopLog?.write(line);
 };
 
 const packagedResource = (name: string): string => join(process.resourcesPath, name);
 
-/** Both icons carry the same re-framed mark (scripts/prepare-icon.mjs);
- *  Windows gets the 256px build/icon-win.png its .ico tops out at, every
- *  other platform the 512px build/icon.png. */
-const appIconFileName = (): string => (process.platform === "win32" ? "icon-win.png" : "icon.png");
+/** The icon artwork the person picked (Settings → Appearance → App icon).
+ *  `original` carries the re-framed mark of scripts/prepare-icon.mjs, Windows
+ *  with the 256px build/icon-win.png its .ico tops out at; `flat` and `mono`
+ *  are 512px (appIcon.ts), the mono one following the OS theme. */
+const appIconPath = (): string => {
+  const name = appIconFileName(settings?.appIcon ?? "original", process.platform, nativeTheme.shouldUseDarkColors);
+  return app.isPackaged ? packagedResource(name) : join(app.getAppPath(), "build", name);
+};
 
-const appIconPath = (): string => app.isPackaged
-  ? packagedResource(appIconFileName())
-  : join(app.getAppPath(), "build", appIconFileName());
+/** Put the current icon on everything that draws it: the windows (Windows and
+ *  Linux; macOS draws the bundle icon, not a window one), the Dock and the
+ *  tray. A packaged app's file or bundle icon stays the one it was installed
+ *  with: the OS reads that at install time. */
+const applyAppIcon = (): void => {
+  const path = appIconPath();
+  const icon = nativeImage.createFromPath(path);
+  if (icon.isEmpty()) {
+    log(`App icon unreadable: ${path}`);
+    return;
+  }
+  if (process.platform === "darwin") app.dock?.setIcon(icon);
+  else for (const window of BrowserWindow.getAllWindows()) if (!window.isDestroyed()) window.setIcon(icon);
+  if (tray && !tray.isDestroyed()) {
+    const size = trayIconSize(process.platform);
+    tray.setImage(icon.resize({ width: size, height: size, quality: "best" }));
+  }
+};
 
 const opencodePath = (): string => {
   const executable = process.platform === "win32" ? "opencode.exe" : "opencode";
@@ -505,7 +533,9 @@ const persistSettings = async (patch: unknown): Promise<DesktopSettings> => {
     : {};
   const next = normalizeDesktopSettings({ ...settings, ...requested, ...explicitSide }, desktopSettingsDefaults);
   const channelChanged = next.updateChannel !== settings.updateChannel;
+  const iconChanged = next.appIcon !== settings.appIcon;
   settings = next;
+  if (iconChanged) applyAppIcon();
   await applyLoginSetting();
   applyKeepAwakeSetting();
   if (channelChanged) applyUpdateChannel();
@@ -1160,7 +1190,8 @@ const NO_ZONES: DesktopServerZonesView = { access: "granted", zones: [] };
 
 const zonesFor = async (event: IpcMainInvokeEvent): Promise<DesktopServerZonesView> => {
   const sender = senderServer(event);
-  if (workstation || !sender) return NO_ZONES;
+  // Other servers are joined Spaces here: no zones while this computer runs its own.
+  if (workstation || !sender || !zonesEnabled(servers)) return NO_ZONES;
   await refreshLinkConnections();
   return serverZonesView(sender, zoneSources());
 };
@@ -1182,6 +1213,51 @@ const openZone = async (event: IpcMainInvokeEvent, request: unknown): Promise<De
     void openServerList({ error: code });
     return { ok: false, code };
   }
+};
+
+/** A join request waiting for this computer's shell to take it (`desktop:servers:join:take`). */
+let pendingJoin: DesktopJoinRequest | null = null;
+
+/**
+ * Shows this computer's shell on Settings → Spaces with the join dialog open,
+ * optionally prefilled (an https address or a pairing link, validated here and
+ * again by the dialog). Never moves the window to another server. A computer
+ * that runs no server of its own only connects, so the server list opens.
+ */
+const joinServer = async (rawInput?: unknown): Promise<void> => {
+  if (workstation) return openServer({ kind: "local" });
+  if (!servers.runLocalServer) return openServerList({ add: true });
+  const input = joinInput(rawInput);
+  pendingJoin = input ? { input } : {};
+  if (surfaceOf(mainWindow?.webContents.getURL() ?? "") === "local") {
+    sendCommand("join-server");
+    return;
+  }
+  // The shell takes the request when it starts (installDesktopIntegration).
+  await openServer({ kind: "local" });
+};
+
+/** Saved servers still to deal with, for the notice in this computer's shell. */
+const migrationEntries = (): DesktopServerMigrationEntry[] =>
+  workstation ? [] : pendingMigrations(servers, linkConnections.map((link) => ({ id: link.id, label: link.hostLabel })));
+
+const resolveMigration = async (entry: DesktopServerMigrationEntry, action: MigrationAction): Promise<void> => {
+  if (action !== "remove") {
+    persistServers(markMigrated(servers, entry.key));
+    return;
+  }
+  if (entry.kind === "address" && entry.url) {
+    const url = entry.url;
+    const active = servers.active.kind === "address" && servers.active.url === url ? { kind: "local" as const } : servers.active;
+    persistServers(forgetServerKey({ ...servers, active, addresses: servers.addresses.filter((address) => address.url !== url) }, entry.key));
+    const { [entry.key]: _zone, ...zones } = zoneSnapshots;
+    persistZoneSnapshots(zones);
+    rebuildTrayMenu();
+    return;
+  }
+  const id = entry.key.slice("link:".length);
+  const forgotten = await linkCall("forget", { connectionId: id });
+  if (forgotten.ok) persistServers(forgetServerKey(servers, entry.key));
 };
 
 const serverMenuItems = (): MenuItemConstructorOptions[] => {
@@ -1213,7 +1289,9 @@ const serverMenuItems = (): MenuItemConstructorOptions[] => {
       },
     })),
     { type: "separator" },
-    { label: "Add Server…", click: () => void openServerList({ add: true }) },
+    servers.runLocalServer
+      ? { label: "Join a Server…", click: () => void joinServer() }
+      : { label: "Add Server…", click: () => void openServerList({ add: true }) },
     { label: "Manage Servers…", click: () => void openServerList() },
   ];
 };
@@ -1384,7 +1462,11 @@ const installApplicationMenu = (): void => {
       { label: "Command Palette…", ...rendererShortcut("CommandOrControl+K"), click: () => sendCommand("command-palette") },
       { type: "separator" },
       { label: "Show Polyth", accelerator: "CommandOrControl+Shift+P", click: showWindow },
-      { label: "Switch Server…", visible: !workstation, click: () => void popupServerMenu() },
+      {
+        label: servers.runLocalServer ? "Join a Server…" : "Switch Server…",
+        visible: !workstation,
+        click: () => void (servers.runLocalServer ? joinServer() : popupServerMenu()),
+      },
       { label: "Open Data Folder", click: () => void shell.openPath(dataDir) },
       { label: "Install Command-Line Tool…", enabled: app.isPackaged, click: () => void installCommandLineTool() },
       ...(mac ? [] : [{ type: "separator" as const }, settingsItem]),
@@ -1394,6 +1476,8 @@ const installApplicationMenu = (): void => {
     { label: "View", submenu: [
       { role: "reload" }, ...(isE2e || !app.isPackaged ? [{ role: "toggleDevTools" as const }] : []),
       { type: "separator" }, { role: "resetZoom" }, { role: "zoomIn" }, { role: "zoomOut" },
+      // Ctrl+= and the numeric keypad's +/-/0 on Windows and Linux.
+      ...extraZoomShortcuts(process.platform),
       { type: "separator" }, { role: "togglefullscreen" },
     ] },
     { role: "windowMenu" },
@@ -1981,7 +2065,7 @@ const installIpc = (): void => {
     if (surface === "remote") {
       try { linkProxy = remoteOrigins.get(new URL(url).origin)?.kind === "link"; } catch { /* no origin, no proxy */ }
     }
-    event.returnValue = { surface, linkProxy } satisfies DesktopWindowPlacement;
+    event.returnValue = { surface, linkProxy, joinsServers: !workstation && servers.runLocalServer } satisfies DesktopWindowPlacement;
   });
   trustedHandle("desktop:info", (event): DesktopInfo => {
     // A profile path names the person; another server has no use for it.
@@ -1997,8 +2081,32 @@ const installIpc = (): void => {
     };
   });
   trustedHandle("desktop:servers:menu", (_event, anchor: unknown) => popupServerMenu(anchor));
-  trustedHandle("desktop:servers:list", (_event, options: unknown) =>
-    openServerList({ add: (options as { add?: unknown } | null)?.add === true }));
+  trustedHandle("desktop:servers:list", (_event, options: unknown) => {
+    const add = (options as { add?: unknown } | null)?.add === true;
+    // With a server of its own, adding one means joining it as a Space.
+    return add && servers.runLocalServer && !workstation ? joinServer() : openServerList({ add });
+  });
+  // Another server's page (foreign code) may ask to go back and join, but
+  // never chooses what to join: an address it supplied would be prefilled in
+  // this computer's own dialog.
+  trustedHandle("desktop:servers:join", (event, input: unknown) => joinServer(senderSurface(event) === "remote" ? undefined : input));
+  trustedHandle("desktop:servers:join:take", (): DesktopJoinRequest | null => {
+    const request = pendingJoin;
+    pendingJoin = null;
+    return request;
+  });
+  trustedHandle("desktop:servers:migration", async (): Promise<DesktopServerMigrationEntry[]> => {
+    await refreshLinkConnections();
+    return migrationEntries();
+  });
+  trustedHandle("desktop:servers:migration:resolve", async (_event, request: unknown): Promise<DesktopServerMigrationEntry[]> => {
+    const wanted = request as { key?: unknown; action?: unknown } | null;
+    const entry = migrationEntries().find((item) => item.key === wanted?.key);
+    const action = MIGRATION_ACTIONS.find((item) => item === wanted?.action);
+    if (!entry || !action) return migrationEntries();
+    await resolveMigration(entry, action);
+    return migrationEntries();
+  });
   trustedHandle("desktop:servers:resume", async (_event, path: unknown) => {
     if (servers.active.kind !== "link") return;
     const next = safeNextPath(path);
@@ -2394,6 +2502,12 @@ async function start(): Promise<void> {
   dataDir = resolve(process.env.POLYTH_DATA_DIR ?? join(app.getPath("userData"), "data"));
   const desktopDir = join(app.getPath("userData"), "desktop");
   logPath = join(desktopDir, "polyth-desktop.log");
+  desktopLog = createDesktopLog({
+    path: logPath,
+    appendFile: (path, data) => appendFileSync(path, data, { encoding: "utf8", mode: 0o600 }),
+    mkdir: (dir) => mkdirSync(dir, { recursive: true }),
+    warn: (message, error) => console.error(`[desktop] ${message}`, error),
+  });
   log("Desktop start begin");
   settingsPath = join(desktopDir, "settings.json");
   windowStatePath = join(desktopDir, "window-state.json");
@@ -2501,6 +2615,11 @@ async function start(): Promise<void> {
   await configureUpdater();
   await refreshLinkConnections();
   createTray();
+  // The Dock icon (macOS) is not set from a window, and a mono icon needs the
+  // OS theme at the time the app started.
+  if (settings.appIcon !== "original") applyAppIcon();
+  // The mono icon follows the OS light/dark theme while Polyth runs.
+  nativeTheme.on("updated", () => { if (settings.appIcon === "mono") applyAppIcon(); });
   installApplicationMenu();
   powerMonitor.on("resume", nudgeActiveLink);
   powerMonitor.on("unlock-screen", nudgeActiveLink);

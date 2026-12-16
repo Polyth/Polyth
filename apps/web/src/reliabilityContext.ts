@@ -5,6 +5,7 @@ import {
   setClientPersistenceBackend,
   type PersistenceScope,
 } from "./clientPersistence.ts";
+import { noteLinkLaunch } from "./launchTimeline.ts";
 
 interface ClientReliabilityContext {
   connectionScope: string;
@@ -103,10 +104,12 @@ export async function initializeClientReliabilityContext(): Promise<ClientReliab
   try {
     const response = await fetch("/__polyth/client-context");
     if (!response.ok) return context;
-    const value = await response.json() as { protocolVersion?: unknown; connectionScope?: unknown };
+    const value = await response.json() as { protocolVersion?: unknown; connectionScope?: unknown; launch?: unknown };
     if (value.protocolVersion !== 1 || typeof value.connectionScope !== "string" || !value.connectionScope) return context;
     setClientReliabilityContext({ connectionScope: value.connectionScope, spaceId: context.spaceId });
     setClientPersistenceBackend(clientContextStore());
+    // The Link client's connect phases of this launch, for its timeline.
+    noteLinkLaunch(value.launch);
   } catch {
     // Normal direct-server/browser operation has no proxy context endpoint.
   }

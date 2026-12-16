@@ -250,9 +250,10 @@ const pruneRetiredRevisions = (context: HarnessContext, harnessId: string, keep:
   if (!context.space || context.space.spaceId !== context.spaceId) return;
   const revisions = existingPrivateDirectory(
     context.space.storageDir,
-    "runtime",
-    harnessId,
+    "packages",
+    "backend-commandcode",
     "capabilities",
+    harnessId,
     targetKey(context),
     "revisions",
   );
@@ -290,9 +291,10 @@ export function createCommandCodeProvisioner(harnessId = "commandcode"): Harness
 
       const revisionRoot = privateDirectory(
         context.space.storageDir,
-        "runtime",
-        harnessId,
+        "packages",
+        "backend-commandcode",
         "capabilities",
+        harnessId,
         targetKey(context),
         "revisions",
         revisionToken(plan.desiredRevision),
@@ -439,9 +441,10 @@ export function createCommandCodeProvisioner(harnessId = "commandcode"): Harness
       if (!context.space || context.space.spaceId !== context.spaceId || (options?.keepRevisions?.length ?? 0) > 0) return;
       const root = existingPrivateDirectory(
         context.space.storageDir,
-        "runtime",
-        harnessId,
+        "packages",
+        "backend-commandcode",
         "capabilities",
+        harnessId,
         targetKey(context),
       );
       if (root) rmSync(root, { recursive: true, force: true });

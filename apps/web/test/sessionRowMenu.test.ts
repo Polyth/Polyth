@@ -1300,3 +1300,177 @@ test("palette session verbs reuse sidebar handlers and never expose delete", asy
     /delete/i,
   );
 });
+
+// ---- folders: filing, pinned rows and the one Move to list ------------------
+
+/** A package's folders, as `host.sessions.registerContainers` receives them. */
+async function withFolders<T>(run: (drops: Array<[string, string, readonly string[]]>) => Promise<T>): Promise<T> {
+  const { registerContainers } = await import("../src/sessionContainers.ts");
+  const drops: Array<[string, string, readonly string[]]> = [];
+  const release = registerContainers({
+    id: "test.folders",
+    containersOf: (projectId) => (projectId === "p1" ? [{ key: "f1", label: "Folder one" }] : []),
+    containerOf: (row) => row.folderId,
+    drop: (projectId, key, ids) => { drops.push([projectId, key, ids]); },
+  });
+  try {
+    return await run(drops);
+  } finally {
+    release();
+  }
+}
+
+async function renderList() {
+  const container = document.createElement("div");
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  await act(async () => { root.render(createElement(SessionList, { projectId: "p1" })); });
+  return {
+    container,
+    async unmount() {
+      await act(async () => { root.unmount(); });
+      container.remove();
+    },
+  };
+}
+
+test("a pinned chat moved into a folder shows in that folder, on top of it", async () => {
+  const { setContainerOpen } = await import("../src/sessionContainers.ts");
+  await withFolders(async () => {
+    activateProject("p1");
+    setSessions("p1", [
+      session({ id: "loose-pin", title: "Loose pinned", pinned: { position: 0 } }),
+      session({ id: "filed-pin", title: "Filed pinned", pinned: { position: 1 }, folderId: "f1", updatedAt: Date.now() - 50_000 }),
+      session({ id: "filed", title: "Filed plain", folderId: "f1", updatedAt: Date.now() - 1_000 }),
+    ]);
+    setContainerOpen("p1", "f1", true);
+    const view = await renderList();
+    try {
+      const pinnedSection = view.container.querySelector<HTMLElement>(".session-pinned");
+      assert.ok(pinnedSection, "the loose pinned chat keeps the Pinned section");
+      assert.match(pinnedSection!.textContent ?? "", /Loose pinned/);
+      assert.doesNotMatch(pinnedSection!.textContent ?? "", /Filed pinned/, "a filed chat leaves Pinned for its folder");
+      const folder = view.container.querySelector<HTMLElement>('.session-container[data-container="f1"]');
+      assert.ok(folder, "the folder renders");
+      const titles = [...folder!.querySelectorAll<HTMLElement>(".session-container-sessions .session-row .session-btn")]
+        .map((row) => row.getAttribute("aria-label") ?? "");
+      assert.equal(titles.length, 2, `both filed chats are in the folder (got ${titles.join(" | ")})`);
+      assert.match(titles[0]!, /Filed pinned/, "the pinned chat leads its folder though it is older");
+      assert.match(titles[1]!, /Filed plain/);
+      assert.equal(folder!.querySelector(".session-container-count")?.textContent, "2");
+    } finally {
+      await view.unmount();
+      setContainerOpen("p1", "f1", false);
+    }
+  });
+});
+
+test("any chat row is dragged onto a folder, its heading or its rows, to file it there", async () => {
+  const { setContainerOpen, containerOpenChoice } = await import("../src/sessionContainers.ts");
+  // Dragging a row is a fine-pointer gesture; the row reads the global matchMedia.
+  const originalMatchMedia = (dom as unknown as { matchMedia: (query: string) => MediaQueryList }).matchMedia;
+  const hadGlobal = Object.prototype.hasOwnProperty.call(globalThis, "matchMedia");
+  const previousGlobal = (globalThis as { matchMedia?: unknown }).matchMedia;
+  Object.defineProperty(globalThis, "matchMedia", {
+    configurable: true,
+    writable: true,
+    value: (query: string) => query === "(pointer: fine)"
+      ? { matches: true, media: query, addEventListener() {}, removeEventListener() {} }
+      : originalMatchMedia(query),
+  });
+  await withFolders(async (drops) => {
+    activateProject("p1");
+    setSessions("p1", [
+      session({ id: "loose", title: "Loose chat" }),
+      session({ id: "filed", title: "Filed chat", folderId: "f1" }),
+    ]);
+    setContainerOpen("p1", "f1", true);
+    const view = await renderList();
+    const data = new Map<string, string>();
+    const dataTransfer = {
+      get types() { return [...data.keys()]; },
+      setData: (type: string, value: string) => { data.set(type, value); },
+      getData: (type: string) => data.get(type) ?? "",
+      effectAllowed: "all",
+      dropEffect: "none",
+    };
+    const fire = async (target: Element, type: string) => {
+      const event = new EventCtor(type, { bubbles: true, cancelable: true });
+      Object.defineProperty(event, "dataTransfer", { value: dataTransfer });
+      await act(async () => { target.dispatchEvent(event); });
+      return event;
+    };
+    try {
+      const looseButton = rowOf(view.container, "Loose chat").querySelector<HTMLElement>(".session-btn")!;
+      assert.equal(looseButton.getAttribute("draggable"), "true", "a row of a project with folders can be dragged");
+      await fire(looseButton, "dragstart");
+      assert.equal(dataTransfer.getData("application/x-polyth-session-file"), "loose");
+
+      // Over a row already in the folder: the folder takes it, its heading lights up.
+      const filedRow = rowOf(view.container, "Filed chat");
+      const over = await fire(filedRow, "dragover");
+      assert.equal(over.defaultPrevented, true, "the folder accepts the drop");
+      const head = view.container.querySelector<HTMLElement>('.session-container[data-container="f1"] .session-container-head');
+      assert.equal(head?.getAttribute("data-session-drop-over"), "true");
+
+      setContainerOpen("p1", "f1", false);
+      await fire(filedRow.isConnected ? filedRow : head!, "drop");
+      assert.deepEqual(drops, [["p1", "f1", ["loose"]]]);
+      assert.equal(containerOpenChoice("p1", "f1"), true, "the folder opens to show the chat");
+      assert.equal(head?.getAttribute("data-session-drop-over"), null, "the heading lets go after the drop");
+
+      // Another project's chat passes through to that project's row: dropped
+      // here it moves projects, so the folder neither lights up nor takes it.
+      const { setDragSessionFile, endDragSessionFile } = await import("../src/dnd.ts");
+      data.clear();
+      setDragSessionFile(dataTransfer, { id: "elsewhere", projectId: "p2" });
+      const foreign = await fire(head!, "dragover");
+      assert.equal(foreign.defaultPrevented, false, "a chat of another project is not filed here");
+      assert.equal(head?.getAttribute("data-session-drop-over"), null);
+      endDragSessionFile();
+
+      // Dropping a chat on the folder it already sits in files nothing again.
+      data.clear();
+      await fire(rowOf(view.container, "Filed chat").querySelector<HTMLElement>(".session-btn")!, "dragstart");
+      await fire(head!, "drop");
+      assert.equal(drops.length, 1);
+    } finally {
+      await view.unmount();
+      setContainerOpen("p1", "f1", false);
+      if (hadGlobal) Object.defineProperty(globalThis, "matchMedia", { configurable: true, writable: true, value: previousGlobal });
+      else delete (globalThis as { matchMedia?: unknown }).matchMedia;
+    }
+  });
+});
+
+test("the row menu gathers every move under one Move to list", async () => {
+  const { registerSlot } = await import("../src/slots.ts");
+  const off = registerSlot(
+    "sidebar.session.move",
+    "test.move-folder",
+    ({ sessionId }) => createElement("button", { role: "menuitem", type: "button", className: "ui-menu-item" }, `Folder of ${String(sessionId)}`),
+    10,
+  );
+  const view = await mountList();
+  try {
+    await act(async () => {
+      rowOf(view.container, "Idle session").dispatchEvent(new MouseEventCtor("contextmenu", { bubbles: true, cancelable: true }));
+    });
+    const top = menuItems().map((item) => item.textContent?.trim() ?? "");
+    assert.ok(top.includes("Move to"), `one Move to row (got: ${top.join(", ")})`);
+    assert.ok(!top.some((label) => label.startsWith("Folder of")), "destinations wait inside the list");
+    assert.equal(openMenu()?.classList.contains("ui-menu--flat"), true, "the chat menu is one list");
+    assert.equal(openMenu()?.querySelectorAll(":scope > .ui-separator").length, 0, "no rules between its rows");
+    const move = menuItems().find((item) => item.textContent?.trim() === "Move to")!;
+    assert.equal(move.getAttribute("aria-haspopup"), "menu");
+    await act(async () => { move.click(); });
+    const inside = menuItems().map((item) => item.textContent?.trim() ?? "");
+    assert.equal(inside[0], "Move to", "a Back row names the list");
+    assert.ok(inside.includes("Folder of s-idle"), `the package row is in the list (got: ${inside.join(", ")})`);
+    assert.ok(!inside.includes("Rename"), "the rest of the menu steps aside");
+    assert.equal(openMenu()?.querySelectorAll(":scope > .ui-separator").length, 0, "no rule under the Back row");
+  } finally {
+    off();
+    await view.unmount();
+  }
+});

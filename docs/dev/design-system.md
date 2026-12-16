@@ -152,7 +152,7 @@ work; a waiting dot holds still), the arc travelling round a working agent's
 mark (only while its run works; reduced motion leaves the arc still), the
 dictation recording's waveform (only while a recording runs, drawn from the
 measured voice level; reduced motion, Reduce animations and Low resource mode
-show a still dot instead), the launch veil's breathing mark (only while a boot or connect
+keep the same strip but step it one bar at a time instead of gliding), the launch veil's breathing mark (only while a boot or connect
 is still running after its status delay) and the one-shot puff of smoke that
 confirms a rail icon dragged away from every rail is gone (`railDrag.ts`, about
 480ms, none under reduced motion), which are activity semantics. A
@@ -205,6 +205,12 @@ and every other motion keep playing. Browsers have no such signal.
   (`toolCallView.ts`, set on `executionPresentation().glyph`), named by what the
   step is; `components/ExecutionIcon.tsx` maps each glyph to one curated icon.
   Give a new tool its own glyph there instead of the generic wrench or package.
+  A shell command is drawn by what it runs (`shellCommandGlyph.ts`: `ls` a
+  folder, `curl` the web, `rm` a bin, `polyth-tools call <tool>` that tool's
+  glyph), seen through wrappers (`sudo`, `timeout`, `npx`, `bash -c`), `cd`
+  and pipelines; only the glyph changes, the row still reads as the command,
+  and a program it does not know keeps the terminal. Teach it a new program
+  there rather than in the row.
 - Domain identity assets stay: project icons (`assets/project-icons`),
   provider logos, the brand mark, and the legacy domain set in `src/icons.tsx`
   until its call sites migrate.
@@ -377,6 +383,12 @@ All from `apps/web/src/components/ui` (see `index.ts`):
   the session the phone ⋮ menu acts on (interactive rows take
   `role="menuitem"` to join arrow keys). `anchorRef` places the menu against
   another element than its trigger, e.g. the island that holds it.
+  An outside press, Escape or a window blur dismisses it, including a press
+  inside the dialog that hosts it (a package window or the phone Navigator);
+  only a dialog opened after the menu itself keeps its presses. A
+  click-anchored context menu portals its trigger to the body, so its host
+  window is not its DOM ancestor: `ContextMenuAnchor` exists for that case and
+  dismissal must not depend on the trigger's ancestry.
   ```tsx
   <Menu label="Session actions" entries={[
     { id: "rename", label: "Rename", icon: EditIcon, onSelect: rename },
@@ -567,7 +579,9 @@ does not fit scrolls sideways the same way: the primitive marks the edge that
 hides tabs (`data-overflow-start` / `data-overflow-end`), CSS fades that edge,
 and the selected tab is scrolled into the visible part, so a phone never shows
 a tab cut at the border with nothing hinting at more. Strips that opt into
-`.ui-scroll-tabs` keep that class's own edge fade.
+`.ui-scroll-tabs` keep that class's own edge fade. The new-project window's
+vertical `.project-setup-scroll` does the same with `useScrollEdgeMarks` (the
+same `data-overflow-*` marks, a bottom/top fade).
 
 ## 12. Mobile rules
 
@@ -607,7 +621,11 @@ a tab cut at the border with nothing hinting at more. Strips that opt into
   outside code fences and math blocks, typed or inserted) like `.md-quote`
   (bar, fill, dim ink, `>` marks hidden) through the `quoteMirror` text layer
   under the textarea. That is presentation only: the draft string is
-  unchanged. The textarea's own glyphs turn transparent only while the draft
+  unchanged. A suggested continuation of the draft (`ghostCompletion`, a
+  sibling layer) is drawn after the last character in the placeholder's ink
+  (`--faint`) with a `.kbd` hint naming what takes it (Tab; `→` on a coarse
+  pointer, where a tap on the words takes it); it never changes the field's
+  height. The textarea's own glyphs turn transparent only while the draft
   holds a quote or a mention. Line boxes are fixed, so the band takes its vertical padding
   from a blank line beside it, which also reads as the gap before the reply,
   except while the caret stands on that blank line (the band would cover the

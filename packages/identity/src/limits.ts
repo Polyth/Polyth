@@ -17,7 +17,7 @@ export type UsageMetric = 'messages' | 'chats';
 export type LimitsNormalizer = (raw: unknown) => unknown | null;
 
 /** What a corrupt stored row degrades to: everything closed, never open. */
-const FAIL_CLOSED = Object.freeze({ projects: [], harnesses: [], messagesPerDay: 0, chatsPerDay: 0 });
+const FAIL_CLOSED = Object.freeze({ projects: [], createProjects: false, harnesses: [], messagesPerDay: 0, chatsPerDay: 0 });
 
 /** Server-local calendar day; the household's "today", not UTC's. */
 const usageDay = (ms: number): string => {

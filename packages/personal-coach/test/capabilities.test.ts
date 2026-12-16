@@ -23,7 +23,7 @@ test("Coach capabilities resolve only on their package workspace project", async
     registry,
     space: { spaceId: "space-a" },
     projectId,
-    storeFor: () => store,
+    storeFor: async () => store,
   });
 
   const resolved = registry.resolve(context);
@@ -50,7 +50,7 @@ test("read context is bounded valid JSON and proposals do not silently mutate go
     registry,
     space: { spaceId: "space-a" },
     projectId,
-    storeFor: () => store,
+    storeFor: async () => store,
     onProposalCreated: (proposal, ctx) => {
       emitted.push({ id: proposal.id, sessionId: ctx.sessionId });
     },
@@ -82,7 +82,7 @@ test("deterministic mutation tools are target-guarded", async () => {
   const store = fresh();
   const commitment = store.createCommitment({ title: "Finish API" });
   const registry = createCapabilityContributionRegistry();
-  const set = registerCoachCapabilities({ registry, space: { spaceId: "space-a" }, projectId, storeFor: () => store });
+  const set = registerCoachCapabilities({ registry, space: { spaceId: "space-a" }, projectId, storeFor: async () => store });
   const complete = registry.resolve(context).find((item) => item.kind === "tool" && item.name === "coach_complete_commitment")!;
   const execute = registry.executor(complete.id)!;
 

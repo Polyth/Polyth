@@ -9,15 +9,17 @@
 // the folder takes its name from the project and a folder in use cannot safely be
 // renamed. A chosen folder already is a project by the time the window opens, so
 // there the window can be skipped and leaving it keeps what the project has.
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { ManagedProjectLocationDto, Project, ProjectComposition } from "@polyth/contracts";
+import { parseProjectComposition } from "@polyth/contracts/project-composition";
+import type { ProjectTemplateDefinition } from "@polyth/web-sdk";
 import { api, setNextProjectComposition } from "@polyth/session/web-api";
 import ProjectFolderDialog from "./ProjectFolderDialog.tsx";
 import ProjectCompositionEditor, { emptyProjectComposition } from "./ProjectCompositionEditor.tsx";
 import ProjectIdentityStep from "./ProjectIdentityStep.tsx";
 import Dialog from "./a11y/Dialog.tsx";
 import { BackIcon, Button, ChevronRightIcon, CloseIcon, IconButton, Spinner } from "./ui/index.ts";
-import { focusComposer, getState, setUiError } from "../store.ts";
+import { activateProject, focusComposer, getState, setUiError } from "../store.ts";
 import { createManagedProject, saveProjectAppearanceOptimistic, updateProjectAppearance } from "../init.ts";
 import { tr, type TranslationKey } from "../i18n/index.ts";
 import { friendlyError } from "../settings.ts";
@@ -26,14 +28,17 @@ import { projectSetupRecovery } from "../projectCompositionPlan.ts";
 import { seedInitialProjectWorkspace } from "../projectCompositionSeed.ts";
 import { persistProjectIcon } from "../projectIconPicker.ts";
 import { loadProjectIconSvg } from "../projectIconLoader.ts";
+import { listProjectTemplates, projectTemplatesVersion, subscribeProjectTemplates } from "../projectTemplates.ts";
 import {
   nextProjectName,
+  projectIconForKey,
   projectIconStarters,
   refreshProjectIdentityDraft,
   unusedProjectColor,
   type ProjectIdentityDraft,
 } from "../projectIdentity.ts";
 import { isSharedProjectInterface } from "../projectInterfaceScope.ts";
+import { useScrollEdgeMarks } from "./useScrollEdgeMarks.ts";
 import "./ProjectSetupFlowDialog.css";
 
 const sameComposition = (left: ProjectComposition | undefined, right: ProjectComposition): boolean =>
@@ -41,6 +46,19 @@ const sameComposition = (left: ProjectComposition | undefined, right: ProjectCom
 
 const newOperationId = (): string =>
   globalThis.crypto?.randomUUID?.() ?? `op-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+
+/** A template's own name and icon, with the usual colour. */
+function templateDefaults(template: ProjectTemplateDefinition, composition: ProjectComposition) {
+  const base = identityDefaults(composition);
+  const name = template.defaultName?.().replace(/\s+/g, " ").trim();
+  return {
+    ...base,
+    name: name || base.name,
+    // An icon key the starter set does not know preselects nothing, never an
+    // unrelated starter.
+    icon: projectIconForKey(template.icon) ?? "",
+  };
+}
 
 /** A name, colour and icon that already look right for these directions. */
 function identityDefaults(composition: ProjectComposition, projectName?: string) {
@@ -56,15 +74,41 @@ function identityDefaults(composition: ProjectComposition, projectName?: string)
   };
 }
 
+/** What a project made from a template starts with: its directions and package
+ *  choices, and its id (the server checks it is registered). */
+function templateComposition(template: ProjectTemplateDefinition): ProjectComposition {
+  return parseProjectComposition({
+    version: 1,
+    directions: [...(template.composition?.directions ?? [])],
+    packageOverrides: { ...(template.composition?.packageOverrides ?? {}) },
+    template: template.id,
+  });
+}
+
 export default function ProjectSetupFlowDialog({ onClose }: { onClose: () => void }) {
+  const scrollEdgeRef = useScrollEdgeMarks();
   // With one interface for every project the directions step has nothing to
-  // shape: the project starts as General and the flow starts at its name.
+  // shape: the flow starts at the name, and the project is General unless that
+  // step's "Project type" row picks a template.
   const [sharedInterface] = useState(isSharedProjectInterface);
   const [stage, setStage] = useState<"compose" | "picker" | "identity" | "finalizing" | "error">(() => sharedInterface ? "identity" : "compose");
   /** Coming back from the picker to the directions returns focus to Continue,
    *  where the person left the step — not to the first direction card. */
   const [returning, setReturning] = useState(false);
-  const [composition, setComposition] = useState<ProjectComposition>(() => emptyProjectComposition());
+  const [directionChoice, setComposition] = useState<ProjectComposition>(() => emptyProjectComposition());
+  useSyncExternalStore(subscribeProjectTemplates, projectTemplatesVersion);
+  // Step 1 offers them beside the directions. With one interface for all
+  // projects there is no step 1, so the name step has a "Project type" row: a
+  // template is a kind of project, not a way it looks, and stays on offer.
+  const offered = listProjectTemplates();
+  // Single-choice and exclusive with the directions. Only the id is kept: the
+  // definition is looked up in what is offered on every render, so a template
+  // that disappears meanwhile leaves the highlight, the identity step and the
+  // request at once and the screen and the request cannot disagree.
+  const [templateId, setTemplateId] = useState<string | undefined>(undefined);
+  const template = templateId === undefined ? undefined : offered.find((item) => item.id === templateId);
+  useEffect(() => { if (templateId !== undefined && template === undefined) setTemplateId(undefined); }, [templateId, template]);
+  const composition = useMemo(() => template ? templateComposition(template) : directionChoice, [template, directionChoice]);
   const [draft, setDraft] = useState<ProjectIdentityDraft>(() => refreshProjectIdentityDraft(null, identityDefaults(emptyProjectComposition())));
   const [project, setProject] = useState<Project | null>(null);
   const [error, setError] = useState("");
@@ -93,8 +137,21 @@ export default function ProjectSetupFlowDialog({ onClose }: { onClose: () => voi
   // Until the answer lands, assume the common case; the picker reports its own
   // errors, so this can only ever show one link too many for a moment.
   const canChooseFolder = location?.canChooseFolder ?? true;
-  const folderFirst = canChooseFolder && !sharedInterface && composition.directions.includes("engineering");
+  const folderFirst = canChooseFolder && !sharedInterface && !template && composition.directions.includes("engineering");
   const totalSteps = folderFirst ? 3 : 2;
+
+  const chooseTemplate = (id: string | undefined) => setTemplateId(id !== undefined && offered.some((item) => item.id === id) ? id : undefined);
+
+  /** The name step's "Project type" row: the defaults the person has not
+   *  touched follow the kind, as if it had been chosen on step 1. */
+  const chooseKind = (id: string) => {
+    const next = offered.find((item) => item.id === id);
+    setTemplateId(next?.id);
+    setDraft((current) => refreshProjectIdentityDraft(current, next
+      ? templateDefaults(next, templateComposition(next))
+      : identityDefaults(directionChoice)));
+    setIdentityError("");
+  };
 
   const cancel = () => {
     setNextProjectComposition(undefined);
@@ -105,6 +162,15 @@ export default function ProjectSetupFlowDialog({ onClose }: { onClose: () => voi
     setNextProjectComposition(undefined);
     onClose();
     focusComposer();
+  };
+
+  /** A project made from a template opens on its home page: switch to it (no
+   *  chat, no intent), so the canvas shows the page. Ordinary projects stay
+   *  where they are, as before. */
+  const leaveIntoTemplate = (id: string) => {
+    setNextProjectComposition(undefined);
+    activateProject(id);
+    onClose();
   };
 
   const openPicker = (backTo: "compose" | "identity") => {
@@ -122,7 +188,7 @@ export default function ProjectSetupFlowDialog({ onClose }: { onClose: () => voi
       openPicker("compose");
       return;
     }
-    setDraft((current) => refreshProjectIdentityDraft(current, identityDefaults(composition)));
+    setDraft((current) => refreshProjectIdentityDraft(current, template ? templateDefaults(template, composition) : identityDefaults(composition)));
     setIdentityError("");
     setStage("identity");
   };
@@ -177,7 +243,8 @@ export default function ProjectSetupFlowDialog({ onClose }: { onClose: () => voi
       });
       setCompositionPersisted(true);
       if (!sharedInterface) await seedInitialProjectWorkspace(created.id, composition);
-      leave();
+      if (template) leaveIntoTemplate(created.id);
+      else leave();
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : String(cause);
       if (created) {
@@ -276,11 +343,25 @@ export default function ProjectSetupFlowDialog({ onClose }: { onClose: () => voi
         draft={draft}
         onDraftChange={setDraft}
         directions={composition.directions}
+        {...(template?.identityTitle ? { title: template.identityTitle() } : {})}
+        {...(template ? { folderNote: template.identityNote?.() ?? "" } : {})}
         {...(stepLabel ? { stepLabel } : {})}
+        {...(sharedInterface && !chosenFolder && offered.length > 0
+          ? {
+            kinds: {
+              options: [
+                { id: "", label: tr("projectcomposition.general"), description: tr("projectcomposition.generalDescription") },
+                ...offered.map((item) => ({ id: item.id, label: item.label(), description: item.description() })),
+              ],
+              value: template?.id ?? "",
+              onChange: chooseKind,
+            },
+          }
+          : {})}
         hint={tr(chosenFolder && !draft.nameEdited ? "projectcomposition.identityHintFromFolder" : "projectcomposition.identityHint")}
         {...(chosenFolder ? { folderPath: chosenFolder.path } : {})}
         {...(location?.rootLabel ? { folderRootLabel: location.rootLabel } : {})}
-        {...(!chosenFolder && canChooseFolder ? { onChooseFolder: () => openPicker("identity") } : {})}
+        {...(!chosenFolder && canChooseFolder && !template ? { onChooseFolder: () => openPicker("identity") } : {})}
         {...(identityError ? { error: identityError } : {})}
         primaryLabel={tr(chosenFolder ? "common.done" : "projectcomposition.identityCreate")}
         onPrimary={chosenFolder ? saveChosenFolderIdentity : () => void createInPolythFolder()}
@@ -334,8 +415,15 @@ export default function ProjectSetupFlowDialog({ onClose }: { onClose: () => voi
       </div>
       {/* The directions scroll; the primary action is pinned below, exactly
           where step 2 keeps its own. */}
-      <div className="project-setup-scroll">
-        <ProjectCompositionEditor value={composition} onChange={setComposition} purposeHeading={false} />
+      <div className="project-setup-scroll" ref={scrollEdgeRef}>
+        <ProjectCompositionEditor
+          value={directionChoice}
+          onChange={setComposition}
+          purposeHeading={false}
+          templates={offered}
+          template={template?.id}
+          onTemplateChange={chooseTemplate}
+        />
       </div>
       <div className="project-setup-actions">
         <Button size="sm" variant="primary" iconEnd={ChevronRightIcon} onClick={continueFromCompose}>{tr("common.continue")}</Button>

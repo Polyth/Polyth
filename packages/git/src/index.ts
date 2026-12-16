@@ -245,7 +245,7 @@ export interface GitService {
    *  `since` (epoch ms) diffs the working tree against the commit HEAD's
    *  first-parent line had reached by then, so committed, staged and unstaged
    *  changes since that moment all show; `base` names that commit. */
-  diff(root: string, opts?: { path?: string; staged?: boolean; ignoreWhitespace?: boolean; since?: number }): Promise<{ path: string | null; diff: string; base?: string }>;
+  diff(root: string, opts?: { path?: string; staged?: boolean; ignoreWhitespace?: boolean; since?: number }): Promise<{ path: string | null; diff: string; base?: string; unmerged?: true }>;
   /** +/- line counts for every changed file in a constant number of git
    *  processes. Each number equals what `summarizeUnifiedDiff` reports for
    *  `diff(root, { path, staged })`; a path that cannot be counted exactly
@@ -342,6 +342,13 @@ export interface GitService {
    *  computed merge base, as in `mergeSquash`. */
   mergeConflicts(root: string, input: { target: string; source: string; base?: string }): Promise<GitMergeConflicts>;
   abortMerge(root: string): Promise<void>;
+  /** Take the change from commit `from` to commit `to` back out of the
+   *  working tree and index (a three-way reverse apply, like `git revert` of
+   *  that range). Clean: everything is staged and `{ ok: true }`. Overlapping
+   *  later edits leave conflict markers and unmerged entries, reported in
+   *  `conflicted`. A change Git cannot reverse at all throws and writes
+   *  nothing. Never moves HEAD or a ref. */
+  revertChange(root: string, input: { from: string; to: string }): Promise<{ ok: true } | { ok: false; conflicted: string[] }>;
   commitWithIdentity(root: string, message: string, identity?: { name: string; email: string }): Promise<{ sha: string }>;
   /** Commit the current index as a child of HEAD without moving HEAD or running hooks/signing. */
   commitStagedTree(root: string, message: string, identity?: { name: string; email: string }): Promise<{ sha: string }>;
@@ -1542,9 +1549,25 @@ export function createGitService(opts: GitServiceOptions = {}): GitService {
       } else if (o.staged) {
         args.push("--cached");
       }
+      // An unmerged path has no single index stage to diff against: plain
+      // `git diff` prints a combined `diff --cc` (or "* Unmerged path" with
+      // --cached) that has no hunks the viewer can show. Read the working file,
+      // conflict markers included, against HEAD instead. Only a path git lists
+      // as unmerged takes this route; whole-tree and `since` reads never do.
+      let unmerged = false;
+      if (path && o.since === undefined) {
+        const stages = await run(root, ["ls-files", "-u", "-z", "--", path], true);
+        unmerged = stages.code === 0 && stages.stdout.length > 0;
+        if (unmerged) {
+          args.length = 0;
+          args.push("diff", "--no-color");
+          if (o.ignoreWhitespace) args.push("--ignore-all-space");
+          if ((await commitOf(root, "HEAD"))) args.push("HEAD");
+        }
+      }
       if (path) args.push("--", path);
       const r = await run(root, args, true);
-      const withBase = (diff: string) => ({ path, diff, ...(base ? { base } : {}) });
+      const withBase = (diff: string) => ({ path, diff, ...(base ? { base } : {}), ...(unmerged ? { unmerged: true as const } : {}) });
       if (r.stdout.trim() || !path) return withBase(r.stdout);
       // Only an *untracked* file needs a synthesised diff; an empty diff for a
       // tracked file genuinely means "no changes in this view".
@@ -2208,6 +2231,24 @@ export function createGitService(opts: GitServiceOptions = {}): GitService {
       await run(root, ["merge", "--abort"], true);
       // A based `mergeSquash` is a cherry-pick; `merge --abort` cannot end it.
       await run(root, ["cherry-pick", "--abort"], true);
+    },
+
+    async revertChange(root, { from, to }) {
+      assertRev(from, "commit");
+      assertRev(to, "commit");
+      const patch = (await run(root, ["diff", "--binary", "--full-index", "--no-renames", from, to])).stdout;
+      if (!patch.trim()) return { ok: true };
+      const result = await run(root, ["apply", "-R", "--3way", "--index", "--whitespace=nowarn"], {
+        allowFail: true,
+        input: patch,
+        timeoutMs: Math.max(timeout, 120_000),
+      });
+      if (result.code === 0) return { ok: true };
+      const conflicted = (await service.status(root)).conflicted.map((file) => file.path);
+      if (conflicted.length > 0) return { ok: false, conflicted };
+      throw Object.assign(new Error(shortErr(result.stderr || result.stdout || "could not reverse the change")), {
+        code: "git-failed",
+      });
     },
 
     async commitWithIdentity(root, message, identity) {

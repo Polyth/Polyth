@@ -76,18 +76,18 @@ import {
   type ChatMentionCandidateDto,
   type SessionMentionOutsidersDto,
 } from "@polyth/contracts";
-import type { ComposerAddMenuItem, ComposerContributionContext, ComposerDraftContext, ComposerMode, ComposerSuggestionOffer } from "@polyth/web-sdk";
+import type { ComposerAddMenuItem, ComposerCompletionOffer, ComposerContributionContext, ComposerDraftContext, ComposerMode, ComposerSuggestionOffer } from "@polyth/web-sdk";
 import SlotHost from "./slots/SlotHost.tsx";
 import CustomizeZoneButton from "./CustomizeZoneButton.tsx";
 import MobileComposerRail, { MobileComposerEditEntry } from "./mobile/MobileComposerRail.tsx";
-import { mobileRailKey, mobileRailSpaceId, subscribeMobileRailEditRequest } from "../composer/mobileRail.ts";
+import { mobileRailKey, mobileRailSpaceId, subscribeMobileRailEditRequest, type MobileRailView } from "../composer/mobileRail.ts";
 import { setNewChatModel } from "../composer/newChatModel.ts";
 import { useHeroWidgetPrefs } from "./mobile/HeroWidgets.tsx";
 import { activeBrowserAccountId } from "../accountStorage.ts";
 import { assignPersonTones, personToneOf } from "../personIdentity.ts";
-import { dragKind, dropIntoSession } from "../dnd.ts";
+import { dragKind, dropIntoSession, getDragSession } from "../dnd.ts";
 import {
-  addAttachment, attachNativeStagedUpload, attachText, attachUpload, clearAttachments, detachAttachment, insertAttachment, isLargeTextPaste, MAX_PENDING_ATTACHMENTS, PASTED_TEXT_NAME, pendingAttachments, recoverNativeStagedUploads, seedAttachments, usePendingAttachments,
+  addAttachment, attachNativeStagedUpload, attachText, attachUpload, clearAttachments, detachAttachment, insertAttachment, isLargeTextPaste, MAX_PENDING_ATTACHMENTS, PASTED_TEXT_NAME, pendingAttachments, recoverNativeStagedUploads, reloadPendingAttachments, seedAttachments, usePendingAttachments,
 } from "../attachments.ts";
 import {
   COMPOSER_DICTATION,
@@ -96,6 +96,7 @@ import {
   COMPOSER_INSERT,
   COMPOSER_QUOTE,
   COMPOSER_REPLACE,
+  type ComposerReplaceRequest,
   COMPOSER_COMPARE_REPLACE,
   drainComposerReplacement,
   drainInserts,
@@ -158,6 +159,7 @@ import {
   type AutocompleteOption,
   type CatalogState,
   type ComposerCommand,
+  type SlashModeSource,
   type InsertPlan,
   type ModelAbsenceGate,
   attachmentNote,
@@ -207,7 +209,7 @@ import {
   collectComposerSessionStartExtensions,
   subscribeComposerContributions,
 } from "../composer/contributions.ts";
-import { detectModeTrigger, isModeLeaveKey, modeText } from "../composer/modes.ts";
+import { detectModeTrigger, isModeLeaveKey, modeText, sendModeTrigger, slashModeName, typedModeTrigger } from "../composer/modes.ts";
 import "../composer/composerModes.css";
 import { announce } from "./a11y/live.tsx";
 import { successFeedback, tapFeedback } from "../haptics.ts";
@@ -289,7 +291,7 @@ import { openProjectSettings } from "../projectSettings.ts";
 import { soloPersonalProject } from "../personalProject.ts";
 import { chatAmongOthers, rootProjects } from "../privateRoom.ts";
 import { ChatAudienceChip } from "./ChatAudience.tsx";
-import { AssistIcon, BotIcon, Button, CheckIcon, ChevronDownIcon, CloseIcon, CommandIcon, FileIcon, FolderIcon, GlassDock, Icon as UiIcon, IconButton, Menu, Notice, QueueSendIcon, SendIcon, SettingsIcon, ShowIcon, StopIcon, Switch, UploadIcon, type MenuEntry } from "./ui/index.ts";
+import { AssistIcon, BotIcon, Button, ChatIcon, CheckIcon, ChevronDownIcon, CloseIcon, CommandIcon, FileIcon, FolderIcon, GlassDock, Icon as UiIcon, IconButton, Menu, Notice, QueueSendIcon, SendIcon, SettingsIcon, ShowIcon, StopIcon, Switch, UploadIcon, type MenuEntry } from "./ui/index.ts";
 import { canCollaborateSession, ownerName } from "../sessionSharing.ts";
 import { getSendFailure, subscribeSendFailures } from "../sendFailure.ts";
 import { isNativeMobile } from "@polyth/mobile/runtime";
@@ -301,8 +303,9 @@ import { activeLanePurpose } from "../workbench/profileNavigation.ts";
 import { newSessionLaneDraftId } from "../workbench/lanes.ts";
 import { stripRecoveryContextBlocks } from "../recoveryDisplay.ts";
 import { forgetComposerSelection, loadChatMentions, rememberComposerSelection, saveChatMentions, takeComposerSelection, visibleComposerDraft } from "../drafts.ts";
-import { chatMentionSpans, collapseChatMentions, expandChatMentions, folderMentionInsert, folderPathText, isChatMentionRef, liveChatMentions, mergeChatMentions, type ChatMentionRef } from "../composer/chatMentionDraft.ts";
-import { linkChatReferences, pasteLandsInProse, pastedChatReferences, swappableChatReferences, type PasteChat } from "../composer/sessionPaste.ts";
+import { captureSentDraft, planDraftRestore } from "../composer/rejectedDraft.ts";
+import { chatMentionKeyEdit, chatMentionSpans, collapseChatMentions, expandChatMentions, folderMentionInsert, folderPathText, isChatMentionRef, liveChatMentions, mergeChatMentions, pastedHostPath, type ChatMentionRef } from "../composer/chatMentionDraft.ts";
+import { droppedChatInsert, linkChatReferences, pasteLandsInProse, pastedChatReferences, swappableChatReferences, type PasteChat } from "../composer/sessionPaste.ts";
 import { holdLaunchReveal } from "../launchReveal.ts";
 import {
   beginConversationSelection, endConversationSelection, openConversationStart, useConversationSelection,
@@ -382,6 +385,10 @@ const isComposerInputFocused = (): boolean =>
 /** The surface a send belongs to: its session, or the project's new chat. */
 const sendSurfaceKey = (sessionId: string | null, projectId: string | null | undefined): string =>
   sessionId ?? `new:${projectId ?? ""}`;
+/** A first send's create on a project's new-chat surface. It holds that
+ *  surface only while the surface still shows it (see `surfacePending`). */
+const spawnSurfaceKey = (newChatSurface: string, requestId: number): string =>
+  `${newChatSurface}#spawn:${requestId}`;
 
 // A send to a session outlives the Composer that started it: the first send
 // remounts the composer (hero → transcript), and a slow open remounts it again
@@ -1070,12 +1077,19 @@ function ComposerBody({
   conversation?: boolean;
 }) {
   const [mobileRailEditing, setMobileRailEditing] = useState(false);
+  // The look whose buttons are arranged: the resting row or the engaged card.
+  const [mobileRailView, setMobileRailView] = useState<MobileRailView>("full");
+  // Whether the card is presented engaged, for the way in that has no hold:
+  // it arranges the look on screen, as a hold does.
+  const presentedExpandedRef = useRef(true);
   const [contributedDialogs, setContributedDialogs] = useState<Array<{ key: number; contributionId: string; render: () => ReactNode }>>([]);
   const [goalAttachBusy, setGoalAttachBusy] = useState(false);
   // "inherit" until a level is picked: the new chat then follows the Space's
   // "Full access always" default, which the approval widget shows.
   const [newSessionAutoApprove, setNewSessionAutoApprove] = useState<"inherit" | "off" | "on" | "all">("inherit");
-  const [newSessionGoal, setNewSessionGoal] = useState(false);
+  // The goal a new chat starts with, set from the goals package's dialog;
+  // the create request carries it (`goals.attach`).
+  const [newSessionGoal, setNewSessionGoal] = useState<string | null>(null);
   const creatingSession = useStore(isActiveSessionSpawning);
   const activeProjectId = useStore(workspaceProjectId);
   const [draftExecutionRevision, setDraftExecutionRevision] = useState(0);
@@ -1359,9 +1373,18 @@ function ComposerBody({
   const composerSurface = sendSurfaceKey(session?.id ?? null, activeProjectId);
   const composerSurfaceRef = useRef(composerSurface);
   composerSurfaceRef.current = composerSurface;
-  const surfacePending = useCallback((surface: string) => surface.startsWith("new:")
-    ? (sendPendingSurfacesRef.current.get(surface) ?? 0) > 0
-    : sessionAdmitting(surface), []);
+  const surfacePending = useCallback((surface: string) => {
+    if (!surface.startsWith("new:")) return sessionAdmitting(surface);
+    const surfaces = sendPendingSurfacesRef.current;
+    if ((surfaces.get(surface) ?? 0) > 0) return true;
+    // A first send's create holds the new-chat surface only while that
+    // surface still shows its start. New chat detaches the start (store.ts
+    // startNewSession) and the chat keeps starting in the background: the
+    // fresh new chat on the same surface must take a send at once.
+    const spawn = getState().sessionSpawn;
+    return spawn !== null && spawn.sessionId === null
+      && (surfaces.get(spawnSurfaceKey(surface, spawn.requestId)) ?? 0) > 0;
+  }, []);
   const sendPending = surfacePending(composerSurface);
   const sendPendingRef = useRef(sendPending);
   sendPendingRef.current = sendPending;
@@ -1446,6 +1469,23 @@ function ComposerBody({
   activeModeRef.current = activeMode;
   const modeTriggerSourcesRef = useRef<() => ComposerMode[]>(() => []);
   modeTriggerSourcesRef.current = () => registeredModes.filter((mode) => mode.trigger && modeAvailable(mode));
+  // A slash trigger is a command too: the `/` menu lists the modes it could
+  // enter now (none while one is on), so a working `/btw` is never "no match".
+  const slashModeSources = (): SlashModeSource[] => {
+    if (activeModeIdRef.current) return [];
+    return modeTriggerSourcesRef.current().flatMap((mode) => {
+      const name = slashModeName(mode.trigger);
+      if (!name) return [];
+      const description = modeText(mode.description);
+      return [{
+        id: mode.id,
+        name,
+        label: modeText(mode.label),
+        ...(description ? { description } : {}),
+        ...(mode.icon ? { icon: mode.icon } : {}),
+      }];
+    });
+  };
   const activeModeLabel = activeMode ? modeText(activeMode.label) : "";
   const leaveMode = useCallback(() => {
     const leaving = activeModeIdRef.current;
@@ -1591,9 +1631,12 @@ function ComposerBody({
     inputRef.current?.redraw();
   }, []);
   const draftMentionSpans = useCallback((value: string) => chatMentionSpans(value, chatMentionsRef.current)
-    .map(({ start, end, ref }) => ref.path !== undefined ? { start, end, folder: true } : { start, end }), []);
+    .map(({ start, end, ref }) => ref.path === undefined ? { start, end }
+      : ref.kind === "file" ? { start, end, file: true } : { start, end, folder: true }), []);
   // A pasted chat id is linked by code that reads the `@` list declared below.
   const linkPastedChatsRef = useRef<(pasted: string) => boolean>(() => false);
+  // A pasted host path is swapped for `@Name` by the host-path lookup below.
+  const swapPastedPathRef = useRef<(pasted: string) => void>(() => {});
   // A recalled prompt (history or palette) arrives with tokens: show `@Title`
   // and remember the links, so sending it again writes the same tokens.
   const applyHistoryDraft = useCallback((draft: { text: string }) => {
@@ -1851,11 +1894,14 @@ function ComposerBody({
     // first); the stored text is still the recovery copy until it does.
     const inFlight = hasInFlightPrompt(getState(), session?.id ?? null) || sessionAdmitting(session?.id);
     const serverDraft = session?.draft;
-    const localDraft = session?.id
-      ? (serverDraft !== undefined || session.draftUpdatedAt !== undefined
-        ? adoptServerDraft(session.id, serverDraft ?? "", session.draftUpdatedAt).text
-        : loadDraft(session.id))
-      : newSessionIntent?.draft ?? "";
+    let localDraft = newSessionIntent?.draft ?? "";
+    if (session?.id && (serverDraft !== undefined || session.draftUpdatedAt !== undefined)) {
+      // Text and pills come back together, whichever device wrote them.
+      localDraft = adoptServerDraft(session.id, serverDraft ?? "", session.draftUpdatedAt, session.draftAttachments).text;
+      reloadPendingAttachments(session.id);
+    } else if (session?.id) {
+      localDraft = loadDraft(session.id);
+    }
     // Typed on the new-chat surface while this chat was being created.
     const carriedKey = session?.id ?? unboundSpawnKey();
     const carried = (carriedKey ? carriedStartInput.get(carriedKey) : undefined) || undefined;
@@ -2017,7 +2063,8 @@ function ComposerBody({
     // projection must not replay it into the input or advance its revision.
     // The shared spawn also protects a freshly remounted first-send Composer.
     if (creatingSession || sendPending || inFlightPrompt) return;
-    const fingerprint = `${session.id}\0${session.draftUpdatedAt ?? "legacy"}\0${serverDraft ?? ""}`;
+    const serverPills = session.draftAttachments;
+    const fingerprint = `${session.id}\0${session.draftUpdatedAt ?? "legacy"}\0${serverDraft ?? ""}\0${serverPills?.map((ref) => ref.id).join("\n") ?? ""}`;
     if (fingerprint === lastServerDraftRef.current) return;
     lastServerDraftRef.current = fingerprint;
     // The input has a committed edit that the 250ms local timer has not yet
@@ -2027,18 +2074,20 @@ function ComposerBody({
       if (loadDraft(session.id) !== pending.text) saveDraft(session.id, pending.text);
       pendingLocalTextRef.current = null;
     }
-    const reconciled = adoptServerDraft(session.id, serverDraft ?? "", session.draftUpdatedAt);
+    const reconciled = adoptServerDraft(session.id, serverDraft ?? "", session.draftUpdatedAt, serverPills);
     chatMentionsRef.current = reconciled.chatMentions ?? [];
+    reloadPendingAttachments(session.id);
     if (reconciled.conflict) return;
     if (reconciled.text !== text) {
       setText(reconciled.text);
       inputRef.current?.replaceText(reconciled.text);
     }
-  }, [session?.draft, session?.draftUpdatedAt, session?.id, text, creatingSession, sendPending, inFlightPrompt]);
+  }, [session?.draft, session?.draftUpdatedAt, session?.draftAttachments, session?.id, text, creatingSession, sendPending, inFlightPrompt]);
 
-  // Drag-and-drop: tree paths and desktop files become attachment pills.
-  const [dropHint, setDropHint] = useState<"path" | "files" | null>(null);
-  // Files dragged anywhere over the window: the composer says it takes them
+  // Drag-and-drop: tree paths and desktop files become attachment pills; a
+  // navigator chat row becomes a mention of that chat (`dropChat`).
+  const [dropHint, setDropHint] = useState<"path" | "files" | "chat" | null>(null);
+  // Files or a chat dragged anywhere over the window: the composer says it takes them
   // before the pointer reaches it. Enter/leave pair up per element, so a depth
   // count (not relatedTarget) tells when the drag has left the window.
   const [windowDrag, setWindowDrag] = useState(false);
@@ -2071,6 +2120,15 @@ function ComposerBody({
   // History browsing overlays recalled refs locally; the canonical store is
   // untouched until a genuine edit or send.
   const pending = usePendingAttachments(session?.id ?? null);
+  // A pill added or removed is a draft edit like typing: the server copy
+  // catches up on the same idle timer (it sends only a dirty record, so a
+  // pill adopted from another device is not written back).
+  const pendingIds = pending.map((ref) => ref.id).join("\n");
+  useEffect(() => {
+    const id = session?.id;
+    if (!id || queueEdit?.sessionId === id || creatingSession || sendPending || inFlightPrompt) return;
+    syncDraftToServer(id, loadDraft(id));
+  }, [session?.id, pendingIds, queueEdit, creatingSession, sendPending, inFlightPrompt]);
   // Submitted attachments remain in the scoped draft until admission finishes
   // so a failed request can be recovered, but they are no longer composer UI.
   const attachments = creatingSession || sendPending || inFlightPrompt
@@ -2499,7 +2557,10 @@ function ComposerBody({
     const pasteHandler = listComposerPasteHandlers().find((handler) => {
       try { return handler.match(pasted); } catch { return false; }
     });
-    if (!pasteHandler) return;
+    if (!pasteHandler) {
+      swapPastedPathRef.current(pasted);
+      return;
+    }
     e.preventDefault();
     void pasteHandler.handle(buildContributionContext(pasteHandler.id), pasted)
       .then((consumed) => { if (!consumed) inputRef.current?.insertText(pasted); })
@@ -2694,6 +2755,22 @@ function ComposerBody({
     rememberChatLinks(linked.refs);
     return true;
   };
+  // A navigator chat row dropped here is that chat's id pasted at the caret,
+  // without the trip through "Copy session ID": the same lookup decides
+  // whether it becomes `@Title` now, after the server answers, or stays the id.
+  const dropChat = (sessionId: string) => {
+    const input = inputRef.current;
+    if (!input || sessionId === sessionIdRef.current) return;
+    if (promptHistoryNavRef.current.isBrowsing()) promoteHistoryDraft();
+    const inMode = Boolean(activeModeRef.current);
+    const selection = input.getSelection();
+    const chat = inMode ? undefined : pastedChatLookup(ownChatRef.current === true)(sessionId);
+    const dropped = droppedChatInsert(input.getText(), selection.start, selection.end, sessionId, chat);
+    input.insertText(dropped.text);
+    if (dropped.ref) rememberChatLinks([dropped.ref]);
+    else if (dropped.prose && !inMode) confirmPastedChats([sessionId]);
+    input.focus();
+  };
   const fileSearchSeq = useRef(0);
   const [fileSearch, setFileSearch] = useState<{ query: string; phase: "pending" | "done"; hits: Array<{ path: string; kind: "file" | "dir" }> }>(
     { query: "", phase: "done", hits: [] },
@@ -2731,6 +2808,45 @@ function ComposerBody({
         });
     }, HOST_PATH_LOOKUP_DELAY_MS);
   }, []);
+  // A pasted path is pasted as written; when the host says it is a file or
+  // folder, it becomes `@Name` drawn with that mark, like a dropped folder,
+  // and the send writes the absolute path (chatMentionDraft.ts). A path that
+  // isn't there, or a draft that moved on meanwhile, keeps the text as is.
+  swapPastedPathRef.current = (pasted: string): void => {
+    const input = inputRef.current;
+    if (!input || activeModeRef.current || hostPathUnsupported.current) return;
+    const path = pastedHostPath(pasted);
+    if (!path) return;
+    const selection = input.getSelection();
+    if (!pasteLandsInProse(input.getText(), selection.start, selection.end)) return;
+    const typed = pasted.trim();
+    const from = selection.start + pasted.indexOf(typed);
+    const forSession = sessionIdRef.current;
+    const scopeKey = scopedDraftCacheKey(forSession);
+    void api.browseStat(path)
+      .catch((cause: unknown) => {
+        if (errorCodeOf(cause) === "unsupported" || httpStatusOf(cause) === 403) hostPathUnsupported.current = true;
+        return null;
+      })
+      .then((found) => {
+        const current = inputRef.current;
+        if (!found || !current || sessionIdRef.current !== forSession || scopedDraftCacheKey(forSession) !== scopeKey) return;
+        const draft = current.getText();
+        const to = from + typed.length;
+        if (draft.slice(from, to) !== typed) return;
+        const insert = folderMentionInsert(found.path, found.kind === "file" ? "file" : undefined);
+        if (!isChatMentionRef(insert.ref)) return;
+        // Like a picked mention, one at a line's end leaves the caret ready
+        // for the next word.
+        const after = draft[to];
+        const shown = insert.text.trim() + (after === undefined || after === "\n" ? " " : "");
+        const delta = shown.length - typed.length;
+        const caret = (at: number) => at <= from ? at : at >= to ? at + delta : from + shown.length;
+        const sel = current.getSelection();
+        current.replaceText(draft.slice(0, from) + shown + draft.slice(to), { anchor: caret(sel.start), head: caret(sel.end) });
+        rememberChatLinks([insert.ref]);
+      });
+  };
 
   // One-time favorites → profiles migration once models are known.
   useEffect(() => {
@@ -2746,11 +2862,11 @@ function ComposerBody({
   // the event consumed; anything queued while unmounted drains now. Inserts go
   // through the command handle so an active composition is never interrupted.
   useEffect(() => {
-    const replaceText = (detail: string) => {
+    const replaceText = (detail: string, caretAtStart = false) => {
       draftRevisionRef.current += 1;
       const visible = sessionIdRef.current === null ? stripRecoveryContextBlocks(detail) : detail;
       setText(visible);
-      inputRef.current?.replaceText(visible);
+      inputRef.current?.replaceText(visible, caretAtStart ? { anchor: 0 } : undefined);
     };
     const insert = (detail: string) => {
       const h = inputRef.current;
@@ -2815,10 +2931,16 @@ function ComposerBody({
       insert(detail);
     };
     const replace = (e: Event) => {
-      const detail = (e as CustomEvent).detail;
-      if (typeof detail !== "string") return;
+      const detail = (e as CustomEvent).detail as unknown;
+      if (typeof detail === "string") {
+        e.preventDefault();
+        replaceText(detail);
+        return;
+      }
+      const request = detail as Partial<ComposerReplaceRequest> | null;
+      if (typeof request?.text !== "string") return;
       e.preventDefault();
-      replaceText(detail);
+      replaceText(request.text, request.caret === "start");
     };
     const dictation = (e: Event) => {
       const detail = (e as CustomEvent).detail as Partial<ComposerDictationUpdate> | undefined;
@@ -3080,6 +3202,17 @@ function ComposerBody({
     // composing the last word. Commit it first: the sent text and the
     // composer clear must both see the final draft, not a deferred one.
     inputRef.current?.finishComposition();
+    // Send on a typed trigger ("/btw", or "which file? /btw") enters its mode
+    // the way a space after it does; the trigger never reaches the chat.
+    if (!activeModeRef.current && !queueEdit && !parkAsDraft && override === undefined && !restoringDraftRef.current) {
+      const input = inputRef.current;
+      const draft = input?.getText() ?? text;
+      const hit = sendModeTrigger(draft, input?.getSelection().end ?? draft.length, modeTriggerSourcesRef.current());
+      if (hit && enterModeRef.current(hit.modeId)) {
+        input?.replaceText(hit.text, { anchor: hit.caret });
+        return;
+      }
+    }
     // A composer mode takes the draft instead of the session: never queued,
     // steered, parked or blocked by the running turn.
     if (activeModeRef.current && !queueEdit) {
@@ -3108,6 +3241,7 @@ function ComposerBody({
     if (firstPeopleMessage && (peopleSendingRef.current || peopleSendAwaitsAnswer())) return;
     const noTurn = parkAsDraft || firstPeopleMessage;
     // `@Title` chat mentions leave as their link tokens (chatMentionDraft.ts).
+    const shownAtSend = override === undefined ? (inputRef.current?.getText() ?? text).trim() : undefined;
     const t = expandChatMentions((override ?? inputRef.current?.getText() ?? text).trim(), draftChatLinks());
     const target = sessionIdRef.current;
     // Sending ends any offer to restore a cleared draft; never restore after a send.
@@ -3235,6 +3369,7 @@ function ComposerBody({
     // Keep text/pills in the scoped draft until admission is authoritative.
     // This costs one brief pending state and survives response loss/process kill
     // without inventing a second client mutation ledger.
+    const mentionsAtSend = draftChatLinks();
     const recalled = promptHistoryNav.takeDisplayedForSend();
     const atts = command === null ? (recalled ?? pendingAttachments(target)) : [];
     const nativeStagedAtSend = command === null
@@ -3329,6 +3464,8 @@ function ComposerBody({
     // A package's session kind (Creative Studio…) names the chat it starts on
     // the new-chat intent; it is not a lane, so the draft key stays ordinary.
     const createPurpose = getState().newSessionIntent?.purpose ?? lanePurpose;
+    // A folder's New chat files the chat in that folder from its create.
+    const createFolderId = getState().newSessionIntent?.folderId;
     const reliabilityScopeAtSend = clientPersistenceScope({
       ...(activeProjectId ? { projectId: activeProjectId } : {}),
       ...(laneDraftId ? { sessionId: laneDraftId } : {}),
@@ -3390,9 +3527,22 @@ function ComposerBody({
         return;
       }
       if (draftRevisionRef.current !== revisionAfterSubmit) return;
-      if (inputRef.current.getText() !== "") return;
-      setText(t);
-      inputRef.current.replaceText(t);
+      // The whole staged draft comes back: chips as refs, files as the refs
+      // they already are (no second upload; a held one is not added twice).
+      const restore = planDraftRestore(
+        captureSentDraft({
+          sent: t,
+          ...(shownAtSend !== undefined ? { shown: shownAtSend } : {}),
+          mentions: mentionsAtSend,
+          attachments: atts,
+        }),
+        { inputText: inputRef.current.getText(), mentions: chatMentionsRef.current },
+      );
+      if (!restore) return;
+      if (restore.mentions.length !== chatMentionsRef.current.length) setDraftChatMentions(restore.mentions);
+      for (const attachment of restore.attachments) addAttachment(targetSessionId, attachment);
+      setText(restore.text);
+      inputRef.current.replaceText(restore.text);
     };
     const deliver = (targetSessionId: string, stagedDraft?: StagedDraft, deleteIfFailedToStart = false) => {
       const deliveryScope = stagedDraft?.scope
@@ -3506,6 +3656,7 @@ function ComposerBody({
             ...(sentModel ? { model: sentModel } : {}),
             ...(cfgSent.agent ? { agent: cfgSent.agent } : {}),
             ...(createPurpose ? { purpose: createPurpose } : {}),
+            ...(createFolderId ? { folderId: createFolderId } : {}),
             ...(followsPersonDefault ? { personDefaultHarnessId: followsPersonDefault } : {}),
             start,
             ...keyed,
@@ -3540,6 +3691,7 @@ function ComposerBody({
           ...(cfgSent.agent ? { agent: cfgSent.agent } : {}),
           ...(newSessionTarget.base ? { targetBranch: newSessionTarget.base } : {}),
           ...(createPurpose ? { purpose: createPurpose } : {}),
+          ...(createFolderId ? { folderId: createFolderId } : {}),
           ...(followsPersonDefault ? { personDefaultHarnessId: followsPersonDefault } : {}),
           ...(start ? { start } : {}),
           ...keyed,
@@ -3576,6 +3728,7 @@ function ComposerBody({
           ...(cfgSent.agent ? { agent: cfgSent.agent } : {}),
           ...(worktreePath ? { worktreePath } : {}),
           ...(createPurpose ? { purpose: createPurpose } : {}),
+          ...(createFolderId ? { folderId: createFolderId } : {}),
           ...(followsPersonDefault ? { personDefaultHarnessId: followsPersonDefault } : {}),
           ...(start ? { start } : {}),
           ...keyed,
@@ -3630,7 +3783,7 @@ function ComposerBody({
           await api.autoAcceptSet(created, newSessionAutoApprove);
           setNewSessionAutoApprove("inherit");
         }
-        const preview = sessionDraftPreview(t);
+        const preview = sessionDraftPreview(t, atts);
         const saved = await withOptimisticSessionChange(
           created,
           { kind: "patch", patch: preview ? { draftPreview: preview } : {} },
@@ -3702,7 +3855,7 @@ function ComposerBody({
           await api.autoAcceptSet(created, newSessionAutoApprove);
           setNewSessionAutoApprove("inherit");
         }
-        setNewSessionGoal(false);
+        setNewSessionGoal(null);
         assertScopeStillCurrent();
         const operationKey = [created, t, atts.map((attachment) => attachment.id).join(","), JSON.stringify(recipients)].join("\u0000");
         await postPersonMessage(created, {
@@ -3752,8 +3905,9 @@ function ComposerBody({
         ...(spawnHarnessId ? { harnessId: spawnHarnessId } : {}),
         ...(routeCatalog.harnessName ? { harnessName: routeCatalog.harnessName } : {}),
         ...(sentModel ? { model: sentModel } : {}),
+        ...(echoId ? { echoId } : {}),
       });
-      const spawnSurface = sendSurfaceKey(null, activeProjectId);
+      const spawnSurface = spawnSurfaceKey(sendSurfaceKey(null, activeProjectId), spawnRequestId);
       markSendPending(spawnSurface, true);
       // From here the stored new-chat words are this send's recovery copy,
       // not an unsent draft: a New chat entered while the create is pending
@@ -3809,7 +3963,7 @@ function ComposerBody({
           ? collectComposerSessionStartExtensions({ projectId: activeProjectId, text: t })
           : [];
         const extensions: Record<string, JsonObject> = {
-          ...(newSessionGoal ? { "goals.attach": { objective: t } } : {}),
+          ...(newSessionGoal ? { "goals.attach": { objective: newSessionGoal } } : {}),
         };
         for (const { extension, payload } of collectedStarts) extensions[extension.id] = payload as JsonObject;
         const autoTitleFirstTurn = getState().settings.autoTitleSessions && !newSessionIntent?.title;
@@ -3853,7 +4007,7 @@ function ComposerBody({
           consumeComposerConfig(target, cfgSent);
           if (sessionIdRef.current === target) setCfg(loadComposerConfig(target));
           setNewSessionAutoApprove("inherit");
-          setNewSessionGoal(false);
+          setNewSessionGoal(null);
           return;
         }
         // ponytail: an older server ignored `start` (no queueId/turnId): run
@@ -3883,7 +4037,7 @@ function ComposerBody({
         }
         if (newSessionGoal) {
           assertScopeStillCurrent();
-          await api.goalAttach(created, t);
+          await api.goalAttach(created, newSessionGoal);
         }
         assertScopeStillCurrent();
         await runComposerSessionCreatedHooks({ projectId: activeProjectId, sessionId: created, text: t });
@@ -3895,7 +4049,7 @@ function ComposerBody({
         await deliver(created, createdDraft, true);
         carryDraft(created);
         setNewSessionAutoApprove("inherit");
-        setNewSessionGoal(false);
+        setNewSessionGoal(null);
       })()
         .catch((error) => {
           // A dropped Polyth Link/network transport rejects the create request
@@ -4079,6 +4233,15 @@ function ComposerBody({
     const h = inputRef.current;
     if (!h) return false;
     const cur = h.getText();
+    if (item.mode) {
+      // A mode is entered, not written: the typed `/bt…` and the space after it go.
+      if (!enterModeRef.current(item.mode.id)) return false;
+      selectedCommandRef.current = undefined;
+      const to = token.to + (cur[token.to] === " " ? 1 : 0);
+      h.replaceText(cur.slice(0, token.from) + cur.slice(to), { anchor: token.from });
+      h.focus();
+      return true;
+    }
     const r = completeToken(cur, token, item.value);
     if (item.person) addPersonMention(item.person);
     selectedCommandRef.current = token.kind === "command" ? item.command : undefined;
@@ -4093,7 +4256,7 @@ function ComposerBody({
   // ---- derived popup view (honest four-state projection) ----------------------
   const acView: AutocompleteViewState | null = (() => {
     if (!acToken) return null;
-    if (acToken.kind === "command") return commandAutocomplete(commandCatalog, acToken.value);
+    if (acToken.kind === "command") return commandAutocomplete(commandCatalog, acToken.value, slashModeSources());
     if (acToken.kind === "snippet") return snippetAutocomplete(snippetCatalog, acToken.value);
     if (acToken.kind === "path") {
       const query = hostPathQuery(acToken.path);
@@ -4123,6 +4286,7 @@ function ComposerBody({
   const renderAutocompleteOption = (item: AutocompleteOption, index: number) => {
     const selected = index === acSel;
     const presentation = item.presentation;
+    const modeIcon = presentation?.kind === "mode" ? item.mode?.icon?.() : null;
     const ItemIcon = presentation?.kind === "skill"
       ? AssistIcon
       : presentation?.kind === "settings"
@@ -4162,7 +4326,9 @@ function ComposerBody({
               {personInitials(item.label)}
             </span>
           )
-          : ItemIcon && <span className="ac-icon" aria-hidden="true"><ItemIcon size={16} strokeWidth={1.75} /></span>}
+          : modeIcon
+            ? <span className="ac-icon" aria-hidden="true">{modeIcon}</span>
+            : ItemIcon && <span className="ac-icon" aria-hidden="true"><ItemIcon size={16} strokeWidth={1.75} /></span>}
         <span className="ac-copy">
           <span className="ac-label">{item.label}</span>
           {(item.detail || item.argumentHint) && (
@@ -4210,6 +4376,31 @@ function ComposerBody({
       ? current
       : offer ? { sessionId: offer.sessionId, text: offer.text, ...(offer.preferred ? { preferred: true } : {}) } : null);
   }, []);
+  // An inline continuation of the draft (ComposerDraftContext.offerCompletion),
+  // drawn by the field (input/ghostCompletion.ts). A popup owns the keys a
+  // completion uses, and a shell command, a mode's own draft or a queued
+  // prompt under edit is not prose to continue.
+  const completionBlocked = Boolean(acView) || historyOpen || shellMode || Boolean(queueEdit) || Boolean(activeMode);
+  const completionBlockedRef = useRef(completionBlocked);
+  completionBlockedRef.current = completionBlocked;
+  const completionDismissRef = useRef<(() => void) | undefined>(undefined);
+  const completionAnnouncedRef = useRef("");
+  const offerCompletion = useCallback((offer: ComposerCompletionOffer | null): string => {
+    const input = inputRef.current;
+    completionDismissRef.current = undefined;
+    if (!input) return "";
+    if (!offer || completionBlockedRef.current || offer.revision !== draftRevisionRef.current) return input.showGhost(null);
+    const drawn = input.showGhost(offer.suffix);
+    if (!drawn) return "";
+    completionDismissRef.current = offer.onDismiss;
+    // Typing through a completion offers its remainder again: say it once.
+    if (!completionAnnouncedRef.current.endsWith(drawn)) announce(tr("composer.completionHint", { value: drawn.trim() }));
+    completionAnnouncedRef.current = drawn;
+    return drawn;
+  }, []);
+  useEffect(() => {
+    if (completionBlocked) inputRef.current?.showGhost(null);
+  }, [completionBlocked]);
   // A next prompt is for the agent: a composer that writes only to people
   // (a conversation, a view-only reader) neither shows nor asks for one.
   const promptSuggestion = !peopleOnly && visiblePromptSuggestion({
@@ -4317,6 +4508,30 @@ function ComposerBody({
         return true;
       }
     }
+    // A linked `@Title` is one object in the field: Backspace/Delete remove it
+    // whole and the arrows step over it instead of the caret walking its
+    // letters. A selection, a popup's keys and a modifier chord keep their own
+    // meaning.
+    if (!e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey
+      && (e.key === "Backspace" || e.key === "Delete" || e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+      const input = inputRef.current;
+      const current = input?.getText();
+      const edit = input && current !== undefined
+        ? chatMentionKeyEdit(current, chatMentionsRef.current, input.getSelection(), e.key)
+        : null;
+      if (input && current !== undefined && edit) {
+        if (edit.kind === "move") {
+          input.select(edit.caret);
+        } else {
+          const next = current.slice(0, edit.from) + current.slice(edit.to);
+          input.replaceText(next, { anchor: edit.from });
+          // The label is gone with the object: so is its link.
+          const live = liveChatMentions(next, chatMentionsRef.current);
+          if (live.length !== chatMentionsRef.current.length) setDraftChatMentions(live);
+        }
+        return true;
+      }
+    }
     if (activeModeIdRef.current) {
       const input = inputRef.current;
       const selection = input?.getSelection() ?? { start: 0, end: 0 };
@@ -4396,9 +4611,19 @@ function ComposerBody({
       // A mode's trigger typed at the start of the draft ("/btw ") enters the
       // mode and leaves only the words after it. A restored draft never does.
       if (!activeModeIdRef.current && !restoringDraftRef.current && !queueEditRef.current) {
-        const hit = detectModeTrigger(val, modeTriggerSourcesRef.current());
+        const sources = modeTriggerSourcesRef.current();
+        const hit = detectModeTrigger(val, sources);
         if (hit && enterModeRef.current(hit.modeId)) {
           inputRef.current?.replaceText(hit.rest, { anchor: hit.rest.length });
+          return;
+        }
+        // Typed after text already in the draft ("which file? /btw "): the
+        // words around it stay as the mode's draft.
+        const typed = source === "user"
+          ? typedModeTrigger(before, val, inputRef.current?.getSelection().end ?? val.length, sources)
+          : null;
+        if (typed && enterModeRef.current(typed.modeId)) {
+          inputRef.current?.replaceText(typed.text, { anchor: typed.caret });
           return;
         }
       }
@@ -4699,20 +4924,12 @@ function ComposerBody({
   const autoApproveAll = session
     ? session.autoAcceptAll === true
     : newSessionAutoApprove === "inherit" ? undefined : newSessionAutoApprove === "all";
+  // With a session and a typed draft, the goal button attaches that text.
+  // Otherwise the goals package opens its own dialog (and, in a new chat,
+  // hands the objective back through `setDraftGoal`).
   const toggleGoal = () => {
     const objective = (inputRef.current?.getText() ?? text).trim();
-    if (!objective) {
-      // With a session the package-owned mini-widget opens its own attach form
-      // (the host supplies no toggle for the empty-draft session case); here the
-      // draft is empty with no session, so toggle "first message is the goal".
-      setNewSessionGoal((current) => !current);
-      return;
-    }
-    if (!session) {
-      setNewSessionGoal(true);
-      announce(tr("composer.thisMessageWillBeSavedAsTheGoal"));
-      return;
-    }
+    if (!objective || !session) return;
     if (goalAttachBusy) return;
     const target = sessionIdRef.current;
     if (!target || target !== session.id) return;
@@ -4759,19 +4976,18 @@ function ComposerBody({
   const phoneLayout = isPhone;
   const railSpaceId = mobileRailSpaceId(activeProject, spaceId);
   useEffect(() => setMobileRailEditing(false), [phoneLayout, railSpaceId, activeProjectId]);
-  // Arranging the buttons puts the keyboard away so the whole rail is in view.
-  const editMobileRail = (editing: boolean) => {
+  // Arranging keeps the editor as it was: an open software keyboard stays
+  // open (the card is a keep-keyboard surface, so taps on the editor's
+  // controls leave the editor focused), a closed one stays closed.
+  const editMobileRail = (editing: boolean, view?: MobileRailView) => {
     setMobileRailEditing(editing);
-    if (editing) inputRef.current?.element()?.blur();
+    if (editing) setMobileRailView(view ?? (presentedExpandedRef.current ? "full" : "compact"));
   };
   // The new chat's Customize panel hands phone users to this rail's editor;
   // only the fresh-chat composer answers, never a widget or open-chat one.
   const answersRailEditRequest = phoneLayout && !session && !widgetMode;
   useEffect(() => answersRailEditRequest
-    ? subscribeMobileRailEditRequest(() => {
-      setMobileRailEditing(true);
-      inputRef.current?.element()?.blur();
-    })
+    ? subscribeMobileRailEditRequest(() => editMobileRail(true))
     : undefined, [answersRailEditRequest]);
   const newSessionHarnessSelection: HarnessSelection = stagedHarnessId
     ? { mode: "pinned", harnessId: stagedHarnessId }
@@ -4897,6 +5113,7 @@ function ComposerBody({
     read: readComposerDraft,
     replace: requestComposerReplace,
     offerSuggestion,
+    offerCompletion,
     ...(session?.promptSuggestion ? { harnessSuggestion: session.promptSuggestion } : {}),
     harnessSuggests: runtimeFeatures?.capabilities.promptSuggestions === true,
   };
@@ -4910,11 +5127,12 @@ function ComposerBody({
     autoApproveOn,
     autoApproveAll,
     setDraftAutoApprove: setNewSessionAutoApprove,
-    goalOn: newSessionGoal,
+    // A new chat holds its goal here until the create carries it; with a
+    // session the goals package reads the server's goal itself.
+    draftGoal: session ? null : newSessionGoal,
+    ...(session ? {} : { setDraftGoal: (objective: string | null) => setNewSessionGoal(objective?.trim() || null) }),
     goalBusy: goalAttachBusy,
-    // With a session and an empty draft the package mini-widget opens its own
-    // attach form, so no host toggle is offered for that case.
-    ...(session && !text.trim() ? {} : { toggleGoal }),
+    ...(session && text.trim() ? { toggleGoal } : {}),
     workflowDraftText: text,
     workflowAttachmentCount: attachments.length,
     workflowAttachments: attachments,
@@ -5162,7 +5380,7 @@ function ComposerBody({
             )}
     </>
   );
-  const layoutInput = { phoneLayout, inputFocused, shellMode: shellMode || Boolean(activeMode), hasDraft, railEditing: mobileRailEditing };
+  const layoutInput = { phoneLayout, inputFocused, shellMode: shellMode || Boolean(activeMode), hasDraft, railEditing: mobileRailEditing, railView: mobileRailView };
   // The next message's files are a row of the card, between the model line and
   // the editor (composer/attachmentTray.ts): the first file opens it, a removed
   // file keeps its place for a moment as a restore slot, and the row closes
@@ -5211,9 +5429,10 @@ function ComposerBody({
   // Resting row ⇄ engaged card eases on the keyboard's curve instead of jumping;
   // resting, the card stays presented as engaged until it has shrunk to the row.
   const presentedExpanded = useComposerMorph(rootRef, expanded, layoutState !== "desktop");
+  presentedExpandedRef.current = presentedExpanded;
   const stateClass = layoutState === "desktop"
     ? ""
-    : ` composer-mobile composer-mobile-grid ${presentedExpanded ? "composer-expanded" : "composer-collapsed"}${inputFocused ? " composer-input-active" : ""}${hasDraft ? " composer-has-draft" : ""}`;
+    : ` composer-mobile composer-mobile-grid ${presentedExpanded ? "composer-expanded" : "composer-collapsed"}${inputFocused ? " composer-input-active" : ""}${hasDraft ? " composer-has-draft" : ""}${mobileRailEditing ? " composer-rail-editing" : ""}`;
   // Once the row has opened or closed beside a focused editor, the caret is
   // measured again (iOS draws it above the page and left it on the files
   // until the next tap or keystroke). A row that starts to move cancels the
@@ -5346,6 +5565,7 @@ function ComposerBody({
           chat whatever the rail shows, so hiding a rail button never turns
           suggestions off. They draw nothing and offer through composerDraft. */}
       {session && !peopleOnly && <SlotHost slot="composer.suggestion" context={slotContext} />}
+      <SlotHost slot="composer.completion" context={slotContext} />
       {suggestionChip}
       {restoreLine}
       {mentionAccess && mentionOutsiders && (
@@ -5367,11 +5587,24 @@ function ComposerBody({
       <GlassDock
         className={`composer-card${selectingConversation ? " is-choosing-messages" : ""}${activeMode ? " is-composer-mode" : ""}${dropHint ? " is-drop-target" : windowDrag && activeProjectId ? " is-drop-ready" : ""}`}
         {...(activeMode ? { "data-composer-mode": activeMode.id } : {})}
-        onDragOver={(e) => { const k = dragKind(e.dataTransfer); if (k) { e.preventDefault(); setDropHint(k); } }}
+        onDragOver={(e) => {
+          const k = dragKind(e.dataTransfer);
+          if (!k) return;
+          // Taken here, the split view around the chat leaves it alone.
+          e.preventDefault();
+          if (k === "chat") e.dataTransfer.dropEffect = "link";
+          setDropHint(k);
+        }}
         onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setDropHint(null); }}
         onDrop={(e) => {
           const k = dragKind(e.dataTransfer);
           setDropHint(null);
+          if (k === "chat") {
+            e.preventDefault();
+            const dropped = getDragSession(e.dataTransfer);
+            if (dropped) dropChat(dropped);
+            return;
+          }
           const dropProjectId = attachmentProjectOf(sessionIdRef.current);
           if (!k || !dropProjectId) return;
           e.preventDefault();
@@ -5385,9 +5618,9 @@ function ComposerBody({
       {/* Always mounted so it can fade out as well as in; it never takes the
           pointer, so the drag keeps landing on the card underneath. */}
       <div className="composer-drop-overlay" data-active={dropHint ? "true" : "false"} aria-hidden={dropHint ? undefined : true}>
-        <span className="composer-drop-mark" aria-hidden="true"><UploadIcon /></span>
+        <span className="composer-drop-mark" aria-hidden="true">{dropHint === "chat" ? <ChatIcon /> : <UploadIcon />}</span>
         <span className="composer-drop-copy" role="status">
-          {dropHint && <span className="composer-drop-title">{dropHint === "path" ? tr("composer.attachToChat") : tr("composer.dropToAttach")}</span>}
+          {dropHint && <span className="composer-drop-title">{dropHint === "chat" ? tr("composer.dropToMentionChat") : dropHint === "path" ? tr("composer.attachToChat") : tr("composer.dropToAttach")}</span>}
           {dropHint === "files" && <span className="composer-drop-meta ui-meta">{tr("composer.dropAnyFormat", { count: MAX_PENDING_ATTACHMENTS })}</span>}
         </span>
       </div>
@@ -5530,6 +5763,8 @@ function ComposerBody({
           rows={3}
           className="composer-editor"
           quoteMirror
+          ghost
+          onGhostDismiss={() => completionDismissRef.current?.()}
           mentionSpans={draftMentionSpans}
           ariaLabel={tr("composer.message")}
           placeholder={activeMode
@@ -5642,7 +5877,9 @@ function ComposerBody({
           primary={primaryAction}
           resting={!presentedExpanded}
           editing={mobileRailEditing}
+          view={mobileRailView}
           onEditingChange={editMobileRail}
+          onViewChange={setMobileRailView}
         />
       ) : (
         <div className="composer-rail">

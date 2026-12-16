@@ -1,10 +1,10 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { HarnessSnapshot } from "@polyth/contracts";
-import { peekHarnessSnapshots, useCatalogRevision } from "@polyth/models/runtime-catalog";
+import { peekHarnessSnapshots, readHarnessSnapshots, useCatalogRevision } from "@polyth/models/runtime-catalog";
 import type { WebPackageHost } from "@polyth/web-sdk";
 import { Button, ComposerNoticeRow, KeyIcon, Notice } from "../../../apps/web/src/components/ui/index.ts";
 import { hostTranslate, type Translate } from "./englishTranslate.ts";
-import { useHarnessSignIn } from "./HarnessSignIn.tsx";
+import { useHarnessSignIn, usePendingSignIn } from "./HarnessSignIn.tsx";
 import { harnessProfileName, signInEndsSoon, signInExpiryNote, type SignInExpiryNote } from "./presentation.ts";
 import { getSignInExpiryLedger, isSignInExpiryNews, markSignInExpiry, useSignInExpiryLedger, type SignInAlertLevel } from "./signInExpiryLedger.ts";
 
@@ -59,6 +59,15 @@ export default function HarnessSignInExpiry({ host, projectId, spaceId, resolved
   const guide = useHarnessSignIn({ host, projectId: projectId ?? null });
   const rows = useMemo(() => projectId ? peekHarnessSnapshots({ projectId, ...(spaceId ? { spaceId } : {}) }) ?? [] : [], [projectId, spaceId, revision]);
   const ending = useMemo(() => endingSignIns(rows, t, locale, now), [rows, t, locale, now]);
+  // Back from a guided sign-in, ask the server again: the cached expiry is
+  // the old login's. `confirmed` marks that the answer arrived.
+  const [confirmed, setConfirmed] = useState<number>();
+  const recheck = useCallback(async () => {
+    if (!projectId) return;
+    await readHarnessSnapshots({ projectId, ...(spaceId ? { spaceId } : {}), force: true }).catch(() => undefined);
+    setConfirmed(Date.now());
+  }, [projectId, spaceId]);
+  const { pending, finish } = usePendingSignIn(recheck);
   const endingKey = ending.map((item) => `${item.row.identity.id}:${item.expiresAt}:${item.level}`).join("|");
 
   useEffect(() => {
@@ -82,11 +91,26 @@ export default function HarnessSignInExpiry({ host, projectId, spaceId, resolved
     // `endingKey` names exactly what `ending` holds.
   }, [host, endingKey]);
 
+  const pendingRow = pending && pending.kind !== "install" && pending.harnessId === resolvedHarnessId
+    ? rows.find((row) => row.identity.id === pending.harnessId) : undefined;
+  const signedIn = Boolean(pending && pendingRow && confirmed !== undefined && confirmed >= pending.startedAt
+    && !ending.some((item) => item.row.identity.id === pending.harnessId)
+    && pendingRow.availability.installed && pendingRow.availability.authenticated !== false
+    && pendingRow.availability.state !== "auth-required" && pendingRow.availability.state !== "not-installed");
   const own = resolvedHarnessId ? ending.find((item) => item.row.identity.id === resolvedHarnessId) : undefined;
-  const shown = own && own.level !== "soon" && isSignInExpiryNews(ledger, own.row.identity.id, own.expiresAt, own.level, "dismissed") ? own : undefined;
+  const shown = !signedIn && own && own.level !== "soon" && isSignInExpiryNews(ledger, own.row.identity.id, own.expiresAt, own.level, "dismissed") ? own : undefined;
   const command = shown?.row.setup?.signInCommand;
   return <>
-    <ComposerNoticeRow open={Boolean(shown)}>
+    <ComposerNoticeRow open={Boolean(shown) || signedIn}>
+      {signedIn && pending && <div className="pkg-harnesses pkg-harnesses-transition-status">
+        <Notice
+          tone="success"
+          className="pkg-harnesses-expiry-notice"
+          role="status"
+          heading={host.ui.locale.translate("harnessruntime.signin.pending.signedIn", { name: pending.harnessName })}
+          actions={<Button size="sm" variant="ghost" onClick={finish}>{host.ui.locale.translate("harnessruntime.install.action.done")}</Button>}
+        >{host.ui.locale.translate("harnessruntime.signin.pending.doneBody")}</Notice>
+      </div>}
       {shown && <div className="pkg-harnesses pkg-harnesses-transition-status">
         <Notice
           tone={shown.level === "ended" ? "error" : "warning"}

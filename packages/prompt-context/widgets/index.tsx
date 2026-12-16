@@ -14,7 +14,6 @@ export default defineWebPackage((host) => () => {
     label: t.settingsTitle,
     group: "Customize",
     icon: "layout-grid",
-    order: 36,
     component: () => createElement(ContextSettingsPage, { host }),
     settingsItems: [
       {

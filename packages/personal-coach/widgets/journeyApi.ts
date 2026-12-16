@@ -1,6 +1,6 @@
-import { createApiTransport } from "@polyth/web-sdk";
+import { createCoachTransport, type CoachTransport } from "./scopedTransport.ts";
 import type {
-  CoachApi, CoachCommitmentDto, CoachGoalDto, CoachProfileDto,
+  CoachApi, CoachCalendarDayDto, CoachCommitmentDto, CoachConversationsDto, CoachGoalDto, CoachProfileDto,
   CoachProposalDto, CoachRoutineDto,
 } from "./api.ts";
 
@@ -34,13 +34,24 @@ export interface CoachJourneyApi extends CoachApi {
    * "unscheduled" instead of silently stamping the current time.
    */
   createCommitment(input: { title: string; goalId?: string; plannedFor?: number }): Promise<CoachCommitmentDto>;
-  rescheduleCommitment(id: string, plannedFor: number): Promise<CoachCommitmentDto>;
+  /** `dueAt` gives the task (or, with `null`, takes from it) a time on the new day. */
+  rescheduleCommitment(id: string, plannedFor: number, dueAt?: number | null): Promise<CoachCommitmentDto>;
+  /** Undo of a tick; `reminderAt` (ISO) sets the previous reminder again. */
+  reopenCommitment(id: string, reminderAt?: string | null): Promise<CoachCommitmentDto>;
+  editCommitment(id: string, patch: { title?: string; dueAt?: number | null; plannedFor?: number }): Promise<CoachCommitmentDto>;
+  /** `at` is an ISO instant, or `null` to clear. */
+  setReminder(id: string, at: string | null): Promise<CoachCommitmentDto>;
+  conversations(): Promise<CoachConversationsDto>;
+  calendarEvents(day?: string): Promise<CoachCalendarDayDto>;
   routines(): Promise<CoachRoutineDto[]>;
   proposals(): Promise<CoachProposalDto[]>;
 }
 
-export function createCoachJourneyApi(base: CoachApi): CoachJourneyApi {
-  const api = createApiTransport();
+export function createCoachJourneyApi(
+  base: CoachApi,
+  projectId: string,
+  api: CoachTransport = createCoachTransport(projectId),
+): CoachJourneyApi {
   const goalPath = (id: string) => `/api/personal-coach/goals/${encodeURIComponent(id)}`;
   return {
     ...base,
@@ -56,8 +67,23 @@ export function createCoachJourneyApi(base: CoachApi): CoachJourneyApi {
       `/api/personal-coach/commitments?status=open&limit=100${goalId ? `&goalId=${encodeURIComponent(goalId)}` : ""}`,
     )).commitments,
     createCommitment: (input) => api.post<CoachCommitmentDto>("/api/personal-coach/commitments", input),
-    rescheduleCommitment: (id, plannedFor) => api.post<CoachCommitmentDto>(
-      `/api/personal-coach/commitments/${encodeURIComponent(id)}/reschedule`, { plannedFor },
+    rescheduleCommitment: (id, plannedFor, dueAt) => api.post<CoachCommitmentDto>(
+      `/api/personal-coach/commitments/${encodeURIComponent(id)}/reschedule`,
+      dueAt === undefined ? { plannedFor } : { plannedFor, dueAt },
+    ),
+    reopenCommitment: (id, reminderAt) => api.post<CoachCommitmentDto>(
+      `/api/personal-coach/commitments/${encodeURIComponent(id)}/reopen`,
+      reminderAt ? { reminderAt } : {},
+    ),
+    editCommitment: (id, patch) => api.patch<CoachCommitmentDto>(
+      `/api/personal-coach/commitments/${encodeURIComponent(id)}`, patch,
+    ),
+    setReminder: (id, at) => api.put<CoachCommitmentDto>(
+      `/api/personal-coach/commitments/${encodeURIComponent(id)}/reminder`, { at },
+    ),
+    conversations: () => api.get<CoachConversationsDto>("/api/personal-coach/conversations"),
+    calendarEvents: (day) => api.get<CoachCalendarDayDto>(
+      `/api/personal-coach/calendar-events${day ? `?day=${encodeURIComponent(day)}` : ""}`,
     ),
     routines: async () => (await api.get<{ routines: CoachRoutineDto[] }>(
       "/api/personal-coach/routines?status=active",

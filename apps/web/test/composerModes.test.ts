@@ -3,7 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import type { ComposerMode } from "@polyth/web-sdk";
-import { detectModeTrigger, isModeLeaveKey, modeText } from "../src/composer/modes.ts";
+import { detectModeTrigger, isModeLeaveKey, modeText, sendModeTrigger, slashModeName, typedModeTrigger } from "../src/composer/modes.ts";
 import {
   composerActiveMode,
   composerContributionsVersion,
@@ -31,6 +31,49 @@ test("a bare, longer, inner or whitespace-bearing trigger never enters", () => {
   assert.equal(detectModeTrigger("ask /btw y", modes), null);
   assert.equal(detectModeTrigger("/btw y", [{ id: "no-trigger" }]), null);
   assert.equal(detectModeTrigger("a b c", [{ id: "spaced", trigger: "a b" }]), null);
+});
+
+test("a trigger typed after text already in the draft enters and keeps that text", () => {
+  // previous draft, draft after the keystroke, caret after it
+  assert.deepEqual(typedModeTrigger("which file? /btw", "which file? /btw ", 17, modes),
+    { modeId: "btw", text: "which file? ", caret: 12 });
+  assert.deepEqual(typedModeTrigger("first\n/btw", "first\n/btw\n", 11, modes),
+    { modeId: "btw", text: "first\n", caret: 6 }, "on a later line, ended by a newline");
+  assert.deepEqual(typedModeTrigger("a /btw b", "a /btw  b", 7, modes),
+    { modeId: "btw", text: "a  b", caret: 2 }, "in the middle, text after it stays");
+  assert.deepEqual(typedModeTrigger("ask /bt", "ask /btw ", 9, modes),
+    { modeId: "btw", text: "ask ", caret: 4 }, "a keyboard suggestion inserting the end of the word");
+  assert.deepEqual(typedModeTrigger("x /BTW", "x /BTW ", 7, modes), { modeId: "btw", text: "x ", caret: 2 });
+});
+
+test("a typed trigger needs a word of its own, a fresh keystroke and prose outside code or shell", () => {
+  assert.equal(typedModeTrigger("x /btw", "x /btwx", 7, modes), null, "still typing");
+  assert.equal(typedModeTrigger("x a/btw", "x a/btw ", 8, modes), null, "part of a longer word");
+  assert.equal(typedModeTrigger("x /btw b", "x /btw", 6, modes), null, "a deletion is not typing");
+  assert.equal(typedModeTrigger("x /btw y", "x /btw  y", 8, modes), null, "the space is not right after the trigger");
+  assert.equal(typedModeTrigger("```\n/btw", "```\n/btw ", 9, modes), null, "inside a code fence");
+  assert.equal(typedModeTrigger("!echo /btw", "!echo /btw ", 11, modes), null, "a shell command");
+});
+
+test("Send on a trigger enters the mode instead of sending it", () => {
+  assert.deepEqual(sendModeTrigger("/btw", 4, modes), { modeId: "btw", text: "", caret: 0 });
+  assert.deepEqual(sendModeTrigger("/btw", 0, modes), { modeId: "btw", text: "", caret: 0 }, "the last word, wherever the caret is");
+  assert.deepEqual(sendModeTrigger("which file? /btw", 16, modes), { modeId: "btw", text: "which file?", caret: 11 });
+  assert.deepEqual(sendModeTrigger("which file? /btw  ", 3, modes), { modeId: "btw", text: "which file?  ", caret: 11 });
+  assert.deepEqual(sendModeTrigger("/btw which file?", 4, modes), { modeId: "btw", text: "which file?", caret: 0 },
+    "the word at the caret");
+  assert.equal(sendModeTrigger("which /btw file?", 16, modes), null, "a mention mid-sentence away from the caret");
+  assert.equal(sendModeTrigger("/btwx", 5, modes), null);
+  assert.equal(sendModeTrigger("!ls /btw", 8, modes), null, "a shell command");
+  assert.equal(sendModeTrigger("/btw", 4, [{ id: "no-trigger" }]), null);
+});
+
+test("only a slash-word trigger lists in the / menu", () => {
+  assert.equal(slashModeName("/btw"), "btw");
+  assert.equal(slashModeName("/side-q"), "side-q");
+  assert.equal(slashModeName("btw"), null);
+  assert.equal(slashModeName("/a/b"), null);
+  assert.equal(slashModeName(undefined), null);
 });
 
 test("Esc in an empty draft and Backspace at the start of an empty draft leave", () => {

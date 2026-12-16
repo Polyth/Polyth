@@ -6,6 +6,7 @@ import { join } from "node:path";
 import type { RouteHandler, SpaceContext } from "@polyth/contracts";
 import { createCoachStore, type CoachStore } from "../src/index.ts";
 import { personalCoachRoutes } from "../src/routes.ts";
+import { COACH_PROJECT, notFoundShape, scoped } from "./projectHarness.ts";
 
 const space = (spaceId: string): SpaceContext => ({
   spaceId,
@@ -19,15 +20,23 @@ const space = (spaceId: string): SpaceContext => ({
 function harness() {
   const root = mkdtempSync(join(tmpdir(), "polyth-coach-routes-"));
   const stores = new Map<string, CoachStore>();
-  const forSpace = (ctx: SpaceContext): CoachStore => {
-    let store = stores.get(ctx.spaceId);
+  const coachProject = async (_ctx: SpaceContext, projectId: unknown): Promise<{ id: string }> => {
+    if (typeof projectId !== "string" || !projectId.startsWith("coach-")) {
+      throw Object.assign(new Error("Coach project not found"), { code: "not-found" });
+    }
+    return { id: projectId };
+  };
+  const forProject = async (ctx: SpaceContext, projectId: unknown): Promise<CoachStore> => {
+    const { id } = await coachProject(ctx, projectId);
+    const key = `${ctx.spaceId}/${id}`;
+    let store = stores.get(key);
     if (!store) {
-      store = createCoachStore(join(root, ctx.spaceId, "coach.db"));
-      stores.set(ctx.spaceId, store);
+      store = createCoachStore(join(root, ctx.spaceId, id, "coach.db"));
+      stores.set(key, store);
     }
     return store;
   };
-  const route = personalCoachRoutes({ forSpace });
+  const route = personalCoachRoutes({ coachProject, forProject });
   return {
     route,
     stores,
@@ -41,10 +50,11 @@ async function invoke(
   target: string,
   method: string,
   input: Record<string, unknown> = {},
+  projectId: string | null = COACH_PROJECT,
 ): Promise<{ status: number; value: unknown }> {
   let status = 0;
   let value: unknown;
-  const url = new URL(`http://local${target}`);
+  const { url, body } = scoped(target, method, input, projectId);
   const handled = await route({
     req: {} as never,
     res: {} as never,
@@ -55,12 +65,44 @@ async function invoke(
     principal: { kind: "internal-service", serviceId: "test" },
     space: ctx,
     requireCapability: () => {},
-    body: async () => input,
+    body: async () => body,
     json: (code, body) => { status = code; value = body; },
   });
   assert.equal(handled, true);
   return { status, value };
 }
+
+test("routes refuse a missing or foreign project with one identical shape", async () => {
+  const h = harness();
+  const a = space("space-a");
+  const shapes: unknown[] = [];
+  for (const [target, method, projectId] of [
+    ["/api/personal-coach/home", "GET", null],
+    ["/api/personal-coach/home", "GET", "other-project"],
+    ["/api/personal-coach/goals", "POST", null],
+    ["/api/personal-coach/goals", "POST", "other-project"],
+  ] as const) {
+    await assert.rejects(
+      () => invoke(h.route, a, target, method, { title: "x" }, projectId),
+      (cause) => { shapes.push(notFoundShape(cause)); return true; },
+    );
+  }
+  assert.equal(shapes.length, 4);
+  for (const shape of shapes) assert.deepEqual(shape, shapes[0]);
+  assert.deepEqual(shapes[0], { code: "not-found", message: "Coach project not found" });
+  h.close();
+});
+
+test("two Coach projects of one person keep separate state", async () => {
+  const h = harness();
+  const a = space("space-a");
+  await invoke(h.route, a, "/api/personal-coach/goals", "POST", { title: "In one" }, "coach-1");
+  const two = await invoke(h.route, a, "/api/personal-coach/home", "GET", {}, "coach-2");
+  const one = await invoke(h.route, a, "/api/personal-coach/home", "GET", {}, "coach-1");
+  assert.equal((two.value as { activeGoals: unknown[] }).activeGoals.length, 0);
+  assert.equal((one.value as { activeGoals: unknown[] }).activeGoals.length, 1);
+  h.close();
+});
 
 test("routes scope all state through the gateway-provided Space context", async () => {
   const h = harness();
@@ -134,7 +176,7 @@ test("settings reject invalid zones and do not expose onboardingState as a clien
     () => invoke(h.route, ctx, "/api/personal-coach/settings", "PUT", { timeZone: "Mars/Olympus" }),
     (cause: Error & { code?: string }) => cause.code === "invalid-input",
   );
-  assert.equal(h.stores.get(ctx.spaceId)?.profile().timeZone, "UTC");
+  assert.equal(h.stores.get(`${ctx.spaceId}/${COACH_PROJECT}`)?.profile().timeZone, "UTC");
 
   const updated = await invoke(h.route, ctx, "/api/personal-coach/settings", "PUT", {
     timeZone: "Europe/Kyiv",

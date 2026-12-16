@@ -33,7 +33,6 @@ import {
 import { createReadFileAgentTool, FILES_PACKAGE_ID } from "./readFileTool.ts";
 import { createRemoteFileService } from "./remote.ts";
 import { ensureInboxIgnored, INBOX_DIR, isInboxPath } from "./inboxIgnore.ts";
-import { registerFilesHandoffSources } from "./handoffSources.ts";
 import { inlineAiRoutes } from "./inlineAiRoutes.ts";
 import { SESSION_EDITS_PATH, sessionEditsRoute } from "./sessionEdits.ts";
 import {
@@ -876,10 +875,6 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
       void host.projects.list()
         .then((projects) => ignoreExistingInboxes(projects, files))
         .catch((error: unknown) => console.warn("[polyth] existing _inbox folders were not checked", error));
-      const handoffRegistry = host.services.get(serverServiceKey<import("@polyth/handoff").ContextSourceRegistry>("handoff.sources"));
-      if (handoffRegistry) {
-        registerFilesHandoffSources({ registry: handoffRegistry, files, projects: host.projects });
-      }
       const fileRoutes = workspaceRoutes({
         projects: host.projects,
         sessions: host.sessions,

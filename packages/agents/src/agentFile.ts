@@ -24,6 +24,8 @@ export interface AgentFileSpec {
   rotateAt?: number;
   whenFull?: "new-session" | "compact";
   keepWarm?: "off" | "auto";
+  /** `auto`: conversations are chosen automatically (absent = manual). */
+  conversations?: "manual" | "auto";
   overlap?: OverlapPolicy;
   catchUp?: CatchUpPolicy;
   agentProfile?: string;
@@ -81,7 +83,7 @@ type Parsed = { spec: AgentFileSpec; error?: undefined } | { spec?: undefined; e
 
 const KEYS = [
   "format", "id", "name", "description", "icon", "color", "schedule", "timeZone", "enabled",
-  "context", "rotateAt", "whenFull", "keepWarm", "overlap", "catchUp", "agentProfile", "model",
+  "context", "rotateAt", "whenFull", "keepWarm", "conversations", "overlap", "catchUp", "agentProfile", "model",
   "harness", "fallbackModels", "budget", "pauseAfterFailures", "approvals", "wakes", "heartbeat", "notify",
 ] as const;
 const COLORS = ["neutral", "blue", "green", "amber", "purple", "red"];
@@ -207,6 +209,7 @@ export function parseAgentFile(
       ...(rotateAt !== undefined ? { rotateAt } : {}),
       ...opt("whenFull", oneOf(meta.whenFull && unquote(meta.whenFull), ["new-session", "compact"] as const, "whenFull")),
       ...opt("keepWarm", oneOf(meta.keepWarm && unquote(meta.keepWarm), ["off", "auto"] as const, "keepWarm")),
+      ...opt("conversations", oneOf(meta.conversations && unquote(meta.conversations), ["manual", "auto"] as const, "conversations")),
       ...opt("overlap", oneOf(meta.overlap && unquote(meta.overlap), ["skip", "queue", "parallel"] as const, "overlap")),
       ...opt("catchUp", oneOf(meta.catchUp && unquote(meta.catchUp), ["once", "skip"] as const, "catchUp")),
       ...(meta.agentProfile !== undefined ? { agentProfile: unquote(meta.agentProfile) } : {}),
@@ -247,6 +250,7 @@ export function serializeAgentFile(spec: AgentFileSpec): string {
   push("rotateAt", spec.rotateAt !== undefined ? String(spec.rotateAt) : undefined);
   push("whenFull", spec.whenFull);
   push("keepWarm", spec.keepWarm);
+  push("conversations", spec.conversations === "auto" ? "auto" : undefined);
   push("overlap", spec.overlap);
   push("catchUp", spec.catchUp);
   push("agentProfile", spec.agentProfile ? scalar(spec.agentProfile) : undefined);

@@ -300,6 +300,34 @@ test("changes-ready stays away while a person has the turn paused", async () => 
   }
 });
 
+test("changes-ready stays away while the agent waits to continue", async () => {
+  const originalStatus = api.isolationStatus;
+  const isolation: SessionIsolation = { ...base, state: "merge-ready" };
+  api.isolationStatus = async () => ({
+    isolation, effectiveState: isolation.state, suggestion: readySuggestion,
+    actions: { canReview: true, canMerge: true, canKeep: true, canResolve: false, canDiscard: true, canRecover: false, canAbandon: false },
+  });
+  // The turn ended on a polyth_wait (a test run in the background): the chat
+  // reads idle, but the agent continues when the wait fires.
+  const waiting: SessionProjection = projection("waiting-card", isolation, {
+    lastTurnAt: 10,
+    waits: [{ id: "w1", kind: "file", label: "full-test.exit", since: Date.now() }],
+  });
+  const mounted = await mount(waiting);
+  try {
+    assert.equal(mounted.container.querySelector(".isolation-card"), null);
+    await act(async () => {
+      seedSessionCache(projection("waiting-card", isolation, { lastTurnAt: 10 }));
+      await wait();
+    });
+    const text = mounted.container.textContent ?? "";
+    assert.ok(text.includes(tr("isolation.changesAreReady")));
+  } finally {
+    await mounted.close();
+    api.isolationStatus = originalStatus;
+  }
+});
+
 test("changes-ready hides until the session's next turn", async () => {
   const originalStatus = api.isolationStatus;
   const isolation: SessionIsolation = { ...base, state: "merge-ready" };
@@ -502,6 +530,85 @@ test("resolve with AI is one action; the card steps aside while the agent resolv
     api.isolationResolve = originalResolve;
     api.isolationMerge = originalMerge;
   }
+});
+
+test("the resolve's picker offers the harness tabs; a harness picked there runs the resolve turn", async () => {
+  const originalStatus = api.isolationStatus;
+  const originalResolve = api.isolationResolve;
+  const isolation: SessionIsolation = {
+    ...base, state: "conflict", conflict: { message: "boom", files: ["x.ts"] },
+  };
+  api.isolationStatus = async () => ({
+    isolation, effectiveState: isolation.state,
+    suggestion: { eligible: false, hasChanges: true, targetBranch: "main", targetDirty: false, revision: "rev" },
+    actions: { canReview: true, canMerge: false, canKeep: true, canResolve: true, canDiscard: true, canRecover: false, canAbandon: false },
+  });
+  const resolveInputs: unknown[] = [];
+  // Resolving hides the card for good in this test; the request is what counts.
+  api.isolationResolve = async (id, input) => { resolveInputs.push(input); return { sessionId: id }; };
+  // The host's header slot, as the harnesses package fills it: one tab per
+  // harness that reports the choice through `onSelectHarness`.
+  const contexts: Array<Record<string, unknown>> = [];
+  const host = {
+    ui: {
+      Slot: ({ slot, context = {} }: { slot: string; context?: Record<string, unknown> }) => {
+        contexts.push({ slot, ...context });
+        const select = context.onSelectHarness as (selection: { mode: "pinned"; harnessId: string }) => void;
+        return createElement("div", { className: "test-harness-tabs" }, ["claude", "codex"].map((harnessId) =>
+          createElement("button", { key: harnessId, type: "button", "data-harness": harnessId, onClick: () => select({ mode: "pinned", harnessId }) }, harnessId)));
+      },
+    },
+  };
+  const session = projection("resolve-harness-ui", isolation, {
+    resolvedHarnessId: "claude",
+    harness: { mode: "auto" },
+    model: { providerID: "anthropic", modelID: "opus" },
+  });
+  seedSessionCache(session);
+  activateSession(session.id);
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  await act(async () => { root.render(createElement(IsolationCard, { host: host as never })); await wait(); });
+  const chip = () => container.querySelector<HTMLButtonElement>(".isolation-model .model-picker-trigger")!;
+  const tab = (harnessId: string) => document.body.querySelector<HTMLButtonElement>(`.test-harness-tabs [data-harness="${harnessId}"]`);
+  try {
+    assert.ok(chip(), "the conflict card offers the resolve's route");
+    await act(async () => { chip().click(); await wait(); });
+    assert.ok(tab("codex"), "the open picker carries the harness tabs in its header");
+    const header = contexts.at(-1)!;
+    assert.equal(header.slot, "modelPicker.header");
+    assert.equal(header.resolvedHarnessId, "claude");
+    assert.equal("sessionId" in header, false, "a tab only stages the choice, it never switches the chat's harness");
+    await act(async () => { tab("codex")!.click(); await wait(); });
+    assert.deepEqual(contexts.at(-1)!.pendingHarnessSelection, { mode: "pinned", harnessId: "codex" });
+    const row = container.querySelector(".isolation-model .ui-dock-card-row")!;
+    assert.ok(row.textContent?.includes(tr("isolation.resolveModelStays")), "the row says the chat continues on the choice");
+    assert.ok(chip().textContent?.includes(tr("isolation.resolveModelHarnessDefault", { harness: "codex" })),
+      "another harness runs on its own default until a model is picked there");
+    // Back on the chat's own harness, nothing is overridden.
+    await act(async () => { tab("claude")!.click(); await wait(); });
+    assert.equal(contexts.at(-1)!.pendingHarnessSelection, undefined);
+    assert.ok(row.textContent?.includes(tr("isolation.resolveModelChat")));
+    await act(async () => { tab("codex")!.click(); await wait(); });
+    const resolve = buttons(container).find((b) => b.textContent === tr("isolation.resolveAndProceed"))!;
+    await act(async () => { resolve.click(); await wait(); });
+    assert.deepEqual(resolveInputs, [{ harness: { mode: "pinned", harnessId: "codex" } }]);
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    api.isolationStatus = originalStatus;
+    api.isolationResolve = originalResolve;
+  }
+});
+
+test("a resolve route becomes the request the composer would send", async () => {
+  const { resolveRequest } = await import("../widgets/IsolationCard.tsx");
+  const model = { providerID: "openai", modelID: "gpt-5.5", variant: "high" };
+  assert.deepEqual(resolveRequest(undefined), {});
+  assert.deepEqual(resolveRequest({ model }), { model });
+  assert.deepEqual(resolveRequest({ harnessId: "codex" }), { harness: { mode: "pinned", harnessId: "codex" } });
+  assert.deepEqual(resolveRequest({ harnessId: "codex", model }), { model, harness: { mode: "pinned", harnessId: "codex" } });
 });
 
 test("Review conflicts opens Source Control's Conflicts view at the chosen file", async () => {
@@ -800,6 +907,84 @@ test("missing source offers no Keep action; published recovery stays visible and
     await mounted?.close();
     api.isolationStatus = originalStatus;
     api.isolationRecover = originalRecover;
+  }
+});
+
+test("a vanished workspace offers isolating again or returning, with deleting behind the overflow", async () => {
+  const { beginProjectListRequest, publishProjectList } = await import("../../../apps/web/src/store.ts");
+  const originalStatus = api.isolationStatus;
+  const originalReturn = api.isolationReturn;
+  const originalIsolate = api.isolationIsolate;
+  const isolation: SessionIsolation = { ...base, state: "active" };
+  const vanished: IsolationStatusDto = {
+    isolation,
+    effectiveState: "missing",
+    suggestion: { eligible: false, hasChanges: false, targetBranch: "main", targetDirty: false, revision: "", reason: "missing" },
+    actions: { canReview: false, canMerge: false, canKeep: false, canResolve: false, canDiscard: true, canRecover: false, canAbandon: false },
+  };
+  const calls: string[] = [];
+  let refuseIsolate = false;
+  api.isolationStatus = async () => vanished;
+  api.isolationReturn = async (id) => {
+    calls.push(`return:${id}`);
+    return { ...projection(id, isolation), isolation: undefined };
+  };
+  api.isolationIsolate = async (id) => {
+    calls.push(`isolate:${id}`);
+    if (refuseIsolate) throw Object.assign(new Error("repository checkout is unavailable"), { code: "conflict" });
+    return { ok: true as const, targetBranch: "main", originUncommitted: 0, session: projection(id, { ...base, worktreePath: "/repo-isolated-again", state: "active" }) };
+  };
+  const isolatedAt = (id: string) => getState().sessions.find((candidate) => candidate.id === id)?.isolation?.worktreePath;
+  let mounted: Awaited<ReturnType<typeof mount>> | undefined;
+  try {
+    publishProjectList(beginProjectListRequest(), [{ id: "ui-test", name: "UI", path: "/repo", createdAt: 1, defaults: { isolation: "workspace" } }]);
+    mounted = await mount(projection("vanished-again", isolation));
+    assert.ok(mounted.container.textContent?.includes(tr("isolation.missingWorkspace")));
+    assert.ok(mounted.container.textContent?.includes(tr("isolation.missingDetail", { branch: "main" })));
+    assert.ok(mounted.container.textContent?.includes(base.worktreePath));
+    const again = named(mounted.container, tr("isolation.isolateAgain"));
+    const back = named(mounted.container, tr("isolation.returnTo", { branch: "main" }));
+    assert.equal(again?.disabled, false);
+    assert.equal(back?.disabled, false);
+    assert.equal(named(mounted.container, tr("sidebar.sessionlist.deleteSession")) === undefined, true, "deleting the chat is not the card's lead any more");
+    const more = named(mounted.container, tr("common.more"));
+    await act(async () => { more!.click(); await wait(); });
+    const deleteEntry = [...document.querySelectorAll('[role="menuitem"]')]
+      .find((entry) => entry.textContent === tr("sidebar.sessionlist.deleteSession"));
+    assert.equal(deleteEntry !== undefined, true, "deleting stays reachable behind the overflow");
+    await act(async () => { more!.click(); await wait(); });
+
+    // Isolating again leaves the vanished workspace first, then isolates anew.
+    await act(async () => { again!.click(); await wait(); await wait(); });
+    assert.deepEqual(calls, ["return:vanished-again", "isolate:vanished-again"]);
+    assert.equal(isolatedAt("vanished-again"), "/repo-isolated-again");
+    await mounted.close();
+
+    // A refused second step leaves the chat out of isolation, and it says so.
+    calls.length = 0;
+    refuseIsolate = true;
+    mounted = await mount(projection("vanished-refused", isolation));
+    await act(async () => { named(mounted!.container, tr("isolation.isolateAgain"))!.click(); await wait(); await wait(); });
+    assert.deepEqual(calls, ["return:vanished-refused", "isolate:vanished-refused"]);
+    assert.equal(isolatedAt("vanished-refused"), undefined);
+    await mounted.close();
+
+    // Returning alone is one request; without isolation in the project it is
+    // the card's only way forward.
+    calls.length = 0;
+    publishProjectList(beginProjectListRequest(), [{ id: "ui-test", name: "UI", path: "/repo", createdAt: 1, defaults: {} }]);
+    mounted = await mount(projection("vanished-return", isolation));
+    assert.equal(named(mounted.container, tr("isolation.isolateAgain")) === undefined, true);
+    assert.equal(mounted.container.textContent?.includes(tr("isolation.missingDetail", { branch: "main" })), false);
+    await act(async () => { named(mounted!.container, tr("isolation.returnTo", { branch: "main" }))!.click(); await wait(); await wait(); });
+    assert.deepEqual(calls, ["return:vanished-return"]);
+    assert.equal(isolatedAt("vanished-return"), undefined);
+  } finally {
+    await mounted?.close();
+    publishProjectList(beginProjectListRequest(), []);
+    api.isolationStatus = originalStatus;
+    api.isolationReturn = originalReturn;
+    api.isolationIsolate = originalIsolate;
   }
 });
 
@@ -1367,6 +1552,19 @@ async function mountMenuAction(session: SessionProjection, closeMenu: () => void
   return { container, async close() { await act(async () => root.unmount()); container.remove(); } };
 }
 
+async function mountMoveItem(session: SessionProjection, closeMenu: () => void = () => {}) {
+  const { IsolateMoveItem } = await import("../widgets/IsolationMenuAction.tsx");
+  seedSessionCache(session);
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  await act(async () => {
+    root.render(createElement(IsolateMoveItem, { sessionId: session.id, status: session.status, closeMenu }));
+    await wait();
+  });
+  return { container, async close() { await act(async () => root.unmount()); container.remove(); } };
+}
+
 const allowAll = { canReview: true, canMerge: true, canKeep: true, canResolve: false, canDiscard: true, canRecover: false, canAbandon: false };
 
 test("session menu returns an isolation with nothing to integrate", async () => {
@@ -1484,6 +1682,16 @@ test("session menu sends blocked or busy isolations to the card instead of integ
   assert.equal(isolationMenuChoice(status({ ...base, state: "merge-ready" }), "working"), null);
   assert.equal(isolationMenuChoice(status({ ...base, state: "cleanup-pending" } as SessionIsolation), "idle"), null);
   assert.equal(isolationMenuChoice({ isolation: null, suggestion: null }, "idle"), null);
+  // A vanished workspace holds nothing to integrate: the menu only returns it.
+  const vanished = (actions = allowAll): IsolationStatusDto => ({
+    isolation: { ...base, state: "active" },
+    effectiveState: "missing",
+    suggestion: { eligible: false, hasChanges: false, targetBranch: "main", targetDirty: false, revision: "", reason: "missing" },
+    actions,
+  });
+  assert.equal(isolationMenuChoice(vanished(), "idle")?.kind, "return");
+  assert.equal(isolationMenuChoice(vanished({ ...allowAll, canDiscard: false }), "idle"), null);
+  assert.equal(isolationMenuChoice(vanished(), "working"), null);
 });
 
 test("an ordinary chat in a project with isolation is offered the move into an isolated workspace", async () => {
@@ -1508,15 +1716,20 @@ test("an ordinary chat in a project with isolation is offered the move into an i
     return { ok: true as const, targetBranch: "main", originUncommitted: 0, session: projection(id, { ...base, state: "active" }) };
   };
   const plain = { ...projection("menu-plain", { ...base, state: "active" }), isolation: undefined };
-  const view = await mountMenuAction(plain);
+  // The move lives in the menu's Move to list; the actions entry has nothing
+  // to say about an ordinary chat.
+  const actions = await mountMenuAction(plain);
+  assert.equal(buttons(actions.container).length, 0, "no isolation action for an ordinary chat");
+  await actions.close();
+  const view = await mountMoveItem(plain);
   try {
-    const entry = buttons(view.container).find((b) => b.textContent === tr("isolation.moveToIsolation"));
-    assert.ok(entry);
+    const entry = buttons(view.container).find((b) => b.textContent === tr("isolation.moveShort"));
+    assert.ok(entry, "the Move to list offers the isolated workspace");
     await act(async () => { entry!.click(); await wait(); });
     assert.deepEqual(calls, [], "an ordinary chat needs no status read, and nothing moves before the confirmation");
     await act(async () => { resolveAlert(true); await wait(); await wait(); });
-    // The now-isolated chat reads its isolation status like any other.
-    assert.deepEqual(calls, ["isolate:menu-plain", "status"]);
+    assert.deepEqual(calls, ["isolate:menu-plain"]);
+    assert.equal(buttons(view.container).length, 0, "an isolated chat is not offered the move again");
   } finally {
     await view.close();
     api.isolationStatus = originalStatus;

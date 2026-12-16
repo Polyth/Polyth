@@ -39,7 +39,7 @@ const LOOK_UI_KEYS = [
   "statusBar", "showMessageActions", "collapseLongPrompts", "collapsePromptLines", "showAnswerQuickActions", "pinLatestPrompt", "promptBookmarkDesktop",
   "promptBookmarkMovable",
   "promptNavigator", "promptNavigatorSide", "topRailAlignment", "topRailSurface", "shellLayout",
-  "shellBarStyle", "floatingColumns", "shellToolsDock", "shellActionsDock", "shellTitle", "topRailSize",
+  "shellBarStyle", "floatingColumns", "shellToolsDock", "shellActionsDock", "shellBarActionsDock", "shellTitle", "topRailSize",
   "rightRailSize", "leftRailSize", "railSpacing",
 ] as const satisfies readonly (keyof UiSettings)[];
 

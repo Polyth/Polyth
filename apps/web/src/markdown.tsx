@@ -3,3 +3,4 @@
 // Packages that render fence content reuse the same URL policy.
 export { renderMarkdown, MarkdownDoc } from "./markdown/render.tsx";
 export { sanitizeImageSrc, sanitizeLinkHref } from "./markdown/sanitize.ts";
+export { workspaceImageSrc } from "./markdown/imageSource.ts";

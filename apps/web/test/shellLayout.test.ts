@@ -91,6 +91,21 @@ test("the resolver gives every top-bar group one home per layout", () => {
   }
   // In the bar layouts no column hosts a group.
   assert.deepEqual(shellColumnGroups(columns, "end"), { tools: false, actions: false, account: false });
+  // Between the columns, search, notifications and the account may leave the
+  // bar for either column's foot, together; the tools stay in the bar, and
+  // the No-bar choice does not leak in.
+  for (const side of ["start", "end"] as const) {
+    const docked = resolveShellLayout({
+      ...prefs, shellLayout: "columns", shellBarActionsDock: side, shellActionsDock: "hidden", shellToolsDock: "start",
+    }, "wide");
+    assert.deepEqual([docked.layout, docked.tools, docked.actions, docked.account], ["columns", "bar", side, side]);
+    assert.deepEqual(shellColumnGroups(docked, side), { tools: false, actions: true, account: true });
+  }
+  assert.equal(UI_DEFAULTS.shellBarActionsDock, "bar", "the bar keeps them until the person moves them");
+  assert.equal(parseUiSettings(JSON.stringify({ shellBarActionsDock: "nowhere" })).shellBarActionsDock, "bar");
+  assert.equal(parseUiSettings(JSON.stringify({ shellBarActionsDock: "end" })).shellBarActionsDock, "end");
+  // Tablets keep their header whatever the wide window chose.
+  assert.equal(resolveShellLayout({ ...prefs, shellLayout: "columns", shellBarActionsDock: "end" }, "compact").account, "bar");
   // The full-height navigators start with their own controls: the Polyth mark
   // has no home outside the classic bar, in Columns as well as No bar.
   assert.equal(Object.hasOwn(columns, "brand"), false);
@@ -211,10 +226,9 @@ test("a docked group with nothing on it is not a bar, but is one while a launche
 });
 
 test("two chats side by side leave no empty bare line above their titles", async () => {
-  const base = { title: true, splitPresented: false, multiSpace: false, remote: false };
+  const base = { title: true, splitPresented: false, remote: false };
   assert.equal(bareBarShown(base), true, "a single chat's title draws the line");
   assert.equal(bareBarShown({ ...base, splitPresented: true }), false, "the panes name their chats; nothing is left to reserve room for");
-  assert.equal(bareBarShown({ ...base, splitPresented: true, multiSpace: true }), true, "a Space switcher keeps its line");
   assert.equal(bareBarShown({ ...base, splitPresented: true, remote: true }), true, "another computer's Polyth still says so");
   assert.equal(bareBarShown({ ...base, title: false }), false, "a hidden title draws nothing");
   // Without the line the panes' titles take its place, from the bar tokens;

@@ -2,6 +2,7 @@
 import type {
   SessionEvent,
 } from "@polyth/contracts";
+import { normalizeSessionPerson } from "@polyth/contracts";
 import type { ReduceContext } from "./context.ts";
 import { str, num, touch } from "./helpers.ts";
 import type {
@@ -73,6 +74,19 @@ export function reduceNotices(model: RenderModel, ev: SessionEvent, { d }: Reduc
         topic: "turn-incomplete",
         incompleteKind: kind,
         autoContinued: d.autoContinued === true,
+        time: ev.time,
+      });
+      break;
+    }
+    case "person/left": {
+      const person = normalizeSessionPerson((d as { person?: unknown }).person);
+      if (!person) break;
+      model.messages.push({
+        kind: "notice",
+        id: ev.id,
+        eventSeq: ev.seq,
+        topic: "person-left",
+        person: person.name?.trim() || person.userId,
         time: ev.time,
       });
       break;

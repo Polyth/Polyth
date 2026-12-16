@@ -4,7 +4,7 @@ import { copyFile, mkdir, readdir, readFile, realpath, rm, stat, unlink, writeFi
 import path from "node:path";
 import { promisify } from "node:util";
 import { roleAtLeast, type SpaceContext } from "@polyth/contracts";
-import type { CommandList, CommandScope, SlashCommand, Snippet } from "./catalog.ts";
+import { resolveNameCaseInsensitive, type CommandList, type CommandScope, type SlashCommand, type Snippet } from "./catalog.ts";
 
 // The catalog rules and types are browser-safe and live apart from this
 // filesystem/shell code; they stay part of this package's public surface.
@@ -267,10 +267,10 @@ export function createCommandService(opts: CommandServiceOptions = {}): CommandS
       const cmdMatch = firstLine.match(/^\/([A-Za-z0-9_-]+)(?:[ \t](.*))?$/);
       if (cmdMatch) {
         const name = cmdMatch[1]!;
-        const cmd = cmdBy.get(name);
+        const cmd = cmdBy.get(name) ?? resolveNameCaseInsensitive(name, commands, (c) => c.name);
         if (cmd) {
           const args = [(cmdMatch[2] ?? "").replace(/^[ \t]+/, ""), restLines].filter((s) => s.length > 0).join("\n");
-          usedCommand = name;
+          usedCommand = cmd.name;
           agent = cmd.agent;
           model = cmd.model;
           if (cmd.prompt.includes("$ARGUMENTS")) {

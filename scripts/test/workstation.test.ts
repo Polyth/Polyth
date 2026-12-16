@@ -40,7 +40,7 @@ function fixture() {
       extraResources: [
         { from: "../web/dist", to: "web" },
         { from: "resources/chromium/${platform}-${arch}", to: "chromium/${platform}-${arch}" },
-        { from: "../../packages", to: "packages", filter: ["*/dist/web/**/*", "*/assets/**/*"] },
+        { from: "../../packages", to: "packages", filter: ["*/dist/web/**/*", "*/assets/**/*", "*/catalog/**/*"] },
         { from: "resources/polyth-link", to: "polyth-link", filter: ["polyth-link-host"] },
         { from: "build/icon.png", to: "icon.png" },
       ],
@@ -121,7 +121,7 @@ test("the derived electron-builder config drops Link, keeps Chromium and narrows
     const config = JSON.parse(readFileSync(file, "utf8"));
     assert.equal(config.artifactName, "${productName}-${version}-${os}-${arch}-workstation.${ext}");
     assert.deepEqual(config.extraResources.map((entry: { to: string }) => entry.to), ["web", "chromium/${platform}-${arch}", "packages", "icon.png"]);
-    assert.deepEqual(config.extraResources[2].filter, ["ws/dist/web/**/*", "ws/assets/**/*", "aa/dist/web/**/*", "aa/assets/**/*"]);
+    assert.deepEqual(config.extraResources[2].filter, ["ws/dist/web/**/*", "ws/assets/**/*", "ws/catalog/**/*", "aa/dist/web/**/*", "aa/assets/**/*", "aa/catalog/**/*"]);
     assert.deepEqual(config.files, ["dist/**/*"]);
     assert.deepEqual(config.publish, { provider: "github", owner: "Polyth", repo: "Polyth", releaseType: "release", channel: "workstation" });
     assert.equal(config.productName, "Polyth");

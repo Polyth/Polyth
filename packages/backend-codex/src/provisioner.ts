@@ -81,7 +81,7 @@ const targetKey = (context: HarnessContext): string =>
 
 const targetRoot = (context: HarnessContext, harnessId: string): string | undefined => {
   if (!context.space || context.space.spaceId !== context.spaceId) return undefined;
-  return join(context.space.storageDir, "runtime", harnessId, "capabilities", targetKey(context));
+  return join(context.space.storageDir, "packages", "backend-codex", "capabilities", harnessId, targetKey(context));
 };
 
 /** Every component below Space storage is adapter-derived. Reject a replaced
@@ -147,9 +147,10 @@ const pruneRetiredRevisions = (context: HarnessContext, harnessId: string, keep:
   if (!context.space || context.space.spaceId !== context.spaceId) return;
   const revisions = existingPrivateDirectory(
     context.space.storageDir,
-    "runtime",
-    harnessId,
+    "packages",
+    "backend-codex",
     "capabilities",
+    harnessId,
     targetKey(context),
     "revisions",
   );
@@ -210,9 +211,10 @@ export function createCodexProvisioner(harnessId = "codex"): HarnessProvisioner 
           if (!root || !context.space) throw new Error("Native Codex skills require Space storage");
           skillRoot ??= privateDirectory(
             context.space.storageDir,
-            "runtime",
-            harnessId,
+            "packages",
+            "backend-codex",
             "capabilities",
+            harnessId,
             basename(root),
             "revisions",
             revisionToken(plan.desiredRevision),
@@ -319,9 +321,10 @@ export function createCodexProvisioner(harnessId = "codex"): HarnessProvisioner 
       if (root && context.space && (options?.keepRevisions?.length ?? 0) === 0) {
         const checked = existingPrivateDirectory(
           context.space.storageDir,
-          "runtime",
-          harnessId,
+          "packages",
+          "backend-codex",
           "capabilities",
+          harnessId,
           targetKey(context),
         );
         if (checked) rmSync(checked, { recursive: true, force: true });

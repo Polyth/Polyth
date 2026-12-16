@@ -351,3 +351,33 @@
   .goal-dialog .goal-attach { padding: var(--space-3); }
   .goal-dialog .goal-attach-row { grid-template-columns: 1fr; }
 }
+
+/* The host owns composer geometry; an attached (or, in a new chat, set) goal
+   shows by icon colour alone. `background: none` cancels the host's pressed
+   wash, as the approval button does. */
+.composer-goals.on {
+  color: var(--green);
+  background: none;
+}
+
+/* Beside the session title while a goal is attached; opens the goal. */
+.goal-header-mark {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--icon-md);
+  height: var(--icon-md);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-round);
+  background: none;
+  color: var(--green);
+  cursor: pointer;
+}
+.goal-header-mark--paused { color: var(--muted); }
+.goal-header-mark--stuck { color: var(--amber); }
+.goal-header-mark:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+@media (hover: hover) {
+  .goal-header-mark:hover { background: var(--green-wash); }
+}

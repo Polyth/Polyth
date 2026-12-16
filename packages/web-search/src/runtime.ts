@@ -13,7 +13,7 @@ import {
   webSearchError,
   webSearchErrorCode,
 } from "./errors.ts";
-import { normalizeSearchResults } from "./results.ts";
+import { normalizeSearchImages, normalizeSearchResults } from "./results.ts";
 import { createSearchScheduler, type SearchScheduler } from "./scheduler.ts";
 import {
   normalizeWebSearchQuery,
@@ -181,7 +181,9 @@ export class WebSearchRuntime {
       if (!await this.#dependencies.projectExists(space, context.projectId)) {
         throw webSearchError("forbidden", "the active project is no longer available in this Space");
       }
+      let queryImages: readonly unknown[] = [];
       const request: ProviderSearchRequest = {
+        reportImages: (images) => { queryImages = images; },
         query,
         count,
         region: state.settings.region,
@@ -191,10 +193,12 @@ export class WebSearchRuntime {
       };
       const outcome = await this.#runProvider(space, context.projectId, state.settings, request);
       const normalized = normalizeSearchResults(outcome.results);
+      const images = normalizeSearchImages(queryImages);
       return {
         query,
         provider: outcome.provider,
         results: normalized.slice(0, count),
+        ...(images.length ? { images } : {}),
         truncated: normalized.length > count,
         ...(outcome.fallbackFrom ? { fallbackFrom: outcome.fallbackFrom } : {}),
       };

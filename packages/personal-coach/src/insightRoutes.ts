@@ -1,11 +1,12 @@
 import type { RouteHandler } from "@polyth/contracts";
 import type { CoachInsight, CoachInsightStatus } from "./index.ts";
+import { coachProjectIdOf } from "./projectScope.ts";
 import type { CoachStoreResolver } from "./routes.ts";
 
 const statuses: readonly CoachInsightStatus[] = ["candidate", "accepted", "rejected", "expired"];
 const fail = (code: string, message: string): Error => Object.assign(new Error(message), { code });
 
-function getInsight(store: ReturnType<CoachStoreResolver["forSpace"]>, id: string): CoachInsight {
+function getInsight(store: Awaited<ReturnType<CoachStoreResolver["forProject"]>>, id: string): CoachInsight {
   const insight = store.listInsights().find((item) => item.id === id);
   if (!insight) throw fail("not-found", "insight not found");
   return insight;
@@ -14,7 +15,7 @@ function getInsight(store: ReturnType<CoachStoreResolver["forSpace"]>, id: strin
 export function personalCoachInsightRoutes(service: CoachStoreResolver): RouteHandler {
   return async (request) => {
     if (!request.path.startsWith("/api/personal-coach/insights")) return false;
-    const store = service.forSpace(request.space);
+    const store = await service.forProject(request.space, await coachProjectIdOf(request, service));
     const { path, method, url, json } = request;
 
     if (path === "/api/personal-coach/insights" && method === "GET") {

@@ -17,7 +17,7 @@ project outside it. Only a project's explicit `exclude` override removes them;
 - `web_search` accepts a query, an optional result count (`1..10`), and an
   optional day/week/month/year freshness filter.
 - `web_fetch` reads one public page by URL and returns its main content as
-  Markdown with absolute links, plus title and description. It is a plain
+  Markdown with absolute links, plus title, description and main image URL (`og:image`; body pictures stay as `![caption](url)`, at most 30). `web_search` results may carry an `image` URL and the response an `images` list (Tavily, Exa); nothing fetches an image. It is a plain
   bounded HTTP read with no browser engine, JavaScript or cookies, so it costs
   milliseconds. Input: `url`, optional `offset` and `maxChars` (1,000–15,000,
   default 12,000, which keeps one window under the bridge's 16k inline-output

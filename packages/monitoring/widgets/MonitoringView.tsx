@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ChangeEvent } from "react";
 import { type SurfaceComponentProps, type WebPackageHost } from "@polyth/web-sdk";
-import type { LogCandidate, LogTail, MonitoringHost, MonitoringPolicy, MonitoringSnapshot } from "../src/contracts.ts";
+import { DEFAULT_REPEAT_MINUTES, type HostSignal, type LogCandidate, type LogTail, type MonitoringAgentState, type MonitoringHost, type MonitoringPolicy, type MonitoringSnapshot, type MonitoringWatch } from "../src/contracts.ts";
 import { fill, isLogSource, isServiceUnit, LOG_SOURCES_LIMIT, logLinesOf, machinesOf, SERVICE_UNIT_LIMIT } from "./model.ts";
 import { agoText, api, endpoint, uptimeText } from "./format.ts";
 import { LogLines } from "./LogLines.tsx";
@@ -8,12 +8,15 @@ import { OverviewPanel } from "./OverviewPanel.tsx";
 import { monitoringWords, type Words } from "./strings.ts";
 import { usePolling } from "./usePolling.ts";
 import { IncidentRulesSection } from "./IncidentRules.tsx";
+import { AgentSection } from "./AgentSection.tsx";
+import { AddressesSection, addressesInvalid, sentChecks } from "./AddressesSection.tsx";
 import type { IncidentRules } from "../src/contracts.ts";
 import {
   EmptyState as SettingsEmpty, ErrorState, NumberField, PageHead, Row, Section, SettingsConflictNote, Toggle, useSettingsDocument,
   type SettingsDocumentBinding, type SettingsDocumentSpec,
 } from "../../../apps/web/src/components/settings/parts.tsx";
 
+const WATCH_ALL: MonitoringWatch = { memory: true, load: true, disk: true, service: true };
 const split = (value: string) => value.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
 const isJournal = (value: string) => value === "journal" || value === "kernel" || value.startsWith("journal:");
 const isProjectFile = (value: string) => !value.startsWith("/") && !isJournal(value);
@@ -60,16 +63,17 @@ const getPolicy = async (projectId: string, signal?: AbortSignal) => record(awai
   { signal: AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(15_000)]) }));
 
 /** One project's access policy: every change autosaves the whole policy. */
-const monitoringPolicySpec = (projectId: string, t: Words): SettingsDocumentSpec<MonitoringPolicy> => ({
+const monitoringPolicySpec = (projectId: string, t: Words, locale: string): SettingsDocumentSpec<MonitoringPolicy> => ({
   id: `monitoring.policy.${projectId}`,
   load: () => getPolicy(projectId),
+  // The browser never sends an address check's server-owned `network`.
   save: async (policy, expectedRevision) => record(await api.put<MonitoringPolicy>(endpoint("policy", projectId),
-    { expectedRevision, policy }, { signal: AbortSignal.timeout(15_000) })),
+    { expectedRevision, policy: policy.endpoints ? { ...policy, endpoints: sentChecks(policy.endpoints) } : policy, locale }, { signal: AbortSignal.timeout(15_000) })),
   validate: (policy) => policy.serviceUnits.length > SERVICE_UNIT_LIMIT || !policy.serviceUnits.every(isServiceUnit)
     ? t("Services: use up to 12 names such as nginx.service.", "Служби: щонайбільше 12 назв на кшталт nginx.service.")
     : policy.logPaths.length > LOG_SOURCES_LIMIT || !policy.logPaths.every(isLogSource)
       ? t("Log sources: use up to 24 entries such as journal, /var/log/syslog or logs/app.log.", "Джерела логів: щонайбільше 24 записи на кшталт journal, /var/log/syslog або logs/app.log.")
-      : null,
+      : addressesInvalid(policy.endpoints, t),
   // Lists of what agents may read: a change made elsewhere is never overwritten without asking.
   longText: ["serviceUnits", "logPaths"],
   labels: () => ({
@@ -80,6 +84,10 @@ const monitoringPolicySpec = (projectId: string, t: Words): SettingsDocumentSpec
     loadWarningRatio: t("Load per CPU core", "Навантаження на ядро CPU"),
     diskWarningPercent: t("Disk in use", "Використання диска"),
     onIncident: t("When something is wrong", "Коли щось не так"),
+    watch: t("What to watch", "Що відстежувати"),
+    sustainMinutes: t("Wait before warning", "Чекати перед попередженням"),
+    repeatMinutes: t("Same problem within", "Та сама проблема протягом"),
+    endpoints: t("Addresses", "Адреси"),
   }),
 });
 
@@ -92,7 +100,7 @@ const NO_POLICY: SettingsDocumentSpec<MonitoringPolicy> = {
 
 type ListKey = "serviceUnits" | "logPaths";
 
-function PolicyEditor({ host, project, doc, policy, candidates, t }: { host: WebPackageHost; project: MonitoringHost; doc: SettingsDocumentBinding<MonitoringPolicy>; policy: MonitoringPolicy; candidates: LogCandidate[]; t: Words }) {
+function PolicyEditor({ host, project, doc, policy, candidates, agent, t }: { host: WebPackageHost; project: MonitoringHost; doc: SettingsDocumentBinding<MonitoringPolicy>; policy: MonitoringPolicy; candidates: LogCandidate[]; agent: MonitoringAgentState | undefined; t: Words }) {
   const { Textarea } = host.ui.components;
   const savedUnits = policy.serviceUnits.join("\n");
   const savedPaths = policy.logPaths.join("\n");
@@ -116,6 +124,14 @@ function PolicyEditor({ host, project, doc, policy, candidates, t }: { host: Web
     onChange: (event: ChangeEvent<HTMLTextAreaElement>) => { typed.current[key] = event.target.value; show(event.target.value); },
   });
   const locked = !project.canEditPolicy;
+  const watching = (id: HostSignal) => policy.watch?.[id] !== false;
+  const signals: ReadonlyArray<{ id: HostSignal; label: string; watchLabel: string; hint: string; field: "memoryWarningPercent" | "loadWarningRatio" | "diskWarningPercent" | undefined;
+    unit: string | undefined; min: number | undefined; max: number | undefined; step?: number | undefined }> = [
+    { id: "memory", label: t("Memory in use", "Використання пам’яті"), watchLabel: t("Watch memory", "Стежити за пам’яттю"), hint: t("Share of total memory.", "Частка від усієї пам’яті."), field: "memoryWarningPercent", unit: "%", min: 1, max: 100 },
+    { id: "load", label: t("Load per CPU core", "Навантаження на ядро CPU"), watchLabel: t("Watch load", "Стежити за навантаженням"), hint: t("Averaged over 5 minutes. 1 means every core is busy.", "У середньому за 5 хвилин. 1 означає, що всі ядра зайняті."), field: "loadWarningRatio", unit: "×", min: 0.1, max: 10, step: 0.1 },
+    { id: "disk", label: t("Disk in use", "Використання диска"), watchLabel: t("Watch disk", "Стежити за диском"), hint: t("Share of the fullest disk.", "Частка найзаповненішого диска."), field: "diskWarningPercent", unit: "%", min: 1, max: 100 },
+    { id: "service", label: t("Services", "Служби"), watchLabel: t("Watch services", "Стежити за службами"), hint: t("Warn when a listed service is not running. List them under Services and logs.", "Попереджати, коли перелічена служба не працює. Перелічіть їх у розділі «Служби й логи»."), field: undefined, unit: undefined, min: undefined, max: undefined, step: undefined },
+  ] as const;
   const listed = split(paths);
   const suggestions = candidates.filter((item) => !listed.includes(item.path));
   const addPaths = (values: string[]) => {
@@ -131,21 +147,30 @@ function PolicyEditor({ host, project, doc, policy, candidates, t }: { host: Web
     { id: "logs", label: t("Logs", "Логи"), description: t("The last lines of the log sources listed below. Add sources there; this switch alone shows nothing.", "Останні рядки джерел логів, перелічених нижче. Додайте джерела там — сам перемикач нічого не показує.") },
   ] as const;
   return <div className="pkg-monitoring-policy" data-settings-focus="monitoring.access">
-    <Section title={t("Limits", "Межі")} hint={t("An incident opens when a reading goes above one of these.", "Інцидент відкривається, коли показник перевищує одну з цих меж.")}>
-      <Row label={t("Memory in use", "Використання пам’яті")} hint={t("Share of total memory.", "Частка від усієї пам’яті.")} disabled={locked}>
-        <NumberField label={t("Memory in use", "Використання пам’яті")} unit="%" min={1} max={100} disabled={locked}
-          value={policy.memoryWarningPercent} onCommit={(value) => doc.set({ memoryWarningPercent: value })} />
+    <Section title={t("What to watch", "Що відстежувати")} hint={t("Choose what can raise a warning. A signal that is off is still shown, it just never warns.", "Виберіть, що може викликати попередження. Вимкнений сигнал усе одно показується, просто не попереджає.")}>
+      {signals.map(({ id, label, watchLabel, hint, field, unit, min, max, step }) => {
+        const on = watching(id);
+        return <Row key={id} label={label} hint={hint} disabled={locked}>
+          <div className="pkg-monitoring-watch">
+            {field && <NumberField label={label} unit={unit!} min={min!} max={max!} {...(step ? { step } : {})} disabled={locked || !on}
+              value={policy[field]} onCommit={(value) => doc.set({ [field]: value })} />}
+            <Toggle label={watchLabel} on={on} disabled={locked} onChange={(next) => doc.set((current) => ({ ...current, watch: { ...WATCH_ALL, ...current.watch, [id]: next } }))} />
+          </div>
+        </Row>;
+      })}
+    </Section>
+    <Section title={t("Timing", "Час")}>
+      <Row label={t("Wait before warning", "Чекати перед попередженням")} hint={t("A warning must last this long. 0 means at the next reading.", "Попередження має тривати стільки. 0 — з наступного показника.")} disabled={locked}>
+        <NumberField label={t("Wait before warning", "Чекати перед попередженням")} unit={t("min", "хв")} min={0} max={60} disabled={locked}
+          value={policy.sustainMinutes ?? 0} onCommit={(value) => doc.set({ sustainMinutes: value })} />
       </Row>
-      <Row label={t("Load per CPU core", "Навантаження на ядро CPU")} hint={t("Averaged over 5 minutes. 1 means every core is busy.", "У середньому за 5 хвилин. 1 означає, що всі ядра зайняті.")} disabled={locked}>
-        <NumberField label={t("Load per CPU core", "Навантаження на ядро CPU")} unit="×" min={0.1} max={10} step={0.1} disabled={locked}
-          value={policy.loadWarningRatio} onCommit={(value) => doc.set({ loadWarningRatio: value })} />
-      </Row>
-      <Row label={t("Disk in use", "Використання диска")} hint={t("Share of the fullest disk.", "Частка найзаповненішого диска.")} disabled={locked}>
-        <NumberField label={t("Disk in use", "Використання диска")} unit="%" min={1} max={100} disabled={locked}
-          value={policy.diskWarningPercent} onCommit={(value) => doc.set({ diskWarningPercent: value })} />
+      <Row label={t("Same problem within", "Та сама проблема протягом")} hint={t("A problem that returns within this time is not reported again.", "Проблема, що повертається протягом цього часу, повторно не повідомляється.")} disabled={locked}>
+        <NumberField label={t("Same problem within", "Та сама проблема протягом")} unit={t("min", "хв")} min={5} max={1440} disabled={locked}
+          value={policy.repeatMinutes ?? DEFAULT_REPEAT_MINUTES} onCommit={(value) => doc.set({ repeatMinutes: value })} />
       </Row>
     </Section>
-    <IncidentRulesSection host={host} rules={policy.onIncident ?? { agent: false }} metricsAllowed={policy.agentAccess.metrics} locked={locked}
+    <AddressesSection host={host} doc={doc} policy={policy} locked={locked} t={t} />
+    <IncidentRulesSection host={host} agent={agent} rules={policy.onIncident ?? { agent: false }} metricsAllowed={policy.agentAccess.metrics} locked={locked}
       onChange={(patch: Partial<IncidentRules>) => doc.set((current) => ({ ...current, onIncident: { ...(current.onIncident ?? { agent: false }), ...patch } }))} t={t} />
     <Section title={t("What agents can read", "Що можуть читати агенти")} itemId="monitoring.access"
       hint={project.canEditPolicy ? t("Everything is off until you turn it on. Agents can only read, never change anything.", "Усе вимкнено, доки ви це не ввімкнете. Агенти можуть лише читати, нічого не змінюючи.")
@@ -172,7 +197,7 @@ function PolicyEditor({ host, project, doc, policy, candidates, t }: { host: Web
           {...listProps("logPaths", setPaths)} />
         {project.canEditPolicy && suggestions.length > 0 && <FoundSources host={host} candidates={suggestions} disabled={locked || listed.length >= LOG_SOURCES_LIMIT} onAdd={addPaths} t={t} />}
       </Row>
-      {doc.invalid && <p className="pkg-monitoring-error" role="alert">{doc.invalid}</p>}
+      {doc.invalid && doc.invalid !== addressesInvalid(policy.endpoints, t) && <p className="pkg-monitoring-error" role="alert">{doc.invalid}</p>}
       <SettingsConflictNote conflicts={doc.conflicts} onResolve={doc.resolve} />
     </Section>
     <details className="pkg-monitoring-rules">
@@ -217,7 +242,17 @@ export function MonitoringView({ host, active = true, projectId: scopeProjectId,
     return () => controller.abort();
   }, [active, host, store.activeProjectId]);
   const policyEnabled = active && !!selected?.supported;
-  const policyDoc = useSettingsDocument(policyEnabled ? monitoringPolicySpec(projectId, t) : NO_POLICY);
+  const policyDoc = useSettingsDocument(policyEnabled ? monitoringPolicySpec(projectId, t, locale) : NO_POLICY);
+  // The Space's Monitoring agent: read again after every confirmed save, since handing incidents to it may create it.
+  const [agent, setAgent] = useState<MonitoringAgentState>();
+  const savedRevision = policyDoc.saved?.revision;
+  useEffect(() => {
+    if (!active || presentation !== "settings") return;
+    const controller = new AbortController();
+    void api.get<MonitoringAgentState>("/api/monitoring/agent", { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]) })
+      .then((next) => { if (!controller.signal.aborted) setAgent(next); }).catch(() => {});
+    return () => controller.abort();
+  }, [active, presentation, savedRevision]);
   // What the server confirmed: the readings and log sources follow it.
   const policy = policyDoc.saved;
   // A project opened again keeps its loaded policy: re-read for changes made elsewhere.
@@ -261,7 +296,7 @@ export function MonitoringView({ host, active = true, projectId: scopeProjectId,
   const accessPanel = policyDoc.phase === "error"
     ? <ErrorState title={t("Could not load permissions", "Не вдалося завантажити дозволи")} error={policyDoc.loadFailure} onRetry={policyDoc.reload} />
     : !policyDoc.value || !selected ? <SettingsEmpty busy title={t("Loading permissions…", "Завантаження дозволів…")} compact />
-      : <PolicyEditor key={projectId} host={host} project={selected} doc={policyDoc} policy={policyDoc.value} candidates={candidates} t={t} />;
+      : <PolicyEditor key={projectId} host={host} project={selected} doc={policyDoc} policy={policyDoc.value} candidates={candidates} agent={agent} t={t} />;
   // Settings shows only the access policy: live metrics and logs belong to the
   // Monitoring workspace surface, not to a preferences page.
   if (presentation === "settings") return <div className="pkg-monitoring pkg-monitoring-settings">
@@ -270,6 +305,8 @@ export function MonitoringView({ host, active = true, projectId: scopeProjectId,
       : !hosts.length ? <SettingsEmpty busy={hostsLoading} icon="server" title={hostsLoading ? t("Loading projects…", "Завантаження проєктів…") : t("No projects yet", "Проєктів ще немає")}
         {...(hostsLoading ? {} : { body: t("Add a project to choose what agents may read on its machine.", "Додайте проєкт, щоб вибрати, що агенти можуть читати на його комп’ютері.") })} />
       : <>
+        <AgentSection host={host} agent={agent} projectId={projectId} canCreate={!!selected?.canEditPolicy} onChange={setAgent} t={t}
+          post={(id) => api.post<MonitoringAgentState>(endpoint("agent", id), { locale }, { signal: AbortSignal.timeout(20_000) })} />
         <Row label={t("Project", "Проєкт")} hint={`${t("Permissions are saved for each project.", "Дозволи зберігаються для кожного проєкту.")} ${selected?.kind === "ssh" ? t("This one runs on a remote machine over SSH.", "Цей працює на віддаленому комп’ютері через SSH.") : t("This one runs on this machine.", "Цей працює на цьому комп’ютері.")}`}>
           <Select label={t("Project", "Проєкт")} value={projectId} options={hosts.map((item) => ({ value: item.projectId, label: item.name }))}
             onChange={(value: string) => { setProjectId(value); setSource(""); }} />

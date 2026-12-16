@@ -97,7 +97,11 @@ const retryCount = (value: unknown): number | undefined => {
     : undefined;
 };
 
-const eventData = (event: SessionEvent): JsonObject => event.data;
+const EMPTY_DATA: JsonObject = {};
+/** An event stored without an object payload (`null`, a string from an old
+ *  adapter) reads as an empty one: it must not crash the whole report. */
+const eventData = (event: SessionEvent): JsonObject =>
+  (record(event.data) as JsonObject | null) ?? EMPTY_DATA;
 
 const turnKey = (turnId: string | undefined): string => turnId ?? "\u0000unbound";
 

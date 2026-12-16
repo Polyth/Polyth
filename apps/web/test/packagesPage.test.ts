@@ -14,6 +14,7 @@ interface Fixture {
   category?: string;
   hasSettings?: boolean;
   maturity?: "in-progress" | "beta";
+  enableNotice?: Record<string, string>;
 }
 
 const PACKAGES: Fixture[] = [
@@ -23,7 +24,7 @@ const PACKAGES: Fixture[] = [
   { id: "files", name: "Files", description: "Workspace files", core: true, enabled: true, category: "workspace" },
 ];
 
-async function mountPage(options: { failPatch?: (id: string) => boolean; props?: Record<string, unknown> } = {}) {
+async function mountPage(options: { failPatch?: (id: string) => boolean; props?: Record<string, unknown>; extra?: Fixture[] } = {}) {
   const dom = new Window();
   Object.assign(globalThis, {
     window: dom,
@@ -33,7 +34,7 @@ async function mountPage(options: { failPatch?: (id: string) => boolean; props?:
     requestAnimationFrame: (callback: (time: number) => void) => setTimeout(() => callback(Date.now()), 0),
     cancelAnimationFrame: (handle: ReturnType<typeof setTimeout>) => clearTimeout(handle),
   });
-  const state = PACKAGES.map((item) => ({ ...item, hasSettings: item.hasSettings ?? false }));
+  const state = [...PACKAGES, ...(options.extra ?? [])].map((item) => ({ ...item, hasSettings: item.hasSettings ?? false }));
   const patches: Array<{ id: string; enabled: boolean }> = [];
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (input, init) => {
@@ -188,6 +189,54 @@ test("preview packages carry a badge, and warn while enabled; stable ones do not
   } finally {
     await page.cleanup();
   }
+});
+
+test("a package that costs extra asks before it turns on; cancel changes nothing", async () => {
+  const predictive: Fixture = {
+    id: "predictive-input", name: "Predictive Input", description: "Inline suggestions", core: false, enabled: false,
+    category: "workspace", maturity: "beta", enableNotice: { en: "Extra usage: reads your last 200 prompts on every send.", uk: "Додаткове використання." },
+  };
+  const page = await mountPage({ extra: [predictive] });
+  try {
+    const switchFor = (id: string) => page.container.querySelector(`[data-package-id="${id}"] [role="switch"]`);
+    const dialog = () => page.dom.document.querySelector(".package-enable-notice-dialog");
+    const dialogButton = (text: string) => [...(dialog()?.querySelectorAll("button") ?? [])].find((b) => b.textContent?.trim() === text);
+    await page.click(switchFor("predictive-input"));
+    await page.settle();
+    assert.deepEqual(page.patches, [], "nothing turns on before the person accepts");
+    assert.match(dialog()?.textContent ?? "", /Turn on Predictive Input\?/);
+    assert.match(dialog()?.textContent ?? "", /reads your last 200 prompts on every send/);
+    await page.click(dialogButton("Cancel"));
+    await page.settle();
+    assert.equal(dialog(), null);
+    assert.deepEqual(page.patches, []);
+    assert.equal(switchFor("predictive-input")!.getAttribute("aria-checked"), "false");
+
+    await page.click(switchFor("predictive-input"));
+    await page.settle();
+    await page.click(dialogButton("Turn on"));
+    await page.settle();
+    assert.deepEqual(page.patches, [{ id: "predictive-input", enabled: true }]);
+    assert.equal(switchFor("predictive-input")!.getAttribute("aria-checked"), "true");
+
+    // Turning it off again needs no warning; a package without one never asks.
+    await page.click(switchFor("predictive-input"));
+    await page.click(switchFor("dictation"));
+    await page.settle();
+    assert.equal(dialog(), null);
+    assert.deepEqual(page.patches.slice(1), [{ id: "predictive-input", enabled: false }, { id: "dictation", enabled: true }]);
+  } finally {
+    await page.cleanup();
+  }
+});
+
+test("the enable warning is shown in the interface's language when the package ships it", async () => {
+  const { enableNoticeText } = await import("../src/components/settings/PackagesPage.tsx");
+  const notice = { enableNotice: { en: "Costs more.", uk: "Коштує більше.", pt: "Custa mais." } };
+  assert.equal(enableNoticeText(notice, "uk"), "Коштує більше.");
+  assert.equal(enableNoticeText(notice, "pt-BR"), "Custa mais.", "a regional locale falls back to its base language");
+  assert.equal(enableNoticeText(notice, "de"), "Costs more.");
+  assert.equal(enableNoticeText({}, "en"), undefined);
 });
 
 test("selection mode applies a bulk change only to packages that need it", async () => {

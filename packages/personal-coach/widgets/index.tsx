@@ -1,27 +1,10 @@
 import { defineWebPackage } from "@polyth/web-sdk";
 import coachEntry from "./main.tsx";
-import { t } from "./strings.ts";
 
 export * from "./main.tsx";
 
-/** Canonical package entry: compose the existing Coach UI with project-owned
- * starter metadata. Core seeding consumes Project Context and never hardcodes
- * Coach or its widget ids. */
-export default defineWebPackage((host) => {
-  const installCoach = coachEntry(host);
-  return () => {
-    const disposeCoach = installCoach();
-    const disposeContext = host.projectContext.register({
-      id: "personal-coach.seed",
-      order: 34,
-      getSnapshot: () => ({
-        title: t("coach.settings.title"),
-        recommendedWidgetIds: ["personal-coach.today"],
-      }),
-    });
-    return () => {
-      disposeContext();
-      disposeCoach();
-    };
-  };
-});
+/** Canonical package entry. Coach is a project template (`main.tsx` registers
+ * it, its page and the surfaces); there is no project-context seed, because the
+ * Coach view and its widgets only make sense inside a Coach project, which the
+ * template already starts on its page. */
+export default defineWebPackage((host) => coachEntry(host));

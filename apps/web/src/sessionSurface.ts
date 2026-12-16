@@ -8,7 +8,7 @@ import type { RenderModel } from "./reduce.ts";
 
 export type SurfaceModel = Pick<
   RenderModel,
-  "messages" | "permissions" | "questions" | "secrets" | "workflowRun"
+  "messages" | "permissions" | "questions" | "secrets" | "workflowRun" | "startFailure"
 >;
 
 interface PendingCounts {
@@ -26,7 +26,8 @@ function pendingCounts(model: SurfaceModel): PendingCounts {
 }
 
 /** True only when there is genuinely nothing to act on: no messages, workflow
- *  run, unresolved question/permission/secret, and the session is not archived. */
+ *  run, unresolved question/permission/secret, no failed start to explain, and
+ *  the session is not archived. */
 function showSessionHero(
   sessionId: string | null,
   model: SurfaceModel,
@@ -36,6 +37,10 @@ function showSessionHero(
   if (session?.status === "archived") return false;
   if (session?.historyImport && session.historyImport.state !== "complete") return false;
   if (model.workflowRun) return false;
+  // A chat whose start failed has no message yet, but it is no new chat: the
+  // timeline says why it never ran. As a hero it opened onto the New chat
+  // screen, which read as the tap doing nothing (2026-12-10).
+  if (model.startFailure) return false;
   const pending = pendingCounts(model);
   return model.messages.length === 0
     && pending.questions === 0

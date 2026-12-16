@@ -223,7 +223,7 @@ export function installShell(): void {
   });
   registerCommand({
     id: "cmd.export", label: tr("shell.exportSession"), group: tr("shell.session"),
-    run: exportSessionMarkdown, when: () => !!getState().activeSessionId,
+    run: () => void exportSessionMarkdown(), when: () => !!getState().activeSessionId,
   });
   // Every registered, available capability is searchable regardless of tier.
   syncCapabilityCommands();

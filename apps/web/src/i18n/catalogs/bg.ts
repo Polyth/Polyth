@@ -13,7 +13,6 @@ import { bg as p_dictation } from "@polyth/dictation/i18n/bg";
 import { bg as p_docker } from "@polyth/docker/i18n/bg";
 import { bg as p_editor } from "@polyth/editor/i18n/bg";
 import { bg as p_files } from "@polyth/files/i18n/bg";
-import { bg as p_focus_timer } from "@polyth/focus-timer/i18n/bg";
 import { bg as p_fusion } from "@polyth/fusion/i18n/bg";
 import { bg as p_git } from "@polyth/git/i18n/bg";
 import { bg as p_github } from "@polyth/github/i18n/bg";
@@ -24,6 +23,7 @@ import { bg as p_harness_relay } from "@polyth/harness-relay/i18n/bg";
 import { bg as p_harness_runtime } from "@polyth/harness-runtime/i18n/bg";
 import { bg as p_hotkeys } from "@polyth/hotkeys/i18n/bg";
 import { bg as p_ide_mode } from "@polyth/ide-mode/i18n/bg";
+import { bg as p_joined_servers } from "@polyth/joined-servers/i18n/bg";
 import { bg as p_judgment } from "@polyth/judgment/i18n/bg";
 import { bg as p_judgment_judges } from "@polyth/judgment-judges/i18n/bg";
 import { bg as p_keep_warm } from "@polyth/keep-warm/i18n/bg";
@@ -39,6 +39,7 @@ import { bg as p_permissions } from "@polyth/permissions/i18n/bg";
 import { bg as p_personal_coach } from "@polyth/personal-coach/i18n/bg";
 import { bg as p_plugins } from "@polyth/plugins/i18n/bg";
 import { bg as p_secure_safe } from "@polyth/credential-vault/i18n/bg";
+import { bg as p_session_folders } from "@polyth/session-folders/i18n/bg";
 import { bg as p_session_markers } from "@polyth/session-markers/i18n/bg";
 import { bg as p_ssh } from "@polyth/ssh/i18n/bg";
 import { bg as p_task_trackers } from "@polyth/task-trackers/i18n/bg";
@@ -61,7 +62,6 @@ const parts: Array<Record<string, string>> = [app,
   p_docker,
   p_editor,
   p_files,
-  p_focus_timer,
   p_fusion,
   p_git,
   p_github,
@@ -72,6 +72,7 @@ const parts: Array<Record<string, string>> = [app,
   p_harness_runtime,
   p_hotkeys,
   p_ide_mode,
+  p_joined_servers,
   p_judgment,
   p_judgment_judges,
   p_keep_warm,
@@ -87,6 +88,7 @@ const parts: Array<Record<string, string>> = [app,
   p_personal_coach,
   p_plugins,
   p_secure_safe,
+  p_session_folders,
   p_session_markers,
   p_ssh,
   p_task_trackers,

@@ -16,7 +16,8 @@
       "settingsGroup": "Engineering",
       "icon": "schedule",
       "hasSettings": false,
-      "category": "engineering"
+      "category": "engineering",
+      "projectAffinity": { "recommended": true }
     }
   },
   "dependencies": {

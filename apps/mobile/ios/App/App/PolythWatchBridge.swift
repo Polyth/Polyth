@@ -1,17 +1,23 @@
+import CryptoKit
 import Foundation
 import UIKit
 import WatchConnectivity
 
-/// Relays the Apple Watch app's requests to the Polyth server this phone is
-/// paired with.
+/// Connects the Apple Watch app to the Polyth server this phone is paired with.
 ///
-/// The watch has no route of its own: watchOS allows neither the link's QUIC
-/// transport nor a second device identity there, so the watch asks the phone
-/// over WatchConnectivity and the phone answers through `PolythLinkRuntime`,
-/// as the paired device it already is. Only `/api/watch/*` is relayed, plus
-/// the read of one notification (to open the chat a tapped notification is
-/// about), and the watch never receives the device identity, a token or
-/// another route.
+/// watchOS allows neither the link's QUIC transport nor a second device
+/// identity on the watch. So the phone does two things for it:
+///
+/// - `direct`: when the server has a public HTTPS origin, the phone asks it
+///   over the link for a token of the watch's own (`POST /api/tunnel/companion`)
+///   and hands the watch that origin and token. The watch then talks to the
+///   server itself; the token speaks for this phone, reaches only
+///   `/api/watch/*` and one notification read, and dies with this phone's
+///   pairing. The phone's own identity never leaves it.
+/// - `request` / `transcribe`: otherwise, or when the direct route does not
+///   answer, the phone relays through `PolythLinkRuntime`, as the paired device
+///   it already is. Only `/api/watch/*` is relayed, plus the read of one
+///   notification (to open the chat a tapped notification is about).
 ///
 /// This file is compiled into the app only together with the watch app
 /// (`scripts/configure-ios-watch.mjs`); `AppDelegate` finds it by name.
@@ -47,8 +53,19 @@ final class PolythWatchBridge: NSObject, WCSessionDelegate {
     }
 
     /// `{op: "request", method, path, body?}` answers `{status, body}` or
-    /// `{error}`. The watch is waiting on this reply with the app in front.
+    /// `{error}`; `{op: "direct", have?, refresh}` answers the watch's direct
+    /// route. The watch is waiting on this reply with the app in front.
     func session(_ session: WCSession, didReceiveMessage message: [String: Any], replyHandler: @escaping ([String: Any]) -> Void) {
+        if message["op"] as? String == "direct" {
+            let have = message["have"] as? String
+            let refresh = message["refresh"] as? Bool ?? false
+            let background = Self.beginBackground()
+            queue.async {
+                replyHandler(Self.directRoute(have: have, refresh: refresh))
+                Self.endBackground(background)
+            }
+            return
+        }
         guard message["op"] as? String == "request",
               let method = message["method"] as? String, method == "GET" || method == "POST",
               let path = message["path"] as? String,
@@ -96,6 +113,47 @@ final class PolythWatchBridge: NSObject, WCSessionDelegate {
             Self.deliver(answer, to: session)
             Self.endBackground(background)
         }
+    }
+
+    // MARK: Direct route
+
+    /// `{server, keep: true}` while the watch already holds the token of the
+    /// phone's current server; `{server, origin, token}` with a new one when
+    /// it does not (or the old one was refused); `{server}` alone when that
+    /// server has no public origin; `{error}` when the phone cannot ask.
+    /// A new token replaces the previous one on the server, so one is issued
+    /// only when needed.
+    private static func directRoute(have: String?, refresh: Bool) -> [String: Any] {
+        guard let connection = PolythLinkRuntime.shared.currentConnectionID else { return ["error": "needs-pairing"] }
+        let server = serverKey(connection)
+        if have == server && !refresh { return ["server": server, "keep": true] }
+        do {
+            let answer = try PolythLinkRuntime.shared.request(
+                method: "POST", path: "/api/tunnel/companion", contentType: "application/json", body: Data("{}".utf8)
+            )
+            // An older server has no such route; one without public origin or
+            // a phone without chat access gets no token: relay only.
+            guard answer.status == 200,
+                  let object = try JSONSerialization.jsonObject(with: answer.body) as? [String: Any] else {
+                return ["server": server]
+            }
+            guard let origin = object["origin"] as? String, let url = URL(string: origin), url.scheme == "https",
+                  let token = object["token"] as? String, token.hasPrefix("pwc_"), token.count <= 128 else {
+                return ["server": server]
+            }
+            return ["server": server, "origin": origin, "token": token]
+        } catch let failure as PolythLinkRequestError {
+            return ["error": failure.code]
+        } catch {
+            return ["error": "transport-protocol-error"]
+        }
+    }
+
+    /// An opaque name of one paired server: the watch compares it, never
+    /// learns the connection id.
+    private static func serverKey(_ connection: String) -> String {
+        SHA256.hash(data: Data("polyth-watch-server\u{0}\(connection)".utf8))
+            .prefix(12).map { String(format: "%02x", $0) }.joined()
     }
 
     // MARK: Relay

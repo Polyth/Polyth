@@ -118,6 +118,11 @@ export interface AuthRequestLike {
   /** Set by `authRequestLike` when any forwarding header arrived: the peer
    *  may be an unconfigured reverse proxy relaying someone else. */
   forwarded?: boolean;
+  /** Request method and raw path (no query, not decoded or normalized), set
+   *  by `authRequestLike`. Only a companion token reads them: it
+   *  authenticates nothing but `companionPathAllowed` paths. */
+  method?: string;
+  path?: string;
 }
 
 const FORWARDING_HEADERS = ["forwarded", "x-forwarded-for", "x-forwarded-host", "x-forwarded-proto", "x-real-ip", "via"] as const;
@@ -129,6 +134,8 @@ const singleHeader = (value: string | string[] | undefined): string | undefined 
 export function authRequestLike(req: {
   headers: Record<string, string | string[] | undefined>;
   socket?: { remoteAddress?: string } | null;
+  method?: string;
+  url?: string;
 }): AuthRequestLike {
   const headers: AuthRequestLike["headers"] = {};
   for (const name of ["cookie", "user-agent", "authorization", "x-polyth-cli", "origin", "sec-fetch-site", "sec-fetch-mode"] as const) {
@@ -136,7 +143,14 @@ export function authRequestLike(req: {
     if (value !== undefined) headers[name] = value;
   }
   const forwarded = FORWARDING_HEADERS.some((name) => req.headers[name] !== undefined);
-  return { headers, socket: { remoteAddress: req.socket?.remoteAddress }, ...(forwarded ? { forwarded: true } : {}) };
+  const path = typeof req.url === "string" ? req.url.split("?", 1)[0]! : undefined;
+  return {
+    headers,
+    socket: { remoteAddress: req.socket?.remoteAddress },
+    ...(forwarded ? { forwarded: true } : {}),
+    ...(typeof req.method === "string" ? { method: req.method } : {}),
+    ...(path !== undefined ? { path } : {}),
+  };
 }
 
 /** RFC 1918 IPv4, IPv6 unique-local and link-local. Deliberately excludes
@@ -191,6 +205,14 @@ export type PairedDeviceResolver = (
   ingress: Extract<RequestIngress, { kind: "polyth-link" }>,
 ) => AuthPrincipal | null;
 
+/** The tunnel's companion tokens: `resolve` maps a presented `pwc_` token to
+ *  its live principal, `refresh` re-reads one by token id. Both answer null
+ *  once the issuing device is revoked, forgotten or its account is gone. */
+export interface CompanionTokenResolver {
+  resolve(token: string): AuthPrincipal | null;
+  refresh(tokenId: string): AuthPrincipal | null;
+}
+
 interface AuthServiceOptions {
   /** Persistence file (data/auth.json): password hashes + remembered sessions. */
   file: string;
@@ -243,6 +265,10 @@ export interface AuthService {
   revoke(id: string, userId?: string): boolean;
   tokenOf(req: AuthRequestLike): string | null;
   attachPairedDeviceResolver(resolver: PairedDeviceResolver): void;
+  attachCompanionResolver(resolver: CompanionTokenResolver): void;
+  /** The principal as it stands now (revoked token, ended session, lost
+   *  pairing: null). Long-lived channels call it before each delivery. */
+  refreshPrincipal(principal: AuthPrincipal): AuthPrincipal | null;
   statusDto(resolution: AuthResolution): AuthStatusDto;
 }
 
@@ -383,6 +409,8 @@ function boundCanonicalAuthService(): AuthService | null {
     revoke: () => canonicalOnly(),
     tokenOf,
     attachPairedDeviceResolver: (resolver) => gateway.attachPairedDeviceResolver(resolver),
+    attachCompanionResolver: (resolver) => gateway.attachCompanionResolver(resolver),
+    refreshPrincipal: (principal) => gateway.refreshPrincipal(principal),
     statusDto(resolution) {
       return {
         required: resolution.principal.kind !== "paired-device",
@@ -481,6 +509,14 @@ export function createAuthService(opts: AuthServiceOptions): AuthService {
     attachPairedDeviceResolver(resolver) {
       pairedResolver = resolver;
     },
+
+    // The legacy authority has no bearer tokens; a companion token presented
+    // to it stays anonymous.
+    attachCompanionResolver() {},
+
+    // The legacy authority issues no tokens; its principals keep their
+    // existing socket behaviour.
+    refreshPrincipal: (principal) => principal.kind === "access-token" ? null : principal,
 
     resolve(request, ingress) {
       if (ingress.kind === "polyth-link") {

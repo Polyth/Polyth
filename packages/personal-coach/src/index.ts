@@ -69,6 +69,15 @@ export interface CoachMilestone {
   updatedAt: number;
 }
 
+export type CoachReminderState = "pending" | "delivered" | "missed";
+
+/** An optional plain notice on one commitment: no agent turn, no session. */
+export interface CoachReminder {
+  /** ISO-8601 instant, UTC. */
+  at: string;
+  state: CoachReminderState;
+}
+
 export interface CoachCommitment {
   id: string;
   goalId?: string;
@@ -81,8 +90,19 @@ export interface CoachCommitment {
   sourceSessionId?: string;
   completedAt?: number;
   lastReason?: string;
+  /** At most one; `null` unless the person (or the coach at their request) set it. */
+  reminder: CoachReminder | null;
   createdAt: number;
   updatedAt: number;
+}
+
+/** What a reschedule answers: `reminderCleared` only when it removed a pending reminder. */
+export type CoachRescheduleResult = CoachCommitment & { reminderCleared?: true };
+
+export interface CoachDueReminder {
+  commitment: CoachCommitment;
+  /** `reminder.at` as epoch milliseconds. */
+  atMs: number;
 }
 
 export interface CoachRoutine {
@@ -173,10 +193,37 @@ export interface CoachDayWindow {
  */
 export type CoachCommitmentBucket = "overdue" | "today" | "upcoming";
 
+/** One calendar account of one source, e.g. `{ sourceId: "google", accountId: "…" }`. */
+export interface CoachCalendarSelection { sourceId: string; accountId: string }
+
+/** At most this many calendar accounts per Coach project. */
+export const COACH_CALENDARS_MAX = 4;
+
+/** The lead choices for a task's default reminder, in minutes before its time. */
+export const COACH_TASK_LEAD_MINUTES: readonly number[] = [0, 5, 10, 15, 30, 60, 120];
+
+/** The person's standing reminder choices (configuration, kept across a data reset). */
+export interface CoachReminderPrefs {
+  /** Master switch: off holds every scheduled chat and every task notice. */
+  enabled: boolean;
+  /** Reminder set when a task first gets a time; `null` = none. */
+  taskLeadMinutes: number | null;
+  /** Task notices inside this local window wait for its end; may wrap midnight. */
+  quietHours: { startMinute: number; endMinute: number } | null;
+}
+
 export interface CoachStore {
   revision(): number;
   profile(): CoachProfile;
   updateProfile(patch: Partial<Pick<CoachProfile, "tone" | "initiative" | "timeZone" | "challengeAssumptions" | "onboardingState">>): CoachProfile;
+  /** The calendar accounts the person chose to plan around (Calendars in the
+   * README); empty = the feature is off. Not a coach event: it bumps no revision. */
+  calendars(): CoachCalendarSelection[];
+  setCalendars(selected: CoachCalendarSelection[]): CoachCalendarSelection[];
+  /** The person's reminder preferences. Bookkeeping like the calendars: no revision, no event. */
+  reminderPrefs(): CoachReminderPrefs;
+  /** Change only the given fields; an invalid value is `invalid-input`. */
+  setReminderPrefs(patch: { enabled?: unknown; taskLeadMinutes?: unknown; quietHours?: unknown }): CoachReminderPrefs;
 
   /** Canonical "Ask Coach" session for this Space, or undefined when none has
    *  been established. Scheduled and other special-purpose sessions never
@@ -240,7 +287,37 @@ export interface CoachStore {
     sourceSessionId?: string;
   }): CoachCommitment;
   completeCommitment(id: string): CoachCommitment;
-  rescheduleCommitment(id: string, plannedFor: number, reason?: string): CoachCommitment;
+  /** `dueAt` (when given) also sets (a number) or removes (`null`) the time on the new day. */
+  rescheduleCommitment(id: string, plannedFor: number, reason?: string, dueAt?: number | null): CoachRescheduleResult;
+  /** Undo a tick: a done or skipped commitment becomes open again (any other
+   *  status is a `conflict`). A valid future `reminderAt` sets the reminder
+   *  again; an invalid or past one is ignored. */
+  reopenCommitment(id: string, reminderAt?: string | null): CoachCommitment;
+  /** Edit an OPEN commitment; only the given fields change. A moved effective
+   *  time carries a pending reminder along (cleared, and flagged, when the new
+   *  moment is past). */
+  updateCommitment(id: string, patch: {
+    title?: string;
+    estimateMinutes?: number | null;
+    dueAt?: number | null;
+    plannedFor?: number;
+    goalId?: string | null;
+  }): CoachRescheduleResult;
+  /** Commitments completed inside `window`, newest first, and their exact count. */
+  listDoneBetween(window: CoachDayWindow, limit: number): CoachCommitment[];
+  countDoneBetween(window: CoachDayWindow): number;
+  /** The chat recorded for one local day (`YYYY-MM-DD`), if any. */
+  daySessionId(dayKey: string): string | undefined;
+  setDaySessionId(dayKey: string, sessionId: string): void;
+  /** The most recent day chats, newest day first. */
+  listDaySessions(limit: number): Array<{ dayKey: string; sessionId: string }>;
+  /** Set (replacing any earlier one, resetting delivered/missed) or clear (`null`) the
+   *  reminder of an open or skipped commitment. A done or cancelled one is a `conflict`. */
+  setReminder(id: string, at: string | null): CoachCommitment;
+  /** The earliest pending reminder of a still-open commitment, if any. */
+  nextReminder(): CoachDueReminder | undefined;
+  /** Record that the notice for exactly this `at` went out / was too late to send. */
+  markReminder(id: string, at: string, outcome: "delivered" | "missed"): boolean;
   skipCommitment(id: string, reason?: string): CoachCommitment;
   cancelCommitment(id: string, reason?: string): CoachCommitment;
 
@@ -261,6 +338,8 @@ export interface CoachStore {
   }): CoachRoutine;
 
   getRoutineOccurrence(routineId: string, dateKey: string): CoachRoutineOccurrence | undefined;
+  /** Every resolved routine of one local day (at most one row per routine). */
+  listOccurrencesForDay(dateKey: string): CoachRoutineOccurrence[];
   listRoutineOccurrences(input: { dateKeys?: readonly string[]; routineId?: string; limit?: number }): CoachRoutineOccurrence[];
   /** Resolve one routine day. Re-resolving the same day replaces its status
    *  rather than appending a second occurrence. */
@@ -291,7 +370,11 @@ export interface CoachStore {
   close(): void;
 }
 
-const SCHEMA_VERSION = 2;
+const SCHEMA_VERSION = 6;
+/** A reminder may be set at most this far ahead, and up to this much in the past (clock skew). */
+const REMINDER_MAX_AHEAD_MS = 366 * 24 * 60 * 60 * 1000;
+const REMINDER_SLACK_MS = 30_000;
+const ISO_INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:\d{2})$/;
 const TITLE_MAX = 240;
 const SHORT_TEXT_MAX = 2_000;
 const REFLECTION_MAX = 8_000;
@@ -469,6 +552,9 @@ interface CommitmentRow {
   source_session_id: string | null;
   completed_at: number | null;
   last_reason: string | null;
+  reminder_at: string | null;
+  reminder_delivered_at: string | null;
+  reminder_missed_at: string | null;
   created_at: number;
   updated_at: number;
 }
@@ -511,7 +597,14 @@ const occurrenceOf = (r: OccurrenceRow): CoachRoutineOccurrence => ({
 const areaOf = (r: AreaRow): CoachArea => ({ id: r.id, title: r.title, status: r.status as CoachAreaStatus, sortOrder: Number(r.sort_order), createdAt: Number(r.created_at), updatedAt: Number(r.updated_at) });
 const goalOf = (r: GoalRow): CoachGoal => ({ id: r.id, ...(r.area_id ? { areaId: r.area_id } : {}), title: r.title, ...(r.desired_outcome ? { desiredOutcome: r.desired_outcome } : {}), ...(r.why ? { why: r.why } : {}), status: r.status as CoachGoalStatus, priority: Number(r.priority) as 1 | 2 | 3, ...(r.target_at !== null ? { targetAt: Number(r.target_at) } : {}), createdAt: Number(r.created_at), updatedAt: Number(r.updated_at) });
 const milestoneOf = (r: MilestoneRow): CoachMilestone => ({ id: r.id, goalId: r.goal_id, title: r.title, status: r.status as CoachMilestoneStatus, ...(r.due_at !== null ? { dueAt: Number(r.due_at) } : {}), sortOrder: Number(r.sort_order), createdAt: Number(r.created_at), updatedAt: Number(r.updated_at) });
-const commitmentOf = (r: CommitmentRow): CoachCommitment => ({ id: r.id, ...(r.goal_id ? { goalId: r.goal_id } : {}), title: r.title, status: r.status as CoachCommitmentStatus, ...(r.planned_for !== null ? { plannedFor: Number(r.planned_for) } : {}), ...(r.due_at !== null ? { dueAt: Number(r.due_at) } : {}), ...(r.estimate_minutes !== null ? { estimateMinutes: Number(r.estimate_minutes) } : {}), source: r.source as CoachSource, ...(r.source_session_id ? { sourceSessionId: r.source_session_id } : {}), ...(r.completed_at !== null ? { completedAt: Number(r.completed_at) } : {}), ...(r.last_reason ? { lastReason: r.last_reason } : {}), createdAt: Number(r.created_at), updatedAt: Number(r.updated_at) });
+const reminderOf = (r: CommitmentRow): CoachReminder | null => r.reminder_at === null
+  ? null
+  : { at: r.reminder_at, state: r.reminder_delivered_at !== null ? "delivered" : r.reminder_missed_at !== null ? "missed" : "pending" };
+const reminderPending = (r: CommitmentRow): boolean =>
+  r.reminder_at !== null && r.reminder_delivered_at === null && r.reminder_missed_at === null;
+const CLEAR_REMINDER_SQL = "reminder_at = NULL, reminder_delivered_at = NULL, reminder_missed_at = NULL";
+
+const commitmentOf = (r: CommitmentRow): CoachCommitment => ({ id: r.id, ...(r.goal_id ? { goalId: r.goal_id } : {}), title: r.title, status: r.status as CoachCommitmentStatus, ...(r.planned_for !== null ? { plannedFor: Number(r.planned_for) } : {}), ...(r.due_at !== null ? { dueAt: Number(r.due_at) } : {}), ...(r.estimate_minutes !== null ? { estimateMinutes: Number(r.estimate_minutes) } : {}), source: r.source as CoachSource, ...(r.source_session_id ? { sourceSessionId: r.source_session_id } : {}), ...(r.completed_at !== null ? { completedAt: Number(r.completed_at) } : {}), ...(r.last_reason ? { lastReason: r.last_reason } : {}), reminder: reminderOf(r), createdAt: Number(r.created_at), updatedAt: Number(r.updated_at) });
 const routineOf = (r: RoutineRow): CoachRoutine => ({ id: r.id, ...(r.goal_id ? { goalId: r.goal_id } : {}), title: r.title, cadence: JSON.parse(r.cadence) as CoachRoutineCadence, ...(r.preferred_minute_of_day !== null ? { preferredMinuteOfDay: Number(r.preferred_minute_of_day) } : {}), status: r.status as CoachRoutineStatus, createdAt: Number(r.created_at), updatedAt: Number(r.updated_at) });
 const checkInOf = (r: CheckInRow): CoachCheckIn => ({ id: r.id, energy: Number(r.energy), focus: Number(r.focus), ...(r.note ? { note: r.note } : {}), createdAt: Number(r.created_at) });
 const reflectionOf = (r: ReflectionRow): CoachReflection => ({ id: r.id, kind: r.kind as CoachReflectionKind, text: r.text, ...(r.source_session_id ? { sourceSessionId: r.source_session_id } : {}), createdAt: Number(r.created_at) });
@@ -741,6 +834,96 @@ export function createCoachStore(file: string, opts: { now?: () => number } = {}
     }
   }
 
+  // v2 -> v3. Additive: an optional reminder on a commitment. An old row reads
+  // as "no reminder".
+  if (version < 3) {
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      db.exec(`
+        ALTER TABLE coach_commitments ADD COLUMN reminder_at TEXT;
+        ALTER TABLE coach_commitments ADD COLUMN reminder_delivered_at TEXT;
+        ALTER TABLE coach_commitments ADD COLUMN reminder_missed_at TEXT;
+        CREATE INDEX IF NOT EXISTS idx_coach_commitments_reminder
+          ON coach_commitments(reminder_at) WHERE reminder_at IS NOT NULL;
+        PRAGMA user_version = 3;
+      `);
+      db.exec("COMMIT");
+    } catch (cause) {
+      try { db.exec("ROLLBACK"); } catch { /* preserve the original failure */ }
+      db.close();
+      throw cause;
+    }
+  }
+
+  // v3 -> v4. Additive: the calendar accounts to plan around. An old store
+  // has no rows, i.e. nothing selected.
+  if (version < 4) {
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS coach_calendar_selection (
+          position INTEGER PRIMARY KEY,
+          source_id TEXT NOT NULL,
+          account_id TEXT NOT NULL,
+          UNIQUE (source_id, account_id)
+        );
+        PRAGMA user_version = 4;
+      `);
+      db.exec("COMMIT");
+    } catch (cause) {
+      try { db.exec("ROLLBACK"); } catch { /* preserve the original failure */ }
+      db.close();
+      throw cause;
+    }
+  }
+
+  // v4 -> v5. Additive: the chat recorded for each local day, and an index so
+  // "done today" is a range read rather than a scan.
+  if (version < 5) {
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS coach_day_sessions (
+          day_key TEXT PRIMARY KEY,
+          session_id TEXT NOT NULL,
+          created_at INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_coach_commitments_completed
+          ON coach_commitments(completed_at) WHERE completed_at IS NOT NULL;
+        PRAGMA user_version = 5;
+      `);
+      db.exec("COMMIT");
+    } catch (cause) {
+      try { db.exec("ROLLBACK"); } catch { /* preserve the original failure */ }
+      db.close();
+      throw cause;
+    }
+  }
+
+  // v5 -> v6. Additive: one row of reminder preferences. An old store reads as
+  // the defaults (switch on, no default lead, no quiet hours).
+  if (version < 6) {
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS coach_reminder_prefs (
+          id INTEGER PRIMARY KEY CHECK (id = 1),
+          enabled INTEGER NOT NULL,
+          task_lead_minutes INTEGER,
+          quiet_start INTEGER,
+          quiet_end INTEGER
+        );
+        INSERT OR IGNORE INTO coach_reminder_prefs (id, enabled) VALUES (1, 1);
+        PRAGMA user_version = 6;
+      `);
+      db.exec("COMMIT");
+    } catch (cause) {
+      try { db.exec("ROLLBACK"); } catch { /* preserve the original failure */ }
+      db.close();
+      throw cause;
+    }
+  }
+
   const transaction = <T>(fn: () => T): T => {
     db.exec("BEGIN IMMEDIATE");
     try {
@@ -791,6 +974,19 @@ export function createCoachStore(file: string, opts: { now?: () => number } = {}
     const row = db.prepare("SELECT * FROM coach_routines WHERE id = ?").get(id) as unknown as RoutineRow | undefined;
     if (!row) throw err("not-found", "routine not found");
     return row;
+  };
+  /** The standing default lead for a task that has just got a time: a pending
+   * reminder at `dueAt - lead`, only when there is none yet and that moment is ahead. */
+  const applyDefaultLead = (id: string): void => {
+    const lead = db.prepare("SELECT task_lead_minutes FROM coach_reminder_prefs WHERE id = 1")
+      .get() as unknown as { task_lead_minutes: number | null } | undefined;
+    if (!lead || lead.task_lead_minutes === null) return;
+    const row = mustCommitment(id);
+    if (row.status !== "open" || row.due_at === null || reminderPending(row)) return;
+    const at = Number(row.due_at) - Number(lead.task_lead_minutes) * 60_000;
+    if (at <= now() || at > now() + REMINDER_MAX_AHEAD_MS) return;
+    db.prepare("UPDATE coach_commitments SET reminder_at = ?, reminder_delivered_at = NULL, reminder_missed_at = NULL WHERE id = ?")
+      .run(new Date(at).toISOString(), id);
   };
   const ensureArea = (id?: string): void => { if (id) mustArea(id); };
   const ensureGoal = (id?: string): void => { if (id) mustGoal(id); };
@@ -998,6 +1194,7 @@ export function createCoachStore(file: string, opts: { now?: () => number } = {}
       return mutate("commitment.created", "commitment", id, { title }, (at) => {
         db.prepare("INSERT INTO coach_commitments (id, goal_id, title, status, planned_for, due_at, estimate_minutes, source, source_session_id, completed_at, last_reason, created_at, updated_at) VALUES (?, ?, ?, 'open', ?, ?, ?, ?, ?, NULL, NULL, ?, ?)")
           .run(id, input.goalId ?? null, title, plannedFor ?? null, dueAt ?? null, estimateMinutes ?? null, source, sourceSessionId ?? null, at, at);
+        if (dueAt !== undefined) applyDefaultLead(id);
         return commitmentOf(mustCommitment(id));
       });
     },
@@ -1005,23 +1202,168 @@ export function createCoachStore(file: string, opts: { now?: () => number } = {}
       const current = commitmentOf(mustCommitment(id));
       if (current.status === "done") return current;
       if (current.status === "cancelled") throw err("conflict", "cancelled commitment cannot be completed");
+      const clear = reminderPending(mustCommitment(id)) ? `, ${CLEAR_REMINDER_SQL}` : "";
       return mutate("commitment.completed", "commitment", id, {}, (at) => {
-        db.prepare("UPDATE coach_commitments SET status = 'done', completed_at = ?, updated_at = ? WHERE id = ?").run(at, at, id);
+        db.prepare(`UPDATE coach_commitments SET status = 'done', completed_at = ?, updated_at = ?${clear} WHERE id = ?`).run(at, at, id);
         return commitmentOf(mustCommitment(id));
       });
     },
-    rescheduleCommitment(id, plannedFor, reason) {
-      const current = commitmentOf(mustCommitment(id));
+    rescheduleCommitment(id, plannedFor, reason, dueAt) {
+      const row = mustCommitment(id);
+      const current = commitmentOf(row);
       if (current.status === "done" || current.status === "cancelled") throw err("conflict", `${current.status} commitment cannot be rescheduled`);
       const target = optionalTime(plannedFor, "plannedFor")!;
       const why = optionalText(reason, "reason", REASON_MAX);
-      return mutate("commitment.rescheduled", "commitment", id, {
+      const newDue = dueAt === undefined ? undefined : dueAt === null ? null : optionalTime(dueAt, "dueAt")!;
+      // A pending reminder keeps its distance from the start; with no start to
+      // measure from, or landing in the past, it is cleared (and the answer says so).
+      // Without `dueAt` the start is the planned day, exactly as before; with
+      // it, the start is the effective time (`dueAt ?? plannedFor`).
+      let nextReminderAt: string | null | undefined; // undefined: leave as is
+      if (reminderPending(row)) {
+        const from = newDue === undefined ? current.plannedFor : current.dueAt ?? current.plannedFor;
+        const to = newDue === undefined ? target : newDue ?? target;
+        const moved = from === undefined ? Number.NaN : Date.parse(row.reminder_at!) + (to - from);
+        nextReminderAt = Number.isFinite(moved) && moved > now() ? new Date(moved).toISOString() : null;
+      }
+      const result = mutate("commitment.rescheduled", "commitment", id, {
         plannedFor: target,
+        ...(newDue !== undefined ? { dueAt: newDue } : {}),
         ...(why ? { reason: why } : {}),
       }, (at) => {
         db.prepare("UPDATE coach_commitments SET status = 'open', planned_for = ?, last_reason = ?, updated_at = ? WHERE id = ?").run(target, why ?? null, at, id);
+        if (newDue !== undefined) db.prepare("UPDATE coach_commitments SET due_at = ? WHERE id = ?").run(newDue, id);
+        if (nextReminderAt === null) db.prepare(`UPDATE coach_commitments SET ${CLEAR_REMINDER_SQL} WHERE id = ?`).run(id);
+        else if (nextReminderAt !== undefined) db.prepare("UPDATE coach_commitments SET reminder_at = ? WHERE id = ?").run(nextReminderAt, id);
+        if (current.dueAt === undefined && typeof newDue === "number" && !reminderPending(row)) applyDefaultLead(id);
         return commitmentOf(mustCommitment(id));
       });
+      return nextReminderAt === null ? { ...result, reminderCleared: true } : result;
+    },
+    reopenCommitment(id, reminderAt) {
+      const current = commitmentOf(mustCommitment(id));
+      if (current.status !== "done" && current.status !== "skipped") throw err("conflict", `${current.status} commitment cannot be reopened`);
+      // A past or malformed instant is ignored: the undo must not fail over it.
+      let instant: string | undefined;
+      if (typeof reminderAt === "string" && ISO_INSTANT.test(reminderAt)) {
+        const ms = Date.parse(reminderAt);
+        if (Number.isFinite(ms) && ms > now() && ms <= now() + REMINDER_MAX_AHEAD_MS) instant = new Date(ms).toISOString();
+      }
+      return mutate("commitment.reopened", "commitment", id, instant ? { at: instant } : {}, (at) => {
+        db.prepare("UPDATE coach_commitments SET status = 'open', completed_at = NULL, last_reason = NULL, updated_at = ? WHERE id = ?").run(at, id);
+        if (instant) db.prepare("UPDATE coach_commitments SET reminder_at = ?, reminder_delivered_at = NULL, reminder_missed_at = NULL WHERE id = ?").run(instant, id);
+        return commitmentOf(mustCommitment(id));
+      });
+    },
+    updateCommitment(id, patch) {
+      const row = mustCommitment(id);
+      const current = commitmentOf(row);
+      if (current.status !== "open") throw err("conflict", `${current.status} commitment cannot be edited`);
+      const set: string[] = [];
+      const args: Array<string | number | null> = [];
+      const changed: JsonObject = {};
+      if (patch.title !== undefined) { const v = requiredText(patch.title, "title"); set.push("title = ?"); args.push(v); changed.title = v; }
+      if (patch.estimateMinutes !== undefined) {
+        const v = patch.estimateMinutes === null ? null : intRange(patch.estimateMinutes, "estimateMinutes", 1, 24 * 60);
+        set.push("estimate_minutes = ?"); args.push(v); changed.estimateMinutes = v;
+      }
+      let dueAt = current.dueAt;
+      if (patch.dueAt !== undefined) {
+        const v = patch.dueAt === null ? null : optionalTime(patch.dueAt, "dueAt")!;
+        set.push("due_at = ?"); args.push(v); changed.dueAt = v; dueAt = v ?? undefined;
+      }
+      let plannedFor = current.plannedFor;
+      if (patch.plannedFor !== undefined) {
+        const v = optionalTime(patch.plannedFor, "plannedFor")!;
+        set.push("planned_for = ?"); args.push(v); changed.plannedFor = v; plannedFor = v;
+      }
+      if (patch.goalId !== undefined) {
+        if (patch.goalId !== null) ensureGoal(patch.goalId);
+        set.push("goal_id = ?"); args.push(patch.goalId); changed.goalId = patch.goalId;
+      }
+      if (set.length === 0) return current;
+      const from = current.dueAt ?? current.plannedFor;
+      const to = dueAt ?? plannedFor;
+      let nextReminderAt: string | null | undefined; // undefined: leave as is
+      if (reminderPending(row) && from !== to) {
+        const moved = from === undefined || to === undefined ? Number.NaN : Date.parse(row.reminder_at!) + (to - from);
+        nextReminderAt = Number.isFinite(moved) && moved > now() ? new Date(moved).toISOString() : null;
+      }
+      const result = mutate("commitment.updated", "commitment", id, changed, (at) => {
+        db.prepare(`UPDATE coach_commitments SET ${set.join(", ")}, updated_at = ? WHERE id = ?`).run(...args, at, id);
+        if (nextReminderAt === null) db.prepare(`UPDATE coach_commitments SET ${CLEAR_REMINDER_SQL} WHERE id = ?`).run(id);
+        else if (nextReminderAt !== undefined) db.prepare("UPDATE coach_commitments SET reminder_at = ? WHERE id = ?").run(nextReminderAt, id);
+        if (current.dueAt === undefined && dueAt !== undefined && !reminderPending(row)) applyDefaultLead(id);
+        return commitmentOf(mustCommitment(id));
+      });
+      return nextReminderAt === null ? { ...result, reminderCleared: true } : result;
+    },
+    listDoneBetween(window, limit) {
+      const start = optionalTime(window.start, "window.start")!;
+      const end = optionalTime(window.end, "window.end")!;
+      const bounded = intRange(limit, "limit", 1, LIMIT_MAX);
+      return (db.prepare("SELECT * FROM coach_commitments WHERE status = 'done' AND completed_at >= ? AND completed_at < ? ORDER BY completed_at DESC LIMIT ?")
+        .all(start, end, bounded) as unknown as CommitmentRow[]).map(commitmentOf);
+    },
+    countDoneBetween(window) {
+      const start = optionalTime(window.start, "window.start")!;
+      const end = optionalTime(window.end, "window.end")!;
+      const row = db.prepare("SELECT COUNT(*) AS n FROM coach_commitments WHERE status = 'done' AND completed_at >= ? AND completed_at < ?")
+        .get(start, end) as unknown as { n: number };
+      return Number(row.n);
+    },
+    daySessionId(dayKey) {
+      const row = db.prepare("SELECT session_id FROM coach_day_sessions WHERE day_key = ?")
+        .get(dateKeyOf(dayKey, "dayKey")) as unknown as { session_id: string } | undefined;
+      return row?.session_id;
+    },
+    listDaySessions(limit) {
+      const bounded = intRange(limit, "limit", 1, LIMIT_MAX);
+      return (db.prepare("SELECT day_key, session_id FROM coach_day_sessions ORDER BY day_key DESC LIMIT ?")
+        .all(bounded) as unknown as Array<{ day_key: string; session_id: string }>)
+        .map((row) => ({ dayKey: row.day_key, sessionId: row.session_id }));
+    },
+    setDaySessionId(dayKey, sessionId) {
+      // Pure pointer bookkeeping, like the canonical session id: no revision, no event.
+      db.prepare("INSERT INTO coach_day_sessions (day_key, session_id, created_at) VALUES (?, ?, ?) ON CONFLICT(day_key) DO UPDATE SET session_id = excluded.session_id")
+        .run(dateKeyOf(dayKey, "dayKey"), requiredText(sessionId, "sessionId", 200), now());
+    },
+    setReminder(id, at) {
+      if (at !== null && typeof at !== "string") throw err("invalid-input", "at must be an ISO-8601 instant or null");
+      const row = mustCommitment(id);
+      if (row.status === "done" || row.status === "cancelled") throw err("conflict", `${row.status} commitment cannot have a reminder`);
+      let instant: string | null = null;
+      if (at !== null) {
+        const ms = ISO_INSTANT.test(at) ? Date.parse(at) : Number.NaN;
+        if (!Number.isFinite(ms)) throw err("invalid-input", "at must be an ISO-8601 instant");
+        const current = now();
+        if (ms < current - REMINDER_SLACK_MS) throw err("invalid-input", "at must be in the future");
+        if (ms > current + REMINDER_MAX_AHEAD_MS) throw err("invalid-input", "at must be at most 366 days ahead");
+        instant = new Date(ms).toISOString();
+      }
+      return mutate(instant ? "commitment.reminder-set" : "commitment.reminder-cleared", "commitment", id, instant ? { at: instant } : {}, () => {
+        db.prepare("UPDATE coach_commitments SET reminder_at = ?, reminder_delivered_at = NULL, reminder_missed_at = NULL WHERE id = ?").run(instant, id);
+        return commitmentOf(mustCommitment(id));
+      });
+    },
+    nextReminder() {
+      const rows = db.prepare(`SELECT * FROM coach_commitments WHERE status = 'open' AND reminder_at IS NOT NULL
+        AND reminder_delivered_at IS NULL AND reminder_missed_at IS NULL`).all() as unknown as CommitmentRow[];
+      let best: CoachDueReminder | undefined;
+      for (const row of rows) {
+        const atMs = Date.parse(row.reminder_at!);
+        if (Number.isFinite(atMs) && (!best || atMs < best.atMs)) best = { commitment: commitmentOf(row), atMs };
+      }
+      return best;
+    },
+    markReminder(id, at, outcome) {
+      const row = db.prepare("SELECT * FROM coach_commitments WHERE id = ?").get(id) as unknown as CommitmentRow | undefined;
+      if (!row || !reminderPending(row) || row.reminder_at !== at) return false;
+      const stamp = new Date(now()).toISOString();
+      mutate(`commitment.reminder-${outcome}`, "commitment", id, { at }, () => {
+        db.prepare(`UPDATE coach_commitments SET ${outcome === "delivered" ? "reminder_delivered_at" : "reminder_missed_at"} = ? WHERE id = ?`).run(stamp, id);
+      });
+      return true;
     },
     skipCommitment(id, reason) {
       const current = commitmentOf(mustCommitment(id));
@@ -1039,7 +1381,8 @@ export function createCoachStore(file: string, opts: { now?: () => number } = {}
       if (current.status === "done") throw err("conflict", "completed commitment cannot be cancelled");
       const why = optionalText(reason, "reason", REASON_MAX);
       return mutate("commitment.cancelled", "commitment", id, why ? { reason: why } : {}, (at) => {
-        db.prepare("UPDATE coach_commitments SET status = 'cancelled', last_reason = ?, updated_at = ? WHERE id = ?").run(why ?? null, at, id);
+        const clear = reminderPending(mustCommitment(id)) ? `, ${CLEAR_REMINDER_SQL}` : "";
+        db.prepare(`UPDATE coach_commitments SET status = 'cancelled', last_reason = ?, updated_at = ?${clear} WHERE id = ?`).run(why ?? null, at, id);
         return commitmentOf(mustCommitment(id));
       });
     },
@@ -1085,6 +1428,10 @@ export function createCoachStore(file: string, opts: { now?: () => number } = {}
       const row = db.prepare("SELECT * FROM coach_routine_occurrences WHERE routine_id = ? AND date_key = ?")
         .get(routineId, dateKeyOf(dateKey, "dateKey")) as unknown as OccurrenceRow | undefined;
       return row ? occurrenceOf(row) : undefined;
+    },
+    listOccurrencesForDay(dateKey) {
+      return (db.prepare("SELECT * FROM coach_routine_occurrences WHERE date_key = ? ORDER BY created_at DESC LIMIT ?")
+        .all(dateKeyOf(dateKey, "dateKey"), LIMIT_MAX) as unknown as OccurrenceRow[]).map(occurrenceOf);
     },
     listRoutineOccurrences(input) {
       const limit = intRange(input.limit ?? 60, "limit", 1, LIMIT_MAX);
@@ -1235,6 +1582,75 @@ export function createCoachStore(file: string, opts: { now?: () => number } = {}
       args.push(limit);
       const sql = `SELECT * FROM coach_events${where.length ? ` WHERE ${where.join(" AND ")}` : ""} ORDER BY seq DESC LIMIT ?`;
       return (db.prepare(sql).all(...args) as unknown as EventRow[]).map(eventOf);
+    },
+
+    calendars() {
+      return (db.prepare("SELECT source_id, account_id FROM coach_calendar_selection ORDER BY position").all() as unknown as Array<{ source_id: string; account_id: string }>)
+        .map((row) => ({ sourceId: row.source_id, accountId: row.account_id }));
+    },
+    setCalendars(selected) {
+      if (!Array.isArray(selected) || selected.length > COACH_CALENDARS_MAX) {
+        throw err("invalid-input", `at most ${COACH_CALENDARS_MAX} calendars`);
+      }
+      const seen = new Set<string>();
+      for (const item of selected) {
+        if (!item || typeof item.sourceId !== "string" || typeof item.accountId !== "string" || !item.sourceId || !item.accountId) {
+          throw err("invalid-input", "a calendar needs a sourceId and an accountId");
+        }
+        const key = JSON.stringify([item.sourceId, item.accountId]);
+        if (seen.has(key)) throw err("invalid-input", "calendars must not repeat");
+        seen.add(key);
+      }
+      transaction(() => {
+        db.exec("DELETE FROM coach_calendar_selection");
+        const insert = db.prepare("INSERT INTO coach_calendar_selection (position, source_id, account_id) VALUES (?, ?, ?)");
+        selected.forEach((item, index) => { insert.run(index, item.sourceId, item.accountId); });
+      });
+      return store.calendars();
+    },
+
+    reminderPrefs() {
+      const row = db.prepare("SELECT * FROM coach_reminder_prefs WHERE id = 1").get() as unknown as
+        { enabled: number; task_lead_minutes: number | null; quiet_start: number | null; quiet_end: number | null } | undefined;
+      if (!row) return { enabled: true, taskLeadMinutes: null, quietHours: null };
+      return {
+        enabled: row.enabled !== 0,
+        taskLeadMinutes: row.task_lead_minutes === null ? null : Number(row.task_lead_minutes),
+        quietHours: row.quiet_start === null || row.quiet_end === null
+          ? null
+          : { startMinute: Number(row.quiet_start), endMinute: Number(row.quiet_end) },
+      };
+    },
+    setReminderPrefs(patch) {
+      const before = store.reminderPrefs();
+      let enabled = before.enabled;
+      let lead = before.taskLeadMinutes;
+      let quiet = before.quietHours;
+      if (patch.enabled !== undefined) {
+        if (typeof patch.enabled !== "boolean") throw err("invalid-input", "enabled must be a boolean");
+        enabled = patch.enabled;
+      }
+      if (patch.taskLeadMinutes !== undefined) {
+        const v = patch.taskLeadMinutes;
+        if (v !== null && (typeof v !== "number" || !COACH_TASK_LEAD_MINUTES.includes(v))) {
+          throw err("invalid-input", `taskLeadMinutes must be null or one of ${COACH_TASK_LEAD_MINUTES.join(", ")}`);
+        }
+        lead = v;
+      }
+      if (patch.quietHours !== undefined) {
+        const v = patch.quietHours as { startMinute?: unknown; endMinute?: unknown } | null;
+        if (v === null) quiet = null;
+        else {
+          const ok = (n: unknown): n is number => typeof n === "number" && Number.isInteger(n) && n >= 0 && n <= 1439;
+          if (typeof v !== "object" || !ok(v.startMinute) || !ok(v.endMinute) || v.startMinute === v.endMinute) {
+            throw err("invalid-input", "quietHours needs different startMinute and endMinute, each 0 to 1439, or null");
+          }
+          quiet = { startMinute: v.startMinute, endMinute: v.endMinute };
+        }
+      }
+      db.prepare("UPDATE coach_reminder_prefs SET enabled = ?, task_lead_minutes = ?, quiet_start = ?, quiet_end = ? WHERE id = 1")
+        .run(enabled ? 1 : 0, lead, quiet?.startMinute ?? null, quiet?.endMinute ?? null);
+      return store.reminderPrefs();
     },
 
     close() { db.close(); },

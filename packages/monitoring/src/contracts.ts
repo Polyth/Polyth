@@ -11,6 +11,75 @@ export interface MonitoringPolicy {
   diskWarningPercent: number;
   /** What happens when something goes wrong; absent on a policy stored before it existed. */
   onIncident?: IncidentRules;
+  /** Host signals that may raise a warning; absent: all four. Address checks have their own `enabled`. */
+  watch?: MonitoringWatch;
+  /** A warning is news only once it has lasted this many minutes (0–60); absent: 0, the next sample. */
+  sustainMinutes?: number;
+  /** A warning back within this many minutes of clearing is the same episode (5–1440); absent: 15. */
+  repeatMinutes?: number;
+  /** Addresses checked from the Polyth server: sites, APIs and ports on any machine, not only this one. */
+  endpoints?: EndpointCheck[];
+}
+export type HostSignal = "memory" | "load" | "disk" | "service";
+export type MonitoringWatch = Record<HostSignal, boolean>;
+export const HOST_SIGNALS: readonly HostSignal[] = ["memory", "load", "disk", "service"];
+export const ENDPOINT_LIMIT = 16;
+export const DEFAULT_REPEAT_MINUTES = 15;
+export const DEFAULT_CERT_DAYS = 14;
+/** An address checked from the Polyth server once a minute. */
+export interface EndpointCheck {
+  /** Stable within the policy: `[a-z0-9-]{1,40}`. */
+  id: string;
+  /** Shown name, at most 80 characters. */
+  name: string;
+  kind: "http" | "tcp";
+  /** `http`: an absolute http(s) URL without credentials, at most 500 characters. `tcp`: `host:port`. */
+  target: string;
+  enabled: boolean;
+  /** `http`: the status that counts as up; absent: any 2xx or 3xx. Redirects are not followed. */
+  expectStatus?: number;
+  /** `http`: text the first 64 KiB of the body must contain (at most 200 characters). */
+  expectText?: string;
+  /** Slower than this many milliseconds is a warning (100–60000); absent: no limit. */
+  slowMs?: number;
+  /** `https`: warn this many days before the certificate expires (0–365, 0 = never); absent: 14. */
+  certDays?: number;
+  /**
+   * Server-owned. `any` lets the check reach loopback, private and link-local
+   * addresses; only the instance owner adds or retargets such a check. A
+   * browser value is ignored: an unchanged check keeps what is stored.
+   */
+  network?: "public" | "any";
+}
+export interface EndpointResult {
+  id: string;
+  /** The check's name, kind and target; present in snapshots and agent reads. */
+  name?: string;
+  kind?: EndpointCheck["kind"];
+  target?: string;
+  checkedAt: number;
+  /** `up`, or the problem the check shows. */
+  state: "up" | "down" | "slow" | "cert";
+  latencyMs?: number;
+  status?: number;
+  /** Short reason when not up: `timeout`, `refused`, `dns`, `tls`, `blocked`, `status 503`, `text missing`, `slow`, `certificate`. */
+  reason?: string;
+  certExpiresAt?: number;
+}
+/**
+ * The Space's Monitoring agent: an ordinary agent on the Agents page that
+ * machines hand their incidents to. `unavailable` means the Agents package is
+ * off, so incidents open labelled chats in the machine's project instead.
+ */
+export interface MonitoringAgentState {
+  state: "unavailable" | "none" | "active" | "paused" | "removed";
+  agentId?: string;
+  /** The project it lives in. */
+  projectId?: string;
+  projectName?: string;
+  name?: string;
+  /** Machines whose incidents go to it (their policy's `onIncident.agent`). */
+  machines?: Array<{ projectId: string; name: string }>;
 }
 export interface MonitoringHost {
   projectId: string;
@@ -63,9 +132,11 @@ export interface MonitoringSnapshot {
   host: MonitoringHost;
   sampledAt: number;
   metrics: HostMetrics;
-  warnings: ("memory" | "load" | "disk" | "service")[];
+  warnings: ("memory" | "load" | "disk" | "service" | "endpoint")[];
   services: ServiceHealth[];
   servicesAvailable: boolean;
+  /** The policy's enabled address checks, newest result each; absent while none is configured. */
+  endpoints?: EndpointResult[];
 }
 /** Processes sharing a name. Names only: command lines are never collected. */
 export interface ProcessGroup {
@@ -95,7 +166,11 @@ export interface MetricHistory {
 }
 /** What the machine does when something goes wrong; one per machine in a Space. */
 export interface IncidentRules {
-  /** Start an agent by itself when an incident opens. */
+  /**
+   * Hand incidents to an agent by itself: the Space's Monitoring agent, or,
+   * while the Agents package is off (or that agent was removed), a new chat
+   * titled `Monitoring · …` in this project.
+   */
   agent: boolean;
   /** Stage 2: project the incident chats open in; it must run on this machine. */
   projectId?: string;
@@ -104,11 +179,11 @@ export interface IncidentRules {
   /** Person notified about incidents. Server-owned: set to whoever turns `agent` on; never taken from a browser. */
   notifyUserId?: string;
 }
-/** One problem inside an incident: `disk:/tmp`, `load`, `memory`, `service:nginx.service`. */
+/** One problem inside an incident: `disk:/tmp`, `load`, `memory`, `service:nginx.service`, `endpoint:<check id>`. */
 export interface IncidentProblem {
   key: string;
-  kind: "memory" | "load" | "disk" | "service";
-  /** Mount or unit, when the kind has several. */
+  kind: "memory" | "load" | "disk" | "service" | "endpoint";
+  /** Mount, unit or address check name, when the kind has several. */
   subject?: string;
   since: number;
   clearedAt?: number;
@@ -117,7 +192,11 @@ export interface IncidentProblem {
 }
 /** The agent chat handling an incident, as the card shows it. */
 export interface IncidentAgent {
-  sessionId: string;
+  /** Its current conversation; absent while the Monitoring agent has not started on it yet. */
+  sessionId?: string;
+  /** Set when the Space's Monitoring agent handles the incident. */
+  agentId?: string;
+  agentName?: string;
   projectId: string;
   projectName: string;
   /** `waiting`: the chat needs the person (a question or a permission). */
@@ -136,8 +215,8 @@ export interface MonitoringIncident {
   agent?: IncidentAgent | null;
   /** Someone said "I know": quiet until `until`, or until a problem worsens by `worse` points. */
   accepted?: { until: number; worse: number; by: string } | null;
-  /** Where "Ask an agent" opens a chat, and whether one starts by itself. */
-  rules?: { agent: boolean; projectName?: string };
+  /** Where "Ask an agent" goes, and whether an agent starts by itself. `agentId`: the Space's Monitoring agent takes it. */
+  rules?: { agent: boolean; projectName?: string; agentId?: string; agentName?: string };
 }
 /** A closed incident, for the machine's recent history. */
 export interface IncidentSummary {

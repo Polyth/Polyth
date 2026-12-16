@@ -14,7 +14,8 @@ export const periodLabel = (minutes: number): string =>
 
 const stoppedLabel = (status: KeepWarmStatus): string | null => {
   const reason = status.stopped?.reason;
-  if (!reason || reason === "cancelled") return null;
+  // A chat finished by its merge simply has nothing left to keep warm.
+  if (!reason || reason === "cancelled" || reason === "finished") return null;
   if (reason === "period-ended") return tr("keepWarm.ended");
   if (reason === "miss") return tr("keepWarm.missed");
   if (reason === "no-cache" || reason === "unknown-ttl") return tr("keepWarm.unavailable");

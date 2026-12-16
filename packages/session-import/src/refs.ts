@@ -1,6 +1,6 @@
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { dirname } from "node:path";
+import { lstat, mkdir, readFile, rename, rmdir, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
 type SourceRef = {
     spaceId: string;
     projectId: string;
@@ -9,6 +9,33 @@ type SourceRef = {
     title: string;
     expires: number;
 };
+/**
+ * The Space's ref key, `<space>/packages/session-import/ref-key`. Builds before
+ * kept it in `<space>/session-import/`; that file moves once when the new one
+ * does not exist yet (a regular file only, never through a link), so handles a
+ * picker already holds keep decoding and the Space root keeps nothing of ours.
+ */
+export async function refKeyFile(storage: { packageDir(id: string): string; path(relative: string): string }): Promise<string> {
+    const file = join(storage.packageDir("session-import"), "ref-key");
+    try {
+        await lstat(file);
+        return file;
+    }
+    catch { /* not there yet */ }
+    try {
+        const legacy = storage.path("session-import/ref-key");
+        if ((await lstat(legacy)).isFile()) {
+            await rename(legacy, file);
+            await rmdir(dirname(legacy)).catch(() => undefined);
+        }
+    }
+    catch (error) {
+        const code = (error as { code?: string }).code;
+        if (code !== "ENOENT" && code !== "invalid-path")
+            console.warn("[polyth] session-import: could not move the Space's ref key into the package directory", error);
+    }
+    return file;
+}
 /** Authenticated opaque picker handles survive restart, but convey no authority
  * outside the independently validated Space and project. No native paths leak. */
 export async function sourceRefs(keyFile: string) {

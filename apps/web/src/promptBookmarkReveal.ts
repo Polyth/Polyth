@@ -1,8 +1,11 @@
 /** When the following prompt island shows (Settings → Chat → Prompt
  * navigation): it stands in for the prompt whose answer is at the top of the
- * reading area once that prompt's bubble has folded into it at the dock line,
- * gives the place back while any part of the bubble is below that line, and
- * tucks away while the chat scrolls down (followScrollIntent). */
+ * reading area once that prompt's bubble has scrolled past the dock line,
+ * coming out of that line as the bubble goes behind it (promptHandoff),
+ * gives the place back once the bubble comes back below that line, and
+ * tucks away while the chat scrolls down (followScrollIntent) after the
+ * hand-over has held it out a while (HANDOFF_HOLD_PX), or until the reader
+ * stops right after a prompt has gone (surfaceScrollIntent). */
 
 export interface PromptRowBox {
   top: number;
@@ -20,13 +23,11 @@ export interface PromptReveal {
   away: boolean;
 }
 
-/** The last share of a bubble's way through the dock line during which its
- * fold is a whole pill (styles.css `prompt-bubble-dock`: whole from 80%,
- * dissolving from 92%). A returning prompt takes its place back from the
- * island only once it is that far back, so the island lifts off a pill of
- * its own shape and the hand-over shows no seam; the same distance keeps a
- * prompt resting on the line from flickering the island. */
-export const PROMPT_DOCK_SETTLE_SHARE = 0.2;
+/** How far a returning prompt's bubble must be back below the dock line
+ * before the island dives back behind it, so a prompt resting on the line
+ * never flickers the island. A fixed distance, not a share: a tall bubble
+ * would otherwise come back a long way under the island. */
+export const PROMPT_RETURN_SLACK_PX = 16;
 
 interface MeasuredNode {
   getAttribute(name: string): string | null;
@@ -45,10 +46,10 @@ interface MeasuredBubble {
 
 /** Each prompt's box, in prompt order; null when the row is not rendered
  * (timeline windowing). A pending send counts until its message replaces it.
- * A row with a bubble reports the bubble's layout box: the bubble pins and
- * folds into the island with a scroll-driven `translate`, which its client
- * rect would include, so its block edges come from the untransformed row plus
- * the bubble's offset inside it. */
+ * A row with a bubble reports the bubble's layout box: an entering bubble
+ * runs a `transform` entrance, which its client rect would include, so its
+ * block edges come from the untransformed row plus the bubble's offset
+ * inside it. */
 export function promptRowBoxes(
   timeline: { querySelectorAll(selector: string): Iterable<MeasuredNode> },
   ids: readonly string[],
@@ -96,13 +97,40 @@ export function promptReveal(
     box = row;
   }
   if (box) {
-    const slack = wasAway ? (box.bottom - box.top) * PROMPT_DOCK_SETTLE_SHARE : 0;
+    const slack = wasAway ? PROMPT_RETURN_SLACK_PX : 0;
     return { index, away: box.bottom <= readingTop + slack };
   }
   if (firstRendered > 0) return { index: firstRendered - 1, away: true };
   if (firstRendered < 0 && rows.length > 0) return { index: rows.length - 1, away: true };
   return { index: -1, away: false };
 }
+
+/** How far the island is out of the dock line, 0 (behind it) to 1 (whole),
+ * following the scroll: the prompt's bubble goes up behind the line and the
+ * island comes out of that same line at the same pace, whole once the
+ * bubble's bottom is `rise` px past it; the next prompt's bubble, coming up
+ * to the line, pushes it back behind the line the same way (still whole
+ * while that bubble is `rise` px below it). A prompt that is not rendered is
+ * long gone, so its island is whole unless pushed. */
+export function promptHandoff(
+  rows: ReadonlyArray<PromptRowBox | null>,
+  index: number,
+  readingTop: number,
+  rise: number,
+): number {
+  if (index < 0 || index >= rows.length) return 0;
+  const span = Math.max(1, rise);
+  const fraction = (value: number) => Math.min(1, Math.max(0, value / span));
+  const own = rows[index];
+  const out = own ? fraction(readingTop - own.bottom) : 1;
+  const next = rows.slice(index + 1).find((row): row is PromptRowBox => row !== null);
+  return Math.min(out, next ? fraction(next.top - readingTop) : 1);
+}
+
+/** Once its prompt has gone up past the dock line while the reader goes
+ * down, the island stays out over this much more reading before it tucks
+ * away, so the hand-over is seen. */
+export const HANDOFF_HOLD_PX = 280;
 
 /** Which way the reader is going, from the transcript's scroll offsets. */
 export interface ScrollIntent {
@@ -142,6 +170,19 @@ export function followScrollIntent(intent: ScrollIntent, top: number, max = Numb
   const travel = Math.sign(delta) === Math.sign(intent.travel) ? intent.travel + delta : delta;
   const tucked = travel >= TUCK_AFTER_PX ? true : travel <= -UNTUCK_AFTER_PX ? false : intent.tucked;
   return { top: at, travel, tucked };
+}
+
+/** How long the reader holds the transcript still, after scrolling a prompt
+ * up past the dock line, before its island surfaces there. */
+export const SURFACE_AFTER_REST_MS = 360;
+
+/** The intent once the reader has come to rest just after a prompt went up
+ * past the dock line: the island surfaces in its place, and travel restarts,
+ * so reading on tucks it away again. Only a prompt's departure surfaces it
+ * this way (PromptBookmark.tsx); otherwise a tucked island waits for a look
+ * back up, as the content goes. */
+export function surfaceScrollIntent(intent: ScrollIntent): ScrollIntent {
+  return intent.tucked ? { top: intent.top, travel: 0, tucked: false } : intent;
 }
 
 /** The widest the island (and a bubble folded into it) gets, and that share

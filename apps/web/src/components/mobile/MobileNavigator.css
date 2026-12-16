@@ -1306,8 +1306,15 @@ body[data-desktop-low-resource="true"] .mobile-nav-search {
 }
 
 /* An open project closes with a little more air than a row step, so its
-   last line never reads as part of the next project. */
+   last line never reads as part of the next project.
+   The body is a stacking context of its own, so nothing in it (a chat row,
+   ⋯, a package's Agents group, each `z-index: 1`) can rise over the header
+   pinned above it: a tap on the pinned name, New chat or ⋯ opened whatever
+   row had scrolled under it. The entrance animation's fill made the body
+   one by accident; with entrances off (battery saving, reduced motion) the
+   rows took the header's taps. */
 .mobile-nav-project-body {
+  isolation: isolate;
   padding: 0 0 var(--space-2);
   animation: mobile-nav-section-in var(--motion-normal) var(--motion-ease) both;
 }
@@ -1386,8 +1393,12 @@ body[data-desktop-low-resource="true"] .mobile-nav-search {
  * project's closed header, the size the list draws it, on the look's own
  * project material: plain looks draw it straight on the sheet (the list is
  * masked under the stacks, so translucent glass stays clean), island looks
- * set the values below. A card only moves. One behind the front is a little
- * quieter, never smaller, and its header's actions give way to "+k". */
+ * set the values below. The top stack is a run of closed projects; the bottom
+ * one is a deck whose cards behind the front one are drawn smaller and closer
+ * (a transform from the card's top centre, never a new layout). A card behind
+ * the front is quieter, and its header's actions give way to "+k". A finger
+ * sliding over the bottom stack turns it into a wheel of copies of the cards
+ * (`.mobile-nav-wheel`). */
 .mobile-navigator {
   --nav-pin-surface: transparent;
   --nav-pin-radius: var(--radius-control);
@@ -1405,6 +1416,14 @@ body[data-desktop-low-resource="true"] .mobile-nav-search {
   position: sticky;
   top: var(--nav-pin-top, 0px);
   z-index: 1;
+}
+
+/* A header whose card stands for it is not drawn (navigatorPins.ts): the
+   cards and the mask follow the native scroll a frame late, and the stale
+   mask showed a clipped second copy of the header beside its card. It still
+   takes the taps its card shows. */
+.mobile-nav-scroll[data-pins] > .mobile-nav-project > .mobile-nav-project-head[data-pin-covered] {
+  opacity: 0;
 }
 
 /* Invisible, over the two stacks, inside the list: a touch there scrolls the
@@ -1437,10 +1456,25 @@ body[data-desktop-low-resource="true"] .mobile-nav-search {
   -webkit-touch-callout: none;
 }
 
+/* A finger on the bottom stack slides through the projects (the wheel), so
+   it never scrolls the list. Sideways stays open: `none` would read as content
+   owning the drawer's own swipe (swipeSurface.ts contentOwnsSwipe). */
+.mobile-nav-pin-shield-zone[data-edge="bottom"] {
+  touch-action: pan-x;
+}
+
 .mobile-nav-pins {
   position: absolute;
   z-index: 2;
   overflow: hidden;
+  pointer-events: none;
+}
+
+/* The wheel's copies of the cards, over the stacks while a finger slides. */
+.mobile-nav-wheel {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
   pointer-events: none;
 }
 
@@ -1450,29 +1484,40 @@ body[data-desktop-low-resource="true"] .mobile-nav-search {
   display: none;
   overflow: hidden;
   background: var(--nav-pin-surface);
-  border-radius:
-    var(--nav-pin-radius) var(--nav-pin-radius)
-    calc(var(--nav-pin-radius) * (1 - var(--pin-open, 0)))
-    calc(var(--nav-pin-radius) * (1 - var(--pin-open, 0)));
+  /* A deck card behind the front one is drawn smaller from its top start
+     corner, laid out wider by as much, so it still spans the row: the marks
+     stay in one column and nothing reads as nested. Its re-layout stays
+     inside it. */
+  transform-origin: 0 0;
+  contain: content;
+  /* An open project's card squares its bottom corners (set by the driver,
+     navigatorPins.ts `shade`, like the opacities below: per part, as a custom
+     property on the card restyled its whole subtree each frame). */
+  border-radius: var(--nav-pin-radius);
   will-change: transform;
+}
+
+html[dir="rtl"] .mobile-nav-pin {
+  transform-origin: 100% 0;
 }
 
 .mobile-nav-pin.is-on {
   display: block;
 }
 
-/* The header row where the section draws it; deeper cards are quieter. */
+/* The header row where the section draws it; the driver makes deeper cards
+   quieter. */
 .mobile-nav-pin-head {
   position: absolute;
   inset-inline: 0;
   top: var(--nav-pin-pad, 0px);
   height: var(--nav-pin-row, var(--tap));
-  opacity: calc(1 - min(var(--pin-depth, 0), 3) * .14);
 }
 
-/* Only a card over a live header shows its actions (taps land on them). */
+/* Only a card over a live header shows its actions (taps land on them); the
+   driver fades them in with the scroll. */
 .mobile-nav-pin .mobile-nav-project-actions {
-  opacity: var(--pin-actions, 0);
+  opacity: 0;
 }
 
 /* "+k": the projects beyond the card, where ⋯ stands on a header. A tap on
@@ -1488,7 +1533,13 @@ body[data-desktop-low-resource="true"] .mobile-nav-search {
   font-variant-numeric: tabular-nums;
   background: color-mix(in srgb, var(--text) 8%, transparent);
   border-radius: 999px;
-  opacity: calc(1 - var(--pin-actions, 0));
+  /* It gives way to the header's actions (driver), and on a smaller deck
+     card the driver scales it back to its own size, from the row's end. */
+  transform-origin: 100% 50%;
+}
+
+html[dir="rtl"] .mobile-nav-pin-more {
+  transform-origin: 0 50%;
 }
 
 .mobile-nav-pin-more[hidden] {
@@ -2159,6 +2210,91 @@ body[data-desktop-low-resource="true"] .mobile-nav-swipe-tray.is-committing > .m
 .mobile-nav-date-group {
   min-width: 0;
 }
+
+/* Session containers (a package's folders) above the loose chats: a heading
+   row with the folder, its name and count, the package's actions trailing;
+   a container's body (its chats and subfolders) steps in by one tree indent. */
+.mobile-nav-container-head {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+}
+.mobile-nav-container-toggle {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 var(--nav-row-inset);
+  border: 0;
+  background: transparent;
+  color: var(--text-dim);
+  font: inherit;
+  font-weight: 500;
+  text-align: start;
+}
+.mobile-nav-container-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mobile-nav-container-count {
+  flex: none;
+  color: var(--muted);
+  font-size: var(--font-meta);
+  font-variant-numeric: tabular-nums;
+}
+.mobile-nav-container-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+}
+.mobile-nav-container-body {
+  padding-inline-start: var(--nav-tree-indent);
+}
+/* "Show older" ends a folder whose older chats are not loaded yet: no pill
+   or fill, the chevron in the chats' state column, the label on their title
+   line. */
+.mobile-navigator .mobile-nav-container-older {
+  display: flex;
+  align-items: center;
+  gap: var(--nav-lead-gap);
+  width: 100%;
+  min-height: var(--tap);
+  margin: 0;
+  padding: 0 var(--nav-row-inset);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--font-meta);
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: .01em;
+  text-align: start;
+  transition: color var(--motion-fast) var(--motion-ease), opacity var(--motion-fast) var(--motion-ease);
+  -webkit-tap-highlight-color: transparent;
+}
+.mobile-nav-container-older-mark {
+  flex: none;
+  display: inline-flex;
+  justify-content: center;
+  width: var(--nav-lead-col);
+  opacity: .7;
+}
+.mobile-nav-container-older-mark svg { width: 12px; height: 12px; stroke-width: 2.2; }
+@media (hover: hover) {
+  .mobile-navigator .mobile-nav-container-older:hover:not(:disabled) { color: var(--text); }
+}
+.mobile-navigator .mobile-nav-container-older:active:not(:disabled) { opacity: .6; }
+/* Loading keeps the line and breathes the chevron instead of greying it out. */
+.mobile-navigator .mobile-nav-container-older:disabled { opacity: 1; filter: none; }
+.mobile-nav-container-older[aria-busy="true"] .mobile-nav-container-older-mark {
+  animation: session-container-older-wait 900ms ease-in-out infinite alternate;
+}
+.mobile-navigator .mobile-nav-container-older:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 
 /* A date is a quiet centred caption, not a rule across the list: two short
    hairlines fade in toward the label from either side, so the eye lands on

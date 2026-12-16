@@ -85,7 +85,7 @@ test("custom title settings autosave the whole record; typed rules leave on blur
     assert.equal(writes.length, 1);
     assert.equal(writes[0]!.expectedRevision, 0);
     assert.deepEqual(Object.keys(writes[0]!.settings).sort(),
-      ["generator", "language", "mode", "projectRules", "rules", "style"]);
+      ["draftTitles", "generator", "language", "mode", "projectRules", "rules", "style"]);
     assert.equal(writes[0]!.settings.mode, "always");
 
     const rules = container.querySelector("textarea") as unknown as HTMLTextAreaElement;

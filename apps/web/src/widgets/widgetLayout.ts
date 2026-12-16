@@ -1296,6 +1296,12 @@ function scheduleWrite(): void {
 
 if (typeof window !== "undefined") window.addEventListener("pagehide", flushWrite);
 
+/** Save a batched layout now, so a reader of the stored record (Edit mode's
+ *  Undo) sees what is on screen. */
+export function flushWidgetLayoutWrite(): void {
+  flushWrite();
+}
+
 subscribeStore(() => {
   const nextProjectId = getState().activeProjectId;
   if (nextProjectId === activeProjectId) return;

@@ -12,10 +12,11 @@ import {
 } from "../../store.ts";
 import { canManageSession, sharingMarkerLabel } from "../../sessionSharing.ts";
 import { conversationUnread, hasMentionAttention, setSessionMuted, unreadBadgeText } from "../../sessionPeople.ts";
+import { chatExitEntries, chatMuteEntry } from "../../chatExits.ts";
 import { directPartner, isPeopleRoom, sessionDisplayTitle, teamSelfId, useTeamPerson } from "../../team.ts";
 import { useHasArchivedSessions } from "../../useHasArchivedSessions.ts";
 import { chatReadByOthers, continuePrivately } from "../../privateRoom.ts";
-import { openSession, prefetchSessionTail, deleteSession, restoreSession, forkSession, ensureSessionsListed, refreshSessions, withOptimisticSessionChange } from "../../init.ts";
+import { exportSessionMarkdown, openSession, prefetchSessionTail, deleteSession, restoreSession, forkSession, ensureSessionsListed, refreshSessions, withOptimisticSessionChange } from "../../init.ts";
 import { markSessionPerformance } from "../../sessionPerformance.ts";
 import { collectSessionSummaries } from "../../sessionSummaryPages.ts";
 import { useSessionSummaryPages } from "../../useSessionSummaryPages.ts";
@@ -34,10 +35,12 @@ import {
   toggleSessionPin,
   type ArchiveSessionOptions,
 } from "../../sessionActions.ts";
+import { sessionCopyTarget } from "../../sessionLink.ts";
 import { copyText, firstUserTextCached } from "../../utils.ts";
 import { announce } from "../a11y/live.tsx";
-import { worktreeLabel } from "../../worktreeSessions.ts";
+import { namedBranch, worktreeLabel } from "../../worktreeSessions.ts";
 import SlotHost from "../slots/SlotHost.ts";
+import { useSessionMoveEntry } from "../sessionMoveEntry.ts";
 import SessionHoverCard from "./SessionHoverCard.tsx";
 import ProjectGlyph from "../ProjectGlyph.tsx";
 import { SealGlyph } from "../StatusSeal.tsx";
@@ -58,10 +61,10 @@ import { useSessionKind } from "../../sessionKinds.ts";
 import { PackageGlyph } from "../settings/packageIcons.tsx";
 import UiIcon from "../ui/Icon.tsx";
 import Badge from "../ui/Badge.tsx";
-import { ArchiveIcon, AwaitingIcon, ChevronRightIcon, MentionIcon, NewWindowIcon, PeopleIcon, SharedIcon, SplitViewIcon, TimerIcon } from "../ui/icons.ts";
+import { ArchiveIcon, AwaitingIcon, ChevronRightIcon, FolderIcon, MentionIcon, NewWindowIcon, PeopleIcon, SharedIcon, SplitViewIcon, TimerIcon } from "../ui/icons.ts";
 import { getLocale, tr } from "../../i18n/index.ts";
 import {
-  arrangeSessions, getVisibleSessionCount, isIsolatedSession, sessionGroupsOf, setVisibleSessionCount,
+  arrangeSessions, BUILTIN_GROUPINGS, getVisibleSessionCount, isIsolatedSession, sessionGroupsOf, setVisibleSessionCount,
   SESSION_MAIN_WORKTREE_KEY, useSessionGrouping, useSessionSortMode, useSidebarViewMode,
 } from "../../sidebarPrefs.ts";
 import { errorFeedback, successFeedback, tapFeedback } from "../../haptics.ts";
@@ -70,7 +73,19 @@ import { useShiftArmed } from "../../useShiftArmed.ts";
 import { useShellMode } from "../../responsiveShell.ts";
 import { companionSessionId, openSessionInSplit, useSessionSplit, useSessionSplitPresented } from "../../sessionSplit.ts";
 import { isSecondaryWindow, openChatWindow, useChatWindowSessions } from "../../secondWindow.ts";
-import { setDragSession } from "../../dnd.ts";
+import { draggedFileProject, endDragSessionFile, getDragSessionFile, SESSION_FILE_MIME, setDragSession, setDragSessionFile } from "../../dnd.ts";
+import {
+  arrangeContainers,
+  containerHolds,
+  containerKeyOf,
+  pinnedFirst,
+  revealContainer,
+  setContainerOpen,
+  useContainerOpen,
+  useSessionContainers,
+  type ContainerNode,
+} from "../../sessionContainers.ts";
+import { ContainerOlderRow, pageQueryOf } from "./ContainerOlderRow.tsx";
 import { beginSessionMoveDrag, canMoveSession, canMoveSessionAnywhere, endSessionMoveDrag, useCheckoutDropOver, useDraggedSession } from "../../sessionMove.ts";
 import { useInlineRename } from "../input/inlineRename.ts";
 import { useLaneSessions } from "../../workbench/profileNavigation.ts";
@@ -133,7 +148,7 @@ function ProjectLeadMark({ projectMark, mark }: { projectMark: SessionProjectMar
  *  align down the list whatever the state; an idle row leaves it empty and a
  *  pinned one at rest shows its pin. `mark` comes from sessionLeadMark, the
  *  same decision that sets the row's `data-lead`. */
-function LeadMark({ mark, projectMark, kindIcon }: { mark: SessionLeadMark | null; projectMark?: SessionProjectMark; kindIcon?: string }) {
+export function LeadMark({ mark, projectMark, kindIcon }: { mark: SessionLeadMark | null; projectMark?: SessionProjectMark; kindIcon?: string }) {
   if (projectMark) return <ProjectLeadMark projectMark={projectMark} mark={mark} />;
   switch (mark) {
     // A package's session kind (a Creative Studio video): its icon names
@@ -183,7 +198,7 @@ const statusDescription = (status: SessionRowStatus, opening: boolean): string |
 
 /** Running clock: the one piece of status that is a measurement, so it sits
  *  in the trailing meta column rather than the leading state slot. */
-function ElapsedBadge({ status }: { status: SessionRowStatus }) {
+export function ElapsedBadge({ status }: { status: SessionRowStatus }) {
   if (status.kind !== "working") return null;
   return <span className="session-elapsed" aria-hidden="true">{fmtSessionElapsed(status.elapsedMs)}</span>;
 }
@@ -249,6 +264,8 @@ export interface RowProps {
   /** The project has another checkout (a linked worktree or its main one) the
    *  chat could be dragged to. */
   otherCheckouts?: boolean;
+  /** The project draws folders a dragged row can be filed in. */
+  fileable?: boolean;
   /** A row of the navigator's Pinned group above the projects: its project's
    *  glyph takes the state column. */
   projectMark?: SessionProjectMark;
@@ -258,7 +275,7 @@ export function SessionRow({
   s, activeSessionId, labels, eventsTitle, opening, selectMode, selected,
   onToggleSelect, onChanged, onOpen, onTogglePin,
   projectName, branch, workspacePath, contextLabel, pinnedWorktreeLabel, shiftQuick, subagents, repositoryMark,
-  otherCheckouts = false, projectMark,
+  otherCheckouts = false, fileable = false, projectMark,
 }: RowProps) {
   const statusId = useId();
   const repositoryMarkId = useId();
@@ -438,10 +455,11 @@ export function SessionRow({
       setUiError(friendlyError(tr("sidebar.sessionlist.couldnTUpdateSessionLabels"), e));
     }
   };
-  const copySessionId = async () => {
+  const copyTarget = sessionCopyTarget(typeof location === "undefined" ? null : location.origin, s.projectId, s.id);
+  const copySession = async () => {
     setMenuOpen(false);
-    if (await copyText(s.id)) {
-      announce(tr("sidebar.sessionlist.sessionIdCopied"));
+    if (await copyText(copyTarget.text)) {
+      announce(tr(copyTarget.link ? "sidebar.sessionlist.sessionLinkCopied" : "sidebar.sessionlist.sessionIdCopied"));
     } else {
       setUiError(tr("questioncards.copyFailedClipboardUnavailable"));
     }
@@ -495,8 +513,22 @@ export function SessionRow({
   const movable = canMoveSession(s, projects) || (otherCheckouts && canMoveSessionAnywhere(s, projects));
   // Moving works from the open chat's row too, which can't open beside itself.
   const moveDraggable = movable && !selectMode && rowDragPointer;
+  // Any row, the open chat's too, can be dropped on one of its project's folders.
+  const fileDraggable = fileable && !selectMode && rowDragPointer;
+  const rowDraggable = splitDraggable || moveDraggable || fileDraggable;
   // A conversation is shared by nature; its lead mark already says so.
   const sharedLabel = conversation || !chatReadByOthers(s) ? undefined : sharingMarkerLabel(s.sharing);
+  const closeRowMenu = () => {
+    setMenuOpen(false);
+    requestAnimationFrame(() => (menuReturnRef.current ?? menuTriggerRef.current)?.focus());
+  };
+  // Project, folder, checkout and isolated workspace: one Move to list.
+  const moveEntry = useSessionMoveEntry({
+    sessionId: s.id,
+    status: s.status,
+    toProject: movable ? () => openSessionMove(s.id) : undefined,
+    closeMenu: closeRowMenu,
+  });
   const menuEntries: MenuEntry[] = [
     ...(verbs.rename ? [{ id: "rename", label: tr("common.rename"), onSelect: () => { setTitle(s.title); setRenaming(true); } } satisfies MenuEntry] : []),
     ...(!s.isolation ? [{
@@ -522,12 +554,9 @@ export function SessionRow({
       onSelect: openInWindow,
       ...(rowDragPointer ? { detail: tr("window.shiftClickHint") } : {}),
     } satisfies MenuEntry] : []),
-    ...(movable ? [{
-      id: "move",
-      label: tr("sessionMove.menu"),
-      onSelect: () => openSessionMove(s.id),
-    } satisfies MenuEntry] : []),
-    { id: "copy-id", label: tr("sidebar.sessionlist.copySessionId"), onSelect: () => void copySessionId() },
+    ...moveEntry,
+    { id: "copy", label: tr(copyTarget.link ? "sidebar.sessionlist.copySessionLink" : "sidebar.sessionlist.copySessionId"), onSelect: () => void copySession() },
+    { id: "export-markdown", label: tr("sidebar.sessionlist.exportMarkdown"), onSelect: () => void exportSessionMarkdown(s.id) },
     {
       id: "pin",
       label: s.pinned ? tr("sidebar.sessionlist.unpin") : tr("sidebar.sessionlist.pinToTop"),
@@ -538,24 +567,13 @@ export function SessionRow({
       label: manage ? tr("sharing.share") : tr("sharing.whoHasAccess"),
       onSelect: () => openSessionSharing(s.id),
     } satisfies MenuEntry] : []),
-    ...(s.purpose === "conversation" ? [{
-      id: "mute",
-      label: s.muted ? tr("sidebar.sessionlist.unmuteConversation") : tr("sidebar.sessionlist.muteConversation"),
-      onSelect: () => void toggleMute(),
-    } satisfies MenuEntry] : []),
-    ...(manage ? [
-      "separator",
-      ...(s.status === "archived"
-        ? [{
-            id: "restore",
-            label: tr("common.restore"),
-            onSelect: () => void restoreSession(s.id).then(onChanged).catch((e) => setUiError(friendlyError(tr("common.error"), e))),
-          }]
-        : verbs.archive
-          ? [{ id: "archive", label: tr("common.archive"), onSelect: () => void quickArchive() }]
-          : []),
-      { id: "delete", label: tr("common.delete"), danger: true, onSelect: () => void quickDelete() },
-    ] satisfies MenuEntry[] : []),
+    ...chatMuteEntry(s, () => void toggleMute()),
+    ...chatExitEntries(s, { manage, canArchive: verbs.archive, canDelete: verbs.delete }, {
+      archive: () => void quickArchive(),
+      restore: () => void restoreSession(s.id).then(onChanged).catch((e) => setUiError(friendlyError(tr("common.error"), e))),
+      remove: () => void quickDelete(),
+      run: (action) => void action().then(onChanged).catch((e) => setUiError(friendlyError(tr("common.error"), e))),
+    }),
     ...(labels.length > 0 ? [{ heading: tr("sidebar.sessionlist.labels") }] : []),
     ...labelEntries,
   ];
@@ -658,17 +676,23 @@ export function SessionRow({
             }}
             onDoubleClick={() => { if (verbs.rename && !selectMode) { setTitle(s.title); setRenaming(true); } }}
             // A row dragged onto the workspace opens beside the open chat.
-            // Dragged onto a project row, it moves there.
-            draggable={splitDraggable || moveDraggable ? true : undefined}
-            onDragStart={splitDraggable || moveDraggable ? (event) => {
+            // Dragged onto a project row, it moves there; onto a folder, it
+            // is filed there.
+            draggable={rowDraggable ? true : undefined}
+            onDragStart={rowDraggable ? (event) => {
               if (splitDraggable) {
                 setDragSession(event.dataTransfer, s.id);
                 prefetchSessionTail(s.id);
               }
               if (moveDraggable) beginSessionMoveDrag(event.dataTransfer, s);
-              event.dataTransfer.effectAllowed = splitDraggable && moveDraggable ? "linkMove" : moveDraggable ? "move" : "link";
+              if (fileDraggable) setDragSessionFile(event.dataTransfer, s);
+              const moves = moveDraggable || fileDraggable;
+              event.dataTransfer.effectAllowed = splitDraggable && moves ? "linkMove" : moves ? "move" : "link";
             } : undefined}
-            onDragEnd={moveDraggable ? endSessionMoveDrag : undefined}
+            onDragEnd={rowDraggable ? () => {
+              if (moveDraggable) endSessionMoveDrag();
+              endDragSessionFile();
+            } : undefined}
             onTouchStart={startLongPress}
             onTouchEnd={cancelLongPress}
             onTouchCancel={cancelLongPress}
@@ -782,14 +806,12 @@ export function SessionRow({
           open={menuOpen}
           onOpenChange={setMenuOpen}
           returnFocusRef={menuReturnRef}
+          flat
           entries={menuEntries}
           footer={<SlotHost slot="sidebar.session.actions" context={{
             sessionId: s.id,
             status: s.status,
-            closeMenu: () => {
-              setMenuOpen(false);
-              requestAnimationFrame(() => (menuReturnRef.current ?? menuTriggerRef.current)?.focus());
-            },
+            closeMenu: closeRowMenu,
           }} />}
         >
           {(trigger) => (
@@ -947,6 +969,22 @@ export default function SessionList({
   const defaultVisibleSessionCount = useStore((st) => st.settings.defaultVisibleSessionCount);
   const grouping = useSessionGrouping();
   const sessionSort = useSessionSortMode();
+  const containerDefinition = useSessionContainers();
+  const containerOpen = useContainerOpen();
+  const [containerDropOver, setContainerDropOver] = useState<string | null>(null);
+  // A drag that ends anywhere (dropped, cancelled with Escape) lets go of the
+  // folder it lit up; dragleave alone misses a cancel.
+  const folderDropLit = containerDropOver !== null;
+  useEffect(() => {
+    if (!folderDropLit) return;
+    const clear = () => setContainerDropOver(null);
+    window.addEventListener("dragend", clear, true);
+    window.addEventListener("drop", clear, true);
+    return () => {
+      window.removeEventListener("dragend", clear, true);
+      window.removeEventListener("drop", clear, true);
+    };
+  }, [folderDropLit]);
   const shellMode = useShellMode();
   const sidebarViewMode = useSidebarViewMode();
   // The project rail now renders in compact drawers too, so pagination follows
@@ -958,6 +996,8 @@ export default function SessionList({
   const [worktrees, setWorktrees] = useState<Worktree[]>([]);
   const [collapsed, setCollapsed] = useState<ReadonlyMap<string, boolean>>(new Map());
   const [expandedSubagents, setExpandedSubagents] = useState<ReadonlySet<string>>(new Set());
+  // How many delegated children each parent lists; absent = one batch.
+  const [childCounts, setChildCounts] = useState<ReadonlyMap<string, number>>(new Map());
   const summaryQuery = useMemo(() => {
     const from = dateFilter.mode === "date" ? dateFilter.date : dateFilter.mode === "range" ? dateFilter.from : "";
     const to = dateFilter.mode === "date" ? dateFilter.date : dateFilter.mode === "range" ? dateFilter.to : "";
@@ -1068,12 +1108,21 @@ export default function SessionList({
     setVisibleSessionCount(projectId, sessionViewMode, next, key);
   };
 
+  // A package's containers (session folders) hold their chats at the top of
+  // the project; the rest stay loose in the worktree lists below. A search
+  // lists flat results instead.
+  const containers = containerDefinition && !searchMode ? containerDefinition.containersOf(projectId) : null;
+  const filedIn = containers && containerDefinition ? containerKeyOf(containers, containerDefinition) : null;
   // Pinned chats belong to one project-level section, rather than their
   // individual worktree buckets. This keeps them at the top even when their
-  // worktree is collapsed or appears later in the list.
-  const pinned = sortPinnedSessions(matchingActive);
+  // worktree is collapsed or appears later in the list. A pinned chat filed in
+  // a folder is listed in that folder instead, pinned to its top: a chat moved
+  // into a folder always shows there.
+  const allPinned = sortPinnedSessions(matchingActive);
+  const pinned = filedIn ? allPinned.filter((session) => filedIn(session) === undefined) : allPinned;
+  const pinnedFiled = filedIn ? allPinned.filter((session) => filedIn(session) !== undefined) : [];
   const unpinnedActive = matchingActive.filter((session) => session.pinned === undefined);
-  const orderedActive = [...pinned, ...unpinnedActive];
+  const orderedActive = [...allPinned, ...unpinnedActive];
 
   // Delegated children (subagents, workflow units) ride inside their listed
   // parent's disclosure and never take a row, or a page slot, of their own.
@@ -1088,7 +1137,15 @@ export default function SessionList({
   const nestedChildren = new Map([...childrenByParent(matchingActive)]
     .map(([parentId, children]) => [parentId, children.filter((child) => child.pinned === undefined)] as const)
     .filter(([, children]) => children.length > 0));
-  const unpinnedRoots = unpinnedActive.filter((session) => isNavigatorRoot(session, listedIds, parentPending));
+  const navigatorRoots = unpinnedActive.filter((session) => isNavigatorRoot(session, listedIds, parentPending));
+  const containerLayout = containers && filedIn
+    ? arrangeContainers(containers, [...pinnedFiled, ...navigatorRoots], filedIn)
+    : null;
+  // A row can be dragged onto a folder whenever the project draws one.
+  const fileable = !!containerDefinition?.drop && !!containers && containers.length > 0;
+  const unpinnedRoots = containerLayout ? containerLayout.loose : navigatorRoots;
+  // A narrowed list hides the containers with nothing that matches.
+  const listNarrowed = attentionOnly || !!activeRepository || dateFilter.mode === "date" || dateFilter.mode === "range";
   const listedById = new Map(matchingActive.map((session) => [session.id, session]));
   // The open chat may be a nested child: its ancestors open around it and its
   // top ancestor holds a visible slot.
@@ -1150,7 +1207,7 @@ export default function SessionList({
   const allWorktreeGroups = [
     ...worktrees.filter((worktree) => !worktree.isMain).map((worktree) => ({
       key: worktree.path,
-      label: worktree.branch || worktreeLabel(null, worktree.path),
+      label: namedBranch(worktree.branch) || worktreeLabel(null, worktree.path),
       sessions: visibleByWorktree.get(worktree.path) ?? [],
       allSessions: allByWorktree.get(worktree.path) ?? [],
       worktree,
@@ -1228,6 +1285,7 @@ export default function SessionList({
         subagents={subagents}
         repositoryMark={markedRepositories ? { repositories: markedRepositories, active: activeRepository } : undefined}
         otherCheckouts={linkedWorktrees > 0}
+        fileable={fileable}
       />
     );
   };
@@ -1240,18 +1298,30 @@ export default function SessionList({
     // A branch name is never translated; "Main" names the checkout only when
     // its branch is unknown. An isolated chat's own branch is internal.
     if (key === SESSION_MAIN_WORKTREE_KEY) {
-      return (!isIsolatedSession(session) && session.branch)
-        || mainWorktree?.branch
+      return (!isIsolatedSession(session) && namedBranch(session.branch))
+        || namedBranch(mainWorktree?.branch)
         || tr("sidebar.sessionlist.mainWorktree");
     }
-    if (session.branch) return session.branch;
-    return worktrees.find((worktree) => worktree.path === key)?.branch || worktreeLabel(null, key);
+    return namedBranch(session.branch)
+      || namedBranch(worktrees.find((worktree) => worktree.path === key)?.branch)
+      || worktreeLabel(null, key);
   };
   const startInWorktree = (key: string) => {
     startFreshSession(projectId, key === "__main__" ? {} : { worktreePath: key });
     if (getState().sidebarOpen) setSidebarOpen(false);
   };
   const subagentsExpanded = (id: string): boolean => expandedSubagents.has(id);
+  const setChildCount = (parentId: string, count: number, focus: "more" | "less"): void => {
+    setChildCounts((previous) => new Map(previous).set(parentId, count));
+    // The button that was pressed may unmount; keep focus on its sibling.
+    requestAnimationFrame(() => {
+      const scope = [...document.querySelectorAll<HTMLElement>("[data-children-pager]")]
+        .find((node) => node.dataset.childrenPager === parentId);
+      const target = scope?.querySelector<HTMLElement>(`[data-children-${focus}]`)
+        ?? scope?.querySelector<HTMLElement>("button");
+      target?.focus();
+    });
+  };
   const renderNode = (
     item: SessionProjection,
     contextLabel?: string,
@@ -1277,12 +1347,43 @@ export default function SessionList({
       }),
     } : undefined;
     const path = new Set([...seen, item.id]);
+    // One batch of children, plus any child that is, or holds, the open chat.
+    const batch = Math.max(1, initialVisibleSessions);
+    const childCount = Math.max(batch, childCounts.get(item.id) ?? batch);
+    const holdsActive = (child: SessionProjection): boolean =>
+      child.id === activeSessionId || activeAncestors.includes(child.id);
+    const shownChildren = children.filter((child, index) => index < childCount || holdsActive(child));
+    const hasMoreChildren = shownChildren.length < children.length;
     return (
       <div className="session-subagent-parent" key={item.id}>
         {row(item, contextLabel, pinnedWorktreeLabel, subagents)}
         {expanded && children.length > 0 && (
           <div className="session-subagent-children">
-            {children.map((child) => renderNode(child, undefined, undefined, path))}
+            {shownChildren.map((child) => renderNode(child, undefined, undefined, path))}
+            {(hasMoreChildren || childCount > batch) && (
+              <div className="session-pagination" data-children-pager={item.id}>
+                {hasMoreChildren && (
+                  <button
+                    type="button"
+                    className="show-more-sessions ui-meta ui-ellipsis"
+                    data-children-more
+                    onClick={() => setChildCount(item.id, childCount + batch, "more")}
+                  >
+                    {tr("sidebar.sessionlist.showMoreSessions")}
+                  </button>
+                )}
+                {childCount > batch && (
+                  <button
+                    type="button"
+                    className="show-less-sessions ui-meta ui-ellipsis"
+                    data-children-less
+                    onClick={() => setChildCount(item.id, Math.max(batch, childCount - batch), "less")}
+                  >
+                    {tr("sidebar.sessionlist.showLessSessions")}
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -1295,6 +1396,87 @@ export default function SessionList({
         {group.sessions.map((session) => renderNode(session))}
       </div>
     ));
+  };
+  const plainGrouping = BUILTIN_GROUPINGS.find((candidate) => candidate.id === "none") ?? grouping;
+  // A container (session folder) heading in the worktree heading's form:
+  // +/− sign, folder glyph, name and count, with the package's actions
+  // (`sidebar.container.actions`) on hover. Its chats keep the sort but no
+  // "Group by" headings. A chat dragged onto the folder (its heading or its
+  // open rows) is filed there; the innermost folder under the pointer takes
+  // it, and its heading lights up.
+  const containerSection = (node: ContainerNode<SessionProjection>): ReactNode => {
+    if (listNarrowed && node.total === 0) return null;
+    const key = node.container.key;
+    const open = containerOpen(projectId, key, containerHolds(node, (session) => session.id === activeRootId));
+    const drop = containerDefinition?.drop;
+    return (
+      <div
+        className="session-worktree-group session-container"
+        key={key}
+        data-container={key}
+        data-depth={node.depth > 0 ? Math.min(node.depth, 3) : undefined}
+        onDragOver={(event) => {
+          // Only this project's chats: another project's chat goes on to the
+          // project row's move target around this list.
+          if (!drop || draggedFileProject() !== projectId || !Array.from(event.dataTransfer.types).includes(SESSION_FILE_MIME)) return;
+          event.preventDefault();
+          event.stopPropagation();
+          event.dataTransfer.dropEffect = "move";
+          if (containerDropOver !== key) setContainerDropOver(key);
+        }}
+        onDragLeave={(event) => {
+          if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
+          setContainerDropOver((over) => (over === key ? null : over));
+        }}
+        onDrop={(event) => {
+          setContainerDropOver(null);
+          if (draggedFileProject() !== projectId) return;
+          endDragSessionFile();
+          const sessionId = getDragSessionFile(event.dataTransfer);
+          const session = sessionId ? projectSessions.find((candidate) => candidate.id === sessionId) : undefined;
+          if (!drop || !session) return;
+          event.preventDefault();
+          event.stopPropagation();
+          if (containerDefinition?.containerOf(session) !== key) drop(projectId, key, [session.id]);
+          revealContainer(projectId, key);
+        }}
+      >
+        <div
+          className="session-worktree-head session-container-head"
+          data-session-drop-over={containerDropOver === key ? "true" : undefined}
+        >
+          <button
+            type="button"
+            className="session-worktree-toggle session-container-toggle"
+            aria-expanded={open}
+            onClick={() => setContainerOpen(projectId, key, !open)}
+          >
+            <span className="session-worktree-toggle-sign" aria-hidden="true">{open ? "−" : "+"}</span>
+            <UiIcon icon={FolderIcon} size="sm" />
+            <span className="session-worktree-name ui-ellipsis">{node.container.label}</span>
+            {node.total > 0 && <span className="session-container-count ui-meta" aria-hidden="true">{node.total}</span>}
+          </button>
+          <span className="session-worktree-actions session-container-actions">
+            <SlotHost
+              slot="sidebar.container.actions"
+              context={{ projectId, containerKey: key, surface: "desktop", expand: () => setContainerOpen(projectId, key, true) }}
+            />
+          </span>
+        </div>
+        {open && (
+          <div className="session-worktree-sessions session-container-sessions">
+            {node.children.map(containerSection)}
+            {pinnedFirst(node.items, (items) => arrangeSessions(items, plainGrouping, sessionSort)).map((session) => renderNode(session))}
+            <ContainerOlderRow
+              className="session-container-older"
+              query={containerDefinition?.pageQuery ? pageQueryOf(summaryQuery, containerDefinition.pageQuery(projectId, key)) : undefined}
+              listMore={pages.hasMore}
+              listBusy={pages.busy}
+            />
+          </div>
+        )}
+      </div>
+    );
   };
   const datedRows = (
     items: readonly SessionProjection[],
@@ -1401,6 +1583,11 @@ export default function SessionList({
             undefined,
             isIsolatedSession(session) ? undefined : worktreeNameForSession(session),
           ))}
+        </div>
+      )}
+      {containerLayout && containerLayout.roots.length > 0 && (
+        <div className="session-containers">
+          {containerLayout.roots.map(containerSection)}
         </div>
       )}
       {mainDropOffered && (

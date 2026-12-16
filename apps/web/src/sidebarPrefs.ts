@@ -630,6 +630,23 @@ export function getProjectOrder(): string[] {
   return storedProjectOrder;
 }
 
+/** At most this many ids are kept: every Space's projects share one order. */
+const PROJECT_ORDER_MAX = 1000;
+
+/** Pure: the stored order after the projects listed now were arranged into
+ *  `ids`. Ids it does not name (the other Spaces' projects, a project the
+ *  navigator hides) keep their order after it, so arranging one Space never
+ *  resets another's. */
+export function mergeProjectOrder(stored: readonly string[], ids: readonly string[]): string[] {
+  const named = new Set(ids);
+  return [...ids, ...stored.filter((id) => !named.has(id))].slice(0, PROJECT_ORDER_MAX);
+}
+
+/** A move in a navigator: the new order of the projects it lists. */
+export function arrangeProjectOrder(ids: readonly string[]): void {
+  setProjectOrder(mergeProjectOrder(storedProjectOrder, ids));
+}
+
 export function setProjectOrder(ids: readonly string[]): void {
   storedProjectOrder = [...ids];
   writeNavigatorState(PROJECT_ORDER_KEY, JSON.stringify(storedProjectOrder));

@@ -77,8 +77,9 @@ test("Windows packaging and runtime use the Windows-sized icon, other platforms 
   assert.equal(pkg.build.mac.icon, "build/icon.png");
   assert.ok(pkg.build.extraResources.some(({ to }) => to === "icon-win.png"), "packaged app needs the Windows icon");
 
-  const mainSource = await readFile(join(desktopDir, "src", "main.ts"), "utf8");
-  assert.match(mainSource, /win32"\s*\?\s*"icon-win\.png"\s*:\s*"icon\.png"/);
+  // The runtime choice lives in appIcon.ts (appIconVariants.test.ts covers every variant).
+  const iconSource = await readFile(join(desktopDir, "src", "appIcon.ts"), "utf8");
+  assert.match(iconSource, /win32"\s*\?\s*"icon-win\.png"\s*:\s*"icon\.png"/);
 });
 
 test("the committed app icons are valid square PNGs", () => {

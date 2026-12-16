@@ -48,14 +48,17 @@ test("a card taller than the band pins to the top inset instead of going negativ
 });
 
 test("the phone session menu's Delete hands its row to the confirmation", async () => {
-  const [navigator, menu, dialog] = await Promise.all([
+  const [navigator, menu, dialog, exits] = await Promise.all([
     readFile(new URL("../src/components/mobile/MobileNavigator.tsx", import.meta.url), "utf8"),
     readFile(new URL("../src/components/ui/Menu.tsx", import.meta.url), "utf8"),
     readFile(new URL("../src/components/AlertDialog.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../src/chatExits.ts", import.meta.url), "utf8"),
   ]);
   assert.match(menu, /const origin = row\?\.getBoundingClientRect\(\);/, "read before the menu unmounts");
   assert.match(menu, /action\.onSelect\(origin \? \{ origin \} : undefined\)/);
-  assert.match(navigator, /onSelect: \(context\) => void remove\(context\?\.origin\)/);
+  // The row menu's closing group (chatExitEntries) passes the row on.
+  assert.match(exits, /onSelect: \(context\) => handlers\.remove\(context\?\.origin\)/);
+  assert.match(navigator, /remove: \(origin\) => void remove\(origin\)/);
   assert.match(navigator, /void remove\(button\.getBoundingClientRect\(\)\)/, "and so does the swipe tray's Delete");
   assert.match(navigator, /onClick=\{\(event\) => runTrayAction\(id, event\.currentTarget\)\}/);
   assert.match(dialog, /className=\{origin \? "alert-dialog is-anchored" : "alert-dialog"\}/);

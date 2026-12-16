@@ -12,8 +12,13 @@ import type {
   MemoryPolicyDto,
   MemoryRecordDto,
   MemoryReceiptDto,
+  MemoryUpkeepDefaultsView,
+  MemoryUpkeepOverview,
+  MemoryUpkeepPatch,
+  MemoryUpkeepProjectSummary,
   MemoryUpkeepReport,
   MemoryUpkeepSettings,
+  MemoryUpkeepUsage,
   MemoryUpkeepView,
 } from "./contracts.ts";
 import {
@@ -35,7 +40,9 @@ export type MemoryPolicy = MemoryPolicyDto;
 export type MemoryListResponse = MemoryListPage;
 export type MemoryPolicyMode = MemoryMode;
 export type MemoryPolicyUpdate = Partial<Omit<MemoryPolicy, "utilityBudget">> & { utilityBudget?: { maxCalls: number } };
-export type { MemoryCategory, MemoryUpkeepReport, MemoryUpkeepSettings, MemoryUpkeepView };
+export type {
+  MemoryCategory, MemoryUpkeepDefaultsView, MemoryUpkeepOverview, MemoryUpkeepPatch, MemoryUpkeepProjectSummary, MemoryUpkeepReport, MemoryUpkeepSettings, MemoryUpkeepUsage, MemoryUpkeepView,
+};
 export type { ReflectApproveResult, ReflectInstructionFile, ReflectProposalDto, ReflectViewDto, ReflectDurabilityArea, ReflectProposalJudgmentDto };
 export { REFLECT_MEMORY_OFF } from "./reflectContracts.ts";
 
@@ -132,12 +139,12 @@ export const memoryApi = {
   },
 };
 
-/** Upkeep: the daily tidying of this project's memory. */
+/** Upkeep: the tidying of each project's memory, by the Space's rules or its own. */
 export const upkeepApi = {
   view(projectId: string, signal?: AbortSignal) {
     return api.get<MemoryUpkeepView>(`/api/memory/upkeep?projectId=${projectPath(projectId)}`, signal ? { signal } : undefined);
   },
-  update(projectId: string, expectedRevision: string, patch: Partial<MemoryUpkeepSettings>) {
+  update(projectId: string, expectedRevision: string, patch: MemoryUpkeepPatch) {
     return api.put<MemoryUpkeepView>("/api/memory/upkeep", { projectId, expectedRevision, patch });
   },
   run(projectId: string) {
@@ -145,6 +152,33 @@ export const upkeepApi = {
   },
   undo(projectId: string, runId: string) {
     return api.post<MemoryUpkeepView>("/api/memory/upkeep/undo", { projectId, runId });
+  },
+  /** Every project the person can open, with its upkeep, and the defaults. */
+  overview(signal?: AbortSignal) {
+    return api.get<MemoryUpkeepOverview>("/api/memory/upkeep/overview", signal ? { signal } : undefined);
+  },
+  defaults(signal?: AbortSignal) {
+    return api.get<MemoryUpkeepDefaultsView>("/api/memory/upkeep/defaults", signal ? { signal } : undefined);
+  },
+  updateDefaults(expectedRevision: string, patch: Partial<MemoryUpkeepSettings>) {
+    return api.put<MemoryUpkeepDefaultsView>("/api/memory/upkeep/defaults", { expectedRevision, patch });
+  },
+};
+
+/** Upkeep of the signed-in person's own notes; the server takes the person
+ * from the session, never from the request. */
+export const personalUpkeepApi = {
+  view(signal?: AbortSignal) {
+    return api.get<MemoryUpkeepView>("/api/memory/upkeep/personal", signal ? { signal } : undefined);
+  },
+  update(expectedRevision: string, patch: Pick<MemoryUpkeepPatch, "included">) {
+    return api.put<MemoryUpkeepView>("/api/memory/upkeep/personal", { expectedRevision, patch });
+  },
+  run() {
+    return api.post<MemoryUpkeepView>("/api/memory/upkeep/personal/run", {});
+  },
+  undo(runId: string) {
+    return api.post<MemoryUpkeepView>("/api/memory/upkeep/personal/undo", { runId });
   },
 };
 

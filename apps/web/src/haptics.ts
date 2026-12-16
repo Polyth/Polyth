@@ -9,7 +9,9 @@
 // - eventHaptic() is the only path for live events (a turn finished, an agent
 //   waits, a person wrote). Feed it discrete, already-deduplicated events; it
 //   stays silent off screen and lets one vibration stand for a burst.
-export type HapticKind = "selection" | "tap" | "success" | "warning" | "error";
+/** press: a held control changes mode (a firmer beat than a tap, like the
+ *  iPhone Home Screen starting to arrange its icons). */
+export type HapticKind = "selection" | "tap" | "press" | "success" | "warning" | "error";
 export const NATIVE_HAPTIC_EVENT = "polyth:native-haptic";
 
 /** off: never. touch: local actions only. all: local actions and live events. */
@@ -21,6 +23,7 @@ const DEFAULT_HAPTICS_MODE: HapticsMode = "all";
 const PATTERNS: Record<HapticKind, number | number[]> = {
   selection: 5,
   tap: 8,
+  press: 16,
   success: [8, 32, 8],
   warning: [12, 42, 12],
   error: [18, 34, 18],
@@ -28,7 +31,7 @@ const PATTERNS: Record<HapticKind, number | number[]> = {
 
 /** Events closer together than this count as one burst. */
 export const EVENT_HAPTIC_BURST_MS = 700;
-const STRENGTH: Record<HapticKind, number> = { selection: 0, tap: 1, success: 2, warning: 3, error: 4 };
+const STRENGTH: Record<HapticKind, number> = { selection: 0, tap: 1, press: 1, success: 2, warning: 3, error: 4 };
 
 let mode: HapticsMode | null = null;
 const modeListeners = new Set<() => void>();
@@ -112,6 +115,11 @@ export function selectionFeedback(): void {
 
 export function tapFeedback(): void {
   hapticFeedback("tap");
+}
+
+/** A long press that switched a control into another mode. */
+export function pressFeedback(): void {
+  hapticFeedback("press");
 }
 
 export function successFeedback(): void {

@@ -15,6 +15,7 @@ import { localAccessMigration } from './localAccessMigration.ts';
 import { sessionMoveMigration } from './sessionMoveMigration.ts';
 import { invitationMigration } from './invitationMigration.ts';
 import { accountDeletionMigration } from './accountDeletionMigration.ts';
+import { joinedServerTokenMigration } from './joinedServerTokenMigration.ts';
 export const migrations = [
   ...v1,
   securityMigration,
@@ -32,4 +33,5 @@ export const migrations = [
   sessionMoveMigration,
   invitationMigration,
   accountDeletionMigration,
+  joinedServerTokenMigration,
 ];

@@ -5,7 +5,7 @@ import { basename, dirname, join } from "node:path";
 import type { HarnessRegistry, HarnessVersionStore } from "@polyth/contracts";
 import { createAcpProvider } from "@polyth/backend-acp";
 import { createFolderSkillManager, nativeSkillFolders } from "@polyth/harness-runtime/native-skills";
-import { discoverHarnessExecutable, harnessExecutableChildEnv } from "@polyth/backend-acp/executable-discovery";
+import { brokenInstallProbe, discoverHarnessExecutable, harnessBrokenInstallError, harnessExecutableChildEnv, harnessInstallBrokenOf } from "@polyth/harness-runtime/executable-discovery";
 import type { RegisteredAcpProfile } from "@polyth/backend-acp/profile";
 import { createHarnessAccountFamily, harnessCommandLine, linkAccountOverlay, type HarnessAccountStatus, type ResolvedHarnessAccount } from "@polyth/harness-runtime/accounts";
 import { vendorScriptInstallCommand } from "@polyth/harness-runtime/installers";
@@ -16,6 +16,10 @@ import { createCursorSmallModelRunner } from "./smallModel.ts";
 import { cursorSessionsDir, listCursorSessions, readCursorSession } from "./history.ts";
 import { readCursorAuthReport } from "./authStatus.ts";
 const exec = promisify(execFile);
+
+/** Cursor's CLI became part of Grok; the harness id stays `cursor` so existing
+ *  chats, accounts and settings keep working. */
+export const CURSOR_HARNESS_NAME = "Grok (ex Cursor)";
 /** Cursor's CLI installers (cursor.com/docs/cli/installation). */
 const CURSOR_INSTALLER = { posix: "https://cursor.com/install", windowsPowerShell: "https://cursor.com/install?win32=true" };
 /** The installer and `agent update` put each release in
@@ -105,6 +109,8 @@ const windowsShim = (command: string) => process.platform === "win32" && /\.(?:c
 /** Last resolved executable, for the synchronous sign-in command. */
 let knownCursorCommand: string | undefined;
 const resolveCursorBinary = async () => {
+    // A candidate that was found but did not start; reported when no other one works.
+    let broken: unknown;
     const configured = process.env.POLYTH_CURSOR_BIN?.trim();
     for (const binary of configured ? [configured] : ["agent", "cursor-agent"]) {
         const report = await discoverHarnessExecutable(binary);
@@ -118,8 +124,13 @@ const resolveCursorBinary = async () => {
                 && !/^\d{4}\.\d{2}\.\d{2}(?:-|$)/.test(version)) continue;
             knownCursorCommand = report.hit.launcherPath ?? command;
             return { command, version, env };
-        } catch { /* try the next candidate */ }
+        } catch (error) {
+            // Found but not starting is a broken install, which reinstalling repairs.
+            broken ??= harnessBrokenInstallError(report.hit.launcherPath ?? command, error);
+            /* try the next candidate */
+        }
     }
+    if (broken) throw broken;
     throw Object.assign(new Error("Cursor Agent CLI was not found"), { code: "not-installed" });
 };
 
@@ -185,7 +196,7 @@ export function createCursorProfile(account?: ResolvedHarnessAccount): Registere
     const profile: RegisteredAcpProfile = {
         descriptor: {
             id: harnessId,
-            name: "Cursor",
+            name: CURSOR_HARNESS_NAME,
             integration: "ACP v1",
             autoSelect: false,
             priority: 60,
@@ -246,7 +257,9 @@ export function createCursorProfile(account?: ResolvedHarnessAccount): Registere
                     ...(auth.loggedIn !== true && auth.reason ? { message: auth.reason } : {}),
                 };
             }
-            catch {
+            catch (error) {
+                const broken = harnessInstallBrokenOf(error);
+                if (broken) return brokenInstallProbe(harnessId, "Cursor Agent", broken);
                 return { harnessId, installed: false, authenticated: "unknown", healthy: false };
             }
         },
@@ -267,7 +280,7 @@ export function createCursorProfile(account?: ResolvedHarnessAccount): Registere
 export default function registerPackage(host: ServerPackageHost) {
     const accounts = createHarnessAccountFamily({
         family: "cursor",
-        label: "Cursor",
+        label: CURSOR_HARNESS_NAME,
         relay: { policy: "tolerated" },
         packageId: "backend-cursor",
         storageDir: host.storageDir,
@@ -278,7 +291,7 @@ export default function registerPackage(host: ServerPackageHost) {
             // Paths from the CLI's own skill list. `skills-cursor` ships with it.
             provider.skills = createFolderSkillManager({
                 harnessId: provider.descriptor.id,
-                harnessName: "Cursor",
+                harnessName: CURSOR_HARNESS_NAME,
                 folders: (context) => nativeSkillFolders(context, {
                     project: [join(".cursor", "skills"), join(".agents", "skills"), join(".claude", "skills"), join(".codex", "skills")],
                     user: [join(homedir(), ".cursor", "skills"), join(homedir(), ".agents", "skills"), join(homedir(), ".claude", "skills"), join(homedir(), ".codex", "skills")],

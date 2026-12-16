@@ -83,7 +83,7 @@ export const api: typeof baseApi = {
   listSessions: (projectId) => sessionLifecycleFence.readStable(
     () => baseApi.listSessions(projectId),
   ),
-  listSessionSummaries: (input, signal) => sessionLifecycleFence.readStable(() => baseApi.listSessionSummaries(input, signal)),
+  listSessionSummaries: (input, signal, spaceId) => sessionLifecycleFence.readStable(() => baseApi.listSessionSummaries(input, signal, spaceId)),
   createSession: (input) => sessionLifecycleFence.mutate(
     () => baseApi.createSession(input),
   ),

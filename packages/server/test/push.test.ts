@@ -932,3 +932,72 @@ test("web push goes only to the subscription of the device in use; a test push g
   assert.equal((await again.send(account, payload, { exceptDevice: "browser:remembered" })).sent, 2);
   assert.deepEqual(sentTo(), ["old", "phone"]);
 });
+
+test("a subscription whose window is visible is not pushed to; a stale report, a hide and a test push still send", async () => {
+  const file = join(mkdtempSync(join(tmpdir(), "polyth-push-")), "push.json");
+  const urls: string[] = [];
+  const fetchFn = (async (url: unknown) => { urls.push(String(url)); return { ok: true, status: 201 } as Response; }) as typeof fetch;
+  let clock = 1_000_000;
+  const svc = createPushService({ file, fetchFn, log: () => {}, now: () => clock });
+  const alice = { userId: "usr_alice", spaceId: "spc_home" };
+  const bob = { userId: "usr_bob", spaceId: "spc_home" };
+  const mine = browserKeys();
+  const theirs = browserKeys();
+  const endpoint = "https://push.example.net/alice";
+  svc.subscribe(alice, { endpoint, keys: { p256dh: mine.p256dh, auth: b64u(mine.authSecret) } });
+  svc.subscribe(bob, { endpoint: "https://push.example.net/bob", keys: { p256dh: theirs.p256dh, auth: b64u(theirs.authSecret) } });
+  const payload = buildPushPayload("completed", { sessionId: "ses_1", sessionTitle: "Done" });
+  const send = async () => { urls.length = 0; return (await svc.send(alice, payload)).sent; };
+
+  assert.equal(svc.reportPresence(alice, { endpoint, windowId: "window-aaaa1111", visible: true }), true);
+  assert.equal(await send(), 0, "visible window suppresses");
+  // A test notification ignores visibility.
+  urls.length = 0;
+  assert.equal((await svc.send(alice, buildPushPayload("completed", { sessionId: "", sessionTitle: "t", test: true }))).sent, 1);
+
+  clock += 44_000;
+  assert.equal(await send(), 0, "still within the TTL");
+  clock += 2_000;
+  assert.equal(await send(), 1, "a report older than the TTL no longer suppresses");
+
+  // A second window keeps it suppressed after the first hides.
+  svc.reportPresence(alice, { endpoint, windowId: "window-aaaa1111", visible: true });
+  svc.reportPresence(alice, { endpoint, windowId: "window-bbbb2222", visible: true });
+  svc.reportPresence(alice, { endpoint, windowId: "window-aaaa1111", visible: false });
+  assert.equal(await send(), 0);
+  svc.reportPresence(alice, { endpoint, windowId: "window-bbbb2222", visible: false });
+  assert.equal(await send(), 1, "every window hidden sends");
+
+  // The window map is capped: 12 windows reporting never grow it unbounded and still suppress.
+  for (let i = 0; i < 12; i++) svc.reportPresence(alice, { endpoint, windowId: `window-cap-${i}xx`, visible: true });
+  assert.equal(await send(), 0);
+});
+
+test("presence reports touch only the caller's own subscription and reveal nothing about others", async () => {
+  const file = join(mkdtempSync(join(tmpdir(), "polyth-push-")), "push.json");
+  const fetchFn = (async () => ({ ok: true, status: 201 }) as Response) as typeof fetch;
+  const svc = createPushService({ file, fetchFn, log: () => {} });
+  const alice = { userId: "usr_alice", spaceId: "spc_home" };
+  const bob = { userId: "usr_bob", spaceId: "spc_home" };
+  const keys = browserKeys();
+  const endpoint = "https://push.example.net/alice";
+  svc.subscribe(alice, { endpoint, keys: { p256dh: keys.p256dh, auth: b64u(keys.authSecret) } });
+  const report = { endpoint, windowId: "window-aaaa1111", visible: true };
+  assert.equal(svc.reportPresence(bob, report), false, "another person's endpoint");
+  assert.equal(svc.reportPresence(bob, { ...report, endpoint: "https://push.example.net/none" }), false, "unknown endpoint answers the same");
+  assert.equal(svc.reportPresence(alice, { ...report, windowId: "x" }), false, "malformed window id");
+  assert.equal((await svc.send(alice, buildPushPayload("completed", { sessionId: "s", sessionTitle: "T" }))).sent, 1, "bob's report did not suppress alice");
+
+  const handler = pushRoutes(svc);
+  const reply = async (userId: string, body: unknown) => {
+    let out: { status: number; body: unknown } | undefined;
+    await handler({
+      path: "/api/push/presence", method: "POST", space: { userId, spaceId: "spc_home" },
+      body: async () => body, json: (status: number, value: unknown) => { out = { status, body: value }; },
+    } as never);
+    return out!;
+  };
+  assert.deepEqual(await reply("usr_alice", report), { status: 200, body: { ok: true } });
+  assert.deepEqual(await reply("usr_bob", report), { status: 404, body: { ok: false } });
+  assert.deepEqual(await reply("usr_bob", { ...report, endpoint: "https://push.example.net/none" }), { status: 404, body: { ok: false } });
+});

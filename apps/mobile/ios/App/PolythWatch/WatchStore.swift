@@ -28,6 +28,9 @@ final class WatchStore: ObservableObject {
         guard !refreshing else { return }
         refreshing = true
         defer { refreshing = false }
+        // Learn (or confirm) the server's direct route while the iPhone is
+        // near, so the watch can go on without it later.
+        Task.detached { await WatchLink.shared.refreshRoute() }
         do {
             overview = try await link.get("/api/watch/overview")
             problem = nil

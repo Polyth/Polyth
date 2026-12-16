@@ -68,7 +68,7 @@ const harness = (opts: { utility?: boolean; account?: boolean } = {}): Harness =
       return { text: respond.to(options.prompt) };
     },
   } as never;
-  const controller = createUpkeepController(host, { scope: async () => ({ store, scope }) }, () => clock.at);
+  const controller = createUpkeepController(host, { scope: async () => ({ store, scope }), spaceStore: async () => store }, () => clock.at);
   return {
     store, clock, db, root, calls, models, respond, controller,
     save(title, body, options = agent, extra = {}) {
@@ -234,8 +234,12 @@ test("upkeep settings are validated and fenced by revision; memory off refuses a
     const state = h.store.upkeepState(scope);
     assert.deepEqual(state.settings, MEMORY_UPKEEP_DEFAULTS);
     assert.throws(() => h.store.updateUpkeep(scope, state.revision, { modelCallsPerRun: 99 }), /modelCallsPerRun/);
-    const next = h.store.updateUpkeep(scope, state.revision, { archiveUnusedDays: 0 });
+    const followed = h.store.updateUpkeep(scope, state.revision, { archiveUnusedDays: 0 });
+    assert.equal(followed.settings.archiveUnusedDays, MEMORY_UPKEEP_DEFAULTS.archiveUnusedDays, "a project on the Space's rules changes only its model passes");
+    const next = h.store.updateUpkeep(scope, followed.revision, { ownRules: true, archiveUnusedDays: 0 });
+    assert.equal(next.ownRules, true);
     assert.equal(next.settings.archiveUnusedDays, 0);
+    assert.throws(() => h.store.updateUpkeep(scope, next.revision, { ownRules: "yes" as never }), /ownRules/);
     assert.throws(() => h.store.updateUpkeep(scope, state.revision, { enabled: false }), (cause: { code?: string }) => cause.code === "conflict");
     const policy = h.store.getPolicy(scope);
     h.store.updatePolicy(scope, { projectId: scope.projectId, expectedSettingsRevision: policy.settingsRevision, patch: { mode: "off" } });

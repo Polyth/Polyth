@@ -6,7 +6,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./executable-discovery": "./src/executableDiscovery.ts",
-    "./profile": "./src/profile.ts"
+    "./profile": "./src/profile.ts",
+    "./discovery": "./src/discovery.ts"
   },
   "dependencies": {
     "@polyth/contracts": "1.2.0",
@@ -19,13 +20,5 @@
     "@polyth/backend-claude": "0.1.0",
     "@polyth/backend-codex": "0.1.0",
     "@polyth/backend-commandcode": "0.1.0"
-  },
-  "peerDependencies": {
-    "@polyth/backend-pi": "0.1.0"
-  },
-  "peerDependenciesMeta": {
-    "@polyth/backend-pi": {
-      "optional": true
-    }
   }
 }

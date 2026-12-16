@@ -7,6 +7,7 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import type { SessionEvent } from "@polyth/contracts";
 import type { WebPackageHost } from "@polyth/web-sdk";
+import { usePendingStack, usePendingStackToken } from "@polyth/web-sdk/pending-stack";
 import {
   ChevronUpIcon,
   DeleteIcon,
@@ -123,6 +124,9 @@ export function ChatScheduleLine({ host, sessionId }: { host: WebPackageHost; se
   useEffect(() => { if (sessionId) ensurePlannerTasks(); }, [sessionId]);
   // Nothing left in this chat: the open list goes with the line.
   useEffect(() => { if (schedule.tasks.length === 0) setOpen(false); }, [schedule.tasks.length]);
+  // Folding the whole stack folds the list with the line.
+  const stackFolded = usePendingStack()?.state.active ?? false;
+  useEffect(() => { if (stackFolded) setOpen(false); }, [stackFolded]);
   // An open list keeps the line while its last upcoming task is paused, so
   // the action does not pull the list out from under the pointer.
   const showing = Boolean(sessionId) && (schedule.upcoming > 0 || (open && schedule.tasks.length > 0));
@@ -142,6 +146,18 @@ export function ChatScheduleLine({ host, sessionId }: { host: WebPackageHost; se
   const next = schedule.next;
   const running = schedule.tasks.some(plannerTaskRunning);
   const more = schedule.tasks.length - (next ? 1 : 0);
+  // Folding the stack folds this line too: folded, the next run's time
+  // stands beside the schedule mark in the spine.
+  const nextWhen = next ? formatRunWhen(next.nextRunAt!, now, locale) : "";
+  const stackLabel = next ? `${t("chat.next")} ${nextWhen} · ${taskDisplayTitle(next)}` : t("chat.nothingUpcoming");
+  const stackRef = usePendingStackToken(showing ? {
+    id: "schedule",
+    icon: <Icon icon={ScheduleIcon} size="sm" />,
+    ...(next ? { value: nextWhen } : {}),
+    lead: { text: stackLabel, rank: 40 },
+    label: stackLabel,
+    rows: open ? 1 + schedule.tasks.length : 1,
+  } : null);
   const panel = (
     <section id={panelId} className="planner-chat-panel" aria-label={t("chat.title")}>
       <ul className="planner-chat-tasks">
@@ -156,7 +172,7 @@ export function ChatScheduleLine({ host, sessionId }: { host: WebPackageHost; se
     </section>
   );
   const line = (
-    <div className="planner-chat ui-meta" data-open={open || undefined} onKeyDown={onKeyDown}>
+    <div ref={stackRef} className="planner-chat ui-meta" data-open={open || undefined} onKeyDown={onKeyDown}>
       {fold(open && showing, panel)}
       <div className="planner-chat-line" data-running={running || undefined}>
         <button
@@ -171,7 +187,7 @@ export function ChatScheduleLine({ host, sessionId }: { host: WebPackageHost; se
           {next ? (
             <>
               <span className="sr-only">{t("chat.next")} </span>
-              <strong className="planner-chat-when">{formatRunWhen(next.nextRunAt!, now, locale)}</strong>
+              <strong className="planner-chat-when">{nextWhen}</strong>
               <bdi className="planner-chat-title ui-ellipsis">{taskDisplayTitle(next)}</bdi>
               <span className="planner-chat-cadence ui-ellipsis">{cadenceSummary(cadenceOfTask(next), locale, true)}</span>
             </>

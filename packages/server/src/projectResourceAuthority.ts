@@ -17,6 +17,7 @@ import {
   managedOperationKey,
   managedProjectPath,
   parseManagedProjectInput,
+  privateManagedProjectPath,
   type ManagedProjectRequest,
 } from "./managedProjects.ts";
 import type { ProjectRegistry } from "./projects.ts";
@@ -100,21 +101,43 @@ async function createManagedProject(
   ctx: SpaceContext,
   registry: ProjectRegistry,
   request: ManagedProjectRequest,
-  provision: (input: { path: string; name: string; composition?: ProjectComposition; managedOperation: string }) => Promise<Project>,
+  provision: (input: { path: string; name: string; composition?: ProjectComposition; managedOperation: string; private?: true }) => Promise<Project>,
   settled: (project: Project) => Project = (project) => project,
 ): Promise<Project> {
   const managedOperation = managedOperationKey(ctx.userId, request.clientOperationId);
   const earlier = registry.managedProject(ctx.spaceId, managedOperation);
   if (earlier) return settled(earlier);
-  const path = managedProjectPath(ctx, request.name, (candidate) => registry.localPathRegistered(candidate));
+  // A template must be registered by an enabled package; the answer never
+  // depends on anything outside this installation or Space.
+  const templateId = request.composition?.template;
+  const template = templateId ? registry.projectTemplates.get(templateId) : undefined;
+  if (templateId && !template) {
+    throw Object.assign(new Error("unknown project template"), { code: "invalid-input" });
+  }
+  // A private project belongs to a person, as the Personal project does.
+  if (template?.visibility === "private" && ctx.userId.startsWith("system:")) {
+    throw Object.assign(new Error("a private project belongs to a person"), { code: "forbidden" });
+  }
+  // A private template's folder sits in the reserved personal storage, beside
+  // (never inside) the person's Personal folder, on Desktop too.
+  const path = template?.visibility === "private"
+    ? privateManagedProjectPath(ctx)
+    : managedProjectPath(ctx, request.name, (candidate) => registry.localPathRegistered(candidate));
   try {
     const project = await provision({
       path,
       name: request.name,
       ...(request.composition ? { composition: request.composition } : {}),
       managedOperation,
+      ...(template?.visibility === "private" ? { private: true as const } : {}),
     });
     if (resolve(project.path) !== resolve(path)) discardManagedFolder(path);
+    else if (template?.onProjectCreated && project.spaceId) {
+      // The owning package may prepare the project; creation never depends on it.
+      try {
+        await template.onProjectCreated({ id: project.id, spaceId: project.spaceId, ownerUserId: ctx.userId });
+      } catch { /* the package also prepares lazily and at startup */ }
+    }
     return project;
   } catch (cause) {
     discardManagedFolder(path);
@@ -136,10 +159,11 @@ export function canonicalProjectService(
       listForShell: () => base.list(),
       async createManaged(input) {
         if (!roleAtLeast(ctx.role, "member")) throw forbidden();
-        return createManagedProject(ctx, registry, parseManagedProjectInput(input), (provisioned) => registry.provision({
+        return createManagedProject(ctx, registry, parseManagedProjectInput(input), ({ private: owned, ...provisioned }) => registry.provision({
           id: randomUUID(),
           spaceId: ctx.spaceId,
           ...provisioned,
+          ...(owned ? { privateOwner: ctx.userId } : {}),
         }));
       },
       async ensurePersonal(name) {
@@ -306,13 +330,15 @@ export function canonicalProjectService(
     roomOf?: string;
     composition?: ProjectComposition;
     managedOperation?: string;
+    /** Owner-only like a personal project, without being the Personal one. */
+    private?: true;
     /** The Space's people room: open to the Space, one per Space. */
     people?: true;
   }): Promise<Project> => {
     requireMutation();
     // Before any lookup: a personal folder answers the same whether or not
     // it exists, so its path can be neither probed nor squatted on.
-    if (!input.personal && !input.roomOf && !input.remote && registry.reservedForPersonal(input.path)) {
+    if (!input.personal && !input.roomOf && !input.private && !input.remote && registry.reservedForPersonal(input.path)) {
       throw Object.assign(new Error("this folder is reserved for a personal project"), { code: "invalid-path" });
     }
     // The same answer whether or not it exists. A parent of the data folder is
@@ -343,7 +369,7 @@ export function canonicalProjectService(
       spaceId: ctx.spaceId,
       ownerPrincipalId: ctx.userId,
       createdBy: ctx.userId,
-      visibility: input.personal || input.roomOf ? "private" : "space",
+      visibility: input.personal || input.roomOf || input.private ? "private" : "space",
     });
     let domain: Project | undefined;
     try {
@@ -356,6 +382,7 @@ export function canonicalProjectService(
         ...(input.remote ? { remote: input.remote } : {}),
         ...(input.personal ? { personalOwner: ctx.userId } : {}),
         ...(input.roomOf ? { room: { owner: ctx.userId, parentId: input.roomOf } } : {}),
+        ...(input.private ? { privateOwner: ctx.userId } : {}),
         ...(input.composition ? { composition: input.composition } : {}),
         ...(input.managedOperation ? { managedOperation: input.managedOperation } : {}),
         ...(input.people ? { people: true as const } : {}),
@@ -505,7 +532,7 @@ export function canonicalProjectService(
       if (parent.people) {
         throw Object.assign(new Error("the people room has no private rooms"), { code: "conflict" });
       }
-      if (parent.parentProjectId || parent.personal) {
+      if (parent.parentProjectId || parent.personal || row(parent.id)?.visibility === "private") {
         throw Object.assign(new Error("this project is already private to its owner"), { code: "conflict" });
       }
       const existing = registry.privateRoom(ctx.spaceId, parentProjectId, ctx.userId);

@@ -45,8 +45,9 @@ export default defineWebPackage((host) => () => {
       }],
     }),
     // Agents live among a project's sessions, above its pinned chats. The list
-    // options can hide them; while the Agents row (capability `schedule`) is
-    // shown above the list they unfold from that row instead.
+    // options can hide them, or draw every project's agents once at the top of
+    // the navigator; while the Agents row (capability `schedule`) is shown
+    // above the list they unfold from that row instead.
     host.slots.register({
       slot: "sidebar.project.leading",
       id: "schedule.agents",
@@ -55,6 +56,7 @@ export default defineWebPackage((host) => () => {
         navigatorSection: {
           label: () => tr("agents.navSection"),
           capability: "schedule",
+          navigatorTop: true,
         } satisfies NavigatorSectionSlotMeta,
       },
       render: (context) => createElement(AgentNavSection, { host, context: context as AgentNavContext }),

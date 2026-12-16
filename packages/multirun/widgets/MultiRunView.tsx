@@ -8,7 +8,7 @@ import { renderMarkdown } from "../../../apps/web/src/markdown.tsx";
 import EmptyState from "../../../apps/web/src/components/EmptyState.tsx";
 import { modelDisplayName, modelSupportsTextWorkflow } from "../../../apps/web/src/composer/discovery.ts";
 import { consumeMultiRunPrompt } from "./multirunSeed.ts";
-import ProviderLogo from "../../models/widgets/ProviderLogo.tsx";
+import ProviderLogo from "@polyth/models/provider-logo";
 import { tr } from "../../../apps/web/src/i18n/index.ts";
 import {
   Badge,

@@ -172,3 +172,17 @@ test("a turn's own person steering it, or a chat with one reader, adds nothing",
   await f.sessions.send(own.id, { text: "Ще одне", delivery: "steer" }, { author: { userId: "usr_taras", name: "Тарас" } });
   assert.equal(f.steered.at(-1), "Ще одне");
 });
+
+test("the sending agent chat is stamped from admission, never from request input", async (t) => {
+  const f = fixture(t);
+  const forgedChat = await f.sessions.create({ projectId: "p", title: "A" });
+  const agentChat = await f.sessions.create({ projectId: "p", title: "B" });
+  f.openResource(forgedChat.id, "inherit");
+  f.openResource(agentChat.id, "inherit");
+  const forged = { text: "forged", clientOperationId: "op-1", sentBySessionId: "attacker" } as Parameters<typeof f.sessions.send>[1];
+  await f.sessions.send(forgedChat.id, forged, { author: OLIA });
+  await f.sessions.send(agentChat.id, { text: "from agent", clientOperationId: "op-2" }, { author: OLIA, bySessionId: "parent-chat" });
+  const stamp = async (id: string) => ((await f.store.events(id)).find((event) => event.type === "user/message")!.data as { sentBySessionId?: string }).sentBySessionId;
+  assert.equal(await stamp(forgedChat.id), undefined);
+  assert.equal(await stamp(agentChat.id), "parent-chat");
+});

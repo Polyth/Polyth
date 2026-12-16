@@ -1,4 +1,5 @@
 import {
+  keepFound,
   RAIL_STATUS_LIMIT_MAX,
   sessionAccessAtLeast,
   type SessionAccessLevel,
@@ -25,7 +26,8 @@ const METHOD_ACCESS: Readonly<Record<string, SessionAccessLevel>> = {
   clientMutationStatus: "view", queueList: "view", autoAcceptGet: "view", memoryPolicyGet: "view",
   runtimeFeatures: "view", saveDraft: "view", markRead: "view", fork: "view", markPersonalContext: "manage",
   postPersonMessage: "view", mentionCandidates: "view", chatMentionCandidates: "view", setPersonMute: "view",
-  decidePersonAccess: "manage",
+  setPersonArchived: "view", leave: "view",
+  decidePersonAccess: "manage", decideChatRequest: "manage",
   startSessionFromConversation: "collaborate",
 
   send: "collaborate", abort: "collaborate", pause: "collaborate", continuePaused: "collaborate", keepToolRunning: "collaborate", replyPermission: "collaborate", replyQuestion: "collaborate",
@@ -56,8 +58,13 @@ const TURN_METHODS = new Set<PropertyKey>([
   "replyPermission", "replyQuestion", "replySecret", "delegatePermission",
 ]);
 const RECOVERY_METHODS = new Set<PropertyKey>(["archive", "restore", "delete"]);
+/** A person's own way out of a chat works while they can still read it, its
+ *  archive included: archiving it for themselves, restoring it, leaving it. */
+const PERSONAL_EXIT_METHODS = new Set<PropertyKey>(["setPersonArchived", "leave"]);
 const RECOVERY_LIFECYCLES: readonly ResourceLifecycle[] = ["active", "archived", "archiving", "deleting"];
 const DELETE_LIFECYCLES: readonly ResourceLifecycle[] = [...RECOVERY_LIFECYCLES, "deleted"];
+/** What a read may show: a chat does not vanish while its archive commits. */
+const VIEW_LIFECYCLES: readonly ResourceLifecycle[] = ["active", "archiving", "archived"];
 /** Rows that canonical reconciliation finalizes once the domain projection is durable. */
 const PROVISIONING_LIFECYCLES: readonly ResourceLifecycle[] = ["provisioning", "quarantined"];
 /** A resent start may reach its row before canonical reconciliation finalized it. */
@@ -113,16 +120,17 @@ export function accessControlledSessionService(ctx: SpaceContext, base: SessionS
    */
   const requireReadableAfterReconcile = async (sessionId: string): Promise<void> => {
     try {
-      require(sessionId, "view");
+      require(sessionId, "view", VIEW_LIFECYCLES);
       return;
     } catch (cause) {
       if (!isNotFound(cause)) throw cause;
     }
     require(sessionId, "view", PROVISIONING_LIFECYCLES);
     await base.snapshot(sessionId);
-    require(sessionId, "view");
+    require(sessionId, "view", VIEW_LIFECYCLES);
   };
-  const mine = (rows: readonly SessionProjection[]): SessionProjection[] => rowsForReader(rows, ctx.userId, ctx.spaceId);
+  const mine = (rows: readonly SessionProjection[]): SessionProjection[] =>
+    rowsForReader(rows, ctx.userId, ctx.spaceId, VIEW_LIFECYCLES);
 
   /** The reader's page of the Space index. The store pages by recency without
    *  knowing who reads; chats this person cannot open are skipped and the page
@@ -134,18 +142,20 @@ export function accessControlledSessionService(ctx: SpaceContext, base: SessionS
         const sessions: SessionProjection[] = [];
         let cursor = query.cursor;
         let page: SessionSummaryPage | undefined;
+        let found: SessionSummaryPage["found"];
         for (let round = 0; round < SUMMARY_FILL_PAGES; round += 1) {
           page = await base.summaries!({ ...query, limit, ...(cursor ? { cursor } : {}) });
           sessions.push(...mine(page.sessions));
+          if (page.found) found = { ...found, ...page.found };
           if (sessions.length >= limit || page.complete || !page.next) break;
           cursor = page.next;
         }
         if (sessions.length > limit) {
           const kept = sessions.slice(0, limit);
           const last = kept.at(-1)!;
-          return { sessions: kept, revision: page!.revision, complete: false, next: { updatedAt: last.updatedAt, id: last.id } };
+          return { sessions: kept, revision: page!.revision, complete: false, next: { updatedAt: last.updatedAt, id: last.id }, ...keepFound(found, kept) };
         }
-        return { ...page!, sessions };
+        return { ...page!, sessions, ...keepFound(found, sessions) };
       }
     : undefined;
 
@@ -203,8 +213,8 @@ export function accessControlledSessionService(ctx: SpaceContext, base: SessionS
           // interrupted archiving/deleting transition.
           if (property === "snapshot") {
             const result = await value.call(target, sessionId, ...rest) as SessionProjection;
-            require(sessionId, "view");
-            return rowForReader(result, ctx.userId, ctx.spaceId) ?? result;
+            require(sessionId, "view", VIEW_LIFECYCLES);
+            return rowForReader(result, ctx.userId, ctx.spaceId, VIEW_LIFECYCLES) ?? result;
           }
           if (property === "events" || property === "replayPage") {
             await requireReadableAfterReconcile(sessionId);
@@ -216,7 +226,8 @@ export function accessControlledSessionService(ctx: SpaceContext, base: SessionS
                   : required,
               property === "delete"
                 ? DELETE_LIFECYCLES
-                : RECOVERY_METHODS.has(property) ? RECOVERY_LIFECYCLES : undefined,
+                : RECOVERY_METHODS.has(property) ? RECOVERY_LIFECYCLES
+                  : PERSONAL_EXIT_METHODS.has(property) ? VIEW_LIFECYCLES : undefined,
             );
             if (TURN_METHODS.has(property)) assertNotReprovisioning(sessionId, ctx.userId);
           }

@@ -26,6 +26,11 @@ export const BUILTIN_PACKAGES = [
 ] as const satisfies readonly PackageDescriptorDto[];
 
 type EnabledState = Record<string, boolean>;
+/** Key in packages.json beside the on/off choices: the `resetChoice` each
+ *  package's saved choice was last returned to its default for. No package id
+ *  starts with `$`. A version that predates it drops the key on its next write,
+ *  so going back to that version and forward again applies the reset once more. */
+const CHOICE_RESETS_KEY = "$choiceResets";
 
 export function createPackageRegistry(opts: {
   file: string;
@@ -67,12 +72,25 @@ export function createPackageRegistry(opts: {
       .map((descriptor) => [descriptor.id, descriptor.enabled]),
   );
   let enabled: EnabledState = { ...defaults };
+  // The reset each package asks for (`polyth.descriptor.resetChoice`). A saved
+  // choice older than it is dropped below; a fresh install records it too, so
+  // the default it starts from is not reset later.
+  const resets: Record<string, number> = Object.fromEntries(
+    packages.flatMap((descriptor) => !descriptor.core && descriptor.resetChoice ? [[descriptor.id, descriptor.resetChoice]] : []),
+  );
 
   try {
     const raw = JSON.parse(readFileSync(opts.file, "utf8")) as unknown;
     if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+      const saved = raw as Record<string, unknown>;
+      const applied = saved[CHOICE_RESETS_KEY] && typeof saved[CHOICE_RESETS_KEY] === "object"
+        ? saved[CHOICE_RESETS_KEY] as Record<string, unknown>
+        : {};
       for (const id of Object.keys(defaults)) {
-        const saved = raw as Record<string, unknown>;
+        const done = typeof applied[id] === "number" ? applied[id] : 0;
+        if ((resets[id] ?? 0) > done) continue;
+        // A choice made after a newer reset (a later build ran here) stands.
+        if (id in resets) resets[id] = done;
         const value = typeof saved[id] === "boolean"
           ? saved[id]
           : (opts.formerIds?.[id] ?? []).map((former) => saved[former]).find((choice) => typeof choice === "boolean");
@@ -84,7 +102,8 @@ export function createPackageRegistry(opts: {
   }
 
   const persist = (state: EnabledState): void => {
-    atomicWriteSync(opts.file, `${JSON.stringify(state, null, 2)}\n`);
+    const file = Object.keys(resets).length > 0 ? { ...state, [CHOICE_RESETS_KEY]: resets } : state;
+    atomicWriteSync(opts.file, `${JSON.stringify(file, null, 2)}\n`);
   };
   persist(enabled);
 

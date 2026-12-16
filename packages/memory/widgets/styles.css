@@ -258,7 +258,12 @@
   font-weight: 600;
 }
 .memory-settings > .memory-subheading + .memory-help { padding-block: var(--space-1) var(--space-2); max-width: 68ch; }
-/* Upkeep: what the last run did, then Run now / Undo. */
+/* Upkeep opens with its "When" group: no divider above the list's first label. */
+.memory-settings > .memory-subheading:first-child { padding-block-start: 0; border-block-start: 0; }
+/* A way out of the list (the Space's rules) or a step after it (Undo): under
+   the row it belongs to, with the row's own inset. */
+.memory-settings > .memory-actions { padding-block: 0 var(--space-2); }
+/* Upkeep: what the last run did, then Tidy now / Undo. */
 .memory-upkeep-status { display: grid; gap: var(--space-2); min-width: 0; padding-block-start: var(--space-1); }
 .memory-upkeep-status > .memory-help { max-width: 68ch; }
 /* The chosen projects sit under their "Which projects" row, indented like a

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import type { HarnessSnapshot } from "@polyth/contracts";
-import { availabilityLabel, configurationSections, displayVersion, HARNESS_COLORS, harnessDisplayName, harnessProfileName, harnessSummary, harnessTint, listedHarnesses, reorderListed, withHarnessList, needsReadinessCheck, signInEndsSoon, signInExpiryNote, statusTone } from "../widgets/presentation.ts";
+import { availabilityLabel, configurationSections, displayVersion, HARNESS_COLORS, harnessDisplayName, harnessProfileName, harnessSummary, harnessTint, listedHarnesses, reorderListed, withHarnessList, needsReadinessCheck, signInEndsSoon, setupStep, signInExpiryNote, statusTone } from "../widgets/presentation.ts";
 
 test("harness display names keep known brands readable and format unknown ids", () => {
   assert.equal(harnessDisplayName("claude"), "Claude");
@@ -92,6 +92,22 @@ test("only a state someone can act on needs attention; unverified and checking r
   assert.equal(availabilityLabel(rows[1]!), "Not verified");
   assert.equal(availabilityLabel(rows[2]!, { checking: true }), "Checking…");
   assert.equal(statusTone(rows[1]!), "neutral");
+});
+
+test("a harness command that is found but does not start reads as a broken install that needs repair", () => {
+  const broken = snapshot("broken", {
+    state: "not-installed", installed: false, healthy: false,
+    installBroken: { command: "/home/me/.local/bin/hermes", reason: "exec: /gone/hermes: not found" },
+  });
+  const missing = snapshot("missing", { state: "not-installed", installed: false, healthy: false });
+  assert.equal(availabilityLabel(broken), "Installation broken");
+  assert.equal(availabilityLabel(missing), "Not installed");
+  assert.equal(statusTone(broken), "danger");
+  const summary = harnessSummary([broken, missing]);
+  assert.equal(summary.attention, 1);
+  assert.equal(summary.missing, 1);
+  // Reinstalling is the repair: the step stays Install, not a sign-in.
+  assert.equal(setupStep({ ...broken, setup: { installCommand: "install hermes", signInCommand: "hermes setup" } } as HarnessSnapshot).kind, "install");
 });
 
 test("the Harnesses list leaves out an extra account that is off, and a save keeps it as it was", () => {

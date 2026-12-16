@@ -21,6 +21,13 @@ const DIRECTION_ICONS: Record<ProjectDirection, readonly string[]> = {
 
 const iconValue = (name: string): string => `/assets/project-icons/${name}.svg`;
 
+/** The bundled project icon a semantic icon key names, when the starter set
+ *  has one by that name; undefined otherwise (the caller keeps its default). */
+export function projectIconForKey(key: string): string | undefined {
+  const known = [GENERAL_ICONS, ...Object.values(DIRECTION_ICONS)].some((list) => list.includes(key));
+  return known ? iconValue(key) : undefined;
+}
+
 /** Icons that fit the chosen directions, bundled so the window works offline.
  *  Several directions take turns, so each one's best icons come first. */
 export function projectIconStarters(directions: readonly ProjectDirection[]): string[] {

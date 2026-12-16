@@ -544,6 +544,8 @@ body[data-shift-held] [data-shift-quiet]:focus-visible {
   .customize-zone > .zone-edit-button[aria-expanded="true"] {
     position: static;
   }
+  /* In the bar a finger gets the bar's control size, not the 24px desktop pencil. */
+  .header .customize-zone > .zone-edit-button { width: var(--shell-control-h); height: var(--shell-control-h); }
 }
 @media (hover: hover) and (pointer: fine) {
   body[data-shift-held] .customize-zone:hover [draggable="true"],
@@ -561,6 +563,20 @@ body[data-shift-held] [data-shift-quiet]:focus-visible {
 }
 @media (hover: none) and (min-width: 481px), (pointer: coarse) and (min-width: 481px) {
   body:not([data-ui-editing]) .zone-customize-trigger:not([aria-expanded="true"]) { display: none; }
+}
+/* Holding the top bar turns Edit mode on (editModeLongPress.ts): the hold
+   must not start a text selection or the system callout first. */
+@media (pointer: coarse) {
+  .header {
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
+  /* iOS will not type into a field under user-select: none. */
+  .header :where(input, textarea, [contenteditable]:not([contenteditable="false"])) {
+    -webkit-user-select: text;
+    user-select: text;
+  }
 }
 
 code {
@@ -648,6 +664,8 @@ pre code { background: none; border: none; padding: 0; display: block; white-spa
   --rail-project-track: calc(49px * var(--rail-scale-left, 1));
   --rail-project-item: calc(36px * var(--rail-scale-left, 1));
   --rail-collapsed-item: calc(36px * var(--rail-scale-left, 1));
+  /* The navigator's account and Edit mode's Undo/Done stand at its tile. */
+  --shell-control-h: var(--rail-project-item);
   --rail-project-glyph-box: calc(28px * var(--rail-scale-left, 1));
   /* The compact drawer uses the same sheet-grade surface as mobile Workspace;
      the glass cascade below reads this value for both translucent and opaque
@@ -1531,15 +1549,19 @@ pre code { background: none; border: none; padding: 0; display: block; white-spa
   margin-inline-start: var(--space-2);
   font-weight: 450;
 }
-/* Centred on the row's slot and on the chat rows' trailing axis. */
+/* A row that folds a section (Agents, Team) takes the press itself; its
+   chevron, centred on the row's slot and on the chat rows' trailing axis,
+   only shows which way the fold goes. */
 .sidebar-nav-item > .sidebar-nav-disclosure {
   position: absolute;
   inset-block-start: calc(var(--nav-row-session) / 2 - 14px);
   inset-inline-end: calc(var(--nav-trailing-axis) - 14px);
+  display: grid;
+  place-items: center;
   width: 28px;
   height: 28px;
-  min-width: 28px;
   color: var(--muted);
+  pointer-events: none;
 }
 .sidebar-nav-disclosure svg {
   width: 14px;
@@ -1547,8 +1569,8 @@ pre code { background: none; border: none; padding: 0; display: block; white-spa
   transform: rotate(90deg);
   transition: transform var(--motion-normal) var(--motion-ease);
 }
-.sidebar-nav-disclosure[aria-expanded="false"] svg { transform: none; }
-.sidebar-nav-disclosure[aria-expanded="false"]:dir(rtl) svg { transform: scaleX(-1); }
+.sidebar-nav-item[data-folded] > .sidebar-nav-disclosure svg { transform: none; }
+.sidebar-nav-item[data-folded] > .sidebar-nav-disclosure:dir(rtl) svg { transform: scaleX(-1); }
 /* The block sits above the scrolling list, so a long section scrolls in
    place instead of pushing the chats away. */
 .sidebar-nav-section {
@@ -1569,8 +1591,8 @@ pre code { background: none; border: none; padding: 0; display: block; white-spa
      is expanded at rest and is not. */
   .sidebar-nav-action:hover:where(:not(:disabled)),
   .sidebar-nav-action[aria-haspopup][aria-expanded="true"] { background: var(--elevated); color: var(--text); }
-  .sidebar-nav-actions-edit:hover:where(:not(:disabled)),
-  .sidebar-nav-disclosure:hover:where(:not(:disabled)) { background: var(--elevated); color: var(--text); }
+  .sidebar-nav-actions-edit:hover:where(:not(:disabled)) { background: var(--elevated); color: var(--text); }
+  .sidebar-nav-row:hover:where(:not(:disabled)) + .sidebar-nav-disclosure { color: var(--text); }
 }
 /* Collapsed navigator rails: a soft square New chat under the expand toggle,
    then a short divider before the project glyphs. */
@@ -2155,9 +2177,16 @@ pre code { background: none; border: none; padding: 0; display: block; white-spa
   .session-worktree-toggle:hover:where(:not(:disabled)) { color: var(--text); background: transparent; }
   .session-worktree-head:hover:where(:not([data-session-drop-over="true"]))::before { background: var(--elevated); opacity: 1; }
 }
-.session-worktree-toggle > svg { width: 14px; height: 14px; flex: none; color: var(--muted); }
+/* The chat rows' grid: the sign in their state column, the glyph on their
+   title axis and the name one step further, so a heading's columns are the
+   rows' columns (the fallbacks serve a heading outside a session list). The
+   name and its count keep the plain 4px gap. */
+.session-worktree-toggle > :is(svg, .session-worktree-toggle-sign) {
+  margin-inline-end: calc(var(--session-lead-gap, 4px) - 4px);
+}
+.session-worktree-toggle > svg { width: var(--session-lead-size, 14px); height: var(--session-lead-size, 14px); flex: none; color: var(--muted); }
 .session-worktree-toggle-sign {
-  width: 14px;
+  width: var(--session-lead-size, 14px);
   flex: none;
   color: var(--muted);
    font-size: calc(var(--ui-font-size, 15px) * 1.3);
@@ -2244,6 +2273,67 @@ pre code { background: none; border: none; padding: 0; display: block; white-spa
 }
 /* Under a worktree heading the state column shares the heading's +/− axis. */
 .session-worktree-group { --nav-indent-session: var(--nav-worktree-row-indent, var(--nav-indent-worktree)); }
+/* Session containers (a package's folders, `sessions.registerContainers`)
+   reuse the worktree heading. Each nesting level steps in by one column of
+   the rows' grid (state mark + its gap = text axis − glyph inset), so what a
+   folder holds stands under it: a chat's state mark and a subfolder's sign
+   under the folder's glyph, their title and glyph under its name. */
+.session-container { --nav-container-step: calc(var(--nav-text-inset) - var(--nav-glyph-inset)); }
+.session-container-sessions { --nav-indent-session: calc(var(--nav-worktree-row-indent, var(--nav-indent-worktree)) + var(--nav-container-step)); }
+.session-container[data-depth="1"] { --nav-worktree-row-indent: calc(var(--nav-indent-worktree) + var(--nav-container-step)); }
+.session-container[data-depth="2"] { --nav-worktree-row-indent: calc(var(--nav-indent-worktree) + 2 * var(--nav-container-step)); }
+.session-container[data-depth="3"] { --nav-worktree-row-indent: calc(var(--nav-indent-worktree) + 3 * var(--nav-container-step)); }
+.session-container-count {
+  flex: none;
+  margin-inline-start: 2px;
+  color: var(--muted);
+  font-size: var(--font-meta);
+  font-variant-numeric: tabular-nums;
+}
+/* "Show older" closes a container whose older chats are not loaded yet: no
+   pill or fill, the chevron in the chats' state column, the label on their
+   title line. */
+.session-container-older {
+  display: flex;
+  align-items: center;
+  gap: var(--session-lead-gap);
+  width: 100%;
+  min-height: max(24px, var(--hit-min));
+  margin: 0;
+  padding: 0 8px 0 var(--nav-indent-session);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--font-meta);
+  font-weight: 500;
+  line-height: 1;
+  text-align: start;
+  cursor: pointer;
+  transition: color var(--motion-fast) ease;
+}
+.session-container-older-mark {
+  flex: none;
+  display: inline-flex;
+  justify-content: center;
+  width: var(--session-lead-size);
+  opacity: 0.7;
+}
+.session-container-older-mark svg { width: 12px; height: 12px; }
+@media (hover: hover) {
+  .session-container-older:hover:where(:not(:disabled)) { color: var(--text); }
+  .session-container-older:hover:where(:not(:disabled)) .session-container-older-mark { opacity: 1; }
+}
+.session-container-older:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+/* Loading keeps the line and breathes the chevron instead of greying it out. */
+.session-container-older:disabled { opacity: 1; filter: none; }
+.session-container-older[aria-busy="true"] .session-container-older-mark {
+  animation: session-container-older-wait 900ms ease-in-out infinite alternate;
+}
+@keyframes session-container-older-wait {
+  from { opacity: 0.25; transform: translateY(-1px); }
+  to { opacity: 0.85; transform: translateY(1px); }
+}
 .session-org,
 .session-worktree-group {
   --session-title-start: calc(var(--nav-indent-session) + var(--session-lead-size) + var(--session-lead-gap));
@@ -3083,8 +3173,18 @@ pre code { background: none; border: none; padding: 0; display: block; white-spa
 /* ---------- main column ---------- */
 .main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 /* A package page in place of Chat (an agent opened from the navigator). The
-   page fills the canvas and owns everything inside it, its header included. */
+   page fills the canvas and owns everything inside it, its header included.
+   The host publishes only the lane the page keeps clear of the floating
+   launcher strip (--page-lane-inline-start/-end, set below with Chat's own
+   lane); the page builds its frame from it. */
 .page-canvas {
+  --page-lane-inline-start: 0px;
+  --page-lane-inline-end: 0px;
+  /* The lane of the page's first row alone: what floats over the top of the
+     canvas only (a phone's islands over a project's home page) narrows the
+     header, never the content under it. */
+  --page-head-lane-inline-start: var(--page-lane-inline-start);
+  --page-head-lane-inline-end: var(--page-lane-inline-end);
   position: relative;
   display: flex;
   flex: 1 1 auto;
@@ -3379,6 +3479,24 @@ body[data-desktop-low-resource="true"] .timeline > .rewind-leaving { animation: 
 .timeline > .msg.activity-group + .msg.activity-group {
   margin-block-start: calc(max(var(--space-1), 2 * var(--activity-row-trim)) - var(--timeline-gap) - var(--activity-row-trim));
 }
+/* Files an agent edited or created this turn, under its final answer. */
+.turn-files {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  max-width: 100%;
+  margin-top: var(--space-2);
+}
+.turn-files .resource-link.file-ref {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.turn-files-more { color: var(--muted); }
+
 .bubble {
   max-width: 100%; padding: 12px 14px; border-radius: var(--radius-card);
   border: 1px solid var(--border-soft); background: var(--panel);
@@ -3425,11 +3543,12 @@ body[data-desktop-low-resource="true"] .timeline > .rewind-leaving { animation: 
 :is(.user-prompt, .session-seed-body).open { max-height: none; }
 :is(.user-prompt, .session-seed-body) > :first-child { margin-block-start: 0; }
 :is(.user-prompt, .session-seed-body) > :last-child { margin-block-end: 0; }
+/* One line of text, not a flex row: the chevron then sits on the label's
+   x-height middle (`vertical-align: middle`) in any font, where flex centring
+   put it on the line box, which fonts fill unevenly. */
 .user-prompt-toggle {
-  min-height: max(var(--control-h-sm), var(--hit-min));
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
+  display: inline-block;
+  line-height: max(var(--control-h-sm), var(--hit-min));
   margin-block-start: var(--space-1);
   padding: 0;
   border: 0;
@@ -3441,7 +3560,13 @@ body[data-desktop-low-resource="true"] .timeline > .rewind-leaving { animation: 
 @media (hover: hover) {
   .user-prompt-toggle:hover:where(:not(:disabled)) { color: var(--text); background: transparent; }
 }
-.user-prompt-toggle svg { width: var(--icon-sm); height: var(--icon-sm); }
+.user-prompt-toggle svg {
+  display: inline;
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+  margin-inline-start: var(--space-1);
+  vertical-align: middle;
+}
 
 /* The message a chat starts from: the prompt bubble or answer prose it was,
    folded, under a quiet caption. An answer keeps a quote rail so it never
@@ -6226,13 +6351,27 @@ body[data-desktop-low-resource="true"] .lock-mark-frame {
   .strip-btn:hover:where(:not(:disabled)) { color: var(--text); background: var(--elevated); }
 }
 .strip-btn.active { color: var(--accent-text); background: var(--accent-wash); }
+/* The full count in a capsule as tall as it is wide at one digit. Its figures
+   centre on their cap height (see .status-seal): a line box adds the font's
+   ascent and descent unevenly, which set the old monospace count 1.6-1.9px
+   high. 11px Inter has an 8px cap, so in 16px its baseline lands on a whole
+   pixel (12) and the figures sit exactly mid-capsule. The fill is opaque so
+   the icon's strokes never show through the figures; tabular figures keep
+   "19" and "11" the same width. */
 .strip-badge {
-  position: absolute; top: 0; inset-inline-end: 0; min-width: 13px; height: 13px; padding: 0 3px;
-  border-radius: calc(var(--radius-control) - 1px);
+  position: absolute; top: 0; inset-inline-end: 0;
+  box-sizing: border-box; display: flex; align-items: center; justify-content: center;
+  min-width: 16px; height: 16px; padding: 0 4px;
+  border-radius: var(--radius-control);
   /* A launcher's count (changes, items) is no chat status: neutral ink, so
      it never borrows the accent or a --status-* kind colour. */
-  background: color-mix(in srgb, var(--text) 62%, transparent); color: var(--panel);
-  font: 700 9px/13px var(--mono); text-align: center;
+  background: color-mix(in srgb, var(--text) 62%, var(--panel)); color: var(--panel);
+  font: 650 11px/1 var(--ui-font-family); font-variant-numeric: tabular-nums; letter-spacing: 0;
+  white-space: nowrap; pointer-events: none;
+}
+.strip-badge > bdi { display: block; text-box: trim-both cap alphabetic; }
+@supports not (text-box: trim-both cap alphabetic) {
+  .strip-badge > bdi { translate: 0 -0.08em; }
 }
 /* Shift-key customization mode: the rail edit control overlays the strip,
    borderless like every strip button, accent-tinted as a customize verb. */
@@ -7492,6 +7631,18 @@ button.queue-fold:focus-visible { outline: 2px solid var(--focus-ring); outline-
 }
 .md-quote > :first-child { margin-block-start: 0; }
 .md-quote > :last-child { margin-block-end: 0; }
+/* Ghost completion (ghostCompletion.ts): a second layer under the field
+   repeats the draft in hidden ink and draws a suggested continuation after
+   it, in the placeholder's ink. The key hint names what takes it: Tab with a
+   keyboard, a tap on the words where there is none. */
+.composer-ghost-typed { visibility: hidden; }
+.composer-ghost-ink { color: var(--faint); }
+.composer-ghost-tail { white-space: nowrap; }
+.composer-ghost-key.kbd { margin-inline-start: var(--space-2); vertical-align: 1px; }
+.composer-ghost-key::after { content: "Tab"; }
+@media (pointer: coarse) {
+  .composer-ghost-key::after { content: "\2192"; }
+}
 /* The composer draws a draft's quotes like `.md-quote` (quoteMirror.ts): a
    layer under the field repeats its text line for line, and while the draft
    holds a quote the field's glyphs go transparent (the caret keeps its ink).
@@ -7586,12 +7737,19 @@ textarea[data-quote-mirror]::grammar-error {
   -webkit-box-decoration-break: clone;
   box-decoration-break: clone;
 }
-/* A dropped folder (`@Name`, its path sent to the agent): the `@` keeps its
-   advance, so the field's glyphs and caret stay put, and its ink becomes a
-   folder in the mention's colour. */
-.quote-mirror-folder-glyph {
+/* A dropped folder or a pasted path the host has (`@Name`, its path sent to
+   the agent): the `@` keeps its advance, so the field's glyphs and caret stay
+   put, and its ink becomes a folder or file in the mention's colour. */
+.quote-mirror-folder-glyph,
+.quote-mirror-file-glyph {
   color: transparent;
   background-color: var(--accent-text);
+}
+.quote-mirror-file-glyph {
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z'/%3E%3Cpath d='M14 2v4a2 2 0 0 0 2 2h4'/%3E%3C/svg%3E") left .02em center / .78em no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z'/%3E%3Cpath d='M14 2v4a2 2 0 0 0 2 2h4'/%3E%3C/svg%3E") left .02em center / .78em no-repeat;
+}
+.quote-mirror-folder-glyph {
   -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z'/%3E%3C/svg%3E") left .02em center / .78em no-repeat;
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z'/%3E%3C/svg%3E") left .02em center / .78em no-repeat;
 }
@@ -7740,6 +7898,20 @@ li > .md-quote { margin-block: calc(var(--prose-gap) * 0.6); }
 .md-blocked { opacity: 0.7; text-decoration: line-through; }
 .md-img-btn { background: none; border: 0; padding: 0; cursor: zoom-in; display: inline-block; max-width: 100%; }
 .md-img { max-width: min(420px, 100%); max-height: 280px; border-radius: var(--radius-control); border: 1px solid var(--border-soft); display: block; }
+/* Image files an answer names without showing them, as a strip under it
+   (MentionedImages). A tile is as wide as its picture is at the strip's
+   height, so screenshots keep their shape; one picture alone stands taller. */
+.md-mentioned { --md-mentioned-height: 176px; display: flex; flex-wrap: wrap; gap: var(--space-2); margin-block-start: var(--prose-gap); }
+.md-mentioned[data-count="one"] { --md-mentioned-height: 280px; }
+@media (max-width: 700px) {
+  .md-mentioned { --md-mentioned-height: 132px; }
+  .md-mentioned[data-count="one"] { --md-mentioned-height: 220px; }
+}
+.md-mentioned-tile { display: flex; flex-direction: column; gap: var(--space-1); min-inline-size: 0; inline-size: min(100%, calc(var(--md-mentioned-height) * var(--md-mentioned-ratio, 1.3333))); padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: zoom-in; }
+.md-mentioned-frame { position: relative; display: block; overflow: hidden; aspect-ratio: var(--md-mentioned-ratio, 1.3333); border: 1px solid var(--border-soft); border-radius: var(--radius-control); background: var(--sunken); }
+.md-mentioned-frame img { display: block; inline-size: 100%; block-size: 100%; object-fit: cover; object-position: top; }
+.md-mentioned-more { position: absolute; inset: 0; display: grid; place-items: center; background: var(--surface-overlay-strong); color: var(--text); font-size: var(--font-response); font-weight: 600; }
+.md-mentioned-name { overflow: hidden; color: var(--muted); text-overflow: ellipsis; white-space: nowrap; }
 .md-video { max-width: 100%; max-height: 60vh; border-radius: var(--radius-control); border: 1px solid var(--border-soft); background: #000; display: block; }
 .md-video-autolink { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; margin: 8px 0; }
 .md-video-caption { word-break: break-all; }
@@ -8027,6 +8199,19 @@ li > .md-quote { margin-block: calc(var(--prose-gap) * 0.6); }
   border-radius: var(--radius-control);
   box-shadow: var(--shadow-md);
 }
+/* A transparent picture reads against a checkerboard under it (the image box
+   itself, so it zooms with the picture). Two tints of the theme's own text on
+   its own background keep it calm in light and dark. */
+.attachment-preview-stage {
+  --preview-check-a: color-mix(in srgb, var(--text) 7%, var(--bg));
+  --preview-check-b: color-mix(in srgb, var(--text) 15%, var(--bg));
+  --preview-check-size: 16px;
+}
+:is(img.attachment-preview-media, .attachment-preview-frame) {
+  background-color: var(--preview-check-a);
+  background-image: conic-gradient(var(--preview-check-b) 25%, transparent 0 50%, var(--preview-check-b) 0 75%, transparent 0);
+  background-size: var(--preview-check-size) var(--preview-check-size);
+}
 /* Zoom (mediaZoom.ts) paints the image's transform; a double tap or a
    released pinch settles on the surface curve, a finger moves it 1:1. */
 img.attachment-preview-media { cursor: zoom-in; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; -webkit-user-drag: none; }
@@ -8211,6 +8396,7 @@ img.attachment-preview-media[data-zoom-settling] { transition: transform var(--m
   color: var(--text-dim);
   font-size: var(--font-meta); font-variant-numeric: tabular-nums; text-align: center;
 }
+.attachment-preview-tools a.ui-icon-btn { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
 .attachment-preview-dialog .attachment-preview-zoom .ui-icon-btn { width: var(--control-h); height: var(--control-h); border-radius: var(--radius-round); color: var(--text); }
 @media (hover: hover) {
   .attachment-preview-dialog .attachment-preview-zoom .ui-icon-btn:hover:where(:not(:disabled)) { background: var(--raised); }
@@ -8534,13 +8720,14 @@ img.attachment-preview-media[data-zoom-settling] { transition: transform var(--m
   touch-action: none;
   cursor: grab;
 }
-/* The prompt island (PromptBookmark.tsx). As a prompt bubble leaves the top
-   of the reading area it folds into a pill on its own inline-end edge at the
-   dock line (the top of the reading area: the transcript's scroll padding,
-   below a floating header); the island is that pill, floating where it folded, with
-   the prompt's opening words. One set of measures serves the fold, the island
-   and the island's face inside the open history (portaled to the body), so
-   each hand-over lands exactly.
+/* The prompt island (PromptBookmark.tsx). A prompt bubble scrolls on past
+   the top of the reading area like the rest of the transcript; once it has
+   gone up past the dock line (the top of the reading area: the transcript's
+   scroll padding, below a floating header), the island surfaces from behind
+   that line on the bubble's inline-end edge, with the prompt's opening
+   words, and dives back behind it when the prompt comes back or the reader
+   reads on. One set of measures serves the island and its face inside the
+   open history (portaled to the body), so each hand-over lands exactly.
    The island is one of the floating islands (the phone header's menu and
    actions), not a small copy of the user bubble: their corner, never rounder
    than a capsule, their material and their quiet ink (`--prompt-island-*`,
@@ -8553,143 +8740,17 @@ img.attachment-preview-media[data-zoom-settling] { transition: transform var(--m
   --prompt-dock-radius: min(var(--prompt-island-corner), calc(var(--prompt-dock-h) / 2));
 }
 
-/* The fold, tied to the scroll by a view timeline inset by the scroll
-   padding (`auto`), so to the dock line:
-   from the moment the bubble's top reaches the line until its bottom does,
-   the bubble stays pinned to it (`translate` undoes the scroll); its bottom
-   and inline-start side close in to the island's pill (the cut is measured
-   per bubble, PromptBookmark.tsx) by 80%, its text fades while the island's
-   words come up in the pill, its meta row (time, actions) fades before the
-   answer carries it under the pill, and the finished pill dissolves into the
-   island over the last stretch. A returning prompt takes the place back from
-   the island while its pill is whole (PROMPT_DOCK_SETTLE_SHARE). Scrolling
-   back replays it all in reverse, out of the island. The row and its
-   measured geometry never move; engines without view timelines let the
-   bubble scroll away as before. */
-@media (max-width: 1100px) {
-  .timeline[data-prompt-bookmark][data-prompt-bookmark-sides~="narrow"] {
-    --prompt-dock-fold: prompt-bubble-dock;
-    --prompt-dock-fade: prompt-bubble-dock-fade;
-    --prompt-dock-words: prompt-bubble-dock-words;
-  }
-  .timeline[data-prompt-bookmark][data-prompt-bookmark-sides~="narrow"]:dir(rtl) { --prompt-dock-fold: prompt-bubble-dock-rtl; }
-}
-@media (min-width: 1101px) {
-  .timeline[data-prompt-bookmark][data-prompt-bookmark-sides~="wide"] {
-    --prompt-dock-fold: prompt-bubble-dock;
-    --prompt-dock-fade: prompt-bubble-dock-fade;
-    --prompt-dock-words: prompt-bubble-dock-words;
-  }
-  .timeline[data-prompt-bookmark][data-prompt-bookmark-sides~="wide"]:dir(rtl) { --prompt-dock-fold: prompt-bubble-dock-rtl; }
-}
-@supports (animation-timeline: view()) {
-  @media (prefers-reduced-motion: no-preference) {
-    html:not([data-reduce-animations="true"]) body:not([data-desktop-low-resource="true"]) .timeline[data-prompt-bookmark] > .msg.user > .bubble {
-      /* Pinned, it lies over the answer scrolling up under it. */
-      position: relative;
-      z-index: 1;
-      view-timeline: --prompt-dock block;
-      view-timeline-inset: auto 0px;
-      animation: var(--prompt-dock-fold, none) linear forwards;
-      animation-timeline: --prompt-dock;
-      animation-range: exit 0% exit 100%;
-    }
-    html:not([data-reduce-animations="true"]) body:not([data-desktop-low-resource="true"]) .timeline[data-prompt-bookmark] > .msg.user.timeline-row-enter > .bubble {
-      animation: timeline-surface-in var(--motion-surface) var(--motion-ease) both, var(--prompt-dock-fold, none) linear forwards;
-      animation-timeline: auto, --prompt-dock;
-      animation-range: normal, exit 0% exit 100%;
-    }
-    html:not([data-reduce-animations="true"]) body:not([data-desktop-low-resource="true"]) .timeline[data-prompt-bookmark] > .msg.user > .bubble > * {
-      animation: var(--prompt-dock-fade, none) linear forwards;
-      animation-timeline: --prompt-dock;
-      animation-range: exit 2% exit 28%;
-    }
-    /* The bubble's timeline, lent to its row for the meta row below it. */
-    html:not([data-reduce-animations="true"]) body:not([data-desktop-low-resource="true"]) .timeline[data-prompt-bookmark] > .msg.user { timeline-scope: --prompt-dock; }
-    html:not([data-reduce-animations="true"]) body:not([data-desktop-low-resource="true"]) .timeline[data-prompt-bookmark] > .msg.user > .msg-meta {
-      animation: var(--prompt-dock-fade, none) linear forwards;
-      animation-timeline: --prompt-dock;
-      animation-range: exit 0% exit 30%;
-    }
-    /* The island, drawn by the bubble itself as the words come up: its
-       material over the whole bubble (border box), so the bubble turns into
-       the island as it closes in, and its face, edge and words, over the top
-       inline-end corner, as wide as the pill. The pill it leaves is the
-       island's. */
-    html:not([data-reduce-animations="true"]) body:not([data-desktop-low-resource="true"]) .timeline[data-prompt-bookmark] > .msg.user > .bubble::before,
-    html:not([data-reduce-animations="true"]) body:not([data-desktop-low-resource="true"]) .timeline[data-prompt-bookmark] > .msg.user > .bubble::after {
-      position: absolute;
-      opacity: 0;
-      pointer-events: none;
-      animation: var(--prompt-dock-words, none) linear forwards;
-      animation-timeline: --prompt-dock;
-      animation-range: exit 32% exit 60%;
-    }
-    html:not([data-reduce-animations="true"]) body:not([data-desktop-low-resource="true"]) .timeline[data-prompt-bookmark] > .msg.user > .bubble::before {
-      content: "";
-      inset: -1px;
-      border-radius: inherit;
-      background: linear-gradient(var(--prompt-island-fill) 0 0) var(--prompt-island-under);
-    }
-    html:not([data-reduce-animations="true"]) body:not([data-desktop-low-resource="true"]) .timeline[data-prompt-bookmark] > .msg.user > .bubble::after {
-      content: attr(data-prompt-words);
-      top: -1px;
-      right: -1px;
-      box-sizing: border-box;
-      inline-size: calc(100% + 2px - var(--prompt-dock-cut, 0px));
-      block-size: var(--prompt-dock-h);
-      padding-inline: var(--prompt-dock-pad);
-      border-radius: var(--prompt-dock-radius);
-      box-shadow: inset 0 0 0 1px var(--prompt-island-line);
-      color: var(--prompt-island-ink);
-      font-size: var(--prompt-dock-font);
-      line-height: var(--prompt-dock-h);
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-    .timeline[data-prompt-bookmark]:dir(rtl) > .msg.user > .bubble::after { right: auto; left: -1px; }
-  }
-}
-/* `translate` runs linearly end to end (the pin); the pill is whole at 80%. */
-@keyframes prompt-bubble-dock {
-  0% {
-    translate: 0 0;
-    clip-path: inset(-12px round calc(var(--radius-card) + 12px));
-  }
-  80% { clip-path: inset(0 0 calc(100% - var(--prompt-dock-h)) var(--prompt-dock-cut, 0px) round var(--prompt-dock-radius)); }
-  92% { opacity: 1; }
-  100% {
-    translate: 0 100%;
-    clip-path: inset(0 0 calc(100% - var(--prompt-dock-h)) var(--prompt-dock-cut, 0px) round var(--prompt-dock-radius));
-    opacity: 0;
-    visibility: hidden;
-  }
-}
-@keyframes prompt-bubble-dock-rtl {
-  0% {
-    translate: 0 0;
-    clip-path: inset(-12px round calc(var(--radius-card) + 12px));
-  }
-  80% { clip-path: inset(0 var(--prompt-dock-cut, 0px) calc(100% - var(--prompt-dock-h)) 0 round var(--prompt-dock-radius)); }
-  92% { opacity: 1; }
-  100% {
-    translate: 0 100%;
-    clip-path: inset(0 var(--prompt-dock-cut, 0px) calc(100% - var(--prompt-dock-h)) 0 round var(--prompt-dock-radius));
-    opacity: 0;
-    visibility: hidden;
-  }
-}
-@keyframes prompt-bubble-dock-fade { to { opacity: 0; } }
-@keyframes prompt-bubble-dock-words { to { opacity: 1; } }
-
 /* The island rests on the dock line at the bubble's inline-end edge, as wide
-   as the bubble's pill (measured, PromptBookmark.tsx). It is out while its
-   prompt is gone and the reader goes back up or rests; while the chat scrolls
-   down it tucks up out of the text, the way the content goes, and drops back
-   in on the way up. A returning prompt takes its place where it stands, so it
-   only fades then. Hidden, it is never hit or focused. */
+   as the bubble (capped; measured, PromptBookmark.tsx). Its resting top is
+   the line its prompt went up past, so the pill comes out from behind it:
+   the face slides down cut along that line, runs a few px past and settles
+   (`prompt-island-surface`), and on its way out slides back up behind it
+   (`prompt-island-dive`). Only the face moves, by `translate` and its own
+   `clip-path`, so its glass keeps sampling the transcript; the island itself
+   only fades. Without motion it only fades. Hidden, it is never hit or
+   focused. */
 .prompt-island {
+  --prompt-island-rise: calc(var(--prompt-dock-h) + var(--space-2));
   position: absolute;
   inset-block-start: calc(-1 * var(--space-1));
   inset-inline-end: var(--prompt-island-end, var(--space-3));
@@ -8697,41 +8758,111 @@ img.attachment-preview-media[data-zoom-settling] { transition: transform var(--m
   max-inline-size: 100%;
   block-size: var(--prompt-dock-h);
   border-radius: var(--prompt-dock-radius);
-  transform-origin: 50% 0;
   opacity: 0;
   visibility: hidden;
-  translate: 0 calc(-1 * (var(--prompt-dock-h) + var(--space-3)));
-  scale: 0.86;
-  transition:
-    translate 200ms var(--motion-window-exit-ease),
-    scale 200ms var(--motion-window-exit-ease),
-    opacity 160ms var(--motion-ease),
-    visibility 0s linear 200ms;
+  transition: opacity 120ms linear 90ms, visibility 0s linear 220ms;
 }
 .prompt-island[data-shown] {
-  translate: none;
-  scale: none;
   opacity: 1;
   visibility: visible;
-  transition:
-    translate 380ms var(--motion-stack-ease),
-    scale 380ms var(--motion-stack-ease),
-    opacity 160ms var(--motion-ease),
-    visibility 0s;
-}
-.prompt-island[data-leave="return"]:not([data-shown]) {
-  translate: none;
-  scale: none;
-  transition: opacity 90ms linear, visibility 0s linear 90ms;
+  transition: opacity 140ms linear, visibility 0s;
 }
 /* Open, the history is the island; closing, its fold lands on it, and the
    island takes over from the landed fold at once. */
 .prompt-island[data-open] { opacity: 0; transition: none; }
 .prompt-island[data-landed] { transition: none; }
+/* The hand-over follows the scroll (PromptBookmark.tsx, `promptHandoff`):
+   as the prompt's bubble goes up behind the dock line, the face comes out of
+   that line at the same pace, cut exactly along it, and goes back in the same
+   way when the bubble returns or the next prompt comes up to the line.
+   `--prompt-island-reveal` (0 behind the line, 1 whole) is written once a
+   frame; whole (`data-phase="out"`) the cut steps out of the shadow's way.
+   Open or focused from the keyboard (`data-held`) it is always whole. */
+.prompt-island > .prompt-island-button {
+  translate: 0 calc(-1 * var(--prompt-island-rise) * (1 - var(--prompt-island-reveal, 1)));
+}
+.prompt-island:not([data-phase="out"]) > .prompt-island-button {
+  clip-path: inset(calc(var(--prompt-island-rise) * (1 - var(--prompt-island-reveal, 1))) -40px -40px -40px);
+}
+.prompt-island[data-held] > .prompt-island-button { translate: none; clip-path: none; }
+/* Out or in by the scroll, the cut is the whole of its coming and going: no
+   fade over it. */
+.prompt-island[data-shown]:not([data-surface]):not([data-held]),
+.prompt-island[data-exit="handoff"] { transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  .prompt-island > .prompt-island-button { translate: none; clip-path: none; }
+}
+html[data-reduce-animations="true"] .prompt-island > .prompt-island-button,
+body[data-desktop-low-resource="true"] .prompt-island > .prompt-island-button { translate: none; clip-path: none; }
+/* Its prompt coming back where the scroll did not carry it in (a jump), the
+   island melts into that bubble where it stands instead of sliding up across
+   the bubble's words. */
+.prompt-island[data-exit="return"] { transition: opacity 140ms ease-out, visibility 0s linear 160ms; }
+/* Out or in by the scroll, the face is where the scroll puts it, with no
+   time of its own; out any other way it surfaces (`data-surface`), and
+   tucking away it dives. */
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-reduce-animations="true"]) body:not([data-desktop-low-resource="true"]) .prompt-island > .prompt-island-button {
+    transform-origin: 50% 0;
+    animation: prompt-island-dive 220ms var(--motion-window-exit-ease) forwards;
+  }
+  html:not([data-reduce-animations="true"]) body:not([data-desktop-low-resource="true"]) .prompt-island[data-exit="return"] > .prompt-island-button {
+    animation: prompt-island-melt 160ms var(--motion-window-exit-ease) forwards;
+  }
+  html:not([data-reduce-animations="true"]) body:not([data-desktop-low-resource="true"]) .prompt-island[data-exit="handoff"] > .prompt-island-button,
+  html:not([data-reduce-animations="true"]) body:not([data-desktop-low-resource="true"]) .prompt-island[data-shown] > .prompt-island-button {
+    animation: none;
+  }
+  html:not([data-reduce-animations="true"]) body:not([data-desktop-low-resource="true"]) .prompt-island[data-shown][data-surface] > .prompt-island-button {
+    animation: prompt-island-surface 620ms linear backwards;
+  }
+}
+/* The cut stays on the resting top: its inset is exactly how far the face
+   still is above its place, so no part of it shows above the line; the
+   sides and bottom leave room for its shadow. Whole, the cut steps up out of
+   the shadow's way. The face breathes out to its width as it settles. */
+@keyframes prompt-island-surface {
+  0% {
+    translate: 0 calc(-1 * var(--prompt-island-rise));
+    scale: 0.92 1;
+    clip-path: inset(var(--prompt-island-rise) -40px -40px -40px);
+    animation-timing-function: cubic-bezier(0.22, 0.9, 0.32, 1);
+  }
+  58% {
+    translate: 0 3px;
+    scale: 1.012 1;
+    clip-path: inset(-3px -40px -40px -40px);
+    animation-timing-function: cubic-bezier(0.45, 0, 0.55, 1);
+  }
+  80% {
+    translate: 0 -1px;
+    scale: 0.998 1;
+    clip-path: inset(1px -40px -40px -40px);
+    animation-timing-function: cubic-bezier(0.33, 0, 0.67, 1);
+  }
+  100% {
+    translate: 0 0;
+    scale: 1 1;
+    clip-path: inset(-40px);
+  }
+}
+@keyframes prompt-island-dive {
+  from {
+    translate: 0 0;
+    clip-path: inset(0 -40px -40px -40px);
+  }
+  to {
+    translate: 0 calc(-1 * var(--prompt-island-rise));
+    clip-path: inset(var(--prompt-island-rise) -40px -40px -40px);
+  }
+}
+@keyframes prompt-island-melt {
+  to { translate: 0 4px; scale: 0.97; }
+}
 
 /* The pill's face: a floating island's fill, edge and elevation (the glass
-   island's; on a phone the header islands' rules paint it with them), the
-   words where the folded bubble draws them. */
+   island's; on a phone the header islands' rules paint it with them), and
+   the prompt's opening words. */
 .prompt-island-face {
   display: flex;
   align-items: center;
@@ -8805,23 +8936,16 @@ img.attachment-preview-media[data-zoom-settling] { transition: transform var(--m
     backdrop-filter: blur(var(--material-glass-blur)) saturate(var(--material-glass-saturation));
   }
 }
-/* Scrolling on to another prompt's answer changes the words in place. */
+/* Scrolling on to another prompt's answer changes the words in place. Open
+   and folding the island keeps them as they are, so the words never come in
+   again once the fold has landed on them. */
 @media (prefers-reduced-motion: no-preference) {
-  html:not([data-reduce-animations="true"]) .prompt-island[data-shown]:not([data-open]) .prompt-island-words {
+  html:not([data-reduce-animations="true"]) .prompt-island[data-shown] .prompt-island-words {
     animation: prompt-island-words-in var(--motion-surface) var(--motion-ease);
   }
 }
 @keyframes prompt-island-words-in {
   from { opacity: 0; translate: 0 35%; }
-}
-/* Without motion the island only fades. */
-@media (prefers-reduced-motion: reduce) {
-  .prompt-island, .prompt-island-button { translate: none; scale: none; }
-}
-html[data-reduce-animations="true"] :is(.prompt-island, .prompt-island-button),
-body[data-desktop-low-resource="true"] :is(.prompt-island, .prompt-island-button) {
-  translate: none;
-  scale: none;
 }
 
 /* The open island: the theme's own popover material grown from the pill, in
@@ -8849,11 +8973,13 @@ body[data-desktop-low-resource="true"] :is(.prompt-island, .prompt-island-button
 .ui-popover.prompt-bookmark-peek.prompt-island-panel {
   inline-size: min(300px, calc(100vw - var(--safe-left) - var(--safe-right) - 2 * var(--screen-gutter)));
 }
-/* Over the open history's own material the face is only its edge and words. */
+/* Over the open history's own material the face is only its edge and words,
+   on the island's rect in the history's lifted first frame (writeLift): on
+   its own bubble's first line once the history is in place. */
 .prompt-island-seed {
   --prompt-island-fill: transparent;
   position: absolute;
-  inset-block-start: 0;
+  top: var(--prompt-island-seed-top, 0px);
   right: var(--prompt-island-seed-right, 0px);
   inline-size: var(--prompt-island-seed-w, 0px);
   block-size: var(--prompt-island-seed-h, var(--prompt-dock-h));
@@ -8925,7 +9051,7 @@ body[data-desktop-low-resource="true"] :is(.prompt-island, .prompt-island-button
   overflow: hidden;
   overflow-wrap: anywhere;
 }
-/* The prompt that folded into the island: in full ink, on a soft wash. */
+/* The prompt the island stands in for: in full ink, on a soft wash. */
 .prompt-island-row[data-here] {
   color: var(--text);
   background: color-mix(in srgb, var(--text) 7%, transparent);
@@ -8953,14 +9079,17 @@ body[data-desktop-low-resource="true"] :is(.prompt-island, .prompt-island-button
   background: transparent;
   color: color-mix(in srgb, var(--text) 45%, transparent);
 }
-/* Closing pours the history back into the island: the exit ghost (a copy of
-   the last frame, exitGhost.ts) shrinks to the island's rect, measured at the
-   close, while every bubble goes back the way it came out (PromptBookmark.tsx
-   writeFoldPaths): the island's own bubble onto the island, handing over to
-   the island's face riding in from it, the others closing in on it as they
-   fade. A copy runs no animations of its own, so its children read the
-   fold's progress from inherited values: `--prompt-island-fold` (eased) for
-   their moves, `--prompt-island-fold-fade` (linear) for their fades. */
+/* Closing narrows the history back onto the island: the exit ghost (a copy of
+   the last frame, exitGhost.ts) closes its window down to the island's rect
+   and rides the lift, its own bubble's first line moving along onto the
+   island's words (both measured at the close, PromptBookmark.tsx writeLift)
+   with the face riding in on it; nothing else moves sideways. The other
+   bubbles fade as the window closes over them; the own one keeps its words
+   until the island's face, coming in over that line, takes them over, and
+   loses its wash so the landed frame is the island itself. A copy runs no
+   animations of its own, so its children read the fold's progress from
+   inherited values: `--prompt-island-fold` (eased) for the line's and the
+   face's move, `--prompt-island-fold-fade` (linear) for the fades. */
 @property --prompt-island-fold {
   syntax: "<number>";
   inherits: true;
@@ -8977,28 +9106,24 @@ body[data-desktop-low-resource="true"] :is(.prompt-island, .prompt-island-button
     prompt-island-fold-fade 340ms linear both !important;
 }
 .prompt-island-panel[data-exit-ghost] .prompt-island-row {
-  translate:
-    calc(var(--prompt-island-fold-x, 0px) * var(--prompt-island-fold))
-    calc(var(--prompt-island-fold-y, 0px) * var(--prompt-island-fold));
-  scale: calc(1 + (var(--prompt-island-fold-scale, 1) - 1) * var(--prompt-island-fold));
-  opacity: clamp(0, calc(1 - var(--prompt-island-fold-fade) * 2.4), 1);
+  opacity: clamp(0, calc(1 - var(--prompt-island-fold-fade) * 1.6), 1);
   transition: none;
 }
 .prompt-island-panel[data-exit-ghost] .prompt-island-row[data-here] {
-  opacity: clamp(0, calc((0.62 - var(--prompt-island-fold-fade)) * 4.2), 1);
+  translate: calc(var(--prompt-island-seed-dx, 0px) * var(--prompt-island-fold)) 0;
+  opacity: 1;
+  background: color-mix(in srgb, var(--text) clamp(0%, calc((1 - var(--prompt-island-fold-fade) * 1.6) * 7%), 7%), transparent);
 }
-/* The pill hands over first, its words once the bubble's text is gone. */
+.prompt-island-panel[data-exit-ghost] .prompt-island-row[data-here] .prompt-island-row-text {
+  opacity: clamp(0, calc((0.8 - var(--prompt-island-fold-fade)) * 4), 1);
+}
+/* The pill's edge comes first, its words as the bubble's own go. */
 .prompt-island-panel[data-exit-ghost] .prompt-island-seed {
-  opacity: clamp(0, calc((var(--prompt-island-fold-fade) - 0.35) * 4), 1);
+  translate: calc(var(--prompt-island-seed-dx, 0px) * (var(--prompt-island-fold) - 1)) 0;
+  opacity: clamp(0, calc((var(--prompt-island-fold-fade) - 0.3) * 2.5), 1);
 }
 .prompt-island-panel[data-exit-ghost] .prompt-island-seed .prompt-island-words {
-  opacity: clamp(0, calc((var(--prompt-island-fold-fade) - 0.6) * 4), 1);
-}
-.prompt-island-panel[data-exit-ghost] .prompt-island-seed[data-travels] {
-  translate:
-    calc(var(--prompt-island-face-x, 0px) * (1 - var(--prompt-island-fold)))
-    calc(var(--prompt-island-face-y, 0px) * (1 - var(--prompt-island-fold)));
-  scale: calc(var(--prompt-island-face-scale, 1) + (1 - var(--prompt-island-face-scale, 1)) * var(--prompt-island-fold));
+  opacity: clamp(0, calc((var(--prompt-island-fold-fade) - 0.5) * 3.4), 1);
 }
 .prompt-island-panel[data-exit-ghost] > :not(.prompt-island-seed, .prompt-island-list),
 .prompt-island-panel[data-exit-ghost] .prompt-island-list > :not(.prompt-island-row) {
@@ -9753,11 +9878,8 @@ body[data-glass="clear"] .prompt-nav-panel { --prompt-nav-panel-blur: 22px; }
 
   /* Header shelf: bounded fixed controls around one flexible title column. */
   .header { gap: 8px; padding: 0 10px; }
-  .header-drawer-btn, .narrow-panel-trigger { width: 44px; height: 44px; flex: none; }
-.header-drawer-btn,
-.narrow-panel-trigger {
-color: var(--text-dim);
-}
+  /* Icon boundaries at 3:1 in every bundled theme (muted misses in solar). */
+  .narrow-panel-trigger { width: var(--tap); height: var(--tap); flex: none; color: var(--text-dim); }
 
   .header-view-picker { flex: none; }
   .header-view-picker .picker-chip { height: 44px; max-width: 190px; }
@@ -9765,8 +9887,6 @@ color: var(--text-dim);
      theme (muted/dim tokens fall short in the light themes). */
   .header-view-picker .picker-chip-text { color: var(--text); }
   .header-view-picker .picker-pop { max-width: min(360px, calc(100vw - 2 * var(--screen-gutter))); }
-  /* Icon boundaries at 3:1 in every bundled theme (muted misses in solar). */
-  .header-drawer-btn, .narrow-panel-trigger { color: var(--text-dim); }
   
 
   /* Registered panel sheet: overlays the workspace above the status bar. */
@@ -10062,62 +10182,24 @@ color: var(--text-dim);
 .workspace-mode-switch button.active {
   color: var(--text); background: var(--raised); box-shadow: var(--inset-hi), 0 1px 2px rgba(0, 0, 0, .22);
 }
-/* Space switcher (SpaceSwitcher.tsx) — the tenancy indicator. In the chat
-   title it is the Space's mark alone, inside the title capsule's leading
-   edge: "[S] <chat>", its name in the tooltip and the menu. With no chat open
-   the Space is the title (`--lone`: the title's own capsule, with the mark,
-   the name and a caret). In the Sidebar drawer it is a tool-row control:
-   mark, name, caret. */
+/* The Space mark in the chat title (SpaceZones.tsx ActiveSpaceTitleMark):
+   a chat of a Space other than home carries that Space's mark inside the
+   title capsule's leading edge, "[W] <chat>", its name in the tooltip. It is
+   a sign, not a control: there is no switcher, the navigator lists every
+   Space. It is the trigger's previous sibling: a square as tall as the
+   capsule (`--session-title-h`) that takes its width in the row and gives it
+   back, with the row's gap (`--space-2`), through its margin, so the capsule
+   starts exactly under it; the trigger keeps that square clear of its text
+   (the header's trigger rules). The glyph sits in the square's centre, so it
+   is concentric with the capsule's cap. */
 .space-crumb { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
-.space-crumb[disabled] { opacity: .6; }
-.space-crumb.header-control[aria-expanded="true"] { background: var(--surface-overlay-hover); color: var(--text); }
-.space-crumb-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.space-crumb > svg { flex: none; width: var(--icon-sm); height: var(--icon-sm); color: var(--muted); }
 .space-crumb .space-glyph { width: auto; height: auto; color: inherit; }
-/* The mark in the title capsule. It is the trigger's previous sibling (a
-   button cannot hold a button): a square as tall as the capsule
-   (`--session-title-h`, set on the row beside the trigger's height) that
-   takes its width in the row and gives it back, with the row's gap
-   (`--space-2`), through its margin, so the capsule starts exactly under it;
-   the trigger keeps that square clear of its text (the header's trigger
-   rules). The glyph sits in the square's centre, so in a capsule it is
-   concentric with the cap. No plate of its own — one capsule, one edge: the
-   mark takes the capsule's corner (`--session-title-radius`), its wash is
-   that shape inset, and its keyboard ring is that shape itself. The base
-   button hover fill is switched off: it would square the cap. */
 .space-crumb--mark {
   position: relative; z-index: 1; flex: none; align-self: center; justify-content: center;
   inline-size: var(--session-title-h); block-size: var(--session-title-h);
   margin-inline-end: calc(-1 * (var(--session-title-h) + var(--space-2)));
   padding: 0; border: 0; border-radius: var(--session-title-radius); background: none; color: var(--text-dim);
 }
-.space-crumb--mark::before {
-  content: ""; position: absolute; z-index: -1; inset: var(--space-mark-wash-inset);
-  border-radius: max(0px, calc(var(--session-title-radius) - var(--space-mark-wash-inset)));
-}
-.space-crumb--mark[aria-expanded="true"] { color: var(--text); }
-.space-crumb--mark[aria-expanded="true"]::before { background: var(--surface-overlay-hover); }
-@media (hover: hover) {
-  .space-crumb--mark:hover:where(:not(:disabled)) { background: none; color: var(--text); }
-  .space-crumb--mark:hover:where(:not(:disabled))::before { background: var(--surface-overlay-hover); }
-}
-.space-crumb--mark:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
-/* Without a chat the Space is the title: the trigger's capsule and type, its
-   three parts centred like a title. */
-.space-crumb--lone { justify-content: center; }
-.space-crumb--lone .space-crumb-name { flex: 0 1 auto; }
-.space-crumb--drawer {
-  flex: none; max-width: 220px; height: 28px; padding: 0 6px;
-  color: var(--muted); font-size: var(--font-label); font-weight: 500;
-}
-.space-crumb--drawer .space-mark { width: 15px; height: 15px; font-size: 8.5px; }
-/* Beside its name the glyph stands in the band of the lowercase letters, as
-   a round letter would: a centred flex row puts it on the capitals' middle,
-   which reads as hanging above the word, so it drops by half the gap between
-   cap height and x-height of the name's font. The title capsule's mark is not
-   moved: it is centred on the capsule's cap. */
-.space-crumb:not(.space-crumb--mark) .space-glyph,
-.space-menu .space-glyph.ui-icon { translate: 0 calc((1cap - 1ex) / 2); }
 
 /* A Space's glyph (spaceMenu.tsx SpaceGlyph): an outlined monogram in the
    project glyph's ink (`.project-glyph`), so a Space reads as a project one
@@ -10144,17 +10226,12 @@ color: var(--text-dim);
 .space-mark { position: relative; }
 .space-mark-letter { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
 .space-mark-letter text { fill: currentColor; transform: translateY(0.5cap); text-rendering: geometricPrecision; }
-/* In a menu row the glyph takes the row's icon box, in the row's dim ink. */
-.space-menu .space-glyph.ui-icon { width: var(--icon-sm); height: var(--icon-sm); color: var(--text-dim); }
-.space-menu .space-glyph .space-mark { width: 15px; height: 15px; font-size: 8.5px; }
-/* The globe sits on the mark's corner, clear of its letter. */
-/* A Space on another server ends its row with a quiet note: its server, when
-   the name does not already say it, "Offline", and the globe. */
-.space-menu-remote { display: inline-flex; align-items: center; gap: var(--space-2); padding-inline-start: var(--space-4); color: var(--muted); font-size: var(--font-meta); }
-.space-menu-remote svg { display: block; width: 1.15em; height: 1.15em; }
-.space-menu .ui-menu-item[role="menuitem"]:not(:hover, :focus-visible) { color: var(--muted); }
 /* A Settings → Spaces row: the glyph on the row's 36px icon box. */
 .space-glyph.is-row { width: 36px; height: 36px; }
+/* Settings → Spaces, "In the navigator": a Space shown with chosen projects
+   lists them under its row, on the row's text axis (glyph box + gap). */
+.space-show-projects { padding: 0 var(--space-3) var(--space-3) calc(var(--space-4) + 36px + var(--space-3)); }
+.space-show-projects .settings-check-group { justify-content: start; }
 .space-glyph.is-row .space-mark { --space-mark-stroke: 1.8px; width: 24px; height: 24px; border-radius: calc(7px * var(--corner-radius-scale)); font-size: 12px; }
 /* A Space's own icon stands where its monogram would, at the monogram's
    size and with no outline: the art is the glyph. Its ink is the glyph's
@@ -10162,8 +10239,6 @@ color: var(--text-dim);
 .space-icon { display: inline-grid; flex: none; place-items: center; width: 17px; height: 17px; font-size: 14px; line-height: 1; }
 .space-icon > .project-glyph-mask,
 .space-icon > img { width: 100%; height: 100%; }
-.space-crumb--drawer .space-icon,
-.space-menu .space-glyph .space-icon { width: 15px; height: 15px; font-size: 12.5px; }
 .space-glyph.is-row .space-icon { width: 24px; height: 24px; font-size: 20px; }
 .space-icon-dialog-hint { margin: 0; }
 .space-glyph.is-row .project-remote-marker { inset-inline-start: 2px; inset-block-start: 2px; }
@@ -11952,8 +12027,13 @@ min-height: var(--tap);
 .session-list-empty { padding: 10px 8px; font-size: var(--font-meta); }
 /* Chat header + metrics ---------------------------------------------------- */
 .header-chat { border-color: var(--chat-border); background: var(--chat-surface); }
-/* The drawer trigger is a ui/IconButton; this only sets its tint. */
-.ui-icon-btn.header-drawer-btn { color: var(--text-dim); }
+/* The drawer trigger is a ui/IconButton at the bar's control height, in the
+   3:1 icon ink (muted misses in solar). */
+.ui-icon-btn.header-drawer-btn {
+  width: var(--shell-control-h);
+  height: var(--shell-control-h);
+  color: var(--text-dim);
+}
 
 /* Conversation, command cards, workspace state --------------------------- */
 .app .workspace { background: transparent; }
@@ -12137,11 +12217,6 @@ min-height: var(--tap);
     padding: 0 7px;
     background: color-mix(in srgb, var(--chat-surface) 88%, transparent);
   }
-.header-chat .header-drawer-btn {
-width: 44px;
-    height: 44px;
-}
-
   .header-chat .header-spacer { display: none; }
   .timeline { --timeline-pad-top: 28px; --timeline-pad-bottom: 34px; padding-inline: 16px; gap: 20px; }
   .composer-chat { padding: 0 var(--screen-gutter) 14px; }
@@ -12284,6 +12359,7 @@ html[dir="rtl"] .projects-settings-path { text-align: start; }
 .mobile-shortcut-track {
   display: flex;
   align-items: center;
+  height: var(--shell-control-h);
   gap: 2px;
   padding: 2px;
   border: 1px solid var(--material-glass-border);
@@ -12291,12 +12367,15 @@ html[dir="rtl"] .projects-settings-path { text-align: start; }
   background: var(--material-glass);
   box-shadow: var(--material-glass-highlight), var(--material-glass-shadow);
 }
+/* Each tool fills the group's height as a square, so the capsule is exactly
+   the bar's control height whatever its edge and inset. Its corner is every
+   bar icon's (`.header .ui-icon-btn`, which a theme style reshapes). */
 .header .mobile-shortcut-track > .ui-icon-btn.mobile-shortcut {
   flex: none;
-  width: var(--control-h);
-  height: var(--control-h);
+  width: auto;
+  height: 100%;
+  aspect-ratio: 1;
   border-color: transparent;
-  border-radius: var(--radius-control);
   background: none;
   box-shadow: none;
   color: var(--text-dim);
@@ -12349,24 +12428,6 @@ html[dir="rtl"] .projects-settings-path { text-align: start; }
     gap: var(--space-2);
     padding-inline: max(12px, var(--safe-left)) max(12px, var(--safe-right));
   }
-  .header-compact .desktop-session-status,
-  .header-chat .desktop-session-status {
-    position: relative;
-    inset: auto;
-    flex: 1 1 auto;
-    width: auto;
-    max-width: none;
-    min-width: 0;
-    z-index: auto;
-  }
-  .header-compact .desktop-session-status-trigger,
-  .header-chat .desktop-session-status-trigger {
-    width: 100%;
-    height: var(--tap);
-    padding-inline: var(--space-3) var(--space-2);
-  }
-  .header-compact .desktop-session-status-row,
-  .header-chat .desktop-session-status-row { --session-title-h: var(--tap); }
   .header-compact .header-trailing-cluster {
     flex: none;
     max-width: none;
@@ -12583,6 +12644,31 @@ color: var(--green);
 .app > .header {
   height: 56px; min-height: 56px; padding-inline: var(--space-3); gap: var(--space-2);
 }
+/* One control height per shell bar. The top bar's controls read
+   --shell-control-h: the small control height on desktop, a finger's --tap on
+   the tablet bar (set with the compact header), and the navigator and
+   launcher columns set it to their tile. Edit mode's Undo and Done
+   (EditModeDone in Header.tsx) take it wherever they stand, so they always
+   match the controls beside them. */
+:where(.header) { --shell-control-h: var(--control-h-sm); }
+.ui-icon-btn:is(.header-edit-undo, .header-edit-done) {
+  width: var(--shell-control-h, var(--control-h-sm));
+  height: var(--shell-control-h, var(--control-h-sm));
+}
+.ui-btn.header-edit-done {
+  position: relative;
+  min-height: 0;
+  height: var(--shell-control-h, var(--control-h-sm));
+}
+/* Done's box follows the bar; its reach stays a finger's, as IconButton's ::after gives Undo. */
+.ui-btn.header-edit-done::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  top: 50%;
+  height: max(100%, var(--hit-min));
+  transform: translateY(-50%);
+}
 .header-left-cluster {
   position: relative;
   z-index: 3;
@@ -12668,13 +12754,19 @@ color: var(--green);
   );
   width: auto; max-width: var(--chat-measure); min-width: 0; z-index: 2;
 }
-.desktop-session-status-trigger { width: 100%; height: var(--control-h); max-width: 100%; padding-inline: var(--space-4); }
+.desktop-session-status-trigger { width: 100%; height: var(--shell-control-h); max-width: 100%; padding-inline: var(--space-4); }
 /* The capsule's height and corner, for the Space mark that sits in its
    leading cap (`.space-crumb--mark`): the same values the trigger's rules
    use. Every rule that sets the trigger's height sets `--session-title-h`
    on the row beside it, here and in shellLayout.css (pinned by
    spaces.test.ts); a theme or look that reshapes the capsule sets the corner. */
-.desktop-session-status-row { --session-title-h: var(--control-h); --session-title-radius: var(--radius-control); --space-mark-wash-inset: 2px; }
+.desktop-session-status-row { --session-title-h: var(--shell-control-h); --session-title-radius: var(--radius-control); }
+/* The tablet bar (Header.tsx `header-compact`, the compact and phone shell
+   modes): every control stands at a finger's reach, the title capsule
+   included. Its tab group fills that height and its segments fill the group. */
+.header.header-compact { --shell-control-h: var(--tap); }
+.header-compact .workspace-mode-switch { height: var(--shell-control-h); }
+.header-compact .workspace-mode-switch button { height: 100%; }
 .header-compact .desktop-session-status {
   position: relative;
   inset: auto;
@@ -12686,10 +12778,8 @@ color: var(--green);
 }
 .header-compact .desktop-session-status-trigger {
   width: 100%;
-  height: var(--tap);
   padding-inline: var(--space-2);
 }
-.header-compact .desktop-session-status-row { --session-title-h: var(--tap); }
 /* The Space mark (`.space-crumb--mark`, the trigger's previous sibling) sits
    inside the capsule's leading edge: the trigger keeps its slot clear. After
    every rule that sets the trigger's inline padding, so it holds in each. */
@@ -13260,6 +13350,31 @@ html[data-sheet="open"], html[data-sheet="open"] body { overflow: hidden; }
   line-height: 1.5;
   text-align: center;
 }
+/* A draft chat (builtinSurfaces.tsx DraftHeroBody): one quiet mark instead of
+   the New chat greeting — a large, faint silhouette of the draft glyph, a
+   watermark rather than a badge. Thin stroke so the size stays light; sizes
+   follow the icon scale and density; the entry settles once and is still
+   under reduced motion. */
+.stage-new[data-draft] .hero-draft-mark {
+  --draft-mark-size: calc(var(--icon-xl) * 6 * var(--density-scale, 1));
+  align-self: center;
+  display: grid;
+  place-items: center;
+  color: color-mix(in srgb, var(--text) 9%, transparent);
+  animation: hero-draft-mark-in var(--motion-surface) var(--motion-ease) both;
+}
+.stage-new[data-draft] .hero-draft-mark .ui-icon {
+  width: var(--draft-mark-size);
+  height: var(--draft-mark-size);
+  stroke-width: 1;
+}
+@keyframes hero-draft-mark-in {
+  from { opacity: 0; transform: scale(.94); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .stage-new[data-draft] .hero-draft-mark { animation: none; }
+}
+:is(html[data-reduce-animations="true"], body[data-desktop-low-resource="true"]) .stage-new[data-draft] .hero-draft-mark { animation: none; }
 .hero-starters {
   display: flex;
   flex-wrap: wrap;
@@ -15590,12 +15705,16 @@ button[aria-busy="true"] { position: relative; }
      legacy header during that one render so a breakpoint transition cannot
      flash the old bar before the unified phone bar mounts. */
   .app > .header { display: none; }
+  /* How far the top islands stand in from each side. The notification stack
+     under them shares it (notify/notify.css), so the two line up. */
+  body {
+    --phone-chrome-inline-start: max(var(--conversation-chrome-inset), var(--safe-left));
+    --phone-chrome-inline-end: max(var(--conversation-chrome-inset), var(--safe-right));
+  }
   .mobile-session-floats {
     position: fixed;
     inset-block-start: calc(var(--safe-top) + var(--conversation-chrome-inset));
-    inset-inline:
-      max(var(--conversation-chrome-inset), var(--safe-left))
-      max(var(--conversation-chrome-inset), var(--safe-right));
+    inset-inline: var(--phone-chrome-inline-start) var(--phone-chrome-inline-end);
     z-index: calc(var(--z-shell) + 2);
     display: grid;
     /* The leading island is one tap wide, or two when it also holds Back
@@ -15622,7 +15741,10 @@ button[aria-busy="true"] { position: relative; }
     min-height: max(var(--tap), var(--mobile-island-height));
   }
   .mobile-float-navigation, .mobile-float-actions { display: inline-grid; grid-auto-flow: column; padding: 0; overflow: hidden; }
-  .mobile-float-navigation button, .mobile-float-actions button { width: var(--tap); display: grid; place-items: center; padding: 0; border: 0; background: transparent; color: var(--text-dim); }
+  /* Each button is its island's full height, not the 36px icon box: a state
+     painted on it (the draft-landed wash, composer/draftFlight.ts) fills the
+     whole segment out to the island's clipped corners. */
+  .mobile-float-navigation button, .mobile-float-actions button { width: var(--tap); height: auto; align-self: stretch; display: grid; place-items: center; padding: 0; border: 0; background: transparent; color: var(--text-dim); }
   .mobile-float-navigation svg, .mobile-float-actions svg { width: var(--icon-lg); height: var(--icon-lg); }
   /* The new chat's edit mode: the actions island holds one text Done
      (scoped past the theme styles' `html[data-theme-style] .ui-btn--ghost`). */
@@ -16608,13 +16730,13 @@ width: 100%;
 .railbar > .rail[data-rail-entry="morph"]:not(.rail-exiting) > .module-view {
   animation: none !important;
 }
-.rail-exiting:not(.rail-dynamic):not(.rail-fullscreen):not(.rail-dock-bottom) {
+.rail-exiting:not(.rail-dynamic):not(.rail-fullscreen):not(.rail-dock-bottom):not(.rail-pinned-narrow) {
   animation: rail-window-exit-inline var(--motion-window-exit) var(--motion-window-exit-ease) both;
 }
 .rail:is(:not(.rail-workspace), .rail-pinned):not(.rail-dynamic):not(.rail-fullscreen):not(.rail-dock-bottom):not(.rail-exiting):not([data-geometry-flip="true"]) > .module-view {
   animation: rail-window-content-in var(--motion-window) var(--motion-window-ease) backwards;
 }
-.rail-exiting:not(.rail-dynamic):not(.rail-fullscreen):not(.rail-dock-bottom) > .module-view {
+.rail-exiting:not(.rail-dynamic):not(.rail-fullscreen):not(.rail-dock-bottom):not(.rail-pinned-narrow) > .module-view {
   animation: rail-window-content-out var(--motion-window-exit) var(--motion-window-exit-ease) both;
 }
 /* The floating window and the layer move as one piece — frame, glass and
@@ -16622,7 +16744,19 @@ width: 100%;
    box behind. */
 .rail-exiting.rail-dynamic { animation: rail-window-exit-dynamic var(--motion-window-exit) var(--motion-window-exit-ease) both; }
 .rail-exiting.rail-fullscreen { animation: rail-window-exit-layer var(--motion-window-exit) var(--motion-window-exit-ease) both; }
-.rail-exiting.rail-dock-bottom { animation: rail-window-exit-bottom var(--motion-surface) var(--motion-ease) both; }
+/* A strip under Chat only gets shorter: its top edge closes down onto the
+   foot while Chat's row grows by the same amount on the same clock, and the
+   content keeps its height (ContextRail measures it into
+   --rail-exit-block-size) so it slides out under that edge, not squashed. */
+.rail-exiting:is(.rail-dock-bottom, .rail-pinned-narrow) {
+  overflow: clip;
+  animation: rail-window-exit-bottom var(--motion-surface) var(--motion-ease) both;
+}
+.rail-exiting:is(.rail-dock-bottom, .rail-pinned-narrow) > .module-view {
+  flex: none;
+  height: var(--rail-exit-block-size, auto);
+  min-height: var(--rail-exit-block-size, 0);
+}
 
 /* A docked window's frame stays opaque while it grows or shrinks — a fading
    frame would leave the shared border around an empty, see-through box.
@@ -16708,10 +16842,10 @@ width: 100%;
 }
 @keyframes rail-window-exit-bottom {
   from {
-    height: var(--workspace-dock-row-size); opacity: 1; border-radius: 0;
+    height: var(--rail-exit-block-size, var(--workspace-dock-row-size, var(--workspace-pinned-narrow-row-size))); border-radius: 0;
     border-start-start-radius: var(--radius-surface);
   }
-  to { height: 0; min-height: 0; opacity: 0; border-radius: 0; border-width: 0; }
+  to { height: 0; min-height: 0; border-radius: 0; border-width: 0; }
 }
 .rail:not(.rail-workspace):not(.rail-fullscreen):dir(rtl),
 .rail-workspace:dir(rtl) { transform-origin: left center; }
@@ -16815,6 +16949,7 @@ html[data-package-window-resizing="true"] :is(.rail-workspace, .app-shell:has(.r
   --workspace-pinned-narrow-row-size: clamp(200px, 42%, 100%);
   display: grid; grid-template-columns: max-content minmax(0, 1fr);
   grid-template-rows: minmax(240px, 1fr) var(--workspace-pinned-narrow-row-size);
+  transition: grid-template-rows var(--motion-surface) var(--motion-ease);
 }
 .app-shell:has(.rail-pinned-narrow) > .sidebar { grid-column: 1; grid-row: 1 / 3; }
 .app-shell:has(.rail-pinned-narrow) > .workspace { grid-column: 2; grid-row: 1; }
@@ -16875,8 +17010,17 @@ html[data-package-window-resizing="true"] :is(.rail-workspace, .app-shell:has(.r
   grid-template-rows: minmax(0, 1fr) var(--workspace-dock-row-size);
   transition: grid-template-rows var(--motion-surface) var(--motion-ease);
 }
-.app-shell:has(> .railbar > .rail-dock-bottom.rail-exiting) {
+.app-shell:has(> .railbar > :is(.rail-dock-bottom, .rail-pinned-narrow).rail-exiting) {
   grid-template-rows: minmax(0, 1fr) 0;
+}
+/* Opening is the same motion run forward: Chat's row gives up the strip's
+   height on the strip's own clock instead of snapping short first. Replays
+   only when a strip arrives (the selector starts matching), not on a drag. */
+.app-shell:has(> .railbar > :is(.rail-dock-bottom, .rail-pinned-narrow):not(.rail-exiting)) {
+  animation: app-shell-strip-row-open var(--motion-surface) var(--motion-ease) backwards;
+}
+@keyframes app-shell-strip-row-open {
+  from { grid-template-rows: minmax(0, 1fr) 0; }
 }
 .app-shell:has(.rail-dock-bottom) > .sidebar { grid-column: 1; grid-row: 1 / 3; }
 .app-shell:has(.rail-dock-bottom) > .workspace { grid-column: 2; grid-row: 1; }
@@ -16938,6 +17082,7 @@ html[data-package-window-resizing="true"] :is(.rail-workspace, .app-shell:has(.r
 @media (pointer: coarse) { .rail-resize-bottom { height: 12px; } }
 @media (prefers-reduced-motion: reduce) {
   .rail-dock-bottom { transition: none; }
+  .app-shell:is(:has(.rail-dock-bottom), :has(.rail-pinned-narrow)) { transition: none; animation: none; }
 }
 
 @media (max-width: 960px), (max-height: 480px) and (pointer: coarse) {
@@ -19320,6 +19465,8 @@ body .ui-btn .ui-spinner {
 .ui-menu-item-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ui-menu-item-detail { line-height: var(--font-meta-lh); }
 .ui-menu .ui-separator--horizontal { margin: 0 calc(-1 * var(--space-1)); }
+/* A flat menu (the chat row menu) draws no rules, package rows included. */
+.ui-menu--flat .ui-separator { display: none; }
 /* The sheet draws the same list on a phone: same even rhythm, same divider,
  * and the same flex-column `gap` so nothing can add to it. */
 .ui-menu-sheet-list { --menu-row-gap: var(--space-1); gap: var(--menu-row-gap); }
@@ -20717,10 +20864,9 @@ body[data-activity-style="chip"]:is(:not([data-shell-look]), [data-shell-look="s
     --conversation-frame-inline-start: max(var(--conversation-inset), var(--safe-right-clear));
     --conversation-frame-inline-end: max(var(--conversation-inset), var(--safe-left-clear));
   }
-  .mobile-session-floats {
-    inset-inline:
-      max(var(--conversation-inset), var(--safe-left-clear))
-      max(var(--conversation-inset), var(--safe-right-clear));
+  body {
+    --phone-chrome-inline-start: max(var(--conversation-inset), var(--safe-left-clear));
+    --phone-chrome-inline-end: max(var(--conversation-inset), var(--safe-right-clear));
   }
 }
 /* iPhone Duo's status column: an 84pt side safe area (sideSafeStrip.ts) that
@@ -20784,6 +20930,16 @@ body[data-activity-style="chip"]:is(:not([data-shell-look]), [data-shell-look="s
 @media (max-width: 480px), (max-height: 480px) and (pointer: coarse) {
   .railbar[data-side-strip] > .rail-icon-col.plugin-strip { --side-strip-head: 120px; }
 }
+/* A project's template home page opens under the phone's floating islands (the
+   menu button at the start, compose and layers at the end), which an explicitly
+   opened page replaces. They float over the top row only, so the page keeps its
+   header clear of them through the head lane and its content keeps the width. */
+@media (max-width: 480px), (max-height: 480px) and (pointer: coarse) {
+  .page-canvas[data-project-home="true"] {
+    --page-head-lane-inline-start: calc(var(--tap) + var(--space-2));
+    --page-head-lane-inline-end: calc(var(--control-h-lg) * 2 + var(--space-5));
+  }
+}
 @container app-shell (min-width: 961px) {
   .app-shell:not(:has(.railbar-open:not(.railbar-dynamic))):not(:has(.railbar[data-rail-motion="exiting"]:not(.railbar-dynamic))):not(:has(> .railbar[data-rail-strip="none"])) .stage-new,
   .app-shell:not(:has(.railbar-open:not(.railbar-dynamic))):not(:has(.railbar[data-rail-motion="exiting"]:not(.railbar-dynamic))):not(:has(> .railbar[data-rail-strip="none"])) .focus-conversation {
@@ -20805,6 +20961,15 @@ body[data-activity-style="chip"]:is(:not([data-shell-look]), [data-shell-look="s
       calc((100% - var(--chat-measure)) / 2)
     );
     --conversation-frame-inline-end: max(var(--gutter), (100% - var(--chat-measure)) / 2);
+  }
+  /* A package page in place of Chat gets the same lane, as a plain length:
+     it owns its frame (see .page-canvas). */
+  .app-shell:not(:has(.railbar-open:not(.railbar-dynamic))):not(:has(.railbar[data-rail-motion="exiting"]:not(.railbar-dynamic))):not(:has(> .railbar[data-rail-strip="none"])) .page-canvas {
+    --page-lane-inline-end: calc(var(--control-h-sm) + var(--space-5));
+  }
+  .app[data-shell-mirror="true"] .app-shell:not(:has(.railbar-open:not(.railbar-dynamic))):not(:has(.railbar[data-rail-motion="exiting"]:not(.railbar-dynamic))):not(:has(> .railbar[data-rail-strip="none"])) .page-canvas {
+    --page-lane-inline-start: calc(var(--control-h-sm) + var(--space-5));
+    --page-lane-inline-end: 0px;
   }
 }
 @media (min-width: 961px) {
@@ -23423,6 +23588,9 @@ body.desktop-app .lock-screen {
   color: var(--accent-text);
   font: inherit;
   font-weight: 550;
+  /* A <button> centres its label by default; a pill too long for the rest of
+     its line wraps as a box, and its words read as the sentence's own. */
+  text-align: start;
   cursor: pointer;
 }
 .chat-mention:not(.chat-mention-plain) .chat-mention-icon {
@@ -23444,19 +23612,6 @@ body.desktop-app .lock-screen {
 /* Inline in a sentence: the shared 3px ring offset reached into the
    neighbouring words, so the ring hugs the pill. */
 .chat-mention:focus-visible { outline-offset: 1px; }
-/* The chat is busy right now: a small light closes the pill, in the ink while
-   its agent works and amber while it waits for an answer. The tooltip says
-   which, so colour is never the only word for it. */
-.chat-mention-state {
-  display: inline-block;
-  inline-size: .42em;
-  block-size: .42em;
-  margin-inline-start: .38em;
-  border-radius: 50%;
-  background: currentColor;
-  vertical-align: .14em;
-}
-.chat-mention[data-state="waiting"] .chat-mention-state { background: var(--amber); }
 .chat-mention-plain { background: var(--surface-overlay, transparent); color: var(--muted); cursor: default; }
 /* The reader's own name carries the room's one emphasis. */
 .person-mention.is-self { background: var(--accent); color: var(--accent-ink); }

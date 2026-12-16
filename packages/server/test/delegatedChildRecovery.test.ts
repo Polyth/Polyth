@@ -324,6 +324,43 @@ test("a failed task snapshot deletes a delegated child that produced no work", a
   await store.close();
 });
 
+test("a pinned delegated child is settled but never deleted, whoever pinned it", async () => {
+  const { sessions, store, project, endpoint, emit, remote, reconcileFor } = makeHarness();
+  await store.upsertProjection({
+    id: "parent-pinned",
+    projectId: project.id,
+    backendSessionId: "be-parent-pinned",
+    runtimeBinding: persistedBindingFor(endpoint, "be-parent-pinned"),
+    title: "Parent",
+    status: "idle",
+    createdAt: 1,
+    updatedAt: 1,
+  });
+  remote.push({ id: "be-child-pinned", title: "Pinned run (@visual subagent)", createdAt: 2, updatedAt: 2, parentId: "be-parent-pinned" });
+  reconcileFor.set("be-child-pinned", (b) => idleSnapshot(b, [], "running"));
+
+  await sessions.activate!("parent-pinned");
+  emit("parent-pinned", {
+    type: "subagent/snapshot",
+    revision: 1,
+    agents: [{ sessionId: "be-child-pinned", label: "@visual", status: "running" }],
+  });
+  await waitFor(async () => (await childOf(store, project.id)) !== undefined);
+  const childId = (await childOf(store, project.id))!.id;
+  await store.setPersonPin(childId, "person-1", { position: 0 });
+
+  emit("parent-pinned", {
+    type: "subagent/snapshot",
+    revision: 2,
+    agents: [{ sessionId: "be-child-pinned", label: "@visual", status: "failed" }],
+  });
+  // Settlement still closes the orphaned run, but the chat somebody pinned stays.
+  await waitFor(async () => (await store.projection(childId))?.status === "failed");
+  assert.ok(await store.projection(childId), "the pinned child was kept");
+  assert.equal(await store.deletionTombstone(childId), undefined);
+  await store.close();
+});
+
 test("a delegated child creation failure deletes its empty canonical session", async () => {
   const { sessions, store, project, failCreate } = makeHarness();
   const parentId = "parent-create-failure";

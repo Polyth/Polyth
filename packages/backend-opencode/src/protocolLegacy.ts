@@ -46,6 +46,7 @@ interface LegacyProviderList {
     models?: Record<string, {
       id?: string;
       name?: string;
+      display_name?: string;
       limit?: { context?: number };
       cost?: { input?: number; output?: number };
       capabilities?: {
@@ -451,7 +452,7 @@ export const flattenLegacyModels = (body: LegacyProviderList): ModelDescriptor[]
       return {
         providerID: provider.id,
         modelID: model.id ?? key,
-        name: model.name ?? key,
+        name: model.name ?? model.display_name ?? key,
         ...(provider.name ? { providerName: provider.name } : {}),
         ...(typeof model.limit?.context === "number"
           ? { context: model.limit.context }

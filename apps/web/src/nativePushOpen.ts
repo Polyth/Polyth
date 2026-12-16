@@ -56,15 +56,15 @@ export async function takeNativePushBootTarget(
   return await Promise.race([target, wait(NATIVE_PUSH_BOOT_WAIT_MS).then(() => undefined)]);
 }
 
-export interface NativePushOpenDeps {
+export interface NativePushOpenDeps<Row extends { sessionId: string } = { sessionId: string }> {
   /** Whether this device's registration is confirmed by the signed-in server. */
   registered(): Promise<boolean>;
-  /** The account's own inbox row for the id: its chat, `"gone"` when the
-   *  server refuses it (not this account's, deleted, malformed), or
-   *  `"unreachable"` when no answer came. */
-  record(notificationId: string): Promise<{ sessionId: string } | "gone" | "unreachable">;
-  open(sessionId: string): Promise<void>;
-  markRead(notificationId: string): Promise<void>;
+  /** The account's own inbox row for the id: its chat (and the Space it lives
+   *  in), `"gone"` when the server refuses it (not this account's, deleted,
+   *  malformed), or `"unreachable"` when no answer came. */
+  record(notificationId: string): Promise<Row | "gone" | "unreachable">;
+  open(row: Row): Promise<void>;
+  markRead(notificationId: string, row: Row): Promise<void>;
   wait(ms: number): Promise<void>;
 }
 
@@ -78,7 +78,10 @@ type NativePushOpenOutcome = "opened" | "dropped";
 /** Opens the chat of a tapped notification. The id selects only a row of the
  *  signed-in account's inbox, never a chat by itself; a row the server does
  *  not hand out ends the attempt. */
-export async function openNativePushTarget(notificationId: string, deps: NativePushOpenDeps): Promise<NativePushOpenOutcome> {
+export async function openNativePushTarget<Row extends { sessionId: string }>(
+  notificationId: string,
+  deps: NativePushOpenDeps<Row>,
+): Promise<NativePushOpenOutcome> {
   for (let attempt = 0; ; attempt++) {
     const record = await deps.registered().catch(() => false)
       ? await deps.record(notificationId).catch((): "unreachable" => "unreachable")
@@ -86,8 +89,8 @@ export async function openNativePushTarget(notificationId: string, deps: NativeP
     if (record === "gone") return "dropped";
     if (record !== "unreachable") {
       try {
-        await deps.open(record.sessionId);
-        await deps.markRead(notificationId);
+        await deps.open(record);
+        await deps.markRead(notificationId, record);
       } catch {
         // A deleted, archived or no longer shared chat: the restored screen stays.
       }

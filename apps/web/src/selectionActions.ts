@@ -38,6 +38,34 @@ export function clampMenuPosition(
   };
 }
 
+/** The fields of a keydown that decide whether it is the copy shortcut. */
+export interface CopyKeyEvent {
+  key: string;
+  code: string;
+  metaKey: boolean;
+  ctrlKey: boolean;
+  shiftKey: boolean;
+  altKey: boolean;
+}
+
+/** Cmd/Ctrl+C on any keyboard layout. On a Cyrillic layout the C key reports
+ *  `key: "с"` (U+0441), so the letter alone misses it; the physical `code`
+ *  fills that gap, but only when the layout produced a non-Latin letter — on
+ *  Dvorak the same physical key types "j", which is not copy. */
+export function isCopyShortcut(e: CopyKeyEvent): boolean {
+  if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey) return false;
+  if (e.key.toLowerCase() === "c") return true;
+  return e.code === "KeyC" && !/^[a-z]$/i.test(e.key);
+}
+
+/** A focused text field copies its own selection natively; the transcript
+ *  shortcut must leave it alone. */
+export function isEditableTarget(target: { tagName?: string; isContentEditable?: boolean } | null): boolean {
+  if (!target) return false;
+  const tag = target.tagName?.toUpperCase();
+  return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target.isContentEditable === true;
+}
+
 /** Which selection surface a transcript selection gets. Touch and pen
  *  selections get the bottom dock: the OS draws its own callout beside the
  *  selection, and a floating toolbar there would fight it and the handles.

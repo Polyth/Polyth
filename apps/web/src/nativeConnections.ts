@@ -9,6 +9,22 @@ export const canSwitchMobileServer = (): boolean => isNativeMobile();
 /** The desktop app can move its window to another server. */
 export const canSwitchDesktopServer = (): boolean => desktopBridge()?.servers !== undefined;
 
+/**
+ * This computer runs its own server, so another server is a joined Space in its
+ * shell and "Switch server" becomes "Join a server…". The window moves to a
+ * server only on an explicit "Open in window", or when this computer only connects.
+ */
+export const desktopJoinsServers = (): boolean => {
+  const bridge = desktopBridge();
+  return bridge?.joinsServers === true && !onRemoteDesktopSurface() && typeof bridge.servers?.join === "function";
+};
+
+/** Opens this computer's shell on Settings → Spaces with the join dialog,
+ *  optionally prefilled with an https address or a pairing link. */
+export function joinDesktopServer(input?: string): void {
+  void desktopBridge()?.servers?.join?.(input);
+}
+
 /** The app's native server menu at `trigger`, drawn by the main process. */
 export function switchDesktopServer(trigger?: Element | null): void {
   const rect = trigger?.getBoundingClientRect();
@@ -43,10 +59,10 @@ export function installNativeConnectionCommands(): void {
   if (canSwitchDesktopServer()) {
     registerCommand({
       id: "desktop.switch-polyth",
-      label: tr("nativeconnections.switchServer"),
+      label: desktopJoinsServers() ? tr("nativeconnections.joinServer") : tr("nativeconnections.switchServer"),
       group: tr("desktop.settings.pageLabel"),
-      keywords: ["connections", "servers", "hosts", "polyth link", "switch server", "client"],
-      run: () => { void desktopBridge()?.servers?.list(); },
+      keywords: ["connections", "servers", "hosts", "polyth link", "switch server", "join server", "space", "client"],
+      run: () => { if (desktopJoinsServers()) joinDesktopServer(); else void desktopBridge()?.servers?.list(); },
     });
     return;
   }

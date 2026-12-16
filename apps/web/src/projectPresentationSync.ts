@@ -451,6 +451,7 @@ export function markProjectPresentationChanged(
   key: ProjectPresentationSettingKey,
 ): void {
   if (!(SHARED_KEYS as readonly string[]).includes(key)) return;
+  if (!restoringSnapshot) for (const listener of [...writeListeners]) listener(projectId);
   if (isSharedProjectInterface()) {
     // The stores wrote the shared record; the account settings mirror it.
     for (const listener of [...sharedListeners]) listener();
@@ -466,6 +467,67 @@ export function markProjectPresentationChanged(
 export function flushProjectPresentationSync(): void {
   clearPushTimer();
   if (activeProjectId !== null && !hydrating) void pushCurrent(true);
+}
+
+// ---------------------------------------------------------------- edit snapshots
+
+/** The raw stored records of one project's arrangement (shared keys only),
+ *  as the stores wrote them; `null` = no record. Used by Edit mode's Undo
+ *  (editModeHistory.ts), which steps back through these. */
+export type ProjectPresentationSnapshot = Readonly<Partial<Record<ProjectPresentationSettingKey, string | null>>>;
+
+const writeListeners = new Set<(projectId: string) => void>();
+let restoringSnapshot = false;
+
+/** Every local write of a shared record, after the store saved it. */
+export function subscribeProjectPresentationWrites(listener: (projectId: string) => void): () => void {
+  writeListeners.add(listener);
+  return () => { writeListeners.delete(listener); };
+}
+
+export function readProjectPresentationSnapshot(projectId: string): ProjectPresentationSnapshot {
+  const store = storage();
+  const scope = presentationScopeId(projectId);
+  const snapshot: Partial<Record<ProjectPresentationSettingKey, string | null>> = {};
+  for (const key of SHARED_KEYS) {
+    try { snapshot[key] = store?.getItem(STORAGE_KEY[key](scope)) ?? null; }
+    catch { snapshot[key] = null; }
+  }
+  return snapshot;
+}
+
+export function projectPresentationSnapshotsEqual(a: ProjectPresentationSnapshot, b: ProjectPresentationSnapshot): boolean {
+  return SHARED_KEYS.every((key) => (a[key] ?? null) === (b[key] ?? null));
+}
+
+/** Put an earlier snapshot back as an ordinary local edit: the records are
+ *  rewritten, the stores re-read them and the change syncs like any other.
+ *  Write listeners are not told, so Undo does not record itself. */
+export function restoreProjectPresentationSnapshot(projectId: string, snapshot: ProjectPresentationSnapshot): void {
+  const store = storage();
+  if (!store) return;
+  const scope = presentationScopeId(projectId);
+  const changed: ProjectPresentationSettingKey[] = [];
+  for (const key of SHARED_KEYS) {
+    const storageKey = STORAGE_KEY[key](scope);
+    const value = snapshot[key] ?? null;
+    try {
+      if (store.getItem(storageKey) === value) continue;
+      if (value === null) store.removeItem?.(storageKey);
+      else store.setItem(storageKey, value);
+      changed.push(key);
+    } catch { /* quota/private mode: that record stays as it is */ }
+  }
+  if (changed.length === 0) return;
+  restoringSnapshot = true;
+  try {
+    for (const key of changed) markProjectPresentationChanged(projectId, key);
+  } finally {
+    restoringSnapshot = false;
+  }
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent(PROJECT_PRESENTATION_HYDRATED_EVENT, { detail: { projectId, keys: changed } }));
+  }
 }
 
 // ---------------------------------------------------------------- shared interface

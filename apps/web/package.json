@@ -14,6 +14,7 @@
     "./ui": "./src/components/ui/index.ts"
   },
   "dependencies": {
+    "@polyth/git": "0.1.0",
     "@polyth/mobile": "1.2.0",
     "@polyth/package-sdk": "1.2.0",
     "@polyth/session": "0.1.0",

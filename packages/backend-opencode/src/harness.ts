@@ -1,5 +1,6 @@
 import { isAbsolute } from "node:path";
 import type { AgentRuntime, HarnessContext, HarnessDiscovery, HarnessProvider } from "@polyth/contracts";
+import { brokenInstallProbe, harnessInstallBrokenOf } from "@polyth/harness-runtime/executable-discovery";
 import { npmCliInstallCommand } from "@polyth/harness-runtime/installers";
 import { CAPABILITIES } from "./index.ts";
 import { inspectOpenCodeEngine, POLYTH_OPENCODE_BUNDLED_BIN_ENV, resolveOpenCodeBinary } from "./runtimeStorage.ts";
@@ -77,7 +78,9 @@ export function createOpenCodeHarness(
                 // runtime merely to populate a cosmetic settings count.
                 return { harnessId: "opencode", installed: true, authenticated: "unknown", healthy: true, state: "unknown", version: identity.version };
             }
-            catch {
+            catch (error) {
+                const broken = harnessInstallBrokenOf(error);
+                if (broken) return brokenInstallProbe("opencode", "OpenCode", broken);
                 // Web and server installs ship no OpenCode. Say why installing
                 // it is worth it: its free models need no account.
                 return { harnessId: "opencode", installed: false, authenticated: "unknown", healthy: false, message: "Install OpenCode to enable this harness — its free models work without an account" };

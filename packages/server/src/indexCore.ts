@@ -6,13 +6,14 @@
 // (serverServiceKey). This file only composes infrastructure (session store,
 // runtime pool, HTTP/WS gateway) plus the few genuinely cross-cutting seams
 // (session service wiring and track workflow).
+import { mayOpenWebSocket, refreshWebSocketPrincipal } from "./wsAccess.ts";
 import { createHash } from "node:crypto";
 import { createConnection, createServer as createNetServer } from "node:net";
 import { DatabaseSync } from "node:sqlite";
 import { chmodSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { dirname, join, posix, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createCapabilityContributionRegistry, createHarnessPool, createHarnessRegistry, releaseProcessExecution, type RuntimeAcquisitionInfo } from "@polyth/harness-runtime";
+import { createCapabilityContributionRegistry, createHarnessPool, createHarnessRegistry, packageCapabilityContributions, releaseProcessExecution, type RuntimeAcquisitionInfo } from "@polyth/harness-runtime";
 import { createContext, loadPlugin } from "@polyth/kernel";
 import {
   activePinnedMessages,
@@ -80,12 +81,14 @@ import {
   SERVER_PERSON_DATA_VOLUME,
   SERVER_PERSON_NOTICES,
   SERVER_VOICE_NOTICES,
+  SERVER_CALENDAR_SOURCES,
   SERVER_SELF_UPDATE,
   SESSION_ATTENTION_SERVICE,
   SESSION_PURPOSES,
   SESSION_START_STEPS,
   SERVER_BEHAVIOR_SECTIONS,
   CONTEXT_SOURCES,
+  SERVER_NATIVE_SKELETONS,
   TURN_CONTEXT,
   serverServiceKey,
   type HttpServerContext,
@@ -156,10 +159,13 @@ import { notificationRoutes } from "./routes/notifications.ts";
 import { apnsFromDir, createNativePushService, nativePushRoutes, relaySender } from "./nativePush.ts";
 import { createNotificationSounds, notificationSoundRoutes } from "./notificationSounds.ts";
 import { createVoiceNotices } from "./voiceNotices.ts";
+import { createCalendarSources } from "./calendarSources.ts";
 import { workstationPushDisabled } from "./workstationPolicy.ts";
 import { registerDiscoveredPackages, registerServerPackage } from "./packageDiscovery.ts";
 import { queueRoutes } from "./routes/queue.ts";
 import { behaviorSectionTitle, createBehaviorSectionRegistry, createBehaviorService, type BehaviorSection } from "./behavior.ts";
+import { BEHAVIOR_UPDATE_TOOL_ID, behaviorUpdateApprovalMetadata, createBehaviorAgentTools } from "./behaviorTools.ts";
+import { alwaysAsksPerson } from "./sessions/personApprovedTools.ts";
 import { createContextSourceStates } from "./contextSources.ts";
 import { createSessionStartStepRegistry } from "./sessionStartSteps.ts";
 import { createTurnContextRegistry } from "./turnContext.ts";
@@ -180,6 +186,7 @@ import {
   parseNoteReply,
 } from "./assist.ts";
 import { assistRoutes } from "./routes/assist.ts";
+import { launchTimelineRoutes } from "./routes/launchTimelines.ts";
 import { promptHistoryRoutes } from "./routes/promptHistory.ts";
 import { sharingRoutes } from "./routes/sharing.ts";
 import { createSessionSharingService, privateSessionOwner, rowForReader, sessionAccess, sessionPrivacy } from "./sessionSharing.ts";
@@ -473,6 +480,10 @@ export function createRuntimeAdmissionBarrier(options?: {
     drain: (action) => runExclusive(action, true),
   };
 }
+
+/** Turn notifications a person's mute or own archive silences. Permission
+ *  and question alerts need an answer, so they are never on this list. */
+const QUIET_TURN_KINDS: ReadonlySet<string | undefined> = new Set(["completed", "failed", "subagent"]);
 
 const DATA_DIRECTORY_LEASE_HOST = "127.0.0.1";
 const DATA_DIRECTORY_LEASE_PORT_BASE = 49_152;
@@ -794,7 +805,8 @@ export async function boot(opts: BootOptions = {}) {
     formerIds: Object.fromEntries(packageRenames.map(({ id, formerIds }) => [id, formerIds])),
     onSetEnabled: (id, enabled) => enabled
       ? packageLifecycle.enable(id)
-      : packageLifecycle.disable(id),
+      // Whatever templates the package still holds go with it, disposed or not.
+      : packageLifecycle.disable(id).then(() => projects.projectTemplates.dropOwner(id)),
     onChanged: (pkg) => {
       broadcast.packageChanged?.(pkg);
       if (capabilityController) {
@@ -931,8 +943,13 @@ export async function boot(opts: BootOptions = {}) {
   // The people room is no workspace: no harness probes, discovers or runs there.
   const harnesses = createHarnessRegistry({ refusesProject: (projectId) => projects.isPeopleRoom(projectId) });
   services.provide(serverServiceKey("harnesses"), harnesses);
-  const capabilityContributions = createCapabilityContributionRegistry();
-  services.provide(serverServiceKey("harness.capabilities"), capabilityContributions);
+  // The server's own registry: built-in tools register as `polyth.*`. Packages
+  // get the view below, so that namespace stays the server's.
+  const capabilityContributions = createCapabilityContributionRegistry({ serverOwner: true });
+  services.provide(
+    serverServiceKey("harness.capabilities"),
+    packageCapabilityContributions(capabilityContributions),
+  );
   const provideService = <T,>(name: string, service: T): void =>
     services.provide(serverServiceKey<T>(name), service);
   const svc = <T,>(name: string): T | undefined => services.get(serverServiceKey<T>(name));
@@ -2206,6 +2223,22 @@ export async function boot(opts: BootOptions = {}) {
     onChanged: reconcileLive,
     sections: serverBehaviorSections,
   });
+  // Read and change global instructions from a chat. Only the instance
+  // owner's own turn may change them, and a person approves every change.
+  for (const tool of createBehaviorAgentTools({
+    behavior,
+    isInstanceOwner: (userId, spaceId) => {
+      if (userId.startsWith("system:")) return false;
+      // A pre-canonical installation has one person, who owns it.
+      if (!canonicalSecurity()) return true;
+      if (!spaceId) return false;
+      try {
+        return (spaceGateway.resolver.forUser(userId, spaceId) as { instanceOwner?: boolean }).instanceOwner === true;
+      } catch {
+        return false;
+      }
+    },
+  })) capabilityContributions.register("polyth", tool);
   refreshSafeBehavior = async () => {
     try {
       await reconcileLive();
@@ -2344,8 +2377,9 @@ export async function boot(opts: BootOptions = {}) {
       }
       const guardedSpace = spaceHasGuardedMember(grant.spaceId);
       const rawVerdict = permissions?.evaluate("package-tool", [tool.id], grant.projectId, grant.sessionId) ?? "ask";
-      // Guarded Spaces never act on standing approvals or tool auto-approve.
-      const verdict = guardedSpace && rawVerdict === "allow" ? "ask" : rawVerdict;
+      // Guarded Spaces never act on standing approvals or tool auto-approve,
+      // and a global-instructions change never acts on an allow rule.
+      const verdict = (guardedSpace || alwaysAsksPerson(tool.id)) && rawVerdict === "allow" ? "ask" : rawVerdict;
       let storage: ReturnType<typeof createSpaceStorage> | undefined;
       try {
         storage = createSpaceStorage(spaceGateway.resolveInternal(grant.spaceId).storageDir);
@@ -2356,7 +2390,9 @@ export async function boot(opts: BootOptions = {}) {
       const summary = input
         ? tool.id === VAULT_RUN_TOOL_ID
           ? vaultRunApprovalMetadata(input, grant.cwd)
-          : summarizeToolInput(input)
+          : tool.id === BEHAVIOR_UPDATE_TOOL_ID
+            ? behaviorUpdateApprovalMetadata(input)
+            : summarizeToolInput(input)
         : undefined;
       return authorizePackageToolAfterPermissions({
         tool,
@@ -2541,6 +2577,8 @@ export async function boot(opts: BootOptions = {}) {
   const deliverToRecipient = async (...[recipient, payload, extra]: Parameters<RecipientDelivery>): Promise<void> => {
     await (await recipientDelivery.deliver(recipient, payload, extra))?.sent;
   };
+  // Calendars a package can read for one person (server.calendar-sources).
+  services.provide(SERVER_CALENDAR_SOURCES, createCalendarSources());
   // Spoken reminders a package files for one person (server.voice-notices).
   services.provide(SERVER_VOICE_NOTICES, createVoiceNotices({
     sounds: notificationSounds,
@@ -2566,6 +2604,7 @@ export async function boot(opts: BootOptions = {}) {
     mentions: Array<{ userId: string; name?: string }>;
     audience: Array<{ userId: string; name?: string }>;
     accessRequest?: { approver: { userId: string }; people: Array<{ userId: string; name?: string }> };
+    chatRequest?: { approver: { userId: string }; action: "archive" | "delete" };
   }): Promise<void> => {
     const target = await store.projection(input.sessionId);
     if (!target || !target.spaceId) return;
@@ -2577,22 +2616,27 @@ export async function boot(opts: BootOptions = {}) {
       person: { userId: string },
       kind: "mention" | "message",
       asked?: NonNullable<NotificationRecord["accessRequest"]>["people"],
+      chatAction?: "archive" | "delete",
     ): void => {
       // Recheck at delivery: content never reaches someone outside the audience.
       if (!sessionAccess(person.userId, spaceId, input.sessionId)) return;
       // Read like a messenger: who and where in the title, the words in the body.
       const title = asked
         ? `${authorName} asks you to share · ${sessionTitle}`
-        : kind === "mention" ? `${authorName} mentioned you · ${sessionTitle}` : `${authorName} · ${sessionTitle}`;
+        : chatAction === "archive" ? `${authorName} asks you to archive · ${sessionTitle}`
+          : chatAction === "delete" ? `${authorName} asks you to delete · ${sessionTitle}`
+            : kind === "mention" ? `${authorName} mentioned you · ${sessionTitle}` : `${authorName} · ${sessionTitle}`;
       const payload: PushPayload = {
         kind,
         sessionId: input.sessionId,
         title: plainTextExcerpt(title, 100),
-        body: excerpt || sessionTitle,
+        // A request without a note still says what it asks.
+        body: excerpt || (chatAction === "archive" ? "Asks you to archive this chat"
+          : chatAction === "delete" ? "Asks you to delete this chat" : sessionTitle),
         // One notification per chat: the service worker stacks a burst into
         // it (`chat`/`line`) instead of piling up one alert per message.
         tag: `polyth-people-${input.sessionId}`,
-        key: `person-message:${input.sessionId}:${input.seq}:${asked ? "access-request" : kind}`,
+        key: `person-message:${input.sessionId}:${input.seq}:${asked ? "access-request" : chatAction ? "chat-request" : kind}`,
         projectId: target.projectId,
         chat: plainTextExcerpt(sessionTitle, 100),
         line: plainTextExcerpt(`${authorName}: ${excerpt}`, 160),
@@ -2618,6 +2662,8 @@ export async function boot(opts: BootOptions = {}) {
         name: person.name?.trim() || person.userId,
       })));
     }
+    // Asked as a mention, so it alerts like one on every client.
+    if (input.chatRequest) deliver(input.chatRequest.approver, "mention", undefined, input.chatRequest.action);
   };
   const pushNotifier = createPushNotifier({
     send: async (payload) => {
@@ -2633,6 +2679,13 @@ export async function boot(opts: BootOptions = {}) {
       }
       const recipient = await notifications.recipientForSession(payload.sessionId, { spaceId: target.spaceId });
       if (!recipient) return;
+      // A chat its recipient muted or archived for themselves no longer says
+      // a turn ended; what needs their answer (a permission, a question) still
+      // reaches them.
+      if (QUIET_TURN_KINDS.has(payload.kind)) {
+        const own = store.personStates([payload.sessionId], recipient.userId)[payload.sessionId];
+        if (own?.muted === true || own?.archivedAt !== undefined) return;
+      }
       // An exhausted provider limit reaches every chat on that account at
       // once. One notice per recipient and limit window: later chats stopping
       // on it add neither an inbox row nor a push. Keyed by the recipient so
@@ -2768,6 +2821,13 @@ export async function boot(opts: BootOptions = {}) {
   ): void => {
     queuedPairedResolvers.push(resolver);
     attachLivePairedResolver?.(resolver);
+  };
+
+  let companionResolver: import("./auth.ts").CompanionTokenResolver | null = null;
+  let attachLiveCompanionResolver: ((resolver: import("./auth.ts").CompanionTokenResolver) => void) | null = null;
+  const attachCompanionResolver = (resolver: import("./auth.ts").CompanionTokenResolver): void => {
+    companionResolver = resolver;
+    attachLiveCompanionResolver?.(resolver);
   };
 
   const smallModels = createSmallModelService(store, {
@@ -2970,6 +3030,11 @@ export async function boot(opts: BootOptions = {}) {
     pluginId: id,
     services: bindPackageServices(services, id),
     ...(/^[a-z0-9][a-z0-9-]{0,63}$/.test(id) ? { people: people.forPackage(id) } : {}),
+    // The owner id is bound here, never taken from the package.
+    projectTemplates: {
+      register: (definition) => projects.projectTemplates.register(id, definition),
+      projects: (templateId) => projects.projectsOfTemplate(templateId, id),
+    },
     ...(id === "plugins" ? {
       packageSpaces,
       managedPackageServices: (packageId: string) => bindPackageServices(services, packageId),
@@ -3020,6 +3085,7 @@ export async function boot(opts: BootOptions = {}) {
     startTunnelIngress,
     remotePolicies: () => routeRegistry.policies(),
     attachPairedDeviceResolver,
+    attachCompanionResolver,
     closePairedDevice: (deviceId: string) => pairedSockets.closeDevice(deviceId),
     pairedSockets,
   };
@@ -3206,6 +3272,10 @@ export async function boot(opts: BootOptions = {}) {
           console.warn(`[polyth] could not drop checkpoints of ${projection.id}`, error);
         });
       }
+      // Its native transcript skeletons go too (harness-runtime records them).
+      await services.get(SERVER_NATIVE_SKELETONS)?.forget(projection).catch((error: unknown) => {
+        console.warn(`[polyth] could not drop native skeletons of ${projection.id}`, error);
+      });
       if (projection.isolation?.kind !== "git-worktree" && !projection.workspace?.repositories.some((row) => row.isolation)) return;
       const isolation = svc<{
         cleanupForSessionDelete(
@@ -3571,6 +3641,8 @@ export async function boot(opts: BootOptions = {}) {
   notificationAccountExists = (userId) => userId === "usr_owner" || auth.hasCredential(userId);
   attachLivePairedResolver = (resolver) => auth.attachPairedDeviceResolver(resolver);
   for (const resolver of queuedPairedResolvers) auth.attachPairedDeviceResolver(resolver);
+  attachLiveCompanionResolver = (resolver) => auth.attachCompanionResolver(resolver);
+  if (companionResolver) auth.attachCompanionResolver(companionResolver);
 
   const registerPackageRoute = (
     id: string,
@@ -3603,6 +3675,14 @@ export async function boot(opts: BootOptions = {}) {
     }
     return sessionsImpl.releaseArchivedCheckouts(sessionId, options);
   };
+  // Automatic cleanup decides for a whole Space, so it never looks at one
+  // member's view: a pin or a draft anyone left keeps a session whatever its
+  // age, because that state lives outside the shared projection row.
+  const keptByPeople = (spaceId: string, sessionIds: readonly string[]): ReadonlySet<string> =>
+    new Set([
+      ...sessionsKeptByPeople(sessionIds, sessionAccounts.members(spaceId), store.personStates),
+      ...(store.pinnedSessionIds?.(sessionIds) ?? []),
+    ]);
   const expiredSessionCleanup = startExpiredSessionCleanup({
     spaceIds: () => spaceGateway.store.allSpaces().map((space) => space.id),
     sessionsFor: (spaceId) => spaceServices(spaceGateway.resolveInternal(spaceId)).sessions,
@@ -3612,7 +3692,7 @@ export async function boot(opts: BootOptions = {}) {
       ...sessionAccounts,
       settingsProjectOf: (projectId) => projects.parentOfRoom(projectId) ?? projectId,
     }),
-    keep: (spaceId, sessionIds) => sessionsKeptByPeople(sessionIds, sessionAccounts.members(spaceId), store.personStates),
+    keep: (spaceId, sessionIds) => keptByPeople(spaceId, sessionIds),
     stopped: isShuttingDown,
   });
   const settingsRoute = settingsRoutes({
@@ -3663,6 +3743,7 @@ export async function boot(opts: BootOptions = {}) {
             const result = await sweepPristineSessions({
               sessions: spaceServices(spaceGateway.resolveInternal(space.id)).sessions,
               allowDelete: failedStartupCleanupAllowed,
+              keep: (sessionIds) => keptByPeople(space.id, sessionIds),
             });
             if (result.deleted.length > 0) {
               console.log(`[polyth] pristine session sweep removed ${result.deleted.length} empty session(s) in space ${space.id}`);
@@ -3848,6 +3929,7 @@ export async function boot(opts: BootOptions = {}) {
     }),
     sessionRetentionRoutes(spaceServices, releaseArchivedCheckouts),
     promptHistoryRoutes({ spaces: spaceServices, store }),
+    launchTimelineRoutes(),
     sharingRoutes(sessionSharing),
     agentSessionRoutes({
       spaces: spaceServices,
@@ -3936,11 +4018,12 @@ export async function boot(opts: BootOptions = {}) {
     const proxied = publicProxies.secure(req);
     return publicHttpIngress(req, { listenerId: "public", secure: proxied, proxied });
   };
-  // Command-line tokens are HTTP-only (long-poll replaces live sockets), so a
-  // bearer credential never holds a WebSocket open past its revocation.
+  // Command-line tokens are HTTP-only (long-poll replaces live sockets). A
+  // joined-server token (another Polyth server carrying one person's own UI)
+  // needs the live stream; its socket re-checks the token before every
+  // delivery, so it never outlives the token's revocation.
   const wsAuthorize = (req: import("node:http").IncomingMessage) => {
-    const resolution = auth.resolve(authRequestLike(req), publicIngress(req));
-    return resolution.authenticated && resolution.principal.kind !== "access-token";
+    return mayOpenWebSocket(auth.resolve(authRequestLike(req), publicIngress(req)));
   };
   const wsIdentity = (req: import("node:http").IncomingMessage) =>
     auth.resolve(authRequestLike(req), publicIngress(req));
@@ -3951,7 +4034,7 @@ export async function boot(opts: BootOptions = {}) {
     resolve: (request, ingress) => auth.resolve(request, ingress),
     authorize: wsAuthorize,
     identity: wsIdentity,
-    refreshPrincipal: (principal) => principal.kind === "paired-device" ? null : principal,
+    refreshPrincipal: (principal) => refreshWebSocketPrincipal(auth, principal),
     pairedSockets,
   };
   attachHttpChannels(httpServerContext);

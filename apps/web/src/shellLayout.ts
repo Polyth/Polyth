@@ -3,6 +3,8 @@
 // where each former top-bar group lives; Header, Sidebar and ContextRail ask
 // it instead of reading the preferences themselves, so a group is rendered
 // in exactly one place. Tablet and phone widths always keep their headers.
+// The bar between the columns keeps its tools and title, and may hand the
+// header actions with the account to the foot of either column.
 import { useLayoutEffect } from "react";
 import { useShellMode, type ShellMode } from "./responsiveShell.ts";
 import {
@@ -40,7 +42,8 @@ interface ShellLayoutState {
 }
 
 type ShellLayoutPrefs = Pick<UiSettings,
-  "shellLayout" | "shellBarStyle" | "floatingColumns" | "shellToolsDock" | "shellActionsDock" | "shellTitle">;
+  "shellLayout" | "shellBarStyle" | "floatingColumns" | "shellToolsDock" | "shellActionsDock"
+  | "shellBarActionsDock" | "shellTitle">;
 
 const CLASSIC: ShellLayoutState = {
   layout: "classic",
@@ -60,6 +63,8 @@ export function resolveShellLayout(prefs: ShellLayoutPrefs, mode: ShellMode): Sh
       layout: "columns",
       barStyle: prefs.shellBarStyle,
       floating: prefs.floatingColumns,
+      actions: prefs.shellBarActionsDock,
+      account: prefs.shellBarActionsDock,
     };
   }
   return {
@@ -81,12 +86,13 @@ export function useShellLayout(): ShellLayoutState {
 
 /** Whether the `bare` layout draws its line over the chat (and reserves room
  *  for it): the chat title, unless two chats share the workspace and each
- *  pane names its own; a Space to switch to; another computer's Polyth. */
-export function bareBarShown(state: { title: boolean; splitPresented: boolean; multiSpace: boolean; remote: boolean }): boolean {
-  return (state.title && !state.splitPresented) || state.multiSpace || state.remote;
+ *  pane names its own; another computer's Polyth. Spaces add nothing: the
+ *  navigator lists every Space, there is no switcher to keep a line for. */
+export function bareBarShown(state: { title: boolean; splitPresented: boolean; remote: boolean }): boolean {
+  return (state.title && !state.splitPresented) || state.remote;
 }
 
-/** The groups a column holds in the `bare` layout. */
+/** The groups a column holds in the full-height layouts. */
 export function shellColumnGroups(
   state: ShellLayoutState,
   column: ShellColumn,

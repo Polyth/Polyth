@@ -27,11 +27,13 @@ export function isolationMenuChoice(status: IsolationStatusDto, sessionStatus: S
   const isolation = status.isolation;
   if (!isolation || !status.suggestion) return null;
   const state = status.effectiveState ?? isolation.state;
-  if (state !== "active" && state !== "merge-ready" && state !== "conflict") return null;
+  if (state !== "active" && state !== "merge-ready" && state !== "conflict" && state !== "missing") return null;
   if (sessionStatus && isolationBlocksUserMutation(sessionStatus)) return null;
   // Servers predating `actions` (and `/return`) get no menu entry.
   if (!status.actions) return null;
   const branch = targetLabel(isolation.targetBranch);
+  // A vanished checkout has nothing left to integrate: it can only return.
+  if (state === "missing") return status.actions.canDiscard ? { kind: "return", branch } : null;
   if (!status.suggestion.hasChanges) return status.actions.canDiscard ? { kind: "return", branch } : null;
   return status.actions.canMerge && state !== "conflict" ? { kind: "integrate", branch } : { kind: "open", branch };
 }
@@ -70,9 +72,26 @@ function IsolateSessionItem({ sessionId, closeMenu }: { sessionId: string; close
   return (
     <button type="button" role="menuitem" className="ui-menu-item" onClick={() => void run()}>
       <Icon icon={LockIcon} size="sm" />
-      <span className="ui-menu-item-copy"><span className="ui-menu-item-label">{tr("isolation.moveToIsolation")}</span></span>
+      <span className="ui-menu-item-copy"><span className="ui-menu-item-label">{tr("isolation.moveShort")}</span></span>
     </button>
   );
+}
+
+/** The chat menu's Move to list (`sidebar.session.move`): an ordinary chat in a
+ *  project with isolation may move into its own isolated workspace. A chat
+ *  already isolated returns or integrates from `IsolationMenuAction`. */
+export function IsolateMoveItem({ sessionId, status: sessionStatus, closeMenu }: {
+  sessionId: string;
+  status?: SessionStatus;
+  closeMenu?: () => void;
+}) {
+  const offered = useStore((state) => {
+    const session = state.sessions.find((candidate) => candidate.id === sessionId);
+    if (!session || session.purpose === SESSION_PURPOSE_CONVERSATION) return false;
+    if (session.isolation?.kind === "git-worktree" || session.isolationSummary === "git-worktree") return false;
+    return canIsolateSession(state.projectRegistry.projects.find((project) => project.id === session.projectId), sessionStatus ?? session.status);
+  });
+  return offered ? <IsolateSessionItem sessionId={sessionId} {...(closeMenu ? { closeMenu } : {})} /> : null;
 }
 
 /**
@@ -82,7 +101,8 @@ function IsolateSessionItem({ sessionId, closeMenu }: { sessionId: string; close
  * (commit, merge, return, clean up), shown on the row's badge while it runs.
  * The status is read when the menu opens,
  * and the server re-checks it, so a stale menu cannot discard work. An
- * ordinary chat is offered the move into isolation instead.
+ * ordinary chat finds the move into isolation in the Move to list instead
+ * (`IsolateMoveItem`).
  */
 export function IsolationMenuAction({ sessionId, status: sessionStatus, closeMenu }: {
   sessionId: string;
@@ -96,11 +116,6 @@ export function IsolationMenuAction({ sessionId, status: sessionStatus, closeMen
     return session.isolation?.kind === "git-worktree" || session.isolationSummary === "git-worktree"
       ? "isolated" as const
       : "plain" as const;
-  });
-  const isolatable = useStore((state) => {
-    const session = state.sessions.find((candidate) => candidate.id === sessionId);
-    if (!session || session.purpose === SESSION_PURPOSE_CONVERSATION) return false;
-    return canIsolateSession(state.projectRegistry.projects.find((project) => project.id === session.projectId), sessionStatus ?? session.status);
   });
   const [status, setStatus] = useState<IsolationStatusDto | null>(null);
   const [loading, setLoading] = useState(known !== "plain");
@@ -116,7 +131,7 @@ export function IsolationMenuAction({ sessionId, status: sessionStatus, closeMen
     return () => { live = false; };
   }, [sessionId, known]);
 
-  if (known === "plain") return isolatable ? <IsolateSessionItem sessionId={sessionId} {...(closeMenu ? { closeMenu } : {})} /> : null;
+  if (known === "plain") return null;
   if (loading) {
     // Only a session the store already knows is isolated earns a placeholder.
     if (known !== "isolated") return null;

@@ -14,8 +14,13 @@ milestones are named after what shipped.
 - Paste a chat's id ("Copy session ID"), a `polyth://session/…` link or a
   chat's address into the composer and it becomes a mention of that chat:
   `@Title`, drawn as a pill in the field, exactly as if picked from the `@`
-  list. A sentence, a log or a command that merely contains an id is pasted as
+  list. The address bar's `/p/<project>/s/<chat>` URL (any host, any base
+  path) and the same chat's `polyth://open/…` link give the identical result.
+  A sentence, a log or a command that merely contains an id is pasted as
   written.
+- A mention in the composer is one object: Backspace and Delete remove the
+  whole pill instead of its last letter, the arrow keys step over it, and a
+  space always follows it so the next word does not glue to the label.
 - A chat id written out in a message (by a person or an agent) shows as that
   chat's pill in the conversation and opens it; the pill carries a small light
   while that chat is working or waiting for an answer. Messages between people
@@ -29,6 +34,9 @@ milestones are named after what shipped.
 
 - A chat picked from the `@` list in an empty field and sent at once could
   leave as plain text instead of a link.
+- Chat menus offered both "Copy chat link" and "Copy session ID", two rows for
+  the same thing. Each menu now has one: "Copy chat link", or "Copy session
+  ID" where the app has no web address to link to.
 
 ---
 
@@ -47,24 +55,16 @@ milestones are named after what shipped.
   off, so delegation and scheduling stay with Polyth, and Vibe does not sign
   commits. Vibe runs on this machine only, not on SSH hosts.
 
+### Fixed
+
+- Vibe installs and updates on Intel Macs. `cryptography` 49 removed x86_64
+  macOS wheels and Vibe pins it exactly, so uv tried to build the Rust
+  extension and failed (`maturin`/`cargo`, exit 101). Both commands now export
+  uv's override for `cryptography==48.0.1`, the last release with universal2
+  wheels, before running Mistral's installer; every other platform is
+  unchanged.
+
 ---
-
-## Unreleased — focus timer
-
-### Added
-
-- Focus timer package: a floating pomodoro and countdown timer beside the chat,
-  opened from the stopwatch on the right rail or the command palette. Focus, short
-  and long breaks in rounds, or a plain countdown with quick lengths; drag it
-  anywhere in the chat column or fold it to a pill. When time is up it can play a
-  sound, flash the window and the screen's edge, fill with the phase colour and send
-  a system notification while Polyth is in the background — each one a setting.
-  Settings follow the account; the running timer stays on its device and only one
-  tab rings. See [packages/focus-timer](packages/focus-timer/README.md).
-- Focus timer labels and interval count: press the phase name on the dial to give
-  it your own label (shown on the dial and in the time-up notices) and set how many
-  focus intervals make a cycle; the interval dots open the same editor. Settings
-  has a Labels section for every phase and the plain timer.
 
 ## Unreleased — nightly bug reports
 

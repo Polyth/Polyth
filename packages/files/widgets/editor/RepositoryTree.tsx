@@ -48,6 +48,10 @@ interface RepositoryTreeProps {
   visible: boolean;
   activePath: string | null;
   revealToken?: number;
+  /** An explicit chat/tool file link: reveal this exact path even when
+   *  auto-reveal is off or filters hide it. One-shot per token. */
+  forceRevealPath?: string | null;
+  forceRevealToken?: number;
   compact?: boolean;
   showHidden?: boolean;
   hideIgnored?: boolean;
@@ -124,6 +128,8 @@ export default function RepositoryTree({
   visible,
   activePath,
   revealToken,
+  forceRevealPath = null,
+  forceRevealToken,
   compact = false,
   showHidden = false,
   hideIgnored = true,
@@ -194,6 +200,8 @@ export default function RepositoryTree({
   const restoredOpenRef = useRef<string[]>([]);
   const restoredScopeRef = useRef("");
   const pendingRevealRef = useRef<string | null>(null);
+  const pendingForceRef = useRef(false);
+  const forcedRevealTokenRef = useRef<number | undefined>(undefined);
   const revealedPathRef = useRef<string | null>(null);
   const loadingDirsRef = useRef(new Map<string, Promise<void>>());
   const longPressRef = useRef<{ timer: ReturnType<typeof setTimeout> | null; entry: FileEntry | null }>({ timer: null, entry: null });
@@ -215,6 +223,10 @@ export default function RepositoryTree({
    *  a captured `showHidden` re-listed folders without the files just shown. */
   const showHiddenRef = useRef(showHidden);
   showHiddenRef.current = showHidden;
+  /** A forced reveal of a dotfile/folder must list hidden entries once, even
+   *  when the person's tree preference hides them. */
+  const forceHiddenRef = useRef(false);
+  forceHiddenRef.current = forceRevealPath !== null && forceRevealPath.split("/").some((part) => part.startsWith("."));
 
   useEffect(() => () => {
     if (longPressRef.current.timer) clearTimeout(longPressRef.current.timer);
@@ -240,14 +252,15 @@ export default function RepositoryTree({
 
   const loadDir = async (path: string): Promise<void> => {
     if (!visible || !sectionOpen) return;
-    const hidden = showHiddenRef.current;
+    const hidden = showHiddenRef.current || forceHiddenRef.current;
     const requestKey = `${scopeKey}:${hidden ? "all" : "plain"}:${path}`;
     const existing = loadingDirsRef.current.get(requestKey);
     if (existing) return existing;
     const generation = generationRef.current;
     const token = beginTreeRequest(scope, generation);
     // A listing asked for before the option changed is stale on arrival.
-    const isCurrent = () => isCurrentTreeRequest(token, scope, generationRef.current) && hidden === showHiddenRef.current;
+    const isCurrent = () => isCurrentTreeRequest(token, scope, generationRef.current)
+      && hidden === (showHiddenRef.current || forceHiddenRef.current);
     const request = (async () => {
       try {
         const entries = await api.filesTree(
@@ -300,6 +313,15 @@ export default function RepositoryTree({
     setActivityPath(null);
     prefsReadyRef.current = true;
   }, [compact, scopeKey]);
+
+  // A file opened from outside the tree (a chat or resource link, a search
+  // result) is the file being read, so the strong selection follows it instead
+  // of staying on whatever was opened earlier in the tree. A null activePath
+  // keeps the persisted/keyboard selection as it is.
+  useEffect(() => {
+    if (activePath === null) return;
+    setSelected((current) => (current === activePath ? current : activePath));
+  }, [activePath]);
 
   useEffect(() => {
     if (repository.state !== "ready" || !visible || !sectionOpen) return;
@@ -424,16 +446,29 @@ export default function RepositoryTree({
   };
 
   useEffect(() => {
+    const pendingForce = forceRevealToken !== undefined && forceRevealToken !== forcedRevealTokenRef.current;
+    if (pendingForce) {
+      if (!forceRevealPath || activePath !== forceRevealPath) return; // wait for the opened tab
+      forcedRevealTokenRef.current = forceRevealToken;
+      if (activePath === revealedPathRef.current) return;
+      pendingForceRef.current = true;
+      pendingRevealRef.current = activePath;
+      return;
+    }
     if (!autoReveal || !activePath || activePath === revealedPathRef.current) return;
+    pendingForceRef.current = false;
     pendingRevealRef.current = activePath;
-  }, [activePath, autoReveal, revealToken, scopeKey]);
+  }, [activePath, autoReveal, revealToken, forceRevealPath, forceRevealToken, scopeKey]);
 
   useEffect(() => {
     const pending = pendingRevealRef.current;
-    if (!autoReveal || !pending || !visible || repository.state !== "ready" || !sectionOpen) return;
-    void reveal(pending);
+    const forced = pendingForceRef.current;
+    if ((!autoReveal && !forced) || !pending || !visible || repository.state !== "ready" || !sectionOpen) return;
+    void reveal(pending).then(() => {
+      if (pendingRevealRef.current === null) pendingForceRef.current = false;
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activePath, autoReveal, repository.state, revealToken, sectionOpen, scopeKey, visible]);
+  }, [activePath, autoReveal, repository.state, revealToken, forceRevealPath, forceRevealToken, sectionOpen, scopeKey, visible]);
 
   useEffect(() => {
     if (refreshToken === 0 || !visible || repository.state !== "ready" || !sectionOpen) return;
@@ -507,8 +542,10 @@ export default function RepositoryTree({
     ] : [];
     for (const entry of [...sortEntries(listed ?? [], sort), ...ghosts]) {
       const ghost = ghosts.includes(entry);
-      if (!ghost && ((!showHidden && entry.name.startsWith(".")) || (hideIgnored && entry.ignored))) continue;
-      if (changedOnly && !isVisibleWhenChangedOnly(entry.path, entry.dir, changes, folderChanges)) continue;
+      const forcedHere = forceRevealPath !== null
+        && (entry.path === forceRevealPath || forceRevealPath.startsWith(`${entry.path}/`));
+      if (!ghost && !forcedHere && ((!showHidden && entry.name.startsWith(".")) || (hideIgnored && entry.ignored))) continue;
+      if (!forcedHere && changedOnly && !isVisibleWhenChangedOnly(entry.path, entry.dir, changes, folderChanges)) continue;
       rows.push({ entry, depth, ghost });
       if (!entry.dir || !isExpanded(entry.path)) continue;
       if (!ghost && !kids[entry.path]) unloaded.push(entry.path);

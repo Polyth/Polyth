@@ -4,13 +4,17 @@
 // pasted id ends up exactly like a chat picked from the `@` list.
 //
 // Only a paste that IS references is rewritten: chat ids, `polyth://session/…`
-// links, mention tokens and this app's chat addresses, separated by spaces,
-// commas or line breaks. A sentence, a log or code that merely contains an id
+// links, mention tokens and this app's chat addresses — the browser's
+// `/p/<project>/s/<chat>` or `?session=<chat>` (any host, any base path) and the
+// `polyth://open/…` link the same chat opens with — separated by spaces, commas
+// or line breaks. A sentence, a log or code that merely contains an id
 // is pasted as written; the server still tells the agent about the chats such
 // a message names, and the timeline still draws them (docs/dev/ui.md
 // "Mentioning a chat").
+//
+// A chat row dragged from the navigator onto the composer is the same paste
+// without the clipboard (`droppedChatInsert`).
 import { sessionReferences } from "@polyth/contracts";
-import { parseAppUrl } from "../router.ts";
 import { chatMentionLabel, type ChatMentionRef } from "./chatMentionDraft.ts";
 import { composerMode, fencedSpans } from "./language.ts";
 
@@ -43,13 +47,26 @@ function wordAround(text: string, from: number, to: number): { start: number; en
   return { start, end };
 }
 
-/** The chat a web address of this app opens (`/p/<project>/s/<chat>` or
- *  `?session=<chat>`, on any host: one server answers under several names). */
-function chatOfAppUrl(word: string): string | undefined {
-  if (!/^https?:\/\//i.test(word)) return undefined;
+/** An address that can name a chat: a web address of this app (on any host
+ *  and under any base path), or one of the scheme links the same chat opens
+ *  with (`polyth://open/p/…/s/…`, `polyth://open?session=…`). */
+const ADDRESS = /^[a-z][a-z0-9+.-]*:\/\//i;
+const CHAT_IN_PATH = /(?:^|\/)p\/[^/]+\/s\/([^/]+)\/?$/;
+
+function chatOfAddress(word: string): string | undefined {
+  if (!ADDRESS.test(word)) return undefined;
+  let url: URL;
   try {
-    const url = new URL(word);
-    return parseAppUrl(url.pathname, url.search).sessionId;
+    url = new URL(word);
+  } catch {
+    return undefined;
+  }
+  const named = url.searchParams.get("session");
+  if (named) return named;
+  const match = CHAT_IN_PATH.exec(url.pathname);
+  if (!match) return undefined;
+  try {
+    return decodeURIComponent(match[1]!);
   } catch {
     return undefined;
   }
@@ -71,7 +88,7 @@ export function draftChatReferences(text: string, limit = 64): DraftChatReferenc
     }
     const word = wordAround(text, ref.from, ref.to);
     const address = text.slice(word.start, word.end).replace(URL_TAIL, "");
-    const id = chatOfAppUrl(address);
+    const id = chatOfAddress(address);
     // The address may hold the project's id too; only the chat's own counts.
     if (!id || word.start < taken) continue;
     out.push({ id: id.toLowerCase() === ref.id ? ref.id : id, from: word.start, to: word.start + address.length });
@@ -94,19 +111,56 @@ export function pastedChatReferences(pasted: string): DraftChatReference[] | nul
   return ONLY_SEPARATORS.test(pasted.slice(at)) ? refs : null;
 }
 
+/** Whether `start` of a draft is outside a shell command, a code fence and
+ *  inline code. */
+function outsideCode(draft: string, start: number): boolean {
+  if (composerMode(draft) === "shell") return false;
+  if (fencedSpans(draft).some((span) => start > span.from && start < span.to)) return false;
+  const lineStart = draft.lastIndexOf("\n", start - 1) + 1;
+  return (draft.slice(lineStart, start).split("`").length - 1) % 2 === 0;
+}
+
 /** Whether a reference pasted over `[start, end)` of a draft lands in prose: not
  *  in a shell command, a code fence or inline code, and not glued to the
  *  characters of a path, a query or a quoted string (where an id is an
  *  argument, to be kept as typed). */
 export function pasteLandsInProse(draft: string, start: number, end: number): boolean {
-  if (composerMode(draft) === "shell") return false;
-  if (fencedSpans(draft).some((span) => start > span.from && start < span.to)) return false;
-  const lineStart = draft.lastIndexOf("\n", start - 1) + 1;
-  const ticks = draft.slice(lineStart, start).split("`").length - 1;
-  if (ticks % 2 === 1) return false;
+  if (!outsideCode(draft, start)) return false;
   const before = draft[start - 1];
   const after = draft[end];
   return (space(before) || before === "(") && (space(after) || ")].,;:!?".includes(after!));
+}
+
+interface DroppedChat {
+  text: string;
+  /** The mention to remember, when `text` is one. */
+  ref?: ChatMentionRef;
+  /** Whether it landed outside code, where a confirmed id may still be
+   *  swapped for its mention. */
+  prose: boolean;
+}
+
+/** What a chat row dropped on the composer writes over `[start, end)`: the
+ *  chat's `@Title` when `chat` (the lookup a paste uses) allows it and the drop
+ *  lands outside code, else the chat's id, as a paste of "Copy session ID"
+ *  would leave it. Unlike a paste it is never glued to the word before it: a
+ *  space keeps it a word of its own (an opening parenthesis may stay), and one
+ *  follows it unless a space or closing punctuation already does, so the next
+ *  word does not glue to it. */
+export function droppedChatInsert(
+  draft: string,
+  start: number,
+  end: number,
+  sessionId: string,
+  chat: PasteChat | undefined,
+): DroppedChat {
+  const before = draft[start - 1];
+  const lead = start > 0 && !space(before) && before !== "(" ? " " : "";
+  const trail = /^(?:[^\S\n]|[)\].,;:!?])$/.test(draft[end] ?? "") ? "" : " ";
+  const prose = outsideCode(draft, start);
+  if (!prose || !chat) return { text: `${lead}${sessionId}${trail}`, prose };
+  const label = chatMentionLabel(chat.sessionId, chat.title);
+  return { text: `${lead}@${label}${trail}`, ref: { label, sessionId: chat.sessionId }, prose };
 }
 
 interface LinkedChats {
@@ -141,7 +195,9 @@ export function linkChatReferences(
     }
     const label = chatMentionLabel(chat.sessionId, chat.title);
     const lead = wordChar(text[ref.from - 1]) || text[ref.from - 1] === "[" ? " " : "";
-    const trail = wordChar(text[ref.to]) || text[ref.to] === "]" ? " " : "";
+    // A mention always leaves room for the next word: after it at the end of
+    // the text, before a letter, and kept apart from a closing bracket.
+    const trail = wordChar(text[ref.to]) || text[ref.to] === "]" || text[ref.to] === undefined ? " " : "";
     const mention = `${lead}@${label}${trail}`;
     out += text.slice(at, ref.from) + mention;
     edits.push({ from: ref.from, to: ref.to, length: mention.length });

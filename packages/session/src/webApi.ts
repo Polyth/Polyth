@@ -663,6 +663,11 @@ export interface ScheduleRunDto {
   fresh?: AgentFreshReasonDto;
   /** Files the person attached to the message that started this run. */
   attachments?: AgentRunAttachmentDto[];
+  /** Once finished: what the run produced, agent-listed first, bounded. */
+  artifacts?: AgentRunArtifactDto[];
+  /** The person closed the conversation this run went on in: the run only
+   *  wrote what the next conversation must know into the notebook. */
+  closing?: boolean;
   /** While running: the newest step the agent took, read from its session. */
   activity?: AgentRunActivityDto;
   /** Tool steps taken: so far while running, in all once finished. */
@@ -701,11 +706,31 @@ export interface AgentWakeNoteDto {
   runId?: string;
 }
 
-/** What the person asked for with a message: `auto` lets the agent judge. */
-export type AgentContinuationDto = "auto" | "continue" | "new";
-/** Why a run started a new session when it could have continued one. */
+/** What the person asked for with a message: `auto` lets the agent judge;
+ *  `continue` goes on in the current conversation (or the one named by
+ *  `sessionId`); `new` starts a new one; `close` first has the agent write
+ *  what matters from the current one into its notebook, then starts a new
+ *  one from that. */
+export type AgentContinuationDto = "auto" | "continue" | "new" | "close";
+/** Why a run started a new session when it could have continued one.
+ *  `closed`: the person closed the conversation before it. */
 export type AgentFreshReasonDto =
-  | "asked" | "idle" | "instructions-changed" | "context-full" | "compacted" | "unavailable" | "none";
+  | "asked" | "idle" | "instructions-changed" | "context-full" | "compacted" | "unavailable" | "none" | "closed"
+  /** Automatic conversations: the small model judged the message a new subject. */
+  | "topic-changed";
+/** Something a run produced that the person may want to open. */
+export interface AgentRunArtifactDto {
+  kind: "file" | "link";
+  /** `file`: project-relative POSIX path; `link`: an http(s) URL. */
+  ref: string;
+  /** The agent's label for it; absent = shown by file name or URL host. */
+  title?: string;
+  /** `agent`: its report listed it; `auto`: Polyth found it (a file the run
+   *  wrote or edited, a link in its report). */
+  source: "agent" | "auto";
+  /** When the run produced it; absent = when the run finished. */
+  at?: number;
+}
 export interface AgentRunAttachmentDto {
   name: string;
   mime: string;
@@ -786,6 +811,10 @@ export interface AgentFieldsDto {
   approvals?: AgentApprovalPolicyDto;
   whenFull?: "new-session" | "compact";
   keepWarm?: "off" | "auto";
+  /** `auto`: Polyth chooses the conversation of every message (time, context
+   *  and a small-model topic check); the person never picks one. Absent =
+   *  manual. */
+  conversations?: "manual" | "auto";
   warmPings?: number[];
   heartbeat?: AgentHeartbeatDto;
   /** Durable notes the agent keeps; the person may edit them. */
@@ -1117,6 +1146,11 @@ export const api = {
 
   // Large uploaded icons arrive as cacheable refs instead of inline base64.
   listProjects: () => jfetch<Project[]>("/api/projects?iconRefs=1"),
+  /** Another Space's projects, for the navigator's Space zones. The header is
+   *  a request: the server answers only a Space this person belongs to. Icons
+   *  come inline, since an icon ref would resolve in the open Space. */
+  listProjectsInSpace: (spaceId: string) =>
+    jfetch<Project[]>("/api/projects", { headers: { "x-polyth-space": spaceId } }),
   addProject: (path: string, name?: string) =>
     jfetch<Project>("/api/projects", json("POST", { path, name })),
   createProject: (path: string, name?: string) =>
@@ -1151,19 +1185,24 @@ export const api = {
   }),
 
   listSessions: (projectId: string, init?: RequestInit) => jfetch<SessionProjection[]>(`/api/sessions?projectId=${encodeURIComponent(projectId)}`, init),
-  listSessionSummaries: (input: import("@polyth/contracts").SessionSummaryQuery, signal?: AbortSignal) => {
+  /** `spaceId` names the Space to list, as for listProjectsInSpace: a request
+   *  the server answers only for a Space this person belongs to. */
+  listSessionSummaries: (input: import("@polyth/contracts").SessionSummaryQuery, signal?: AbortSignal, spaceId?: string) => {
     const query = new URLSearchParams();
-    for (const key of ["projectId", "worktreePath", "revision", "query", "limit", "archived", "attentionOnly", "pinned", "fromTime", "toTime", "repositoryId"] as const) {
+    for (const key of ["projectId", "worktreePath", "revision", "query", "limit", "archived", "attentionOnly", "pinned", "fromTime", "toTime", "repositoryId", "folderId"] as const) {
       if (input[key] !== undefined) query.set(key, String(input[key]));
     }
     if (input.cursor) { query.set("cursorId", input.cursor.id); query.set("cursorTime", String(input.cursor.updatedAt)); }
-    return jfetch<import("@polyth/contracts").SessionSummaryPage>(`/api/sessions/summaries?${query}`, { signal });
+    return jfetch<import("@polyth/contracts").SessionSummaryPage>(`/api/sessions/summaries?${query}`, {
+      signal,
+      ...(spaceId ? { headers: { "x-polyth-space": spaceId } } : {}),
+    });
   },
   updateSessionWorkspace: (sessionId: string, selection: import("@polyth/contracts").SessionWorkspaceSelection) =>
     jfetch<SessionProjection>(`/api/sessions/${encodeURIComponent(sessionId)}/workspace`, json("PUT", selection)),
   /** `clientOperationId` makes the create idempotent: a resend with the same
    *  key returns the session the first request made instead of a second one. */
-  createSession: (input: { projectId: string; repositoryIds?: readonly string[]; harness?: HarnessSelection; title?: string; purpose?: string; model?: ModelRef; agent?: string; worktreePath?: string; clientOperationId?: string; start?: SessionStartRequest; sharing?: SessionCreationSharing }) =>
+  createSession: (input: { projectId: string; repositoryIds?: readonly string[]; harness?: HarnessSelection; title?: string; purpose?: string; model?: ModelRef; agent?: string; worktreePath?: string; folderId?: string; clientOperationId?: string; start?: SessionStartRequest; sharing?: SessionCreationSharing }) =>
     jfetch<StartSessionResult>("/api/sessions", json("POST", input)),
   /** Outcome of one keyed create whose response was lost. Servers without
    *  idempotent create answer 404, which callers must treat as unresolvable. */
@@ -1240,9 +1279,11 @@ export const api = {
   /** Advance the user's read cursor so navigator unread bold clears. */
   markSessionRead: (id: string, seq: number) =>
     jfetch<{ ok: true }>(`/api/sessions/${id}/read`, json("POST", { seq })),
-  saveDraft: (id: string, text: string, expectedDraftUpdatedAt?: number | null) =>
+  /** The whole draft: its text and its pending pills (metadata only). */
+  saveDraft: (id: string, text: string, expectedDraftUpdatedAt?: number | null, attachments: readonly AttachmentRef[] = []) =>
     jfetch<DraftSaveResult>(`/api/sessions/${id}/draft`, json("PATCH", {
       text,
+      attachments,
       ...(expectedDraftUpdatedAt !== undefined ? { expectedDraftUpdatedAt } : {}),
     })),
 
@@ -1303,7 +1344,7 @@ export const api = {
     ),
   createFolder: (projectId: string, name: string, parentId?: string) =>
     jfetch<SessionFolderDto>(`/api/folders`, json("POST", { projectId, name, parentId })),
-  updateFolder: (id: string, patch: { name?: string; parentId?: string | null; position?: number }, revision: number) =>
+  updateFolder: (id: string, patch: { name?: string; parentId?: string | null; position?: number; note?: string | null }, revision: number) =>
     jfetch<SessionFolderDto>(`/api/folders/${encodeURIComponent(id)}`, json("PATCH", { ...patch, revision })),
   deleteFolder: (id: string) =>
     jfetch<{ ok: true }>(`/api/folders/${encodeURIComponent(id)}`, { method: "DELETE" }),
@@ -1753,8 +1794,9 @@ export const api = {
   isolationIsolate: (sessionId: string) =>
     jfetch<IsolateSessionResultDto>(`/api/isolation/${encodeURIComponent(sessionId)}/isolate`, json("POST", {})),
   /** Ask the session's agent to resolve its isolation conflicts; `model`
-   *  runs that turn (and the chat from then on) on another model. */
-  isolationResolve: (sessionId: string, input: { model?: ModelRef } = {}) =>
+   *  and `harness` run that turn (and the chat from then on) on another
+   *  model or harness, as a composer send would. */
+  isolationResolve: (sessionId: string, input: { model?: ModelRef; harness?: HarnessSelection } = {}) =>
     jfetch<{ sessionId: string }>(`/api/isolation/${encodeURIComponent(sessionId)}/resolve`, json("POST", input)),
   isolationPush: (sessionId: string, input: { remote?: string; branch?: string; message?: string } = {}) =>
     jfetch<IsolationPushResultDto>(`/api/isolation/${encodeURIComponent(sessionId)}/push`, json("POST", input)),
@@ -2032,11 +2074,12 @@ export const api = {
    *  says whether it goes on in the agent's current conversation (`auto`
    *  lets the agent judge, as `followUp` previews) or starts a new one;
    *  `attachments` are files already uploaded into the project's `_inbox/`. */
-  scheduleRun: (id: string, input?: string, options?: { continuation?: AgentContinuationDto; attachments?: AttachmentRef[] }) =>
+  scheduleRun: (id: string, input?: string, options?: { continuation?: AgentContinuationDto; sessionId?: string; attachments?: AttachmentRef[] }) =>
     jfetch<ScheduleTaskDto>(`/api/schedule/${encodeURIComponent(id)}/run`, input || options?.attachments?.length
       ? json("POST", {
         ...(input ? { input } : {}),
         ...(options?.continuation ? { continuation: options.continuation } : {}),
+        ...(options?.continuation === "continue" && options.sessionId ? { sessionId: options.sessionId } : {}),
         ...(options?.attachments?.length ? { attachments: options.attachments } : {}),
       })
       : { method: "POST" }),
@@ -2450,6 +2493,11 @@ export const api = {
     return jfetch<import("@polyth/contracts").SessionPromptPageDto>(`/api/prompt-history/navigation?${q}`, init);
   },
 
+  // ---- launch timeline (apps/web/src/launchTimeline.ts) --------------------------
+  /** One finished launch's timings, kept by the server for this person. */
+  reportLaunchTimeline: (record: unknown) =>
+    jfetch<{ stored: boolean }>(`/api/client/launch-timelines`, { ...json("POST", record), keepalive: true }),
+
   // ---- shared client preferences (Appearance, chat, notifications, …) ----------
   /** Server copy of this workspace's client settings; `revision` 0 means the
    *  server has never been written and the local record should seed it. */
@@ -2494,6 +2542,9 @@ export const api = {
   pushKey: () => jfetch<{ publicKey: string; subscriptions: number }>(`/api/push/key`),
   pushSubscribe: (sub: unknown) => jfetch<{ ok: boolean }>(`/api/push/subscribe`, json("POST", sub)),
   pushUnsubscribe: (endpoint: string) => jfetch<{ ok: boolean }>(`/api/push/subscribe`, json("DELETE", { endpoint })),
+  /** Keepalive so the hide report survives the page going away. */
+  pushPresence: (report: { endpoint: string; windowId: string; visible: boolean }) =>
+    jfetch<{ ok: boolean }>(`/api/push/presence`, { ...json("POST", report), keepalive: true }),
   pushTest: (endpoint?: string) => jfetch<{ sent: number; dropped: number; failed: number; ownDropped: boolean }>(
     `/api/push/test`, json("POST", endpoint ? { endpoint } : {}),
   ),

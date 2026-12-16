@@ -17,13 +17,14 @@ const KEYBOARD_EASE = "cubic-bezier(0.38, 0.7, 0.125, 1)";
 const KEYBOARD = 336;
 
 test("the composer rides the native keyboard on the compositor; the frame never transitions", async () => {
-  const [tokens, viewportCss, styles, viewportTs, bridge, bootstrap] = await Promise.all([
+  const [tokens, viewportCss, styles, viewportTs, bridge, bootstrap, shell] = await Promise.all([
     read("../src/tokens.css"),
     read("../src/mobileViewport.css"),
     read("../src/styles.css"),
     read("../src/mobileViewport.ts"),
     read("../../mobile/src/nativeBridge.ts"),
     read("../src/bootstrap.tsx"),
+    read("../../mobile/ios/App/App/SceneDelegate.swift"),
   ]);
   // The native app's frame is its WebView's dynamic viewport; a browser's never is.
   assert.match(bootstrap, /startMobileViewport\(\{ nativeFrame: isNativeMobile\(\) \}\);/);
@@ -51,6 +52,17 @@ test("the composer rides the native keyboard on the compositor; the frame never 
   assert.match(bridge, /const followKeyboard = Capacitor\.getPlatform\(\) === "ios";/);
   assert.match(bridge, /callbacks\.setKeyboardInset\(keyboardHeight, \{ followKeyboard \}\)/);
   assert.match(bridge, /callbacks\.setKeyboardInset\(0, \{ followKeyboard \}\)/);
+  // A closing keyboard finds the page laid out behind it: the shell grows the
+  // WebView back when the page asks, before the editor is blurred. Offered
+  // only by a shell that implements it (an older app build with a newer page).
+  assert.match(bootstrap, /setWebViewGrowth: setNativeWebViewGrowth,/);
+  assert.match(bridge, /nativeMethodAvailable\("PolythKeyboardMotion", "growWebView"\)\s*\? \(\) => KeyboardMotion\.growWebView\(\)/);
+  assert.match(shell, /CAPPluginMethod\(name: "growWebView", returnType: CAPPluginReturnPromise\)/);
+  assert.match(shell, /@objc func growWebView\(_ call: CAPPluginCall\)/);
+  // A keyboard that stays after all gets its WebView back, unless the
+  // keyboard has moved since (the Keyboard plugin sizes the WebView then).
+  assert.match(shell, /restoreShrunkWebView\?\.cancel\(\)\s*restoreShrunkWebView = nil/);
+  assert.match(viewportTs, /if \(active\?\.matches\?\.\(TEXT_ENTRY\) && !growBeforeRelease\(active\)\) active\.blur\(\);/);
 });
 
 let browser: Browser | null = null;
@@ -60,6 +72,8 @@ before(async () => {
   if (!CHROME) return;
   browser = await chromium.launch({ executablePath: CHROME, headless: true });
   page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  // The shell's growWebView(): the WebView back at its keyboard-closed size.
+  await page.exposeFunction("__growWebView", async () => { await page!.setViewportSize({ width: 390, height: 844 }); });
 });
 
 after(async () => {
@@ -76,7 +90,7 @@ async function fixture(): Promise<string> {
   })).outputFiles.find((file) => file.path.endsWith("/main.css"))!.text;
   const viewport = (await build({
     stdin: {
-      contents: 'import { setNativeKeyboardInset, setNativeKeyboardMotion, startMobileViewport } from "./mobileViewport.ts"; import { springEasing } from "./keyboardMotion.ts"; window.__viewport = { setNativeKeyboardInset, setNativeKeyboardMotion, startMobileViewport, springEasing };',
+      contents: 'import { releaseKeyboard, setNativeKeyboardInset, setNativeKeyboardMotion, setNativeWebViewGrowth, startMobileViewport } from "./mobileViewport.ts"; import { springEasing } from "./keyboardMotion.ts"; window.__viewport = { releaseKeyboard, setNativeKeyboardInset, setNativeKeyboardMotion, setNativeWebViewGrowth, startMobileViewport, springEasing };',
       resolveDir: fileURLToPath(new URL("../src/", import.meta.url)),
       loader: "ts",
     },
@@ -122,6 +136,8 @@ type ViewportProbe = {
   }): void;
   springEasing(spring: { mass: number; stiffness: number; damping: number; initialVelocity: number }, durationMs: number): string;
   startMobileViewport(options?: { nativeFrame?: boolean }): void;
+  releaseKeyboard(): void;
+  setNativeWebViewGrowth(grow: (() => Promise<boolean>) | null): void;
 };
 
 /** `nativeFrame`: the page runs as the native app does, its frame the
@@ -666,7 +682,14 @@ test("on the native app's dynamic frame a docked composer rides, lands with the 
     window.addEventListener("resize", () => {
       const keyframes = ride ? (ride.effect as KeyframeEffect).getKeyframes() : [];
       const offset = (frame?: ComputedKeyframe) => Number(/translate3d\(0px?,\s*(-?[\d.]+)px/.exec(String(frame?.transform))?.[1]);
-      (window as unknown as { __released?: unknown }).__released = { state: ride?.playState, to: offset(keyframes.at(-1)) };
+      const rides = document.getAnimations().filter((animation) => animation.id === "keyboard-ride-transform");
+      (window as unknown as { __released?: unknown }).__released = {
+        state: ride?.playState,
+        to: offset(keyframes.at(-1)),
+        duration: Number(ride?.effect?.getTiming().duration),
+        starts: [...new Set(rides.map((animation) => animation.startTime))].length,
+        rides: rides.length,
+      };
       sample();
     }, { once: true });
     (window as unknown as { __growth: number[] }).__growth = frames;
@@ -690,8 +713,9 @@ test("on the native app's dynamic frame a docked composer rides, lands with the 
   assert.ok(Math.abs(held.to - held.expected) <= 1, `toward where the grown WebView will put it (${held.to}px)`);
 
   // The plugin grows the WebView back: the layout takes that move over from
-  // the ride, which sets off from where it waited and runs to its end (live,
-  // not scrubbed: touching a ride the module has let go revives it).
+  // the ride, which sets off from where it waited and runs to its end in the
+  // time the keyboard has left (live, not scrubbed: touching a ride the
+  // module has let go revives it).
   await page.setViewportSize({ width: 390, height: 844 });
   await page.waitForTimeout(300);
   const glide = await page.evaluate(async () => {
@@ -699,7 +723,7 @@ test("on the native app's dynamic frame a docked composer rides, lands with the 
     await new Promise((resolve) => setTimeout(resolve, 200));
     return {
       growth: (window as unknown as { __growth: number[] }).__growth,
-      released: (window as unknown as { __released: { state: string; to: number } }).__released,
+      released: (window as unknown as { __released: { state: string; to: number; duration: number; starts: number; rides: number } }).__released,
       closed: card.getBoundingClientRect().bottom,
       root: document.getElementById("root")!.getBoundingClientRect().height,
       rides: document.getAnimations().filter((animation) => animation.id === "keyboard-ride-transform").length,
@@ -713,12 +737,115 @@ test("on the native app's dynamic frame a docked composer rides, lands with the 
   }
   assert.notEqual(glide.released.state, "paused", "the growth sets the ride off");
   assert.ok(Math.abs(glide.released.to) <= 1, `toward the grown layout (${glide.released.to}px left at its end)`);
+  // The keyboard went on while the ride waited (120 ms of its 250): the ride
+  // takes what is left of the slide, never less than a short glide, instead
+  // of the whole slide again (it landed that wait after the keyboard).
+  assert.ok(glide.released.duration >= 180 && glide.released.duration < 250, `the released ride catches the keyboard up (${glide.released.duration}ms)`);
+  // One clock: a column that set off a frame after its dock sheared the rows.
+  assert.ok(glide.released.rides > 1 && glide.released.starts === 1, `every released ride starts together (${glide.released.starts} start times for ${glide.released.rides} rides)`);
   assert.ok(glide.growth.at(-1)! > glide.growth[0]! + 40, `the composer glides down after the growth (${glide.growth[0]} → ${glide.growth.at(-1)})`);
   assert.ok(glide.growth.at(-1)! <= glide.closed + 0.5, "never past the closed layout");
   assert.equal(glide.root, 844);
   assert.ok(glide.closed - held.open > KEYBOARD - 40, "the closed composer sits at the bottom again");
   assert.equal(glide.rides, 0, "nothing is left holding the dock");
   assert.deepEqual(await rootWrites(page), [], "the whole move wrote nothing to <html>");
+});
+
+test("on the native app's dynamic frame the WebView grows back before the editor is blurred, and the composer leaves with its keyboard", { skip: !CHROME }, async () => {
+  const page = await open("keyboard-pregrow", true);
+  // The keyboard opens and lands: the WebView ends at it.
+  await page.evaluate((KEYBOARD) => {
+    const viewport = (window as unknown as { __viewport: ViewportProbe }).__viewport;
+    document.querySelector<HTMLTextAreaElement>("textarea")!.focus();
+    document.getElementById("keyboard")!.style.transform = "translate3d(0, 0, 0)";
+    viewport.setNativeKeyboardInset(KEYBOARD, { followKeyboard: true });
+  }, KEYBOARD);
+  await page.setViewportSize({ width: 390, height: 844 - KEYBOARD });
+  await page.waitForTimeout(500);
+  await watchRootWrites(page);
+  const leave = await page.evaluate(async (KEYBOARD) => {
+    const viewport = (window as unknown as { __viewport: ViewportProbe }).__viewport;
+    const textarea = document.querySelector<HTMLTextAreaElement>("textarea")!;
+    const card = document.querySelector<HTMLElement>(".composer-card")!;
+    const keyboard = document.getElementById("keyboard")!;
+    const root = document.getElementById("root")!;
+    const row = () => document.querySelector(".timeline > :last-child")!.getBoundingClientRect().bottom;
+    // The fixture's keyboard hangs from the viewport: pinned to the screen, it
+    // stays put while the WebView grows back behind it.
+    keyboard.style.cssText = `position: fixed; inset: ${844 - KEYBOARD}px 0 auto; height: ${KEYBOARD}px; transition: none; transform: none;`;
+    const open = { card: card.getBoundingClientRect().bottom, row: row(), root: root.getBoundingClientRect().height };
+    const events: string[] = [];
+    viewport.setNativeWebViewGrowth(() => {
+      events.push("grow");
+      return (window as unknown as { __growWebView(): Promise<void> }).__growWebView().then(() => true);
+    });
+    const spring = { mass: 3, stiffness: 1000, damping: 500, initialVelocity: 0 };
+    const frames: Array<{ gap: number; card: number; row: number }> = [];
+    const seen: { blurred: { card: number; row: number; root: number; rides: number } | null } = { blurred: null };
+    textarea.addEventListener("blur", () => {
+      events.push("blur");
+      seen.blurred = {
+        card: card.getBoundingClientRect().bottom,
+        row: row(),
+        root: root.getBoundingClientRect().height,
+        rides: document.getAnimations().filter((animation) => animation.id === "keyboard-ride-transform").length,
+      };
+      // iOS: the keyboard sets off at once; its report and its event reach
+      // the page a moment later.
+      const sentAt = Date.now();
+      keyboard.animate([{ transform: "translate3d(0, 0, 0)" }, { transform: "translate3d(0, 100%, 0)" }],
+        { duration: 500, easing: viewport.springEasing(spring, 500), fill: "forwards" });
+      setTimeout(() => {
+        viewport.setNativeKeyboardMotion({ durationMs: 250, animationDurationMs: 500, sentAt, spring });
+        viewport.setNativeKeyboardInset(0, { followKeyboard: true });
+        const sample = () => {
+          const bottom = card.getBoundingClientRect().bottom;
+          frames.push({ gap: keyboard.getBoundingClientRect().top - bottom, card: bottom, row: row() });
+          if (frames.length < 45) requestAnimationFrame(sample);
+        };
+        requestAnimationFrame(sample);
+      }, 8);
+    }, { once: true });
+    window.addEventListener("resize", () => events.push(document.activeElement === textarea ? "resize, focused" : "resize, blurred"), { once: true });
+    // A tap on the transcript: the mousedown that would take focus (and the
+    // keyboard) from the editor is held back, and the growth is asked for.
+    const tap = new MouseEvent("mousedown", { bubbles: true, cancelable: true });
+    document.querySelector(".timeline")!.dispatchEvent(tap);
+    // A caller that closes the keyboard meanwhile joins the same wait.
+    viewport.releaseKeyboard();
+    const waiting = { focused: document.activeElement === textarea, prevented: tap.defaultPrevented, events: [...events] };
+    await new Promise((resolve) => setTimeout(resolve, 1100));
+    return {
+      open, waiting, events, blurred: seen.blurred, frames,
+      closed: card.getBoundingClientRect().bottom,
+      root: root.getBoundingClientRect().height,
+      rides: document.getAnimations().filter((animation) => animation.id === "keyboard-ride-transform").length,
+      keyboard: document.body.dataset.keyboard,
+    };
+  }, KEYBOARD);
+  assert.ok(leave.waiting.prevented && leave.waiting.focused, "the editor keeps its focus, and the keyboard, until the WebView has grown");
+  assert.deepEqual(leave.waiting.events, ["grow"], "the shell is asked once");
+  assert.deepEqual(leave.events, ["grow", "blur", "resize, blurred"], "the editor is blurred as the growth lands");
+  assert.ok(leave.blurred, "the editor was blurred");
+  assert.equal(leave.blurred!.root, 844, "by then the page is laid out at the grown size");
+  assert.ok(Math.abs(leave.blurred!.card - leave.open.card) <= 1 && Math.abs(leave.blurred!.row - leave.open.row) <= 1,
+    `with the composer and the tail held where they were (${leave.open.card}/${leave.open.row} → ${leave.blurred!.card}/${leave.blurred!.row})`);
+  assert.ok(leave.blurred!.rides > 0, "by their rides");
+  assert.ok(leave.frames.length >= 30, `the hide was sampled (${leave.frames.length} frames)`);
+  // From its first frame the composer sits on the keyboard: no wait, no chase.
+  for (const [index, frame] of leave.frames.entries()) {
+    assert.ok(frame.gap >= -2 && frame.gap <= 16, `frame ${index} of the hide keeps the composer on the keyboard (gap ${frame.gap}px)`);
+    if (index > 0) {
+      assert.ok(frame.card >= leave.frames[index - 1]!.card - 0.5, `frame ${index} only moves the composer down`);
+      assert.ok(Math.abs((frame.row - frame.card) - (leave.open.row - leave.open.card)) <= 1, `frame ${index} keeps the tail on the composer`);
+    }
+  }
+  assert.ok(leave.frames.at(-1)!.card - leave.open.card > KEYBOARD - 40, "down to the closed layout");
+  assert.equal(leave.keyboard, "closed");
+  assert.equal(leave.root, 844);
+  assert.equal(leave.rides, 0, "nothing is left holding the dock");
+  assert.deepEqual(await rootWrites(page), [], "the whole move wrote nothing to <html>");
+  await page.evaluate(() => (window as unknown as { __viewport: ViewportProbe }).__viewport.setNativeWebViewGrowth(null));
 });
 
 // The WebView resizes under the dynamic frame mid-ride: the column it shortens

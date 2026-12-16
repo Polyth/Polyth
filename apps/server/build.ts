@@ -131,11 +131,11 @@ await writeThirdPartyNotices(
 // ---- web resources --------------------------------------------------------
 
 await cp(webDist, layout.webDist, { recursive: true });
-// Each package's browser bundle and assets, as Desktop's extraResources does.
+// Each package's browser bundle, assets and catalog, as Desktop's extraResources does.
 for (const id of (await readdir(join(repoRoot, "packages"))).sort()) {
   const packageDir = join(repoRoot, "packages", id);
   if (!existsSync(join(packageDir, "package.json"))) continue;
-  for (const part of [join("dist", "web"), "assets"]) {
+  for (const part of [join("dist", "web"), "assets", "catalog"]) {
     if (existsSync(join(packageDir, part))) {
       await cp(join(packageDir, part), join(layout.webPackages, id, part), { recursive: true });
     }

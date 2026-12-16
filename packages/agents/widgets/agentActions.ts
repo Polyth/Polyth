@@ -49,6 +49,10 @@ const RUN_REFUSALS: Partial<Record<string, Parameters<typeof tr>[0]>> = {
   /** The agents are stopping or starting again (a wake without words cannot
    *  wait; the person's words are kept and sent after the restart). */
   unavailable: "agents.refusedRestarting",
+  /** The older conversation chosen to go back to cannot be continued. */
+  "conversation-unavailable": "agents.refusedConversationGone",
+  /** Closing waits for nothing: a run works or a message already waits. */
+  busy: "agents.refusedCloseBusy",
 };
 
 function runRefusal(cause: unknown): unknown {
@@ -62,7 +66,7 @@ function runRefusal(cause: unknown): unknown {
 export async function runAgent(
   agent: ScheduleTaskDto,
   input?: string,
-  options?: { continuation?: AgentContinuationDto; attachments?: AttachmentRef[] },
+  options?: { continuation?: AgentContinuationDto; sessionId?: string; attachments?: AttachmentRef[] },
 ): Promise<boolean> {
   try {
     putAgent(await api.scheduleRun(agent.id, input, options));

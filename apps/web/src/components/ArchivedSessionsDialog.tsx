@@ -4,10 +4,12 @@
 // scroll until a recency window is satisfied. Rows open read-only, restore
 // into the navigator or delete permanently, singly or as a selection.
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import type { SessionProjection } from "@polyth/contracts";
+import type { BulkSessionResult, SessionProjection } from "@polyth/contracts";
 import { api, type SessionSearchResult } from "@polyth/session/web-api";
 import { getState, setOverlay, setUiError, useStore } from "../store.ts";
 import { deleteSession, openSession, refreshSessions } from "../init.ts";
+import { setSessionArchivedForMe } from "../sessionPeople.ts";
+import { canManageSession } from "../sessionSharing.ts";
 import { requestConversationReveal } from "../conversationReveal.ts";
 import { createSummaryPager, type SummaryPageState } from "../sessionSummaryPages.ts";
 import { displaySessionTitle, modelBadge } from "../format.ts";
@@ -212,7 +214,21 @@ export default function ArchivedSessionsDialog() {
     if (ids.length === 0) return;
     markBusy(ids, true);
     try {
-      const result = await api.bulkSessions("restore", [...ids]);
+      // A chat the reader archived just for themselves comes back in their
+      // list only; the rest are restored for everyone.
+      const own = new Set(ids.filter((id) => entries.some((entry) => entry.session.id === id && entry.session.archivedForMe)));
+      const shared = ids.filter((id) => !own.has(id));
+      const result: BulkSessionResult = shared.length > 0
+        ? await api.bulkSessions("restore", shared)
+        : { succeeded: [], failed: [] };
+      for (const id of own) {
+        try {
+          await setSessionArchivedForMe(id, false);
+          result.succeeded.push(id);
+        } catch {
+          result.failed.push({ id, code: "error" });
+        }
+      }
       removeLocally(result.succeeded);
       announce(result.succeeded.length === 1
         ? tr("archivedsessions.restoredOne")
@@ -361,6 +377,8 @@ export default function ArchivedSessionsDialog() {
     const at = archivedAt(session);
     const busy = busyIds.has(session.id);
     const checked = selected.has(session.id);
+    // Someone else's chat the reader only archived for themselves stays theirs to delete.
+    const deletable = canManageSession(session);
     const model = session.model ? modelBadge(session.model) : undefined;
     return (
       <div
@@ -414,7 +432,7 @@ export default function ArchivedSessionsDialog() {
               align="end"
               entries={[
                 { id: "restore", label: tr("common.restore"), icon: RestoreIcon, disabled: busy, onSelect: () => void restore([session.id]) },
-                { id: "delete", label: tr("archivedsessions.deletePermanently"), icon: DeleteIcon, danger: true, disabled: busy, onSelect: () => void remove([session.id]) },
+                ...(deletable ? [{ id: "delete", label: tr("archivedsessions.deletePermanently"), icon: DeleteIcon, danger: true, disabled: busy, onSelect: () => void remove([session.id]) }] : []),
               ]}
             >
               {(trigger) => (
@@ -436,14 +454,16 @@ export default function ArchivedSessionsDialog() {
                 busy={busy}
                 onClick={() => void restore([session.id])}
               />
-              <IconButton
-                icon={DeleteIcon}
-                size="sm"
-                variant="danger"
-                label={tr("archivedsessions.deleteValue", { title })}
-                disabled={busy}
-                onClick={() => void remove([session.id])}
-              />
+              {deletable && (
+                <IconButton
+                  icon={DeleteIcon}
+                  size="sm"
+                  variant="danger"
+                  label={tr("archivedsessions.deleteValue", { title })}
+                  disabled={busy}
+                  onClick={() => void remove([session.id])}
+                />
+              )}
             </span>
           )}
         </span>

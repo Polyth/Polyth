@@ -72,7 +72,16 @@ export function reportedKeyboardTiming(): KeyboardMotionTiming | null {
 
 const finite = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
 
-/** Displacement from the target of a unit spring released at 1 (CASpringAnimation's model). */
+/**
+ * Displacement from the target of a unit spring released at 1, as Core
+ * Animation runs it. A damping ratio of 1 or more is the critically damped
+ * motion on the spring's natural frequency, not the physical overdamped one:
+ * WebKit's SpringSolver and Flutter's port of the iOS keyboard curve run it
+ * that way too. The iOS keyboard's own spring is such a spring (mass 3,
+ * stiffness 1000, damping 500: ratio 4.6, 0.5 s). Solved physically it is 18 %
+ * of the way when the keyboard is at 54 %, and 63 % at its end, so the composer
+ * crawled far behind the keyboard and jumped the last third in one frame.
+ */
 function springDisplacement(spring: NonNullable<NativeKeyboardMotion["spring"]>, t: number): number {
   const { mass, stiffness, damping, initialVelocity } = spring;
   const omega = Math.sqrt(stiffness / mass);
@@ -83,12 +92,7 @@ function springDisplacement(spring: NonNullable<NativeKeyboardMotion["spring"]>,
     const b = (velocity + zeta * omega) / omegaD;
     return Math.exp(-zeta * omega * t) * (Math.cos(omegaD * t) + b * Math.sin(omegaD * t));
   }
-  if (zeta === 1) return (1 + (velocity + omega) * t) * Math.exp(-omega * t);
-  const root = Math.sqrt(zeta * zeta - 1);
-  const r1 = -omega * (zeta - root);
-  const r2 = -omega * (zeta + root);
-  const c2 = (velocity - r1) / (r2 - r1);
-  return (1 - c2) * Math.exp(r1 * t) + c2 * Math.exp(r2 * t);
+  return (1 + (velocity + omega) * t) * Math.exp(-omega * t);
 }
 
 /** A CSS `linear()` easing that traces the spring over `durationMs`; Core

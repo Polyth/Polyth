@@ -1,6 +1,11 @@
+import type { NotificationRecord } from "@polyth/contracts";
+import { api } from "@polyth/session/web-api";
 import { activeBrowserAccountId } from "./accountStorage.ts";
 import { hydrateClientRecord, writeClientPreference } from "./clientPersistence.ts";
 import { focusSession, preloadSessionOpen } from "./init.ts";
+import { openNotificationRecord } from "./notificationTarget.ts";
+import { formatAppUrl } from "./router.ts";
+import { getSpacesState, switchSpace } from "./spaces.ts";
 import { clientAccountPersistenceScope } from "./reliabilityContext.ts";
 import {
   NATIVE_PUSH_OPEN_EVENT,
@@ -40,6 +45,29 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return value;
 }
 
+/** `init` naming one Space of this server (`X-Polyth-Space`); without one the
+ *  request goes to the Space open on this page. The server checks the
+ *  person's membership of the named Space, as for every request. */
+const inSpace = (spaceId: string | undefined, init: RequestInit): RequestInit => spaceId
+  ? { ...init, headers: { ...(init.headers as Record<string, string> | undefined), "x-polyth-space": spaceId } }
+  : init;
+
+/** The person's other Spaces on this server: every one but the open Space.
+ *  Spaces joined on other servers are not among them: their notices land in
+ *  the person's own inbox here (`joinedSpace`). */
+async function otherSpaceIds(): Promise<string[]> {
+  const spaces = await api.spaces();
+  return (Array.isArray(spaces.spaces) ? spaces.spaces : [])
+    .map((space) => space.id)
+    .filter((id) => typeof id === "string" && id !== spaces.activeSpaceId);
+}
+
+/** Does `send` in each of the person's other Spaces here, every one tried. */
+async function inEveryOtherSpace(send: (spaceId: string) => Promise<unknown>): Promise<void> {
+  const ids = await otherSpaceIds().catch((): string[] => []);
+  await Promise.allSettled(ids.map((id) => send(id)));
+}
+
 function controller() {
   return new NativePushController(
     {
@@ -52,8 +80,25 @@ function controller() {
       status: () => request<{ enabled: boolean; subscribed: boolean; subscriptionId?: string }>("/api/native-push", json("GET")),
       // The device's APNs or FCM token, over the Polyth Link connection this
       // page uses; this server sends through Polyth's push service.
-      claim: (claim) => request<{ subscriptionId: string }>("/api/native-push", json("POST", { ...claim })),
-      unregister: async () => { await request<{ ok: boolean }>("/api/native-push", json("DELETE")); },
+      //
+      // A registration belongs to one Space, and the server pushes a Space's
+      // notices only to devices registered in it. The phone shows one Space at
+      // a time but its person belongs to every Space they joined here, so the
+      // same registration goes to each of them too: a chat in another Space
+      // reaches the phone without that Space ever being opened on it. Each
+      // Space checks membership and the device's grant itself. The claim is
+      // repeated on every return to the foreground, so a Space joined later
+      // is covered from the next one.
+      claim: async (claim) => {
+        const result = await request<{ subscriptionId: string }>("/api/native-push", json("POST", { ...claim }));
+        void inEveryOtherSpace((spaceId) => request("/api/native-push", inSpace(spaceId, json("POST", { ...claim }))));
+        return result;
+      },
+      // Turning push off on this phone silences every Space, not the open one.
+      unregister: async () => {
+        await request<{ ok: boolean }>("/api/native-push", json("DELETE"));
+        await inEveryOtherSpace((spaceId) => request("/api/native-push", inSpace(spaceId, json("DELETE"))));
+      },
     },
   );
 }
@@ -147,22 +192,56 @@ function clearNativePushOpen(): void {
   if (clean !== undefined) history.replaceState(history.state, "", clean);
 }
 
-type InboxRecord = { sessionId: string } | "gone" | "unreachable";
+type InboxRow = Pick<NotificationRecord, "sessionId" | "projectId" | "joinedSpace" | "settings"> & {
+  /** The Space of this server whose inbox holds the row, when it is not the
+   *  Space open on this page. */
+  spaceId?: string;
+};
+type InboxRecord = InboxRow | "gone" | "unreachable";
 
-/** The signed-in account's own inbox row for a tapped notification. */
-async function inboxRecord(id: string): Promise<InboxRecord> {
+/** The row's chat opens in the Space on screen, without a switch. */
+const opensHere = (row: InboxRecord): row is InboxRow =>
+  typeof row === "object" && !row.spaceId && !row.joinedSpace && !row.settings;
+
+/** The signed-in account's own inbox row in one Space (the open one without
+ *  `spaceId`). */
+async function inboxRecordIn(id: string, spaceId?: string): Promise<InboxRecord> {
   let response: Response;
   try {
-    response = await fetch(`/api/notifications/${encodeURIComponent(id)}`, json("GET"));
+    response = await fetch(`/api/notifications/${encodeURIComponent(id)}`, inSpace(spaceId, json("GET")));
   } catch {
     return "unreachable"; // transient connectivity: create no trust
   }
   if (!response.ok) return response.status >= 400 && response.status < 500 ? "gone" : "unreachable";
-  const record = await response.json().catch(() => undefined) as Partial<{ id: string; sessionId: string; projectId: string }> | undefined;
-  return record && typeof record.id === "string" && record.id.toLowerCase() === id
-    && typeof record.sessionId === "string" && typeof record.projectId === "string"
-    ? { sessionId: record.sessionId }
-    : "gone";
+  const record = await response.json().catch(() => undefined) as Partial<NotificationRecord> | undefined;
+  if (!record || typeof record.id !== "string" || record.id.toLowerCase() !== id
+    || typeof record.sessionId !== "string" || typeof record.projectId !== "string") return "gone";
+  return {
+    sessionId: record.sessionId,
+    projectId: record.projectId,
+    ...(record.joinedSpace ? { joinedSpace: record.joinedSpace } : {}),
+    ...(record.settings ? { settings: record.settings } : {}),
+    ...(spaceId ? { spaceId } : {}),
+  };
+}
+
+/** The signed-in account's own inbox row for a tapped notification.
+ *
+ *  A notice is kept in the inbox of the Space its chat belongs to, and the
+ *  phone may show another of the person's Spaces when it is tapped. A row the
+ *  open Space does not have is looked for in the person's other Spaces here;
+ *  the tap then moves the phone into the Space that has it. */
+async function inboxRecord(id: string): Promise<InboxRecord> {
+  const here = await inboxRecordIn(id);
+  if (here !== "gone") return here;
+  let others: string[];
+  try {
+    others = await otherSpaceIds();
+  } catch {
+    return "unreachable";
+  }
+  const found = await Promise.all(others.map((spaceId) => inboxRecordIn(id, spaceId)));
+  return found.find((row) => typeof row === "object") ?? (found.includes("unreachable") ? "unreachable" : "gone");
 }
 
 async function registrationConfirmed(): Promise<boolean> {
@@ -198,9 +277,14 @@ const taps = nativePushTaps({
         early = undefined;
         return read;
       },
-      // The chat already on screen is not opened a second time.
-      open: (sessionId) => focusSession(sessionId),
-      markRead: async (id) => { await request("/api/notifications/read", json("POST", { ids: [id] })); },
+      // A row of another Space of this server moves the phone into that Space
+      // and onto the chat; a notice from a Space joined on another server or
+      // about this server goes where the inbox would take it. The chat
+      // already on screen is not opened a second time.
+      open: (row) => row.spaceId && row.spaceId !== getSpacesState().activeSpaceId
+        ? switchSpace(row.spaceId, formatAppUrl(row.projectId, row.sessionId))
+        : openNotificationRecord(row, (sessionId) => focusSession(sessionId)),
+      markRead: async (id, row) => { await request("/api/notifications/read", inSpace(row.spaceId, json("POST", { ids: [id] }))); },
       wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     });
   },
@@ -229,8 +313,10 @@ function tappedRecord(): Promise<InboxRecord> | undefined {
   if (earlyRecord?.id === id) return earlyRecord.record;
   const record = inboxRecord(id);
   earlyRecord = { id, record };
-  offerNativePushBootTarget(record.then((row) => typeof row === "object" ? row.sessionId : undefined));
-  void record.then((row) => { if (typeof row === "object") preloadSessionOpen(row.sessionId); });
+  // Boot restoration lands only on a chat of the Space it restores; a row of
+  // another Space is opened after hydration, with the switch.
+  offerNativePushBootTarget(record.then((row) => opensHere(row) ? row.sessionId : undefined));
+  void record.then((row) => { if (opensHere(row)) preloadSessionOpen(row.sessionId); });
   return record;
 }
 

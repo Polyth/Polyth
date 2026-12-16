@@ -113,9 +113,9 @@ export default defineWebPackage((host) => () => {
     id: "mcp",
     packageId: "harness-runtime",
     label: "MCP",
-    group: "Engineering",
+    group: "Agents",
     icon: "server",
-    order: 20,
+    order: 30,
     // The page needs the host only for one thing: a way into the integration
     // catalog. It asks `pages.has` first, so a disabled catalog leaves no dead
     // control behind.

@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { existsSync, lstatSync, renameSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type {
@@ -18,6 +19,7 @@ import {
   SERVER_APPLICATION_SURFACE,
   SERVER_NATIVE_WEB_VIEWS,
   SPACE_SECURE_SAFE,
+  adoptLegacyPackageData,
   serverServiceKey,
   type NativeWebViewCreateOptions,
   type ServerPackage,
@@ -650,7 +652,32 @@ export interface BrowserArtifactService {
   commit(ids: ReadonlyArray<string>, projectId: string): Promise<void>;
 }
 
+/**
+ * The Space's capture store, `<space>/packages/browser/artifacts`. Builds before
+ * it kept them in `<space>/browser-artifacts`; that folder is renamed once when
+ * the new one does not exist yet (never merged, copied or overwritten, never
+ * through a link), so removing the package leaves nothing in the Space root.
+ */
+export function spaceArtifactsDir(storage: Pick<SpaceStorage, "packageDir" | "path">): string {
+  const dir = join(storage.packageDir("browser"), "artifacts");
+  if (existsSync(dir)) return dir;
+  try {
+    const legacy = storage.path("browser-artifacts");
+    if (lstatSync(legacy).isDirectory()) renameSync(legacy, dir);
+  } catch (error) {
+    const code = (error as { code?: string }).code;
+    if (code !== "ENOENT" && code !== "invalid-path") {
+      console.warn("[polyth] browser: could not move the Space's browser-artifacts into the package directory", error);
+    }
+  }
+  return dir;
+}
+
 export default async function registerPackage(host: ServerPackageHost): Promise<ServerPackage> {
+  // Builds before Spaces wrote captures and shots into the shared data root;
+  // nothing reads them there, so they move under the package's own directory
+  // where removal and the residue list can see them.
+  adoptLegacyPackageData(host, ["browser-artifacts", "browser-shots"]);
   const fake = process.env.POLYTH_FAKE_BROWSER === "1";
   const chromiumPath = fake ? null : await findChromiumExecutable();
   // Polyth Desktop hosts real pages beside this server: the person works in
@@ -714,7 +741,7 @@ export default async function registerPackage(host: ServerPackageHost): Promise<
   const artifactsForProject = async (projectId: string) => {
     const project = await host.projects.get(projectId).catch(() => undefined);
     const storage = project?.spaceId ? storageForSpace(project.spaceId) : undefined;
-    return storage ? createBrowserArtifactStore(storage.path("browser-artifacts")) : undefined;
+    return storage ? createBrowserArtifactStore(spaceArtifactsDir(storage)) : undefined;
   };
   host.services.provide(serverServiceKey<BrowserArtifactService>("browser.artifacts"), {
     async resolve(id, projectId) {
@@ -800,11 +827,10 @@ export default async function registerPackage(host: ServerPackageHost): Promise<
             } catch { return false; }
           },
           append: (sessionId, type, data) => host.events.append(sessionId, type, data, { ignorable: true, producerPlugin: "browser" }),
-          // Screenshots belong to the Space's browser package directory, not
-          // the Space root. browser-artifacts stays where the host resolver
-          // reads it until that seam is inverted.
+          // Screenshots and captures belong to the Space's browser package
+          // directory, never the Space root.
           shotsDir: join(storage.packageDir("browser"), "browser-shots"),
-          artifacts: createBrowserArtifactStore(storage.path("browser-artifacts")),
+          artifacts: createBrowserArtifactStore(spaceArtifactsDir(storage)),
         })(request);
       };
     },

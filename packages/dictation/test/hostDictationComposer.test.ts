@@ -22,7 +22,7 @@ test("the microphone is the whole dictation control on every layout", async () =
 
   // Listening is shown by the button brightening with measured speech.
   assert.match(css, /\.mic-control \.mic-btn\.listening \{[^}]*var\(--mic-speech\)/s);
-  assert.match(css, /@media \(prefers-reduced-motion: reduce\)[\s\S]*?--mic-speech:\s*1;/,
+  assert.match(css, /@media \(prefers-reduced-motion: reduce\)[\s\S]*?--mic-speech:\s*0?\.35;/,
     "reduced motion holds a steady listening state instead of tracking the voice");
   assert.match(voice, /el\.style\.setProperty\("--mic-level", next\)/,
     "the level is written to the DOM so audio chunks never re-render the rail");

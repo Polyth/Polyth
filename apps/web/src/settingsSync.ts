@@ -29,7 +29,8 @@ import {
   subscribeThinkingPrefs,
 } from "@polyth/models/web-prefs";
 import { normalizeSettings, type PolythSettings } from "./settings.ts";
-import { hasClientPersistenceBackend } from "./clientPersistence.ts";
+import { hasClientPersistenceBackend, hydrateClientRecord, removeClientRecord, writeClientPreference } from "./clientPersistence.ts";
+import { clientAccountPersistenceScope } from "./reliabilityContext.ts";
 import {
   encodeSettingsLook,
   LOOK_PREFERENCE_IDS,
@@ -146,7 +147,7 @@ export const APPEARANCE_UI_KEYS = [
   "density", "fontSize", "headerFontSize", "subheaderFontSize", "terminalFontSize",
   "editorFontSize", "cornerRounding", "rounding", "glassEffect", "hideBorders", "shellLook",
   "mirrorLayout", "chatWidth", "topRailSurface", "shellLayout", "shellBarStyle",
-  "floatingColumns", "shellToolsDock", "shellActionsDock", "shellTitle",
+  "floatingColumns", "shellToolsDock", "shellActionsDock", "shellBarActionsDock", "shellTitle",
   "topRailSize", "rightRailSize", "leftRailSize", "railSpacing",
 ] as const satisfies readonly (keyof UiSettings)[];
 
@@ -157,6 +158,11 @@ export const APPEARANCE_PREFERENCE_IDS = ["core.background", "core.custom-themes
  *  synced blob and outside the product/UI settings stores, so it can never be
  *  captured into a PUT or read back from a server snapshot. */
 const APPEARANCE_SYNC_KEY = "polyth.appearanceSync.v1";
+/** The same choice in the native app's own store. The phone app's shell origin
+ *  storage starts empty on every launch, so the localStorage copy alone was
+ *  lost on restart: the toggle came back ON and the next server answer put
+ *  the other device's look on this one. */
+const APPEARANCE_SYNC_KIND = "appearance-sync-v1";
 const appearanceSyncListeners = new Set<() => void>();
 let appearanceSyncEnabled = readAppearanceSyncFlag();
 
@@ -184,11 +190,40 @@ export function setAppearanceSyncEnabled(enabled: boolean): void {
     if (enabled) localStorage.removeItem(APPEARANCE_SYNC_KEY);
     else localStorage.setItem(APPEARANCE_SYNC_KEY, "0");
   } catch { /* private mode */ }
+  if (hasClientPersistenceBackend()) {
+    try {
+      if (enabled) removeClientRecord(APPEARANCE_SYNC_KIND, clientAccountPersistenceScope());
+      else writeClientPreference(APPEARANCE_SYNC_KIND, clientAccountPersistenceScope(), "0");
+    } catch { /* the localStorage copy still holds for this launch */ }
+  }
   if (enabled) adoptServerAppearance();
   for (const listener of appearanceSyncListeners) listener();
   // Re-baseline so the transition itself does not trigger a push: turning ON
   // has just overwritten the local look with the server's, and turning OFF
   // must not re-send the (now frozen) local look as though it were new.
+  if (started && localRevision >= 0) {
+    initialBaseline = currentBlob();
+    lastSyncedJson = JSON.stringify(initialBaseline);
+  }
+}
+
+/** Read the toggle back from the native app's store, before sync starts
+ *  (restoreRememberedLook runs it ahead of the first render). Only an OFF is
+ *  ever stored there, and it only ever turns the flag OFF: it freezes the look
+ *  this launch starts with and adopts nothing. A failed read leaves the flag as
+ *  it was. A browser has no such store; its localStorage copy already holds. */
+export async function restoreAppearanceSyncFlag(): Promise<void> {
+  if (!hasClientPersistenceBackend() || onServerHostSurface() || !appearanceSyncEnabled) return;
+  let stored: string | null;
+  try {
+    stored = await hydrateClientRecord(APPEARANCE_SYNC_KIND, clientAccountPersistenceScope());
+  } catch {
+    return;
+  }
+  if (stored !== "0" || !appearanceSyncEnabled) return;
+  appearanceSyncEnabled = false;
+  try { localStorage.setItem(APPEARANCE_SYNC_KEY, "0"); } catch { /* private mode */ }
+  for (const listener of appearanceSyncListeners) listener();
   if (started && localRevision >= 0) {
     initialBaseline = currentBlob();
     lastSyncedJson = JSON.stringify(initialBaseline);
@@ -561,6 +596,9 @@ function applyLook(look: SettingsLook, dropThemeId: string | null = null): void 
  *  nothing the person did can be older than it. */
 export async function restoreRememberedLook(): Promise<boolean> {
   if (started || remembered !== null || !hasClientPersistenceBackend()) return false;
+  // This device's "Sync appearance" choice must be back before the server's
+  // answer arrives, or that answer overwrites the look it was meant to keep.
+  await restoreAppearanceSyncFlag();
   const record = await readSettingsLook();
   if (record === null || started || remembered !== null) return false;
   // The adapters exist before the first render (registration is idempotent),
@@ -893,7 +931,14 @@ function undoFor(previousJson: string, sentJson: string): (() => void) | undefin
 }
 
 function schedulePush(): void {
-  if (!applying) trackChanged(CLIENT_SETTINGS_CHANNEL);
+  if (!applying) {
+    trackChanged(CLIENT_SETTINGS_CHANNEL);
+    // A local edit is remembered whether or not it ever reaches the server:
+    // with "Sync appearance" OFF a theme change leaves the pushed blob as it
+    // was, so no confirmed push would save it and the next phone launch put
+    // back the previous look.
+    rememberLook();
+  }
   if (applying || timer !== undefined) return;
   timer = setTimeout(push, PUSH_DEBOUNCE_MS);
 }
@@ -1089,6 +1134,11 @@ export function initSettingsSync(): void {
     if (typeof window !== "undefined") {
       window.addEventListener("pagehide", flushSettingsSync);
       window.addEventListener("online", retryClientSettingsNow);
+      // The phone app is backgrounded and then killed without a pagehide:
+      // write the look as the app leaves the screen, not 2 s later.
+      document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState === "hidden") writeLookNow();
+      });
     }
     const fallback = setTimeout(markSettled, SETTLE_FALLBACK_MS) as unknown as { unref?: () => void };
     fallback.unref?.();

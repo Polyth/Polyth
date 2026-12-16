@@ -9,7 +9,7 @@ export const webSearchSkill: AgentCapabilityContribution = {
     kind: "skill",
     owner: WEB_SEARCH_PACKAGE_ID,
     scope: "deployment",
-    revision: "2",
+    revision: "3",
     name: "polyth-web-search",
     title: "Web Search",
     description: "Research the web with Polyth: web_search to find sources, web_fetch to read a page by URL, polyth_browser for pages that need JavaScript or interaction.",
@@ -27,6 +27,7 @@ Research workflow:
 - Start with local files and repository tools when the question is about this codebase. Go to the web only for the missing external facts.
 - Read the strongest primary sources with \`web_fetch\` before relying on a claim. Search snippets are discovery evidence, not complete source text.
 - Cross-check consequential or time-sensitive claims with an independent source. Prefer official documentation, standards, filings, repositories, and primary announcements over summaries.
+- Search results may carry an \`image\` URL (and the response an \`images\` list), and fetched pages carry \`Image:\` and \`![caption](url)\` picture URLs. Put them in the image field of a \`\`\`ui cards/list row or show them as \`![caption](url)\`; never invent an image URL.
 - Cite the exact URLs you used. Distinguish sourced facts from inference and state when evidence is incomplete or conflicting.
 - If a search returns nothing useful, change the query once rather than repeating it verbatim. If a fetch fails, try another source or the browser once; if evidence is still unavailable, say so instead of guessing.
 

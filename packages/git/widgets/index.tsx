@@ -17,7 +17,7 @@ import SourceControlIdentity from "./SourceControlIdentity.tsx";
 import ProjectGitIdentity from "./ProjectGitIdentity.tsx";
 import { tr } from "../../../apps/web/src/i18n/index.ts";
 import { IsolationCard, IsolationListBadge, IsolationLock } from "./IsolationCard.tsx";
-import { IsolationMenuAction } from "./IsolationMenuAction.tsx";
+import { IsolateMoveItem, IsolationMenuAction } from "./IsolationMenuAction.tsx";
 import MoveToCheckoutDialog from "./MoveToCheckoutDialog.tsx";
 import { MoveToCheckoutLayer, MoveToCheckoutMenuAction } from "./MoveToCheckoutLayer.tsx";
 import { IsolationBulkAction, type BulkReport } from "./IsolationBulkAction.tsx";
@@ -111,7 +111,7 @@ export default defineWebPackage((host) => () => {
       { id: "git.display", pageId: "git", label: tr("gitsettings.searchDisplay"), description: tr("gitsettings.searchDisplayHint"), keywords: ["tree", "list", "density", "diff", "split", "unified", "wrap", "whitespace", "graph", "dates", "line counts"], focusTarget: "git.display" },
       { id: "git.servicePolicy", pageId: "git", label: tr("gitsettings.spacePolicyTitle"), description: tr("gitsettings.agentsMayUse"), keywords: ["service", "shared", "agents", "space", "policy", "account"], focusTarget: "git.servicePolicy" },
     ]),
-    host.settings.registerPage({ id: "git", packageId: "git", label: tr("gitreg.sourceControl"), group: "Engineering", icon: "git", order: 30, component: ({ settingsTarget }) => <GitSettings host={host} {...(settingsTarget ? { settingsTarget } : {})} /> }),
+    host.settings.registerPage({ id: "git", packageId: "git", label: tr("gitreg.sourceControl"), group: "Code", icon: "git", order: 20, component: ({ settingsTarget }) => <GitSettings host={host} {...(settingsTarget ? { settingsTarget } : {})} /> }),
     host.projectSettings.register({
       id: "git.identity",
       order: 30,
@@ -122,7 +122,7 @@ export default defineWebPackage((host) => () => {
     }),
     host.slots.register({ slot: "project.create.options", id: "git-clone-project", order: 20, render: (props) => createElement(GitProjectSource, { ...props, host }) }),
     host.slots.register({ slot: "git.repository.identity", id: "git.source-control-identity", order: 5, render: (props) => typeof props.projectId === "string" ? createElement(SourceControlIdentity, { host, projectId: props.projectId }) : null }),
-    host.slots.register({ slot: "session.timeline.after", id: "git-isolation-card", order: 20, render: () => createElement(IsolationCard) }),
+    host.slots.register({ slot: "session.timeline.after", id: "git-isolation-card", order: 20, render: () => createElement(IsolationCard, { host }) }),
     host.slots.register({ slot: "session.header.status", id: "git-isolation-lock", order: 15, render: () => createElement(IsolationLock) }),
     host.slots.register({
       slot: "sidebar.session.actions",
@@ -138,9 +138,22 @@ export default defineWebPackage((host) => () => {
         : null,
     }),
     host.slots.register({
-      slot: "sidebar.session.actions",
+      slot: "sidebar.session.move",
+      id: "git-move-to-isolation",
+      order: 30,
+      render: ({ sessionId, status, closeMenu }) => typeof sessionId === "string"
+        ? createElement(IsolateMoveItem, {
+          key: sessionId,
+          sessionId,
+          ...(typeof status === "string" ? { status: status as SessionStatus } : {}),
+          ...(typeof closeMenu === "function" ? { closeMenu: closeMenu as () => void } : {}),
+        })
+        : null,
+    }),
+    host.slots.register({
+      slot: "sidebar.session.move",
       id: "git-move-to-checkout",
-      order: 21,
+      order: 20,
       render: ({ sessionId, closeMenu }) => typeof sessionId === "string"
         ? createElement(MoveToCheckoutMenuAction, {
           key: sessionId,

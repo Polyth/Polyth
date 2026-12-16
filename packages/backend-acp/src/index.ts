@@ -8,8 +8,10 @@ export {
 } from "./discovery.ts";
 export {
     acpModelDescriptors,
+    acpTurnModelRef,
     applyConfigOptionUpdate,
     currentModelId,
+    currentThoughtLevel,
     explicitThoughtLevelReset,
     modelControl,
     nativeOptionValue,
@@ -20,10 +22,11 @@ export {
 } from "./sessionConfig.ts";
 export { acpToolName, type AcpToolCallOptions } from "./acpToolCall.ts";
 import { randomUUID } from "node:crypto";
-import { open, readFile, realpath, stat } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, open, readdir, readFile, realpath, rm, stat } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
-import type { AgentRuntime, HarnessContext, HarnessDescriptor, HarnessProvider, JsonObject, ModelDescriptor, MutationOutcome, RateLimitRetryHint, RuntimeCommandDescriptor, RuntimeErrorCode, RuntimeEvent, RuntimeSnapshot } from "@polyth/contracts";
+import type { AgentRuntime, HarnessContext, HarnessDescriptor, HarnessProvider, JsonObject, ModelDescriptor, ModelRef, MutationOutcome, RateLimitRetryHint, RuntimeCommandDescriptor, RuntimeErrorCode, RuntimeEvent, RuntimeSnapshot } from "@polyth/contracts";
 import { createToolProgressThrottle } from "@polyth/contracts";
 import {
     acknowledgeCapabilityApplication,
@@ -48,6 +51,7 @@ export const isAcpStdioMcpServer = (server: AcpMcpServer): server is AcpStdioMcp
     typeof (server as { command?: unknown }).command === "string";
 import {
     acpModelDescriptors,
+    acpTurnModelRef,
     applyConfigOptionUpdate,
     currentModelId,
     explicitThoughtLevelReset,
@@ -131,6 +135,24 @@ export interface AcpProfile {
      * The file is removed when the runtime is disposed.
      */
     launchStdioMcp?(input: { servers: AcpStdioMcpServer[]; file: string }): Promise<string[]>;
+    /**
+     * Prepares every local launch of the agent (sessions, model discovery and
+     * sign-in checks alike) before its process starts. `dir` is an empty
+     * directory private to that launch; `env` is the environment and `command`
+     * the executable it would get. The returned entries are merged over that
+     * environment and the arguments appended to `args`. Once the process is
+     * closed, `release` runs (best effort) and the directory is removed.
+     * Remote legs are never prepared.
+     */
+    prepareLaunch?(input: { dir: string; env: NodeJS.ProcessEnv; cwd: string; command: string }): Promise<AcpPreparedLaunch>;
+}
+
+/** What {@link AcpProfile.prepareLaunch} adds to one local launch. */
+export interface AcpPreparedLaunch {
+    env?: Record<string, string>;
+    args?: string[];
+    /** Runs after the launch's process is closed, before its directory goes. */
+    release?(): Promise<void>;
 }
 
 /** What {@link AcpRuntimeOptions.settleTurn} is told about a finished turn. */
@@ -368,6 +390,77 @@ const parseAuthMethods = (value: unknown): AcpAuthMethod[] =>
             ...(typeof row!.description === "string" ? { description: row!.description } : {}),
         }];
     });
+
+/**
+ * What the person sees when the agent refuses a session request. The agent's
+ * own (already sanitized) reason is kept, so "Authentication required" reads
+ * as a sign-in problem instead of a bare protocol rejection.
+ */
+export const acpRejectionMessage = (harnessName: string, error: unknown): string => {
+    const reason = (error as { remoteMessage?: unknown })?.remoteMessage;
+    const text = typeof reason === "string" ? reason.trim().slice(0, 300) : "";
+    if (!text) return "ACP agent rejected the request";
+    if (/auth|log ?in|sign[ -]?in|credential|unauthori[sz]ed/i.test(text))
+        return `${harnessName} is not signed in (${text}). Sign in from Settings → Harnesses, then try again.`;
+    return `ACP agent rejected the request: ${text}`;
+};
+const LAUNCH_DIR_PREFIX = "polyth-acp-launch-";
+/** A temporary launch (model discovery, a sign-in check) lives seconds to minutes. */
+export const STALE_LAUNCH_DIR_MS = 60 * 60_000;
+
+/**
+ * Removes temporary launch directories a release could not: an agent's
+ * descendants still writing as it exits (a Hermes environment build left
+ * ~650 MB per discovery launch) or a server stopped mid-launch. Best effort.
+ */
+export async function sweepStaleLaunchDirs(root = tmpdir(), now = Date.now()): Promise<void> {
+    const names = await readdir(root).catch(() => [] as string[]);
+    await Promise.all(names.filter((name) => name.startsWith(LAUNCH_DIR_PREFIX)).map(async (name) => {
+        const path = join(root, name);
+        const info = await lstat(path).catch(() => undefined);
+        if (info?.isDirectory() && now - info.mtimeMs > STALE_LAUNCH_DIR_MS)
+            await rm(path, { recursive: true, force: true }).catch(() => {});
+    }));
+}
+
+/** One local launch's private directory, environment and arguments
+ *  ({@link AcpProfile.prepareLaunch}); undefined for a profile without the hook. */
+async function prepareLocalLaunch(profile: AcpProfile, context: HarnessContext, stateFile?: string) {
+    if (!profile.prepareLaunch) return undefined;
+    // A runtime's directory sits beside its state file, so the next launch of
+    // the same runtime clears what a crashed one left; a launch without state
+    // (model discovery, a sign-in check) gets a temporary one.
+    let dir: string;
+    if (stateFile) {
+        dir = `${stateFile.replace(/\.json$/, "")}.launch`;
+        await rm(dir, { recursive: true, force: true });
+        await mkdir(dir, { recursive: true, mode: 0o700 });
+    } else {
+        await sweepStaleLaunchDirs();
+        dir = await mkdtemp(join(tmpdir(), LAUNCH_DIR_PREFIX));
+    }
+    const env = withLaunchEnv(profile.env ?? process.env, context);
+    let added: AcpPreparedLaunch;
+    try {
+        added = await profile.prepareLaunch({ dir, env, cwd: context.cwd, command: profile.command });
+    } catch (error) {
+        await rm(dir, { recursive: true, force: true }).catch(() => {});
+        throw error;
+    }
+    let released: Promise<void> | undefined;
+    return {
+        env: added.env ? { ...env, ...added.env } : env,
+        args: [...profile.args, ...(added.args ?? [])],
+        release: (): Promise<void> => released ??= (async () => {
+            try { await added.release?.(); }
+            catch { /* best effort: the directory goes regardless */ }
+            // A daemon the agent started may still be writing into the
+            // directory as it exits (ENOTEMPTY); retry rather than leave it.
+            finally { await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {}); }
+        })(),
+    };
+}
+
 /** ACP v1 is deliberately version-pinned. V2 changes prompt admission and
  * session lifecycle; it must not be guessed from a superficially similar API. */
 export async function connectAcp(
@@ -378,16 +471,32 @@ export async function connectAcp(
     /** Replaces the local launch, e.g. the agent running on a remote host. */
     launch?: { command: string; args: string[]; cwd: string; env: NodeJS.ProcessEnv },
 ): Promise<AcpConnection> {
-    const rpc = await createStdioRpc(launch
-        ? { ...launch, stateFile }
-        : {
-            command: profile.command,
-            args: profile.args,
-            cwd: context.cwd,
-            stateFile,
-            // The chat's shell gets `polyth-tools` (HarnessContext.launchEnv).
-            ...(profile.env || context.launchEnv ? { env: withLaunchEnv(profile.env ?? process.env, context) } : {}),
-        });
+    const prepared = launch ? undefined : await prepareLocalLaunch(profile, context, stateFile);
+    let rpc: RpcPeer;
+    try {
+        rpc = await createStdioRpc(launch
+            ? { ...launch, stateFile }
+            : {
+                command: profile.command,
+                args: prepared?.args ?? profile.args,
+                cwd: context.cwd,
+                stateFile,
+                // The chat's shell gets `polyth-tools` (HarnessContext.launchEnv).
+                ...(prepared
+                    ? { env: prepared.env }
+                    : profile.env || context.launchEnv ? { env: withLaunchEnv(profile.env ?? process.env, context) } : {}),
+            });
+    } catch (error) {
+        await prepared?.release();
+        throw error;
+    }
+    if (prepared) {
+        const close = rpc.close.bind(rpc);
+        rpc.close = async () => {
+            try { await close(); }
+            finally { await prepared.release(); }
+        };
+    }
     const abort = () => { void rpc.close().catch(() => {}); };
     signal?.addEventListener("abort", abort, { once: true });
     try {
@@ -447,6 +556,8 @@ export function createAcpRuntime(
     let sessionConfig: AcpSessionConfig = {};
     let desiredModelId: string | undefined;
     let desiredVariant: string | undefined;
+    /** The model the admitting turn runs, published with `turn/started`. */
+    let admittedModel: ModelRef | undefined;
     /** Model control failure must not erase an independent thought control. */
     let modelSelectionUnavailable = false;
     const thoughtDefaults = new Map<string, string>();
@@ -558,6 +669,7 @@ export function createAcpRuntime(
         const pendingAdmission = resolveAdmission;
         resolveAdmission = undefined;
         active = false;
+        admittedModel = undefined;
         connected = false;
         order++;
         if (pendingAdmission) {
@@ -614,7 +726,7 @@ export function createAcpRuntime(
         const done = resolveAdmission;
         resolveAdmission = undefined;
         accepted.push({ operationId: turnId, mutationKind: "turn-submit", receipt: turnId });
-        emit({ type: "turn/started", turnId });
+        emit({ type: "turn/started", turnId, ...(admittedModel ? { model: admittedModel } : {}) });
         done({ kind: "confirmed", value: { admissionId: turnId }, receipt: turnId });
     } };
     rpc.onClose(() => { connected = false; for (const cb of lifecycle)
@@ -803,7 +915,7 @@ export function createAcpRuntime(
         catch (error) {
             return (error as {
                 code?: string;
-            }).code === "runtime-rejected" ? { kind: "rejected", code: "runtime-rejected", message: "ACP agent rejected the request" } : { kind: "unknown", operationId, message: "ACP agent did not confirm the request" };
+            }).code === "runtime-rejected" ? { kind: "rejected", code: "runtime-rejected", message: acpRejectionMessage(descriptorName, error) } : { kind: "unknown", operationId, message: "ACP agent did not confirm the request" };
         }
     };
     /** Send a session request with the staged MCP servers, leaving out each
@@ -1135,6 +1247,17 @@ export function createAcpRuntime(
                 desiredModelId = modelId;
                 desiredVariant = selection.variant;
             }
+            // ACP announces its model once per session, not per turn, so the
+            // canonical turn has to publish the one that actually runs: without
+            // it the live dock and the answer footer fall back to "Auto" for
+            // every ACP harness even while a concrete model and level are set.
+            admittedModel = acpTurnModelRef(harnessId, sessionConfig, request.model && desiredModelId
+                ? {
+                    providerID: request.model.providerID,
+                    modelID: desiredModelId,
+                    ...(desiredVariant ? { variant: desiredVariant } : {}),
+                }
+                : undefined);
             active = true;
             turnId = operationId;
             progressThrottle.clear();
@@ -1197,6 +1320,7 @@ export function createAcpRuntime(
                     if (!active || turnId !== operationId) return;
                     for (const event of extra) emit(event);
                     active = false;
+                    admittedModel = undefined;
                     order++;
                     const failed = result.stopReason === "cancelled" ? undefined : noticedFailure;
                     noticedFailure = undefined;
@@ -1239,6 +1363,7 @@ export function createAcpRuntime(
                             : rejected ? { kind: "rejected", code: "runtime-rejected", message: "ACP rejected the prompt" } : { kind: "unknown", operationId, message: "ACP response was lost" });
                     }
                     active = false;
+                    admittedModel = undefined;
                     order++;
                     // Once admission was observed, every failed prompt must
                     // close the canonical turn even when the native outcome is

@@ -15,6 +15,7 @@
     "./acting": "./src/actingPerson.ts",
     "./person-accounts": "./src/personHostingAccounts.ts",
     "./hunks": "./src/hunks.ts",
+    "./text-diff": "./src/textDiff.ts",
     "./checkout-move": "./src/sessionCheckoutMove.ts"
   },
   "polyth": {
@@ -40,16 +41,12 @@
   },
   "dependencies": {
     "@polyth/contracts": "1.2.0",
-    "@polyth/handoff": "0.1.0",
     "@polyth/kernel": "0.1.0",
     "@polyth/plugins": "0.1.0",
     "@polyth/session": "0.1.0",
     "@polyth/web-sdk": "0.1.0",
     "@polyth/models": "0.1.0",
     "@polyth/web": "0.1.0"
-  },
-  "devDependencies": {
-    "@polyth/browser": "0.1.0"
   },
   "peerDependencies": {
     "react": "^19.0.0"

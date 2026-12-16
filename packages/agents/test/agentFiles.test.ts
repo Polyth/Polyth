@@ -29,6 +29,7 @@ const full: AgentFileSpec = {
   rotateAt: 0.7,
   whenFull: "compact",
   keepWarm: "auto",
+  conversations: "auto",
   overlap: "queue",
   catchUp: "skip",
   agentProfile: "prof_reviewer",

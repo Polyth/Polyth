@@ -1,0 +1,43 @@
+/* One-time notice about servers saved before joined Spaces
+   (DesktopServerMigrationNotice.tsx). A Notice on the canonical tokens, pinned
+   to the start corner so it never shares the notification stack's corner. */
+.desktop-migration {
+  position: fixed;
+  z-index: var(--z-toast);
+  inset-inline-start: calc(var(--safe-left) + var(--space-3));
+  bottom: calc(max(var(--space-3), var(--safe-bottom)) + var(--notify-lift, 0px));
+  inline-size: min(380px, calc(100vw - var(--safe-left) - var(--safe-right) - 2 * var(--space-3)));
+  max-block-size: calc(100vh - 8rem);
+  overflow-y: auto;
+  background: var(--elevated);
+  box-shadow: var(--shadow-md);
+}
+.desktop-migration-intro { margin: 0; }
+.desktop-migration-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  list-style: none;
+}
+.desktop-migration-row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-inline-size: 0;
+}
+.desktop-migration-name {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-inline-size: 0;
+  color: var(--text);
+  font-weight: 600;
+}
+.desktop-migration-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin-block-start: var(--space-1);
+}

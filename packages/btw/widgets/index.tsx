@@ -27,6 +27,7 @@ export function createBtwPackage(host: WebPackageHost, store: BtwStore) {
       id: BTW_MODE_ID,
       label: () => strings().title,
       trigger: "/btw",
+      description: () => strings().addMenuDescription,
       placeholder: () => phone() ? strings().placeholderShort : strings().placeholder,
       submitLabel: () => strings().submit,
       icon: () => <BtwIcon size={14} />,

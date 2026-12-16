@@ -19,7 +19,7 @@ import { installCommandSlotBridge } from "./commandBridge.ts";
 import { installNativeConnectionCommands, isLinkClientPage, returnToConnectionHub } from "./nativeConnections.ts";
 import { applySettingsToDom } from "./settings.ts";
 import { applyUiSettings } from "./uiPrefs.ts";
-import { setNativeKeyboardInset, setNativeKeyboardMotion, startMobileViewport } from "./mobileViewport.ts";
+import { setNativeKeyboardInset, setNativeKeyboardMotion, setNativeWebViewGrowth, startMobileViewport } from "./mobileViewport.ts";
 import { setNativeLowPowerMode } from "./lowPowerMode.ts";
 import { applyDeviceTier } from "./deviceTier.ts";
 import { applyLegacyEngine, offerEngineUpdate } from "./legacyEngine.ts";
@@ -48,6 +48,7 @@ import { exposeAreas } from "./widgets/areas.ts";
 import { installBuiltinAreas } from "./widgets/builtinAreas.ts";
 import { installCapabilityWidgets } from "./widgets/capabilityWidgets.tsx";
 import { installNotificationCentre } from "./components/NotificationCentre.tsx";
+import { installAccountRailWidget } from "./components/ShellDock.tsx";
 import { installRuntimeEpochBanner } from "./components/RuntimeEpochBanner.tsx";
 import { installDesktopIntegration, installDesktopWindowChrome } from "./desktop.tsx";
 import { exposeWidgets } from "./widgets/catalog.ts";
@@ -65,6 +66,7 @@ import { stepSettingsBack } from "./settingsPresentation.ts";
 import { isWorkspaceSurface, listSurfaces } from "./surfaces.ts";
 import { installNativeMobileIntegration } from "@polyth/mobile/native";
 import { isNativeMobile, isPolythLinkLoopbackOrigin } from "@polyth/mobile/runtime";
+import { markLaunch } from "./launchTimeline.ts";
 import { handleNativeBack } from "./nativeMobile.ts";
 import { applyBackgroundToDom } from "./backgrounds.ts";
 import { restoreCustomWallpaper } from "./customWallpaperMemory.ts";
@@ -76,6 +78,7 @@ import {
   reconcileNativePushForeground,
   startNativePushOpen,
 } from "./nativePush.ts";
+import { startAppIcon } from "./appIcon.ts";
 import { installLiveActivity } from "./nativeLiveActivity.ts";
 import { isClientSettingsSettled, restoreRememberedLook, subscribeClientSettingsSettled } from "./settingsSync.ts";
 import { launchVeil, reloadBehindVeil } from "./launchVeil.ts";
@@ -126,6 +129,7 @@ installStatusbarWidgets();
 installSystemWidgets();
 installCapabilityWidgets();
 installNotificationCentre();
+installAccountRailWidget();
 installRuntimeEpochBanner();
 installDesktopIntegration();
 // A Desktop second window has only its own caption-control bridge.
@@ -181,6 +185,7 @@ installNativeMobileIntegration({
   },
   setKeyboardInset: setNativeKeyboardInset,
   setKeyboardMotion: setNativeKeyboardMotion,
+  setWebViewGrowth: setNativeWebViewGrowth,
   setLowPowerMode: setNativeLowPowerMode,
 });
 installShell();
@@ -193,6 +198,7 @@ let booted = false;
 const bootOnce = (): void => {
   if (booted) return;
   booted = true;
+  startAppIcon();
   void bootPackages().catch((error: unknown) =>
     console.error("[polyth] web package boot failed", error)).finally(noteLaunchPackagesSettled);
   // A tapped notification's chat is looked up while the launch loads, so the
@@ -247,6 +253,7 @@ function Root() {
           // after them, its round trips held every launch of the phone app.
           const pushReconciled = reconcileNativePushForeground(true).catch(() => undefined);
           await initializeClientReliabilityContext();
+          markLaunch("client-context");
           if (cancelled || invalidated) return;
           // The mobile app's shell origin starts empty on every launch: put
           // back what the navigators had open before they first read it.
@@ -254,9 +261,11 @@ function Root() {
           // so the first frame is not the default one (settingsSync.ts).
           const lookRestored = restoreCustomWallpaper().then(() => restoreRememberedLook()).catch(() => false);
           await hydrateNavigatorState(clientAccountPersistenceScope());
+          markLaunch("navigator-state");
           if (await lookRestored) noteLaunchLookRestored();
           await pushReconciled;
           await tapClaimed;
+          markLaunch("push-ready");
           if (cancelled || invalidated) return;
           // A tapped chat's reads go out ahead of the launch's own.
           await headStartNativePushOpen().catch(() => undefined);

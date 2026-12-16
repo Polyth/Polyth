@@ -86,7 +86,6 @@ export default defineWebPackage((host) => () => {
       label: tr("sessionmarkers.settings.title"),
       group: "Customize",
       icon: "tag",
-      order: 36,
       component: () => createElement(SessionMarkersSettingsPage, { host }),
       settingsItems: [
         {

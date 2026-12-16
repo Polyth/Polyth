@@ -155,3 +155,52 @@ test("the phone navigator's disclosure shows the same activity", async () => {
     store.setSidebarOpen(false);
   }
 });
+
+test("a parent lists one batch of children, with Show more / Show less, and never hides the open chat", async () => {
+  const batch = store.getState().settings.defaultVisibleSessionCount;
+  const kids = Array.from({ length: batch * 2 + 1 }, (_, i) => session({
+    id: `k${i}`, parentId: "big", title: `Kid ${i}`, updatedAt: now - 1000 * (i + 1),
+  }));
+  const rows = [session({ id: "big", title: "Big parent" }), ...kids];
+  seed(rows);
+  store.activateSession(null);
+  const { container, unmount } = await mount(createElement(SessionList, { projectId: "p1" }));
+  try {
+    const kidTitles = () => [...container.querySelectorAll(".session-subagent-children .session-row")]
+      .map((node) => node.textContent ?? "").filter((text) => text.includes("Kid"));
+    const toggle = pillOf(container, ".session-subagent-parent", ".session-subagent-toggle", "Big parent");
+    await act(async () => { toggle.click(); });
+    assert.equal(kidTitles().length, batch, "the first batch only");
+    const more = container.querySelector<HTMLButtonElement>("[data-children-more]");
+    assert.ok(more, "a Show more row sits inside the children container");
+    assert.equal(container.querySelector("[data-children-less]"), null);
+    await act(async () => { more!.click(); });
+    assert.equal(kidTitles().length, batch * 2);
+    const less = container.querySelector<HTMLButtonElement>("[data-children-less]");
+    assert.ok(less, "Show less appears once a second batch is open");
+    await act(async () => { less!.click(); });
+    assert.equal(kidTitles().length, batch);
+    assert.equal(toggle.getAttribute("aria-expanded"), "true", "the disclosure stays truthful");
+  } finally {
+    await unmount();
+  }
+});
+
+test("a child past the first batch stays listed while it is the open chat", async () => {
+  const batch = store.getState().settings.defaultVisibleSessionCount;
+  const kids = Array.from({ length: batch + 2 }, (_, i) => session({
+    id: `j${i}`, parentId: "big2", title: `Kid ${i}`, updatedAt: now - 1000 * (i + 1),
+  }));
+  seed([session({ id: "big2", title: "Big parent" }), ...kids]);
+  const last = kids.at(-1)!;
+  store.activateSession(last.id);
+  const { container, unmount } = await mount(createElement(SessionList, { projectId: "p1" }));
+  try {
+    assert.equal(store.getState().activeSessionId, last.id);
+    const listed = [...container.querySelectorAll(".session-subagent-children .session-row")]
+      .some((node) => node.textContent?.includes(last.title));
+    assert.ok(listed, "the open child is listed even past the first batch");
+  } finally {
+    await unmount();
+  }
+});

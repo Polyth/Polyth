@@ -1,9 +1,9 @@
 import { DatabaseSync } from "node:sqlite";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import type { TunnelDeviceDto } from "@polyth/contracts";
-import { GRANT_PROFILE_PRESETS, REMOTE_CAPABILITY, normalizeDeviceGrants, type GrantProfileId } from "@polyth/contracts";
+import { COMPANION_TOKEN_PREFIX, GRANT_PROFILE_PRESETS, REMOTE_CAPABILITY, normalizeDeviceGrants, type GrantProfileId } from "@polyth/contracts";
 import { cleanServerName } from "./serverName.ts";
 import { deviceBaseLabel, uniqueDeviceLabel } from "./deviceLabel.ts";
 
@@ -139,6 +139,13 @@ export class TunnelStore {
         state TEXT NOT NULL CHECK (state IN ('pending','used','cancelled','expired')),
         device_id TEXT,
         finished_at INTEGER
+      );
+      CREATE TABLE IF NOT EXISTS tunnel_companion (
+        device_id TEXT PRIMARY KEY,
+        token_hash TEXT NOT NULL UNIQUE,
+        created_at INTEGER NOT NULL,
+        last_used_at INTEGER,
+        FOREIGN KEY (device_id) REFERENCES tunnel_device(id) ON DELETE CASCADE
       );
     `);
     this.db.exec("INSERT OR IGNORE INTO tunnel_meta(key, value) VALUES ('schema', 1)");
@@ -460,6 +467,7 @@ export class TunnelStore {
     const current = this.deviceByPairing(pairingId);
     if (!current || current.pairingState === "failed" || (current.pairingState === "active" && !includeActive)) return undefined;
     const now = Date.now();
+    this.dropCompanion(current.id);
     this.db.prepare("UPDATE tunnel_device SET pairing_state = 'failed', revoked_at = ?, grant_revision = grant_revision + 1, updated_at = ? WHERE pairing_id = ?")
       .run(now, now, pairingId);
     this.releasePairingOwner(pairingId);
@@ -602,8 +610,59 @@ export class TunnelStore {
     return this.device(id);
   }
 
+  /** Issues the device's companion token (its watch's credential) and
+   *  returns its text, the only time it exists outside the caller. A new one
+   *  replaces the old, so each device holds at most one. */
+  issueCompanion(deviceId: string): string {
+    const device = this.device(deviceId);
+    if (!device || device.pairingState !== "active" || device.revokedAt) {
+      throw Object.assign(new Error("device is not active"), { code: "forbidden" });
+    }
+    const token = `${COMPANION_TOKEN_PREFIX}${randomBytes(32).toString("base64url")}`;
+    this.db.prepare(
+      "INSERT INTO tunnel_companion(device_id, token_hash, created_at, last_used_at) VALUES (?, ?, ?, NULL) ON CONFLICT(device_id) DO UPDATE SET token_hash = excluded.token_hash, created_at = excluded.created_at, last_used_at = NULL",
+    ).run(deviceId, companionHash(token), Date.now());
+    this.audit("companion-issued", { deviceId });
+    return token;
+  }
+
+  /** The active device a companion token belongs to, with the token's tag
+   *  (a prefix of its hash, which names this one token among the device's
+   *  successive ones), or undefined. */
+  companionByToken(token: string): { device: TunnelDeviceRecord; tag: string } | undefined {
+    if (!validCompanionToken(token)) return undefined;
+    const hash = companionHash(token);
+    const row = this.db.prepare("SELECT device_id FROM tunnel_companion WHERE token_hash = ?").get(hash) as
+      | { device_id: string }
+      | undefined;
+    const device = row ? this.device(row.device_id) : undefined;
+    return device && device.pairingState === "active" && !device.revokedAt
+      ? { device, tag: hash.slice(0, 16) }
+      : undefined;
+  }
+
+  /** The active device whose current companion token has this tag. */
+  companionByTag(deviceId: string, tag: string): TunnelDeviceRecord | undefined {
+    const row = this.db.prepare("SELECT token_hash FROM tunnel_companion WHERE device_id = ?").get(deviceId) as
+      | { token_hash: string }
+      | undefined;
+    if (!row || row.token_hash.slice(0, 16) !== tag) return undefined;
+    const device = this.device(deviceId);
+    return device && device.pairingState === "active" && !device.revokedAt ? device : undefined;
+  }
+
+  touchCompanion(deviceId: string): void {
+    this.db.prepare("UPDATE tunnel_companion SET last_used_at = ? WHERE device_id = ?").run(Date.now(), deviceId);
+  }
+
+  dropCompanion(deviceId: string): void {
+    this.db.prepare("DELETE FROM tunnel_companion WHERE device_id = ?").run(deviceId);
+  }
+
   revoke(id: string): TunnelDeviceRecord | undefined {
     const now = Date.now();
+    // A restored device starts without one: its watch asks the phone again.
+    this.dropCompanion(id);
     this.db.prepare("UPDATE tunnel_device SET revoked_at = ?, grant_revision = grant_revision + 1, updated_at = ? WHERE id = ? AND revoked_at IS NULL").run(now, now, id);
     this.audit("device-revoked", { deviceId: id });
     return this.device(id);
@@ -685,6 +744,10 @@ export class TunnelStore {
     };
   }
 }
+
+const COMPANION_TOKEN = new RegExp(`^${COMPANION_TOKEN_PREFIX}[A-Za-z0-9_-]{43}$`);
+const validCompanionToken = (value: string): boolean => COMPANION_TOKEN.test(value);
+const companionHash = (token: string): string => createHash("sha256").update(`polyth-companion\0${token}`).digest("hex");
 
 function hydrateInvitation(row: Record<string, unknown>): TunnelInvitationRecord {
   const state = row.state === "used" || row.state === "cancelled" || row.state === "expired" ? row.state : "pending";

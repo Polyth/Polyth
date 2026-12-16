@@ -46,6 +46,12 @@ export {
   type NativePushOpen,
   type NativePushStatus,
 } from "./nativePush.ts";
+export {
+  nativeAppIcon,
+  nativeAppIconAvailable,
+  setNativeAppIcon,
+  type NativeAppIcon,
+} from "./nativeAppIcon.ts";
 export { NativePushController, type NativePushBridge, type NativePushServer } from "./nativePushController.ts";
 export {
   endNativeLiveActivity,
@@ -76,6 +82,11 @@ export interface NativeMobileCallbacks {
   setKeyboardInset(height: number, options?: { followKeyboard?: boolean }): void;
   /** The keyboard's real slide for the move being reported (iOS app only). */
   setKeyboardMotion?(motion: NativeKeyboardMotion): void;
+  /** `grow` sets the WebView back to its keyboard-closed size while the
+   *  keyboard is still up and resolves whether it did (iOS app only); null
+   *  when the shell cannot. The page asks for it before it gives the keyboard
+   *  up, so a docked composer leaves with the keyboard. */
+  setWebViewGrowth?(grow: (() => Promise<boolean>) | null): void;
   /** iOS Low Power Mode / Android Battery Saver, read at install, on every
    *  switch and whenever the app returns to the foreground. */
   setLowPowerMode?(enabled: boolean): void;
@@ -99,7 +110,17 @@ interface NativeListenerHandle {
 
 const KeyboardMotion = registerPlugin<{
   addListener(eventName: "keyboardMotion", listener: (event: KeyboardMotionEvent) => void): Promise<PluginListenerHandle>;
+  growWebView(): Promise<{ grown?: boolean }>;
 }>("PolythKeyboardMotion");
+
+/** The shell this page runs in implements `method` of `plugin`: an older app
+ *  build with a newer page does not, and a call it cannot answer only delays
+ *  what waits for it. */
+function nativeMethodAvailable(plugin: string, method: string): boolean {
+  const headers = (globalThis as { Capacitor?: { PluginHeaders?: Array<{ name?: string; methods?: Array<{ name?: string }> }> } })
+    .Capacitor?.PluginHeaders;
+  return !!headers?.find((header) => header.name === plugin)?.methods?.some((entry) => entry.name === method);
+}
 
 interface PowerStateEvent {
   lowPowerMode?: unknown;
@@ -441,6 +462,13 @@ export function installNativeMobileIntegration(callbacks: NativeMobileCallbacks)
       if (motion) setKeyboardMotion(motion);
     }));
   }
+  // Growing the WebView back before the keyboard sets off (a closing keyboard
+  // otherwise leaves a docked composer waiting for the plugin's resize).
+  if (followKeyboard && callbacks.setWebViewGrowth) {
+    callbacks.setWebViewGrowth(nativeMethodAvailable("PolythKeyboardMotion", "growWebView")
+      ? () => KeyboardMotion.growWebView().then((result) => result?.grown === true)
+      : null);
+  }
 
   retainNativeListener(generation, LocalNotifications.addListener("localNotificationActionPerformed", ({ notification }) => {
     const sessionId = (notification.extra as { sessionId?: unknown } | undefined)?.sessionId;
@@ -451,7 +479,7 @@ export function installNativeMobileIntegration(callbacks: NativeMobileCallbacks)
 
   const onHaptic = (event: Event) => {
     const kind = (event as CustomEvent<NativeHapticKind>).detail;
-    if (kind === "selection" || kind === "tap" || kind === "success" || kind === "warning" || kind === "error") {
+    if (kind === "selection" || kind === "tap" || kind === "press" || kind === "success" || kind === "warning" || kind === "error") {
       void nativeHapticFeedback(kind);
     }
   };

@@ -10,7 +10,7 @@ import { basename, resolve } from "node:path";
 import { rm } from "node:fs/promises";
 import { isDeepStrictEqual } from "node:util";
 import { selectAgentToolSessionOwner } from "./agentToolSession.ts";
-import { ownsLegacySessionState, personAccessRequestOf, personMessageShares } from "./sessionPeople.ts";
+import { ownsLegacySessionState, personAccessRequestOf, personChatRequestOf, personMessageShares } from "./sessionPeople.ts";
 import { continuityWorkspace } from "./continuityWorkspace.ts";
 import {
   emptyStreamCheckpoints,
@@ -41,6 +41,7 @@ import type {
   Project, SessionMoveBlock, SessionMoveInput, SessionProjectMove, SessionProjectMovedData,
   SessionPerson, SessionPersonScope, TurnAdmission,
   PersonAccessDecisionResult, PersonAccessOutcome, PersonAccessRequest, PersonAccessResolvedData,
+  PersonChatRequest, PersonChatRequestDecisionResult, PersonChatRequestResolvedData, PersonLeftData, PersonMessageAdmission,
   PersonMessageResult, SessionMentionCandidateDto, ChatMentionCandidateDto,
   CreateConversationInput, StartSessionFromConversationInput, StartSessionFromConversationResult,
   SessionStartFailedData, SessionStartRequest, StartSessionInput, StartSessionResult,
@@ -56,7 +57,11 @@ import {
   runtimeBatchAdmitsTurnContent,
   runtimeEventHasTurnContent,
   PERSON_ACCESS_RESOLVED_EVENT,
+  PERSON_CHAT_REQUEST_RESOLVED_EVENT,
+  PERSON_LEFT_EVENT,
   PERSON_MESSAGE_EVENT,
+  isPersonChatRequestAction,
+  sessionAccessAtLeast,
   PERSON_MESSAGE_MAX_CHARS,
   PERSON_MESSAGE_MAX_MENTIONS,
   SESSION_PURPOSE_CONVERSATION,
@@ -78,7 +83,7 @@ import {
   normalizeSessionSeed,
   type SessionSeedData,
 } from "@polyth/contracts";
-import { chatMentionCandidates, mentionedChatsBlock, sessionMentionCandidates, sessionAudience, sessionOutsiders, sessionShareApprover, sharingRootId, steerPeopleLine, turnPeopleBlock } from "./sessionSharing.ts";
+import { chatMentionCandidates, mentionedChatsBlock, sessionAccess, sessionManager, sessionMentionCandidates, sessionAudience, sessionOutsiders, sessionShareApprover, sharingRootId, steerPeopleLine, turnPeopleBlock } from "./sessionSharing.ts";
 import { canonicalSecurity } from "./runtimeSecurity.ts";
 import { guardrailsForUser } from "./accountGuardrails.ts";
 import type { ProjectService } from "@polyth/contracts";
@@ -89,9 +94,10 @@ import { redactSecrets } from "@polyth/plugins";
 import type { SessionStartStep, WorkspaceCheckpointService } from "@polyth/plugins";
 import type { RewindFilesOutcome, RewindFilesPreview, RewindFilesUnavailableReason, RewindRestorePreview } from "@polyth/contracts";
 import { createApprovalPolicy, type PermissionDecisionInput } from "./sessions/approvalPolicy.ts";
+import { personApprovedToolError, personApprovedToolLabel, personApprovedToolOf } from "./sessions/personApprovedTools.ts";
 import { CHECKPOINT_AFTER_BUDGET_MS, createCheckpoints } from "./sessions/checkpoints.ts";
 import { liveBackgroundWork } from "@polyth/contracts";
-import { isolationBlocksUserMutation, isolationNeedsRecovery, isManagedIsolationBranch, normalizeIsolation, publishedIsolationMerge } from "@polyth/contracts";
+import { isolationBlocksUserMutation, isolationNeedsRecovery, isManagedIsolationBranch, normalizeIsolation, publishedIsolationMerge, sessionFinishedByMerge } from "@polyth/contracts";
 import {
   projectRepositories,
   resolveWorkspaceContext,
@@ -274,7 +280,7 @@ const mergeMemoryNarrowing = (
 };
 
 // The author is server-stamped from the signed-in person, not client intent.
-const fingerprintClientAdmission = ({ author: _author, ...input }: UserTurnInput): string =>
+const fingerprintClientAdmission = ({ author: _author, sentBySessionId: _sentBy, ...input }: UserTurnInput): string =>
   createHash("sha256")
     .update(JSON.stringify(canonicalClientValue(input)))
     .digest("hex");
@@ -569,6 +575,11 @@ export interface RuntimeEpochSessionService extends RestartSafetySessionService 
     clientOperationId: string,
   ): Promise<StartSessionFromConversationResult | undefined>;
   recoverPendingWork(): Promise<void>;
+  /** Server-internal folder organizer seam: refile every chat of `projectId`
+   *  filed under `fromFolderId` into `toFolderId`, or no folder when omitted.
+   *  Runs over the store's project projections so it covers chats the caller
+   *  cannot see (another person's private chats). Returns how many moved. */
+  refileFolder(projectId: string, fromFolderId: string, toFolderId?: string): Promise<number>;
   /** Persist stream deltas still buffered in checkpoint windows. Await before dispose(). */
   flushPendingStreams(): Promise<void>;
   /** Cancel service-owned delayed work before the persistence owner shuts down. */
@@ -850,6 +861,8 @@ type ExpandInput = (
 export interface SessionTitlePolicy {
   mode: "fallback" | "always";
   fallbackDelayMs: number;
+  /** Name a chat that never ran after its owner's unsent draft. */
+  drafts?: boolean;
 }
 
 interface SessionTitleGenerator {
@@ -935,11 +948,12 @@ const isBlankStartupRow = (p: SessionProjection): boolean =>
   !p.parentId && !p.historyImport && p.lastTurnAt == null
   && (p.status === "failed" || p.status === "unknown");
 
-/** Work no automatic cleanup may remove: the person's unsent draft, a checkout
- *  the chat owns, a package lifecycle. A row holding one is never a blank
- *  remnant, so no listing may hide it away. */
+/** Work no automatic cleanup may remove: the person's unsent draft, a pin, a
+ *  checkout the chat owns, a package lifecycle. A row holding one is never a
+ *  blank remnant, so no listing may hide it away. A pin that lives per person
+ *  is read separately by the caller (`store.pinnedSessionIds`). */
 const ownsStartupWork = (p: SessionProjection): boolean =>
-  Boolean(p.draft?.trim()) || Boolean(p.purpose) || Boolean(p.worktreePath) || Boolean(p.isolation)
+  Boolean(p.draft?.trim()) || Boolean(p.pinned) || Boolean(p.purpose) || Boolean(p.worktreePath) || Boolean(p.isolation)
   || Boolean(p.workspace?.repositories.some((repository) => repository.isolation));
 
 export function createSessionService(deps: {
@@ -982,6 +996,8 @@ export function createSessionService(deps: {
   /** Optional package-owned semantic title generation. Core retains arbitration,
    * manual-title precedence, and native harness observation. */
   titleGenerator?: SessionTitleGenerator;
+  /** Typing pause before an unsent draft is named (tests override). */
+  draftTitleIdleMs?: number;
   expand?: ExpandInput;
   /** In-memory spawn timing recorder (diagnostic only; never history). */
   spawnTelemetry?: SpawnTelemetry;
@@ -1162,7 +1178,8 @@ export function createSessionService(deps: {
      *  people (kind `mention`); `audience`, only for a conversation, is every
      *  other person who can open it and has not muted it (kind `message`).
      *  The author is never in either list. `accessRequest` asks its approver,
-     *  who is in neither list, to open the chat to its people. */
+     *  who is in neither list, to open the chat to its people; `chatRequest`
+     *  asks its approver, likewise in neither list, to archive or delete it. */
     personMessage?(input: {
       sessionId: string;
       seq: number;
@@ -1171,6 +1188,7 @@ export function createSessionService(deps: {
       mentions: SessionPerson[];
       audience: SessionPerson[];
       accessRequest?: PersonAccessRequest;
+      chatRequest?: PersonChatRequest;
     }): void;
   };
   /** A `completed` turn whose answer is incomplete (`turn/incomplete`) is
@@ -1187,6 +1205,10 @@ export function createSessionService(deps: {
   /** How long a call is quiet before `notify.toolQuiet` hears it, once per
    *  quiet stretch. Defaults to one minute before the silence stop. */
   toolQuietNoticeMs?: number;
+  /** How long a permission request and the queue head behind it may both
+   *  wait before the request is declined so the queue can move. Defaults to
+   *  fifteen minutes; 0 never declines. */
+  requestQueueHoldMs?: number;
   /** Refuse every provider turn at admission (agent-beta without opt-in). */
   modelTurnsDisabled?: boolean;
   /** Test seam: grace after a restart before a rehydrated call's hard ceiling may fire (default 60 s). */
@@ -1257,7 +1279,22 @@ export function createSessionService(deps: {
   // Early-abort latches for turns in preparation. `abort()` sets one without
   // the per-session lock that preparation holds; see turnPhases.ts.
   const turnPhases = createTurnPhaseRegistry();
-  const { store, projects, permissions, runtimes, broadcast } = deps;
+  const { store, projects, permissions, runtimes } = deps;
+  // Every committed event a client sees passes through `broadcast.event`, so
+  // this is the one place that sees a child's request close however it closed
+  // (an answer, a send that declined it, an expiry, an epoch replacement,
+  // reconciliation). Its parent's replyable mirror closes with it: a card a
+  // person sees always has a live request behind it.
+  let childRequestClosed: ((event: SessionEvent) => void) | undefined;
+  /** Sees a permission request open or a message join the queue (below). */
+  let requestHoldStarted: ((event: SessionEvent) => void) | undefined;
+  const broadcast: Broadcaster = Object.assign(Object.create(deps.broadcast) as Broadcaster, {
+    event: (event: SessionEvent) => {
+      deps.broadcast.event(event);
+      childRequestClosed?.(event);
+      requestHoldStarted?.(event);
+    },
+  });
   // Catalog repair is advisory: it must never change the refusal or terminal
   // event the caller is about to deliver.
   const signalModelCatalogStale = (
@@ -1278,6 +1315,7 @@ export function createSessionService(deps: {
   const personStateStore = store as SessionPersistence & {
     setPersonMentionSeq?(sessionId: string, personId: string, seq: number): Promise<void>;
     setPersonMute?(sessionId: string, personId: string, muted: boolean): Promise<void>;
+    setPersonArchived?(sessionId: string, personId: string, at: number | null): Promise<boolean>;
     personMessageByOperation?(sessionId: string, clientOperationId: string): Promise<SessionEvent | undefined>;
     conversationByClientOperation?(clientOperationId: string): Promise<string | undefined>;
     directConversation?(directKey: string): Promise<string | undefined>;
@@ -1505,6 +1543,9 @@ export function createSessionService(deps: {
   // until an explicit rename supersedes it.
   const autoTitleRequested = new Set<string>();
   const autoTitlePrompt = new Map<string, string>();
+  // A naming message that carried only files, no words: the names of those
+  // files, kept until the agent's first reply gives the title something to say.
+  const autoTitleFilesOnly = new Map<string, string[]>();
   const titleFallbackTimers = new Map<string, ReturnType<typeof setTimeout>>();
   const titlePolicies = new Map<string, SessionTitlePolicy | null>();
   const titleFallbackClaimed = new Set<string>();
@@ -2071,6 +2112,10 @@ export function createSessionService(deps: {
     /** The open turn's id as `openTurnFromEvents` reads it: absent when no
      *  turn is open or its turn/started carried no usable id. */
     openTurnId?: string;
+    /** The open turn's identity from its turn/started, copied onto its
+     *  turn/stopped: a client that loads only the tail of a long turn still
+     *  labels the answer with the model that ran it and the turn's duration. */
+    openTurnStart?: { model?: JsonObject; harnessId?: string; startedAt: number };
     // Facts a send and a turn end read on every call. Each mirrors a fold
     // over the whole log (named on the field), so those paths need no replay.
     /** Newest user/message of any kind (`lastUserMessage`). */
@@ -2090,6 +2135,13 @@ export function createSessionService(deps: {
      *  of the turn being stopped came from Pause. A later plain Stop wins; a
      *  turn boundary after it clears it. */
     abortPause: boolean;
+    /** Read with `abortPause`: the agent chat whose session.cancel, or whose
+     *  interrupting session.send, asked for the newest abort of the turn
+     *  being stopped. */
+    abortBySessionId?: string;
+    /** Read with `abortBySessionId`: that abort was an interrupt whose queued
+     *  message runs next, so the chat is not done. */
+    abortInterruptQueueId?: string;
     /** Newest non-ignorable user/assistant message (`dialogueThrough` input). */
     lastDialogueSeq: number;
     /** Seqs of the newest and the previous turn/stopped. */
@@ -2241,6 +2293,12 @@ export function createSessionService(deps: {
         }
         case "turn/abort-requested":
           facts.abortPause = data.pause === true;
+          facts.abortBySessionId = typeof data.bySessionId === "string" && data.bySessionId
+            ? data.bySessionId
+            : undefined;
+          facts.abortInterruptQueueId = data.reason === "interrupt" && typeof data.queueId === "string" && data.queueId
+            ? data.queueId
+            : undefined;
           break;
         case "session/compacted":
           facts.compactionSeq = ev.seq;
@@ -2256,12 +2314,23 @@ export function createSessionService(deps: {
           facts.turnOpen = true;
           facts.turnBoundarySeq = ev.seq;
           facts.openTurnId = typeof data.turnId === "string" && data.turnId ? data.turnId : undefined;
+          facts.openTurnStart = {
+            ...(data.model && typeof data.model === "object" && !Array.isArray(data.model)
+              ? { model: data.model as JsonObject }
+              : {}),
+            ...(typeof data.harnessId === "string" && data.harnessId ? { harnessId: data.harnessId } : {}),
+            startedAt: ev.time,
+          };
           facts.turnContextFree = facts.lastUserContextFree;
           if (!facts.lastUserContextFree) facts.contextTurnStarted = true;
           facts.abortPause = false;
+          facts.abortBySessionId = undefined;
+          facts.abortInterruptQueueId = undefined;
           break;
         case "turn/stopped": {
           facts.abortPause = false;
+          facts.abortBySessionId = undefined;
+          facts.abortInterruptQueueId = undefined;
           facts.previousStopSeq = facts.lastStopSeq;
           facts.lastStopSeq = ev.seq;
           const reason = data.reason;
@@ -2273,6 +2342,7 @@ export function createSessionService(deps: {
           facts.turnOpen = false;
           facts.turnBoundarySeq = ev.seq;
           facts.openTurnId = undefined;
+          facts.openTurnStart = undefined;
           break;
         }
         case "session/rewound": {
@@ -2466,6 +2536,71 @@ export function createSessionService(deps: {
     return (await store.events(sessionId, seq - 1, { beforeSeq: seq + 1, limit: 1 }))[0];
   };
 
+  /** Events of these types after `afterSeq`, oldest first, read in bounded
+   *  pages (at most `pages` × 500 events). */
+  const scanEventsOfTypes = async (
+    sessionId: string, types: readonly string[], afterSeq = 0, pages = 20,
+  ): Promise<SessionEvent[]> => {
+    const through = await store.latestSeq(sessionId).catch(() => 0);
+    if (!store.eventsOfTypes) return (await store.events(sessionId, afterSeq)).filter((event) => types.includes(event.type));
+    const out: SessionEvent[] = [];
+    let after = afterSeq;
+    for (let page = 0; page < pages && after < through; page += 1) {
+      const batch = await store.eventsOfTypes(sessionId, types, after, through, 500);
+      out.push(...batch);
+      if (batch.length < 500) break;
+      after = batch.at(-1)!.seq;
+    }
+    return out;
+  };
+
+  /** A person who does not manage a chat asks whoever does to archive or
+   *  delete it. Throws when that cannot stand; nothing is recorded then. */
+  const admitChatRequest = async (
+    sessionId: string,
+    proj: SessionProjection,
+    author: SessionPerson,
+    action: PersonChatRequest["action"],
+  ): Promise<PersonChatRequest> => {
+    const spaceId = proj.spaceId;
+    if (!spaceId || !canonicalSecurity()) {
+      throw Object.assign(new Error("Only a chat shared between people takes requests"), { code: "unsupported" });
+    }
+    if (proj.directPeople) {
+      throw Object.assign(new Error("A direct chat stays as it is. Archive it for yourself instead."), { code: "conflict", reason: "direct-chat" });
+    }
+    if (proj.parentId && !proj.forkOf) {
+      throw Object.assign(new Error("Ask about the chat this one was delegated from"), { code: "conflict", reason: "inherited" });
+    }
+    const own = sessionAccess(author.userId, spaceId, sessionId);
+    if (own && sessionAccessAtLeast(own.level, "manage")) {
+      throw Object.assign(new Error("You manage this chat, so you can archive or delete it yourself"), { code: "invalid-input", reason: "manager" });
+    }
+    // One open request per person: one is answered by its resolution, or by
+    // the chat being archived after it.
+    const asked: number[] = [];
+    const answered = new Set<number>();
+    let lastArchived = 0;
+    for (const event of await scanEventsOfTypes(sessionId, [PERSON_MESSAGE_EVENT, PERSON_CHAT_REQUEST_RESOLVED_EVENT, "session/archived"])) {
+      if (event.type === "session/archived") lastArchived = event.seq;
+      else if (event.type === PERSON_CHAT_REQUEST_RESOLVED_EVENT) {
+        const seq = (event.data as { messageSeq?: unknown }).messageSeq;
+        if (typeof seq === "number") answered.add(seq);
+      } else if (personChatRequestOf(event)
+        && normalizeSessionPerson((event.data as { author?: unknown }).author)?.userId === author.userId) {
+        asked.push(event.seq);
+      }
+    }
+    if (asked.some((seq) => !answered.has(seq) && seq > lastArchived)) {
+      throw Object.assign(new Error("You already asked about this chat; wait for an answer"), { code: "conflict", reason: "already-asked" });
+    }
+    const approver = sessionManager(spaceId, sessionId, author.userId);
+    if (!approver) {
+      throw Object.assign(new Error("Nobody manages this chat now, so nobody can answer"), { code: "conflict", reason: "no-manager" });
+    }
+    return { action, approver };
+  };
+
   const historyImportPending = async (projection: SessionProjection): Promise<boolean> => {
     if (projection.historyImport) return projection.historyImport.state !== "complete";
     return Boolean(projection.backendSessionId && await store.hasEventOfType?.(projection.id, "session/imported")
@@ -2497,7 +2632,9 @@ export function createSessionService(deps: {
     timedOutCallId?: string,
   ): Promise<void> => {
     const projection = await store.projection(sessionId);
-    if (!projection || projection.status === "archived") return;
+    // An archived chat at rest has nothing to close; one whose turn outlived
+    // the archive does.
+    if (!projection || (projection.status === "archived" && !turnActive(sessionId))) return;
     const events = await store.events(sessionId);
     const open = openTurnFromEvents(events);
     const activeTools = activeToolsFromEvents(events);
@@ -2532,6 +2669,7 @@ export function createSessionService(deps: {
     sessionId: string,
     outcome: "continued" | "stopped",
     source?: string,
+    bySessionId?: string,
   ): Promise<boolean> => {
     const current = await store.projection(sessionId);
     if (!current?.paused) return false;
@@ -2539,6 +2677,7 @@ export function createSessionService(deps: {
       outcome,
       stopSeq: current.paused.stopSeq,
       ...(source ? { source } : {}),
+      ...(outcome === "stopped" && bySessionId ? { bySessionId } : {}),
     }, { ignorable: true });
     await applyProjection(sessionId, ({ paused: _paused, ...rest }) => rest);
     deps.notify?.pauseEnded?.(sessionId, outcome);
@@ -2740,6 +2879,10 @@ export function createSessionService(deps: {
   ): Promise<boolean> => {
     const projection = await store.projection(childSessionId);
     if (!projection?.parentId || projection.status === "archived") return false;
+    // A pinned chat is one someone asked to come back to. Automatic settlement
+    // never takes it, whether the pin is the shared pre-v21 one or any
+    // person's own.
+    if (projection.pinned || store.pinnedSessionIds?.([childSessionId]).has(childSessionId)) return false;
     if (keptFailedDelegatedChildren.get(childSessionId) === projection.updatedAt) return false;
     // The user's "Delete failed startup sessions" choice is authoritative for
     // every automatic removal, including a never-prompted child.
@@ -3818,6 +3961,7 @@ export function createSessionService(deps: {
 
   const clearAutomaticTitleTracking = (sessionId: string): void => {
     autoTitlePrompt.delete(sessionId);
+    autoTitleFilesOnly.delete(sessionId);
     autoTitleRequested.delete(sessionId);
     titlePolicies.delete(sessionId);
     titleFallbackClaimed.delete(sessionId);
@@ -4359,7 +4503,8 @@ export function createSessionService(deps: {
     }
     const prompt = autoTitlePrompt.get(sessionId) ?? "";
     if (!prompt.trim()) {
-      clearAutomaticTitleTracking(sessionId);
+      // Files without words: the agent's first reply names the session.
+      if (!autoTitleFilesOnly.has(sessionId)) clearAutomaticTitleTracking(sessionId);
       return;
     }
 
@@ -4437,6 +4582,92 @@ export function createSessionService(deps: {
     clearAutomaticTitleTracking(sessionId);
     void Promise.resolve(hooks.onSessionTitleChanged?.(sessionId, fallback, "fallback"))
       .catch((error) => console.error("[polyth] session title follow-up failed", error));
+  }
+
+  // Naming a draft: opt-in through the title generator's policy (Custom
+  // Titles' "Name drafts"). Only a chat that never ran and is still unnamed,
+  // and only from its owner's own draft: the title is shared, a draft is not.
+  // A failed generation leaves the chat unnamed, so the navigator keeps
+  // showing the live draft instead of a stale copy of it.
+  const DRAFT_TITLE_IDLE_MS = deps.draftTitleIdleMs ?? 6_000;
+  const DRAFT_TITLE_MIN_CHARS = 12;
+  const draftTitleTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  const draftTitleInFlight = new Set<string>();
+
+  const draftTitleCandidate = (projection: SessionProjection | undefined, sessionId: string): projection is SessionProjection =>
+    Boolean(projection)
+    && projection!.lastTurnAt == null
+    && isPlaceholderTitle(projection!.title, sessionId)
+    && projection!.titleSource !== "manual"
+    && projection!.titleSource !== "native"
+    && !autoTitleRequested.has(sessionId);
+
+  const ownDraftText = async (sessionId: string, personId: string | undefined): Promise<string> =>
+    (personId && store.personStates
+      ? store.personStates([sessionId], personId)[sessionId]?.draft
+      : (await store.projection(sessionId))?.draft) ?? "";
+
+  /** Re-armed by every save, so a draft is named once its author pauses. */
+  const scheduleDraftTitle = (sessionId: string, text: string, personId: string | undefined): void => {
+    const pending = draftTitleTimers.get(sessionId);
+    if (pending) clearTimeout(pending);
+    draftTitleTimers.delete(sessionId);
+    if (!deps.titleGenerator || text.trim().length < DRAFT_TITLE_MIN_CHARS) return;
+    if (personId && !ownsLegacySessionState(sessionId, personId)) return;
+    const timer = setTimeout(() => {
+      draftTitleTimers.delete(sessionId);
+      void nameDraft(sessionId, personId).catch((error) => {
+        console.warn(`[polyth] draft title failed for ${sessionId}`, error);
+      });
+    }, DRAFT_TITLE_IDLE_MS);
+    timer.unref?.();
+    draftTitleTimers.set(sessionId, timer);
+  };
+
+  async function nameDraft(sessionId: string, personId: string | undefined): Promise<void> {
+    if (serviceDisposed || deps.isShuttingDown?.() || !deps.titleGenerator) return;
+    if (draftTitleInFlight.has(sessionId)) return;
+    if (!draftTitleCandidate(await store.projection(sessionId), sessionId)) return;
+    const draft = await ownDraftText(sessionId, personId);
+    if (draft.trim().length < DRAFT_TITLE_MIN_CHARS) return;
+    // Read per draft, never cached: the setting may change at any time.
+    const policy = await deps.titleGenerator.policy(sessionId);
+    if (!policy?.drafts) return;
+    let title = "";
+    draftTitleInFlight.add(sessionId);
+    try {
+      title = (await deps.titleGenerator.generate({ sessionId, prompt: draft }))?.trim().slice(0, 200) ?? "";
+    } finally {
+      draftTitleInFlight.delete(sessionId);
+    }
+    // A send, rename or native title during generation owns the name now.
+    if (!title || serviceDisposed || !draftTitleCandidate(await store.projection(sessionId), sessionId)) return;
+    await appendAndBroadcast(
+      sessionId,
+      "session/metadata-changed",
+      { title, source: "custom-titles-draft" },
+      { ignorable: true, producerPlugin: "custom-titles" },
+    );
+    await applyProjection(sessionId, (projection) => draftTitleCandidate(projection, sessionId)
+      ? { ...projection, title, titleSource: "generated", updatedAt: Date.now() }
+      : projection);
+    void Promise.resolve(hooks.onSessionTitleChanged?.(sessionId, title, "fallback"))
+      .catch((error) => console.error("[polyth] session title follow-up failed", error));
+  }
+
+  /** A session whose naming message carried only files is named after the
+   * agent's first reply plus those files' names. A pending fallback deadline
+   * still runs first (a native title may yet arrive); it now has words. */
+  async function nameFilesOnlySession(sessionId: string, reply: string): Promise<void> {
+    const files = autoTitleFilesOnly.get(sessionId);
+    if (!files || !autoTitleRequested.has(sessionId) || autoTitlePrompt.get(sessionId)?.trim()) return;
+    const update = reply.replace(/\s+/g, " ").trim().slice(0, 1_000);
+    const names = [...new Set(files)].join(", ").slice(0, 300);
+    autoTitlePrompt.set(sessionId, names ? `${update}\nAttached files: ${names}` : update);
+    const policy = await resolveAutomaticTitlePolicy(sessionId);
+    if (!autoTitleRequested.has(sessionId) || titleFallbackTimers.has(sessionId)) return;
+    if (policy) titleFallbackClaimed.add(sessionId);
+    await applyPromptTitleFallback(sessionId, policy !== undefined);
   }
 
   /** SSE is the primary native-title path, but some harnesses only expose the
@@ -4721,12 +4952,13 @@ export function createSessionService(deps: {
 
   const lastUserMessage = (
     events: readonly SessionEvent[],
-  ): { seq: number; text: string; attachments?: JsonObject[]; memory?: MemoryNarrowing } | undefined => {
+  ): { seq: number; text: string; attachments?: JsonObject[]; memory?: MemoryNarrowing; keepAlive?: true } | undefined => {
     for (let i = events.length - 1; i >= 0; i--) {
       const ev = events[i]!;
       if (ev.type !== "user/message") continue;
       const data = ev.data as {
         text?: unknown; raw?: unknown; attachments?: unknown; memory?: unknown; githubConflictResolution?: unknown;
+        keepAlive?: unknown;
       };
       if (data.githubConflictResolution === true) return undefined;
       const text = typeof data.raw === "string" && data.raw.trim()
@@ -4739,6 +4971,7 @@ export function createSessionService(deps: {
           ? { attachments: data.attachments as JsonObject[] }
           : {}),
         ...(data.memory !== undefined ? { memory: storedMemoryNarrowing(data.memory) } : {}),
+        ...(data.keepAlive === true ? { keepAlive: true as const } : {}),
       };
     }
     return undefined;
@@ -4766,9 +4999,14 @@ export function createSessionService(deps: {
     anchors: ResumeAnchors,
   ) => {
     const last = anchors.last;
-    if (!last) return undefined;
+    // Resending a keep-alive would only run it as an ordinary turn on a cache
+    // long gone cold: a limit it met plans nothing.
+    if (!last || last.keepAlive) return undefined;
     const anchorSeq = anchors.chainAnchorSeq ?? last.seq;
-    const chain = (await store.projection(sessionId))?.autoRetry;
+    const projection = await store.projection(sessionId);
+    // An archived chat runs no further turn: its limit stop plans no resume.
+    if (projection?.status === "archived") return undefined;
+    const chain = projection?.autoRetry;
     const previous = chain && chain.anchorSeq === anchorSeq
       ? { attempt: chain.attempts, userMessageSeq: anchorSeq }
       : undefined;
@@ -4807,20 +5045,26 @@ export function createSessionService(deps: {
     const state = await plannedResumeState(sessionId, hint, anchors);
     if (!state) return undefined;
     const anchorSeq = anchors.chainAnchorSeq;
-    await applyProjection(sessionId, (current) => ({
-      ...current,
-      resume: state,
-      ...(anchorSeq !== undefined
-        ? {
-            autoRetry: {
-              anchorSeq,
-              attempts: state.attempt,
-              ...(state.maxAttempts !== undefined ? { maxAttempts: state.maxAttempts } : {}),
-            },
-          }
-        : {}),
-      updatedAt: Date.now(),
-    }));
+    let planned = false;
+    await applyProjection(sessionId, (current) => {
+      // Archived while the plan was computed.
+      planned = current.status !== "archived";
+      return !planned ? current : {
+        ...current,
+        resume: state,
+        ...(anchorSeq !== undefined
+          ? {
+              autoRetry: {
+                anchorSeq,
+                attempts: state.attempt,
+                ...(state.maxAttempts !== undefined ? { maxAttempts: state.maxAttempts } : {}),
+              },
+            }
+          : {}),
+        updatedAt: Date.now(),
+      };
+    });
+    if (!planned) return undefined;
     resumeScheduler.arm(sessionId, state.resumeAt);
     return retryFromResumeState(state);
   };
@@ -4846,6 +5090,16 @@ export function createSessionService(deps: {
     });
     if (hadResume) await appendAndBroadcast(sessionId, "turn/resume-cancelled", { reason }, { ignorable: true });
     return true;
+  };
+
+  /** A resend an older server planned for a keep-alive that met a limit
+   *  (plannedResumeState now plans none): drop it and the failure that stop
+   *  left, so the chat reads as the idle, finished one it was. */
+  const settleKeepAliveResume = async (sessionId: string): Promise<void> => {
+    await clearResume(sessionId, "user");
+    await applyProjection(sessionId, (current) => current.status === "failed"
+      ? { ...current, status: "idle", updatedAt: Date.now() }
+      : current);
   };
 
   /** Rate-limit half of the Relay: refuse the member that was just limited,
@@ -4883,6 +5137,10 @@ export function createSessionService(deps: {
       const last = await latestUserMessage(sessionId);
       if (!last || last.seq !== proj.resume.userMessageSeq || !last.text.trim()) {
         await clearResume(sessionId, "user");
+        return null;
+      }
+      if (last.keepAlive) {
+        await settleKeepAliveResume(sessionId);
         return null;
       }
       const compact = proj.resume.compactFirst === true;
@@ -5465,6 +5723,10 @@ export function createSessionService(deps: {
           && retryData.provider === row.resume.provider;
         const last = lastUserMessage(events);
         const targetMatches = last?.seq === row.resume.userMessageSeq;
+        if (targetMatches && last?.keepAlive) {
+          await settleKeepAliveResume(row.id);
+          continue;
+        }
         if (!hasMatchingStop && targetMatches) {
           await appendAndBroadcast(row.id, "turn/stopped", {
             turnId: openTurnFromEvents(events)?.turnId
@@ -5537,6 +5799,10 @@ export function createSessionService(deps: {
     if (blockingRequestTotal(facts) > 0) return;
     if (turnActive(sessionId) || facts.turnOpen) {
       await updateProjection(sessionId, { status: "working" });
+      // Nothing looks at this turn again unless the runtime speaks. A harness
+      // that dropped it while the request waited would leave the chat working
+      // with its queue held (2026-12-15), so ask it once the log goes quiet.
+      scheduleQuietTurnCheck(sessionId);
       return;
     }
     const next = stoppedStatus(facts.lastStopReason, facts, false);
@@ -5636,6 +5902,12 @@ export function createSessionService(deps: {
     // poll observed a late provider title.
     beginAutomaticTitleResolution(sessionId, sessionRuntime.get(sessionId));
     const current = await store.projection(sessionId);
+    // The turn outlived the archive: nothing else will release its runtime.
+    // Detached, as release unwires the subscription that delivered this stop.
+    if (current?.status === "archived" && !deps.isShuttingDown?.()) {
+      void releaseRuntimeAfterArchivedTurn(sessionId)
+        .catch((error) => console.warn(`[polyth] archived session runtime release failed for ${sessionId}`, error));
+    }
     if (current?.harnessTransition && !deps.isShuttingDown?.()) {
       // A switch that cannot prove release is withdrawn; the dispatch below
       // then runs the queue on the harness that kept the chat.
@@ -5955,6 +6227,12 @@ export function createSessionService(deps: {
           ? (await deps.queue.queueList(sessionId))[0]?.delivery === "interrupt"
           : false;
         const effectiveReason = ev.reason === "error" && interruptQueued ? "aborted" : ev.reason;
+        const anchorsForResume = resumeAnchorsOf(await logFacts(sessionId));
+        // A keep-alive only refreshed the prompt cache of an idle chat whose
+        // work was done. A limit or error it ran into is not the chat's: it
+        // plans no resend (plannedResumeState) and leaves the chat idle. Read
+        // from the durable prompt, so a stop replayed after a restart agrees.
+        const keepAliveStop = anchorsForResume.last?.keepAlive === true;
         // A provider capacity stop is recoverable: plan the auto-resume before
         // persisting so its resumeAt/attempt travel with the terminal event
         // (the UI renders a countdown instead of a generic failure). Capture
@@ -5962,7 +6240,6 @@ export function createSessionService(deps: {
         // then arms the durable timer.
         let retry: RateLimitRetry | undefined;
         if (effectiveReason === "error" && ev.retry) {
-          const anchorsForResume = resumeAnchorsOf(await logFacts(sessionId));
           // Adapters that only classify the failure leave the wait to us; the
           // provider usually states it in the message ("resets in 1h 51m").
           const hint = withProviderStatedWait(ev.retry, ev.error);
@@ -5983,7 +6260,18 @@ export function createSessionService(deps: {
         }
         // Whichever leg reports the stop (the runtime, Stop's local fallback,
         // reconciliation), Pause's abort request makes it a paused one.
-        const pausing = effectiveReason === "aborted" && (await logFacts(sessionId)).abortPause;
+        const stopFacts = await logFacts(sessionId);
+        const pausing = effectiveReason === "aborted" && stopFacts.abortPause;
+        // The agent chat that cancelled or interrupted this turn: a watch it
+        // armed here does not wake it to announce its own stop. After its
+        // interrupt the queued message runs next, so the watch stays armed.
+        const abortedBy = effectiveReason === "aborted" ? stopFacts.abortBySessionId : undefined;
+        const interruptQueueId = abortedBy ? stopFacts.abortInterruptQueueId : undefined;
+        const stoppedTurnId = ev.turnId ?? lastTurnId.get(sessionId) ?? ev.type;
+        // Copied before the next await: the cache entry is mutated by later folds.
+        const turnStart = stopFacts.openTurnStart && stopFacts.openTurnId === stoppedTurnId
+          ? { ...stopFacts.openTurnStart }
+          : undefined;
         // Background work the child still has when its turn completes, frozen
         // into the terminal fact: a parent's wake text is derived from it and
         // must replay identically on retry, whatever the child does later.
@@ -5991,12 +6279,17 @@ export function createSessionService(deps: {
           ? liveBackgroundWork((await store.projection(sessionId)) ?? {})
           : undefined;
         const stopped = await persist(sessionId, "turn/stopped", {
-          turnId: ev.turnId ?? lastTurnId.get(sessionId) ?? ev.type,
+          turnId: stoppedTurnId,
           reason: effectiveReason,
+          ...(turnStart?.model ? { model: turnStart.model } : {}),
+          ...(turnStart?.harnessId ? { harnessId: turnStart.harnessId } : {}),
+          ...(turnStart ? { startedAt: turnStart.startedAt } : {}),
           ...(ev.error ? { error: ev.error } : {}),
           ...(ev.code ? { code: ev.code } : {}),
           ...(retry ? { retry: retry as unknown as JsonObject } : {}),
           ...(pausing ? { paused: true } : {}),
+          ...(abortedBy ? { abortedBySessionId: abortedBy } : {}),
+          ...(interruptQueueId ? { interruptQueueId } : {}),
           ...(liveBackground ? { background: liveBackground as unknown as JsonObject } : {}),
           ...(ev.outputLimit === true && effectiveReason === "completed" ? { outputLimit: true } : {}),
         }, { ignorable: true });
@@ -6014,7 +6307,8 @@ export function createSessionService(deps: {
           if (effectiveReason !== "aborted") toolTimeoutContinues.delete(sessionId);
           const stopFacts = await logFacts(sessionId);
           const requestsOpen = blockingRequestTotal(stopFacts) > 0;
-          const nextStatus = stoppedStatus(effectiveReason, stopFacts, requestsOpen);
+          // A keep-alive was admitted only into an idle chat: it returns there.
+          const nextStatus = stoppedStatus(keepAliveStop ? "completed" : effectiveReason, stopFacts, requestsOpen);
           // Copied before any await: the cache entry moves on with the log.
           const stopTurn: StopTurnFacts = {
             throughSeq: stopFacts.seq,
@@ -6418,10 +6712,19 @@ export function createSessionService(deps: {
         await persist(sessionId, ev.type, rest as unknown as JsonObject);
         if (sideEffects && ev.type === "assistant/message" && ev.text.trim()) {
           scheduleQuietTurnCheck(sessionId);
+          if (autoTitleFilesOnly.has(sessionId)) {
+            void nameFilesOnlySession(sessionId, ev.text)
+              .catch((error) => console.warn("[polyth] naming a files-only session failed", error));
+          }
         }
       }
     }
     if (sideEffects) await updateToolWatchdog(sessionId, ev);
+    if (sideEffects && (ev.type === "permission/requested" || ev.type === "question/asked" || ev.type === "secret/requested")) {
+      // Detached: the stop takes the session lock, which the event path must not wait on.
+      void stopArchivedTurnWaitingOnPerson(sessionId)
+        .catch((error) => console.warn(`[polyth] could not stop the waiting turn of archived session ${sessionId}`, error));
+    }
   };
 
   const captureRuntimeEvent = async (
@@ -7459,6 +7762,39 @@ export function createSessionService(deps: {
     return { proj, events };
   };
 
+  /** Revert and its Restore only write a soft marker: the edited send owns
+   *  the interrupt and the backend branch. So a running turn, a waiting
+   *  request, queued messages (held while the marker stands, see
+   *  dispatchQueue), a recovering runtime or an unresolved operation never
+   *  refuse them; only a chat with no history to act on does. `settled: false`
+   *  means execution may still be uncertain: files on disk are then left as
+   *  they are, never written. */
+  const rewindSource = async (
+    sessionId: string,
+  ): Promise<{ proj: SessionProjection; events: SessionEvent[]; settled: boolean }> => {
+    const proj = await store.projection(sessionId);
+    if (!proj) throw Object.assign(new Error("session not found"), { code: "not-found" });
+    if (await historyImportPending(proj)) throw Object.assign(new Error("history import is not complete"), { code: "conflict", component: "validation", mutationOutcome: "not-started" });
+    if (proj.status === "archived") {
+      throw Object.assign(new Error("unavailable while the session is archived"), { code: "conflict" });
+    }
+    const events = await store.events(sessionId);
+    const reconciliation = await durable.reconciliation(sessionId);
+    const settled = proj.status !== "reconciling" && proj.status !== "epoch-pending" && proj.status !== "unknown"
+      && reconciliation?.state !== "reconciling" && reconciliation?.state !== "blocked"
+      && !(await blockingOperation(sessionId));
+    return { proj, events, settled };
+  };
+
+  /** Files on disk are written only where execution is known: a settled
+   *  session whose workspace can run. Callers also refuse a running turn. */
+  const assertFilesWritable = (proj: SessionProjection, settled: boolean): void => {
+    if (!settled) {
+      throw Object.assign(new Error("files can be put back once the chat has recovered"), { code: "conflict" });
+    }
+    assertIsolationExecutable(proj);
+  };
+
   /** Fork reads canonical history and never needs the source at rest. A
    *  source that is busy or recovering (running turn, waiting request, queued
    *  messages, unresolved operation, reconciling / epoch-pending / unknown)
@@ -7795,20 +8131,74 @@ export function createSessionService(deps: {
     const child = await store.projection(childSessionId);
     if (!child?.parentId) return;
     const parentId = child.parentId;
+    // One close at a time per parent: the explicit close after a reply and
+    // the broadcast hook below may both reach the same mirror.
+    const previous = mirrorCloses.get(parentId) ?? Promise.resolve();
+    const run = previous.then(async () => {
+      const parentFacts = await logFacts(parentId);
+      const mirror = kind === "permission"
+        ? parentFacts.openPermissions.get(requestId)
+        : parentFacts.openQuestions.get(requestId);
+      // Only this child's mirror: the parent's own request is not touched.
+      if ((mirror?.data as { sourceSessionId?: unknown } | undefined)?.sourceSessionId !== childSessionId) return;
+      await appendAndBroadcast(
+        parentId,
+        expired
+          ? kind === "permission" ? "permission/expired" : "question/expired"
+          : kind === "permission" ? "permission/resolved" : "question/answered",
+        { requestId, ...payload },
+        { ignorable: true },
+      );
+      await settleAfterLastRequest(parentId);
+    });
+    const settled = run.catch(() => undefined);
+    mirrorCloses.set(parentId, settled);
+    try {
+      await run;
+    } finally {
+      if (mirrorCloses.get(parentId) === settled) mirrorCloses.delete(parentId);
+    }
+  };
+  const mirrorCloses = new Map<string, Promise<void>>();
+  const MIRROR_CLOSES: Record<string, { kind: "permission" | "question"; expired: boolean }> = {
+    "question/answered": { kind: "question", expired: false },
+    "question/expired": { kind: "question", expired: true },
+    "permission/resolved": { kind: "permission", expired: false },
+    "permission/expired": { kind: "permission", expired: true },
+  };
+  childRequestClosed = (event) => {
+    const close = MIRROR_CLOSES[event.type];
+    if (!close) return;
+    const { requestId, ...payload } = event.data as JsonObject & { requestId?: unknown };
+    if (typeof requestId !== "string" || !requestId) return;
+    void closeParentRequestMirror(event.sessionId, requestId, close.kind, payload, close.expired)
+      .catch((error: unknown) => console.warn("[polyth] closing a parent's request mirror failed", error));
+  };
+
+  /** A parent's mirror whose child request is no longer open can never be
+   *  answered (the child may have declined it on a send, expired it or been
+   *  deleted). Close the mirror so the person is not left with a card that
+   *  only fails. True when the mirror was stale. */
+  const closeStaleMirror = async (
+    parentId: string,
+    childId: string,
+    requestId: string,
+    kind: "permission" | "question",
+  ): Promise<boolean> => {
+    const childFacts = await logFacts(childId);
+    const open = kind === "permission" ? childFacts.openPermissions : childFacts.openQuestions;
+    if (open.has(requestId)) return false;
     const parentFacts = await logFacts(parentId);
-    const stillOpen = kind === "permission"
-      ? parentFacts.openPermissions.has(requestId)
-      : parentFacts.openQuestions.has(requestId);
-    if (!stillOpen) return;
-    await appendAndBroadcast(
-      parentId,
-      expired
-        ? kind === "permission" ? "permission/expired" : "question/expired"
-        : kind === "permission" ? "permission/resolved" : "question/answered",
-      { requestId, ...payload },
-      { ignorable: true },
-    );
-    await settleAfterLastRequest(parentId);
+    if ((kind === "permission" ? parentFacts.openPermissions : parentFacts.openQuestions).has(requestId)) {
+      await appendAndBroadcast(
+        parentId,
+        kind === "permission" ? "permission/expired" : "question/expired",
+        { requestId, reason: "source-request-closed" },
+        { ignorable: true },
+      );
+      await settleAfterLastRequest(parentId);
+    }
+    return true;
   };
 
   async function expireQuestionRequest(sessionId: string, requestId: string): Promise<void> {
@@ -7832,6 +8222,70 @@ export function createSessionService(deps: {
     }
     await closeParentRequestMirror(sessionId, requestId, "permission", data, true);
   }
+
+  // A permission nobody answers must not hold queued work for ever: a chat
+  // that asked while its person was away kept its own wake-up queued behind
+  // the card all night (2026-12-15). Once a request and the queue head have
+  // both waited REQUEST_QUEUE_HOLD_MS, the request is declined the way a Deny
+  // on the card would be (recorded `auto`), so the turn ends and the queue
+  // moves. A chat with nothing queued keeps its card for as long as it likes.
+  // ponytail: permissions only, timers in memory only. A question or a Vault
+  // form still holds a queue, and a restart drops the timers (the epoch
+  // change that comes with it expires the requests). Extend here if it bites.
+  const REQUEST_QUEUE_HOLD_MS = Math.max(0, Math.floor(deps.requestQueueHoldMs ?? 15 * 60_000));
+  const unansweredTimers = new Map<string, NodeJS.Timeout>();
+  const armUnansweredRequests = (sessionId: string, delay = REQUEST_QUEUE_HOLD_MS): void => {
+    if (serviceDisposed || REQUEST_QUEUE_HOLD_MS <= 0 || unansweredTimers.has(sessionId)) return;
+    const timer = setTimeout(() => {
+      unansweredTimers.delete(sessionId);
+      void declineUnansweredRequests(sessionId).catch((error: unknown) =>
+        console.warn(`[polyth] declining unanswered requests failed for ${sessionId}`, error));
+    }, Math.max(0, delay));
+    timer.unref?.();
+    unansweredTimers.set(sessionId, timer);
+  };
+  const declineUnansweredRequests = async (sessionId: string): Promise<void> => {
+    if (serviceDisposed || deps.isShuttingDown?.()) return;
+    // Either side missing: the next request or queued message arms this again.
+    const head = (await deps.queue?.queueList(sessionId))?.[0];
+    const open = head ? [...(await logFacts(sessionId)).openPermissions] : [];
+    const now = Date.now();
+    let next = Number.POSITIVE_INFINITY;
+    for (const [requestId, requested] of open) {
+      const due = Math.max(requested.time, head!.createdAt) + REQUEST_QUEUE_HOLD_MS;
+      if (due > now) {
+        next = Math.min(next, due);
+        continue;
+      }
+      await withSessionLock(sessionId, async () => {
+        const current = (await logFacts(sessionId)).openPermissions.get(requestId);
+        if (!current) return;
+        // A parent's mirror is answered in the child that asked, as a card click is.
+        const { sourceSessionId: source, patterns } = current.data as { sourceSessionId?: unknown; patterns?: unknown };
+        const target = typeof source === "string" ? source : sessionId;
+        // The same boundary as a card click: a person-approved tool's mirror
+        // is never answered from the parent, not even with a refusal.
+        if (target !== sessionId && personApprovedToolOf(patterns)) return;
+        if (target !== sessionId && await closeStaleMirror(sessionId, target, requestId, "permission")) return;
+        console.warn(`[polyth] permission ${requestId} in ${sessionId} went unanswered with queued work behind it; declined`);
+        await replyPermissionCore(target, requestId, "reject", undefined, true);
+        if (target !== sessionId) await settleAfterLastRequest(sessionId);
+      }).catch((error: unknown) =>
+        console.warn(`[polyth] declining unanswered permission ${requestId} failed for ${sessionId}`, error));
+    }
+    if (Number.isFinite(next)) armUnansweredRequests(sessionId, next - now);
+  };
+  requestHoldStarted = (event) => {
+    if (event.type !== "permission/requested" && event.type !== "queue/enqueued") return;
+    const { sessionId } = event;
+    armUnansweredRequests(sessionId);
+    // The dispatcher is not asked while a card is open, so the reason a queue
+    // waits behind one is written here, once the event's own writer is done.
+    void withSessionLock(sessionId, async () => {
+      if (serviceDisposed) return;
+      if ((await store.projection(sessionId))?.status === "waiting") await noteDispatchHeld(sessionId, "request-open");
+    }).catch(() => undefined);
+  };
 
   const replyPermissionCore = async (
     sessionId: string,
@@ -8015,6 +8469,22 @@ export function createSessionService(deps: {
    *  session's execution root; staged `_inbox/*` uploads are materialized
    *  into that root (a linked worktree or remote host needs its own copy).
    *  Failures raise a typed, name-only error — no path or file contents. */
+  /** A draft's pills from an untrusted body: the same shape check and
+   *  people-room rule as a sent turn (URLs recomputed, no `..`, no other
+   *  chat's files), but no existence check or staging; a file that is gone
+   *  by send time is refused then. */
+  const draftAttachmentsFor = async (
+    proj: SessionProjection, sessionId: string, raw: readonly unknown[],
+  ): Promise<AttachmentRef[]> => {
+    const refs = sanitizeAttachments(raw, { projectId: proj.projectId, sessionId });
+    if (refs.length === 0) return refs;
+    const foreign = foreignRoomAttachment(await projects.get(proj.projectId), refs, sessionId);
+    if (foreign) {
+      throw Object.assign(new Error(`attachment could not be kept: ${foreign.name}`), { code: "invalid-input" });
+    }
+    return refs;
+  };
+
   const prepareAttachments = async (
     proj: SessionProjection, raw: unknown, sessionId: string,
   ): Promise<AttachmentRef[] | undefined> => {
@@ -8514,7 +8984,14 @@ export function createSessionService(deps: {
           if (proj?.status === "idle") await noteDispatchHeld(sessionId, "turn-open");
           return;
         }
-        if (!proj || proj.harnessTransition || proj.status !== "idle") return;
+        if (!proj || proj.harnessTransition) return;
+        if (proj.status !== "idle") {
+          // No turn runs (that returned above), yet the chat is not free: an
+          // unanswered request or a failed start holds the queue.
+          if (proj.status === "waiting") await noteDispatchHeld(sessionId, "request-open");
+          else if (proj.status === "failed") await noteDispatchHeld(sessionId, "status-failed");
+          return;
+        }
         // Drained once the compaction ends.
         if (compactions.has(sessionId)) {
           await noteDispatchHeld(sessionId, "compaction");
@@ -8531,6 +9008,19 @@ export function createSessionService(deps: {
         // so does a Continue that had to wait the same way.
         if (proj.paused && queued[0].hiddenUserMessage && queued[0].text !== PAUSE_CONTINUE_PROMPT) return;
         if (queued[0] && queueEditHeld(sessionId, queued[0].id)) return;
+        // A standing revert is committed only by the edited prompt sent after
+        // it. Whatever was queued before the marker waits until that send
+        // (or a Restore) settles it, rather than taking the edit's place.
+        const standingRewind = (await logFacts(sessionId)).rewind;
+        if (standingRewind) {
+          const enqueuedAt = (await store.events(sessionId)).findLast((event) =>
+            event.type === "queue/enqueued"
+            && (event.data as { queueId?: unknown }).queueId === queued[0]!.id)?.seq;
+          if (enqueuedAt === undefined || enqueuedAt < standingRewind.markerSeq) {
+            await noteDispatchHeld(sessionId, "rewind-pending");
+            return;
+          }
+        }
         // A message that waited behind a compaction for a model switch runs on
         // the model this queue head was chosen for; any later head drops it.
         const pendingModel = queuedTurnModels.get(sessionId);
@@ -8544,9 +9034,16 @@ export function createSessionService(deps: {
         }
         assertIsolationExecutable(proj);
         const reconciliation = await durable.reconciliation(sessionId);
+        // `unknown` with the turn's stop on record is the state the reconciler
+        // itself settles as idle and send admission accepts (`admissionBlock`):
+        // the runtime gave no status, but no turn of ours can still be running.
+        // Holding the queue there stranded every queued message behind a Codex
+        // stream disconnect until the runtime was replaced, while a message
+        // sent into an empty queue went straight through (2026-12-15). Nothing
+        // is restarted here; an unknown turn with no recorded stop still holds.
         if (reconciliation?.state === "reconciling"
           || reconciliation?.state === "blocked"
-          || reconciliation?.state === "unknown") {
+          || (reconciliation?.state === "unknown" && !(await stoppedTurnPersisted(sessionId)))) {
           if (reconciliation.state !== "reconciling") await noteDispatchHeld(sessionId, `reconciliation-${reconciliation.state}`);
           return;
         }
@@ -8655,18 +9152,25 @@ export function createSessionService(deps: {
    *  another device can lose it; the stale draft would then mark a working
    *  chat as Draft and put an already-sent prompt back into its composer. Only
    *  the author's own draft changes, and only while it still holds exactly the
-   *  submitted bytes (newer typing is never discarded). */
+   *  submitted bytes (newer typing is never discarded). A draft of pills only
+   *  is consumed when every pill went out with the prompt. */
   const consumeAdmittedDraft = async (
     sessionId: string,
     author: SessionPerson | undefined,
     submitted: readonly string[],
+    submittedAttachments: readonly { id: string }[] = [],
   ): Promise<void> => {
     const personId = author?.userId;
     if (!personId) return;
     const bytes = new Set(submitted.map((text) => text.trim()).filter(Boolean));
-    if (bytes.size === 0) return;
+    const sentIds = new Set(submittedAttachments.map((ref) => ref.id));
+    if (bytes.size === 0 && sentIds.size === 0) return;
+    const consumed = (draft: string | undefined, pills: readonly AttachmentRef[] | undefined): boolean =>
+      draft?.trim()
+        ? bytes.has(draft.trim())
+        : !!pills?.length && pills.every((ref) => sentIds.has(ref.id));
     const own = store.personStates?.([sessionId], personId)[sessionId];
-    if (own?.draft && bytes.has(own.draft.trim()) && store.savePersonDraft) {
+    if (own && consumed(own.draft, own.draftAttachments) && store.savePersonDraft) {
       const now = Math.max(Date.now(), (own.draftUpdatedAt ?? 0) + 1);
       await store.savePersonDraft(sessionId, personId, "", now);
       const refreshed = await store.projection(sessionId);
@@ -8676,9 +9180,9 @@ export function createSessionService(deps: {
     // reader's text is never cleared through it.
     if (!ownsLegacySessionState(sessionId, personId)) return;
     const current = await store.projection(sessionId);
-    if (!current?.draft || !bytes.has(current.draft.trim())) return;
+    if (!current || !consumed(current.draft, current.draftAttachments)) return;
     const now = Math.max(Date.now(), (current.draftUpdatedAt ?? 0) + 1);
-    await applyProjection(sessionId, ({ draft: _draft, ...rest }) => ({
+    await applyProjection(sessionId, ({ draft: _draft, draftAttachments: _pills, ...rest }) => ({
       ...rest,
       draftUpdatedAt: now,
       updatedAt: Date.now(),
@@ -9101,6 +9605,7 @@ export function createSessionService(deps: {
       } : {}),
       ...(input.autoResume === true ? { autoResume: true } : {}),
       ...(input.author ? { author: input.author as unknown as JsonObject } : {}),
+      ...(input.sentBySessionId ? { sentBySessionId: input.sentBySessionId } : {}),
     };
     let operation = reserved?.operation;
     const existingEvents = await eventsOfTypeList(sessionId, ["user/message", "queue/enqueued", "context/memory-prepared"]);
@@ -9221,7 +9726,7 @@ export function createSessionService(deps: {
       }
     }
     if (messageAdmittedHere && !hiddenUserMessage) {
-      await consumeAdmittedDraft(sessionId, turnAuthor, [input.text, text, raw]);
+      await consumeAdmittedDraft(sessionId, turnAuthor, [input.text, text, raw], input.attachments ?? []);
     }
 
     const recordedWorkspace = (message?.data as { workspace?: WorkspaceContext } | undefined)?.workspace;
@@ -9406,7 +9911,12 @@ export function createSessionService(deps: {
       const wantsAutomaticTitle = input.autoTitle === true || titlePolicy !== undefined;
       if (wantsAutomaticTitle) {
         autoTitleRequested.add(sessionId);
-        if (input.text.trim()) autoTitlePrompt.set(sessionId, input.text);
+        if (input.text.trim()) {
+          autoTitlePrompt.set(sessionId, input.text);
+          autoTitleFilesOnly.delete(sessionId);
+        } else if (input.attachments?.length && !autoTitlePrompt.has(sessionId)) {
+          autoTitleFilesOnly.set(sessionId, input.attachments.map((ref) => ref.name ?? "").filter((name) => name.trim()));
+        }
         if (titlePolicy?.mode === "always") titleFallbackClaimed.add(sessionId);
       } else {
         clearAutomaticTitleTracking(sessionId);
@@ -10483,6 +10993,7 @@ export function createSessionService(deps: {
     timedOutCallId?: string,
     pause = false,
     epochHandoff = false,
+    bySessionId?: string,
   ): Promise<MutationOutcome<Record<string, never>>["kind"] | "epoch-recovery"> {
     const projection = await store.projection(sessionId);
     if (!projection) throw Object.assign(new Error("session not found"), { code: "not-found" });
@@ -10509,10 +11020,14 @@ export function createSessionService(deps: {
       }
     }
     if (!runtime) {
-      // No runtime to ask, but the local stop is still a paused one.
-      if (pause) {
+      // No runtime to ask, but the local stop is still a paused one, or one
+      // an agent chat asked for.
+      if (pause || bySessionId) {
         await appendAndBroadcast(sessionId, "turn/abort-requested", {
-          reason, ...(source ? { source } : {}), pause: true,
+          reason,
+          ...(source ? { source } : {}),
+          ...(pause ? { pause: true } : {}),
+          ...(bySessionId ? { bySessionId } : {}),
         }, { ignorable: true });
       }
       await stopLocally(sessionId, toolError, timedOutCallId);
@@ -10524,7 +11039,12 @@ export function createSessionService(deps: {
       intentEvent: {
         type: "turn/abort-requested",
         // `pause` makes the stop it causes a paused one (pauseRequested).
-        data: { reason, ...(source ? { source } : {}), ...(pause ? { pause: true } : {}) },
+        data: {
+          reason,
+          ...(source ? { source } : {}),
+          ...(pause ? { pause: true } : {}),
+          ...(bySessionId ? { bySessionId } : {}),
+        },
         ignorable: true,
       },
     }));
@@ -12258,6 +12778,7 @@ export function createSessionService(deps: {
       reconcileFlights.get(sessionId),
       ownedEpochRecoveryFlights.get(sessionId),
     ]);
+    if ((await store.projection(sessionId))?.status !== "archived") return;
     if (turnActive(sessionId) || admitting.has(sessionId) || !runtimes.isSessionScoped(sessionId)) return;
     try {
       await runtimes.retireSession(sessionId);
@@ -12265,6 +12786,48 @@ export function createSessionService(deps: {
     } catch (error) {
       console.warn(`[polyth] archived session runtime release failed for ${sessionId}`, error);
     }
+  };
+  /** The archive and the stop of a turn that outlived it can both find the chat
+   *  at rest; they share one release. */
+  const archivedReleases = new Map<string, Promise<void>>();
+  const releaseArchivedResources = (sessionId: string): Promise<void> => {
+    let flight = archivedReleases.get(sessionId);
+    if (!flight) {
+      flight = retireArchivedSessionRuntime(sessionId)
+        // An archived chat at rest keeps no checkout that holds nothing. The
+        // archive is the person's intent: a failure here never undoes it, and
+        // the cleanup timer retries what stays.
+        .then(() => releaseEmptyArchivedCheckouts(sessionId))
+        .finally(() => { archivedReleases.delete(sessionId); });
+      archivedReleases.set(sessionId, flight);
+    }
+    return flight;
+  };
+  /** What an archived chat whose turn just stopped still holds. Rechecked under
+   *  the session lock: a restore may already have started the next turn. */
+  const releaseRuntimeAfterArchivedTurn = async (sessionId: string): Promise<void> => {
+    const release = await withSessionLock(sessionId, async () => {
+      if (serviceDisposed || turnActive(sessionId)) return false;
+      if ((await store.projection(sessionId))?.status !== "archived") return false;
+      await unwire(sessionId);
+      return true;
+    });
+    if (release) await releaseArchivedResources(sessionId);
+  };
+  /** Nobody can answer an archived chat (replies and Stop are refused there),
+   *  so a turn waiting on a person would hold its runtime for good. Stop it;
+   *  its terminal stop releases the runtime. */
+  const stopArchivedTurnWaitingOnPerson = async (sessionId: string): Promise<void> => {
+    const stuck = async (): Promise<boolean> =>
+      !serviceDisposed && !deps.isShuttingDown?.() && turnActive(sessionId)
+      && (await store.projection(sessionId))?.status === "archived"
+      && blockingRequestTotal(await logFacts(sessionId)) > 0;
+    // Checked first without the lock: nearly every call has nothing to stop.
+    if (!await stuck()) return;
+    await withSessionLock(sessionId, async () => {
+      if (!await stuck()) return;
+      await abortTurnUnderLock(sessionId, "user", "Stopped because the chat was archived.", "archive");
+    });
   };
   /** Idle age below which the session's runtime is never released, and the
    *  age at which it is released regardless of the idle budget. A runtime
@@ -12533,7 +13096,8 @@ export function createSessionService(deps: {
 
   /** A chat whose native create ended uncertain: the runtime threw or timed
    *  out, or Polyth restarted while it ran. It has no native session and that
-   *  create is never re-run, so the chat cannot take a turn. This holds for a
+   *  create is never re-run, so the chat takes no turn until a send starts it
+   *  again with a fresh create (`resumeStartProvisioning`). This holds for a
    *  chat created without a start too (an automation's or API's direct
    *  create); requiring a start left those to answer "backend session creation
    *  outcome is unknown" on every open (2026-11-27). `reported` is whether
@@ -12557,6 +13121,24 @@ export function createSessionService(deps: {
     if (projection.backendSessionId || projection.runtimeBinding || startFlights.has(projection.id)) return false;
     const operation = (await durable.operations(projection.id)).filter((op) => op.mutationKind === "session-create").at(-1);
     return operation?.state === "rejected";
+  };
+
+  /** A retried start's create confirmed: the earlier creates whose outcome
+   *  stayed `unknown` are fenced. Their outcome is still unknown and they are
+   *  never re-sent; the chat is bound to `confirmed`'s native session, so they
+   *  no longer gate its turns, rewinds or runtime release. */
+  const settleSupersededCreates = async (sessionId: string, confirmed: DurableOperation): Promise<void> => {
+    const superseded = (await durable.operations(sessionId)).filter((operation) =>
+      operation.mutationKind === "session-create"
+      && operation.state === "unknown"
+      && operation.ordinal < confirmed.ordinal);
+    for (const operation of superseded) {
+      await broadcastTail(sessionId, () => durable.settleOperation(operation.operationId, {
+        kind: "fenced",
+        code: "superseded-by-create",
+        message: "outcome unknown — the chat was started again with a new native session; the request was not re-sent",
+      }));
+    }
   };
 
   /** Run a start's provisioning once per chat; its failure is a start failure. */
@@ -12584,20 +13166,33 @@ export function createSessionService(deps: {
     return ready;
   };
 
-  /** Provision a started chat that has no native session: after a restart
-   *  (its create still `prepared`) or on a later send after a failed start
-   *  (`rejected`, with a fresh prepared create). An `executing`/`unknown`
-   *  create is never re-run: only its exact receipt recovers it. Resolves
-   *  true once the row is `reconciling` with a flight running. */
-  const resumeStartProvisioning = (sessionId: string, options: { afterRejection: boolean }): Promise<boolean> =>
+  /** Provision a chat that has no native session: a started chat after a
+   *  restart (its create still `prepared`), or any chat on a later send after
+   *  its start failed (`retry`). The retry prepares a fresh create; it never
+   *  re-runs the failed one. After a `rejected` create nothing is uncertain.
+   *  After an `unknown` one the person's send is the decision to start again:
+   *  the uncertain create stays `unknown` (only its exact receipt or a later
+   *  confirmed create settles it, see `settleSupersededCreates`), and at worst
+   *  it left an empty native session that no turn ever reached. An
+   *  `executing` create is never raced. Resolves true once the row is
+   *  `reconciling` with a flight running. */
+  const resumeStartProvisioning = (sessionId: string, options: { retry: boolean }): Promise<boolean> =>
     launchStartFlight(sessionId, async () => {
       const projection = await store.projection(sessionId);
-      if (!projection || projection.backendSessionId || projection.status === "archived" || isConversation(projection)) return undefined;
+      if (!projection || projection.backendSessionId || projection.runtimeBinding
+        || projection.status === "archived" || isConversation(projection)) return undefined;
       // Indexed operation rows first; the marker read is the rare part.
       const latest = (await durable.operations(sessionId)).filter((op) => op.mutationKind === "session-create").at(-1);
-      if (!latest || (latest.state !== "prepared" && !(options.afterRejection && latest.state === "rejected"))) return undefined;
+      if (!latest || (latest.state !== "prepared"
+        && !(options.retry && (latest.state === "rejected" || latest.state === "unknown")))) return undefined;
       const marker = await readStartMarker(sessionId);
-      if (!marker) return undefined;
+      // A chat created without a start (an automation's, an API's) had its
+      // create run by its caller; only a person's or agent's send retries it.
+      if (!marker && !options.retry) return undefined;
+      // An imported or forked chat creates its native session from its own
+      // history on first use; a fresh empty create would lose that history.
+      if (options.retry && (await store.events(sessionId)).some((event) =>
+        event.type === "session/snapshot-imported" || event.type === "session/forked")) return undefined;
       let operation = latest.state === "prepared" ? latest : undefined;
       if (!operation) {
         operation = (await broadcastTail(sessionId, () => durable.prepareOperation({
@@ -12609,7 +13204,7 @@ export function createSessionService(deps: {
       const project = await projects.get(projection.projectId);
       if (!project) return undefined;
       const cwd = await executionCwd(projection, project);
-      if (marker.firstTurnQueueId) startFirstTurns.set(sessionId, marker);
+      if (marker?.firstTurnQueueId) startFirstTurns.set(sessionId, marker);
       await updateProjection(sessionId, { status: "reconciling" });
       spawnTelemetry.begin(sessionId);
       const input: CreateSessionInput = {
@@ -12647,6 +13242,16 @@ export function createSessionService(deps: {
     }
     const project = await projects.get(input.projectId);
     if (!project) throw Object.assign(new Error("project not found"), { code: "not-found" });
+    if (input.folderId !== undefined) {
+      // Same rule as organize: the folder must belong to this project. Absent
+      // and cross-project ids answer identically so neither leaks existence.
+      if (!deps.org) throw Object.assign(new Error("folders unavailable"), { code: "unsupported" });
+      const folderId = input.folderId;
+      const folders = await deps.org.folderList(project.id);
+      if (!folders.some((folder) => folder.id === folderId)) {
+        throw Object.assign(new Error("folder not found in this project"), { code: "invalid-input" });
+      }
+    }
     const projectProfileId = project.defaults?.agentProfileId ?? undefined;
     const projectProfile = projectProfileId ? await deps.profiles?.profileGet(projectProfileId) : undefined;
     // Stored profiles from before harness qualification retain a NULL
@@ -12805,6 +13410,7 @@ export function createSessionService(deps: {
       ...(parent?.actor ? { actor: { ...parent.actor, via: "delegation" as const } }
         : actor ? { actor } : {}),
       ...(input.purpose ? { purpose: input.purpose } : {}),
+      ...(input.folderId ? { folderId: input.folderId } : {}),
       ...(origin ? { origin } : {}),
       ...(startAutoAccept
         ? { autoAcceptSetting: startAutoAccept, ...autoAcceptFlags(startAutoAccept === "on" ? "routine" : startAutoAccept) }
@@ -12936,6 +13542,7 @@ export function createSessionService(deps: {
       throw attachSessionId(outcomeError(outcome));
     }
     try {
+      await settleSupersededCreates(sessionId, prepared.operation);
       const binding = await newRuntimeBinding(
         rt,
         outcome.value.backendSessionId,
@@ -13044,8 +13651,8 @@ export function createSessionService(deps: {
       // nor does the start's own first send before its flight exists.
       if (startFlights.has(sessionId) || startAdmitting.has(sessionId)) return;
       // A chat that never got a native session has nothing to warm,
-      // and the chat already says why. A refused create provisions afresh on
-      // its next send; an uncertain one is never re-run. Wiring either only
+      // and the chat already says why. A refused or uncertain create
+      // provisions afresh on its next send, never here. Wiring either only
       // answered "backend session creation outcome is unknown" (2026-11-27).
       if (projection && (await refusedStart(projection) || await uncertainStart(projection))) return;
       if (options?.intent === "open" && !await openNeedsRuntime(sessionId)) return;
@@ -13085,7 +13692,7 @@ export function createSessionService(deps: {
           // A started chat whose create never ran resumes it; its idle
           // dispatch then delivers the queued first turn.
           if (!projection.backendSessionId && (projection.status === "unknown" || projection.status === "reconciling")
-            && await resumeStartProvisioning(projection.id, { afterRejection: false })) continue;
+            && await resumeStartProvisioning(projection.id, { retry: false })) continue;
           // A create that was running when Polyth stopped is not re-run. Its
           // first turn would wait in the queue forever: hand it back instead.
           const uncertain = await uncertainStart(projection);
@@ -13167,8 +13774,12 @@ export function createSessionService(deps: {
       for (const sessionId of [...reconcileRetries.keys()]) clearReconcileRetry(sessionId);
       for (const timer of quietTurnChecks.values()) clearTimeout(timer);
       quietTurnChecks.clear();
+      for (const timer of unansweredTimers.values()) clearTimeout(timer);
+      unansweredTimers.clear();
       for (const timer of titleFallbackTimers.values()) clearTimeout(timer);
       titleFallbackTimers.clear();
+      for (const timer of draftTitleTimers.values()) clearTimeout(timer);
+      draftTitleTimers.clear();
       for (const timer of titleRefreshTimers.values()) clearTimeout(timer);
       titleRefreshTimers.clear();
       titleRefreshInFlight.clear();
@@ -13280,9 +13891,12 @@ export function createSessionService(deps: {
             // when its keys' levels left it, so `manual` keeps clients from
             // hiding it as if their auto-accept flags would answer it. The
             // keys travel with it, so a later policy change can re-judge it.
+            // A global-instructions change is answered once by a person too.
             ...(vaultRunPermission(request)
               ? { allowedScopes: ["once"], manual: true, ...(metadata ? { metadata } : {}) }
-              : { allowedScopes: [...PERMISSION_ALLOWED_SCOPES] }),
+              : personApprovedToolOf(request.patterns)
+                ? { allowedScopes: ["once"], manual: true }
+                : { allowedScopes: [...PERMISSION_ALLOWED_SCOPES] }),
           }, { ignorable: true, producerPlugin: input.owner });
           await syncToolWatchdogsForRequests(projection.id);
           const current = await store.projection(projection.id);
@@ -13292,7 +13906,7 @@ export function createSessionService(deps: {
           deps.notify?.attention(projection.id, "permission", requestId);
           // Policy re-checked above under the session lock: no automatic answer.
           deps.notify?.permissionWaiting?.(projection.id, requestId);
-          if (projection.parentId && input.toolId !== VAULT_RUN_TOOL_ID) {
+          if (projection.parentId && !personApprovedToolOf([input.toolId])) {
             await appendAndBroadcast(projection.parentId, "permission/requested", {
               ...event.data,
               sourceSessionId: projection.id,
@@ -13818,7 +14432,7 @@ export function createSessionService(deps: {
       // Provisioning starts only once the first turn is durable, so its idle
       // dispatch always finds it. A resend resumes only a never-run create.
       if (row) void launchStartFlight(sessionId, async () => row);
-      else void resumeStartProvisioning(sessionId, { afterRejection: false });
+      else void resumeStartProvisioning(sessionId, { retry: false });
       spawnTelemetry.mark(sessionId, "startReplyMs");
       return result;
     },
@@ -13939,11 +14553,18 @@ export function createSessionService(deps: {
     },
 
     async send(sessionId, input: UserTurnInput, admission?: TurnAdmission): Promise<SendResult> {
-      // The author is the server's admission fact, never caller input.
+      // The author and the sending agent chat are the server's admission
+      // facts, never caller input. The latter (session.send) also means an
+      // interrupt it causes is its own stop, not news to report back to it,
+      // and stamps the prompt so navigation can tell it from a person's.
+      const sentBySessionId = typeof admission?.bySessionId === "string" && admission.bySessionId
+        && admission.bySessionId !== sessionId && admission.bySessionId.length <= 128
+        ? admission.bySessionId
+        : undefined;
       {
-        const { author: _callerAuthor, ...rest } = input;
+        const { author: _callerAuthor, sentBySessionId: _callerSentBy, ...rest } = input;
         const author = normalizeSessionPerson(admission?.author);
-        input = author ? { ...rest, author } : rest;
+        input = { ...rest, ...(author ? { author } : {}), ...(sentBySessionId ? { sentBySessionId } : {}) };
       }
       const execute = async (): Promise<SendResult> => {
       const validatedMemory = validateMemoryNarrowing(input.memory);
@@ -13996,14 +14617,17 @@ export function createSessionService(deps: {
           code: "conflict", component: "validation", mutationOutcome: "not-started",
         });
       }
-      // A started chat whose runtime could not be created provisions again
-      // with a fresh create; this send then queues behind it and is admitted.
-      if (proj.status === "failed" && !proj.backendSessionId && !startAdmitting.has(sessionId)
-        && await resumeStartProvisioning(sessionId, { afterRejection: true })) {
+      // A chat whose native create was refused (`failed`) or ended uncertain
+      // (`unknown`) starts again with a fresh create; this send then queues
+      // behind it and is admitted. A keep-alive never starts a chat.
+      if (input.keepAlive !== true && !proj.backendSessionId && !startAdmitting.has(sessionId)
+        && (proj.status === "failed" || await uncertainStart(proj))
+        && await resumeStartProvisioning(sessionId, { retry: true })) {
         proj = (await store.projection(sessionId)) ?? proj;
       }
       // Queueing is for a barrier that lifts. Nothing lifts this one: the chat
-      // has no native session to reconcile and its create is not re-run.
+      // has no native session to reconcile and it cannot be created again here
+      // (an imported or forked chat, or a keep-alive).
       if (await uncertainStart(proj)) {
         throw Object.assign(new Error("This chat could not start, so it cannot take messages. Send your message from a new chat."), {
           code: "conflict", component: "validation", mutationOutcome: "not-started",
@@ -14015,6 +14639,16 @@ export function createSessionService(deps: {
       // never wait in the queue to land later as an ordinary turn.
       if (input.keepAlive === true && (proj.status !== "idle" || compactions.has(sessionId))) {
         throw Object.assign(new Error("a keep-alive needs an idle session"), { code: "conflict", component: "validation", mutationOutcome: "not-started" });
+      }
+      // A chat answered before its provider limit stopped it is idle with a
+      // resend still planned; the keep-alive's turn would settle that plan.
+      if (input.keepAlive === true && proj.resume) {
+        throw Object.assign(new Error("a session waiting out a limit takes no keep-alive"), { code: "conflict", component: "validation", mutationOutcome: "not-started" });
+      }
+      // Merging its isolated work back finished the chat: nothing will reuse
+      // that cache until a person writes again, and their turn re-warms it.
+      if (input.keepAlive === true && sessionFinishedByMerge(proj)) {
+        throw Object.assign(new Error("a session finished by its merge takes no keep-alive"), { code: "conflict", component: "validation", mutationOutcome: "not-started" });
       }
       // Its turn would lift the held queue of a session a person paused.
       if (input.keepAlive === true && proj.paused) {
@@ -14569,7 +15203,12 @@ export function createSessionService(deps: {
         proj = (await store.projection(sessionId)) ?? proj;
       }
       // Send-time arbitration first: resolution events precede queue/user events.
-      if (input.dismissPending) await dismissPendingRequests(sessionId, rt);
+      // A request left open behind a standing revert belongs to the tail the
+      // edited prompt replaces, so that send dismisses it too.
+      const rewindFacts = await logFacts(sessionId);
+      if (input.dismissPending || (rewindFacts.rewind !== null && blockingRequestTotal(rewindFacts) > 0)) {
+        await dismissPendingRequests(sessionId, rt);
+      }
 
       if (lastTurnId.has(sessionId)) await releaseRecordedStoppedTurn(sessionId);
       const active = turnActive(sessionId);
@@ -14695,6 +15334,7 @@ export function createSessionService(deps: {
                   text: input.text,
                   delivery: "steer",
                   ...(input.author ? { author: input.author as unknown as JsonObject } : {}),
+                  ...(input.sentBySessionId ? { sentBySessionId: input.sentBySessionId } : {}),
                   ...(hiddenUserMessage ? { hiddenUserMessage: true } : {}),
                 },
               },
@@ -14790,7 +15430,11 @@ export function createSessionService(deps: {
             mutationKind: "turn-abort",
             intentEvent: {
               type: "turn/abort-requested",
-              data: { reason: "interrupt", queueId: item.id },
+              data: {
+                reason: "interrupt",
+                queueId: item.id,
+                ...(sentBySessionId ? { bySessionId: sentBySessionId } : {}),
+              },
               ignorable: true,
             },
           }));
@@ -14827,7 +15471,9 @@ export function createSessionService(deps: {
       // Idle with older queued items: preserve FIFO — this message joins the
       // queue and the head dispatches now. This also orders a message sent
       // right after a runtime restart behind the ones that were waiting.
-      if (!active && deps.queue && delivery !== "interrupt") {
+      // The edited prompt of a revert goes first: what was queued before the
+      // revert was held for it (see dispatchQueue) and follows it.
+      if (!active && deps.queue && delivery !== "interrupt" && !rewindPending) {
         const pendingQueue = await deps.queue.queueList(sessionId);
         // Held epoch drafts are review state, not delivery work. They remain
         // editable but do not prevent an explicit new request from continuing
@@ -15023,15 +15669,22 @@ export function createSessionService(deps: {
       const source = typeof options?.source === "string" && options.source.trim()
         ? options.source.trim().slice(0, 64)
         : undefined;
+      const bySessionId = typeof options?.bySessionId === "string" && options.bySessionId
+        && options.bySessionId !== sessionId && options.bySessionId.length <= 128
+        ? options.bySessionId
+        : undefined;
       const endedPause = await withSessionLock(sessionId, async () => {
         // Stop ends a wait for a provider limit too: the countdown would
         // otherwise resend the last message after the person stopped the work.
         await clearResume(sessionId, "user");
         // Stop on a paused session ends the pause: the work is over.
         if ((await store.projection(sessionId))?.paused && !turnActive(sessionId)) {
-          return endPause(sessionId, "stopped", source);
+          return endPause(sessionId, "stopped", source, bySessionId);
         }
-        await abortTurnUnderLock(sessionId, "user", "Command stopped by user.", source);
+        await abortTurnUnderLock(
+          sessionId, "user", "Command stopped by user.", source,
+          undefined, false, false, bySessionId,
+        );
         return false;
       });
       // What waited behind the pause is now as after any Stop: follow-ups
@@ -15442,23 +16095,20 @@ export function createSessionService(deps: {
 
     async rewind(sessionId, atSeq, options): Promise<SessionEvent> {
       const marker = await withSessionLock(sessionId, async () => {
-        const { proj, events } = await assertMutable(sessionId, { allowActiveTurn: true });
+        const { proj, events, settled } = await rewindSource(sessionId);
         assertHasAgent(proj);
         if (!Number.isSafeInteger(atSeq) || atSeq <= 0) {
           throw Object.assign(new Error("atSeq must be a positive event sequence"), { code: "invalid-input" });
         }
         const eff = effectiveHistory(events);
-        if (eff.rewind) {
-          // Repeated clicks (or two browser tabs) can enqueue the same rewind
-          // before the first marker reaches the client. Reuse that committed
-          // marker instead of turning an already-successful action into a
-          // misleading conflict.
-          if (eff.rewind.atSeq === atSeq) {
-            const existing = events.find((ev) =>
-              ev.seq === eff.rewind!.markerSeq && ev.type === "session/rewound");
-            if (existing) return existing;
-          }
-          throw Object.assign(new Error("restore or replace the current rewind first"), { code: "conflict" });
+        // Repeated clicks (or two browser tabs) can enqueue the same rewind
+        // before the first marker reaches the client. Reuse that committed
+        // marker instead of turning an already-successful action into a
+        // misleading conflict.
+        if (eff.rewind?.atSeq === atSeq) {
+          const existing = events.find((ev) =>
+            ev.seq === eff.rewind!.markerSeq && ev.type === "session/rewound");
+          if (existing) return existing;
         }
         // Only a VISIBLE user message or a person's own answer to a question
         // is a valid target — a prompt inside a previously replaced tail no
@@ -15467,6 +16117,33 @@ export function createSessionService(deps: {
         if (!target) throw Object.assign(new Error("rewind event not found"), { code: "not-found" });
         if (target.type !== "user/message" && !rewindableAnswer(eff.events, target, sessionId)) {
           throw Object.assign(new Error("rewind target must be a user message or a question answer"), { code: "invalid-input" });
+        }
+        if (options?.files === "restore") assertFilesWritable(proj, settled);
+        // A revert to an earlier message while one stands replaces it: the
+        // standing one is restored first (its files put back too), so the new
+        // marker hides everything from the earlier message on and its own
+        // Restore brings all of it back.
+        if (eff.rewind) {
+          const standing = rolledBackFiles(events, eff.rewind.markerSeq);
+          let restoredFiles: { restored: number; kept: number } | undefined;
+          if (standing) {
+            assertFilesWritable(proj, settled);
+            if (turnActive(sessionId)) {
+              throw Object.assign(new Error("stop the running turn before restoring files"), { code: "conflict" });
+            }
+            const context = await restoreFilesContext(proj, standing);
+            if (context) {
+              const result = await context.service.applyRestore(context.input);
+              restoredFiles = { restored: result.restored, kept: result.kept };
+            } else {
+              restoredFiles = { restored: 0, kept: standing.paths?.length ?? standing.restored };
+            }
+          }
+          await appendAndBroadcast(sessionId, "session/rewind-cleared", {
+            rewindSeq: eff.rewind.markerSeq,
+            reason: "rewound-again",
+            ...(restoredFiles ? { files: restoredFiles } : {}),
+          });
         }
         // The marker carries no prompt copy: the target user/message already
         // owns raw text and attachments, and the draft derives from replay.
@@ -15495,10 +16172,31 @@ export function createSessionService(deps: {
       }
       const proj = await store.projection(sessionId);
       if (!proj) throw Object.assign(new Error("session not found"), { code: "not-found" });
-      const events = await store.events(sessionId);
+      let events = await store.events(sessionId);
       const running = turnActive(sessionId);
       const unavailable = (reason: RewindFilesUnavailableReason): RewindFilesPreview =>
         ({ available: false, reason, turnRunning: running, restore: [], keep: [] });
+      // A recovering chat may still be executing: its revert leaves files be.
+      const reconciliation = await durable.reconciliation(sessionId);
+      if (proj.status === "reconciling" || proj.status === "epoch-pending" || proj.status === "unknown"
+        || reconciliation?.state === "reconciling" || reconciliation?.state === "blocked"
+        || await blockingOperation(sessionId)) {
+        return unavailable("mid-turn");
+      }
+      // A revert to an earlier message restores the standing one first, so
+      // preview the turns as they will be then.
+      const standing = activeRewind(events);
+      if (standing && standing.atSeq !== atSeq) {
+        const last = events.at(-1)!;
+        events = [...events, {
+          ...last,
+          id: randomUUID(),
+          seq: last.seq + 1,
+          type: "session/rewind-cleared",
+          data: { rewindSeq: standing.markerSeq },
+          ignorable: true,
+        }];
+      }
       const context = await rewindFilesContext(proj, events, atSeq);
       if (!context.ok) return unavailable(context.reason);
       let turns = context.turns;
@@ -15520,13 +16218,14 @@ export function createSessionService(deps: {
     },
 
     async clearRewind(sessionId): Promise<SessionEvent> {
-      return withSessionLock(sessionId, async () => {
-        const { proj, events } = await assertMutable(sessionId, { allowActiveTurn: true });
+      const cleared = await withSessionLock(sessionId, async () => {
+        const { proj, events, settled } = await rewindSource(sessionId);
         const rewind = activeRewind(events);
         if (!rewind) throw Object.assign(new Error("session has no active rewind"), { code: "conflict" });
         const rolled = rolledBackFiles(events, rewind.markerSeq);
         let files: { restored: number; kept: number } | undefined;
         if (rolled) {
+          assertFilesWritable(proj, settled);
           if (turnActive(sessionId)) {
             throw Object.assign(new Error("stop the running turn before restoring files"), { code: "conflict" });
           }
@@ -15543,6 +16242,9 @@ export function createSessionService(deps: {
           ...(files ? { files } : {}),
         });
       });
+      // Messages queued before the revert waited behind its marker.
+      void dispatchQueue(sessionId);
+      return cleared;
     },
 
     async previewRewindRestore(sessionId): Promise<RewindRestorePreview> {
@@ -15653,17 +16355,20 @@ export function createSessionService(deps: {
       const releaseNow = !turnActive(sessionId);
       if (releaseNow) await unwire(sessionId);
       await updateProjection(sessionId, { status: "archived" });
+      // A pending provider-limit resume goes with the archive, as with Stop.
+      await clearResume(sessionId, "user");
       // An archived session runs no further turns, so its cached tool output can
       // only ever be released by the TTL. Release it with the archive.
       deps.outputCache?.clear(sessionId);
       // Unwiring alone leaves a session-lifetime process (Claude, Pi, Codex…)
       // running until shutdown: it is no longer in the idle sweep's view.
-      if (releaseNow) {
-        await retireArchivedSessionRuntime(sessionId);
-        // An archived chat at rest keeps no checkout that holds nothing. The
-        // archive is the person's intent: a failure here never undoes it, and
-        // the cleanup timer retries what stays.
-        await releaseEmptyArchivedCheckouts(sessionId);
+      // A turn still running keeps it until its stop; one that stopped while
+      // the status was being written is released here.
+      if (releaseNow || !turnActive(sessionId)) {
+        if (!releaseNow) await unwire(sessionId);
+        await releaseArchivedResources(sessionId);
+      } else {
+        await stopArchivedTurnWaitingOnPerson(sessionId);
       }
     },
     async restore(sessionId) {
@@ -15997,6 +16702,27 @@ export function createSessionService(deps: {
       publishProjection(merged);
     },
 
+    async refileFolder(projectId, fromFolderId, toFolderId) {
+      let moved = 0;
+      for (const proj of await store.projections(projectId)) {
+        if (proj.folderId !== fromFolderId) continue;
+        // Same two writes as organize: a model-invisible metadata event, then
+        // the projection. The store's project projections are the authority,
+        // so this also moves chats this caller cannot see.
+        await appendAndBroadcast(proj.id, "session/metadata-changed",
+          toFolderId === undefined ? { folderId: null } : { folderId: toFolderId },
+          { ignorable: true });
+        const current = await store.projection(proj.id);
+        if (!current) continue;
+        const merged = { ...current, ...(toFolderId === undefined ? {} : { folderId: toFolderId }) };
+        if (toFolderId === undefined) delete merged.folderId;
+        await store.upsertProjection(merged);
+        publishProjection(merged);
+        moved++;
+      }
+      return moved;
+    },
+
     async markWorktreeMissing(projectId, worktreePath) {
       // TODO(attachment-cleanup-ownership): _inbox staged copies are
       // session-lifetime; remove on worktree deletion (this is the hook).
@@ -16252,10 +16978,15 @@ export function createSessionService(deps: {
         throw Object.assign(new Error("a person message needs an author"), { code: "invalid-input" });
       }
       const text = typeof input?.text === "string" ? input.text.trim() : "";
-      // An attachment-only message is still a message; text alone is not
-      // required once something travels with it.
+      if (input?.chatRequest !== undefined && !isPersonChatRequestAction(input.chatRequest)) {
+        throw Object.assign(new Error("chatRequest must be archive or delete"), { code: "invalid-input" });
+      }
+      const chatRequestAction = input?.chatRequest;
+      // An attachment-only message is still a message, and so is a request
+      // whose words are an optional note: text alone is not required once
+      // something travels with it.
       const carriesAttachments = Array.isArray(input?.attachments) && input.attachments.length > 0;
-      if (!text && !carriesAttachments) {
+      if (!text && !carriesAttachments && !chatRequestAction) {
         throw Object.assign(new Error("message text or an attachment is required"), { code: "invalid-input" });
       }
       if (text.length > PERSON_MESSAGE_MAX_CHARS) {
@@ -16337,6 +17068,9 @@ export function createSessionService(deps: {
             throw Object.assign(new Error("reply target must be a person message in this session"), { code: "invalid-input" });
           }
         }
+        const chatRequest = chatRequestAction
+          ? await admitChatRequest(sessionId, proj, author, chatRequestAction)
+          : undefined;
         const attachments = await prepareAttachments(proj, input.attachments, sessionId);
         // Everything that can refuse the message has run, so a chat never
         // opens for a message that then fails; and it opens before the mention
@@ -16384,13 +17118,14 @@ export function createSessionService(deps: {
           ...(carryToAgent ? { carryToAgent: true } : {}),
           ...(replyToSeq !== undefined ? { replyToSeq } : {}),
           ...(accessRequest ? { accessRequest: accessRequest as unknown as JsonObject } : {}),
+          ...(chatRequest ? { chatRequest: chatRequest as unknown as JsonObject } : {}),
           ...(clientOperationId ? { clientOperationId } : {}),
         };
         const message = await appendAndBroadcast(sessionId, PERSON_MESSAGE_EVENT, data);
         // Written in the same composer as a prompt and consumed the same way:
         // a reload or another device must not offer the sent words again.
         try {
-          await consumeAdmittedDraft(sessionId, author, [text]);
+          await consumeAdmittedDraft(sessionId, author, [text], attachments ?? []);
         } catch (error) {
           console.warn("[polyth] person message draft consume failed", error);
         }
@@ -16409,34 +17144,23 @@ export function createSessionService(deps: {
             }
           }
         }
-        // The approver has something to do here, so the chat wears the same
+        // An approver has something to do here, so the chat wears the same
         // mark as a mention until they read it.
-        for (const mention of accessRequest ? [...mentions, accessRequest.approver] : mentions) {
+        const approvers = [accessRequest?.approver, chatRequest?.approver]
+          .filter((person): person is SessionPerson => person !== undefined);
+        for (const mention of [...mentions, ...approvers]) {
           try {
             await personStateStore.setPersonMentionSeq?.(sessionId, mention.userId, message.seq);
           } catch (error) {
             console.warn("[polyth] person mention cursor failed", error);
           }
         }
-        // A message is activity: the chat moves up every participant's
-        // navigator, and the per-reader fan-out (after the mention cursors
-        // above) carries each person's fresh unread and mention counts.
-        // Without it, people only learned of a new message by opening the chat.
-        try {
-          await applyProjection(sessionId, (current) => ({
-            ...current,
-            updatedAt: Math.max(current.updatedAt ?? 0, message.time),
-          }));
-        } catch (error) {
-          console.warn("[polyth] person message projection refresh failed", error);
-        }
         // A conversation notifies every other participant (kind `message`)
         // except the author, the people already named for `mention`, and
         // anyone who muted the conversation.
         let messageAudience: SessionPerson[] = [];
         if (proj.purpose === SESSION_PURPOSE_CONVERSATION && audience.length > 0) {
-          const mentioned = new Set(mentions.map((mention) => mention.userId));
-          if (accessRequest) mentioned.add(accessRequest.approver.userId);
+          const mentioned = new Set([...mentions, ...approvers].map((mention) => mention.userId));
           messageAudience = audience
             .filter((member) => member.userId !== author.userId && !mentioned.has(member.userId))
             .filter((member) => {
@@ -16445,6 +17169,32 @@ export function createSessionService(deps: {
             })
             .map(({ userId, name }) => ({ userId, ...(name ? { name } : {}) }));
         }
+        // Whoever this message is addressed to finds the chat again if they
+        // had archived it for themselves: everyone it names, and in a
+        // conversation everyone it notifies (a muted one stays put). So does
+        // its author, who is plainly back in it, unless all they did was ask
+        // for the chat to go away.
+        for (const person of [...(chatRequest ? [] : [author]), ...mentions, ...approvers, ...messageAudience]) {
+          try {
+            await personStateStore.setPersonArchived?.(sessionId, person.userId, null);
+          } catch (error) {
+            console.warn("[polyth] person archive restore failed", error);
+          }
+        }
+        // A message is activity: the chat moves up every participant's
+        // navigator, and the per-reader fan-out (after the mention cursors
+        // and archive restores above) carries each person's fresh unread and
+        // mention counts. Without it, people only learned of a new message by
+        // opening the chat.
+        try {
+          await applyProjection(sessionId, (current) => ({
+            ...current,
+            updatedAt: Math.max(current.updatedAt ?? 0, message.time),
+          }));
+        } catch (error) {
+          console.warn("[polyth] person message projection refresh failed", error);
+        }
+        const approverIds = new Set(approvers.map((person) => person.userId));
         try {
           deps.notify?.personMessage?.({
             sessionId,
@@ -16452,10 +17202,11 @@ export function createSessionService(deps: {
             author: { ...author },
             // An attachment-only message still says what arrived.
             text: text || (attachments ?? []).map((attachment) => attachment.name).join(", "),
-            // The approver hears about the message once, as the request.
-            mentions: accessRequest ? mentions.filter((mention) => mention.userId !== accessRequest.approver.userId) : mentions,
+            // An approver hears about the message once, as the request.
+            mentions: mentions.filter((mention) => !approverIds.has(mention.userId)),
             audience: messageAudience,
             ...(accessRequest ? { accessRequest } : {}),
+            ...(chatRequest ? { chatRequest } : {}),
           });
         } catch (error) {
           console.warn("[polyth] person message notification failed", error);
@@ -16866,6 +17617,108 @@ export function createSessionService(deps: {
       publishProjection(proj);
     },
 
+    async setPersonArchived(sessionId, archived, person?: SessionPersonScope): Promise<void> {
+      if (!person?.userId) {
+        throw Object.assign(new Error("archiving for oneself needs a person"), { code: "invalid-input" });
+      }
+      if (typeof archived !== "boolean") {
+        throw Object.assign(new Error("archived must be a boolean"), { code: "invalid-input" });
+      }
+      if (!personStateStore.setPersonArchived) {
+        throw Object.assign(new Error("per-person state is unavailable"), { code: "unsupported" });
+      }
+      const proj = await store.projection(sessionId);
+      if (!proj) throw Object.assign(new Error("session not found"), { code: "not-found" });
+      // A delegated subagent is listed under its parent chat, never on its own.
+      if (archived && proj.parentId && !proj.forkOf) {
+        throw Object.assign(new Error("Archive the chat this one was delegated from"), { code: "invalid-input" });
+      }
+      const changed = await personStateStore.setPersonArchived(sessionId, person.userId, archived ? Date.now() : null);
+      // Each reader's own view goes out; only this person's differs.
+      if (changed) publishProjection(proj);
+    },
+
+    async leave(sessionId, admission?: PersonMessageAdmission): Promise<void> {
+      const person = normalizeSessionPerson(admission?.author);
+      if (!person?.userId) {
+        throw Object.assign(new Error("leaving needs a person"), { code: "invalid-input" });
+      }
+      if (!admission?.leaveChat) {
+        throw Object.assign(new Error("leaving is unavailable"), { code: "unsupported" });
+      }
+      const proj = await store.projection(sessionId);
+      if (!proj) throw Object.assign(new Error("session not found"), { code: "not-found" });
+      await admission.leaveChat();
+      // The people still inside read who left. The access change above already
+      // told the person who left that the chat is gone.
+      try {
+        await withSessionLock(sessionId, () => appendAndBroadcast(
+          sessionId, PERSON_LEFT_EVENT, { person: { ...person } } satisfies PersonLeftData as unknown as JsonObject,
+        ));
+      } catch (error) {
+        console.warn("[polyth] person left record failed", error);
+      }
+      // Added again later, they find the chat in their list.
+      try {
+        await personStateStore.setPersonArchived?.(sessionId, person.userId, null);
+      } catch (error) {
+        console.warn("[polyth] person archive reset failed", error);
+      }
+    },
+
+    async decideChatRequest(sessionId, messageSeq, input, admission?: PersonMessageAdmission): Promise<PersonChatRequestDecisionResult> {
+      const by = normalizeSessionPerson(admission?.author);
+      if (!by?.userId) {
+        throw Object.assign(new Error("an answer needs a person"), { code: "invalid-input" });
+      }
+      const decision = input?.decision;
+      if (decision !== "archive" && decision !== "delete" && decision !== "decline") {
+        throw Object.assign(new Error("decision must be archive, delete or decline"), { code: "invalid-input" });
+      }
+      const read = async () => {
+        const proj = await store.projection(sessionId);
+        if (!proj) throw Object.assign(new Error("session not found"), { code: "not-found" });
+        const target = await eventAt(sessionId, messageSeq);
+        const request = target?.type === PERSON_MESSAGE_EVENT ? personChatRequestOf(target) : undefined;
+        if (!request) throw Object.assign(new Error("that message asks for nothing"), { code: "not-found" });
+        const through = await store.latestSeq(sessionId).catch(() => 0);
+        const answers = store.eventsOfTypes
+          ? await store.eventsOfTypes(sessionId, [PERSON_CHAT_REQUEST_RESOLVED_EVENT], messageSeq, through, 500)
+          : (await store.events(sessionId, messageSeq)).filter((event) => event.type === PERSON_CHAT_REQUEST_RESOLVED_EVENT);
+        const prior = answers.find((event) => (event.data as { messageSeq?: unknown }).messageSeq === messageSeq);
+        return { proj, prior: prior ? (prior.data as unknown as PersonChatRequestResolvedData) : undefined };
+      };
+      // Whoever answers first decides; a repeat gets that answer back.
+      const first = await withSessionLock(sessionId, read);
+      if (first.prior) return { outcome: first.prior.outcome };
+      // Archive and delete take the chat's lock and walk its subagents, so
+      // they run outside it, as the person answering; the answer is recorded
+      // once the chat is archived. A deleted chat keeps no record.
+      if (decision === "delete") {
+        if (!admission?.deleteChat) throw Object.assign(new Error("deleting is unavailable"), { code: "unsupported" });
+        await admission.deleteChat();
+        return { outcome: "deleted" };
+      }
+      if (decision === "archive") {
+        if (first.proj.directPeople) {
+          throw Object.assign(new Error("A direct chat can't be archived"), { code: "conflict", reason: "direct-chat" });
+        }
+        if (!admission?.archiveChat) throw Object.assign(new Error("archiving is unavailable"), { code: "unsupported" });
+        await admission.archiveChat();
+      }
+      return withSessionLock(sessionId, async () => {
+        const again = await read();
+        if (again.prior) return { outcome: again.prior.outcome };
+        const data: PersonChatRequestResolvedData = {
+          messageSeq,
+          outcome: decision === "archive" ? "archived" : "declined",
+          by: { ...by },
+        };
+        await appendAndBroadcast(sessionId, PERSON_CHAT_REQUEST_RESOLVED_EVENT, data as unknown as JsonObject);
+        return { outcome: data.outcome };
+      });
+    },
+
     async list(projectId) {
       const projections = await store.projections(projectId);
       // Hide a blank startup remnant: no parent, no imported history, no turn.
@@ -16877,7 +17730,10 @@ export function createSessionService(deps: {
       // remain visible with their explicit failure/pending state; reads never
       // settle children.
       const rows = projections.filter((p): p is SessionProjection => Boolean(p));
-      const blank = rows.filter((p) => isBlankStartupRow(p) && !ownsStartupWork(p));
+      // A row holding nothing else may still be one somebody pinned: a pin keeps
+      // it visible (and the sweeps never delete it), so hiding it would strand it.
+      const pinnedByPerson = store.pinnedSessionIds?.(rows.map((row) => row.id));
+      const blank = rows.filter((p) => isBlankStartupRow(p) && !ownsStartupWork(p) && !pinnedByPerson?.has(p.id));
       const hidden = new Set<string>();
       for (const row of blank) {
         const allowed = deps.failedStartupCleanupAllowed
@@ -17051,20 +17907,21 @@ export function createSessionService(deps: {
         const forwarded = (await logFacts(sessionId)).openPermissions.get(requestId)?.data as
           { sourceSessionId?: unknown; patterns?: unknown } | undefined;
         const target = typeof forwarded?.sourceSessionId === "string" ? forwarded.sourceSessionId : sessionId;
-        const vaultRun = Array.isArray(forwarded?.patterns)
-          && (forwarded.patterns as unknown[]).includes(VAULT_RUN_TOOL_ID);
-        if (vaultRun && target !== sessionId) {
-          throw Object.assign(new Error("a Credential Vault run stays with a person to approve"), { code: "forbidden" });
-        }
-        if (vaultRun && reply !== "reject") {
-          // The run resolves the turn person's own entries, so only that
-          // person may approve it in a shared chat. A card click never saves a
-          // standing rule for it: "always" would allow every future command.
+        const personOnly = personApprovedToolOf(forwarded?.patterns);
+        if (personOnly && target !== sessionId) throw personApprovedToolError(personOnly);
+        if (personOnly && reply !== "reject") {
+          // A Vault run resolves the turn person's own entries, and a global
+          // instructions change acts with that person's authority, so only
+          // that person may approve it in a shared chat. A card click never
+          // saves a standing rule: "always" would allow every future call.
           const actor = (await store.projection(target))?.actor?.userId;
           if (actor && person && person.userId !== actor) {
-            throw Object.assign(new Error("only the person whose turn it is can approve a Credential Vault run"), { code: "forbidden" });
+            throw Object.assign(new Error(`only the person whose turn it is can approve ${personApprovedToolLabel(personOnly)}`), { code: "forbidden" });
           }
           reply = "once";
+        }
+        if (target !== sessionId && await closeStaleMirror(sessionId, target, requestId, "permission")) {
+          throw Object.assign(new Error("permission request already resolved"), { code: "conflict" });
         }
         await replyPermissionCore(target, requestId, reply, scope);
         if (target !== sessionId) await settleAfterLastRequest(sessionId);
@@ -17102,11 +17959,9 @@ export function createSessionService(deps: {
         if (requested.producerPlugin === "composer-shell") {
           throw Object.assign(new Error("a command you ran yourself cannot be delegated"), { code: "invalid-input" });
         }
-        if (Array.isArray((requested.data as { patterns?: unknown }).patterns)
-          && ((requested.data as { patterns: unknown[] }).patterns).includes(VAULT_RUN_TOOL_ID)) {
-          // A Vault run is approved by a person, never by a subagent's parent.
-          throw Object.assign(new Error("a Credential Vault run stays with a person to approve"), { code: "forbidden" });
-        }
+        const personOnly = personApprovedToolOf((requested.data as { patterns?: unknown }).patterns);
+        // Approved by a person, never by a subagent's parent.
+        if (personOnly) throw personApprovedToolError(personOnly);
         const record = childFacts.delegatedPermissions.get(requestId)
           ?? { delegateSessionId: child.parentId, operationId: randomUUID() };
         if (!childFacts.delegatedPermissions.has(requestId)) {
@@ -17149,10 +18004,8 @@ export function createSessionService(deps: {
         }
         const facts = await logFacts(sessionId);
         const delegated = facts.openPermissions.get(requestId);
-        if (delegated && Array.isArray((delegated.data as { patterns?: unknown }).patterns)
-          && ((delegated.data as { patterns: unknown[] }).patterns).includes(VAULT_RUN_TOOL_ID)) {
-          throw Object.assign(new Error("a Credential Vault run stays with a person to approve"), { code: "forbidden" });
-        }
+        const personOnly = delegated ? personApprovedToolOf((delegated.data as { patterns?: unknown }).patterns) : undefined;
+        if (personOnly) throw personApprovedToolError(personOnly);
         // Without a person's delegation the request stays theirs to approve.
         // A resolved request falls through to the ordinary conflict answer.
         if (facts.openPermissions.has(requestId)
@@ -17171,6 +18024,9 @@ export function createSessionService(deps: {
         const forwarded = (await logFacts(sessionId)).openQuestions.get(requestId)?.data as
           { sourceSessionId?: unknown } | undefined;
         const target = typeof forwarded?.sourceSessionId === "string" ? forwarded.sourceSessionId : sessionId;
+        if (target !== sessionId && await closeStaleMirror(sessionId, target, requestId, "question")) {
+          throw Object.assign(new Error("question request already answered"), { code: "conflict" });
+        }
         await replyQuestionCore(target, requestId, answers);
         if (target !== sessionId) await settleAfterLastRequest(sessionId);
       });
@@ -17378,26 +18234,33 @@ export function createSessionService(deps: {
       });
     },
 
-    async saveDraft(sessionId, text, expectedDraftUpdatedAt, person?: SessionPersonScope) {
+    async saveDraft(sessionId, text, expectedDraftUpdatedAt, person?: SessionPersonScope, rawAttachments?: readonly unknown[]) {
       if (person && store.savePersonDraft && store.personStates) {
         const personId = person.userId;
         return withSessionLock(sessionId, async () => {
           const proj = await store.projection(sessionId);
           if (!proj) throw Object.assign(new Error("session not found"), { code: "not-found" });
+          const attachments = rawAttachments === undefined ? undefined : await draftAttachmentsFor(proj, sessionId, rawAttachments);
           // Until a person saves their own draft, the pre-v21 shared draft is
           // the session owner's, so it is the owner's ordering witness too.
-          const own = store.personStates!([sessionId], personId)[sessionId]?.draftUpdatedAt;
+          const ownState = store.personStates!([sessionId], personId)[sessionId];
+          const own = ownState?.draftUpdatedAt;
           const legacyOwner = own === undefined && ownsLegacySessionState(sessionId, personId);
           const currentStamp = own ?? (legacyOwner ? proj.draftUpdatedAt ?? null : null);
           if (expectedDraftUpdatedAt !== undefined && expectedDraftUpdatedAt !== currentStamp) {
             throw Object.assign(new Error("draft changed on another client"), { code: "draft-conflict" });
           }
           const now = Math.max(Date.now(), (currentStamp ?? 0) + 1);
-          await store.savePersonDraft!(sessionId, personId, text, now);
-          if (legacyOwner && (proj.draft !== undefined || proj.draftUpdatedAt !== undefined)) {
+          // Omitted pills keep the current ones (a server-side text restore).
+          const kept = attachments ?? (own !== undefined
+            ? ownState?.draftAttachments
+            : legacyOwner ? proj.draftAttachments : undefined) ?? [];
+          await store.savePersonDraft!(sessionId, personId, text, now, kept);
+          if (draftTitleCandidate(proj, sessionId)) scheduleDraftTitle(sessionId, text, personId);
+          if (legacyOwner && (proj.draft !== undefined || proj.draftUpdatedAt !== undefined || proj.draftAttachments !== undefined)) {
             // The owner's draft has moved to their own row; drop the shared
             // copy so no other read path can still show it to someone else.
-            await applyProjection(sessionId, ({ draft: _draft, draftUpdatedAt: _stamp, ...rest }) => rest);
+            await applyProjection(sessionId, ({ draft: _draft, draftUpdatedAt: _stamp, draftAttachments: _pills, ...rest }) => rest);
           } else {
             const current = await store.projection(sessionId);
             if (current) publishProjection(current);
@@ -17408,20 +18271,23 @@ export function createSessionService(deps: {
       return withSessionLock(sessionId, async () => {
         const proj = await store.projection(sessionId);
         if (!proj) throw Object.assign(new Error("session not found"), { code: "not-found" });
+        const attachments = rawAttachments === undefined ? undefined : await draftAttachmentsFor(proj, sessionId, rawAttachments);
         const currentStamp = proj.draftUpdatedAt ?? null;
         if (expectedDraftUpdatedAt !== undefined && expectedDraftUpdatedAt !== currentStamp) {
           throw Object.assign(new Error("draft changed on another client"), { code: "draft-conflict" });
         }
         const now = Math.max(Date.now(), (currentStamp ?? 0) + 1);
-        const next = await applyProjection(sessionId, (current) => ({
+        const next = await applyProjection(sessionId, ({ draftAttachments: currentPills, ...current }) => ({
           ...current,
           draft: text || undefined,
+          ...((attachments ?? currentPills)?.length ? { draftAttachments: attachments ?? currentPills } : {}),
           // Retain a clear's timestamp: it is the authoritative ordering
           // witness needed to reject a stale writer after a remote clear.
           draftUpdatedAt: now,
           updatedAt: now,
         }));
         if (!next) throw Object.assign(new Error("session not found"), { code: "not-found" });
+        if (draftTitleCandidate(next, sessionId)) scheduleDraftTitle(sessionId, text, undefined);
         return { draftUpdatedAt: next.draftUpdatedAt! };
       });
     },

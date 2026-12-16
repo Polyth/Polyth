@@ -176,7 +176,7 @@ test("the tunnel package restores ingress and trust before a new invitation afte
     const pkg = registerPackage({
       storageDir: dataDir,
       services: { provide() {}, get() { return undefined; } },
-      onHttpServer() {}, attachPairedDeviceResolver() {}, closePairedDevice() {},
+      onHttpServer() {}, attachPairedDeviceResolver() {}, attachCompanionResolver() {}, closePairedDevice() {},
       async startTunnelIngress() {
         ingressStarts++;
         return { async close() { ingressCloses++; } };

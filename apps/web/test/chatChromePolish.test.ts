@@ -73,7 +73,8 @@ test("prompt bookmark opens bounded conversation history using the desktop promp
   assert.match(settings, /itemId="chat\.promptBookmarkMovable"/);
   assert.match(settings, /itemId="chat\.pinLatestPrompt"/);
   assert.match(settings, /setUiSettings\(\{ pinLatestPrompt \}\)/);
-  assert.match(prefs, /promptBookmarkDesktop:\s*data\.promptBookmarkDesktop === true/);
+  // On by default in wide windows; a record from before the version reads as on.
+  assert.match(prefs, /promptBookmarkDesktop: typeof data\.promptBookmarkDesktopVersion === "number" && data\.promptBookmarkDesktopVersion >= PROMPT_BOOKMARK_DESKTOP_VERSION\s*\?\s*data\.promptBookmarkDesktop === true\s*:\s*true,/);
   assert.match(settings, /itemId="chat\.promptBookmarkDesktop"/);
   assert.match(settings, /itemId="chat\.promptNavigator"/);
   assert.match(settings, /setUiSettings\(\{ promptNavigator: on \? "auto" : "off" \}\)/);
@@ -114,13 +115,21 @@ test("prompt island is a floating island, not a copy of the user bubble", () => 
   assert.match(face, /border:\s*1px solid var\(--prompt-island-line\)/);
   assert.match(face, /background:\s*var\(--prompt-island-fill\)/);
   assert.match(face, /color:\s*var\(--prompt-island-ink\)/);
-  // The fold turns the bubble into the island: its material over the whole bubble, its edge and words
-  // on the pill, so the pill the bubble leaves is the island's.
-  const foldMaterial = css.match(/\.bubble::before\s*\{[^}]*content:\s*""[^}]*\}/)?.[0] ?? "";
-  assert.match(foldMaterial, /background:\s*linear-gradient\(var\(--prompt-island-fill\) 0 0\) var\(--prompt-island-under\)/);
-  const foldFace = css.match(/\.bubble::after\s*\{[^}]*content:\s*attr\(data-prompt-words\)[^}]*\}/)?.[0] ?? "";
-  assert.match(foldFace, /box-shadow:\s*inset 0 0 0 1px var\(--prompt-island-line\)/);
-  assert.match(foldFace, /border-radius:\s*var\(--prompt-dock-radius\)/);
+  // The bubble scrolls on past the line untouched; the island surfaces from behind that line: its face
+  // slides down cut exactly along its resting top, and slides back up behind it on the way out. Only
+  // the face moves, by its own clip, so its glass keeps sampling the transcript.
+  assert.doesNotMatch(css, /prompt-bubble-dock|\.msg\.user > \.bubble::(before|after)|data-prompt-words/);
+  const surface = css.match(/@keyframes prompt-island-surface\s*\{[\s\S]*?\n\}/)?.[0] ?? "";
+  assert.match(surface, /0% \{\s*translate: 0 calc\(-1 \* var\(--prompt-island-rise\)\);[^}]*clip-path: inset\(var\(--prompt-island-rise\) -40px -40px -40px\)/);
+  assert.match(surface, /translate: 0 3px;[^}]*clip-path: inset\(-3px /, "running past its place, the cut follows it");
+  const dive = css.match(/@keyframes prompt-island-dive\s*\{[\s\S]*?\n\}/)?.[0] ?? "";
+  assert.match(dive, /to \{\s*translate: 0 calc\(-1 \* var\(--prompt-island-rise\)\);\s*clip-path: inset\(var\(--prompt-island-rise\) /);
+  assert.match(css, /\.prompt-island\[data-shown\]\[data-surface\] > \.prompt-island-button \{\s*animation: prompt-island-surface /);
+  // Out or in by the scroll, the face follows it: it rides `--prompt-island-reveal`, cut along the line.
+  assert.match(css, /\.prompt-island > \.prompt-island-button \{\s*translate: 0 calc\(-1 \* var\(--prompt-island-rise\) \* \(1 - var\(--prompt-island-reveal, 1\)\)\);/);
+  assert.match(css, /\.prompt-island\[data-exit="handoff"\] > \.prompt-island-button,[^{]*\{\s*animation: none;/);
+  const islandBox = css.match(/\n\.prompt-island \{[^}]*\}/)?.[0] ?? "";
+  assert.doesNotMatch(islandBox, /translate|scale|clip-path|filter/, "the island itself only fades");
   // Neither the island nor its open history re-tints itself with the bubble.
   const islandRules = [...css.matchAll(/[^{}]*prompt-island[^{}]*\{[^}]*\}/g)].map((m) => m[0]).join("\n");
   assert.doesNotMatch(islandRules, /--bubble-user|--material-glass:|--sidebar-glass-surface:/);

@@ -3,12 +3,20 @@
  * While the list scrolls, the projects already passed stack under the
  * toolbar, and the projects still ahead wait in a stack on the bottom edge,
  * so a bounded number of projects stays in sight however long an open
- * project is. One rhythm: every card is exactly a closed project as the list
- * draws it (same height, same type, same mark), and a stack steps by the
- * list's own section pitch, so a stack is a run of closed projects. Cards
- * only move; nothing folds or scales. Depth shows only as a quieter card.
- * Every value here follows the scroll position; no timer runs, so a slow
- * drag shows each step and a fling skips them.
+ * project is. Every card is a picture of a closed project as the list draws
+ * it (same height, same type, same mark). The top stack steps by the list's
+ * own section pitch, so it is a run of closed projects. The bottom stack is a
+ * deck: its front card, the next project, is full size, and each card behind
+ * it is drawn smaller and closer (`deckScale`, `deckOffset`), so four
+ * projects ahead take the room of about three. A card moving forward grows
+ * as it comes, and the front one is the list's own size when the list takes
+ * it over. Every value here follows the scroll position; no timer runs, so a
+ * slow drag shows each step and a fling skips them.
+ *
+ * A finger sliding over the bottom stack turns it into a wheel
+ * (`layoutWheel`): the project in focus stands on the deck's front line at
+ * full size, the ones after it below as the deck draws them, the ones before
+ * it above, as small going up.
  *
  * Pure geometry (no DOM): `navigatorPins.ts` measures the sections and draws
  * the result. All positions are px from the top of the list's viewport. */
@@ -37,8 +45,11 @@ export interface PinCard {
   index: number;
   role: PinRole;
   top: number;
-  /** Always the metrics' card height. */
+  /** Always the metrics' card height (the box it is laid out in). */
   height: number;
+  /** How large the card is drawn, from its top-start corner: 1 = the list's
+   *  own size. It covers `height * scale` from its top. */
+  scale: number;
   /** 0 = front of its stack; 1 = one card behind it. Continuous: a card
    *  sliding one step back goes from 0 to 1 on the way. Deeper is quieter. */
   depth: number;
@@ -61,9 +72,61 @@ export interface PinLayout {
   bottomCut: number;
   /** Index of the project whose header is pinned in full, -1 = none. */
   current: number;
+  /** The bottom stack, for a slide through the projects; null = none. */
+  deck: PinDeck | null;
+}
+
+export interface PinDeck {
+  /** Index of its front card's project. */
+  front: number;
+  /** How far the front card has come up out of its rest (0..1): a slide
+   *  starting now starts this far past the front project. */
+  reach: number;
+  /** Where its front card rests. */
+  line: number;
+  /** Cards it holds at rest. */
+  shown: number;
 }
 
 const clamp = (value: number, min = 0, max = 1) => Math.min(max, Math.max(min, value));
+
+/** How much smaller each card behind the deck's front one is drawn. */
+const DECK_SHRINK = 0.25;
+
+/** The size a card `depth` cards behind the deck's front one is drawn at
+ *  (continuous): 1, .8, .67, .57… */
+export function deckScale(depth: number): number {
+  return 1 / (1 + DECK_SHRINK * Math.max(0, depth));
+}
+
+/** How far below the front card's top a card `depth` behind it starts: the
+ *  slots in between, each as small as the card that opens it. Linear between
+ *  whole steps, so a card moving one step forward keeps clear of the one
+ *  ahead of it the whole way (the scale is convex). */
+export function deckOffset(depth: number, slot: number): number {
+  const d = Math.max(0, depth);
+  const whole = Math.floor(d);
+  let y = 0;
+  for (let j = 0; j < whole; j++) y += slot * deckScale(j);
+  return y + (d - whole) * slot * deckScale(whole);
+}
+
+/** How far above the front card's top a card `rise` cards before it starts
+ *  (the wheel's upper half, `layoutWheel`): each slot as small as its card. */
+function deckRise(rise: number, slot: number): number {
+  const e = Math.max(0, rise);
+  const whole = Math.floor(e);
+  let y = 0;
+  for (let j = 1; j <= whole; j++) y += slot * deckScale(j);
+  return y + (e - whole) * slot * deckScale(whole + 1);
+}
+
+/** A deck of `count` cards, from its front card's top to its last card's
+ *  bottom. */
+export function deckHeight(count: number, card: number, slot: number): number {
+  if (count <= 0) return 0;
+  return deckOffset(count - 1, slot) + card * deckScale(count - 1);
+}
 
 /** Where the section at `index` pins its header while it is the current
  *  project: under the cards of the projects before it. */
@@ -74,13 +137,12 @@ export function pinDockLine(index: number, max: number, slot: number): number {
 /** Places both stacks for the given section boxes (in list order) when at
  *  most `max` projects may be pinned on each edge. */
 export function layoutPins(boxes: readonly PinBox[], m: PinMetrics, max: number): PinLayout {
-  const empty: PinLayout = { cards: [], topCut: 0, bottomCut: m.height, current: -1 };
+  const empty: PinLayout = { cards: [], topCut: 0, bottomCut: m.height, current: -1, deck: null };
   const n = boxes.length;
   if (max < 1 || n === 0 || !(m.card > 0) || m.slot < m.card) return empty;
   const cards: PinCard[] = [];
   const card = m.card;
   const slot = m.slot;
-  const gap = slot - card;
 
   // ---- top: the projects already passed -------------------------------
   // A section pins when its top reaches its dock line (resting on it counts:
@@ -131,6 +193,7 @@ export function layoutPins(boxes: readonly PinBox[], m: PinMetrics, max: number)
         role: "tab",
         top: (p - first) * slot - shift,
         height: card,
+        scale: 1,
         depth: depthOf(p),
         opacity: p === first && leaving ? clamp(1 - shift / slot) : 1,
         actions: 0,
@@ -145,6 +208,7 @@ export function layoutPins(boxes: readonly PinBox[], m: PinMetrics, max: number)
       role: "current",
       top,
       height: card,
+      scale: 1,
       depth: depthOf(current),
       opacity: max === 1 ? clamp(1 - shift / slot) : 1,
       actions: clamp(1 - depthOf(current)),
@@ -155,58 +219,54 @@ export function layoutPins(boxes: readonly PinBox[], m: PinMetrics, max: number)
   }
 
   // ---- bottom: the projects still ahead -------------------------------
-  // The stack holds the nearest `max` of them, the nearest in front, the
-  // last one resting on the floor, a slot apart like closed projects.
-  const baseFor = (shown: number) => m.floor - shown * slot + gap;
+  // A deck of the nearest `max` of them, the nearest in front at full size,
+  // the last one resting on the floor, each card behind smaller and closer.
+  // With `count` projects ahead the front card rests on `rest(count)`, and
+  // the list takes it over on `release(count)`: one slot above its rest
+  // while more wait behind it, otherwise a slot above where the deck that is
+  // left rests, so whatever comes next starts exactly on its own rest line.
+  const rest = (count: number) => m.floor - deckHeight(Math.min(max, count), card, slot);
+  const release = (count: number) => (count <= 1 ? rest(1) : rest(count - 1) - slot);
   let bottomCut = m.height;
   let nearest = -1;
   for (let i = current + 1; i < n; i++) {
-    const count = n - i;
-    const base = baseFor(Math.min(max, count));
-    // With more projects behind, the nearest one leads the stack up one
-    // slot before it is the list's own; otherwise it is the list's own as
-    // soon as it reaches its card.
-    if (boxes[i]!.top > (count > max ? base - slot : base)) {
+    if (boxes[i]!.top > release(n - i)) {
       nearest = i;
       break;
     }
   }
+  let deck: PinDeck | null = null;
   if (nearest >= 0) {
     const count = n - nearest;
     const shown = Math.min(max, count);
     const full = count > max;
-    const base = baseFor(shown);
+    const line = rest(count);
     // Room check: the stack never climbs into the pinned header above.
-    if (base - slot >= topCut) {
+    if (line - slot >= topCut) {
       const box = boxes[nearest]!;
       const t = box.top;
-      // As the nearest section comes up, its card leads the stack up with
-      // it, one slot, and the next one in line slides in at the bottom.
-      const shift = full ? clamp(base - t, 0, slot) : 0;
-      const reach = shift / slot;
+      // As the nearest section comes up past its rest, its card leads the
+      // deck up with it; every card behind steps one place forward, growing
+      // as it comes, and with more behind, the next one in line slides in
+      // at the bottom.
+      const top = Math.min(t, line);
+      const lead = line - release(count);
+      const reach = lead > 0 ? clamp((line - top) / lead) : 0;
+      const next = count > 1 ? rest(count - 1) : line;
+      const base = line + (next - line) * reach;
       const hidden = full ? count - shown - (reach > .5 ? 1 : 0) : 0;
       const badgeAt = full && reach > .5 ? shown : shown - 1;
-      const top = Math.min(t, base);
-      // How far each project is into the last slot before it is the list's
-      // own (with more behind it, a slot above its card): its header's
-      // actions come with it, and the cards behind it step forward. Closed
-      // projects at the list's end arrive together, so this counts them
-      // together too.
-      const progress = (j: number) => {
-        const own = m.floor + gap - Math.min(n - j, max + 1) * slot;
-        return clamp(1 - (boxes[j]!.top - own) / slot);
-      };
-      const depthOf = (j: number) => {
-        let ahead = 0;
-        for (let k = nearest; k < j; k++) ahead += 1 - progress(k);
-        return ahead;
-      };
+      // How far each project is into the last slot before the list takes it
+      // over: its header's actions come with it. Closed projects at the
+      // list's end arrive together, so this counts them together too.
+      const progress = (j: number) => clamp((release(n - j) + slot - boxes[j]!.top) / slot);
       const longer = box.bottom - box.top > card + 1;
       cards.push({
         index: nearest,
         role: "below",
         top,
         height: card,
+        scale: 1,
         depth: 0,
         opacity: 1,
         actions: progress(nearest),
@@ -217,23 +277,110 @@ export function layoutPins(boxes: readonly PinBox[], m: PinMetrics, max: number)
         if (a > shown || (a === shown && !full)) break;
         // The next one in line only exists while it slides in.
         if (a === shown && reach <= 0) break;
+        const depth = a - reach;
         cards.push({
           index: nearest + a,
           role: "below",
-          top: base + a * slot - shift,
+          top: base + deckOffset(depth, slot),
           height: card,
-          depth: depthOf(nearest + a),
+          scale: deckScale(depth),
+          depth,
           opacity: a === shown ? reach * reach : 1,
-          actions: progress(nearest + a),
+          // Only a card about to be in front brings its actions.
+          actions: progress(nearest + a) * clamp(1 - depth),
           open: 0,
           more: a === badgeAt ? hidden : 0,
         });
       }
       bottomCut = top;
+      deck = { front: nearest, reach, line, shown };
     }
   }
 
-  return { cards, topCut, bottomCut, current };
+  return { cards, topCut, bottomCut, current, deck };
+}
+
+/** One project's card on the wheel (`layoutWheel`). */
+export interface WheelCard {
+  /** Index into the projects. */
+  index: number;
+  top: number;
+  scale: number;
+  /** Cards between it and the focus, either way (continuous). */
+  depth: number;
+  opacity: number;
+}
+
+/** The bottom stack while a finger slides through the projects: `focus`
+ *  (continuous, an index into the `count` projects) stands on the deck's
+ *  front line at full size; the projects after it run down as the deck draws
+ *  them, the deck's own `shown` cards in full and the next one fading in;
+ *  up to `above` before it run up from the line, each smaller and fainter
+ *  going up, and none above `ceiling` (the pinned header's bottom). Moving
+ *  the focus by one moves every card one place, so the projects stream
+ *  through the line under the finger. */
+export function layoutWheel(
+  count: number,
+  focus: number,
+  deck: Pick<PinDeck, "line" | "shown">,
+  m: Pick<PinMetrics, "card" | "slot">,
+  above: number,
+  ceiling: number,
+): WheelCard[] {
+  const cards: WheelCard[] = [];
+  if (count <= 0 || !(m.card > 0) || m.slot < m.card) return cards;
+  const first = Math.max(0, Math.ceil(focus - above - 1));
+  for (let index = first; index < count; index++) {
+    const d = index - focus;
+    if (d > deck.shown) break;
+    if (d >= 0) {
+      const opacity = clamp(deck.shown - d);
+      if (opacity <= 0) continue;
+      cards.push({ index, top: deck.line + deckOffset(d, m.slot), scale: deckScale(d), depth: d, opacity: opacity * opacity });
+      continue;
+    }
+    const rise = -d;
+    const scale = deckScale(rise);
+    const top = deck.line - deckRise(rise, m.slot);
+    // Fades over its last step up, and as it reaches the ceiling.
+    const room = clamp((top - ceiling) / (m.card * scale));
+    const opacity = clamp(above + 1 - rise) * room;
+    if (opacity <= 0) continue;
+    cards.push({ index, top, scale, depth: rise, opacity });
+  }
+  return cards;
+}
+
+/** How far a wheel reaches above its front line with `above` cards showing. */
+export function wheelReach(above: number, slot: number): number {
+  return deckRise(above, slot);
+}
+
+/** How far the wheel may run past either end, in projects. */
+const WHEEL_OVERRUN = 0.45;
+/** A slow finger turns the wheel one project per slot it moves; a fast one up
+ *  to this many times as far, so a flick crosses a long list. */
+const WHEEL_GAIN = 3;
+/** Finger speeds (px/ms) where the gain starts to grow and where it is full. */
+const WHEEL_SLOW = 0.3;
+const WHEEL_FAST = 1.2;
+
+/** The wheel's focus for the focus the finger set (`raw`) on `count`
+ *  projects: past either end it gives a little, never more than
+ *  `WHEEL_OVERRUN`. */
+export function wheelFocus(raw: number, count: number): number {
+  const last = Math.max(0, count - 1);
+  if (raw < 0) return -WHEEL_OVERRUN * (-raw / (1 - raw));
+  if (raw > last) return last + WHEEL_OVERRUN * ((raw - last) / (1 + raw - last));
+  return raw;
+}
+
+/** How many projects a finger move of `dy` px turns the wheel by at `speed`
+ *  px/ms (finger up, negative `dy`, brings later projects up). */
+export function wheelTurn(dy: number, speed: number, slot: number): number {
+  if (!(slot > 0)) return 0;
+  const gain = 1 + (WHEEL_GAIN - 1) * clamp((speed - WHEEL_SLOW) / (WHEEL_FAST - WHEEL_SLOW));
+  return (-dy / slot) * gain;
 }
 
 /** Where the list visibly ends above the bottom stack. */

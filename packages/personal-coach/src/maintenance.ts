@@ -42,6 +42,7 @@ export function resetCoachData(file: string, opts: { now?: () => number } = {}):
     clear("coach_goals");
     clear("coach_areas");
     clear("coach_events");
+    clear("coach_day_sessions");
 
     // Keep tone/initiative/timezone/challenge preference: reset means "what
     // Coach knows and plans", not "forget how I configured the UI".

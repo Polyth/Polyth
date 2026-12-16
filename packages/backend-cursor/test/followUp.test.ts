@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createAcpRuntime } from "../../backend-acp/src/index.ts";
-import { configureAcpClientRequestHandling } from "../../backend-acp/src/profile.ts";
+import { createAcpRuntime } from "@polyth/backend-acp";
+import { configureAcpClientRequestHandling } from "@polyth/backend-acp/profile";
 import { fakeRpc } from "../../harness-runtime/test/rpcPeer.ts";
 import { cursorClientRequest } from "../src/serverEntry.ts";
 

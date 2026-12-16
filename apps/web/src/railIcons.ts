@@ -1,56 +1,32 @@
 import { Component, createElement, type ComponentType, type JSX, type ReactNode } from "react";
 import type { WidgetDef } from "./widgets/catalog.ts";
-import { capabilityIcon } from "./capabilities.ts";
+import { capabilityIcon, capabilityOwner } from "./capabilities.ts";
+import { packageIconGlyph } from "./components/settings/packageIconKeys.ts";
+import { projectPackageIcon } from "./packages/projectRelevance.ts";
 import type { LucideIcon } from "./components/ui/icons.ts";
 import {
   AddIcon,
   AssistIcon,
   BellIcon,
-  BotIcon,
   BranchIcon,
-  ChartIcon,
   ChatIcon,
   ClockIcon,
-  CoachIcon,
-  CombineIcon,
-  ContainerIcon,
   CpuIcon,
   DatabaseIcon,
-  DocsIcon,
   EditIcon,
   FileDiffIcon,
   FileIcon,
-  FindInTextIcon,
   FolderIcon,
-  GithubIcon,
-  GitlabIcon,
-  GlobeIcon,
-  GoogleIcon,
   HistoryIcon,
-  ImageIcon,
-  InfrastructureIcon,
-  LayersIcon,
-  MicIcon,
-  MonitoringIcon,
-  VoiceModeIcon,
   PackageIcon,
-  PlaygroundIcon,
-  CreativeStudioIcon,
   PluginIcon,
   QrCodeIcon,
-  RecapIcon,
-  RouteIcon,
   SearchIcon,
   ServerIcon,
   SettingsIcon,
   ShieldIcon,
-  TargetIcon,
-  TasksIcon,
   TerminalIcon,
-  UsageIcon,
-  WebSearchIcon,
   WorkflowIcon,
-  ZapIcon,
 } from "./components/ui/icons.ts";
 
 export type RailIcon = () => JSX.Element;
@@ -63,63 +39,27 @@ const glyph = (Glyph: LucideIcon): RailIcon => () => createElement(Glyph, {
 
 const WidgetFallbackGlyph = glyph(PackageIcon);
 
-/** Canonical monochrome icon vocabulary for built-in capabilities and package
- * surfaces. Related sub-surfaces intentionally share their package identity. */
+/** Canonical monochrome icons of the host's own capabilities, surfaces and
+ * widgets, and of the framework packages. A removable package is never named
+ * here: its mark is the semantic `icon` of its `polyth.descriptor`
+ * (`packageDescriptorMark`), so removing the package leaves nothing behind.
+ * Related sub-surfaces share their package identity. */
 export const RAIL_ICONS: Readonly<Record<string, RailIcon>> = {
   session: glyph(ChatIcon),
   files: glyph(FolderIcon),
   git: glyph(BranchIcon),
   terminal: glyph(TerminalIcon),
-  browser: glyph(GlobeIcon),
-  goals: glyph(TargetIcon),
-  multirun: glyph(LayersIcon),
-  workflow: glyph(WorkflowIcon),
-  fusion: glyph(CombineIcon),
-  walkthrough: glyph(RouteIcon),
-  schedule: glyph(BotIcon),
-  usage: glyph(UsageIcon),
-  github: glyph(GithubIcon),
-  knowledge: glyph(DocsIcon),
   context: glyph(DatabaseIcon),
-  voice: glyph(MicIcon),
-  "voice-mode": glyph(VoiceModeIcon),
   "models-agents": glyph(CpuIcon),
   "workspace-edit": glyph(EditIcon),
   events: glyph(HistoryIcon),
   // Extension diagnostics opens the package library; the shield belongs to permissions.
   diagnostics: glyph(PluginIcon),
   permissions: glyph(ShieldIcon),
-  tracks: glyph(TasksIcon),
   "notification-centre": glyph(BellIcon),
-  gitlab: glyph(GitlabIcon),
   "workspace-search": glyph(SearchIcon),
-  markets: glyph(ChartIcon),
-  "markets.overview": glyph(ChartIcon),
-  "markets.technicals": glyph(ChartIcon),
-  "markets.calendar": glyph(ChartIcon),
-  "markets.screener": glyph(ChartIcon),
-  "markets.heatmap": glyph(ChartIcon),
-  "markets.compare": glyph(ChartIcon),
-  "markets.portfolio": glyph(ChartIcon),
-  "markets.earnings": glyph(ChartIcon),
-  "markets.filings": glyph(ChartIcon),
   // Polyth Link (pair a phone / remote access) registers as `tunnel`.
   tunnel: glyph(QrCodeIcon),
-  "task-trackers": glyph(TasksIcon),
-  "personal-coach": glyph(CoachIcon),
-  monitoring: glyph(MonitoringIcon),
-  docker: glyph(ContainerIcon),
-  terraform: glyph(InfrastructureIcon),
-  google: glyph(GoogleIcon),
-  "web-search": glyph(WebSearchIcon),
-  playground: glyph(PlaygroundIcon),
-  "creative-studio": glyph(CreativeStudioIcon),
-  "custom-action": glyph(ZapIcon),
-  gallery: glyph(ImageIcon),
-  recap: glyph(RecapIcon),
-  // Find-in-conversation: the capability and its widget plugin.
-  "conversation-find": glyph(FindInTextIcon),
-  conversation: glyph(FindInTextIcon),
   // Server connection status widget (widgets/systemWidgets.tsx).
   system: glyph(ServerIcon),
   // Built-in shell actions (widgets/builtinMiniWidgets.tsx), resolved by widget id.
@@ -185,7 +125,23 @@ function capabilityMark(id: string): RailIcon | undefined {
   return icon;
 }
 
-const iconOf = (id: string): RailIcon | undefined => capabilityMark(id) ?? RAIL_ICONS[id] ?? packageIcons.get(id);
+/** One stable RailIcon per glyph a package descriptor names. */
+const descriptorMarks = new Map<LucideIcon, RailIcon>();
+
+/** The mark a package declares for itself (`polyth.descriptor.icon`). */
+function packageDescriptorMark(packageId: string | undefined): RailIcon | undefined {
+  const Glyph = packageId ? packageIconGlyph(projectPackageIcon(packageId)) : undefined;
+  if (!Glyph) return undefined;
+  let icon = descriptorMarks.get(Glyph);
+  if (!icon) {
+    icon = glyph(Glyph);
+    descriptorMarks.set(Glyph, icon);
+  }
+  return icon;
+}
+
+const iconOf = (id: string): RailIcon | undefined =>
+  capabilityMark(id) ?? RAIL_ICONS[id] ?? packageIcons.get(id) ?? packageDescriptorMark(id);
 
 /** Every exact id first, then each id's package (`slot:` bridge prefix and
  *  `.sub` suffix stripped), so every page of a package shares its mark. */
@@ -200,6 +156,11 @@ export function railIconMatch(ids: readonly (string | undefined)[]): RailIcon | 
     const icon = iconOf(id.split(".")[0] ?? "");
     if (icon) return icon;
   }
+  // A capability without a mark of its own wears its package's.
+  for (const id of bare) {
+    const icon = packageDescriptorMark(capabilityOwner(id));
+    if (icon) return icon;
+  }
   return undefined;
 }
 
@@ -209,8 +170,10 @@ export function railIconFor(id: string): RailIcon {
 }
 
 /** Widget pickers use the same domain mark as panels and launchers. */
-export function widgetIconFor(widget: Pick<WidgetDef, "id" | "pluginId" | "capabilities">): RailIcon {
+export function widgetIconFor(widget: Pick<WidgetDef, "id" | "pluginId" | "capabilities" | "ownerPackageId">): RailIcon {
   // A capability launcher (`capability:browser`) wears that capability's mark.
   const capability = widget.id.startsWith("capability:") ? widget.id.slice("capability:".length) : undefined;
-  return railIconMatch([...(widget.capabilities ?? []), capability, widget.id, widget.pluginId]) ?? WidgetFallbackGlyph;
+  return railIconMatch([...(widget.capabilities ?? []), capability, widget.id, widget.pluginId])
+    ?? packageDescriptorMark(widget.ownerPackageId)
+    ?? WidgetFallbackGlyph;
 }

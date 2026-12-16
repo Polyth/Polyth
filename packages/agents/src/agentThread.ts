@@ -9,8 +9,10 @@ import { AGENT_SESSION_PURPOSE } from "./agentSession.ts";
  *  composer sends no more than this. */
 export const AGENT_INPUT_LIMIT = 8_000;
 
-/** What the person asked for with their message. `auto` lets the agent judge. */
-export type AgentContinuation = "auto" | "continue" | "new";
+/** What the person asked for with their message. `auto` lets the agent judge;
+ *  `close` ends the current conversation (the agent writes down what the next
+ *  one must know) and starts a new one for the message. */
+export type AgentContinuation = "auto" | "continue" | "new" | "close";
 
 /** Why a run started a new session when it could have continued one. */
 export type AgentFreshReason =
@@ -24,15 +26,49 @@ export type AgentFreshReason =
   | "context-full"
   /** That session was compacted and the charter may be gone from it. */
   | "compacted"
+  /** The person closed the previous conversation and started this one. */
+  | "closed"
   /** That session is gone, archived, outside the agent's project, or (for a
    *  fresh agent) not an agent session. */
   | "unavailable"
   /** There was nothing to continue. */
-  | "none";
+  | "none"
+  /** Automatic conversations: the small model judged that the person's
+   *  message starts a new subject. */
+  | "topic-changed";
 
 /** A fresh agent continues the session of its newest exchange this long
  *  after that exchange ended; later, the person's words start a new one. */
 export const FOLLOW_UP_WINDOW_MS = 8 * 60 * 60_000;
+
+/** How an agent's conversations are chosen. `manual` (absent): the person
+ *  may pick continue, new, close or an older conversation; `auto`: they never
+ *  pick, Polyth decides by time, context and a small-model topic check. */
+export type AgentConversations = "manual" | "auto";
+
+/** Automatic conversations: a quiet conversation may still be continued this
+ *  long after it moved, when the small model says the message is on its
+ *  subject. Past the ordinary follow-up window, nothing continues without
+ *  that yes. */
+export const AUTO_RECALL_WINDOW_MS = 7 * 24 * 60 * 60_000;
+
+/** What the small model said about a message and the conversation it would
+ *  continue: `same` subject, a `new` one, or nothing usable (`unknown`: no
+ *  small model, a failure, a refusal or an unparsable answer). */
+export type TopicVerdict = "same" | "new" | "unknown";
+
+/** Automatic conversations: the run's decision once the small model has
+ *  judged a continue the rules allowed (with `AUTO_RECALL_WINDOW_MS` as the
+ *  follow-up window). Inside the ordinary window, only a clear `new` starts a
+ *  new conversation; past it, only a clear `same` keeps the old one. */
+export function autoThreadDecision(
+  decision: ThreadDecision,
+  input: { lapsed: boolean; verdict: TopicVerdict },
+): ThreadDecision {
+  if (!decision.continue) return decision;
+  if (input.lapsed) return input.verdict === "same" ? decision : { continue: false, reason: "idle" };
+  return input.verdict === "new" ? { continue: false, reason: "topic-changed" } : decision;
+}
 
 /** The parts of a run record the decision reads. */
 export interface ThreadRun {
@@ -48,6 +84,9 @@ export interface ThreadRun {
   stopped?: boolean;
   /** `rollingKeyOf` of the task when the run's session started. */
   key?: string;
+  /** This run only closed the conversation it went on in (see
+   *  `ScheduleRunRecord.closing`): `auto` does not follow up its session. */
+  closing?: boolean;
 }
 
 /** A run the person can see in the conversation (and so reply to): their own
@@ -62,9 +101,16 @@ function visible(run: ThreadRun): boolean {
 
 /** The run whose session a fresh agent's next message from the person would
  *  continue: the newest visible exchange that has a session. `history` is
- *  newest first, as tasks keep it. */
+ *  newest first, as tasks keep it. A conversation the agent's newest run
+ *  closed is over: only an explicit `continue` naming that session reopens
+ *  it, so nothing older in the same conversation is offered either. */
 export function followUpRun<T extends ThreadRun>(history: readonly T[] | undefined): T | undefined {
-  return (history ?? []).find((run) => run.sessionId && visible(run));
+  for (const run of history ?? []) {
+    if (!run.sessionId) continue;
+    if (run.closing) return undefined;
+    if (visible(run)) return run;
+  }
+  return undefined;
 }
 
 /** When the conversation with `run` last moved. */
@@ -91,6 +137,10 @@ export interface ThreadTarget {
   /** When that exchange last moved. */
   at?: number;
   reason?: AgentFreshReason;
+  /** The person chose exactly this session to resume: its health is checked
+   *  when the run starts, but not the follow-up window, the instructions key
+   *  or the occupancy (see `ThreadInput.resume`). */
+  resume?: boolean;
 }
 
 export type ThreadDecision =
@@ -116,6 +166,12 @@ export interface ThreadInput {
   /** Rolling only (a fresh agent uses the default and never compacts). */
   rotateAt?: number;
   whenFull?: "new-session" | "compact";
+  /** The person named this exact session (resuming an older conversation):
+   *  only existence, archive state and purpose are checked, never the
+   *  follow-up window, the instructions key or the occupancy. */
+  resume?: boolean;
+  /** A fresh agent's follow-up window (default `FOLLOW_UP_WINDOW_MS`). */
+  followUpWindowMs?: number;
 }
 
 /** Continue a session or start a new one, and why. The same rules serve the
@@ -123,7 +179,9 @@ export interface ThreadInput {
 export function threadDecision(input: ThreadInput): ThreadDecision {
   const rolling = input.mode === "rolling";
   if (!rolling && !input.personal) return { continue: false, reason: "none" };
-  if (input.continuation === "new") return { continue: false, reason: "asked" };
+  // `close` is the page's command to end a conversation, never a run's own
+  // decision; the run it starts for the message begins a new one.
+  if (input.continuation === "new" || input.continuation === "close") return { continue: false, reason: "asked" };
   const candidate = input.candidate;
   if (!candidate) return { continue: false, reason: "none" };
   const session = input.session;
@@ -131,6 +189,16 @@ export function threadDecision(input: ThreadInput): ThreadDecision {
   // A fresh agent follows up only its own sessions, never a chat it once
   // posted into (an agent that used to work in a chosen session).
   if (!rolling && session.purpose !== AGENT_SESSION_PURPOSE) return { continue: false, reason: "unavailable" };
+  // An explicit resume keeps the conversation as it is: the person chose it,
+  // so a stale instructions key, a compaction or full occupancy does not
+  // take the choice away from them.
+  if (input.resume && !rolling) {
+    return {
+      continue: true,
+      sessionId: candidate.sessionId,
+      resendCharter: Boolean(session.contextWindow?.compaction?.lastAt),
+    };
+  }
   // A rolling agent always knows the key its session started with. A fresh
   // run recorded before runs kept one is taken as compatible: the person is
   // answering what that run said, so the reply belongs with it.
@@ -148,7 +216,7 @@ export function threadDecision(input: ThreadInput): ThreadDecision {
   const rotateAt = rolling ? input.rotateAt ?? DEFAULT_ROTATE_AT : DEFAULT_ROTATE_AT;
   const full = typeof fraction === "number" && Number.isFinite(fraction) && fraction >= rotateAt;
   if (full && !compacting) return { continue: false, reason: "context-full" };
-  if (!rolling && input.continuation === "auto" && input.now - candidate.at > FOLLOW_UP_WINDOW_MS) {
+  if (!rolling && input.continuation === "auto" && input.now - candidate.at > (input.followUpWindowMs ?? FOLLOW_UP_WINDOW_MS)) {
     return { continue: false, reason: "idle" };
   }
   // A compaction may have summarised the charter away: repeat it. A rolling

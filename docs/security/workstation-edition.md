@@ -115,6 +115,7 @@ is always present.
 - backend-copilot
 - backend-cursor
 - backend-deepseek
+- backend-hermes
 - backend-opencode
 - backend-pi
 - backend-vibe
@@ -157,6 +158,7 @@ is always present.
 - plugins
 - prompt-context
 - secure-safe
+- session-folders
 - session-import
 - session-markers
 - terminal

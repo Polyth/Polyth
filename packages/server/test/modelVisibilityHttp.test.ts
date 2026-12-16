@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { once } from "node:events";
 import { createServer } from "node:http";
-import type { AuthPrincipal } from "@polyth/contracts";
+import type { AuthPrincipal, ModelDescriptor } from "@polyth/contracts";
 import { createAuthService } from "../src/auth.ts";
 import { createHttpHandler } from "../src/http.ts";
 import { createClientSettings } from "../src/clientSettings.ts";
@@ -22,7 +22,7 @@ const tenancy = await testTenancy();
 async function withAccounts(fn: (base: string, context: {
   clientSettings: ReturnType<typeof createClientSettings>;
   visibility: ReturnType<typeof createModelVisibilityService>;
-}) => Promise<void>): Promise<void> {
+}) => Promise<void>, options: { models?: ModelDescriptor[] } = {}): Promise<void> {
   const dir = mkdtempSync(join(tmpdir(), "polyth-vis-http-"));
   const webDist = join(dir, "dist");
   mkdirSync(webDist, { recursive: true });
@@ -88,6 +88,7 @@ async function withAccounts(fn: (base: string, context: {
     version: "test",
     auth,
     visibility,
+    ...(options.models ? { catalog: { models: async () => options.models! } as never } : {}),
   });
   const server = createServer((req, res) => void handler(req, res, {
     kind: "public-http", listenerId: "public", loopback: false, secure: false,
@@ -138,4 +139,41 @@ test("/api/providers shows each account its own enabled/disabled state", async (
     const bobAgain = await (await as(base, "usr_bob", "/api/providers")).json() as Array<{ id: string; enabled: boolean }>;
     assert.equal(bobAgain.find((p) => p.id === "anthropic")!.enabled, true);
   });
+});
+
+
+test("/api/models applies Providers & Models visibility only to OpenCode models", async () => {
+  const models: ModelDescriptor[] = [
+    { harnessId: "opencode", providerID: "openrouter", modelID: "keep", name: "OpenRouter keep" },
+    { harnessId: "opencode", providerID: "opencode", modelID: "hidden", name: "OpenCode hidden" },
+    { harnessId: "opencode", providerID: "opencode", modelID: "shown", name: "OpenCode shown" },
+    { harnessId: "pi", providerID: "openrouter", modelID: "keep", name: "Pi OpenRouter" },
+    { harnessId: "pi", providerID: "opencode", modelID: "hidden", name: "Pi hidden id" },
+    { harnessId: "pi", providerID: "anthropic", modelID: "claude", name: "Pi Claude" },
+  ];
+  await withAccounts(async (base) => {
+    // Bob disables the OpenCode openrouter provider and one OpenCode model.
+    const provider = await as(base, "usr_bob", "/api/providers/openrouter/enabled", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ enabled: false }),
+    });
+    assert.equal(provider.status, 200);
+    const model = await as(base, "usr_bob", "/api/models/enabled", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ key: "opencode/hidden", enabled: false }),
+    });
+    assert.equal(model.status, 200);
+
+    const catalog = await (await as(base, "usr_bob", "/api/models")).json() as ModelDescriptor[];
+    assert.deepEqual(catalog.map((row) => `${row.harnessId}:${row.providerID}/${row.modelID}`).sort(), [
+      "opencode:opencode/shown",
+      "pi:anthropic/claude",
+      "pi:opencode/hidden",
+      "pi:openrouter/keep",
+    ], "OpenCode visibility keys never hide another harness's models");
+    const all = await (await as(base, "usr_bob", "/api/models?all=1")).json() as ModelDescriptor[];
+    assert.equal(all.length, models.length, "the settings catalog still lists every harness row");
+  }, { models });
 });

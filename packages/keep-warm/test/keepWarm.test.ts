@@ -145,6 +145,30 @@ test("a failed send is never retried and repeated misses stop the chat", async (
   assert.equal(missing.status("s2").stopped?.reason, "cancelled");
 });
 
+test("a chat finished by its merge ends the period without a keep-alive", async () => {
+  let now = TTL - 90_000;
+  let finished = false;
+  let sends = 0;
+  const stopped: string[] = [];
+  const keepWarm = createKeepWarmController({
+    now: () => now,
+    facts: async () => facts(0),
+    ready: async () => finished ? "finished" : false,
+    send: async () => { sends += 1; },
+    onStop: (id) => stopped.push(id),
+  });
+  keepWarm.start("s1", 60 * MIN, "auto");
+  await keepWarm.tick();
+  assert.equal(keepWarm.status("s1").active, true, "a busy chat is only rechecked");
+  // Merged back while armed: the next due keep-alive ends the period instead.
+  finished = true;
+  now += 5_000;
+  await keepWarm.tick();
+  assert.equal(sends, 0);
+  assert.deepEqual(keepWarm.status("s1"), { sessionId: "s1", active: false, stopped: { reason: "finished", at: now } });
+  assert.deepEqual(stopped, ["s1"]);
+});
+
 test("an arm never shortens a running period and keeps its origin", () => {
   const keepWarm = createKeepWarmController({ now: () => 0, facts: async () => facts(0), ready: async () => true, send: async () => {} });
   assert.equal(keepWarm.start("s1", 60 * MIN).origin, "manual", "manual is the default origin");

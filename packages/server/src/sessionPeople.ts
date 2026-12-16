@@ -4,8 +4,8 @@
 // The person always comes from the authenticated Space context, never from a
 // request body. A system context (agents over the control socket, background
 // package work) is nobody: it writes no author and never borrows a member.
-import type { PersonAccessRequest, PersonMessageShare, SessionEvent, SessionPerson, SessionPersonState, SessionProjection, SpaceContext } from "@polyth/contracts";
-import { isSessionAccessLevel, normalizeSessionPerson, sessionDraftPreview } from "@polyth/contracts";
+import type { PersonAccessRequest, PersonChatRequest, PersonMessageShare, SessionEvent, SessionPerson, SessionPersonState, SessionProjection, SpaceContext } from "@polyth/contracts";
+import { isPersonChatRequestAction, isSessionAccessLevel, normalizeSessionPerson, sessionDraftPreview } from "@polyth/contracts";
 import { canonicalSecurity } from "./runtimeSecurity.ts";
 
 /** Session-store surface for per-person views. Optional so lightweight test
@@ -109,6 +109,15 @@ export function personAccessRequestOf(event: Pick<SessionEvent, "data">): Person
   return approver && people.length > 0 ? { people, approver } : undefined;
 }
 
+/** A `person/message`'s request to archive or delete its chat, when it carries
+ *  a well-formed one. */
+export function personChatRequestOf(event: Pick<SessionEvent, "data">): PersonChatRequest | undefined {
+  const raw = (event.data as { chatRequest?: { action?: unknown; approver?: unknown } }).chatRequest;
+  if (!raw || typeof raw !== "object" || !isPersonChatRequestAction(raw.action)) return undefined;
+  const approver = normalizeSessionPerson(raw.approver);
+  return approver ? { action: raw.action, approver } : undefined;
+}
+
 /** Pre-v21 drafts were shared; they now belong only to the session's owner.
  *  Without canonical identity there is a single person, who owns them all. */
 export function ownsLegacySessionState(sessionId: string, personId: string): boolean {
@@ -131,19 +140,22 @@ function personalizeRow(
   if (state?.draftUpdatedAt !== undefined) {
     const own = edit();
     if (row.summary) {
-      const preview = sessionDraftPreview(state.draft);
+      const preview = sessionDraftPreview(state.draft, state.draftAttachments);
       if (preview) own.draftPreview = preview;
       else delete own.draftPreview;
     } else {
       if (state.draft) own.draft = state.draft;
       else delete own.draft;
+      if (state.draftAttachments?.length) own.draftAttachments = state.draftAttachments;
+      else delete own.draftAttachments;
       own.draftUpdatedAt = state.draftUpdatedAt;
     }
-  } else if ((row.draft !== undefined || row.draftUpdatedAt !== undefined || row.draftPreview !== undefined)
-    && !ownsLegacy(row.id, personId)) {
+  } else if ((row.draft !== undefined || row.draftUpdatedAt !== undefined || row.draftPreview !== undefined
+    || row.draftAttachments !== undefined) && !ownsLegacy(row.id, personId)) {
     const own = edit();
     delete own.draft;
     delete own.draftUpdatedAt;
+    delete own.draftAttachments;
     delete own.draftPreview;
   }
   // No choice yet keeps the pre-v21 shared pin as everyone's default.
@@ -157,6 +169,14 @@ function personalizeRow(
   }
   // A muted conversation notifies this person only of mentions.
   if (state?.muted === true) edit().muted = true;
+  // Archived for this person alone: they see it archived wherever archived
+  // chats are told apart, and nobody else does. Once the chat itself is
+  // archived the person's own choice has nothing to add until it is restored.
+  if (state?.archivedAt !== undefined && row.status !== "archived") {
+    const own = edit();
+    own.status = "archived";
+    own.archivedForMe = true;
+  }
   // Mention attention is one above the reader's own cursor. The store keeps
   // only the newest mentioning seq per person (`lastMentionSeq`), so the exact
   // number of unread mentions is not available synchronously here; a reader

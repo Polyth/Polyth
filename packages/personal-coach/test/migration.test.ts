@@ -7,6 +7,7 @@ import { DatabaseSync } from "node:sqlite";
 import { createCoachStore } from "../src/index.ts";
 import { createCoachProposalReviewStore } from "../src/proposals.ts";
 import { buildCoachHome } from "../src/home.ts";
+import { resetCoachData } from "../src/maintenance.ts";
 
 const file = (): string => join(mkdtempSync(join(tmpdir(), "polyth-coach-migrate-")), "coach.db");
 
@@ -82,7 +83,7 @@ test("a version 1 database upgrades in place without losing user data", () => {
     db.close();
     return value;
   };
-  assert.equal(version(), 2);
+  assert.equal(version(), 6);
 
   // Nothing the user owned was dropped or rewritten.
   assert.equal(store.revision(), 7);
@@ -155,4 +156,21 @@ test("the proposal store refuses a database that never ran the migration", () =>
     () => createCoachProposalReviewStore(path),
     (error: { code?: string }) => error.code === "unsupported-schema",
   );
+});
+
+test("the v6 migration adds reminder preferences with defaults and keeps them across a data reset", () => {
+  const path = file();
+  legacyDatabase(path, Date.parse("2026-09-01T12:00:00Z"));
+  const store = createCoachStore(path);
+  assert.deepEqual(store.reminderPrefs(), { enabled: true, taskLeadMinutes: null, quietHours: null });
+  store.setReminderPrefs({ enabled: false, taskLeadMinutes: 30, quietHours: { startMinute: 1320, endMinute: 420 } });
+  store.close();
+  // Reopening (already v6) is a no-op for the stored choices.
+  const again = createCoachStore(path);
+  assert.deepEqual(again.reminderPrefs(), { enabled: false, taskLeadMinutes: 30, quietHours: { startMinute: 1320, endMinute: 420 } });
+  again.close();
+  resetCoachData(path);
+  const afterReset = createCoachStore(path);
+  assert.deepEqual(afterReset.reminderPrefs(), { enabled: false, taskLeadMinutes: 30, quietHours: { startMinute: 1320, endMinute: 420 } });
+  afterReset.close();
 });

@@ -12,9 +12,9 @@ export default defineWebPackage((host) => () => {
     id: "custom-titles",
     packageId: "custom-titles",
     label: copy.pageLabel,
-    group: "Customize",
+    group: "Agents",
     icon: "edit",
-    order: 34,
+    order: 70,
     component: () => createElement(CustomTitlesSettingsPage, { host }),
     settingsItems: [
       {
@@ -24,6 +24,14 @@ export default defineWebPackage((host) => () => {
         description: copy.itemModeDescription,
         keywords: ["title", "session", "fallback", "always"],
         focusTarget: "custom-titles.mode",
+      },
+      {
+        id: "custom-titles.drafts",
+        pageId: "custom-titles",
+        label: copy.draftTitlesLabel,
+        description: copy.draftTitlesHint,
+        keywords: ["title", "draft", "unsent", "name"],
+        focusTarget: "custom-titles.drafts",
       },
       {
         id: "custom-titles.model",

@@ -113,7 +113,11 @@ const WINDOW_CHANNELS = [
   "desktop:keep-awake:activity",
 ] as const;
 
-const LEAVE_CHANNELS = ["desktop:servers:menu", "desktop:servers:list"] as const;
+/** Asking for this computer's shell: "list", "menu" and "join" only move the
+ *  window or focus it, so any page may; an address a `remote` page passes to
+ *  "join" is dropped (main.ts). The join request itself is read back only by
+ *  this computer's own page (`desktop:servers:join:take`). */
+const LEAVE_CHANNELS = ["desktop:servers:menu", "desktop:servers:list", "desktop:servers:join"] as const;
 /** Server zones (serverZones.ts). A page lists its own projects and asks for
  *  the other servers'; what it gets back is decided per server there. */
 const ZONE_CHANNELS = [
@@ -155,6 +159,11 @@ const LOCAL_DENIED = new Set<string>([
   // This computer's page always reads the zones: there is nothing to ask.
   "desktop:servers:zones:allow",
 ]);
+// Not in LOCAL_DENIED, and in neither of the other two sets on purpose: the
+// migration notice (`desktop:servers:migration*`) and the held join request
+// (`desktop:servers:join:take`) name the saved servers and what the person is
+// joining. Only this computer's own page reads them; a hub or remote page
+// never lists saved servers (see "What another server's page may do").
 
 export function channelAllowed(surface: WindowSurface | null, channel: string): boolean {
   if (surface === "hub") return HUB_CHANNELS.has(channel);

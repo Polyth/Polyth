@@ -133,3 +133,16 @@ export const commandPrecedence = (
   }
   return best?.item;
 };
+
+/** Exact name wins; otherwise a unique case-insensitive match; ambiguity resolves to nothing. */
+export function resolveNameCaseInsensitive<T>(
+  name: string,
+  items: readonly T[],
+  nameOf: (item: T) => string,
+): T | undefined {
+  const exact = items.find((item) => nameOf(item) === name);
+  if (exact) return exact;
+  const lower = name.toLowerCase();
+  const loose = items.filter((item) => nameOf(item).toLowerCase() === lower);
+  return loose.length === 1 ? loose[0] : undefined;
+}

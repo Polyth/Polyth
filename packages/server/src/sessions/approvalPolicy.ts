@@ -4,6 +4,7 @@ import { assessPermissionRisk, autoApproveMayAnswer, explicitAutoAcceptSetting, 
 import type { ApprovalDefaultsService } from "@polyth/permissions";
 import { DEFAULT_SECURE_SAFE_APPROVAL, type AutoAcceptSetting, type JsonObject, type SecureSafeApproval, type SecureSafeService, type SessionPersistence, type SessionProjection, type SpaceContext } from "@polyth/contracts";
 import { runWithSecureSafeSpace, secureSafeEnvRef, VAULT_RUN_TOOL_ID } from "@polyth/credential-vault";
+import { alwaysAsksPerson, personApprovedToolOf } from "./personApprovedTools.ts";
 import { agentBetaBlocksPermission } from "@polyth/harness-runtime";
 import { buildPermissionPreview } from "../permissionPreview.ts";
 import { autoAcceptFlags } from "./runtimeEvents.ts";
@@ -278,6 +279,9 @@ export function createApprovalPolicy(input: ApprovalPolicyDeps) {
       sessionId,
     );
     if (verdict === "deny") return { reply: "reject", auto: false };
+    // A global-instructions change is a person's decision at every level.
+    const personOnly = request.permission === "package-tool" ? personApprovedToolOf(request.patterns) : undefined;
+    if (personOnly && alwaysAsksPerson(personOnly)) return null;
     // A key marked "always ask" overrides allow rules and every level.
     const vaultApproval = vaultRunPermission(request) ? vaultRunApproval(request, projection) : undefined;
     if (vaultApproval === "always") return null;

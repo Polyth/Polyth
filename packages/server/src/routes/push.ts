@@ -30,6 +30,14 @@ export function pushRoutes(push: PushService): RouteHandler {
       rc.json(200, { ok: removed, subscriptions: push.count(account) });
       return true;
     }
+    if (path === "/api/push/presence" && method === "POST") {
+      // Whether this window is on screen, so an alert is not pushed to a
+      // device that is showing it. Unknown and foreign endpoints answer alike.
+      const b = await rc.body();
+      const ok = push.reportPresence(account, { endpoint: b.endpoint, windowId: b.windowId, visible: b.visible });
+      rc.json(ok ? 200 : 404, { ok });
+      return true;
+    }
     if (path === "/api/push/test" && method === "POST") {
       // The caller may name its own endpoint so it learns whether *its*
       // subscription expired; other devices' endpoints never leave the server.

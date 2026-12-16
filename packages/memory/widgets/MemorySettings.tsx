@@ -34,6 +34,8 @@ type Context = {
   notify?: Notify;
   onBack(): void;
   onClose(): void;
+  /** Settings → Memory, where the Space's tidying rules are changed. */
+  openRules?(): void;
 };
 
 type ImportStage = {
@@ -90,7 +92,7 @@ function WithProject({ template, name }: { template: string; name: string }) {
 
 type Tab = "records" | "rules" | "settings";
 
-export default function MemorySettings({ projectId, project, locale, translate, notify, onBack }: Context) {
+export default function MemorySettings({ projectId, project, locale, translate, notify, onBack, openRules }: Context) {
   const [items, setItems] = useState<MemoryListItem[]>([]);
   const [total, setTotal] = useState(0);
   const [query, setQuery] = useState("");
@@ -821,7 +823,7 @@ export default function MemorySettings({ projectId, project, locale, translate, 
             </section>
           )}
 
-          <UpkeepSection projectId={projectId} t={t} {...(locale ? { locale } : {})} readOnly={writesBlocked} memoryOff={policy?.mode === "off"} announce={announce} onRecordsChanged={() => void refresh()} />
+          <UpkeepSection projectId={projectId} t={t} {...(locale ? { locale } : {})} readOnly={writesBlocked} memoryOff={policy?.mode === "off"} announce={announce} onRecordsChanged={() => void refresh()} {...(openRules ? { openRules } : {})} />
 
           <section className="memory-section" aria-labelledby="memory-maintenance-heading">
             <div className="memory-section-head"><div>

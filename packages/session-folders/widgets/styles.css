@@ -1,0 +1,185 @@
+/* Session folders. Every rule is scoped under a .session-folders-* root and
+   takes its measures from the navigator's own tokens, so the rows read as
+   peers of the chats below them in every density and on the phone. */
+
+.session-folders-create {
+  flex: none;
+}
+
+/* The inline “name the new folder” row inside a project's session list. */
+.session-folders-new {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+  margin: var(--space-1) 0;
+  padding-inline: var(--session-pill-inset, var(--space-2));
+}
+.session-folders-new__row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.session-folders-new__glyph {
+  flex: none;
+  color: var(--text-dim);
+}
+.session-folders-new__input {
+  flex: 1;
+  min-width: 0;
+  height: var(--control-h-sm);
+}
+.session-folders-new__hint {
+  margin: 0;
+  padding-inline-start: calc(var(--icon-sm) + var(--space-2));
+  color: var(--text-dim);
+  font-size: var(--font-meta);
+  line-height: var(--font-meta-lh);
+}
+.session-folders-new__error {
+  margin: 0;
+  padding-inline-start: calc(var(--icon-sm) + var(--space-2));
+  color: var(--red);
+  font-size: var(--font-meta);
+  line-height: var(--font-meta-lh);
+}
+
+/* A container heading's trailing controls. */
+.session-folders-actions {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+}
+
+/* Row and selection menus: the button is a host menu item; only the label
+   column has to line up with the host's own entries. */
+.session-folders-menu {
+  display: grid;
+  min-width: 0;
+}
+
+/* The folder picker inside the move dialog. */
+.session-folders-picker {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+  max-height: min(52vh, 420px);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.session-folders-picker__row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: var(--control-h);
+  padding: var(--space-1) var(--space-2);
+  padding-inline-start: calc(var(--space-2) + var(--session-folders-depth, 0) * var(--space-4));
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.session-folders-picker__row[aria-pressed="true"] {
+  background: var(--surface-overlay-strong);
+}
+.session-folders-picker__row:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+@media (hover: hover) {
+  .session-folders-picker__row:where(:not(:disabled)):hover {
+    background: var(--surface-overlay-hover);
+  }
+}
+.session-folders-picker__row:focus-visible,
+.session-folders-picker__new :is(input, button):focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+.session-folders-picker__glyph {
+  flex: none;
+  color: var(--text-dim);
+}
+.session-folders-picker__label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.session-folders-picker__check {
+  flex: none;
+  color: var(--accent-text);
+}
+.session-folders-picker__row--new {
+  color: var(--text-dim);
+}
+.session-folders-picker__new {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-1) var(--space-2);
+}
+.session-folders-picker__input {
+  flex: 1;
+  min-width: 0;
+}
+
+/* The folder dialogs. */
+.session-folders-dialog__form {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+}
+.session-folders-dialog__field {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+  margin: 0;
+}
+.session-folders-dialog__label {
+  color: var(--text-dim);
+  font-size: var(--font-label);
+  font-weight: 600;
+}
+.session-folders-dialog__name-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.session-folders-dialog__text {
+  margin: 0;
+  color: var(--text);
+}
+.session-folders-dialog__text--quiet {
+  color: var(--text-dim);
+  font-size: var(--font-meta);
+  line-height: var(--font-meta-lh);
+}
+.session-folders-dialog__error {
+  margin: 0;
+  color: var(--red);
+  font-size: var(--font-meta);
+  line-height: var(--font-meta-lh);
+}
+
+/* On the phone the picker gets the dialog's whole width and a real tap target. */
+@media (max-width: 640px) {
+  .session-folders-picker__row {
+    min-height: var(--tap, 44px);
+  }
+}
+
+/* Respect the reduced-motion preference even though nothing here animates. */
+@media (prefers-reduced-motion: reduce) {
+  .session-folders-picker {
+    scroll-behavior: auto;
+  }
+}

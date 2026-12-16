@@ -1007,3 +1007,33 @@ test("fenced and rejected operations refuse every settlement and claim path", as
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("only an unknown operation is fenced by settlement, and a fenced one stays terminal", async () => {
+  const { dir, path } = fresh("polyth-fence-settlement-");
+  const store = createStore(path);
+  try {
+    const sessionId = "session-f";
+    const fence = { kind: "fenced" as const, code: "superseded-by-create", message: "superseded" };
+    const create = await store.prepareOperation({
+      sessionId,
+      mutationKind: "session-create",
+      intentEvent: { type: "session/native-create-requested", data: {}, ignorable: true },
+    });
+    // Prepared and executing outcomes are not uncertain: nothing to fence.
+    await assert.rejects(() => store.settleOperation(create.operation.operationId, fence),
+      (error: Error & { code?: string }) => error.code === "invalid-transition");
+    await store.claimOperation(create.operation.operationId);
+    await assert.rejects(() => store.settleOperation(create.operation.operationId, fence),
+      (error: Error & { code?: string }) => error.code === "invalid-transition");
+    await store.settleOperation(create.operation.operationId, { kind: "unknown", message: "no reply" });
+    const fenced = await store.settleOperation(create.operation.operationId, fence);
+    assert.equal(fenced.state, "fenced");
+    assert.equal(fenced.code, "superseded-by-create");
+    assert.ok((await store.events(sessionId)).some((event) => event.type === "mutation/fenced"));
+    await assert.rejects(() => store.settleOperation(create.operation.operationId, { kind: "confirmed", receipt: "late" }),
+      (error: Error & { code?: string }) => error.code === "invalid-transition");
+  } finally {
+    await store.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

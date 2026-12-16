@@ -11,7 +11,8 @@
 }
 
 .personal-coach-settings .coach-settings-head h2 {
-  font-size: 1.15rem;
+  font-size: var(--font-heading);
+  font-weight: 650;
   line-height: 1.2;
   letter-spacing: -0.02em;
 }
@@ -42,3 +43,7 @@
   justify-content: flex-end;
   flex-wrap: wrap;
 }
+
+.personal-coach-settings :where(.coach-settings-value) { color: var(--muted); font-size: var(--font-meta); }
+.personal-coach-settings :where(.coach-settings-reset) { color: var(--red); }
+.personal-coach-settings :where(.coach-settings-reminders) .coach-rem { inline-size: 100%; max-inline-size: 30rem; }

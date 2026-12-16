@@ -46,9 +46,8 @@ export default function AgentLiveStatusDock({ activity, model, files, additions,
   const replacingTurn = activity.pendingSend?.delivery === "interrupt";
   const modelRef = activity.model;
   const runtimeHarnessId = activity.harnessId;
-  // ACP runtimes such as Cursor can omit the model from `turn/started` when
-  // native Auto is active. Otherwise use the same harness-aware, human
-  // presentation as completed response footers.
+  // A turn whose runtime recorded no model has nothing to name; otherwise use
+  // the same harness-aware, human presentation as completed response footers.
   const presentation = modelRef
     ? resolveModelPresentation(modelRef, models, runtimeHarnessId)
     : { descriptor: undefined, name: tr("composer.auto") };

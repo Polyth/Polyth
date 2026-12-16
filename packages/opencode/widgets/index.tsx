@@ -163,7 +163,6 @@ export default defineWebPackage((host) => {
         id: "opencode",
         label: "OpenCode",
         group: "Engineering",
-        order: 35,
         nav: false,
         redirect: {
           pageId: "harnesses",

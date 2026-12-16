@@ -189,6 +189,9 @@ export function usageRoutes(
         json(200, await analytics.query(space, projects, query));
       } catch (error) {
         const invalid = error && typeof error === "object" && (error as { code?: unknown }).code === "invalid-input";
+        // The reply stays generic; the cause belongs in the server log, or a
+        // failing report cannot be diagnosed at all.
+        if (!invalid) console.error("[usage] usage report failed:", error);
         json(invalid ? 400 : 500, {
           error: invalid ? "invalid-input" : "usage-unavailable",
           message: invalid && error instanceof Error ? error.message : "usage query unavailable",
@@ -266,6 +269,7 @@ export function usageRoutes(
         }
       } catch (error) {
         const missing = error && typeof error === "object" && (error as { code?: unknown }).code === "not-found";
+        if (!missing) console.error("[usage] limits refresh failed:", error instanceof Error ? error.message : error);
         json(missing ? 404 : 500, {
           error: missing ? "not-found" : "limits-unavailable",
           message: missing ? "unknown limits provider" : "limits refresh unavailable",

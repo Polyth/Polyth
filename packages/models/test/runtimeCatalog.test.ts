@@ -123,6 +123,42 @@ test("first mount paints cached harness snapshots while detail discovery is stil
   }
 });
 
+test("a route's scoped warm catalog wins over the legacy aggregate on first paint", async () => {
+  invalidateRuntimeCatalogs();
+  requests.length = 0;
+  pending.clear();
+  cheapSnapshots = [];
+  const warm = readHarnessSnapshots({ projectId: "scoped", harnessId: "pi", spaceId: "space-a", cwd: "/scoped", detail: true });
+  for (let attempt = 0; attempt < 20 && !pending.has("pi"); attempt++) {
+    await new Promise<void>((resolve) => setImmediate(resolve));
+  }
+  pending.get("pi")!(snapshot("pi", "scoped-full", "scoped", "space-a", "/scoped"));
+  await warm;
+
+  const legacyModels: ModelDescriptor[] = [
+    { harnessId: "pi", providerID: "openrouter", modelID: "legacy-short", name: "Legacy" },
+  ];
+  let catalog: ReturnType<typeof useRuntimeCatalog> | undefined;
+  function Harness() {
+    catalog = useRuntimeCatalog(null, legacyModels, [], {
+      projectId: "scoped", harnessId: "pi", spaceId: "space-a", cwd: "/scoped",
+    });
+    return null;
+  }
+  const container = document.createElement("div");
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  try {
+    await act(async () => { root.render(createElement(Harness)); });
+    assert.equal(catalog?.models[0]?.modelID, "scoped-full",
+      "the scoped route catalog paints before the legacy /api/models aggregate");
+    assert.equal(catalog?.models.some((model) => model.modelID === "legacy-short"), false);
+  } finally {
+    await act(async () => { root.unmount(); });
+    container.remove();
+  }
+});
+
 test("persisted unknown harness metadata paints without a second request", async () => {
   invalidateRuntimeCatalogs();
   requests.length = 0;

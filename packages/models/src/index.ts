@@ -10,6 +10,11 @@ export interface ModelPrefs {
   recents: string[];        // most-recent-first "providerID/modelID" keys
   providerOrder: string[];     // harness-qualified "harness::provider" keys
   expandedProviders: string[]; // harness-qualified "harness::provider" keys
+  /** Folders the person closed on purpose. A folder with no choice follows
+   *  its surface's default (the picker opens the selected model's provider,
+   *  Settings opens small catalogs); an explicit close wins over both, so it
+   *  stays closed on every device. Disjoint from `expandedProviders`. */
+  collapsedProviders: string[];
   /** Providers switched off in this account's model picker
    *  ("harness::provider"). The switch is a bulk change: the provider's
    *  models, including ones it adds later, stay out unless turned back on one
@@ -35,7 +40,7 @@ export const providerPreferenceKey = (harnessId: string | undefined, providerId:
   providerId.includes("::") ? providerId : `${harnessId || "opencode"}::${providerId}`;
 
 export function defaultModelPrefs(): ModelPrefs {
-  return { favorites: [], sort: "provider", recents: [], providerOrder: [], expandedProviders: [], hiddenProviders: [], hiddenModels: [], shownModels: [] };
+  return { favorites: [], sort: "provider", recents: [], providerOrder: [], expandedProviders: [], collapsedProviders: [], hiddenProviders: [], hiddenModels: [], shownModels: [] };
 }
 
 /** Bounds for the synced preference blob. A provider switch hides any number
@@ -67,12 +72,15 @@ export function parseModelPrefs(raw: string | null): ModelPrefs {
     // switch: hidden inside a provider that is on, shown inside one that is off.
     const exceptions = (v: unknown, providerOff: boolean): string[] =>
       [...new Set(strs(v).filter((key) => QUALIFIED_MODEL.test(key) && off.has(providerOfModelKey(key)) === providerOff))].slice(0, MAX_HIDDEN_MODELS);
+    const expandedProviders = [...new Set(providerKeys(data.expandedProviders))].slice(0, 100);
+    const open = new Set(expandedProviders);
     return {
       favorites: [...new Set(modelKeys(data.favorites))],
       sort,
       recents: [...new Set(modelKeys(data.recents))].slice(0, 20),
       providerOrder: [...new Set(providerKeys(data.providerOrder))].slice(0, 100),
-      expandedProviders: [...new Set(providerKeys(data.expandedProviders))].slice(0, 100),
+      expandedProviders,
+      collapsedProviders: [...new Set(providerKeys(data.collapsedProviders))].filter((key) => !open.has(key)).slice(0, 100),
       hiddenProviders,
       hiddenModels: exceptions(data.hiddenModels, false),
       shownModels: exceptions(data.shownModels, true),
@@ -128,6 +136,10 @@ export function setProviderExpanded(
     expandedProviders: expanded
       ? [...p.expandedProviders.filter((id) => id !== key), key]
       : p.expandedProviders.filter((id) => id !== key),
+    // The latest explicit choice owns the folder, in either direction.
+    collapsedProviders: expanded
+      ? p.collapsedProviders.filter((id) => id !== key)
+      : [...p.collapsedProviders.filter((id) => id !== key), key],
   };
 }
 

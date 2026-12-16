@@ -11,6 +11,7 @@
 		A2D15C0D2F5A000000000004 /* PolythActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2D15C0D2F5A000000000003 /* PolythActivityAttributes.swift */; };
 		A2D15C0D2F5A000000000006 /* PolythLiveActivityPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2D15C0D2F5A000000000005 /* PolythLiveActivityPlugin.swift */; };
 		A2D15C0D2F5A000000000008 /* PolythAudioCapturePlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2D15C0D2F5A000000000007 /* PolythAudioCapturePlugin.swift */; };
+		A2D15C0D2F5A00000000000A /* PolythAppIconPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2D15C0D2F5A000000000009 /* PolythAppIconPlugin.swift */; };
 		2FAD9763203C412B000D30F8 /* config.xml in Resources */ = {isa = PBXBuildFile; fileRef = 2FAD9762203C412B000D30F8 /* config.xml */; };
 		4D22ABE92AF431CB00220026 /* CapApp-SPM in Frameworks */ = {isa = PBXBuildFile; productRef = 4D22ABE82AF431CB00220026 /* CapApp-SPM */; };
 		A11CE0013C8B4D6DA1110001 /* SystemConfiguration.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A11CE0023C8B4D6DA1110002 /* SystemConfiguration.framework */; };
@@ -29,6 +30,7 @@
 		A2D15C0D2F5A000000000003 /* PolythActivityAttributes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PolythActivityAttributes.swift; sourceTree = "<group>"; };
 		A2D15C0D2F5A000000000005 /* PolythLiveActivityPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PolythLiveActivityPlugin.swift; sourceTree = "<group>"; };
 		A2D15C0D2F5A000000000007 /* PolythAudioCapturePlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PolythAudioCapturePlugin.swift; sourceTree = "<group>"; };
+		A2D15C0D2F5A000000000009 /* PolythAppIconPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PolythAppIconPlugin.swift; sourceTree = "<group>"; };
 		2FAD9762203C412B000D30F8 /* config.xml */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = config.xml; sourceTree = "<group>"; };
 		50379B222058CBB4000EE86E /* capacitor.config.json */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.json; path = capacitor.config.json; sourceTree = "<group>"; };
 		504EC3041FED79650016851F /* App.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = App.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -82,6 +84,7 @@
 				A2D15C0D2F5A000000000003 /* PolythActivityAttributes.swift */,
 				A2D15C0D2F5A000000000005 /* PolythLiveActivityPlugin.swift */,
 				A2D15C0D2F5A000000000007 /* PolythAudioCapturePlugin.swift */,
+				A2D15C0D2F5A000000000009 /* PolythAppIconPlugin.swift */,
 				9582B6822FE993A50072D4E8 /* SceneDelegate.swift */,
 				50379B222058CBB4000EE86E /* capacitor.config.json */,
 				504EC3071FED79650016851F /* AppDelegate.swift */,
@@ -180,6 +183,7 @@
 				A2D15C0D2F5A000000000004 /* PolythActivityAttributes.swift in Sources */,
 				A2D15C0D2F5A000000000006 /* PolythLiveActivityPlugin.swift in Sources */,
 				A2D15C0D2F5A000000000008 /* PolythAudioCapturePlugin.swift in Sources */,
+				A2D15C0D2F5A00000000000A /* PolythAppIconPlugin.swift in Sources */,
 				504EC3081FED79650016851F /* AppDelegate.swift in Sources */,
 				9582B6832FE993A70072D4E8 /* SceneDelegate.swift in Sources */,
 			);
@@ -320,6 +324,7 @@
 			isa = XCBuildConfiguration;
 			baseConfigurationReference = 958DCC722DB07C7200EA8C5F /* debug.xcconfig */;
 			buildSettings = {
+				ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = "AppIconFlat AppIconMono";
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
 				CODE_SIGN_ENTITLEMENTS = App/App.entitlements;
@@ -350,6 +355,7 @@
 		504EC3181FED79650016851F /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = "AppIconFlat AppIconMono";
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
 				CODE_SIGN_ENTITLEMENTS = App/App.entitlements;

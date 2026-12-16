@@ -35,6 +35,10 @@ export interface NotificationCentre {
   bootstrap(): Promise<void>;
   /** Gap-fill after every WS (re)connect: fetches `after=max(local ts)`. */
   catchUp(): Promise<void>;
+  /** The inbox is per Space: when the app moves into another Space in place,
+   *  drop this one and read that one. A read still on its way for the left
+   *  Space is ignored. */
+  reload(): Promise<void>;
   /** Live `notification/added` ingestion; duplicate ids are a no-op. */
   append(record: NotificationRecord): void;
   markRead(ids: string[]): Promise<void>;
@@ -49,6 +53,7 @@ export function createNotificationCentre(remote: NotificationCentreRemote): Noti
   let state: NotificationCentreState = { items: [], unread: 0, loading: false, error: null };
   const listeners = new Set<() => void>();
   let fetching = false; // collapses overlapping bootstrap/catch-up fetches
+  let generation = 0; // bumped by reload: older answers belong to another inbox
 
   const set = (patch: Partial<NotificationCentreState>): void => {
     state = { ...state, ...patch };
@@ -69,16 +74,18 @@ export function createNotificationCentre(remote: NotificationCentreRemote): Noti
   const fetchMerge = async (after: number | undefined, showLoading: boolean): Promise<void> => {
     if (fetching) return;
     fetching = true;
+    const mine = generation;
     if (showLoading) set({ loading: true, error: null });
     try {
       const r = await remote.list(after);
+      if (mine !== generation) return;
       // The server's unread covers the full retained inbox and is adopted as
       // truth — it also reflects read/clear changes this browser never saw.
       set({ items: mergeRows(r.items), unread: r.unread, loading: false, error: null });
     } catch {
-      set({ loading: false, error: LOAD_ERROR });
+      if (mine === generation) set({ loading: false, error: LOAD_ERROR });
     } finally {
-      fetching = false;
+      if (mine === generation) fetching = false;
     }
   };
 
@@ -97,6 +104,13 @@ export function createNotificationCentre(remote: NotificationCentreRemote): Noti
       const last = state.items[state.items.length - 1];
       // An empty inbox catch-up is a full bootstrap-shaped fetch.
       return fetchMerge(last?.ts, state.items.length === 0);
+    },
+
+    reload() {
+      generation += 1;
+      fetching = false;
+      set({ items: [], unread: 0, error: null });
+      return fetchMerge(undefined, true);
     },
 
     append(record) {

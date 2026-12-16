@@ -7,7 +7,7 @@ import { createAcpProvider } from "@polyth/backend-acp";
 import type { AcpClientMethodTranslator } from "@polyth/backend-acp";
 import type { RegisteredAcpProfile } from "@polyth/backend-acp/profile";
 import { createHarnessAccountFamily, harnessCommandLine, type HarnessAccountStatus, type ResolvedHarnessAccount } from "@polyth/harness-runtime/accounts";
-import { discoverHarnessExecutable, harnessExecutableChildEnv } from "@polyth/harness-runtime/executable-discovery";
+import { brokenInstallProbe, discoverHarnessExecutable, harnessBrokenInstallError, harnessExecutableChildEnv, harnessInstallBrokenOf } from "@polyth/harness-runtime/executable-discovery";
 import { vendorScriptInstallCommand } from "@polyth/harness-runtime/installers";
 import { createFolderSkillManager, nativeSkillFolders } from "@polyth/harness-runtime/native-skills";
 import { localOnlyRemoteAccess, serverServiceKey, type ServerPackageHost } from "@polyth/plugins";
@@ -25,6 +25,35 @@ export const VIBE_INSTALLER = { posix: "https://mistral.ai/vibe/install.sh", pos
 /** The PyPI package both installers put in place. */
 export const PYPI_PACKAGE = "mistral-vibe";
 /**
+ * `cryptography` 49.0.0 removed x86_64 macOS wheels for good (its changelog:
+ * "BACKWARDS INCOMPATIBLE: Support for x86_64 macOS has been removed. We now
+ * only publish arm64 wheels"), and 48.0.1 is the last universal2 release.
+ * Vibe pins cryptography exactly, so on an Intel Mac uv finds no wheel for the
+ * pin, falls back to the sdist, and the Rust extension build fails without a
+ * working Rust toolchain. uv's dependency override replaces the pin with the
+ * newest release that does have wheels. It has to travel in `UV_OVERRIDE`:
+ * `uv tool install` honours that variable (and `--overrides`), but not an
+ * `override-dependencies` entry in `~/.config/uv/uv.toml`.
+ */
+export const VIBE_INTEL_MAC_OVERRIDE = "cryptography==48.0.1";
+/** The override file's directory and path under `$HOME`, in `sh` syntax
+ *  (POSIX separators whatever machine builds the string). */
+const INTEL_MAC_OVERRIDE_DIR = ".config/uv";
+const INTEL_MAC_OVERRIDE_RELATIVE = `${INTEL_MAC_OVERRIDE_DIR}/vibe-intel-mac.txt`;
+
+/** `x86_64` macOS: `process.arch` is `x64` there and in a Rosetta process. */
+const isIntelMac = (platform: NodeJS.Platform | "posix", arch: string): boolean =>
+    platform === "darwin" && arch === "x64";
+
+/**
+ * `sh` statements that write the override and export it for the command that
+ * follows. No single quote and no backslash, so the whole line can be wrapped
+ * in single quotes for any login shell (bash, zsh, fish, …) and copied into a
+ * terminal unchanged; `$HOME` expands at run time, in the shell that runs the
+ * installer.
+ */
+const VIBE_INTEL_MAC_PRELUDE = `mkdir -p "$HOME/${INTEL_MAC_OVERRIDE_DIR}" && echo ${VIBE_INTEL_MAC_OVERRIDE} > "$HOME/${INTEL_MAC_OVERRIDE_RELATIVE}" && export UV_OVERRIDE="$HOME/${INTEL_MAC_OVERRIDE_RELATIVE}"`;
+/**
  * Windows has no Mistral installer script; the CLI installs there with uv
  * like everywhere else (Vibe runs on Python ≥ 3.12 and ships Windows
  * dependencies). Astral's PowerShell installer puts uv in
@@ -36,15 +65,25 @@ export const VIBE_WINDOWS_INSTALL = "powershell -NoProfile -NonInteractive -Exec
     + "if (-not (Get-Command uv -ErrorAction SilentlyContinue)) { irm https://astral.sh/uv/install.ps1 | iex; $env:Path = $b + ';' + $env:Path }; "
     + "$LASTEXITCODE=1; uv tool install --python 3.13 " + PYPI_PACKAGE + "; exit $LASTEXITCODE\"";
 
-export const vibeInstallCommand = (platform: NodeJS.Platform | "posix"): string | undefined =>
-    platform === "win32" ? VIBE_WINDOWS_INSTALL : vendorScriptInstallCommand(VIBE_INSTALLER, platform);
+export const vibeInstallCommand = (
+    platform: NodeJS.Platform | "posix",
+    arch: string = process.arch,
+): string | undefined => {
+    if (platform === "win32") return VIBE_WINDOWS_INSTALL;
+    const vendor = vendorScriptInstallCommand(VIBE_INSTALLER, platform);
+    // Same installer, with uv's override exported for the uv it runs.
+    return vendor && isIntelMac(platform, arch) ? `sh -c '${VIBE_INTEL_MAC_PRELUDE} && ${vendor}'` : vendor;
+};
 
 /** The installer script upgrades whichever way it installed (uv or
  *  Homebrew); on Windows uv does. */
-export const vibeUpdateCommand = (platform: NodeJS.Platform): readonly string[] =>
+export const vibeUpdateCommand = (
+    platform: NodeJS.Platform,
+    arch: string = process.arch,
+): readonly string[] =>
     platform === "win32"
         ? ["uv", "tool", "upgrade", PYPI_PACKAGE]
-        : ["bash", "-c", `curl -fsSL ${VIBE_INSTALLER.posix} | bash`];
+        : ["bash", "-c", `${isIntelMac(platform, arch) ? `${VIBE_INTEL_MAC_PRELUDE} && ` : ""}curl -fsSL ${VIBE_INSTALLER.posix} | bash`];
 
 /** `vibe-acp --version` prints `vibe-acp 3.1.5`. */
 export const parseVibeAcpVersion = (output: string): string | undefined =>
@@ -72,8 +111,13 @@ export const resolveVibeAcpBinary = async (): Promise<{ command: string; version
         knownVibeAcpCommand = report.hit.launcherPath ?? command;
         return { command, version: known, env };
     }
+    const launcher = report.hit.launcherPath ?? command;
     const version = parseVibeAcpVersion(await run(command, ["--version"], env, 15_000)
-        .then(({ stdout, stderr }) => `${stdout}\n${stderr}`));
+        .then(({ stdout, stderr }) => `${stdout}\n${stderr}`, (error: unknown) => {
+            verified.delete(command);
+            // Found but not starting is a broken install, which reinstalling repairs.
+            throw harnessBrokenInstallError(launcher, error) ?? error;
+        }));
     if (!version) throw Object.assign(new Error(`${command} is not Mistral Vibe`), { code: "not-installed" });
     verified.set(command, version);
     versionReadAt = Date.now();
@@ -181,7 +225,9 @@ export function createVibeProfile(account?: ResolvedHarnessAccount): RegisteredA
                         : { message: "The Mistral API key is checked when the agent opens a session" }),
                 };
             }
-            catch {
+            catch (error) {
+                const broken = harnessInstallBrokenOf(error);
+                if (broken) return brokenInstallProbe(harnessId, "Mistral Vibe", broken);
                 return { harnessId, installed: false, authenticated: "unknown", healthy: false };
             }
         },

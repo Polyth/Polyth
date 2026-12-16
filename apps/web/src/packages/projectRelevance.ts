@@ -34,7 +34,7 @@ const notify = (): void => {
 
 const packageSignature = (items: readonly PackageDescriptorDto[]): string => JSON.stringify(
   [...items]
-    .map((item) => [item.id, item.enabled, item.category ?? null, item.projectAffinity ?? null])
+    .map((item) => [item.id, item.enabled, item.category ?? null, item.projectAffinity ?? null, item.icon ?? null])
     .sort(([a], [b]) => String(a).localeCompare(String(b))),
 );
 
@@ -65,6 +65,11 @@ export function updateProjectPackageDescriptor(item: PackageDescriptorDto): void
 export function projectPackageAffinity(ownerPackageId: string): ProjectAffinity | undefined {
   const affinity = catalog.get(ownerPackageId)?.projectAffinity;
   return affinity === undefined ? undefined : structuredClone(affinity);
+}
+
+/** The semantic icon key a package declares (`polyth.descriptor.icon`). */
+export function projectPackageIcon(packageId: string): string | undefined {
+  return catalog.get(packageId)?.icon;
 }
 
 export function setProjectCompositionContext(

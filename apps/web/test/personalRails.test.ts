@@ -19,7 +19,7 @@ import {
   setProjectCompositionContext,
 } from "../src/packages/projectRelevance.ts";
 import { setProjectInterfaceMode } from "../src/projectInterfaceScope.ts";
-import { DEFAULT_PANEL_WIDGETS, defaultPanelWidgetIds } from "../src/workspacePanel.ts";
+import { defaultPanelWidgetIds } from "../src/workspacePanel.ts";
 
 const read = (path: string) => readFile(new URL(path, import.meta.url), "utf8");
 
@@ -106,8 +106,11 @@ test("the rail plan knows the Personal project, except while every project share
 });
 
 test("the phone Workspace of a Personal project is its launchers and nothing else", () => {
-  assert.deepEqual(DEFAULT_PANEL_WIDGETS.personal, []);
-  assert.deepEqual(defaultPanelWidgetIds(["personal"]), []);
+  const ranked = [
+    { id: "a.summary", panelDefaultRanks: { general: 0, engineering: 0 } },
+    { id: "b.summary", panelDefaultRanks: { wellbeing: 0 } },
+  ];
+  assert.deepEqual(defaultPanelWidgetIds(["personal"], ranked), []);
 });
 
 // The `defaultRails` of the capability registration carrying `idText`.

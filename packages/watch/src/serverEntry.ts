@@ -13,7 +13,9 @@ import {
 import { buildOverview } from "./overview.ts";
 import { transcribeWav, type DictationLike } from "./transcribe.ts";
 
-// The watch reaches this server as the person's paired Polyth Link device, so
+// The watch reaches this server as the person's paired Polyth Link device:
+// relayed by that phone, or directly with the companion token the phone got
+// for it (an `access-token` principal limited to these routes). Either way
 // each route asks for the capability of the core route that does the same.
 export const WATCH_REMOTE_ACCESS: RemoteAccessPolicy = {
   routeScopes: [WATCH_PACKAGE_ID],

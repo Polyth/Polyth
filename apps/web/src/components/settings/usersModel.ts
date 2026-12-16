@@ -11,6 +11,8 @@ export type Scope = "all" | "selected";
 export interface LimitsDraft {
   projectScope: Scope;
   projects: string[];
+  /** false = may use only projects that already exist. */
+  createProjects: boolean;
   harnessScope: Scope;
   /** In order: the first is used for new chats. */
   harnesses: string[];
@@ -25,6 +27,7 @@ export function limitsDraftFrom(limits: AccountLimits | null): LimitsDraft {
   return {
     projectScope: limits?.projects ? "selected" : "all",
     projects: [...(limits?.projects ?? [])],
+    createProjects: limits?.createProjects !== false,
     harnessScope: limits?.harnesses ? "selected" : "all",
     harnesses: [...(limits?.harnesses ?? [])],
     messagesPerDay: limits?.messagesPerDay ?? null,
@@ -36,11 +39,12 @@ export function limitsDraftFrom(limits: AccountLimits | null): LimitsDraft {
 export function buildLimits(draft: LimitsDraft): AccountLimits | null {
   const limits: AccountLimits = {
     projects: draft.projectScope === "selected" ? [...new Set(draft.projects)] : null,
+    createProjects: draft.createProjects ? null : false,
     harnesses: draft.harnessScope === "selected" ? [...new Set(draft.harnesses)] : null,
     messagesPerDay: draft.messagesPerDay,
     chatsPerDay: draft.chatsPerDay,
   };
-  return limits.projects === null && limits.harnesses === null
+  return limits.projects === null && limits.createProjects === null && limits.harnesses === null
     && limits.messagesPerDay === null && limits.chatsPerDay === null ? null : limits;
 }
 
@@ -54,6 +58,7 @@ export function limitsChanged(a: LimitsDraft, b: LimitsDraft): boolean {
   const left = buildLimits(a), right = buildLimits(b);
   if (left === null || right === null) return left !== right;
   return !sameList(left.projects, right.projects, false)
+    || left.createProjects !== right.createProjects
     || !sameList(left.harnesses, right.harnesses, true)
     || left.messagesPerDay !== right.messagesPerDay
     || left.chatsPerDay !== right.chatsPerDay;
@@ -91,6 +96,7 @@ export function limitsSummary(
   if (!limits) return [];
   const parts: string[] = [];
   if (limits.projects) parts.push(plural(limits.projects.length, "settings.users.projectCountOne", "settings.users.projectCountOther"));
+  if (limits.createProjects === false) parts.push(tr("settings.users.cannotCreateProjects"));
   if (limits.harnesses) {
     parts.push(limits.harnesses.length === 1
       ? tr("settings.users.harnessOnly", { name: harnessName(limits.harnesses[0]!) })

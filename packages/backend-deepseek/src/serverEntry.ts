@@ -7,7 +7,7 @@ import type { HarnessRegistry, RuntimeEvent } from "@polyth/contracts";
 import { createAcpProvider } from "@polyth/backend-acp";
 import type { RegisteredAcpProfile } from "@polyth/backend-acp/profile";
 import { createHarnessAccountFamily, harnessCommandLine, type HarnessAccountStatus, type ResolvedHarnessAccount } from "@polyth/harness-runtime/accounts";
-import { discoverHarnessExecutable, harnessExecutableChildEnv } from "@polyth/harness-runtime/executable-discovery";
+import { brokenInstallProbe, discoverHarnessExecutable, harnessBrokenInstallError, harnessExecutableChildEnv, harnessInstallBrokenOf } from "@polyth/harness-runtime/executable-discovery";
 import { npmCliInstallCommand } from "@polyth/harness-runtime/installers";
 import { localOnlyRemoteAccess, serverServiceKey, type ServerPackageHost } from "@polyth/plugins";
 import { classifyDshPromptFailure, dshFailedMcpServer } from "./failures.ts";
@@ -44,7 +44,12 @@ export const resolveDshBinary = async (): Promise<{ command: string; version: st
     if (!report.hit) throw Object.assign(new Error("DeepSeek Harness (dsh) was not found"), { code: "not-installed" });
     const command = report.hit.executablePath;
     const env = await harnessExecutableChildEnv(command);
-    const version = (await exec(windowsShim(command) ? `"${command}"` : command, ["--version"], { timeout: 10_000, maxBuffer: 4096, env, shell: windowsShim(command) })).stdout.trim();
+    const version = (await exec(windowsShim(command) ? `"${command}"` : command, ["--version"], { timeout: 10_000, maxBuffer: 4096, env, shell: windowsShim(command) })
+        .catch((error: unknown) => {
+            verified.delete(command);
+            // Found but not starting is a broken install, which reinstalling repairs.
+            throw harnessBrokenInstallError(report.hit!.launcherPath ?? command, error) ?? error;
+        })).stdout.trim();
     if (!DSH_VERSION.test(version)) throw Object.assign(new Error(`${command} is not DeepSeek Harness`), { code: "not-installed" });
     if (verified.get(command) !== version) {
         const help = await exec(windowsShim(command) ? `"${command}"` : command, ["--help"], { timeout: 10_000, maxBuffer: 64 * 1024, env, shell: windowsShim(command) })
@@ -174,7 +179,9 @@ export function createDeepSeekProfile(account?: ResolvedHarnessAccount): Registe
                         : "The DeepSeek API key is verified on the first turn",
                 };
             }
-            catch {
+            catch (error) {
+                const broken = harnessInstallBrokenOf(error);
+                if (broken) return brokenInstallProbe(harnessId, "DeepSeek Harness", broken);
                 return { harnessId, installed: false, authenticated: "unknown", healthy: false };
             }
         },
@@ -197,6 +204,7 @@ export default function registerPackage(host: ServerPackageHost) {
         family: "deepseek",
         label: "DeepSeek",
         relay: { policy: "unsupported" },
+        limitsFamily: "deepseek",
         packageId: "backend-deepseek",
         storageDir: host.storageDir,
         deployment: host.deployment,

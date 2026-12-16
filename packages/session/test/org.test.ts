@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { createStore } from "../src/index.ts";
 
 const freshStore = () => createStore(join(mkdtempSync(join(tmpdir(), "polyth-org-")), "s.db"));
@@ -184,4 +185,49 @@ test("reopening the store re-runs no migrations and keeps org data", async () =>
   const listed = await reopened.folderList("p1");
   assert.deepEqual(listed.map((f) => f.name), ["Keep"]);
   await reopened.close();
+});
+
+test("folder notes round-trip, trim, clear and enforce the length limit", async () => {
+  const store = freshStore();
+  const folder = await store.folderCreate("p1", "With note");
+
+  const noted = await store.folderUpdate(folder.id, { note: "  What lives here  " }, folder.revision);
+  assert.equal(noted.note, "What lives here");
+  assert.equal((await store.folderList("p1"))[0]!.note, "What lives here");
+
+  const cleared = await store.folderUpdate(folder.id, { note: "   " }, noted.revision);
+  assert.equal(cleared.note, undefined, "an empty note is cleared");
+  const nulled = await store.folderUpdate(folder.id, { note: "again" }, cleared.revision);
+  assert.equal((await store.folderUpdate(folder.id, { note: null }, nulled.revision)).note, undefined);
+
+  const longest = await store.folderUpdate(folder.id, { note: "x".repeat(500) }, nulled.revision + 1);
+  assert.equal(longest.note?.length, 500);
+  await assert.rejects(
+    () => store.folderUpdate(folder.id, { note: "x".repeat(501) }, longest.revision),
+    (error: Error & { code?: string }) => error.code === "invalid-input",
+  );
+  await store.close();
+});
+
+test("migration from v24 adds folder notes and keeps existing folders", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "polyth-org-"));
+  const path = join(dir, "s.db");
+  const store = createStore(path);
+  const folder = await store.folderCreate("p1", "Kept");
+  await store.folderUpdate(folder.id, { note: "before" }, folder.revision);
+  await store.close();
+
+  // Rewind to the v24 shape: no note column, schema version 24.
+  const legacy = new DatabaseSync(path);
+  legacy.exec("ALTER TABLE folders DROP COLUMN note");
+  legacy.exec("UPDATE schema_meta SET value = '24' WHERE key = 'version'");
+  legacy.close();
+
+  const upgraded = createStore(path);
+  const listed = await upgraded.folderList("p1");
+  assert.equal(listed.length, 1);
+  assert.equal(listed[0]!.name, "Kept");
+  assert.equal(listed[0]!.note, undefined);
+  assert.equal((await upgraded.folderUpdate(listed[0]!.id, { note: "after" }, listed[0]!.revision)).note, "after");
+  await upgraded.close();
 });

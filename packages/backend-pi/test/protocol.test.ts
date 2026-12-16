@@ -909,3 +909,23 @@ test("Pi marks a completed stop whose last message ended on the length stop reas
   assert.equal(stopped?.type === "turn/stopped" && stopped.outputLimit, true);
   await runtime.dispose();
 });
+
+test("Pi promises continuity across processes only for a native session Polyth checked or starts itself", async () => {
+  const continuity = async (over: Record<string, unknown>, create = false) => {
+    const fake = fakePi();
+    const runtime = createPiRuntime({ ...context, ...over }, fake.rpc);
+    if (create) {
+      await runtime.createSessionOperation!({ projectId: "project", sessionId: "canonical", title: "Pi", cwd: "/tmp" }, "create-op");
+    }
+    const value = (await runtime.endpoint!()).continuity;
+    await runtime.dispose();
+    return value;
+  };
+  assert.equal(await continuity({}), "generation-only", "nothing was checked");
+  assert.equal(await continuity({ nativeContinuity: { verified: true } }), "verified");
+  assert.equal(await continuity({ nativeContinuity: { verified: true }, remote: true }), "generation-only");
+  assert.equal(await continuity({ nativeContinuity: { verified: true }, privateSession: true }), "generation-only");
+  const failed = { nativeContinuity: { verified: false, nativeSessionId: "/tmp/old.jsonl" } };
+  assert.equal(await continuity(failed), "generation-only", "the session that failed the check");
+  assert.equal(await continuity(failed, true), "verified", "the new session it starts instead");
+});

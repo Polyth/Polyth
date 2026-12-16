@@ -142,11 +142,16 @@ variant of discard for a single-repository isolation: under the session lock it
 refuses (409, rejected) when the managed checkout has any commit ahead of the
 target or any uncommitted change, otherwise it runs the discard path and
 records `isolation/discarded` with `returned: true`, which the timeline shows as
-a return rather than a discard. The Git package contributes the matching
+a return rather than a discard. A checkout that vanished (its directory is gone
+and managed inspection proves `missing`, not `unowned` or a Git error) has
+nothing left to lose, so `/return` accepts it too: the session rebinds to its
+origin, and a managed branch that still holds commits of its own stays in the
+repository. The Git package contributes the matching
 session-menu entry through `sidebar.session.actions` (desktop row menu and the
 phone Navigator's and overview Recent rows' hold menus): it reads isolation status when the menu
-opens and offers **Return to {branch}** with nothing to integrate,
-**Integrate into {branch}** (confirm, then the full merge-back) whenever there
+opens and offers **Return to {branch}** with nothing to integrate (a vanished
+checkout included, so the selection bar's **Move out of isolation** returns
+those too), **Integrate into {branch}** (confirm, then the full merge-back) whenever there
 are changes. The entry always merges, even when the status read predicted a
 refusal (conflict, overlapping edits in the destination, delegated work, an
 unavailable destination): the server re-checks. While the request runs the
@@ -155,9 +160,22 @@ green merged mark (`isolationIntegrating.ts`); a refusal shows the server's
 reason with **Open chat**, which opens the session as a row tap does so its
 isolation card can offer the way forward.
 
+The isolation card for a vanished checkout ("Isolated workspace is missing",
+with its path) leads with **Isolate again** when the live status allows
+`canDiscard` and the project still offers isolation on this machine: it calls
+`/return`, then `/isolate`, so the chat starts over in a fresh managed checkout
+from its origin's HEAD. **Return to {branch}** stays beside it (the only
+action when isolation is off), and **Delete session** moves behind the overflow.
+Only a running turn or a prompt about to start disables them; a wait, held
+resume or paused turn owns no work in a vanished checkout. When `/isolate` is
+refused after the return, the chat stays out of isolation and the card reports
+the server's reason. Without `canDiscard` (an unavailable origin, delegated
+work, an older server) the card keeps **Delete session** as its only action.
+
 An existing ordinary chat can move into isolation:
-`POST /api/isolation/:sessionId/isolate` (`isolateSession`). The session menu
-offers **Move to isolated workspace** (after a confirmation) for a chat at rest
+`POST /api/isolation/:sessionId/isolate` (`isolateSession`). The session menu's
+**Move to** list offers **Isolated workspace** (`sidebar.session.move`, after a
+confirmation) for a chat at rest
 in a local project whose isolation level is not `off`. Agents reach the same
 operation through the Polyth control tool's `session.isolate`
 ([orchestration](../agents/orchestration.md#choosing-the-workers-workspace)). Under the session lock,
@@ -167,7 +185,11 @@ that checkout is its recorded origin, so merge-back returns there. The flow
 uses the delegated-origin rule: a shared child of an isolated parent nests
 into the parent's managed checkout. A parent that executes in the origin
 becomes `sourceSessionId`, so it lists and merges the child like delegated
-work and cannot merge before it.
+work and cannot merge before it. The session's managed branch name is fixed
+(`polyth/isolate/<id>`), so a branch an earlier, vanished isolation left behind
+with commits would block the new checkout; when no worktree checks it out,
+`preserveStrayBranch` renames it to `polyth-preserved/<id>-<nonce>` first, and
+the `isolation/started` notice lists it in `preservedBranches`.
 
 The canonical runtime rebind then releases the old execution and starts a
 fresh epoch in the managed checkout. History and parent links stay intact.
@@ -376,6 +398,19 @@ check. A changed target aborts without overwriting it, and the recovery ref
 remains available for manual restoration. This is intentionally different from
 blindly running `reset`, `clean`, `checkout`, or dropping a stash.
 
+A receipt answers one target head and one set of local changes. Once the
+target branch moves or that local work changes, the next Merge or Resolve sets
+the receipt aside (its backup moves to
+`refs/polyth/isolation-repair-retired/<session>/<sha>`) and checks the target
+as it is now. If the snapshot was already merged into the isolated workspace,
+Polyth first takes it back out: an unfinished repair merge is aborted, a
+finished one is reversed on the isolated branch (`revertChange`, one
+`polyth: take the outdated … snapshot back out` commit), so the local work is
+never published from a stale copy — it stays in, was committed from, or was
+dropped in the target checkout by its owner. Where the session's later edits
+overlap that reversal, the isolation is left in an ordinary conflict on those
+files, which **Resolve with AI and proceed** settles.
+
 In the session's isolation card, **Resolve with AI and proceed** is the one
 resolve action for both kinds of conflict. Once pressed, the conflict card
 hides while the agent's resolve turn runs. When that turn ends, the card retries
@@ -387,17 +422,25 @@ the Conflicts view at that file. Past five files it shows four and a
 **+N more** row that opens the view at the first file left out. Pending
 delegated agents use the same rows and open the agent's chat.
 
-The model that runs the resolve turn is one more row under the files
-(**Model · Same as the chat · [model ⌄]**). Only the conflict card shows it,
-and only while the AI resolve is on offer: a plain merge is Git work and has no
-model to choose. The row's control is the composer's model chip for the
-session's own harness (no other harness's models: the resolve turn never
-switches the route), so picking opens a popover and nothing unfolds inside the
-card. A pick goes to `POST /api/isolation/:sessionId/resolve` as
-`{ model: { providerID, modelID, variant? } }`; the route checks its shape and
-the session service validates it against the harness catalog when the turn is
-admitted. Like a model picked in the composer, it stays the chat's model after
-the resolve, and the row says so (**The chat continues on it**).
+The harness and model that run the resolve turn are one more row under the
+files (**Model · Same as the chat · [model ⌄]**). Only the conflict card shows
+it, and only while the AI resolve is on offer: a plain merge is Git work and has
+no model to choose. The row's control is the composer's picker: the harness tabs
+in its header (the host's `modelPicker.header` slot, reached through the git
+package's `host.ui.Slot`), the chosen harness's models, and a search that also
+finds other harnesses' models. Picking opens a popover and nothing unfolds
+inside the card. A tab only stages the choice (its slot context carries no
+`sessionId`, so it never starts a harness switch); another harness without a
+picked model reads **{harness} default** and runs on that harness's default.
+The choice goes to `POST /api/isolation/:sessionId/resolve` as
+`{ model?: { providerID, modelID, variant? }, harness?: { mode: "pinned", harnessId } }`.
+The route checks both shapes and sends the turn through the requester's own
+scoped session service, as a composer send would, so their account's harness
+limits, other people's private harnesses and their guardrails apply; the
+session service completes the safe harness switch before it admits the turn
+and validates the model against that harness's catalog. Like a route picked in
+the composer, it stays the chat's harness and model after the resolve, and the
+row says so (**The chat continues on it**).
 
 ### Package-started isolated sessions
 
@@ -443,7 +486,10 @@ Changes ready card next to that countdown. The card returns when the resumed
 turn ends and its changes are read again. A turn a person paused
 (`SessionProjection.paused`) reads the same way: the session status is idle,
 but the work waits for Continue, so no Changes ready card shows until the pause
-ends (`session/pause-ended`) or a final Stop finishes the turn.
+ends (`session/pause-ended`) or a final Stop finishes the turn. A turn that
+ended on an armed wake (`SessionProjection.waits`: a `polyth_wait`, a watch on
+a child chat) is likewise unfinished: the agent continues when the wait fires,
+so the card stays away until every wait has ended.
 Callers authorize the session first: Judges' `merge-isolated` action calls them
 only for an idle chat its owner manages and only when `actions.canMerge` is true.
 
@@ -634,6 +680,28 @@ workspace root in chat. `#L12`, `#L12-L20` and `:12` select lines, and `?query`
 is dropped. A path that climbs above the root, names a directory, or is a remote
 `file://host/` stays plain text. http(s) and mailto links keep the URL policy.
 
+Chat answers and tool cards link more than Markdown syntax: bare relative paths,
+absolute paths inside a workspace root, `file://` URLs and whole code spans
+(including names with spaces) are recognised, with common artifact extensions
+(`pdf`, archives, images, media, office files, data) and newer extensions inside
+a path. A bare basename (`report.pdf`) resolves to the exact repository-relative
+file when this turn changed exactly one file with that name; an ambiguous name
+keeps the written path and lets the repository chooser ask. The same resolver
+also serves the automatic "files this turn" links under an agent's final answer:
+`RenderModel`'s canonical edit-tool `changedFiles` feed that row, so the files an
+agent created or changed are reachable even when its answer never names them.
+
+An explicit file link from chat or a tool card opens a **pinned** tab and calls
+`openFileFromChat`: Project files opens on that file, the tree expands its
+ancestors and selects the row even when auto-reveal is off or hidden/ignored/
+changed-only filters would hide it, and the List view reveals and selects the
+same row. Cmd/Ctrl-click keeps a replaceable preview tab. Preview surfaces
+(images, video, inline previews, diff/version previews) keep their own viewers
+and are not forced into Files; a preview tab from the tree or Quick Open still
+behaves as before. Files outside a checkout that the external-read policy allows
+(`/tmp/...`) route through the same read-only server reach; writes never leave
+the Project.
+
 File and selected-line drag payloads retain repository identity. Editor drops
 open the referenced location; composer drops attach the scoped file/range;
 terminal drops insert a quoted path without executing it. Attachments preserve
@@ -651,8 +719,11 @@ PaneHost owns tabs and dirty close guards. A single click or Quick Open Enter
 opens a replaceable preview; double click, Ctrl/Cmd+Enter or editing pins it.
 Each pane has at most one clean preview. Preview replacement releases the old
 document through its provider, and dirty tabs never disappear during replacement.
-The phone Open Files sheet uses the same tabs and close guards. CodeMirror state
-remains owned by the editor package.
+An explicit chat/tool file link pins instead (see "Resource identity and
+links"), and its one-shot `openEditorRequest.reveal` asks the tree/list to force
+the hidden or filtered target into view without changing the saved tree
+preferences. The phone Open Files sheet uses the same tabs and close guards.
+CodeMirror state remains owned by the editor package.
 
 `workspacePresentationKey` includes connection, account, Space, Project and
 session; tree state additionally includes repository. Expansion, selection,

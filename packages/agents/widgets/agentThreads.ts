@@ -54,7 +54,7 @@ const dayKey = (at: number): string => {
 };
 
 /** A run that reports nothing: folded with its neighbours. */
-export const quietRun = (run: ScheduleRunDto): boolean => !run.input && !run.attachments?.length && (
+export const quietRun = (run: ScheduleRunDto): boolean => !run.input && !run.attachments?.length && !run.closing && (
   run.status === "skipped" || (run.status === "ok" && run.signal === "quiet")
   || (run.status === "ok" && !run.signal && !run.summary?.trim() && !run.headline));
 
@@ -63,8 +63,11 @@ export interface PendingMessage {
   text: string;
   at: number;
   attachments?: readonly AgentRunAttachmentDto[];
-  /** The person chose where it goes; absent = the agent judges. */
-  continuation?: "continue" | "new";
+  /** The person chose where it goes; absent = the agent judges. `close`
+   *  starts a new conversation once the current one is summed up. */
+  continuation?: "continue" | "new" | "close";
+  /** With `continue`: the older conversation the person chose. */
+  sessionId?: string;
 }
 
 /** Whether `run` carries the words of `message`: all of its words, or one of
@@ -122,10 +125,11 @@ export function conversationDays(
   // the server joins them); else they go where the agent would go on now.
   const queuedNow = task.queued ?? [];
   const unqueued = pending.filter((message) => !queuedNow.some((queued) => queues(queued, message)));
-  const choice = unqueued.map((message) => message.continuation).filter(Boolean).at(-1);
+  const chosen = unqueued.filter((message) => message.continuation).at(-1);
+  const choice = chosen?.continuation;
   const waitingTarget = !queuedNow.length && !unqueued.length ? undefined
-    : choice === "new" ? undefined
-      : choice === "continue" ? task.followUp?.sessionId
+    : choice === "new" || choice === "close" ? undefined
+      : choice === "continue" ? chosen?.sessionId ?? task.followUp?.sessionId
         : queuedNow.length ? queuedNow.at(-1)!.sessionId
           : continuesInto(task.followUp);
 

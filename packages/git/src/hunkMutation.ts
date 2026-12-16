@@ -20,7 +20,7 @@ interface HunkDiffSource {
   diff(
     root: string,
     opts?: { path?: string; staged?: boolean; ignoreWhitespace?: boolean },
-  ): Promise<{ path: string | null; diff: string }>;
+  ): Promise<{ path: string | null; diff: string; unmerged?: boolean }>;
 }
 
 interface HunkPatchRunner {
@@ -126,6 +126,12 @@ export async function mutateGitHunk(
     staged,
     ...(input.ignoreWhitespace ? { ignoreWhitespace: true } : {}),
   });
+  if (current.unmerged) {
+    throw Object.assign(
+      new Error("This file has unresolved merge conflicts. Resolve them before staging, unstaging or reverting hunks."),
+      { code: "unmerged-path" },
+    );
+  }
   const snapshotDigest = gitDiffSnapshotDigest(current.diff);
   if (snapshotDigest !== input.expectedSnapshotDigest) throw stale();
 

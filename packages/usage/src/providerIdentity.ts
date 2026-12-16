@@ -49,7 +49,7 @@ const KNOWN_HARNESSES: Readonly<Record<string, string>> = {
   codex: "Codex",
   commandcode: "Command Code",
   copilot: "GitHub Copilot",
-  cursor: "Cursor",
+  cursor: "Grok (ex Cursor)",
   deepseek: "DeepSeek",
   fx: "FX",
   grok: "Grok Build",
@@ -109,6 +109,8 @@ export function displayProvider(providerId: string): string {
     google: "Gemini",
     "github-copilot": "GitHub Copilot",
     xai: "xAI",
+    // Cursor's CLI became part of Grok; the id stays `cursor` (see KNOWN_HARNESSES).
+    cursor: "Grok (ex Cursor)",
     antigravity: "Antigravity",
     commandcode: "CommandCode",
     "command-code": "CommandCode",

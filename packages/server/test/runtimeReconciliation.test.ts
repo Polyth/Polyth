@@ -458,14 +458,15 @@ test("idle reconciliation closes a turn whose terminal event was missed", async 
     createdAt: 1,
     updatedAt: 1,
   });
-  await store.append(sessionId, "turn/started", { turnId: "turn-missed" }, { ignorable: true });
+  const started = await store.append(sessionId, "turn/started", { turnId: "turn-missed" }, { ignorable: true });
 
   await sessions.activate!(sessionId);
 
   assert.equal((await store.projection(sessionId))?.status, "idle");
   const stops = (await store.events(sessionId)).filter((event) => event.type === "turn/stopped");
   assert.equal(stops.length, 1);
-  assert.deepEqual(stops[0]?.data, { turnId: "turn-missed", reason: "completed" });
+  // The stop carries its turn's start, so a tail-only client still times it.
+  assert.deepEqual(stops[0]?.data, { turnId: "turn-missed", reason: "completed", startedAt: started.time });
   await store.close();
 });
 
@@ -1057,6 +1058,50 @@ test("a stopped turn can send again when reconciliation status is unknown", asyn
   assert.equal((await store.reconciliation(sessionId))?.state, "unknown");
   await sessions.send(sessionId, { text: "continue after stop" });
   assert.equal(submissions, 1);
+  await store.close();
+});
+
+test("a queue behind a recorded stop moves when reconciliation status is unknown", async () => {
+  // 2026-12-15: after a Codex stream disconnect the reconciler called the chat
+  // idle, yet the dispatcher held its queue on the same `unknown` barrier.
+  const dir = mkdtempSync(join(tmpdir(), "polyth-reconciliation-stopped-queue-"));
+  const endpoint = endpointFor(dir);
+  const started: string[] = [];
+  const runtime = runtimeWithSnapshot(endpoint, (binding) => ({
+    authorityId: binding.authorityId,
+    generation: binding.generation,
+    location: binding.location,
+    backendSessionId: binding.backendSessionId!,
+    reconciliationOrdinal: binding.reconciliationOrdinal ?? 1,
+    state: { value: "idle" },
+    completeness: { events: "partial", permissions: "partial", questions: "partial" },
+    permissions: [],
+    questions: [],
+    events: [],
+  }));
+  runtime.startTurn = async (request) => { started.push(request.text); };
+  const { sessions, store, project } = makeHarness(runtime, dir);
+  const sessionId = "session-stopped-queue";
+  await store.upsertProjection({
+    id: sessionId,
+    projectId: project.id,
+    backendSessionId: "backend-stopped-queue",
+    runtimeBinding: persistedBindingFor(endpoint, "backend-stopped-queue"),
+    title: "Stopped turn with a queue",
+    status: "idle",
+    createdAt: 1,
+    updatedAt: 1,
+  });
+  await store.append(sessionId, "turn/stopped", { turnId: "stopped-1", reason: "completed" });
+  await store.enqueue(sessionId, "queued wake", "queue");
+
+  await sessions.activate!(sessionId);
+  for (let attempt = 0; attempt < 200 && started.length === 0; attempt += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  assert.equal((await store.reconciliation(sessionId))?.state, "unknown");
+  assert.deepEqual(started, ["queued wake"]);
+  assert.equal((await store.events(sessionId)).some((event) => event.type === "queue/dispatch-held"), false);
   await store.close();
 });
 

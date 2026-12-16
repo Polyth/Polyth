@@ -165,8 +165,8 @@ test("Codex stages revisioned native skills only in matching Space-private stora
   assert.ok(overlayA?.nativeSkills);
   assert.ok(overlayB?.nativeSkills);
   assert.notEqual(overlayA.nativeSkills.root, overlayB.nativeSkills.root);
-  assert.ok(overlayA.nativeSkills.root.startsWith(`${spaceA}/runtime/codex/`));
-  assert.ok(overlayB.nativeSkills.root.startsWith(`${spaceB}/runtime/codex/`));
+  assert.ok(overlayA.nativeSkills.root.startsWith(`${spaceA}/packages/backend-codex/capabilities/codex/`));
+  assert.ok(overlayB.nativeSkills.root.startsWith(`${spaceB}/packages/backend-codex/capabilities/codex/`));
   const skill = overlayA.nativeSkills.skills[0]!;
   assert.equal(skill.name, "docs");
   assert.equal(dirname(dirname(skill.path)), overlayA.nativeSkills.root);
@@ -197,8 +197,8 @@ test("Codex capability revisions are immutable and a mismatched Space context ca
 test("Codex refuses a symlinked capability-storage parent", async () => {
   const storage = temporaryDirectory();
   const outside = temporaryDirectory();
-  mkdirSync(join(storage, "runtime"));
-  symlinkSync(outside, join(storage, "runtime", "codex"));
+  mkdirSync(join(storage, "packages"));
+  symlinkSync(outside, join(storage, "packages", "backend-codex"));
   const context = contextAt(storage);
   await assert.rejects(
     createCodexProvisioner().apply(context, skillPlan("r1"), noSecrets),

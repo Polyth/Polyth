@@ -75,7 +75,7 @@ function serviceHarness(opts: {
   idleSeconds?: number;
   completeDelayMs?: number;
   reply?: string;
-  settings?: { showRecap?: boolean; recapLength?: "short" | "medium" | "detailed" };
+  settings?: { showRecap?: boolean; recapLength?: "short" | "medium" | "detailed"; showCallouts?: boolean };
 }) {
   let seq = 10;
   const events: SessionEvent[] = [];
@@ -269,6 +269,41 @@ test("recap prompt follows the chosen length and the conversation's language", (
   assert.equal(parsed!.recap.split(/\s+/).length, 12);
 });
 
+// The prompt as it was before the callouts-aware sentence; a byte comparison
+// keeps the callouts-off path from drifting with the callouts-on one.
+const PROMPT_WITHOUT_CALLOUTS = `You are reviewing a coding-assistant conversation that just went idle.
+Output EXACTLY two lines and nothing else:
+Recap: <what happened, at most 20 words>
+Suggestion: <ONE concrete next prompt the user could send, imperative, one sentence — or the single word none>
+
+Write \`Suggestion: none\` when the task is finished, the user closed the
+conversation, or nothing in the conversation grounds a next step. A recap
+with no suggestion is a complete and correct answer. Never invent work to
+fill the line: no "add tests" when the tests already passed, no
+"implement it" after it was implemented, no new requirements, no
+speculative cleanup, and no choice the user already made.
+Write the recap and the suggestion in the language the user writes in;
+keep the labels \`Recap:\` and \`Suggestion:\` in English.
+Do not use tools. Do not wrap the answer in code fences.
+
+<conversation>
+T
+</conversation>`;
+
+test("recap prompt leaves open items to the callouts list only while callouts are on", () => {
+  assert.equal(buildRecapPrompt("T"), PROMPT_WITHOUT_CALLOUTS, "callouts off keeps today's prompt byte for byte");
+  assert.equal(buildRecapPrompt("T", RECAP_MAX_WORDS, { calloutsListOpenItems: false }), PROMPT_WITHOUT_CALLOUTS);
+  const withCallouts = buildRecapPrompt("T", RECAP_MAX_WORDS, { calloutsListOpenItems: true });
+  assert.match(withCallouts, /say only what was done or decided and the state/);
+  assert.match(withCallouts, /Do not enumerate what is still left to do, open questions,/);
+  assert.match(withCallouts, /failures or risks: the callouts list shown below the recap already/);
+  assert.equal(
+    withCallouts.replace(/In the recap line,[\s\S]*?lists those open items.\n/, ""),
+    PROMPT_WITHOUT_CALLOUTS,
+    "turning callouts on adds only that instruction",
+  );
+});
+
 test("recap service honours the length and skips the model call while recaps are off", async () => {
   const short = serviceHarness({ settings: { recapLength: "short" }, reply: `Recap: ${"word ".repeat(30)}` });
   short.service.onTurnCompleted("s1");
@@ -282,6 +317,24 @@ test("recap service honours the length and skips the model call while recaps are
   await sleep(80);
   assert.equal(off.completes.length, 0, "no small-model call");
   assert.equal(off.saves.length, 0);
+  off.service.stop();
+});
+
+test("recap generation passes showCallouts from the same settings read as showRecap and length", async () => {
+  const on = serviceHarness({ settings: { showCallouts: true } });
+  on.service.onTurnCompleted("s1");
+  await sleep(80);
+  assert.equal(on.completes.length, 1);
+  assert.equal(on.completes[0], buildRecapPrompt("User: fix the bug\n\nAssistant: fixed it", RECAP_MAX_WORDS, { calloutsListOpenItems: true }));
+  assert.match(on.completes[0]!, /Do not enumerate what is still left to do/);
+  assert.equal(on.saves.length, 1, "the recap is still saved");
+  on.service.stop();
+
+  const off = serviceHarness({ settings: { showCallouts: false } });
+  off.service.onTurnCompleted("s1");
+  await sleep(80);
+  assert.equal(off.completes[0], buildRecapPrompt("User: fix the bug\n\nAssistant: fixed it"), "callouts off asks today's question");
+  assert.doesNotMatch(off.completes[0]!, /Do not enumerate/);
   off.service.stop();
 });
 

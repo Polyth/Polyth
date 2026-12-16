@@ -23,7 +23,7 @@ export function registerCoachInsightCapabilities(input: {
   registry: AgentCapabilityContributionRegistry;
   space: Pick<SpaceContext, "spaceId">;
   projectId: string;
-  storeFor(ctx: ToolExecutionContext): CoachStore;
+  storeFor(ctx: ToolExecutionContext): Promise<CoachStore>;
   onInsightCreated?: (insight: CoachInsight, ctx: ToolExecutionContext) => void | Promise<void>;
 }): CoachInsightCapabilitySet {
   const suffix = input.projectId.replace(/[^a-z0-9]/gi, "").toLowerCase().slice(-16) || "workspace";
@@ -58,7 +58,7 @@ export function registerCoachInsightCapabilities(input: {
     },
     execute: async (value, ctx) => {
       assertTarget(ctx);
-      const reflection = input.storeFor(ctx).recordReflection({
+      const reflection = (await input.storeFor(ctx)).recordReflection({
         kind: "weekly",
         text: String(value.summary ?? ""),
         ...(ctx.sessionId ? { sourceSessionId: ctx.sessionId } : {}),
@@ -96,7 +96,7 @@ export function registerCoachInsightCapabilities(input: {
       if (!Array.isArray(value.evidence) || value.evidence.length === 0 || value.evidence.length > 8) {
         throw Object.assign(new Error("evidence must contain 1-8 recent Coach event sequence numbers"), { code: "invalid-input" });
       }
-      const recent = new Set(input.storeFor(ctx).listEvents({ limit: 100 }).map((event) => event.seq));
+      const recent = new Set((await input.storeFor(ctx)).listEvents({ limit: 100 }).map((event) => event.seq));
       const evidence = [...new Set(value.evidence.map((item) => Number(item)))];
       if (evidence.some((seq) => !Number.isInteger(seq) || seq < 1 || !recent.has(seq))) {
         throw Object.assign(new Error("insight evidence must reference recent durable Coach events"), { code: "invalid-input" });
@@ -105,7 +105,7 @@ export function registerCoachInsightCapabilities(input: {
       if (confidence !== "low" && confidence !== "medium" && confidence !== "high") {
         throw Object.assign(new Error("confidence must be low, medium, or high"), { code: "invalid-input" });
       }
-      const insight = input.storeFor(ctx).createInsight({
+      const insight = (await input.storeFor(ctx)).createInsight({
         statement: String(value.statement ?? ""),
         confidence,
         evidence: evidence.map((eventSeq) => ({ eventSeq })),

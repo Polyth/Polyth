@@ -15,7 +15,7 @@
 //
 // Anything else the agent sends is ignored rather than guessed at, and an agent
 // that advertises nothing yields an empty catalog — never an invented one.
-import type { ModelDescriptor } from "@polyth/contracts";
+import type { ModelDescriptor, ModelRef } from "@polyth/contracts";
 
 interface AcpSelectOption {
   value: string;
@@ -240,4 +240,35 @@ export function acpModelDescriptors(
 export function explicitThoughtLevelReset(config: AcpSessionConfig): string | undefined {
   return config.thoughtLevel?.options
     .find((option) => option.value === "auto" || option.value === "default")?.value;
+}
+
+/** The thinking level the session is actually set to, if the agent names one.
+ *  `auto`/`default` mean "the agent decides", not a level to display. */
+export const currentThoughtLevel = (config: AcpSessionConfig): string | undefined => {
+  const value = config.thoughtLevel?.currentValue;
+  return value && value !== "auto" && value !== "default" ? value : undefined;
+};
+
+/**
+ * The model a turn actually runs, for the canonical `turn/started`. ACP
+ * announces its selection once per session instead of once per turn, so a
+ * turn that publishes nothing leaves every ACP harness without a model
+ * record: the live run dock and the answer footer then fall back to "Auto"
+ * even while a concrete model and thinking level are selected. The applied
+ * selection wins (an alias runs the row it names); a turn that inherits the
+ * agent's native selection reports what that session is set to.
+ */
+export function acpTurnModelRef(
+  harnessId: string,
+  config: AcpSessionConfig,
+  applied?: { providerID?: string; modelID?: string; variant?: string },
+): ModelRef | undefined {
+  const modelID = applied?.modelID ?? currentModelId(config);
+  if (!modelID) return undefined;
+  const variant = applied?.variant ?? currentThoughtLevel(config);
+  return {
+    providerID: applied?.providerID ?? harnessId,
+    modelID,
+    ...(variant ? { variant } : {}),
+  };
 }

@@ -150,7 +150,7 @@ export const turnCancelled = (): Error => Object.assign(
  *  the moment it opened. */
 export function forkableProjection(proj: SessionProjection) {
   const {
-    draft: _draft, draftUpdatedAt: _draftUpdatedAt, pinned: _pinned, actor: _actor, origin: _origin,
+    draft: _draft, draftUpdatedAt: _draftUpdatedAt, draftAttachments: _draftAttachments, pinned: _pinned, actor: _actor, origin: _origin,
     harnessTransition: _harnessTransition, runtimeControl: _runtimeControl,
     resume: _resume, releasedExecution: _releasedExecution, paused: _paused,
     autoRetry: _autoRetry, backgroundWork: _backgroundWork, promptSuggestion: _promptSuggestion,

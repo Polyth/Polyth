@@ -59,7 +59,7 @@ register("./tsxHooks.mjs", import.meta.url);
 
 const { act, createElement } = await import("react");
 const { createRoot } = await import("react-dom/client");
-const { unifiedDiff } = await import("../../../apps/web/src/diff.ts");
+const { unifiedDiff } = await import("@polyth/git/text-diff");
 const { resetDocsForTest } = await import("../widgets/editor/fileDocs.ts");
 const { registerEditorSurface } = await import("../../../apps/web/src/resources/views.ts");
 const { registerResourceProvider } = await import("../../../apps/web/src/resources/providers.ts");

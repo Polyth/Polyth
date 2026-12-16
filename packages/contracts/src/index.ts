@@ -5,10 +5,13 @@ import type { HarnessNativePluginManager, HarnessNativeSkillManager } from "./ca
 import type { ProjectRepository, SessionRepositoryScope, SessionWorkspace, SessionWorkspaceSelection, WorkspaceContext } from "./workspace.ts";
 export type { ProjectRepository, SessionRepositoryScope, SessionWorkspace, SessionWorkspaceSelection, WorkspaceContext, WorkspaceRepository } from "./workspace.ts";
 import type { CompactionPreference } from "./compactionPolicy.ts";
+import type { ProjectKind } from "./projectComposition.ts";
 export type { CompactionMode, CompactionPreference } from "./compactionPolicy.ts";
 
 export type JsonValue = string | number | boolean | null | JsonValue[] | { [k: string]: JsonValue };
 export { readErrorDiagnostics, type ErrorDiagnostics } from "./errorDiagnostics.ts";
+import type { SessionFindFilter, SessionFoundFacts } from "./sessionFind.ts";
+export { keepFound, parseSessionFind, sessionFindCursor, sessionFindSummaryQuery, sessionFindText, sessionFoundLine, type ParsedSessionFind, type SessionFindFilter, type SessionFindParse, type SessionFoundFacts } from "./sessionFind.ts";
 export type JsonObject = { [k: string]: JsonValue };
 
 export interface Disposable { dispose(): void | Promise<void> }
@@ -70,7 +73,9 @@ export type AuthPrincipal =
        *  Default-deny like a paired device: only `grants` are reachable. */
       readonly kind: "access-token";
       readonly tokenId: string;
-      readonly tokenKind: "device" | "automation";
+      /** `companion`: issued to a paired phone for its watch, bound to that
+       *  device and reaching only the companion paths (`companionPathAllowed`). */
+      readonly tokenKind: "device" | "automation" | "joined-server" | "companion";
       readonly grants: readonly string[];
       /** Present when the token is pinned to one Space. */
       readonly spaceId?: string;
@@ -342,7 +347,7 @@ export const isSpaceColor = (color: unknown): color is string =>
  * URL of at most `SPACE_ICON_MAX_BYTES`.
  *
  * Shape and size only. Every boundary that takes an icon from outside checks
- * it (the Space store, the list another server sends through Polyth Link, the
+ * it (the Space store, the list another server sends to a joined-servers transport, the
  * glyph that draws it); the HTTP route that accepts one also sanitizes an
  * SVG's content, and the glyph draws an image as a mask or an `<img>`, where
  * an SVG can neither run script nor load anything.
@@ -1768,6 +1773,9 @@ export interface CreateSessionInput {
   worktreeId?: string;
   /** absolute path of a git worktree; when set the session's runtime uses it as cwd */
   worktreePath?: string;
+  /** Session folder (`SessionFolderDto.id`) of the same project the chat is
+   * created in; any other id is refused. See `SessionProjection.folderId`. */
+  folderId?: string;
   /**
    * Internal seam: isolation allocates this so the managed worktree marker
    * matches the session. HTTP session-create must not accept a client id.
@@ -1928,6 +1936,11 @@ export interface UserTurnInput {
   /** Server-stamped only. `SessionService.send` replaces whatever a caller put
    *  here with `TurnAdmission.author`; it is never read from request input. */
   author?: SessionPerson;
+  /** Server-stamped only, like `author`: the agent chat whose `session.send`
+   *  wrote this prompt (`TurnAdmission.bySessionId`). Prompt navigation and
+   *  recall skip such prompts when a person wrote others; the timeline shows
+   *  them. Older events lack it; request input never supplies it. */
+  sentBySessionId?: string;
 }
 
 /** A person in a session: who wrote a message, or on whose behalf the
@@ -1966,6 +1979,10 @@ export function normalizeSessionPerson(value: unknown): SessionPerson | undefine
  *  never reaches this value. */
 export interface TurnAdmission {
   author?: SessionPerson;
+  /** Server-set: the agent chat whose session.send this is. An interrupt it
+   *  causes is recorded as its own (`turn/stopped.abortedBySessionId`), so a
+   *  wake watch it armed on the target does not report it back. */
+  bySessionId?: string;
 }
 
 /** The person a per-person session operation (draft, read cursor, pin)
@@ -2007,6 +2024,53 @@ export interface PersonMessageData {
    *  open it for them. They are told only if the chat is opened to them, by
    *  a later `person/access-resolved`. */
   accessRequest?: PersonAccessRequest;
+  /** The author asks the people who manage the chat to archive or delete it;
+   *  `text` is an optional note. Answered by `person/chat-request-resolved`,
+   *  or by the chat being archived or deleted. */
+  chatRequest?: PersonChatRequest;
+}
+
+/** What someone who does not manage a chat may ask its managers to do. */
+export type PersonChatRequestAction = "archive" | "delete";
+export const isPersonChatRequestAction = (value: unknown): value is PersonChatRequestAction =>
+  value === "archive" || value === "delete";
+
+/** A `person/message` asking for its chat to be archived or deleted. */
+export interface PersonChatRequest {
+  action: PersonChatRequestAction;
+  /** Who was asked: the owner when they manage the chat, else someone who does. */
+  approver: SessionPerson;
+}
+
+/** Event type of the answer to a message's `chatRequest`. Never model-visible;
+ *  old clients ignore the unknown type. A request answered by deleting the
+ *  chat has none: the chat and its history are gone. */
+export const PERSON_CHAT_REQUEST_RESOLVED_EVENT = "person/chat-request-resolved" as const;
+export type PersonChatRequestOutcome = "archived" | "declined";
+export interface PersonChatRequestResolvedData {
+  /** The `person/message` whose request this answers. */
+  messageSeq: number;
+  outcome: PersonChatRequestOutcome;
+  /** Server-stamped from the authenticated person, never from input. */
+  by: SessionPerson;
+}
+
+/** Answer to a message's `chatRequest`. Needs `manage`. */
+export interface PersonChatRequestDecisionInput {
+  decision: "archive" | "delete" | "decline";
+}
+
+export interface PersonChatRequestDecisionResult {
+  outcome: PersonChatRequestOutcome | "deleted";
+}
+
+/** Event type of a person leaving a chat they had been added to by name.
+ *  People-only: never model-visible and never a prompt; old clients ignore the
+ *  unknown type. */
+export const PERSON_LEFT_EVENT = "person/left" as const;
+export interface PersonLeftData {
+  /** Server-stamped from the authenticated person, never from input. */
+  person: SessionPerson;
 }
 
 /** Someone without the right to share named people who cannot open the chat. */
@@ -2057,6 +2121,11 @@ export interface PersonMessageInput {
   /** Ask whoever can share to open the chat to these people (user ids). Ids
    *  that are not people outside the chat are dropped without a trace. */
   requestAccessFor?: string[];
+  /** Ask the chat's managers to archive or delete it; `text` may then be
+   *  empty. Refused for someone who manages the chat (they can do it
+   *  themselves), in a direct chat, while the author's earlier request is
+   *  unanswered, and when nobody can answer. */
+  chatRequest?: PersonChatRequestAction;
   /** Opaque client UUID: a retry with the same id returns the first result. */
   clientOperationId?: string;
 }
@@ -2087,6 +2156,12 @@ export interface PersonMessageAdmission extends TurnAdmission {
   /** Opens the chat to these people under the acting person's own sharing
    *  rights, or throws. */
   openChatTo?(people: readonly PersonMessageShare[]): Promise<void>;
+  /** Takes the acting person off the chat's people list, or throws. */
+  leaveChat?(): Promise<void>;
+  /** Archives the chat and its subagents as the acting person, or throws. */
+  archiveChat?(): Promise<void>;
+  /** Deletes the chat and its subagents as the acting person, or throws. */
+  deleteChat?(): Promise<void>;
 }
 
 /** A person who can be mentioned in a session (the reader excluded). */
@@ -2368,6 +2443,10 @@ export interface SessionSharingView {
   named?: boolean;
   /** The Space has other members, so who reads a chat is worth saying. */
   multiPerson?: boolean;
+  /** The reader opens this chat because it was shared with them by name, and
+   *  may leave it (`SessionService.leave`). Absent for the owner, a Space-wide
+   *  chat, a delegated subagent and a direct chat. */
+  canLeave?: true;
 }
 
 /** What a chat's memory and tools may reach. Server-derived: a private chat
@@ -2428,6 +2507,10 @@ export interface SessionSharingDto {
    *  to their private chats alone. While this chat is open to anyone else,
    *  its next agent launch runs without them (Spaces §14.6). */
   personalMcpDetachedOnShare?: boolean;
+  /** Who answers the reader's request to archive or delete the chat
+   *  (`PersonMessageInput.chatRequest`). Absent when the reader manages it or
+   *  nobody does. A direct chat refuses requests whatever this says. */
+  requestsGoTo?: SessionPerson;
   /** Optimistic-concurrency token for `PUT`. */
   revision: number;
 }
@@ -2905,6 +2988,14 @@ export function publishedIsolationMerge(
   return isolation.resultCommit ? { targetBranch: isolation.targetBranch, commit: isolation.resultCommit } : null;
 }
 
+/** A chat whose isolated work was merged back after its last turn is
+ * finished: it takes no keep-alive. A later turn (`lastTurnAt`, which
+ * keep-alives never move) or a fresh isolation (which drops the receipt)
+ * opens it again. */
+export const sessionFinishedByMerge = (
+  session: Pick<SessionProjection, "isolationMerge" | "lastTurnAt">,
+): boolean => !!session.isolationMerge && session.isolationMerge.at >= (session.lastTurnAt ?? 0);
+
 export const isolationNeedsRecovery = (state: IsolationState): boolean =>
   state === "merging" || state === "publishing" || state === "rebind-pending" || state === "cleanup-pending";
 
@@ -3330,8 +3421,13 @@ export interface SessionProjection {
   /** The reader's view of who can open this chat. Added per person on every
    *  read and broadcast; never persisted. Absent without canonical identity. */
   sharing?: SessionSharingView;
-  /** The reader muted this conversation (per person, like `draft`). */
+  /** The reader muted this chat (per person, like `draft`). */
   muted?: boolean;
+  /** Archived for the reader alone (per person, like `muted`): their view
+   *  reads `status: "archived"` while the chat itself is not, and nobody
+   *  else's changes. Absent when the chat itself is archived. Restored with
+   *  `SessionService.setPersonArchived`, or by a mention. */
+  archivedForMe?: true;
   title: string;
   /** How the current title was chosen; O(1) precedence without log scans. */
   titleSource?: SessionTitleSource;
@@ -3426,6 +3522,11 @@ export interface SessionProjection {
   /** Timestamp (ms) of the last authoritative draft write; clients use it as
    * a compare-and-set witness and preserve unordered local/server variants. */
   draftUpdatedAt?: number;
+  /** The draft's pending attachment pills (metadata only; the bytes already
+   *  live on the server, e.g. under `_inbox/`). Written with `draft` under the
+   *  same `draftUpdatedAt` witness, so text and pills never drift apart across
+   *  devices. Absent means none. Server-sanitized: URLs are recomputed. */
+  draftAttachments?: AttachmentRef[];
   /** Navigator-only: the first line of the reader's own unsent draft, at
    *  most `SESSION_DRAFT_PREVIEW_MAX` characters. Present only on summaries,
    *  where the full `draft` stays out; absent means no draft. Derived, never
@@ -3434,13 +3535,21 @@ export interface SessionProjection {
 }
 
 export const SESSION_DRAFT_PREVIEW_MAX = 120;
+/** Most pills a synced draft keeps; the same bound a sent turn has. */
+export const MAX_DRAFT_ATTACHMENTS = 50;
 
 /** First non-blank line of a draft, bounded for the navigator; undefined for
- *  a blank draft. Shared by every summary producer so they agree. */
-export function sessionDraftPreview(draft: string | undefined | null): string | undefined {
-  if (!draft) return undefined;
-  const line = draft.split("\n").find((candidate) => candidate.trim())?.trim();
-  return line ? line.slice(0, SESSION_DRAFT_PREVIEW_MAX) : undefined;
+ *  a blank draft. A draft of attachments only previews as their names, so a
+ *  chat whose draft is a photo still reads as a draft on every device. Shared
+ *  by every summary producer so they agree. */
+export function sessionDraftPreview(
+  draft: string | undefined | null,
+  attachments?: readonly Pick<AttachmentRef, "name">[] | null,
+): string | undefined {
+  const line = draft?.split("\n").find((candidate) => candidate.trim())?.trim();
+  if (line) return line.slice(0, SESSION_DRAFT_PREVIEW_MAX);
+  const names = (attachments ?? []).map((ref) => ref.name.trim()).filter(Boolean);
+  return names.length ? `📎 ${names.join(", ")}`.slice(0, SESSION_DRAFT_PREVIEW_MAX) : undefined;
 }
 
 /** Per-session auto-accept policy. "inherit" (the default) walks to the
@@ -3642,8 +3751,10 @@ export interface SessionService {
   /** Read-only recovery view for one account-scoped client admission token.
    * It projects the existing durable operation/queue authorities. */
   clientMutationStatus?(sessionId: string, clientOperationId: string): Promise<ClientMutationStatusDto>;
-  /** Stop. On a paused session it ends the pause for good. */
-  abort(sessionId: string, options?: { source?: string }): Promise<void>;
+  /** Stop. On a paused session it ends the pause for good. `bySessionId` is
+   *  the agent chat that asked (session.cancel): the stop is recorded as its
+   *  own, so a wake watch it armed on this chat does not report it back. */
+  abort(sessionId: string, options?: { source?: string; bySessionId?: string }): Promise<void>;
   /** A person pauses the running turn: it is interrupted like Stop, but the
    *  stop is recorded as paused (projection.paused), and whoever waits on the
    *  session learns it paused, not that it ended. Rejects `not-running` when
@@ -3846,8 +3957,13 @@ export interface SessionService {
   confirmBorrowedRuntimeEpoch?(sessionId: string): Promise<SessionProjection>;
   /** Persist a per-session composer draft server-side (synced via projection).
    *  With `person` the draft is that person's own: other people reading the
-   *  same session never see it. */
-  saveDraft?(sessionId: string, text: string, expectedDraftUpdatedAt?: number | null, person?: SessionPersonScope): Promise<DraftSaveResult>;
+   *  same session never see it. `attachments` is untrusted input the service
+   *  sanitizes; it replaces the draft's pills, and omitted keeps them (a
+   *  server-side text restore). An HTTP client always sends the whole draft. */
+  saveDraft?(
+    sessionId: string, text: string, expectedDraftUpdatedAt?: number | null, person?: SessionPersonScope,
+    attachments?: readonly unknown[],
+  ): Promise<DraftSaveResult>;
   /** Advance the user's read cursor (highest seen event seq) and broadcast the
    *  updated attention so navigator unread bold reflects what was viewed.
    *  With `person` the cursor is that person's own. */
@@ -3866,8 +3982,22 @@ export interface SessionService {
   /** Chats the reader may reference with `@` from this chat: same project,
    *  readable by the reader and by everyone who can open this chat. */
   chatMentionCandidates?(sessionId: string, person?: SessionPersonScope): Promise<ChatMentionCandidateDto[]>;
-  /** Mute/unmute one conversation for one person: only mentions notify. */
+  /** Mute/unmute one chat for one person: only mentions, and requests that
+   *  need them, notify. */
   setPersonMute?(sessionId: string, muted: boolean, person?: SessionPersonScope): Promise<void>;
+  /** Archive or restore one top-level chat for one person (`view`): their
+   *  views read it as archived (`archivedForMe`), nobody else's change. A
+   *  mention, and in a conversation another person's message, restores it. */
+  setPersonArchived?(sessionId: string, archived: boolean, person?: SessionPersonScope): Promise<void>;
+  /** The acting person leaves a chat shared with them by name (`view`): their
+   *  grant goes, everyone still inside reads `person/left`. Refused for the
+   *  owner, a Space-wide chat, a delegated subagent and a direct chat. */
+  leave?(sessionId: string, admission?: PersonMessageAdmission): Promise<void>;
+  /** Answers a message's `chatRequest` (`manage`) by archiving or deleting the
+   *  chat, or declining; a repeat returns the first answer. */
+  decideChatRequest?(
+    sessionId: string, messageSeq: number, input: PersonChatRequestDecisionInput, admission?: PersonMessageAdmission,
+  ): Promise<PersonChatRequestDecisionResult>;
   /** Create a runtime-less `conversation` session shared with participants. */
   createConversation?(input: CreateConversationInput, admission?: TurnAdmission): Promise<SessionRef>;
   /** Start an ordinary agent session from conversation messages. Needs
@@ -4015,14 +4145,22 @@ export interface SessionSummaryQuery {
    *  match. A delegated child follows its root parent. Requires `projectId`;
    *  at most `REPOSITORY_SCOPE_ID_MAX` characters. */
   repositoryId?: string;
+  /** Only chats filed directly in this session folder (`SessionFolderDto.id`),
+   *  not in its subfolders. At most `SESSION_FOLDER_ID_MAX` characters. */
+  folderId?: string;
   /** Internal, never read from HTTP: the Project's current repository ids,
    *  which the route reads from the gateway-scoped project. A subset listing
    *  every one of them is the whole Project and does not match. */
   projectRepositoryIds?: readonly string[];
+  /** Finder narrowing (`parseSessionFind`). A read with it also answers
+   *  `SessionSummaryPage.found`. */
+  find?: SessionFindFilter;
 }
 
 export interface SessionSummaryPage {
   sessions: SessionProjection[];
+  /** Finder reads only: isolation state, label names and last error by id. */
+  found?: Record<string, SessionFoundFacts>;
   next?: { updatedAt: number; id: string };
   complete: boolean;
   /** Space-scoped catalog revision at this page read. Pages are not a deletion snapshot. */
@@ -4090,10 +4228,16 @@ export interface SessionPersistence {
   // -- each person's own view of a shared session (optional for fakes) --
   /** Synchronous: one person's draft, read cursor and pin per session. */
   personStates?(sessionIds: readonly string[], personId: string): Record<string, SessionPersonState>;
+  /** Synchronous: the ids among these that any person pinned (v21). A pin is a
+   *  promise to come back, so no automatic cleanup may take such a session;
+   *  readers that decide for the whole Space rather than for one person use
+   *  this instead of scanning `personStates` per member. Optional so fakes
+   *  remain valid. */
+  pinnedSessionIds?(sessionIds: readonly string[]): ReadonlySet<string>;
   /** Synchronous: one person's unread assistant messages per session. */
   unreadFor?(sessionIds: readonly string[], personId: string): Record<string, number>;
   setPersonReadCursor?(sessionId: string, personId: string, seq: number): Promise<boolean>;
-  savePersonDraft?(sessionId: string, personId: string, text: string, draftUpdatedAt: number): Promise<void>;
+  savePersonDraft?(sessionId: string, personId: string, text: string, draftUpdatedAt: number, attachments?: readonly AttachmentRef[]): Promise<void>;
   setPersonPin?(sessionId: string, personId: string, pinned: { position: number } | null): Promise<void>;
   close(): Promise<void>;
 }
@@ -4104,11 +4248,15 @@ export interface SessionPersonState {
   readSeq?: number;
   draft?: string;
   draftUpdatedAt?: number;
+  /** The draft's pills, present only when it holds any. */
+  draftAttachments?: AttachmentRef[];
   pinned?: { position: number } | null;
   /** Seq of the newest `person/message` that mentions this person. */
   lastMentionSeq?: number;
-  /** A muted conversation notifies this person only of mentions. */
+  /** A muted chat notifies this person only of mentions and of what needs them. */
   muted?: boolean;
+  /** When this person archived the chat for themselves; absent when they did not. */
+  archivedAt?: number;
 }
 
 // ---------------------------------------------------------------- agent runtime (backend seam)
@@ -4923,7 +5071,10 @@ export type OperationSettlement =
   | { kind: "confirmed"; receipt?: string }
   | { kind: "rejected"; code: string; message: string }
   | { kind: "unknown"; code?: string; message: string }
-  | { kind: "not-applied"; code?: string; message: string };
+  | { kind: "not-applied"; code?: string; message: string }
+  /** An `unknown` outcome a later confirmed operation superseded: still
+   *  unknown, never re-sent, and no longer gating the session. */
+  | { kind: "fenced"; code: string; message: string };
 
 export interface QueueReservation {
   queueItem: QueueItemDto;
@@ -5306,6 +5457,17 @@ export interface HarnessProbe {
    *  tools reach the host (`SshHarnessPlacement` `local`), so it is installed
    *  and signed in here. */
   runsHere?: boolean;
+  /** The harness command is on this machine but does not start: a launcher
+   *  left pointing at a removed install, a file that cannot be executed. Sent
+   *  with `installed: false` and `state: "not-installed"`, so a client that
+   *  does not know this field still offers Install. */
+  installBroken?: HarnessInstallBroken;
+}
+export interface HarnessInstallBroken {
+  /** The command that was found, as a person would look for it. */
+  command: string;
+  /** Why it does not start, in the system's own words (one line). */
+  reason: string;
 }
 /** How close a harness sign-in is to its end. `soon` starts 10 days ahead,
  *  as Claude Code's own warning does; `imminent` in the last 48 hours. */
@@ -5501,6 +5663,19 @@ export interface HarnessContext {
    * it with `withLaunchEnv` from `@polyth/harness-runtime`, never to a remote
    * launch. Holds a file path, never a credential. */
   launchEnv?: HarnessLaunchEnv;
+  /** Set by the runtime pool for a chat's runtime while Polyth records native
+   * transcripts: whether a later process may continue the native session this
+   * one runs, so the runtime may declare `verified` endpoint continuity.
+   * `verified: true`: the runtime starts without a native session of its own
+   * harness, or Polyth checked the existing one against what it recorded
+   * (docs/architecture/multi-harness.md#verified-native-continuity).
+   * `verified: false`: `nativeSessionId` failed that check; the runtime stays
+   * `generation-only` while bound to it, and becomes `verified` once it starts
+   * a new one. Absent: nothing was checked; stay `generation-only`. A provider
+   * that cannot reopen its native session in a new process ignores it. */
+  nativeContinuity?:
+    | { readonly verified: true }
+    | { readonly verified: false; readonly nativeSessionId: string };
 }
 
 /** See {@link HarnessContext.launchEnv}. */
@@ -5832,6 +6007,20 @@ export interface HarnessProvider {
    * authority over validation and native config ownership. */
   applyControl?(context: HarnessContext, controlId: string, value: JsonValue): Promise<void>;
   createRuntime(context: HarnessContext): Promise<AgentRuntime>;
+  /** The local file that holds one native session's transcript (Claude Code's
+   * `projects/<cwd>/<id>.jsonl`, a Codex rollout, a Pi session file), found
+   * from the native session id alone. Undefined when this machine holds none:
+   * a private session, a harness running on a remote host, an unknown id.
+   * Read-only; it never starts a process. Used to record native transcript
+   * skeletons (docs/architecture/multi-harness.md#native-transcript-skeletons). */
+  nativeTranscriptPath?(nativeSessionId: string): Promise<string | undefined>;
+  /** Whether one complete line of such a transcript is the harness's own
+   * bookkeeping (a title, cost or ownership state it writes when a process
+   * ends), never conversation the model sees. Lines like that may follow the
+   * last turn Polyth recorded without ending native continuity
+   * (docs/architecture/multi-harness.md#verified-native-continuity). Absent:
+   * no line is. */
+  nativeTranscriptBookkeeping?(line: string): boolean;
   /** Release/fence a persisted execution without constructing a runtime in
    * its workspace. Required for recovery when that workspace vanished. */
   releaseExecution?(context: HarnessContext, binding: RuntimeSessionBinding, operationId: string): Promise<MutationOutcome<ExecutionReleaseProof>>;
@@ -5937,6 +6126,12 @@ export interface HarnessRegistry {
    * the context's Space: its preference is on and it declares
    * `privateSessions`. No probe. */
   privateSessions?(context: HarnessContext, harnessId: string): Promise<boolean>;
+  /** Before the pool creates a runtime of `harnessId` for a chat: rebuild the
+   * session's native transcript if Polyth removed it, then answer what that
+   * runtime gets as `HarnessContext.nativeContinuity`. Never throws; a
+   * transcript that cannot be rebuilt stays missing and the session recovers
+   * as it would without one (docs/architecture/multi-harness.md#native-transcript-skeletons). */
+  prepareNativeResume?(projection: SessionProjection, harnessId: string): Promise<HarnessContext["nativeContinuity"]>;
 }
 export interface RuntimeLeg {
   id: string;
@@ -6720,6 +6915,15 @@ export interface PackageDescriptorDto {
    *  labelled, with a warning while enabled, in the package library.
    *  Absent = stable. */
   maturity?: PackageMaturity;
+  /** Positive integer. Raising it makes every install forget its saved on/off
+   *  choice for this package once and return to `enabled`: how a release
+   *  switches a package off for the people who had turned it on. */
+  resetChoice?: number;
+  /** What turning the package on costs beyond the ordinary (model requests,
+   *  server or device work), by locale code; `en` is always present. The
+   *  package library shows it, and asks to confirm, before turning the
+   *  package on. */
+  enableNotice?: Record<string, string>;
   settingsGroup?: PackageSettingsGroup;
   /** Emoji or short icon label for the settings navigation. */
   icon?: string;
@@ -7321,6 +7525,12 @@ export const UI_SLOTS = [
   // a contribution draws nothing and offers through
   // `context.composerDraft.offerSuggestion` (the host's one suggestion chip).
   "composer.suggestion",
+  // Headless draft-completion sources. Every composer mounts each
+  // contribution for as long as it is on screen, a new chat's and a people
+  // conversation's included; a contribution draws nothing and offers through
+  // `context.composerDraft.offerCompletion` (the field's one inline
+  // continuation).
+  "composer.completion",
   // Package indicators that belong to the selected route: the quiet row above
   // the editor, immediately after the model and effort chips. Context carries
   // the effective model/harness (see docs/dev/ui.md §4.1), so a contribution
@@ -7385,6 +7595,12 @@ export const UI_SLOTS = [
   // (CodeBlockActionSlotMeta) limits it to those fence languages.
   "session.code.actions",
   "sidebar.project.actions", "sidebar.session.actions",
+  // Rows of a chat menu's one **Move to** list (folder, checkout, isolated
+  // workspace), drawn after the host's own Project… row. The list already says
+  // "Move to", so a row names only the destination ("Folder…"). Every host of
+  // `sidebar.session.actions` hosts this slot too. Context: sessionId, status,
+  // closeMenu().
+  "sidebar.session.move",
   // A chat dropped on another checkout of its own project in the navigator.
   // The host mounts it only while that drop waits for its confirmation, which
   // the contribution renders. Context: sessionId, projectId, target
@@ -7398,8 +7614,18 @@ export const UI_SLOTS = [
   // Package rows at the top of a project's session list, above pinned chats
   // (for example agents). Context: projectId, activeSessionId, onNavigate?.
   // `meta.navigatorSection` (NavigatorSectionSlotMeta in @polyth/web-sdk)
-  // makes it hideable and lets it unfold from its capability's action row.
+  // makes it hideable and lets it unfold from its capability's action row;
+  // with `navigatorTop` the person can draw it once, for every project, at the
+  // top of the navigator (`placement: "navigator"`, `scope: "all"`).
   "sidebar.project.leading",
+  // Buttons right beside a project's New chat in the navigator (the desktop
+  // and phone project rows). Context:
+  // ProjectCreateSlotContext in @polyth/web-sdk (projectId, surface, openList).
+  "sidebar.project.create",
+  // Trailing actions on a container heading in a project's session list
+  // (`sessions.registerContainers` in @polyth/web-sdk, for example a folder's
+  // New chat and ⋯). Context: ContainerActionsSlotContext in @polyth/web-sdk.
+  "sidebar.container.actions",
   // Package-owned floating layers over the whole shell, mounted once (for
   // example transient result cards). A contribution renders nothing until it
   // has something to show and positions itself.
@@ -7470,6 +7696,10 @@ export interface WidgetContributionDescriptor {
   defaultVisible?: boolean;
   panelSizes?: PanelItemSize[];
   panelDefaultSize?: PanelItemSize;
+  /** Where a fresh phone Workspace shows this widget among the summary
+   *  widgets under its launchers, per project kind: lower ranks first, ties by
+   *  widget id. A kind not listed does not show it by default. */
+  panelDefaultRanks?: Partial<Record<ProjectKind, number>>;
   panelTitle?: string;
   /** JSON Schema-shaped, browser-visible per-instance settings metadata. */
   settingsSchema?: JsonObject;
@@ -7791,9 +8021,19 @@ export interface SessionFolderDto {
   projectId: string;
   parentId?: string;
   name: string;
+  /** Optional short description of what the folder holds (agents read it
+   * beside the name; the name stays the main cue). At most
+   * SESSION_FOLDER_NOTE_MAX characters; absent when empty. */
+  note?: string;
   position: number;
   revision: number;
 }
+
+/** Longest `SessionFolderDto.note`, in characters. */
+export const SESSION_FOLDER_NOTE_MAX = 500;
+
+/** Longest `SessionSummaryQuery.folderId` a summaries read accepts. */
+export const SESSION_FOLDER_ID_MAX = 128;
 
 export interface WorkspaceLabel {
   id: string;
@@ -9242,6 +9482,41 @@ export const CLI_ACCESS_PROFILES: Record<CliAccessProfileId, readonly RemoteCapa
   ],
 };
 
+/** Capabilities a joined-server token may hold: another Polyth server acting
+ *  for one person in that person's joined Spaces. Only the person's own UI
+ *  reaches a joined Space there (never a token, an agent or a grant-bound
+ *  device), so the token carries the person's non-privileged decisions,
+ *  answering approvals included. Privileged capabilities never. Minted only by
+ *  the device flow with the `joined-server` profile, after the person
+ *  approves it on this server. */
+export const JOINED_SERVER_TOKEN_GRANTABLE: readonly RemoteCapability[] = [
+  ...CLI_TOKEN_GRANTABLE,
+  REMOTE_CAPABILITY.coreRequestsRespond,
+  REMOTE_CAPABILITY.filesWrite,
+  REMOTE_CAPABILITY.gitWrite,
+  REMOTE_CAPABILITY.terminalOpen,
+  REMOTE_CAPABILITY.terminalInput,
+  REMOTE_CAPABILITY.terminalResize,
+  REMOTE_CAPABILITY.browserUse,
+  REMOTE_CAPABILITY.dictationUse,
+];
+
+export const JOINED_SERVER_ACCESS_PROFILE = "joined-server";
+
+/** Validate a joined-server token's grant list (see JOINED_SERVER_TOKEN_GRANTABLE). */
+export function normalizeJoinedServerTokenGrants(raw: unknown): string[] {
+  if (!Array.isArray(raw) || raw.length > 64 || raw.some((value) => typeof value !== "string")) {
+    throw Object.assign(new Error("grants must be a list of capability names"), { code: "invalid-input" });
+  }
+  const grants = normalizeRemoteGrants(raw as string[]);
+  const refused = grants.filter((grant) => !(JOINED_SERVER_TOKEN_GRANTABLE as readonly string[]).includes(grant)
+    || PRIVILEGED_REMOTE_CAPABILITIES.includes(grant));
+  if (refused.length) {
+    throw Object.assign(new Error(`not grantable to a joined-server token: ${refused.join(", ")}`), { code: "invalid-input" });
+  }
+  return grants;
+}
+
 /** Validate an explicit command-line grant list. */
 export function normalizeCliTokenGrants(raw: unknown): string[] {
   if (!Array.isArray(raw) || raw.length > 64 || raw.some((value) => typeof value !== "string")) {
@@ -9377,12 +9652,16 @@ export function guardrailModel(
  * "no limit" for that field.
  * - `projects`: the only project ids the account can see or use, in any
  *   Space; sessions follow their project. Empty = no project.
+ * - `createProjects`: `false` stops the account adding, creating or cloning
+ *   projects; `null` allows it. A project list also rules out adding projects,
+ *   because a new project could never be on that list.
  * - `harnesses`: the only harness ids its chats may run on. The first entry is
  *   used when a chat does not pin one. Empty = no assistant.
  * - `messagesPerDay` / `chatsPerDay`: counted per server-local day.
  */
 export interface AccountLimits {
   projects: string[] | null;
+  createProjects: boolean | null;
   harnesses: string[] | null;
   messagesPerDay: number | null;
   chatsPerDay: number | null;
@@ -9419,6 +9698,12 @@ const limitCount = (value: unknown, label: string): number | null => {
   }
   return value;
 };
+/** `false` limits; `true` and `null` both mean no limit, stored as null. */
+const limitFlag = (value: unknown, label: string): boolean | null => {
+  if (value === null || value === undefined) return null;
+  if (typeof value !== "boolean") throw guardrailError(`limits ${label} must be true, false or null`);
+  return value ? null : false;
+};
 
 /** Validate untrusted input into canonical limits. Throws `invalid-input`. */
 export function normalizeAccountLimits(raw: unknown): AccountLimits {
@@ -9426,6 +9711,7 @@ export function normalizeAccountLimits(raw: unknown): AccountLimits {
   const input = raw as Record<string, unknown>;
   return {
     projects: limitIds(input.projects ?? null, "projects"),
+    createProjects: limitFlag(input.createProjects ?? null, "createProjects"),
     harnesses: limitIds(input.harnesses ?? null, "harnesses"),
     messagesPerDay: limitCount(input.messagesPerDay ?? null, "messagesPerDay"),
     chatsPerDay: limitCount(input.chatsPerDay ?? null, "chatsPerDay"),
@@ -9434,7 +9720,7 @@ export function normalizeAccountLimits(raw: unknown): AccountLimits {
 
 /** Limits with every field null restrict nothing; store them as removed. */
 export const accountLimitsEmpty = (limits: AccountLimits): boolean =>
-  limits.projects === null && limits.harnesses === null
+  limits.projects === null && limits.createProjects === null && limits.harnesses === null
   && limits.messagesPerDay === null && limits.chatsPerDay === null;
 
 export const accountLimitAllowsProject = (limits: AccountLimits | null, projectId: string): boolean =>
@@ -9674,6 +9960,35 @@ export function principalHasFullAccess(principal: AuthPrincipal): boolean {
 /** Principals that only reach the default-deny remote route table. */
 export function isGrantBoundPrincipal(principal: AuthPrincipal): boolean {
   return (principal.kind === "paired-device" && !principalHasFullAccess(principal)) || principal.kind === "access-token";
+}
+
+/** Bearer tokens a paired phone fetches over Polyth Link for its Apple Watch,
+ *  so the watch can reach this server's public HTTPS origin itself. One per
+ *  device; it dies with the device's grant. */
+export const COMPANION_TOKEN_PREFIX = "pwc_";
+
+/** The most a companion token may carry: what the watch routes need, never
+ *  more than the issuing device itself holds. */
+export const WATCH_COMPANION_GRANTS: readonly string[] = Object.freeze([
+  REMOTE_CAPABILITY.coreProjectsRead,
+  REMOTE_CAPABILITY.coreSessionsRead,
+  REMOTE_CAPABILITY.coreSessionsMessage,
+  REMOTE_CAPABILITY.coreSessionsCreate,
+  REMOTE_CAPABILITY.coreRequestsRespond,
+  REMOTE_CAPABILITY.coreNotificationsRead,
+  REMOTE_CAPABILITY.dictationUse,
+]);
+
+const COMPANION_NOTIFICATION = /^\/api\/notifications\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const COMPANION_WATCH = /^\/api\/watch\/[A-Za-z0-9._~-]+(?:\/[A-Za-z0-9._~-]+)*$/;
+
+/** Paths a companion token reaches: the watch package's routes and the read
+ *  of one notification. `path` excludes the query. A dot segment or an
+ *  encoded byte is refused before any route table is consulted. */
+export function companionPathAllowed(method: string, path: string): boolean {
+  if (path.length > 1024 || path.split("/").some((segment) => segment === "." || segment === "..")) return false;
+  if (method === "GET" && COMPANION_NOTIFICATION.test(path)) return true;
+  return (method === "GET" || method === "POST") && COMPANION_WATCH.test(path);
 }
 
 /** Local web UI principals keep existing unrestricted WS/HTTP behavior unless

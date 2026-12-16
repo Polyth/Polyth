@@ -13,6 +13,7 @@ import type { AgentRuntime, Project, ProjectService, RuntimeEvent } from "@polyt
 import { createApprovalDefaultsService, createAutoAcceptStore, type ApprovalDefaultsService, type PermissionRule, type PermissionScopeCheck, type PermissionService } from "@polyth/permissions";
 import { createSessionService, GUARDED_SPACE_AUTO_APPROVE_MESSAGE, type Broadcaster } from "../src/sessions.ts";
 import { VAULT_RUN_TOOL_ID } from "@polyth/credential-vault";
+import { BEHAVIOR_UPDATE_TOOL_ID, behaviorUpdateApprovalMetadata } from "../src/behaviorTools.ts";
 
 type Emit = (sessionId: string, ev: RuntimeEvent) => void;
 
@@ -1530,4 +1531,72 @@ test("only the turn's own person approves a Credential Vault run, and never for 
   const next = await openRequest();
   await sessions.replyPermission(id, next, "reject", undefined, { userId: "ann" });
   assert.equal(await second, "deny");
+});
+
+/** Ask a global-instructions change in a session where `ann` sent the turn. */
+const behaviorChangeSession = async (opts: Parameters<typeof harness>[0], level: "off" | "on" | "all") => {
+  const h = harness(opts);
+  const { id } = await h.sessions.create({ projectId: "p1", title: "T" });
+  await h.store.patchProjection!(id, (current) => ({ ...current, actor: { userId: "ann" } }));
+  if (level !== "off") await h.sessions.autoAcceptSet!(id, level);
+  await h.sessions.send(id, { text: "add a rule for every project" });
+  await flush();
+  const cwd = (await h.store.projection(id))?.runtimeBinding?.location.directory ?? "";
+  const ask = () => h.sessions.requestAgentToolPermission({
+    spaceId: "space-a",
+    projectId: "p1",
+    cwd,
+    harnessId: "opencode",
+    toolId: BEHAVIOR_UPDATE_TOOL_ID,
+    toolName: "polyth_behavior_update",
+    owner: "polyth",
+    metadata: behaviorUpdateApprovalMetadata({ action: "add", text: "Reply in Ukrainian." }),
+  });
+  const openCard = async () => {
+    await flush();
+    const events = await h.store.events(id);
+    const replied = new Set(events.filter((event) => event.type === "permission/resolved")
+      .map((event) => (event.data as { requestId: string }).requestId));
+    return events.find((event) => event.type === "permission/requested"
+      && !replied.has((event.data as { requestId: string }).requestId));
+  };
+  return { ...h, id, ask, openCard };
+};
+
+test("a global-instructions change always waits for a person: Full access and allow rules included", async () => {
+  for (const [permission, level] of [["ask", "all"], ["allow", "off"], ["allow", "all"]] as const) {
+    const { sessions, id, ask, openCard } = await behaviorChangeSession({ permission }, level);
+    const pending = ask();
+    const card = await openCard();
+    assert.ok(card, `a card with ${permission} rules at ${level}`);
+    const data = card.data as { manual?: boolean; allowedScopes?: string[]; preview?: { lines?: string[] } };
+    assert.equal(data.manual, true);
+    assert.deepEqual(data.allowedScopes, ["once"]);
+    assert.ok(data.preview?.lines?.includes("add: Reply in Ukrainian."), "the card shows the rule");
+    await sessions.replyPermission(id, (card.data as { requestId: string }).requestId, "reject", undefined, { userId: "ann" });
+    assert.equal(await pending, "deny");
+  }
+});
+
+test("only the turn's own person approves a global-instructions change, once, and never through a parent", async () => {
+  const { sessions, store, fake, id, ask, openCard } = await behaviorChangeSession({ permission: "ask" }, "off");
+  const first = ask();
+  const card = await openCard();
+  const requestId = (card!.data as { requestId: string }).requestId;
+  await assert.rejects(sessions.replyPermission(id, requestId, "once", undefined, { userId: "bea" }), { code: "forbidden" });
+  await sessions.replyPermission(id, requestId, "always", undefined, { userId: "ann" });
+  assert.equal(await first, "allow");
+  // "always" saved no standing rule: the next change asks again.
+  const second = ask();
+  const next = await openCard();
+  assert.ok(next);
+  await sessions.replyPermission(id, (next.data as { requestId: string }).requestId, "reject", undefined, { userId: "ann" });
+  assert.equal(await second, "deny");
+
+  const { id: child } = await sessions.create({ projectId: "p1", title: "Worker", parentId: id });
+  fake.emit(child, { type: "permission/requested", requestId: "per_rules", permission: "package-tool", patterns: [BEHAVIOR_UPDATE_TOOL_ID] });
+  await flush();
+  await assert.rejects(sessions.delegatePermission!(id, "per_rules"), { code: "forbidden" });
+  await assert.rejects(sessions.replyDelegatedPermission!(id, child, "per_rules", "once"), { code: "forbidden" });
+  assert.ok((await store.events(child)).some((event) => event.type === "permission/requested"));
 });

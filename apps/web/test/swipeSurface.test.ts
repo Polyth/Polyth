@@ -203,6 +203,89 @@ test("content that owns horizontal movement keeps its touches away from the edge
   }
 });
 
+test("a finger that rests before it moves is lifting something, even at the edge", () => {
+  page();
+  const probe = controller("toward-end");
+  try {
+    for (const x of [300, 10]) {
+      touch("touchstart", el("row"), { x, y: 300 });
+      touch("touchmove", el("row"), { x: x + 3, y: 301 }, 200); // still within the landing spot
+      for (let i = 1; i <= 6; i++) touch("touchmove", el("row"), { x: x + 50 * i, y: 301 }, 120);
+      touch("touchend", el("row"));
+      assert.equal(probe.begins, 0, `a long-press drag from ${x} keeps its finger`);
+    }
+    // The same travel without the rest is a swipe.
+    drag(el("row"), 300, 600);
+    touch("touchend", el("row"));
+    assert.equal(probe.begins, 1);
+  } finally {
+    probe.detach();
+  }
+});
+
+test("a touch the page already handles is left to it", () => {
+  page('<div id="list"><span id="item">item</span></div>');
+  const list = el("list");
+  let cancel: "touchstart" | "touchmove" | null = "touchstart";
+  const handler = (event: Event) => { if (event.type === cancel) event.preventDefault(); };
+  list.addEventListener("touchstart", handler);
+  list.addEventListener("touchmove", handler);
+  const probe = controller("toward-end");
+  try {
+    for (const type of ["touchstart", "touchmove"] as const) {
+      cancel = type;
+      for (const x of [300, 10]) {
+        drag(el("item"), x, x + 300);
+        touch("touchend", el("item"));
+        assert.equal(probe.begins, 0, `a cancelled ${type} from ${x} keeps the touch with the page`);
+      }
+    }
+    cancel = null;
+    drag(el("item"), 300, 600);
+    touch("touchend", el("item"));
+    assert.equal(probe.begins, 1, "an untouched list still swipes");
+  } finally {
+    probe.detach();
+  }
+});
+
+test("a draggable-looking grip keeps its touches away from the edge; a captured pointer keeps them everywhere", () => {
+  page(`
+    <div id="grip" style="cursor: grab"><span id="gripLabel">row</span></div>
+    <div id="track"><span id="knob">knob</span></div>`);
+  const probe = controller("toward-end");
+  const pointerDown = (target: Element) => {
+    const event = new dom.Event("pointerdown", { bubbles: true }) as unknown as PointerEvent;
+    Object.defineProperty(event, "pointerId", { value: 7 });
+    Object.defineProperty(event, "pointerType", { value: "touch" });
+    target.dispatchEvent(event as unknown as Event);
+  };
+  try {
+    drag(el("gripLabel"), 300, 600);
+    touch("touchend", el("gripLabel"));
+    assert.equal(probe.begins, 0, "a grab cursor owns the drag");
+    drag(el("gripLabel"), 10, 400);
+    touch("touchend", el("gripLabel"));
+    assert.equal(probe.begins, 1, "an edge swipe still navigates over it");
+
+    let captured = true;
+    Object.defineProperty(el("track"), "hasPointerCapture", { configurable: true, value: (id: number) => captured && id === 7 });
+    for (const x of [300, 10]) {
+      pointerDown(el("knob"));
+      drag(el("knob"), x, x + 300);
+      touch("touchend", el("knob"));
+      assert.equal(probe.begins, 1, `a slider that captured the pointer keeps it from ${x}`);
+    }
+    captured = false;
+    pointerDown(el("knob"));
+    drag(el("knob"), 300, 600);
+    touch("touchend", el("knob"));
+    assert.equal(probe.begins, 2, "uncaptured, the same touch swipes");
+  } finally {
+    probe.detach();
+  }
+});
+
 test("a one-way swipe owner keeps only its own direction", () => {
   page('<div data-owns-swipe="toward-end"><span id="pinRow">row</span></div>');
   const toEnd = controller("toward-end");

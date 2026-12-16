@@ -25,6 +25,16 @@ const POLYTH_OWNER = /^polyth(?:\.|$)/;
 const TOOL_NAME_RE = /^[a-z][a-z0-9_-]{0,63}$/;
 const SKILL_ID_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const RESERVED_MCP_NAME = "polyth-agent-tools";
+
+/**
+ * A registry the server itself creates may register `polyth.*` capabilities:
+ * its generated instructions, MCP servers and built-in agent tools live in
+ * that namespace. Packages never may, so `services` hands them the view from
+ * `packageCapabilityContributions` instead of the raw registry.
+ */
+export interface CapabilityContributionRegistryOptions {
+  serverOwner?: boolean;
+}
 const MAX_INSTRUCTION = 64 * 1024;
 const MAX_DESCRIPTION = 4096;
 const KINDS: readonly AgentCapabilityKind[] = [
@@ -163,12 +173,15 @@ const validateContribution = (descriptor: AgentCapabilityDescriptor, execute?: T
   }
 };
 
-export function createCapabilityContributionRegistry(): AgentCapabilityContributionRegistry {
+export function createCapabilityContributionRegistry(
+  options: CapabilityContributionRegistryOptions = {},
+): AgentCapabilityContributionRegistry {
   const items = new Map<string, AgentCapabilityContribution>();
   return {
     register(owner, contribution) {
       const descriptor = contribution.descriptor;
-      if (POLYTH_OWNER.test(owner) || descriptor.id.startsWith("polyth.")) {
+      const serverOwned = options.serverOwner === true && POLYTH_OWNER.test(owner);
+      if (!serverOwned && (POLYTH_OWNER.test(owner) || descriptor.id.startsWith("polyth."))) {
         throw harnessError("invalid-input", "polyth.* capability ids are reserved for the server");
       }
       if (!ID_RE.test(descriptor.id)) {
@@ -211,6 +224,28 @@ export function createCapabilityContributionRegistry(): AgentCapabilityContribut
     contribution(capabilityId): AgentCapabilityContribution | undefined {
       return items.get(capabilityId);
     },
+  };
+}
+
+/**
+ * The registry as packages see it: `polyth.*` stays the server's whatever
+ * registry instance sits behind it, so a package cannot claim a capability id
+ * the server owns (the server registers its own through the same registry).
+ */
+export function packageCapabilityContributions(
+  registry: AgentCapabilityContributionRegistry,
+): AgentCapabilityContributionRegistry {
+  return {
+    register(owner, contribution) {
+      if (POLYTH_OWNER.test(owner) || contribution.descriptor.id.startsWith("polyth.")) {
+        throw harnessError("invalid-input", "polyth.* capability ids are reserved for the server");
+      }
+      return registry.register(owner, contribution);
+    },
+    list: () => registry.list(),
+    resolve: (context) => registry.resolve(context),
+    contribution: (capabilityId) => registry.contribution(capabilityId),
+    executor: (capabilityId) => registry.executor(capabilityId),
   };
 }
 

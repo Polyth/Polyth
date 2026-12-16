@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { RuntimeEvent } from "@polyth/contracts";
-import { createAcpRuntime } from "../../backend-acp/src/index.ts";
+import { createAcpRuntime } from "@polyth/backend-acp";
 import { fakeRpc } from "../../harness-runtime/test/rpcPeer.ts";
 
 const context = { spaceId: "s", projectId: "p", cwd: "/tmp", sessionId: "canonical" };

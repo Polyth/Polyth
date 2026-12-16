@@ -169,7 +169,9 @@ test("registered harness identities reuse the shared provider marks", async () =
     assert.doesNotMatch(html, /#[\da-f]{3,8}\b/i);
   }
   const cursorMark = await render({ providerID: "cursor", providerName: "Cursor" });
-  assert.match(cursorMark, /M11\.503\.131/);
+  // Grok (ex Cursor) wears the Grok swirl, not the old Cursor cube.
+  assert.match(cursorMark, /M13\.2371 21\.0407/);
+  assert.doesNotMatch(cursorMark, /M11\.503\.131/);
   assert.doesNotMatch(cursorMark, /M4 5\.5 12 12 4 18\.5/);
 });
 
@@ -200,7 +202,7 @@ test("brand harness models keep the harness mark beside provider identity", asyn
     harnessId: "cursor",
   });
   assert.match(acpModel, /data-provider="cursor"/);
-  assert.match(acpModel, /M11\.503\.131/);
+  assert.match(acpModel, /M13\.2371 21\.0407/);
 
   const routedAnthropic = await render({
     providerID: "anthropic",
@@ -266,6 +268,16 @@ test("DeepSeek uses the official whale mark", async () => {
   assert.match(html, /M23\.748 4\.651/);
   assert.doesNotMatch(html, /M3 14\.2c3\.2/);
   assert.doesNotMatch(html, /#(?:[\da-f]{3,8})\b/i);
+});
+
+test("Hermes Agent and its added logins use the winged-H mark", async () => {
+  for (const harnessId of ["hermes", "hermes-work"]) {
+    const html = await render({ providerID: "custom", providerName: "mock-model", harnessId });
+    assert.match(html, /data-provider="hermes"/, harnessId);
+    assert.match(html, /stroke="currentColor"/, harnessId);
+    assert.match(html, /M8\.5 6v13M15\.5 6v13/, harnessId);
+    assert.doesNotMatch(html, /#(?:[\da-f]{3,8})\b/i, harnessId);
+  }
 });
 
 test("Grok Build uses the official Grok swirl mark", async () => {
@@ -386,7 +398,7 @@ test("provider surfaces use ProviderLogo without accidental brand palette rules"
   // A Space may retitle a harness; its logo still resolves from the original name.
   assert.match(harnesses, /providerName=\{row\.identity\.defaultName \?\? row\.identity\.name\}/);
   assert.match(picker, /harnessId=\{model\.harnessId\}/);
-  assert.match(picker, /harnessId=\{triggerModel\.harnessId\}/);
+  assert.match(picker, /harnessId=\{triggerMark\.harnessId\}/);
   assert.match(picker, /harnessId=\{unanimousHarnessId\(provider\.models\)\}/);
 });
 
@@ -398,7 +410,7 @@ test("a harness profile's color tints the mark wherever the composer shows it", 
   assert.doesNotMatch(plain, /data-tinted|style=/, "no profile color keeps the theme color");
   assert.match(readWebStylesSync(), /\.provider-logo\[data-tinted\]\s*\{\s*color:\s*var\(--provider-logo-tint\);/);
   // The model chip and the agent's live and idle status lines.
-  assert.match(source("../../../packages/models/widgets/ModelPicker.tsx"), /tint=\{harnessColors\?\.get\(triggerModel\.harnessId \?\? harnessId/);
+  assert.match(source("../../../packages/models/widgets/ModelPicker.tsx"), /tint=\{harnessColors\?\.get\(triggerMark\.harnessId \?\? harnessId/);
   assert.match(source("../src/components/Composer.tsx"), /harnessColors=\{harnessColors\}/);
   assert.match(source("../src/components/AgentLiveStatusDock.tsx"), /tint=\{tint\}/);
   assert.match(source("../src/components/SubagentActivityDock.tsx"), /tint=\{profileId \? branch\.harnessColors\.get\(profileId\) : undefined\}/);

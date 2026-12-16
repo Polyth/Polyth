@@ -350,11 +350,12 @@ body[data-dictate="false"] .mic-control .mic-btn {
 }
 
 /* Reduced motion wants the state, not the movement: listening stays at a
-   steady bright level instead of tracking the voice. */
+   steady level instead of tracking the voice — a little above rest, so the
+   wash reads as listening while the halo stays inside the capsule. */
 @media (prefers-reduced-motion: reduce) {
   .pkg-dictation .vp-card { animation: none; }
   .mic-control {
-    --mic-speech: 1;
+    --mic-speech: 0.35;
   }
 
   .mic-control .mic-btn.listening {

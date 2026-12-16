@@ -41,6 +41,7 @@ const listing: FileEntry[] = [
   { name: "big.log", path: "big.log", dir: false, size: 90_000, mtime: now - 86_400_000 },
   { name: "guide.md", path: "docs/guide.md", dir: false, size: 40, mtime: now - 30_000 },
   { name: "fresh.ts", path: "fresh.ts", dir: false, size: 12, mtime: now - 120_000 },
+  { name: "report.pdf", path: ".scratch/out/report.pdf", dir: false, ignored: true, size: 7, mtime: now - 10_000 },
 ];
 const renames: Array<{ from: string; to: string }> = [];
 const searchCalls: string[] = [];
@@ -70,6 +71,7 @@ const { createRoot } = await import("react-dom/client");
 const { activateProject, getState } = await import("../../../apps/web/src/store.ts");
 const { resolveAlert } = await import("../../../apps/web/src/alerts.ts");
 const { default: EditorView } = await import("../widgets/EditorView.tsx");
+const { openFileFromChat } = await import("../../../apps/web/src/resources/navigation.ts");
 
 const wait = (ms: number) => act(async () => { await new Promise((resolve) => setTimeout(resolve, ms)); });
 const rows = (container: HTMLElement) => [...container.querySelectorAll<HTMLElement>('[role="treeitem"]')];
@@ -256,6 +258,25 @@ test("the flat list shows every file with its folder, in the tree's order", asyn
     assert.deepEqual(flat().map((row) => row.querySelector(".files-hit-name")?.textContent), ["guide.md", "fresh.ts", "big.log"], "newest first across folders");
     await click(flat()[0]!);
     assert.equal(getState().editorFile, "docs/guide.md");
+  } finally {
+    await view.unmount();
+  }
+});
+
+test("a chat file link reveals a hidden ignored file in the List view", async () => {
+  const view = await mount("p-fm-flat-reveal");
+  try {
+    await chooseOption(view.container, "List");
+    await wait(30);
+    const flat = () => [...view.container.querySelectorAll<HTMLElement>(".files-flat-row")];
+    assert.equal(flat().some((row) => row.dataset.path === ".scratch/out/report.pdf"), false, "ignored files stay hidden by default");
+    await act(async () => {
+      openFileFromChat({ scheme: "file", locator: ".scratch/out/report.pdf", projectId: "p-fm-flat-reveal", sessionId: null });
+    });
+    await wait(30);
+    const target = flat().find((row) => row.dataset.path === ".scratch/out/report.pdf");
+    assert.ok(target, "the linked file is revealed despite the ignored filter");
+    assert.ok(target!.classList.contains("active"), "and owns the active selection");
   } finally {
     await view.unmount();
   }

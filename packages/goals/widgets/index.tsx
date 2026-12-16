@@ -1,37 +1,94 @@
 import "./styles.css";
 import { createElement, useState } from "react";
 import { defineWebPackage, type WidgetRenderContext } from "@polyth/web-sdk";
-import { GoalAttachForm } from "./GoalStrip.tsx";
+import { GoalAttachForm, type DraftGoal } from "./GoalStrip.tsx";
 import GoalsView from "./GoalsView.tsx";
-import { IconButton, TargetIcon } from "../../../apps/web/src/components/ui/index.ts";
+import { goalIsAttached, useSessionGoal } from "./sessionGoal.ts";
+import { Icon, IconButton, TargetIcon } from "../../../apps/web/src/components/ui/index.ts";
 import { tr } from "../../../apps/web/src/i18n/index.ts";
 
-function GoalAction({ context }: { context: WidgetRenderContext }) {
-  const [open, setOpen] = useState(false);
+const shortObjective = (objective: string) => objective.length > 80 ? `${objective.slice(0, 77)}…` : objective;
+
+/** The goal button. No goal: open the attach dialog (in a new chat it hands
+ *  the objective to the composer, which starts the chat with it). With the
+ *  composer's typed draft in a session: attach that text. Attached goal: open
+ *  it. */
+function GoalAction({ context, openGoal }: { context: WidgetRenderContext; openGoal: () => void }) {
+  const [form, setForm] = useState(false);
   const sessionId = typeof context.sessionId === "string" ? context.sessionId : null;
-  const suppliedToggle = typeof context.toggleGoal === "function"
+  const goal = useSessionGoal(sessionId);
+  const attached = goalIsAttached(goal);
+  const saveDraft = !sessionId && typeof context.setDraftGoal === "function"
+    ? context.setDraftGoal as (objective: string | null) => void
+    : null;
+  const draft: DraftGoal | undefined = saveDraft
+    ? { objective: typeof context.draftGoal === "string" && context.draftGoal ? context.draftGoal : null, save: saveDraft }
+    : undefined;
+  const attachTypedDraft = sessionId && typeof context.toggleGoal === "function"
     ? context.toggleGoal as () => void
     : null;
-  const on = context.goalOn === true;
+  const typed = typeof context.workflowDraftText === "string" ? context.workflowDraftText.trim() : "";
+  const on = attached || draft?.objective != null;
+  const label = attached
+    ? `${tr("goals.action.openSessionGoal")}: ${shortObjective(goal.objective)}`
+    : draft?.objective
+      ? `${tr("goals.action.editDraftGoal")}: ${shortObjective(draft.objective)}`
+      : tr("goals.action.attachSessionGoal");
   return <>
     <IconButton
       className={`header-action composer-goals${on ? " on" : ""}`}
       icon={TargetIcon}
       size="md"
       variant="ghost"
-      label={sessionId ? tr("goals.action.attachSessionGoal") : on ? tr("goals.action.disableGoalMode") : tr("goals.action.useFirstMessageAsGoal")}
-      pressed={!sessionId ? on : undefined}
-      onClick={() => suppliedToggle ? suppliedToggle() : setOpen(true)}
+      label={label}
+      disabled={!sessionId && !draft}
+      onClick={() => {
+        if (attached) openGoal();
+        else if (attachTypedDraft) attachTypedDraft();
+        else setForm(true);
+      }}
     />
-    {open && <GoalAttachForm onDone={() => setOpen(false)} />}
+    {form && <GoalAttachForm
+      sessionId={sessionId}
+      {...(draft ? { draft } : {})}
+      initialObjective={typed}
+      onDone={() => setForm(false)}
+    />}
   </>;
 }
 
+/** Beside the session title while a goal is attached; opens the goal. */
+function GoalHeaderMark({ sessionId, openGoal }: { sessionId: string; openGoal: () => void }) {
+  const goal = useSessionGoal(sessionId);
+  if (!goalIsAttached(goal)) return null;
+  const label = tr("goals.header.attached", { objective: shortObjective(goal.objective) });
+  return (
+    <button
+      type="button"
+      className={`goal-header-mark goal-header-mark--${goal.status}`}
+      title={label}
+      aria-label={label}
+      onClick={openGoal}
+    >
+      <Icon icon={TargetIcon} size="sm" />
+    </button>
+  );
+}
+
 export default defineWebPackage((host) => () => {
-  const renderGoal = (context: WidgetRenderContext) => createElement(GoalAction, { context });
+  const openGoal = () => { host.navigation.openWorkspacePane("goals"); };
+  const renderGoal = (context: WidgetRenderContext) => createElement(GoalAction, { context, openGoal });
   const off = [
     host.surfaces.register({ id: "goals", title: tr("goalsview.sessionGoals"), description: tr("goalsview.attachAnObjectiveAndLetTheAuditor"), capabilityId: "goals", order: 20, component: () => createElement(GoalsView), presentation: { kind: "workspace", defaultRatio: 0.6, minWidth: 380, preferredMaxWidth: 760, keepAlive: false, escape: "close" } }),
     host.capabilities.register({ id: "goals", label: tr("goals.capability.label"), plainDescription: tr("goals.capability.description"), keywords: ["goals", "progress", "status"], standardTier: "primary", standardRank: 3, defaultRails: { wellbeing: "top", finance: "right" }, open: () => host.navigation.openWorkspacePane("goals"), available: () => true }),
+    host.slots.register({
+      slot: "session.header.status",
+      id: "goals.header",
+      order: 18,
+      render: ({ sessionId }) => typeof sessionId === "string"
+        ? createElement(GoalHeaderMark, { key: sessionId, sessionId, openGoal })
+        : null,
+    }),
     host.widgets.registerPlugin({
       id: "goals",
       name: tr("goals.plugin.name"),

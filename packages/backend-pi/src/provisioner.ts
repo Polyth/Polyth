@@ -183,7 +183,7 @@ export function createPiProvisioner(harnessId = "pi"): HarnessProvisioner {
         } else {
           const root = privateDirectory(
             context.space.storageDir,
-            "runtime", harnessId, "capabilities",
+            "packages", "backend-pi", "capabilities", harnessId,
             token(JSON.stringify([context.projectId, context.cwd, context.sessionId ?? ""])),
             "revisions", token(plan.desiredRevision),
           );
@@ -213,7 +213,7 @@ export function createPiProvisioner(harnessId = "pi"): HarnessProvisioner {
         records.push(record(item, "unsupported", "Pi has no verified projection for this capability"));
       }
       const revisions = existingDirectory(
-        context.space.storageDir, "runtime", harnessId, "capabilities",
+        context.space.storageDir, "packages", "backend-pi", "capabilities", harnessId,
         token(JSON.stringify([context.projectId, context.cwd, context.sessionId ?? ""])), "revisions",
       );
       if (revisions) {
@@ -238,7 +238,7 @@ export function createPiProvisioner(harnessId = "pi"): HarnessProvisioner {
       if (!context.space || context.space.spaceId !== context.spaceId || (options?.keepRevisions?.length ?? 0) > 0) return;
       const root = existingDirectory(
         context.space.storageDir,
-        "runtime", harnessId, "capabilities",
+        "packages", "backend-pi", "capabilities", harnessId,
         token(JSON.stringify([context.projectId, context.cwd, context.sessionId ?? ""])),
       );
       if (root) rmSync(root, { recursive: true, force: true });

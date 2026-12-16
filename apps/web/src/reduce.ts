@@ -345,8 +345,8 @@ const on = (types: readonly string[], reducer: FamilyReducer): Array<[string, Fa
 
 /** Event type → the family reducer that owns it. Types absent here fall through to package reducers. */
 const FAMILY_REDUCERS: ReadonlyMap<string, FamilyReducer> = new Map([
-  ...on(["isolation/merged",  "isolation/discarded",  "isolation/started",  "session/project-moved",  "turn/incomplete",  "github/conflict-resolution-started",  "mutation/uncertainty-recorded",  "mutation/fenced"], reduceNotices),
-  ...on(["user/message", "person/message", "person/access-resolved", "conversation/session-started", "session/seed"], reduceMessages),
+  ...on(["isolation/merged",  "isolation/discarded",  "isolation/started",  "session/project-moved",  "turn/incomplete",  "github/conflict-resolution-started",  "mutation/uncertainty-recorded",  "mutation/fenced",  "person/left"], reduceNotices),
+  ...on(["user/message", "person/message", "person/access-resolved", "person/chat-request-resolved", "conversation/session-started", "session/seed"], reduceMessages),
   ...on(["assistant/chunk", "assistant/reasoning-chunk", "assistant/message"], reduceAssistant),
   ...on(["tool/call", "tool/started", "tool/result", "tool/keep-running", "tool/error"], reduceTools),
   ...on(["session/rewound", "session/rewind-cleared", "session/forked"], reduceRewind),
@@ -384,15 +384,17 @@ export function reduceEvent(model: RenderModel, ev: SessionEvent): RenderModel {
     // Ignorable and maybe from a newer server: take only well-formed fields.
     const data = d !== null && typeof d === "object" && !Array.isArray(d) ? d : {};
     const message = str(data, "message");
+    const attachments = Array.isArray(data.attachments)
+      ? (data.attachments as unknown[]).filter((item): item is AttachmentRef =>
+        item !== null && typeof item === "object" && typeof (item as { id?: unknown }).id === "string"
+        && typeof (item as { name?: unknown }).name === "string")
+      : [];
     model.startFailure = {
       code: str(data, "code") ?? "start-failed",
       message: message?.trim() ? message : "",
       eventSeq: ev.seq,
-      attachments: Array.isArray(data.attachments)
-        ? (data.attachments as unknown[]).filter((item): item is AttachmentRef =>
-          item !== null && typeof item === "object" && typeof (item as { id?: unknown }).id === "string"
-          && typeof (item as { name?: unknown }).name === "string")
-        : [],
+      attachments,
+      promptReturned: Boolean(str(data, "text")?.trim()) || attachments.length > 0,
     };
   } else if (ev.type === "user/message" && model.startFailure) model.startFailure = null;
   const handler = FAMILY_REDUCERS.get(ev.type);

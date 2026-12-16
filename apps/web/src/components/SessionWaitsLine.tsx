@@ -7,6 +7,7 @@
 // for the line, it wraps onto a second, as the suggestion line does. The
 // waited-on chat opens from it.
 // State: `SessionProjection.waits`; docs/dev/ui.md "Waiting chats".
+import { useEffect, useId, useState } from "react";
 import type { SessionProjection, SessionWait } from "@polyth/contracts";
 import { displaySessionTitle, fmtDuration } from "../format.ts";
 import { formatDate, formatRelativeTime, tr } from "../i18n/index.ts";
@@ -152,6 +153,11 @@ export default function SessionWaitsLine({ waits, idle }: {
   // Only a timer's words move with the clock.
   const now = useNowTick(open && list.some(isTimer));
   const first = list[0];
+  const [expanded, setExpanded] = useState(false);
+  const listId = useId();
+  const others = list.length - 1;
+  // Waits that settle fold the list away; a later one starts folded.
+  useEffect(() => { if (!open || others < 1) setExpanded(false); }, [open, others]);
   // Folded, a timer shows the time left; any other wait its mark alone.
   const stackLead = open && first ? sessionWaitText(first, sessions, now) : null;
   const stackRef = usePendingStackToken(stackLead && first ? {
@@ -164,17 +170,18 @@ export default function SessionWaitsLine({ waits, idle }: {
   const line = open && first ? (() => {
     const lead = sessionWaitText(first, sessions, now);
     const until = deadlineText(first, now);
-    const rest = list.slice(1).map((wait) => sessionWaitText(wait, sessions, now).text);
+    const restWaits = list.slice(1);
+    const rest = restWaits.map((wait) => sessionWaitText(wait, sessions, now).text);
     const detail = [lead.text, lead.path, ...rest, until, tr("sessionwaits.wakes")].filter(Boolean).join("\n");
-    const meta = [until, rest.length > 0 ? tr("sessionwaits.more", { count: rest.length }) : ""].filter(Boolean);
+    const meta = [until].filter(Boolean);
     const body = (
       <>
         <UiIcon icon={AwaitingIcon} size="sm" className="session-waits-mark" />
         <Sentence lead={lead} meta={meta} />
       </>
     );
-    return (
-      <div ref={stackRef} className="session-waits" role="status" aria-label={detail}>
+    const lineNode = (
+      <div className="session-waits-line" role="status" aria-label={detail}>
         {lead.sourceSessionId ? (
           <button
             type="button"
@@ -187,6 +194,63 @@ export default function SessionWaitsLine({ waits, idle }: {
           </button>
         ) : (
           <div className="session-waits-row" title={detail}>{body}</div>
+        )}
+        {rest.length > 0 && (
+          <button
+            type="button"
+            className="session-waits-more"
+            aria-expanded={expanded}
+            aria-controls={listId}
+            aria-label={tr(expanded ? "sessionwaits.hideOthers" : "sessionwaits.showOthers")}
+            // The composer keeps its caret: the press never takes focus from it.
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => setExpanded((value) => !value)}
+          >
+            <span className="session-waits-meta">{tr("sessionwaits.more", { count: rest.length })}</span>
+          </button>
+        )}
+      </div>
+    );
+    return (
+      <div
+        ref={stackRef}
+        className="session-waits"
+        onKeyDown={(event) => {
+          if (event.key !== "Escape" || !expanded) return;
+          event.stopPropagation();
+          setExpanded(false);
+        }}
+      >
+        {lineNode}
+        {expanded && restWaits.length > 0 && (
+          <ul id={listId} className="session-waits-list">
+            {restWaits.map((wait) => {
+              const text = sessionWaitText(wait, sessions, now);
+              const clock = deadlineText(wait, now);
+              const inner = (
+                <>
+                  <UiIcon icon={AwaitingIcon} size="sm" className="session-waits-mark" />
+                  <Sentence lead={text} meta={clock ? [clock] : []} />
+                </>
+              );
+              return (
+                <li key={wait.id} className="session-waits-item">
+                  {text.sourceSessionId ? (
+                    <button
+                      type="button"
+                      className="session-waits-row"
+                      aria-label={tr("sessionwaits.open", { text: text.text })}
+                      onClick={() => void openSession(text.sourceSessionId!)}
+                    >
+                      {inner}
+                    </button>
+                  ) : (
+                    <div className="session-waits-row">{inner}</div>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
         )}
       </div>
     );

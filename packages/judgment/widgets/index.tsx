@@ -19,7 +19,7 @@ export default defineWebPackage((host) => () => {
     return <JudgmentSettings key={projectId} projectId={projectId} openVault={() => host.navigation.openSettingsPage("secure-safe")} />;
   }
   const off = [
-    host.settings.registerPage({ id: "judgment", packageId: "judgment", label: "Judgment", group: "Engineering", order: 55, icon: "circle-check", component: SettingsPage }),
+    host.settings.registerPage({ id: "judgment", packageId: "judgment", label: "Judgment", group: "Agents", order: 60, icon: "circle-check", component: SettingsPage }),
     host.settings.registerItems((Object.keys(fieldLabels) as Array<keyof typeof fieldLabels>).map((field) => ({
       id: `judgment.${field}`, pageId: "judgment", label: tr(fieldLabels[field]), description: tr("judgment.settings.description"),
       keywords: ["judgment", field, "evaluation"], focusTarget: `judgment.${field}`,

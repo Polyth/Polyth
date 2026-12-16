@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { createCapabilityContributionRegistry } from "@polyth/harness-runtime";
 import { createCoachStore } from "../src/index.ts";
 import {
+  isCoachScheduleTitle,
   pauseCoachSchedules,
   registerCoachOnboardingCapabilities,
   type CoachScheduleService,
@@ -61,7 +62,7 @@ function finishTool(store: ReturnType<typeof fresh>, schedule: () => CoachSchedu
     registry,
     space: { spaceId: "space-a" },
     projectId,
-    storeFor: () => store,
+    storeFor: async () => store,
     schedule,
   });
   const descriptor = registry.resolve(context).find(
@@ -152,7 +153,7 @@ test("a turn with no acting person cannot finish onboarding or schedule reminder
     registry,
     space: { spaceId: "space-a" },
     projectId,
-    storeFor: (ctx) => {
+    storeFor: async (ctx) => {
       if (!ctx.actorUserId) throw Object.assign(new Error("no acting person"), { code: "forbidden" });
       return store;
     },
@@ -194,12 +195,31 @@ test("onboarding tools are isolated to the Coach project and Space", async () =>
     registry,
     space: { spaceId: "space-a" },
     projectId,
-    storeFor: () => store,
+    storeFor: async () => store,
     schedule: () => undefined,
   });
   assert.ok(registry.resolve(context).some((item) => item.kind === "tool" && item.name === "coach_finish_onboarding"));
   assert.equal(registry.resolve({ ...context, projectId: "normal-project" }).length, 0);
   assert.equal(registry.resolve({ ...context, spaceId: "space-b" }).length, 0);
+  await set.dispose();
+  store.close();
+});
+
+test("the finishing tool honours the master switch, and the evening wrap-up is a scheduled chat like the others", async () => {
+  const store = fresh();
+  const schedule = fakeSchedule();
+  const { set, execute } = finishTool(store, () => schedule.service);
+  const input = { timeZone: "UTC", dailyCheckIn: true, dailyMinuteOfDay: 480, weeklyReview: true, weeklyDay: 0, weeklyMinuteOfDay: 1080 };
+  store.setReminderPrefs({ enabled: false });
+  await execute(input, context);
+  assert.deepEqual(schedule.tasks.map((task) => task.enabled), [false, false], "created disabled while the switch is off");
+  store.setReminderPrefs({ enabled: true });
+  await execute(input, context);
+  assert.deepEqual(schedule.tasks.map((task) => task.enabled), [true, true]);
+
+  assert.ok(isCoachScheduleTitle("Coach · Evening wrap-up"));
+  assert.ok(isCoachScheduleTitle("Coach · Evening wrap-up · Morning"));
+  assert.equal(isCoachScheduleTitle("Coach · Evening"), false);
   await set.dispose();
   store.close();
 });

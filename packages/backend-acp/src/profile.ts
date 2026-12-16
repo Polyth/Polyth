@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { HarnessContext, HarnessProbe, HarnessProvider, HarnessRegistry, HarnessVersionStore, ModelDescriptor, SessionSourceProvider } from "@polyth/contracts";
-import { acknowledgeCapabilityApplication, releaseHarnessProcessExecution, type RpcPeer } from "@polyth/harness-runtime";
+import { acknowledgeCapabilityApplication, releaseHarnessProcessExecution, type RpcPeer, harnessRuntimeStateFile } from "@polyth/harness-runtime";
 import { probeRemoteHarness, remoteHarnessLaunch, resolveRemoteHarnessHost } from "@polyth/harness-runtime/remote-host";
 import { localOnlyRemoteAccess, serverServiceKey, type ServerPackageHost } from "@polyth/plugins";
 import { rm } from "node:fs/promises";
@@ -146,7 +146,7 @@ export function createAcpProvider(host: ServerPackageHost, profile: RegisteredAc
     });
     const stateFile = (context: HarnessContext) => {
         const key = createHash("sha256").update(JSON.stringify([context.projectId, context.cwd, context.sessionId ?? "catalog"])).digest("hex");
-        return host.spaceStorage(context.space!).path(`runtime/${profile.descriptor.id}/${key}.json`);
+        return harnessRuntimeStateFile(host.spaceStorage(context.space!), profile.descriptor.id, key);
     };
     return {
         descriptor,

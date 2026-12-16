@@ -6,7 +6,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { createStore, deriveMessages, planRuntimeEpochRecovery, runtimeEpochRecoveryPending } from "@polyth/session";
+import { createStore, deriveMessages, effectiveHistory, planRuntimeEpochRecovery, runtimeEpochRecoveryPending } from "@polyth/session";
 import type {
   AgentRuntime, ForkDraft, ModelMessage, Project, ProjectService, RuntimeBranchRequest, RuntimeEvent,
   SessionPersistence,
@@ -584,5 +584,129 @@ test("duplicate rewind requests are idempotent while the marker is propagating",
   assert.equal(results[0]!.type, "session/rewound");
   assert.equal(results[1]!.seq, results[0]!.seq);
   assert.equal((await store.events(id)).filter((event) => event.type === "session/rewound").length, 1);
+  await store.close();
+});
+
+test("revert is never refused by queued messages; they wait for the edited prompt", async () => {
+  const fake = fakeRuntime();
+  const { sessions, store } = makeService(fake);
+  const { id } = await sessions.create({ projectId: "p1", title: "T" });
+  await seedTwoTurns(fake, sessions, id);
+  const second = (await store.events(id)).filter((e) => e.type === "user/message")[1]!;
+
+  await sessions.send(id, { text: "third" });
+  await flush();
+  await sessions.send(id, { text: "queued before the revert", delivery: "queue" });
+  assert.equal((await sessions.queueList(id)).length, 1);
+
+  const marker = await sessions.rewind!(id, second.seq);
+  assert.equal(marker.type, "session/rewound");
+  // The old turn ends on its own: what was queued before the revert must not
+  // take the edited prompt's place.
+  fake.emit(id, { type: "turn/stopped", reason: "completed" });
+  await flush();
+  assert.equal(fake.startedTexts.includes("queued before the revert"), false);
+  assert.equal((await sessions.queueList(id)).length, 1);
+  const held = (await store.events(id)).findLast((e) => e.type === "queue/dispatch-held");
+  assert.equal((held?.data as { reason?: string } | undefined)?.reason, "rewind-pending");
+
+  // The edited prompt goes first; the held message follows it.
+  await sessions.send(id, { text: "second, edited" });
+  await flush();
+  assert.equal(fake.startedTexts.at(-1), "second, edited");
+  fake.emit(id, { type: "turn/stopped", reason: "completed" });
+  await flush();
+  assert.equal(fake.startedTexts.at(-1), "queued before the revert");
+  assert.equal((await sessions.queueList(id)).length, 0);
+  await store.close();
+});
+
+test("Restore after a revert releases the messages that waited behind it", async () => {
+  const fake = fakeRuntime();
+  const { sessions, store } = makeService(fake);
+  const { id } = await sessions.create({ projectId: "p1", title: "T" });
+  await seedTwoTurns(fake, sessions, id);
+  const second = (await store.events(id)).filter((e) => e.type === "user/message")[1]!;
+
+  await sessions.send(id, { text: "third" });
+  await flush();
+  await sessions.send(id, { text: "later", delivery: "queue" });
+  await sessions.rewind!(id, second.seq);
+  fake.emit(id, { type: "turn/stopped", reason: "completed" });
+  await flush();
+  assert.equal(fake.startedTexts.includes("later"), false);
+
+  await sessions.clearRewind!(id);
+  await flush();
+  assert.equal(fake.startedTexts.at(-1), "later");
+  await store.close();
+});
+
+test("revert is never refused by a waiting request; the edited send dismisses it", async () => {
+  const fake = fakeRuntime();
+  const { sessions, store } = makeService(fake);
+  const { id } = await sessions.create({ projectId: "p1", title: "T" });
+  await seedTwoTurns(fake, sessions, id);
+  const second = (await store.events(id)).filter((e) => e.type === "user/message")[1]!;
+
+  await sessions.send(id, { text: "third" });
+  await flush();
+  fake.emit(id, { type: "question/asked", requestId: "q1", questions: [] });
+  await flush();
+  assert.equal((await store.projection(id))?.status, "waiting");
+
+  await sessions.rewind!(id, second.seq);
+  await sessions.send(id, { text: "second, edited" });
+  await flush();
+  const events = await store.events(id);
+  assert.ok(events.some((e) => e.type.startsWith("question/") && e.type !== "question/asked"
+    && (e.data as { requestId?: string }).requestId === "q1"));
+  assert.equal(fake.startedTexts.at(-1), "second, edited");
+  assert.equal(events.some((e) => e.type === "session/rewind-cleared" && (e.data as { replaced?: boolean }).replaced === true), true);
+  await store.close();
+});
+
+test("revert works while the session is recovering, leaving files alone", async () => {
+  const fake = fakeRuntime();
+  const { sessions, store } = makeService(fake);
+  const { id } = await sessions.create({ projectId: "p1", title: "T" });
+  await seedTwoTurns(fake, sessions, id);
+  const second = (await store.events(id)).filter((e) => e.type === "user/message")[1]!;
+
+  for (const status of ["unknown", "reconciling", "epoch-pending"] as const) {
+    await store.upsertProjection({ ...(await store.projection(id))!, status });
+    await assert.rejects(() => sessions.rewind!(id, second.seq, { files: "restore" }), /once the chat has recovered/);
+    const preview = await sessions.previewRewindFiles!(id, second.seq);
+    assert.equal(preview.available, false);
+    const marker = await sessions.rewind!(id, second.seq);
+    assert.equal(marker.type, "session/rewound");
+    await sessions.clearRewind!(id);
+  }
+  await store.close();
+});
+
+test("a revert to an earlier message replaces the standing one, and Restore brings all of it back", async () => {
+  const fake = fakeRuntime();
+  const { sessions, store } = makeService(fake);
+  const { id } = await sessions.create({ projectId: "p1", title: "T" });
+  await seedTwoTurns(fake, sessions, id);
+  const [first, second] = (await store.events(id)).filter((e) => e.type === "user/message");
+
+  const later = await sessions.rewind!(id, second!.seq);
+  const earlier = await sessions.rewind!(id, first!.seq);
+  assert.ok(earlier.seq > later.seq);
+  const events = await store.events(id);
+  const cleared = events.find((e) => e.type === "session/rewind-cleared")!;
+  assert.equal((cleared.data as { rewindSeq?: number }).rewindSeq, later.seq);
+  assert.ok(cleared.seq < earlier.seq);
+  let eff = effectiveHistory(events);
+  assert.equal(eff.rewind?.markerSeq, earlier.seq);
+  assert.equal(eff.events.some((e) => e.seq >= first!.seq && e.type !== "session/rewind-cleared"), false);
+
+  await sessions.clearRewind!(id);
+  eff = effectiveHistory(await store.events(id));
+  assert.equal(eff.rewind, null);
+  assert.ok(eff.events.some((e) => e.seq === second!.seq));
+  assert.ok(eff.events.some((e) => e.seq === first!.seq));
   await store.close();
 });

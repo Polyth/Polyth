@@ -33,6 +33,9 @@ import { createUpkeepController, upkeepRoutes, type MemoryUpkeepController } fro
 
 export interface ScopedMemorySource {
   prepareProject(space: SpaceContext, projectId: string): Promise<{ memory: MemoryStore }>;
+  /** The Space's store when no project is involved; absent = a source whose
+   * store does not depend on the project. */
+  prepareSpace?(space: SpaceContext): Promise<{ memory: MemoryStore }>;
 }
 
 /** Where `memory_remember` is asked to save. `auto` is the chat's own default. */
@@ -62,6 +65,9 @@ export interface ChatMemoryAccess {
 
 export interface MemoryService {
   storeFor(space: SpaceContext, projectId: string): Promise<MemoryStore>;
+  /** The Space's own store, for what belongs to no project: a person's
+   * upkeep and the Space's upkeep defaults. */
+  spaceStore(space: SpaceContext): Promise<MemoryStore>;
   scope(space: SpaceContext, projectId: string): Promise<{ store: MemoryStore; scope: { spaceId: string; projectId: string; principalId: string } }>;
   /** The layers a chat may reach: its project's, plus its owner's when it is
    * private to them. A private room shares its project's memory. */
@@ -474,6 +480,11 @@ export function createMemoryService(host: ServerPackageHost, source: ScopedMemor
       const scoped = await source.prepareProject(space, projectId);
       if (!scoped?.memory) throw error("unavailable", "memory service is unavailable");
       service.harvest?.admit(space, projectId);
+      return scoped.memory;
+    },
+    async spaceStore(space) {
+      const scoped = source.prepareSpace ? await source.prepareSpace(space) : await source.prepareProject(space, "");
+      if (!scoped?.memory) throw error("unavailable", "memory service is unavailable");
       return scoped.memory;
     },
     async scope(space, projectId) {

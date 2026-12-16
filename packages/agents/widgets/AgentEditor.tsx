@@ -173,6 +173,8 @@ export default function AgentEditor({
 }) {
   const [view, setView] = useState<"form" | "file">("form");
   const [rotateCustom, setRotateCustom] = useState(false);
+  // Automatic conversations cost extra model use: the person confirms first.
+  const [confirmAuto, setConfirmAuto] = useState(false);
   const rotatePreset = rotateCustom
     ? "custom"
     : (Object.entries(ROTATE_PRESETS).find(([, percent]) => percent === draft.rotateAtPercent)?.[0] ?? "custom");
@@ -679,6 +681,48 @@ export default function AgentEditor({
           />
           <p className="agent-prose">{contextHint}</p>
           {draft.heartbeatOn && <p className="agent-field-hint">{tr("agents.heartbeatNeedsRolling")}</p>}
+          {draft.context !== "session" && !draft.heartbeatOn && (
+            <div className="agent-field">
+              <span className="agent-field-label">{tr("agents.conversations")}</span>
+              <Tabs
+                size="sm"
+                label={tr("agents.conversations")}
+                value={draft.conversations}
+                tabs={[
+                  { id: "manual", label: tr("agents.convModeManual") },
+                  { id: "auto", label: tr("agents.convModeAuto") },
+                ]}
+                onChange={(id) => {
+                  if (id === "auto" && draft.conversations !== "auto") setConfirmAuto(true);
+                  else set("conversations", id as AgentDraftState["conversations"]);
+                }}
+              />
+              {confirmAuto ? (
+                <Notice
+                  tone="warning"
+                  role="alert"
+                  className="agent-conv-mode-confirm"
+                  heading={tr("agents.convModeConfirmTitle")}
+                  actions={(
+                    <>
+                      <Button size="sm" onClick={() => setConfirmAuto(false)}>{tr("common.cancel")}</Button>
+                      <Button size="sm" variant="primary" onClick={() => { setConfirmAuto(false); set("conversations", "auto"); }}>
+                        {tr("agents.convModeConfirmEnable")}
+                      </Button>
+                    </>
+                  )}
+                >
+                  <p>{tr("agents.convModeConfirmBody")}</p>
+                  <p>{draft.context === "rolling" ? tr("agents.convModeConfirmUsageRolling") : tr("agents.convModeConfirmUsage")}</p>
+                </Notice>
+              ) : (
+                <span className="agent-field-hint">
+                  {draft.conversations === "manual" ? tr("agents.convModeManualHint")
+                    : draft.context === "rolling" ? tr("agents.convModeAutoRollingHint") : tr("agents.convModeAutoHint")}
+                </span>
+              )}
+            </div>
+          )}
           {draft.context === "rolling" && (
             <>
             <div className="agent-field">

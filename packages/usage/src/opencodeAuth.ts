@@ -197,11 +197,14 @@ export const numberValue = (value: unknown): number | null => {
 };
 
 export const timestampValue = (value: unknown): number | null => {
-  if (typeof value === "number" && Number.isFinite(value)) {
-    return value < 1_000_000_000_000 ? value * 1000 : value;
+  // Protobuf JSON spells an int64 epoch as a digit string ("1797835957604"),
+  // which `Date.parse` cannot read.
+  const epoch = typeof value === "string" && /^\d{9,}$/.test(value.trim()) ? Number(value.trim()) : value;
+  if (typeof epoch === "number" && Number.isFinite(epoch)) {
+    return epoch < 1_000_000_000_000 ? epoch * 1000 : epoch;
   }
-  if (typeof value !== "string" || !value.trim()) return null;
-  const parsed = Date.parse(value);
+  if (typeof epoch !== "string" || !epoch.trim()) return null;
+  const parsed = Date.parse(epoch);
   return Number.isFinite(parsed) ? parsed : null;
 };
 

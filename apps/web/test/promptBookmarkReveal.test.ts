@@ -6,11 +6,14 @@ import { api } from "@polyth/session/web-api";
 import {
   followScrollIntent,
   PROMPT_DOCK_MAX_PX,
-  PROMPT_DOCK_SETTLE_SHARE,
+  PROMPT_RETURN_SLACK_PX,
+  promptHandoff,
   promptDockWidth,
   promptReveal,
   promptRowBoxes,
   scrollIntent,
+  SURFACE_AFTER_REST_MS,
+  surfaceScrollIntent,
   TUCK_AFTER_PX,
   UNTUCK_AFTER_PX,
 } from "../src/promptBookmarkReveal.ts";
@@ -30,9 +33,8 @@ test("the prompt owning the top is away only once its whole row has passed the l
   assert.deepEqual(promptReveal([box(40, 100)], 100), { index: 0, away: true }, "a bottom exactly on the line is gone");
 });
 
-test("a returning prompt must reach back past its settled pill before the island gives way", () => {
-  // 60px tall: the pill is whole over its last 12px through the line.
-  const slack = 60 * PROMPT_DOCK_SETTLE_SHARE;
+test("a returning prompt must be a little way back before the island gives way", () => {
+  const slack = PROMPT_RETURN_SLACK_PX;
   const edge = [box(40 + slack - 1, 100 + slack - 1)];
   assert.equal(promptReveal(edge, 100, false).away, false, "coming out needs the whole row gone");
   assert.equal(promptReveal(edge, 100, true).away, true, "going back in needs more than a sliver");
@@ -54,13 +56,13 @@ test("row boxes come from message and pending rows, in prompt order", () => {
   assert.deepEqual(promptRowBoxes(timeline, ["gone", "a", "p"]), [null, box(10, 60), box(90, 140)]);
 });
 
-test("a tall returning prompt takes the place back only while its folded pill is whole", () => {
-  // The pill is whole over the last fifth of the bubble's way (styles.css 80% → 100%).
-  assert.equal(promptReveal([box(-145, 155)], 100, true).away, true, "300px tall: still inside its settled pill");
-  assert.equal(promptReveal([box(-139, 161)], 100, true).away, false);
+test("a tall returning prompt takes the place back as soon as a short one does", () => {
+  // A share of a tall bubble's height would leave it coming back a long way under the island.
+  assert.equal(promptReveal([box(-200, 100 + PROMPT_RETURN_SLACK_PX)], 100, true).away, true, "300px tall: only the slack back");
+  assert.equal(promptReveal([box(-199, 101 + PROMPT_RETURN_SLACK_PX)], 100, true).away, false);
 });
 
-test("a row with a bubble reports the bubble's layout box, never its folded translate", () => {
+test("a row with a bubble reports the bubble's layout box, never its entrance transform", () => {
   const row = (id: string, top: number, bubble: Record<string, unknown> | null) => {
     const node: Record<string, unknown> = {
       getAttribute: (name: string) => (name === "data-msg-id" ? id : null),
@@ -82,6 +84,17 @@ test("a row with a bubble reports the bubble's layout box, never its folded tran
   ]);
 });
 
+test("the island comes out of the line at the scroll's pace, and the next prompt pushes it back in", () => {
+  const rise = 40;
+  assert.equal(promptHandoff([{ top: -100, bottom: 10 }], 0, 0, rise), 0, "its bubble still reaches below the line");
+  assert.equal(promptHandoff([{ top: -100, bottom: -10 }], 0, 0, rise), 0.25, "a quarter of a rise past it, a quarter out");
+  assert.equal(promptHandoff([{ top: -100, bottom: -60 }], 0, 0, rise), 1, "whole once the bubble is a rise past the line");
+  assert.equal(promptHandoff([{ top: -300, bottom: -200 }, { top: 20, bottom: 80 }], 0, 0, rise), 0.5, "the next prompt pushes it back in");
+  assert.equal(promptHandoff([{ top: -300, bottom: -200 }, { top: -10, bottom: 80 }], 0, 0, rise), 0);
+  assert.equal(promptHandoff([null, { top: 200, bottom: 260 }], 0, 0, rise), 1, "a prompt not rendered is long gone");
+  assert.equal(promptHandoff([{ top: 10, bottom: 70 }], -1, 0, rise), 0, "no prompt above the line");
+});
+
 test("scrolling down tucks the island away; the first deliberate move back up brings it out", () => {
   let intent = scrollIntent(1000);
   assert.equal(intent.tucked, false, "at rest it is out");
@@ -97,6 +110,16 @@ test("scrolling down tucks the island away; the first deliberate move back up br
   const resting = followScrollIntent(intent, intent.top);
   assert.equal(resting, intent, "no movement, no change");
   assert.equal(followScrollIntent(intent, intent.top + 3).tucked, false, "jitter the other way does not toggle it");
+});
+
+test("coming to rest after a prompt went up brings the island out, and reading on tucks it again", () => {
+  let intent = followScrollIntent(scrollIntent(0), 400);
+  assert.equal(intent.tucked, true);
+  intent = surfaceScrollIntent(intent);
+  assert.deepEqual(intent, { top: 400, travel: 0, tucked: false }, "out, with the travel restarted");
+  assert.equal(surfaceScrollIntent(intent), intent, "already out: unchanged");
+  assert.equal(followScrollIntent(intent, 400 + TUCK_AFTER_PX - 1).tucked, false);
+  assert.equal(followScrollIntent(intent, 400 + TUCK_AFTER_PX).tucked, true);
 });
 
 test("the island is as wide as the bubble that folds into it, capped", () => {
@@ -235,11 +258,11 @@ test("the island comes out once its prompt has folded away, and gives the place 
     await scrollTo(t.scroller, { p1: [60, 120], p2: [840, 900] });
     assert.equal(shown(), false, "still partly in place");
     await scrollTo(t.scroller, { p1: [-200, -140], p2: [580, 640] });
-    assert.equal(shown(), true, "folded through the dock line");
-    assert.equal(island().getAttribute("data-leave"), "tuck");
+    assert.equal(shown(), true, "gone up past the dock line");
+    assert.equal(island().getAttribute("data-exit"), null);
     await scrollTo(t.scroller, { p1: [-700, -640], p2: [80, 140] });
     assert.equal(shown(), false, "the next prompt is in its place");
-    assert.equal(island().getAttribute("data-leave"), "return", "a returning prompt takes the place where it stands");
+    assert.equal(island().getAttribute("data-exit"), "handoff", "the next prompt pushed it back into the line as the scroll went");
     await scrollTo(t.scroller, { p1: [-1200, -1140], p2: [-420, -360] });
     assert.equal(shown(), true);
   } finally { await t.cleanup(); }
@@ -253,11 +276,56 @@ test("the island tucks away while the chat scrolls down and drops back in on the
     assert.equal(shown(), true, "at rest, with its prompt gone, it is out");
     await scrollTo(t.scroller, { p1: [-330, -270], p2: [870, 930] }, 30);
     assert.equal(shown(), false, "reading on: out of the text");
+    assert.equal(island().getAttribute("data-exit"), null, "with its prompt still gone, it dives back behind the line");
     await scrollTo(t.scroller, { p1: [-630, -570], p2: [570, 630] }, 330);
     assert.equal(shown(), false);
     await scrollTo(t.scroller, { p1: [-622, -562], p2: [578, 638] }, 322);
     assert.equal(shown(), true, "the first move back up brings it out");
-    assert.equal(island().getAttribute("data-leave"), "tuck", "hidden by the scroll, it tucks up");
+  } finally { await t.cleanup(); }
+});
+
+test("a prompt the reader scrolls up past the line hands over to its island as it goes, which stays out a while", async () => {
+  rows.set("p1", { top: 300, bottom: 360 });
+  rows.set("p2", { top: 1500, bottom: 1560 });
+  const t = await mount("island");
+  try {
+    await scrollTo(t.scroller, { p1: [80, 140], p2: [1280, 1340] }, 220);
+    assert.equal(shown(), false, "still partly below the line");
+    assert.equal(island().getAttribute("data-phase"), "in");
+    await scrollTo(t.scroller, { p1: [36, 96], p2: [1236, 1296] }, 264);
+    assert.equal(shown(), true, "it comes out of the line as the bubble goes up behind it, moving down or not");
+    assert.equal(island().getAttribute("data-phase"), "partial");
+    assert.equal(island().style.getPropertyValue("--prompt-island-reveal"), "0.5", "at the scroll's own pace");
+    assert.equal(island().hasAttribute("data-surface"), false, "with no time of its own");
+    await scrollTo(t.scroller, { p1: [-200, -140], p2: [1000, 1060] }, 500);
+    assert.equal(shown(), true, "reading on, it stays out a while");
+    assert.equal(island().getAttribute("data-phase"), "out");
+    await scrollTo(t.scroller, { p1: [-700, -640], p2: [500, 560] }, 1000);
+    assert.equal(shown(), false, "then tucks away");
+    await settle(SURFACE_AFTER_REST_MS + 60);
+    assert.equal(shown(), false, "its departure was seen; rest does not bring it back");
+    await scrollTo(t.scroller, { p1: [-696, -636], p2: [504, 564] }, 996);
+    assert.equal(shown(), true, "looking back brings it out");
+    assert.ok(island().hasAttribute("data-surface"), "whole already, it surfaces on its own time");
+    await scrollTo(t.scroller, { p1: [36, 96], p2: [1236, 1296] }, 264);
+    assert.equal(island().getAttribute("data-phase"), "partial");
+    assert.equal(island().hasAttribute("data-surface"), false, "the scroll takes the face over from its own time");
+  } finally { await t.cleanup(); }
+});
+
+test("a prompt carried up by a followed tail growing at the end does not surface at rest", async () => {
+  rows.set("p1", { top: 300, bottom: 360 });
+  rows.set("p2", { top: 600, bottom: 660 });
+  const t = await mount("island");
+  try {
+    const grow = async (height: number, place: Record<string, [number, number]>) => {
+      Object.defineProperty(t.scroller, "scrollHeight", { value: height, configurable: true });
+      await scrollTo(t.scroller, place, height - 800);
+    };
+    await grow(5100, { p1: [200, 260], p2: [500, 560] });
+    await grow(5400, { p1: [-100, -40], p2: [200, 260] });
+    await settle(SURFACE_AFTER_REST_MS + 60);
+    assert.equal(shown(), false, "the answer streaming in keeps it tucked");
   } finally { await t.cleanup(); }
 });
 
@@ -306,16 +374,15 @@ test("the island carries the opening words of the prompt it stands in for", asyn
   } finally { await t.cleanup(); }
 });
 
-test("every bubble learns its fold's cut, and the island rests on the bubble's edge at the pill's width", async () => {
+test("the island rests on its bubble's inline-end edge at the bubble's width, capped", async () => {
   rows.set("p1", { top: -300, bottom: -240 });
   rows.set("p2", { top: 400, bottom: 460 });
   const t = await mount("island", { bubbles: true });
   try {
-    const cut = PROMPT_DOCK_MAX_PX < 390 * 0.64 ? 300 - PROMPT_DOCK_MAX_PX : 300 - 390 * 0.64;
     for (const bubble of document.querySelectorAll<HTMLElement>(".msg.user > .bubble")) {
-      assert.equal(bubble.style.getPropertyValue("--prompt-dock-cut"), `${cut}px`);
+      assert.equal(bubble.style.length, 0, "the bubbles themselves are left alone");
     }
-    assert.equal(island().style.getPropertyValue("--prompt-island-w"), `${300 - cut}px`);
+    assert.equal(island().style.getPropertyValue("--prompt-island-w"), `${Math.min(300, PROMPT_DOCK_MAX_PX, 390 * 0.64)}px`);
     assert.equal(island().style.getPropertyValue("--prompt-island-end"), "16px", "the bubble's inline-end edge");
   } finally { await t.cleanup(); }
 });
@@ -352,28 +419,28 @@ test("the island opens into the prompts' own bubbles, on the prompt that folded 
   } finally { await t.cleanup(); }
 });
 
-test("closing pours the history back along each bubble's way into the island", async () => {
+test("closing narrows the history back onto the island, its own bubble's first line under the island's words", async () => {
   api.sessionPrompts = async () => ({ prompts: SECTIONS.map((section, index) => ({ ...section, seq: index + 1 })), beforeSeq: null });
   rows.set("p1", { top: -300, bottom: -240 });
-  rows.set("p2", { top: 400, bottom: 460 });
+  rows.set("p2", { top: 900, bottom: 960 });
   const t = await mount("island");
   try {
     await click(islandButton());
     await settle();
     const panel = document.querySelector<HTMLElement>(".prompt-island-panel")!;
     const own = panel.querySelector<HTMLElement>(".prompt-island-row[data-here]")!;
-    const other = panel.querySelector<HTMLElement>(".prompt-island-row:not([data-here])")!;
-    const order = [...panel.querySelectorAll(".prompt-island-row")];
-    const above = order.indexOf(other) < order.indexOf(own);
-    const face = panel.querySelector<HTMLElement>(".prompt-island-seed")!;
+    const word = (box: Partial<DOMRect>) => () => ({ left: 0, right: 0, top: 0, bottom: 0, width: 0, height: 0, x: 0, y: 0, toJSON() {}, ...box }) as DOMRect;
+    panel.getBoundingClientRect = word({ left: 100, right: 400, top: 140, bottom: 400, width: 300, height: 260 });
+    islandButton().getBoundingClientRect = word({ left: 168, right: 400, top: 80, bottom: 114, width: 232, height: 34 });
+    islandButton().querySelector<HTMLElement>(".prompt-island-words")!.getBoundingClientRect = word({ left: 181, right: 387, top: 88, bottom: 106, width: 206, height: 18 });
+    own.querySelector<HTMLElement>(".prompt-island-row-text")!.getBoundingClientRect = word({ left: 117, right: 383, top: 212, bottom: 278, width: 266, height: 66 });
     await click(islandButton());
     assert.equal(panel.getAttribute("data-fold"), "island", "the history folds back onto the island");
-    assert.notEqual(own.style.getPropertyValue("--prompt-island-fold-x"), "", "its own bubble travels the whole way onto it");
-    assert.notEqual(own.style.getPropertyValue("--prompt-island-fold-scale"), "");
-    assert.equal(other.style.getPropertyValue("--prompt-island-fold-x"), "0px", "the others never cross the list");
-    assert.equal(other.style.getPropertyValue("--prompt-island-fold-y"), above ? "14px" : "-14px", "the others close in on it");
-    assert.equal(other.style.getPropertyValue("--prompt-island-fold-scale"), "0.94");
-    assert.ok(face.hasAttribute("data-travels"), "the island's face rides in from its bubble");
+    assert.equal(panel.style.getPropertyValue("--prompt-island-seed-dx"), "64px", "its own bubble's words land on the island's");
+    const dy = Number.parseFloat(panel.style.getPropertyValue("--prompt-island-seed-dy"));
+    assert.ok(dy < -100 && dy > -130, `lifted so that bubble's first line lies under the island's words (${dy})`);
+    assert.match(panel.style.getPropertyValue("--prompt-island-seed-clip"), /^inset\(\S+px 0px \S+px 68px round /, "the window closes down to the island's rect, never swinging past its edge");
+    assert.equal(own.style.getPropertyValue("--prompt-island-fold-x"), "", "no bubble is squeezed into the pill");
     assert.ok(island().hasAttribute("data-open"), "the island waits for the fold to land");
     await settle(340);
     assert.ok(!island().hasAttribute("data-open"));

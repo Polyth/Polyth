@@ -87,9 +87,9 @@ export default defineWebPackage((host) => () => {
     id: "todos",
     packageId: "todos",
     label: t.settingsTitle,
-    group: "Customize",
+    group: "Agents",
     icon: "check",
-    order: 35,
+    order: 80,
     component: () => createElement(TodoRuleSettingsPage, { host }),
     settingsItems: [
       {

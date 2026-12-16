@@ -128,7 +128,7 @@
 .pkg-harnesses-status[data-state="ready"]::before { background: var(--green); }
 .pkg-harnesses-status:is([data-state="auth-required"], [data-state="degraded"], [data-state="setup-required"], [data-state="partially-configured"]) { color: var(--amber-on-wash); }
 .pkg-harnesses-status:is([data-state="auth-required"], [data-state="degraded"], [data-state="setup-required"], [data-state="partially-configured"])::before { background: var(--amber); }
-.pkg-harnesses-status:is([data-state="offline"], [data-state="incompatible"])::before { background: var(--red); }
+.pkg-harnesses-status:is([data-state="offline"], [data-state="incompatible"], [data-state="broken"])::before { background: var(--red); }
 .pkg-harnesses-version { display: inline-flex; align-items: baseline; gap: var(--space-1); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .pkg-harnesses-version-next { display: inline-flex; gap: var(--space-1); color: var(--accent-text); font-weight: 550; }
 .pkg-harnesses-update-target { display: none; }

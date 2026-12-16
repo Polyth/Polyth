@@ -53,6 +53,7 @@ import {
   beginListRequest,
   initialProjectRegistry,
   mutationVersionOf,
+  normalizeProjects,
   publishListFailure,
   publishListSuccess,
   removeProject,
@@ -121,6 +122,9 @@ export interface NewSessionIntent {
    *  `sessions.registerKind`). In memory only: a reloaded draft is an
    *  ordinary chat again, as it was never sent. */
   purpose?: string;
+  /** Session folder the chat is created in (`ConversationSeed.folderId`, a
+   *  folder's New chat). In memory only, like `purpose`. */
+  folderId?: string;
   /** The message the chat starts from (Start a new session from this answer
    *  or prompt): shown at the top of the unsent chat as a folded preview and
    *  sent with its first prompt (`SessionStartRequest.seed`). In memory only,
@@ -139,6 +143,10 @@ export interface SessionSpawn {
   requestId: number;
   projectId: string;
   sessionId: string | null;
+  /** The first prompt's echo, staged before the chat has an id. Only this
+   *  start shows it: an echo left behind by a start that New chat detached
+   *  must not land on the fresh new chat, nor on a later start's surface. */
+  echoId?: string;
   harnessId?: string;
   harnessName?: string;
   model?: ModelRef;
@@ -338,6 +346,25 @@ function withRepositoryFilter(
 
 function hasNewSessionDraftContent(record: { text: string; attachments: readonly unknown[]; nativeStaged?: readonly unknown[] }): boolean {
   return !!record.text || record.attachments.length > 0 || (record.nativeStaged?.length ?? 0) > 0;
+}
+
+/** Whether the person asked for the new chat of this project, or has begun it
+ *  in this window: then the new-chat screen stays, whatever else could take its
+ *  place. True for any `newSessionIntent` of the project (New chat, a seed, a
+ *  start from an answer, a title or a restored draft), a first send in flight
+ *  and a chat being opened. Pure state, safe in a selector. Stored unsent words
+ *  or attachments are not read here: ask `hasUnsentNewChatDraft`. */
+export function newChatWasChosen(current: AppState, projectId: string): boolean {
+  if (current.newSessionIntent?.projectId === projectId) return true;
+  return current.sessionSpawn !== null || current.pendingSends.length > 0 || current.openingSessionId !== null;
+}
+
+/** Whether this project has an unsent new-chat draft (words or attachments).
+ *  Asynchronous on purpose: on the native app drafts load from the device, so
+ *  nothing may decide before this settles. */
+export async function hasUnsentNewChatDraft(projectId: string): Promise<boolean> {
+  const record = await hydrateScopedDraftRecord(null, newSessionPersistenceScope(projectId));
+  return hasNewSessionDraftContent(record);
 }
 
 // First sends whose chat is still being created. Until the create settles the
@@ -908,7 +935,7 @@ export interface AppState {
   /** File open in the full-screen editor (files view); null = tree only. */
   editorFile: string | null;
   /** Explicit opens are distinct from tab-selection synchronization. */
-  editorOpenRequest: { id: number; preview: boolean; projectId: string | null; sessionId: string | null; repositoryId?: string } | null;
+  editorOpenRequest: { id: number; preview: boolean; reveal: boolean; path: string; projectId: string | null; sessionId: string | null; repositoryId?: string } | null;
   editorRepositoryId: string | null;
   /** Requested cursor placement for the open file (file refs; go-to-line). */
   editorLocation: EditorLocation | null;
@@ -1268,6 +1295,65 @@ export function publishProjectList(ticket: ProjectListTicket, projects: Project[
     reconcileWorkspaceProjectFromSession();
   }
   return result.outcome;
+}
+
+/**
+ * The client moves into another Space in place (init.ts `enterSpaceInPlace`).
+ * One publish drops everything the Space being left put in memory — its
+ * project registry, chats, events, catalogs, unsent work in flight, dialogs
+ * and workspace resources — and installs the next Space's projects (already
+ * read by the navigator) as a list the server's answer then confirms, with
+ * `projectId` open. Nothing in between draws an empty or a mixed navigator.
+ * Any list request still out for the old Space is outdated by the new id.
+ */
+export function enterSpace(spaceId: string, projects: readonly Project[], projectId: string | null): void {
+  const requestId = ++nextProjectRequestId;
+  const listed = normalizeProjects(projects);
+  const projectRegistry: ProjectRegistryState = listed.length > 0
+    ? { status: "ready", requestId, projects: listed, mutationVersion: 0, refreshing: true, refreshError: null, provisional: true }
+    : { status: "loading", requestId, projects: [] };
+  const target = listed.find((project) => project.id === projectId && !project.people)
+    ?? listed.find((project) => !project.people && project.parentProjectId === undefined)
+    ?? null;
+  const targetId = target?.id ?? null;
+  setClientReliabilitySpace(target?.spaceId ?? spaceId);
+  setClientReliabilityProject(targetId);
+  saveNavigationHint("polyth.activeProjectId", targetId ?? "");
+  set({
+    projectRegistry,
+    sessions: [],
+    events: {},
+    models: [],
+    agents: [],
+    runtimeUnavailable: null,
+    activeProjectId: targetId,
+    activeSessionId: null,
+    openingSessionId: null,
+    activePage: null,
+    gitBranch: "",
+    overlay: null,
+    worktreeSessionRequest: null,
+    archivedSessionsProjectId: null,
+    sessionSearchSeed: null,
+    sharingSessionId: null,
+    movingSessionId: null,
+    newSessionIntent: null,
+    sessionSpawn: null,
+    pendingSends: [],
+    pendingPersonMessages: [],
+    editorFile: null,
+    editorOpenRequest: null,
+    editorRepositoryId: null,
+    editorLocation: null,
+    gitDiffPath: null,
+    paneResource: null,
+    runtimeFeatures: {},
+    worktreeTopology: {},
+    ...(targetId ? projectPanePresentation(targetId) : {}),
+  });
+  persistClientNavigation(targetId, null);
+  setWorkspaceModeProject(targetId);
+  setWorkbenchProject(targetId);
 }
 
 /** Show a remembered project list while the boot request is still out (see
@@ -1910,7 +1996,7 @@ let editorOpenSequence = 0;
 /** Compatibility adapter: open the Files surface and the stable
  *  "file:<path>" provider resource. Never sets the primary view. A location
  *  asks the editor to select/center that range once loaded. */
-export function openEditorFile(path: string | null, location?: EditorLocation, options: { preview?: boolean; repositoryId?: string } = {}): void {
+export function openEditorFile(path: string | null, location?: EditorLocation, options: { preview?: boolean; repositoryId?: string; reveal?: boolean } = {}): void {
   set({
     editorFile: path,
     editorRepositoryId: options.repositoryId ?? null,
@@ -1918,6 +2004,8 @@ export function openEditorFile(path: string | null, location?: EditorLocation, o
     editorOpenRequest: path === null ? null : {
       id: ++editorOpenSequence,
       preview: options.preview !== false,
+      reveal: options.reveal === true,
+      path,
       ...(options.repositoryId ? { repositoryId: options.repositoryId } : {}),
       projectId: workspaceProjectId(state),
       sessionId: workspaceSessionId(state),
@@ -2102,6 +2190,7 @@ export function startNewSession(
         recovered ?? (saved?.draft ? saved : null),
       )),
     ...(options.purpose && !options.recovery ? { purpose: options.purpose } : {}),
+    ...(options.folderId && !options.recovery ? { folderId: options.folderId } : {}),
     ...(options.seedMessage && !options.recovery ? { seedMessage: options.seedMessage } : {}),
   };
   // Native records live behind an async loopback adapter. Enter the surface
@@ -2148,6 +2237,7 @@ export function startNewSession(
         draft ? persisted : null,
       ),
       ...(intent.purpose ? { purpose: intent.purpose } : {}),
+      ...(intent.folderId ? { folderId: intent.folderId } : {}),
     };
     saveNewSessionDraft(next);
     set({ newSessionIntent: next });
@@ -2199,7 +2289,7 @@ let nextSessionSpawnRequestId = 0;
 
 export function beginSessionSpawn(
   projectId: string,
-  harness?: Pick<SessionSpawn, "harnessId" | "harnessName" | "model">,
+  details?: Pick<SessionSpawn, "harnessId" | "harnessName" | "model" | "echoId">,
 ): number {
   const requestId = ++nextSessionSpawnRequestId;
   set({
@@ -2207,9 +2297,10 @@ export function beginSessionSpawn(
       requestId,
       projectId,
       sessionId: null,
-      ...(harness?.harnessId ? { harnessId: harness.harnessId } : {}),
-      ...(harness?.harnessName ? { harnessName: harness.harnessName } : {}),
-      ...(harness?.model ? { model: harness.model } : {}),
+      ...(details?.echoId ? { echoId: details.echoId } : {}),
+      ...(details?.harnessId ? { harnessId: details.harnessId } : {}),
+      ...(details?.harnessName ? { harnessName: details.harnessName } : {}),
+      ...(details?.model ? { model: details.model } : {}),
     },
   });
   return requestId;
@@ -2416,20 +2507,25 @@ const NO_PENDING_SENDS: PendingSend[] = [];
 type PendingSendSurface = Pick<AppState, "pendingSends" | "sessionSpawn" | "activeProjectId">;
 
 /** Echoes that belong to the surface currently on screen. An echo staged
- *  before first-send creation resolved belongs only to the new-chat surface
- *  that spawned it, or to the session that spawn has been bound to — never to
- *  another chat the user switches to while creation is still running. */
+ *  before first-send creation resolved belongs only to the start that staged
+ *  it (`SessionSpawn.echoId`), shown on the new-chat surface that start still
+ *  owns or in the session it has been bound to — never to another chat the
+ *  user switches to while creation is still running, and never to the fresh
+ *  new chat that New chat opened over a start still in flight. */
 export function pendingSendsForSurface(
   current: PendingSendSurface,
   sessionId: string | null,
 ): PendingSend[] {
   if (current.pendingSends.length === 0) return NO_PENDING_SENDS;
   const spawn = current.sessionSpawn;
-  const adoptUnbound = spawn !== null
+  const adoptedEcho = spawn !== null
     && spawn.projectId === current.activeProjectId
-    && spawn.sessionId === sessionId;
-  const mine = current.pendingSends.filter((p) =>
-    p.sessionId === sessionId || (p.sessionId === null && adoptUnbound));
+    && spawn.sessionId === sessionId
+    ? spawn.echoId
+    : undefined;
+  const mine = current.pendingSends.filter((p) => p.sessionId === null
+    ? adoptedEcho !== undefined && p.id === adoptedEcho
+    : p.sessionId === sessionId);
   return mine.length === 0 ? NO_PENDING_SENDS : mine;
 }
 
@@ -2742,6 +2838,12 @@ export function upsertSession(p: SessionProjection): void {
   set({ sessions: withOptimisticSessionChanges(sessions) });
   followActiveSessionTo(movedTo);
   reconcileWorkspaceProjectFromSession();
+}
+
+/** Whether the client holds each chat now; one snapshot per call. */
+export function shownSessions(): (id: string) => boolean {
+  const ids = new Set(getState().sessions.map((session) => session.id));
+  return (id) => ids.has(id);
 }
 
 /** Batched projection snapshot (WS `projections` frame): one store update —

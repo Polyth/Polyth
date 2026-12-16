@@ -8,19 +8,8 @@
 .team-head-unread { margin-inline-start: auto; }
 
 /* Wide navigator: Team is a row of the header block, a peer of the Agents
-   row (Sidebar.tsx `sidebar-nav-block`), drawn by that row's own rules. The
-   row takes the press; its chevron stands where the Agents row's does and
-   only shows which way the fold goes. */
-.team-nav-chevron {
-  display: grid;
-  place-items: center;
-  pointer-events: none;
-}
-.team-section[data-folded] > .team-nav-chevron svg { transform: none; }
-.team-section[data-folded] > .team-nav-chevron:dir(rtl) svg { transform: scaleX(-1); }
-@media (hover: hover) {
-  .team-head:hover:where(:not(:disabled)) + .team-nav-chevron { color: var(--text); }
-}
+   row (Sidebar.tsx `sidebar-nav-block`), drawn by that row's own rules: the
+   row takes the press and its chevron only shows which way the fold goes. */
 /* Its people are the row's children, as the agents are under theirs: one
    column in (each mark under the row's label), names in the row's own size,
    and a hairline thread from the row's glyph to the last of them. */

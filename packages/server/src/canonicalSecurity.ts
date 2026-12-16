@@ -24,6 +24,9 @@ import { accountMayUseProject } from "./accountLimits.ts";
 import {
   accountLimitsEmpty,
   CLI_ACCESS_PROFILES,
+  JOINED_SERVER_ACCESS_PROFILE,
+  JOINED_SERVER_TOKEN_GRANTABLE,
+  normalizeJoinedServerTokenGrants,
   normalizeAccountGuardrails,
   normalizeCliTokenGrants,
   normalizeAccountLimits,
@@ -93,7 +96,15 @@ export function createCanonicalSecurity(options: CanonicalSecurityOptions): Cano
       ...(options.passwords ? { passwords: options.passwords } : {}),
       webauthn: { origin: options.origin, ...options.webauthn },
       normalizeGuardrails: normalizeAccountGuardrails,
-      accessTokens: { normalizeGrants: normalizeCliTokenGrants, profiles: CLI_ACCESS_PROFILES },
+      accessTokens: {
+        normalizeGrants: normalizeCliTokenGrants,
+        profiles: CLI_ACCESS_PROFILES,
+        joinedServer: {
+          profile: JOINED_SERVER_ACCESS_PROFILE,
+          grants: JOINED_SERVER_TOKEN_GRANTABLE,
+          normalizeGrants: normalizeJoinedServerTokenGrants,
+        },
+      },
       normalizeLimits: (raw) => {
         const limits = normalizeAccountLimits(raw);
         return accountLimitsEmpty(limits) ? null : limits;

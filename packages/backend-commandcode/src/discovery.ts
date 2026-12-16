@@ -3,7 +3,9 @@ import { promisify } from "node:util";
 import type { ModelDescriptor } from "@polyth/contracts";
 import {
   discoverHarnessExecutable,
+  harnessBrokenInstallError,
   harnessExecutableChildEnv,
+  harnessInstallBrokenOf,
 } from "@polyth/harness-runtime/executable-discovery";
 
 const exec = promisify(execFile);
@@ -38,6 +40,9 @@ export interface CommandCodeCompatibility {
 }
 
 let launcher: string | undefined;
+/** The launcher each resolved executable was found through, for the command a
+ *  broken install is reported with. */
+const launchers = new Map<string, string>();
 /** The last resolved launcher (before symlinks), for commands shown to a user. */
 export const commandCodeLauncher = (): string | undefined => launcher;
 
@@ -51,6 +56,7 @@ export async function resolveCommandCodeBinary(): Promise<string> {
     );
   }
   launcher = report.hit.launcherPath ?? report.hit.executablePath;
+  launchers.set(report.hit.executablePath, launcher);
   return report.hit.executablePath;
 }
 
@@ -74,6 +80,9 @@ const run = async (command: string | CommandCodeCli, args: string[], cwd?: strin
     maxBuffer: 4 * 1024 * 1024,
     windowsHide: true,
     shell: shim,
+  }).catch((error: unknown) => {
+    // Found but not starting is a broken install, which reinstalling repairs.
+    throw harnessBrokenInstallError(launchers.get(command) ?? command, error) ?? error;
   });
   return String(stdout || stderr || "").trim();
 };
@@ -83,7 +92,10 @@ const commandCodeBinary = async (command?: string | CommandCodeCli): Promise<str
 
 export const commandCodeVersion = async (command?: string | CommandCodeCli): Promise<string | undefined> => {
   const resolved = await commandCodeBinary(command);
-  const value = await run(resolved, ["--version"], undefined, 5_000).catch(() => "");
+  const value = await run(resolved, ["--version"], undefined, 5_000).catch((error: unknown) => {
+    if (harnessInstallBrokenOf(error)) throw error;
+    return "";
+  });
   return value.trim() || undefined;
 };
 

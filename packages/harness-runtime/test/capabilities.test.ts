@@ -6,6 +6,7 @@ import {
   createCapabilityContributionRegistry,
   createLaunchOverlayStore,
   desiredBundleRevision,
+  packageCapabilityContributions,
   planHarnessCapabilities,
 } from "../src/capabilities.ts";
 
@@ -221,4 +222,33 @@ test("launch overlay consumeIfRevision deletes and returns an exact revision", (
 
   assert.equal(store.consumeIfRevision(context, "claude", "R1")?.value.value, "one");
   assert.equal(store.peek(context, "claude"), undefined);
+});
+
+test("the server registry accepts polyth-owned contributions, packages never do", () => {
+  const registry = createCapabilityContributionRegistry({ serverOwner: true });
+  const serverTool: AgentCapabilityDescriptor = {
+    ...tool("polyth.behavior-read"),
+    owner: "polyth",
+    name: "polyth_behavior",
+  };
+  const disposable = registry.register("polyth", {
+    descriptor: serverTool,
+    execute: async () => ({ output: "rules" }),
+  });
+  assert.equal(registry.resolve(context)[0]?.id, "polyth.behavior-read");
+  // Even the server cannot register a polyth id under another owner.
+  assert.throws(
+    () => registry.register("example-feature", { descriptor: serverTool, execute: async () => ({ output: "" }) }),
+    /reserved/,
+  );
+
+  const packages = packageCapabilityContributions(registry);
+  assert.throws(
+    () => packages.register("polyth", { descriptor: serverTool, execute: async () => ({ output: "" }) }),
+    /reserved/,
+  );
+  assert.equal(packages.resolve(context)[0]?.id, "polyth.behavior-read");
+  assert.equal(packages.list().length, 1);
+  disposable.dispose();
+  assert.equal(packages.list().length, 0);
 });

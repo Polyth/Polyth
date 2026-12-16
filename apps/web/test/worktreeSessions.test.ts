@@ -6,6 +6,7 @@ import {
   semanticWorktreeBranch,
   suggestWorktreeBranch,
   temporaryWorktreeBranch,
+  namedBranch,
   worktreeLabel,
   worktreeSlug,
 } from "../src/worktreeSessions.ts";
@@ -53,4 +54,12 @@ test("model titles become unique conventional worktree branches", () => {
     semanticWorktreeBranch("Add branch picker", ["feat/branch-picker"]),
     "feat/branch-picker-2",
   );
+});
+
+test("a detached HEAD is no branch name and the stored worktree name stays", () => {
+  for (const raw of ["HEAD", "refs/heads/HEAD", " HEAD ", "", "  ", null, undefined]) assert.equal(namedBranch(raw), "");
+  assert.equal(namedBranch("refs/heads/feat/auth"), "feat/auth");
+  assert.equal(namedBranch("HEAD-fix"), "HEAD-fix");
+  assert.equal(worktreeLabel("HEAD", "/tmp/repo-auth/"), "repo-auth");
+  assert.equal(worktreeLabel("refs/heads/HEAD", "/tmp/repo-auth"), "repo-auth");
 });

@@ -8,6 +8,7 @@ import { extname, join, normalize, resolve, sep, dirname } from "node:path";
 import {
   canonicalizeRemotePath,
   isGrantBoundPrincipal,
+  companionPathAllowed,
   principalAccountGrants,
   type AgentRuntime,
   type AuthPrincipal,
@@ -24,7 +25,7 @@ import {
   type SessionCreationSharing,
   type SessionStartRequest,
 } from "@polyth/contracts";
-import type { ProjectService } from "@polyth/contracts";
+import { SESSION_FOLDER_ID_MAX, parseSessionFind, sessionFindSummaryQuery, type ProjectService } from "@polyth/contracts";
 import type { CompactionPreference } from "@polyth/contracts/compaction-policy";
 import { REPOSITORY_SCOPE_ID_MAX } from "@polyth/contracts/workspace";
 import { validateStartRequest, type RuntimePool } from "./sessions.ts";
@@ -845,6 +846,13 @@ async function dispatchHttp(
           ...(deps.remotePolicies?.() ?? []),
         ];
         const match = assertPairedHttpAllowed(principal, method, path, policies, contentLengthOf(req));
+        // A watch's companion token: the watch package's rules and the core
+        // read of one notification, nothing else its grants would reach.
+        if (principal.kind === "access-token" && principal.tokenKind === "companion"
+          && !(companionPathAllowed(method, path)
+            && (match.owner === "watch" || (match.owner === "core" && method === "GET" && match.rule.path === "/api/notifications/:id")))) {
+          throw new AuthorizationError("forbidden", "not allowed");
+        }
         bodyLimit = match.rule.maxBodyBytes ?? MAX_BODY_BYTES;
         if (match.rule.mutation) {
           await loadBody();
@@ -925,9 +933,22 @@ async function dispatchHttp(
           && repositoryProject.repositories!.some((repository) => repository.id === repositoryIdParam)
           ? { repositoryId: repositoryIdParam!, projectRepositoryIds: repositoryProject.repositories!.map((repository) => repository.id) }
           : {};
+        // Unlike the repository chip, a malformed folder is refused: dropping
+        // the filter would answer the whole Project as the folder's chats.
+        const folderIdParam = url.searchParams.get("folderId");
+        if (folderIdParam !== null && (!folderIdParam || folderIdParam.length > SESSION_FOLDER_ID_MAX || !/^[^\u0000-\u001f]+$/.test(folderIdParam))) {
+          throw Object.assign(new Error("invalid summary folder"), { code: "invalid-input" });
+        }
+        // `find`: one finder line (`polyth ls is:failed label:bug`); what it
+        // names wins over the plain parameters it overlaps.
+        const findParam = url.searchParams.get("find");
+        const parsedFind = findParam === null ? undefined : parseSessionFind(findParam);
+        if (parsedFind && !parsedFind.ok) throw Object.assign(new Error(parsedFind.error), { code: "invalid-input" });
+        const finder = parsedFind?.ok ? sessionFindSummaryQuery(parsedFind.query) : {};
         const readSummaries = () => summaries({
           projectId: projectIdParam,
           ...repositoryFilter,
+          ...(folderIdParam !== null ? { folderId: folderIdParam } : {}),
           worktreePath: url.searchParams.get("worktreePath") ?? undefined,
           ...(url.searchParams.has("revision") ? { revision: Number(url.searchParams.get("revision")) } : {}),
           query: url.searchParams.get("query") ?? undefined,
@@ -938,6 +959,7 @@ async function dispatchHttp(
           ...(url.searchParams.get("pinned") === "true" ? { pinned: true } : {}),
           ...(url.searchParams.has("fromTime") ? { fromTime: Number(url.searchParams.get("fromTime")) } : {}),
           ...(url.searchParams.has("toTime") ? { toTime: Number(url.searchParams.get("toTime")) } : {}),
+          ...finder,
         });
         const changed = (current: Awaited<ReturnType<typeof readSummaries>>) =>
           updatedAfter === undefined || current.sessions.some((session) => session.updatedAt > updatedAfter);
@@ -984,6 +1006,7 @@ async function dispatchHttp(
           ...(b.model ? { model: b.model as { providerID: string; modelID: string } } : {}),
           ...(b.agent ? { agent: String(b.agent) } : {}),
           ...(b.worktreePath ? { worktreePath: String(b.worktreePath) } : {}),
+          ...(b.folderId ? { folderId: String(b.folderId) } : {}),
           ...(b.sharing !== undefined ? { sharing: sessionCreationSharingInput(b.sharing)! } : {}),
         };
         const recordRecipient = (sessionId: string) => recordNotificationRecipient(deps.notificationRecipients
@@ -1426,7 +1449,16 @@ async function dispatchHttp(
           // ?all=1 → unfiltered catalog (settings); default → enabled + connected.
           // Visibility is the requesting account's own list, not a host-global one.
           if (url.searchParams.get("all") === "1") return json(res, 200, allModels);
-          return json(res, 200, vis.filter(allModels, { userId: space().ctx.userId }));
+          // Providers & Models owns the OpenCode catalog. Its provider/model keys
+          // (for example openrouter or anthropic/<id>) collide with other
+          // harnesses' ids, so filtering the aggregate wholesale hid unrelated
+          // Pi/harness models from the composer's first paint.
+          const opencode = allModels.filter((model) => (model.harnessId ?? "opencode") === "opencode");
+          const visible = new Set(vis.filter(opencode, { userId: space().ctx.userId })
+            .map((model) => `${model.providerID}\0${model.modelID}`));
+          return json(res, 200, allModels.filter((model) =>
+            (model.harnessId ?? "opencode") !== "opencode"
+            || visible.has(`${model.providerID}\0${model.modelID}`)));
         }
         if (path === "/api/providers" && method === "GET") {
           // ?refresh=1 busts the server-lifetime model cache — used while

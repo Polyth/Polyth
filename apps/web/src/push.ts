@@ -181,3 +181,78 @@ export function installPushDeepLinks(openSession: (sessionId: string) => Promise
     }
   });
 }
+
+// ---- window presence ------------------------------------------------------------------
+// The server skips a push for a subscription whose Polyth window is on screen
+// (the page shows the alert itself). Each window reports under its own id; the
+// server expires a visible report after ~45 s, so a visible page beats lighter
+// than that and a hide report is sent with keepalive as the page goes away.
+
+const PRESENCE_HEARTBEAT_MS = 20_000;
+const PRESENCE_MIN_GAP_MS = 2_000;
+
+export interface PushPresenceEnvironment {
+  windowId: string;
+  now(): number;
+  visible(): boolean;
+  endpoint(): string | null;
+  report(report: { endpoint: string; windowId: string; visible: boolean }): Promise<unknown>;
+  listen(onChange: (hiding: boolean) => void): () => void;
+  every(ms: number, callback: () => void): () => void;
+}
+
+/** Reports this window's visibility for push suppression; returns the uninstaller. */
+export function startPushPresence(env: PushPresenceEnvironment): () => void {
+  let lastSent: { visible: boolean; at: number } | null = null;
+  const send = (visible: boolean, force: boolean) => {
+    const endpoint = env.endpoint();
+    if (!endpoint) return;
+    const at = env.now();
+    // Throttle bursts of focus/visibility events; a change always goes out.
+    if (!force && lastSent && lastSent.visible === visible && at - lastSent.at < PRESENCE_MIN_GAP_MS) return;
+    lastSent = { visible, at };
+    void env.report({ endpoint, windowId: env.windowId, visible }).catch(() => {});
+  };
+  const stopListening = env.listen((hiding) => {
+    if (hiding) send(false, true);
+    else send(env.visible(), false);
+  });
+  const stopHeartbeat = env.every(PRESENCE_HEARTBEAT_MS, () => { if (env.visible()) send(true, true); });
+  send(env.visible(), false);
+  return () => { stopListening(); stopHeartbeat(); };
+}
+
+/** Starts reporting for this page using the browser's real events. */
+let stopPresence: (() => void) | null = null;
+export function installPushPresence(): () => void {
+  if (typeof window === "undefined" || typeof document === "undefined") return () => {};
+  if (stopPresence) return stopPresence;
+  const bytes = new Uint8Array(12);
+  crypto.getRandomValues(bytes);
+  const windowId = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+  const stop = startPushPresence({
+    windowId,
+    now: () => Date.now(),
+    visible: () => document.visibilityState !== "hidden",
+    endpoint: () => registeredPushEndpoint,
+    report: (report) => api.pushPresence(report),
+    listen(onChange) {
+      const change = () => onChange(document.visibilityState === "hidden");
+      const hide = () => onChange(true);
+      document.addEventListener("visibilitychange", change);
+      window.addEventListener("focus", change);
+      window.addEventListener("pagehide", hide);
+      return () => {
+        document.removeEventListener("visibilitychange", change);
+        window.removeEventListener("focus", change);
+        window.removeEventListener("pagehide", hide);
+      };
+    },
+    every(ms, callback) {
+      const handle = setInterval(callback, ms);
+      return () => clearInterval(handle);
+    },
+  });
+  stopPresence = () => { stop(); stopPresence = null; };
+  return stopPresence;
+}

@@ -6,29 +6,27 @@ import { useRef, useState, type RefObject } from "react";
 import type { SessionProjection } from "@polyth/contracts";
 import { tr } from "../../i18n/index.ts";
 import { promptAlert, type AlertOrigin } from "../../alerts.ts";
-import { deleteSession, forkSession } from "../../init.ts";
+import { deleteSession, forkSession, restoreSession } from "../../init.ts";
 import { chatReadByOthers, continuePrivately } from "../../privateRoom.ts";
 import { archiveSessionWithPolicy, confirmSessionDelete, renameSessionTitle, sessionVerbs, toggleSessionPin } from "../../sessionActions.ts";
 import { canManageSession } from "../../sessionSharing.ts";
-import { setSessionMuted } from "../../sessionPeople.ts";
+import { chatExitEntries, chatMuteEntry, toggleChatMute } from "../../chatExits.ts";
 import { getState, openSessionMove, openSessionSharing, setUiError } from "../../store.ts";
 import { canMoveSession } from "../../sessionMove.ts";
 import { friendlyError } from "../../settings.ts";
+import { sessionCopyTarget } from "../../sessionLink.ts";
 import { copyText } from "../../utils.ts";
 import { errorFeedback, successFeedback, tapFeedback } from "../../haptics.ts";
 import type { SessionRowStatus } from "../../sessionStatus.ts";
 import { announce } from "../a11y/live.tsx";
 import SlotHost from "../slots/SlotHost.ts";
+import { useSessionMoveEntry } from "../sessionMoveEntry.ts";
 import SessionHeaderStatus from "../SessionHeaderStatus.tsx";
 import {
-  ArchiveIcon,
-  BellIcon,
   ChevronRightIcon,
   LockIcon,
   CopyIcon,
-  DeleteIcon,
   EditIcon,
-  FolderOpenIcon,
   ForkIcon,
   Icon,
   IconButton,
@@ -93,10 +91,11 @@ export default function MobileSessionMenu({
     }
   };
 
-  const copySessionId = async () => {
-    if (await copyText(session.id)) {
+  const copyTarget = sessionCopyTarget(typeof location === "undefined" ? null : location.origin, session.projectId, session.id);
+  const copySession = async () => {
+    if (await copyText(copyTarget.text)) {
       successFeedback();
-      announce(tr("sidebar.sessionlist.sessionIdCopied"));
+      announce(tr(copyTarget.link ? "sidebar.sessionlist.sessionLinkCopied" : "sidebar.sessionlist.sessionIdCopied"));
     } else {
       setUiError(tr("questioncards.copyFailedClipboardUnavailable"));
     }
@@ -124,6 +123,18 @@ export default function MobileSessionMenu({
   // Rename, archive, delete and sharing changes need manage access.
   const manage = canManageSession(session);
   const verbs = sessionVerbs(session, manage);
+  const closeMenu = () => {
+    setOpen(false);
+    requestAnimationFrame(() => triggerRef.current?.focus());
+  };
+  // Project, folder, checkout and isolated workspace: one Move to list.
+  const moveEntry = useSessionMoveEntry({
+    sessionId: session.id,
+    status: session.status,
+    toProject: canMoveSession(session, getState().projectRegistry.projects) ? () => openSessionMove(session.id) : undefined,
+    closeMenu,
+    icon: true,
+  });
   const entries: MenuEntry[] = [
     ...(onOpenTools ? [
       { id: "tools", label: tr("mobile.island.openTools"), icon: LayersIcon, onSelect: onOpenTools } satisfies MenuEntry,
@@ -142,12 +153,7 @@ export default function MobileSessionMenu({
       icon: SharedIcon,
       onSelect: () => openSessionSharing(session.id),
     } satisfies MenuEntry] : []),
-    ...(canMoveSession(session, getState().projectRegistry.projects) ? [{
-      id: "move",
-      label: tr("sessionMove.menu"),
-      icon: FolderOpenIcon,
-      onSelect: () => openSessionMove(session.id),
-    } satisfies MenuEntry] : []),
+    ...moveEntry,
     ...(!session.isolation ? [{
       id: "fork",
       label: tr("sidebar.sessionlist.fork"),
@@ -160,20 +166,14 @@ export default function MobileSessionMenu({
       icon: LockIcon,
       onSelect: () => void continuePrivately(session),
     } satisfies MenuEntry] : []),
-    ...(session.purpose === "conversation" ? [{
-      id: "mute",
-      label: session.muted ? tr("sidebar.sessionlist.unmuteConversation") : tr("sidebar.sessionlist.muteConversation"),
-      icon: BellIcon,
-      onSelect: () => void run(() => setSessionMuted(session.id, !session.muted)),
-    } satisfies MenuEntry] : []),
-    { id: "copy-id", label: tr("sidebar.sessionlist.copySessionId"), icon: CopyIcon, onSelect: () => void copySessionId() },
-    ...(manage ? [
-      "separator",
-      ...(verbs.archive
-        ? [{ id: "archive", label: tr("common.archive"), icon: ArchiveIcon, onSelect: (context) => void archive(context?.origin) } satisfies MenuEntry]
-        : []),
-      { id: "delete", label: tr("common.delete"), icon: DeleteIcon, danger: true, onSelect: (context) => void remove(context?.origin) },
-    ] satisfies MenuEntry[] : []),
+    ...chatMuteEntry(session, () => void run(() => toggleChatMute(session)), { icon: true }),
+    { id: "copy", label: tr(copyTarget.link ? "sidebar.sessionlist.copySessionLink" : "sidebar.sessionlist.copySessionId"), icon: CopyIcon, onSelect: () => void copySession() },
+    ...chatExitEntries(session, { manage, canArchive: verbs.archive, canDelete: verbs.delete, icons: true }, {
+      archive: (origin) => void archive(origin),
+      restore: () => void run(() => restoreSession(session.id)),
+      remove: (origin) => void remove(origin),
+      run: (action) => void run(action),
+    }),
   ];
 
   // The subject of the menu: which chat it acts on and how it is doing. A tap
@@ -233,10 +233,7 @@ export default function MobileSessionMenu({
       footer={<SlotHost slot="sidebar.session.actions" context={{
         sessionId: session.id,
         status: session.status,
-        closeMenu: () => {
-          setOpen(false);
-          requestAnimationFrame(() => triggerRef.current?.focus());
-        },
+        closeMenu,
       }} />}
     >
       {(trigger) => (

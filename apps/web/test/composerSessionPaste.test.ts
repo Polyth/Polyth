@@ -1,7 +1,8 @@
 // The mounted composer and a pasted chat id: "Copy session ID" pasted into
 // another chat is written as `@Title`, drawn as a mention, remembered with the
 // draft and sent as the link token. In a chat other people read only the
-// server's own list decides; a paste that is a document is left alone.
+// server's own list decides; a paste that is a document is left alone. A chat
+// row dragged from the navigator and dropped on the composer is that paste.
 // Assertions compare strings/booleans only.
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -44,6 +45,7 @@ const { activateProject, activateSession, clearNewSessionDraft, seedSessionCache
 const { loadChatMentions } = await import("../src/drafts.ts");
 const { expandChatMentions } = await import("../src/composer/chatMentionDraft.ts");
 const { QUOTE_MIRROR_ATTR } = await import("../src/components/input/quoteMirror.ts");
+const { SESSION_MIME, SESSION_MOVE_MIME } = await import("../src/dnd.ts");
 
 const TAX = "4e5ec855-28a1-4e3f-b3a3-28b86aa486e8";
 const BILL = "9b2f6c1e-7d34-4c58-a1e9-3f0b5d7c2a46";
@@ -55,7 +57,10 @@ interface Flow {
   input: HTMLTextAreaElement;
   /** Paste as a browser does: the handler may take it, or the text lands as written. */
   paste(text: string): Promise<boolean>;
+  /** Drag a navigator chat row over the composer, then drop it there. */
+  drop(sessionId: string): Promise<{ taken: boolean; hint: string; effect: string }>;
   type(text: string): Promise<void>;
+  key(key: string): Promise<void>;
   settle(): Promise<void>;
   requests: string[];
   mentions(): string[];
@@ -133,11 +138,17 @@ async function composer(sessionId: string | null, options: {
       input.dispatchEvent(new Event("input", { bubbles: true }));
     };
     const type = async (text: string) => { await act(async () => { typeNow(text); }); };
+    const key = async (key: string) => {
+      await act(async () => {
+        input.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+      });
+    };
     await run({
       input,
       requests,
       settle,
       type,
+      key,
       paste: async (text) => {
         const event = new Event("paste", { bubbles: true, cancelable: true });
         Object.defineProperty(event, "clipboardData", { value: { files: [], getData: (kind: string) => kind === "text/plain" ? text : "" } });
@@ -148,6 +159,25 @@ async function composer(sessionId: string | null, options: {
           if (!event.defaultPrevented) typeNow(text);
         });
         return event.defaultPrevented;
+      },
+      drop: async (dragged) => {
+        // A row carries the chat for the split view and for a move; like a
+        // browser, the payload is readable on the drop alone.
+        const drag = (type: string) => {
+          const data: Record<string, string> = { [SESSION_MIME]: dragged, [SESSION_MOVE_MIME]: dragged };
+          const event = new Event(type, { bubbles: true, cancelable: true });
+          Object.defineProperty(event, "dataTransfer", { value: {
+            types: Object.keys(data), files: [], items: [], effectAllowed: "linkMove", dropEffect: "none",
+            getData: (kind: string) => (type === "drop" ? data[kind] ?? "" : ""),
+          } });
+          return event as Event & { dataTransfer: { dropEffect: string } };
+        };
+        const over = drag("dragover");
+        await act(async () => { input.dispatchEvent(over); });
+        const hint = host.querySelector(".composer-drop-title")?.textContent ?? "";
+        const dropped = drag("drop");
+        await act(async () => { input.dispatchEvent(dropped); });
+        return { taken: over.defaultPrevented && dropped.defaultPrevented, hint, effect: over.dataTransfer.dropEffect };
       },
       mentions: () => loadChatMentions(sessionId).map((ref) => `${ref.label}=${ref.sessionId}`),
       wire: () => expandChatMentions(input.value, loadChatMentions(sessionId)),
@@ -191,6 +221,54 @@ test("a pasted chat id is written as @Title at once, drawn as a mention and sent
   });
 });
 
+test("a chat's browser address is pasted as the same mention a copied id makes", async () => {
+  await composer("paste-url", {}, async (flow) => {
+    await flow.type("see ");
+    assert.equal(await flow.paste(`http://127.0.0.1:4400/p/${PROJECT}/s/${TAX}`), true, "the address bar of a chat");
+    assert.equal(flow.input.value, "see @Tax rounding bug ");
+    assert.deepEqual(flow.mentions(), [`Tax rounding bug=${TAX}`]);
+    assert.equal(flow.wire(), `see [@Tax rounding bug](polyth://session/${TAX}) `);
+    // A chat window's address carries its role; a project without a chat segment is no chat.
+    await flow.type("and ");
+    assert.equal(await flow.paste(`http://127.0.0.1:4400/p/${PROJECT}/s/${BILL}?window=chat`), true);
+    assert.equal(flow.input.value, "see @Tax rounding bug and @Billing export ");
+    assert.equal(await flow.paste(`http://127.0.0.1:4400/p/${PROJECT}`), false, "a project, not a chat");
+  });
+});
+
+test("a linked mention is one object to Backspace, Delete and the arrows", async () => {
+  await composer("paste-keys", {}, async (flow) => {
+    const label = "@Tax rounding bug";
+    const start = 4;
+    const end = start + label.length;
+    await flow.type("see ");
+    assert.equal(await flow.paste(TAX), true);
+    assert.equal(flow.input.value, "see @Tax rounding bug ");
+    // ArrowLeft at the pill's right edge jumps over it whole; ArrowRight back.
+    await act(async () => { flow.input.setSelectionRange(end, end); });
+    await flow.key("ArrowLeft");
+    assert.deepEqual([flow.input.selectionStart, flow.input.selectionEnd], [start, start]);
+    await flow.key("ArrowRight");
+    assert.deepEqual([flow.input.selectionStart, flow.input.selectionEnd], [end, end]);
+    // ArrowRight from inside the pill steps to its end, not one letter on.
+    await act(async () => { flow.input.setSelectionRange(start + 4, start + 4); });
+    await flow.key("ArrowRight");
+    assert.equal(flow.input.selectionStart, end);
+    // Backspace at that edge removes the whole pill (and closes the gap it left).
+    await flow.key("Backspace");
+    assert.equal(flow.input.value, "see ");
+    assert.deepEqual(flow.mentions(), [], "the link goes with the pill");
+    // Delete at the pill's left edge does the same.
+    assert.equal(await flow.paste(TAX), true);
+    await flow.type("and ");
+    assert.equal(flow.input.value, "see @Tax rounding bug and ");
+    await act(async () => { flow.input.setSelectionRange(start, start); });
+    await flow.key("Delete");
+    assert.equal(flow.input.value, "see and ");
+    assert.deepEqual(flow.mentions(), [], "both pills are gone");
+  });
+});
+
 test("this chat's own id, an unknown id and a document are pasted as written", async () => {
   const SELF = "0f1e2d3c-4b5a-4978-8a6b-5c4d3e2f1a0b";
   await composer(SELF, {}, async (flow) => {
@@ -214,10 +292,11 @@ test("a new chat links a pasted id once it is known that only its author will re
     assert.equal(flow.input.value, TAX);
     server.open();
     await flow.settle();
-    assert.equal(flow.input.value, "@Tax rounding bug", "nobody else is in it: the author's own chat may be named");
-    assert.equal(expandChatMentions(flow.input.value, loadChatMentions(null)), `[@Tax rounding bug](polyth://session/${TAX})`, "saved beside the new chat's draft");
-    // The answer is kept: the next paste is immediate.
-    await flow.type(" and ");
+    assert.equal(flow.input.value, "@Tax rounding bug ", "nobody else is in it: the author's own chat may be named, with room for the next word");
+    assert.equal(expandChatMentions(flow.input.value, loadChatMentions(null)), `[@Tax rounding bug](polyth://session/${TAX}) `, "saved beside the new chat's draft");
+    // The answer is kept: the next paste is immediate, and typing continues
+    // after the space the mention left.
+    await flow.type("and ");
     assert.equal(await flow.paste(BILL), true);
     assert.equal(flow.input.value, "@Tax rounding bug and @Billing export ");
   });
@@ -286,5 +365,47 @@ test("in a chat other people read, only what the server offers for it is linked"
     await flow.type(" ");
     assert.equal(await flow.paste(BILL), true);
     assert.equal(flow.input.value, `${TAX} @Billing export ${ELSEWHERE} @Billing export `);
+  });
+});
+
+test("a chat row dropped on the composer is written as @Title, as its pasted id would be", async () => {
+  await composer("drop-own", {}, async (flow) => {
+    await flow.type("compare with");
+    const first = await flow.drop(TAX);
+    assert.equal(first.taken, true, "the composer takes the drop, not the split view around it");
+    assert.equal(first.hint, "Drop to mention this chat");
+    assert.equal(first.effect, "link", "the row allows link or move: the composer asks for link");
+    assert.equal(flow.input.value, "compare with @Tax rounding bug ", "kept apart from the word before it, room for the next");
+    assert.deepEqual(flow.mentions(), [`Tax rounding bug=${TAX}`]);
+    assert.equal(flow.wire(), `compare with [@Tax rounding bug](polyth://session/${TAX}) `);
+    assert.equal(document.activeElement === flow.input, true, "typing goes on in the field");
+    assert.deepEqual(flow.requests.filter((url) => url.includes("chat-mention-candidates") || url.startsWith("getSession")), []);
+    // At the caret, wherever the person left it.
+    await act(async () => { flow.input.setSelectionRange(0, 0); });
+    await flow.drop(BILL);
+    assert.equal(flow.input.value, "@Billing export compare with @Tax rounding bug ");
+    assert.equal(flow.wire(), `[@Billing export](polyth://session/${BILL}) compare with [@Tax rounding bug](polyth://session/${TAX}) `);
+  });
+});
+
+test("a dropped chat the composer may not name yet waits for the server, and this chat's own row writes nothing", async () => {
+  const SELF = "5d6c7b8a-9e0f-4a1b-8c2d-3e4f5a6b7c8d";
+  const server = gate();
+  await composer(SELF, { readable: { [ELSEWHERE]: "Shop sync" }, held: server.held }, async (flow) => {
+    assert.equal((await flow.drop(SELF)).taken, true);
+    assert.equal(flow.input.value, "", "a chat does not mention itself");
+    await flow.type("see");
+    await flow.drop(ELSEWHERE);
+    assert.equal(flow.input.value, `see ${ELSEWHERE} `, "the id first, a word of its own");
+    server.open();
+    await flow.settle();
+    assert.equal(flow.input.value, "see @Shop sync ", "swapped where it stood");
+    assert.deepEqual(flow.mentions(), [`Shop sync=${ELSEWHERE}`]);
+  });
+  await composer("drop-shared", { shared: true, offered: [{ sessionId: BILL, title: "Billing export" }] }, async (flow) => {
+    await flow.drop(TAX);
+    await flow.settle();
+    assert.equal(flow.input.value, `${TAX} `, "a chat not everyone here can open keeps its id, title untold");
+    assert.deepEqual(flow.mentions(), []);
   });
 });

@@ -17,6 +17,8 @@ export interface ProviderSearchRequest {
   safeSearch: WebSearchSafeSearch;
   freshness?: WebSearchFreshness;
   signal: AbortSignal;
+  /** Receives query-level pictures (raw provider values) when the provider returns any. */
+  reportImages?: (images: readonly unknown[]) => void;
 }
 
 export interface RawSearchResult {
@@ -24,6 +26,8 @@ export interface RawSearchResult {
   url: unknown;
   snippet?: unknown;
   publishedAt?: unknown;
+  /** A picture of the result, when the provider returns one per result. */
+  image?: unknown;
 }
 
 export interface WebSearchResult {
@@ -32,12 +36,22 @@ export interface WebSearchResult {
   url: string;
   snippet: string | null;
   publishedAt: string | null;
+  /** http(s) URL of a picture for this result; absent when the provider gave none. */
+  image?: string;
+}
+
+/** A picture the provider returned for the whole query, not for one result. */
+export interface WebSearchImage {
+  url: string;
+  description?: string;
 }
 
 export interface WebSearchResponse {
   query: string;
   provider: WebSearchProviderId;
   results: WebSearchResult[];
+  /** Pictures for the query as a whole (at most 8). */
+  images?: WebSearchImage[];
   truncated: boolean;
   fallbackFrom?: WebSearchProviderId;
 }

@@ -270,3 +270,44 @@ test("the Space policy has safe defaults and validates changes", t => {
   assert.equal(f.sharing.policy("spc_work").revision, 0, "policies are per Space");
   assert.throws(() => f.sharing.setPolicy({ spaceId: "spc_missing", actor: "usr_admin", patch: {} }), { code: "not-found" });
 });
+
+test("a person leaves a resource by taking only their own grant off it", t => {
+  const f = fixture(t);
+  f.make({ id: "ses_left", visibility: "restricted", parentId: "prj_home" });
+  f.sharing.share({
+    resourceId: "ses_left", orgId: "org_home", spaceId: "spc_home", actor: "usr_owner",
+    grants: [{ principalId: "usr_member", access: "collaborate" }, { principalId: "usr_other", access: "view" }],
+  });
+  const before = f.resources.resource("ses_left")!;
+  f.tick(5);
+  const after = f.sharing.leave({ resourceId: "ses_left", orgId: "org_home", spaceId: "spc_home", principalId: "usr_member" });
+  assert.equal(f.level("ses_left", "usr_member"), undefined);
+  assert.equal(f.level("ses_left", "usr_other"), "view", "everyone else keeps their access");
+  assert.equal(f.level("ses_left", "usr_owner"), "manage");
+  assert.equal(after.visibility, "restricted");
+  assert.equal(after.ownerPrincipalId, "usr_owner");
+  assert.equal(after.accessRevision, before.accessRevision + 1, "the sharing revision moves, so an open share dialog reloads");
+  assert.deepEqual(f.sharing.grants("ses_left").map((grant) => grant.principalId), ["usr_other"]);
+  const audit = f.control.all<{ actor_id: string; action: string }>(
+    "SELECT actor_id,action FROM audit_events WHERE resource_id=? ORDER BY seq", "ses_left");
+  assert.deepEqual({ ...audit.at(-1) }, { actor_id: "usr_member", action: "resource.left" });
+
+  // Nothing to leave a second time, and the owner never leaves.
+  assert.throws(() => f.sharing.leave({ resourceId: "ses_left", orgId: "org_home", spaceId: "spc_home", principalId: "usr_member" }), /people list/);
+  assert.throws(() => f.sharing.leave({ resourceId: "ses_left", orgId: "org_home", spaceId: "spc_home", principalId: "usr_owner" }), /owner/);
+  // Another Space's id reads as unknown.
+  assert.throws(() => f.sharing.leave({ resourceId: "ses_left", orgId: "org_home", spaceId: "spc_work", principalId: "usr_other" }), /not found/i);
+});
+
+test("a server-owned chat stays with its owner when a person leaves it", t => {
+  const f = fixture(t);
+  f.control.transaction(() => f.control.run("INSERT INTO principals(id,kind,status) VALUES('system:runtime','service','active')"));
+  f.make({ id: "ses_server", visibility: "restricted", parentId: "prj_home", owner: "system:runtime" });
+  f.control.transaction(() => f.control.run(
+    "INSERT INTO resource_grants(resource_id,principal_id,access,granted_by,created_at_ms,updated_at_ms) VALUES('ses_server','usr_member','collaborate','system:runtime',1,1)",
+  ));
+  f.sharing.leave({ resourceId: "ses_server", orgId: "org_home", spaceId: "spc_home", principalId: "usr_member" });
+  // `share` would have made the narrowing person its owner; leaving never does.
+  assert.equal(f.resources.resource("ses_server")!.ownerPrincipalId, "system:runtime");
+  assert.equal(f.level("ses_server", "usr_member"), undefined);
+});

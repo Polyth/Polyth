@@ -137,6 +137,11 @@ test("the management view covers access, projects, assistants, daily limits and 
   }
   assert.match(detail, /label=\{tr\("settings\.users\.canSignIn"\)\}/);
   assert.match(detail, /\["all", tr\("settings\.users\.allProjects"\)\], \["selected", tr\("settings\.users\.onlySelected"\)\]/);
+  // New projects may be closed off without narrowing which projects are shown.
+  assert.match(detail, /label=\{tr\("settings\.users\.canCreateProjects"\)\}/);
+  assert.match(detail, /updateLimits\(\{ createProjects \}\)/);
+  assert.equal(en["settings.users.canCreateProjects"], "Can create projects");
+  assert.match(en["settings.users.canCreateProjectsHint"], /only the projects it can already see/);
   assert.match(detail, /\["all", tr\("settings\.users\.allAssistants"\)\], \["selected", tr\("settings\.users\.onlySelected"\)\]/);
   assert.equal(en["settings.users.canSignIn"], "Can sign in");
   assert.equal(en["settings.users.allProjects"], "All projects");

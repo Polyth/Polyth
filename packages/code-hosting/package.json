@@ -23,7 +23,7 @@
     "@polyth/git": "0.1.0"
   },
   "devDependencies": {
-    "@polyth/browser": "0.1.0"
+    "@polyth/kernel": "0.1.0"
   },
   "peerDependencies": {
     "react": "^19.0.0"

@@ -20,6 +20,7 @@ import {
   type McpDescribeContext,
 } from "./toolCallView.ts";
 import type { ToolMsg } from "./reduce.ts";
+import { shellCommandGlyph } from "./shellCommandGlyph.ts";
 
 export { endTruncate };
 
@@ -799,6 +800,9 @@ export function executionPresentation(
     preview = endTruncate(said.preview);
     // "Ran tests", "Reviewed changes" say more than their glyph does.
     wordless = !said.words && kind !== "test" && kind !== "git";
+    // A command is drawn by what it does (a folder for `ls`, the web for
+    // `curl`); one that says nothing more keeps the terminal.
+    if (kind === "shell") glyph = shellCommandGlyph(command) ?? glyph;
   } else if (kind === "read") {
     wordless = true;
     const offset = typeof input.offset === "number" ? input.offset : undefined;

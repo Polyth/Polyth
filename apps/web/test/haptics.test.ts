@@ -47,8 +47,9 @@ test("native shells use the Capacitor event backend instead of browser vibration
   });
 
   hapticFeedback("warning");
+  hapticFeedback("press");
 
-  assert.deepEqual(calls, ["warning"]);
+  assert.deepEqual(calls, ["warning", "press"]);
 });
 
 function browserWithMotor(calls: Array<number | number[]>, extra: Record<string, unknown> = {}): void {

@@ -19,12 +19,11 @@ test("the native app's server menu opens from the navigator's title, not a separ
   const connections = await read("../src/nativeConnections.ts");
   const place = source.slice(source.indexOf("function NavigatorPlace()"), source.indexOf("export default function MobileNavigator()"));
   // Native only: a browser has no connection hub to return to.
-  assert.match(place, /const servers = canSwitchMobileServer\(\);/);
+  assert.match(place, /if \(!canSwitchMobileServer\(\)\) return <span className="mobile-nav-place">/);
   assert.match(place, /aria-haspopup="menu"[\s\S]*?switchMobileServer\(event\.currentTarget\)[\s\S]*?tr\("sidebar\.switchServer"\)/,
-    "with one Space the title itself opens the native menu and still names the action");
-  // spaceMenuEntries puts the extra actions after a separator, last in the menu.
-  assert.match(place, /spaceMenuEntries\(spaces, servers \? \[\{[\s\S]*?label: tr\("sidebar\.switchServer"\)[\s\S]*?switchMobileServer\(buttonRef\.current\)/,
-    "with several Spaces the server menu is the last entry of the Space menu, opened at the title");
+    "the title itself opens the native menu and still names the action");
+  // Spaces are not chosen here: the list shows every Space (spaceZones.ts).
+  assert.doesNotMatch(place, /spaceMenuEntries|switchSpace|<Menu/);
   const toolbar = source.slice(source.indexOf('className="mobile-nav-tools"'), source.indexOf('id="mobile-nav-search"'));
   assert.doesNotMatch(toolbar, /ServerIcon|switchServer|sidebar\.addProject/, "the toolbar keeps four tools: search, select, settings, close");
   assert.match(connections, /canSwitchMobileServer = \(\): boolean => isNativeMobile\(\)/);
@@ -262,12 +261,16 @@ test("the pin lives in the status slot while package identity badges use the sha
   assert.match(css, /\.mobile-nav-session-flags \.ui-icon\s*\{[^}]*width:\s*calc\(var\(--icon-sm\) - 3px\);[^}]*stroke-width:\s*2;/s);
 });
 
-test("session actions stay a nested menu and can copy the session id", async () => {
+test("session actions stay a nested menu and copy the chat's link (its id without one)", async () => {
   const source = await read("../src/components/mobile/MobileNavigator.tsx");
 
-  assert.match(source, /copyText\(session\.id\)/);
-  assert.match(source, /id:\s*"copy-id"[\s\S]*?label:\s*tr\("sidebar\.sessionlist\.copySessionId"\)/);
-  assert.match(source, /id:\s*"delete"[\s\S]*?onSelect:\s*\(context\) => void remove\(context\?\.origin\)/);
+  assert.match(source, /sessionCopyTarget\([^)]*session\.projectId, session\.id\)/);
+  assert.match(source, /id:\s*"copy"[\s\S]*?label:\s*tr\(copyTarget\.link \? "sidebar\.sessionlist\.copySessionLink" : "sidebar\.sessionlist\.copySessionId"\)/);
+  // Delete is in the closing group every chat menu shares (chatExitEntries),
+  // which hands the chosen row to the confirmation.
+  const exits = await read("../src/chatExits.ts");
+  assert.match(exits, /id: "delete"[\s\S]*?onSelect: \(context\) => handlers\.remove\(context\?\.origin\)/);
+  assert.match(source, /chatExitEntries\(session, \{ manage, canArchive: verbs\.archive, canDelete: verbs\.delete \}[\s\S]*?remove: \(origin\) => void remove\(origin\)/);
   assert.doesNotMatch(source, /if \(session\.isolation\) return;/,
     "explicit hard-delete stays available while isolation recovery is pending");
   // Delete asks through the confirmation every chat menu shares.
@@ -368,6 +371,11 @@ test("phone navigator state goes through navigatorState, not bare localStorage",
 
   // The mobile app serves its shell from a new loopback port on every launch,
   // so a bare localStorage read or write is forgotten at the next start.
-  assert.match(source, /writeNavigatorState\(EXPANDED_PROJECTS_KEY, JSON\.stringify\(\[\.\.\.expandedProjects\]\)\)/);
+  // Open projects are one set shared with the tree and other Spaces' groups.
+  const shared = await read("../src/expandedProjects.ts");
+  assert.match(source, /useExpandedProjects\(activeProjectId\)/);
+  assert.match(shared, /writeNavigatorState\(EXPANDED_PROJECTS_KEY, raw\)/);
+  assert.match(shared, /readNavigatorState\(EXPANDED_PROJECTS_KEY\)/);
+  assert.doesNotMatch(shared, /localStorage/);
   assert.doesNotMatch(source, /localStorage\.(?:get|set)Item\((?:EXPANDED|SHOW_ALL)_PROJECTS_KEY/);
 });

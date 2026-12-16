@@ -177,6 +177,16 @@ async function showAdvanced(root: ParentNode): Promise<void> {
   if (toggle.getAttribute("aria-checked") !== "true") await act(async () => { toggle.click(); await delay(10); });
 }
 
+/** An agent's Memory or Settings: the name menu's radio entries, the only way
+ *  to the page's parts since the tabs went. */
+async function openAgentPart(root: ParentNode, name: string): Promise<void> {
+  const nameButton = root.querySelector<HTMLButtonElement>(".agent-head-name-button")!;
+  await act(async () => { nameButton.click(); await delay(10); });
+  const entry = [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')]
+    .find((item) => item.textContent?.trim() === name)!;
+  await act(async () => { entry.click(); await delay(30); });
+}
+
 function typeInto(field: HTMLInputElement | HTMLTextAreaElement, value: string): void {
   const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), "value")!.set!;
   setter.call(field, value);
@@ -672,7 +682,7 @@ test("an agent's settings say where the level applies", async () => {
   fakeServer([{ ...taskFor("ag-level", "Build."), id: "agent-level", title: "Builder", permissions: "routine" } as ScheduleTaskDto]);
   const view = await mounted(agentsPage("agent-level").element);
   await act(async () => { await delay(30); });
-  await act(async () => { buttonNamed(view.container, "Settings")!.click(); await delay(30); });
+  await openAgentPart(view.container, "Settings");
   assert.match(view.container.textContent ?? "", /Applies to every new session of this agent/);
   assert.match(view.container.textContent ?? "", /Auto-approve/);
   await view.unmount();
@@ -719,7 +729,7 @@ test("pausing an agent shows Paused at once and restores it when the server refu
   const phase = () => view.container.querySelector(".agent-screen")?.getAttribute("data-phase");
   await act(async () => { await delay(30); });
   assert.equal(phase(), "idle");
-  await act(async () => { buttonNamed(view.container, "Agent actions")!.click(); await delay(10); });
+  await act(async () => { view.container.querySelector<HTMLButtonElement>(".agent-head-name-button")!.click(); await delay(10); });
   const pause = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((item) => item.textContent === "Pause wakes")!;
   await act(async () => { pause.click(); await delay(0); });
   assert.equal(phase(), "paused", "paused before the server answers");
@@ -748,8 +758,12 @@ test("a webhook wake shows its URL once after saving, and integration sources ar
 
   await act(async () => { buttonNamed(view.container, "Activate")!.click(); await delay(40); });
   // The new agent's page opens on Settings so the one-time URL is in view.
-  const settings = [...view.container.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((tab) => tab.textContent === "Settings")!;
-  assert.equal(settings.getAttribute("aria-selected"), "true");
+  const nameButton = view.container.querySelector<HTMLButtonElement>(".agent-head-name-button")!;
+  await act(async () => { nameButton.click(); await delay(10); });
+  const settings = [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')]
+    .find((item) => item.textContent?.trim() === "Settings")!;
+  assert.equal(settings.getAttribute("aria-checked"), "true", "the page opens on Settings");
+  await act(async () => { settings.click(); await delay(10); });
   assert.ok(view.container.querySelector(".agent-section[data-section=wakes] .agent-hook"), "the one-time URL is on the page");
   const hook = view.container.querySelector(".agent-hook")!;
   assert.match(hook.querySelector("code")!.textContent ?? "", /\/hooks\/schedule\/tok_x{40}$/);
@@ -764,8 +778,8 @@ test("Memory shows the notebook and context and cost: occupancy, layers, cache s
   const server = fakeServer([{ ...taskFor("ag-ctx", "You keep CI green."), id: "agent-ctx", title: "CI keeper", target: { mode: "dedicated-session" } }]);
   const view = await mounted(agentsPage("agent-ctx").element);
   await act(async () => { await delay(30); });
-  const tab = [...view.container.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((item) => item.textContent === "Memory")!;
-  await act(async () => { tab.click(); await delay(40); });
+  await openAgentPart(view.container, "Memory");
+  await act(async () => { await delay(10); });
   assert.match(view.container.querySelector(".agent-memory-context .agents-section-title")?.textContent ?? "", /Context and cost/);
   const panel = view.container.querySelector(".agent-context")!;
   const text = panel.textContent ?? "";
@@ -936,8 +950,7 @@ test("a saved webhook wake whose address is gone gets a new one, and unsaved edi
   const server = fakeServer([hooked]);
   const view = await mounted(agentsPage("agent-renew").element);
   await act(async () => { await delay(30); });
-  const tab = [...view.container.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((item) => item.textContent === "Settings")!;
-  await act(async () => { tab.click(); await delay(20); });
+  await openAgentPart(view.container, "Settings");
   const hook = () => view.container.querySelector(".agent-hook")!;
   assert.match(hook().textContent ?? "", /shown only once/);
   assert.match(hook().textContent ?? "", /POST/, "it says how to call the address");

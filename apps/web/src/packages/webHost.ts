@@ -4,6 +4,7 @@ import ResourceLink from "../components/ResourceLink.tsx";
 import { openResource } from "../resources/navigation.ts";
 import type {
   CapabilityDefinition,
+  ProjectTemplateDefinition,
   PageDefinition,
   SettingsPageDefinition,
   SettingsSearchItem,
@@ -77,6 +78,7 @@ import { notifications } from "../notify/store.ts";
 import { claimSessionListing } from "../sessionListing.ts";
 import { registerSessionKind } from "../sessionKinds.ts";
 import { registerGrouping } from "../sidebarPrefs.ts";
+import { registerContainers, revealContainer } from "../sessionContainers.ts";
 import { capabilityRailState, placeCapability, subscribeCapabilityPlacement, unplaceCapability } from "../railPlacement.ts";
 import type { CapabilityTier } from "../capabilityLayout.ts";
 import { notifyCapabilities, registerCapability, type CapabilityDescriptor } from "../capabilities.ts";
@@ -84,6 +86,7 @@ import { hasPackageWindow, registerSurface, type RailSurface } from "../surfaces
 import { useWindowBack } from "../components/ui/windowBack.ts";
 import { hostConfirm, hostIconSet, hostTabIds, hostUiComponents } from "./hostUiParts.tsx";
 import { getPage, registerPage } from "../pages.ts";
+import { getProjectTemplate, registerProjectTemplate } from "../projectTemplates.ts";
 import { registerSettingsItems } from "../settings/registry.ts";
 import { installSettingsPage } from "./settingsPage.ts";
 import {
@@ -228,6 +231,12 @@ export const webPackageHost: WebPackageHost = {
     },
     has: (pageId: string) => getPage(pageId) !== undefined,
   },
+  projectTemplates: {
+    register: (definition: ProjectTemplateDefinition) => registerProjectTemplate(definition),
+    of: (projectId: string) => getProjectTemplate(
+      getState().projectRegistry.projects.find((project) => project.id === projectId)?.composition?.template,
+    ),
+  },
   capabilities: {
     register: (definition: CapabilityDefinition) =>
       registerCapability(definition as CapabilityDescriptor),
@@ -295,6 +304,8 @@ export const webPackageHost: WebPackageHost = {
     claimListing: claimSessionListing,
     registerKind: registerSessionKind,
     registerGrouping: (grouping) => registerGrouping(grouping),
+    registerContainers: (containers) => registerContainers(containers),
+    revealContainer: (projectId, containerKey) => revealContainer(projectId, containerKey),
   },
   execution: {
     describe: (tool, input) => describeToolActivity(tool, input as JsonObject),

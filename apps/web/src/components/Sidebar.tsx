@@ -43,25 +43,28 @@ import { attachSwipeSurface } from "../swipeSurface.ts";
 import { swipeZoneInHost } from "../shellSwipe.ts";
 import { guardedProjectAddAllowed, limitedProjectAddAllowed, useAccountLimits, useGuardrails } from "../guardrails.ts";
 import {
-  DEFAULT_NAVIGATOR_ACTIONS, EXPANDED_PROJECTS_KEY, NAVIGATOR_ACTIONS_VISIBLE_MAX,
-  readNavigatorActions, readNavigatorState, setNavigatorSectionFolded, setNavigatorSectionHidden,
-  subscribeNavigatorActions, writeNavigatorActions, writeNavigatorState,
+  DEFAULT_NAVIGATOR_ACTIONS, NAVIGATOR_ACTIONS_VISIBLE_MAX,
+  readNavigatorActions, setNavigatorSectionFolded, setNavigatorSectionHidden, setNavigatorSectionTop,
+  subscribeNavigatorActions, writeNavigatorActions,
 } from "../navigatorState.ts";
 import {
-  excludedSections, NAVIGATOR_SECTION_SLOT, useNavigatorSections, type NavigatorSection,
+  excludedSections, NAVIGATOR_SECTION_SLOT, navigatorSectionEntries, topSections, useNavigatorSections, type NavigatorSection,
 } from "./sidebar/navigatorSections.ts";
+import { NavigatorTopSections } from "./sidebar/NavigatorTopSections.tsx";
 import { useResolvedCapabilities, type CapabilityDescriptor } from "../capabilities.ts";
 import { railIconFor } from "../railIcons.ts";
 import { commandHint, listCommands } from "../commands.ts";
 import {
   GROUPING_DEFAULT, PINNED_PLACEMENT_DEFAULT, PROJECT_SORT_DEFAULT, SESSION_SORT_DEFAULT, SESSION_SORT_MODES,
   permuteManualProjects, sessionSortLabel, setGroupingMode, setSessionSortMode,
-  setProjectOrder, setProjectSortMode,
+  arrangeProjectOrder, setProjectSortMode,
   setPinnedPlacement, setSidebarViewMode, useGroupings, usePinnedPlacement, useProjectSortMode,
   useSessionGrouping, useSessionSortMode, useSidebarViewMode, type SidebarViewMode,
   type ProjectSortMode, type SessionSortMode,
 } from "../sidebarPrefs.ts";
-import { useOrderedProjects } from "../projectRecency.ts";
+import { latestProjectSession, useOrderedProjects, useSpaceActivity, withSpaceActivity } from "../projectRecency.ts";
+import { useSpaces } from "../spaces.ts";
+import { useExpandedProjects } from "../expandedProjects.ts";
 import EmptyState from "./EmptyState.tsx";
 import {
   ChevronRightIcon, CloseIcon, ComposeIcon, EditIcon, FilterIcon, Icon as UiIcon, IconButton, Menu, MoreIcon, PlusIcon,
@@ -80,7 +83,8 @@ import { announce } from "./a11y/live.tsx";
 import ProjectAppearanceDialog from "./ProjectAppearanceDialog.tsx";
 import ConversationCreateDialog from "./ConversationCreateDialog.tsx";
 import SharedChatDialog from "./SharedChatDialog.tsx";
-import SpaceSwitcher from "./SpaceSwitcher.tsx";
+import { ActiveSpaceHeading, ActiveSpaceRailMark, SpaceZonesRail, SpaceZonesTree } from "./sidebar/SpaceZones.tsx";
+import { useOpenSpaceProjects, useRememberedSpaceOrder } from "../spaceZones.ts";
 import DesktopServerSwitcher from "./DesktopServerSwitcher.tsx";
 import { tr } from "../i18n/index.ts";
 import { confirmAlert } from "../alerts.ts";
@@ -110,23 +114,7 @@ import { ARRANGE_LIST_LIFT_MS, useArrange, type ArrangeItem } from "../workspace
 /** Grace period an untouched peek keeps after the pointer leaves the sidebar. */
 export const PEEK_LEAVE_MS = 5000;
 
-/** A project's latest top-level chat, the one a rail click opens from a chat
- *  in another project. */
-export function latestProjectSession(
-  sessions: readonly SessionProjection[],
-  projects: readonly Project[],
-  projectId: string,
-): SessionProjection | null {
-  let latest: SessionProjection | null = null;
-  let latestAt = -Infinity;
-  for (const session of sessions) {
-    if (session.status === "archived" || (session.parentId && !session.forkOf)) continue;
-    if (rootProjectId(projects, session.projectId) !== projectId) continue;
-    const at = session.lastTurnAt ?? session.createdAt;
-    if (at > latestAt) { latest = session; latestAt = at; }
-  }
-  return latest;
-}
+export { latestProjectSession };
 
 /**
  * Narrowest sessions column that still fits the full "Search sessions…"
@@ -140,19 +128,6 @@ export function latestProjectSession(
  * label instead of clipping it.
  */
 export const SEARCH_FULL_LABEL_MIN_WIDTH = 235;
-
-function loadExpandedProjects(activeProjectId: string | null): ReadonlySet<string> {
-  try {
-    const raw = JSON.parse(readNavigatorState(EXPANDED_PROJECTS_KEY) ?? "[]") as unknown;
-    if (Array.isArray(raw)) {
-      const ids = raw.filter((id): id is string => typeof id === "string");
-      if (ids.length > 0) return new Set(ids);
-    }
-  } catch {
-    // Corrupt or unavailable UI storage falls back to revealing the active project.
-  }
-  return new Set(activeProjectId ? [activeProjectId] : []);
-}
 
 /** Close the drawer only when it is actually open (avoids no-op re-renders
  *  in wide mode, where the sidebar is a plain inline column). */
@@ -297,10 +272,10 @@ interface AttachedNavigatorSection {
   context: SlotContext;
 }
 
-/** An action row that owns a section: the row opens the capability, the
- *  chevron unfolds the section's rows under it. Folded, the row carries the
- *  section's short summary. A section that reports nothing to show drops the
- *  chevron. */
+/** An action row that owns a section. Like Team's row, the whole row folds
+ *  the section's rows under it and the chevron only shows which way; folded,
+ *  the row carries the section's short summary. A section that reports
+ *  nothing to show drops the chevron, and its row opens the capability. */
 function NavigatorSectionItem({ descriptor, attached, onOpen }: {
   descriptor: CapabilityDescriptor;
   attached: AttachedNavigatorSection;
@@ -316,34 +291,33 @@ function NavigatorSectionItem({ descriptor, attached, onOpen }: {
     item: section.item,
     context: { ...context, placement: "action", folded, reportContent },
   });
-  const toggleLabel = tr(folded ? "contextrail.expandValue" : "contextrail.collapseValue", { value: section.label });
+  const toggle = () => setNavigatorSectionFolded(section.id, !folded);
+  const foldable = hasContent ? {
+    "aria-expanded": !folded,
+    ...(folded ? {} : { "aria-controls": regionId }),
+    title: tr(folded ? "contextrail.expandValue" : "contextrail.collapseValue", { value: section.label }),
+    onKeyDown: (event: ReactKeyboardEvent) => {
+      if ((event.key === "ArrowLeft" && !folded) || (event.key === "ArrowRight" && folded)) {
+        event.preventDefault();
+        toggle();
+      }
+    },
+  } : {};
   return (
     <div className="sidebar-nav-item" data-folded={folded || undefined} data-empty={hasContent ? undefined : ""}>
       <button
         type="button"
         className="sidebar-nav-row sidebar-nav-action"
         data-capability={descriptor.id}
-        onClick={onOpen}
+        onClick={hasContent ? toggle : onOpen}
+        {...foldable}
       >
         <span className="sidebar-nav-glyph" aria-hidden="true"><Mark /></span>
         <span className="sidebar-nav-label">{descriptor.label}</span>
         {folded && <span className="sidebar-nav-summary">{content}</span>}
       </button>
       {hasContent && (
-        <IconButton
-          icon={ChevronRightIcon}
-          label={toggleLabel}
-          className="sidebar-nav-disclosure"
-          aria-expanded={!folded}
-          {...(folded ? {} : { "aria-controls": regionId })}
-          onClick={() => setNavigatorSectionFolded(section.id, !folded)}
-          onKeyDown={(event: ReactKeyboardEvent) => {
-            if ((event.key === "ArrowLeft" && !folded) || (event.key === "ArrowRight" && folded)) {
-              event.preventDefault();
-              setNavigatorSectionFolded(section.id, !folded);
-            }
-          }}
-        />
+        <span className="sidebar-nav-disclosure" aria-hidden="true"><ChevronRightIcon /></span>
       )}
       {!folded && <div id={regionId} className="sidebar-nav-section">{content}</div>}
     </div>
@@ -564,13 +538,17 @@ export default function Sidebar() {
   const disabledPeopleEntry = useShowDisabledPeopleEntry();
   const [dateFilter, setDateFilter] = useState<SessionDateFilter>(EMPTY_SESSION_DATE_FILTER);
   // Newest session activity per project, for the shared "recent" ordering.
-  const latestProjectActivity = useCallback((projectId: string) => sessions.reduce(
+  // The Space's recent chats stand in for the ones not loaded, so a project
+  // does not jump when its chats load (projectRecency.ts).
+  const recentActivity = useSpaceActivity(useSpaces().activeSpaceId ?? "", sort === "recent");
+  const activitySessions = useMemo(() => withSpaceActivity(sessions, recentActivity), [recentActivity, sessions]);
+  const latestProjectActivity = useCallback((projectId: string) => activitySessions.reduce(
     (value, session) => session.projectId === projectId
       && sessionMatchesDateFilter(session, dateFilter)
       ? Math.max(value, session.lastTurnAt ?? session.createdAt)
       : value,
     0,
-  ), [dateFilter, sessions]);
+  ), [activitySessions, dateFilter]);
   const queryFrom = dateFilter.mode === "date" ? dateFilter.date : dateFilter.from;
   const queryTo = dateFilter.mode === "date" ? dateFilter.date : dateFilter.to;
   const searchPages = useSessionSummaryPages({ query, attentionOnly,
@@ -585,17 +563,23 @@ export default function Sidebar() {
   const viewMode = useSidebarViewMode();
   const [railProjectId, setRailProjectId] = useState(activeProjectId);
   useEffect(() => { setRailProjectId(activeProjectId); }, [activeProjectId]);
-  const [expandedTrees, setExpandedTrees] = useState<ReadonlySet<string>>(
-    () => loadExpandedProjects(activeProjectId),
-  );
-  useEffect(() => {
-    writeNavigatorState(EXPANDED_PROJECTS_KEY, JSON.stringify([...expandedTrees]));
-  }, [expandedTrees]);
+  // Shared with the phone list and other Spaces' groups (expandedProjects.ts).
+  const [expandedTrees, setExpandedTrees] = useExpandedProjects(activeProjectId);
   useEffect(() => {
     // The active project always reveals its worktree/session branch.
     if (!activeProjectId) return;
     setExpandedTrees((prev) => (prev.has(activeProjectId) ? prev : new Set(prev).add(activeProjectId)));
   }, [activeProjectId, viewMode]);
+  // `sidebar.project.create`'s openList: a row a package adds at the top of
+  // the project's list (a new folder's name) must be in view.
+  const openProjectList = (id: string) => {
+    setRailProjectId(id);
+    setExpandedTrees((prev) => {
+      if (prev.has(id)) return prev;
+      void refreshSessions(id);
+      return new Set(prev).add(id);
+    });
+  };
   const toggleTree = (id: string) => {
     setExpandedTrees((prev) => {
       const next = new Set(prev);
@@ -607,7 +591,9 @@ export default function Sidebar() {
       return next;
     });
   };
-  const orderedProjects = useOrderedProjects(projects, latestProjectActivity);
+  // The open Space's group follows the same "In the navigator" choice and
+  // keeps the same order as it does while another Space is open.
+  const orderedProjects = useOpenSpaceProjects(useOrderedProjects(useRememberedSpaceOrder(projects), latestProjectActivity), activeProjectId ?? null);
   const searchTermList = useMemo(() => searchTerms(query), [query]);
   // The same query asks the one chat search what this list cannot show:
   // chats not paged in yet, and chats that match only in their messages.
@@ -803,14 +789,13 @@ export default function Sidebar() {
       setRailProjectId(projectId);
     }
   };
-  /** The wide tree enters a project it is not in yet (the active project's
-   *  list opens with it) and opens or closes the list of the project it is
-   *  already in. The compact drawer's tree only browses. */
+  /** A tree project's name only opens or closes its own list of worktrees and
+   *  sessions; it never switches the active project. Entering a project is
+   *  done by opening one of its sessions. */
   const clickTreeProject = (projectId: string, clickCount: number) => {
     // A double-click's second click (the rename gesture) does not act again.
     if (clickCount > 1) return;
-    if (!compact && projectId !== activeProjectId) enterProject(projectId);
-    else toggleTree(projectId);
+    toggleTree(projectId);
   };
   const focusedProject = effectiveViewMode === "rail" && query.trim() === ""
     ? visibleProjects.find((candidate) => candidate.id === focusProjectId) ?? null
@@ -1039,7 +1024,7 @@ export default function Sidebar() {
   const arrangeProjects = railArrange ? orderedProjects : visibleProjects;
   const saveProjectMove = (shown: readonly string[]) => {
     const custom = sort === "manual";
-    setProjectOrder(permuteManualProjects(orderedProjects.map((p) => p.id), shown));
+    arrangeProjectOrder(permuteManualProjects(orderedProjects.map((p) => p.id), shown));
     if (!custom) setProjectSortMode("manual");
     announce(tr(custom ? "sidebar.projectsReordered" : "sidebar.projectsReorderedCustom"));
   };
@@ -1140,16 +1125,7 @@ export default function Sidebar() {
   // Package sections (agents): hidden from the list options, or moved under
   // their capability's action row while that row is shown above the list.
   const showInListEntries: MenuEntry[] = [
-    ...navSections.sections.map((section): MenuEntry => {
-      const shown = !navSections.state.hidden.includes(section.id);
-      return {
-        id: `navigator-section:${section.id}`,
-        label: section.label,
-        kind: "checkbox",
-        checked: shown,
-        onSelect: () => setNavigatorSectionHidden(section.id, shown),
-      };
-    }),
+    ...navigatorSectionEntries(navSections.sections, navSections.state),
     ...(disabledPeopleEntry ? [{
       id: "team-disabled",
       label: tr("team.showDisabled"),
@@ -1172,15 +1148,22 @@ export default function Sidebar() {
     navSections.state,
     projectId === actionRowsProjectId ? attachedCapabilities : [],
   );
+  // Sections at the top of the navigator list every project's items. One
+  // whose action row is shown unfolds from that row instead; the rest sit
+  // above the projects in the list.
+  const liftedSections = topSections(navSections.sections, navSections.state);
+  const listTopSections = liftedSections.filter((section) => section.capability === undefined
+    || !attachedCapabilities.includes(section.capability));
   const attachedSection = (capabilityId: string): AttachedNavigatorSection | null => {
     const section = navSections.sections.find((candidate) => candidate.capability === capabilityId
       && !navSections.state.hidden.includes(candidate.id));
     if (!section || !actionRowsProjectId) return null;
+    const everyProject = liftedSections.includes(section);
     return {
       section,
       folded: navSections.state.folded.includes(section.id),
       context: {
-        projectId: actionRowsProjectId,
+        ...(everyProject ? { scope: "all" } : { projectId: actionRowsProjectId }),
         activeSessionId,
         query: "",
         attentionOnly,
@@ -1210,15 +1193,9 @@ export default function Sidebar() {
   // Desktop list options panel (NavigatorListOptions.tsx): the same settings
   // as the compact drawer's menus, one segmented row or switch each.
   const shownInList: ListOptionToggle[] = [
-    ...navSections.sections.map((section): ListOptionToggle => {
-      const shown = !navSections.state.hidden.includes(section.id);
-      return {
-        id: `navigator-section:${section.id}`,
-        label: section.label,
-        checked: shown,
-        onToggle: () => setNavigatorSectionHidden(section.id, shown),
-      };
-    }),
+    ...navigatorSectionEntries(navSections.sections, navSections.state).map((entry): ListOptionToggle => ({
+      id: entry.id, label: entry.label, checked: entry.checked === true, onToggle: () => entry.onSelect(),
+    })),
     ...(disabledPeopleEntry ? [{
       id: "team-disabled",
       label: tr("team.showDisabled"),
@@ -1229,7 +1206,8 @@ export default function Sidebar() {
   const hiddenSections = navSections.sections.filter((section) => navSections.state.hidden.includes(section.id));
   const listOptionsChanged = sort !== PROJECT_SORT_DEFAULT || grouping.id !== GROUPING_DEFAULT
     || sessionSort !== SESSION_SORT_DEFAULT || pinnedAbove !== (PINNED_PLACEMENT_DEFAULT === "top")
-    || hiddenSections.length > 0 || Boolean(disabledPeopleEntry?.checked) || listFiltered;
+    || hiddenSections.length > 0 || navSections.state.top.length > 0
+    || Boolean(disabledPeopleEntry?.checked) || listFiltered;
   /** Back to a fresh install's list; Tree/Rail is the shell's, not the list's. */
   const resetListOptions = () => {
     setSort(PROJECT_SORT_DEFAULT);
@@ -1237,6 +1215,7 @@ export default function Sidebar() {
     setSessionSortMode(SESSION_SORT_DEFAULT);
     setPinnedPlacement(PINNED_PLACEMENT_DEFAULT);
     for (const section of hiddenSections) setNavigatorSectionHidden(section.id, false);
+    for (const id of navSections.state.top) setNavigatorSectionTop(id, false);
     if (disabledPeopleEntry?.checked) disabledPeopleEntry.toggle();
     setAttentionOnly(false);
     setDateFilter(EMPTY_SESSION_DATE_FILTER);
@@ -1568,6 +1547,7 @@ export default function Sidebar() {
               closeDrawer();
             }}
           ><Icon.plus /></button>
+          <SlotHost slot="sidebar.project.create" context={{ projectId: p.id, surface: "desktop", openList: () => openProjectList(p.id) }} />
           {tools}
           <Menu
             label={tr("sidebar.actionsForValue", { value: p.name || p.path })}
@@ -1718,6 +1698,11 @@ export default function Sidebar() {
               className="sidebar-project-rail-list"
               data-arranging={railArrange && arrange.draggingId ? "" : undefined}
             >
+              {/* Every Space at once (spaceZones.ts): the Spaces before the
+                  open one, its own mark when it is not home, then its
+                  projects; the Spaces after it follow them. */}
+              <SpaceZonesRail where="before" side={projectRailTooltipSide} />
+              <ActiveSpaceRailMark side={projectRailTooltipSide} />
               {(soloPersonal ? [] : arrangedOrder(orderedProjects)).map((candidate) => {
                 const railStatus = projectStatuses.get(candidate.id) ?? EMPTY_PROJECT_RAIL_STATUS;
                 return (
@@ -1794,6 +1779,7 @@ export default function Sidebar() {
               })}
               {/* The other servers' projects scroll with this one's; they
                   carry no arrange id, so reordering never picks them up. */}
+              <SpaceZonesRail where="after" side={projectRailTooltipSide} />
               <ServerZonesRail side={projectRailTooltipSide} />
             </div>
             <ProjectRailTools projectId={activeProjectId ?? null} sessionId={activeSessionId} />
@@ -1857,10 +1843,7 @@ export default function Sidebar() {
               </div>
             ) : (
               <div className="sidebar-drawer-tools" role="toolbar" aria-label={tr("sidebar.listOptions")}>
-                {/* Phone entry point: the header collapses on phones, so the
-                    drawer carries the Space switcher instead. */}
                 <DesktopServerSwitcher />
-                <SpaceSwitcher placement="drawer" />
                 <IconButton
                   icon={SearchIcon}
                   label={tr("sidebar.searchProjectsWorktreesAndSessions")}
@@ -2119,6 +2102,18 @@ export default function Sidebar() {
               })}
             </div>
           )}
+          {query.trim() === "" && registry.status === "ready" && (
+            <NavigatorTopSections
+              sections={listTopSections}
+              className="sidebar-top-sections"
+              context={{
+                activeSessionId,
+                query: "",
+                attentionOnly,
+                onNavigate: closeDrawer,
+              }}
+            />
+          )}
           {query.trim() === "" && registry.status === "ready" && compact && project && teamSection(project, "desktop")}
           {query.trim() === "" && pinnedAbove && registry.status === "ready" && (
             <PinnedSessions
@@ -2131,6 +2126,11 @@ export default function Sidebar() {
           )}
           {/* Beside other servers' zones, this server's projects get its name. */}
           {query.trim() === "" && effectiveViewMode !== "rail" && registry.status === "ready" && <OwnServerZoneHeading />}
+          {/* Every Space at once (spaceZones.ts): the Spaces before the open
+              one, its heading when it is not home, its projects, then the
+              Spaces after it. */}
+          {query.trim() === "" && effectiveViewMode !== "rail" && registry.status === "ready" && <SpaceZonesTree where="before" />}
+          {query.trim() === "" && effectiveViewMode !== "rail" && registry.status === "ready" && <ActiveSpaceHeading />}
           {query.trim() === "" && (effectiveViewMode === "rail"
             ? visibleProjects.filter((candidate) => candidate.id === focusProjectId)
             : arrangedOrder(visibleProjects)).map((p) => {
@@ -2200,6 +2200,10 @@ export default function Sidebar() {
               </div>
             );
           })}
+          {/* The Spaces after the open one close the Space groups, so what
+              follows (contributed navigation, Add project) stands in one place
+              whichever Space is open. */}
+          {query.trim() === "" && effectiveViewMode !== "rail" && registry.status === "ready" && <SpaceZonesTree where="after" />}
           {/* Contributed navigation belongs with the workspaces it sits beside,
               not underneath the "add project" affordance. A package workspace
               (Personal Coach) is a peer of a project here, never a project. */}

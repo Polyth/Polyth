@@ -304,6 +304,18 @@ export default function CustomTitlesSettingsPage({ host }: { host: WebPackageHos
         </Row>
 
         <Row
+          label={copy.draftTitlesLabel}
+          hint={copy.draftTitlesHint}
+          itemId="custom-titles.drafts"
+        >
+          <Toggle
+            on={draft.draftTitles}
+            label={copy.draftTitlesLabel}
+            onChange={(checked: boolean) => update({ draftTitles: checked })}
+          />
+        </Row>
+
+        <Row
           label={copy.modelLabel}
           hint={copy.modelHint}
           itemId="custom-titles.model"

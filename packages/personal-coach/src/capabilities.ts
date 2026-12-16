@@ -19,6 +19,8 @@ Rules:
 - Insights are hypotheses. Tie them to evidence and allow the user to disagree.
 - Ask only questions that materially change the plan. Avoid turning every interaction into a questionnaire.
 - Do not present yourself as a therapist, clinician, doctor, or financial adviser. Keep coaching focused on planning, execution, reflection, and prioritization.
+- Never set a reminder the person did not ask for; coach_set_reminder only when they asked.
+- Calendar events in coach_read_context are read-only facts to plan around; Coach cannot create or change calendar events.
 - Use coach_read_context when current state matters. Do not assume stale session context is current.`;
 
 const objectSchema = (properties: JsonObject, required: string[] = []): JsonObject => ({
@@ -56,8 +58,12 @@ export function registerCoachCapabilities(input: {
   space: Pick<SpaceContext, "spaceId">;
   projectId: string;
   /** The calling person's store; refuses work that has no acting person. */
-  storeFor(ctx: ToolExecutionContext): CoachStore;
+  storeFor(ctx: ToolExecutionContext): Promise<CoachStore>;
+  /** Today's and tomorrow's calendar events for the acting person, when the project chose calendars. */
+  calendarContext?: (store: CoachStore, ctx: ToolExecutionContext) => Promise<unknown | undefined>;
   onProposalCreated?: (proposal: CoachProposal, ctx: ToolExecutionContext) => void | Promise<void>;
+  /** After a mutating tool ran: the reminder index may have changed. Never fails the tool. */
+  onMutated?: (ctx: ToolExecutionContext) => void | Promise<void>;
 }): CoachCapabilitySet {
   const { registry, space, projectId } = input;
   const suffix = projectId.replace(/[^a-z0-9]/gi, "").toLowerCase().slice(-16) || "workspace";
@@ -118,7 +124,11 @@ export function registerCoachCapabilities(input: {
     },
     execute: async (value, ctx) => {
       assertTarget(ctx);
-      return execute(value, ctx, input.storeFor(ctx));
+      const result = await execute(value, ctx, await input.storeFor(ctx));
+      if (mutating) {
+        try { await input.onMutated?.(ctx); } catch { /* the index heals on the next change or restart */ }
+      }
+      return result;
     },
   });
 
@@ -127,7 +137,13 @@ export function registerCoachCapabilities(input: {
     "Read the current bounded Personal Coach state: preferences, active goals, today, recent check-ins, accepted insights, reflections, and recent activity.",
     objectSchema({}),
     false,
-    (_value, _ctx, store) => ({ output: buildCoachContext(store) }),
+    async (_value, ctx, store) => {
+      const base = buildCoachContext(store);
+      let calendar: unknown;
+      try { calendar = await input.calendarContext?.(store, ctx); } catch { calendar = undefined; }
+      if (!calendar) return { output: base };
+      return { output: JSON.stringify({ ...(JSON.parse(base) as Record<string, unknown>), calendar }) };
+    },
   );
 
   tool(
@@ -196,6 +212,25 @@ export function registerCoachCapabilities(input: {
         Number(value.plannedFor),
         optionalString(value.reason),
       );
+      return jsonOutput(commitment, { entityId: commitment.id });
+    },
+  );
+
+  tool(
+    "coach_set_reminder",
+    "Set or remove a plain notice for one commitment (no agent turn). Use only when the person asked for a reminder; `at` is an absolute ISO-8601 instant with an offset or Z (convert the person's wording using their time zone), at most 366 days ahead; pass null to remove the reminder.",
+    {
+      type: "object",
+      properties: {
+        commitmentId: text("Commitment id"),
+        at: { type: ["string", "null"], description: "Absolute ISO-8601 instant for the notice, or null to remove it" },
+      },
+      required: ["commitmentId", "at"],
+      additionalProperties: false,
+    },
+    true,
+    (value, _ctx, store) => {
+      const commitment = store.setReminder(String(value.commitmentId ?? ""), value.at === null ? null : value.at as string);
       return jsonOutput(commitment, { entityId: commitment.id });
     },
   );

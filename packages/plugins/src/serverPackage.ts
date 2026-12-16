@@ -110,6 +110,9 @@ export interface ServerRuntimePool {
   /** Release project-scoped utility runtimes acquired in `cwd` before that
    *  directory is deleted. Canonical session leases are not affected. */
   retireWorkspace?(cwd: string): Promise<void>;
+  /** Whether any runtime of this canonical session is cached, starting or
+   *  still being released (its native files may be in use). Reads only. */
+  hasSessionRuntime?(sessionId: string): boolean;
 }
 
 /** A session's runtime plus the context needed to run one-shot completions on it. */
@@ -367,7 +370,8 @@ export const SERVER_SELF_UPDATE =
   serverServiceKey<ServerSelfUpdateDrivers>("server.self-update");
 
 /** A Space of another Polyth server that one person on this server joined
- *  through Polyth Link (docs/architecture/polyth-link.md "Joined Spaces").
+ *  through a joined-servers transport (Polyth Link today; see
+ *  docs/architecture/polyth-link.md "Joined Spaces").
  *  It belongs to that person alone: no one else on this server sees it. */
 export type JoinedSpace = import("@polyth/contracts").JoinedSpaceDto;
 
@@ -404,6 +408,112 @@ export interface JoinedSpacesService {
 
 export const SERVER_JOINED_SPACES =
   serverServiceKey<JoinedSpacesService>("server.joined-spaces");
+
+/** How the joined-servers core reaches one connection's other server: an
+ *  origin and the credential headers that server checks. The core sends only
+ *  these credentials, never anything a browser sent to this server, and never
+ *  logs or returns them. */
+export interface JoinedEndpoint {
+  /** `http://127.0.0.1:<port>` (a Link client's loopback proxy) or an
+   *  `https://` origin. Any other scheme is refused by the core. */
+  readonly origin: string;
+  /** `cookie` (Link proxy session) or `authorization` (`Bearer pth_…`). */
+  readonly auth: Readonly<Record<string, string>>;
+  /** An `https://` endpoint only: the person who joined it was the instance
+   *  owner, so loopback and private-network addresses may be reached. Absent
+   *  or false: public addresses only (the core vets every connection). */
+  readonly allowPrivateNetwork?: boolean;
+  /** TEST SEAM: PEM of an extra certificate authority to trust. Production
+   *  transports never set it; TLS verification is never turned off. */
+  readonly ca?: string;
+}
+
+/** One connection as its transport holds it. The transport owns the identity
+ *  or credential; the core owns the cached Spaces, labels and notices. */
+export interface JoinedTransportConnection {
+  /** Unique across transports. Link keeps its client's ids unchanged, so
+   *  existing joined Space ids (`rmt_…`, a hash over it) stay stable. */
+  readonly id: string;
+  /** The other server's name as the transport learned it; "" when unknown. */
+  readonly label: string;
+  readonly revoked: boolean;
+}
+
+export type JoinedTransportState = "connected" | "reconnecting" | "offline" | "revoked";
+
+/** A join in progress, as the person's UI renders it. Transport-specific
+ *  fields (safety words, a user code and the page to approve it on) live in
+ *  `detail`; they are never secrets. */
+export interface JoinedJoinAttempt {
+  readonly attemptId: string;
+  readonly transport: string;
+  /** What the person must do next. "confirm": compare and confirm (Link
+   *  safety words); "approve-elsewhere": approve on the other server, then
+   *  call confirm, which waits for the approval. `confirm` then answers the
+   *  retryable error code `authorization-pending` (HTTP 409) while the other
+   *  server has no decision yet; the attempt stays and confirm is called
+   *  again. */
+  readonly step: "confirm" | "approve-elsewhere";
+  readonly detail: Readonly<Record<string, string>>;
+  readonly expiresAt: number;
+}
+
+/** Who is joining, decided by the route from the signed-in account: only the
+ *  instance owner may point this server at a private or local network. */
+export interface JoinedJoinContext {
+  readonly instanceOwner: boolean;
+}
+
+/** One way to reach other Polyth servers (Polyth Link, an HTTPS address).
+ *  Every call is for one person, keyed by account id; a transport never
+ *  lets one person reach another's connections. */
+export interface JoinedTransport {
+  /** Lowercase id: `link`, `address`. */
+  readonly kind: string;
+  /** Whether this transport recognises what the person typed or pasted
+   *  (a pairing link, an `https://` address). Pure, no I/O. */
+  accepts(input: string): boolean;
+  /** The person's connections; the transport's list is authoritative. */
+  list(userId: string): Promise<JoinedTransportConnection[]>;
+  /** Opens (or reopens) the connection and returns how to reach it. */
+  open(userId: string, connectionId: string): Promise<JoinedEndpoint>;
+  /** Cheap liveness for an endpoint `open` returned. */
+  status(userId: string, connectionId: string, endpoint: JoinedEndpoint): Promise<JoinedTransportState>;
+  /** Reads what the input names before anything is stored (server name). */
+  parse(userId: string, input: string, context?: JoinedJoinContext): Promise<{ label: string }>;
+  begin(userId: string, input: string, deviceLabel: string, context?: JoinedJoinContext): Promise<JoinedJoinAttempt>;
+  /** Finishes a join; resolves with the new connection. */
+  confirm(userId: string, attemptId: string): Promise<JoinedTransportConnection>;
+  cancel(userId: string, attemptId: string): Promise<void>;
+  rename(userId: string, connectionId: string, label: string): Promise<JoinedTransportConnection>;
+  /** Drops the connection here and, where the protocol allows, revokes this
+   *  server's credential on the other server. */
+  forget(userId: string, connectionId: string): Promise<void>;
+  /** Releases what the person holds open when nothing needs it. */
+  release(userId: string): Promise<void>;
+  /** Deletes everything the transport keeps for an account. */
+  removeAccount(userId: string): Promise<void>;
+  /** One-time handover of state the core kept before it had its own package
+   *  (the Link package's `joined/<hash>/account.json`). `legacyUserIds`
+   *  names the people who still have such state, so their connections open
+   *  at start; `takeLegacyAccount` reads it without changing anything (null
+   *  when none); the core calls `retireLegacyAccount` only after it saved its
+   *  own copy, so a crash in between loses nothing. */
+  legacyUserIds?(): string[];
+  takeLegacyAccount?(userId: string): Record<string, unknown> | null;
+  retireLegacyAccount?(userId: string): void;
+  /** This server's own name as its owner chose it; "" when none. */
+  serverName?(): string;
+}
+
+/** Transports contributed by packages; provided by the joined-servers
+ *  package. Resolve it lazily (enable hook), never at registration. */
+export interface JoinedTransports {
+  contribute(transport: JoinedTransport): Disposable;
+}
+
+export const SERVER_JOINED_TRANSPORTS =
+  serverServiceKey<JoinedTransports>("server.joined-transports");
 
 /** Notices for one person that no session of this server owns: today, those
  *  a joined Space's own server raised for the person (a mention, a message,
@@ -464,6 +574,61 @@ export interface ServerVoiceNotices {
 
 export const SERVER_VOICE_NOTICES =
   serverServiceKey<ServerVoiceNotices>("server.voice-notices");
+
+/** One event as a calendar source reports it: enough to plan a day around,
+ *  nothing about who else attends or what the invitation says. */
+export interface CalendarEventSummary {
+  /** Opaque, unique within its source and calendar. */
+  id: string;
+  calendarId: string;
+  /** Empty when the calendar hides it from this person. */
+  title: string;
+  /** ISO-8601 instant; for an all-day event the local date `YYYY-MM-DD`. */
+  start: string;
+  /** Exclusive end, in the same form as `start`. */
+  end: string;
+  allDay: boolean;
+  status: "confirmed" | "tentative";
+  /** False when the event does not block the person's time. */
+  busy: boolean;
+}
+
+/** A calendar a package can read for one person (Google, Outlook…). Read-only:
+ *  changing events stays with the owning package's own agent tools. */
+export interface CalendarSource {
+  /** Lowercase id, the owning package's: `google`. */
+  id: string;
+  label: string;
+  /** This person's OWN connected accounts that may read calendars in this
+   *  Space; never a Space-wide service account. Empty when none. `label` is
+   *  what the person recognises the account by (often its address): show it
+   *  to that person only, never log it. */
+  accounts(person: { userId: string; spaceId: string }): Promise<Array<{ id: string; label: string }>>;
+  /** Events overlapping `[timeMin, timeMax)` (ISO-8601 instants) in that
+   *  account's calendars the person keeps visible, cancelled ones left out,
+   *  ordered by start. Rejects with `code: "not-found"` for an account that is
+   *  not this person's, `"unavailable"` when the provider cannot be reached or
+   *  its grant is gone. `complete: false` when the provider cut the list. */
+  listEvents(person: { userId: string; spaceId: string }, input: {
+    accountId: string;
+    timeMin: string;
+    timeMax: string;
+    signal?: AbortSignal;
+  }): Promise<{ events: CalendarEventSummary[]; timeZone?: string; complete: boolean }>;
+}
+
+/** Where calendar packages offer their source and others find them. The
+ *  caller passes the person it already authenticated (a route's `rc.space`, a
+ *  tool's acting person), never an id a client sent. */
+export interface ServerCalendarSources {
+  /** One source per id; a second registration of an id replaces the first. */
+  register(source: CalendarSource): Disposable;
+  list(): CalendarSource[];
+  get(id: string): CalendarSource | undefined;
+}
+
+export const SERVER_CALENDAR_SOURCES =
+  serverServiceKey<ServerCalendarSources>("server.calendar-sources");
 
 /** True for an id shaped like a joined Space's (not proof that it is one). */
 export const isJoinedSpaceId = (value: string | null | undefined): value is string =>
@@ -587,6 +752,16 @@ export interface ServerSessionWatchService {
   }): Promise<ServerSessionWatchDto[]>;
   /** targetSessionId scopes agent-owned deletion to its own receiving session. */
   remove(space: SpaceContext, id: string, targetSessionId?: string): Promise<boolean>;
+  /** The target has just read the source's newest messages, its log through
+   *  `throughSeq`: withdraws wakes still waiting in the target's queue that
+   *  report a completed stop of the source at or before that seq, which
+   *  would otherwise start a turn to announce what it has already read.
+   *  Resolves to how many were withdrawn. */
+  withdrawObserved?(space: SpaceContext, input: {
+    sourceSessionId: string;
+    targetSessionId: string;
+    throughSeq: number;
+  }): Promise<number>;
 }
 
 export const SERVER_SESSION_WATCHES =
@@ -725,6 +900,16 @@ export interface WorkspaceCheckpointService {
 export const SERVER_WORKSPACE_CHECKPOINTS =
   serverServiceKey<WorkspaceCheckpointService>("workspace.checkpoints");
 
+/** Native transcript skeletons a harness package records per session
+ *  (docs/architecture/multi-harness.md#native-transcript-skeletons). */
+export interface NativeSkeletonService {
+  /** Drop a deleted session's skeletons. */
+  forget(session: { id: string; spaceId?: string }): Promise<void>;
+}
+
+export const SERVER_NATIVE_SKELETONS =
+  serverServiceKey<NativeSkeletonService>("harness.native-skeletons");
+
 /** The account's starred model-picker entries as harness-qualified
  *  `harness::provider/model` keys, in the user's saved order. Read-only and
  *  scoped to one account; the web client owns the preference itself. */
@@ -831,8 +1016,21 @@ export interface ServerModelRoutingReport {
   /** No live model catalog could be read: candidates keep the names
    *  telemetry and favorites used, unverified. */
   catalogUnavailable?: boolean;
+  /** Every other model the enabled harnesses' live catalogs offer that is not
+   *  a candidate (neither starred nor used in the window), grouped by harness
+   *  in catalog order. Never-delegate models and disconnected providers are
+   *  left out; absent under an explicit `pairs` allow-list. Listed so an
+   *  agent can see everything and ask the person when the favorites have
+   *  nothing fit for the task. */
+  others?: ServerModelRoutingOtherModels[];
   /** Compact agent-facing rendering: one line per candidate and quota source. */
   text: string;
+}
+
+export interface ServerModelRoutingOtherModels {
+  harnessId: string;
+  harnessName?: string;
+  models: Array<{ providerID: string; modelID: string; runs?: string }>;
 }
 
 export interface ServerModelRoutingOptions {
@@ -907,6 +1105,8 @@ export type ServerSessionTitleMode = "fallback" | "always";
 export interface ServerSessionTitlePolicy {
   mode: ServerSessionTitleMode;
   fallbackDelayMs: number;
+  /** Also name a chat that never ran after its owner's unsent draft. */
+  drafts?: boolean;
 }
 
 /** Optional package-owned semantic title generator. The canonical session
@@ -1089,6 +1289,9 @@ export const CONTEXT_SOURCES = serverServiceKey<ContextSourceRegistry>("context.
  */
 export interface ServerApplicationSurface {
   controlledBrowserSelfOrigins(): readonly string[];
+  /** The operator-declared public HTTPS origin (`POLYTH_PUBLIC_ORIGIN`), or
+   *  null when this server is reachable only locally or over Polyth Link. */
+  publicOrigin?(): string | null;
 }
 
 export const SERVER_APPLICATION_SURFACE =
@@ -1201,7 +1404,35 @@ export function assertPackageServices(services: ServerServiceRegistry, pluginId:
  *  plugin host with the shared core services the composition root constructs,
  *  so cross-dependent packages resolve autonomously instead of being hand-wired
  *  in `packages/server/src/index.ts`. */
+/** A kind of project the creation wizard offers, contributed by a package. The
+ *  web side registers the same `id` with its look (`host.projectTemplates`). */
+export interface ServerProjectTemplate {
+  /** Unique; prefix with the package id. */
+  id: string;
+  /** `private`: only its creator can open the project. Default `space`. */
+  visibility?: "private" | "space";
+  /** Called once after managed creation provisioned a project of this
+   *  template, so the package can prepare it (register its agent tools) before
+   *  any chat exists. A failure is swallowed: creation never depends on it, and
+   *  a package must also prepare lazily and on startup. Not called for an
+   *  idempotent replay of an earlier creation. */
+  onProjectCreated?(project: { id: string; spaceId: string; ownerUserId: string }): void | Promise<void>;
+}
+
 export interface ServerPackageHost extends TrustedServerPluginHost {
+  /** Offer a project template. The owner package is bound by the host; the
+   *  returned function removes it: call it when the package is disabled.
+   *  Absent on hosts older than this seam. */
+  projectTemplates?: {
+    register(definition: ServerProjectTemplate): () => void;
+    /** The projects made from a template THIS package registered, in every
+     *  Space, for work that no request starts (a timer, a startup walk).
+     *  `ownerUserId` is the one person who can open a `private` template's
+     *  project; a `space` template's project has none. Another package's
+     *  template, or an unregistered one, answers an empty list. Absent on
+     *  hosts older than this method. */
+    projects?(templateId: string): Array<{ id: string; spaceId: string; ownerUserId?: string }>;
+  };
   /**
    * Tenancy seam. A package should NOT answer "who is the user / which Space /
    * where is my data / may this be accessed" for itself — it receives an
@@ -1306,6 +1537,14 @@ export interface ServerPackageHost extends TrustedServerPluginHost {
   attachPairedDeviceResolver(
     resolver: (ingress: Extract<RequestIngress, { kind: "polyth-link" }>) => AuthPrincipal | null,
   ): void;
+  /** Tunnel supplies its companion tokens (`pwc_…`, one per paired device,
+   *  for that device's Apple Watch on the public HTTPS origin). `resolve`
+   *  maps a presented token, `refresh` re-reads one by token id; both answer
+   *  null once the device is revoked or forgotten. */
+  attachCompanionResolver(resolver: {
+    resolve(token: string): AuthPrincipal | null;
+    refresh(tokenId: string): AuthPrincipal | null;
+  }): void;
   /** Close WebSocket/proxy sockets belonging to one paired device. */
   closePairedDevice(deviceId: string): void;
   pairedSockets: PairedSocketRegistry;
@@ -1433,6 +1672,13 @@ function packageDescriptor(id: string, value: unknown): PackageDescriptorDto {
   if ((descriptor.maturity === "in-progress" || descriptor.maturity === "beta") && descriptor.enabled) {
     throw err("invalid-input", `${descriptor.maturity} package "${id}" must be disabled by default`);
   }
+  if (
+    descriptor.resetChoice !== undefined
+    && (!Number.isSafeInteger(descriptor.resetChoice) || (descriptor.resetChoice as number) < 1 || descriptor.core)
+  ) {
+    throw err("invalid-input", `package "${id}" polyth.descriptor.resetChoice must be a positive integer on a package that is not core`);
+  }
+  const enableNotice = enableNoticeOf(id, descriptor.enableNotice);
   return {
     id,
     name: descriptor.name,
@@ -1447,7 +1693,27 @@ function packageDescriptor(id: string, value: unknown): PackageDescriptorDto {
     ...(descriptor.maturity === "in-progress" || descriptor.maturity === "beta"
       ? { maturity: descriptor.maturity as "in-progress" | "beta" }
       : {}),
+    ...(descriptor.resetChoice !== undefined ? { resetChoice: descriptor.resetChoice as number } : {}),
+    ...(enableNotice ? { enableNotice } : {}),
   };
+}
+
+const NOTICE_LIMIT = 1_000;
+
+/** `polyth.descriptor.enableNotice`: one English text, or texts by locale
+ *  code with `en` among them. Each is plain text up to 1000 characters. */
+function enableNoticeOf(id: string, value: unknown): Record<string, string> | undefined {
+  if (value === undefined) return undefined;
+  const refuse = () => err("invalid-input", `package "${id}" polyth.descriptor.enableNotice must be a text, or texts by locale with "en", each 1-${NOTICE_LIMIT} characters`);
+  const texts = typeof value === "string" ? { en: value } : value;
+  if (!texts || typeof texts !== "object" || Array.isArray(texts)) throw refuse();
+  const out: Record<string, string> = {};
+  for (const [locale, text] of Object.entries(texts as Record<string, unknown>)) {
+    if (!/^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$/.test(locale) || typeof text !== "string" || !text.trim() || text.length > NOTICE_LIMIT) throw refuse();
+    out[locale] = text.trim();
+  }
+  if (!out.en) throw refuse();
+  return out;
 }
 
 /** Scan `packagesDir` for workspace packages that opt in to server discovery

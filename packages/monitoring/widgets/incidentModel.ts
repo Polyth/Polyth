@@ -10,6 +10,8 @@ export interface CurrentProblem {
   subject?: string;
   /** Percent, or load per CPU. */
   value?: number;
+  /** An address check's short reason: `timeout`, `status 503`. */
+  detail?: string;
 }
 
 export function currentProblems(snapshot: MonitoringSnapshot, policy: MonitoringPolicy | undefined): CurrentProblem[] {
@@ -25,6 +27,12 @@ export function currentProblems(snapshot: MonitoringSnapshot, policy: Monitoring
   if (warnings.includes("memory")) out.push({ key: "memory", kind: "memory", value: memoryPercent(metrics) });
   if (warnings.includes("service")) {
     for (const service of snapshot.services.filter((item) => item.state !== "active")) out.push({ key: `service:${service.unit}`, kind: "service", subject: service.unit });
+  }
+  if (warnings.includes("endpoint")) {
+    const names = new Map((policy?.endpoints ?? []).map((check) => [check.id, check.name]));
+    for (const result of (snapshot.endpoints ?? []).filter((item) => item.state !== "up")) {
+      out.push({ key: `endpoint:${result.id}`, kind: "endpoint", subject: names.get(result.id) ?? result.name ?? result.id, ...(result.reason ? { detail: result.reason } : {}) });
+    }
   }
   return out;
 }

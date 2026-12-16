@@ -90,6 +90,18 @@ test("relative and file:// links open in Project files; web links stay links", a
   assert.match(out, /<a class="md-link" href="https:\/\/example\.com\/a\.md" target="_blank" rel="noopener noreferrer">web<\/a>/);
 });
 
+test("bare absolute paths and artifact files in the answer open Project files", async () => {
+  const out = await html("Звіт: `/home/polyth/workspace/Business1/shots/report.pdf` і /home/polyth/workspace/Business1/out/archive.zip.");
+  assert.match(out, /title="shots\/report\.pdf\s/);
+  assert.match(out, /title="out\/archive\.zip\s/);
+  assert.doesNotMatch(out, /<code>\/home\/polyth/);
+});
+
+test("a code span with a space in the file name stays one file control", async () => {
+  const out = await html("`shots/after fix.png`");
+  assert.match(out, /class="resource-link file-ref"[^>]*>shots\/after fix\.png<\/button>/);
+});
+
 test("a link that climbs out of the workspace is plain text, not a broken link", async () => {
   const out = await html("[secret](../../etc/passwd)");
   assert.match(out, /<span title="\.\.\/\.\.\/etc\/passwd">secret<\/span>/);
@@ -100,4 +112,21 @@ test("a previewed document's relative links resolve from its own directory", asy
   const out = await html("[guide](guide.md) [readme](../README.md)", "docs/dev/index.md");
   assert.match(out, /title="docs\/dev\/guide\.md\s/);
   assert.match(out, /title="docs\/README\.md\s/);
+});
+
+test("a bare address renders as one safe https anchor; file names stay plain", async () => {
+  const out = await html("open docs.github.io/x and edit README.md");
+  assert.match(out, /<a [^>]*href="https:\/\/docs\.github\.io\/x"/);
+  assert.equal((out.match(/<a /g) ?? []).length, 1);
+  assert.doesNotMatch(out, /href="https:\/\/README/);
+});
+
+test("an image written with its full checkout path is shown; a path outside the workspace stays blocked", async () => {
+  const shown = await html("![after](/home/polyth/workspace/Business1/shots/after.png)");
+  assert.match(shown, /<img [^>]*src="\/api\/files\/raw\?projectId=refs-project&amp;path=shots%2Fafter\.png&amp;repositoryId=primary"/);
+  const relative = await html("![after](shots/after.png)");
+  assert.match(relative, /<img [^>]*src="\/api\/files\/raw\?projectId=refs-project&amp;path=shots%2Fafter\.png"/);
+  const outside = await html("![x](/etc/passwd) ![y](/home/polyth/workspace/Business10/a.png)");
+  assert.doesNotMatch(outside, /<img/);
+  assert.equal((outside.match(/md-blocked/g) ?? []).length, 2);
 });

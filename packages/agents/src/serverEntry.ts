@@ -8,6 +8,7 @@ import {
   type AgentCapabilityContributionRegistry,
   type Disposable,
   type HarnessRegistry,
+  type JsonObject,
   type RouteHandler,
   type SessionProjection,
   type SessionService,
@@ -57,6 +58,8 @@ import {
   type AgentEvent,
   type AgentEventTrigger,
   isAgentContinuation,
+  CONTINUATION_VALUES,
+  AUTO_CONVERSATIONS_REFUSAL,
   rollingKeyOf,
   scanLoopsDir,
   harnessSignInRefusal,
@@ -84,6 +87,8 @@ import {
   validateRunAttachments,
 } from "./index.ts";
 import {
+  AUTO_RECALL_WINDOW_MS,
+  autoThreadDecision,
   exchangeAt,
   followUpRun,
   FOLLOW_UP_WINDOW_MS,
@@ -93,7 +98,16 @@ import {
   type ThreadDecision,
   type ThreadSession,
   type ThreadTarget,
+  type TopicVerdict,
 } from "./agentThread.ts";
+import {
+  parseTopicVerdict,
+  TOPIC_MAX_OUTPUT_TOKENS,
+  TOPIC_RESPONSE_SCHEMA,
+  TOPIC_SYSTEM_PROMPT,
+  TOPIC_TIMEOUT_MS,
+  topicPrompt,
+} from "./agentTopic.ts";
 
 const cadenceOf = (raw: unknown): ScheduleCadence | undefined => {
   const cadence = raw as Record<string, unknown> | undefined;
@@ -344,7 +358,7 @@ export interface AgentThreadChoice {
  *  conversation, which may have moved on while the message waited. */
 export async function chooseThread(
   task: ScheduleTask,
-  input: { continuation: AgentContinuation; personal: boolean; now: number; excludeRunId?: string; fixed?: ThreadTarget },
+  input: { continuation: AgentContinuation; personal: boolean; now: number; excludeRunId?: string; fixed?: ThreadTarget; followUpWindowMs?: number },
   sessionOf: ThreadSessionReader,
 ): Promise<AgentThreadChoice> {
   const mode = contextModeOf(task) === "dedicated-session" ? "rolling" : "fresh";
@@ -352,6 +366,7 @@ export async function chooseThread(
   let continuation = input.continuation;
   let run: ScheduleRunRecord | undefined;
   let candidate: AgentThreadChoice["candidate"];
+  let resume = false;
   if (mode === "rolling") {
     if (task.lastSessionId) {
       const last = task.history?.find((record) => record.sessionId === task.lastSessionId && record.status !== "skipped");
@@ -372,6 +387,8 @@ export async function chooseThread(
     };
     // The follow-up window was judged when the message queued, not now.
     continuation = "continue";
+    // The person chose this exact session (resuming an older conversation).
+    resume = fixed.resume === true;
   } else if (input.personal) {
     // Only the person's words follow up a fresh agent's run; nothing else reads a session.
     run = followUpRun(task.history?.filter((record) => record.runId !== input.excludeRunId));
@@ -389,6 +406,8 @@ export async function chooseThread(
     // Rolling-only settings: a fresh agent never rotates or compacts by them.
     ...(mode === "rolling" && task.rotateAt !== undefined ? { rotateAt: task.rotateAt } : {}),
     ...(mode === "rolling" && task.whenFull ? { whenFull: task.whenFull } : {}),
+    ...(resume ? { resume: true } : {}),
+    ...(input.followUpWindowMs !== undefined ? { followUpWindowMs: input.followUpWindowMs } : {}),
   });
   return { decision, currentKey, ...(candidate ? { candidate } : {}), ...(run ? { run } : {}) };
 }
@@ -498,6 +517,7 @@ export function scheduleRoutes(deps: {
       ...(typeof input.manualOnly === "boolean" ? { manualOnly: input.manualOnly } : {}),
       ...(input.whenFull === "new-session" || input.whenFull === "compact" ? { whenFull: input.whenFull } : {}),
       ...(input.keepWarm === "off" || input.keepWarm === "auto" ? { keepWarm: input.keepWarm } : {}),
+      ...(input.conversations === "manual" || input.conversations === "auto" ? { conversations: input.conversations } : {}),
       ...(input.rotateAt !== undefined ? { rotateAt: Number(input.rotateAt) } : {}),
       ...(input.budget === null ? { budget: null } : budgetOf(input.budget) ? { budget: budgetOf(input.budget)! } : {}),
       ...(Array.isArray(input.eventTriggers) ? { eventTriggers: input.eventTriggers } : {}),
@@ -939,24 +959,63 @@ export function scheduleRoutes(deps: {
       }
       const continuation = input.continuation ?? undefined;
       if (continuation !== undefined && !isAgentContinuation(continuation)) {
-        json(400, { error: "invalid-input", message: "continuation must be auto, continue or new" });
+        json(400, { error: "invalid-input", message: `continuation must be ${CONTINUATION_VALUES}` });
         return true;
       }
-      if (continuation === "new" && contextModeOf(task) === "existing-session") {
-        json(400, { error: "invalid-input", message: "This agent always works in the session chosen for it, so a message cannot start a new conversation." });
+      // Resuming: an explicit session, and only with `continue`.
+      const rawSession = input.sessionId;
+      if (rawSession !== undefined && (typeof rawSession !== "string" || !rawSession.trim() || continuation !== "continue")) {
+        json(400, { error: "invalid-input", message: "sessionId is only accepted with continuation continue" });
         return true;
+      }
+      const chosen = typeof rawSession === "string" ? rawSession.trim() : undefined;
+      if ((continuation === "new" || continuation === "close" || chosen) && contextModeOf(task) === "existing-session") {
+        json(400, { error: "invalid-input", message: "This agent always works in the session chosen for it, so a message cannot start or close a new conversation." });
+        return true;
+      }
+      if (((continuation !== undefined && continuation !== "auto") || chosen) && task.conversations === "auto") {
+        json(400, { error: "invalid-input", message: AUTO_CONVERSATIONS_REFUSAL });
+        return true;
+      }
+      // An unknown, foreign and unhealthy session are one answer: the page
+      // must not learn whether another agent's or another project's ids exist.
+      if (chosen) {
+        const own = (task.history ?? []).some((record) => record.sessionId === chosen);
+        const session = own ? await sessionOf(task, chosen).catch(() => undefined) : undefined;
+        if (!session || session.status === "archived" || session.purpose !== AGENT_SESSION_PURPOSE) {
+          json(409, { error: "conversation-unavailable" });
+          return true;
+        }
       }
       let updated: ScheduleTask;
       try {
-        updated = await deps.schedule.runNow(id, {
-          ...(text ? { input: text } : {}),
-          ...(attachments.length ? { attachments } : {}),
-          ...(continuation ? { continuation } : {}),
-        });
+        if (continuation === "close") {
+          // What the agent would continue now: with none, closing is a plain
+          // new conversation (nothing to hand over).
+          const current = await agentFollowUp(task, sessionOf).catch((): AgentFollowUp => ({ reason: "unavailable" }));
+          updated = current.sessionId
+            ? await deps.schedule.closeConversation(id, {
+              sessionId: current.sessionId,
+              ...(text ? { input: text } : {}),
+              ...(attachments.length ? { attachments } : {}),
+            })
+            : await deps.schedule.runNow(id, {
+              ...(text ? { input: text } : {}),
+              ...(attachments.length ? { attachments } : {}),
+              continuation: "new",
+            });
+        } else {
+          updated = await deps.schedule.runNow(id, {
+            ...(text ? { input: text } : {}),
+            ...(attachments.length ? { attachments } : {}),
+            ...(continuation ? { continuation } : {}),
+            ...(chosen ? { sessionId: chosen } : {}),
+          });
+        }
       } catch (error) {
         // A refused message: the page keeps the person's text and shows why.
         const code = (error as { code?: unknown })?.code;
-        const status = code === "invalid-input" ? 400 : code === "conflict" ? 409 : code === "payload-too-large" ? 413
+        const status = code === "invalid-input" ? 400 : code === "conflict" || code === "busy" ? 409 : code === "payload-too-large" ? 413
           : code === "unavailable" ? 503 : undefined;
         if (!status) throw error;
         json(status, { error: code, message: error instanceof Error ? error.message : String(error) });
@@ -1087,6 +1146,37 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
     if (refusal) throw refusal;
   };
 
+  /** Automatic conversations: does the person's message stay on the subject
+   *  of `sessionId`? One direct small-model completion (never an agent turn:
+   *  the excerpt quotes agent output); anything but a clear answer is
+   *  `unknown`, which `autoThreadDecision` reads by the time rules alone. */
+  const topicVerdict = async (task: ScheduleTask, sessionId: string, message: string, runId: string): Promise<TopicVerdict> => {
+    const runs = (task.history ?? []).filter((record) => record.sessionId === sessionId && record.runId !== runId);
+    const prompt = topicPrompt(message, runs);
+    if (!prompt) return "unknown";
+    try {
+      const project = await host.projects.get(task.projectId);
+      if (!project) return "unknown";
+      const model = host.smallModel(task.ownerUserId);
+      const runtime = await host.runtimes.forProject(task.projectId, project.path, model?.harnessId);
+      const result = await host.smallModelComplete(runtime, {
+        cwd: project.path,
+        systemPrompt: TOPIC_SYSTEM_PROMPT,
+        prompt,
+        ...(model ? { model } : {}),
+        maxOutputTokens: TOPIC_MAX_OUTPUT_TOKENS,
+        timeoutMs: TOPIC_TIMEOUT_MS,
+        responseSchema: TOPIC_RESPONSE_SCHEMA as unknown as JsonObject,
+        purpose: "agent-conversation-topic",
+        requireDirect: true,
+      });
+      return parseTopicVerdict(result.text);
+    } catch (error) {
+      console.warn("[schedule] conversation topic check failed", error instanceof Error ? error.message : error);
+      return "unknown";
+    }
+  };
+
   const runner: ScheduleRunner = {
     thread: (task, continuation, at) => messageThread(task, continuation, threadSessionOf, at),
     run: async (task, runId, wake) => {
@@ -1127,10 +1217,21 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
         // words even when it joined an event wake.
         const personal = Boolean(wake.thread)
           || (wake.trigger === "manual" && Boolean(wake.input?.trim() || wake.attachments?.length));
+        // Automatic conversations decide when the run starts, not when a
+        // waiting message queued: the person was never shown a promise.
+        const automatic = task.conversations === "auto" && mode === "new-session-per-run";
         const choice = await chooseThread(task, {
-          continuation: wake.continuation ?? "auto", personal, now: wake.at, excludeRunId: runId,
-          ...(wake.thread ? { fixed: wake.thread } : {}),
+          continuation: automatic ? "auto" : wake.continuation ?? "auto", personal, now: wake.at, excludeRunId: runId,
+          ...(wake.thread && !automatic ? { fixed: wake.thread } : {}),
+          ...(automatic ? { followUpWindowMs: AUTO_RECALL_WINDOW_MS } : {}),
         }, threadSessionOf);
+        if (automatic && personal && choice.decision.continue && choice.candidate) {
+          const verdict = await topicVerdict(task, choice.decision.sessionId, wake.input ?? "", runId);
+          choice.decision = autoThreadDecision(choice.decision, {
+            lapsed: wake.at - choice.candidate.at > FOLLOW_UP_WINDOW_MS,
+            verdict,
+          });
+        }
         const { decision, currentKey } = choice;
         key = currentKey;
         if (decision.continue) {
@@ -1206,7 +1307,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
       const notebookChanged = continuing && (followedAt !== undefined
         ? (task.notebookUpdatedAt ?? 0) > followedAt
         : notebookRev > 0 && task.notebookSentRev !== notebookRev);
-      const text = composeAgentPrompt(task, wake, { continuing, notebookChanged });
+      const text = composeAgentPrompt(task, wake, { continuing, notebookChanged, ...(fresh ? { fresh } : {}) });
       const sender = sessions;
       const target = sessionId;
       // The session validates the files again and hands them to the model.
@@ -1238,6 +1339,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
     settle: (task, run, signal, onWaiting, onActivity, onBackground, stopRequested, recovery) => settleScheduledRun(run, {
       signal,
       events: (sessionId, afterSeq) => host.store.events(sessionId, afterSeq),
+      projectRoot: async () => (await host.projects.get(task.projectId))?.path,
       ...(onWaiting ? { onWaiting } : {}),
       ...(onActivity ? { onActivity } : {}),
       ...(onBackground ? { onBackground } : {}),

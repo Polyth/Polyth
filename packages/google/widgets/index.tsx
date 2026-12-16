@@ -12,7 +12,6 @@ export default defineWebPackage((host) => () => {
       label: "Google",
       group: "Workspace",
       icon: "google",
-      order: 45,
       component: ({ settingsTarget }) => createElement(GoogleSettingsPage, { host, ...(settingsTarget ? { settingsTarget } : {}) }),
       settingsItems: [
         { id: "google.accounts", pageId: "google", label: translate("google.settings.accountsLabel"), description: translate("google.settings.accountsDescription"), keywords: ["google", "gmail", "calendar", "drive", "account", "oauth", "personal"], focusTarget: "google.accounts" },

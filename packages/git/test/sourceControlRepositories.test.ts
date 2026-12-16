@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { defaultSourceControlRepository, sourceControlGitRepositories, sourceControlRepositories } from "../widgets/sourceControlRepositories.ts";
+import { defaultSourceControlRepository, resolveSourceControlTarget, sourceControlGitRepositories, sourceControlRepositories } from "../widgets/sourceControlRepositories.ts";
 
 const project = {
   id: "p1",
@@ -102,4 +102,57 @@ test("a plain project root without Git drops out once a status read said so", ()
   // A single-folder project is never filtered.
   const single = rows.slice(0, 1);
   assert.equal(sourceControlGitRepositories(single, new Set(["/work/stack"])), single);
+});
+
+// The rail's change count reads the status entry this target names, the one
+// the Git view polls. A different key left the count stale or zero.
+test("a single-repository chat keys the status by its chat, with no repository", () => {
+  const single = { id: "p2", name: "One", path: "/work/one" };
+  const session = { id: "s2", projectId: "p2" };
+  const target = resolveSourceControlTarget({ project: single, viewSessionId: "s2", viewSession: session, notGitPaths: new Set(), storedRepositoryId: undefined });
+  assert.equal(target.workspaceInvalid, false);
+  assert.equal(target.sessionId, "s2");
+  assert.equal(target.repositoryId, undefined);
+});
+
+test("a project rooted in a plain folder targets a repository, not the folder", () => {
+  const rooted = {
+    id: "p3",
+    name: "Infra",
+    path: "/work/infra",
+    repositories: [
+      { id: "root", alias: "infra", path: "/work/infra" },
+      { id: "runner", alias: "runner", path: "/work/infra/runner" },
+    ],
+  };
+  const before = resolveSourceControlTarget({ project: rooted, viewSessionId: null, viewSession: null, notGitPaths: new Set(), storedRepositoryId: undefined });
+  assert.equal(before.repositoryId, "root");
+  const after = resolveSourceControlTarget({ project: rooted, viewSessionId: null, viewSession: null, notGitPaths: new Set(["/work/infra"]), storedRepositoryId: undefined });
+  assert.equal(after.repositoryId, "runner");
+  assert.equal(after.sessionId, null);
+});
+
+test("a stored choice wins; a repository outside the chat drops the chat from the key", () => {
+  const session = {
+    id: "s1",
+    projectId: "p1",
+    workspace: {
+      mode: "subset" as const,
+      executionRepositoryId: "api",
+      repositories: [{ repositoryId: "api", path: "/work/.isolate/api", state: "ready" as const }],
+    },
+  };
+  const own = resolveSourceControlTarget({ project, viewSessionId: "s1", viewSession: session, notGitPaths: new Set(), storedRepositoryId: undefined });
+  assert.deepEqual([own.repositoryId, own.sessionId, own.outsideSession], ["api", "s1", false]);
+  const outside = resolveSourceControlTarget({ project, viewSessionId: "s1", viewSession: session, notGitPaths: new Set(), storedRepositoryId: "docs" });
+  assert.deepEqual([outside.repositoryId, outside.sessionId, outside.outsideSession], ["docs", null, true]);
+  const all = resolveSourceControlTarget({ project, viewSessionId: "s1", viewSession: session, notGitPaths: new Set(), storedRepositoryId: null });
+  assert.equal(all.allRepositoriesSelected, true);
+  assert.equal(all.repositoryId, undefined);
+});
+
+test("an unknown chat fails closed", () => {
+  const target = resolveSourceControlTarget({ project, viewSessionId: "gone", viewSession: null, notGitPaths: new Set(), storedRepositoryId: undefined });
+  assert.equal(target.workspaceInvalid, true);
+  assert.equal(target.repositoryId, "__invalid_workspace__");
 });

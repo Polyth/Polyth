@@ -17,14 +17,39 @@ const account = { id: "work", harnessId: "vibe-work", name: "Work", dir: "/data/
 
 test("Vibe installs with Mistral's script on Linux and macOS and with uv on Windows; updates the same way", () => {
     assert.equal(vibeInstallCommand("linux"), "curl -fsSL https://mistral.ai/vibe/install.sh | bash");
-    assert.equal(vibeInstallCommand("darwin"), "curl -fsSL https://mistral.ai/vibe/install.sh | bash");
+    assert.equal(vibeInstallCommand("darwin", "arm64"), "curl -fsSL https://mistral.ai/vibe/install.sh | bash");
     assert.equal(vibeInstallCommand("posix"), "curl -fsSL https://mistral.ai/vibe/install.sh | bash");
     assert.equal(vibeInstallCommand("win32"), VIBE_WINDOWS_INSTALL);
     assert.match(VIBE_WINDOWS_INSTALL, /^powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "[^"]*irm https:\/\/astral\.sh\/uv\/install\.ps1 \| iex[^"]*uv tool install --python 3\.13 mistral-vibe; exit \$LASTEXITCODE"$/);
     // cmd.exe expands `%`; the PowerShell body must not contain one.
     assert.equal(VIBE_WINDOWS_INSTALL.includes("%"), false);
     assert.deepEqual(vibeUpdateCommand("linux"), ["bash", "-c", "curl -fsSL https://mistral.ai/vibe/install.sh | bash"]);
+    assert.deepEqual(vibeUpdateCommand("darwin", "arm64"), ["bash", "-c", "curl -fsSL https://mistral.ai/vibe/install.sh | bash"]);
     assert.deepEqual(vibeUpdateCommand("win32"), ["uv", "tool", "upgrade", "mistral-vibe"]);
+});
+
+// cryptography >= 49 ships no x86_64 macOS wheels, so an Intel Mac can only
+// install Vibe through uv's override; without it uv builds the Rust extension
+// and fails. Both commands must carry it themselves: the install command runs
+// in the person's terminal, the update command under `bash -c`.
+test("an Intel Mac installs and updates Vibe with uv's cryptography override", () => {
+    const install = vibeInstallCommand("darwin", "x64")!;
+    assert.equal(install.startsWith("sh -c '"), true);
+    assert.equal(install.endsWith("' "), false);
+    assert.equal(install.endsWith("'"), true);
+    // No single quote inside the body, so any login shell can wrap it.
+    assert.equal(install.slice("sh -c '".length, -1).includes("'"), false);
+    assert.match(install, /mkdir -p "\$HOME\/\.config\/uv"/);
+    assert.match(install, /echo cryptography==48\.0\.1 > "\$HOME\/\.config\/uv\/vibe-intel-mac\.txt"/);
+    assert.match(install, /export UV_OVERRIDE="\$HOME\/\.config\/uv\/vibe-intel-mac\.txt"/);
+    assert.match(install, /&& curl -fsSL https:\/\/mistral\.ai\/vibe\/install\.sh \| bash'$/);
+
+    const [shell, flag, body] = vibeUpdateCommand("darwin", "x64") as [string, string, string];
+    assert.equal(shell, "bash");
+    assert.equal(flag, "-c");
+    assert.match(body, /^mkdir -p "\$HOME\/\.config\/uv" && echo cryptography==48\.0\.1 > "\$HOME\/\.config\/uv\/vibe-intel-mac\.txt" && export UV_OVERRIDE="\$HOME\/\.config\/uv\/vibe-intel-mac\.txt" && curl -fsSL https:\/\/mistral\.ai\/vibe\/install\.sh \| bash$/);
+    // Windows publishes cryptography wheels for x86_64, so its uv path stays as it is.
+    assert.equal(vibeInstallCommand("win32", "x64"), VIBE_WINDOWS_INSTALL);
 });
 
 test("the descriptor is a local ACP harness that reads its release from PyPI", () => {

@@ -4,6 +4,9 @@ import { createTimelineDerivation } from "../timelineDerivation.ts";
 import type { HarnessSelection, RewindFilesOutcome, RewindFilesPreview, SessionEvent, SessionPerson } from "@polyth/contracts";
 import { renderMarkdown } from "../markdown.tsx";
 import { ChatRunChip } from "../markdown/render.tsx";
+import { parseFileLinkHref } from "../markdown/fileReference.ts";
+import { workspaceFileRoots } from "../resources/resolveFile.ts";
+import ResourceLink from "./ResourceLink.tsx";
 import { chatRuns, type ChatRun } from "../sessionRefs.ts";
 import { ConversationRepliesContext, createConversationReplies, followingReplies } from "../markdown/conversationReplies.ts";
 import { chatDividerParts, emojiOnlyCount, fmtDuration } from "../format.ts";
@@ -48,7 +51,7 @@ import {
 } from "../messageActions.ts";
 import { applyComposerSeed, discardComposerSeed, loadSeedRecord } from "../drafts.ts";
 import { activeBrowserAccountId as localAccountId } from "../accountStorage.ts";
-import { decidePersonAccess, firstNamesList, mentionTokensOf, personInitials, useSessionPeople } from "../sessionPeople.ts";
+import { decideChatRequest, decidePersonAccess, firstNamesList, mentionTokensOf, personInitials, useSessionPeople } from "../sessionPeople.ts";
 import { assignPersonTones, personToneOf } from "../personIdentity.ts";
 import { canCollaborateSession } from "../sessionSharing.ts";
 import {
@@ -153,12 +156,13 @@ import TurnIncompleteNotice, { continueIncompleteTurn } from "./TurnIncompleteNo
 import ExecutionRow, { ComposerShellRow, ExecutionIcon, useCollapsePresence, useExecutionStop, useExecutionSummary, type ExecutionSummary } from "./ExecutionRow.tsx";
 import ActivityTicker, { useTickerKey } from "./ActivityTicker.tsx";
 import { useSettledFlag } from "../activityTicker.ts";
-import { BotIcon, Button, CheckIcon, ChevronRightIcon, CloseIcon, DockCard, Icon as UiIcon, IconButton, Notice, QuoteIcon, RunSummary, StopIcon, Tooltip, WarningIcon, type RunSummaryState } from "./ui/index.ts";
+import { ArchiveIcon, BotIcon, Button, CheckIcon, ChevronRightIcon, CloseIcon, DockCard, Icon as UiIcon, IconButton, Notice, QuoteIcon, RunSummary, StopIcon, Tooltip, WarningIcon, type RunSummaryState } from "./ui/index.ts";
 import { PlayIcon } from "./ui/icons.ts";
+import { confirmSessionDelete } from "../sessionActions.ts";
 import PausedMark from "./PausedMark.tsx";
 import type { TurnLimitState } from "../reduce.ts";
 import { transientTurnNoticeKey } from "../turnNotice.ts";
-import { startingQueuePrompts } from "../sessionStart.ts";
+import { startFailureText, startingQueuePrompts } from "../sessionStart.ts";
 import { shortMessage } from "../errorPresentation.ts";
 import ChatResponseFooter from "./ChatResponseFooter.tsx";
 import MessageQuickActions from "./MessageQuickActions.tsx";
@@ -194,12 +198,6 @@ function promptBookmarkPreview(text: string): string {
   return normalized.length > BOOKMARK_PREVIEW_LIMIT
     ? `${normalized.slice(0, BOOKMARK_PREVIEW_LIMIT - 1)}…`
     : normalized;
-}
-
-/** The words a prompt bubble folds into at the top of the reading area: the
- * prompt island's own label (PromptBookmark.tsx), so the two meet exactly. */
-function promptDockWords(text: string): string {
-  return promptRowLabel(promptBookmarkPreview(text)) || tr("messageActions.emptyPrompt");
 }
 
 function conversationRowNode(
@@ -311,6 +309,26 @@ type Announce = (text: string, anchor?: ActionAnnounceAnchor) => void;
 const openThoughts = new Set<string>();
 
 type TimelineResourceContext = { projectId: string; sessionId: string | null; repositoryId?: string };
+
+/** The files an agent edited or created this turn, under its final answer.
+ *  They are links into Project files even when the answer never named them. */
+function TurnFiles({ files, resourceContext }: { files: readonly string[]; resourceContext?: TimelineResourceContext }) {
+  const projectId = resourceContext?.projectId;
+  if (!projectId || files.length === 0) return null;
+  const sessionId = resourceContext?.sessionId ?? null;
+  const shown = files.slice(0, 8);
+  return (
+    <div className="turn-files" role="group" aria-label={tr("statusbar.widgetChanges")}>
+      {shown.map((path) => (
+        <ResourceLink key={path} fromChat mode="compact"
+          resource={{ scheme: "file", locator: path, projectId, sessionId }}>
+          {path.split("/").pop() ?? path}
+        </ResourceLink>
+      ))}
+      {files.length > shown.length && <span className="turn-files-more ui-meta">+{files.length - shown.length}</span>}
+    </div>
+  );
+}
 
 function AssistantProse({ m, live, entering = false, resourceContext }: { m: AssistantMsg; live: boolean; entering?: boolean; resourceContext?: TimelineResourceContext }) {
   return (
@@ -519,6 +537,7 @@ function AssistantView({
   leaving = false,
   progress = false,
   resourceContext,
+  turnFiles,
 }: {
   m: AssistantMsg;
   announce?: Announce;
@@ -538,6 +557,7 @@ function AssistantView({
    *  row insertion and reflowed stale on older touch WebKit). */
   progress?: boolean;
   resourceContext?: TimelineResourceContext;
+  turnFiles?: readonly string[];
 }) {
   const reasoningOnly = m.text.trim() === "" && m.reasoning.trim() !== "";
   const hasAnswer = m.text.trim() !== "" || (!m.finalized && !reasoningOnly);
@@ -557,6 +577,7 @@ function AssistantView({
             // stopped turn never finalizes and must show its whole text.
             ...(live && !m.finalized ? { streaming: true } : {}),
             ...(resourceContext ? { resourceContext } : {}),
+            ...(turnFiles && turnFiles.length > 0 ? { knownFiles: turnFiles } : {}),
           })}
           {showsStreamingCaret(m, live) && <span className="caret" />}
         </div>
@@ -564,6 +585,9 @@ function AssistantView({
       {/* Only a turn's last answer carries the footer (model identity and
           quick actions), also while the turn still works; an answer that more
           of its turn follows shows none. */}
+      {m.finalized && terminal && turnFiles && turnFiles.length > 0 && (
+        <TurnFiles files={turnFiles} resourceContext={resourceContext} />
+      )}
       {m.finalized && hasAnswer && terminal && (
         <ChatResponseFooter
           m={m}
@@ -1061,6 +1085,8 @@ function PersonMessageView({ m, entering = false }: { m: PersonMessageMsg; enter
   const divider = m.timeBreak ? chatDividerParts(m.time, Date.now(), locale) : null;
   const emoji = useMemo(() => emojiOnlyCount(m.text), [m.text]);
   const mediaOnly = m.text.trim() === "" && (m.attachments?.length ?? 0) > 0;
+  // A request to archive or delete sent without words: its sentence is the message.
+  const bareRequest = m.chatRequest && m.text.trim() === "" && !mediaOnly ? chatRequestSentence(m.chatRequest) : null;
   const identity = named && !own;
   const tone = identity ? personToneOf(tones, m.author?.userId) : null;
   const parts = useMemo(() => {
@@ -1147,7 +1173,7 @@ function PersonMessageView({ m, entering = false }: { m: PersonMessageMsg; enter
             {identity && !m.continuation && (
               <span className="person-message-author" data-person-tone={tone ?? undefined} aria-hidden="true"><bdi>{authorName}</bdi></span>
             )}
-            {parts.map((part, index) => part.mention
+            {bareRequest !== null ? bareRequest : parts.map((part, index) => part.mention
               ? (
                 <span
                   key={index}
@@ -1173,6 +1199,7 @@ function PersonMessageView({ m, entering = false }: { m: PersonMessageMsg; enter
         </div>
       )}
       {m.accessRequest && <PersonAccessNote m={m} request={m.accessRequest} own={own} />}
+      {m.chatRequest && <PersonChatRequestNote m={m} request={m.chatRequest} bare={bareRequest !== null} />}
     </div>
     </>
   );
@@ -1238,6 +1265,78 @@ function PersonAccessNote({ m, request, own }: {
   );
 }
 
+const firstNameOf = (person: SessionPerson): string => firstNamesList([person.name ?? person.userId], getLocale());
+
+/** "Asked Max to archive this chat", or "Asked you…" to the person asked. */
+const chatRequestSentence = (request: NonNullable<PersonMessageMsg["chatRequest"]>): string => {
+  if (request.approver.userId === activeBrowserAccountId()) {
+    return tr(request.action === "delete" ? "timeline.chatRequest.deleteYou" : "timeline.chatRequest.archiveYou");
+  }
+  return tr(request.action === "delete" ? "timeline.chatRequest.delete" : "timeline.chatRequest.archive", { name: firstNameOf(request.approver) });
+};
+
+/** A message that asks whoever manages the chat to archive or delete it.
+ *  Everyone in the chat reads the request and its answer; only the person it
+ *  went to answers, here or from the alert. A deleted chat leaves no answer. */
+function PersonChatRequestNote({ m, request, bare }: {
+  m: PersonMessageMsg;
+  request: NonNullable<PersonMessageMsg["chatRequest"]>;
+  /** The bubble already says what was asked. */
+  bare: boolean;
+}) {
+  const sessionId = useTimelineSessionId();
+  const [busy, setBusy] = useState<"archive" | "delete" | "decline" | null>(null);
+  const [failed, setFailed] = useState(false);
+  const live = useRef(true);
+  useEffect(() => {
+    live.current = true;
+    return () => { live.current = false; };
+  }, []);
+  if (request.outcome) {
+    return (
+      <div className="person-message-access">
+        <UiIcon icon={request.outcome === "archived" ? ArchiveIcon : CheckIcon} size="sm" />
+        <span>{tr(request.outcome === "archived" ? "timeline.chatRequest.archived" : "timeline.chatRequest.kept")}</span>
+      </div>
+    );
+  }
+  const asked = request.approver.userId === activeBrowserAccountId();
+  if (!asked) return bare ? null : <div className="person-message-access"><span>{chatRequestSentence(request)}</span></div>;
+  const answer = async (decision: "archive" | "delete" | "decline") => {
+    if (!sessionId || busy) return;
+    if (decision === "delete") {
+      const session = getState().sessions.find((row) => row.id === sessionId);
+      if (!await confirmSessionDelete(session ?? { id: sessionId, title: "" })) return;
+    }
+    setBusy(decision);
+    setFailed(false);
+    // The reducer takes the answer from the event, so success has nothing to do.
+    void decideChatRequest(sessionId, m.eventSeq, { decision }).catch(() => {
+      if (live.current) setFailed(true);
+    }).finally(() => {
+      if (live.current) setBusy(null);
+    });
+  };
+  const label = chatRequestSentence(request);
+  return (
+    <div className="person-message-access" role="group" aria-label={label}>
+      {!bare && <span>{label}</span>}
+      {request.action === "delete" && (
+        <button type="button" className="mention-access-action is-primary" disabled={busy !== null} onClick={() => void answer("delete")}>
+          {tr("common.delete")}
+        </button>
+      )}
+      <button type="button" className={`mention-access-action${request.action === "archive" ? " is-primary" : ""}`} disabled={busy !== null} onClick={() => void answer("archive")}>
+        {tr("common.archive")}
+      </button>
+      <button type="button" className="mention-access-action" disabled={busy !== null} onClick={() => void answer("decline")}>
+        {tr("timeline.personAccess.notNow")}
+      </button>
+      {failed && <span className="person-message-access-error" role="alert">{tr("timeline.personAccess.failed")}</span>}
+    </div>
+  );
+}
+
 /** `conversation/session-started`: the conversation handed messages to a new
  *  agent session. One quiet link row; it opens that chat. */
 function ConversationStartedView({ m }: { m: ConversationStartedMsg }) {
@@ -1265,7 +1364,7 @@ function ConversationStartedView({ m }: { m: ConversationStartedMsg }) {
 function PendingPrompt({ send }: { send: PendingSend }) {
   return (
     <div className="msg user msg-pending" data-pending-send={send.id} aria-busy="true">
-      <div className="bubble" dir="auto" data-prompt-words={promptDockWords(send.text)}>
+      <div className="bubble" dir="auto">
         <UserPrompt text={send.text} id={send.id} />
       </div>
       {send.attachments.length > 0 && <AttachmentPills attachments={send.attachments} />}
@@ -1276,7 +1375,7 @@ function PendingPrompt({ send }: { send: PendingSend }) {
   );
 }
 
-function MessageView({ m, announce, plan, regeneratePrompt, turn, terminal, progress, segmentStartedAt, live, entering, leaving = false, answerLeaving = false, onRevert, onFork, revert, fork, sessionId, resourceContext, canContinue = false }: {
+function MessageView({ m, announce, plan, regeneratePrompt, turn, terminal, progress, segmentStartedAt, live, entering, leaving = false, answerLeaving = false, onRevert, onFork, revert, fork, sessionId, resourceContext, canContinue = false, turnFiles }: {
   m: RenderMessage;
   /** A turn-incomplete notice that is the chat's newest row of an idle turn. */
   canContinue?: boolean;
@@ -1298,6 +1397,7 @@ function MessageView({ m, announce, plan, regeneratePrompt, turn, terminal, prog
   fork?: ActionAvailability;
   sessionId: string | null;
   resourceContext?: TimelineResourceContext;
+  turnFiles?: readonly string[];
 }) {
   if (m.kind === "person-message") return <PersonMessageView m={m} entering={entering} />;
   if (m.kind === "conversation-started") return <ConversationStartedView m={m} />;
@@ -1322,7 +1422,7 @@ function MessageView({ m, announce, plan, regeneratePrompt, turn, terminal, prog
     return (
       <div className={`msg user${mediaOnly ? " is-media-only" : ""}${entering ? " timeline-row-enter" : ""}${leaving ? " rewind-leaving" : ""}`} data-msg-id={m.id} data-message-seq={m.eventSeq} data-via={m.author?.via} role="article" aria-label={`${otherName ? userArticleNameFrom(otherName, m.time) : userArticleName(m.time)}${byJudge ? `. ${byJudge}` : ""}`}>
         {personLabel && <div className="msg-person" dir="auto" aria-hidden="true">{personLabel}</div>}
-        {!mediaOnly && <div className="bubble" dir="auto" data-prompt-words={promptDockWords(m.text)}>
+        {!mediaOnly && <div className="bubble" dir="auto">
           <UserPrompt text={m.text} id={m.id} resourceContext={resourceContext} />
           {m.raw && m.raw !== m.text && (
             <div className="user-expanded-hint ui-meta">
@@ -1366,6 +1466,7 @@ function MessageView({ m, announce, plan, regeneratePrompt, turn, terminal, prog
          entering={entering}
          leaving={leaving}
          resourceContext={resourceContext}
+         {...(turnFiles ? { turnFiles } : {})}
       />
     );
   }
@@ -1431,12 +1532,13 @@ function sameMessage(a: RenderMessage, b: RenderMessage): boolean {
   if (a.kind === "notice" && b.kind === "notice") {
     return a.topic === b.topic && a.branch === b.branch && a.commit === b.commit
       && a.incompleteKind === b.incompleteKind && a.autoContinued === b.autoContinued
-      && a.fromProject === b.fromProject && a.toProject === b.toProject;
+      && a.fromProject === b.fromProject && a.toProject === b.toProject && a.person === b.person;
   }
   if (a.kind === "person-message" && b.kind === "person-message") {
     return a.text === b.text && a.carryToAgent === b.carryToAgent && a.replyToSeq === b.replyToSeq
       && a.pending === b.pending && a.eventSeq === b.eventSeq
       && a.accessRequest?.outcome === b.accessRequest?.outcome && !a.accessRequest === !b.accessRequest
+      && a.chatRequest?.outcome === b.chatRequest?.outcome && !a.chatRequest === !b.chatRequest
       && a.delivered === b.delivered && a.continuation === b.continuation
       && a.continued === b.continued && a.timeBreak === b.timeBreak
       && a.author?.userId === b.author?.userId && a.author?.name === b.author?.name
@@ -1475,6 +1577,7 @@ const MessageRow = memo(function MessageRow(props: Parameters<typeof MessageView
   && prev.canContinue === next.canContinue
   && prev.resourceContext?.projectId === next.resourceContext?.projectId
   && prev.resourceContext?.sessionId === next.resourceContext?.sessionId
+  && prev.turnFiles === next.turnFiles
   && availabilityEqual(prev.revert, next.revert)
   && availabilityEqual(prev.fork, next.fork));
 
@@ -2286,6 +2389,8 @@ export default function Timeline({
     return false;
   }, [conversation, chatPeople, model.messages, messageCount]);
   const projectId = session?.projectId ?? null;
+  const project = useStore((s) => projectId ? s.projectRegistry.projects.find((row) => row.id === projectId) : undefined);
+  const fileRoots = useMemo(() => workspaceFileRoots(project, session ?? undefined), [project, session]);
   const resourceContext = projectId ? { projectId, sessionId } : undefined;
   const sessionEvents = useStore((s) => sessionId
     ? s.events[sessionId] ?? EMPTY_SESSION_EVENTS
@@ -4020,6 +4125,35 @@ export default function Timeline({
   // activity dock above the composer keeps showing that work with its Stop,
   // so the transcript itself stays calm while the prompt is being edited.
   const rewindRunning = model.rewind !== null && turnWorking;
+  // Files each turn edited or created, keyed to every assistant answer of
+  // that turn. The chat uses them to resolve bare file names and to show the
+  // turn's file links under its final answer without any agent instruction.
+  const turnFilesBySeq = useMemo(() => {
+    const map = new Map<number, string[]>();
+    let files = new Set<string>();
+    let answers: number[] = [];
+    const flush = () => {
+      if (files.size > 0 && answers.length > 0) {
+        const list = [...files];
+        for (const seq of answers) map.set(seq, list);
+      }
+      files = new Set();
+      answers = [];
+    };
+    for (const message of renderedMessages) {
+      if (message.kind === "user" || message.kind === "notice" || message.kind === "github-conflict") { flush(); continue; }
+      if (message.kind === "tool" && message.changedFiles?.length) {
+        for (const raw of message.changedFiles) {
+          const loc = parseFileLinkHref(raw, { roots: fileRoots });
+          if (loc && !files.has(loc.path)) files.add(loc.path);
+        }
+      }
+      if (message.kind === "assistant") answers.push(message.eventSeq);
+    }
+    flush();
+    return map;
+  }, [renderedMessages, fileRoots, derived.epoch, model.version]);
+
   // Each answer's turn-opening time, keyed by the turn's terminal answer (the
   // last assistant message before the next prompt or the log tail), so its
   // footer's duration covers the whole turn.
@@ -4951,13 +5085,6 @@ export default function Timeline({
         role="region"
         aria-label={tr("timeline.conversationTimeline")}
         tabIndex={-1}
-        // With the prompt island each prompt bubble folds into it as it leaves
-        // the top (styles.css `prompt-bubble-dock`), on the sides it is on.
-        data-prompt-bookmark={showBookmark && !prefs.promptBookmarkMovable ? "island" : undefined}
-        data-prompt-bookmark-sides={[
-          prefs.pinLatestPrompt || promptTabsHaveContent ? "narrow" : "",
-          prefs.promptBookmarkDesktop || promptTabsHaveContent ? "wide" : "",
-        ].join(" ").trim() || undefined}
         ref={ref}
         onScroll={onScroll}
         onWheelCapture={(event) => {
@@ -5115,6 +5242,7 @@ export default function Timeline({
                 fork={forkOk}
                 sessionId={sessionId}
                 resourceContext={resourceContext}
+                turnFiles={r.kind === "assistant" ? turnFilesBySeq.get(r.eventSeq) : undefined}
               />
             );
         })}
@@ -5144,7 +5272,7 @@ export default function Timeline({
         {pendingSends.map((send) => <PendingPrompt key={send.id} send={send} />)}
         {model.startFailure && pendingSends.length === 0 && (
           <Notice tone="error" className="timeline-start-failed" role="alert" heading={tr("timeline.startFailed")}>
-            {model.startFailure.message ? `${model.startFailure.message} ` : ""}{tr("timeline.startFailedHint")}
+            {startFailureText(model.startFailure)}
           </Notice>
         )}
         {turnBroken && turn.status === "failed" && turn.limit && sessionId && (

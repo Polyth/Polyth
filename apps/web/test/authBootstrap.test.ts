@@ -121,6 +121,18 @@ test('lock screen keeps credential fields visibly labelled and alternatives grou
   assert.match(source, /className="lock-alternatives"/);
 });
 
+test('lock screen lets a phone change the login: focus follows the switch, managers fill a username', () => {
+  const source = readFileSync(new URL('../src/components/LockScreen.tsx', import.meta.url), 'utf8');
+  // The focus moves inside the tap (a deferred focus does not move a phone's keyboard).
+  assert.match(source, /const useAnotherAccount = \(\): void => \{\n\s+flushSync\(\(\) => \{[\s\S]*?\}\);\n\s+loginRef\.current\?\.focus\(\);/);
+  assert.match(source, /const backToSavedAccounts = \(\): void => \{\n\s+flushSync\(\(\) => \{[\s\S]*?\}\);\n\s+inputRef\.current\?\.focus\(\);/);
+  assert.match(source, /ref=\{loginRef\}\n\s+id="lock-login"/);
+  // Behind the tiles a password manager still has a username to fill, and a
+  // filled login that is not the tile's opens the login field with it.
+  assert.match(source, /autoComplete="username"\n\s+tabIndex=\{-1\}\n\s+aria-hidden="true"\n\s+value=\{login\}\n\s+onChange=\{\(e\) => adoptFilledLogin\(e\.target\.value\)\}/);
+  assert.match(source, /if \(saved\) \{\n\s+setLogin\(saved\.login\);\n\s+\} else \{\n\s+setOtherAccount\(true\);\n\s+setLogin\(next\);/);
+});
+
 test('a password-less owner is still locked until a session exists; access mode is validated', () => {
   const locked = { required: true, authorized: false, scope: 'anonymous', state: 'ready', accessMode: 'local' };
   assert.equal(authBootstrapPhase(locked), 'locked');

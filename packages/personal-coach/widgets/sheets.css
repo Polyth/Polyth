@@ -1,0 +1,183 @@
+/* Sheets (reminders, calendars) and their rows. The host Menu portals the content,
+   so the content carries the root class itself. Tokens only. */
+.personal-coach-root.coach-sheet {
+  display: flex;
+  flex-direction: column;
+  /* a popover on desktop sizes to its content; give it a reading width, never wider than the viewport */
+  inline-size: min(24rem, calc(100vw - 2 * var(--space-4)));
+  max-inline-size: 100%;
+  min-inline-size: 0;
+  padding: var(--space-3) var(--space-4) var(--space-4);
+  color: var(--text);
+}
+.personal-coach-root :where(.coach-sheet-title) {
+  margin: 0;
+  padding-block: var(--space-2);
+  font-size: var(--font-heading);
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+.personal-coach-root :where(.coach-rem, .coach-cal) { display: flex; flex-direction: column; min-inline-size: 0; }
+.personal-coach-root :where(.coach-rem-master) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  min-block-size: var(--hit-min);
+  padding-block: var(--space-2) var(--space-3);
+}
+.personal-coach-root :where(.coach-rem-master-text) { display: flex; flex-direction: column; min-inline-size: 0; }
+.personal-coach-root :where(.coach-rem-title) { font-size: var(--font-label); font-weight: 550; }
+.personal-coach-root :where(.coach-rem-hint, .coach-rem-note, .coach-rem-line) {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--font-meta);
+  line-height: var(--font-meta-lh);
+}
+.personal-coach-root :where(.coach-rem-note) { padding-block-start: var(--space-3); }
+.personal-coach-root :where(.coach-rem-line) { padding-block: var(--space-2); }
+.personal-coach-root :where(.coach-rem-head) {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  inline-size: 100%;
+  min-block-size: var(--hit-min);
+  padding: var(--space-2) 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--font-label);
+  text-align: start;
+  cursor: pointer;
+}
+.personal-coach-root :where(.coach-rem-label) { flex: 1 1 auto; min-inline-size: 0; }
+.personal-coach-root :where(.coach-rem-value) { flex: 0 1 auto; color: var(--text-dim); text-align: end; }
+.personal-coach-root :where(.coach-rem-chevron) { flex: none; color: var(--muted); }
+.personal-coach-root :where(.coach-rem-row[data-open]) :where(.coach-rem-chevron) { transform: rotate(180deg); }
+/* A switched-off list keeps its values, quieter: ink steps down, nothing fades below --muted. */
+.personal-coach-root :where(.coach-rem-row[data-off]) :where(.coach-rem-head, .coach-rem-value) { color: var(--muted); }
+.personal-coach-root :where(.coach-rem-body) {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding-block: 0 var(--space-3);
+}
+.personal-coach-root :where(.coach-rem-choices) { display: grid; grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr)); gap: 0 var(--space-3); }
+.personal-coach-root :where(.coach-rem-choice) {
+  min-block-size: var(--hit-min);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  text-align: start;
+  font: inherit;
+  font-size: var(--font-label);
+  cursor: pointer;
+}
+.personal-coach-root :where(.coach-rem-choice[aria-checked="true"]) { color: var(--text); font-weight: 550; }
+.personal-coach-root :where(.coach-rem-time) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 9.5rem;
+  align-items: center;
+  gap: var(--space-3);
+  min-block-size: var(--hit-min);
+  color: var(--text-dim);
+  font-size: var(--font-label);
+}
+/* One column for every time value: the same left edge and width in From and Until. */
+.personal-coach-root .coach-rem-time input.ui-input {
+  border: 0;
+  padding-inline: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: inset 0 -1px 0 var(--borderless-edge);
+}
+.personal-coach-root :where(.coach-rem-time) :where(input) {
+  inline-size: 100%;
+  min-inline-size: 0;
+  box-sizing: border-box;
+  min-block-size: max(var(--hit-min), 1.75rem);
+  text-align: start;
+}
+.personal-coach-root :where(.coach-rem-head, .coach-rem-choice):focus-visible { outline: 0; box-shadow: 0 0 0 2px var(--focus-ring); border-radius: var(--radius-control); }
+
+/* calendars */
+.personal-coach-root :where(.coach-cal-source) { display: flex; flex-direction: column; padding-block: var(--space-2); }
+.personal-coach-root :where(.coach-cal-head) { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-block-size: var(--hit-min); }
+.personal-coach-root :where(.coach-cal-names) { display: flex; flex-direction: column; min-inline-size: 0; }
+.personal-coach-root :where(.coach-cal-name) { font-size: var(--font-label); font-weight: 550; }
+.personal-coach-root :where(.coach-cal-status) { color: var(--muted); font-size: var(--font-meta); line-height: var(--font-meta-lh); }
+.personal-coach-root :where(.coach-cal-status[data-warn]) { color: color-mix(in oklab, var(--amber) 72%, var(--muted)); }
+.personal-coach-root :where(.coach-cal-account) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  inline-size: 100%;
+  min-block-size: var(--hit-min);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-dim);
+  font: inherit;
+  font-size: var(--font-label);
+  text-align: start;
+}
+.personal-coach-root :where(.coach-cal-account):is(button) { cursor: pointer; }
+.personal-coach-root :where(.coach-cal-account[aria-checked="true"]) { color: var(--text); }
+.personal-coach-root :where(.coach-cal-account-name) { min-inline-size: 0; overflow-wrap: anywhere; }
+.personal-coach-root :where(.coach-cal-check) { display: inline-flex; flex: none; inline-size: 1.25rem; color: var(--text); }
+.personal-coach-root :where(.coach-cal-account):focus-visible { outline: 0; box-shadow: 0 0 0 2px var(--focus-ring); border-radius: var(--radius-control); }
+.personal-coach-root :where(.coach-cal-show) { padding-block-start: var(--space-3); }
+
+/* first-run optional line */
+.personal-coach-root :where(.coach-day-optional) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: var(--space-2);
+  margin: var(--space-2) 0 0 var(--coach-axis);
+  color: var(--muted);
+  font-size: var(--font-meta);
+  line-height: var(--font-meta-lh);
+}
+.personal-coach-root :where(.coach-day-optional) :where(.coach-day-inlinebtn) { min-block-size: var(--hit-min); }
+
+/* the way back to the day: navigator row and chat header phrase */
+.personal-coach-root.coach-link { container-type: normal;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-block-size: var(--hit-min);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--font-label);
+  text-align: start;
+  cursor: pointer;
+}
+.personal-coach-root.coach-link[data-variant="nav"] { inline-size: 100%; padding-inline: var(--space-3); }
+/* One quiet line above the composer, on the chat frame and the composer's mark column. */
+.personal-coach-root.coach-link[data-variant="chat"] {
+  display: flex;
+  box-sizing: border-box;
+  inline-size: min(
+    var(--chat-measure, 100%),
+    calc(100% - var(--conversation-frame-inline-start, 0px) - var(--conversation-frame-inline-end, 0px))
+  );
+  margin-inline: var(--conversation-frame-inline-start, 0px) var(--conversation-frame-inline-end, 0px);
+  min-block-size: max(32px, var(--hit-min));
+  padding-inline: calc(var(--composer-stack-mark, calc(var(--space-2) + var(--icon-md) / 2)) - var(--icon-md) / 2) var(--space-2);
+  font-size: var(--font-meta);
+}
+@media (hover: hover) and (pointer: fine) {
+  .personal-coach-root.coach-link:where(:not(:disabled)):hover { color: var(--text); }
+}
+.personal-coach-root.coach-link:focus-visible { outline: 0; box-shadow: 0 0 0 2px var(--focus-ring); border-radius: var(--radius-control); }
+.personal-coach-root :where(.coach-link-glyph) { flex: none; }
+
+/* Hit areas: the host switch reaches 44 px by itself (its ::after); inline links in the sheets are lifted here. */
+.personal-coach-root :where(.coach-cal-head, .coach-rem-line) :where(.coach-day-inlinebtn) { min-block-size: var(--hit-min); }

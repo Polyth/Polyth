@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
 import type { ChildProcess, spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
+import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { test } from "node:test";
 import { npmCliInstallCommand } from "@polyth/harness-runtime/installers";
 import type { ResolvedHarnessAccount } from "@polyth/harness-runtime/accounts";
-import { accountChildEnv, COPILOT_ACP_ARGS, COPILOT_NATIVE_AGENT_TOOLS, createCopilotProfile, NPM_PACKAGE, parseCopilotVersion } from "../src/serverEntry.ts";
+import { accountChildEnv, COPILOT_ACP_ARGS, COPILOT_NATIVE_AGENT_TOOLS, createCopilotProfile, NPM_PACKAGE, parseCopilotVersion, resolveCopilotBinary } from "../src/serverEntry.ts";
 import { environmentSignIn, signInFromSessionNew } from "../src/signIn.ts";
 import { createCopilotSmallModelRunner } from "../src/smallModel.ts";
 
@@ -144,6 +146,26 @@ test("stdio MCP servers are handed to the launched process in an owner-only file
     assert.equal(createCopilotProfile().launchStdioMcp, writeCopilotLaunchMcp);
     assert.equal(createCopilotProfile().toolNameFromTitle, true);
   } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("a launcher left pointing at a removed install reads as a broken install, not an installed one", { skip: process.platform === "win32" }, async () => {
+  const dir = await mkdtemp(join(tmpdir(), "copilot-broken-"));
+  const launcher = join(dir, "copilot");
+  await writeFile(launcher, `#!/bin/sh\nexec ${join(dir, "removed", "copilot")} "$@"\n`);
+  await chmod(launcher, 0o755);
+  const previous = process.env.POLYTH_COPILOT_BIN;
+  process.env.POLYTH_COPILOT_BIN = launcher;
+  try {
+    const probe = await createCopilotProfile().probe({ spaceId: "s", projectId: "p", cwd: dir, remote: false });
+    assert.equal(probe.installed, false);
+    assert.equal(probe.state, "not-installed");
+    assert.equal(probe.installBroken?.command, launcher);
+    await assert.rejects(resolveCopilotBinary(), (error: { code?: string }) => error.code === "broken");
+  } finally {
+    if (previous === undefined) delete process.env.POLYTH_COPILOT_BIN;
+    else process.env.POLYTH_COPILOT_BIN = previous;
     await rm(dir, { recursive: true, force: true });
   }
 });

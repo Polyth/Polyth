@@ -8,6 +8,7 @@ import type { SessionProjection, WorkspaceLabel } from "@polyth/contracts";
 import { api } from "@polyth/session/web-api";
 import { getState, overlaySessionProjection, setSidebarOpen, setUiError, useStore } from "../../store.ts";
 import { openSession, refreshPinnedSessions } from "../../init.ts";
+import { useSpaces } from "../../spaces.ts";
 import { toggleSessionPin } from "../../sessionActions.ts";
 import { friendlyError } from "../../settings.ts";
 import { successFeedback } from "../../haptics.ts";
@@ -55,11 +56,13 @@ export default function PinnedSessions({
   const [expandedSubagents, setExpandedSubagents] = useState<ReadonlySet<string>>(new Set());
 
   // A project's own read covers only the lists that were opened: the group
-  // reads every pinned chat of the Space once it shows.
+  // reads every pinned chat of the Space once it shows, and again in the next
+  // Space when the app moves there in place.
+  const spaceId = useSpaces().activeSpaceId;
   useEffect(() => {
     void refreshPinnedSessions();
     void api.listLabels().then(setLabels).catch(() => {});
-  }, []);
+  }, [spaceId]);
 
   const live = useMemo(
     () => laneSessions.filter((session) => session.status !== "archived" && projectsById.has(session.projectId)),

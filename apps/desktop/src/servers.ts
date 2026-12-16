@@ -36,6 +36,11 @@ export interface DesktopServersState {
    *  (`local`) included. Kept here so it never joins a server's synced
    *  preferences, where it would name the person's other servers. */
   foldedZones: string[];
+  /** Saved servers (`link:<id>` / `address:<url>`) the person already dealt
+   *  with after other servers became joined Spaces (see `pendingMigrations`).
+   *  Older builds ignore this and drop it on their next write: the notice then
+   *  comes back once, which is the safe direction. */
+  spaceMigrated: string[];
 }
 
 export const DEFAULT_SERVERS_STATE: DesktopServersState = {
@@ -47,6 +52,7 @@ export const DEFAULT_SERVERS_STATE: DesktopServersState = {
   clipboardServers: [],
   zoneServers: [],
   foldedZones: [],
+  spaceMigrated: [],
 };
 
 /** A bound on a file a person fills by hand, not a product limit: the
@@ -135,6 +141,7 @@ export function normalizeServersState(raw: unknown): DesktopServersState {
     clipboardServers: serverKeys(value.clipboardServers),
     zoneServers: serverKeys(value.zoneServers),
     foldedZones: serverKeys(value.foldedZones, true),
+    spaceMigrated: serverKeys(value.spaceMigrated),
   };
 }
 
@@ -157,6 +164,7 @@ export function forgetServerKey(state: DesktopServersState, key: string): Deskto
     clipboardServers: state.clipboardServers.filter(kept),
     zoneServers: state.zoneServers.filter(kept),
     foldedZones: state.foldedZones.filter(kept),
+    spaceMigrated: state.spaceMigrated.filter(kept),
   };
 }
 
@@ -181,8 +189,11 @@ export async function writeServersState(path: string, state: DesktopServersState
 }
 
 export function rememberAddress(state: DesktopServersState, url: string, now: number): DesktopServersState {
+  const key = `address:${url}`;
   return {
     ...state,
+    // Chosen on purpose as a window server, not a leftover to migrate.
+    spaceMigrated: state.spaceMigrated.includes(key) ? state.spaceMigrated : [...state.spaceMigrated, key],
     addresses: [{ url, lastUsedAt: now }, ...state.addresses.filter((address) => address.url !== url)].slice(0, MAX_ADDRESSES),
   };
 }
@@ -192,22 +203,74 @@ export const sameTarget = (a: DesktopServerTarget, b: DesktopServerTarget): bool
   && (a.kind !== "link" || a.id === (b as { id: string }).id)
   && (a.kind !== "address" || a.url === (b as { url: string }).url);
 
-/** What a launch does before anyone chooses anything. */
+/** What a launch does before anyone chooses anything. A computer that runs its
+ *  own server always opens it: other servers are joined Spaces in its navigator,
+ *  and the window moves to one only when the person asks for that
+ *  ("Open in window"). Only a connect-only computer returns to the server it was on. */
 export function startupPlan(state: DesktopServersState): {
   bootLocal: boolean;
   open: "local" | "address" | "server-list";
   /** The server the list opens by itself. */
   connect?: string;
 } {
+  if (state.runLocalServer) return { bootLocal: true, open: "local" };
   switch (state.active.kind) {
     case "link":
-      return { bootLocal: state.runLocalServer, open: "server-list", connect: state.active.id };
+      return { bootLocal: false, open: "server-list", connect: state.active.id };
     case "address":
-      return { bootLocal: state.runLocalServer, open: "address" };
+      return { bootLocal: false, open: "address" };
     default:
       // Turned off while it was the one on screen: nothing to show until a choice.
-      return state.runLocalServer
-        ? { bootLocal: true, open: "local" }
-        : { bootLocal: false, open: "server-list" };
+      return { bootLocal: false, open: "server-list" };
   }
+}
+
+/** A server the person saved before servers became joined Spaces. Names, kinds
+ *  and addresses only: never a Link proxy port, a data path or a key. */
+export interface PendingMigration {
+  key: string;
+  kind: "link" | "address";
+  label: string;
+  /** An address entry's origin; a Link entry has none. */
+  url?: string;
+}
+
+export const MIGRATION_ACTIONS = ["added", "keep", "remove"] as const;
+export type MigrationAction = (typeof MIGRATION_ACTIONS)[number];
+
+/** Saved servers not yet handled, for the notice in this computer's own shell.
+ *  `links` are the paired Link servers (the Link client owns them, not servers.json). */
+export function pendingMigrations(
+  state: DesktopServersState,
+  links: ReadonlyArray<{ id: string; label: string }>,
+): PendingMigration[] {
+  if (!state.runLocalServer) return [];
+  const handled = new Set(state.spaceMigrated);
+  return [
+    ...links.filter((link) => !handled.has(`link:${link.id}`))
+      .map((link): PendingMigration => ({ key: `link:${link.id}`, kind: "link", label: link.label || "Polyth" })),
+    ...state.addresses.filter((address) => !handled.has(`address:${address.url}`))
+      .map((address): PendingMigration => ({ key: `address:${address.url}`, kind: "address", label: addressHost(address.url), url: address.url })),
+  ];
+}
+
+const addressHost = (url: string): string => {
+  try { return new URL(url).host; } catch { return url; }
+};
+
+/** Marks one saved server as dealt with, so its notice row never returns. */
+export function markMigrated(state: DesktopServersState, key: string): DesktopServersState {
+  return state.spaceMigrated.includes(key) ? state : { ...state, spaceMigrated: [...state.spaceMigrated, key] };
+}
+
+/**
+ * What the join dialog may be prefilled with: an https origin (no credentials,
+ * never a path or query) or a Link pairing link. Anything else is dropped.
+ */
+export function joinInput(raw: unknown): string | null {
+  const value = typeof raw === "string" ? raw.trim() : "";
+  if (!value || value.length > 16 * 1024) return null;
+  if (/^polyth:\/\/pair\/?\?/.test(value)) return /[\u0000-\u001f\u007f\s]/.test(value) ? null : value;
+  if (!/^https:\/\//i.test(value) || value.length > 2048) return null;
+  try { return normalizeServerAddress(value); } catch { return null; }
 }

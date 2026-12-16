@@ -322,6 +322,15 @@ test("an unknown or retired choice is not applied", async () => {
   }
 });
 
+test("the shipped list travels inside the module, so a one-file desktop bundle keeps it", () => {
+  // The desktop app bundles the server into a single main.js; a path resolved
+  // from import.meta.url points at a folder that is not there, and every
+  // desktop install then showed no voice engines at all.
+  const source = readFileSync(new URL("../src/voiceCatalogStore.ts", import.meta.url), "utf8");
+  assert.match(source, /from "\.\.\/catalog\/voice-catalog\.json" with \{ type: "json" \}/);
+  assert.doesNotMatch(source, /import\.meta\.url/);
+});
+
 test("the list moves forward only, and a bad or unreachable copy changes nothing", async () => {
   const dir = scratch();
   try {
@@ -342,6 +351,8 @@ test("the list moves forward only, and a bad or unreachable copy changes nothing
     const first = store.current();
     assert.equal(first.source, "bundled");
     assert.equal(first.checkedAt, null);
+    // The shipped list itself, not the empty stand-in.
+    assert.ok(first.catalog.revision > 0 && first.catalog.offers.length > 0);
 
     await assert.rejects(store.refresh(), { code: "network_error" });
     assert.deepEqual(asked, [VOICE_CATALOG_URL]);

@@ -6,6 +6,7 @@ import test from "node:test";
 import {
   discoverHarnessExecutable,
   harnessExecutableChildEnv,
+  harnessStartFailure,
   mergeHarnessSearchPaths,
   wellKnownHarnessExecutableDirectories,
   windowsCmdShimTarget,
@@ -302,4 +303,26 @@ test("an npm Windows shim resolves to the native program it launches", async (t)
   const dangling = join(root, "gone.cmd");
   await writeFile(dangling, "\"%~dp0\\missing\\gone.exe\" %*", "utf8");
   assert.equal(await windowsCmdShimTarget(dangling), undefined);
+});
+
+test("a found command that cannot start is told apart from a program that ran and failed", { skip: process.platform === "win32" }, async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "polyth-start-failure-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const { execFile } = await import("node:child_process");
+  const { promisify } = await import("node:util");
+  // The promised form, as harness probes use it: its error carries stderr.
+  const run = (file: string) => promisify(execFile)(file, ["--version"]).then(() => undefined, (error: unknown) => error);
+  const launcher = join(root, "hermes");
+  await writeFile(launcher, `#!/bin/sh\nexec ${join(root, "removed", "hermes")} "$@"\n`, "utf8");
+  await chmod(launcher, 0o755);
+  assert.match(harnessStartFailure(await run(launcher)) ?? "", /not found/);
+  const plain = join(root, "plain");
+  await writeFile(plain, "#!/bin/sh\nexit 0\n", "utf8");
+  await chmod(plain, 0o644);
+  assert.ok(harnessStartFailure(await run(plain)));
+  const failing = join(root, "failing");
+  await writeFile(failing, "#!/bin/sh\necho boom >&2\nexit 1\n", "utf8");
+  await chmod(failing, 0o755);
+  assert.equal(harnessStartFailure(await run(failing)), undefined);
+  assert.equal(harnessStartFailure(undefined), undefined);
 });

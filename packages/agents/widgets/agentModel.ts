@@ -80,6 +80,8 @@ export interface AgentDraftState {
   approvalMinutes: number;
   whenFull: "new-session" | "compact";
   keepWarm: "off" | "auto";
+  /** `auto`: Polyth chooses each message's conversation; the person never picks. */
+  conversations: "manual" | "auto";
   /** Light, frequent checks inside the rolling conversation. */
   heartbeatOn: boolean;
   heartbeatEvery: number;
@@ -123,6 +125,7 @@ export function emptyDraft(projectId: string): AgentDraftState {
     approvalMinutes: 30,
     whenFull: "new-session",
     keepWarm: "off",
+    conversations: "manual",
     heartbeatOn: false,
     heartbeatEvery: 30,
     heartbeatAllDay: false,
@@ -170,6 +173,7 @@ export function draftFromTask(task: ScheduleTaskDto, locale: string): AgentDraft
     approvalMinutes: task.approvals?.timeoutMinutes ?? 30,
     whenFull: task.whenFull ?? "new-session",
     keepWarm: task.keepWarm ?? "off",
+    conversations: task.conversations === "auto" ? "auto" : "manual",
     ...heartbeatFields(task.heartbeat),
     notify: task.notify ?? "alerts",
   };
@@ -310,6 +314,7 @@ export function draftToInput(draft: AgentDraftState, enabled: boolean): Schedule
     eventTriggers: draft.eventTriggers,
     whenFull: draft.whenFull,
     keepWarm: context === "rolling" ? draft.keepWarm : "off",
+    conversations: mode === "existing-session" ? "manual" : draft.conversations,
     approvals: draft.approvalAction === "wait" ? null : { timeoutMinutes: draft.approvalMinutes, onTimeout: draft.approvalAction },
     model: draft.model ?? null,
     harness: draft.harness.mode === "pinned" ? draft.harness : null,
@@ -346,7 +351,72 @@ export interface AgentTemplate {
     "runsPerDay" | "pauseAfterFailures" | "approvalAction" | "approvalMinutes" | "notify" | "catchUp" | "overlap">>;
 }
 
-export const AGENT_TEMPLATES: readonly AgentTemplate[] = [
+const DAILY = [0, 1, 2, 3, 4, 5, 6];
+
+/** Everyday templates for anyone. Each asks for what it needs on its first
+ *  run, keeps it in its notebook, and stays quiet when nothing is new; a
+ *  report worth reading notifies. */
+const EVERYDAY_TEMPLATES: readonly AgentTemplate[] = [
+  {
+    id: "reminders",
+    icon: "bell",
+    color: "amber",
+    name: () => tr("agents.templateRemindersName"),
+    description: () => tr("agents.templateRemindersDescription"),
+    charter: () => tr("agents.templateRemindersCharter"),
+    schedule: { days: DAILY, hour: 8, minute: 0 },
+    context: "rolling",
+    settings: { notify: "updates" },
+  },
+  {
+    id: "price-watch",
+    icon: "chart",
+    color: "green",
+    name: () => tr("agents.templatePriceName"),
+    description: () => tr("agents.templatePriceDescription"),
+    charter: () => tr("agents.templatePriceCharter"),
+    schedule: { days: DAILY, hour: 9, minute: 0 },
+    context: "rolling",
+    settings: { notify: "updates" },
+  },
+  {
+    id: "topic-news",
+    icon: "docs",
+    color: "blue",
+    name: () => tr("agents.templateNewsName"),
+    description: () => tr("agents.templateNewsDescription"),
+    charter: () => tr("agents.templateNewsCharter"),
+    schedule: { days: DAILY, hour: 7, minute: 30 },
+    context: "rolling",
+    settings: { notify: "updates" },
+  },
+  {
+    id: "meals-groceries",
+    icon: "schedule",
+    color: "purple",
+    name: () => tr("agents.templateMealsName"),
+    description: () => tr("agents.templateMealsDescription"),
+    charter: () => tr("agents.templateMealsCharter"),
+    schedule: { days: [0], hour: 10, minute: 0 },
+    context: "rolling",
+    settings: { notify: "updates" },
+  },
+  {
+    id: "listings-search",
+    icon: "search",
+    color: "red",
+    name: () => tr("agents.templateListingsName"),
+    description: () => tr("agents.templateListingsDescription"),
+    charter: () => tr("agents.templateListingsCharter"),
+    schedule: { days: DAILY, hour: 12, minute: 0 },
+    context: "rolling",
+    settings: { notify: "updates" },
+  },
+];
+
+/** Templates that work on a code repository, listed apart under "For
+ *  developers". */
+const DEVELOPER_TEMPLATES: readonly AgentTemplate[] = [
   {
     id: "nightly-release-captain",
     icon: "review",
@@ -423,6 +493,8 @@ export const AGENT_TEMPLATES: readonly AgentTemplate[] = [
     context: "fresh",
   },
 ];
+
+export const AGENT_TEMPLATES = { everyday: EVERYDAY_TEMPLATES, developer: DEVELOPER_TEMPLATES } as const;
 
 export function draftFromTemplate(template: AgentTemplate, projectId: string): AgentDraftState {
   const base = emptyDraft(projectId);
@@ -511,6 +583,7 @@ export function draftToSpec(draft: AgentDraftState, id: string): { spec: AgentFi
       ...(rolling ? { rotateAt: draft.rotateAtPercent / 100 } : {}),
       ...(draft.whenFull === "compact" ? { whenFull: "compact" as const } : {}),
       ...(draft.keepWarm === "auto" && rolling ? { keepWarm: "auto" as const } : {}),
+      ...(draft.conversations === "auto" ? { conversations: "auto" as const } : {}),
       overlap: draft.overlap,
       catchUp: draft.catchUp,
       ...(model ? { model } : {}),
@@ -547,6 +620,7 @@ export function specToDraft(spec: AgentFileSpec, base: AgentDraftState, locale: 
     rotateAtPercent: Math.round((spec.rotateAt ?? 0.6) * 100),
     whenFull: spec.whenFull ?? "new-session",
     keepWarm: spec.keepWarm ?? "off",
+    conversations: spec.conversations === "auto" ? "auto" : "manual",
     overlap: spec.overlap ?? "skip",
     catchUp: spec.catchUp ?? "once",
     ...(model ? { model } : { model: undefined }),

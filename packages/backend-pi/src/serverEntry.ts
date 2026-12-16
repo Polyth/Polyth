@@ -5,8 +5,8 @@ import { promisify } from "node:util";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { HarnessContext, HarnessProvider, HarnessRegistry, RuntimeSessionBinding, SmallModelCompletionRequest } from "@polyth/contracts";
-import { agentBetaEnabled, captureCapabilityLaunch, provisioningTarget, releaseHarnessProcessExecution, withLaunchEnv } from "@polyth/harness-runtime";
-import { discoverHarnessExecutable, harnessExecutableChildEnv } from "@polyth/harness-runtime/executable-discovery";
+import { agentBetaEnabled, captureCapabilityLaunch, provisioningTarget, releaseHarnessProcessExecution, withLaunchEnv, harnessRuntimeStateFile } from "@polyth/harness-runtime";
+import { brokenInstallProbe, discoverHarnessExecutable, harnessBrokenInstallError, harnessExecutableChildEnv, harnessInstallBrokenOf } from "@polyth/harness-runtime/executable-discovery";
 import { npmCliInstallCommand } from "@polyth/harness-runtime/installers";
 import { probeRemoteHarness, readRemoteFileBytes, remoteHarnessConfigSource, remoteHarnessLaunch, resolveRemoteHarnessHost, type RemoteProcessHost } from "@polyth/harness-runtime/remote-host";
 import { createHarnessAccountFamily, harnessCommandLine, type HarnessAccountStatus, type ResolvedHarnessAccount } from "@polyth/harness-runtime/accounts";
@@ -21,7 +21,7 @@ import { createPiNativePlugins, piAgentDir, piProjectTrusted } from "./nativePlu
 import { createPiProvisioner, piOverlays } from "./provisioner.ts";
 import { PI_BOOTSTRAP_SOURCE } from "./bootstrapSource.ts";
 import { PI_WORKER_SOURCE } from "./workerSource.ts";
-import { listPiSessions, readPiSession } from "./history.ts";
+import { isPiBookkeepingLine, listPiSessions, piTranscriptPath, readPiSession } from "./history.ts";
 import { remotePiEnv } from "./remoteConfig.ts";
 
 const exec = promisify(execFile);
@@ -55,7 +55,12 @@ const piAccountStatus = async (account?: ResolvedHarnessAccount): Promise<Harnes
     env: { ...await piEnv(command, account), PI_OFFLINE: "1" },
     shell: windowsShim(command),
   }).then(({ stdout, stderr }) => ({ text: `${stdout}\n${stderr}`, ok: true }), (error: { stdout?: string; stderr?: string }) =>
-    ({ text: `${error.stdout ?? ""}\n${error.stderr ?? ""}`, ok: false }));
+    {
+      // Found but not starting is a broken install: the accounts route maps it.
+      const broken = harnessBrokenInstallError(knownPiCommand ?? command, error);
+      if (broken) throw broken;
+      return { text: `${error.stdout ?? ""}\n${error.stderr ?? ""}`, ok: false };
+    });
   if (/no models available/i.test(text)) return { loggedIn: false };
   return ok && text.trim() ? { loggedIn: true } : { loggedIn: "unknown" };
 };
@@ -156,7 +161,7 @@ export function createPiProvider(host: ServerPackageHost, account?: ResolvedHarn
     const key = createHash("sha256")
       .update(JSON.stringify([context.projectId, context.cwd, context.sessionId ?? "catalog"]))
       .digest("hex");
-    return host.spaceStorage(context.space!).path(`runtime/${harnessId}/${key}.json`);
+    return harnessRuntimeStateFile(host.spaceStorage(context.space!), harnessId, key);
   };
 
   // Extra accounts are local `PI_CODING_AGENT_DIR`s; only the default
@@ -187,6 +192,10 @@ export function createPiProvider(host: ServerPackageHost, account?: ResolvedHarn
       privateSessions: true,
     },
     staticFeatures: PI_CAPABILITIES,
+    // A remote leg's session file names a path on its host, which this check
+    // cannot find here.
+    nativeTranscriptPath: (sessionFile) => piTranscriptPath(sessionFile, agentDir),
+    nativeTranscriptBookkeeping: isPiBookkeepingLine,
     async probe(context) {
       if (context.remote) {
         if (account) return { harnessId, installed: false, authenticated: "unknown", healthy: false, message: "Extra Pi accounts run on this machine only" };
@@ -201,7 +210,12 @@ export function createPiProvider(host: ServerPackageHost, account?: ResolvedHarn
           maxBuffer: 4_096,
           env,
           shell: windowsShim(command),
-        }).then(({ stdout, stderr }) => (stdout || stderr).trim()).catch(() => undefined);
+        }).then(({ stdout, stderr }) => (stdout || stderr).trim()).catch((error: unknown) => {
+          // Found but not starting is a broken install; any other failure keeps the version unknown.
+          const broken = harnessBrokenInstallError(knownPiCommand ?? command, error);
+          if (broken) throw broken;
+          return undefined;
+        });
         return {
           harnessId,
           installed: true,
@@ -211,7 +225,9 @@ export function createPiProvider(host: ServerPackageHost, account?: ResolvedHarn
           ...(version ? { version } : {}),
           message: "Native provider readiness is verified through Pi RPC model discovery",
         };
-      } catch {
+      } catch (error) {
+        const broken = harnessInstallBrokenOf(error);
+        if (broken) return brokenInstallProbe(harnessId, "Pi", broken);
         return { harnessId, installed: false, authenticated: "unknown", healthy: false };
       }
     },

@@ -15,7 +15,8 @@ only for host seams and services so many features build on them that a
 separate folder would be fiction (contracts, session, plugins, models, git,
 terminal, …).
 
-A removable package must satisfy all of these. The test enforces 1–3.
+A removable package must satisfy all of these. The test enforces 1–3 and the
+folder rules below them.
 
 1. **Nothing outside its folder names it.** The host (`apps/*`,
    `packages/server`, framework packages, `scripts/`) reaches it only through
@@ -23,12 +24,23 @@ A removable package must satisfy all of these. The test enforces 1–3.
    `./i18n` exports), UI slots and widget areas, web-sdk registrations,
    server services resolved lazily by key (`host.services.get`). A host file
    may not import its modules, CSS or translation catalogs, not even
-   type-only, and not by relative `../../packages/<id>/` paths.
+   type-only, and not by relative `../../packages/<id>/` paths. Nor does a
+   host table place it: the package declares where it goes itself (rail mark
+   = `polyth.descriptor.icon`; Settings = the page's `group`, `order` and
+   `icon`; fresh phone Workspace = a widget's `panelDefaultRanks`), and the
+   placement guard in the same test rejects its id in those host tables.
 2. **Dependents declare it.** Another package that genuinely builds on it
    lists it in `package.json` `dependencies`; removing the dependency then
    visibly removes or breaks only its declared dependents. Prefer a service
    key plus a local structural type over importing a removable package's
-   types.
+   types. **Web code is bundled per package** (`apps/web/buildPackages.ts`):
+   a module of package A imported by package B is copied into B's bundle
+   unless the shell itself imports it, so module-level state (a registry,
+   listeners, a cached preference) splits into two copies that never see each
+   other. A seam one package fills and another reads keeps that state in a
+   page-wide store under a `Symbol.for` key (see
+   `packages/harness-runtime/widgets/sharedPageState.ts`), and its test
+   imports the module twice (`?bundle=a`, `?bundle=b`) to prove it.
 3. **Its data lives under its id.** Deployment-wide files go under
    `packageDataDir(host)` (`<dataDir>/packages/<id>`), Space data under
    `host.spaceStorage(ctx).packageDir(host.pluginId)`. Never write into
@@ -46,6 +58,32 @@ A removable package must satisfy all of these. The test enforces 1–3.
    Routes, capability/widget/slot ids, service keys and event types are the
    package's own contracts and do not move with it; rename them only with
    their own compatibility plan. Package workspaces keep their recorded id.
+
+   **Project templates.** A package may contribute a ready-made project kind:
+   `host.projectTemplates.register({ id, visibility? })` on the server
+   (`ServerProjectTemplate`; the id must be the package id or start with
+   `<package id>.`, and one package cannot take another's; the host drops a
+   disabled package's templates). A `private` template's projects share with the
+   Personal project a canonical `private` resource (owner = creator), a folder
+   in the reserved personal storage (`personal/<hash>/<uuid>`, a sibling of the
+   Personal folder), erasure with the person's private data, and no private room
+   of their own. They differ in that a person may make several, each carries a
+   template id, and none is `personal`. `space` templates are ordinary managed
+   projects. The web side registers the same id
+   (`ProjectTemplateDefinition`: label, icon, identity-step copy, composition,
+   optional `homePageId`, which must be a page of the same package). `ServerProjectTemplate.onProjectCreated` runs once after managed creation provisioned a project of the template (not for an idempotent replay; a failure never fails creation), so the package can prepare it before any chat exists. For work no request starts (a timer, a startup walk), `host.projectTemplates.projects(templateId)` lists the projects of a template the calling package holds, with the `ownerUserId` of a private one; another package's template answers an empty list. A package
+   rename moves the template id's prefix like `packageOverrides`. The host never names the package. A project records
+   it in `composition.template` (immutable after creation; managed creation only,
+   `POST /api/projects/managed`; an unregistered id is refused there and
+   retained, as ordinary behaviour, once its package is gone). Wizard and home
+   page rules: `docs/dev/ui.md` §3.4.
+   **Calendars are read through `SERVER_CALENDAR_SOURCES`**
+   (`@polyth/plugins`, `server.calendar-sources`), never by importing a
+   calendar package: a provider package registers one read-only
+   `CalendarSource` (its own id, the person's OWN accounts, events in a time
+   window as `CalendarEventSummary`) and disposes it when disabled; a consumer
+   resolves the registry lazily, passes the person it already authenticated,
+   and works with no source at all.
 4. **Its tests, strings, styles and docs travel with it**: `packages/<id>/test`,
    `packages/<id>/src/i18n`, scoped CSS in the package. Host tests do not
    import package internals. A catalog has all 12 locales, exports `./i18n`
@@ -65,8 +103,29 @@ Install forms: drop a workspace package folder into `packages/` and rebuild;
 upload a managed package archive or give a GitHub/GitLab/Codeberg URL in
 Settings → Packages (see `docs/dev/extensions.md` "Installation sources").
 
-`KNOWN_REFERENCES` / `SHARED_ROOT_WRITERS` in the test record remaining,
-reasoned debt. They may only shrink; the test fails on stale entries.
+**Every package stays in its folder** (framework packages too):
+
+- A framework package or app never declares a removable package, not even as
+  a devDependency for a test. Invert it: the removable package registers into
+  the framework's seam and resolves its services lazily (handoff owns its
+  git/files context sources and reads the `git` / `files` services per
+  collection). Shared test tooling lives in a framework export
+  (`@polyth/kernel/chromium-executable`).
+- Another package is imported by name and an exported subpath, never by a
+  relative path into its folder. Add the export when it is missing
+  (`@polyth/backend-codex/provisioner`, `@polyth/git/text-diff`). Only tests of
+  framework packages may still reach the composition root's internals.
+- Shipped code outside `widgets/` never imports an app module by path; widget
+  shell imports follow the reviewed list in
+  `apps/web/test/packageContainment.test.ts`.
+- In a Space a removable package names no root child but
+  `packages/<its id>`. Harness adapters ask harness-runtime for their runtime
+  state file (`harnessRuntimeStateFile`); older data moves once (rename, never
+  overwrite, never through a link) into the package directory.
+
+`KNOWN_REFERENCES` / `SHARED_ROOT_WRITERS` / `APP_REACH` / `LEGACY_SPACE_DATA`
+in the test record remaining, reasoned debt. They may only shrink; the test
+fails on stale entries.
 
 ## 1. Pick the delivery form first
 
@@ -126,7 +185,21 @@ package has tests, docs and green gates. `in-progress` packages also stay on
 `devel`: a promotion to `master` deletes their folders, so no kept package may
 depend on one ([branches](../../../docs/operations/releases.md#branches-devel-and-master)).
 Changing a default affects only fresh installs: persisted `packages.json`
-choices win.
+choices win. To switch a package off for the people who turned it on (a preview
+that misbehaved), add or raise `"resetChoice": <positive integer>` in
+`polyth.descriptor`: at its first start, the release that carries it forgets
+each install's saved choice for that package once and returns it to `enabled`;
+whatever the person chooses afterwards stands. The registry records the applied
+value under `$choiceResets` in `packages.json`
+(`packages/server/src/packages.ts`). Not for core packages.
+
+A package whose use costs beyond the ordinary (model requests, server or device
+work on every send) declares `"enableNotice"` in `polyth.descriptor`: one
+English text, or texts by locale code with `"en"` among them (each at most 1000
+characters; discovery rejects anything else). Settings → Packages shows it in
+the interface's language (else its base language, else English) and turns the
+package on only after the person accepts it; turning it off never asks
+(`enableNoticeText` in `apps/web/src/components/settings/PackagesPage.tsx`).
 
 Adapters may differ only where the host contracts differ (`ServerPackageHost`
 vs `TrustedServerPluginHost`, `defineWebPackage` vs `modules`). If an adapter

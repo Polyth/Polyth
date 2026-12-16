@@ -628,6 +628,25 @@ export function createManagedWorktrees(git: GitService) {
       return result.status === "owned" ? result.worktree : null;
     },
 
+    /** An earlier isolation of this session whose checkout vanished while its
+     *  branch still held commits leaves that branch behind, and a new
+     *  isolation of the same session would collide with its name. A branch no
+     *  checkout uses is renamed to a preserved one, which keeps every commit
+     *  and shows in ordinary Git inventory. Returns the preserved name, or
+     *  null when there is nothing to move (no such branch, or a checkout
+     *  still stands on it: `create` then refuses as before). */
+    async preserveStrayBranch(root: string, sessionId: string): Promise<string | null> {
+      const branch = isolateBranchName(sessionId);
+      if (await git.readRef(root, `refs/heads/${branch}`) === null) return null;
+      // A checkout removed with `rm -rf` stays listed until a prune.
+      await git.worktrees.prune(root).catch(() => undefined);
+      if ((await git.worktrees.list(root)).some((item) => item.branch === branch)) return null;
+      const preserved = preservedBranchName(sessionId);
+      await git.renameBranch(root, branch, preserved);
+      log("stray-branch-preserved", { sessionId, branch, preserved });
+      return preserved;
+    },
+
     async create(input: {
       root: string;
       sessionId: string;

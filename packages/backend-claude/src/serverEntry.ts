@@ -1,16 +1,17 @@
 import { createHash } from "node:crypto";
 import { execFile, spawn } from "node:child_process";
 import { mkdirSync } from "node:fs";
-import { readFile } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { promisify } from "node:util";
 import type { HarnessProvider, HarnessRegistry, HarnessVersionStore, SmallModelCompletionRequest } from "@polyth/contracts";
-import { releaseHarnessProcessExecution } from "@polyth/harness-runtime";
+import { releaseHarnessProcessExecution, harnessRuntimeStateFile } from "@polyth/harness-runtime";
 import { discoverHarnessExecutable, harnessExecutableChildEnv, windowsCmdShimTarget } from "@polyth/harness-runtime/executable-discovery";
 import { createHarnessProcessAuthority } from "@polyth/harness-runtime/process-authority";
 import { execRemoteHarness, probeRemoteHarness, readRemoteFileBytes, remoteHarnessLaunch, remoteHarnessPlacement, resolveRemoteHarnessHost, type RemoteProcessHost } from "@polyth/harness-runtime/remote-host";
 import { createRemoteWorkspace } from "@polyth/harness-runtime/remote-workspace";
 import { restrictingRulesFromSettings, type WorkspacePolicyRules } from "@polyth/permissions/workspace-policy";
+import { brokenInstallProbe, harnessBrokenInstallError, harnessInstallBrokenOf } from "@polyth/harness-runtime/executable-discovery";
 import { createHarnessAccountFamily, harnessCommandLine, type HarnessAccountStatus, type ResolvedHarnessAccount } from "@polyth/harness-runtime/accounts";
 import { vendorScriptInstallCommand } from "@polyth/harness-runtime/installers";
 import { localOnlyRemoteAccess, serverServiceKey, type ServerPackageHost } from "@polyth/plugins";
@@ -22,7 +23,7 @@ import { createClaudeNativePlugins } from "./nativePlugins.ts";
 import { claudeConfigDir, createClaudePreferences, nativeSkillsUnsupported } from "./preferences.ts";
 import { createClaudeProvisioner } from "./provisioner.ts";
 import { createClaudeSmallModelRunner } from "./smallModel.ts";
-import { claudeProjectsDir, listClaudeSessions, readClaudeSession } from "./history.ts";
+import { claudeProjectsDir, findClaudeTranscript, isClaudeBookkeepingLine, listClaudeSessions, readClaudeSession } from "./history.ts";
 const exec = promisify(execFile);
 const windowsShim = (command: string) => process.platform === "win32" && /\.(?:cmd|bat)$/i.test(command);
 /** Local report commands. A shim left on `cmd.exe` gets its path quoted: the
@@ -235,7 +236,13 @@ const claudeAuthReport = (command: string, env: NodeJS.ProcessEnv) =>
 
 const claudeAccountStatus = async (account?: ResolvedHarnessAccount): Promise<HarnessAccountStatus> => {
     const { command, env } = await resolveClaudeBinary();
-    const { reason: _reason, ...status } = await claudeAuthReport(command, { ...env, ...accountEnv(account) });
+    // A CLI that does not start is a broken install, not an unknown sign-in:
+    // the report reader swallows the failure, so keep it to rethrow.
+    let broken: unknown;
+    const { reason: _reason, ...status } = await readClaudeAuthReport(() =>
+        execCli(command, ["auth", "status", "--json"], { timeout: 5000, maxBuffer: 8192, env: { ...env, ...accountEnv(account) } })
+            .catch((error) => { broken = harnessBrokenInstallError(command, error); throw error; }));
+    if (broken) throw broken;
     return status;
 };
 
@@ -282,7 +289,7 @@ export function createClaudeProvider(host: ServerPackageHost, account?: Resolved
     const settings = preferences;
     const stateFile = (context: Parameters<HarnessProvider["createRuntime"]>[0]) => {
         const key = createHash("sha256").update(JSON.stringify([context.projectId, context.cwd, context.sessionId ?? "catalog"])).digest("hex");
-        return host.spaceStorage(context.space!).path(`runtime/${harnessId}/${key}.json`);
+        return harnessRuntimeStateFile(host.spaceStorage(context.space!), harnessId, key);
     };
     /** A remote project whose connection keeps Claude Code on this machine
      *  ("harness here, tools on the host"): its SSH host and the local
@@ -309,7 +316,18 @@ export function createClaudeProvider(host: ServerPackageHost, account?: Resolved
     };
     /** Model-cache identity of a remote host's own sign-in. */
     const remoteFingerprint = (remote: RemoteProcessHost) => `remote:${remote.label}`;
+    // Transcripts found so far, re-checked on each use (a file can be removed).
+    const transcripts = new Map<string, string>();
     return {
+        nativeTranscriptPath: async (nativeSessionId) => {
+            const known = transcripts.get(nativeSessionId);
+            if (known && await stat(known).then((info) => info.isFile(), () => false)) return known;
+            const found = await findClaudeTranscript(nativeSessionId, projectsDir);
+            if (found) transcripts.set(nativeSessionId, found);
+            else transcripts.delete(nativeSessionId);
+            return found;
+        },
+        nativeTranscriptBookkeeping: isClaudeBookkeepingLine,
         // Private sessions run with the SDK's `persistSession: false`.
         descriptor: { id: harnessId, name: "Claude Code", integration: "Agent SDK", priority: 0, setupUrl: "https://code.claude.com/docs/en/setup", installCommand: vendorScriptInstallCommand(CLAUDE_INSTALLER, process.platform), signInCommand: "claude auth login", updateCommand: ["claude", "update"], releaseSource: { kind: "npm", package: "@anthropic-ai/claude-code" }, remoteHost: { binary: CLAUDE_REMOTE_BINARY, installCommand: vendorScriptInstallCommand(CLAUDE_INSTALLER), signInCommand: "claude auth login", ...(account ? {} : { sessions: true, localPlacement: true }) }, privateSessions: true },
         // SDK-hosted sessions do not guarantee a semantic native title. The
@@ -338,7 +356,8 @@ export function createClaudeProvider(host: ServerPackageHost, account?: Resolved
             }
             try {
                 const { command, env } = await resolveBinary();
-                const version = (await execCli(command, ["--version"], { timeout: 5000, maxBuffer: 4096, env })).stdout.trim();
+                const version = (await execCli(command, ["--version"], { timeout: 5000, maxBuffer: 4096, env })
+                    .catch((error) => { throw harnessBrokenInstallError(command, error) ?? error; })).stdout.trim();
                 const auth = await claudeAuthReport(command, env);
                 const authenticated = auth.loggedIn;
                 if (authenticated === "unknown") {
@@ -358,6 +377,8 @@ export function createClaudeProvider(host: ServerPackageHost, account?: Resolved
                 };
             }
             catch (error) {
+                const broken = harnessInstallBrokenOf(error);
+                if (broken) return brokenInstallProbe(harnessId, "Claude Code", broken);
                 // The reason reaches Providers & Models; without it a CLI
                 // that exists but fails to start looks simply absent.
                 const message = probeFailureMessage(error);
@@ -454,7 +475,9 @@ export function createClaudeProvider(host: ServerPackageHost, account?: Resolved
                 }
             }
             const { command, sdkCommand, env } = await resolveBinary();
-            const authority = await createHarnessProcessAuthority(stateFile(context));
+            // A stable id across processes lets a checked native session
+            // continue in the next one (HarnessContext.nativeContinuity).
+            const authority = await createHarnessProcessAuthority(stateFile(context), true);
             try {
                 const runtime = await createClaudeRuntime(context, await loadTitleSafeClaudeSdk(sdkCommand, env), authority, {
                     harnessId,

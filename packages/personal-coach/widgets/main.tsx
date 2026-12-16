@@ -2,12 +2,18 @@ import "./styles.css";
 import "./proposal.css";
 import "./workspace.css";
 import "./settings.css";
-import { createElement } from "react";
+import "./page.css";
+import "./day.css";
+import "./sheets.css";
+import { createElement, type ReactNode } from "react";
 import type { SessionEvent } from "@polyth/contracts";
 import { defineWebPackage } from "@polyth/web-sdk";
 import { createCoachApi } from "./api.ts";
+import type { CoachClient } from "./store.ts";
 import { createCoachJourneyApi } from "./journeyApi.ts";
-import CoachNavItem from "./CoachNavItem.tsx";
+import CoachPage from "./CoachPage.tsx";
+import { ActiveCoachGate, CoachProjectGate } from "./ProjectGate.tsx";
+import { createCoachScope } from "./coachScope.ts";
 import CoachWorkspace from "./CoachWorkspace.tsx";
 import {
   AttentionWidget,
@@ -17,60 +23,97 @@ import {
   TodayWidget,
 } from "./CoachView.tsx";
 import CoachSettingsPage from "./CoachSettingsPage.tsx";
+import { ChatToday, NavigatorToday } from "./CoachLinks.tsx";
 import InsightCard from "./InsightCard.tsx";
 import ProposalCard from "./ProposalCard.tsx";
-import { createCoachClient } from "./store.ts";
 import { setCoachTranslator, t } from "./strings.ts";
+import { COACH_TEMPLATE_ID } from "../src/template.ts";
+import { registerCoachTemplate } from "./templateRegistration.ts";
 
 export default defineWebPackage((host) => () => {
   setCoachTranslator((key, values) => host.ui.locale.translate(key, values));
-  const api = createCoachJourneyApi(createCoachApi());
   const errorText = host.errors.friendly;
   const ui = host.ui.components;
-  const client = createCoachClient({
-    api,
+  const scope = createCoachScope({
+    makeApi: (projectId) => createCoachJourneyApi(createCoachApi(projectId), projectId),
     openSession: host.conversation.openSession,
     friendlyError: errorText,
+    isCoachProject: (projectId) => host.projectTemplates?.of?.(projectId ?? "")?.id === COACH_TEMPLATE_ID,
     navigationToken: () => {
       const state = host.store.getSnapshot();
       return JSON.stringify([state.activeProjectId, state.activeSessionId, state.activeView, state.overlay, state.railPlugin]);
     },
   });
+  const activeCoachProject = (): string | null => {
+    const id = host.store.getSnapshot().activeProjectId;
+    return scope.isCoachProject(id) ? id : null;
+  };
 
   // Refresh follows normal client lifecycle — focus and opening the surface.
   // There is no Coach poller and no visible Refresh button.
-  const onFocus = () => { if (document.visibilityState !== "hidden") void client.refresh(); };
+  const onFocus = () => { if (document.visibilityState !== "hidden") scope.refreshAll(); };
   window.addEventListener("focus", onFocus);
+  document.addEventListener("visibilitychange", onFocus);
   const isOpen = () => {
     const state = host.store.getSnapshot();
     return state.railPlugin === "personal-coach" || state.activeView === "personal-coach";
   };
   let wasOpen = isOpen();
+  // The launcher is offered only while a Coach project is open: the capability
+  // is `available()` there and nowhere else, so the rail hides it elsewhere.
+  let wasCoach = activeCoachProject() !== null;
   const stopNavigation = host.store.subscribe(() => {
     const open = isOpen();
-    if (open && !wasOpen) void client.refresh();
+    const project = activeCoachProject();
+    if (open && !wasOpen && project) void scope.entry(project).client.refresh();
     wasOpen = open;
+    if ((project !== null) !== wasCoach) {
+      wasCoach = project !== null;
+      host.capabilities.notify();
+    }
   });
 
   const openCoach = () => {
-    void client.refresh();
+    const project = activeCoachProject();
+    if (!project) return;
+    void scope.entry(project).client.refresh();
     host.navigation.openWorkspacePane("personal-coach");
   };
+  const openSettings = () => host.navigation.openSettingsPage("personal-coach");
 
-  const coachProps = {
-    api, client, ui,
+  const workspaceOf = (entry: ReturnType<typeof scope.entry>) => createElement(CoachWorkspace, {
+    api: entry.api, client: entry.client, ui,
     friendlyError: errorText,
-    openSettings: () => host.navigation.openSettingsPage("personal-coach"),
-  };
+    openSettings,
+    variant: "side" as const,
+  });
+  // A dashboard widget shows its project's data inside a Coach project and one
+  // quiet line everywhere else.
+  const widget = (Component: (props: { client: CoachClient; ui: typeof ui }) => ReactNode) =>
+    (context: { projectId: string | null }) => createElement(CoachProjectGate, {
+      scope,
+      projectId: context.projectId,
+      children: (entry) => createElement(Component, { client: entry.client, ui }),
+    });
 
   const off = [
+    ...registerCoachTemplate(host, (props) => createElement(CoachProjectGate, {
+      scope,
+      projectId: props.projectId,
+      children: (entry) => createElement(CoachPage, {
+        entry, ui, friendlyError: errorText, openSettings,
+        openProvider: (sourceId: string) => host.navigation.openSettingsPage(sourceId),
+        navigatorLabel: host.ui.locale.translate("mobile.island.openNavigation"),
+        projectHome: props.projectHome === true,
+      }),
+    })),
     host.surfaces.register({
       id: "personal-coach",
       title: t("coach.workspace.title"),
       description: t("coach.workspace.description"),
       capabilityId: "personal-coach",
       order: 34,
-      component: () => createElement(CoachWorkspace, coachProps),
+      component: () => createElement(ActiveCoachGate, { scope, store: host.store, children: workspaceOf }),
       presentation: {
         kind: "workspace",
         // Coach is the surface the user works in, with the conversation as its
@@ -87,22 +130,6 @@ export default defineWebPackage((host) => () => {
         dock: "side",
       },
     }),
-    // Coach lives in the same primary navigation as the user's workspaces, so
-    // it is never something to hunt for under Settings → Packages. The existing
-    // `app.nav` seam carries it; no navigation rewrite and no fake Git project.
-    host.slots.register({
-      id: "personal-coach.nav",
-      slot: "app.nav",
-      order: 0,
-      render: (props) => createElement(CoachNavItem, {
-        client,
-        expanded: props.expanded !== false,
-        onOpen: openCoach,
-        isActive: () => host.store.getSnapshot().railPlugin === "personal-coach",
-        subscribe: host.store.subscribe,
-        icon: host.ui.icons.coach,
-      }),
-    }),
     host.capabilities.register({
       id: "personal-coach",
       label: t("coach.workspace.title"),
@@ -112,7 +139,7 @@ export default defineWebPackage((host) => () => {
       standardRank: 16,
       defaultRails: { wellbeing: "top" },
       open: openCoach,
-      available: () => true,
+      available: () => activeCoachProject() !== null,
     }),
     host.settings.registerPage({
       id: "personal-coach",
@@ -120,13 +147,17 @@ export default defineWebPackage((host) => () => {
       label: t("coach.settings.title"),
       group: "Workspace",
       icon: "coach",
-      order: 34,
-      component: () => createElement(CoachSettingsPage, {
-        api,
-        client,
-        ui,
-        Dialog: host.ui.Dialog,
-        friendlyError: errorText,
+      order: 80,
+      component: () => createElement(ActiveCoachGate, {
+        scope,
+        store: host.store,
+        children: (entry) => createElement(CoachSettingsPage, {
+          api: entry.api,
+          client: entry.client,
+          ui,
+          Dialog: host.ui.Dialog,
+          friendlyError: errorText,
+        }),
       }),
       settingsItems: [
         {
@@ -161,6 +192,8 @@ export default defineWebPackage((host) => () => {
       widgets: [
         {
           id: "personal-coach.today",
+          // Shown on a fresh phone Workspace of these project kinds (rank, lower first).
+          panelDefaultRanks: { wellbeing: 0 },
           title: t("coach.tab.today"),
           description: t("coach.widget.todayDescription"),
           defaultSlot: "workspace.main",
@@ -170,7 +203,7 @@ export default defineWebPackage((host) => () => {
           scope: "global",
           recommended: true,
           defaultVisible: false,
-          render: () => createElement(TodayWidget, { client, ui }),
+          render: widget(TodayWidget),
         },
         {
           id: "personal-coach.next-action",
@@ -183,7 +216,7 @@ export default defineWebPackage((host) => () => {
           scope: "global",
           recommended: true,
           defaultVisible: false,
-          render: () => createElement(NextActionWidget, { client, ui }),
+          render: widget(NextActionWidget),
         },
         {
           id: "personal-coach.attention",
@@ -195,10 +228,12 @@ export default defineWebPackage((host) => () => {
           minSize: { w: 2, h: 2 },
           scope: "global",
           defaultVisible: false,
-          render: () => createElement(AttentionWidget, { client, ui }),
+          render: widget(AttentionWidget),
         },
         {
           id: "personal-coach.goal",
+          // Shown on a fresh phone Workspace of these project kinds (rank, lower first).
+          panelDefaultRanks: { wellbeing: 2 },
           title: t("coach.goals.title"),
           description: t("coach.widget.goalDescription"),
           defaultSlot: "workspace.right",
@@ -207,10 +242,12 @@ export default defineWebPackage((host) => () => {
           minSize: { w: 3, h: 2 },
           scope: "global",
           defaultVisible: false,
-          render: () => createElement(GoalWidget, { client, ui }),
+          render: widget(GoalWidget),
         },
         {
           id: "personal-coach.check-in",
+          // Shown on a fresh phone Workspace of these project kinds (rank, lower first).
+          panelDefaultRanks: { wellbeing: 1 },
           title: t("coach.checkin.title"),
           description: t("coach.widget.checkinDescription"),
           defaultSlot: "workspace.right",
@@ -219,19 +256,42 @@ export default defineWebPackage((host) => () => {
           minSize: { w: 3, h: 2 },
           scope: "global",
           defaultVisible: false,
-          render: () => createElement(CheckInWidget, { client, ui }),
+          render: widget(CheckInWidget),
         },
       ],
+    }),
+    // The way back to the day: a row under a Coach project in the navigator and
+    // one line above the composer of its chats (the chat title is hidden by default,
+    // so a header phrase was never seen). Both stay empty for any other project.
+    host.slots.register({
+      id: "personal-coach.navigator-today",
+      slot: "sidebar.project.leading",
+      order: 5,
+      render: (context) => createElement(NavigatorToday, { scope, navigation: host.navigation, context: context as Record<string, unknown> }),
+    }),
+    host.slots.register({
+      id: "personal-coach.chat-today",
+      slot: "session.composer.before",
+      order: 880,
+      meta: { title: t("coach.link.chatTitle") },
+      render: ({ sessionId }) => typeof sessionId === "string"
+        ? createElement(ChatToday, { key: sessionId, scope, host, sessionId })
+        : null,
     }),
     host.slots.register({
       id: "personal-coach.proposal-card",
       slot: "session.timeline.event",
       order: 30,
       meta: { eventTypes: ["coach/proposal-created"] },
-      render: (props) => createElement(ProposalCard, {
-        event: props.event as SessionEvent,
-        api, client, ui,
-        friendlyError: errorText,
+      render: (props) => createElement(ActiveCoachGate, {
+        scope,
+        store: host.store,
+        quiet: true,
+        children: (entry) => createElement(ProposalCard, {
+          event: props.event as SessionEvent,
+          api: entry.api, client: entry.client, ui,
+          friendlyError: errorText,
+        }),
       }),
     }),
     host.slots.register({
@@ -239,18 +299,24 @@ export default defineWebPackage((host) => () => {
       slot: "session.timeline.event",
       order: 31,
       meta: { eventTypes: ["coach/insight-created"] },
-      render: (props) => createElement(InsightCard, {
-        event: props.event as SessionEvent,
-        api, client, ui,
-        friendlyError: errorText,
+      render: (props) => createElement(ActiveCoachGate, {
+        scope,
+        store: host.store,
+        quiet: true,
+        children: (entry) => createElement(InsightCard, {
+          event: props.event as SessionEvent,
+          api: entry.api, client: entry.client, ui,
+          friendlyError: errorText,
+        }),
       }),
     }),
   ];
 
   return () => {
-    client.dispose();
+    scope.dispose();
     stopNavigation();
     window.removeEventListener("focus", onFocus);
-    off.toReversed().forEach((dispose) => dispose());
+    document.removeEventListener("visibilitychange", onFocus);
+    off.toReversed().forEach((dispose) => dispose?.());
   };
 });

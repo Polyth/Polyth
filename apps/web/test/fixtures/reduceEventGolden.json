@@ -805,8 +805,8 @@
    "5490188b68ed6b18",
    "55f2cb3df10b8408",
    "0d0c58b6f8dec0fc",
-   "50c0bc0b405219e7",
-   "05e991b3ac7c1956",
+   "3bfb63d2b34406a6",
+   "3126992d13706034",
    "e27105b9f55511c9",
    "e705e4847956f4b4",
    "44e1bc82a794af06",
@@ -1658,6 +1658,95 @@
    "rewind": null,
    "fork": null,
    "version": 4,
+   "queueVersion": 0
+  }
+ },
+ "chatExits": {
+  "digests": [
+   "73129d9308baae5d",
+   "36d8a751c9a3899e",
+   "45ac2ba8c477c786",
+   "49999ac7333d2eb3",
+   "4ff3d3149412f508",
+   "397674f25e93efca",
+   "457936c53af2bb5a"
+  ],
+  "final": {
+   "messages": [
+    {
+     "kind": "person-message",
+     "id": "e194",
+     "eventSeq": 194,
+     "text": "",
+     "mentions": [],
+     "time": 1700000000000,
+     "author": {
+      "userId": "u1",
+      "name": "Alice"
+     },
+     "chatRequest": {
+      "action": "archive",
+      "approver": {
+       "userId": "u3",
+       "name": "Max"
+      },
+      "outcome": "declined",
+      "by": {
+       "userId": "u3",
+       "name": "Max"
+      }
+     },
+     "timeBreak": true,
+     "continued": true,
+     "rev": 2
+    },
+    {
+     "kind": "person-message",
+     "id": "e195",
+     "eventSeq": 195,
+     "text": "odd",
+     "mentions": [],
+     "time": 1700000010000,
+     "author": {
+      "userId": "u1",
+      "name": "Alice"
+     },
+     "continuation": true
+    },
+    {
+     "kind": "notice",
+     "id": "e199",
+     "eventSeq": 199,
+     "topic": "person-left",
+     "person": "Alice",
+     "time": 1700000199000
+    }
+   ],
+   "permissions": [],
+   "questions": [],
+   "secrets": [],
+   "totals": {
+    "input": 0,
+    "output": 0,
+    "reasoning": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "cost": 0
+   },
+   "contextUsage": null,
+   "turn": null,
+   "goal": null,
+   "multirun": null,
+   "workflowRun": null,
+   "fusion": null,
+   "fusionPrompt": "",
+   "tasks": null,
+   "subagents": null,
+   "changedFiles": [],
+   "lastUserMessageHidden": false,
+   "rewind": null,
+   "fork": null,
+   "version": 7,
    "queueVersion": 0
   }
  }

@@ -18,6 +18,18 @@ another Space's project id is dropped like an unknown one.
 - **Always use Custom Titles** starts generation after the first turn's
   admission is confirmed and prevents native titles from replacing it.
 
+**Name drafts** (off by default, shared like the mode) also names a chat that
+has never run after its unsent composer draft. The policy reports it as
+`drafts: true`; the session service owns the timing. Every draft save re-arms a
+6-second pause, and the title is generated only for a chat that is still
+unnamed, has no turn yet, and only from its owner's own draft, at least 12
+characters long, because a title is shared with everyone who can see the chat
+and a draft is not. The title is recorded as generated
+(`session/metadata-changed` with source `custom-titles-draft`), so the first
+send keeps it, the same as a regenerated draft title. A failed generation
+persists nothing, so the navigator keeps showing the live draft; a send, rename
+or native title during generation wins.
+
 The request a session is named after is the person's: its first visible message.
 A hidden message (a delegated-permission wake) never names a session and never
 cancels naming already in progress. A session that receives its request without
@@ -27,6 +39,12 @@ which the workflow package calls once the run is admitted. No harness turn will
 title such a session, so both modes generate at once instead of waiting for a
 native title; without Custom Titles the session service applies the
 prompt-derived title.
+
+A first message that carries only files (screenshots, a notes file) and no
+words gives naming nothing to read at admission. The session service keeps the
+pending title instead of dropping it and names the session once the agent's
+first reply arrives: that reply plus the files' names (`Attached files: …`). In
+fallback mode a deadline still pending runs first, so a native title can win.
 
 The default generator selects an available free text model from the OpenCode
 runtime's catalog, preferring the models measured fastest on a title turn and
@@ -85,13 +103,15 @@ hosted), each compacted to its opening and its closing, repeated requests
 dropped, and the list bounded to 1,500 characters by keeping the first request
 and the latest that fit — the first states the session's intent, the latest say
 what it became. A chat with no sent message yet uses the caller's own synced
-composer draft, framed as its first message. It applies the current Space's
+composer draft, framed as its first message. A chat whose person sent only
+files, with no words and no draft, is named from the agent's updates (its first
+six) and the attached files' names, framed as such. It applies the current Space's
 generator and the session project's language, style, and rules, regardless of the automatic naming mode.
 The existing title stays intact when generation fails or it changes during generation.
 Successful regeneration uses the canonical rename event path and protects the
 explicitly requested title from later automatic/native naming, including the
-first send after a draft was titled. A session with neither a message nor a
-draft is rejected; concurrent regeneration requests are rejected.
+first send after a draft was titled. A session with no message, no draft and
+no attached file is rejected; concurrent regeneration requests are rejected.
 Errors before the canonical rename starts report that the title mutation did
 not start, with specific messages for a timeout or an unavailable generator or
 model. A model that merely answers badly is not an error: see above. An

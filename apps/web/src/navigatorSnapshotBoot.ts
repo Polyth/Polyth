@@ -71,6 +71,19 @@ export async function paintNavigatorSnapshot(): Promise<boolean> {
   return store.adoptProvisionalProjectList(snapshot.projects);
 }
 
+/** Rows the navigator showed for a Space the app left in place and now comes
+ *  back to (init.ts `enterSpaceInPlace`): painted like a launch's snapshot,
+ *  so the list keeps its order and open groups, and retired the same way when
+ *  their project's first answer no longer names them. */
+export function paintRememberedRows(rows: readonly SessionProjection[]): void {
+  if (rows.length === 0) return;
+  store.upsertSessions(rows);
+  const painted = new Set(rows.map((row) => row.id));
+  for (const session of store.getState().sessions) {
+    if (painted.has(session.id)) provisionalRows.set(session.id, session);
+  }
+}
+
 /** `listed`: every row of the project's first complete answer (recency page
  *  and pinned rows). Painted rows it did not name, and nothing else updated,
  *  leave the navigator; the open chat is never pulled from under the person. */

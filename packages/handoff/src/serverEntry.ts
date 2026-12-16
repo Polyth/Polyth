@@ -16,6 +16,7 @@ import { createBuiltinSources } from "./builtins.ts";
 import { createBundleService, hashText, type BundleViewer } from "./bundles.ts";
 import { createContextSourceRegistry, type ContextSourceRegistry } from "./index.ts";
 import { HANDOFF_PRESETS, mergePresetSources, presetById } from "./presets.ts";
+import { createWorkspaceSources, type WorkspaceFiles, type WorkspaceGit } from "./workspaceSources.ts";
 
 const STATUS: Record<string, number> = {
   "not-found": 404,
@@ -254,6 +255,15 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
   const warnTokenThreshold = 80_000;
   const bundles = createBundleService({ registry, warnTokenThreshold });
   for (const provider of createBuiltinSources({ sessionsFor: (space) => host.forSpace(space).sessions })) {
+    registry.register(provider);
+  }
+  // Workspace sources read git and files through their services, looked up
+  // per collection: neither framework package knows handoff exists.
+  for (const provider of createWorkspaceSources({
+    projects: host.projects,
+    git: () => host.services.get(serverServiceKey<WorkspaceGit>("git")),
+    files: () => host.services.get(serverServiceKey<WorkspaceFiles>("files")),
+  })) {
     registry.register(provider);
   }
   let routes: RouteHandler | null = null;

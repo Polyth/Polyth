@@ -20,6 +20,7 @@ import { requestComposerInsert } from "../../../apps/web/src/composerInsert.ts";
 import { formatSelectionChat } from "../../../apps/web/src/chatclip.ts";
 import { attachProjectFile } from "../../../apps/web/src/attachments.ts";
 import { MOD } from "../../../apps/web/src/format.ts";
+import { copyText } from "../../../apps/web/src/utils.ts";
 import { usePaneVisible } from "../../../apps/web/src/workspace/paneVisibility.ts";
 import { setPaneLastResource } from "../../../apps/web/src/workspace/panePrefs.ts";
 import { openResource } from "../../../apps/web/src/resources/navigation.ts";
@@ -1381,6 +1382,8 @@ export default function EditorView({
                 sort={effectiveTreePrefs.sort}
                 refreshToken={treeRefreshToken}
                 changes={changesByRepository.get(activeRepository.repositoryId)}
+                forceRevealPath={editorOpenRequest?.reveal ? editorOpenRequest.path : null}
+                forceRevealToken={editorOpenRequest?.reveal ? editorOpenRequest.id : undefined}
                 onOpenFile={openFile}
                 onPinFile={pinFile}
                 onContextMenu={onTreeContextMenu}
@@ -1395,6 +1398,8 @@ export default function EditorView({
                 visible={visible}
                 activePath={activeTab?.repositoryId === repository.repositoryId ? activePath : null}
                 revealToken={editorOpenRequest?.id}
+                forceRevealPath={editorOpenRequest?.reveal ? editorOpenRequest.path : null}
+                forceRevealToken={editorOpenRequest?.reveal ? editorOpenRequest.id : undefined}
                 showHidden={effectiveTreePrefs.showHidden}
                 hideIgnored={effectiveTreePrefs.hideIgnored}
                 autoReveal={effectiveTreePrefs.autoReveal}
@@ -1432,7 +1437,7 @@ export default function EditorView({
             ? [{ id: "open", label: tr("common.open"), onSelect: () => openFile(ctx.entry!.path, ctx.repositoryId ?? primaryRepository) }]
             : []),
           { id: "chat", label: tr("editorview.addToChat"), onSelect: () => void attachPath(ctx.entry!.path, ctx.repositoryId ?? primaryRepository) },
-          { id: "copy", label: tr("editorview.copyPath"), onSelect: () => void navigator.clipboard?.writeText(ctx.entry!.path) },
+          { id: "copy", label: tr("editorview.copyPath"), onSelect: () => void copyText(ctx.entry!.path) },
           ctx.entry.dir
             ? { id: "download-zip", label: tr("filetree.downloadZip"), icon: DownloadIcon, onSelect: () => void downloadFolder(ctx.entry!.path, ctx.repositoryId ?? primaryRepository) }
             : { id: "download", label: tr("filetree.download"), icon: DownloadIcon, onSelect: () => downloadPath(ctx.entry!.path, ctx.repositoryId ?? primaryRepository) },
@@ -1483,7 +1488,7 @@ export default function EditorView({
           { id: "peek", label: tr("editorview.idePeekDefinition"), onSelect: () => void runIdeAction("peek") },
           { id: "references", label: tr("editorview.findReferences"), onSelect: () => void runIdeAction("references") },
           { id: "rename", label: tr("editorview.renameSymbol"), onSelect: () => void runIdeAction("rename") },
-          { id: "copy", label: tr("editorview.copySelection"), onSelect: () => void navigator.clipboard?.writeText(ideContext.selection) },
+          { id: "copy", label: tr("editorview.copySelection"), onSelect: () => void copyText(ideContext.selection) },
           { id: "ask", label: tr("editorview.askAboutSelection"), disabled: !ideContext.selection, onSelect: () => requestComposerInsert(`Explain this selection from @${ideContext.path}:\n\n${ideContext.selection}`) },
           { id: "attach", label: tr("editor.filepane.addSelectionToChat"), disabled: !ideContext.selection, onSelect: () => requestComposerInsert(formatSelectionChat(ideContext.path, ideContext.selection, ideContext.startLine ?? ideContext.position.line + 1, ideContext.endLine ?? ideContext.startLine ?? ideContext.position.line + 1)) },
         ] satisfies MenuEntry[] : []}

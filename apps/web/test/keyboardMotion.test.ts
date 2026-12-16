@@ -13,7 +13,7 @@ const stopsOf = (easing: string) => easing.replace(/^linear\(|\)$/g, "").split("
 test("a spring becomes a linear() easing that rises from 0 and lands exactly on 1", () => {
   for (const spring of [
     { mass: 1, stiffness: 200, damping: 2 * Math.sqrt(200), initialVelocity: 0 }, // critical
-    { mass: 3, stiffness: 1000, damping: 500, initialVelocity: 0 }, // heavily overdamped
+    { mass: 3, stiffness: 1000, damping: 500, initialVelocity: 0 }, // the iOS keyboard's own
     { mass: 1, stiffness: 300, damping: 30, initialVelocity: 0 }, // underdamped
   ]) {
     const easing = springEasing(spring, 500);
@@ -31,6 +31,22 @@ test("a spring becomes a linear() easing that rises from 0 and lands exactly on 
   const omega = Math.sqrt(200);
   const mid = critical[(critical.length - 1) / 2]!;
   assert.ok(Math.abs(mid - (1 - (1 + omega * 0.25) * Math.exp(-omega * 0.25))) < 1e-3);
+
+  // The iOS keyboard's spring has a damping ratio of 4.6. Core Animation runs
+  // such a spring critically damped on its natural frequency: the keyboard is
+  // 94 % of the way at half time and has landed by the end. Solved as the
+  // physical overdamped spring it was at 40 % and 63 %, and the last stop
+  // (exactly 1) was a jump of a third of the keyboard's height.
+  const keyboard = { mass: 3, stiffness: 1000, damping: 500, initialVelocity: 0 };
+  const stops = stopsOf(springEasing(keyboard, 500)!);
+  const natural = Math.sqrt(keyboard.stiffness / keyboard.mass);
+  for (let i = 1; i < stops.length; i++) {
+    assert.ok(stops[i]! >= stops[i - 1]!, "monotonic");
+    const t = 0.5 * (i / (stops.length - 1));
+    if (i < stops.length - 1) assert.ok(Math.abs(stops[i]! - (1 - (1 + natural * t) * Math.exp(-natural * t))) < 1e-3, `stop ${i} is on Core Animation's curve`);
+  }
+  assert.ok(Math.abs(stops[(stops.length - 1) / 2]! - 0.942) < 2e-3, "94 % at half time");
+  assert.ok(stops.at(-2)! > 0.995, `nothing is left to jump at the end (${stops.at(-2)})`);
 
   assert.equal(springEasing({ mass: 0, stiffness: 1, damping: 1, initialVelocity: 0 }, 500), null);
   assert.equal(springEasing({ mass: 1, stiffness: Number.NaN, damping: 1, initialVelocity: 0 }, 500), null);

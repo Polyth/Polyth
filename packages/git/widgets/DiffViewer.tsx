@@ -224,13 +224,15 @@ export function parseCommitPrelude(diff: string): { body: string } {
   return { body: rest.join("\n").trim() };
 }
 
-export function HunkBlock({ hunk, path, staged, busy, canMutate, onDragStart, onMutate, onComment }: {
+export function HunkBlock({ hunk, path, staged, busy, canMutate, blockedReason, onDragStart, onMutate, onComment }: {
   hunk: DiffHunk;
   hunkIndex: number;
   path: string;
   staged: boolean;
   busy: boolean;
   canMutate: boolean;
+  /** Why the stage/revert actions are disabled (an unmerged file); shown as their title. */
+  blockedReason?: string;
   onDragStart?: (event: DragEvent<HTMLElement>) => void;
   onMutate: (operation: GitHunkOperation) => void;
   onComment?: () => void;
@@ -248,7 +250,7 @@ export function HunkBlock({ hunk, path, staged, busy, canMutate, onDragStart, on
             size="sm"
             variant="ghost"
             className="hunk-action-btn"
-            title={staged ? tr("gitview.unstage") : tr("gitview.stage")}
+            title={blockedReason ?? (staged ? tr("gitview.unstage") : tr("gitview.stage"))}
             label={staged ? tr("gitview.unstage") : tr("gitview.stage")}
             disabled={busy || !canMutate}
             onClick={() => onMutate(staged ? "unstage" : "stage")}
@@ -259,7 +261,7 @@ export function HunkBlock({ hunk, path, staged, busy, canMutate, onDragStart, on
               size="sm"
               variant="ghost"
               className="hunk-action-btn"
-              title={tr("gitview.revert")}
+              title={blockedReason ?? tr("gitview.revert")}
               label={tr("gitview.revert")}
               disabled={busy || !canMutate}
               onClick={() => onMutate("discard")}

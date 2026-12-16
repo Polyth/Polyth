@@ -8,11 +8,12 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { once } from "node:events";
+import { REMOTE_CAPABILITY, type AuthPrincipal } from "@polyth/contracts";
 import type { JoinedSpace, JoinedSpacesService } from "@polyth/plugins";
 import { createHttpHandler, createPublicHttpServer } from "../src/http.ts";
 import { spaceRoutes } from "../src/routes/spaces.ts";
 import { spaceCookieHeader } from "../src/spaces.ts";
-import { joinedSpaceRoute } from "../src/joinedSpaceRouting.ts";
+import { joinedSpaceRoute, mayUseJoinedSpaces } from "../src/joinedSpaceRouting.ts";
 import { CORE_REMOTE_ACCESS } from "../src/remotePolicy.ts";
 import { testTenancy } from "./support/spaces.ts";
 
@@ -118,6 +119,24 @@ test("routing: the person's own things stay, this computer's secrets are refused
   assert.equal(joinedSpaceRoute("GET", "/api/plugins", policies), "local");
 });
 
+test("the person here and their full-access phone open joined Spaces; grant-bound devices, tokens and services do not", () => {
+  const device = (grants: string[], extra: Partial<AuthPrincipal> = {}): AuthPrincipal => ({
+    kind: "paired-device", deviceId: "d", deviceEndpointId: "e", connectionId: "c",
+    transport: "direct", grants, grantRevision: 1, ...extra,
+  } as AuthPrincipal);
+  assert.equal(mayUseJoinedSpaces({ kind: "ui-session" } as AuthPrincipal), true);
+  assert.equal(mayUseJoinedSpaces({ kind: "local-user", trustedLoopback: true } as AuthPrincipal), true);
+  assert.equal(mayUseJoinedSpaces(device([REMOTE_CAPABILITY.deviceFullAccess])), true, "the person's own phone");
+  assert.equal(mayUseJoinedSpaces(device([REMOTE_CAPABILITY.coreSessionsRead, REMOTE_CAPABILITY.coreNotificationsRead])), false);
+  assert.equal(
+    mayUseJoinedSpaces(device([REMOTE_CAPABILITY.deviceFullAccess], { accountGrants: [REMOTE_CAPABILITY.coreSessionsRead] } as Partial<AuthPrincipal>)),
+    false,
+    "a guarded account's ceiling binds its devices",
+  );
+  assert.equal(mayUseJoinedSpaces({ kind: "access-token", tokenId: "t" } as unknown as AuthPrincipal), false);
+  assert.equal(mayUseJoinedSpaces({ kind: "internal-service", serviceId: "s" } as unknown as AuthPrincipal), false);
+});
+
 test("a joined Space's requests go to the Link service; local ones resolve in the person's own Space", async () => {
   await withServer(async (base, seen) => {
     const forwarded = await fetch(`${base}/api/projects?iconRefs=1`, { headers: cookie(JOINED) });
@@ -188,6 +207,30 @@ test("the Space list carries the person's joined Spaces, and activating one sets
     assert.equal(unknown.status, 404);
     assert.equal(seen.forwarded.length, 0, "the Space list never leaves this server");
   });
+});
+
+test("coming back to an own Space, and changing one, answers with the joined Spaces still listed", async () => {
+  // The client takes every answer as the whole list (web spaces.ts `apply`):
+  // one without `joined` dropped the other server's Spaces from the navigator.
+  await withServer(async (base, seen) => {
+    const back = await fetch(`${base}/api/spaces/${seen.ownSpace}/activate`, { method: "POST", headers: cookie(JOINED) });
+    assert.equal(back.status, 200);
+    const state = await back.json() as { joined?: Array<{ id: string }>; activeSpaceId: string; serverName?: string };
+    assert.equal(state.activeSpaceId, seen.ownSpace);
+    assert.deepEqual(state.joined?.map((space) => space.id), [JOINED]);
+    assert.equal(state.serverName, "Home box");
+
+    const renamed = await fetch(`${base}/api/spaces/${seen.ownSpace}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ name: "Mine" }),
+    });
+    assert.equal(renamed.status, 200);
+    const afterRename = await renamed.json() as { joined?: Array<{ id: string }>; activeSpaceId: string };
+    assert.deepEqual(afterRename.joined?.map((space) => space.id), [JOINED]);
+    assert.equal(afterRename.activeSpaceId, seen.ownSpace);
+    assert.equal(seen.forwarded.length, 0);
+  }, { serverName: "Home box" });
 });
 
 test("an explicit own-Space header beats a joined cookie, and a stale joined cookie falls back to the own Space", async () => {

@@ -262,7 +262,14 @@ test("window motion keeps the frame opaque and the corners continuous", async ()
   const inline = css.match(/@keyframes rail-window-open-inline \{([\s\S]*?)\n\}/)?.[1] ?? "";
   assert.doesNotMatch(inline, /opacity|radius/, "a docked frame neither fades into a hollow box nor re-rounds on its own");
   assert.match(css, /> \.module-view \{\s*animation: rail-window-content-in/, "only the content fades in");
-  assert.match(css, /\.rail-exiting:not\(\.rail-dynamic\):not\(\.rail-fullscreen\):not\(\.rail-dock-bottom\) > \.module-view \{\s*animation: rail-window-content-out/);
+  assert.match(css, /\.rail-exiting:not\(\.rail-dynamic\):not\(\.rail-fullscreen\):not\(\.rail-dock-bottom\):not\(\.rail-pinned-narrow\) > \.module-view \{\s*animation: rail-window-content-out/);
+  // A strip under Chat (bottom dock, pinned-narrow) only gets shorter: no
+  // fade, content held at its height, and Chat's row collapses with it.
+  const bottomExit = css.match(/@keyframes rail-window-exit-bottom \{([\s\S]*?)\n\}/)?.[1] ?? "";
+  assert.doesNotMatch(bottomExit, /opacity/, "the bottom strip collapses without flashing through a fade");
+  assert.match(bottomExit, /var\(--rail-exit-block-size/, "it collapses from the height it had");
+  assert.match(css, /\.rail-exiting:is\(\.rail-dock-bottom, \.rail-pinned-narrow\) > \.module-view \{[^}]*height: var\(--rail-exit-block-size/);
+  assert.match(css, /\.app-shell:has\(> \.railbar > :is\(\.rail-dock-bottom, \.rail-pinned-narrow\)\.rail-exiting\) \{\s*grid-template-rows: minmax\(0, 1fr\) 0;/);
   // The floating window glides out of its rail as one piece, on properties
   // the compositor animates while the package mounts.
   const dynamic = css.match(/@keyframes rail-window-open-dynamic \{([\s\S]*?)\n\}/)?.[1] ?? "";

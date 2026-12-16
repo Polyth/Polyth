@@ -500,6 +500,8 @@ export default defineWebPackage((host) => () => {
         },
         {
           id: "markets.watchlist",
+          // Shown on a fresh phone Workspace of these project kinds (rank, lower first).
+          panelDefaultRanks: { finance: 0 },
           title: t("markets.widget.watchlist.title"),
           description: t("markets.widget.watchlist.description"),
           kind: "widget",
@@ -519,6 +521,8 @@ export default defineWebPackage((host) => () => {
         },
         {
           id: "markets.news",
+          // Shown on a fresh phone Workspace of these project kinds (rank, lower first).
+          panelDefaultRanks: { finance: 2 },
           title: t("markets.widget.news.title"),
           description: t("markets.widget.news.description"),
           kind: "widget",
@@ -544,6 +548,8 @@ export default defineWebPackage((host) => () => {
         },
         {
           id: "markets.portfolio-summary",
+          // Shown on a fresh phone Workspace of these project kinds (rank, lower first).
+          panelDefaultRanks: { finance: 1 },
           title: t("markets.widget.portfolio.title"),
           description: t("markets.widget.portfolio.description"),
           kind: "widget",

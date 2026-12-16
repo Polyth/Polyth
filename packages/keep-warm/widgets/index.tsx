@@ -15,7 +15,6 @@ export default defineWebPackage((host) => () => {
       label: translate("keepWarm.label"),
       group: "Workspace",
       icon: "usage",
-      order: 46,
       component: () => createElement(KeepWarmSettingsPage, { host }),
       settingsItems: [
         {

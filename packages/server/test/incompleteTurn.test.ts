@@ -17,7 +17,6 @@ import type { PermissionService } from "@polyth/permissions";
 import { createSessionService, type Broadcaster } from "../src/sessions.ts";
 
 import { after } from "node:test";
-import { rmSync } from "node:fs";
 
 const tempDirs: string[] = [];
 const tempDir = (prefix: string): string => {
@@ -223,6 +222,24 @@ test("the output limit is a length kind even with text; a second incomplete only
   assert.deepEqual((await incompletes(h.store, id))[1]!.data, { turnId: "t2", kind: "empty", autoContinued: false });
   await flush(120);
   assert.equal((await continuations(h.store, id)).length, 1, "no second continuation");
+});
+
+test("a turn's stop carries the model, harness and start of its turn/started", async (t) => {
+  // A client that loads only the tail of a long turn never sees its start.
+  const h = harness({ autoContinueIncomplete: false });
+  t.after(() => teardown(h));
+  const { id } = await h.sessions.create({ projectId: "p1", title: "Identity" });
+  await h.sessions.send(id, { text: "hello" });
+  h.emit(id, { type: "turn/started", turnId: "t1", model: { providerID: "opencode-go", modelID: "deepseek-v4.1-flash" } });
+  h.emit(id, { type: "assistant/message", partId: "a1", text: "hi" });
+  h.emit(id, { type: "turn/stopped", turnId: "t1", reason: "completed" });
+  const stops = async () => (await h.store.events(id)).filter((event) => event.type === "turn/stopped");
+  await waitFor(async () => (await stops()).length === 1);
+  const started = (await h.store.events(id)).findLast((event) => event.type === "turn/started")!;
+  const data = (await stops())[0]!.data as Record<string, unknown>;
+  assert.deepEqual(data.model, { providerID: "opencode-go", modelID: "deepseek-v4.1-flash" });
+  assert.equal(data.startedAt, started.time);
+  assert.equal(data.harnessId, (started.data as Record<string, unknown>).harnessId);
 });
 
 test("with autoContinueIncomplete off only the fact is kept", async (t) => {

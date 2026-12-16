@@ -6,13 +6,16 @@
 
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import {
   VOICE_CATALOG_SCHEMA,
   parseVoiceCatalog,
   type VoiceCatalog,
   type VoiceCatalogLimits,
 } from "./voiceCatalog.ts";
+// Imported, not read from a path beside this file: the desktop app bundles the
+// server into one main.js, where `../catalog/` does not exist, and a path read
+// there left every Windows/macOS/Linux desktop with an empty list.
+import shippedCatalog from "../catalog/voice-catalog.json" with { type: "json" };
 
 /** Where a newer list is published: the package site (packages.polyth.app)
  *  serves the repository's `catalog/voice-catalog.json` at a path named for
@@ -20,7 +23,6 @@ import {
  *  installations keep reading theirs. */
 export const VOICE_CATALOG_URL = `https://packages.polyth.app/voice/v${VOICE_CATALOG_SCHEMA}/catalog.json`;
 
-const BUNDLED_FILE = fileURLToPath(new URL("../catalog/voice-catalog.json", import.meta.url));
 const MAX_BYTES = 512 * 1024;
 const FETCH_TIMEOUT_MS = 10_000;
 
@@ -43,7 +45,8 @@ interface VoiceCatalogStoreOptions {
   limits: VoiceCatalogLimits;
   fetchFn?: typeof fetch;
   url?: string;
-  bundledFile?: string;
+  /** Stands in for the shipped list (tests). */
+  bundled?: unknown;
   now?: () => number;
 }
 
@@ -78,18 +81,18 @@ export function createVoiceCatalogStore(options: VoiceCatalogStoreOptions): Voic
   const updatedFile = join(options.dir, "voice-catalog.json");
   const metaFile = join(options.dir, "voice-catalog.meta.json");
 
-  const load = (file: string): VoiceCatalog | null => {
+  const parse = (document: () => unknown): VoiceCatalog | null => {
     try {
-      return parseVoiceCatalog(readJson(file), options.limits).catalog;
+      return parseVoiceCatalog(document(), options.limits).catalog;
     } catch {
       return null;
     }
   };
 
-  // The shipped list is checked by the package's tests; a build without it
-  // still starts and simply has nothing to recommend.
-  const bundled = load(options.bundledFile ?? BUNDLED_FILE) ?? EMPTY;
-  const stored = load(updatedFile);
+  // The shipped list is checked by the package's tests; one that fails the
+  // limits still lets the server start, with nothing to recommend.
+  const bundled = parse(() => options.bundled ?? shippedCatalog) ?? EMPTY;
+  const stored = parse(() => readJson(updatedFile));
   let catalog = stored && stored.revision > bundled.revision ? stored : bundled;
   let source: VoiceCatalogState["source"] = catalog === bundled ? "bundled" : "updated";
   let checkedAt: number | null = null;

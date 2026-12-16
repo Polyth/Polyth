@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import type { AgentRuntime, HarnessProvider, RouteRequest, SessionProjection } from "@polyth/contracts";
-import { createHarnessAccountFamily, harnessCommandLine, linkAccountOverlay, type ResolvedHarnessAccount } from "../src/accounts.ts";
+import { createHarnessAccountFamily, harnessCommandLine, linkAccountOverlay, type HarnessAccountStatus, type ResolvedHarnessAccount } from "../src/accounts.ts";
 import { createHarnessPool, createHarnessRegistry } from "../src/index.ts";
 
 const provider = (id: string): HarnessProvider => ({
@@ -22,7 +22,7 @@ const call = async (routes: ReturnType<typeof createHarnessAccountFamily>["route
     return { handled, ...reply! };
 };
 
-const family = (options: { storageDir?: string; deployment?: "local-trusted" | "server-trusted"; unsupported?: string; registry?: ReturnType<typeof createHarnessRegistry> } = {}) => {
+const family = (options: { storageDir?: string; deployment?: "local-trusted" | "server-trusted"; unsupported?: string; registry?: ReturnType<typeof createHarnessRegistry>; status?: (account?: ResolvedHarnessAccount) => Promise<HarnessAccountStatus> } = {}) => {
     const registry = options.registry ?? createHarnessRegistry();
     const created: Array<ResolvedHarnessAccount | undefined> = [];
     const accounts = createHarnessAccountFamily({
@@ -33,7 +33,7 @@ const family = (options: { storageDir?: string; deployment?: "local-trusted" | "
         deployment: options.deployment ?? "local-trusted",
         registry: () => registry,
         createProvider: (account) => { created.push(account); return provider(account?.harnessId ?? "codex"); },
-        status: async (account) => account ? { loggedIn: false } : { loggedIn: true, expiresAt: Date.UTC(2026, 10, 26) },
+        status: options.status ?? (async (account) => account ? { loggedIn: false } : { loggedIn: true, expiresAt: Date.UTC(2026, 10, 26) }),
         signInCommand: (account) => harnessCommandLine(["/opt/bin/codex", "login"], account ? { CODEX_HOME: account.dir } : {}),
         deviceSignInCommand: (account) => harnessCommandLine(["/opt/bin/codex", "login", "--device-auth"], account ? { CODEX_HOME: account.dir } : {}),
         limitsFamily: "codex",
@@ -417,4 +417,23 @@ test("Windows sign-in lines use cmd.exe syntax, not POSIX quotes", () => {
     );
     assert.equal(harnessCommandLine(["C:\\npm\\codex.cmd", "login"], {}, "win32"), "C:\\npm\\codex.cmd login");
     assert.throws(() => harnessCommandLine(['C:\\x"y.exe'], {}, "win32"), { code: "invalid-input" });
+});
+
+test("a CLI that is missing or does not start says so instead of reading as an unverified sign-in", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "harness-accounts-"));
+    const { accounts } = family({
+        storageDir: dir,
+        status: async (account) => {
+            if (account) throw new Error("timed out");
+            throw Object.assign(new Error("/opt/bin/codex does not start"), { code: "broken" });
+        },
+    });
+    await accounts.onEnable();
+    await call(accounts.routes, "POST", "/api/backend-codex/accounts", { name: "Work" });
+    const listed = await call(accounts.routes, "GET", "/api/backend-codex/accounts");
+    assert.deepEqual(listed.body.accounts.map((row: { status: HarnessAccountStatus }) => row.status), [
+        { loggedIn: "unknown", unavailable: "broken" },
+        // Any other failure stays an unanswered sign-in.
+        { loggedIn: "unknown" },
+    ]);
 });

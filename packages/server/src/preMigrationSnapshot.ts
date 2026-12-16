@@ -12,7 +12,13 @@ import { pendingSessionMigrations } from "@polyth/session";
 /** Directory inside the data directory that holds the snapshots. */
 export const PRE_MIGRATION_DIR = "pre-migration";
 /** Snapshots kept per database; older ones are removed. */
-export const PRE_MIGRATION_KEEP = 3;
+export const PRE_MIGRATION_KEEP = 2;
+/**
+ * Age after which a snapshot other than the newest is removed: going back to
+ * it would drop that much session history, and a copy is as big as its
+ * database (sessions.db reaches 10+ GB).
+ */
+export const PRE_MIGRATION_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 /** Free space a snapshot must leave behind, beyond the copy itself. */
 const FREE_SPACE_RESERVE = 512 * 1024 * 1024;
 
@@ -58,9 +64,13 @@ export function snapshotBeforeMigrations(dataDir: string, options: {
     const stats = statfsSync(dir);
     return Number(stats.bavail) * Number(stats.bsize);
   });
+  const now = options.now ?? Date.now;
+  const dir = join(dataDir, PRE_MIGRATION_DIR);
   const results: SnapshotResult[] = [];
   for (const database of options.databases ?? canonicalDatabases(dataDir)) {
     if (!existsSync(database.file)) continue;
+    // Every start, so leftovers and aged copies go before the free-space check.
+    if (existsSync(dir)) pruneSnapshots(dir, database.label, now());
     let pending: number;
     try {
       pending = database.pending(database.file);
@@ -70,7 +80,6 @@ export function snapshotBeforeMigrations(dataDir: string, options: {
       continue;
     }
     if (pending <= 0) continue;
-    const dir = join(dataDir, PRE_MIGRATION_DIR);
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     const size = fileSize(database.file) + fileSize(`${database.file}-wal`);
     if (freeBytes(dir) < size + FREE_SPACE_RESERVE) {
@@ -79,9 +88,12 @@ export function snapshotBeforeMigrations(dataDir: string, options: {
       continue;
     }
     const safeVersion = options.version.replace(/[^0-9A-Za-z.-]/g, "_");
-    const target = join(dir, `${database.label}-before-${safeVersion}-${stamp((options.now ?? Date.now)())}.sqlite`);
+    const target = join(dir, `${database.label}-before-${safeVersion}-${stamp(now())}.sqlite`);
     const partial = `${target}.partial`;
     const started = Date.now();
+    // A large copy takes minutes before the server answers; say so, because a
+    // restart during it throws the copy away and starts it over.
+    log(`[polyth] ${database.label}: copying ${Math.ceil(size / 1_048_576)} MB before ${pending} schema migration(s); the server starts when the copy is done`);
     try {
       const db = new DatabaseSync(database.file, { readOnly: true });
       try {
@@ -98,17 +110,24 @@ export function snapshotBeforeMigrations(dataDir: string, options: {
       continue;
     }
     log(`[polyth] ${database.label}: ${pending} schema migration(s) pending; copy saved to ${target} in ${Date.now() - started} ms`);
-    pruneSnapshots(dir, database.label);
+    pruneSnapshots(dir, database.label, now());
     results.push({ label: database.label, pending, snapshot: target });
   }
   return results;
 }
 
-function pruneSnapshots(dir: string, label: string): void {
+/** Keeps the newest snapshot, and older ones up to the count and age limits. */
+function pruneSnapshots(dir: string, label: string, now: number): void {
   const prefix = `${label}-before-`;
-  const snapshots = readdirSync(dir)
-    .filter((name) => name.startsWith(prefix) && name.endsWith(".sqlite"))
+  const names = readdirSync(dir).filter((name) => name.startsWith(prefix));
+  // A copy cut short by a kill or restart leaves `.partial` and its journal
+  // behind; under the writer lease nothing else is writing one.
+  for (const name of names) if (name.includes(".sqlite.partial")) rmSync(join(dir, name), { force: true });
+  const snapshots = names
+    .filter((name) => name.endsWith(".sqlite"))
     .map((name) => ({ name, time: statSync(join(dir, name)).mtimeMs }))
     .sort((a, b) => b.time - a.time || b.name.localeCompare(a.name));
-  for (const old of snapshots.slice(PRE_MIGRATION_KEEP)) rmSync(join(dir, old.name), { force: true });
+  snapshots.forEach((old, index) => {
+    if (index > 0 && (index >= PRE_MIGRATION_KEEP || now - old.time > PRE_MIGRATION_MAX_AGE_MS)) rmSync(join(dir, old.name), { force: true });
+  });
 }

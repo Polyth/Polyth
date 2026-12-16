@@ -242,3 +242,36 @@ test("a Relay hand-over divider renders only when the preference is on; ordinary
   assert.match(await markerHtml(plainSwitch), /pkg-harnesses-switch-marker/);
   replaceRelayPrefs({ showHandovers: false });
 });
+
+// Each web package is its own bundle, so the Relay package registers through
+// its own copy of the seam. Two module instances stand in for the two bundles.
+test("a Relay kit and the hand-over preference reach every copy of the seam", async () => {
+  const runtime = await import("../widgets/relaySeam.ts?bundle=harness-runtime") as typeof import("../widgets/relaySeam.ts");
+  const relay = await import("../widgets/relaySeam.ts?bundle=harness-relay") as typeof import("../widgets/relaySeam.ts");
+  assert.notEqual(runtime, relay, "two module instances");
+  const kit = { useRelay: () => runtime.NO_RELAY, RelayCard: () => null, RelayBadge: () => null, RelayReading: () => null };
+  let seen: unknown;
+  const Probe = () => { seen = runtime.useRelayKit(); return null; };
+  const { act, createElement } = await import("react");
+  const { createRoot } = await import("react-dom/client");
+  const root = createRoot(document.createElement("div"));
+  await act(async () => { root.render(createElement(Probe)); });
+  assert.equal(seen, undefined);
+  const unregister = relay.registerRelayKit(kit);
+  await act(async () => {});
+  assert.equal(seen, kit, "harness-runtime's copy sees the kit the Relay package registered");
+  unregister();
+  await act(async () => {});
+  assert.equal(seen, undefined);
+  await act(async () => { root.unmount(); });
+
+  const runtimePrefs = await import("../widgets/relayPrefs.ts?bundle=harness-runtime") as typeof import("../widgets/relayPrefs.ts");
+  const relayPrefs = await import("../widgets/relayPrefs.ts?bundle=harness-relay") as typeof import("../widgets/relayPrefs.ts");
+  let notified = 0;
+  const stop = runtimePrefs.subscribeRelayPrefs(() => { notified += 1; });
+  relayPrefs.replaceRelayPrefs({ showHandovers: true });
+  assert.equal(runtimePrefs.getRelayPrefs().showHandovers, true);
+  assert.equal(notified, 1, "the timeline and the account sync hear the card's switch");
+  relayPrefs.replaceRelayPrefs({ showHandovers: false });
+  stop();
+});

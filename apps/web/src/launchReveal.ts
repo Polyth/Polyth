@@ -9,6 +9,7 @@
 // The decision is a pure function of observed progress (decideLaunchReveal);
 // the controller below only feeds it milestones and lifts the veil.
 import type { LaunchVeil } from "@polyth/mobile/launch";
+import { markLaunch } from "./launchTimeline.ts";
 
 type LaunchBootPhase = "checking" | "setup" | "restart" | "locked" | "password-change" | "ready" | "unavailable";
 
@@ -181,7 +182,8 @@ function reveal(): void {
   const current = veil;
   // Two frames: React's last commit is laid out and painted under the veil
   // before it starts to clear.
-  void nextFrame().then(nextFrame).then(() => current?.lift());
+  markLaunch("revealed");
+  void nextFrame().then(nextFrame).then(() => current?.lift()).then(() => markLaunch("veil-gone"));
 }
 
 function evaluate(): void {

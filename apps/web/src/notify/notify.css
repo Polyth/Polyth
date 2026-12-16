@@ -27,11 +27,16 @@
 }
 .notify-stack[data-empty] { pointer-events: none; }
 body:has(.statusbar) .notify-stack[data-shell="desktop"] { --notify-lift: calc(var(--statusbar-h) + var(--space-1)); }
+/* Phone: under the top islands (.mobile-session-floats), never over them. The
+   stack starts a --space-2 gap below their row and shares their side insets,
+   so cards and islands line up in one column. */
 .notify-stack[data-shell="phone"] {
   --notify-edge: -1;
-  top: calc(var(--safe-top) + var(--mobile-session-header-height) + var(--space-2));
+  top: calc(var(--safe-top) + var(--conversation-chrome-inset) + var(--mobile-session-header-height) + var(--space-2));
   bottom: auto;
-  inset-inline: calc(var(--safe-left) + var(--space-2)) calc(var(--safe-right) + var(--space-2));
+  inset-inline:
+    var(--phone-chrome-inline-start, calc(var(--safe-left) + var(--space-2)))
+    var(--phone-chrome-inline-end, calc(var(--safe-right) + var(--space-2)));
   inline-size: auto;
 }
 /* A spring that settles with a hint of overshoot, where `linear()` exists. */

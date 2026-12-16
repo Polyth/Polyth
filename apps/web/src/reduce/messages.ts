@@ -1,4 +1,5 @@
-// reduceEvent family: user/message, person/message, person/access-resolved, …
+// reduceEvent family: user/message, person/message, person/access-resolved,
+// person/chat-request-resolved, …
 import type {
   AttachmentRef,
   SessionEvent,
@@ -6,7 +7,7 @@ import type {
 import { normalizeSessionPerson, normalizeSessionSeed } from "@polyth/contracts";
 import { stripRecoveryContextBlocks } from "../recoveryDisplay.ts";
 import type { ReduceContext } from "./context.ts";
-import { PERSON_MESSAGE_GROUP_MS, PERSON_MESSAGE_BREAK_MS, sameLocalDay, str, num, personAccessRequest, touch } from "./helpers.ts";
+import { PERSON_MESSAGE_GROUP_MS, PERSON_MESSAGE_BREAK_MS, sameLocalDay, str, num, personAccessRequest, personChatRequest, touch } from "./helpers.ts";
 import type {
   PersonMessageMsg,
   UserMsg,
@@ -115,6 +116,8 @@ export function reduceMessages(model: RenderModel, ev: SessionEvent, { d }: Redu
       if (d.carryToAgent === true) msg.carryToAgent = true;
       const accessRequest = personAccessRequest((d as { accessRequest?: unknown }).accessRequest);
       if (accessRequest) msg.accessRequest = accessRequest;
+      const chatRequest = personChatRequest((d as { chatRequest?: unknown }).chatRequest);
+      if (chatRequest) msg.chatRequest = chatRequest;
       const replyToSeq = num(d, "replyToSeq");
       if (replyToSeq !== undefined) msg.replyToSeq = replyToSeq;
       const operation = str(d, "clientOperationId");
@@ -147,6 +150,22 @@ export function reduceMessages(model: RenderModel, ev: SessionEvent, { d }: Redu
           const named = new Set(message.mentions.map((mention) => mention.userId));
           message.mentions = [...message.mentions, ...people.filter((person) => !named.has(person.userId))];
         }
+        touch(message);
+        break;
+      }
+      break;
+    }
+    case "person/chat-request-resolved": {
+      // As for access: a message outside the loaded page reads as it was.
+      const messageSeq = num(d, "messageSeq");
+      const outcome = str(d, "outcome");
+      if (messageSeq === undefined || (outcome !== "archived" && outcome !== "declined")) break;
+      const by = normalizeSessionPerson((d as { by?: unknown }).by);
+      for (let index = model.messages.length - 1; index >= 0; index -= 1) {
+        const message = model.messages[index]!;
+        if (message.kind !== "person-message" || message.eventSeq !== messageSeq) continue;
+        if (!message.chatRequest) break;
+        message.chatRequest = { ...message.chatRequest, outcome, ...(by ? { by } : {}) };
         touch(message);
         break;
       }

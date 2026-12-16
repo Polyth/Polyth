@@ -4,6 +4,7 @@
 import { useId, useState } from "react";
 import type { DesktopServerInfo, DesktopServerZone } from "../../desktopBridge.ts";
 import { tr } from "../../i18n/index.ts";
+import { desktopJoinsServers } from "../../nativeConnections.ts";
 import { serverZoneActions, useServerZones, zoneRows, ZONE_ROWS_SHOWN } from "../../serverZones.ts";
 import ProjectGlyph from "../ProjectGlyph.tsx";
 import { ChevronDownIcon, GlobeIcon, Icon, LinkIcon, MonitorIcon, Tooltip } from "../ui/index.ts";
@@ -20,7 +21,8 @@ export const zoneLabel = (zone: Pick<DesktopServerZone, "kind" | "label">): stri
 /** The zones are on show: other servers exist and this page may list them. */
 function useServerZonesShown(): boolean {
   const { view } = useServerZones();
-  return view !== null && view.access === "granted" && view.zones.length > 0;
+  // A computer with a server of its own joins other servers as Spaces: no zones.
+  return view !== null && view.access === "granted" && view.zones.length > 0 && !desktopJoinsServers();
 }
 
 /**

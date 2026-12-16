@@ -20,6 +20,54 @@ export function claudeProjectDir(cwd: string, projectsDir = claudeProjectsDir())
     return join(projectsDir, encoded);
 }
 
+/** A native session id that is safe to look up as a file name. */
+const NATIVE_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{7,127}$/;
+
+/** The transcript of native session `id` in whichever project folder holds
+ * it. Claude Code names the file after the session, so one directory listing
+ * finds it without knowing the cwd it ran in. */
+export async function findClaudeTranscript(id: string, projectsDir = claudeProjectsDir()): Promise<string | undefined> {
+    if (!NATIVE_ID.test(id)) return undefined;
+    const folders = await readdir(projectsDir, { withFileTypes: true }).catch(() => []);
+    for (const folder of folders) {
+        if (!folder.isDirectory()) continue;
+        const file = join(projectsDir, folder.name, `${id}.jsonl`);
+        if (await stat(file).then((info) => info.isFile(), () => false)) return file;
+    }
+    return undefined;
+}
+
+/** Entries Claude Code writes for itself, mostly when a process ends or
+ *  opens a session: titles, the last prompt for its picker, cost and
+ *  ownership state. None of them is conversation the model sees, so they may
+ *  follow the last turn Polyth recorded (an unknown type never does). */
+const CLAUDE_BOOKKEEPING_TYPES: ReadonlySet<string> = new Set([
+    "last-prompt",
+    "ai-title",
+    "custom-title",
+    "summary",
+    "cost-state",
+    "session-owner",
+    "atis-latch",
+    "api-request-route",
+    "tools-used",
+    "pr-link",
+    "mode",
+    "permission-mode",
+]);
+
+/** Whether one transcript line is Claude Code's own bookkeeping
+ *  (HarnessProvider.nativeTranscriptBookkeeping). */
+export function isClaudeBookkeepingLine(line: string): boolean {
+    try {
+        const entry = JSON.parse(line) as { type?: unknown };
+        return typeof entry.type === "string" && CLAUDE_BOOKKEEPING_TYPES.has(entry.type);
+    }
+    catch {
+        return false;
+    }
+}
+
 const notFound = () => Object.assign(new Error("native session not found"), { code: "not-found" });
 
 type ContentBlock = { type?: string; text?: unknown };

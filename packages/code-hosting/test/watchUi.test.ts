@@ -9,7 +9,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { build } from "esbuild";
-import { findChromiumExecutable } from "@polyth/browser/chromium";
+import { findChromiumExecutable } from "@polyth/kernel/chromium-executable";
 import { watchState } from "../widgets/watchState.ts";
 import { requestChangeRequestOpen, takeChangeRequestOpen } from "../widgets/openChangeRequest.ts";
 
@@ -49,7 +49,7 @@ test("a request to show a change request is taken once, by its provider and proj
   assert.equal(takeChangeRequestOpen("github", "p1"), null, "a later, unrelated open never jumps to an old request");
 });
 
-const CHROME = await findChromiumExecutable();
+const CHROME = await findChromiumExecutable(process.env, async () => (await import("playwright-core")).chromium.executablePath());
 test("the watch line and timeline facts render, open and stop at desktop and phone widths", { skip: !CHROME, timeout: 60_000 }, async () => {
   const directory = await mkdtemp(join(tmpdir(), "hosting-watch-ui-"));
   const writes: Array<{ path: string; body: Record<string, unknown> }> = [];

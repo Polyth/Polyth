@@ -16,7 +16,8 @@ import { MOBILE_SHORTCUT_IDS, useUiSettings } from "../../uiPrefs.ts";
 import {
   COMPACT_SHORTCUTS_SETTINGS_ITEM, compactShortcutFit, compactTitleMin,
 } from "../../compactHeaderFit.ts";
-import { EditIcon, Menu, MoreIcon, SettingsIcon, type MenuEntry } from "../ui/index.ts";
+import { EditIcon, Menu, MoreIcon, PinIcon, SettingsIcon, type MenuEntry } from "../ui/index.ts";
+import { setWorkspaceEditing, useWorkspaceMode } from "../../widgets/workspaceMode.ts";
 import { getWorkspaceSurface } from "../../workspace/surfaceRegistry.ts";
 import { isPersonalProject, personalShortcutIds } from "../../personalProject.ts";
 import { useRailSurfaceModel } from "../ContextRail.tsx";
@@ -99,6 +100,7 @@ export default function MobileNavigationRail() {
   const personal = useStore((state) =>
     isPersonalProject(state.projectRegistry.projects.find((project) => project.id === state.activeProjectId)));
   const ui = useUiSettings();
+  const editing = useWorkspaceMode() === "edit";
   const navRef = useRef<HTMLElement>(null);
   const [fit, setFit] = useState(Number.POSITIVE_INFINITY);
   const capabilityById = new Map(resolved
@@ -166,9 +168,10 @@ export default function MobileNavigationRail() {
   const pinned = new Set(items.map((item) => item.id));
   // Every other launchable tool stays one tap away in More, in the editor's
   // canonical order first and then any package capability beyond it.
+  // Edit mode is the switch at the top of More, never a plain tool row.
   const others = uniquePackageLaunchers(
     [...new Set<string>([...MOBILE_SHORTCUT_IDS, ...capabilityById.keys()])]
-      .filter((id) => id !== "settings" && !pinned.has(id))
+      .filter((id) => id !== "settings" && id !== "workspace-edit" && !pinned.has(id))
       .flatMap(shortcut),
     (item) => item,
   );
@@ -239,15 +242,26 @@ export default function MobileNavigationRail() {
     ...(item.active ? { detail: tr("header.compactShortcutOpen") } : {}),
     onSelect: () => activate(item),
   });
-  // Overflowed pinned tools first, then the editor and Settings — kept above
-  // the long "More tools" list so they never hide below the fold.
+  // Overflowed pinned tools first, then Edit mode, the shortcut editor and
+  // Settings — kept above the long "More tools" list so they never hide below
+  // the fold. Edit mode is a switch: a touch tablet has no Shift and, on Chat,
+  // no user menu, so this is its one visible way in (and Done, in the header,
+  // its way out).
   const moreEntries: MenuEntry[] = [
     ...overflow.filter((item) => item.id !== "settings").map(entry),
     ...(overflow.some((item) => item.id !== "settings") ? ["separator" as const] : []),
     {
+      id: "edit-workspace",
+      label: tr("header.editMode"),
+      icon: EditIcon,
+      kind: "switch",
+      checked: editing,
+      onSelect: () => setWorkspaceEditing(!editing),
+    },
+    {
       id: "customize-shortcuts",
       label: tr("header.compactCustomizeShortcuts"),
-      icon: EditIcon,
+      icon: PinIcon,
       onSelect: () => openSettingsPage("appearance", { itemId: COMPACT_SHORTCUTS_SETTINGS_ITEM }),
     },
     ...(!settingsVisible

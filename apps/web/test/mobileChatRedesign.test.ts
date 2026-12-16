@@ -430,7 +430,7 @@ test("the composer is adaptive, with one primary action at a time", async () => 
   assert.ok(composer.includes("composer-has-draft"), "the draft state keeps the composer engaged");
   assert.ok(
     // The inputs are named once and shared with the attachment tray (36ea1df36).
-    composer.includes("const layoutInput = { phoneLayout, inputFocused, shellMode: shellMode || Boolean(activeMode), hasDraft, railEditing: mobileRailEditing };")
+    composer.includes("const layoutInput = { phoneLayout, inputFocused, shellMode: shellMode || Boolean(activeMode), hasDraft, railEditing: mobileRailEditing, railView: mobileRailView };")
       && composer.includes("const layoutState = composerLayoutState({ ...layoutInput, hasDraft: hasDraft || trayPresent });")
       && composer.includes('const expanded = layoutState !== "phone-resting"'),
     "focus, shell mode, and an existing draft expand the phone composer; a working turn alone keeps it minified (Stop stays in the collapsed row)",

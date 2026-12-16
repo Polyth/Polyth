@@ -304,6 +304,10 @@ bar instead of a reduced desktop header:
   tools are reachable through More.
 - The tools sit in one glass capsule (`.mobile-shortcut-track`, part of the
   shared readable-control glass list) rather than a row of separate tiles.
+- Every control of the bar — drawer, view tabs and their pencil, title, the
+  tool capsule, Edit mode's Undo and Done — is one height: `--shell-control-h`,
+  `--tap` on `.header.header-compact` ([styles](styles.md)). The capsules fill
+  it with their segments, and the tool capsule takes the bar icons' corner.
 
 Regression coverage: `compactHeader.test.ts` (fit budget is monotonic and
 never overflows; header/editor/search contracts), `responsiveShell.test.ts`,

@@ -10,7 +10,7 @@
     "serverEntry": "./src/serverEntry.ts",
     "descriptor": {
       "name": "Apple Watch",
-      "description": "A compact API for the Apple Watch app: your chats, a short reply, a new chat by voice and answering an approval, over your paired Polyth Link phone.",
+      "description": "A compact API for the Apple Watch app: your chats, a short reply, a new chat by voice and answering an approval, directly at the server's public address or through your paired Polyth Link phone.",
       "core": false,
       "enabled": true,
       "settingsGroup": "Engineering",

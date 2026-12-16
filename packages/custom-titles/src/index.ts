@@ -21,6 +21,7 @@ export {
   readGeneratedTitle,
   sanitizeGeneratedTitle,
   selectOpenCodeFreeModel,
+  titleActivityInput,
   titleConversationInput,
   titlePromptInput,
   type CustomTitleAttempt,

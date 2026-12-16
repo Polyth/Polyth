@@ -152,6 +152,52 @@ responses still loading when a page closes — let the warm-up load finish
 (≥ 12 s through the proxy). The Resource Timing buffer holds 250 entries, so a
 boot list read from it silently misses late requests.
 
+## Launch timeline
+
+Every launch of the shell writes one record of where its time went, so a real
+phone's launch is read instead of estimated. It is the first thing to look at
+before and after any change to launch or connect, and the only device-side
+numbers this file has: the tables above come from a headless browser.
+
+- Milestones are User Timing marks named `polyth:launch:*`
+  (`apps/web/src/launchTimeline.ts` `markLaunch`; `launchReveal.ts` writes the
+  reveal's own). Only the first of each name counts. A new milestone is one
+  `markLaunch("name")` call.
+- A moment after the veil lifts the page folds the marks, the Link client's
+  connect phases (the `launch` object of `/__polyth/client-context`, see
+  [Polyth Link](../architecture/polyth-link.md)) and the document's navigation
+  and resource timing into one record and posts it to
+  `POST /api/client/launch-timelines`. A launch that never lifts its veil
+  writes nothing.
+- The server keeps the newest 60 per person, inside the Space
+  (`<space>/diagnostics/launch-timelines/<digest>.json`,
+  `packages/server/src/routes/launchTimelines.ts`), and returns the caller's
+  own, newest first, from `GET /api/client/launch-timelines?limit=20`. A record
+  holds timings and flags only: no identifiers, addresses or content.
+
+Reading a record: `at` is the document's navigation start (unix ms); `marks`
+are ms after it; `link` holds the client's phases on the same clock, so a
+negative value happened before this document (in the native app: while the
+connection hub was on screen).
+
+| Field | Meaning |
+| --- | --- |
+| `link.runtimeStartedAt` | The Link client started in this process: the earliest instant the record knows |
+| `link.connectStartedAt` → `identityLoadedAt` → `endpointBoundAt` → `linkConnectedAt` → `helloAt` → `proxyBoundAt` | The connect, phase by phase |
+| `link.portReused`, `link.path` | The page kept its origin from the last launch; `direct` or `relay` |
+| `marks.script` | The entry chunk ran |
+| `marks.native-ready`, `auth`, `app-graph` | Native launch state read; auth status answered; the app graph evaluated |
+| `marks.client-context`, `navigator-state`, `push-ready` | The serial reads before the first render (`bootstrap.tsx`) |
+| `marks.ws-open`, `synced:session`, `synced:sessions` | The socket and its catch-up receipts |
+| `marks.hydrated`, `settings`, `look`, `packages`, `reveal:<reason>` | The reveal's conditions (`launchReveal.ts`) |
+| `marks.revealed`, `veil-gone` | The veil started to lift; its exit finished |
+| `info.resources`, `resourcesCached`, `transferBytes` | Requests of the launch, how many the HTTP cache answered, bytes that crossed the wire |
+| `info.hidden` | The page was in the background during the launch: its timers were throttled, do not compare it |
+
+`resourcesCached` against `resources` is the direct measure of the remembered
+loopback port and the static cache policy: on a second launch of the same app
+build nearly every static request should be a cache answer.
+
 ## Notification tap to chat
 
 Contract: [where a tap goes](../mobile/platform-behavior.md#notifications) and

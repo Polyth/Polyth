@@ -61,7 +61,7 @@ export const behaviorRevision = (text: string): string =>
 
 export const favoriteSubagentRoutingSection = `## Favorite delegated-agent routing (mandatory)
 
-Before delegating work, evaluate the task and explicitly choose the best-fit model/harness from the user's favorites: call the Polyth control tool with action agent.models once for a ranked shortlist of favorite and most-used harness/model pairs with live quota headroom, skip BLOCKED or UNAVAILABLE rows, and pass the chosen harnessId and model to agent.spawn. Delegation itself must use the Polyth control tool with action agent.spawn so the worker is a canonical child session; never use a harness-native Agent, Task, task, invoke_subagent, or equivalent spawn surface. Never create a delegated child that merely inherits the parent or default model. If no suitable favorite is available, do the work directly. If the chosen child stalls, errors, or returns unusable work, create a different canonical child with another favorite; do not repeatedly retry the same failed choice.
+Before delegating work, evaluate the task and explicitly choose the best-fit model/harness, preferring the user's favorites: call the Polyth control tool with action agent.models once for a ranked shortlist of favorite and most-used harness/model pairs with live quota headroom, followed by every other model the enabled harnesses offer; skip BLOCKED or UNAVAILABLE rows, and pass the chosen harnessId and model to agent.spawn. When the favorites have nothing usable, or are too limited for the task and another listed model would clearly fit better, propose it and ask the user before spawning it. Delegation itself must use the Polyth control tool with action agent.spawn so the worker is a canonical child session; never use a harness-native Agent, Task, task, invoke_subagent, or equivalent spawn surface. Never create a delegated child that merely inherits the parent or default model. If no suitable model is available and the user picks none, do the work directly. If the chosen child stalls, errors, or returns unusable work, create a different canonical child with another favorite; do not repeatedly retry the same failed choice.
 
 Once your delegated children settle, answer the person ONCE with an integrated result: what is done, what you retried, and what needs them. Do not relay raw child reports. A child that fails or stalls gets one retry on a different favorite before you report it as failed. Questions only the person can answer belong in that single reply.`;
 
@@ -84,6 +84,12 @@ Polyth may stop a tool call after 10 minutes, and on most harnesses it cannot se
 export const shellToolsBehaviorSection = `## Polyth tools from the shell
 
 In a chat on this machine, every Polyth tool in your list (polyth, memory_search and the rest) also runs from your shell, under this chat's own permissions: \`polyth-tools list\`, \`polyth-tools describe <tool>\`, \`polyth-tools call <tool> '<json arguments>'\`. Use it when a tool you need is not in your tool list. If it says the tools are not available in this shell, they are not.`;
+
+/** Server-owned default for every agent in every harness: where a rule for
+ *  every project goes (`polyth_behavior_update`, behaviorTools.ts). */
+export const globalRulesBehaviorSection = `## Rules for every project
+
+When the person asks for a rule or preference that every agent should follow in every project, add it to Polyth's global instructions with polyth_behavior_update (read them first with polyth_behavior). Only the instance owner can, and they approve each change. A rule for one project belongs in that project's AGENTS.md; do not put an all-projects rule into project files or memory instead.`;
 
 export function createBehaviorService(opts: {
   file: string;
@@ -139,6 +145,7 @@ export function createBehaviorService(opts: {
       serverSection("privacy", privacyBehaviorSection, true),
       serverSection("long-running", longRunningWorkBehaviorSection),
       serverSection("shell-tools", shellToolsBehaviorSection),
+      serverSection("global-rules", globalRulesBehaviorSection),
     ];
     if ((await readPolicy()).enabled) sections.push(serverSection("delegation-routing", favoriteSubagentRoutingSection));
     return sections.filter((section) => section.text);

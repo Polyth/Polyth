@@ -1,15 +1,23 @@
 // Pinned projects in the phone Navigator: the passed projects stack under
-// the toolbar, the ones ahead wait in a stack on the bottom edge, at most
-// `max` on each edge. One rhythm: every card is a closed project's size the
-// whole way, a stack steps by the list's own pitch, and every card follows
-// the scroll without a jump (a card only appears or leaves where the
-// section's own header is, or at zero opacity).
+// the toolbar, the ones ahead wait in a deck on the bottom edge, at most
+// `max` on each edge. Every card is laid out a closed project's size; the top
+// stack steps by the list's own pitch, the deck draws the cards behind its
+// front one smaller and closer, and every card follows the scroll without a
+// jump (a card only appears or leaves where the section's own header is, or
+// at zero opacity). A finger sliding over the deck turns it into a wheel.
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  deckHeight,
+  deckOffset,
+  deckScale,
   layoutPins,
+  layoutWheel,
   pinDockLine,
   pinListEnd,
+  wheelFocus,
+  wheelReach,
+  wheelTurn,
   type PinBox,
   type PinCard,
   type PinMetrics,
@@ -182,24 +190,30 @@ function sweep(
   }
 }
 
-test("every card is a closed project's size the whole way, and the cards of a stack never overlap", () => {
+test("every card is laid out a closed project's size the whole way, and the drawn cards of a stack never overlap", () => {
   for (const look of LOOKS) {
     sweep(look, (layout, _boxes, where) => {
-      for (const card of layout.cards) assert.equal(card.height, look.m.card, `${where} ${key(card)}`);
+      for (const card of layout.cards) {
+        assert.equal(card.height, look.m.card, `${where} ${key(card)}`);
+        // Only the deck draws smaller, and never larger than the list does.
+        assert.ok(card.scale > 0 && card.scale <= 1, `${where} ${key(card)} scale ${card.scale}`);
+        if (card.role !== "below") assert.equal(card.scale, 1, `${where} ${key(card)}`);
+      }
       for (const role of ["top", "below"] as const) {
         const stack = layout.cards
           .filter((card) => (role === "below") === (card.role === "below") && card.opacity > 0.01)
           .sort((a, b) => a.top - b.top);
         for (let i = 1; i < stack.length; i++) {
-          assert.ok(stack[i]!.top - stack[i - 1]!.top >= look.m.card - 0.01,
-            `${where}: ${key(stack[i - 1]!)} at ${stack[i - 1]!.top} overlaps ${key(stack[i]!)} at ${stack[i]!.top}`);
+          const ahead = stack[i - 1]!;
+          assert.ok(stack[i]!.top - ahead.top >= ahead.height * ahead.scale - 0.01,
+            `${where}: ${key(ahead)} at ${ahead.top} overlaps ${key(stack[i]!)} at ${stack[i]!.top}`);
         }
       }
     });
   }
 });
 
-test("depth and the header's actions change gradually, never in a step", () => {
+test("depth, size and the header's actions change gradually, never in a step", () => {
   for (const look of LOOKS) {
     let previous: Map<string, PinCard> | null = null;
     let lastMax = 0;
@@ -209,8 +223,11 @@ test("depth and the header's actions change gradually, never in a step", () => {
         for (const [id, card] of now) {
           const before = previous.get(id);
           if (!before || card.opacity <= 0.05 || before.opacity <= 0.05) continue;
-          assert.ok(Math.abs(card.depth - before.depth) <= 0.05, `${where} ${id} depth ${before.depth} → ${card.depth}`);
-          assert.ok(Math.abs(card.actions - before.actions) <= 0.05, `${where} ${id} actions ${before.actions} → ${card.actions}`);
+          // Half a pixel of scroll. The deck's last step at the list's end
+          // takes a fifth of a card (about 10px), so up to an eighth per px.
+          assert.ok(Math.abs(card.depth - before.depth) <= 0.07, `${where} ${id} depth ${before.depth} → ${card.depth}`);
+          assert.ok(Math.abs(card.scale - before.scale) <= 0.02, `${where} ${id} scale ${before.scale} → ${card.scale}`);
+          assert.ok(Math.abs(card.actions - before.actions) <= 0.07, `${where} ${id} actions ${before.actions} → ${card.actions}`);
         }
       }
       previous = now;
@@ -219,7 +236,7 @@ test("depth and the header's actions change gradually, never in a step", () => {
   }
 });
 
-test("at rest a stack is a run of closed projects: a slot apart, the bottom one on the floor", () => {
+test("at rest the deck is the next project in full, each one behind smaller and closer, the last one on the floor", () => {
   for (const look of LOOKS) {
     const c = look.m.card;
     const heights = [c + 900, c, c, c, c, c, c];
@@ -229,14 +246,89 @@ test("at rest a stack is a run of closed projects: a slot apart, the bottom one 
       const below = layout.cards.filter((card) => card.role === "below");
       assert.equal(below.length, max, `${look.name} max ${max}`);
       below.forEach((card, i) => {
-        assert.equal(card.top, below[0]!.top + i * look.m.slot);
+        assert.ok(Math.abs(card.top - (below[0]!.top + deckOffset(i, look.m.slot))) < 1e-9);
+        assert.equal(card.scale, deckScale(i));
         assert.equal(card.depth, i);
         assert.equal(card.actions, 0);
       });
-      assert.equal(below.at(-1)!.top + c, look.m.floor);
-      assert.equal(below.at(-1)!.more, heights.length - 1 - max);
+      assert.equal(below[0]!.scale, 1);
+      const last = below.at(-1)!;
+      assert.ok(Math.abs(last.top + c * last.scale - look.m.floor) < 1e-9, `${look.name} max ${max}: the last card rests on the floor`);
+      assert.equal(last.more, heights.length - 1 - max);
+      assert.deepEqual(layout.deck, { front: 1, reach: 0, line: below[0]!.top, shown: max });
     }
   }
+});
+
+test("the deck is compact: four projects take the room of about three", () => {
+  for (const look of LOOKS) {
+    const full = 4 * look.m.slot - (look.m.slot - look.m.card);
+    const deck = deckHeight(4, look.m.card, look.m.slot);
+    assert.ok(deck < 0.8 * full, `${look.name}: ${deck} of ${full}`);
+    // Each card behind keeps clear of the one ahead of it, at any depth.
+    for (let d = 0; d <= 4; d += 0.05) {
+      assert.ok(deckOffset(d + 1, look.m.slot) - deckOffset(d, look.m.slot) >= look.m.card * deckScale(d) - 1e-9, `${look.name} depth ${d}`);
+    }
+    assert.ok(deckScale(3) > 0.5, "the deepest card stays legible");
+  }
+});
+
+test("a slide starting on the deck at rest shows it unchanged: the wheel's lower half is the deck", () => {
+  for (const look of LOOKS) {
+    const c = look.m.card;
+    const heights = [c + 900, c, c, c, c, c, c];
+    for (const max of [1, 2, 3, 4]) {
+      const layout = layoutPins(boxesAt(heights, 300, look.gap), look.m, max);
+      const deck = layout.deck!;
+      const wheel = layoutWheel(heights.length, deck.front + deck.reach, deck, look.m, 3, layout.topCut);
+      for (const card of layout.cards.filter((pin) => pin.role === "below" && pin.opacity > 0)) {
+        const same = wheel.find((pin) => pin.index === card.index)!;
+        assert.ok(same, `${look.name} max ${max}: ${card.index} on the wheel`);
+        assert.ok(Math.abs(same.top - card.top) < 1e-9 && Math.abs(same.scale - card.scale) < 1e-9, `${look.name} max ${max}: ${card.index}`);
+      }
+    }
+  }
+});
+
+test("the wheel turns smoothly: the focus stands full size on the deck's line, and nothing climbs into the top stack", () => {
+  const deck = { line: 420, shown: 4 };
+  const ceiling = 140;
+  const count = 12;
+  let previous: Map<number, { top: number; scale: number; opacity: number }> | null = null;
+  for (let step = 0; step <= (count - 1) * 50; step++) {
+    const focus = step / 50;
+    const cards = layoutWheel(count, focus, deck, metrics, 3, ceiling);
+    const now = new Map(cards.map((card) => [card.index, card]));
+    for (const card of cards) {
+      assert.ok(card.top >= ceiling - 1e-9, `focus ${focus}: ${card.index} at ${card.top} above the ceiling`);
+      assert.ok(card.scale > 0 && card.scale <= 1 && card.opacity > 0 && card.opacity <= 1);
+      const before = previous?.get(card.index);
+      if (before) {
+        assert.ok(Math.abs(card.top - before.top) <= 0.03 * SLOT, `focus ${focus}: ${card.index} top ${before.top} → ${card.top}`);
+        assert.ok(Math.abs(card.scale - before.scale) <= 0.02, `focus ${focus}: ${card.index} scale ${before.scale} → ${card.scale}`);
+        assert.ok(Math.abs(card.opacity - before.opacity) <= 0.08, `focus ${focus}: ${card.index} opacity ${before.opacity} → ${card.opacity}`);
+      }
+    }
+    // A whole focus stands on the line in full.
+    if (step % 50 === 0) {
+      const front = now.get(Math.round(focus))!;
+      assert.ok(Math.abs(front.top - deck.line) < 1e-6 && front.scale === 1 && front.opacity === 1, `focus ${focus}`);
+    }
+    previous = now;
+  }
+  assert.ok(wheelReach(3, SLOT) < 3 * SLOT, "the upper half is a compact run too");
+});
+
+test("a slow finger turns the wheel a project per slot, a fast one further, and past the ends it only gives a little", () => {
+  assert.equal(wheelTurn(-SLOT, 0.1, SLOT), 1);
+  assert.equal(wheelTurn(SLOT, 0.1, SLOT), -1);
+  assert.ok(wheelTurn(-SLOT, 0.8, SLOT) > 1.5);
+  assert.equal(wheelTurn(-SLOT, 5, SLOT), 3);
+  assert.equal(wheelTurn(-SLOT, 5, 0), 0);
+  assert.equal(wheelFocus(3.4, 8), 3.4);
+  assert.ok(wheelFocus(-5, 8) > -0.45 && wheelFocus(-5, 8) < 0);
+  assert.ok(wheelFocus(40, 8) < 7.45 && wheelFocus(40, 8) > 7);
+  assert.ok(wheelFocus(-0.01, 8) < 0 && wheelFocus(-0.01, 8) > -0.01, "no jump at the end");
 });
 
 test("the cut lines follow the stacks: the pinned header's bottom and the bottom stack's top", () => {

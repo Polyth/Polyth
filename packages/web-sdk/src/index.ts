@@ -4,6 +4,7 @@ import type {
   JsonObject,
   SessionEvent,
   SessionProjection,
+  SessionSummaryQuery,
   PackageOnboardingTour,
   UiSlot,
   WidgetKind,
@@ -12,6 +13,7 @@ import type {
 } from "@polyth/contracts";
 import { errorBodyText, readErrorDiagnostics } from "@polyth/contracts";
 import { fetchWithReadRetry, type ReadRetryOptions } from "@polyth/contracts/transport-retry";
+import type { ProjectDirection, ProjectKind } from "@polyth/contracts/project-composition";
 
 export type Unregister = () => void;
 export type CapabilityTier = "primary" | "more" | "technical";
@@ -36,10 +38,24 @@ export interface ComposerSuggestionOffer {
    * source has nothing, and the harness hint shows again. */
   preferred?: boolean;
 }
+/** A package's continuation of the draft the person is typing. */
+export interface ComposerCompletionOffer {
+  /** The draft revision `suffix` continues. The host ignores an offer for any
+   * other revision, so a slow source can never complete an older draft. */
+  revision: number;
+  /** Text that would follow the draft's last character. Only its first line
+   * is used. */
+  suffix: string;
+  /** The person dismissed this completion with Esc. */
+  onDismiss?(): void;
+}
 export interface ComposerDraftContext extends ComposerDraftSnapshot {
   busy: boolean;
   read(): ComposerDraftSnapshot;
-  replace(text: string): void;
+  /** Replace the draft. The caret lands at the end unless `caret: "start"`,
+   * which opens a long inserted draft at its first line. Older hosts ignore
+   * `options`. */
+  replace(text: string, options?: { caret?: "start" | "end" }): void;
   /** Offer a next prompt the host shows exactly like a harness suggestion: one
    * chip above an idle, empty composer that click or Tab takes as an editable
    * draft (never sent) and × or Esc dismisses. The harness's own suggestion
@@ -47,6 +63,15 @@ export interface ComposerDraftContext extends ComposerDraftSnapshot {
    * from a `composer.suggestion` slot contribution, which stays mounted when
    * the person hides or moves rail widgets. Optional for older hosts. */
   offerSuggestion?(offer: ComposerSuggestionOffer | null): void;
+  /** Offer a continuation of the draft, drawn inline after its last character
+   * in the placeholder's ink. Tab, ArrowRight or a tap on it inserts what is
+   * drawn, Ctrl/Alt+ArrowRight its first word, Esc dismisses it; any other
+   * edit clears it, so offer again for the new `revision`. The host draws only
+   * the words that fit without growing the field, and nothing while the caret
+   * is not at the end of the focused draft, during an IME composition, or
+   * while a command, mention or history popup is open. Returns what was drawn
+   * ("" when nothing); `null` withdraws. Optional for older hosts. */
+  offerCompletion?(offer: ComposerCompletionOffer | null): string;
   /** The harness's own suggestion currently on offer for this session, if any. */
   harnessSuggestion?: string;
   /** The session's harness reports that it suggests next prompts itself. */
@@ -116,23 +141,60 @@ export interface MessageActionSlotContext {
  *  section the person can hide from the navigator's list options. With
  *  `capability`, while that capability's action row is shown above the list
  *  the section leaves the project's list and unfolds from the row instead.
- *  There it renders with `NavigatorSectionSlotContext`. */
+ *  With `navigatorTop`, the list options also offer to draw it once at the
+ *  top of the navigator for every project. It renders with
+ *  `NavigatorSectionSlotContext`. */
 export interface NavigatorSectionSlotMeta {
   /** The section's name in the list options. */
   label: string | (() => string);
   /** Capability id whose navigator action row owns the section. */
   capability?: string;
+  /** The section can list every project's items at once (`scope: "all"`). */
+  navigatorTop?: boolean;
 }
 
 /** Extra context a `meta.navigatorSection` contribution gets. `placement` is
- *  "project" in a project's list. Under its action row it is "action": draw
+ *  "project" in a project's list and "navigator" at the top of the whole
+ *  navigator, above every project. Under its action row it is "action": draw
  *  only the rows (the row is the header), or, while `folded`, only a short
- *  inline summary. Call `reportContent(false)` when there is nothing to show,
- *  so the row drops its disclosure. */
+ *  inline summary. `scope: "all"` (always at "navigator", and at "action"
+ *  while the section is at the top) means every project's items; there is no
+ *  `projectId` then. Call `reportContent(false)` when there is nothing to
+ *  show, so the row drops its disclosure. */
 export interface NavigatorSectionSlotContext {
-  placement: "project" | "action";
+  placement: "project" | "action" | "navigator";
+  scope?: "project" | "all";
   folded?: boolean;
   reportContent?: (hasContent: boolean) => void;
+}
+
+/** Context of a `sidebar.project.create` contribution. On the desktop row
+ *  (`placement` "row" or absent) it is a compact icon button drawn right after
+ *  the project's New chat. The phone keeps its project header to New chat and
+ *  ⋯ in every scroll state, so there it mounts with `placement: "menu"` at the
+ *  top of the project's ⋯ menu: render one text-only `role="menuitem"` row
+ *  (`ui-menu-item`) and call `closeMenu()` when it is chosen. */
+export interface ProjectCreateSlotContext {
+  projectId: string;
+  surface: "desktop" | "phone";
+  placement?: "row" | "menu";
+  /** Present with `placement: "menu"`: closes the menu without moving focus,
+   *  so a field the action mounts keeps it. */
+  closeMenu?(): void;
+  /** Open the project's session list (and the phone navigator) so a row the
+   *  package adds through `sidebar.project.leading` is in view. */
+  openList(): void;
+}
+
+/** Context of a `sidebar.container.actions` contribution: trailing icon
+ *  buttons on one container heading (see `SessionContainerDefinition`). */
+export interface ContainerActionsSlotContext {
+  projectId: string;
+  /** `SessionContainer.key` of the heading. */
+  containerKey: string;
+  surface: "desktop" | "phone";
+  /** Expand the container (for example after starting a chat in it). */
+  expand(): void;
 }
 
 /** `meta.promptTab` on a `session.prompt.tabs` contribution: a tab beside the
@@ -435,6 +497,10 @@ export interface WidgetDefinition {
   /** Semantic sizes supported when this widget is rendered in Workspace panel chrome. */
   panelSizes?: readonly PanelItemSize[];
   panelDefaultSize?: PanelItemSize;
+  /** Where a fresh phone Workspace shows this widget among the summary
+   *  widgets under its launchers, per project kind: lower ranks first, ties by
+   *  widget id. A kind not listed does not show it by default. */
+  panelDefaultRanks?: Readonly<Partial<Record<ProjectKind, number>>>;
   panelTitle?: string;
   settingsSchema?: Readonly<Record<string, unknown>>;
   /** Whether the widget has anything to show in this context (for example a
@@ -485,13 +551,21 @@ export interface PageComponentProps {
   resource: string | null;
   /** Canonical workspace project while the page is open. */
   projectId: string | null;
+  /** True while the page stands as its project's home (a template's
+   * `homePageId`) in place of the new-chat screen. The shell keeps its own
+   * chrome over it, on a phone the floating menu and chat actions, so the
+   * page draws no navigator button of its own and keeps its first row inside
+   * `--page-head-lane-inline-start` / `--page-head-lane-inline-end`. */
+  projectHome?: boolean;
 }
 
 /** A package page: content that takes Chat's place in the main canvas, the
  * way a chat opens from the navigator (an agent's own screen). The host owns
  * the canvas, navigation in and out and failure isolation; the page owns
  * everything inside it, its header included. Opening a chat, starting a new
- * one or switching project returns the canvas to Chat. */
+ * one or switching project returns the canvas to Chat. The canvas publishes
+ * the lane its content keeps clear of the floating launcher strip as the CSS
+ * lengths `--page-lane-inline-start` / `--page-lane-inline-end`. */
 export interface PageDefinition {
   id: string;
   /** Host-bound owner package id. Package callers should omit this. */
@@ -499,6 +573,36 @@ export interface PageDefinition {
   /** Accessible name of the canvas while the page is shown. */
   title: string;
   component: (props: PageComponentProps) => ReactNode;
+}
+
+/** A ready-made kind of project the creation wizard offers. The server side
+ * registers the same `id` (`ServerPackageHost.projectTemplates`), which decides
+ * who may create it and who may see the project; this is its look and start. */
+export interface ProjectTemplateDefinition {
+  /** Unique; prefix with the package id. Equals `ServerProjectTemplate.id`. */
+  id: string;
+  /** Host-bound owner package id. Package callers omit it. */
+  ownerPackageId?: string;
+  label(): string;
+  /** One sentence shown under the label in the wizard. */
+  description(): string;
+  /** Semantic icon key, as in a package descriptor. */
+  icon: string;
+  /** Name the identity step starts with (selected, so typing replaces it). */
+  defaultName?(): string;
+  /** Heading of the identity step; the host's own otherwise. */
+  identityTitle?(): string;
+  /** One line shown in the identity step where the folder row is for ordinary
+   * projects (for example who can see it). */
+  identityNote?(): string;
+  /** Directions and package overrides a project created from it starts with. */
+  composition?: {
+    directions?: readonly ProjectDirection[];
+    packageOverrides?: Readonly<Record<string, "include" | "exclude">>;
+  };
+  /** A page registered with `host.pages` by the same package: the project
+   * opens on it instead of the new-chat screen. */
+  homePageId?: string;
 }
 
 /** The page shown in place of Chat, if any. */
@@ -887,6 +991,9 @@ export interface SettingsSearchItem {
 export interface SettingsNavigationTarget {
   itemId?: string;
   sectionId?: string;
+  /** A value to prefill the section with, read once by its owner, which
+   *  validates it (the join dialog accepts an https address or a pairing link). */
+  input?: string;
 }
 
 export interface SettingsPageRedirect {
@@ -894,7 +1001,8 @@ export interface SettingsPageRedirect {
   target?: SettingsNavigationTarget;
 }
 
-export type SettingsPageGroup = "Workspace" | "Engineering" | "Customize" | "System";
+/** Settings navigation groups. `Engineering` is the older name of `Code`. */
+export type SettingsPageGroup = "Workspace" | "Agents" | "Code" | "Integrations" | "Customize" | "System" | "Engineering";
 
 export interface ProjectContextItem {
   label: string;
@@ -951,8 +1059,12 @@ export interface SettingsPageDefinition {
    */
   packageId?: string;
   label: string;
+  /** Where Settings lists the page; the host never places a package's page itself. */
   group: SettingsPageGroup;
+  /** Semantic icon key of the nav row. */
   icon?: string;
+  /** Position within the group, lower first. The host's own pages hold
+   * multiples of 10; a page without one comes after every ordered page, by label. */
   order?: number;
   /** Keep compatibility aliases addressable without showing another nav row. */
   nav?: boolean;
@@ -1051,9 +1163,13 @@ export interface ComposerMode {
   id: string;
   /** Chip label; resolved on every render so a locale switch stays live. */
   label: string | (() => string);
-  /** Typed at the very start of the draft and followed by a space (e.g.
-   *  `/btw`), it enters the mode and is removed from the draft. */
+  /** A word of its own that enters the mode and is removed from the draft:
+   *  at the start of the draft followed by whitespace, typed after existing
+   *  text and followed by a space, or the word at the caret on Send (e.g.
+   *  `/btw`). A slash trigger is also listed, and picked, in the `/` menu. */
   trigger?: string;
+  /** One line beside a slash trigger in the `/` menu; the label when absent. */
+  description?: string | (() => string);
   placeholder?: string | (() => string);
   /** Send control label while the mode is on, e.g. "Ask". */
   submitLabel?: string | (() => string);
@@ -1613,6 +1729,9 @@ export interface ConversationSeed {
    *  `sessionPurpose` it opens no lane: the chat lists among ordinary chats.
    *  Older hosts ignore it. */
   purpose?: string;
+  /** File the chat in this session folder of the project when it is created
+   *  (`CreateSessionInput.folderId`). Older hosts ignore it. */
+  folderId?: string;
 }
 
 /** A kind of chat a package starts (`sessions.registerKind`). Its chats list
@@ -1900,6 +2019,42 @@ export interface SessionGroupingDefinition {
   subscribe?(listener: () => void): Unregister;
 }
 
+/** One container (for example a folder) in a project's session list. */
+export interface SessionContainer {
+  /** Stable key, unique within the project. */
+  key: string;
+  /** The enclosing container's key; absent at the top level. A key that is
+   *  not among the project's containers puts it at the top level. */
+  parentKey?: string;
+  label: string;
+}
+
+/** A package's way to file a project's chats into nested, collapsible
+ *  containers drawn at the top of the project's session list, above the
+ *  loose chats (which keep the person's "Group by" and sort). Pure reads of
+ *  the package's own state: the host draws the headings, rows, counts,
+ *  collapse state and drag-and-drop, and mounts `sidebar.container.actions`
+ *  on each heading. One definition is active at a time (the first
+ *  registered). While the person searches, the lists are flat. */
+export interface SessionContainerDefinition {
+  id: string;
+  /** The project's containers, parents before children, in display order.
+   *  An empty list (or one not loaded yet) draws no containers. */
+  containersOf(projectId: string): readonly SessionContainer[];
+  /** The key of the container a chat sits in; undefined, or a key that is not
+   *  among its project's containers, leaves the chat loose. */
+  containerOf(session: SessionProjection): string | undefined;
+  /** The summaries filter listing the chats filed directly in a container.
+   *  With it, an open container whose older chats the project list has not
+   *  loaded yet offers to load them; without it, a container shows only the
+   *  loaded chats. */
+  pageQuery?(projectId: string, containerKey: string): Pick<SessionSummaryQuery, "folderId"> | undefined;
+  /** Chats dragged onto a container heading; the package files them. */
+  drop?(projectId: string, containerKey: string, sessionIds: readonly string[]): void;
+  /** Called when the containers or the filing change, so the lists redraw. */
+  subscribe?(listener: () => void): Unregister;
+}
+
 export interface WebPackageHost {
   /** Markdown extension seams. Optional for older hosts. */
   markdown?: {
@@ -1935,6 +2090,12 @@ export interface WebPackageHost {
      *  so the control disappears with the page instead of doing nothing.
      *  Optional for older hosts; treat a missing answer as "unknown". */
     has?(pageId: string): boolean;
+  };
+  /** Project templates the creation wizard offers. Optional for older hosts. */
+  projectTemplates?: {
+    register(definition: ProjectTemplateDefinition): Unregister;
+    /** The template a project was created from, when it is registered right now. */
+    of?(projectId: string): ProjectTemplateDefinition | undefined;
   };
   capabilities: {
     register(definition: CapabilityDefinition): Unregister;
@@ -2013,6 +2174,14 @@ export interface WebPackageHost {
     /** Offer a way to group the session lists (their "Group by" menu).
      *  Optional for older hosts. */
     registerGrouping?(grouping: SessionGroupingDefinition): Unregister;
+    /** File a project's chats into containers drawn at the top of its
+     *  session list (see `SessionContainerDefinition`). Optional for older
+     *  hosts. */
+    registerContainers?(containers: SessionContainerDefinition): Unregister;
+    /** Open a container heading, and the ones around it, in the session
+     *  lists, so chats just filed there are in view. Optional for older
+     *  hosts. */
+    revealContainer?(projectId: string, containerKey: string): void;
   };
   /** The host's reading of a tool call, as the timeline cards show it.
    *  Optional for older hosts; package entries should feature-detect it. */

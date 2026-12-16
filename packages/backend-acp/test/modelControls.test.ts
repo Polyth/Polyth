@@ -8,7 +8,8 @@ import { mkdtemp, readdir, readFile, symlink, truncate, writeFile, rm } from "no
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
-import { createAcpRuntime, acpModelDescriptors, modelControl, parseSessionConfig } from "../src/index.ts";
+import type { RuntimeEvent } from "@polyth/contracts";
+import { createAcpRuntime, acpModelDescriptors, acpTurnModelRef, modelControl, parseSessionConfig } from "../src/index.ts";
 import { discoverAcpModels, invalidateAcpDiscovery } from "../src/discovery.ts";
 import { fakeRpc } from "../../harness-runtime/test/rpcPeer.ts";
 
@@ -223,6 +224,42 @@ test("a variant change is pushed onto the thought_level option", async () => {
     assert.deepEqual(paramsOf(f, "session/set_config_option"), [
         { sessionId: "native", configId: "thinking", value: "high" },
     ]);
+});
+
+test("the turn publishes the model and thinking level it actually runs", async () => {
+    const { rt } = await startedRuntime(configOptionsSession);
+    const events: RuntimeEvent[] = [];
+    rt.onEvent((_sid, event) => events.push(event));
+    // Only the session's current model has live thinking levels; an inference
+    // that a selected model offers them would be an invented capability.
+    await rt.startTurnOperation!(
+        { sessionId: "canonical", text: "task", model: { providerID: "acp", modelID: "fast-1", variant: "high" } },
+        "submit",
+    );
+    const started = events.find((event) => event.type === "turn/started");
+    // Without this every ACP answer falls back to "Auto" while a concrete
+    // model and level ran.
+    assert.deepEqual(started?.type === "turn/started" ? started.model : undefined,
+        { providerID: "acp", modelID: "fast-1", variant: "high" });
+});
+
+test("a turn inheriting the agent's own selection publishes that selection", async () => {
+    const { rt } = await startedRuntime(configOptionsSession);
+    const events: RuntimeEvent[] = [];
+    rt.onEvent((_sid, event) => events.push(event));
+    await rt.startTurnOperation!({ sessionId: "canonical", text: "task" }, "submit");
+    const started = events.find((event) => event.type === "turn/started");
+    assert.deepEqual(started?.type === "turn/started" ? started.model : undefined,
+        { providerID: "acp", modelID: "fast-1", variant: "medium" });
+});
+
+test("a native auto thought level is not reported as a chosen reasoning level", () => {
+    const config = parseSessionConfig(sessionConfigAt("fast-1", "auto"));
+    assert.deepEqual(acpTurnModelRef("acp", config), { providerID: "acp", modelID: "fast-1" });
+    // An inherited model with no thought control still names the model.
+    const legacy = parseSessionConfig({ models: { currentModelId: "deep-2", availableModels: [{ modelId: "deep-2", name: "Deep 2" }] } });
+    assert.deepEqual(acpTurnModelRef("acp", legacy), { providerID: "acp", modelID: "deep-2" });
+    assert.equal(acpTurnModelRef("acp", parseSessionConfig({ sessionId: "native" })), undefined);
 });
 
 test("high to Auto actively restores the native session default", async () => {

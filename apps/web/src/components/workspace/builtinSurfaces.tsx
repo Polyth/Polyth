@@ -5,13 +5,14 @@
 // standard project empty state when none is open. None require an open
 // session: the session surface shows its hero until one exists.
 import Badge from "../ui/Badge.tsx";
-import { draftTitleSource, sessionDraftMark } from "../../sessionDraft.ts";
+import { draftTitleSource, sessionDraftLine, sessionDraftMark } from "../../sessionDraft.ts";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 import Timeline from "../Timeline.tsx";
 import Composer from "../Composer.tsx";
 import { sessionStartingFromServer } from "../../sessionStart.ts";
 import { focusComposer, isActiveSessionSpawning, overlaySessionProjection, setOverlay, setUiError, useActiveModel, usePendingSends, useStore, workspaceProjectId } from "../../store.ts";
-import { activateRuntime, openSession, prefetchSessionTail, restoreSession } from "../../init.ts";
+import { activateRuntime, openSession, prefetchSessionTail } from "../../init.ts";
+import { restoreChat } from "../../chatExits.ts";
 import { friendlyError } from "../../settings.ts";
 import { composerBlockedByArchive, sessionSurfaceKind, type SessionSurfaceKind } from "../../sessionSurface.ts";
 import { advanceSessionLoad, IDLE_SESSION_LOAD, SESSION_FIRST_SEND_HOLD_MS, SESSION_PLACEHOLDER_FADE_MS, sessionRevealDuration, sessionRevealPhase, type SessionLoadState } from "../../sessionLoad.ts";
@@ -67,7 +68,7 @@ import { projectGreetingParts } from "../../projectGreeting.ts";
 import { firstNameOf, useNewChatRecipients } from "../../team.ts";
 import "../team/team.css";
 import { isPersonalProject } from "../../personalProject.ts";
-import { AgentStatusDock, BellIcon, BotIcon, Button, ClockIcon, HeartbeatIcon, Icon as UiIcon, PeopleIcon, ShieldAlertIcon, ZapIcon, type LucideIcon } from "../ui/index.ts";
+import { AgentStatusDock, BellIcon, BotIcon, Button, ClockIcon, FileEditIcon, HeartbeatIcon, Icon as UiIcon, PeopleIcon, ShieldAlertIcon, ZapIcon, type LucideIcon } from "../ui/index.ts";
 import { resolveSessionStatus } from "../../sessionStatus.ts";
 import ProviderLogo from "../../../../../packages/models/widgets/ProviderLogo.tsx";
 import { resolveModelPresentation } from "@polyth/contracts/model-presentation";
@@ -168,15 +169,39 @@ function SessionHeroBody({ starterContext }: { starterContext: StarterContext })
   );
 }
 
+/** An existing chat that has not run yet (a draft parked by holding Send).
+ *  It is a chat of its own, not the New chat screen: no greeting, widgets,
+ *  Recent list or Customize, just a quiet draft mark over the composer that
+ *  holds the draft: a large, faint page-being-written silhouette, named by
+ *  `session.draft.note` for assistive tech and as its tooltip. */
+function DraftHeroBody() {
+  // Only a chat that really holds a draft says so; an empty one stays blank.
+  const hasDraft = useStore((s) => {
+    const session = s.sessions.find((candidate) => candidate.id === s.activeSessionId);
+    return session ? sessionDraftLine(session) !== undefined : false;
+  });
+  return (
+    <div className="hero-body">
+      <div className="hero-stage">
+        {hasDraft && (
+          <span className="hero-draft-mark" role="img" aria-label={tr("session.draft.note")} title={tr("session.draft.note")}>
+            <UiIcon icon={FileEditIcon} size="xl" />
+          </span>
+        )}
+      </div>
+    </div>
+  );
+}
+
 /** The fresh-session surface: the hero body above the one sticky composer
  *  dock. Body and dock are split so the first-send handoff can fade the hero
  *  body before the transcript replaces the surface, leaving the composer in
  *  its resting place instead of duplicating it. */
-function SessionHero({ starterContext, leaving = false }: { starterContext: StarterContext; leaving?: boolean }) {
+function SessionHero({ starterContext, leaving = false, draft = false }: { starterContext: StarterContext; leaving?: boolean; draft?: boolean }) {
   return (
-    <div className="stage stage-new" data-leaving={leaving ? "true" : undefined}>
+    <div className="stage stage-new" data-leaving={leaving ? "true" : undefined} data-draft={draft ? "" : undefined}>
       <div className="hero">
-        <SessionHeroBody starterContext={starterContext} />
+        {draft ? <DraftHeroBody /> : <SessionHeroBody starterContext={starterContext} />}
         <div className="hero-dock">
           <Composer />
         </div>
@@ -566,8 +591,9 @@ function SessionSpawnStatus({ spawning, stage, resolvedHarnessId, pendingModel }
 }
 
 /** Archived sessions are read-only: one explicit, atomic restore-and-continue
- *  action replaces the composer. */
-function ArchivedComposerGuard({ sessionId }: { sessionId: string }) {
+ *  action replaces the composer. A chat the reader archived just for
+ *  themselves comes back in their own list only. */
+function ArchivedComposerGuard({ sessionId, archivedForMe }: { sessionId: string; archivedForMe: boolean }) {
   const [busy, setBusy] = useState(false);
   return (
     <div className="archived-guard" role="status">
@@ -579,7 +605,7 @@ function ArchivedComposerGuard({ sessionId }: { sessionId: string }) {
         busy={busy}
         onClick={() => {
           setBusy(true);
-          void restoreSession(sessionId)
+          void restoreChat({ id: sessionId, ...(archivedForMe ? { archivedForMe: true } : {}) })
             .catch((e) => setUiError(friendlyError(tr("common.error"), e)))
             .finally(() => setBusy(false));
         }}
@@ -606,9 +632,9 @@ interface StartupDock {
  * height. Hold the last startup dock across that gap — never over the live
  * dock, never past a short bound, and never into another session.
  */
-function useStartupDock(sessionId: string | null, wanted: StartupDock | null, working: boolean): StartupDock | null {
-  const [held, setHeld] = useState<{ sessionId: string | null; dock: StartupDock } | null>(null);
-  const current = wanted ? { sessionId, dock: wanted } : null;
+function useStartupDock(owner: string | null, wanted: StartupDock | null, working: boolean): StartupDock | null {
+  const [held, setHeld] = useState<{ owner: string | null; dock: StartupDock } | null>(null);
+  const current = wanted ? { owner, dock: wanted } : null;
   const currentKey = current ? JSON.stringify(current) : null;
   useEffect(() => {
     // The live dock owns the zone the moment a turn is running. Release the
@@ -630,7 +656,7 @@ function useStartupDock(sessionId: string | null, wanted: StartupDock | null, wo
   }, [currentKey, working]);
   if (working) return null;
   if (wanted) return wanted;
-  return held?.sessionId === sessionId ? held.dock : null;
+  return held?.owner === owner ? held.dock : null;
 }
 
 // The Canvas/chat switch lives in its own component: the chat surface runs a
@@ -716,8 +742,12 @@ function ChatSessionSurface() {
   if (sessionSpawn === null) liveDockSeen.current = false;
   if (working) liveDockSeen.current = true;
   const startupModel = activity.pendingSend?.model ?? activity.model ?? sessionRecord?.model;
+  // An id-less start owns the dock by its request: New chat detaches it, and
+  // the fresh new chat (also id-less) must not inherit its held dock.
+  const startupDockOwner = sessionId
+    ?? (clientSpawning && sessionSpawn !== null ? `spawn:${sessionSpawn.requestId}` : null);
   const startupDock = useStartupDock(
-    sessionId,
+    startupDockOwner,
     !working && !liveDockSeen.current && (spawning || awaitingTurn)
       ? {
           spawning,
@@ -748,6 +778,11 @@ function ChatSessionSurface() {
     session,
     spawning || pendingSends.length > 0 || seededNewChat,
   );
+  // A hero with a session id is an existing chat that never ran (a draft), not
+  // the New chat screen. Latched while the hero shows, so a first send's
+  // dissolve keeps the body it started from when the new id binds mid-fade.
+  const heroDraft = useRef(false);
+  if (kind === "hero") heroDraft.current = sessionId !== null;
   // A first-send handoff is the spawn that actually replaced this component's
   // hero, not merely any spawn in the same project. Latch its request through
   // the brief id-bind gap and its resulting session through delivery; clear it
@@ -837,7 +872,7 @@ function ChatSessionSurface() {
   }
   if (kind === "loading") return <>{heldSurface.current}{picker}</>;
   if (effectiveKind === "hero") {
-    const hero = <SessionHero starterContext={starterContext} leaving={heroHold} />;
+    const hero = <SessionHero starterContext={starterContext} leaving={heroHold} draft={heroDraft.current} />;
     heldSurface.current = hero;
     return <>{hero}{picker}</>;
   }
@@ -881,7 +916,7 @@ function ChatSessionSurface() {
             <div ref={setLatestRevealAnchor} className="timeline-latest-reveal-anchor" />
             <SlotHost slot="session.composer.before" context={composerBeforeContext} customizable />
             <SlotHost slot="session.footer" context={{ projectId, sessionId, editing: false }} customizable />
-            <ArchivedComposerGuard sessionId={sessionId} />
+            <ArchivedComposerGuard sessionId={sessionId} archivedForMe={session?.archivedForMe === true} />
           </>
         : <div className="conversation-composer-dock" {...{ [PENDING_STACK_CONTAINER]: "" }}>
            <PendingStackProvider store={pendingStack}>

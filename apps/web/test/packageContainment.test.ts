@@ -84,6 +84,12 @@ const GENERIC_SHELL_IMPORTS = new Set([
   // question about how large a photo goes up.
   "components/AttachmentPills.tsx",
   "components/ImageSizePrompt.tsx",
+  // An agent's page writes with Chat's composer parts: the same editor, its
+  // growth, and the file row with its restore slots.
+  "components/input/AdaptiveTextInput.tsx",
+  "components/composer/AttachmentTray.tsx",
+  "composer/attachmentTray.ts",
+  "composerAutoGrow.ts",
   // An agent's live turn reads its steps like the chat's activity block: the
   // same line swap, the same step presentation and the same step glyph.
   "components/ActivityTicker.tsx",
@@ -331,6 +337,9 @@ const GENERIC_PACKAGE_IMPORTS = new Map<string, ReadonlySet<string>>([
   ["mobileIsland.ts", new Set(["@polyth/todos"])],
   // Tool rows read todo calls (native and `polyth_todo`) with that same normalizer.
   ["toolCallView.ts", new Set(["@polyth/todos"])],
+  // The shell's diff helpers are git's DOM-free text-diff module, re-exported
+  // under the path the shell and reviewed package widgets already import.
+  ["diff.ts", new Set(["@polyth/git/text-diff"])],
 ]);
 
 const hasExactGenericPackageImport = (appPath: string, specifier: string): boolean =>

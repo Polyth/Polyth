@@ -1074,6 +1074,89 @@ test("Codex usage-limit error notice is not a stop and classifies a sparse turn 
     assert.equal(stopped?.retry?.provider, "openai");
 });
 
+const USAGE_LIMIT_TEXT = "You've hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit https://chatgpt.com/codex/settings/usage to purchase more credits or try again at Dec 2nd, 2026 4:45 PM.";
+/** Local wall time, like the App Server's own formatting. */
+const local = (day: number, hour: number, minute: number, second = 0) => new Date(2026, 11, day, hour, minute, second).getTime();
+const limitStop = async (
+    message: string,
+    options: { rateLimits?: JsonObject; completedAt?: number } = {},
+) => {
+    const { f, events } = await startCodexTurn();
+    if (options.rateLimits) f.emit("account/rateLimits/updated", { rateLimits: options.rateLimits });
+    f.emit("turn/completed", {
+        threadId: "native",
+        turn: {
+            id: "limited",
+            status: "failed",
+            error: { message, codexErrorInfo: "usageLimitExceeded" },
+            ...(options.completedAt ? { completedAt: options.completedAt / 1000 } : {}),
+        },
+    });
+    const stopped = events.findLast((event) => event.type === "turn/stopped");
+    assert.equal(stopped?.type, "turn/stopped");
+    return stopped?.type === "turn/stopped" ? stopped.retry : undefined;
+};
+const atNov30 = (t: import("node:test").TestContext) =>
+    t.mock.timers.enable({ apis: ["Date"], now: new Date(2026, 10, 30, 12, 0).getTime() });
+
+test("Codex waits for the reset its usage-limit text states when no snapshot names one", async (t) => {
+    atNov30(t);
+    // The text drops the seconds, so the whole stated minute has to pass.
+    assert.deepEqual(await limitStop(USAGE_LIMIT_TEXT), { scope: "quota", provider: "openai", resetAt: local(2, 16, 46) });
+    // Every identical repeat names the same moment: no short resend cycle.
+    t.mock.timers.setTime(Date.now() + 60_000);
+    assert.equal((await limitStop(USAGE_LIMIT_TEXT))?.resetAt, local(2, 16, 46));
+});
+
+test("Codex never resumes before the later of the structured and the stated reset", async (t) => {
+    atNov30(t);
+    const window = (usedPercent: number, ms: number) => ({ usedPercent, resetsAt: ms / 1000 });
+    const reset = async (rateLimits: JsonObject) => (await limitStop(USAGE_LIMIT_TEXT, { rateLimits }))?.resetAt;
+    // A window that is not exhausted is only a guess; its early reset loses.
+    assert.equal(await reset({ primary: window(40, Date.now() + 30_000) }), local(2, 16, 46));
+    // ... and so does a later guess once the provider stated the time.
+    assert.equal(await reset({ primary: window(40, local(9, 0, 0)) }), local(2, 16, 46));
+    // An exhausted window inside the stated minute is the precise reset.
+    assert.equal(await reset({ primary: window(100, local(2, 16, 45, 20)) }), local(2, 16, 45, 20));
+    assert.equal(await reset({ secondary: window(100, local(5, 8, 0)) }), local(5, 8, 0));
+    assert.equal(await reset({ primary: window(100, Date.now() + 30_000) }), local(2, 16, 46));
+});
+
+test("Codex reads the stated reset from the error notice when the stop is sparse", async (t) => {
+    atNov30(t);
+    const { f, events } = await startCodexTurn();
+    f.emit("error", {
+        threadId: "native",
+        turnId: "limited",
+        willRetry: false,
+        error: { message: USAGE_LIMIT_TEXT, codexErrorInfo: "usageLimitExceeded" },
+    });
+    f.emit("turn/completed", { threadId: "native", turn: { id: "limited", status: "failed" } });
+    const stopped = events.findLast((event) => event.type === "turn/stopped");
+    assert.equal(stopped?.retry?.resetAt, local(2, 16, 46));
+});
+
+test("Codex dates a same-day reset by the turn's end and honours a stated zone", async (t) => {
+    atNov30(t);
+    const today = new Date(2026, 10, 30, 16, 46).getTime();
+    assert.equal((await limitStop("You've hit your usage limit. Try again at 4:45 PM."))?.resetAt, today);
+    // Re-reading yesterday's stop must not move its reset to today.
+    const yesterday = new Date(2026, 10, 29, 11, 0).getTime();
+    assert.equal((await limitStop("Try again at 4:45 PM.", { completedAt: yesterday }))?.resetAt, undefined);
+    assert.equal((await limitStop("try again at Dec 2nd, 2026 12:05 AM UTC"))?.resetAt, Date.UTC(2026, 11, 2, 0, 6));
+    assert.equal((await limitStop("try again at Dec 2nd, 2026 4:45 PM (GMT+2)"))?.resetAt, Date.UTC(2026, 11, 2, 14, 46));
+});
+
+test("Codex states no reset for a past, impossible or absent time", async (t) => {
+    atNov30(t);
+    for (const message of [
+        "You've hit your usage limit. Try again later.",
+        "try again at Nov 1st, 2026 4:45 PM",
+        "try again at Feb 30th, 2027 4:45 PM",
+        "try again at Dec 2nd, 2026 14:45 PM",
+    ]) assert.deepEqual(await limitStop(message), { scope: "quota", provider: "openai" }, message);
+});
+
 test("Codex usage-limit copy still plans a resume without a discriminant", async () => {
     const { f, events } = await startCodexTurn();
     f.emit("turn/completed", {

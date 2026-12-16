@@ -4,6 +4,9 @@ import { isImeComposing } from "../input/editorCore.ts";
 
 const MODIFIER_KEYS = new Set(["Shift", "Control", "Alt", "Meta", "OS", "CapsLock", "Fn", "FnLock", "AltGraph", "Hyper", "Super"]);
 
+/** How long after a press or key inside the menu a new dialog still counts as raised by it. */
+const NESTED_DIALOG_WINDOW_MS = 1500;
+
 interface DismissibleMenuOptions {
   open: boolean;
   menuRef: RefObject<HTMLElement | null>;
@@ -47,13 +50,20 @@ export function useDismissibleMenu({
       requestAnimationFrame(() => focusUnlessKeyboardHeld(restoreRef?.current ?? triggerRef.current));
     };
     // Dialogs render through a body portal and sit outside the menu DOM, but
-    // they are still a nested surface opened from the menu: let such a dialog
-    // own dismissal instead of unmounting it as an outside press. A dialog
-    // that hosts the trigger (the phone Navigator) is not nested; a press
-    // elsewhere in it is an ordinary outside press.
+    // a dialog opened *from* the menu (a confirmation, a picker) is still a
+    // nested surface: it owns dismissal, so an outside press in it must not
+    // unmount it as if the parent menu were the target. Only dialogs that
+    // appeared after the menu opened are nested. A dialog that was already on
+    // screen is an ordinary surface hosting the menu — the Settings dialog,
+    // the phone Navigator, or the package window a click-anchored context menu
+    // portals its trigger out of — so a press elsewhere in it dismisses, even
+    // though the portaled trigger is not one of its DOM descendants.
+    const dialogsAtOpen = new WeakSet<Element>();
+    for (const dialog of document.querySelectorAll('[role="dialog"]')) dialogsAtOpen.add(dialog);
     const inNestedDialog = (target: EventTarget | null) => {
       const dialog = (target as Element | null)?.closest?.('[role="dialog"]');
-      return !!dialog && !(triggerRef.current && dialog.contains(triggerRef.current));
+      return !!dialog && !dialogsAtOpen.has(dialog)
+        && !(triggerRef.current && dialog.contains(triggerRef.current));
     };
     const onPointer = (event: PointerEvent) => {
       const target = event.target as Node;
@@ -81,15 +91,45 @@ export function useDismissibleMenu({
     // key event to dismiss on, so the menu used to stay open behind whatever
     // the user did next and the first click on it only closed the menu.
     const onWindowBlur = () => close();
+    // A dialog that appears while the menu is open is nested only when the
+    // person just used the menu (a stay-open row or catalog that raised a
+    // confirmation). One raised from elsewhere (the bug-report hotkey, a
+    // notification, a native menu command) is an unrelated surface: the menu
+    // closes beneath it instead of floating over the dialog. Focus is left on
+    // the dialog, so this path never restores focus to the trigger.
+    let lastMenuUse = Number.NEGATIVE_INFINITY;
+    const noteMenuUse = (event: Event) => {
+      if (menuRef.current?.contains(event.target as Node)) lastMenuUse = performance.now();
+    };
+    const isLiveDialog = (node: Node): boolean => {
+      if (node.nodeType !== 1) return false;
+      const element = node as Element;
+      const dialogs = element.matches('[role="dialog"]') ? [element] : [...element.querySelectorAll('[role="dialog"]')];
+      return dialogs.some((dialog) =>
+        dialog.getAttribute("aria-hidden") !== "true" && !dialog.hasAttribute("inert")
+        && !menuRef.current?.contains(dialog) && !dialog.contains(triggerRef.current));
+    };
+    const observer = typeof MutationObserver === "function"
+      ? new MutationObserver((records) => {
+        if (performance.now() - lastMenuUse < NESTED_DIALOG_WINDOW_MS) return;
+        if (records.some((record) => [...record.addedNodes].some(isLiveDialog))) onCloseRef.current();
+      })
+      : null;
+    observer?.observe(document.body, { childList: true });
     // Capture phase: a surface that stops its own presses from bubbling (the
     // Settings dialog does, so the scrim behind it does not close it) must not
     // keep a menu opened inside it from seeing an outside press.
     document.addEventListener("pointerdown", onPointer, true);
+    document.addEventListener("pointerdown", noteMenuUse, true);
     document.addEventListener("keydown", onKey, true);
+    document.addEventListener("keydown", noteMenuUse, true);
     window.addEventListener("blur", onWindowBlur);
     return () => {
+      observer?.disconnect();
       document.removeEventListener("pointerdown", onPointer, true);
+      document.removeEventListener("pointerdown", noteMenuUse, true);
       document.removeEventListener("keydown", onKey, true);
+      document.removeEventListener("keydown", noteMenuUse, true);
       window.removeEventListener("blur", onWindowBlur);
     };
   }, [passive, menuRef, open, restoreRef, triggerRef]);

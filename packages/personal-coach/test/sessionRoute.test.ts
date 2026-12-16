@@ -3,14 +3,8 @@ import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type {
-  Project,
-  ProjectService,
-  RouteHandler,
-  SessionService,
-  SpaceContext,
-  SpaceStorage,
-} from "@polyth/contracts";
+import type { RouteHandler, SessionService, SpaceContext } from "@polyth/contracts";
+import { COACH_PROJECT, coachRow } from "./projectHarness.ts";
 import { createCoachStore } from "../src/index.ts";
 import type { PersonalCoachService } from "../src/service.ts";
 import { personalCoachSessionRoute } from "../src/sessionRoute.ts";
@@ -24,7 +18,7 @@ const ctx: SpaceContext = {
   storageDir: "/tmp/space-a",
 };
 
-async function invoke(route: RouteHandler, input: Record<string, unknown> = {}) {
+async function invoke(route: RouteHandler, input: Record<string, unknown> = {}, projectId: string | null = COACH_PROJECT) {
   let status = 0;
   let value: unknown;
   const handled = await route({
@@ -37,16 +31,40 @@ async function invoke(route: RouteHandler, input: Record<string, unknown> = {}) 
     principal: { kind: "internal-service", serviceId: "test" },
     space: ctx,
     requireCapability: () => {},
-    body: async () => input,
+    body: async () => (projectId === null ? input : { ...input, projectId }),
     json: (code, body) => { status = code; value = body; },
   });
   return { handled, status, value };
 }
 
-const unusedReview = () => { throw new Error("proposal review is unused by session route tests"); };
-const unusedReset = () => { throw new Error("reset is unused by session route tests"); };
+const unused = () => { throw new Error("unused by session route tests"); };
 
-test("Coach session prepares scoped capabilities and injects model-visible bounded package context", async () => {
+const fakeCoach = (store: ReturnType<typeof createCoachStore>) => ({
+  coachProject: async (_space: SpaceContext, projectId: unknown) => {
+    if (projectId !== COACH_PROJECT) throw Object.assign(new Error("Coach project not found"), { code: "not-found" });
+    return coachRow(COACH_PROJECT, ctx.spaceId);
+  },
+  forProject: async (_space: SpaceContext, projectId: unknown) => {
+    if (projectId !== COACH_PROJECT) throw Object.assign(new Error("Coach project not found"), { code: "not-found" });
+    return store;
+  },
+  reviewForProject: unused,
+  resetForProject: unused,
+  close: () => {},
+}) as unknown as PersonalCoachService;
+
+const host = (sessions: SessionService, append: (sessionId: string, type: string, data: Record<string, unknown>, opts?: { ignorable?: boolean; producerPlugin?: string }) => void) => ({
+  pluginId: "personal-coach",
+  forSpace: () => ({ projects: {} as never, sessions }),
+  events: {
+    async append(sessionId: string, type: string, data: Record<string, unknown>, opts?: { ignorable?: boolean; producerPlugin?: string }) {
+      append(sessionId, type, data, opts);
+      return {} as never;
+    },
+  },
+}) as never;
+
+test("Coach session is created in the Coach project, prepares its capabilities and injects bounded package context", async () => {
   const root = mkdtempSync(join(tmpdir(), "polyth-coach-session-"));
   const coachStore = createCoachStore(join(root, "coach.db"));
   coachStore.createGoal({ title: "Ship Coach", priority: 3 });
@@ -58,25 +76,6 @@ test("Coach session prepares scoped capabilities and injects model-visible bound
     data: Record<string, unknown>;
     opts?: { ignorable?: boolean; producerPlugin?: string };
   } | undefined;
-  const anchor: Project = {
-    id: "__polyth_pkg_anchor",
-    path: join(root, "packages", "personal-coach", "workspace"),
-    name: "personal-coach workspace",
-    spaceId: ctx.spaceId,
-    createdAt: 1,
-  };
-
-  const projects = {
-    async ensurePackageWorkspace(input: { spaceId: string; packageId: string; path: string }) {
-      assert.equal(input.spaceId, ctx.spaceId);
-      assert.equal(input.packageId, "personal-coach");
-      assert.equal(input.path, anchor.path);
-      return anchor;
-    },
-    async get(id: string) {
-      return id === anchor.id ? anchor : undefined;
-    },
-  } as unknown as ProjectService;
 
   const sessions = {
     async create(input: { projectId: string; title?: string }) {
@@ -87,43 +86,22 @@ test("Coach session prepares scoped capabilities and injects model-visible bound
     },
   } as unknown as SessionService;
 
-  const storage: SpaceStorage = {
-    root,
-    packageDir(packageId) { return join(root, "packages", packageId); },
-    path(relative) { return join(root, relative); },
-  };
-  const coach = {
-    forSpace: () => coachStore,
-    proposalReviewForSpace: unusedReview,
-    workspaceProject: async () => {},
-    resetForSpace: unusedReset,
-    close: () => {},
-  } satisfies PersonalCoachService;
-
-  const route = personalCoachSessionRoute({
-    pluginId: "personal-coach",
-    projects,
-    spaceStorage: () => storage,
-    forSpace: () => ({ projects, sessions }),
-    events: {
-      async append(sessionId, type, data, opts) {
-        appended = { sessionId, type, data, opts };
-        return {} as never;
+  const route = personalCoachSessionRoute(
+    host(sessions, (sessionId, type, data, opts) => { appended = { sessionId, type, data, opts }; }),
+    {
+      coach: fakeCoach(coachStore),
+      ensureCapabilities: (space, projectId) => {
+        assert.equal(space.spaceId, ctx.spaceId);
+        preparedProjectId = projectId;
       },
     },
-  }, {
-    coach,
-    ensureCapabilities: (space, projectId) => {
-      assert.equal(space.spaceId, ctx.spaceId);
-      preparedProjectId = projectId;
-    },
-  });
+  );
 
   const response = await invoke(route);
   assert.equal(response.handled, true);
   assert.equal(response.status, 200);
   assert.deepEqual(response.value, { sessionId: "coach-session" });
-  assert.equal(createdProjectId, anchor.id);
+  assert.equal(createdProjectId, COACH_PROJECT);
   assert.equal(appended?.sessionId, "coach-session");
   assert.equal(appended?.type, "package/context");
   assert.equal(appended?.data.packageId, "personal-coach");
@@ -134,46 +112,30 @@ test("Coach session prepares scoped capabilities and injects model-visible bound
   coachStore.close();
 });
 
+test("Coach session refuses a project that is not the caller's Coach project and creates nothing", async () => {
+  const root = mkdtempSync(join(tmpdir(), "polyth-coach-session-"));
+  const store = createCoachStore(join(root, "coach.db"));
+  let created = false;
+  const sessions = { async create() { created = true; return { id: "never" }; } } as unknown as SessionService;
+  const route = personalCoachSessionRoute(host(sessions, () => {}), { coach: fakeCoach(store), ensureCapabilities: () => {} });
+  for (const projectId of [null, "foreign"]) {
+    await assert.rejects(
+      () => invoke(route, {}, projectId),
+      (cause: Error & { code?: string }) => cause.code === "not-found" && cause.message === "Coach project not found",
+    );
+  }
+  assert.equal(created, false);
+  store.close();
+});
+
 test("Coach session title is bounded before session creation", async () => {
   let created = false;
   const root = mkdtempSync(join(tmpdir(), "polyth-coach-session-"));
   const store = createCoachStore(join(root, "coach.db"));
-  const projects = {
-    async ensurePackageWorkspace() {
-      return {
-        id: "__polyth_pkg_anchor",
-        path: join(root, "packages", "personal-coach", "workspace"),
-        name: "workspace",
-        spaceId: ctx.spaceId,
-        createdAt: 1,
-      } satisfies Project;
-    },
-  } as unknown as ProjectService;
   const sessions = {
     async create() { created = true; return { id: "never" }; },
   } as unknown as SessionService;
-  const storage: SpaceStorage = {
-    root,
-    packageDir(packageId) { return join(root, "packages", packageId); },
-    path(relative) { return join(root, relative); },
-  };
-  const coach = {
-    forSpace: () => store,
-    proposalReviewForSpace: unusedReview,
-    workspaceProject: async () => {},
-    resetForSpace: unusedReset,
-    close: () => {},
-  } satisfies PersonalCoachService;
-  const route = personalCoachSessionRoute({
-    pluginId: "personal-coach",
-    projects,
-    spaceStorage: () => storage,
-    forSpace: () => ({ projects, sessions }),
-    events: { append: async () => ({} as never) },
-  }, {
-    coach,
-    ensureCapabilities: () => {},
-  });
+  const route = personalCoachSessionRoute(host(sessions, () => {}), { coach: fakeCoach(store), ensureCapabilities: () => {} });
 
   await assert.rejects(
     () => invoke(route, { title: "x".repeat(121) }),

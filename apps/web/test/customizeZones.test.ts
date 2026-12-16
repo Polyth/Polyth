@@ -100,6 +100,50 @@ test("bare Shift ignores text editing and disarms as soon as typing starts", asy
     assert.equal(container.textContent, "armed");
     await act(async () => button.dispatchEvent(new dom.Event("touchstart", { bubbles: true }) as unknown as Event));
     assert.equal(container.textContent, "idle", "touchstart clears stuck virtual Shift without pointerType");
+
+    const move = (init: Record<string, unknown>) =>
+      act(async () => document.body.dispatchEvent(new dom.PointerEvent("pointermove", { pointerType: "mouse", bubbles: true, ...init }) as unknown as Event));
+
+    // Focus in an iframe or another window: the Shift keydown never arrives,
+    // but the mouse reports the held modifier.
+    button.focus();
+    await move({ shiftKey: true });
+    assert.equal(container.textContent, "armed", "a mouse move with Shift held arms without a keydown");
+    assert.equal(document.body.dataset.shiftHeld, "true");
+    // ...and the lost keyup is corrected the same way.
+    await move({ shiftKey: false });
+    assert.equal(container.textContent, "idle", "a mouse move without Shift clears a stuck hold");
+    assert.equal(document.body.dataset.shiftHeld, undefined);
+    await move({ shiftKey: true, ctrlKey: true });
+    assert.equal(container.textContent, "idle", "Ctrl+Shift with the mouse is not the bare-Shift hold");
+
+    // A component that stops a key event's propagation cannot hide it.
+    const swallow = (event: Event) => event.stopPropagation();
+    button.addEventListener("keydown", swallow);
+    button.addEventListener("keyup", swallow);
+    await act(async () => button.dispatchEvent(new dom.KeyboardEvent("keydown", { key: "Shift", bubbles: true }) as unknown as Event));
+    assert.equal(container.textContent, "armed", "a swallowed Shift keydown still arms");
+    await act(async () => button.dispatchEvent(new dom.KeyboardEvent("keyup", { key: "Shift", bubbles: true }) as unknown as Event));
+    assert.equal(container.textContent, "idle", "a swallowed Shift keyup still disarms");
+    button.removeEventListener("keydown", swallow);
+    button.removeEventListener("keyup", swallow);
+
+    // Shift+letter turns the hold into typing: moving the mouse with Shift
+    // still down must not re-arm it until Shift is seen released.
+    input.focus();
+    await act(async () => input.dispatchEvent(new dom.KeyboardEvent("keydown", { key: "Shift", shiftKey: true, bubbles: true }) as unknown as Event));
+    await act(async () => input.dispatchEvent(new dom.KeyboardEvent("keydown", { key: "B", shiftKey: true, bubbles: true }) as unknown as Event));
+    await move({ shiftKey: true });
+    await act(async () => { await new Promise((done) => setTimeout(done, SHIFT_HOLD_IN_TEXT_MS + 60)); });
+    assert.equal(container.textContent, "idle", "a mouse move does not re-arm a typing hold");
+    await move({ shiftKey: false });
+    // In a text field a mouse-detected hold still waits out the text hold.
+    await move({ shiftKey: true });
+    assert.equal(container.textContent, "idle", "text focus keeps the hold delay for mouse-detected Shift");
+    await act(async () => { await new Promise((done) => setTimeout(done, SHIFT_HOLD_IN_TEXT_MS + 60)); });
+    assert.equal(container.textContent, "armed");
+    await move({ shiftKey: false });
+    assert.equal(container.textContent, "idle");
   } finally {
     await act(async () => root.unmount());
     container.remove();

@@ -12,9 +12,12 @@ import {
   clampMenuPosition,
   dockDragDismisses,
   dockDragOffset,
+  isCopyShortcut,
+  isEditableTarget,
   quoteForReply,
   selectionSurface,
   selectionTitle,
+  type CopyKeyEvent,
 } from "../src/selectionActions.ts";
 import { findChromium } from "./chromium.ts";
 
@@ -177,6 +180,36 @@ test("clampMenuPosition keeps the menu inside the viewport", () => {
   // off every edge: clamped with the 8px margin
   assert.deepEqual(clampMenuPosition(-40, -40, 270, 34, 1280, 800), { x: 8, y: 8 });
   assert.deepEqual(clampMenuPosition(2000, 2000, 270, 34, 1280, 800), { x: 1280 - 270 - 8, y: 800 - 34 - 8 });
+});
+
+test("Cmd/Ctrl+C is recognised on every layout, including Ukrainian, and nothing else is", () => {
+  const press = (over: Partial<CopyKeyEvent>): CopyKeyEvent => ({
+    key: "c", code: "KeyC", metaKey: true, ctrlKey: false, shiftKey: false, altKey: false, ...over,
+  });
+  assert.equal(isCopyShortcut(press({})), true);
+  assert.equal(isCopyShortcut(press({ metaKey: false, ctrlKey: true })), true);
+  assert.equal(isCopyShortcut(press({ key: "C" })), true);
+  // Ukrainian/Russian layout: the C key types Cyrillic "с" (U+0441).
+  assert.equal(isCopyShortcut(press({ key: "с" })), true);
+  assert.equal(isCopyShortcut(press({ key: "С" })), true);
+  // Dvorak types "j" on the physical C key: that is Cmd+J, not copy.
+  assert.equal(isCopyShortcut(press({ key: "j" })), false);
+  // Dvorak's own "c" sits on another physical key and still counts.
+  assert.equal(isCopyShortcut(press({ key: "c", code: "KeyJ" })), true);
+  // Other chords and a bare C are not copy.
+  assert.equal(isCopyShortcut(press({ metaKey: false })), false);
+  assert.equal(isCopyShortcut(press({ shiftKey: true })), false);
+  assert.equal(isCopyShortcut(press({ altKey: true })), false);
+  assert.equal(isCopyShortcut(press({ key: "v", code: "KeyV" })), false);
+});
+
+test("a focused text field keeps its native copy", () => {
+  assert.equal(isEditableTarget({ tagName: "TEXTAREA" }), true);
+  assert.equal(isEditableTarget({ tagName: "input" }), true);
+  assert.equal(isEditableTarget({ tagName: "DIV", isContentEditable: true }), true);
+  assert.equal(isEditableTarget({ tagName: "DIV", isContentEditable: false }), false);
+  assert.equal(isEditableTarget({ tagName: "BODY" }), false);
+  assert.equal(isEditableTarget(null), false);
 });
 
 test("touch and pen selections get the bottom dock; mouse keeps the floating toolbar", () => {

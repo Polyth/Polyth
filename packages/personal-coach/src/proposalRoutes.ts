@@ -1,9 +1,11 @@
 import type { RouteHandler, SpaceContext } from "@polyth/contracts";
 import type { CoachProposalStatus } from "./index.ts";
+import { coachProjectIdOf } from "./projectScope.ts";
 import type { CoachProposalReviewStore } from "./proposals.ts";
 
 interface CoachProposalReviewResolver {
-  proposalReviewForSpace(space: SpaceContext): CoachProposalReviewStore;
+  coachProject(space: SpaceContext, projectId: unknown): Promise<{ id: string }>;
+  reviewForProject(space: SpaceContext, projectId: unknown): Promise<CoachProposalReviewStore>;
 }
 
 const allowedStatuses: readonly CoachProposalStatus[] = ["pending", "accepted", "rejected", "expired"];
@@ -13,7 +15,7 @@ export function personalCoachProposalRoutes(service: CoachProposalReviewResolver
   return async (request) => {
     if (!request.path.startsWith("/api/personal-coach/proposals")
       && !request.path.startsWith("/api/personal-coach/plans")) return false;
-    const review = service.proposalReviewForSpace(request.space);
+    const review = await service.reviewForProject(request.space, await coachProjectIdOf(request, service));
     const { path, method, url, json } = request;
 
     if (path === "/api/personal-coach/proposals" && method === "GET") {

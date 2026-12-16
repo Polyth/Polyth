@@ -278,3 +278,36 @@ test("a new chat sends its first prompt with the create, and only falls back on 
   assert.deepEqual(older.posts.map((post) => post.path), ["/api/sessions", "/api/sessions/s1/message"]);
   assert.equal(older.posts[1]!.body.text, "hello");
 });
+
+test("sessions with filters sends one finder line and prints what each row was found with", async () => {
+  const { sessions } = await import("../src/commands/sessions.ts");
+  const reads: Array<{ path: string; query: Record<string, unknown> }> = [];
+  const lines: string[] = [];
+  const client = {
+    target: { kind: "socket", socketPath: "/tmp/unused.sock", dataDir: "/tmp/unused" },
+    request: async () => { throw new Error("unused"); },
+    get: async (path: string, options?: { query?: Record<string, unknown> }) => {
+      reads.push({ path, query: options?.query ?? {} });
+      if (path === "/api/projects") return [{ id: "p1", name: "P", path: "/elsewhere" }];
+      return {
+        sessions: [{ id: "abcdef12-0000", projectId: "p1", title: "Fix it", status: "idle", createdAt: 0, updatedAt: Date.now(), parentId: "x" }],
+        found: { "abcdef12-0000": { isolation: "conflict", labels: ["needs review"], error: "boom" } },
+        next: { updatedAt: 5, id: "abcdef12-0000" },
+        complete: false,
+        revision: 1,
+      };
+    },
+    post: async () => { throw new Error("unused"); },
+  };
+  const ctx = {
+    o: { json: false, color: false, width: 200, out(line: string) { lines.push(line); }, err(line: string) { lines.push(line); }, write() {}, data() {} },
+    client: () => client,
+  } as unknown as Parameters<typeof sessions.run>[0];
+  assert.equal(await sessions.run(ctx, parseArgs(["is:isolated", "is:top", "--archived", "-p", "p1"], sessions.flags ?? [])), undefined);
+  const read = reads.find((entry) => entry.path === "/api/sessions/summaries")!;
+  assert.equal(read.query.find, "is:isolated is:top is:archived");
+  assert.equal("archived" in read.query, false);
+  const printed = lines.join("\n");
+  assert.match(printed, /abcdef12 .*Fix it .*sub iso:conflict #needs-review error: boom/);
+  assert.match(printed, /more: add before:5~abcdef12-0000/);
+});

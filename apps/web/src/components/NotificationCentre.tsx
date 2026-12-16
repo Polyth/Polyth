@@ -204,8 +204,13 @@ const NOTIFICATION_WIDGET_PLUGIN = defineWidgetPlugin({
       description: tr("notificationcentre.openTheNotificationCentreAndSeeUnread"),
       kind: "mini-widget",
       defaultSlot: "app.header.actions",
-      // ...or either end of the optional status bar.
-      supportedSlots: ["app.header.actions", "app.statusbar.leading", "app.statusbar.trailing"],
+      // ...or the top, right or Project rail, where it stays this bell with
+      // its unread count (railPlacement.ts), or either end of the optional
+      // status bar.
+      supportedSlots: [
+        "app.header.actions", "app.header.center", "workspace.rail", "sidebar.rail",
+        "app.statusbar.leading", "app.statusbar.trailing",
+      ],
       defaultVisible: true,
       defaultSize: { w: 1, h: 1 },
       resizable: false,

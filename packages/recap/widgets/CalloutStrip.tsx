@@ -17,6 +17,7 @@ import { CALLOUT_ORDER, extractCallouts, mergeCallouts, type Callout, type Callo
 import {
   calloutsCollapsed, dismissCallouts, dismissedCallouts, setCalloutDone, setCalloutsCollapsed, subscribeDismissed,
 } from "./calloutDismissals.ts";
+import { placeComposerDraft } from "./composerDraft.ts";
 import { assistSettings, loadAssistSettings, subscribeAssistSettings } from "./assistSettings.ts";
 
 const api = createApiTransport();
@@ -27,6 +28,9 @@ const FALLBACK: Record<string, string> = {
   "callouts.dismissAll": "Dismiss all",
   "callouts.open": "Show in message",
   "callouts.askModel": "Find more",
+  "callouts.draft": "Draft a reply",
+  "callouts.draftHint": "Write a reply to every open item with the small model's recommendations",
+  "callouts.draftFailed": "Couldn't draft a reply",
   "callouts.askModelHint": "Ask a small model for anything else you shouldn't miss",
   "callouts.checking": "Checking…",
   "callouts.modelNothing": "The model found nothing more.",
@@ -50,6 +54,9 @@ const FALLBACK: Record<string, string> = {
 
 /** What waits on the person right now carries a dot by its kind. */
 const URGENT = new Set<CalloutKind>(["decision", "failed-check"]);
+
+/** Only what the person can do themselves gets a ring; the rest carry a marker. */
+export const TICKABLE = new Set<CalloutKind>(["action", "credential"]);
 
 /** What the agent can do next about a callout: a reply draft, never a send. */
 const NEXT: Partial<Record<CalloutKind, { label: string; icon: LucideIcon; prompt?: string }>> = {
@@ -80,6 +87,12 @@ type ModelCheck =
   | { state: "done"; atSeq: number; callouts: Callout[] }
   | { state: "failed"; atSeq: number; message: string };
 
+/** One draft-a-reply request for the open items of one turn. */
+type DraftReply =
+  | { state: "idle" }
+  | { state: "drafting" }
+  | { state: "failed"; atSeq: number; message: string };
+
 export default function CalloutStrip({ host, sessionId }: { host: WebPackageHost; sessionId: string }) {
   const showCallouts = useSyncExternalStore(subscribeAssistSettings, () => assistSettings()?.showCallouts === true);
   const version = () => host.sessions.events(sessionId).at(-1)?.seq ?? 0;
@@ -87,6 +100,7 @@ export default function CalloutStrip({ host, sessionId }: { host: WebPackageHost
   const dismissedVersion = useSyncExternalStore(subscribeDismissed, () => dismissedCallouts(sessionId).key);
   const collapsed = useSyncExternalStore(subscribeDismissed, calloutsCollapsed);
   const [model, setModel] = useState<ModelCheck>({ state: "idle" });
+  const [reply, setReply] = useState<DraftReply>({ state: "idle" });
   const [unfolded, setUnfolded] = useState(false);
   const flight = useRef(0);
   const listId = useId();
@@ -114,8 +128,9 @@ export default function CalloutStrip({ host, sessionId }: { host: WebPackageHost
   if (!extracted.atSeq || items.length === 0 || !showCallouts) return null;
 
   const atSeq = extracted.atSeq;
-  // Every row ticks off: a step done, a question answered, a risk taken in.
-  const isDone = (item: Callout) => current && state.done.has(item.id);
+  // Only a step the person can do ticks off; a done id kept from another kind
+  // (or another renderer) is ignored, and such a row still counts as open.
+  const isDone = (item: Callout) => TICKABLE.has(item.kind) && current && state.done.has(item.id);
   const dismiss = (...ids: string[]) => dismissCallouts(sessionId, atSeq, ids);
   const draft = (item: Callout, prompt?: string) => {
     const quoted = `> ${item.quote}\n\n`;
@@ -142,13 +157,49 @@ export default function CalloutStrip({ host, sessionId }: { host: WebPackageHost
   const checked = model.state === "done" && model.atSeq === atSeq;
   // Only what the model surfaced beyond the heuristic pass and the cap counts.
   const added = merged.filter((item) => item.source === "model").length;
+  const drafting = reply.state === "drafting";
   let status: ReactNode = null;
   if (checking) status = tr("callouts.checking");
   else if (checked) status = added ? tr("callouts.modelAdded", { count: added }) : tr("callouts.modelNothing");
   else if (model.state === "failed" && model.atSeq === atSeq) status = model.message;
-  const failed = model.state === "failed" && status !== null;
+  else if (reply.state === "failed" && reply.atSeq === atSeq) status = reply.message;
+  const failed = status !== null
+    && ((model.state === "failed" && model.atSeq === atSeq) || (reply.state === "failed" && reply.atSeq === atSeq));
 
   const open = items.filter((item) => !isDone(item));
+
+  /** One message covering every open item: the small model writes it, the
+   *  composer receives it as a draft. Never sent, never a model turn here. */
+  const draftReply = () => {
+    if (drafting || open.length === 0) return;
+    const token = ++flight.current;
+    setReply({ state: "drafting" });
+    void api.post<{ draft: string; atSeq: number }>(
+      `/api/sessions/${encodeURIComponent(sessionId)}/assist/callouts/draft`,
+      { atSeq, items: open.map((item) => ({ kind: item.kind, quote: item.quote })) },
+    ).then((result) => {
+      if (flight.current !== token) return;
+      // The turn moved on (or the composer switched chats) while the model
+      // wrote: this draft answers a list that is no longer on screen.
+      const shown = extractCallouts(host.sessions.events(sessionId)).atSeq;
+      if ((result.atSeq && result.atSeq !== atSeq) || shown !== atSeq) {
+        setReply({ state: "idle" });
+        return;
+      }
+      if (!placeComposerDraft(host, sessionId, result.draft)) {
+        setReply({ state: "idle" });
+        return;
+      }
+      host.conversation.revealComposer?.();
+      setReply({ state: "idle" });
+    }).catch((error: unknown) => {
+      if (flight.current !== token) return;
+      const code = (error as { code?: string }).code;
+      // A newer turn already replaced these callouts; nothing to report.
+      if (code === "stale" || code === "no-completed-turn") { setReply({ state: "idle" }); return; }
+      setReply({ state: "failed", atSeq, message: host.errors.friendly(tr("callouts.draftFailed"), error) });
+    });
+  };
   const tally = CALLOUT_ORDER
     .map((kind) => [kind, open.filter((item) => item.kind === kind).length] as const)
     .filter(([, count]) => count > 0);
@@ -184,19 +235,17 @@ export default function CalloutStrip({ host, sessionId }: { host: WebPackageHost
           <Icon icon={ChevronDownIcon} size="sm" className="callout-chevron" />
         </button>
         <div className="callout-head-actions">
-          {!collapsed && !checked ? (
-            <Button
-              size="sm"
-              variant="ghost"
-              className="callout-ask"
-              iconStart={AssistIcon}
-              busy={checking}
-              title={tr("callouts.askModelHint")}
-              onClick={askModel}
-            >
-              {tr("callouts.askModel")}
-            </Button>
-          ) : null}
+          <IconButton
+            size="sm"
+            variant="ghost"
+            className="callout-ask"
+            icon={AssistIcon}
+            label={tr("callouts.draft")}
+            busy={drafting}
+            disabled={open.length === 0}
+            title={tr("callouts.draftHint")}
+            onClick={draftReply}
+          />
           <IconButton
             icon={CloseIcon}
             size="sm"
@@ -237,12 +286,14 @@ export default function CalloutStrip({ host, sessionId }: { host: WebPackageHost
                   data-next={next ? "" : undefined}
                   data-urgent={URGENT.has(item.kind) || undefined}
                 >
-                  <Checkbox
-                    className="callout-check"
-                    checked={done}
-                    onChange={(value) => setCalloutDone(sessionId, atSeq, item.id, value)}
-                    label={<VisuallyHidden>{`${tr("callouts.markDone")}: ${item.quote}`}</VisuallyHidden>}
-                  />
+                  {TICKABLE.has(item.kind) ? (
+                    <Checkbox
+                      className="callout-check"
+                      checked={done}
+                      onChange={(value) => setCalloutDone(sessionId, atSeq, item.id, value)}
+                      label={<VisuallyHidden>{`${tr("callouts.markDone")}: ${item.quote}`}</VisuallyHidden>}
+                    />
+                  ) : <span className="callout-mark" aria-hidden="true" />}
                   {host.conversation.revealEvent ? (
                     <button
                       type="button"
@@ -273,10 +324,27 @@ export default function CalloutStrip({ host, sessionId }: { host: WebPackageHost
               );
             })}
           </ul>
-          {folded ? (
-            <Button size="sm" variant="ghost" className="callout-more" onClick={() => setUnfolded(true)}>
-              {tr("callouts.more", { count: items.length - FOLD_TO })}
-            </Button>
+          {folded || !checked ? (
+            <div className="callout-more recap-prompt-controls">
+              {folded ? (
+                <Button size="sm" variant="ghost" onClick={() => setUnfolded(true)}>
+                  {tr("callouts.more", { count: items.length - FOLD_TO })}
+                </Button>
+              ) : null}
+              {!checked ? (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="callout-find"
+                  title={tr("callouts.askModelHint")}
+                  busy={checking}
+                  disabled={checking}
+                  onClick={askModel}
+                >
+                  {tr("callouts.askModel")}
+                </Button>
+              ) : null}
+            </div>
           ) : null}
         </>
       )}

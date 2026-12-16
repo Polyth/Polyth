@@ -12,7 +12,7 @@ import { createClaudeProvisioner, claudeOverlays } from "@polyth/backend-claude"
 import { createAcpProvisioner } from "@polyth/backend-acp";
 import { createOpenCodeProvisioner, createConfigApplier, peekOpenCodeLaunchOverlay } from "@polyth/backend-opencode";
 import type { BackendConfigApplier, McpApplyBatch } from "@polyth/backend-opencode";
-import { createCodexProvisioner } from "../../backend-codex/src/provisioner.ts";
+import { createCodexProvisioner } from "@polyth/backend-codex/provisioner";
 import { createBehaviorService } from "../../server/src/behavior.ts";
 import { createMcpConfigService } from "../../server/src/mcp.ts";
 import { createCapabilityProvisioningController } from "../../server/src/capabilityProvisioning.ts";

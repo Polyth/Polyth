@@ -865,13 +865,17 @@ export function useRuntimeCatalog(
         || (!agent.harnessId && requestedHarness === "opencode"))
     : agents, [agents, requestedHarness]);
   // Keep the visual route synchronous, but do not claim that an unanswered
-  // metadata request is an authoritative empty catalog. Stable empty/fallback
-  // identities keep the picker from rebuilding its whole list on unrelated
-  // parent renders.
-  const warmedModels = fallbackModels.length > 0 ? fallbackModels : preloaded?.models ?? emptyModels;
+  // metadata request is an authoritative empty catalog. A catalog saved for
+  // this route's own Space/project/harness describes the picker; the legacy
+  // `/api/models` aggregate is only a last-resort fallback and must never
+  // replace the scoped list (it can lag or be filtered for another surface).
+  // Stable empty/fallback identities keep the picker from rebuilding its
+  // whole list on unrelated parent renders.
+  const warmedModels = preloaded?.models ?? (fallbackModels.length > 0 ? fallbackModels : emptyModels);
+  const warmedAgents = preloaded?.agents ?? fallbackAgents;
   const fallback = useMemo<Catalog>(() => ({
     models: warmedModels,
-    agents: fallbackModels.length > 0 ? fallbackAgents : preloaded?.agents ?? fallbackAgents,
+    agents: warmedAgents,
     nativeDefault: preloaded?.nativeDefault ?? false,
     ready: warmedModels.length > 0,
     ...(requestedHarness ? { harnessId: requestedHarness } : preloaded?.harnessId ? { harnessId: preloaded.harnessId } : {}),
@@ -879,7 +883,7 @@ export function useRuntimeCatalog(
     discovery: warmedModels.length > 0
       ? { state: "available" as const }
       : { state: "pending" as const },
-  }), [fallbackAgents, fallbackModels.length, preloaded, requestedHarness, warmedModels]);
+  }), [preloaded, requestedHarness, warmedAgents, warmedModels]);
   const [result, setResult] = useState<{ key: string; catalog: Catalog }>();
   const [retryNonce, setRetryNonce] = useState(0);
   // Attempts and the cache bypass belong to one route key. A retry answers

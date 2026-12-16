@@ -6,7 +6,7 @@ import { chmodSync, mkdtempSync, mkdirSync, readFileSync, statSync } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { RouteRequest, SpaceContext } from "@polyth/contracts";
-import { behaviorRevision, createBehaviorSectionRegistry, createBehaviorService, favoriteSubagentRoutingSection, longRunningWorkBehaviorSection, privacyBehaviorSection, shellToolsBehaviorSection } from "../src/behavior.ts";
+import { behaviorRevision, createBehaviorSectionRegistry, createBehaviorService, favoriteSubagentRoutingSection, globalRulesBehaviorSection, longRunningWorkBehaviorSection, privacyBehaviorSection, shellToolsBehaviorSection } from "../src/behavior.ts";
 import { createClientSettings } from "../src/clientSettings.ts";
 import { createMcpConfigService, mcpEntriesFromBackendConfig } from "../src/mcp.ts";
 import { settingsRoutes } from "../src/routes/settings.ts";
@@ -205,9 +205,10 @@ test("behavior: the privacy default is always model-visible and neither editable
   assert.ok((await svc.effectiveText()).includes(privacyBehaviorSection));
   assert.ok((await svc.current())?.digest);
   const bare = createBehaviorService({ file: join(tmp(), "behavior.md") });
-  assert.equal(await bare.effectiveText(), `${privacyBehaviorSection}\n\n${longRunningWorkBehaviorSection}\n\n${shellToolsBehaviorSection}\n`);
+  assert.equal(await bare.effectiveText(), `${privacyBehaviorSection}\n\n${longRunningWorkBehaviorSection}\n\n${shellToolsBehaviorSection}\n\n${globalRulesBehaviorSection}\n`);
   assert.match(longRunningWorkBehaviorSection, /10 minutes[\s\S]*background[\s\S]*nohup/);
   assert.match(shellToolsBehaviorSection, /polyth-tools list[\s\S]*polyth-tools call/);
+  assert.match(globalRulesBehaviorSection, /polyth_behavior_update[\s\S]*instance owner[\s\S]*AGENTS\.md/);
 
   // It follows the person's own text and is not part of what they edit.
   const saved = await svc.put("Be brief.\n", behaviorRevision(""));
@@ -332,7 +333,7 @@ test("behavior: package sections join the decorated text in id order and change 
 
   // Named sections: a projection may leave one out, never a locked one.
   assert.deepEqual((await svc.sections()).map((section) => `${section.owner}:${section.id}`),
-    ["person:custom", "alpha:alpha", "polyth:privacy", "polyth:long-running", "polyth:shell-tools"]);
+    ["person:custom", "alpha:alpha", "polyth:privacy", "polyth:long-running", "polyth:shell-tools", "polyth:global-rules"]);
   const kept = await svc.effectiveText((section) => section.id === "custom");
   assert.equal(kept, `base rule\n\n${privacyBehaviorSection}\n`, "the privacy default survives any filter");
 });

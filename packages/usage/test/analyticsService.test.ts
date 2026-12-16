@@ -583,3 +583,46 @@ test("the old single-file checkpoint moves into shards once and a change rewrite
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("one unreadable chat or a malformed event does not blank the whole report", async () => {
+  const root = mkdtempSync(join(tmpdir(), "polyth-usage-"));
+  const context = space("space-a", root);
+  const time = Date.UTC(2026, 6, 1, 12);
+  const good = session("good", "project-a", 2_000);
+  const broken = session("broken", "project-a", 2_000);
+  const odd = session("odd", "project-a", 2_000);
+  const skipped: string[] = [];
+  let fail = true;
+  const service = createUsageAnalyticsService({
+    source: {
+      projections: async () => [good, broken, odd],
+      events: async (_space: SpaceContext, id: string) => {
+        if (id === "broken" && fail) throw new Error("store unavailable");
+        if (id === "odd") {
+          return [
+            { ...event("odd", 1, time - 1, "assistant/chunk", {}), data: null as unknown as JsonObject },
+            ...usageEvents("odd", time).map((row) => ({ ...row, seq: row.seq + 1 })),
+          ];
+        }
+        return usageEvents(id, time);
+      },
+      latestSeqs: async () => { throw new Error("tails unavailable"); },
+    },
+    storageDir: () => root,
+    now: () => Date.UTC(2026, 6, 10),
+    onSkipped: (item) => skipped.push(item),
+  });
+  try {
+    const first = await service.query(context, [project("project-a")], { range: "30d", timezone: "UTC" });
+    assert.equal(first.totals.sessions, 2);
+    assert.equal(first.totals.tokens.total, 24);
+    assert.ok(skipped.includes("session broken"));
+    fail = false;
+    const second = await service.query(context, [project("project-a")], { range: "30d", timezone: "UTC" });
+    assert.equal(second.totals.sessions, 3, "a chat that reads again is counted on the next report");
+    assert.ok(skipped.includes("session tails"));
+  } finally {
+    service.stop();
+    rmSync(root, { recursive: true, force: true });
+  }
+});

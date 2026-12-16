@@ -24,8 +24,7 @@ a cross-server deep link needs a target, or when a notification is already
 bound to a specific trusted connection.
 
 Inside a connected server the native app offers that choice in two places: the
-phone Navigator's title (the Space name with a ▾; with several Spaces, the
-last entry of its Space menu, **Switch server**) and the **Switch Polyth
+phone Navigator's title (the Space name with a ▾, **Switch server**) and the **Switch Polyth
 server** command (`apps/web/src/nativeConnections.ts`); a browser renders
 neither.
 

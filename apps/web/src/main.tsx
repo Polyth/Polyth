@@ -5,6 +5,7 @@
 import "./arrayCompat.ts";
 import { ensureLocale, getLocaleSnapshot } from "./i18n/index.ts";
 import { prefetchAuthStatus } from "./authPrefetch.ts";
+import { markLaunch, startLaunchTimeline } from "./launchTimeline.ts";
 import { authBootstrapPhase } from "./authBootstrap.ts";
 import { preconnectSync, syncSocketUrl } from "./syncPreconnect.ts";
 import { installBuildFreshnessWatcher } from "./buildFreshness.ts";
@@ -55,6 +56,9 @@ import "./deviceTier.css";
 import "./legacyEngine.css";
 import "./chatMotion.ts";
 
+// The launch's own timeline starts with this chunk (launchTimeline.ts).
+startLaunchTimeline();
+
 // Installed before async boot so an iOS standalone PWA that resumes an old
 // frozen WebView learns of the server's freshly rebuilt shell; the healthy
 // page offers it (Reload / Later) instead of reloading under the person.
@@ -99,6 +103,7 @@ function recoverUnrenderedLaunch(): void {
 // prefetch so a remembered multi-user session restores its browser-local
 // account namespace before account-scoped modules evaluate.
 const mobileLaunch = await prepareMobileLaunch();
+markLaunch("native-ready");
 // This page's own launch veil is already painted and identical to
 // the native launch screen, so the native one hands over to it invisibly. From
 // here on the page decides when the veil lifts (the Connection Hub while it
@@ -132,5 +137,7 @@ if (desktopBridge()?.surface === "hub") {
   }).catch(() => undefined);
   await ensureLocale(getLocaleSnapshot());
   await authStatus.catch(() => undefined);
+  markLaunch("auth");
   await import("./bootstrap.tsx");
+  markLaunch("app-graph");
 }

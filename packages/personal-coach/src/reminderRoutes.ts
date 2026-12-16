@@ -1,6 +1,7 @@
 import type { RouteHandler, SpaceContext } from "@polyth/contracts";
-import { packageWorkspace, type ServerPackageHost } from "@polyth/plugins";
+import { coachProjectIdOf } from "./projectScope.ts";
 import {
+  applyCoachMasterSwitch,
   configureCoachReminders,
   readCoachReminders,
   type CoachReminderSettings,
@@ -26,43 +27,60 @@ const integer = (value: unknown, name: string, min: number, max: number): number
 interface CoachReminderRouteDeps {
   coach: PersonalCoachService;
   schedule(): CoachScheduleService | undefined;
-  ensureCapabilities(
-    space: Pick<SpaceContext, "spaceId">,
-    projectId: string,
-  ): void | Promise<void>;
+  ensureCapabilities(space: SpaceContext, projectId: string): void | Promise<void>;
 }
 
-/** User-facing reminder control. The route never exposes the internal package
- * project id and can only address the calling package's validated workspace. */
+/** User-facing reminder control for one Coach project; it can only address a
+ * Coach project the caller can read. */
 export function personalCoachReminderRoutes(
-  host: Pick<ServerPackageHost, "pluginId" | "projects" | "spaceStorage">,
   deps: CoachReminderRouteDeps,
 ): RouteHandler {
   return async (request) => {
-    if (request.path !== "/api/personal-coach/reminders") return false;
+    const prefsPath = request.path === "/api/personal-coach/reminders/prefs";
+    if (request.path !== "/api/personal-coach/reminders" && !prefsPath) return false;
+    if (prefsPath && request.method !== "PUT") return false;
+    const projectId = await coachProjectIdOf(request, deps.coach);
+    const project = await deps.coach.coachProject(request.space, projectId);
     const schedule = deps.schedule();
-    if (request.method === "GET") {
-      if (!schedule) {
-        request.json(200, { available: false });
-        return true;
-      }
-      const workspace = await packageWorkspace(host, request.space);
-      const profile = deps.coach.forSpace(request.space).profile();
-      request.json(200, {
-        available: true,
-        settings: readCoachReminders(schedule, workspace.projectId, request.space.userId, profile.timeZone),
-      });
+    const store = await deps.coach.forProject(request.space, projectId);
+    const answer = (): void => {
+      const prefs = store.reminderPrefs();
+      request.json(200, schedule
+        ? {
+            available: true,
+            settings: readCoachReminders(schedule, projectId, request.space.userId, store.profile().timeZone, prefs.enabled),
+            prefs,
+          }
+        : { available: false, prefs });
+    };
+    if (request.method === "GET" && !prefsPath) {
+      answer();
       return true;
     }
     if (request.method !== "PUT") return false;
-    if (!schedule) throw fail("unavailable", "Schedule package is unavailable");
 
-    const store = deps.coach.forSpace(request.space);
+    if (prefsPath) {
+      const input = await request.body();
+      const before = store.reminderPrefs();
+      const next = store.setReminderPrefs({
+        ...(input.enabled !== undefined ? { enabled: input.enabled } : {}),
+        ...(input.taskLeadMinutes !== undefined ? { taskLeadMinutes: input.taskLeadMinutes } : {}),
+        ...(input.quietHours !== undefined ? { quietHours: input.quietHours } : {}),
+      });
+      if (schedule && next.enabled !== before.enabled) {
+        applyCoachMasterSwitch(schedule, projectId, request.space.userId, next.enabled);
+      }
+      answer();
+      return true;
+    }
+
+    if (!schedule) throw fail("unavailable", "Schedule package is unavailable");
     const profile = store.profile();
     if (profile.onboardingState !== "complete") {
       throw fail("conflict", "Finish Personal Coach setup before enabling scheduled check-ins");
     }
     const input = await request.body();
+    const current = readCoachReminders(schedule, projectId, request.space.userId, profile.timeZone, store.reminderPrefs().enabled);
     const settings: CoachReminderSettings = {
       timeZone: profile.timeZone,
       dailyCheckIn: {
@@ -74,17 +92,23 @@ export function personalCoachReminderRoutes(
         day: integer(input.weeklyDay, "weeklyDay", 0, 6),
         minuteOfDay: integer(input.weeklyMinuteOfDay, "weeklyMinuteOfDay", 0, 1439),
       },
+      // Absent evening fields leave the evening choice as it is.
+      ...(input.eveningWrapUp !== undefined || input.eveningMinuteOfDay !== undefined
+        ? {
+            eveningWrapUp: {
+              enabled: input.eveningWrapUp === undefined ? current.eveningWrapUp!.enabled : bool(input.eveningWrapUp, "eveningWrapUp"),
+              minuteOfDay: input.eveningMinuteOfDay === undefined
+                ? current.eveningWrapUp!.minuteOfDay
+                : integer(input.eveningMinuteOfDay, "eveningMinuteOfDay", 0, 1439),
+            },
+          }
+        : {}),
     };
 
-    const workspace = await packageWorkspace(host, request.space);
-    // A Settings-only user can enable reminders before opening another Coach
-    // chat. Register the workspace capabilities before Schedule can fire.
-    await deps.ensureCapabilities(request.space, workspace.projectId);
-    configureCoachReminders(schedule, workspace.projectId, request.space.userId, settings);
-    request.json(200, {
-      available: true,
-      settings: readCoachReminders(schedule, workspace.projectId, request.space.userId, profile.timeZone),
-    });
+    // Register the project's capabilities before Schedule can fire.
+    await deps.ensureCapabilities(request.space, projectId);
+    configureCoachReminders(schedule, projectId, request.space.userId, settings, project.name, store.reminderPrefs().enabled);
+    answer();
     return true;
   };
 }

@@ -5,7 +5,7 @@ import { createExaProvider, parseExaResults } from "../src/providers/exa.ts";
 import { createFirecrawlProvider, parseFirecrawlResults } from "../src/providers/firecrawl.ts";
 import { createParallelProvider, parseParallelResults } from "../src/providers/parallel.ts";
 import { createTavilyProvider, parseTavilyResults } from "../src/providers/tavily.ts";
-import { normalizeSearchResults } from "../src/results.ts";
+import { normalizeSearchImages, normalizeSearchResults } from "../src/results.ts";
 import type { ProviderSearchRequest } from "../src/types.ts";
 
 const request = (): ProviderSearchRequest => ({
@@ -311,4 +311,57 @@ test("normalization removes unsafe result URLs, duplicate fragments, and unbound
   assert.equal(results[0]?.url, "https://example.com/a");
   assert.equal(results[0]?.snippet?.length, 4_000);
   assert.equal(results[0]?.publishedAt, null);
+});
+
+test("Tavily maps per-result and query pictures, and asks for them", async () => {
+  let sent: Record<string, unknown> | undefined;
+  const provider = createTavilyProvider({
+    ...fixed,
+    transport: async (_url, _pin, init) => {
+      sent = JSON.parse(String(init.body)) as Record<string, unknown>;
+      return reply(200, JSON.stringify({
+        images: ["https://img.example.com/q1.jpg", { url: "https://img.example.com/q2.jpg", description: "Second" }],
+        results: [
+          { title: "A", url: "https://example.com/a", content: "x", images: ["https://img.example.com/a.jpg"] },
+          { title: "B", url: "https://example.com/b", content: "y", images: [{ url: "https://img.example.com/b.jpg", description: "d" }] },
+          { title: "C", url: "https://example.com/c", content: "z" },
+        ],
+      }));
+    },
+  });
+  let reported: readonly unknown[] = [];
+  const results = await provider.search({ ...request(), reportImages: (images) => { reported = images; } });
+  assert.equal(sent?.include_images, true);
+  assert.equal(sent?.include_image_descriptions, undefined);
+  assert.deepEqual(results.map((result) => result.image), ["https://img.example.com/a.jpg", "https://img.example.com/b.jpg", undefined]);
+  assert.equal("image" in results[2]!, false);
+  assert.equal(reported.length, 2);
+});
+
+test("Exa maps the per-result image; providers without one leave results unchanged", () => {
+  const exa = parseExaResults({ results: [{ url: "https://example.com/a", title: "A", image: "https://img.example.com/a.png" }, { url: "https://example.com/b" }] });
+  assert.equal(exa[0]?.image, "https://img.example.com/a.png");
+  assert.equal("image" in exa[1]!, false);
+  assert.equal("image" in parseTavilyResults({ results: [{ url: "https://example.com/", title: "t", content: "c" }] })[0]!, false);
+});
+
+test("normalization drops invalid pictures silently and leaves image-less results unchanged", () => {
+  const [good, bad, none, creds, local] = normalizeSearchResults([
+    { url: "https://example.com/1", title: "1", image: "https://img.example.com/1.jpg" },
+    { url: "https://example.com/2", title: "2", image: "javascript:alert(1)" },
+    { url: "https://example.com/3", title: "3" },
+    { url: "https://example.com/4", title: "4", image: "https://u:p@img.example.com/4.jpg" },
+    { url: "https://example.com/5", title: "5", image: "http://localhost/5.jpg" },
+  ]);
+  assert.equal(good?.image, "https://img.example.com/1.jpg");
+  for (const result of [bad, none, creds, local]) assert.equal("image" in result!, false);
+  assert.deepEqual(none, { rank: 3, title: "3", url: "https://example.com/3", snippet: null, publishedAt: null });
+});
+
+test("query pictures are validated, deduplicated and capped at eight", () => {
+  const raw: unknown[] = ["ftp://x/y.jpg", { url: "https://i.example.com/0.jpg", description: "Zero" }, "https://i.example.com/0.jpg"];
+  for (let index = 1; index <= 12; index += 1) raw.push(`https://i.example.com/${index}.jpg`);
+  const images = normalizeSearchImages(raw);
+  assert.equal(images.length, 8);
+  assert.deepEqual(images[0], { url: "https://i.example.com/0.jpg", description: "Zero" });
 });

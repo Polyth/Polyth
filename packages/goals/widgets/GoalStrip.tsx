@@ -123,9 +123,24 @@ export function GoalStrip({ forceOpen = false }: { forceOpen?: boolean }) {
   );
 }
 
-export function GoalAttachForm({ onDone, onAttached }: { onDone: () => void; onAttached?: (goal: GoalState) => void }) {
+/** A new chat has no session to attach to yet: the composer keeps the goal
+ *  and its create request carries it (`goals.attach`). */
+export interface DraftGoal {
+  objective: string | null;
+  save(objective: string | null): void;
+}
+
+export function GoalAttachForm({ onDone, onAttached, sessionId, draft, initialObjective = "" }: {
+  onDone: () => void;
+  onAttached?: (goal: GoalState) => void;
+  /** The session to attach to; defaults to the active one. */
+  sessionId?: string | null;
+  draft?: DraftGoal;
+  initialObjective?: string;
+}) {
   const activeSessionId = useStore((s) => s.activeSessionId);
-  const [objective, setObjective] = useState("");
+  const targetSessionId = sessionId ?? activeSessionId;
+  const [objective, setObjective] = useState(draft?.objective ?? initialObjective);
   const [budget, setBudget] = useState("");
   const [maxCont, setMaxCont] = useState("");
   const [busy, setBusy] = useState(false);
@@ -144,12 +159,18 @@ export function GoalAttachForm({ onDone, onAttached }: { onDone: () => void; onA
   const continuationError = limitError(maxCont, "Max continuations");
 
   const submit = async () => {
-    if (!activeSessionId || !objective.trim() || budgetError || continuationError) return;
+    if (draft) {
+      if (!objective.trim()) return;
+      draft.save(objective.trim());
+      onDone();
+      return;
+    }
+    if (!targetSessionId || !objective.trim() || budgetError || continuationError) return;
     setBusy(true);
     setServerError("");
     try {
       const goal = await api.goalAttach(
-        activeSessionId,
+        targetSessionId,
         objective.trim(),
         budget ? Number(budget) : undefined,
         maxCont ? Number(maxCont) : undefined,
@@ -174,6 +195,11 @@ export function GoalAttachForm({ onDone, onAttached }: { onDone: () => void; onA
         ) : (
           <>
             <Button onClick={() => onDone()}>{tr("common.cancel")}</Button>
+            {draft?.objective && (
+              <Button variant="danger" className="goal-draft-remove" onClick={() => { draft.save(null); onDone(); }}>
+                {tr("goalstrip.removeGoal")}
+              </Button>
+            )}
             <Button
               variant="primary"
               className="goal-attach-submit"
@@ -181,7 +207,7 @@ export function GoalAttachForm({ onDone, onAttached }: { onDone: () => void; onA
               disabled={!objective.trim() || !!budgetError || !!continuationError}
               onClick={() => void submit()}
             >
-              {busy ? tr("goalstrip.attaching") : tr("goalstrip.attachGoal")}
+              {draft ? tr("goalstrip.setGoal") : busy ? tr("goalstrip.attaching") : tr("goalstrip.attachGoal")}
             </Button>
           </>
         )
@@ -201,7 +227,7 @@ export function GoalAttachForm({ onDone, onAttached }: { onDone: () => void; onA
         <span className="goal-dialog-mark" aria-hidden="true">◎</span>
         <div>
           <strong>{tr("goalstrip.setAClearSessionGoal")}</strong>
-          <p>{tr("goalstrip.polythWillKeepTheObjectiveAndIts")}</p>
+          <p>{draft ? tr("goalstrip.draftNote") : tr("goalstrip.polythWillKeepTheObjectiveAndIts")}</p>
         </div>
       </div>
       <div className="goal-attach">
@@ -214,7 +240,7 @@ export function GoalAttachForm({ onDone, onAttached }: { onDone: () => void; onA
             onChange={(e) => setObjective(e.target.value)}
           />
         </label>
-        <div className="goal-attach-row">
+        {!draft && <div className="goal-attach-row">
           <label className="goal-attach-label">
             <span>{tr("goalstrip.tokenBudget")}{" "}<small>{tr("goalstrip.optional")}</small></span>
             <TextInput
@@ -243,7 +269,7 @@ export function GoalAttachForm({ onDone, onAttached }: { onDone: () => void; onA
             />
             {continuationError && <span id="goal-continuations-error" className="form-error">{continuationError}</span>}
           </label>
-        </div>
+        </div>}
         {serverError && <div className="form-error goal-dialog-error" role="alert">{serverError}</div>}
       </div>
         </>

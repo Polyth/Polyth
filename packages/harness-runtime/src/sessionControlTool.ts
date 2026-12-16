@@ -10,7 +10,10 @@ import type {
   SpaceContext,
   ToolExecutionContext,
 } from "@polyth/contracts";
-import { isolationBlocksUserMutation, liveBackgroundWork, liveBackgroundWorkNote, resolveModelSelection } from "@polyth/contracts";
+import {
+  isolationBlocksUserMutation, liveBackgroundWork, liveBackgroundWorkNote, parseSessionFind, resolveModelSelection, sessionFindSummaryQuery,
+  sessionFindText,
+} from "@polyth/contracts";
 import {
   SERVER_DELEGATION_POLICY,
   SERVER_MODEL_ROUTING,
@@ -39,6 +42,7 @@ const ACTIONS = [
   "agent.discard",
   "agent.resolve",
   "session.list",
+  "session.find",
   "session.create",
   "session.get",
   "session.messages",
@@ -69,7 +73,7 @@ const SEND_OUTCOME_NOTES = {
 const DESCRIPTION =
   "Control canonical Polyth sessions regardless of which harness runs them. "
   + "Polyth owns delegation: never use a harness-native Agent, Task, task, agent, invoke_subagent, or equivalent spawn surface. Use agent.spawn instead. "
-  + "Before agent.spawn, call agent.models once: a few lines ranking the user's favorite and most-used harness/model pairs, named as each harness's live model catalog lists them, with live quota headroom; pass the chosen row's harnessId and model to agent.spawn exactly. "
+  + "Before agent.spawn, call agent.models once: a few lines ranking the user's favorite and most-used harness/model pairs, named as each harness's live model catalog lists them, with live quota headroom, then other offered models (ask first); pass the chosen row's harnessId and model to agent.spawn exactly. "
   + "agent.spawn always creates a canonical child Session of the calling Session, so every delegated worker has a durable parentId and appears as a Polyth sub-session. "
   + "session.create in your own project also files the new chat under you as a sub-session; pass parameters.standalone=true when the person asked for chats they can see and steer themselves: it becomes a chat of its own in the project's session list, with no parent. If your work waits on a chat you create, pass parameters.watchCaller=true (or session.watch it): nothing else wakes you, and your chat then shows the person what it waits for. "
   + "A session an automation started (a Polyth Agent's run, a monitoring chat) has no subagents: there agent.spawn and session.create always open a standalone chat the person sees in the project's session list, isolated when you ask, which the person reviews and merges from its isolation card; agent.merge does not apply to it. "
@@ -81,6 +85,7 @@ const DESCRIPTION =
   + "Use session.watch for event-driven cross-session completion signals instead of polling; session.watches/session.unwatch inspect or remove them. "
   + "session.send messages another chat; parameters.delivery picks how it lands while that chat is busy: queue (default) waits for its current turn, interrupt stops that turn and runs your message next, steer adds it to the running turn. An idle chat starts at once in every mode. "
   + "session.messages reads a chat's user and assistant messages, one per line: the newest parameters.limit (default 20), narrowed by parameters.query (text contains) or paged with parameters.beforeSeq and parameters.afterSeq; the result counts the matching messages older and newer than the page. session.list takes parameters.limit for only the most recently updated chats. "
+  + "To look for chats use session.find (one line per chat, newest first): parameters.query holds words (title, branch, worktree) and filters is:working|waiting|idle|done|failed|archived|pinned|isolated|paused|attention|top|child (-is: negates), iso:<state>, label:, harness:, model:, parent:<id|me>, id:<prefix>, since:3d, text:\"in a message\", in:all. "
   + "Use session.debug for the bounded, redacted troubleshooting surface. "
   + "When the user delegates a subagent's permission request to you, you are woken with its details; decide with permission.reply (reply once or reject). Without that delegation, approving stays the user's decision.";
 
@@ -105,12 +110,12 @@ export const polythSessionsSkill = {
     kind: "skill" as const,
     owner: "harness-runtime",
     scope: "deployment" as const,
-    revision: "12",
+    revision: "13",
     name: "polyth-sessions",
     title: "Polyth sessions",
     description: "Orchestrate Polyth sessions and delegated subagents in any project.",
     instructions: `Use the available polyth tool (its harness may prefix the name) to work with canonical Polyth sessions. This is a Polyth product capability — available in every project and not dependent on project-specific skill installs. The tool's own description lists its actions, isolation and delivery rules; they are not repeated here.
-For delegated/subagent work, always use agent.spawn (title + optional prompt/harness). To choose the worker, call agent.models first — one cheap call returning ranked lines "N. ★ <harness> <provider>/<model> (<what an alias runs>) · <turns>t/<sessions>s · quota NN%" plus one quota line per source. Models are named as each harness's live catalog lists them (Claude Code takes alias rows such as anthropic/opus, not the concrete claude-… id it reports), and models a harness no longer offers are left out; skip BLOCKED/UNAVAILABLE rows, prefer favorites with headroom, pass over a row whose shown failure share is about 30% or more while another row fits, match model strength to the task, and pass harnessId plus model {providerID, modelID} exactly as listed — never an id from memory or another harness. When the person set a routing policy (Settings → Orchestration), the output starts with "Routing policy": classify the work by its roles and use the model it names for that role; it takes precedence over the ranked list, its "never delegate to" models are left out of the list, and its concurrency limits apply. Optional parameters: harnessId (one harness), limit (rows, default 12), windowDays (default 30). Never invoke a harness-native Agent, Task, task, agent, invoke_subagent, or equivalent delegation tool. agent.spawn creates a canonical child Polyth Session with parentId set to the calling Session, so nested delegation remains a real session tree. In a session an automation started (a Polyth Agent's run, a monitoring chat) there are no subagents: agent.spawn and session.create open a standalone chat in the project's session list instead, isolated when asked, and the person reviews and merges it from its isolation card. Drive children with session.send / session.debug / session.messages. For asynchronous delegation, prefer agent.spawn with watchCaller=true so the calling session is woken exactly once when the child completes, fails, or aborts (a person pausing it also wakes you, as "paused", and the watch stays armed until it ends; only that person can continue it); use session.watch for other event-driven links and never poll session.get in a loop. Brief a child with facts, not the repository: goal and done-when, the locations you already found, what to read, allowed write paths, one check, when to stop, a short report format; tell it to bound command output and read line ranges. Do not redo a child's search; check only what your decision rests on. Send findings back to the same child (session.send), two rounds at most, then take over or use a stronger model. Report findings via the peer observation skill instead of copying full transcripts. Respect cross-project approvals and Space isolation; never assume access to another project without an explicit grant.
+For delegated/subagent work, always use agent.spawn (title + optional prompt/harness). To choose the worker, call agent.models first — one cheap call returning ranked lines "N. ★ <harness> <provider>/<model> (<what an alias runs>) · <turns>t/<sessions>s · quota NN%" plus one quota line per source. Models are named as each harness's live catalog lists them (Claude Code takes alias rows such as anthropic/opus, not the concrete claude-… id it reports), and models a harness no longer offers are left out. After the ranked list, "Other models the enabled harnesses offer" names every model that is neither starred nor recently used, per harness (pass harnessId for that harness's full list): you can see everything, but when the ranked list has nothing usable or nothing fit for the task, propose one of those and ask the person before spawning it. Skip BLOCKED/UNAVAILABLE rows, prefer favorites with headroom, pass over a row whose shown failure share is about 30% or more while another row fits, match model strength to the task, and pass harnessId plus model {providerID, modelID} exactly as listed — never an id from memory or another harness. When the person set a routing policy (Settings → Orchestration), the output starts with "Routing policy": classify the work by its roles and use the model it names for that role; it takes precedence over the ranked list, its "never delegate to" models are left out of the list, and its concurrency limits apply. Optional parameters: harnessId (one harness), limit (rows, default 12), windowDays (default 30). Never invoke a harness-native Agent, Task, task, agent, invoke_subagent, or equivalent delegation tool. agent.spawn creates a canonical child Polyth Session with parentId set to the calling Session, so nested delegation remains a real session tree. In a session an automation started (a Polyth Agent's run, a monitoring chat) there are no subagents: agent.spawn and session.create open a standalone chat in the project's session list instead, isolated when asked, and the person reviews and merges it from its isolation card. Drive children with session.send / session.debug / session.messages. To find chats by state, label, isolation or error, use session.find with one query line (e.g. "is:failed is:top since:7d", "is:isolated iso:merge-ready", "label:bug text:\"rate limit\""); its rows are one line each. For asynchronous delegation, prefer agent.spawn with watchCaller=true so the calling session is woken exactly once when the child completes, fails, or aborts (a person pausing it also wakes you, as "paused", and the watch stays armed until it ends; only that person can continue it); use session.watch for other event-driven links and never poll session.get in a loop. Brief a child with facts, not the repository: goal and done-when, the locations you already found, what to read, allowed write paths, one check, when to stop, a short report format; tell it to bound command output and read line ranges. Do not redo a child's search; check only what your decision rests on. Send findings back to the same child (session.send), two rounds at most, then take over or use a stronger model. Report findings via the peer observation skill instead of copying full transcripts. Respect cross-project approvals and Space isolation; never assume access to another project without an explicit grant.
 Messaging another chat (session.send with sessionId + text) — pick parameters.delivery by urgency:
 - queue (default): the chat finishes what it is doing first; your message waits behind its current turn and anything queued before it. Use it for ordinary follow-ups, answers and new work.
 - interrupt: stop the chat's running turn now and run your message next. Use it when the running work is wrong, obsolete or blocking you. Partial work from the stopped turn stays in history.
@@ -179,7 +184,7 @@ const inputSchema: JsonObject = {
           type: "integer",
           minimum: 1,
           maximum: SESSION_MESSAGE_LIMIT,
-          description: "session.messages: how many messages to return (default 20). session.list: only the N most recently updated chats (default: all of them). agent.models: rows (default 12).",
+          description: "session.messages: how many messages to return (default 20). session.list: only the N most recently updated chats (default: all of them). session.find: chats (default 20). agent.models: rows (default 12).",
         },
         beforeSeq: {
           type: "integer",
@@ -194,7 +199,7 @@ const inputSchema: JsonObject = {
         query: {
           type: "string",
           maxLength: SESSION_QUERY_MAX,
-          description: "session.messages: only messages whose text contains this, ignoring case.",
+          description: "session.messages: only messages whose text contains this, ignoring case. session.find: the finder line, words and filters (e.g. \"is:failed is:top since:7d\").",
         },
         windowDays: { type: "integer", minimum: 1, maximum: 365, description: "agent.models usage window; default 30." },
         worktreePath: {
@@ -453,7 +458,7 @@ export function registerPolythSessionControl(
     kind: "tool" as const,
     owner: "harness-runtime",
     scope: "project" as const,
-    revision: "12",
+    revision: "13",
     name: "polyth",
     description: DESCRIPTION,
     inputSchema,
@@ -590,6 +595,27 @@ export function registerPolythSessionControl(
         if (hidesPrivate && privateChat(session)) return notFound("session not found");
         return session;
       };
+
+      if (action === "session.find") {
+        if (parameters.query !== undefined && typeof parameters.query !== "string") return invalid("query must be a string");
+        const line = parameters.query ?? "";
+        if (line.length > SESSION_QUERY_MAX) return invalid(`query must be ${SESSION_QUERY_MAX} characters or fewer`);
+        const parsed = parseSessionFind(line, ctx.sessionId ? { self: ctx.sessionId } : {});
+        if (!parsed.ok) return invalid(parsed.error);
+        if (!scoped.sessions.summaries) return invalid("session.find is unavailable on this server; use session.list");
+        const page = await scoped.sessions.summaries({
+          ...sessionFindSummaryQuery(parsed.query),
+          projectId: targetProjectId,
+          limit: boundedLimit(parameters.limit, 20, SESSION_MESSAGE_LIMIT),
+        });
+        const rows = page.sessions
+          .filter((session) => session.projectId === targetProjectId)
+          .filter((session) => !hidesPrivate || !privateChat(session));
+        return {
+          output: sessionFindText({ ...page, sessions: rows }, `in ${targetProject.name}`),
+          metadata: { action, projectId: targetProjectId, returned: rows.length, complete: page.complete },
+        };
+      }
 
       if (action === "session.list" || action === "agent.list") {
         const rows = (await scoped.sessions.list(targetProjectId))
@@ -998,7 +1024,8 @@ export function registerPolythSessionControl(
         if (parameters.query !== undefined && typeof parameters.query !== "string") return invalid("query must be a string");
         const query = text(parameters.query)?.toLowerCase();
         if (query && query.length > SESSION_QUERY_MAX) return invalid(`query must be ${SESSION_QUERY_MAX} characters or fewer`);
-        const matching = (await scoped.sessions.events(session.id))
+        const events = await scoped.sessions.events(session.id);
+        const matching = events
           .filter((event) => event.type === "user/message" || event.type === "assistant/message")
           .flatMap((event) => {
             const messageText = object(event.data).text;
@@ -1018,6 +1045,22 @@ export function registerPolythSessionControl(
         const to = Math.max(from, found < 0 ? matching.length : found);
         const start = afterSeq === undefined ? Math.max(from, to - limit) : from;
         const messages = matching.slice(start, Math.min(to, start + limit));
+        const newer = matching.length - start - messages.length;
+        // A caller that has just read this chat's newest messages already
+        // has the result a completion wake queued behind its running turn
+        // would announce; delivering that wake would only start another turn.
+        let wakeWithdrawn = 0;
+        if (ctx.sessionId && ctx.sessionId !== session.id && !query && messages.length > 0 && newer === 0) {
+          const throughSeq = events.reduce((latest, event) => Math.max(latest, event.seq), 0);
+          wakeWithdrawn = await watchService().withdrawObserved?.(space, {
+            sourceSessionId: session.id,
+            targetSessionId: ctx.sessionId,
+            throughSeq,
+          }).catch((error: unknown) => {
+            console.warn(`[polyth] queued wake for ${ctx.sessionId} was not revalidated: ${error instanceof Error ? error.message : String(error)}`);
+            return 0;
+          }) ?? 0;
+        }
         return {
           output: rowsJson({
             session: publicSession(session),
@@ -1026,7 +1069,10 @@ export function registerPolythSessionControl(
             total: matching.length,
             returned: messages.length,
             older: start,
-            newer: matching.length - start - messages.length,
+            newer,
+            ...(wakeWithdrawn > 0
+              ? { notice: "This page already shows the finished turn your watch reported, so its queued wake was withdrawn: no separate wake will follow for it." }
+              : {}),
             messages,
           }),
           metadata: { action, projectId: targetProjectId },
@@ -1075,12 +1121,13 @@ export function registerPolythSessionControl(
         const selectedModel = model(parameters.model);
         const agent = text(parameters.agent);
         const busy = session.status === "working" || session.status === "waiting";
+        // Stamped with the caller: a turn its interrupt stops must not wake it as news.
         const sendResult = await scoped.sessions.send(session.id, {
           text: parameters.text,
           delivery,
           ...(selectedModel ? { model: selectedModel } : {}),
           ...(agent ? { agent } : {}),
-        });
+        }, ctx.sessionId && ctx.sessionId !== session.id ? { bySessionId: ctx.sessionId } : undefined);
         const outcome = sendResult.queueId
           ? sendResult.interrupting ? "interrupting" : "queued"
           : delivery === "steer" && busy ? "steered" : "started";
@@ -1090,7 +1137,11 @@ export function registerPolythSessionControl(
         };
       }
       if (action === "session.cancel") {
-        await scoped.sessions.abort(session.id, { source: "agent" });
+        // Stamped with the caller: its own stop must not wake it as news.
+        await scoped.sessions.abort(session.id, {
+          source: "agent",
+          ...(ctx.sessionId && ctx.sessionId !== session.id ? { bySessionId: ctx.sessionId } : {}),
+        });
         return { output: JSON.stringify({ ok: true, sessionId: session.id }), metadata: { action, projectId: targetProjectId } };
       }
       if (action === "session.archive") {
@@ -1105,7 +1156,7 @@ export function registerPolythSessionControl(
         // The turn running this call is the caller's own: its runtime cannot
         // be released and rebound from inside it.
         if (ctx.sessionId === session.id) {
-          return invalid("session.isolate cannot move your own running session; the user can choose Move to isolated workspace in its session menu when it is idle");
+          return invalid("session.isolate cannot move your own running session; the user can choose Move to › Isolated workspace in its session menu when it is idle");
         }
         if (session.status === "archived") return invalid(`"${session.title}" is archived; session.restore it first`);
         if (isolationBlocksUserMutation(session.status)) {

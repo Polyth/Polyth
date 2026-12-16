@@ -14,6 +14,7 @@ test("a second window reads only the settings its caption controls follow", () =
     closeToTray: true, startMinimized: false, launchAtLogin: true, keepAwake: true, keepAwakeMode: "always",
     automaticUpdates: true, updateChannel: "nightly", lowResourceMode: true, softwareRendering: true,
     reduceAnimations: true, controlsPosition: "left", controlsFollowSystem: false, controlsTheme: "dark",
+    appIcon: "original",
   };
   assert.deepEqual(secondWindowSettings(settings), {
     controlsPosition: "left", controlsFollowSystem: false, controlsTheme: "dark", lowResourceMode: true, reduceAnimations: true,

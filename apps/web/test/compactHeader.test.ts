@@ -44,8 +44,8 @@ test("tablet header is drawer, project-captioned title, fitted tools and More", 
     read("../src/styles.css"),
   ]);
   assert.doesNotMatch(header, /FolderIcon|header-project-btn/, "no second button that only reopens the drawer");
-  assert.match(header, /!\(compact && chatSurface\) && <div ref=\{occupancy\.leadingRef\} className="header-left-cluster">/,
-    "tablet chat keeps the brand and view switch out of the title's way");
+  assert.match(header, /!\(compact && chatSurface && workspaceMode !== "edit"\) && <div ref=\{occupancy\.leadingRef\} className="header-left-cluster">/,
+    "tablet chat keeps the brand and view switch out of the title's way, except in Edit mode");
   // The project caption (none for a lone Personal project: personalRails.test.ts).
   assert.match(header, /caption=\{\[\s*compact \? projectName : undefined,/);
   assert.match(header, /className="header-compact-title"/, "a new chat still names where it is");
@@ -57,6 +57,66 @@ test("tablet header is drawer, project-captioned title, fitted tools and More", 
   assert.doesNotMatch(styles, /\.mobile-shortcut-rail\s*\{[^}]*(overflow-x: auto|mask-image)/s,
     "no sideways scroller that hides the first tools behind a fade");
   assert.doesNotMatch(styles, /\.header-chat \.header-trailing-cluster\s*\{[^}]*max-width: 42%/s);
+});
+
+test("a touch tablet turns Edit mode on from More and off with Done", async () => {
+  const [header, rail, dock, styles] = await Promise.all([
+    read("../src/components/Header.tsx"),
+    read("../src/components/mobile/MobileNavigationRail.tsx"),
+    read("../src/components/ShellDock.tsx"),
+    read("../src/styles.css"),
+  ]);
+  // Tablet chat has no user menu: More carries the same Edit mode switch, at
+  // its top, and never a second plain "Edit workspace" tool row.
+  assert.match(rail, /id: "edit-workspace",\s*label: tr\("header\.editMode"\),\s*icon: EditIcon,\s*kind: "switch",\s*checked: editing,\s*onSelect: \(\) => setWorkspaceEditing\(!editing\)/);
+  assert.match(rail, /id !== "workspace-edit" && !pinned\.has\(id\)/);
+  assert.ok(rail.indexOf('id: "edit-workspace"') < rail.indexOf('id: "customize-shortcuts"'), "the switch leads More");
+  // Done stands beside the account menu wherever it is, and in tablet chat.
+  assert.match(header, /export function EditModeDone\(/);
+  assert.match(header, /if \(!editing\) return null;/);
+  assert.match(header, /onClick=\{finish\}>\s*\{tr\("common\.done"\)\}/);
+  assert.match(header, /\(shell\.account === "bar" \|\| compact\) && <EditModeDone \/>/);
+  assert.match(dock, /<EditModeDone iconOnly=\{orientation === "vertical"\} \/>/);
+  assert.match(dock, /<ShellColumnAccount orientation="horizontal" \/>/, "the navigator foot is a row: text Done");
+  // The header pencils take the bar's control size on touch.
+  assert.match(styles, /@media \(min-width: 481px\) and \(any-pointer: coarse\) \{[\s\S]*?\.header \.customize-zone > \.zone-edit-button \{ width: var\(--shell-control-h\); height: var\(--shell-control-h\); \}/);
+});
+
+test("every control of a shell bar stands at its one control height", async () => {
+  const [styles, layout, glass] = await Promise.all([
+    read("../src/styles.css"), read("../src/shellLayout.css"), read("../src/liquidGlassTheme.css"),
+  ]);
+  const rule = (css: string, selector: string): string => {
+    const at = css.indexOf(`${selector} {`);
+    assert.ok(at >= 0, `${selector} has a rule`);
+    return css.slice(at, css.indexOf("}", at));
+  };
+  // One token per bar: the desktop bar's small controls, a finger on the
+  // tablet bar, the tile of the navigator and of the launcher strip.
+  assert.match(styles, /:where\(\.header\) \{ --shell-control-h: var\(--control-h-sm\); \}/);
+  assert.match(styles, /\.header\.header-compact \{ --shell-control-h: var\(--tap\); \}/);
+  assert.match(rule(styles, ".sidebar"), /--shell-control-h: var\(--rail-project-item\);/);
+  assert.match(layout, /\.plugin-strip \{ --shell-control-h: var\(--rail-icon-size-right, var\(--control-h-sm\)\); \}/);
+  // Every control there reads it: no size of its own beside the bar's.
+  for (const [selector, css] of [
+    [".ui-icon-btn.header-drawer-btn", styles],
+    [".ui-icon-btn:is(.header-edit-undo, .header-edit-done)", styles],
+    [".ui-btn.header-edit-done", styles],
+    [":is(.shell-column-account, .rail-account) .header-profile", layout],
+  ] as const) assert.match(rule(css, selector), /height: var\(--shell-control-h/, selector);
+  assert.match(styles, /\n\.desktop-session-status-trigger \{ width: 100%; height: var\(--shell-control-h\);/);
+  assert.match(rule(styles, ".mobile-shortcut-track"), /height: var\(--shell-control-h\);/);
+  assert.match(rule(styles, ".header .mobile-shortcut-track > .ui-icon-btn.mobile-shortcut"), /height: 100%;[^}]*aspect-ratio: 1;/);
+  assert.match(styles, /\.header-compact \.workspace-mode-switch \{ height: var\(--shell-control-h\); \}/);
+  // The tool group's corner is every bar icon's, so a theme reshapes it with them.
+  assert.doesNotMatch(rule(styles, ".header .mobile-shortcut-track > .ui-icon-btn.mobile-shortcut"), /border-radius/);
+  assert.match(glass, /:is\(\.view-switcher-pill, \.workspace-mode-switch, \.mobile-shortcut-track, \.desktop-session-status-trigger\) \{/);
+  // Done's box follows the bar while its reach stays a finger's.
+  assert.match(rule(styles, ".ui-btn.header-edit-done::after"), /height: max\(100%, var\(--hit-min\)\);/);
+  // The old fixed sizes are gone, not overridden.
+  assert.doesNotMatch(styles, /\.header-chat \.header-drawer-btn/);
+  assert.doesNotMatch(styles, /\.header-drawer-btn, \.narrow-panel-trigger \{ width: 44px/);
+  assert.doesNotMatch(layout, /\.plugin-strip > \.shell-column-account \.header-profile \{/);
 });
 
 test("wide top rail shows what was placed, with no implicit More fold", async () => {

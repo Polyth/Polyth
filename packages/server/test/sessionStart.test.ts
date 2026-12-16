@@ -431,11 +431,12 @@ test("opening a chat whose start ended uncertain says nothing and starts no runt
   }
 });
 
-test("opening a chat created without a start whose create ended uncertain says nothing and refuses sends", async () => {
+test("opening a chat created without a start whose create ended uncertain says nothing; a send starts it again", async () => {
   // 2026-11-27: a chat created directly (an automation's "Post-incident"
   // chat) whose Claude create was never confirmed toasted "Open session:
   // backend session creation outcome is unknown" every time it was opened.
-  const h = fixture({ createError: () => new Error("socket closed") });
+  let fail = true;
+  const h = fixture({ createError: () => fail ? new Error("socket closed") : undefined });
   try {
     const created = await h.sessions.create({ projectId: "p1" }).catch(() => undefined);
     const id = created?.id ?? (await h.store.projections())[0]!.id;
@@ -445,11 +446,17 @@ test("opening a chat created without a start whose create ended uncertain says n
     await h.sessions.activate!(id, { intent: "open" });
     await h.sessions.activate!(id);
     assert.equal((await h.store.projection(id))?.status, "unknown");
-    await assert.rejects(
-      h.sessions.send(id, { text: "hi" }, { author: AUTHOR }),
-      (error: { code?: string; mutationOutcome?: string }) => error.code === "conflict" && error.mutationOutcome === "not-started",
-    );
-    assert.equal(h.creates(), 1, "the uncertain create is never re-run");
+    assert.equal(h.creates(), 1, "opening never creates again");
+
+    fail = false;
+    const sent = await h.sessions.send(id, { text: "hi" }, { author: AUTHOR });
+    assert.equal(sent.queued, true);
+    await waitFor(() => h.prompts.length === 1);
+    assert.deepEqual(h.prompts, ["hi"]);
+    assert.equal(h.creates(), 2, "a fresh create, never a replay of the uncertain one");
+    const creates = (await h.store.operations(id)).filter((op) => op.mutationKind === "session-create");
+    assert.deepEqual(creates.map((op) => op.state), ["fenced", "confirmed"]);
+    assert.equal((await h.store.projection(id))?.backendSessionId, `be_${id}`);
   } finally {
     await h.close();
   }
@@ -532,8 +539,9 @@ test("a restart after the native create was claimed never creates again", async 
   }
 });
 
-test("a native create with an uncertain outcome reports the start failure and refuses later sends", async () => {
-  const h = fixture({ createError: () => new Error("socket closed") });
+test("a native create with an uncertain outcome reports the start failure; the next send starts the chat again", async () => {
+  let fail = true;
+  const h = fixture({ createError: () => fail ? new Error("socket closed") : undefined });
   try {
     const result = await h.sessions.start!({
       projectId: "p1", start: { firstTurn: { text: "keep my words" } }, clientOperationId: KEY,
@@ -547,15 +555,25 @@ test("a native create with an uncertain outcome reports the start failure and re
     assert.equal((await h.store.projection(result.id))?.status, "unknown");
     assert.equal(h.store.personStates([result.id], "u1")[result.id]?.draft, "keep my words");
 
-    // No native session and no second create: the send is refused, not queued forever.
+    // A keep-alive never starts a chat: refused, not queued forever.
     await assert.rejects(
-      h.sessions.send(result.id, { text: "try again" }, { author: AUTHOR }),
+      h.sessions.send(result.id, { text: "ping", keepAlive: true }, { author: AUTHOR }),
       (error: { code?: string; mutationOutcome?: string }) => error.code === "conflict" && error.mutationOutcome === "not-started",
     );
     assert.deepEqual(await h.store.queueList(result.id), []);
     assert.equal(h.creates(), 1);
+
+    // The person's send starts it again with a fresh create; the uncertain one
+    // is fenced, never re-sent, and gates nothing.
+    fail = false;
+    const sent = await h.sessions.send(result.id, { text: "try again" }, { author: AUTHOR });
+    assert.equal(sent.queued, true);
+    await waitFor(() => h.prompts.length === 1);
+    assert.deepEqual(h.prompts, ["try again"]);
+    assert.equal(h.creates(), 2);
     const creates = (await h.store.operations(result.id)).filter((op) => op.mutationKind === "session-create");
-    assert.deepEqual(creates.map((op) => op.state), ["unknown"]);
+    assert.deepEqual(creates.map((op) => op.state), ["fenced", "confirmed"]);
+    assert.equal(creates[0]!.code, "superseded-by-create");
   } finally {
     await h.close();
   }
@@ -587,7 +605,7 @@ test("a new chat whose native create pays a cold start past a minute still start
   }
 });
 
-test("a native create that outlasts its startup budget stays unknown and is never run again", async (t) => {
+test("a native create that outlasts its startup budget stays unknown; a send starts the chat with a fresh create", async (t) => {
   const { h, entered, confirm } = coldCreate(t, { service: { runtimeStartupAwaitMs: 90_000 } });
   let sessionId: string | undefined;
   try {
@@ -600,15 +618,16 @@ test("a native create that outlasts its startup budget stays unknown and is neve
     });
     assert.ok(sessionId);
 
-    // Whether the native session exists is unproven: no second create.
+    // Whether the native session exists is unproven: the uncertain create is
+    // never re-run, and nothing creates again until a send asks.
     assert.equal((await h.store.projection(sessionId))?.status, "unknown");
-    await assert.rejects(
-      h.sessions.send(sessionId, { text: "try again" }, { author: AUTHOR }),
-      (error: { code?: string; mutationOutcome?: string }) => error.code === "conflict" && error.mutationOutcome === "not-started",
-    );
     assert.equal(h.creates(), 1);
+    const sent = await h.sessions.send(sessionId, { text: "try again" }, { author: AUTHOR });
+    assert.equal(sent.queued, true, "the send waits behind a fresh create");
     const creates = (await h.store.operations(sessionId)).filter((op) => op.mutationKind === "session-create");
-    assert.deepEqual(creates.map((op) => op.state), ["unknown"]);
+    assert.equal(creates[0]!.state, "unknown");
+    assert.equal(creates.length, 2);
+    assert.notEqual(creates[1]!.operationId, creates[0]!.operationId);
   } finally {
     confirm();
     t.mock.timers.reset();

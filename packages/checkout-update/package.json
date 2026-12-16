@@ -17,7 +17,10 @@
       "settingsGroup": "System",
       "icon": "update",
       "hasSettings": false,
-      "category": "system"
+      "category": "system",
+      "projectAffinity": {
+        "recommended": false
+      }
     }
   },
   "scripts": {

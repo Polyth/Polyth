@@ -589,6 +589,30 @@ test("resolve with agent runs on the chosen model, and on the chat's own without
   assert.equal("model" in turns[1]!, false);
 });
 
+test("resolve with agent runs on a chosen harness through the requester's own sessions", async () => {
+  const root = repo();
+  const { isolation, sessions } = harness(root);
+  const created = await isolation.createIsolatedSession({ projectId: "p1" });
+  const wt = (await sessions.snapshot(created.id)).isolation!.worktreePath;
+  writeFileSync(join(wt, "README.md"), "isolated\n");
+  writeFileSync(join(root, "README.md"), "main-changed\n");
+  runGit(root, "add", ".");
+  runGit(root, "commit", "-qm", "change readme on main");
+  await assert.rejects(() => isolation.mergeBack(created.id), /conflicting/);
+  const unscoped: unknown[] = [];
+  sessions.sendImpl = async (_sessionId, input) => { unscoped.push(input); return {}; };
+  const requesterTurns: Array<{ sessionId: string; input: { githubConflictResolution?: boolean; model?: unknown; harness?: unknown } }> = [];
+  const requester = { send: async (sessionId: string, input: (typeof requesterTurns)[number]["input"]) => { requesterTurns.push({ sessionId, input }); return {}; } };
+  const model = { providerID: "openai", modelID: "gpt-5.5" };
+  await isolation.resolveWithAgent(created.id, { harness: { mode: "pinned", harnessId: "codex" }, model, sessions: requester });
+  assert.deepEqual(unscoped, [], "the turn never bypasses the requester's own session service");
+  assert.equal(requesterTurns.length, 1);
+  assert.equal(requesterTurns[0]!.sessionId, created.id);
+  assert.equal(requesterTurns[0]!.input.githubConflictResolution, true);
+  assert.deepEqual(requesterTurns[0]!.input.harness, { mode: "pinned", harnessId: "codex" });
+  assert.deepEqual(requesterTurns[0]!.input.model, model);
+});
+
 /** A durable completed turn, appended where the session's own events go. */
 const stopTurn = async (sessions: SessionHarness): Promise<SessionEvent> => {
   // Event times are milliseconds: keep a stop strictly after anything before it.
@@ -986,7 +1010,7 @@ test("discarding after an AI repair backup keeps the backup and drops the receip
   assert.equal(await git.readRef(root, `refs/polyth/isolation/${created.id}`), null);
 });
 
-test("AI repair returns to conflict instead of corrupt when the target moved after the backup", async () => {
+test("an applied AI repair the target outgrew is taken back out, leaving an ordinary conflict where later edits overlap it", async () => {
   const root = repo();
   const { isolation, sessions } = harness(root);
   const created = await isolation.createIsolatedSession({ projectId: "p1" });
@@ -1008,11 +1032,95 @@ test("AI repair returns to conflict instead of corrupt when the target moved aft
   runGit(root, "add", "other.txt");
   runGit(root, "commit", "-qm", "unrelated target commit", "--", "other.txt");
 
-  await assert.rejects(() => isolation.mergeBack(created.id), /moved after its local changes were backed up/);
+  const backupSha = (await sessions.snapshot(created.id)).isolation!.targetRepair!.snapshotSha;
+  // Before: the receipt pinned the session in a conflict nothing could clear.
+  assert.equal((await isolation.getStatus(created.id)).actions?.canMerge, true);
+
+  await assert.rejects(() => isolation.mergeBack(created.id), /later edits here overlap it/);
   const after = (await sessions.snapshot(created.id)).isolation!;
   assert.equal(after.state, "conflict");
-  assert.ok(after.targetRepair);
+  assert.equal(after.targetRepair, undefined);
+  assert.deepEqual(after.conflict?.files, ["README.md"]);
+  assert.match(readFileSync(join(after.worktreePath, "README.md"), "utf8"), /<<<<<<<|>>>>>>>/);
+  assert.equal(await git.readRef(root, `refs/polyth/isolation-repair/${created.id}`), null);
+  assert.equal(await git.readRef(root, `refs/polyth/isolation-repair-retired/${created.id}/${backupSha}`), backupSha);
   assert.equal(readFileSync(join(root, "README.md"), "utf8"), "parent work\n");
+
+  // An ordinary resolve follows, told about the taken-out work.
+  let prompt = "";
+  sessions.sendImpl = async (sessionId, message) => {
+    prompt = typeof message === "string" ? message : JSON.stringify(message);
+    const current = await sessions.snapshot(sessionId);
+    writeFileSync(join(current.isolation!.worktreePath, "README.md"), "isolated\n");
+    runGit(current.isolation!.worktreePath, "add", "README.md");
+    runGit(current.isolation!.worktreePath, "commit", "-qm", "keep only the session's work");
+    return {};
+  };
+  await isolation.resolveWithAgent(created.id);
+  assert.match(prompt, /took that local work back out/);
+  await isolation.onTurnCompleted(created.id, [completedTurn(created.id)]);
+  // The local work is still in the target checkout, so it is captured afresh.
+  await assert.rejects(() => isolation.mergeBack(created.id), /overlap this integration/);
+  const recaptured = (await sessions.snapshot(created.id)).isolation!.targetRepair!;
+  assert.notEqual(recaptured.snapshotSha, backupSha);
+  assert.equal(recaptured.targetHead, runGit(root, "rev-parse", "HEAD"));
+});
+
+test("an unfinished AI repair merge the target outgrew is aborted, and work its owner committed is not published twice", async () => {
+  const root = repo();
+  const { isolation, sessions } = harness(root);
+  const created = await isolation.createIsolatedSession({ projectId: "p1" });
+  const source = (await sessions.snapshot(created.id)).isolation!.worktreePath;
+  writeFileSync(join(source, "README.md"), "isolated\n");
+  writeFileSync(join(root, "README.md"), "parent work\n");
+  runGit(root, "add", "README.md");
+  await assert.rejects(() => isolation.mergeBack(created.id), /overlap this integration/);
+  sessions.sendImpl = async () => ({});
+  await isolation.resolveWithAgent(created.id);
+  assert.ok(runGit(source, "rev-parse", "-q", "--verify", "MERGE_HEAD"));
+  // The local work's owner commits it themselves.
+  runGit(root, "commit", "-qm", "parent work", "--", "README.md");
+
+  await assert.rejects(() => isolation.mergeBack(created.id), /conflicting areas/);
+  const after = (await sessions.snapshot(created.id)).isolation!;
+  assert.equal(after.targetRepair, undefined);
+  assert.equal(readFileSync(join(source, "README.md"), "utf8"), "isolated\n");
+  assert.equal(runGit(root, "log", "-1", "--format=%s"), "parent work");
+});
+
+test("an applied AI repair the target outgrew comes back out cleanly and the session merges without the local work", async () => {
+  const root = repo();
+  const { isolation, sessions } = harness(root);
+  const created = await isolation.createIsolatedSession({ projectId: "p1" });
+  const source = (await sessions.snapshot(created.id)).isolation!.worktreePath;
+  writeFileSync(join(source, "README.md"), "isolated\n");
+  writeFileSync(join(source, "chat.txt"), "session work\n");
+  writeFileSync(join(root, "README.md"), "parent work\n");
+  writeFileSync(join(root, "wip.txt"), "local only\n");
+  runGit(root, "add", "README.md", "wip.txt");
+  await assert.rejects(() => isolation.mergeBack(created.id), /overlap this integration/);
+  sessions.sendImpl = async (sessionId) => {
+    const current = await sessions.snapshot(sessionId);
+    // The agent keeps the local side of the overlap.
+    writeFileSync(join(current.isolation!.worktreePath, "README.md"), "parent work\n");
+    runGit(current.isolation!.worktreePath, "add", "README.md");
+    runGit(current.isolation!.worktreePath, "commit", "-qm", "resolve target-local overlap");
+    return {};
+  };
+  await isolation.resolveWithAgent(created.id);
+  await isolation.onTurnCompleted(created.id, [completedTurn(created.id)]);
+  // The owner commits the local work, then edits wip.txt further.
+  runGit(root, "commit", "-qm", "parent work", "--", "README.md", "wip.txt");
+  writeFileSync(join(root, "wip.txt"), "local only, edited again\n");
+
+  const merged = await isolation.mergeBack(created.id);
+  assert.equal(merged.ok, true);
+  assert.equal(readFileSync(join(root, "chat.txt"), "utf8"), "session work\n");
+  assert.equal(readFileSync(join(root, "README.md"), "utf8"), "parent work\n");
+  // The owner's newer edit is neither overwritten nor committed by the merge.
+  assert.equal(readFileSync(join(root, "wip.txt"), "utf8"), "local only, edited again\n");
+  assert.equal(runGit(root, "show", "HEAD:wip.txt"), "local only");
+  assert.deepEqual(runGit(root, "show", "--name-only", "--format=", "HEAD").split("\n").filter(Boolean), ["chat.txt"]);
 });
 
 test("AI repair recovery installs the backed-up result after a publication crash", async () => {
@@ -2196,6 +2304,45 @@ test("return leaves an unchanged isolation and refuses one holding work", async 
   assert.equal(existsSync(cleanPath), false);
   const notice = sessions.events.filter((event) => event.type === "isolation/discarded").at(-1);
   assert.equal(notice?.data.returned, true);
+});
+
+test("a vanished workspace returns, then isolates again with its committed branch preserved", async () => {
+  const root = repo();
+  const { isolation, sessions } = harness(root);
+  const created = await isolation.createIsolatedSession({ projectId: "p1" });
+  const first = (await sessions.snapshot(created.id)).isolation!;
+  writeFileSync(join(first.worktreePath, "kept.txt"), "committed work\n");
+  runGit(first.worktreePath, "add", "kept.txt");
+  runGit(first.worktreePath, "commit", "-m", "kept");
+  const committed = runGit(root, "rev-parse", first.worktreeBranch);
+  rmSync(first.worktreePath, { recursive: true, force: true });
+
+  const status = await isolation.getStatus(created.id);
+  assert.equal(status.effectiveState, "missing");
+  assert.equal(status.actions?.canDiscard, true);
+
+  // Returning loses nothing: the checkout is gone, and the branch that holds
+  // a commit of its own stays where it is.
+  const returned = await isolation.returnUnchanged(created.id);
+  assert.equal(returned.isolation, undefined);
+  await assertBoundTo(returned, root, root, "main");
+  assert.equal(runGit(root, "rev-parse", first.worktreeBranch), committed);
+  assert.equal(sessions.events.filter((event) => event.type === "isolation/discarded").at(-1)?.data.returned, true);
+
+  // Isolating again starts fresh from the checkout it returned to; the old
+  // branch moves to a preserved name instead of blocking the new one.
+  const again = await isolation.isolateSession(created.id);
+  const second = again.session.isolation!;
+  assert.equal(second.state, "active");
+  assert.equal(second.worktreeBranch, first.worktreeBranch);
+  assert.equal(existsSync(second.worktreePath), true);
+  assert.equal(runGit(second.worktreePath, "rev-parse", "HEAD"), runGit(root, "rev-parse", "main"));
+  assert.equal(existsSync(join(second.worktreePath, "kept.txt")), false);
+  const started = sessions.events.filter((event) => event.type === "isolation/started").at(-1);
+  const preserved = started?.data.preservedBranches as string[] | undefined;
+  assert.equal(preserved?.length, 1);
+  assert.match(preserved![0]!, /^polyth-preserved\//u);
+  assert.equal(runGit(root, "rev-parse", preserved![0]!), committed);
 });
 
 test("explicit session deletion removes the complete owned isolation workspace", async () => {

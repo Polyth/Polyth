@@ -181,8 +181,10 @@ catch-up (`apps/web/src/sync.ts`, `syncPreconnect.ts`, `init.ts`):
 ## Navigator and client state
 
 `GET /api/sessions/summaries` defaults to 50 rows, at most 100, ordered by
-`updatedAt DESC, id DESC`. Search, archive, attention, date and worktree filters
-run across the scoped catalog. Rows omit runtime binding, workspace/config
+`updatedAt DESC, id DESC`. Search, archive, attention, date, worktree and
+session-folder (`folderId`: the folder's own chats, not its subfolders'; a
+malformed id is refused rather than dropped) filters run across the scoped
+catalog. Rows omit runtime binding, workspace/config
 and draft payloads. A page carries completeness, continuation and a
 Space-scoped catalog revision. A caller can pin `revision`; changes reject
 the continuation with `catalog-changed`. Pages upsert rows and never imply

@@ -1,6 +1,6 @@
 // While a person has a joined Space open (a Space of another Polyth server,
-// reached through Polyth Link: docs/architecture/polyth-link.md "Joined
-// Spaces"), every API request takes one of three ways:
+// reached through a joined-server transport, Polyth Link today:
+// docs/architecture/polyth-link.md "Joined Spaces"), every API request takes one of three ways:
 //
 // - local: the person's own things and this computer's (sign-in, personal
 //   preferences, the Space list, the package bundle, Link, the CLI, health)
@@ -15,6 +15,7 @@
 // A request body is never read here, and nothing about the person's session
 // on this server travels with a forwarded request (the Link service strips
 // it).
+import { principalHasFullAccess, type AuthPrincipal } from "@polyth/contracts";
 import type { OwnedRemotePolicy } from "./remotePolicy.ts";
 
 type JoinedSpaceRoute = "local" | "forward" | "unavailable";
@@ -23,6 +24,8 @@ type JoinedSpaceRoute = "local" | "forward" | "unavailable";
 const LOCAL_PATHS: readonly string[] = [
   "/api/auth",
   "/api/settings/client",
+  // A launch timeline describes this device's link to this server.
+  "/api/client/launch-timelines",
   "/api/spaces",
   "/api/packages",
   // The package bundle this page runs is this server's, never the other
@@ -63,7 +66,13 @@ export function joinedSpaceRoute(
   return "forward";
 }
 
-/** Only a person signed in here may open their joined Spaces: never a paired
- *  device of this server, a token or an internal caller. */
-export const mayUseJoinedSpaces = (principal: { kind: string }): boolean =>
-  principal.kind === "ui-session" || principal.kind === "local-user";
+/** Who may open the person's joined Spaces: the person signed in here, or a
+ *  paired device its owner gave full access (their own phone, which acts as
+ *  them here in every other way). Never a device bound to grants, a token or
+ *  an internal caller. The device's identity does not travel: the other
+ *  server sees this server's device for the person, with the headers
+ *  `forwardedRequestHeaders` lets through. Joining and leaving other servers
+ *  stays with the person signed in here (the routes of the package that
+ *  provides `server.joined-spaces`). */
+export const mayUseJoinedSpaces = (principal: AuthPrincipal): boolean =>
+  principal.kind === "ui-session" || principal.kind === "local-user" || principalHasFullAccess(principal);

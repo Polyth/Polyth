@@ -140,7 +140,11 @@ default tooltip/`title`), `variant` `quiet | ghost | danger` (`ghost`), `size`,
 - `label` is the accessible name of the menu (and the phone sheet title unless
   `title` is set). `entries` take actions (`kind`: `action | radio | checkbox |
   switch`, `checked`, `danger`, `disabled`, `swatch`, `keywords`), `{ heading }`
-  or `"separator"`; `entries` on an action makes it a drill-in level.
+  or `"separator"`; `entries` on an action makes it a drill-in level, and
+  `content` adds custom rows after them (slot contributions drawn as
+  `role="menuitem"` buttons), making a drill-in by itself. `flat` drops every
+  separator (entries, the rule under a drill-in's Back row, package-drawn
+  `.ui-separator` rows) so a short menu reads as one list; headings still group.
 - `children` is a render prop: spread its trigger props on the opening control.
   They include `aria-haspopup` and `aria-expanded`; do not hand-wire those.
 - Keyboard: opening focuses the first item; `↑`/`↓` cycle, `Home`/`End` jump,

@@ -12,13 +12,15 @@ import type {
 } from "@polyth/contracts";
 import {
   REMOTE_CAPABILITY,
+  WATCH_COMPANION_GRANTS,
   normalizeDeviceGrants,
   requireLocalTunnelAdmin,
 } from "@polyth/contracts";
 import { hasInstanceOwnerAuthority, requireInstanceOwnerAuthority } from "@polyth/contracts/instance-authority";
 import {
   SERVER_ACCOUNT_REMOVAL_BUS,
-  SERVER_JOINED_SPACES,
+  SERVER_APPLICATION_SURFACE,
+  SERVER_JOINED_TRANSPORTS,
   SERVER_PERSON_NOTICES,
   packageDataDir,
   serverServiceKey,
@@ -26,7 +28,7 @@ import {
   type ServerPackageHost,
   type ServerPersonNotices,
 } from "@polyth/plugins";
-import { createTunnelStore, grantsForProfile, type TunnelStore } from "./index.ts";
+import { createTunnelStore, grantsForProfile, type TunnelDeviceRecord, type TunnelStore } from "./index.ts";
 import { tunnelLocales } from "./i18n/index.ts";
 import { startLinkHost, randomIngressSecret, unpackQrModules, type LinkHostClient } from "./host.ts";
 import { createLinkHostLifecycle } from "./hostLifecycle.ts";
@@ -35,8 +37,7 @@ import { buildTunnelDiagnostics, buildTunnelStatus, type TunnelLiveSnapshot } fr
 import { fallbackServerName, type TunnelServerNameDto } from "./serverName.ts";
 import { deviceBaseLabel, distinctDeviceLabels } from "./deviceLabel.ts";
 import { linkIpcPaths } from "./localIpc.ts";
-import { createJoinedSpaces } from "./joinedSpaces.ts";
-import { joinedRoutes } from "./joinedRoutes.ts";
+import { createLinkTransport } from "./linkTransport.ts";
 
 const OWNER_USER_ID = "usr_owner";
 
@@ -51,6 +52,45 @@ const principalUserId = (principal: AuthPrincipal): string | undefined => {
   return typeof userId === "string" && userId ? userId : undefined;
 };
 
+/** What a companion token of this device may do: the watch's capabilities,
+ *  never more than the device itself holds. */
+export function companionGrants(device: Pick<TunnelDeviceRecord, "grants">): string[] {
+  const full = device.grants.includes(REMOTE_CAPABILITY.deviceFullAccess);
+  return WATCH_COMPANION_GRANTS.filter((grant) => full || device.grants.includes(grant));
+}
+
+const COMPANION_TOKEN_ID = /^companion:([0-9a-f]{32}):([0-9a-f]{16})$/;
+
+/** The tunnel's side of companion tokens, for `attachCompanionResolver`. */
+export function companionResolver(store: TunnelStore, now: () => number = Date.now) {
+  const touched = new Map<string, number>();
+  const principal = (device: TunnelDeviceRecord, tag: string): AuthPrincipal => ({
+    kind: "access-token",
+    tokenId: `companion:${device.id}:${tag}`,
+    tokenKind: "companion",
+    grants: Object.freeze(companionGrants(device)),
+    userId: device.ownerUserId,
+  } as AuthPrincipal);
+  return {
+    resolve(token: string): AuthPrincipal | null {
+      const found = store.companionByToken(token);
+      if (!found) return null;
+      // Last use is for the Link page; once a minute is precise enough.
+      const at = now();
+      if ((touched.get(found.device.id) ?? 0) + 60_000 <= at) {
+        touched.set(found.device.id, at);
+        store.touchCompanion(found.device.id);
+      }
+      return principal(found.device, found.tag);
+    },
+    refresh(tokenId: string): AuthPrincipal | null {
+      const match = COMPANION_TOKEN_ID.exec(tokenId);
+      const device = match ? store.companionByTag(match[1]!, match[2]!) : undefined;
+      return device ? principal(device, match![2]!) : null;
+    },
+  };
+}
+
 const notFound = (message: string): Error =>
   Object.assign(new Error(message), { code: "not-found" });
 
@@ -59,6 +99,8 @@ export const TUNNEL_REMOTE_ACCESS: RemoteAccessPolicy = {
   http: [
     { methods: ["GET"], path: "/api/tunnel/status", capability: REMOTE_CAPABILITY.tunnelStatusRead, mutation: false },
     { methods: ["GET"], path: "/api/tunnel/diagnostics", capability: REMOTE_CAPABILITY.tunnelStatusRead, mutation: false },
+    // The paired phone asks for its watch's credential (`companionRoute`).
+    { methods: ["POST"], path: "/api/tunnel/companion", capability: REMOTE_CAPABILITY.coreSessionsRead, mutation: true, maxBodyBytes: 1024 },
   ],
   websocket: [
     { path: "/ws/tunnel", capability: REMOTE_CAPABILITY.tunnelStatusRead },
@@ -256,6 +298,8 @@ export function tunnelRoutes(deps: {
   /** Whether an account belongs to a Space; an invitation for another
    *  person's app is refused without it. */
   isSpaceMember?: (userId: string, spaceId: string) => boolean;
+  /** This server's public HTTPS origin, or null when it has none. */
+  publicOrigin?: () => string | null;
 }): RouteHandler {
   const fallbackName = deps.fallbackServerName ?? "Polyth";
   const serverNameDto = (owner: boolean): TunnelServerNameDto => ({
@@ -325,6 +369,29 @@ export function tunnelRoutes(deps: {
     }
     if (path === "/api/tunnel/diagnostics" && method === "GET") {
       json(200, await deps.diagnostics(request.space.userId));
+      return true;
+    }
+    if (path === "/api/tunnel/companion" && method === "POST") {
+      // Only a paired device, over its own link, gets a credential for its
+      // watch: a browser session, a token or another watch token never does.
+      const principal = request.principal;
+      if (request.ingress.kind !== "polyth-link" || principal.kind !== "paired-device") {
+        throw Object.assign(new Error("not allowed"), { code: "forbidden" });
+      }
+      request.requireCapability(REMOTE_CAPABILITY.coreSessionsRead);
+      const device = deps.store.device(principal.deviceId);
+      if (!device || device.ownerUserId !== principalUserId(principal)) {
+        throw Object.assign(new Error("not allowed"), { code: "forbidden" });
+      }
+      const origin = deps.publicOrigin?.() ?? null;
+      if (!origin) {
+        // Nothing for the watch to reach directly: drop a token left from
+        // when the server had a public origin, and keep relaying.
+        deps.store.dropCompanion(device.id);
+        json(200, { origin: null });
+        return true;
+      }
+      json(200, { origin, token: deps.store.issueCompanion(device.id) });
       return true;
     }
     requireLocalTunnelAdmin(request);
@@ -846,14 +913,15 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
   };
   host.services.provide(serverServiceKey<NativePushAuthorityService>("tunnel.native-push"), nativePushAuthority);
 
-  // Spaces joined on other servers: this server as each person's Link client.
-  const joined = createJoinedSpaces({
+  // Spaces joined on other servers: this server as each person's Link client,
+  // contributed to the joined-servers package (when it is installed) as its
+  // `link` transport. The state keeps its place under this package's data.
+  const linkTransport = createLinkTransport({
     rootDir: () => join(packageDataDir({ storageDir: host.storageDir, pluginId: host.pluginId ?? "tunnel" }), "joined"),
     // The chosen server name only: the host name is not the other server's business.
-    deviceLabel: () => store.serverName() || "Polyth server",
-    notices: () => host.services.get(SERVER_PERSON_NOTICES),
+    serverName: () => store.serverName(),
   });
-  host.services.provide(SERVER_JOINED_SPACES, { ...joined.service, serverName: () => store.serverName() });
+  let linkContribution: { dispose(): void | Promise<void> } | undefined;
 
   const syncTrust = async (): Promise<void> => {
     if (!linkHost?.available) return;
@@ -938,6 +1006,13 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
   };
 
   host.attachPairedDeviceResolver(resolvePaired);
+  // A disabled tunnel trusts no device, so neither its watches.
+  let companionsLive = false;
+  const companions = companionResolver(store);
+  host.attachCompanionResolver({
+    resolve: (token) => companionsLive ? companions.resolve(token) : null,
+    refresh: (tokenId) => companionsLive ? companions.refresh(tokenId) : null,
+  });
 
   const liveSnapshot = async (userId: string): Promise<TunnelLiveSnapshot> => {
     let fingerprint: string | null = null;
@@ -1134,7 +1209,6 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
     },
   });
 
-  const handleJoined = joinedRoutes(joined);
   const handleHost = tunnelRoutes({
     store,
     events,
@@ -1146,6 +1220,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
     closeDeviceSockets: (deviceId) => host.closePairedDevice(deviceId),
     fallbackServerName: fallbackName,
     publishServerName: (name) => publishServerName(lifecycle.ready ? linkHost : null, name),
+    publicOrigin: () => host.services.get(SERVER_APPLICATION_SURFACE)?.publicOrigin?.() ?? null,
     isSpaceMember: (userId, spaceId) => host.services
       .get(serverServiceKey<{ hasAccess(userId: string, spaceId: string): boolean }>("tenancy.membership"))
       ?.hasAccess(userId, spaceId) === true,
@@ -1153,41 +1228,46 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
 
   return {
     remoteAccess: TUNNEL_REMOTE_ACCESS,
-    routes: async (request) => await handleJoined(request) || handleHost(request),
+    routes: handleHost,
     async onEnable() {
       eventsEnabled = true;
+      companionsLive = true;
       for (const ctx of httpContexts) attachEvents(ctx);
       accountRemoval?.dispose();
       accountRemoval = host.services.get(SERVER_ACCOUNT_REMOVAL_BUS)?.subscribe(async ({ userId }) => {
-        const joinedGone = joined.removeAccount(userId);
-        try {
-          await revokeAccountDevices(userId, {
-            store,
-            connections,
-            closeDeviceSockets: (deviceId) => host.closePairedDevice(deviceId),
-            host: lifecycle.ready ? linkHost : null,
-            events,
-          });
-        } finally {
-          await joinedGone;
-        }
+        await revokeAccountDevices(userId, {
+          store,
+          connections,
+          closeDeviceSockets: (deviceId) => host.closePairedDevice(deviceId),
+          host: lifecycle.ready ? linkHost : null,
+          events,
+        });
       });
-      joined.start();
+      // Resolved now, not at registration: the joined-servers package may be
+      // enabled after this one, or absent.
+      void linkContribution?.dispose();
+      linkContribution = host.services.get(SERVER_JOINED_TRANSPORTS)?.contribute(linkTransport);
       await lifecycle.enable();
     },
     async onDisable() {
       accountRemoval?.dispose();
       accountRemoval = undefined;
       eventsEnabled = false;
+      companionsLive = false;
       for (const stop of detachers.values()) stop();
       detachers.clear();
-      await joined.stop();
+      void linkContribution?.dispose();
+      linkContribution = undefined;
+      await linkTransport.closeAll();
       await lifecycle.disable();
     },
     stopIngress() {
-      void joined.stop();
+      void linkContribution?.dispose();
+      linkContribution = undefined;
+      void linkTransport.closeAll();
       lifecycle.stop();
       eventsEnabled = false;
+      companionsLive = false;
       for (const stop of detachers.values()) stop();
       detachers.clear();
     },

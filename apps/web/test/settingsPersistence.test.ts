@@ -537,14 +537,18 @@ test("the narrow prompt bookmark is on by default and follows the prompts; a rec
   assert.equal(ui.parseUiSettings(JSON.stringify({ promptBookmarkMovable: "yes" })).promptBookmarkMovable, false);
 });
 
-test("desktop prompt bookmark is a separate opt-in and the rail can be switched off", () => {
+test("the desktop prompt island is on by default, a record from before reads as on, and the rail can be switched off", () => {
   const defaults = ui.parseUiSettings(null);
-  assert.equal(defaults.promptBookmarkDesktop, false);
+  assert.equal(defaults.promptBookmarkDesktop, true);
   assert.equal(defaults.promptNavigator, "auto");
-  // An existing phone bookmark opt-in does not turn the desktop bookmark on.
-  assert.equal(ui.parseUiSettings(JSON.stringify({ pinLatestPrompt: true })).promptBookmarkDesktop, false);
-  assert.equal(ui.parseUiSettings(JSON.stringify({ promptBookmarkDesktop: true })).promptBookmarkDesktop, true);
-  assert.equal(ui.parseUiSettings(JSON.stringify({ promptBookmarkDesktop: "yes" })).promptBookmarkDesktop, false);
+  // Saved before the island handed over on scroll: `false` was the old default, not a choice.
+  assert.equal(ui.parseUiSettings(JSON.stringify({ promptBookmarkDesktop: false })).promptBookmarkDesktop, true);
+  assert.equal(ui.parseUiSettings(JSON.stringify({ promptBookmarkDesktop: false, promptBookmarkDesktopVersion: 1 })).promptBookmarkDesktop, true);
+  // Saved since: an explicit off stays off, and only `true` is on.
+  assert.equal(ui.parseUiSettings(JSON.stringify({ promptBookmarkDesktop: false, promptBookmarkDesktopVersion: 2 })).promptBookmarkDesktop, false);
+  assert.equal(ui.parseUiSettings(JSON.stringify({ promptBookmarkDesktop: "yes", promptBookmarkDesktopVersion: 2 })).promptBookmarkDesktop, false);
+  assert.equal(ui.parseUiSettings(JSON.stringify({ promptBookmarkDesktop: true, promptBookmarkDesktopVersion: 2 })).promptBookmarkDesktop, true);
+  assert.equal(ui.parseUiSettings(JSON.stringify({ ...defaults, promptBookmarkDesktop: false })).promptBookmarkDesktop, false, "a whole saved record round-trips");
   assert.equal(ui.parseUiSettings(JSON.stringify({ promptNavigator: "off" })).promptNavigator, "off");
 });
 

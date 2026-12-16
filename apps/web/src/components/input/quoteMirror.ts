@@ -30,7 +30,7 @@ interface MirrorLine {
    *  or below this run end. */
   reach?: "start" | "end" | "both";
   /** Mentions inside `text`, as `[from, to)` of it, in order. */
-  marks?: Array<{ from: number; to: number; folder?: boolean }>;
+  marks?: Array<{ from: number; to: number; folder?: boolean; file?: boolean }>;
 }
 
 /** A range of the whole draft the layer draws as a mention. */
@@ -39,6 +39,8 @@ export interface MirrorSpan {
   end: number;
   /** A folder named by its path (`@Name`): the `@` is drawn as a folder. */
   folder?: boolean;
+  /** A file named by its path (`@name.ext`): the `@` is drawn as a file. */
+  file?: boolean;
 }
 
 const QUOTE_MARKER_RE = /^[ \t]*>(?:[ \t]?>)*[ \t]?/;
@@ -91,7 +93,7 @@ export function mirrorLines(text: string, spans: readonly MirrorSpan[] = [], car
       // A span that is empty, reaches into the quote marks or leaves the line
       // is not drawn: the text still shows, unmarked.
       if (span.end <= span.start || span.start < textStart || span.end > lineEnd) continue;
-      (out.marks ??= []).push({ from: span.start - textStart, to: span.end - textStart, ...(span.folder ? { folder: true } : {}) });
+      (out.marks ??= []).push({ from: span.start - textStart, to: span.end - textStart, ...(span.folder ? { folder: true } : {}), ...(span.file ? { file: true } : {}) });
     }
     offset = lineEnd + 1;
     return out;
@@ -120,6 +122,27 @@ const COPIED = [
   "paddingTop", "paddingRight", "paddingBottom", "paddingLeft", "color",
 ] as const;
 
+/** Give `layer` the field's text metrics, size, place and scroll offset, so
+ *  the same text wraps on the same lines in both. */
+export function placeMirrorLayer(field: HTMLTextAreaElement, layer: HTMLElement): void {
+  const cs = field.ownerDocument.defaultView?.getComputedStyle(field);
+  if (!cs) return;
+  for (const key of COPIED) layer.style[key] = cs[key];
+  layer.style.width = `${field.clientWidth}px`;
+  layer.style.height = `${field.clientHeight}px`;
+  // Place by measured rects rather than offsetTop: the field's offsetParent
+  // is not always the layer's containing block (a `display: contents`
+  // wrapper, a transformed ancestor on the phone rail).
+  const f = field.getBoundingClientRect();
+  const l = layer.getBoundingClientRect();
+  const left = (parseFloat(layer.style.left) || 0) + (f.left + field.clientLeft - l.left);
+  const top = (parseFloat(layer.style.top) || 0) + (f.top + field.clientTop - l.top);
+  layer.style.left = `${Math.round(left * 100) / 100}px`;
+  layer.style.top = `${Math.round(top * 100) / 100}px`;
+  layer.scrollTop = field.scrollTop;
+  layer.scrollLeft = field.scrollLeft;
+}
+
 export interface QuoteMirror {
   /** Redraw after the field's value changed; cheap when nothing changed. */
   sync(): void;
@@ -138,23 +161,7 @@ export function createQuoteMirror(
   let active = false;
   const doc = field.ownerDocument;
 
-  const placeLayer = () => {
-    const cs = doc.defaultView?.getComputedStyle(field);
-    if (!cs) return;
-    for (const key of COPIED) layer.style[key] = cs[key];
-    layer.style.width = `${field.clientWidth}px`;
-    layer.style.height = `${field.clientHeight}px`;
-    // Place by measured rects rather than offsetTop: the field's offsetParent
-    // is not always the layer's containing block (a `display: contents`
-    // wrapper, a transformed ancestor on the phone rail).
-    const f = field.getBoundingClientRect();
-    const l = layer.getBoundingClientRect();
-    const left = (parseFloat(layer.style.left) || 0) + (f.left + field.clientLeft - l.left);
-    const top = (parseFloat(layer.style.top) || 0) + (f.top + field.clientTop - l.top);
-    layer.style.left = `${Math.round(left * 100) / 100}px`;
-    layer.style.top = `${Math.round(top * 100) / 100}px`;
-    followScroll();
-  };
+  const placeLayer = () => placeMirrorLayer(field, layer);
 
   const followScroll = () => {
     layer.scrollTop = field.scrollTop;
@@ -186,13 +193,14 @@ export function createQuoteMirror(
       for (const mark of line.marks ?? []) {
         if (mark.from > at) row.append(line.text.slice(at, mark.from));
         const mention = doc.createElement("span");
-        mention.className = mark.folder ? "quote-mirror-mention quote-mirror-folder" : "quote-mirror-mention";
+        const glyphKind = mark.file ? "file" : mark.folder ? "folder" : null;
+        mention.className = glyphKind ? `quote-mirror-mention quote-mirror-${glyphKind}` : "quote-mirror-mention";
         const label = line.text.slice(mark.from, mark.to);
-        if (mark.folder) {
+        if (glyphKind) {
           // The `@` keeps its own width, so the field's text and caret line
-          // up with the drawing; only its ink becomes a folder.
+          // up with the drawing; only its ink becomes a folder or file.
           const glyph = doc.createElement("span");
-          glyph.className = "quote-mirror-folder-glyph";
+          glyph.className = `quote-mirror-${glyphKind}-glyph`;
           glyph.textContent = label.slice(0, 1);
           mention.append(glyph, label.slice(1));
         } else mention.textContent = label;

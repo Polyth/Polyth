@@ -41,9 +41,20 @@ const capability = (id: string, rank: number): ResolvedCapability => ({
 const render = () => null;
 const capabilities = ["files", "browser", "terminal", "git", "goals", "knowledge", "workspace-edit", "multirun", "schedule", "usage"]
   .map(capability);
+/** Widgets that ask for a place on a fresh phone Workspace, the way packages
+ *  declare it (`panelDefaultRanks`); the host names none itself. */
+const rankedWidgets = [
+  { id: "fin.watch", panelDefaultRanks: { finance: 0 } },
+  { id: "fin.portfolio", panelDefaultRanks: { finance: 1 } },
+  { id: "fin.news", panelDefaultRanks: { finance: 2 } },
+  { id: "code.pr", panelDefaultRanks: { engineering: 0, operations: 1 } },
+  { id: "code.tasks", panelDefaultRanks: { engineering: 1, operations: 0 } },
+  { id: "code.limits", panelDefaultRanks: { general: 0, engineering: 2 } },
+] as const;
+
 const widgets: WidgetDef[] = [
   { id: "usage.project", pluginId: "usage", title: "Usage", description: "Real project usage", panelSizes: ["wide", "large"], panelDefaultSize: "large", render },
-  { id: "usage.limits", pluginId: "usage", title: "Usage limits", description: "Provider limits", render },
+  { id: "usage.limits", pluginId: "usage", title: "Usage limits", description: "Provider limits", panelDefaultRanks: { general: 0 }, render },
   { id: "session.activity", pluginId: "session", title: "Activity", description: "Recent events", render },
   { id: "session.work-status", pluginId: "session", title: "Tasks", description: "Current work", render },
 ];
@@ -167,7 +178,7 @@ test("an unarranged workspace lists the standard launchers, then the General sum
 test("Agent actions and Activity timeline are never a default for any project kind", () => {
   const catalog = panelItemCatalog(capabilities, widgets);
   for (const kind of [...PROJECT_DIRECTIONS, "general"] as const) {
-    const ids = defaultPanelWidgetIds([kind]);
+    const ids = defaultPanelWidgetIds([kind], [...widgets, ...rankedWidgets]);
     assert.ok(ids.length <= MAX_DEFAULT_PANEL_WIDGETS, kind);
     assert.equal(ids.includes("session.work-status"), false, kind);
     assert.equal(ids.includes("session.activity"), false, kind);
@@ -181,16 +192,22 @@ test("Agent actions and Activity timeline are never a default for any project ki
 });
 
 test("default widgets follow the project kind, round-robin across directions", () => {
-  assert.deepEqual(defaultPanelWidgetIds(["finance"]), ["markets.watchlist", "markets.portfolio-summary", "markets.news"]);
-  assert.deepEqual(defaultPanelWidgetIds(["wellbeing"]), ["personal-coach.today", "personal-coach.check-in", "personal-coach.goal"]);
-  assert.deepEqual(defaultPanelWidgetIds(["home"]), []);
-  assert.deepEqual(defaultPanelWidgetIds(["engineering", "finance"]), [
-    "github.pr-summary", "markets.watchlist", "task-trackers.overview", "markets.portfolio-summary",
+  assert.deepEqual(defaultPanelWidgetIds(["finance"], rankedWidgets), ["fin.watch", "fin.portfolio", "fin.news"]);
+  assert.deepEqual(defaultPanelWidgetIds(["home"], rankedWidgets), []);
+  assert.deepEqual(defaultPanelWidgetIds(["engineering", "finance"], rankedWidgets), [
+    "code.pr", "fin.watch", "code.tasks", "fin.portfolio",
   ]);
-  // Shared ids appear once.
-  assert.deepEqual(defaultPanelWidgetIds(["engineering", "operations"]), [
-    "github.pr-summary", "task-trackers.overview", "usage.limits",
+  // Shared ids appear once, and ties keep id order.
+  assert.deepEqual(defaultPanelWidgetIds(["engineering", "operations"], rankedWidgets), [
+    "code.pr", "code.tasks", "code.limits",
   ]);
+  assert.deepEqual(defaultPanelWidgetIds(["research"], [
+    { id: "b.second", panelDefaultRanks: { research: 0 } },
+    { id: "a.first", panelDefaultRanks: { research: 0 } },
+    { id: "c.none" },
+  ]), ["a.first", "b.second"]);
+  // No widget asked for the kind: nothing, whatever is registered.
+  assert.deepEqual(defaultPanelWidgetIds(["personal"], rankedWidgets), []);
 });
 
 test("widgets of a disabled package are skipped, launchers stay first", () => {
@@ -376,29 +393,23 @@ test("the Canvas keeps the package-grouped picker; the phone Workspace no longer
   assert.doesNotMatch(panel, /catalog-picker|CatalogPicker/);
 });
 
-test("every kind default names a widget its package really registers", async () => {
+test("every widget's default ranks name real project kinds", async () => {
   const { readdir } = await import("node:fs/promises");
-  const { existsSync } = await import("node:fs");
-  const { DEFAULT_PANEL_WIDGETS } = await import("../src/workspacePanel.ts");
-  const sources = new Map<string, string>();
-  // A package removed from this checkout no longer ships its widgets; the host
-  // default stays unresolved for that kind and there is nothing to scan.
-  const packageSource = async (pkg: string): Promise<string | null> => {
-    const dir = new URL(`../../../packages/${pkg}/widgets/`, import.meta.url);
-    if (!existsSync(dir)) return null;
-    if (!sources.has(pkg)) {
-      const files = (await readdir(dir, { recursive: true })).filter((file) => /\.tsx?$/.test(file));
-      sources.set(pkg, (await Promise.all(files.map((file) => readFile(new URL(file, dir), "utf8")))).join("\n"));
+  const kinds = new Set<string>([...PROJECT_DIRECTIONS, "general", "personal"]);
+  const packagesDir = new URL("../../../packages/", import.meta.url);
+  let declared = 0;
+  for (const entry of await readdir(packagesDir, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
+    const dir = new URL(`${entry.name}/widgets/`, packagesDir);
+    const files = await readdir(dir, { recursive: true }).catch(() => [] as string[]);
+    for (const file of files.filter((name) => /\.tsx?$/.test(name))) {
+      const source = await readFile(new URL(file, dir), "utf8");
+      for (const match of source.matchAll(/panelDefaultRanks: \{([^}]*)\}/g)) {
+        for (const key of match[1]!.matchAll(/(\w+):/g)) assert.ok(kinds.has(key[1]!), `${entry.name}/${file}: ${key[1]}`);
+        declared += 1;
+      }
     }
-    return sources.get(pkg)!;
-  };
-  let verified = 0;
-  for (const id of new Set(Object.values(DEFAULT_PANEL_WIDGETS).flat())) {
-    const source = await packageSource(id.slice(0, id.indexOf(".")));
-    if (source === null) continue;
-    assert.match(source, new RegExp(`id: "${id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}"`), id);
-    verified += 1;
   }
-  // Non-vacuous even when the removable packages in the defaults are absent.
-  assert.ok(verified > 0, "a present package backs at least one kind default");
+  // Non-vacuous while any in-repo package asks for a default place.
+  assert.ok(declared > 0, "an in-repo package declares a default place");
 });

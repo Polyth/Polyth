@@ -18,6 +18,7 @@ export const DEFAULT_DESKTOP_SETTINGS: DesktopSettings = {
   controlsPosition: "right",
   controlsFollowSystem: true,
   controlsTheme: "system",
+  appIcon: "original",
 };
 
 const UPDATE_CHANNELS = new Set<unknown>(["stable", "nightly"]);
@@ -69,6 +70,9 @@ export function normalizeDesktopSettings(value: unknown, defaults: DesktopSettin
     controlsTheme: raw.controlsTheme === "dark" || raw.controlsTheme === "light" || raw.controlsTheme === "system"
       ? raw.controlsTheme
       : defaults.controlsTheme,
+    appIcon: raw.appIcon === "original" || raw.appIcon === "flat" || raw.appIcon === "mono"
+      ? raw.appIcon
+      : defaults.appIcon,
   };
 }
 

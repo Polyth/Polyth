@@ -190,17 +190,22 @@ export function subscribeNavigatorActions(listener: () => void): () => void {
 // ---- package sections ----------------------------------------------------------
 // A package can put a section at the top of each project's list (agents). The
 // person hides it from the list options, and, while the section's own action
-// row is shown above, unfolds it under that row instead. Only contribution ids
-// are stored; the label and the owning capability stay with the package.
+// row is shown above, unfolds it under that row instead. A section that says it
+// can (`navigatorTop`) may instead list every project's items once, at the top
+// of the navigator. Only contribution ids are stored; the label and the owning
+// capability stay with the package.
 
 export interface NavigatorSectionsState {
   /** Sections the list options turned off. */
   hidden: readonly string[];
   /** Sections folded under their action row. Unfolded is the default. */
   folded: readonly string[];
+  /** Sections drawn once at the top of the navigator, for every project,
+   *  instead of in each project's list. */
+  top: readonly string[];
 }
 
-const EMPTY_SECTIONS: NavigatorSectionsState = { hidden: [], folded: [] };
+const EMPTY_SECTIONS: NavigatorSectionsState = { hidden: [], folded: [], top: [] };
 const sectionListeners = new Set<() => void>();
 let sectionsCache: { raw: string | null; state: NavigatorSectionsState } | null = null;
 
@@ -209,14 +214,14 @@ function idList(value: unknown): readonly string[] {
   return [...new Set(value.filter((id): id is string => typeof id === "string" && id.length > 0 && id.length <= 200))];
 }
 
-/** Pure: anything unreadable is "nothing hidden, nothing folded". */
+/** Pure: anything unreadable is "nothing hidden, folded or lifted". */
 export function parseNavigatorSections(raw: string | null): NavigatorSectionsState {
   if (raw === null) return EMPTY_SECTIONS;
   try {
     const value = JSON.parse(raw) as unknown;
     if (!value || typeof value !== "object") return EMPTY_SECTIONS;
-    const record = value as { hidden?: unknown; folded?: unknown };
-    return { hidden: idList(record.hidden), folded: idList(record.folded) };
+    const record = value as { hidden?: unknown; folded?: unknown; top?: unknown };
+    return { hidden: idList(record.hidden), folded: idList(record.folded), top: idList(record.top) };
   } catch {
     return EMPTY_SECTIONS;
   }
@@ -240,6 +245,11 @@ function writeNavigatorSections(next: NavigatorSectionsState): void {
 export function setNavigatorSectionHidden(id: string, hidden: boolean): void {
   const current = readNavigatorSections();
   writeNavigatorSections({ ...current, hidden: toggled(current.hidden, id, hidden) });
+}
+
+export function setNavigatorSectionTop(id: string, top: boolean): void {
+  const current = readNavigatorSections();
+  writeNavigatorSections({ ...current, top: toggled(current.top, id, top) });
 }
 
 export function setNavigatorSectionFolded(id: string, folded: boolean): void {

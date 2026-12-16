@@ -5,6 +5,7 @@ import "./SessionHoverCard.css";
 import { tr } from "../../i18n/index.ts";
 import type { FilterRepository } from "../../repositoryFilter.ts";
 import { repositoryMarkLabel } from "./RepositoryFilter.tsx";
+import { namedBranch } from "../../worktreeSessions.ts";
 
 interface SessionHoverCardProps {
   title: string;
@@ -19,10 +20,6 @@ interface SessionHoverCardProps {
   children: ReactNode;
 }
 
-function cleanBranch(branch?: string | null): string {
-  return branch?.replace(/^refs\/heads\//, "").trim() ?? "";
-}
-
 export default function SessionHoverCard({
   title,
   projectName,
@@ -34,7 +31,7 @@ export default function SessionHoverCard({
   children,
 }: SessionHoverCardProps) {
   const project = projectName?.trim() ?? "";
-  const branchName = cleanBranch(branch);
+  const branchName = namedBranch(branch);
   const checkoutPath = path?.trim() ?? "";
   const hasDetails = Boolean(project || branchName || checkoutPath);
 
@@ -47,7 +44,7 @@ export default function SessionHoverCard({
       content={(
         <div className="session-hover-card">
           <div className="session-hover-card-head">
-            <strong className="session-hover-card-title ui-ellipsis">{title}</strong>
+            <strong className="session-hover-card-title">{title}</strong>
             {isolated && <span className="session-hover-card-chip">{tr("sidebar.hoverIsolated")}</span>}
           </div>
           {status && <div className="session-hover-card-status" data-tone={status.tone}>{status.label}</div>}

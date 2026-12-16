@@ -78,5 +78,9 @@ export function createServerApplicationSurface(
       }
       return [...new Set(origins)];
     },
+    publicOrigin() {
+      const canonical = canonicalOrigin();
+      return canonical?.startsWith("https://") ? canonical : null;
+    },
   };
 }

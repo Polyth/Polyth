@@ -123,6 +123,10 @@ struct WatchProblem: Equatable {
             symbol = "iphone.slash"
             title = "iPhone not reachable"
             hint = "Keep your iPhone nearby and try again."
+        case .offline:
+            symbol = "wifi.slash"
+            title = "Server not reachable"
+            hint = "Check the watch's Wi-Fi or cellular, or keep your iPhone nearby."
         case .transport(let code) where code == "device-revoked":
             symbol = "lock"
             title = "Access removed"

@@ -62,6 +62,13 @@ export interface ResourceSharingAuthority {
    * this only keeps the stored state consistent.
    */
   share(input: ShareResourceInput): { resource: CanonicalResource; grants: ResourceGrant[] };
+  /**
+   * A person takes themselves off a resource's people list, in one
+   * transaction: only their own grant goes, nothing else changes owner or
+   * audience. The caller decides whether leaving is allowed; this refuses the
+   * owner and a person without a grant, and audits `resource.left`.
+   */
+  leave(input: { resourceId: string; orgId: string; spaceId: string; principalId: string }): CanonicalResource;
   /** Give private/restricted rows owned by a non-person back to the member
    *  who last narrowed them; returns their ids. Startup repair. */
   reclaimUnreachable(): string[];
@@ -323,6 +330,33 @@ export function createResourceSharingAuthority(
         const current = resources.resource(resourceId);
         if (!current) throw controlError("recovery-required", "Resource sharing update was not durable");
         return { resource: current, grants: grants(resourceId) };
+      });
+    },
+    leave(raw) {
+      const resourceId = identifier(raw.resourceId, "resource ID");
+      const orgId = identifier(raw.orgId, "organization ID");
+      const spaceId = identifier(raw.spaceId, "Space ID");
+      const principalId = identifier(raw.principalId, "person");
+      return control.transaction(() => {
+        const row = resources.resource(resourceId);
+        if (!row || row.orgId !== orgId || row.spaceId !== spaceId) throw controlError("not-found", "Resource not found");
+        if (row.lifecycle !== "active" && row.lifecycle !== "archived") throw controlError("conflict", "Resource is not shareable now");
+        if (row.ownerPrincipalId === principalId) throw controlError("conflict", "The owner cannot leave");
+        const removed = control.run(
+          "DELETE FROM resource_grants WHERE resource_id=? AND principal_id=? AND (expires_at_ms IS NULL OR expires_at_ms>?)",
+          resourceId, principalId, now(),
+        ).changes;
+        if (Number(removed) !== 1) throw controlError("conflict", "Not on this resource's people list");
+        const updated = control.run(
+          `UPDATE resources SET access_revision=access_revision+1,revision=revision+1,updated_at_ms=?
+            WHERE id=? AND revision=?`,
+          now(), resourceId, row.revision,
+        ).changes;
+        if (Number(updated) !== 1) throw controlError("conflict", "Resource state changed; retry from current state");
+        control.audit(principalId, "resource.left", resourceId);
+        const current = resources.resource(resourceId);
+        if (!current) throw controlError("recovery-required", "Leaving was not durable");
+        return current;
       });
     },
     adoptAccessParent(rawResourceId, rawAccessParentId) {

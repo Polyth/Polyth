@@ -503,3 +503,42 @@ test("the server's own section never makes the client re-push an unchanged blob"
   await new Promise((resolve) => setTimeout(resolve, 700));
   assert.equal(server.saves.length, 1, "one edit is one PUT, not a chain of identical ones");
 });
+
+test("with Sync appearance OFF a local theme edit is remembered for the next launch, with no pagehide", async () => {
+  resetLocalState();
+  const { backend, records } = memoryStore();
+  persistence.setClientPersistenceBackend(backend);
+  const server = fakeServer(6, serverBlob({ product: { theme: "forest" } }));
+  sync.initSettingsSync();
+  await flush();
+  await flush();
+  assert.equal(store.getState().settings.theme, "forest");
+  sync.setAppearanceSyncEnabled(false);
+  const rememberedTheme = (theme: string) => [...records.values()]
+    .some((raw) => snapshot.decodeSettingsLook(raw)?.product.theme === theme);
+  const waitFor = async (done: () => boolean, ms: number) => {
+    for (let waited = 0; waited < ms && !done(); waited += 20) await new Promise((resolve) => setTimeout(resolve, 20));
+  };
+  try {
+    // The phone app goes to the background and is killed: no pagehide, no
+    // push (the toggle keeps the theme off the server), yet the edit must be
+    // what the next launch restores.
+    store.updateSettings({ theme: "mist" });
+    Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+    await waitFor(() => rememberedTheme("mist"), 500);
+    assert.equal(rememberedTheme("mist"), true, "leaving the screen writes the look at once");
+
+    // Still on screen: the debounced write alone saves it too.
+    Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
+    store.updateSettings({ theme: "midnight" });
+    await waitFor(() => rememberedTheme("midnight"), 3_000);
+    assert.equal(rememberedTheme("midnight"), true, "an edit is remembered without a confirmed push");
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    assert.equal(server.saves.some((body) => ["mist", "midnight"].includes(String((body.product as Record<string, unknown>).theme))), false,
+      "the OFF toggle still keeps the theme off the server");
+  } finally {
+    delete (document as unknown as Record<string, unknown>).visibilityState;
+    sync.setAppearanceSyncEnabled(true);
+  }
+});

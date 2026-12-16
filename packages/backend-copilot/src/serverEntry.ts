@@ -6,7 +6,7 @@ import type { HarnessRegistry, RuntimeEvent } from "@polyth/contracts";
 import { createAcpProvider } from "@polyth/backend-acp";
 import type { RegisteredAcpProfile } from "@polyth/backend-acp/profile";
 import { createHarnessAccountFamily, harnessCommandLine, type HarnessAccountStatus, type ResolvedHarnessAccount } from "@polyth/harness-runtime/accounts";
-import { discoverHarnessExecutable, harnessExecutableChildEnv } from "@polyth/harness-runtime/executable-discovery";
+import { brokenInstallProbe, discoverHarnessExecutable, harnessBrokenInstallError, harnessExecutableChildEnv, harnessInstallBrokenOf } from "@polyth/harness-runtime/executable-discovery";
 import { npmCliInstallCommand } from "@polyth/harness-runtime/installers";
 import { createFolderSkillManager, nativeSkillFolders } from "@polyth/harness-runtime/native-skills";
 import { localOnlyRemoteAccess, serverServiceKey, type ServerPackageHost } from "@polyth/plugins";
@@ -79,8 +79,13 @@ export const resolveCopilotBinary = async (): Promise<{ command: string; version
         knownCopilotCommand = report.hit.launcherPath ?? command;
         return { command, version: known, env };
     }
+    const launcher = report.hit.launcherPath ?? command;
     const version = parseCopilotVersion(await run(command, ["--version"], { ...env, COPILOT_AUTO_UPDATE: "false" }, 10_000)
-        .then(({ stdout, stderr }) => `${stdout}\n${stderr}`));
+        .then(({ stdout, stderr }) => `${stdout}\n${stderr}`, (error: unknown) => {
+            verified.delete(command);
+            // Found but not starting is a broken install, which reinstalling repairs.
+            throw harnessBrokenInstallError(launcher, error) ?? error;
+        }));
     if (!version) throw Object.assign(new Error(`${command} is not GitHub Copilot CLI`), { code: "not-installed" });
     verified.set(command, version);
     versionReadAt = Date.now();
@@ -206,7 +211,9 @@ export function createCopilotProfile(account?: ResolvedHarnessAccount): Register
                     ...(signIn ? {} : { message: "GitHub sign-in is verified when the agent opens a session" }),
                 };
             }
-            catch {
+            catch (error) {
+                const broken = harnessInstallBrokenOf(error);
+                if (broken) return brokenInstallProbe(harnessId, "GitHub Copilot", broken);
                 return { harnessId, installed: false, authenticated: "unknown", healthy: false };
             }
         },

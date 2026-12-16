@@ -12,7 +12,6 @@ import type { DictationMessageKey } from "@polyth/dictation/i18n";
 import type { DockerMessageKey } from "@polyth/docker/i18n";
 import type { EditorMessageKey } from "@polyth/editor/i18n";
 import type { FilesMessageKey } from "@polyth/files/i18n";
-import type { FocusTimerMessageKey } from "@polyth/focus-timer/i18n";
 import type { FusionMessageKey } from "@polyth/fusion/i18n";
 import type { GitMessageKey } from "@polyth/git/i18n";
 import type { GithubMessageKey } from "@polyth/github/i18n";
@@ -23,6 +22,7 @@ import type { HarnessRelayMessageKey } from "@polyth/harness-relay/i18n";
 import type { HarnessRuntimeMessageKey } from "@polyth/harness-runtime/i18n";
 import type { HotkeysMessageKey } from "@polyth/hotkeys/i18n";
 import type { IdeModeMessageKey } from "@polyth/ide-mode/i18n";
+import type { JoinedServersMessageKey } from "@polyth/joined-servers/i18n";
 import type { JudgmentMessageKey } from "@polyth/judgment/i18n";
 import type { JudgmentJudgesMessageKey } from "@polyth/judgment-judges/i18n";
 import type { KeepWarmMessageKey } from "@polyth/keep-warm/i18n";
@@ -38,6 +38,7 @@ import type { PermissionsMessageKey } from "@polyth/permissions/i18n";
 import type { PersonalCoachMessageKey } from "@polyth/personal-coach/i18n";
 import type { PluginsMessageKey } from "@polyth/plugins/i18n";
 import type { SecureSafeMessageKey } from "@polyth/credential-vault/i18n";
+import type { SessionFoldersMessageKey } from "@polyth/session-folders/i18n";
 import type { SessionMarkersMessageKey } from "@polyth/session-markers/i18n";
 import type { SshMessageKey } from "@polyth/ssh/i18n";
 import type { TaskTrackersMessageKey } from "@polyth/task-trackers/i18n";
@@ -59,7 +60,6 @@ import { en as p_dictation } from "@polyth/dictation/i18n/en";
 import { en as p_docker } from "@polyth/docker/i18n/en";
 import { en as p_editor } from "@polyth/editor/i18n/en";
 import { en as p_files } from "@polyth/files/i18n/en";
-import { en as p_focus_timer } from "@polyth/focus-timer/i18n/en";
 import { en as p_fusion } from "@polyth/fusion/i18n/en";
 import { en as p_git } from "@polyth/git/i18n/en";
 import { en as p_github } from "@polyth/github/i18n/en";
@@ -70,6 +70,7 @@ import { en as p_harness_relay } from "@polyth/harness-relay/i18n/en";
 import { en as p_harness_runtime } from "@polyth/harness-runtime/i18n/en";
 import { en as p_hotkeys } from "@polyth/hotkeys/i18n/en";
 import { en as p_ide_mode } from "@polyth/ide-mode/i18n/en";
+import { en as p_joined_servers } from "@polyth/joined-servers/i18n/en";
 import { en as p_judgment } from "@polyth/judgment/i18n/en";
 import { en as p_judgment_judges } from "@polyth/judgment-judges/i18n/en";
 import { en as p_keep_warm } from "@polyth/keep-warm/i18n/en";
@@ -85,6 +86,7 @@ import { en as p_permissions } from "@polyth/permissions/i18n/en";
 import { en as p_personal_coach } from "@polyth/personal-coach/i18n/en";
 import { en as p_plugins } from "@polyth/plugins/i18n/en";
 import { en as p_secure_safe } from "@polyth/credential-vault/i18n/en";
+import { en as p_session_folders } from "@polyth/session-folders/i18n/en";
 import { en as p_session_markers } from "@polyth/session-markers/i18n/en";
 import { en as p_ssh } from "@polyth/ssh/i18n/en";
 import { en as p_task_trackers } from "@polyth/task-trackers/i18n/en";
@@ -107,7 +109,6 @@ export type PackageMessageKey =
   | DockerMessageKey
   | EditorMessageKey
   | FilesMessageKey
-  | FocusTimerMessageKey
   | FusionMessageKey
   | GitMessageKey
   | GithubMessageKey
@@ -118,6 +119,7 @@ export type PackageMessageKey =
   | HarnessRuntimeMessageKey
   | HotkeysMessageKey
   | IdeModeMessageKey
+  | JoinedServersMessageKey
   | JudgmentMessageKey
   | JudgmentJudgesMessageKey
   | KeepWarmMessageKey
@@ -133,6 +135,7 @@ export type PackageMessageKey =
   | PersonalCoachMessageKey
   | PluginsMessageKey
   | SecureSafeMessageKey
+  | SessionFoldersMessageKey
   | SessionMarkersMessageKey
   | SshMessageKey
   | TaskTrackersMessageKey
@@ -155,7 +158,6 @@ export const packageEnCatalogs: ReadonlyArray<Record<string, string>> = [
   p_docker,
   p_editor,
   p_files,
-  p_focus_timer,
   p_fusion,
   p_git,
   p_github,
@@ -166,6 +168,7 @@ export const packageEnCatalogs: ReadonlyArray<Record<string, string>> = [
   p_harness_runtime,
   p_hotkeys,
   p_ide_mode,
+  p_joined_servers,
   p_judgment,
   p_judgment_judges,
   p_keep_warm,
@@ -181,6 +184,7 @@ export const packageEnCatalogs: ReadonlyArray<Record<string, string>> = [
   p_personal_coach,
   p_plugins,
   p_secure_safe,
+  p_session_folders,
   p_session_markers,
   p_ssh,
   p_task_trackers,

@@ -127,7 +127,7 @@ for (const entry of [
   (await import("../../files/widgets/index.tsx")).default,
   (await import("../../terminal/widgets/index.tsx")).default,
   (await import("../widgets/index.tsx")).default,
-  (await import("../../goals/widgets/index.tsx")).default,
+  (await import("@polyth/goals/widgets")).default,
 ]) {
   entry(webPackageHost)();
 }

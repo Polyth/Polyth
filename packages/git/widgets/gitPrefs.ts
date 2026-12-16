@@ -240,6 +240,16 @@ export function setGitRepositorySelection(projectId: string, sessionId: string |
     else localStorage.setItem(key, repositoryId);
     markProjectPresentationChanged(projectId, "workspaceState");
   } catch { /* best effort */ }
+  for (const listener of [...repositorySelectionListeners]) listener();
+}
+
+const repositorySelectionListeners = new Set<() => void>();
+
+/** Hears a repository choice made in this window (the rail's change count
+ *  follows the repository the Git view shows). */
+export function subscribeGitRepositorySelection(listener: () => void): () => void {
+  repositorySelectionListeners.add(listener);
+  return () => { repositorySelectionListeners.delete(listener); };
 }
 
 const remoteSelectionKey = (projectId: string, sessionId?: string | null, repositoryId?: string | null): string => {

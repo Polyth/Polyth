@@ -3,8 +3,9 @@ import UserNotifications
 import WatchKit
 
 /// Polyth on the wrist: see what your agents are doing, read a chat, answer
-/// by voice, start a new one. A companion of Polyth for iPhone, which carries
-/// every request to the server (see `WatchLink`).
+/// by voice, start a new one. A companion of Polyth for iPhone: it talks to
+/// the server directly when the server has a public origin, and through the
+/// iPhone otherwise (see `WatchLink`).
 @main
 struct PolythWatchApp: App {
     @WKApplicationDelegateAdaptor(WatchAppDelegate.self) private var delegate

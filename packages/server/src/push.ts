@@ -521,6 +521,10 @@ export interface PushService {
   unsubscribe(endpoint: string): boolean;
   count(account: NotificationAccount): number;
   count(): number;
+  /** A page reports whether its window is on screen. Only the caller's own
+   *  subscription can be touched; an unknown or foreign endpoint answers
+   *  `false`, the same for both. In memory only. */
+  reportPresence(account: NotificationAccount, report: { endpoint: unknown; windowId: unknown; visible: unknown }): boolean;
   /** Internal account-deletion hook. */
   removeAccount(userId: string): number;
   /** Encrypt + POST to every subscription; dead endpoints (404/410) drop.
@@ -538,6 +542,12 @@ interface PushSendResult {
   /** Server-internal: which endpoints dropped. Never sent to a client. */
   droppedEndpoints: string[];
 }
+
+/** A visible window counts for this long after its last report; pages beat
+ *  well inside it while visible. */
+export const PUSH_PRESENCE_TTL_MS = 45_000;
+const PUSH_PRESENCE_MAX_WINDOWS = 8;
+const PUSH_PRESENCE_ID = /^[A-Za-z0-9_-]{8,64}$/;
 
 const MAX_LOG_DETAIL_CHARS = 200;
 
@@ -604,7 +614,20 @@ export function createPushService(opts: {
   /** The device this person is using in that Space (devicePresence.ts).
    *  While there is one, only its own subscription is sent an alert. */
   activeDevice?: (account: NotificationAccount) => string | undefined;
+  /** Clock for window presence (tests). */
+  now?: () => number;
 }): PushService {
+  const now = opts.now ?? Date.now;
+  // endpoint -> windowId -> last time that window reported itself visible.
+  const presence = new Map<string, Map<string, number>>();
+  const visibleNow = (endpoint: string): boolean => {
+    const windows = presence.get(endpoint);
+    if (!windows) return false;
+    const cutoff = now() - PUSH_PRESENCE_TTL_MS;
+    for (const [id, at] of windows) if (at <= cutoff) windows.delete(id);
+    if (windows.size === 0) { presence.delete(endpoint); return false; }
+    return true;
+  };
   const contact = opts.contact ?? "mailto:polyth@localhost";
   const fetchFn = opts.fetchFn ?? fetch;
   const hasAccess = opts.hasAccess ?? (() => true);
@@ -687,8 +710,34 @@ export function createPushService(opts: {
       const s = ensure();
       const before = s.subs.length;
       s.subs = s.subs.filter((x) => !(x.endpoint === endpoint && sameAccount(x.recipient, account)));
-      if (s.subs.length !== before) save();
+      if (s.subs.length !== before) { presence.delete(endpoint); save(); }
       return s.subs.length !== before;
+    },
+
+    reportPresence(account, report) {
+      if (!validAccount(account) || !hasAccess(account)) return false;
+      const endpoint = typeof report?.endpoint === "string" ? report.endpoint : "";
+      const windowId = typeof report?.windowId === "string" ? report.windowId : "";
+      if (!endpoint || !PUSH_PRESENCE_ID.test(windowId)) return false;
+      const owned = ensure().subs.some((sub) => sub.endpoint === endpoint && sameAccount(sub.recipient, account));
+      if (!owned) return false;
+      const windows = presence.get(endpoint) ?? new Map<string, number>();
+      if (report.visible === true) {
+        windows.set(windowId, now());
+        // Prune on write: expired first, then the oldest past the cap.
+        const cutoff = now() - PUSH_PRESENCE_TTL_MS;
+        for (const [id, at] of windows) if (at <= cutoff) windows.delete(id);
+        while (windows.size > PUSH_PRESENCE_MAX_WINDOWS) {
+          let oldest: string | undefined;
+          for (const [id, at] of windows) if (oldest === undefined || at < windows.get(oldest)!) oldest = id;
+          windows.delete(oldest!);
+        }
+      } else {
+        windows.delete(windowId);
+      }
+      if (windows.size > 0) presence.set(endpoint, windows);
+      else presence.delete(endpoint);
+      return true;
     },
 
     count: (account?: NotificationAccount) => {
@@ -700,6 +749,7 @@ export function createPushService(opts: {
       if (typeof userId !== "string" || !userId) return 0;
       const s = ensure();
       const before = s.subs.length;
+      for (const sub of s.subs) if (sub.recipient.userId === userId) presence.delete(sub.endpoint);
       s.subs = s.subs.filter((sub) => sub.recipient.userId !== userId);
       if (s.subs.length !== before) save();
       return before - s.subs.length;
@@ -718,7 +768,10 @@ export function createPushService(opts: {
       const except = sendOpts?.exceptDevice;
       const owned = s.subs.filter((sub) => sameAccount(sub.recipient, account)
         && (active === undefined || sub.device === active)
-        && (except === undefined || sub.device !== except));
+        && (except === undefined || sub.device !== except)
+        // A subscription whose Polyth window is on screen already shows the
+        // alert in the page; a test push the person asked for ignores that.
+        && (payload.test === true || !visibleNow(sub.endpoint)));
       if (owned.length === 0) return { sent: 0, dropped: 0, failed: 0, droppedEndpoints: [] };
       const plaintext = Buffer.from(JSON.stringify(payload));
       // A person's message or a reminder they asked for is worth delivering
@@ -767,6 +820,7 @@ export function createPushService(opts: {
       }));
       if (dead.length) {
         s.subs = s.subs.filter((x) => !(sameAccount(x.recipient, account) && dead.includes(x.endpoint)));
+        for (const endpoint of dead) presence.delete(endpoint);
         save();
       }
       return { sent, dropped: dead.length, failed, droppedEndpoints: dead };

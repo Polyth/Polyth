@@ -3,6 +3,7 @@
 // headline; `Remember:` lines are durable notes the agent keeps in its
 // notebook. Pure and browser-safe: the server parses settled runs with it and
 // the editor's preview shows the same instructions the agent receives.
+import type { AgentRunArtifact } from "./index.ts";
 
 /** quiet: nothing worth the person's time (filed silently); update: worth
  *  reading; alert: needs the person's attention soon. */
@@ -47,6 +48,9 @@ export interface AgentReport {
   /** What the person asked to have done at the agent's next wake rather than
    *  now, in the order written (`Next wake:` lines). */
   nextWake: string[];
+  /** What the run produced that the person may open (`Artifact:` lines), in
+   *  the order written, deduped by ref and bounded. */
+  artifacts: AgentRunArtifact[];
 }
 
 export const HEADLINE_LIMIT = 160;
@@ -72,6 +76,12 @@ export const RESOLVED_PER_RUN = 6;
 const NEXT_WAKE_LINE = new RegExp(`^${DECOR}next[ \\t]+wake${DECOR}:${DECOR}(.+)$`, "i");
 export const NEXT_WAKE_LINE_LIMIT = 500;
 export const NEXT_WAKE_PER_RUN = 3;
+const ARTIFACT_LINE = new RegExp(`^${DECOR}artifacts?${DECOR}:${DECOR}(.+)$`, "i");
+export const ARTIFACTS_PER_REPORT = 12;
+export const RUN_ARTIFACT_LIMIT = 24;
+export const ARTIFACT_FILE_REF_LIMIT = 512;
+export const ARTIFACT_LINK_REF_LIMIT = 2_048;
+const ARTIFACT_TITLE_LIMIT = 120;
 const FENCE = /^\s*(```|~~~)/;
 const LINK = /<?\bhttps?:\/\/[^\s<>()]+>?/i;
 
@@ -114,9 +124,74 @@ function parseNeed(raw: string, decision = false): AgentNeed | undefined {
   };
 }
 
+const posixRoot = (root: string | undefined): string | undefined => {
+  const value = root?.trim().replaceAll("\\", "/").replace(/\/+$/, "");
+  return value || undefined;
+};
+
+/** A project-relative POSIX path, or undefined when `raw` cannot be one:
+ *  empty, NUL-bearing, longer than `ARTIFACT_FILE_REF_LIMIT`, holding `..`,
+ *  a URL, or absolute without a known project root to make it relative to. */
+export function safeArtifactPath(raw: string, projectRoot?: string): string | undefined {
+  let value = raw.trim().replaceAll("\\", "/");
+  if (!value || value.includes("\0") || value.includes("\n")) return undefined;
+  // A scheme is a link or a virtual path, never a file of the project.
+  if (/^[a-z][a-z0-9+.-]*:/i.test(value)) return undefined;
+  if (value.startsWith("/") || /^[A-Za-z]:\//.test(value)) {
+    const root = posixRoot(projectRoot);
+    if (!root || !value.startsWith(`${root}/`)) return undefined;
+    value = value.slice(root.length + 1);
+  }
+  value = value.replace(/^(?:\.\/)+/, "");
+  const parts = value.split("/").filter((part) => part && part !== ".");
+  if (!parts.length || parts.some((part) => part === "..")) return undefined;
+  const path = parts.join("/");
+  return path.length <= ARTIFACT_FILE_REF_LIMIT ? path : undefined;
+}
+
+/** An http(s) link, or undefined for anything else (another scheme, garbage,
+ *  longer than `ARTIFACT_LINK_REF_LIMIT`). */
+export function safeArtifactLink(raw: string): string | undefined {
+  const value = raw.trim().replace(/^<|>$/g, "").replace(/[.,;:]+$/, "");
+  if (!value || value.length > ARTIFACT_LINK_REF_LIMIT) return undefined;
+  try {
+    const url = new URL(value);
+    if (url.protocol !== "http:" && url.protocol !== "https:") return undefined;
+  } catch {
+    return undefined;
+  }
+  return value;
+}
+
+/** What an agent-written ref amounts to: a link when it is one, else a
+ *  project-relative file path. Undefined when it is neither. */
+export function safeArtifactRef(raw: string, projectRoot?: string): { kind: "file" | "link"; ref: string } | undefined {
+  const link = safeArtifactLink(raw);
+  if (link) return { kind: "link", ref: link };
+  const path = safeArtifactPath(raw, projectRoot);
+  return path ? { kind: "file", ref: path } : undefined;
+}
+
+/** Artifacts of a run, in the order the groups give them (agent-listed first),
+ *  deduped by ref (the first entry wins and keeps its title), bounded. */
+export function mergeArtifacts(...groups: ReadonlyArray<readonly AgentRunArtifact[]>): AgentRunArtifact[] {
+  const seen = new Set<string>();
+  const merged: AgentRunArtifact[] = [];
+  for (const group of groups) {
+    for (const artifact of group) {
+      if (!artifact.ref || seen.has(artifact.ref)) continue;
+      seen.add(artifact.ref);
+      merged.push(artifact);
+      if (merged.length >= RUN_ARTIFACT_LIMIT) return merged;
+    }
+  }
+  return merged;
+}
+
 /** Split a run's final message into its report parts. Lines inside code
  *  fences are content, never protocol. */
-export function parseAgentReport(text: string | undefined): AgentReport {
+export function parseAgentReport(text: string | undefined, options?: { projectRoot?: string }): AgentReport {
+  const projectRoot = options?.projectRoot;
   const lines = (text ?? "").replace(/\r\n/g, "\n").split("\n");
   let fenced = false;
   let reportAt = -1;
@@ -127,6 +202,7 @@ export function parseAgentReport(text: string | undefined): AgentReport {
   const needs: AgentNeed[] = [];
   const resolved: string[] = [];
   const nextWake: string[] = [];
+  const artifacts: AgentRunArtifact[] = [];
   lines.forEach((line, index) => {
     if (FENCE.test(line)) {
       fenced = !fenced;
@@ -169,6 +245,16 @@ export function parseAgentReport(text: string | undefined): AgentReport {
       protocolAt.add(index);
       const value = clean(later[1]!, NEXT_WAKE_LINE_LIMIT);
       if (value && nextWake.length < NEXT_WAKE_PER_RUN && !nextWake.includes(value)) nextWake.push(value);
+      return;
+    }
+    const listed = ARTIFACT_LINE.exec(line);
+    if (listed) {
+      protocolAt.add(index);
+      const parts = listed[1]!.trim().split(/\s+[—–]\s+|\s+-\s+/);
+      const ref = safeArtifactRef((parts[0] ?? "").replace(/[*_`~]+$/, ""), projectRoot);
+      if (!ref || artifacts.length >= ARTIFACTS_PER_REPORT || artifacts.some((known) => known.ref === ref.ref)) return;
+      const title = clean(parts.slice(1).join(" — "), ARTIFACT_TITLE_LIMIT);
+      artifacts.push({ kind: ref.kind, ref: ref.ref, ...(title ? { title } : {}), source: "agent" });
     }
   });
   const body = lines
@@ -184,6 +270,7 @@ export function parseAgentReport(text: string | undefined): AgentReport {
     needs,
     resolved,
     nextWake,
+    artifacts,
   };
 }
 
@@ -327,9 +414,11 @@ export const REPORT_INSTRUCTIONS = [
   "When a request you made earlier no longer waits (the user did it, or it stopped mattering), close it with a line \"Resolved: <the same words>\".",
   "If you start background work and end your turn to wait for it, leave out the Report line until the final message: a message without it while that work runs is not your report.",
   "For anything later runs should know (a preference, a decision, a state to track), add a line \"Remember: <note>\". Keep notes short; they go into your notebook.",
+  "List what you produced that the person may want to open with a line \"Artifact: <project-relative path or http(s) link> — <short title, optional>\".",
+  "List only what the person would open (deliverables: a draft, a report file, a PR or issue link), not every file touched.",
   NEXT_WAKE_INSTRUCTION,
 ].join("\n");
 
 /** The same protocol, as a reminder in a continuing session. */
 export const REPORT_REMINDER =
-  "Finish with \"Report: quiet|update|alert — <headline>\" (shown above your message: do not restate it there; only in your final message, not while background work you wait for runs); add \"Remember: <note>\" lines for anything later runs should know, \"Needs you: <what> — <why> — <link>\" lines for what only the user can do themselves, \"Needs your OK: <what you will do> — <why> — <link>\" lines for a yes or no you then act on, and \"Resolved: <the same words>\" for an earlier request that no longer waits; when the user asks for something at your next wake rather than now, do not do it now: add \"Next wake: <what to do>\".";
+  "Finish with \"Report: quiet|update|alert — <headline>\" (shown above your message: do not restate it there; only in your final message, not while background work you wait for runs); add \"Remember: <note>\" lines for anything later runs should know, \"Needs you: <what> — <why> — <link>\" lines for what only the user can do themselves, \"Needs your OK: <what you will do> — <why> — <link>\" lines for a yes or no you then act on, and \"Resolved: <the same words>\" for an earlier request that no longer waits; list what the person would open as \"Artifact: <path or link> — <title>\" (deliverables only, not every file touched); when the user asks for something at your next wake rather than now, do not do it now: add \"Next wake: <what to do>\".";

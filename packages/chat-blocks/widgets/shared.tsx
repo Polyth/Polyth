@@ -7,7 +7,7 @@ import { Button, CheckIcon, CodeIcon, Icon, IconButton, RefreshIcon, WarningIcon
 import type { ChatBlockProblem } from "../src/parse.ts";
 import CopyButton from "../../../apps/web/src/components/CopyButton.tsx";
 import ImageLightbox, { type MarkdownImage } from "../../../apps/web/src/markdown/ImageLightbox.tsx";
-import { sanitizeImageSrc, sanitizeLinkHref } from "../../../apps/web/src/markdown.tsx";
+import { sanitizeLinkHref, workspaceImageSrc } from "../../../apps/web/src/markdown.tsx";
 import { fill, type ChatBlockStrings } from "./strings.ts";
 
 interface BlockTools {
@@ -47,13 +47,14 @@ export function Mark() {
 }
 
 /** Image URL under the Markdown policy. Project-relative paths resolve in the
- *  block's own session checkout (an isolated worktree has its own files). */
+ *  block's own session checkout (an isolated worktree has its own files), and
+ *  so does an absolute path that lies inside that checkout. */
 export function imageUrl(
   src: string | undefined,
   context: Pick<MarkdownFenceContext, "projectId" | "sessionId"> & { repositoryId?: string | null },
 ): string | null {
   if (!src) return null;
-  return sanitizeImageSrc(src, {
+  return workspaceImageSrc(src, {
     ...(context.projectId !== undefined ? { projectId: context.projectId } : {}),
     sessionId: context.sessionId,
     repositoryId: context.repositoryId,

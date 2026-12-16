@@ -403,3 +403,70 @@ test("prompt history recalls every BrowserContext kind and skips unusable payloa
   assert.equal(kept[0]!.attachments[0]!.browserContext?.projectId, "pA");
   await store.close();
 });
+
+test("space history pages prompts and composer-shell calls in one newest-first order", async () => {
+  const store = tmpStore();
+  await store.upsertProjection(proj({ id: "sA", projectId: "pA", spaceId: "space-1" }));
+  await store.upsertProjection(proj({ id: "sB", projectId: "pB", spaceId: "space-1" }));
+  await store.upsertProjection(proj({ id: "sOther", projectId: "pX", spaceId: "space-2" }));
+
+  // Appended within a few milliseconds, so many rows share a timestamp and
+  // the page boundary has to hold on the row order alone.
+  const expected: string[] = [];
+  for (let i = 0; i < 700; i++) {
+    const session = i % 2 === 0 ? "sA" : "sB";
+    if (i % 11 === 0) {
+      // Runs of shell calls longer than a page (a page is 32 rows here).
+      for (let n = 0; n < (i % 77 === 0 ? 40 : 1); n++) {
+        await store.append(session, "tool/call", { callId: `c${i}-${n}`, tool: "shell", input: { command: `run ${i}.${n}` } }, { producerPlugin: "composer-shell" });
+        expected.push(`!run ${i}.${n}`);
+      }
+    } else if (i % 5 === 0) {
+      await store.append(session, "tool/call", { callId: `a${i}`, tool: "shell", input: { command: `agent ${i}` } });
+    } else if (i % 7 === 0) {
+      await store.append("sOther", "user/message", { text: `other space ${i}` });
+    } else if (i % 3 === 0) {
+      await store.append(session, "user/message", { text: `theirs ${i}`, author: { userId: "u2", name: "Second" } });
+    } else {
+      await store.append(session, "user/message", { text: `mine ${i}`, author: { userId: "u1", name: "First" } });
+      expected.push(`mine ${i}`);
+    }
+  }
+
+  for (const limit of [1, 5, 40, 200]) {
+    const got = await store.listPromptHistory({ spaceId: "space-1", limit, personId: "u1" });
+    assert.deepEqual(got.map((entry) => entry.text), expected.slice(-limit), `limit ${limit}`);
+  }
+  // A Space with shell calls and no prompt, and one with neither.
+  await store.upsertProjection(proj({ id: "sShell", projectId: "pS", spaceId: "space-3" }));
+  await store.append("sShell", "tool/call", { callId: "only", tool: "shell", input: { command: "ls" } }, { producerPlugin: "composer-shell" });
+  assert.deepEqual((await store.listPromptHistory({ spaceId: "space-3", limit: 40 })).map((entry) => entry.text), ["!ls"]);
+  assert.deepEqual(await store.listPromptHistory({ spaceId: "space-4", limit: 40 }), []);
+  await store.close();
+});
+
+test("agent-sent prompts are skipped by navigation only while a person wrote one, and never recalled", async () => {
+  const store = tmpStore();
+  try {
+    await store.upsertProjection(proj({ id: "mixed", projectId: "p", spaceId: "sp" }));
+    await store.upsertProjection(proj({ id: "child", projectId: "p", spaceId: "sp" }));
+    const mine = await store.append("mixed", "user/message", { text: "mine" });
+    const sent = await store.append("mixed", "user/message", { text: "from agent", sentBySessionId: "parent" });
+    const c1 = await store.append("child", "user/message", { text: "task one", sentBySessionId: "parent" });
+    const c2 = await store.append("child", "user/message", { text: "task two", sentBySessionId: "parent" });
+    const ids = async (sessionId: string) => (await store.listSessionPrompts({ spaceId: "sp", sessionId, limit: 40 })).prompts.map((p) => p.id);
+    assert.deepEqual(await ids("mixed"), [mine.id]);
+    assert.deepEqual(await ids("child"), [c2.id, c1.id]);
+    // A person's prompt hidden by a rewind does not count as written.
+    const lateAgent = await store.append("child", "user/message", { text: "late", sentBySessionId: "parent" });
+    const person = await store.append("child", "user/message", { text: "person" });
+    const marker = await store.append("child", "session/rewound", { atSeq: person.seq });
+    assert.deepEqual(await ids("child"), [lateAgent.id, c2.id, c1.id]);
+    await store.append("child", "session/rewind-cleared", { rewindSeq: marker.seq, replaced: false });
+    assert.deepEqual(await ids("child"), [person.id]);
+    assert.notEqual(sent.id, mine.id);
+  } finally { await store.close(); }
+  const row = { sessionId: "s", projectId: null, worktreePath: null, id: "r", seq: 2, time: 1, type: "user/message" };
+  assert.equal(parsePromptHistoryCandidate({ ...row, data: JSON.stringify({ text: "x", sentBySessionId: "parent" }) }), null);
+  assert.equal(parsePromptHistoryCandidate({ ...row, data: JSON.stringify({ text: "x" }) })?.text, "x");
+});

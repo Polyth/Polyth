@@ -15,7 +15,18 @@ const styles = read("../src/styles.css");
 test("the stack sits at --z-toast: bottom-trailing above the status bar on desktop, under the session header on phone", () => {
   assert.match(notifyCss, /\.notify-stack\s*\{[^}]*position:\s*fixed;[^}]*z-index:\s*var\(--z-toast\);[^}]*inset-inline-end:\s*calc\(var\(--safe-right\) \+ var\(--space-3\)\);[^}]*bottom:\s*calc\(max\(var\(--space-3\), var\(--safe-bottom\)\)/s);
   assert.match(notifyCss, /body:has\(\.statusbar\) \.notify-stack\[data-shell="desktop"\]\s*\{\s*--notify-lift:/);
-  assert.match(notifyCss, /\.notify-stack\[data-shell="phone"\]\s*\{[^}]*top:\s*calc\(var\(--safe-top\) \+ var\(--mobile-session-header-height\) \+ var\(--space-2\)\);/s);
+});
+
+test("on phone the stack starts a gap below the top islands and shares their side insets", () => {
+  const phone = notifyCss.match(/\.notify-stack\[data-shell="phone"\]\s*\{([^}]*)\}/)?.[1] ?? "";
+  // The islands (.mobile-session-floats) stand --conversation-chrome-inset
+  // below the safe top and are one header tall; the stack clears both.
+  assert.match(phone, /top:\s*calc\(var\(--safe-top\) \+ var\(--conversation-chrome-inset\) \+ var\(--mobile-session-header-height\) \+ var\(--space-2\)\);/);
+  assert.match(styles, /\.mobile-session-floats\s*\{[^}]*inset-block-start:\s*calc\(var\(--safe-top\) \+ var\(--conversation-chrome-inset\)\);/s);
+  // One statement of the islands' side insets, read by both.
+  assert.match(phone, /inset-inline:\s*var\(--phone-chrome-inline-start,[^;]*\)\s*var\(--phone-chrome-inline-end,[^;]*\);/);
+  assert.match(styles, /\.mobile-session-floats\s*\{[^}]*inset-inline:\s*var\(--phone-chrome-inline-start\) var\(--phone-chrome-inline-end\);/s);
+  assert.equal([...styles.matchAll(/--phone-chrome-inline-start:/g)].length, 2, "the landscape phone and the portrait phone");
 });
 
 test("cards use the Quiet Glass material and join the shared glass, glass-off and low-resource lists", () => {

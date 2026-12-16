@@ -544,3 +544,201 @@ test("a non-member neither reads nor reconciles a session whose create is still 
   assert.equal(f.security.resources.resource(id!)?.lifecycle, "active");
   await assert.rejects(outsiderSessions.events(id!, 0), { code: "not-found" });
 });
+
+/** An archive held open at one point of the domain call: before the projection
+ *  commits, or after it while the runtime is still being released. */
+function heldArchive(f: ReturnType<typeof fixture>, hold: "before-commit" | "after-commit") {
+  let started!: () => void;
+  let release!: () => void;
+  const reached = new Promise<void>((resolve) => { started = resolve; });
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  const commit = f.base.archive;
+  let calls = 0;
+  f.base.archive = async (id: string) => {
+    calls += 1;
+    if (hold === "after-commit") await commit(id);
+    started();
+    await gate;
+    if (hold === "before-commit") await commit(id);
+  };
+  return { reached, release, calls: () => calls };
+}
+
+/** The gateway builds a Space's services per request, so a reader is a
+ *  different instance than the one running the archive. */
+function requestSessions(f: ReturnType<typeof fixture>): SessionService {
+  const ctx = f.ctx("usr_owner", "owner");
+  return accessControlledSessionService(ctx, canonicalSessionService(ctx, f.base, f.projects));
+}
+
+for (const hold of ["after-commit", "before-commit"] as const) {
+  test(`a concurrent read ${hold} does not fail an in-flight archive`, async t => {
+    const f = fixture(t);
+    const sessions = requestSessions(f);
+    const ref = await sessions.create({ projectId: "prj_one" });
+    const held = heldArchive(f, hold);
+
+    const archiving = sessions.archive(ref.id);
+    await held.reached;
+    const reader = requestSessions(f);
+    assert.deepEqual((await reader.list("prj_one")).map((row) => row.id), [ref.id]);
+    assert.equal((await reader.snapshot(ref.id)).id, ref.id);
+    assert.deepEqual(await reader.events(ref.id), []);
+    // Refused either way: the row still fences, or the chat is already archived.
+    await assert.rejects(
+      reader.send(ref.id, { text: "no", delivery: "enqueue" } as never),
+      { code: hold === "before-commit" ? "not-found" : "conflict" },
+    );
+    held.release();
+    await archiving;
+
+    assert.equal(f.security.resources.resource(ref.id)?.lifecycle, "archived");
+    assert.equal((await requestSessions(f).snapshot(ref.id)).status, "archived");
+  });
+}
+
+test("a repeated archive before the commit shares the in-flight outcome", async t => {
+  const f = fixture(t);
+  const sessions = requestSessions(f);
+  const ref = await sessions.create({ projectId: "prj_one" });
+  const held = heldArchive(f, "before-commit");
+
+  const first = sessions.archive(ref.id);
+  await held.reached;
+  const repeats = [requestSessions(f).archive(ref.id), requestSessions(f).archive(ref.id)];
+  held.release();
+  await Promise.all([first, ...repeats]);
+
+  assert.equal(held.calls(), 1);
+  assert.equal(f.security.resources.resource(ref.id)?.lifecycle, "archived");
+});
+
+test("archives submitted together run the domain archive once", async t => {
+  const f = fixture(t);
+  const ref = await requestSessions(f).create({ projectId: "prj_one" });
+  const held = heldArchive(f, "before-commit");
+
+  const together = Promise.all([requestSessions(f).archive(ref.id), requestSessions(f).archive(ref.id)]);
+  await held.reached;
+  held.release();
+  await together;
+
+  assert.equal(held.calls(), 1);
+  assert.equal(f.security.resources.resource(ref.id)?.lifecycle, "archived");
+});
+
+test("a restore while the archived runtime is still being released leaves both successful", async t => {
+  const f = fixture(t);
+  const sessions = requestSessions(f);
+  const ref = await sessions.create({ projectId: "prj_one" });
+  const held = heldArchive(f, "after-commit");
+
+  const archiving = sessions.archive(ref.id);
+  await held.reached;
+  await requestSessions(f).restore(ref.id);
+  held.release();
+  await archiving;
+
+  assert.equal((await sessions.snapshot(ref.id)).status, "idle");
+  assert.equal(f.security.resources.resource(ref.id)?.lifecycle, "active");
+});
+
+/** A restore held open before or after its projection commits. */
+function heldRestore(f: ReturnType<typeof fixture>, hold: "before-commit" | "after-commit") {
+  let started!: () => void;
+  let release!: () => void;
+  const reached = new Promise<void>((resolve) => { started = resolve; });
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  const commit = f.base.restore;
+  let calls = 0;
+  f.base.restore = async (id: string) => {
+    calls += 1;
+    if (hold === "after-commit") await commit(id);
+    started();
+    await gate;
+    if (hold === "before-commit") await commit(id);
+  };
+  return { reached, release, calls: () => calls };
+}
+
+for (const hold of ["after-commit", "before-commit"] as const) {
+  test(`a concurrent read ${hold} does not fail an in-flight restore`, async t => {
+    const f = fixture(t);
+    const sessions = requestSessions(f);
+    const ref = await sessions.create({ projectId: "prj_one" });
+    await sessions.archive(ref.id);
+    const held = heldRestore(f, hold);
+
+    const restoring = sessions.restore(ref.id);
+    await held.reached;
+    const reader = requestSessions(f);
+    assert.equal((await reader.snapshot(ref.id)).id, ref.id);
+    assert.deepEqual(await reader.events(ref.id), []);
+    await reader.list("prj_one");
+    // The row keeps fencing until the restore answers.
+    assert.equal(f.security.resources.resource(ref.id)?.lifecycle, "archived");
+    held.release();
+    await restoring;
+
+    assert.equal(f.security.resources.resource(ref.id)?.lifecycle, "active");
+    assert.equal((await requestSessions(f).snapshot(ref.id)).status, "idle");
+  });
+}
+
+test("a repeated restore shares the in-flight outcome", async t => {
+  const f = fixture(t);
+  const sessions = requestSessions(f);
+  const ref = await sessions.create({ projectId: "prj_one" });
+  await sessions.archive(ref.id);
+  const held = heldRestore(f, "after-commit");
+
+  const first = sessions.restore(ref.id);
+  await held.reached;
+  const repeats = [requestSessions(f).restore(ref.id), requestSessions(f).restore(ref.id)];
+  held.release();
+  await Promise.all([first, ...repeats]);
+
+  assert.equal(held.calls(), 1);
+  assert.equal(f.security.resources.resource(ref.id)?.lifecycle, "active");
+});
+
+test("a delete before the archive commits waits for it and then deletes", async t => {
+  const f = fixture(t);
+  const sessions = requestSessions(f);
+  const ref = await sessions.create({ projectId: "prj_one" });
+  const held = heldArchive(f, "before-commit");
+
+  const archiving = sessions.archive(ref.id);
+  await held.reached;
+  const deleting = requestSessions(f).delete!(ref.id);
+  held.release();
+  await Promise.all([archiving, deleting]);
+
+  assert.equal(f.domain.projections.has(ref.id), false);
+  assert.equal(f.security.resources.resource(ref.id)?.lifecycle, "deleted");
+});
+
+test("a refused archive still fails and rolls back after a concurrent read", async t => {
+  const f = fixture(t);
+  const sessions = requestSessions(f);
+  const ref = await sessions.create({ projectId: "prj_one" });
+  let started!: () => void;
+  let release!: () => void;
+  const reached = new Promise<void>((resolve) => { started = resolve; });
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  f.base.archive = async () => {
+    started();
+    await gate;
+    throw Object.assign(new Error("archive refused"), { code: "conflict" });
+  };
+
+  const archiving = sessions.archive(ref.id);
+  await reached;
+  await requestSessions(f).list("prj_one");
+  const refused = assert.rejects(archiving, { message: "archive refused" });
+  release();
+  await refused;
+
+  assert.equal((await sessions.snapshot(ref.id)).status, "idle");
+  assert.equal(f.security.resources.resource(ref.id)?.lifecycle, "active");
+});

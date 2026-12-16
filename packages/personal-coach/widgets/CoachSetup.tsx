@@ -6,9 +6,16 @@ import ReviewPanel from "./ReviewPanel.tsx";
 import type { CoachUiProps } from "./parts.tsx";
 import { t } from "./strings.ts";
 
-const localTimeZone = (): string => {
-  try { return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"; }
-  catch { return "UTC"; }
+/** Zones an engine still reports under their old name; the field shows the current IANA name. */
+const ZONE_RENAMES: Record<string, string> = {
+  "Europe/Kiev": "Europe/Kyiv", "Asia/Calcutta": "Asia/Kolkata", "Asia/Saigon": "Asia/Ho_Chi_Minh",
+  "Asia/Katmandu": "Asia/Kathmandu", "Asia/Rangoon": "Asia/Yangon", "Atlantic/Faeroe": "Atlantic/Faroe",
+};
+export const localTimeZone = (): string => {
+  try {
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+    return ZONE_RENAMES[zone] ?? zone;
+  } catch { return "UTC"; }
 };
 const clock = (minute: number) => `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
 const minuteOfDay = (value: string, fallback: number) => {
@@ -66,15 +73,15 @@ function Preferences({ client, api, ui, friendlyError }: CoachUiProps) {
     <fieldset disabled={disabled || available !== true} className="coach-preferences">
       <legend>{t("coach.setup.remindersLegend")}</legend>
       <p className="coach-meta">{t("coach.setup.remindersBody")}</p>
-      <div className="coach-preference-row"><Select label={t("coach.settings.daily")} ariaLabel={t("coach.settings.daily")} value={String(preferences.dailyCheckIn)} onChange={(value: string) => patch({ dailyCheckIn: value === "true" })} options={[
+      <div className="coach-preference-row"><div className="coach-pref"><span className="coach-pref-cap" aria-hidden="true">{t("coach.settings.daily")}</span><Select label={t("coach.settings.daily")} ariaLabel={t("coach.settings.daily")} value={String(preferences.dailyCheckIn)} onChange={(value: string) => patch({ dailyCheckIn: value === "true" })} options={[
         { value: "false", label: t("coach.setup.off") }, { value: "true", label: t("coach.setup.everyDay") },
-      ]} />{preferences.dailyCheckIn && <TextInput type="time" aria-label={t("coach.settings.dailyTime")} value={clock(preferences.dailyMinuteOfDay)} onChange={(event) => patch({ dailyMinuteOfDay: minuteOfDay(event.target.value, preferences.dailyMinuteOfDay) })} />}</div>
-      <div className="coach-preference-row"><Select label={t("coach.settings.weekly")} ariaLabel={t("coach.settings.weekly")} value={String(preferences.weeklyReview)} onChange={(value: string) => patch({ weeklyReview: value === "true" })} options={[
+      ]} /></div>{preferences.dailyCheckIn && <TextInput type="time" aria-label={t("coach.settings.dailyTime")} value={clock(preferences.dailyMinuteOfDay)} onChange={(event) => patch({ dailyMinuteOfDay: minuteOfDay(event.target.value, preferences.dailyMinuteOfDay) })} />}</div>
+      <div className="coach-preference-row"><div className="coach-pref"><span className="coach-pref-cap" aria-hidden="true">{t("coach.settings.weekly")}</span><Select label={t("coach.settings.weekly")} ariaLabel={t("coach.settings.weekly")} value={String(preferences.weeklyReview)} onChange={(value: string) => patch({ weeklyReview: value === "true" })} options={[
         { value: "false", label: t("coach.setup.off") }, { value: "true", label: t("coach.setup.everyWeek") },
-      ]} />{preferences.weeklyReview && <>
-        <Select label={t("coach.setup.reviewDay")} ariaLabel={t("coach.settings.weeklyDay")} value={String(preferences.weeklyDay)} onChange={(value: string) => patch({ weeklyDay: Number(value) })} options={[
+      ]} /></div>{preferences.weeklyReview && <>
+        <div className="coach-pref"><span className="coach-pref-cap" aria-hidden="true">{t("coach.setup.reviewDay")}</span><Select label={t("coach.setup.reviewDay")} ariaLabel={t("coach.settings.weeklyDay")} value={String(preferences.weeklyDay)} onChange={(value: string) => patch({ weeklyDay: Number(value) })} options={[
           { value: "1", label: t("coach.settings.day.monday") }, { value: "2", label: t("coach.settings.day.tuesday") }, { value: "3", label: t("coach.settings.day.wednesday") }, { value: "4", label: t("coach.settings.day.thursday") }, { value: "5", label: t("coach.settings.day.friday") }, { value: "6", label: t("coach.settings.day.saturday") }, { value: "0", label: t("coach.settings.day.sunday") },
-        ]} />
+        ]} /></div>
         <TextInput type="time" aria-label={t("coach.settings.weeklyTime")} value={clock(preferences.weeklyMinuteOfDay)} onChange={(event) => patch({ weeklyMinuteOfDay: minuteOfDay(event.target.value, preferences.weeklyMinuteOfDay) })} />
       </>}</div>
     </fieldset>
@@ -101,7 +108,7 @@ export default function CoachSetup(props: CoachUiProps) {
   return <div className="coach-setup">
     <nav className="coach-steps" aria-label={t("coach.setup.stepsAria")}>{[
       ["direction", t("coach.setup.step.direction")], ["plan", t("coach.setup.step.plan")], ["preferences", t("coach.setup.step.preferences")],
-    ].map(([key, label], index) => <Button key={key} size="sm" variant={step === key ? "quiet" : "ghost"} disabled={busy} aria-current={step === key ? "step" : undefined} onClick={() => setStep(key as typeof step)}><span className="coach-step-number" aria-hidden>{index + 1}</span>{label}</Button>)}</nav>
+    ].map(([key, label], index) => <Button key={key} size="sm" variant="ghost" disabled={busy} aria-current={step === key ? "step" : undefined} onClick={() => setStep(key as typeof step)}><span className="coach-step-number" aria-hidden>{index + 1}</span>{label}</Button>)}</nav>
     {step === "direction" && <form className="coach-form" onSubmit={(event) => {
       event.preventDefault();
       if (text.trim() && !busy) {
@@ -122,7 +129,7 @@ export default function CoachSetup(props: CoachUiProps) {
     </form>}
     {step === "plan" && <div className="coach-form">
       <div className="coach-intro"><h2>{t("coach.setup.planTitle")}</h2><p>{t("coach.setup.planBody")}</p></div>
-      <div className="coach-actions"><Button size="sm" variant="primary" busy={snapshot.busy.has("talk")} onClick={() => void client.talk()}>{state === "started" ? t("coach.setup.continueWithCoach") : t("coach.setup.helpMeChoose")}</Button><Button size="sm" variant="ghost" onClick={() => setReview(!review)}>{review ? t("coach.setup.showMyGoals") : t("coach.setup.reviewSuggestions")}</Button></div>
+      <div className="coach-actions"><Button size="sm" variant="ghost" busy={snapshot.busy.has("talk")} onClick={() => void client.talk()}>{state === "started" ? t("coach.setup.continueWithCoach") : t("coach.setup.helpMeChoose")}</Button><Button size="sm" variant="ghost" onClick={() => setReview(!review)}>{review ? t("coach.setup.showMyGoals") : t("coach.setup.reviewSuggestions")}</Button></div>
       {review ? <ReviewPanel {...props} /> : <GoalsPanel {...props} selectedGoalId={goalId} onSelectGoal={setGoalId} />}
       <Button variant="primary" disabled={busy} onClick={() => setStep("preferences")}>{t("coach.setup.choosePreferences")}</Button>
       <p className="coach-meta">{t("coach.setup.planNote")}</p>

@@ -154,6 +154,20 @@ loading is shown in between.
   tile (on white), 84% of the legacy Android bitmap, and 56% of the 108 dp
   adaptive foreground layer — about 83% of the visible 72 dp, still inside the
   66 dp safe circle. The adaptive layers carry no inset.
+- **Alternative app icons** (Settings → Appearance → App icon: original, flat,
+  mono) go through the `PolythAppIcon` plugin (`getIcon`/`setIcon`, web wrapper
+  `src/nativeAppIcon.ts`). iOS uses alternate icons: `AppIconFlat` and
+  `AppIconMono` asset sets named in `ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES`
+  (opaque 1024px; the mono set has a dark appearance, so iOS 18+ follows the
+  system theme); iOS always shows its own "icon changed" alert. Android lists
+  three launcher `activity-alias` entries (`.IconOriginal`, `.IconFlat`,
+  `.IconMono`) and the plugin enables exactly one; `MainActivity` itself is no
+  longer a launcher entry, which means a home-screen shortcut made before this
+  change may need to be added again. The mono entry carries a monochrome layer,
+  so Android 13+ themed icons follow the system theme. The alternative images
+  are not generator output (`generate-assets.mjs` and its stamp are unchanged);
+  `apps/mobile/test/appIcon.test.ts` keeps manifest, plugins, resources and the
+  Xcode project in step. Source-inspected only; not built or run on a device.
 - **The native splash is a curtain.** Each page lifts it once its own veil
   has decoded the mark (`releaseLaunchCurtain` from `apps/web/src/main.tsx`),
   so the hand-over cannot be seen. On iOS it is raised again
@@ -242,10 +256,15 @@ loading is shown in between.
     Capacitor only calls `reload()`. If that reload cannot reach the proxy
     because its listener is still coming back from the suspension, the page
     goes to the hub's `?resume=1` instead of staying blank.
-- Each app launch opens the Link loopback proxy on a new port, so the shell's
-  origin storage starts empty. The synced settings arrive from the server, and
-  the first render does not wait for them: the look of the last launch is
-  restored from the app-owned client-context store before it
+- The Link client remembers the loopback port of each connection
+  ([Polyth Link](../architecture/polyth-link.md#the-loopback-origin)), so a
+  launch normally reopens the origin of the last one and the WebView keeps its
+  HTTP cache, compiled code and origin storage. The origin is still empty on
+  the first connect, after a reinstall, and on a launch whose remembered port
+  another process held, so nothing may depend on it. The synced settings
+  arrive from the server, and the first render does not wait for them: the
+  look of the last launch is restored from the app-owned client-context store
+  before it
   (`apps/web/src/settingsSnapshot.ts`, record `settings-look-v1`, per
   connection and account).
   - It holds the settings that shape the first screen: theme, accent, text
@@ -257,6 +276,10 @@ loading is shown in between.
     never pushes, an edit made meanwhile wins for its own field, and a part the
     server has no word on goes back to what the client had, so the memory never
     seeds the account.
+  - It is written after every server answer and after every local edit
+    (2 s later, or at once when the app leaves the screen), not only after a
+    confirmed push: with **Sync appearance with server** OFF a look edit is
+    never pushed, and the app is often killed without a `pagehide`.
 - A custom wallpaper image has its own record in that store
   (`apps/web/src/customWallpaperMemory.ts`, `custom-wallpaper-v1`, per connection
   and account). The uploaded image lives in origin storage and can reach about
@@ -362,10 +385,11 @@ would regress the scoped-permission model.
   browser clipboard/fallback path elsewhere.
 - Light haptics confirm a successful connection and a successful native file
   selection. Navigation and routine taps remain silent.
-- All web-shell haptics go through `apps/web/src/haptics.ts`: five semantic
-  kinds (`selection`, `tap`, `success`, `warning`, `error`). The native app
-  plays them through Capacitor Haptics (iOS Taptic patterns for
-  success/warning/error); Android browsers use `navigator.vibrate`; iOS Safari
+- All web-shell haptics go through `apps/web/src/haptics.ts`: six semantic
+  kinds (`selection`, `tap`, `press`, `success`, `warning`, `error`). The
+  native app plays them through Capacitor Haptics (`tap` a light impact,
+  `press` — a long press that switches a mode — a medium one, iOS Taptic
+  patterns for success/warning/error); Android browsers use `navigator.vibrate`; iOS Safari
   has no vibration API and stays silent. Settings → Notifications →
   **Vibration** is a per-device choice kept in `localStorage`
   (`polyth.haptics`, never synced): *Touch and events* (default), *Touch only*
@@ -419,6 +443,18 @@ moved on. The same person and device in another Space keeps its own row.
 Duplicates a server stored before this rule go when it next starts (the
 token's most recently updated owner stays).
 
+A registration belongs to one Space, and the server pushes a Space's notices
+only to devices registered in it. The phone shows one Space at a time, so the
+page registers the same token in each of the person's other Spaces on that
+server too (`X-Polyth-Space`, best effort, after the open Space's own
+registration), every time it registers. A chat in a Space the person joined
+reaches the phone without that Space ever being opened there, and a Space
+joined later is covered from the next return to the foreground. Each Space
+checks membership and the device's notification grant itself. Turning push off
+on the phone removes the registration from every Space. Spaces joined on
+another server are not registered separately: their notices land in the
+person's own inbox here (`joinedSpace`).
+
 The server sends through [Polyth's push service](#polyths-push-service)
 (`https://push.polyth.app`), which holds the app's APNs key and Firebase
 account; a server whose owner placed the app's own APNs key sends iOS pushes
@@ -449,6 +485,15 @@ Where a tap goes depends on the page on screen:
   (`settlePendingOpen`), so a page that is loaded again in between (its
   process was ended in the background, the connection was rebuilt) claims it
   once more while it boots (`claimNativePushOpenAtBoot`).
+
+  A notice is kept in the inbox of the Space its chat belongs to. When the
+  Space open on the phone does not have the row, the page asks the person's
+  other Spaces on the server for it, each by name, and a found row moves the
+  phone into its Space and onto the chat (`switchSpace`); it is marked read in
+  the inbox that holds it. A notice from a Space joined on another server goes
+  the way the inbox takes it (`openNotificationRecord`,
+  `apps/web/src/notificationTarget.ts`). Boot restoration lands only on a chat
+  of the Space it restores; the other Space's chat opens after hydration.
 - **Everything else** (the app was not running, the hub or another server's
   page is on screen) returns to the bundled Connection Hub, which consumes the
   mapping and reconnects that saved server before the authenticated server
@@ -548,6 +593,12 @@ While a device is in use:
 - native push and browser Web Push go only to that device (an older browser
   subscription that does not name its device counts as another device); a
   test push the person asks for still goes everywhere;
+- browser Web Push is also skipped for a subscription whose Polyth window is on
+  screen: each window reports `{endpoint, windowId, visible}` to
+  `POST /api/push/presence` (visibility change, focus, pagehide with keepalive,
+  a 20 s heartbeat while visible), the server keeps up to 8 windows per owned
+  subscription in memory for 45 s and sends nothing while one is fresh; unknown
+  and foreign endpoints answer alike, and the test push ignores it;
 - a phone that is not in use loses its Live Activity at once (the server
   pushes `end` with immediate dismissal, and that phone's page ends it
   locally when open);
@@ -845,19 +896,38 @@ SwiftUI, bundle id `com.polyth.mobile.watchkitapp`). It is a second, much
 smaller client, not a shrunken shell: see what the agents are doing, read a
 chat, answer by voice, start a chat, allow or deny an agent action.
 
-- **Transport.** The watch has no route of its own. watchOS allows neither the
-  link's QUIC transport nor a device identity there, so every request goes
-  over WatchConnectivity to Polyth on the iPhone
-  (`App/PolythWatchBridge.swift`), which answers through `PolythLinkRuntime`
-  as the paired device it already is (the link client's `http` method, see
-  [Polyth Link](../architecture/polyth-link.md#canonical-api)). The bridge
-  relays only `GET`/`POST` under `/api/watch/` (and the notification read
-  below) and hands the watch nothing else: no identity, token or address. The watch shows the server the phone
-  opened last. `sendMessage` wakes the iPhone app in the background, where no
-  scene and no page exist, which is why the link client is owned by the
-  process (`PolythLinkRuntime`) and no longer by the Capacitor plugin, and why
-  `AppDelegate` starts the bridge at launch. It finds the bridge class by
-  name, because that file is compiled in only together with the watch app.
+- **Transport.** watchOS allows neither the link's QUIC transport nor a
+  device identity on the watch, so there are two routes, tried in this order:
+  - *Direct.* When the server has a public HTTPS origin
+    (`POLYTH_PUBLIC_ORIGIN`), the iPhone asks it over the link for a
+    companion token (`POST /api/tunnel/companion`, see
+    [Polyth Link](../architecture/polyth-link.md#canonical-api)) and hands the
+    watch the origin and that token (`op: "direct"` in
+    `App/PolythWatchBridge.swift`). The watch keeps them in its Keychain
+    (`PolythWatch/WatchDirect.swift`) and calls the server itself with
+    `URLSession` over Wi-Fi or cellular, as that iPhone: the token carries the
+    phone's own grants narrowed to the watch's, reaches only `/api/watch/*`
+    and one notification read, and dies with the phone's pairing. The phone
+    names its server to the watch by an opaque key; while the watch holds the
+    token of the phone's current server the phone answers `keep`, so a token
+    is replaced only when the phone moved to another server or the server
+    refused the old one (401). The watch asks at most every five minutes while
+    the phone is in range.
+  - *Through the iPhone.* Without a public origin, before the first token,
+    or when the direct request cannot reach the server, the request goes over
+    WatchConnectivity to Polyth on the iPhone, which answers through
+    `PolythLinkRuntime` as the paired device it already is (the link client's
+    `http` method). The bridge relays only `GET`/`POST` under `/api/watch/`
+    (and the notification read below). A send or a new chat carries its key,
+    so one retried this way after a lost direct answer still lands once. With
+    neither route the watch says the server is not reachable.
+
+  The watch shows the server the phone opened last. `sendMessage` wakes the
+  iPhone app in the background, where no scene and no page exist, which is why
+  the link client is owned by the process (`PolythLinkRuntime`) and no longer
+  by the Capacitor plugin, and why `AppDelegate` starts the bridge at launch.
+  It finds the bridge class by name, because that file is compiled in only
+  together with the watch app.
 - **Server side.** `@polyth/watch` (`packages/watch`) serves `/api/watch/*`:
   the chat list with one state per chat, a page of a chat's messages, send,
   create, the reply to a permission request and transcription of one
@@ -868,13 +938,14 @@ chat, answer by voice, start a chat, allow or deny an agent action.
   accepted by the route, only for a request that may be allowed once and is
   not high-risk, manual or relayed from a subagent; everything else is
   answered on the phone, and denying is always possible. Answers stay under 48 KiB because an
-  interactive WatchConnectivity message is small; long messages are cut and
+  interactive WatchConnectivity message is small (the direct route keeps the
+  same limit); long messages are cut and
   marked to be read on the phone. A server without the package answers 404 and
   the watch says the server needs an update.
 - **Push to talk.** Hold the microphone and let go, or tap once to start and
   once to finish (the VoiceOver action does the same). The watch records at
-  most 55 s of 16 kHz mono PCM, sends the file to the phone as a transfer, and
-  the server transcribes it with the dictation engine chosen in Settings →
+  most 55 s of 16 kHz mono PCM, uploads it to the server directly (or sends
+  the file to the phone as a transfer), and the server transcribes it with the dictation engine chosen in Settings →
   Voice, the same one the phone's microphone uses. The text is shown before it
   is sent and can be corrected; on watchOS 11 Double Tap sends it. The
   keyboard button beside the microphone opens the system input (scribble,
@@ -888,7 +959,7 @@ chat, answer by voice, start a chat, allow or deny an agent action.
   the watch app installed a tap opens the chat: the payload carries only the
   opaque `notificationId`, which the server resolves from the signed-in
   person's own inbox (`GET /api/notifications/<id>`, the one core route the
-  bridge relays besides `/api/watch/*`).
+  bridge relays and a companion token reaches besides `/api/watch/*`).
   No push is sent to the watch itself and no payload field was added.
 - **Build.** The target is added at build time by
   `apps/mobile/scripts/configure-ios-watch.mjs` (run from `native:ios` after
@@ -901,10 +972,15 @@ chat, answer by voice, start a chat, allow or deny an agent action.
   first thing dropped when the archive fails, so a watch-side compile error
   cannot break TestFlight. The unsigned simulator build leaves it out.
 - **Not there yet.** A complication or Smart Stack widget, use without the
-  iPhone in range (a watch on cellular alone), choosing among several servers
-  on the watch, and translated strings (the app is English only).
-- **Evidence.** The link client's `http` method, the server package and the
-  Xcode project patch are unit-tested. The Swift sources (watch app, bridge,
+  iPhone in range for a server without a public origin (or before the watch
+  first got its token), choosing among several servers on the watch, showing
+  the watch's token on the Link page, and translated strings (the app is
+  English only).
+- **Evidence.** The link client's `http` method, the server package, the
+  companion token (issue, rotation, revocation, grants: `packages/tunnel/test/companion.test.ts`;
+  path and TLS limits: `packages/server/test/canonicalAuth.test.ts`; route
+  owner limit: `packages/server/test/companionHttp.test.ts`) and the Xcode
+  project patch are unit-tested. The Swift sources (watch app, bridge,
   `PolythLinkRuntime`) were not compiled here (no Xcode on Linux); the watchOS
   availability of the APIs they use was checked against Apple's documentation.
   Nothing was run on a watch or a phone.

@@ -33,6 +33,7 @@ const PROVIDERS = [
   ["together", ["together"]],
   ["fireworks", ["fireworks"]],
   ["deepseek", ["deepseek"]],
+  ["hermes", ["hermes"]],
   ["ollama", ["ollama"]],
   ["nvidia", ["nvidia"]],
   ["huggingface", ["huggingface", "hugging face"]],
@@ -73,7 +74,7 @@ function findProviderKey(value: string): ProviderKey | undefined {
 
 /** Harness families that register extra native logins as `<family>-<account>`
  *  harnesses. The account part is user text, so it must never pick the mark. */
-const ACCOUNT_FAMILIES = new Set(["antigravity", "claude", "codex", "commandcode", "copilot", "cursor", "deepseek", "grok", "omp", "pi", "vibe"]);
+const ACCOUNT_FAMILIES = new Set(["antigravity", "claude", "codex", "commandcode", "copilot", "cursor", "deepseek", "grok", "hermes", "omp", "pi", "vibe"]);
 const accountFamily = (value: string | undefined): string | undefined => {
   const match = /^([a-z]+)-[a-z0-9][a-z0-9-]*$/.exec(value?.trim().toLowerCase() ?? "");
   return match && ACCOUNT_FAMILIES.has(match[1]!) ? match[1] : undefined;
@@ -112,13 +113,6 @@ function SvgMark({ provider }: { provider: ProviderKey }) {
     return (
       <svg {...fillProps}>
         <path d="M16 6H8v12h8V6zm4 16H4V2h16v20z" />
-      </svg>
-    );
-  }
-  if (provider === "cursor") {
-    return (
-      <svg {...fillProps}>
-        <path d="M11.503.131 1.891 5.678a.84.84 0 0 0-.42.726v11.188c0 .3.162.575.42.724l9.609 5.55a1 1 0 0 0 .998 0l9.61-5.55a.84.84 0 0 0 .42-.724V6.404a.84.84 0 0 0-.42-.726L12.497.131a1.01 1.01 0 0 0-.996 0M2.657 6.338h18.55c.263 0 .43.287.297.515L12.23 22.918c-.062.107-.229.064-.229-.06V12.335a.59.59 0 0 0-.295-.51l-9.11-5.257c-.109-.063-.064-.23.061-.23" />
       </svg>
     );
   }
@@ -177,8 +171,9 @@ function SvgMark({ provider }: { provider: ProviderKey }) {
     );
   }
   // Current Grok brand mark (the orbital swirl from grok.com), monochrome on
-  // the theme color like every other provider identity mark.
-  if (provider === "xai") {
+  // the theme color like every other provider identity mark. Cursor's CLI is
+  // now Grok (ex Cursor), so the `cursor` key keeps its id and wears this mark.
+  if (provider === "xai" || provider === "cursor") {
     return (
       <svg viewBox="0 0 35 33" fill="currentColor" aria-hidden="true" focusable="false">
         <path d="M13.2371 21.0407L24.3186 12.8506C24.8619 12.4491 25.6384 12.6057 25.8973 13.2294C27.2597 16.5185 26.651 20.4712 23.9403 23.1851C21.2297 25.8989 17.4581 26.4941 14.0108 25.1386L10.2449 26.8843C15.6463 30.5806 22.2053 29.6665 26.304 25.5601C29.5551 22.3051 30.562 17.8683 29.6205 13.8673L29.629 13.8758C28.2637 7.99809 29.9647 5.64871 33.449 0.844576C33.5314 0.730667 33.6139 0.616757 33.6964 0.5L29.1113 5.09055V5.07631L13.2343 21.0436" />
@@ -261,6 +256,16 @@ function SvgMark({ provider }: { provider: ProviderKey }) {
     return (
       <svg {...fillProps}>
         <path d="M23.748 4.651c-.254-.124-.364.113-.512.233-.051.04-.094.09-.137.137-.372.397-.806.657-1.373.626-.829-.046-1.537.214-2.163.848-.133-.782-.575-1.248-1.247-1.548-.352-.155-.708-.311-.955-.65-.172-.24-.219-.509-.305-.774-.055-.16-.11-.323-.293-.35-.2-.031-.278.136-.356.276-.313.572-.434 1.202-.422 1.84.027 1.436.633 2.58 1.838 3.393.137.094.172.187.129.323-.082.28-.18.553-.266.833-.055.179-.137.218-.328.14a5.5 5.5 0 0 1-1.737-1.179c-.857-.828-1.631-1.743-2.597-2.46a12 12 0 0 0-.689-.47c-.985-.957.13-1.743.387-1.836.27-.098.094-.433-.778-.428-.872.003-1.67.295-2.687.685a3 3 0 0 1-.465.136 9.6 9.6 0 0 0-2.883-.101c-1.885.21-3.39 1.1-4.497 2.622C.082 8.776-.231 10.854.152 13.02c.403 2.284 1.568 4.175 3.36 5.653 1.857 1.533 3.997 2.284 6.438 2.14 1.482-.085 3.132-.284 4.994-1.86.47.234.962.328 1.78.398.629.058 1.235-.031 1.705-.129.735-.155.684-.836.418-.961-2.155-1.004-1.682-.595-2.112-.926 1.095-1.295 2.768-3.598 3.284-6.733.05-.346.115-.834.108-1.114-.004-.171.035-.238.23-.257a4.2 4.2 0 0 0 1.545-.475c1.397-.763 1.96-2.016 2.093-3.517.02-.23-.004-.467-.247-.588M11.58 18.168c-2.088-1.642-3.101-2.183-3.52-2.16-.39.024-.32.472-.234.763.09.288.207.487.371.74.114.167.192.416-.113.603-.673.416-1.842-.14-1.897-.168-1.361-.801-2.5-1.86-3.301-3.306-.775-1.393-1.225-2.888-1.299-4.482-.02-.385.094-.522.477-.592a4.7 4.7 0 0 1 1.53-.038c2.131.311 3.946 1.264 5.467 2.774.868.86 1.525 1.887 2.202 2.89.72 1.066 1.494 2.082 2.48 2.915.348.291.626.513.892.677-.802.09-2.14.109-3.055-.615zm1.001-6.44a.306.306 0 0 1 .415-.287.3.3 0 0 1 .113.074.3.3 0 0 1 .086.214c0 .17-.136.307-.308.307a.303.303 0 0 1-.306-.307m3.11 1.596c-.2.081-.4.151-.591.16a1.25 1.25 0 0 1-.798-.254c-.274-.23-.47-.358-.551-.758a1.7 1.7 0 0 1 .015-.588c.07-.327-.007-.537-.238-.727-.188-.156-.426-.199-.689-.199a.6.6 0 0 1-.254-.078.253.253 0 0 1-.114-.358 1 1 0 0 1 .192-.21c.356-.202.767-.136 1.146.016.352.144.618.408 1.001.782.392.451.462.576.685.915.176.264.336.536.446.848.066.194-.02.353-.25.45" />
+      </svg>
+    );
+  }
+  // Hermes Agent: Polyth's own winged-H monogram (not a vendor asset), drawn
+  // in the stroke style of the other line marks.
+  if (provider === "hermes") {
+    return (
+      <svg {...strokeProps}>
+        <path d="M8.5 6v13M15.5 6v13M8.5 12.5h7" />
+        <path d="M8.5 9C6.6 8.9 4.6 7.8 3.4 5.6c1.9-.4 3.9.1 5.1 1.5M15.5 9c1.9-.1 3.9-1.2 5.1-3.4-1.9-.4-3.9.1-5.1 1.5" />
       </svg>
     );
   }

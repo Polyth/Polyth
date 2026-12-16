@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import type { AccountGuardrails } from "@polyth/contracts";
+import type { AccountGuardrails, AccountLimits } from "@polyth/contracts";
 import {
   __setGuardrailsForTest,
   getGuardrails,
@@ -11,6 +11,7 @@ import {
   guardedProjectAddAllowed,
   guardedSettingsPageVisible,
   guardedShellAllowed,
+  limitedProjectAddAllowed,
   resetGuardrails,
 } from "../src/guardrails.ts";
 
@@ -26,6 +27,15 @@ test("an unrestricted account sees every control", () => {
   assert.equal(guardedMayAlways(null), true);
   assert.equal(guardedModelSwitcherVisible(null), true);
   assert.equal(guardedSettingsPageVisible(null, "packages"), true);
+});
+
+test("an owner-set limit on new projects hides the add control without narrowing what is shown", () => {
+  const limits = (over: Partial<AccountLimits>): AccountLimits =>
+    ({ projects: null, createProjects: null, harnesses: null, messagesPerDay: null, chatsPerDay: null, ...over });
+  assert.equal(limitedProjectAddAllowed(null), true);
+  assert.equal(limitedProjectAddAllowed(limits({})), true);
+  assert.equal(limitedProjectAddAllowed(limits({ createProjects: false })), false);
+  assert.equal(limitedProjectAddAllowed(limits({ projects: ["p"] })), false);
 });
 
 test("a guarded account loses shell, auto-approve, always and project add", () => {

@@ -11,6 +11,7 @@
     "packages/*",
     "!packages/backend-copilot",
     "!packages/backend-deepseek",
+    "!packages/backend-hermes",
     "!packages/backend-pi",
     "!packages/backend-vibe",
     "apps/*"
@@ -76,6 +77,6 @@
     "mermaid": "^11.17.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "ws": "^8.23.1"
+    "ws": "^8.23.2"
   }
 }

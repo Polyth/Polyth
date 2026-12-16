@@ -67,8 +67,11 @@ test("a blank failed startup row stays out of the list while cleanup is allowed"
   await store.upsertProjection(base("drafted", project.id, { draft: "порадь", draftUpdatedAt: 2 }));
   await store.upsertProjection(base("checkout", project.id, { worktreePath: "/tmp/wt", branch: "polyth/isolate/x" }));
   await store.upsertProjection(base("turned", project.id, { lastTurnAt: 3 }));
+  await store.upsertProjection(base("pinned", project.id, { pinned: { position: 0 } }));
+  await store.upsertProjection(base("pinned-by-person", project.id));
+  await store.setPersonPin("pinned-by-person", "usr_ann", { position: 1 });
   const ids = (await sessions.list(project.id)).map((row) => row.id).sort();
-  assert.deepEqual(ids, ["checkout", "drafted", "turned"]);
+  assert.deepEqual(ids, ["checkout", "drafted", "pinned", "pinned-by-person", "turned"]);
   await store.close();
 });
 

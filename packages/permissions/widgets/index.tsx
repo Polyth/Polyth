@@ -225,7 +225,8 @@ export default defineWebPackage((host) => () => {
       id: "permissions",
       packageId: "permissions",
       label: tr("permissionbanner.settingsTitle"),
-      group: "Engineering",
+      group: "Agents",
+      order: 20,
       icon: "shield",
       component: PermissionsSettingsPage,
       settingsItems: [{

@@ -6,7 +6,8 @@
 // Contract: a phone opens with no keyboard, so the colours and icons stay in
 // view until the person asks to type; a desktop opens with the name selected,
 // so typing replaces the default.
-import { useMemo, useState, type CSSProperties, type KeyboardEvent } from "react";
+import { useId, useMemo, useState, type CSSProperties, type KeyboardEvent } from "react";
+import { useScrollEdgeMarks } from "./useScrollEdgeMarks.ts";
 import type { ProjectDirection } from "@polyth/contracts/project-composition";
 import { tr } from "../i18n/index.ts";
 import { projectIconLabel } from "../projectIconPicker.ts";
@@ -15,7 +16,7 @@ import Dialog from "./a11y/Dialog.tsx";
 import { isImeComposing } from "./input/editorCore.ts";
 import ProjectColorPresets from "./ProjectColorPresets.tsx";
 import ProjectIconPickerField, { IconArt } from "./ProjectIconPickerField.tsx";
-import { Button, CloseIcon, FolderIcon, Icon, IconButton, TextInput, type LucideIcon } from "./ui/index.ts";
+import { Button, CloseIcon, FolderIcon, Icon, IconButton, LockIcon, TextInput, type LucideIcon } from "./ui/index.ts";
 import "./ProjectSetupFlowDialog.css";
 
 const NAME_INPUT = ".project-identity-name input";
@@ -33,6 +34,9 @@ export default function ProjectIdentityStep({
   folderPath,
   folderRootLabel,
   onChooseFolder,
+  title,
+  folderNote,
+  kinds,
   error,
   primaryLabel,
   onPrimary,
@@ -52,6 +56,19 @@ export default function ProjectIdentityStep({
   folderRootLabel?: string;
   /** Offered only where a folder can be chosen instead of the Polyth folder. */
   onChooseFolder?: () => void;
+  /** Heading of the step when a template has its own; the host's otherwise. */
+  title?: string;
+  /** Replaces the folder row (a template's one line, such as who can see the
+   *  project); "" shows nothing there. Then no folder is shown or offered: the
+   *  Polyth folder is never claimed for a template. */
+  folderNote?: string;
+  /** What kind of project this is, chosen here when no earlier step offers it
+   *  (one interface for every project). `value` "" is an ordinary project. */
+  kinds?: {
+    options: readonly { id: string; label: string; description?: string }[];
+    value: string;
+    onChange: (id: string) => void;
+  };
   error?: string;
   primaryLabel: string;
   onPrimary: () => void;
@@ -60,6 +77,8 @@ export default function ProjectIdentityStep({
   onSecondary: () => void;
   onClose: () => void;
 }) {
+  const scrollEdgeRef = useScrollEdgeMarks();
+  const kindName = useId();
   const [allIcons, setAllIcons] = useState(false);
   // Fixed on open: a pointer change must not move focus or summon a keyboard.
   const [initialFocus] = useState(() =>
@@ -84,7 +103,7 @@ export default function ProjectIdentityStep({
 
   return (
     <Dialog
-      title={tr("projectcomposition.identityTitle")}
+      title={title ?? tr("projectcomposition.identityTitle")}
       onClose={onClose}
       size="md"
       initialFocus={initialFocus}
@@ -99,11 +118,33 @@ export default function ProjectIdentityStep({
             <IconButton icon={CloseIcon} label={tr("common.close")} onClick={onClose} />
           </div>
         )}
-        <h2 className="project-setup-title project-identity-heading" tabIndex={-1}>{tr("projectcomposition.identityHeading")}</h2>
+        <h2 className="project-setup-title project-identity-heading" tabIndex={-1}>{title ?? tr("projectcomposition.identityHeading")}</h2>
         <p className="project-setup-hint">{hint}</p>
       </div>
-      <div className="project-setup-scroll">
+      <div className="project-setup-scroll" ref={scrollEdgeRef}>
         <div className="project-appearance-body project-identity-body" style={style}>
+          {/* First, because it decides the defaults below: its name, icon and
+              where its files go. Native radios inside `.seg`, so arrows move it. */}
+          {kinds && (
+            <section className="project-identity-section" aria-labelledby="project-identity-kind-label">
+              <span id="project-identity-kind-label" className="project-appearance-field">{tr("projectcomposition.identityKind")}</span>
+              <div className="seg seg--fill project-identity-kinds" role="radiogroup" aria-labelledby="project-identity-kind-label">
+                {kinds.options.map((option) => (
+                  <label key={option.id} className={kinds.value === option.id ? "on" : undefined} {...(option.description ? { title: option.description } : {})}>
+                    <input
+                      type="radio"
+                      name={kindName}
+                      value={option.id}
+                      checked={kinds.value === option.id}
+                      onChange={() => kinds.onChange(option.id)}
+                    />
+                    <span>{option.label}</span>
+                  </label>
+                ))}
+              </div>
+            </section>
+          )}
+
           <div className="project-identity-name">
             <span className="project-glyph project-identity-glyph">
               <IconArt value={draft.icon} initial={initial} variant="glyph" />
@@ -152,7 +193,12 @@ export default function ProjectIdentityStep({
             )}
           </section>
 
-          <div className="project-identity-folder ui-meta">
+          {folderNote === "" ? null : folderNote ? (
+            <div className="project-identity-folder ui-meta">
+              <Icon icon={LockIcon} size="sm" />
+              <span>{folderNote}</span>
+            </div>
+          ) : <div className="project-identity-folder ui-meta">
             <Icon icon={FolderIcon} size="sm" />
             {folderPath
               ? <span title={folderPath}><bdi>{folderPath}</bdi></span>
@@ -160,7 +206,7 @@ export default function ProjectIdentityStep({
             {!folderPath && onChooseFolder && (
               <Button size="sm" variant="ghost" onClick={onChooseFolder}>{tr("projectcomposition.identityChooseFolder")}</Button>
             )}
-          </div>
+          </div>}
 
           {error && <div className="project-setup-error project-identity-error" role="alert">{error}</div>}
         </div>

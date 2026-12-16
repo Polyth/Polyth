@@ -111,6 +111,68 @@ test("extraction tolerates malformed markup and unsafe link schemes", () => {
   assert.equal(page.markdown, "One\n\nTwo bad anchor creds\n\nThree");
 });
 
+const pageWith = (head: string, body: string): string => `<html><head>${head}</head><body><article><p>${"Readable text. ".repeat(40)}</p>${body}</article></body></html>`;
+
+test("main image comes from og:image, then og:image:secure_url, then twitter:image, resolved against the page", () => {
+  const all = extractReadablePage(pageWith(
+    '<meta name="twitter:image" content="/t.jpg"><meta property="og:image:secure_url" content="https://cdn.example.com/s.jpg"><meta property="og:image" content="/o.jpg">', ""), "https://example.com/a/b");
+  assert.equal(all.image, "https://example.com/o.jpg");
+  assert.equal(extractReadablePage(pageWith('<meta name="twitter:image" content="t.jpg"><meta property="og:image:secure_url" content="https://cdn.example.com/s.jpg">', ""), "https://example.com/a/b").image, "https://cdn.example.com/s.jpg");
+  assert.equal(extractReadablePage(pageWith('<meta name="twitter:image" content="t.jpg">', ""), "https://example.com/a/b").image, "https://example.com/a/t.jpg");
+  assert.equal(extractReadablePage(pageWith('<meta property="og:image" content="data:image/png;base64,AAAA">', ""), "https://example.com/").image, null);
+  assert.equal(extractReadablePage(pageWith("", ""), "https://example.com/").image, null);
+});
+
+test("web_fetch header shows the main image next to title and description", () => {
+  const header = formatWebFetchOutput({
+    url: "https://example.com/", finalUrl: "https://example.com/", status: 200, contentType: "text/html",
+    title: "T", description: "D", image: "https://example.com/o.jpg", content: "x", offset: 0, nextOffset: null, totalChars: 1,
+  });
+  assert.match(header, /Description: D\nImage: https:\/\/example\.com\/o\.jpg\nContent-Type/);
+});
+
+test("body keeps alt-less images with a title or figcaption caption", () => {
+  const page = extractReadablePage(pageWith("", `
+    <img src="/a.jpg"><img src="/b.jpg" title="Titled">
+    <figure><img src="/c.jpg"><figcaption>Caption C</figcaption></figure>
+    <img src="/d.jpg" alt="Alt D">`), "https://example.com/");
+  for (const line of ["![](https://example.com/a.jpg)", "![Titled](https://example.com/b.jpg)", "![Caption C](https://example.com/c.jpg)", "![Alt D](https://example.com/d.jpg)"]) {
+    assert.ok(page.markdown.includes(line), line);
+  }
+});
+
+test("body resolves lazy-loading markup and picture sources", () => {
+  const page = extractReadablePage(pageWith("", `
+    <img src="data:image/gif;base64,R0lGOD" data-src="/lazy1.jpg" alt="L1">
+    <img data-lazy-src="/lazy2.jpg" alt="L2"><img data-original="/lazy3.jpg" alt="L3">
+    <img srcset="/s1.jpg 320w, /s2.jpg 1280w, /s3.jpg 640w" alt="S">
+    <img data-srcset="/d1.jpg 1x, /d2.jpg 2x" alt="DS">
+    <picture><source srcset="/p1.webp 400w, /p2.webp 800w"><img alt="P"></picture>`), "https://example.com/");
+  for (const line of ["![L1](https://example.com/lazy1.jpg)", "![L2](https://example.com/lazy2.jpg)", "![L3](https://example.com/lazy3.jpg)", "![S](https://example.com/s2.jpg)", "![DS](https://example.com/d2.jpg)", "![P](https://example.com/p2.webp)"]) {
+    assert.ok(page.markdown.includes(line), line);
+  }
+});
+
+test("body drops decorative, tiny, data:, non-http and duplicate images", () => {
+  const page = extractReadablePage(pageWith("", `
+    <img src="/ok.jpg" alt="Ok"><img src="/ok.jpg" alt="Again">
+    <img src="/r1.jpg" alt="x" role="presentation"><img src="/r2.jpg" role="none"><div aria-hidden="true"><img src="/r3.jpg" alt="x"></div>
+    <img src="/w.jpg" alt="x" width="64"><img src="/h.jpg" alt="x" height="16"><img src="/big.jpg" alt="Big" width="65">
+    <img src="data:image/png;base64,AAAA" alt="x"><img src="blob:https://example.com/1" alt="x"><img src="ftp://example.com/f.jpg" alt="x">`), "https://example.com/");
+  const images = page.markdown.match(/!\[[^\]]*\]\([^)]*\)/g) ?? [];
+  assert.deepEqual(images, ["![Ok](https://example.com/ok.jpg)", "![Big](https://example.com/big.jpg)"]);
+});
+
+test("body keeps at most 30 images and drops alt-less ones first", () => {
+  let body = "";
+  for (let index = 0; index < 20; index += 1) body += `<img src="/n${index}.jpg">`;
+  for (let index = 0; index < 20; index += 1) body += `<img src="/a${index}.jpg" alt="A${index}">`;
+  const images = extractReadablePage(pageWith("", body), "https://example.com/").markdown.match(/!\[[^\]]*\]\([^)]*\)/g) ?? [];
+  assert.equal(images.length, 30);
+  assert.equal(images.filter((image) => image.startsWith("![](")).length, 10);
+  assert.equal(images.filter((image) => /^!\[A\d+\]/.test(image)).length, 20);
+});
+
 test("fetch follows public redirects, decompresses and decodes declared charsets", async () => {
   const seen: Array<{ url: string; init: PinnedHttpRequest }> = [];
   const body = Buffer.concat([Buffer.from("<html><head><meta charset=\"windows-1251\"></head><body><p>"), Buffer.from([0xcf, 0xf0, 0xe8, 0xe2, 0xb3, 0xf2]), Buffer.from("</p></body></html>")]);

@@ -192,6 +192,11 @@ export function getCapability(id: string): CapabilityDescriptor | null {
     ? descriptor : null;
 }
 
+/** The package that registered a capability, regardless of relevance. */
+export function capabilityOwner(id: string): string | undefined {
+  return registry.get(id)?.ownerPackageId;
+}
+
 /** A registered capability's own launcher mark, regardless of relevance. */
 export function capabilityIcon(id: string): CapabilityDescriptor["icon"] {
   return registry.get(id)?.icon;

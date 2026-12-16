@@ -1,15 +1,16 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync } from "node:fs";
+import { existsSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createCapabilityContributionRegistry } from "@polyth/harness-runtime";
-import type { ProjectService, SpaceContext, SpaceRole, SpaceStorage, ToolExecutionContext } from "@polyth/contracts";
+import type { SpaceContext, SpaceRole, ToolExecutionContext } from "@polyth/contracts";
 import { registerCoachCapabilities } from "../src/capabilities.ts";
-import { createCoachStore } from "../src/index.ts";
 import { configureCoachReminders, readCoachReminders, pauseUnownedCoachSchedules, type CoachScheduleService, type CoachScheduleTask } from "../src/onboarding.ts";
+import { personalCoachReminderRoutes } from "../src/reminderRoutes.ts";
 import { createPersonalCoachService } from "../src/service.ts";
 import { fakePeople, personFile } from "./fakePeople.ts";
+import { coachRow, fakeProjects, notFoundShape, ordinaryRow, scoped } from "./projectHarness.ts";
 
 const person = (root: string, userId: string, spaceId = "space-a", role: SpaceRole = "member"): SpaceContext => ({
   spaceId,
@@ -22,122 +23,119 @@ const person = (root: string, userId: string, spaceId = "space-a", role: SpaceRo
 
 function harness() {
   const root = mkdtempSync(join(tmpdir(), "polyth-coach-people-"));
-  const storage: SpaceStorage = {
-    root,
-    packageDir(packageId) {
-      const dir = join(root, "packages", packageId);
-      mkdirSync(dir, { recursive: true });
-      return dir;
-    },
-    path: (relative) => join(root, relative),
-  };
   const coach = createPersonalCoachService({
-    storageFor: () => storage,
-    projects: {} as ProjectService,
+    // Each person reads only their own Coach projects, as a private template's projects behave.
+    projectsFor: fakeProjects({
+      alice: [coachRow("coach-a1", "space-a"), coachRow("coach-a2", "space-a"), coachRow("coach-s2", "space-b"), ordinaryRow("plain", "space-a")],
+      bob: [coachRow("coach-b1", "space-a")],
+      carol: [coachRow("coach-c1", "space-a")],
+    }),
     people: () => fakePeople(root),
   });
-  return { root, storage, coach };
+  return { root, coach };
 }
 
-test("two people in one Space keep separate Coach data", () => {
+test("two people in one Space keep separate Coach data", async () => {
   const { root, coach } = harness();
-  coach.forSpace(person(root, "alice")).createGoal({ title: "Alice private goal" });
-  assert.equal(coach.forSpace(person(root, "bob")).listGoals().length, 0);
-  coach.forSpace(person(root, "bob")).createGoal({ title: "Bob goal" });
-  assert.deepEqual(coach.forSpace(person(root, "alice")).listGoals().map((g) => g.title), ["Alice private goal"]);
-  assert.ok(existsSync(personFile(root, "alice", "space-a")));
-  assert.ok(existsSync(personFile(root, "bob", "space-a")));
+  (await coach.forProject(person(root, "alice"), "coach-a1")).createGoal({ title: "Alice private goal" });
+  assert.equal((await coach.forProject(person(root, "bob"), "coach-b1")).listGoals().length, 0);
+  (await coach.forProject(person(root, "bob"), "coach-b1")).createGoal({ title: "Bob goal" });
+  assert.deepEqual((await coach.forProject(person(root, "alice"), "coach-a1")).listGoals().map((g) => g.title), ["Alice private goal"]);
+  assert.ok(existsSync(personFile(root, "alice", "space-a", "coach-a1")));
+  assert.ok(existsSync(personFile(root, "bob", "space-a", "coach-b1")));
   coach.close();
 });
 
-test("the same person has separate data in each Space", () => {
+test("two Coach projects of one person have independent stores", async () => {
   const { root, coach } = harness();
-  coach.forSpace(person(root, "alice", "space-a")).createGoal({ title: "Work goal" });
-  assert.equal(coach.forSpace(person(root, "alice", "space-b")).listGoals().length, 0);
+  const alice = person(root, "alice");
+  (await coach.forProject(alice, "coach-a1")).createGoal({ title: "First project goal" });
+  assert.equal((await coach.forProject(alice, "coach-a2")).listGoals().length, 0);
+  (await coach.forProject(alice, "coach-a2")).createGoal({ title: "Second project goal" });
+  assert.deepEqual((await coach.forProject(alice, "coach-a1")).listGoals().map((g) => g.title), ["First project goal"]);
+  assert.notEqual(personFile(root, "alice", "space-a", "coach-a1"), personFile(root, "alice", "space-a", "coach-a2"));
+  assert.ok(existsSync(personFile(root, "alice", "space-a", "coach-a2")));
   coach.close();
 });
 
-test("system work and malformed ids are refused", () => {
+test("another member cannot reach a person's Coach project store by its id", async () => {
+  const { root, coach } = harness();
+  (await coach.forProject(person(root, "alice"), "coach-a1")).createGoal({ title: "Private" });
+  // Bob knows a valid Coach project id of Alice's; every answer is the same not-found.
+  const shapes: unknown[] = [];
+  for (const attempt of [
+    () => coach.forProject(person(root, "bob"), "coach-a1"),
+    () => coach.reviewForProject(person(root, "bob"), "coach-a1"),
+    () => coach.resetForProject(person(root, "bob"), "coach-a1"),
+    () => coach.forProject(person(root, "alice"), "plain"), // not a Coach project
+    () => coach.forProject(person(root, "alice"), "no-such-project"),
+    () => coach.forProject(person(root, "alice"), undefined),
+    () => coach.forProject(person(root, "alice"), "coach-a1/../coach-a2"),
+    () => coach.forProject(person(root, "alice", "space-a"), "coach-s2"), // a project of another Space
+  ]) {
+    await assert.rejects(attempt, (cause) => { shapes.push(notFoundShape(cause)); return true; });
+  }
+  for (const shape of shapes) assert.deepEqual(shape, { code: "not-found", message: "Coach project not found" });
+  assert.equal((await coach.forProject(person(root, "alice"), "coach-a1")).listGoals().length, 1);
+  coach.close();
+});
+
+test("the same person has separate data in each Space", async () => {
+  const { root, coach } = harness();
+  (await coach.forProject(person(root, "alice", "space-a"), "coach-a1")).createGoal({ title: "Work goal" });
+  assert.equal((await coach.forProject(person(root, "alice", "space-b"), "coach-s2")).listGoals().length, 0);
+  coach.close();
+});
+
+test("system work and malformed ids are refused", async () => {
   const { root, coach } = harness();
   for (const userId of ["system:schedule", "", "../alice"]) {
-    assert.throws(() => coach.forSpace(person(root, userId)), (cause: Error) => cause.message.length > 0);
+    await assert.rejects(() => coach.forProject(person(root, userId), "coach-a1"), (cause: Error) => cause.message.length > 0);
   }
-  assert.throws(
-    () => coach.forSpace({ ...person(root, "alice"), authority: { kind: "system" } } as SpaceContext),
+  await assert.rejects(
+    () => coach.forProject({ ...person(root, "alice"), authority: { kind: "system" } } as SpaceContext, "coach-a1"),
     (cause: Error & { code?: string }) => cause.code === "forbidden",
   );
-  assert.throws(
-    () => coach.forSpace(person(root, "alice", "../space-b")),
-    (cause: Error & { code?: string }) => cause.code === "invalid-input",
-  );
   coach.close();
 });
 
-test("a host without person storage fails closed", () => {
-  const { root, storage } = harness();
-  const coach = createPersonalCoachService({ storageFor: () => storage, projects: {} as ProjectService, people: () => undefined });
-  assert.throws(() => coach.forSpace(person(root, "alice")), (cause: Error & { code?: string }) => cause.code === "unavailable");
+test("a host without person storage fails closed", async () => {
+  const root = mkdtempSync(join(tmpdir(), "polyth-coach-people-"));
+  const coach = createPersonalCoachService({
+    projectsFor: fakeProjects({ alice: [coachRow("coach-a1", "space-a")] }),
+    people: () => undefined,
+  });
+  await assert.rejects(() => coach.forProject(person(root, "alice"), "coach-a1"), (cause: Error & { code?: string }) => cause.code === "unavailable");
 });
 
-function seedLegacy(storage: SpaceStorage, title: string): string {
-  const file = join(storage.packageDir("personal-coach"), "coach.db");
-  const store = createCoachStore(file);
-  store.createGoal({ title });
-  store.close();
-  return file;
-}
-
-test("the legacy Space database moves to the first owner access; others start empty", () => {
-  const { root, storage, coach } = harness();
-  const legacy = seedLegacy(storage, "Legacy goal");
-  // A member opening first neither sees nor takes the legacy data.
-  assert.equal(coach.forSpace(person(root, "bob", "space-a", "member")).listGoals().length, 0);
-  assert.equal(coach.forSpace(person(root, "carol", "space-a", "admin")).listGoals().length, 0);
-  assert.ok(existsSync(legacy), "legacy database stays put until the owner arrives");
-  const owner = coach.forSpace(person(root, "alice", "space-a", "owner"));
-  assert.deepEqual(owner.listGoals().map((g) => g.title), ["Legacy goal"]);
-  assert.equal(existsSync(legacy), false);
-  // Idempotent and still private.
-  assert.deepEqual(coach.forSpace(person(root, "alice", "space-a", "owner")).listGoals().map((g) => g.title), ["Legacy goal"]);
-  assert.equal(coach.forSpace(person(root, "bob")).listGoals().length, 0);
-  coach.close();
-});
-
-test("a legacy database is never moved into another Space's owner or over an existing database", () => {
-  const { root, storage, coach } = harness();
-  const legacy = seedLegacy(storage, "Legacy goal");
-  // Owner already has data for this Space: legacy is left alone, not overwritten.
-  mkdirSync(join(root, "people", "alice", "packages", "personal-coach", "spaces", "space-a"), { recursive: true });
-  createCoachStore(personFile(root, "alice", "space-a")).close();
-  assert.equal(coach.forSpace(person(root, "alice", "space-a", "owner")).listGoals().length, 0);
-  assert.ok(existsSync(legacy));
-  coach.close();
-});
-
-test("agent tools open the acting person's store and refuse system work", async () => {
+test("agent tools open the store of the session's project and the acting person, and refuse elsewhere", async () => {
   const { root, coach } = harness();
   const registry = createCapabilityContributionRegistry();
-  const projectId = "__polyth_pkg_0123456789abcdef0123456789abcdef";
   const members = new Map([["alice", person(root, "alice")], ["bob", person(root, "bob")]]);
-  registerCoachCapabilities({
-    registry,
-    space: { spaceId: "space-a" },
-    projectId,
-    storeFor: (ctx: ToolExecutionContext) => {
-      const found = ctx.actorUserId ? members.get(ctx.actorUserId) : undefined;
-      if (!found) throw Object.assign(new Error("no acting person"), { code: "forbidden" });
-      return coach.forSpace(found);
-    },
-  });
-  coach.forSpace(members.get("alice")!).createGoal({ title: "Alice goal" });
-  const base = { sessionId: "s", spaceId: "space-a", projectId, cwd: "/tmp" };
-  const list = registry.resolve(base).find((item) => item.kind === "tool" && item.name === "coach_list_goals")!;
-  const run = registry.executor(list.id)!;
-  const alice = JSON.parse((await run({}, { ...base, actorUserId: "alice" })).output) as { goals: Array<{ title: string }> };
-  const bob = JSON.parse((await run({}, { ...base, actorUserId: "bob" })).output) as { goals: unknown[] };
-  assert.deepEqual(alice.goals.map((g) => g.title), ["Alice goal"]);
-  assert.equal(bob.goals.length, 0);
-  await assert.rejects(() => run({}, base), (cause: Error & { code?: string }) => cause.code === "forbidden");
+  const storeFor = async (ctx: ToolExecutionContext) => {
+    const found = ctx.actorUserId ? members.get(ctx.actorUserId) : undefined;
+    if (!found) throw Object.assign(new Error("no acting person"), { code: "forbidden" });
+    return coach.forProject(found, ctx.projectId);
+  };
+  for (const projectId of ["coach-a1", "coach-a2", "plain"]) {
+    registerCoachCapabilities({ registry, space: { spaceId: "space-a" }, projectId, storeFor });
+  }
+  (await coach.forProject(members.get("alice")!, "coach-a1")).createGoal({ title: "Alice goal one" });
+  (await coach.forProject(members.get("alice")!, "coach-a2")).createGoal({ title: "Alice goal two" });
+  const baseFor = (projectId: string) => ({ sessionId: "s", spaceId: "space-a", projectId, cwd: "/tmp" });
+  const runIn = async (projectId: string, actorUserId?: string) => {
+    const base = baseFor(projectId);
+    const list = registry.resolve(base).find((item) => item.kind === "tool" && item.name === "coach_list_goals")!;
+    return registry.executor(list.id)!({}, { ...base, ...(actorUserId ? { actorUserId } : {}) });
+  };
+  const titles = async (projectId: string, user: string) =>
+    (JSON.parse((await runIn(projectId, user)).output) as { goals: Array<{ title: string }> }).goals.map((g) => g.title);
+  assert.deepEqual(await titles("coach-a1", "alice"), ["Alice goal one"]);
+  assert.deepEqual(await titles("coach-a2", "alice"), ["Alice goal two"]);
+  await assert.rejects(() => runIn("coach-a1"), (cause: Error & { code?: string }) => cause.code === "forbidden");
+  // Bob's turn in Alice's project, and any turn in a project that is not a Coach project: refused.
+  await assert.rejects(() => runIn("coach-a1", "bob"), (cause: Error & { code?: string }) => cause.code === "not-found");
+  await assert.rejects(() => runIn("plain", "alice"), (cause: Error & { code?: string }) => cause.code === "not-found");
   coach.close();
 });
 
@@ -173,4 +171,28 @@ test("reminders are scoped to the person; legacy unowned tasks are replaced or p
   assert.equal(readCoachReminders(service, "p", "bob", "Europe/Kyiv").dailyCheckIn.enabled, false);
   configureCoachReminders(service, "p", "bob", { ...settings, dailyCheckIn: { enabled: false, minuteOfDay: 480 } });
   assert.equal(tasks.filter((t) => t.ownerUserId === "alice").length, 1, "bob cannot remove alice's reminder");
+});
+
+test("PUT /reminders/prefs: a valid foreign project id is refused like an unknown one and changes nothing", async () => {
+  const { root, coach } = harness();
+  const route = personalCoachReminderRoutes({ coach, schedule: () => undefined, ensureCapabilities: async () => {} });
+  const put = async (userId: string, projectId: string | null) => {
+    const path = "/api/personal-coach/reminders/prefs";
+    const { url, body } = scoped(path, "PUT", { enabled: false, taskLeadMinutes: 60 }, projectId);
+    return route({
+      req: {} as never, res: {} as never, path, method: "PUT", url,
+      ingress: { kind: "internal", serviceId: "test" },
+      principal: { kind: "internal-service", serviceId: "test" },
+      space: person(root, userId), requireCapability: () => {},
+      body: async () => body, json: () => {},
+    });
+  };
+  const shapes: unknown[] = [];
+  for (const [userId, projectId] of [["bob", "coach-a1"], ["bob", "no-such-project"], ["alice", "plain"]] as const) {
+    await assert.rejects(() => put(userId, projectId), (cause) => { shapes.push(notFoundShape(cause)); return true; });
+  }
+  for (const shape of shapes) assert.deepEqual(shape, { code: "not-found", message: "Coach project not found" });
+  assert.deepEqual((await coach.forProject(person(root, "alice"), "coach-a1")).reminderPrefs(), { enabled: true, taskLeadMinutes: null, quietHours: null });
+  assert.deepEqual((await coach.forProject(person(root, "bob"), "coach-b1")).reminderPrefs(), { enabled: true, taskLeadMinutes: null, quietHours: null });
+  coach.close();
 });

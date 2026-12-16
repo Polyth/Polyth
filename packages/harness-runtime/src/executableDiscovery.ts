@@ -3,6 +3,7 @@ import { constants as fsConstants, type Stats } from "node:fs";
 import { access, readFile, realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, delimiter, dirname, extname, isAbsolute, join, resolve, sep } from "node:path";
+import type { HarnessInstallBroken, HarnessProbe } from "@polyth/contracts";
 import { GIT_BINARY_ENV, resolvedExecutableDirectory } from "@polyth/kernel/executable";
 import { WINDOWS_NODE_DIR, WINDOWS_NPM_PREFIX } from "./installers.ts";
 
@@ -328,6 +329,59 @@ export const discoverHarnessExecutable = async (
     loginShell: login.shell,
   };
 };
+
+const firstLine = (text: unknown): string | undefined => typeof text === "string"
+  ? text.split(/\r?\n/).map((line) => line.trim()).find(Boolean)?.slice(0, 240)
+  : undefined;
+
+/**
+ * Why a harness command that discovery found does not start, from the error
+ * of running it (`execFile`), or `undefined` when the program itself ran.
+ * A launcher whose target was removed makes its shell exit 127 ("not found"),
+ * a script the shell cannot execute exits 126, and a file the kernel cannot
+ * start fails to spawn (ENOENT for a symlink to a removed file, EACCES,
+ * ENOEXEC). A program that ran and failed, timed out or was killed is not a
+ * broken install. Windows `.cmd` launchers are not classified.
+ */
+export const harnessStartFailure = (error: unknown): string | undefined => {
+  if (!error || typeof error !== "object") return undefined;
+  const { code, stderr, message } = error as { code?: unknown; stderr?: unknown; message?: unknown };
+  if (code === "ENOENT" || code === "EACCES" || code === "ENOEXEC") return firstLine(message) ?? code;
+  if (code === 126 || code === 127) return firstLine(stderr) ?? `exit status ${code}`;
+  return undefined;
+};
+
+/** What a probe or an account `status` throws when the found command does
+ *  not start; the accounts list reads its `code`, a probe its `broken`. */
+export type HarnessBrokenInstallError = Error & { code: "broken"; broken: HarnessInstallBroken };
+
+/**
+ * The error for running `command` (the launcher a person would look for,
+ * `hit.launcherPath ?? hit.executablePath`) when it failed with `error`, or
+ * `undefined` when the program itself ran. Use it where a probe or a sign-in
+ * read first runs the CLI: `.catch((error) => { throw harnessBrokenInstallError(command, error) ?? error; })`.
+ */
+export const harnessBrokenInstallError = (command: string, error: unknown): HarnessBrokenInstallError | undefined => {
+  const reason = harnessStartFailure(error);
+  if (!reason) return undefined;
+  const broken: HarnessInstallBroken = { command, reason };
+  return Object.assign(new Error(`${command} does not start: ${reason}`), { code: "broken" as const, broken });
+};
+
+/** The broken install an error carries, if it is one. */
+export const harnessInstallBrokenOf = (error: unknown): HarnessInstallBroken | undefined => {
+  const broken = (error as { code?: unknown; broken?: unknown } | undefined)?.broken;
+  if ((error as { code?: unknown } | undefined)?.code !== "broken" || !broken || typeof broken !== "object") return undefined;
+  const { command, reason } = broken as Partial<HarnessInstallBroken>;
+  return typeof command === "string" && typeof reason === "string" ? { command, reason } : undefined;
+};
+
+/** A probe's answer for a broken install: still `installed: false` /
+ *  `not-installed`, so a client that does not know `installBroken` offers Install. */
+export const brokenInstallProbe = (harnessId: string, name: string, broken: HarnessInstallBroken): HarnessProbe => ({
+  harnessId, installed: false, authenticated: "unknown", healthy: false, state: "not-installed", installBroken: broken,
+  message: `${name} at ${broken.command} does not start (${broken.reason}). Install it again to repair it.`,
+});
 
 const NESTING_MARKER_ENV = [
   "CLAUDECODE",

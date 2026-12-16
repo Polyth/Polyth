@@ -8,7 +8,7 @@ import { useCallback, useEffect, useMemo, useRef, useId, useState, type DragEven
 import { useShellMode } from "../../../apps/web/src/responsiveShell.ts";
 import { usePaneVisible } from "../../../apps/web/src/workspace/paneVisibility.ts";
 import { isManagedIsolationBranch, isolationBlocksUserMutation, projectIsolationLevel } from "@polyth/contracts";
-import { defaultSourceControlRepository, sourceControlGitRepositories, sourceControlRepositories, type SourceControlRepository } from "./sourceControlRepositories.ts";
+import { resolveSourceControlTarget } from "./sourceControlRepositories.ts";
 import { markGitFolder, useNotGitFolders } from "./notGitFolders.ts";
 import { api, errorCodeOf, errorChangesOf, type GitBranches, type GitFileEntry, type GitGraphEntry, type GitStash, type GitStatus, type Worktree } from "@polyth/session/web-api";
 import { layoutGraph, type GraphRow } from "./git/graph.ts";
@@ -28,7 +28,7 @@ import {
 } from "../../../apps/web/src/review/anchors.ts";
 import { friendlyError } from "../../../apps/web/src/settings.ts";
 import { closeAllModules, openWorktreeSessionDialog, setGitBranch, setGitDiffPath, setUiError, startNewSession, useStore, getState, workspaceProjectId, workspaceSessionId, workspacePresentationKey } from "../../../apps/web/src/store.ts";
-import { diffStat } from "../../../apps/web/src/utils.ts";
+import { copyText, diffStat } from "../../../apps/web/src/utils.ts";
 import { setPaneLastResource } from "../../../apps/web/src/workspace/panePrefs.ts";
 import {
   PROJECT_PRESENTATION_HYDRATED_EVENT,
@@ -39,6 +39,7 @@ import CopyButton from "../../../apps/web/src/components/CopyButton.tsx";
 import EmptyState, { ProjectRequiredEmpty } from "../../../apps/web/src/components/EmptyState.tsx";
 import { isImeComposing, type ResourceRef, type SurfaceComponentProps, type WebPackageHost } from "@polyth/web-sdk";
 import { summarizeUnifiedDiff, totalDiffStats, type DiffLineStats } from "./PendingChangesBar.tsx";
+import Picker from "../../../apps/web/src/components/Picker.tsx";
 import "./repository-scope.css";
 import RepoStackPanel from "./RepoStackPanel.tsx";
 import LandingBar from "./LandingBar.tsx";
@@ -178,7 +179,6 @@ interface RepositoryOverviewEntry {
   error?: string;
 }
 
-const EMPTY_REPOSITORIES: readonly SourceControlRepository[] = [];
 const NO_PICKS: CommitPicks = new Map();
 
 const refusalField = (cause: unknown): { refusal?: GitRefusal } => {
@@ -283,7 +283,7 @@ function CopyTextButton({ text, label }: { text: string; label: string }) {
     return () => window.clearTimeout(timer);
   }, [copied]);
   return <IconButton icon={copied ? CheckIcon : CopyIcon} size="sm" variant="ghost" label={label} onClick={() => {
-    void navigator.clipboard?.writeText(text).then(() => setCopied(true), () => undefined);
+    void copyText(text).then((ok) => { if (ok) setCopied(true); });
   }} />;
 }
 
@@ -612,13 +612,20 @@ export default function GitView({
   const viewSessionId = scopedSessionId === undefined ? storeSessionId : scopedSessionId;
   const project = useStore((state) => state.projectRegistry.projects.find((candidate) => candidate.id === projectId) ?? null);
   const viewSession = useStore((state) => state.sessions.find((candidate) => candidate.id === viewSessionId) ?? null);
-  const workspace = useMemo(() => project ? sourceControlRepositories(project, viewSession) : null, [project, viewSession]);
-  const workspaceInvalid = project !== null && (workspace === null || (viewSessionId !== null && viewSessionId !== undefined && viewSession === null));
-  const workspaceRows: readonly SourceControlRepository[] = workspace ?? EMPTY_REPOSITORIES;
   // A plain project root (a folder holding the repositories) is not offered
   // once a status read says it has no Git: the view opens on a repository.
   const notGitPaths = useNotGitFolders();
-  const repositoryRows = useMemo(() => sourceControlGitRepositories(workspaceRows, notGitPaths), [notGitPaths, workspaceRows]);
+  const [storedRepositoryId, setStoredRepositoryId] = useState<string | null | undefined>(undefined);
+  useEffect(() => {
+    setStoredRepositoryId(projectId ? getGitRepositorySelection(projectId, viewSessionId) : undefined);
+  }, [projectId, viewSessionId]);
+  const {
+    workspaceInvalid, workspaceRows, repositoryRows, primaryRepositoryId, selectedRepositoryId,
+    allRepositoriesSelected, outsideSession, sessionId, repositoryId,
+  } = useMemo(
+    () => resolveSourceControlTarget({ project, viewSessionId, viewSession, notGitPaths, storedRepositoryId }),
+    [notGitPaths, project, storedRepositoryId, viewSession, viewSessionId],
+  );
   const outsideGroup = tr("gitview.otherProjectRepositories");
   const repositoryOptions = repositoryRows.map((repository) => ({
     id: repository.repositoryId,
@@ -626,31 +633,7 @@ export default function GitView({
     detail: repository.state === "missing" ? `${repository.path} · missing` : repository.path,
     ...(repository.outsideSession ? { group: outsideGroup } : {}),
   }));
-  const primaryRepositoryId = useMemo(() => {
-    if (!workspace || !project) return null;
-    if (project.primaryRepositoryId) return project.primaryRepositoryId;
-    const root = workspaceRows.find((repository) => repository.path === project.path);
-    return root?.repositoryId ?? (workspaceRows.length === 1 ? workspaceRows[0]!.repositoryId : null);
-  }, [project, workspaceRows, workspace]);
-  const [storedRepositoryId, setStoredRepositoryId] = useState<string | null | undefined>(undefined);
-  useEffect(() => {
-    setStoredRepositoryId(projectId ? getGitRepositorySelection(projectId, viewSessionId) : undefined);
-  }, [projectId, viewSessionId]);
-  const selectedRepositoryId = useMemo(() => {
-    if (repositoryRows.length === 0) return undefined;
-    if (storedRepositoryId === null && repositoryRows.length > 1) return null;
-    if (storedRepositoryId && repositoryRows.some((repository) => repository.repositoryId === storedRepositoryId)) return storedRepositoryId;
-    return defaultSourceControlRepository(repositoryRows, primaryRepositoryId, viewSession?.workspace?.executionRepositoryId);
-  }, [primaryRepositoryId, repositoryRows, storedRepositoryId, viewSession]);
-  const allRepositoriesSelected = !workspaceInvalid && selectedRepositoryId === null && repositoryRows.length > 1;
-  const outsideSession = !allRepositoriesSelected
-    && repositoryRows.some((repository) => repository.repositoryId === selectedRepositoryId && repository.outsideSession);
-  const sessionId = outsideSession ? null : viewSessionId;
   const session = outsideSession ? null : viewSession;
-  // Preserve the legacy API shape for projects without an explicit inventory.
-  const repositoryId = workspaceInvalid
-    ? "__invalid_workspace__"
-    : allRepositoriesSelected ? undefined : project?.repositories ? (selectedRepositoryId ?? undefined) : undefined;
   const [storedRemoteName, setStoredRemoteName] = useState<string | undefined>(undefined);
   const [remoteOptions, setRemoteOptions] = useState<RepositorySourceControlRemote[]>([]);
   const [remoteOptionsError, setRemoteOptionsError] = useState("");
@@ -789,6 +772,7 @@ export default function GitView({
   const [selected, setSelected] = useState<GitSelection | null>(null);
   const [diff, setDiff] = useState("");
   const [diffSnapshotDigest, setDiffSnapshotDigest] = useState("");
+  const selectedConflicted = Boolean(selected && status?.conflicted.some((file) => file.path === selected.path));
   const [diffLoading, setDiffLoading] = useState(false);
   const [diffError, setDiffError] = useState("");
   const [diffRetry, setDiffRetry] = useState(0);
@@ -1662,7 +1646,8 @@ export default function GitView({
                               path={selected.path}
                               staged={selected.staged}
                               busy={busy}
-                              canMutate={!!diffSnapshotDigest}
+                              canMutate={!!diffSnapshotDigest && !selectedConflicted}
+                              blockedReason={selectedConflicted ? tr("gitview.hunkUnmerged") : undefined}
                               onDragStart={host?.resources.drag ? (event) => dragHunk(event, hunk) : undefined}
                               onMutate={(operation) => runHunkAction(operation, hunk, index)}
                               onComment={isPrimaryRepository ? () => {
@@ -1797,6 +1782,43 @@ export default function GitView({
         </div>
   );
 
+  /** The linked checkout that already has this local branch checked out. */
+  const worktreeOfBranch = (branch: GitBranches["branches"][number]) =>
+    branch.remote ? undefined : trees.find((tree) => tree.branch === branch.name);
+
+  /** Switch this checkout to `branch`. Git refuses a branch checked out in
+   *  another worktree, so that one opens the worktree's latest chat instead. */
+  const switchToBranch = (branch: GitBranches["branches"][number]) => {
+    const elsewhere = worktreeOfBranch(branch);
+    if (!elsewhere) {
+      void run(() => api.gitCheckout(projectId, branch.name, sessionId ?? undefined, repositoryId));
+      return;
+    }
+    const here = normalizeCheckoutPath(elsewhere.path);
+    const chat = getState().sessions
+      .filter((candidate) => candidate.projectId === projectId && candidate.status !== "archived"
+        && (candidate.worktreePath ? normalizeCheckoutPath(candidate.worktreePath) === here : elsewhere.isMain))
+      .sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0))[0];
+    if (chat) void openSession(chat.id); else openWorktreeSessionDialog(projectId, elsewhere.path);
+  };
+
+  /** The header's branch switcher: this checkout's local branches, then the
+   *  remote ones, the same set the Branches tab lists. */
+  const branchSwitchItems = branches.branches
+    .filter((branch) => !branch.name.startsWith("polyth/isolate/")
+      && (!branch.remote || (branch.name !== branch.remote && !branch.name.endsWith("/HEAD"))))
+    .map((branch) => {
+      const elsewhere = branch.current ? undefined : worktreeOfBranch(branch);
+      return {
+        id: branch.name,
+        label: branch.name,
+        group: branch.remote ? tr("gitview.remote") : tr("gitview.local"),
+        ...(elsewhere ? { detail: tr("gitview.inWorktree", { worktree: worktreeFolder(elsewhere.path) }) } : {}),
+      };
+    })
+    // Picker draws a group heading whenever the group changes: keep local first.
+    .sort((a, b) => Number(a.group === tr("gitview.remote")) - Number(b.group === tr("gitview.remote")));
+
   /** Create the typed branch; `checkout` also switches this checkout to it in one Git call.
    *  Whichever button was used becomes the remembered default. */
   const createBranch = (checkout: boolean) => {
@@ -1919,18 +1941,9 @@ export default function GitView({
                         {!loadError && rows.length === 0 && <div className="git-group-empty">{emptyText}</div>}
                         {shown.map((branch) => {
                           const slash = remote && branch.remote ? branch.remote.length + 1 : 0;
-                          const elsewhere = remote ? undefined : trees.find((tree) => tree.branch === branch.name);
-                          const openElsewhere = () => {
-                            if (!elsewhere) return;
-                            const here = normalizeCheckoutPath(elsewhere.path);
-                            const chat = getState().sessions
-                              .filter((candidate) => candidate.projectId === projectId && candidate.status !== "archived"
-                                && (candidate.worktreePath ? normalizeCheckoutPath(candidate.worktreePath) === here : elsewhere.isMain))
-                              .sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0))[0];
-                            if (chat) void openSession(chat.id); else openWorktreeSessionDialog(projectId, elsewhere.path);
-                          };
+                          const elsewhere = worktreeOfBranch(branch);
                           return (
-                            <button type="button" key={branch.name} className="git-branch-row" disabled={busy} title={branch.name} onClick={() => elsewhere ? openElsewhere() : void run(() => api.gitCheckout(projectId, branch.name, sessionId ?? undefined, repositoryId))}>
+                            <button type="button" key={branch.name} className="git-branch-row" disabled={busy} title={branch.name} onClick={() => switchToBranch(branch)}>
                               <UiIcon icon={BranchIcon} size="sm" />
                               <span className="mono git-branch-row-name">
                                 {slash > 0 && <span className="git-branch-row-remote">{branch.name.slice(0, slash)}</span>}
@@ -2337,10 +2350,25 @@ export default function GitView({
         /> : undefined}
         context={<div className="source-control-title">
           {/* Title + close come from the shared ContextRail / ModuleView header. */}
-          <span className="source-branch" title={status?.upstream ? tr("gitview.trackingValue", { upstream: status.upstream }) : status?.branch || undefined}>
-            <UiIcon icon={BranchIcon} size="sm" />
-            <span className="mono">{status?.branch || tr("gitview.detachedHead")}</span>
-          </span>
+          {/* The branch capsule is the switcher: same look, one caret more. */}
+          <Picker
+            className="source-branch source-branch-picker"
+            popoverClassName="source-branch-picker-pop"
+            label={tr("gitview.switchBranch")}
+            ariaLabel={status?.upstream
+              ? `${tr("gitview.switchBranch")} · ${tr("gitview.trackingValue", { upstream: status.upstream })}`
+              : tr("gitview.switchBranch")}
+            searchPlaceholder={tr("gitview.searchBranches")}
+            items={branchSwitchItems}
+            value={status?.branch ?? ""}
+            disabled={busy || branchSwitchItems.length === 0}
+            triggerIcon={<UiIcon icon={BranchIcon} size="sm" />}
+            displayValue={<span className="mono">{status?.branch || tr("gitview.detachedHead")}</span>}
+            onPick={(name) => {
+              const branch = branches.branches.find((candidate) => candidate.name === name);
+              if (branch && !branch.current && name !== status?.branch) switchToBranch(branch);
+            }}
+          />
           {status && statusMatchesSelectedRemote && (status.ahead > 0 || status.behind > 0) && (
             <span className="git-ahead-behind">
               {status.ahead > 0 && <span className="ahead" title={tr("gitview.commitsToPushValue", { count: status.ahead })}>↑ {status.ahead}</span>}

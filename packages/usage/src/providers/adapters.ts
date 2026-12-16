@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { join, resolve } from "node:path";
 import type { QuotaSnapshot } from "@polyth/contracts";
 import type { QuotaProvider } from "../index.ts";
@@ -16,6 +17,7 @@ import {
 import { mapProviderUsage, usageWindow, type ProviderUsage, type ProviderUsageWindow } from "../ocWindows.ts";
 import { createCodex } from "./codex.ts";
 import { antigravityClientHeaders } from "./antigravityClient.ts";
+import { loadDshDeepSeekKey } from "./deepseek.ts";
 
 export type DiscoverableProvider = QuotaProvider & { isConfigured(): boolean };
 
@@ -76,7 +78,7 @@ const safeJson = async (
   providerName: string,
   url: string,
   init: RequestInit,
-  authMessage?: string | ((status: number) => string),
+  authMessage?: string | ((status: number) => string | Error),
 ): Promise<Record<string, unknown>> => {
   let response: Response;
   try {
@@ -85,10 +87,10 @@ const safeJson = async (
     throw new Error(`${providerName} usage request failed`);
   }
   if (response.status === 401 || response.status === 403) {
-    const message = typeof authMessage === "function"
+    const failure = typeof authMessage === "function"
       ? authMessage(response.status)
       : authMessage ?? `${providerName} authentication failed`;
-    throw new Error(message);
+    throw failure instanceof Error ? failure : new Error(failure);
   }
   if (!response.ok) throw new Error(`${providerName} usage API returned HTTP ${response.status}`);
   try {
@@ -320,52 +322,40 @@ const createCrof = (runtime: QuotaRuntime): DiscoverableProvider =>
     },
   });
 
-const DSH_ENV_KEY = /^\s*(?:export\s+)?DEEPSEEK_API_KEY\s*=\s*(.*)$/;
-
-/**
- * The `DEEPSEEK_API_KEY` assignment in `$DSH_HOME/.env` (default `~/.dsh/.env`),
- * the file the DeepSeek harness's sign-in writes. The last assignment wins,
- * as in a dotenv file; quotes and a trailing comment are not part of the key.
- */
-const dshEnvFileKey = (runtime: QuotaRuntime): string | null => {
-  const configured = runtime.env.DSH_HOME?.trim();
-  const home = configured ? resolve(configured) : join(runtime.home, ".dsh");
-  let text: string;
-  try {
-    text = runtime.readFile(join(home, ".env"));
-  } catch {
-    return null;
-  }
-  let key: string | null = null;
-  for (const line of text.split(/\r?\n/)) {
-    const raw = DSH_ENV_KEY.exec(line)?.[1]?.trim();
-    if (raw === undefined) continue;
-    const quoted = /^(["'])(.*?)\1(?:\s+#.*)?$/.exec(raw);
-    key = stringValue(quoted ? quoted[2] : raw.replace(/\s+#.*$/, ""));
-  }
-  return key;
-};
-
-/**
- * DeepSeek's balance belongs to the API key, wherever this host keeps it: the
- * server's `DEEPSEEK_API_KEY`, an OpenCode login, then the DeepSeek
- * harness's own `.env`. dsh's write-only `.credentials.yaml` is not read.
- */
-const createDeepSeek = (runtime: QuotaRuntime): DiscoverableProvider =>
-  createBalanceProvider(runtime, {
-    id: "deepseek",
-    name: "DeepSeek",
-    aliases: ["deepseek"],
-    key: () => providerKey(runtime, ["deepseek"], ["DEEPSEEK_API_KEY"]) ?? dshEnvFileKey(runtime),
-    url: "https://api.deepseek.com/user/balance",
-    balance: (payload) => {
-      const balances = Array.isArray(payload.balance_infos) ? payload.balance_infos : [];
-      const selected = balances.map(objectValue).find((item) => item?.currency === "USD")
-        ?? balances.map(objectValue).find((item) => item?.currency === "CNY");
-      const amount = numberValue(selected?.total_balance);
-      return amount === null ? null : { amount, symbol: selected?.currency === "CNY" ? "¥" : "$" };
+/** The default source reads the server's `DEEPSEEK_API_KEY`, the default DeepSeek
+ *  Harness `.env`, then the auth stores; with `source`, only that account's `<configDir>/.env`. The key is sent
+ *  only to api.deepseek.com. */
+export const createDeepSeekProvider = (
+  runtime: QuotaRuntime,
+  source?: { configDir: string; account(): UsageLimitAccount },
+): DiscoverableProvider => {
+  const aliases = ["deepseek"];
+  const key = source
+    ? () => loadDshDeepSeekKey(runtime, source.configDir)
+    : () => loadDshDeepSeekKey(runtime, undefined, () => authSecret(runtime, aliases));
+  return {
+    ...createBalanceProvider(runtime, {
+      id: source ? source.account().harnessId : "deepseek",
+      name: "DeepSeek",
+      aliases,
+      key,
+      url: "https://api.deepseek.com/user/balance",
+      balance: (payload) => {
+        const balances = Array.isArray(payload.balance_infos) ? payload.balance_infos : [];
+        const selected = balances.map(objectValue).find((item) => item?.currency === "USD")
+          ?? balances.map(objectValue).find((item) => item?.currency === "CNY");
+        const amount = numberValue(selected?.total_balance);
+        return amount === null ? null : { amount, symbol: selected?.currency === "CNY" ? "¥" : "$" };
+      },
+    }),
+    ...(source ? { account: source.account } : {}),
+    // A key saved by a later sign-in is read at once, not after the backoff.
+    credentialFingerprint() {
+      const secret = key();
+      return secret ? createHash("sha256").update(secret).digest("hex") : null;
     },
-  });
+  };
+};
 
 const duration = (value: unknown, unit: unknown): number | null => {
   const amount = numberValue(value);
@@ -900,11 +890,47 @@ export const createCursorProvider = (
     }
     return token;
   };
-  const connect = (
-    url: string,
-    token: string,
-    signal: AbortSignal,
-  ) => safeJson(runtime, "Cursor", url, {
+  const provider = createProvider(runtime, source?.account().harnessId ?? "cursor", "Cursor", configured, async (signal) => {
+    const plan = await readCursorDashboard(runtime, await access(signal), signal, {
+      name: "Cursor",
+      rejected: "Cursor session expired",
+    });
+    // A Cursor account merged into Grok's plans is billed as a Grok plan.
+    const label = !plan.planName ? null : plan.merged ? grokPlanLabel(plan.planName) : `Cursor ${plan.planName}`;
+    return { usage: plan.usage, ...(label ? { accountLabel: label } : {}) };
+  });
+  return source ? { ...provider, account: source.account } : provider;
+};
+
+/** `Grok Free`, `SuperGrok`: a Grok plan's name reads as Grok's once. */
+export const grokPlanLabel = (planName: string): string => /grok/i.test(planName) ? planName : `Grok ${planName}`;
+
+/** The Cursor backend refused this token (HTTP 401/403). */
+export class CursorDashboardRejected extends Error {}
+
+/** The login is valid but its account has no active plan. */
+export class CursorNoSubscription extends Error {}
+
+export interface CursorDashboardPlan {
+  usage: ProviderUsage;
+  planName: string | null;
+  /** A Cursor account merged into Grok's unified plans (`GetPlanInfo.isMerged`). */
+  merged: boolean;
+}
+
+/**
+ * The plan behind a login on Cursor's backend: a Cursor Agent login, or a Grok
+ * Build 2.x ("unified") login, which signs in through the same backend. A plan
+ * whose included usage resets weekly reports that week as its current period,
+ * so the window reads `7d` and its period is the week, not the time left.
+ */
+export const readCursorDashboard = async (
+  runtime: QuotaRuntime,
+  token: string,
+  signal: AbortSignal,
+  brand: { name: string; rejected: string },
+): Promise<CursorDashboardPlan> => {
+  const connect = (method: string) => safeJson(runtime, brand.name, `https://api2.cursor.sh/aiserver.v1.DashboardService/${method}`, {
     method: "POST",
     headers: {
       Authorization: `Bearer ${token}`,
@@ -913,73 +939,74 @@ export const createCursorProvider = (
     },
     body: "{}",
     signal,
-  }, "Cursor session expired");
-  const provider = createProvider(runtime, source?.account().harnessId ?? "cursor", "Cursor", configured, async (signal) => {
-    const token = await access(signal);
-    const usageUrl = "https://api2.cursor.sh/aiserver.v1.DashboardService/GetCurrentPeriodUsage";
-    const planUrl = "https://api2.cursor.sh/aiserver.v1.DashboardService/GetPlanInfo";
-    const creditsUrl = "https://api2.cursor.sh/aiserver.v1.DashboardService/GetCreditGrantsBalance";
-    const usage = await connect(usageUrl, token, signal);
-    const [plan, credits]: [Record<string, unknown>, Record<string, unknown>] = await Promise.all([
-      connect(planUrl, token, signal).catch((): Record<string, unknown> => ({})),
-      connect(creditsUrl, token, signal).catch((): Record<string, unknown> => ({})),
-    ]);
-    if (usage.enabled === false || !objectValue(usage.planUsage)) throw new Error("No active Cursor subscription");
-    const planUsage = objectValue(usage.planUsage) ?? {};
-    const spendLimit = objectValue(usage.spendLimitUsage) ?? {};
-    const resetAt = timestampValue(usage.billingCycleEnd)
-      ?? timestampValue(objectValue(plan.planInfo)?.billingCycleEnd);
-    const seconds = resetAt === null ? null : Math.max(0, Math.floor((resetAt - runtime.now()) / 1000));
-    const windows: Record<string, ProviderUsageWindow> = {};
-    const totalSpend = numberValue(planUsage.totalSpend);
-    const planLimit = numberValue(planUsage.limit);
-    const remaining = numberValue(planUsage.remaining);
-    const explicitPercent = numberValue(planUsage.totalPercentUsed);
-    if (totalSpend !== null && planLimit !== null) {
-      windows.billing_cycle = usageWindow({
-        used: totalSpend / 100,
-        limit: planLimit / 100,
-        unit: "currency",
-        windowSeconds: seconds,
-        resetAt,
-      });
-    } else if (explicitPercent !== null) {
-      windows.billing_cycle = usageWindow({ usedPercent: explicitPercent, windowSeconds: seconds, resetAt });
-    }
-    for (const [label, field] of [["auto", "autoPercentUsed"], ["api", "apiPercentUsed"]] as const) {
-      const percent = numberValue(planUsage[field]);
-      if (percent !== null) windows[label] = usageWindow({ usedPercent: percent, windowSeconds: seconds, resetAt });
-    }
-    if (planLimit !== null && remaining !== null) {
-      windows.plan_limit = usageWindow({
-        used: Math.max(0, planLimit - remaining) / 100,
-        limit: planLimit / 100,
-        unit: "currency",
-        windowSeconds: seconds,
-        resetAt,
-      });
-    }
-    const onDemandLimit = numberValue(spendLimit.individualLimit) ?? numberValue(spendLimit.pooledLimit);
-    const onDemandRemaining = numberValue(spendLimit.individualRemaining) ?? numberValue(spendLimit.pooledRemaining);
-    if (onDemandLimit !== null && onDemandLimit > 0) {
-      windows.on_demand = usageWindow({
-        used: Math.max(0, onDemandLimit - (onDemandRemaining ?? 0)) / 100,
-        limit: onDemandLimit / 100,
-        unit: "currency",
-        windowSeconds: seconds,
-        resetAt,
-      });
-    }
-    const creditBalance = numberValue(credits.balanceCents)
-      ?? numberValue(credits.totalBalanceCents)
-      ?? numberValue(credits.amountCents);
-    if (creditBalance !== null) {
-      windows.credits = usageWindow({ used: 0, limit: creditBalance / 100, unit: "currency" });
-    }
-    const planName = stringValue(objectValue(plan.planInfo)?.planName);
-    return { usage: { windows }, ...(planName ? { accountLabel: `Cursor ${planName}` } : {}) };
-  });
-  return source ? { ...provider, account: source.account } : provider;
+  }, () => new CursorDashboardRejected(brand.rejected));
+  const usage = await connect("GetCurrentPeriodUsage");
+  const [plan, credits]: [Record<string, unknown>, Record<string, unknown>] = await Promise.all([
+    connect("GetPlanInfo").catch((): Record<string, unknown> => ({})),
+    connect("GetCreditGrantsBalance").catch((): Record<string, unknown> => ({})),
+  ]);
+  if (usage.enabled === false || !objectValue(usage.planUsage)) throw new CursorNoSubscription(`No active ${brand.name} subscription`);
+  const planInfo = objectValue(plan.planInfo) ?? {};
+  const planUsage = objectValue(usage.planUsage) ?? {};
+  const spendLimit = objectValue(usage.spendLimitUsage) ?? {};
+  const resetAt = timestampValue(usage.billingCycleEnd)
+    ?? timestampValue(planInfo.includedUsageResetsAt)
+    ?? timestampValue(planInfo.billingCycleEnd);
+  const start = timestampValue(usage.billingCycleStart);
+  const seconds = resetAt === null
+    ? null
+    : start !== null && start < resetAt
+      ? Math.floor((resetAt - start) / 1000)
+      : Math.max(0, Math.floor((resetAt - runtime.now()) / 1000));
+  const period = planInfo.includedUsagePeriod === "INCLUDED_USAGE_PERIOD_WEEKLY" ? { label: "7d" } : {};
+  const windows: Record<string, ProviderUsageWindow> = {};
+  const totalSpend = numberValue(planUsage.totalSpend);
+  const planLimit = numberValue(planUsage.limit);
+  const remaining = numberValue(planUsage.remaining);
+  const explicitPercent = numberValue(planUsage.totalPercentUsed);
+  if (totalSpend !== null && planLimit !== null) {
+    windows.billing_cycle = usageWindow({
+      ...period,
+      used: totalSpend / 100,
+      limit: planLimit / 100,
+      unit: "currency",
+      windowSeconds: seconds,
+      resetAt,
+    });
+  } else if (explicitPercent !== null) {
+    windows.billing_cycle = usageWindow({ ...period, usedPercent: explicitPercent, windowSeconds: seconds, resetAt });
+  }
+  for (const [label, field] of [["auto", "autoPercentUsed"], ["api", "apiPercentUsed"]] as const) {
+    const percent = numberValue(planUsage[field]);
+    if (percent !== null) windows[label] = usageWindow({ usedPercent: percent, windowSeconds: seconds, resetAt });
+  }
+  if (planLimit !== null && remaining !== null) {
+    windows.plan_limit = usageWindow({
+      used: Math.max(0, planLimit - remaining) / 100,
+      limit: planLimit / 100,
+      unit: "currency",
+      windowSeconds: seconds,
+      resetAt,
+    });
+  }
+  const onDemandLimit = numberValue(spendLimit.individualLimit) ?? numberValue(spendLimit.pooledLimit);
+  const onDemandRemaining = numberValue(spendLimit.individualRemaining) ?? numberValue(spendLimit.pooledRemaining);
+  if (onDemandLimit !== null && onDemandLimit > 0) {
+    windows.on_demand = usageWindow({
+      used: Math.max(0, onDemandLimit - (onDemandRemaining ?? 0)) / 100,
+      limit: onDemandLimit / 100,
+      unit: "currency",
+      windowSeconds: seconds,
+      resetAt,
+    });
+  }
+  const creditBalance = numberValue(credits.balanceCents)
+    ?? numberValue(credits.totalBalanceCents)
+    ?? numberValue(credits.amountCents);
+  if (creditBalance !== null) {
+    windows.credits = usageWindow({ used: 0, limit: creditBalance / 100, unit: "currency" });
+  }
+  return { usage: { windows }, planName: stringValue(planInfo.planName), merged: plan.isMerged === true };
 };
 
 const GOOGLE_PRIMARY = "https://cloudcode-pa.googleapis.com";
@@ -1412,7 +1439,7 @@ export const createStandardProviders = (runtime: QuotaRuntime): DiscoverableProv
   createCursorProvider(runtime),
   createCrof(runtime),
   createChutes(runtime),
-  createDeepSeek(runtime),
+  createDeepSeekProvider(runtime),
   createGoogle(runtime),
   createCopilot(runtime),
   createKilo(runtime),

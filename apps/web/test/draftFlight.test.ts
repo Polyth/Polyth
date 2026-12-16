@@ -147,6 +147,9 @@ test("navigator rows and the controls that open the navigator are landing spots"
   assert.match(read("components/mobile/MobileNavigator.tsx"), /data-draft-landing=\{session\.id\}/);
   assert.match(read("components/Header.tsx"), /className="header-drawer-btn"\s*data-draft-landing="navigator"/);
   assert.match(read("components/mobile/MobileSessionHeader.tsx"), /label=\{tr\("mobile\.island\.openNavigation"\)\}[^>]*data-draft-landing="navigator"/);
+  // The phone's menu button is its island's full height, so the landing wash
+  // fills the island instead of a 36px plate with bands above and below.
+  assert.match(read("styles.css"), /\.mobile-float-navigation button, \.mobile-float-actions button \{ width: var\(--tap\); height: auto; align-self: stretch;/);
 });
 
 test("the ring sweeps with a clip-path every engine animates, and reduced motion draws it whole", () => {

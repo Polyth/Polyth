@@ -22,7 +22,7 @@ function deps(over: Partial<NativePushOpenDeps> = {}) {
   const all: NativePushOpenDeps = {
     registered: async () => true,
     record: async () => ({ sessionId: "chat-1" }),
-    open: async (sessionId) => { log.push(`open ${sessionId}`); },
+    open: async ({ sessionId }) => { log.push(`open ${sessionId}`); },
     markRead: async (id) => { log.push(`read ${id}`); },
     wait: async (ms) => { log.push(`wait ${ms}`); },
     ...over,

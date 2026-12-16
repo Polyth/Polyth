@@ -107,13 +107,27 @@ export function requestComposerDictation(update: ComposerDictationUpdate): boole
   return false;
 }
 
+/** Where the caret lands after a replacement: the end by default, or the start
+ *  so a long draft opens at its first line instead of scrolled to its last. */
+export interface ComposerReplaceOptions {
+  caret?: "start" | "end";
+}
+/** The COMPOSER_REPLACE detail when a caret is requested (otherwise the text). */
+export interface ComposerReplaceRequest {
+  text: string;
+  caret: "start";
+}
+
 /** Replace the mounted composer's draft, used by session rewind. If a timeline
  * transition is currently swapping Composer instances, preserve the newest
- * replacement for the next mount instead of dropping it in that gap. */
-export function requestComposerReplace(text: string): boolean {
+ * replacement for the next mount instead of dropping it in that gap (that
+ * queued text opens with the caret at its end). */
+export function requestComposerReplace(text: string, options?: ComposerReplaceOptions): boolean {
   if (typeof window !== "undefined") {
+    // A plain string stays the event's shape; only the caret request adds one.
+    const detail: string | ComposerReplaceRequest = options?.caret === "start" ? { text, caret: "start" } : text;
     const consumed = !window.dispatchEvent(
-      new CustomEvent(COMPOSER_REPLACE, { detail: text, cancelable: true }),
+      new CustomEvent(COMPOSER_REPLACE, { detail, cancelable: true }),
     );
     if (consumed) return true;
   }

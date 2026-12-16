@@ -18,9 +18,9 @@ export default defineWebPackage((host) => () => {
       id: "files",
       packageId: "files",
       label: translate("filesreg.pageLabel"),
-      group: "Engineering",
-      icon: "files",
-      order: 28,
+      group: "Code",
+      icon: "file",
+      order: 10,
       component: FilesSettings,
       settingsItems: [
         { id: "files.inline-ai.explain", pageId: "files", label: translate("filessettings.explainPrompt"), keywords: ["explain", "selection", "inline"], focusTarget: "files.inline-ai.explain" },

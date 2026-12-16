@@ -34,9 +34,16 @@ export interface PristineSessionSource {
  * Delegated children are excluded: their lifecycle belongs to the parent's
  * settlement path (`settleDelegatedChild`), which publishes removal to already
  * open clients. This sweep never guesses at that ownership.
+ *
+ * A chat anyone pinned is never garbage, however it started: the caller passes
+ * {@link keep} for pins and drafts that live per person, and a shared pre-v21
+ * pin on the row itself is read directly.
  */
 export async function sweepPristineSessions(input: {
   sessions: PristineSessionSource;
+  /** Sessions any of these people pinned or left a draft in. Those live per
+   *  person, outside the shared rows the sweep lists. */
+  keep?: (sessionIds: readonly string[]) => ReadonlySet<string>;
   now?: () => number;
   graceMs?: number;
   /** The owning account's "Delete failed startup sessions" choice. A pristine
@@ -53,6 +60,7 @@ export async function sweepPristineSessions(input: {
   const remove = input.sessions.delete;
   if (!remove) return result;
   const rows = await input.sessions.list();
+  const keep = input.keep?.(rows.map((row) => row.id));
   const hasChildren = new Set(rows.map((row) => row.parentId).filter((id): id is string => !!id));
   const cutoff = now() - graceMs;
   for (const projection of rows) {
@@ -71,6 +79,8 @@ export async function sweepPristineSessions(input: {
       || projection.workspace?.repositories.some((repository) => repository.isolation)
     ) continue;
     if (projection.draft?.trim()) continue;
+    // A pin is a person's promise to come back, automatic cleanup never takes it.
+    if (projection.pinned || keep?.has(projection.id)) continue;
     if (projection.createdAt > cutoff) continue;
     try {
       if (input.allowDelete && !(await input.allowDelete(projection))) continue;

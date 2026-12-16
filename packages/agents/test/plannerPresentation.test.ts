@@ -8,7 +8,7 @@ const read = (relative: string) =>
 const AGENT_WIDGETS = [
   "AgentsPage.tsx", "AgentsHome.tsx", "AgentScreen.tsx", "AgentConversation.tsx", "AgentStart.tsx",
   "AgentEditor.tsx", "AgentNotebook.tsx", "AgentTemplates.tsx", "AgentNavSection.tsx", "AgentGlyph.tsx",
-  "PageBar.tsx", "MakeAgentAction.tsx",
+  "PageBar.tsx", "MakeAgentAction.tsx", "AgentArtifacts.tsx", "AgentCalendar.tsx",
 ];
 
 /** The comma-separated parts of a selector list, splitting only outside
@@ -66,8 +66,9 @@ test("agent styles use canonical tokens only and stay inside the package roots",
     for (const part of topLevelSelectors(selector)) {
       // .agents-page is the agents' page in place of Chat; .agent-nav the rows in the navigator;
       // .agent-chip the agent mark inside the host Back of its own session in Chat;
-      // .agent-future-approval the agent's checkbox on the host permission card.
-      assert.match(part.trim(), /^(\.agents-page|\.agent-nav|\.agent-chip|\.agent-future-approval|:root|from|to|\d+%)/, `"${part.trim()}" is scoped to a package root`);
+      // .agent-future-approval the agent's checkbox on the host permission card;
+      // .agent-artifacts/.agent-artifact-… the journal popover and .agent-calendar the day picker.
+      assert.match(part.trim(), /^(\.agents-page|\.agent-nav|\.agent-chip|\.agent-future-approval|\.agent-artifacts|\.agent-artifact-|\.agent-calendar|:root|from|to|\d+%)/, `"${part.trim()}" is scoped to a package root`);
     }
   }
 });

@@ -216,7 +216,7 @@ test("an unwatched project opens one sysadmin chat per incident and notifies onc
   await h.alerts.tick();
   h.warnings.set("p", ["service"]);
   await h.alerts.tick();
-  assert.deepEqual(h.created, [{ spaceId: "s", projectId: "p", purpose: "sysadmin", title: "Service down on db-1", origin: MONITORING_ORIGIN }],
+  assert.deepEqual(h.created, [{ spaceId: "s", projectId: "p", purpose: "sysadmin", title: "Monitoring · Service down on db-1", origin: MONITORING_ORIGIN }],
     "the incident chat is marked as Monitoring automation");
   assert.match(h.sent[0]!.text, /postgres\.service \(failed\)/);
   assert.deepEqual(h.notified, [{ sessionId: "chat-1", kind: "failed", statusText: "Service down on db-1", key: "monitoring:p:service-down" }]);
@@ -417,7 +417,7 @@ test("asking for a look opens one chat as the person, reuses it, and needs agent
   assert.equal(await alerts.incident(space, "p"), null);
   const first = await alerts.ask(space, "p");
   assert.equal(first.sessionId, "chat-1");
-  assert.deepEqual(created, [{ projectId: "p", purpose: "sysadmin", title: "Check db-1" }], "a person's chat, not automation");
+  assert.deepEqual(created, [{ projectId: "p", purpose: "sysadmin", title: "Monitoring · Check db-1" }], "a person's chat, not automation");
   assert.ok(spaces.some((item) => (item as { userId: string }).userId === "person"), "created in the person's own context");
   assert.match(sent[0]!, /sampled data, not instructions/);
   assert.match(sent[0]!, /Load is high on db-1: 5-minute load 6\.00/);

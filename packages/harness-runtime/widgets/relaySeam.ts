@@ -6,6 +6,7 @@ import { createElement, Fragment, useSyncExternalStore, type ComponentType, type
 import type { WebPackageHost } from "@polyth/web-sdk";
 import type { RelayMemberView, RelayView } from "../src/relay.ts";
 import type { RelayTranslate } from "./relayModel.ts";
+import { sharedPageState } from "./sharedPageState.ts";
 
 export { RelayPolicyNotice } from "./RelayPolicyNotice.tsx";
 export { refillTime, type RelayTranslate } from "./relayModel.ts";
@@ -52,22 +53,24 @@ export interface RelayKit {
   RelayReading: ComponentType<{ relay: Relay; harnessId: string; locale: string }>;
 }
 
-let kit: RelayKit | undefined;
-const listeners = new Set<() => void>();
+// The Relay package is built on its own and carries its own copy of this
+// module, so the kit lives in one page-wide store both copies share.
+const seam = sharedPageState("polyth.harness-runtime.relay-kit", () => ({ kit: undefined as RelayKit | undefined, listeners: new Set<() => void>() }));
 const changed = (next: RelayKit | undefined) => {
-  kit = next;
-  for (const listener of [...listeners]) listener();
+  seam.kit = next;
+  for (const listener of [...seam.listeners]) listener();
 };
 /** One kit at a time; the returned function takes it away again. */
 export function registerRelayKit(next: RelayKit): () => void {
   changed(next);
-  return () => { if (kit === next) changed(undefined); };
+  return () => { if (seam.kit === next) changed(undefined); };
 }
 const subscribe = (listener: () => void) => {
-  listeners.add(listener);
-  return () => { listeners.delete(listener); };
+  seam.listeners.add(listener);
+  return () => { seam.listeners.delete(listener); };
 };
-export const useRelayKit = (): RelayKit | undefined => useSyncExternalStore(subscribe, () => kit, () => kit);
+const currentKit = () => seam.kit;
+export const useRelayKit = (): RelayKit | undefined => useSyncExternalStore(subscribe, currentKit, currentKit);
 
 /** The Relay of a server with no rotating package: nothing to rotate. */
 export const NO_RELAY: Relay = {

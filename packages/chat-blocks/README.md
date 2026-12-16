@@ -11,10 +11,14 @@ client that cannot render it still shows readable text.
   plus `withRecords`, which fills a block from file records with the same
   per-view row builders.
 - `src/records.ts` — JSON / JSON Lines / CSV / TSV → records, with limits.
-- `src/rule.ts` — what models are told. The always-on rule (about 1260 characters,
-  roughly 300 tokens) joins every harness's global behavior while the
-  package is enabled (`SERVER_BEHAVIOR_SECTIONS`). The full reference (about
-  3k characters) is the `polyth-chat-blocks` skill
+- `src/rule.ts` — what models are told. The always-on rule (about 1770 characters,
+  roughly 450 tokens) joins every harness's global behavior while the
+  package is enabled (`SERVER_BEHAVIOR_SECTIONS`). It opens with the one
+  thing every model gets wrong on its own: a file name in prose is not a
+  picture, so an image a reply is about is shown with `![caption](path)` or a
+  `media` block, and it carries a second, gallery example because weaker
+  models copy the example more reliably than they follow the sentence. The
+  full reference (its `IMAGES` section included) is the `polyth-chat-blocks` skill
   (`harness.capabilities`), which harnesses load on demand; how a harness
   surfaces skills is its own (some inline them). `src/serverEntry.ts` registers
   both on enable and withdraws both on disable. No routes.
@@ -65,7 +69,9 @@ language without a renderer shows only the body in the host's code frame.
 
 Image and link are optional: a first field that is an http(s) URL or a
 project-relative image path is the image (anything with another scheme is not);
-a last field that is an http(s) URL is the link.
+a last field that is an http(s) URL is the link. An absolute path that lies
+inside a checkout of the block's workspace is read as that checkout's relative
+path (`workspaceImageSrc`); any other absolute path shows no picture.
 `tone=success|warning|danger|info|accent|neutral` anywhere in a row colours its
 badge. `id=<key>` (up to 80 characters, no spaces or bars) anywhere in a cards,
 list, choice or media row gives it a stable id: a click names the item as

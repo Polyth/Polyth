@@ -3038,6 +3038,8 @@ export const TASK_TRACKER_WIDGET_PLUGIN: WidgetPlugin = {
     },
     {
       id: "task-trackers.overview",
+      // Shown on a fresh phone Workspace of these project kinds (rank, lower first).
+      panelDefaultRanks: { engineering: 1, operations: 0 },
       title: tt("tasktrackers.widget.overview.title"),
       description: tt("tasktrackers.widget.overview.body"),
       kind: "widget",

@@ -1,14 +1,32 @@
 import { tr } from "../../../apps/web/src/i18n/index.ts";
-import { BotIcon, Icon } from "../../../apps/web/src/components/ui/index.ts";
+import { BotIcon, ChevronRightIcon, Icon } from "../../../apps/web/src/components/ui/index.ts";
 import { AGENT_ICONS } from "./AgentGlyph.tsx";
 import type { AgentIconId } from "../src/agentPrompt.ts";
 import { AGENT_TEMPLATES, type AgentTemplate } from "./agentModel.ts";
 
-/** Ready-made agents to start from: a name, a job and a schedule. */
-export function TemplateGrid({ onTemplate }: { onTemplate: (template: AgentTemplate) => void }) {
+type OnTemplate = (template: AgentTemplate) => void;
+
+/** Ready-made agents to start from: a name, a job and a schedule. Everyday
+ *  ones first; the ones that work on a code repository fold away. */
+export function TemplateGrid({ onTemplate }: { onTemplate: OnTemplate }) {
+  return (
+    <>
+      <Templates templates={AGENT_TEMPLATES.everyday} onTemplate={onTemplate} />
+      <details className="agents-templates-more">
+        <summary>
+          <Icon icon={ChevronRightIcon} size="sm" />
+          {tr("agents.templatesForDevelopers")}
+        </summary>
+        <Templates templates={AGENT_TEMPLATES.developer} onTemplate={onTemplate} />
+      </details>
+    </>
+  );
+}
+
+function Templates({ templates, onTemplate }: { templates: readonly AgentTemplate[]; onTemplate: OnTemplate }) {
   return (
     <div className="agents-templates">
-      {AGENT_TEMPLATES.map((template) => (
+      {templates.map((template) => (
         <button
           type="button"
           key={template.id}

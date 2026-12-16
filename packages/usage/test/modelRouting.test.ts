@@ -522,3 +522,44 @@ test("exclusions and demotions match a Relay-re-owned row", () => {
   assert.equal(report.candidates.length, 0);
   assert.equal(report.excluded, 1);
 });
+
+test("every other model the enabled harnesses offer is listed after the ranked rows, so a non-favorite is never invisible", () => {
+  const opencodeRows = Array.from({ length: 20 }, (_, index) => row("opencode", "openrouter", `model-${index}`));
+  const input = {
+    now: NOW,
+    observations: [observation("claude", "anthropic", "claude-opus-5-5")],
+    favorites: ["claude::anthropic/sonnet"],
+    snapshots: [],
+    catalog: [
+      ...claudeCatalog(),
+      ...opencodeRows,
+      { ...row("opencode", "anthropic", "claude-x"), connected: false },
+      row("cursor", "cursor", "composer-3"),
+      row("pi", "deepseek", "deepseek-v4.1-flash"),
+    ],
+    available: (harnessId: string) => harnessId !== "cursor",
+    exclude: ["pi::deepseek/deepseek-v4.1-flash"],
+  };
+  const report = buildModelRouting(input);
+
+  assert.deepEqual(report.candidates.map((c) => `${c.harnessId}:${c.modelID}`), ["claude:sonnet", "claude:opus"]);
+  const others = new Map(report.others?.map((group) => [group.harnessId, group.models.map((model) => model.modelID)]));
+  // Ranked rows are not repeated; `default` runs Opus but is its own row.
+  assert.deepEqual(others.get("claude"), ["default", "fable", "claude-opus-4-8"]);
+  assert.equal(others.get("opencode")?.length, 20, "a provider without credentials is left out");
+  assert.ok(!others.has("cursor"), "a disabled harness offers nothing");
+  assert.ok(!others.has("pi"), "a never-delegate model stays hidden");
+  assert.equal(report.others?.[0]?.models[1]?.runs, "Claude Fable 5.1");
+
+  assert.match(report.text, /^Other models the enabled harnesses offer \(not starred, unused in 30d\)\. .*ask the person before spawning it:$/m);
+  assert.match(report.text, /^- claude: anthropic\/default \(Claude Opus 5\.5\), anthropic\/fable \(Claude Fable 5\.1\), anthropic\/claude-opus-4-8$/m);
+  assert.match(report.text, /^- opencode: openrouter\/model-0, .*openrouter\/model-14 \(\+5 more: agent\.models harnessId=opencode\)$/m);
+
+  // One harness asked for: its whole list, no "+N more".
+  const one = buildModelRouting({ ...input, harnessId: "opencode" });
+  assert.match(one.text, /^- opencode: .*openrouter\/model-19$/m);
+  assert.deepEqual(one.others?.map((group) => group.harnessId), ["opencode"]);
+
+  // An allow-list caller gets exactly its pairs.
+  assert.equal(buildModelRouting({ ...input, pairs: ["claude::anthropic/opus"] }).others, undefined);
+});

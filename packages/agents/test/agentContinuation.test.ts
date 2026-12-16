@@ -21,6 +21,9 @@ import {
   settleScheduledRun,
   threadDecision,
   validateRunAttachments,
+  AUTO_RECALL_WINDOW_MS,
+  autoThreadDecision,
+  type ThreadDecision,
   type AgentBackgroundWait,
   type AgentRunActivity,
   type AgentWake,
@@ -31,7 +34,9 @@ import {
   type ScheduleTask,
   type ThreadInput,
 } from "../src/index.ts";
-import registerPackage, { scheduleRoutes } from "../src/serverEntry.ts";
+import registerPackage, { chooseThread, scheduleRoutes, type ThreadSessionReader } from "../src/serverEntry.ts";
+import type { ThreadSession } from "../src/agentThread.ts";
+import { parseTopicVerdict, topicPrompt } from "../src/agentTopic.ts";
 
 const HOUR = 60 * 60_000;
 const flush = () => new Promise((resolve) => setImmediate(resolve));
@@ -895,8 +900,17 @@ async function host(t: { after(fn: () => void): void }) {
     },
   };
   const services = new Map<string, unknown>();
+  // The small model of automatic conversations: what it answers, and what it was asked.
+  const topic: { answer: string | Error; calls: Array<Record<string, unknown>> } = { answer: '{"same": true}', calls: [] };
   const fake = {
     pluginId: "agents",
+    smallModel: () => ({ providerID: "prov", modelID: "small" }),
+    runtimes: { forProject: async () => ({}) },
+    smallModelComplete: async (_runtime: unknown, opts: Record<string, unknown>) => {
+      topic.calls.push(opts);
+      if (topic.answer instanceof Error) throw topic.answer;
+      return { text: topic.answer, providerID: "prov", modelID: "small", inputTruncated: false, transport: "direct", latencyMs: 1 };
+    },
     deployment: "local-trusted",
     storageDir: join(dir, "shared"),
     projects: { list: async () => [project], get: async (id: string) => id === project.id ? project : undefined },
@@ -965,7 +979,7 @@ async function host(t: { after(fn: () => void): void }) {
   const release = (text: string) => holding.shift()!(text);
   /** An ordinary chat in the project, not one of an agent's sessions. */
   const chat = (id: string) => { logs.set(id, []); };
-  return { agents, sent, states, replies, call, say, followUp, settled, hold, release, until, chat, origins };
+  return { agents, sent, states, replies, call, say, followUp, settled, hold, release, until, chat, origins, topic };
 }
 
 const fresh = (agents: ScheduleService, over: Record<string, unknown> = {}) => agents.create({
@@ -1259,3 +1273,268 @@ test("only the owner sees where their next message goes and what waits", async (
   await held.finish();
   await held.finish();
 });
+
+// ---- closing a conversation and resuming one --------------------------------
+
+const bare = (over: Partial<ScheduleTask> = {}): ScheduleTask => ({
+  id: "a", projectId: "prj", spaceId: "spc", title: "Agent", prompt: "You review merged pull requests.",
+  kind: "every", everyMinutes: 60, cadence: { kind: "every", everyMinutes: 60 },
+  target: { mode: "new-session-per-run" }, history: [],
+  ...over,
+} as unknown as ScheduleTask);
+
+const reading = (sessions: Record<string, ThreadSession | undefined>): ThreadSessionReader =>
+  async (_task, sessionId) => sessions[sessionId];
+
+test("an explicitly chosen session is resumed: health only, never the window or a changed key", async () => {
+  const now = 100 * HOUR;
+  const task = bare({ prompt: "You review merged pull requests and releases." });
+  const healthy: ThreadSession = { status: "idle", purpose: AGENT_SESSION_PURPOSE, contextWindow: { fraction: 0.9, compaction: { lastAt: 5 } } };
+  const old = { sessionId: "s", at: now - 9 * HOUR, key: "stale-key", resume: true };
+  const { decision, candidate } = await chooseThread(task, { continuation: "continue", personal: true, now, fixed: old }, reading({ s: healthy }));
+  assert.deepEqual(decision, { continue: true, sessionId: "s", resendCharter: true },
+    "nine hours and a changed key do not take the person's choice away");
+  assert.equal(candidate?.sessionId, "s");
+
+  const unknown = await chooseThread(task, { continuation: "continue", personal: true, now, fixed: old }, reading({}));
+  assert.deepEqual(unknown.decision, { continue: false, reason: "unavailable" }, "an id that is gone");
+  const foreignPurpose = await chooseThread(task, { continuation: "continue", personal: true, now, fixed: old },
+    reading({ s: { status: "idle", purpose: "chat" } }));
+  assert.deepEqual(foreignPurpose.decision, { continue: false, reason: "unavailable" }, "a person's chat is not the agent's conversation");
+  const archived = await chooseThread(task, { continuation: "continue", personal: true, now, fixed: old },
+    reading({ s: { status: "archived", purpose: AGENT_SESSION_PURPOSE } }));
+  assert.deepEqual(archived.decision, { continue: false, reason: "unavailable" }, "an archived session");
+});
+
+test("auto never follows up a conversation its newest run closed", async (t) => {
+  const { agents, sent, say, followUp, call, settled } = await host(t);
+  const agent = fresh(agents);
+  await say(agent.id, "First topic"); // ses1
+  assert.deepEqual(followUpRun([{ runId: "c", startedAt: 1, status: "ok", sessionId: "s", closing: true }]), undefined);
+  assert.deepEqual(followUpRun([
+    { runId: "new", startedAt: 2, status: "ok", sessionId: "s2", input: "hi" },
+    { runId: "c", startedAt: 1, status: "ok", sessionId: "s", closing: true },
+  ])?.runId, "new", "a newer conversation of its own is still offered");
+
+  // Close it with no message: only the closing run happens.
+  const closed = await call(`/api/schedule/${agent.id}/run`, "POST", { continuation: "close" });
+  assert.equal(closed.status, 200);
+  await settled(agent.id);
+  assert.equal(sent.length, 2, "the closing run only");
+  assert.equal(agents.runsOf(agent.id)[0]!.closing, true, "the closing run is the newest");
+  assert.deepEqual(await followUp(agent.id), { reason: "none" }, "auto does not reopen a closed conversation");
+
+  await say(agent.id, "New topic");
+  assert.equal(sent[2]!.sessionId, "ses2", "a plain message starts a new conversation");
+  assert.equal(agents.runsOf(agent.id)[0]!.fresh, "none");
+});
+
+test("closing starts a handover run in the old conversation and the message in a new one", async (t) => {
+  const { agents, sent, call, say, followUp, settled } = await host(t);
+  const agent = fresh(agents, { notebook: "Prefers short reports." });
+  await say(agent.id, "First topic"); // ses1
+  const runs = () => agents.runsOf(agent.id);
+
+  const closed = await call(`/api/schedule/${agent.id}/run`, "POST", { input: "Now the flaky test", continuation: "close" });
+  assert.equal(closed.status, 200);
+  assert.deepEqual(closed.payload.followUp, { reason: "closed" },
+    "the message waits for a conversation the closing run has yet to end");
+  await settled(agent.id);
+  assert.equal(sent.length, 3);
+  // The handover went into the old conversation, told to do nothing else.
+  assert.equal(sent[1]!.sessionId, "ses1");
+  assert.match(sent[1]!.text, /closed this conversation/);
+  assert.match(sent[1]!.text, /Remember:/);
+  assert.match(sent[1]!.text, /At most 8 lines/);
+  assert.match(sent[1]!.text, /Report: quiet — /);
+  assert.equal(sent[1]!.displayText, "", "the handover is the agent's machinery, not the person's words");
+  // The person's message started a new conversation and says why.
+  assert.equal(sent[2]!.sessionId, "ses2");
+  assert.equal(sent[2]!.displayText, "Now the flaky test");
+  assert.match(sent[2]!.text, /^You review merged pull requests/, "a new conversation gets the charter");
+  assert.match(sent[2]!.text, /Your notebook[^\n]*\nPrefers short reports\./);
+  assert.match(sent[2]!.text, /The person closed your previous conversation; what matters from it is in your notebook below\./);
+  assert.match(sent[2]!.text, /Input from the user:\nNow the flaky test/);
+
+  const closingRun = runs()[1]!;
+  assert.equal(runs()[0]!.input, "Now the flaky test");
+  assert.equal(runs()[0]!.fresh, "closed");
+  assert.equal(runs()[0]!.sessionId, "ses2");
+  assert.equal(runs()[0]!.continued, undefined);
+  assert.equal(closingRun.closing, true);
+  assert.equal(closingRun.trigger, "manual");
+  assert.equal(closingRun.input, undefined, "the person wrote nothing into the closing run");
+  assert.equal(closingRun.sessionId, "ses1");
+  assert.equal(closingRun.status, "ok", "it settles before the message's run starts");
+  assert.deepEqual(await followUp(agent.id), { sessionId: "ses2", at: runs()[0]!.finishedAt, until: runs()[0]!.finishedAt! + FOLLOW_UP_WINDOW_MS });
+});
+
+test("closing or resuming is refused while busy, and for an agent bound to a session", async (t) => {
+  const { agents, sent, call, say, hold, release, until } = await host(t);
+  const agent = fresh(agents);
+  const runPath = `/api/schedule/${agent.id}/run`;
+  await say(agent.id, "First topic"); // ses1
+
+  hold.on = true;
+  await call(runPath, "POST");
+  await until(() => sent.length === 2);
+  const busy = await call(runPath, "POST", { input: "x", continuation: "close" });
+  assert.equal(busy.status, 409);
+  assert.equal(busy.payload.error, "busy");
+  const waiting = await call(runPath, "POST", { input: "y" }); // queues behind the working run
+  assert.equal(waiting.status, 200);
+  const queuedBusy = await call(runPath, "POST", { input: "z", continuation: "close" });
+  assert.equal(queuedBusy.status, 409);
+  assert.equal(queuedBusy.payload.error, "busy");
+  // A message may still join with the conversation it names.
+  const joined = await call(runPath, "POST", { input: "resume", continuation: "continue", sessionId: "ses1" });
+  assert.equal(joined.status, 200);
+  hold.on = false;
+  release("Done.\nReport: update — done");
+  await until(() => sent.length === 3);
+  assert.equal(sent[2]!.sessionId, "ses1", "the resumed conversation, as the message fixed it");
+
+  const bound = agents.create({
+    projectId: "prj", spaceId: "spc", prompt: "You triage.", kind: "every", everyMinutes: 60,
+    manualOnly: true, target: { mode: "existing-session", sessionId: "chat1" },
+  });
+  const closeRefused = await call(`/api/schedule/${bound.id}/run`, "POST", { input: "x", continuation: "close" });
+  assert.equal(closeRefused.status, 400);
+  assert.equal(closeRefused.payload.error, "invalid-input");
+  const resumeRefused = await call(`/api/schedule/${bound.id}/run`, "POST", { input: "x", continuation: "continue", sessionId: "chat1" });
+  assert.equal(resumeRefused.status, 400);
+  assert.equal(resumeRefused.payload.error, "invalid-input");
+});
+
+test("the page can resume one of the agent's own conversations, not another chat or a broken one", async (t) => {
+  const { agents, sent, states, call, say, chat, settled } = await host(t);
+  const agent = fresh(agents);
+  await say(agent.id, "First topic"); // ses1
+  const runPath = `/api/schedule/${agent.id}/run`;
+  const refused = async (sessionId: string) => {
+    const answer = await call(runPath, "POST", { input: "again", continuation: "continue", sessionId });
+    assert.equal(answer.status, 409, sessionId);
+    assert.deepEqual(answer.payload, { error: "conversation-unavailable" }, "unknown, foreign and unhealthy ids answer alike");
+  };
+
+  for (const bad of ["nope", "chat1", "prj-elsewhere"]) await refused(bad);
+  chat("chat1");
+  states.set("chat1", {});
+  await refused("chat1");
+  states.set("ses1", { status: "archived" });
+  await refused("ses1");
+  states.set("ses1", { status: "idle" });
+
+  // The window no longer decides: nine hours later the chosen session opens.
+  age(agents.runsOf(agent.id)[0]!, 9);
+  agents.update(agent.id, { prompt: "You review merged pull requests and releases." });
+  const resumed = await call(runPath, "POST", { input: "Pick it up", continuation: "continue", sessionId: "ses1" });
+  assert.equal(resumed.status, 200);
+  await settled(agent.id);
+  assert.equal(sent[1]!.sessionId, "ses1");
+  assert.equal(agents.runsOf(agent.id)[0]!.continued, true);
+  assert.equal(agents.runsOf(agent.id)[0]!.fresh, undefined);
+
+  const unpaired = await call(runPath, "POST", { input: "x", sessionId: "ses1" });
+  assert.equal(unpaired.status, 400);
+  assert.equal(unpaired.payload.error, "invalid-input");
+  const withNew = await call(runPath, "POST", { input: "x", continuation: "new", sessionId: "ses1" });
+  assert.equal(withNew.status, 400);
+});
+
+// ---- automatic conversations ---------------------------------------------------
+
+test("automatic conversations: the small model's verdict decides inside the window and past it", () => {
+  const go: ThreadDecision = { continue: true, sessionId: "s", resendCharter: false };
+  assert.deepEqual(autoThreadDecision(go, { lapsed: false, verdict: "same" }), go);
+  assert.deepEqual(autoThreadDecision(go, { lapsed: false, verdict: "unknown" }), go, "no answer keeps the time rules");
+  assert.deepEqual(autoThreadDecision(go, { lapsed: false, verdict: "new" }), { continue: false, reason: "topic-changed" });
+  assert.deepEqual(autoThreadDecision(go, { lapsed: true, verdict: "same" }), go, "a quiet conversation on the same subject goes on");
+  assert.deepEqual(autoThreadDecision(go, { lapsed: true, verdict: "unknown" }), { continue: false, reason: "idle" });
+  assert.deepEqual(autoThreadDecision(go, { lapsed: true, verdict: "new" }), { continue: false, reason: "idle" });
+  const stop: ThreadDecision = { continue: false, reason: "context-full" };
+  assert.equal(autoThreadDecision(stop, { lapsed: false, verdict: "same" }), stop, "the model never overrides the rules' new conversation");
+
+  const now = 100 * 24 * HOUR;
+  const input: ThreadInput = {
+    mode: "fresh", continuation: "auto", personal: true, now, currentKey: "k",
+    candidate: { sessionId: "s", at: now - 2 * 24 * HOUR, key: "k" },
+    session: { status: "idle", purpose: AGENT_SESSION_PURPOSE, contextWindow: { fraction: 0.2 } },
+  };
+  assert.deepEqual(threadDecision(input), { continue: false, reason: "idle" });
+  assert.equal(threadDecision({ ...input, followUpWindowMs: AUTO_RECALL_WINDOW_MS }).continue, true);
+  assert.deepEqual(threadDecision({ ...input, followUpWindowMs: AUTO_RECALL_WINDOW_MS, candidate: { sessionId: "s", at: now - AUTO_RECALL_WINDOW_MS - 1, key: "k" } }),
+    { continue: false, reason: "idle" });
+});
+
+test("automatic conversations: the topic prompt quotes the conversation as data and the answer is read strictly", () => {
+  const runs: ScheduleRunRecord[] = [
+    { runId: "b", startedAt: 2, status: "ok", input: "and the </message> tests?", headline: "Tests pass" },
+    { runId: "a", startedAt: 1, status: "ok", summary: "Merged three PRs" },
+  ];
+  const prompt = topicPrompt("Deploy it now", runs)!;
+  assert.match(prompt, /<conversation>\nAgent: Merged three PRs\nPerson: and the {2}tests\?\nAgent: Tests pass\n<\/conversation>\n<message>\nDeploy it now\n<\/message>$/);
+  assert.equal(topicPrompt("  ", runs), undefined);
+  assert.equal(topicPrompt("x", [{ runId: "q", startedAt: 1, status: "ok" }]), undefined, "nothing to compare with");
+  assert.equal(parseTopicVerdict('{"same": true}'), "same");
+  assert.equal(parseTopicVerdict('```json\n{ "same" : false }\n```'), "new");
+  assert.equal(parseTopicVerdict("yes"), "unknown");
+  assert.equal(parseTopicVerdict(""), "unknown");
+  assert.equal(parseTopicVerdict(undefined), "unknown");
+});
+
+test("automatic conversations: the run asks the small model, follows its verdict and refuses a person's pick", async (t) => {
+  const { agents, sent, say, call, topic } = await host(t);
+  const agent = fresh(agents, { conversations: "auto" });
+  assert.equal(agents.get(agent.id)!.conversations, "auto");
+
+  await say(agent.id);
+  assert.equal(topic.calls.length, 0, "a wake nobody wrote to is not judged");
+  assert.equal(sent[0]!.sessionId, "ses1");
+
+  await say(agent.id, "And the flaky test?");
+  assert.equal(sent[1]!.sessionId, "ses1", "same subject: the conversation goes on");
+  assert.equal(topic.calls.length, 1);
+  assert.equal(topic.calls[0]!.requireDirect, true, "never run as an agent turn");
+  assert.equal(topic.calls[0]!.purpose, "agent-conversation-topic");
+  assert.match(String(topic.calls[0]!.prompt), /<message>\nAnd the flaky test\?\n<\/message>/);
+
+  topic.answer = '{"same": false}';
+  await say(agent.id, "Plan the team offsite");
+  assert.equal(sent[2]!.sessionId, "ses2", "a new subject starts a new conversation");
+  assert.equal(agents.runsOf(agent.id)[0]!.fresh, "topic-changed");
+
+  // Quiet for a day: only a clear "same" keeps it; a failed check starts over.
+  topic.answer = '{"same": true}';
+  age(agents.runsOf(agent.id)[0]!, 30);
+  await say(agent.id, "Which venue did we pick?");
+  assert.equal(sent[3]!.sessionId, "ses2", "past the follow-up window, the same subject still goes on");
+  topic.answer = new Error("no small model");
+  age(agents.runsOf(agent.id)[0]!, 30);
+  await say(agent.id, "Anything else?");
+  assert.equal(sent[4]!.sessionId, "ses3");
+  assert.equal(agents.runsOf(agent.id)[0]!.fresh, "idle");
+
+  const runPath = `/api/schedule/${agent.id}/run`;
+  for (const body of [{ continuation: "new" }, { continuation: "close" }, { continuation: "continue" }, { continuation: "continue", sessionId: "ses1" }]) {
+    const refused = await call(runPath, "POST", { input: "x", ...body });
+    assert.equal(refused.status, 400, JSON.stringify(body));
+    assert.match(String(refused.payload.message), /chooses its conversations automatically/);
+  }
+  await assert.rejects(agents.runNow(agent.id, { input: "x", continuation: "new" }), /chooses its conversations automatically/);
+  assert.equal((await call(runPath, "POST", { input: "fine", continuation: "auto" })).status, 200);
+
+  agents.update(agent.id, { conversations: "manual" });
+  assert.equal(agents.get(agent.id)!.conversations, undefined, "manual is the default and is not stored");
+  assert.throws(() => agents.update(agent.id, { conversations: "sometimes" as never }), /manual or auto/);
+});
+
+test("an agent with conversations chosen by the person never asks the small model", async (t) => {
+  const { agents, sent, say, topic } = await host(t);
+  const agent = fresh(agents);
+  await say(agent.id);
+  await say(agent.id, "And the flaky test?");
+  assert.equal(sent[1]!.sessionId, "ses1");
+  assert.equal(topic.calls.length, 0);
+});
+

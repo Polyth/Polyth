@@ -3,7 +3,7 @@
 // server (packages/identity) owns every rule; this module only speaks HTTP.
 import { authJson } from "./authClient.ts";
 
-type CliTokenKind = "device" | "automation";
+type CliTokenKind = "device" | "automation" | "joined-server";
 export type CliProfile = "read" | "control";
 export type CliTrustMode = "off" | "loopback" | "private-network";
 

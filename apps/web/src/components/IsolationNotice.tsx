@@ -3,7 +3,7 @@ import { tr } from "../i18n/index.ts";
 import type { NoticeMsg } from "../reduce.ts";
 import { copyText } from "../utils.ts";
 import Icon from "./ui/Icon.tsx";
-import { BranchIcon, CommitIcon, CopiedIcon, DeleteIcon, FolderOpenIcon, MergeIcon, UndoIcon } from "./ui/icons.ts";
+import { BranchIcon, CommitIcon, CopiedIcon, DeleteIcon, FolderOpenIcon, LeaveIcon, MergeIcon, UndoIcon } from "./ui/icons.ts";
 import "./IsolationNotice.css";
 
 const BRANCH_SLOT = "\u0000";
@@ -22,6 +22,7 @@ export default function IsolationNotice({ notice, entering = false, leaving = fa
   leaving?: boolean;
 }) {
   if (notice.topic === "project-moved") return <ProjectMovedNotice notice={notice} entering={entering} leaving={leaving} />;
+  if (notice.topic === "person-left") return <PersonLeftNotice notice={notice} entering={entering} leaving={leaving} />;
   const merged = notice.topic === "isolation-merged";
   const started = notice.topic === "isolation-started";
   const tone = merged ? "merged" : started ? "started" : notice.returned ? "returned" : "discarded";
@@ -66,6 +67,21 @@ function ProjectMovedNotice({ notice, entering, leaving }: { notice: NoticeMsg; 
       <div className="isolation-notice-seal">
         <span className="isolation-notice-mark"><Icon icon={FolderOpenIcon} size="sm" /></span>
         <span className="isolation-notice-text ui-ellipsis">{projectMovedLabel(notice)}</span>
+      </div>
+    </div>
+  );
+}
+
+/** Same seal for someone taking themselves off the chat's people list. */
+function PersonLeftNotice({ notice, entering, leaving }: { notice: NoticeMsg; entering: boolean; leaving: boolean }) {
+  return (
+    <div
+      className={`task-activity isolation-notice isolation-notice--left${entering ? " timeline-row-enter" : ""}${leaving ? " rewind-leaving" : ""}`}
+      data-msg-id={notice.id}
+    >
+      <div className="isolation-notice-seal">
+        <span className="isolation-notice-mark"><Icon icon={LeaveIcon} size="sm" /></span>
+        <span className="isolation-notice-text ui-ellipsis">{tr("timeline.personLeft", { name: notice.person ?? "" })}</span>
       </div>
     </div>
   );

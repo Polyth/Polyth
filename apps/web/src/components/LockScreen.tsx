@@ -3,6 +3,7 @@
 // public; every protected /api call stays 401 until login mints the httpOnly
 // account-bound session cookie.
 import { useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { reloadBehindVeil } from "../launchVeil.ts";
 import { currentBrowserLogin, knownBrowserLogins, loginAccount, recoverAccount, type AccountLoginResult, type KnownBrowserLogin } from "../accounts.ts";
 import { fetchAuthStatus } from "../authClient.ts";
@@ -143,6 +144,7 @@ function PasswordLock({ onUnlocked }: { onUnlocked: () => void }) {
   const [busy, setBusy] = useState(false);
   const [tick, setTick] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
+  const loginRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     requestAnimationFrame(() => inputRef.current?.focus());
@@ -287,21 +289,47 @@ function PasswordLock({ onUnlocked }: { onUnlocked: () => void }) {
     setNotice(true);
   };
 
+  // Focus moves inside the tap itself: a phone raises (or moves) its keyboard
+  // only for a focus() made during the gesture, so a deferred focus left the
+  // keyboard typing into the password after switching to the login field.
   const pickAccount = (next: string): void => {
     setLogin(next);
     setError(null);
-    requestAnimationFrame(() => inputRef.current?.focus());
+    inputRef.current?.focus();
   };
 
   const useAnotherAccount = (): void => {
-    setOtherAccount(true);
-    setLogin("");
-    setError(null);
+    flushSync(() => {
+      setOtherAccount(true);
+      setLogin("");
+      setError(null);
+    });
+    loginRef.current?.focus();
   };
 
   const backToSavedAccounts = (): void => {
-    setOtherAccount(false);
-    setLogin(known[0]!.login);
+    flushSync(() => {
+      setOtherAccount(false);
+      setLogin(known[0]!.login);
+      setError(null);
+    });
+    inputRef.current?.focus();
+  };
+
+  /** A password manager fills the login with the password. Behind the tiles
+   *  that login lands in a hidden field: a saved account picks its tile, any
+   *  other opens the login field with it, so the filled password is never
+   *  sent under the tile's login. */
+  const adoptFilledLogin = (value: string): void => {
+    const next = value.trim();
+    if (!next) return;
+    const saved = known.find((account) => account.login.toLowerCase() === next.toLowerCase());
+    if (saved) {
+      setLogin(saved.login);
+    } else {
+      setOtherAccount(true);
+      setLogin(next);
+    }
     setError(null);
   };
 
@@ -341,13 +369,29 @@ function PasswordLock({ onUnlocked }: { onUnlocked: () => void }) {
         </p>
         <div className="lock-fields">
           {mode === "password" && !otherAccount && (
-            <AccountTiles accounts={known} selected={login} disabled={locked || busy} onSelect={pickAccount} />
+            <>
+              <AccountTiles accounts={known} selected={login} disabled={locked || busy} onSelect={pickAccount} />
+              {/* The username a password manager saves with and fills from;
+                  without one it fills only the password, under the tile's login. */}
+              <input
+                className="sr-only"
+                type="text"
+                name="username"
+                autoComplete="username"
+                tabIndex={-1}
+                aria-hidden="true"
+                value={login}
+                onChange={(e) => adoptFilledLogin(e.target.value)}
+              />
+            </>
           )}
           {mode === "password" && otherAccount && (
             <label className="lock-field" htmlFor="lock-login">
               <span>{tr("settings.users.login")}</span>
               <TextInput
+                ref={loginRef}
                 id="lock-login"
+                name="username"
                 value={login}
                 placeholder="owner"
                 autoComplete="username"
@@ -390,6 +434,7 @@ function PasswordLock({ onUnlocked }: { onUnlocked: () => void }) {
             <TextInput
               ref={mode === "password" ? inputRef : undefined}
               id="lock-password"
+              name={mode === "password" ? "password" : "new-password"}
               type="password"
               value={password}
               placeholder={mode === "password" ? tr("lockscreen.password") : tr("settings.account.newPassword")}

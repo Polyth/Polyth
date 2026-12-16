@@ -12,6 +12,8 @@ const PR_SUMMARY_SETTINGS = {
 export const GITHUB_WIDGETS: readonly WidgetContributionDescriptor[] = [
   {
     id: "github.pr-summary",
+    // Shown on a fresh phone Workspace of these project kinds (rank, lower first).
+    panelDefaultRanks: { engineering: 0, operations: 1 },
     module: "github.pr-summary",
     title: "Current pull request",
     description: "Changed files and added/removed lines for the current branch pull request.",

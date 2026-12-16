@@ -2,6 +2,7 @@ import type {
   RouteHandler,
   SpaceContext,
 } from "@polyth/contracts";
+import { coachProjectIdOf } from "./projectScope.ts";
 import type {
   CoachCommitmentStatus,
   CoachGoalStatus,
@@ -14,7 +15,8 @@ import type {
 import { buildCoachHome, isCoachTimeZone, localDateAt } from "./home.ts";
 
 export interface CoachStoreResolver {
-  forSpace(space: SpaceContext): CoachStore;
+  coachProject(space: SpaceContext, projectId: unknown): Promise<{ id: string; name?: string }>;
+  forProject(space: SpaceContext, projectId: unknown): Promise<CoachStore>;
 }
 
 const GOAL_STATUSES: readonly CoachGoalStatus[] = ["active", "paused", "completed", "cancelled"];
@@ -58,11 +60,13 @@ const cadenceOf = (raw: unknown): CoachRoutineCadence => {
 export function personalCoachRoutes(service: CoachStoreResolver): RouteHandler {
   return async (request) => {
     if (!request.path.startsWith("/api/personal-coach")) return false;
-    const store = service.forSpace(request.space);
+    const projectId = await coachProjectIdOf(request, service);
+    const store = await service.forProject(request.space, projectId);
     const { path, method, url, json } = request;
 
     if (path === "/api/personal-coach/home" && method === "GET") {
-      json(200, buildCoachHome(store));
+      const project = await service.coachProject(request.space, projectId);
+      json(200, { ...buildCoachHome(store), ...(project.name ? { projectName: project.name } : {}) });
       return true;
     }
 
@@ -159,6 +163,38 @@ export function personalCoachRoutes(service: CoachStoreResolver): RouteHandler {
       }));
       return true;
     }
+    match = path.match(/^\/api\/personal-coach\/commitments\/([^/]+)\/reopen$/);
+    if (match && method === "POST") {
+      const input = await request.body();
+      json(200, store.reopenCommitment(
+        decodeURIComponent(match[1]!),
+        typeof input.reminderAt === "string" ? input.reminderAt : null,
+      ));
+      return true;
+    }
+    match = path.match(/^\/api\/personal-coach\/commitments\/([^/]+)$/);
+    if (match && method === "PATCH") {
+      const input = await request.body();
+      const numberOrNull = (value: unknown, name: string): number | null | undefined => {
+        if (value === undefined || value === null) return value;
+        if (typeof value !== "number") throw invalid(`${name} must be a number or null`);
+        return value;
+      };
+      const estimate = numberOrNull(input.estimateMinutes, "estimateMinutes");
+      const dueAt = numberOrNull(input.dueAt, "dueAt");
+      const plannedFor = numberOrNull(input.plannedFor, "plannedFor");
+      if (plannedFor === null) throw invalid("plannedFor cannot be removed");
+      if (input.title !== undefined && typeof input.title !== "string") throw invalid("title must be text");
+      if (input.goalId !== undefined && input.goalId !== null && typeof input.goalId !== "string") throw invalid("goalId must be text or null");
+      json(200, store.updateCommitment(decodeURIComponent(match[1]!), {
+        ...(input.title !== undefined ? { title: input.title as string } : {}),
+        ...(estimate !== undefined ? { estimateMinutes: estimate } : {}),
+        ...(dueAt !== undefined ? { dueAt } : {}),
+        ...(plannedFor !== undefined ? { plannedFor } : {}),
+        ...(input.goalId !== undefined ? { goalId: (input.goalId || null) as string | null } : {}),
+      }));
+      return true;
+    }
     match = path.match(/^\/api\/personal-coach\/commitments\/([^/]+)\/(complete|reschedule|skip|cancel)$/);
     if (match && method === "POST") {
       const id = decodeURIComponent(match[1]!);
@@ -169,7 +205,13 @@ export function personalCoachRoutes(service: CoachStoreResolver): RouteHandler {
       }
       const input = await request.body();
       if (action === "reschedule") {
-        json(200, store.rescheduleCommitment(id, Number(input.plannedFor), optionalString(input.reason)));
+        if (input.dueAt !== undefined && input.dueAt !== null && typeof input.dueAt !== "number") throw invalid("dueAt must be a number or null");
+        json(200, store.rescheduleCommitment(
+          id,
+          Number(input.plannedFor),
+          optionalString(input.reason),
+          input.dueAt === undefined ? undefined : input.dueAt as number | null,
+        ));
         return true;
       }
       if (action === "skip") {

@@ -39,6 +39,12 @@ export interface ProjectComposition {
   directions: ProjectDirection[];
   /** Unknown package IDs are retained so uninstall/reinstall preserves intent. */
   packageOverrides: Record<string, "include" | "exclude">;
+  /** Id of the project template the project was created from. Set at creation,
+   * immutable afterwards (a composition patch can never add, change or remove
+   * it). An id nobody registers is retained, so disabling and re-enabling the
+   * owning package keeps the project's intent; a project whose template is
+   * unknown behaves as an ordinary project. */
+  template?: string;
 }
 export interface CompositionPackage {
   id: string;
@@ -55,6 +61,8 @@ export interface ProjectPackageDecision {
   reason: ProjectRelevanceReason;
 }
 
+const COMPOSITION_ID = /^[a-z0-9][a-z0-9._-]{0,127}$/;
+const RESERVED_IDS = ["__proto__", "prototype", "constructor"];
 const own = (object: object, key: PropertyKey): boolean => Object.hasOwn(object, key);
 function invalid(message: string): never {
   throw Object.assign(new Error(message), { code: "invalid-input" });
@@ -89,19 +97,28 @@ export function parseProjectAffinity(value: unknown): ProjectAffinity {
 }
 export function parseProjectComposition(value: unknown): ProjectComposition {
   const input = record(value, "composition");
-  keys(input, ["version", "directions", "packageOverrides"], "composition");
+  keys(input, ["version", "directions", "packageOverrides", "template"], "composition");
   if (input.version !== 1) invalid("unsupported project composition version");
   const selected = directions(input.directions, "composition.directions");
   const overrides = input.packageOverrides === undefined ? {} : record(input.packageOverrides, "composition.packageOverrides");
   if (Object.keys(overrides).length > 512) invalid("too many project package overrides");
   const entries = Object.entries(overrides).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0);
   for (const [id, preference] of entries) {
-    if (!/^[a-z0-9][a-z0-9._-]{0,127}$/.test(id) || ["__proto__", "prototype", "constructor"].includes(id)) {
+    if (!COMPOSITION_ID.test(id) || RESERVED_IDS.includes(id)) {
       invalid("invalid project package id");
     }
     if (preference !== "include" && preference !== "exclude") invalid("project package override must be include or exclude");
   }
-  return { version: 1, directions: selected, packageOverrides: Object.fromEntries(entries) as ProjectComposition["packageOverrides"] };
+  if (own(input, "template") && input.template !== undefined
+    && (typeof input.template !== "string" || !COMPOSITION_ID.test(input.template) || RESERVED_IDS.includes(input.template))) {
+    invalid("invalid project template id");
+  }
+  return {
+    version: 1,
+    directions: selected,
+    packageOverrides: Object.fromEntries(entries) as ProjectComposition["packageOverrides"],
+    ...(typeof input.template === "string" ? { template: input.template } : {}),
+  };
 }
 
 export function matchesProjectAffinity(composition: ProjectComposition | undefined, affinity?: ProjectAffinity): boolean {

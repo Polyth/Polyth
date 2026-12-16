@@ -9,13 +9,12 @@ import { createCapabilityContributionRegistry, planHarnessCapabilities } from "@
 import { registerProjectMcpTool } from "../../harness-runtime/src/projectMcpTool.ts";
 import { createMcpConfigService } from "../../server/src/mcp.ts";
 import { acpOverlays, createAcpProvisioner } from "../src/provisioner.ts";
-import { claudeOverlays, createClaudeProvisioner } from "../../backend-claude/src/provisioner.ts";
-import { codexOverlays, createCodexProvisioner } from "../../backend-codex/src/provisioner.ts";
+import { claudeOverlays, createClaudeProvisioner } from "@polyth/backend-claude/provisioner";
+import { codexOverlays, createCodexProvisioner } from "@polyth/backend-codex/provisioner";
 import { createOpenCodeProvisioner, peekOpenCodeLaunchOverlay } from "../../backend-opencode/src/provisioner.ts";
 import type { BackendConfigApplier } from "../../backend-opencode/src/config.ts";
-import { antigravityOverlays, createAntigravityProvisioner } from "../../backend-antigravity/src/provisioner.ts";
-import { commandCodeOverlays, createCommandCodeProvisioner } from "../../backend-commandcode/src/provisioner.ts";
-import { piOverlays, createPiProvisioner } from "../../backend-pi/src/provisioner.ts";
+import { antigravityOverlays, createAntigravityProvisioner } from "@polyth/backend-antigravity/provisioner";
+import { commandCodeOverlays, createCommandCodeProvisioner } from "@polyth/backend-commandcode/provisioner";
 
 const adapters: Array<{ id: string; create(): HarnessProvisioner; read(context: HarnessContext): unknown; portable?: boolean }> = [
   { id: "codex", create: createCodexProvisioner, read: (ctx) => codexOverlays.peek(ctx, "codex")?.value },
@@ -24,7 +23,6 @@ const adapters: Array<{ id: string; create(): HarnessProvisioner; read(context: 
   { id: "antigravity", create: createAntigravityProvisioner, read: (ctx) => antigravityOverlays.peek(ctx, "antigravity")?.value },
   ...["cursor", "deepseek", "fx", "grok", "omp"].map((id) => ({ id, create: () => createAcpProvisioner(id, true), read: (ctx: HarnessContext) => acpOverlays.peek(ctx, id)?.value })),
   { id: "commandcode", create: createCommandCodeProvisioner, read: (ctx) => commandCodeOverlays.peek(ctx, "commandcode")?.value, portable: true },
-  { id: "pi", create: createPiProvisioner, read: (ctx) => piOverlays.peek(ctx, "pi")?.value, portable: true },
 ];
 
 for (const adapter of adapters) {
@@ -66,7 +64,7 @@ for (const adapter of adapters) {
       const overlay = adapter.read(ctx);
       assert.ok(overlay, `${adapter.id} must stage its project overlay`);
       if (adapter.portable) {
-        const path = adapter.id === "pi" ? (overlay as { extensionFile: string }).extensionFile : (overlay as { toolModFile: string }).toolModFile;
+        const path = (overlay as { toolModFile: string }).toolModFile;
         assert.match(readFileSync(path, "utf8"), /polyth_mcp/);
         assert.doesNotMatch(readFileSync(path, "utf8"), /a-synthetic-secret|synthetic-bridge-token/);
       }

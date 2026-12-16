@@ -114,6 +114,19 @@ export function managedProjectPath(
   return resolveInside(ctx.storageDir, relative);
 }
 
+/** Where a private template project goes: `<space>/personal/<hash>/<uuid>`, a
+ *  sibling of the person's Personal folder (never inside it) under the reserved
+ *  personal root, unique per project, on Desktop too. Another member cannot add
+ *  it (`reservedForPersonal`) and no request text becomes a path component. */
+export function privateManagedProjectPath(ctx: Pick<SpaceContext, "storageDir" | "userId">): string {
+  const person = createHash("sha256").update(`templates\0${ctx.userId}`).digest("hex").slice(0, 32);
+  const relative = join("personal", person, randomUUID());
+  const dir = resolveInside(ctx.storageDir, relative);
+  mkdirSync(dir, { recursive: true });
+  // Re-check after creation: a symlink planted in between must not move it out.
+  return resolveInside(ctx.storageDir, relative);
+}
+
 /** What the new-project flow may offer in this deployment. */
 export function managedProjectLocation(ctx: Pick<SpaceContext, "deployment">): ManagedProjectLocationDto {
   return {

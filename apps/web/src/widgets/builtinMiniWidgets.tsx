@@ -24,7 +24,7 @@ function AddProjectAction() {
   );
 }
 
-const SHELL_ACTION_SLOTS = [
+export const SHELL_ACTION_SLOTS = [
   "app.header.actions", "session.header.actions", "app.nav",
   // Widget-areas (WA4): the search / settings controls can also live in the
   // sidebar toolbar or footer, or the app-header leading cluster.
@@ -71,7 +71,8 @@ const SHELL_ACTIONS_PLUGIN = defineWidgetPlugin({
       description: tr("widgets.builtinminiwidgets.searchSessionHistory"),
       kind: "mini-widget",
       defaultSlot: "session.header.actions",
-      supportedSlots: ["session.header.actions", "app.header.actions"],
+      // History searches every chat, so it goes wherever Search can.
+      supportedSlots: SHELL_ACTION_SLOTS,
       defaultVisible: true,
       defaultSize: { w: 1, h: 1 },
       resizable: false,
