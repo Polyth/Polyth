@@ -507,9 +507,9 @@ test("a local chat's shell gets polyth-tools under the chat's own grant, rewritt
     toolsEndpoint: () => "http://127.0.0.1:9/internal/agent-tools",
     shellToolsDir,
   });
-  assert.equal(controller.launchEnv(context), undefined, "nothing before a reconcile");
+  assert.equal(controller.launchEnv(context, "claude"), undefined, "nothing before a reconcile");
   await controller.reconcile(harness, context);
-  const launch = controller.launchEnv(context)!;
+  const launch = controller.launchEnv(context, "claude")!;
   assert.deepEqual(launch.pathPrepend, [join(shellToolsDir, "bin")]);
   const grantFile = launch.env.POLYTH_TOOLS_GRANT_FILE!;
   assert.ok(grantFile.startsWith(join(shellToolsDir, "grants")));
@@ -521,8 +521,8 @@ test("a local chat's shell gets polyth-tools under the chat's own grant, rewritt
   assert.ok(Object.keys(launch.env).every((name) => !/KEY|TOKEN|SECRET/.test(name)));
 
   // A remote leg or a context without a chat gets nothing.
-  assert.equal(controller.launchEnv({ ...context, remote: true }), undefined);
-  assert.equal(controller.launchEnv({ ...context, sessionId: undefined }), undefined);
+  assert.equal(controller.launchEnv({ ...context, remote: true }, "claude"), undefined);
+  assert.equal(controller.launchEnv({ ...context, sessionId: undefined }, "claude"), undefined);
 
   // A new tool re-mints the grant; the same file now holds the new token.
   registry.register("example-feature", tool("pong"));
@@ -545,6 +545,76 @@ test("a local chat's shell gets polyth-tools under the chat's own grant, rewritt
     shellToolsDir,
   }).dispose();
   assert.equal(existsSync(grantFile), false);
+});
+
+test("each harness of a chat keeps its own polyth-tools grant file, so another harness's reconcile cannot take over the shell", async () => {
+  // A chat that tried one harness (whose start failed, so it was never
+  // released) and then runs on another keeps both targets remembered. A later
+  // live reconcile (behavior, package or MCP change) re-provisions both; the
+  // shell of the running harness must still name that harness's own grant.
+  const dir = tmp();
+  const space = spaceOf(dir);
+  const context = { spaceId: space.spaceId, projectId: "p", cwd: "/tmp/p", space, sessionId: "chat-1" };
+  const registry = createCapabilityContributionRegistry();
+  registry.register("example-feature", {
+    descriptor: {
+      id: "example-feature.ping",
+      kind: "tool" as const,
+      owner: "example-feature",
+      scope: "space" as const,
+      revision: "1",
+      name: "ping",
+      description: "ping",
+      inputSchema: { type: "object", properties: {} },
+      trust: "pure" as const,
+      mutating: false,
+    },
+    execute: async () => ({ output: "pong" }),
+  });
+  const tokens = new Map<string, string>();
+  const harness = (id: string) => provider(id, {
+    support: () => ({
+      harnessId: id,
+      kinds: {
+        tool: { modes: ["mcp"], mutability: "session-create", configScope: "session" },
+        "mcp-server": { modes: ["native"], mutability: "session-create", configScope: "session" },
+      },
+    }),
+    apply: async (_ctx, plan, secrets) => {
+      tokens.set(id, secrets.mcpSecrets("polyth.agent-tools").POLYTH_AGENT_TOOLS_TOKEN ?? "");
+      return { harnessId: id, desiredRevision: plan.desiredRevision, records: [] };
+    },
+  });
+  const claude = harness("claude");
+  const cursor = harness("cursor");
+  const shellToolsDir = join(dir, "runtime", "agent-tools");
+  const controller = createCapabilityProvisioningController({
+    contributions: registry,
+    harnesses: mockHarnessRegistry(claude, cursor),
+    behavior: createBehaviorService({ file: join(dir, "behavior.md") }),
+    mcp: mcpOf(dir),
+    file: join(dir, "status.json"),
+    tools: createAgentToolBridge({
+      executor: (id) => registry.executor(id),
+      contribution: (id) => registry.contribution(id),
+    }),
+    toolsEndpoint: () => "http://127.0.0.1:9/internal/agent-tools",
+    shellToolsDir,
+  });
+  // The chat ran on Claude, tried Cursor, and is back on Claude.
+  await controller.reconcile(claude, context);
+  await controller.reconcile(cursor, context);
+  await controller.reconcile(claude, context);
+  const claudeFile = controller.launchEnv(context, "claude")!.env.POLYTH_TOOLS_GRANT_FILE!;
+  const cursorFile = controller.launchEnv(context, "cursor")!.env.POLYTH_TOOLS_GRANT_FILE!;
+  assert.notEqual(claudeFile, cursorFile);
+  assert.ok(!claudeFile.includes("claude") && !claudeFile.includes("chat-1"), "the file name reveals neither chat nor harness");
+
+  await controller.reconcileAllActiveTargets();
+  assert.equal(JSON.parse(readFileSync(claudeFile, "utf8")).token, tokens.get("claude"));
+  assert.equal(JSON.parse(readFileSync(cursorFile, "utf8")).token, tokens.get("cursor"));
+  assert.notEqual(tokens.get("claude"), tokens.get("cursor"));
+  controller.dispose();
 });
 
 test("a local harness that asks for HTTP agent tools gets the loopback MCP endpoint, not the bridge", async () => {

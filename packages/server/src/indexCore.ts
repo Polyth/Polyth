@@ -1991,7 +1991,7 @@ export async function boot(opts: BootOptions = {}) {
       if (!capabilityController) return;
       await capabilityController.reconcile(provider, context);
       // The chat's shell reaches the same tools through `polyth-tools`.
-      const launchEnv = capabilityController.launchEnv(context);
+      const launchEnv = capabilityController.launchEnv(context, provider.descriptor.id);
       return launchEnv ? { launchEnv } : undefined;
     },
     allowProviderUnregistration: isShuttingDown,
