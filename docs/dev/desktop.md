@@ -26,7 +26,11 @@ static imports; installed applications do not scan repository directories. Sourc
 execution/tests load the same discovered inventory. The desktop-specific Chat
 Workspace factory is the only platform override. New features do not require a
 manual row in `src/serverPackages.ts`; inventory and generated-import tests live
-in `test/serverPackages.test.ts`.
+in `test/serverPackages.test.ts`. Bundled packages are registered by
+`registerBundledPackages` (`packages/server/src/packageDiscovery.ts`), which
+hands each one the same governed host a discovered package gets
+(`governedPackageHost`): sessions and projects through the canonical resource
+authority, no raw store writes.
 
 Fresh installations initially serve the same SPA through the authority-only setup
 server. Its Content Security Policy hashes the inline scripts in the trusted built

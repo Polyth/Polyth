@@ -58,6 +58,41 @@ export function registerServerPackage(
   });
 }
 
+/** The host a package actually receives: governed persistence (sessions and
+ *  projects through the canonical resource authority, no raw store writes)
+ *  and a governed execution plane. Every way a package is loaded goes through
+ *  here, so a bundled build cannot hand packages the raw services. */
+export function governedPackageHost(rawHost: ServerPackageHost): ServerPackageHost {
+  return governPackageRuntimeHost(rawHost, governPackageHost(rawHost));
+}
+
+/** A package compiled into the host (Desktop, the packaged server app). */
+export interface BundledServerPackage {
+  id: string;
+  factory: (host: ServerPackageHost) => ServerPackage | Promise<ServerPackage>;
+}
+
+/** Register packages a bundled build supplies, exactly as discovered ones
+ *  are: each gets the governed host. Returns the ids that registered. */
+export async function registerBundledPackages(
+  deps: Pick<PackageDiscoveryDeps, "lifecycle" | "routes" | "onError"> & {
+    packages: readonly BundledServerPackage[];
+    hostFor: (id: string) => ServerPackageHost;
+  },
+): Promise<string[]> {
+  const registered: string[] = [];
+  for (const source of deps.packages) {
+    try {
+      const pkg = await source.factory(governedPackageHost(deps.hostFor(source.id)));
+      registerServerPackage(deps, source.id, pkg);
+      registered.push(source.id);
+    } catch (error) {
+      deps.onError?.(source.id, error);
+    }
+  }
+  return registered;
+}
+
 /** Discover, load, and register every workspace package that opts in via a
  *  polyth.serverEntry marker. Returns the ids that registered successfully. */
 export async function registerDiscoveredPackages(
@@ -72,8 +107,7 @@ export async function registerDiscoveredPackages(
         pluginId: discovered.id,
         ...(deps.host.services ? { services: bindPackageServices(deps.host.services, discovered.id) } : {}),
       };
-      const governed = governPackageHost(rawHost);
-      const pkg = await loadServerPackage(discovered, governPackageRuntimeHost(rawHost, governed));
+      const pkg = await loadServerPackage(discovered, governedPackageHost(rawHost));
       registerServerPackage(deps, discovered.id, pkg);
       registered.push(discovered.id);
     } catch (error) {

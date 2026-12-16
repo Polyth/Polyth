@@ -61,6 +61,20 @@ const archivesInFlight = new WeakMap<object, Map<string, Promise<void>>>();
 /** Restores this process is running, keyed the same way. */
 const restoresInFlight = new WeakMap<object, Map<string, Promise<void>>>();
 
+/** Rows a list left out because the authority could not admit them, logged
+ *  once per process: lists run constantly. Bounded so it cannot grow forever. */
+const unadmittedWarned = new Set<string>();
+const UNADMITTED_WARN_LIMIT = 1000;
+const warnUnadmitted = (spaceId: string, sessionId: string, cause: unknown): void => {
+  const key = `${spaceId}\u0000${sessionId}`;
+  if (unadmittedWarned.has(key) || unadmittedWarned.size >= UNADMITTED_WARN_LIMIT) return;
+  unadmittedWarned.add(key);
+  console.warn(
+    `[polyth] session ${sessionId} left out of the list: it needs recovery`,
+    cause instanceof Error ? cause.message : cause,
+  );
+};
+
 export function canonicalSessionService(
   ctx: SpaceContext,
   base: SessionService,
@@ -964,7 +978,14 @@ export function canonicalSessionService(
         visible.push(projection);
         continue;
       }
-      const admitted = await admitProjection(projection);
+      const admitted = await admitProjection(projection).catch((cause: unknown) => {
+        // One row the authority cannot admit (a delegated child that never got
+        // its canonical row, say) stays unreadable on its own; it must not take
+        // the whole list, and every caller of it, down with it.
+        if ((cause as { code?: unknown } | null)?.code !== "recovery-required") throw cause;
+        warnUnadmitted(ctx.spaceId, projection.id, cause);
+        return undefined;
+      });
       if (admitted) visible.push(admitted);
       // Re-read the rest: the per-row path may have written or yielded.
       readUpTo = index + 1;

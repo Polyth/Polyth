@@ -161,7 +161,7 @@ import { createNotificationSounds, notificationSoundRoutes } from "./notificatio
 import { createNoticeActionHandlers, createVoiceNotices } from "./voiceNotices.ts";
 import { createCalendarSources } from "./calendarSources.ts";
 import { workstationPushDisabled } from "./workstationPolicy.ts";
-import { registerDiscoveredPackages, registerServerPackage } from "./packageDiscovery.ts";
+import { registerBundledPackages, registerDiscoveredPackages } from "./packageDiscovery.ts";
 import { queueRoutes } from "./routes/queue.ts";
 import { behaviorSectionTitle, createBehaviorSectionRegistry, createBehaviorService, type BehaviorSection } from "./behavior.ts";
 import { BEHAVIOR_UPDATE_TOOL_ID, behaviorUpdateApprovalMetadata, createBehaviorAgentTools } from "./behaviorTools.ts";
@@ -3099,19 +3099,13 @@ export async function boot(opts: BootOptions = {}) {
     pairedSockets,
   };
   const discoveredPackages = await (bundledServerPackages
-    ? (async () => {
-      const registered: string[] = [];
-      for (const source of bundledServerPackages) {
-        try {
-          const pkg = await source.factory(hostFor(source.id));
-          registerServerPackage({ lifecycle: packageLifecycle, routes: routeRegistry }, source.id, pkg);
-          registered.push(source.id);
-        } catch (error) {
-          console.error(`[polyth] server package "${source.id}" failed to load`, error);
-        }
-      }
-      return registered;
-    })()
+    ? registerBundledPackages({
+      packages: bundledServerPackages,
+      hostFor,
+      lifecycle: packageLifecycle,
+      routes: routeRegistry,
+      onError: (id, error) => console.error(`[polyth] server package "${id}" failed to load`, error),
+    })
     : registerDiscoveredPackages({
       packagesDir,
       discovered: discoveredPackageManifests,
