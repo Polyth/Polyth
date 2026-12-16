@@ -27,7 +27,7 @@ function fakeProvider(state: ProviderState): GitCiProvider {
     label: "GitHub Actions",
     async repository(ctx, url) {
       log("repository", ctx, url);
-      if (!url.includes("github.com")) return null;
+      if (!/^(?:https:\/\/|git@)github\.com[/:]/.test(url)) return null;
       if (state.refuse) throw Object.assign(new Error("Link your GitHub account."), { code: "git-account-required" });
       return { repo: "acme/app", label: "GitHub Actions in acme/app" };
     },
