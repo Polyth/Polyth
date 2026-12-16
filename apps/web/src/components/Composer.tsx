@@ -2387,11 +2387,15 @@ function ComposerBody({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const photoInputRef = useRef<HTMLInputElement>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
-  const [pendingLargePaste, setPendingLargePaste] = useState<{
-    text: string;
-    projectId: string;
-    sessionId: string | null;
-  } | null>(null);
+  type PendingLargePaste = { text: string; projectId: string; sessionId: string | null };
+  const [pendingLargePaste, setPendingLargePasteState] = useState<PendingLargePaste | null>(null);
+  // Send and a further paste read the open question synchronously, before
+  // React re-renders, so it lives in a ref beside the state that draws it.
+  const pendingLargePasteRef = useRef<PendingLargePaste | null>(null);
+  const setPendingLargePaste = useCallback((next: PendingLargePaste | null) => {
+    pendingLargePasteRef.current = next;
+    setPendingLargePasteState(next);
+  }, []);
   useEffect(() => {
     if (!isNativeMobile() || !activeProjectId) return;
     const target = session?.id ?? null;
@@ -2449,27 +2453,31 @@ function ComposerBody({
     input.insertText(lead + inserts.map((item) => kept.includes(item) ? item.text.trim() : folderPathText(item.path)).join(" ") + " ");
     rememberChatLinks(kept.map((item) => item.ref));
   }, [rememberChatLinks]);
-  const attachPastedText = useCallback((pasted: string, projectId: string, sessionId: string | null) => {
+  const attachPastedText = useCallback((pasted: string, projectId: string, sessionId: string | null): Promise<boolean> => {
     if (promptHistoryNavRef.current.isBrowsing()) promoteHistoryDraft();
-    void attachText(projectId, sessionId, pasted).then((r) => {
+    return attachText(projectId, sessionId, pasted).then((r) => {
       if (!r.ok) {
         setUiError(tr("composer.couldNotAttachValue", {
           name: PASTED_TEXT_NAME,
           reason: r.reason,
         }));
       }
+      return r.ok;
     });
   }, []);
-  const resolveLargePaste = (action: "attach" | "inline" | "always-attach") => {
-    if (!pendingLargePaste) return;
+  // Resolves true once the paste is in the draft (a pill or the text), false
+  // when there was no open question or the attachment failed.
+  const resolveLargePaste = useCallback((action: "attach" | "inline" | "always-attach"): Promise<boolean> => {
+    const pending = pendingLargePasteRef.current;
+    if (!pending) return Promise.resolve(false);
     setPendingLargePaste(null);
     if (action === "inline") {
-      inputRef.current?.insertText(pendingLargePaste.text);
-      return;
+      inputRef.current?.insertText(pending.text);
+      return Promise.resolve(true);
     }
     if (action === "always-attach") setUiSettings({ largeTextPasteBehavior: "attach" });
-    attachPastedText(pendingLargePaste.text, pendingLargePaste.projectId, pendingLargePaste.sessionId);
-  };
+    return attachPastedText(pending.text, pending.projectId, pending.sessionId);
+  }, [attachPastedText, setPendingLargePaste]);
   const openAttachmentPicker = useCallback((source: "files" | "photos" | "camera") => {
     // The camera is the platform's own capture sheet in every shell; its photo
     // arrives as an ordinary File like a paste.
@@ -2526,6 +2534,9 @@ function ComposerBody({
     const projectId = attachmentProjectOf(sessionIdRef.current);
     if (!projectId) return;
     promoteHistoryDraft();
+    // A new paste while a large one still asks how to go in answers it with
+    // the default: the earlier paste stays as an attached file.
+    if (pendingLargePasteRef.current) void resolveLargePaste("attach");
     const files = Array.from(e.clipboardData?.files ?? []);
     if (files.length > 0) {
       e.preventDefault();
@@ -2565,7 +2576,7 @@ function ComposerBody({
     void pasteHandler.handle(buildContributionContext(pasteHandler.id), pasted)
       .then((consumed) => { if (!consumed) inputRef.current?.insertText(pasted); })
       .catch(() => { inputRef.current?.insertText(pasted); });
-  }, [attachFiles, attachPastedText, buildContributionContext]);
+  }, [attachFiles, attachPastedText, buildContributionContext, resolveLargePaste, setPendingLargePaste]);
 
   // ---- capability catalogs --------------------------------------------------
   // Strict independent command/snippet outcomes; an HTTP failure is
@@ -3190,6 +3201,7 @@ function ComposerBody({
   const sendRef = useRef<((override?: string, deliveryOverride?: "steer" | "queue" | "interrupt", hiddenUserMessage?: boolean, parkAsDraft?: boolean) => void) | null>(null);
   /** Set while waiting photos go up as originals ahead of a send. */
   const imagesSettlingRef = useRef(false);
+  const pasteSettlingRef = useRef(false);
 
   const send = useCallback((
     override?: string,
@@ -3324,6 +3336,23 @@ function ComposerBody({
       return;
     }
     if (imagesSettlingRef.current) return;
+    // A large paste still asking how to go in goes with the message as an
+    // attached file: sending is the answer, as for a waiting photo. A paste
+    // that did not attach, or a move to another chat meanwhile, keeps the
+    // draft unsent.
+    if (pendingLargePasteRef.current) {
+      if (pasteSettlingRef.current) return;
+      pasteSettlingRef.current = true;
+      void resolveLargePaste("attach").then((attached) => {
+        setTimeout(() => {
+          pasteSettlingRef.current = false;
+          if (!attached || sessionIdRef.current !== target) return;
+          sendRef.current?.(override, deliveryOverride, hiddenUserMessage, parkAsDraft);
+        }, 0);
+      });
+      return;
+    }
+    if (pasteSettlingRef.current) return;
     // A parked draft is text, never a shell command or a host action.
     const command = !noTurn && guardedShellAllowed(getGuardrails()) ? shellCommand(t) : null;
     const hasPills = command === null && attachments.length > 0;
@@ -4110,7 +4139,7 @@ function ComposerBody({
     catalogHarnessId, routeCatalog.harnessName, runtimeFeatures?.capabilities.steering,
     draftExecution, draftRoute, profiles, activeProject?.defaults?.harness, newChatPersonHarness,
     sendPeopleMessage, sendPeopleDraft, peopleSendAwaitsAnswer, refreshMentionPeople, submitMode,
-    imageChoice.waiting, imageChoice.choose,
+    imageChoice.waiting, imageChoice.choose, resolveLargePaste,
   ]);
   useEffect(() => { sendRef.current = send; }, [send]);
 
@@ -5155,7 +5184,7 @@ function ComposerBody({
   const hostOnlyCommandReady = (isHostOnlyExtensionCommand(draftNativeCommand) || draftCompactCommand)
     && attachments.length === 0;
   const historyImporting = Boolean(session?.historyImport && session.historyImport.state !== "complete");
-  const nothingToSend = queueEdit ? !liveText.trim() : (!liveText.trim() && attachments.length === 0 && imageChoice.pending.length === 0);
+  const nothingToSend = queueEdit ? !liveText.trim() : (!liveText.trim() && attachments.length === 0 && imageChoice.pending.length === 0 && !pendingLargePaste);
   const modelBlocksSend = !queueEdit && !shellMode && (modelAbsenceBlocksSend || profileMissing) && !hostOnlyCommandReady;
   const sendDisabled = creatingSession
     || historyImporting
@@ -5181,7 +5210,7 @@ function ComposerBody({
       modelBlocksSend && (profileMissing ? "profile missing" : `model ${modelAbsence}`),
     ].filter(Boolean).join(", ");
   };
-  const hasDraft = liveText.trim() !== "" || attachments.length > 0 || imageChoice.pending.length > 0;
+  const hasDraft = liveText.trim() !== "" || attachments.length > 0 || imageChoice.pending.length > 0 || pendingLargePaste !== null;
   // Answer later: a question or approval that arrives while this draft is
   // unsent folds into the waiting line; sending or clearing opens it again.
   const answerLaterSessionId = session?.id ?? null;
@@ -5626,9 +5655,9 @@ function ComposerBody({
       </div>
       {pendingLargePaste && (
         <Notice className="composer-note composer-large-paste" role="status" actions={<>
-          <Button size="sm" onClick={() => resolveLargePaste("attach")}>{tr("composer.largePasteAttach")}</Button>
-          <Button size="sm" onClick={() => resolveLargePaste("inline")}>{tr("composer.largePasteInline")}</Button>
-          <Button size="sm" onClick={() => resolveLargePaste("always-attach")}>{tr("composer.largePasteAlwaysAttach")}</Button>
+          <Button size="sm" onClick={() => void resolveLargePaste("attach")}>{tr("composer.largePasteAttach")}</Button>
+          <Button size="sm" onClick={() => void resolveLargePaste("inline")}>{tr("composer.largePasteInline")}</Button>
+          <Button size="sm" onClick={() => void resolveLargePaste("always-attach")}>{tr("composer.largePasteAlwaysAttach")}</Button>
         </>}>
           {tr("composer.largePasteBanner")}
         </Notice>
