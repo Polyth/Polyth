@@ -859,6 +859,16 @@ export default function GitView({
       return { ...current, [commitScopeKey]: next };
     });
   }, [commitScopeKey]);
+  // A message an agent prepared (`polyth_commit_message`) arrives with the
+  // status of this checkout and fills the box once per revision: later polls
+  // never overwrite what the person typed, a new draft from the agent does.
+  const appliedCommitDrafts = useRef(new Map<string, string>());
+  const agentDraft = allRepositoriesSelected ? undefined : status?.commitDraft;
+  useEffect(() => {
+    if (!agentDraft?.message || appliedCommitDrafts.current.get(commitScopeKey) === agentDraft.revision) return;
+    appliedCommitDrafts.current.set(commitScopeKey, agentDraft.revision);
+    setCommitMsg(agentDraft.message);
+  }, [agentDraft?.message, agentDraft?.revision, commitScopeKey, setCommitMsg]);
   useEffect(() => {
     scopeGeneration.current += 1;
     setGenerating(false);

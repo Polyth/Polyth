@@ -466,6 +466,15 @@ export interface GitStatus {
   clean?: boolean;
   /** Explicit false for plain folders; omitted by older servers. */
   isRepo?: boolean;
+  /** A commit message an agent prepared for the reader in this checkout
+   *  (`polyth_commit_message`). Each `revision` fills the commit box once. */
+  commitDraft?: GitCommitDraft;
+}
+export interface GitCommitDraft {
+  message: string;
+  revision: string;
+  sessionId?: string;
+  updatedAt?: number;
 }
 export interface GitDiffResult { path: string; diff: string; snapshotDigest?: string }
 export interface GitBranches {

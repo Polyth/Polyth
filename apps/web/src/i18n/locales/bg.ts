@@ -5130,6 +5130,8 @@ export const bg: AppMessages = {
   "toolcall.planner.active": "Обновява планировчика",
   "toolcall.gitPublish": "Изпратен push към отдалеченото хранилище",
   "toolcall.gitPublish.active": "Изпраща push към отдалеченото хранилище",
+  "toolcall.commitMessage": "Подготвено съобщение за commit",
+  "toolcall.commitMessage.active": "Подготвя съобщение за commit",
   "toolcall.watchPullRequest": "Започнато наблюдение на pull request",
   "toolcall.watchPullRequest.active": "Започва наблюдение на pull request",
   "toolcall.sharedChat": "Прочетен споделен чат",

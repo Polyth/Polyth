@@ -5130,6 +5130,8 @@ export const uk: AppMessages = {
   "toolcall.planner.active": "Оновлює планувальник",
   "toolcall.gitPublish": "Виконано git push",
   "toolcall.gitPublish.active": "Виконує git push",
+  "toolcall.commitMessage": "Підготовано коміт-повідомлення",
+  "toolcall.commitMessage.active": "Готує коміт-повідомлення",
   "toolcall.watchPullRequest": "Почато стеження за pull request",
   "toolcall.watchPullRequest.active": "Починає стежити за pull request",
   "toolcall.sharedChat": "Прочитано спільний чат",

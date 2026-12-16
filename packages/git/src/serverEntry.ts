@@ -47,7 +47,8 @@ import {
   pathsUnder,
   type GitService,
 } from "./index.ts";
-import { agentSafePush, createGitPublishTool, gitCurrentBranch, gitPublishInstruction, gitToplevel } from "./agentPublish.ts";
+import { agentSafePush, createGitPublishTool, gitCurrentBranch, gitHasStaged, gitHead, gitPublishInstruction, gitToplevel } from "./agentPublish.ts";
+import { commitMessageInstruction, createCommitDraftStore, createCommitMessageTool, type CommitDraftStore } from "./commitDraft.ts";
 import {
   createSourceControlAccountService,
   createSourceControlCredentialRegistry,
@@ -315,6 +316,10 @@ export function gitRoutes(deps: {
   /** Draft a message for the working changes at `root`, in the Space's
    *  commit style. */
   commitMessage(root: string, userId?: string, space?: import("@polyth/contracts").SpaceContext): Promise<string>;
+  /** Commit messages agents prepared (`polyth_commit_message`). A status
+   *  read carries the reader's draft; a commit from Source control uses it
+   *  up. Optional so minimal deployments and test fakes stay valid. */
+  commitDrafts?: CommitDraftStore;
   /** Session-log append seam for the conflict-resolution handoff. Optional so
    *  minimal deployments and existing test fakes stay valid; when absent the
    *  handoff still sends the prompt, it just skips the marker event. */
@@ -936,7 +941,11 @@ export function gitRoutes(deps: {
         void topology.observe(query("projectId")!, await projectRootOf(query("projectId")))
           .catch(() => undefined);
       }
-      json(200, await readStatus(root));
+      const status = await readStatus(root);
+      const draft = deps.commitDrafts && rc.space.userId && status.isRepo !== false
+        ? await deps.commitDrafts.read({ spaceId: rc.space.spaceId, userId: rc.space.userId }, root).catch(() => null)
+        : null;
+      json(200, draft ? { ...status, commitDraft: { ...draft } } : status);
       return true;
     }
     if (path === "/api/git/diff" && method === "GET") {
@@ -1182,9 +1191,14 @@ export function gitRoutes(deps: {
         }
         break;
       }
-      case "/api/git/commit":
-        json(200, await withGitCommitIdentity(commitIdentity, () => git.commit(root, String(input.message ?? ""))));
+      case "/api/git/commit": {
+        const committed = await withGitCommitIdentity(commitIdentity, () => git.commit(root, String(input.message ?? "")));
+        if (deps.commitDrafts && rc.space.userId) {
+          await deps.commitDrafts.clear({ spaceId: rc.space.spaceId, userId: rc.space.userId }, root).catch(() => undefined);
+        }
+        json(200, committed);
         return true;
+      }
       case "/api/git/commit-message":
         json(200, { message: await deps.commitMessage(root, rc.space.userId, rc.space) });
         return true;
@@ -1804,6 +1818,18 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
     currentBranch: gitCurrentBranch,
     remoteProject: async (projectId) => !!(await host.projects.get(projectId))?.remote,
   });
+  const commitDrafts = createCommitDraftStore({ toplevel: gitToplevel, head: gitHead });
+  const commitMessageTool = createCommitMessageTool({
+    projection: (sessionId) => host.store.projection(sessionId),
+    drafts: commitDrafts,
+    hasStaged: gitHasStaged,
+    remoteProject: async (projectId) => !!(await host.projects.get(projectId))?.remote,
+    finish: (spaceId, message) => {
+      let style: CommitStyle | undefined;
+      try { style = commitSettings.read(host.systemSpaceContext(spaceId)).settings.style; } catch { /* built-in style */ }
+      return finishCommitMessage(message, style);
+    },
+  });
   let registrations: Disposable[] = [];
   let routes: RouteHandler | null = null;
   return {
@@ -1924,6 +1950,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
         git,
         remote: { host: (connectionId) => host.services.require<{ host(id: string): RemoteHost }>(serverServiceKey("ssh")).host(connectionId) },
         commitMessage,
+        commitDrafts,
         append,
         worktreesChanged: (projectId) => host.broadcast.worktreesChanged?.(projectId),
         accounts,
@@ -1973,7 +2000,12 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
       };
       const capabilities = host.services.get(serverServiceKey<AgentCapabilityContributionRegistry>("harness.capabilities"));
       registrations = capabilities
-        ? [capabilities.register("git", gitPublishInstruction), capabilities.register("git", publishTool)]
+        ? [
+          capabilities.register("git", gitPublishInstruction),
+          capabilities.register("git", publishTool),
+          capabilities.register("git", commitMessageInstruction),
+          capabilities.register("git", commitMessageTool),
+        ]
         : [];
     },
     async onDisable() {

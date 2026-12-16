@@ -5016,6 +5016,8 @@ export const en = {
   "toolcall.planner.active": "Updating the planner",
   "toolcall.gitPublish": "Pushed to the remote",
   "toolcall.gitPublish.active": "Pushing to the remote",
+  "toolcall.commitMessage": "Prepared the commit message",
+  "toolcall.commitMessage.active": "Preparing the commit message",
   "toolcall.watchPullRequest": "Started watching a pull request",
   "toolcall.watchPullRequest.active": "Starting to watch a pull request",
   "toolcall.sharedChat": "Read a shared chat",

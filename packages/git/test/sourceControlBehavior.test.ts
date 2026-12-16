@@ -1961,3 +1961,48 @@ test("GitView Conflicts view shows each overlapping edit and opens the file the 
     globalThis.fetch = originalFetch;
   }
 });
+
+test("GitView fills the commit box with an agent's draft once per revision", async () => {
+  const projectId = "git-agent-draft-project";
+  const originalFetch = globalThis.fetch;
+  let draft: { message: string; revision: string } | undefined;
+  globalThis.fetch = async (input) => {
+    const url = String(input);
+    if (url.startsWith("/api/git/status")) return response({
+      branch: "main", ahead: 0, behind: 0, conflicted: [], unstaged: [], untracked: [], isRepo: true,
+      staged: [{ path: "a.txt", status: "M" }],
+      ...(draft ? { commitDraft: draft } : {}),
+    });
+    if (url.startsWith("/api/git/branches")) return response({ current: "main", branches: [{ name: "main", current: true }] });
+    if (url.startsWith("/api/git/diff-stats")) return response({});
+    if (url.startsWith("/api/git/diff")) return response({ path: "a.txt", diff: "" });
+    if (url.startsWith("/api/worktrees") || url.startsWith("/api/git/stashes") || url.startsWith("/api/git/graph")) return response([]);
+    return response({});
+  };
+  activateProject(projectId);
+  activateSession(null);
+  const view = await mounted(createElement<SurfaceComponentProps>(GitView, { projectId, sessionId: null }));
+  const box = () => view.container.querySelector<HTMLTextAreaElement>("textarea.git-commit-msg");
+  const poll = async () => { await act(async () => { await refreshGitStatus(projectId, null, undefined); await delay(10); }); };
+  try {
+    assert.ok(box(), "staged changes show the commit box");
+    assert.equal(box()!.value, "");
+    draft = { message: "Fix the thing\n\nBecause it was broken.", revision: "r1" };
+    await poll();
+    assert.equal(box()!.value, "Fix the thing\n\nBecause it was broken.", "the agent's draft fills the box");
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(dom.window.HTMLTextAreaElement.prototype, "value")?.set;
+      setter?.call(box()!, "Fix the thing properly");
+      box()!.dispatchEvent(new dom.window.Event("input", { bubbles: true }) as unknown as Event);
+    });
+    await poll();
+    assert.equal(box()!.value, "Fix the thing properly", "a later poll keeps the person's edit");
+    draft = { message: "Fix two things", revision: "r2" };
+    await poll();
+    assert.equal(box()!.value, "Fix two things", "a new draft from the agent replaces it");
+  } finally {
+    await view.unmount();
+    activateProject(null);
+    globalThis.fetch = originalFetch;
+  }
+});

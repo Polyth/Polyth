@@ -1170,6 +1170,31 @@ settings file never blocks or fails the merge. Empty integrations do not invoke
 the generator. AI target repair appends its suffix to the title line
 (`markTargetRepair`), so a body stays intact.
 
+### Agent-prepared commit messages
+
+Asked to "prepare a commit message" ("підготуй коміт повідомлення"), an agent
+calls the git package's `polyth_commit_message` tool
+(`packages/git/src/commitDraft.ts`); the deployment instruction
+`git.policy.polyth-commit-message` tells every harness to, so the message lands
+in Source control's commit box, not only in the chat. The tool refuses a chat
+without a Space or person, another person's chat and remote projects; it
+normalises the text with `finishCommitMessage` and the Space's style
+(fences stripped, `details: never` keeps the title), and it is `pure` and
+non-mutating, so it never needs an approval: it changes no file, ref or index.
+Source control shows its commit box only for staged changes, so the
+instruction asks the agent to `git add` the changes the message describes when
+nothing is staged, and the tool's answer says so when the index is empty.
+
+The draft is keyed by Space, the chat's acting person and the checkout's Git
+toplevel (`realpath`), and lives in server memory (at most 50 per person,
+seven days). `GET /api/git/status` adds `commitDraft { message, revision,
+sessionId, updatedAt }` for the reader's own draft of that checkout; Source
+control's 2.5 s status poll brings it in and `GitView` fills the box once per
+revision, so later polls never overwrite the person's edits and a new draft
+from the agent does. A commit from Source control clears it, and a HEAD that
+moved since the draft (a commit made anywhere) drops it on the next read. The
+isolation card's merge message box does not read these drafts.
+
 A merge-back failure that provably left the target branch untouched (before the
 publish intent is persisted, or with an intent whose receipt is absent) is tagged
 `mutationOutcome: "rejected"`, `retryability: "safe"`, so the UI shows the real

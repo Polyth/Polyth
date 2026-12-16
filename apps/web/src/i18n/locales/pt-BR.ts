@@ -5130,6 +5130,8 @@ export const ptBR: AppMessages = {
   "toolcall.planner.active": "Atualizando o planejador",
   "toolcall.gitPublish": "Enviado para o remoto",
   "toolcall.gitPublish.active": "Enviando para o remoto",
+  "toolcall.commitMessage": "Mensagem de commit preparada",
+  "toolcall.commitMessage.active": "Preparando a mensagem de commit",
   "toolcall.watchPullRequest": "Monitoramento do pull request iniciado",
   "toolcall.watchPullRequest.active": "Começando a monitorar um pull request",
   "toolcall.sharedChat": "Chat compartilhado lido",

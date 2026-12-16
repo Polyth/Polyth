@@ -48,6 +48,13 @@ const readLine = (cwd: string, args: string[]): Promise<string | null> =>
 
 export const gitToplevel = (cwd: string): Promise<string | null> => readLine(cwd, ["rev-parse", "--show-toplevel"]);
 
+/** The commit HEAD points at; null on an unborn branch. */
+export const gitHead = (root: string): Promise<string | null> => readLine(root, ["rev-parse", "--verify", "--quiet", "HEAD"]);
+
+/** Whether anything is staged in the index of the checkout at `cwd`. */
+export const gitHasStaged = async (cwd: string): Promise<boolean> =>
+  (await readLine(cwd, ["--no-optional-locks", "diff", "--cached", "--name-only", "-z"])) !== null;
+
 /** The checked-out branch; null on a detached HEAD. */
 export const gitCurrentBranch = (root: string): Promise<string | null> =>
   readLine(root, ["symbolic-ref", "--quiet", "--short", "HEAD"]);

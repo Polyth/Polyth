@@ -5130,6 +5130,8 @@ export const ar: AppMessages = {
   "toolcall.planner.active": "جارٍ تحديث المخطِّط",
   "toolcall.gitPublish": "تم الدفع إلى المستودع البعيد",
   "toolcall.gitPublish.active": "جارٍ الدفع إلى المستودع البعيد",
+  "toolcall.commitMessage": "تم تجهيز رسالة الإيداع",
+  "toolcall.commitMessage.active": "يجهّز رسالة الإيداع",
   "toolcall.watchPullRequest": "تم بدء متابعة pull request",
   "toolcall.watchPullRequest.active": "جارٍ بدء متابعة pull request",
   "toolcall.sharedChat": "تمت قراءة محادثة مشتركة",
