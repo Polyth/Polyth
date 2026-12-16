@@ -63,6 +63,12 @@ const probeRoutes: RouteHandler = async ({ path, body, json }) => {
       { code: "runtime-rejected", mutationOutcome: "rejected", retryability: "never" },
     );
   }
+  if (path === "/api/probe/runtime-http-rejection") {
+    throw Object.assign(
+      new Error("OpenCode V2 rejected the operation (HTTP 409)"),
+      { code: "http-409", mutationOutcome: "rejected", retryability: "never" },
+    );
+  }
   if (path === "/api/probe/memory-required") {
     throw Object.assign(new Error("memory is required before this turn can run"), { code: "memory-required" });
   }
@@ -347,6 +353,21 @@ test("a runtime that rejected a mutation is a 502 with its reason, not a masked 
     assert.equal(body.message, "Codex rejected the request: failed to load configuration: invalid transport in `mcp_servers.x`");
     assert.equal(body.component, "provider");
     assert.equal(body.mutationOutcome, "rejected");
+  } finally {
+    app.server.close();
+  }
+});
+
+test("a runtime's HTTP-coded refusal is a 502 with its reason, not a masked 500", async () => {
+  const app = await start();
+  try {
+    // Answering an OpenCode form the runtime refused showed "Couldn't send
+    // your answer: An internal server error occurred."
+    const response = await fetch(`${app.base}/api/probe/runtime-http-rejection`, { method: "POST" });
+    assert.equal(response.status, 502);
+    const body = await response.json() as { error: string; message: string };
+    assert.equal(body.error, "http-409");
+    assert.equal(body.message, "OpenCode V2 rejected the operation (HTTP 409)");
   } finally {
     app.server.close();
   }
