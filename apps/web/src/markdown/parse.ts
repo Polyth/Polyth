@@ -148,7 +148,8 @@ export function parseInline(text: string, inLink = false): Inline[] {
     } else if (g.bareAddress) {
       const shown = trimAutolink(s);
       // A link's own text is never linked again; a file name is not a site.
-      if (inLink || (!/^www\./.test(shown) && parseFileRef(shown))) {
+      // A host with a path (`example.com/report.pdf`) is a site, whatever the extension.
+      if (inLink || (!/^www\./.test(shown) && !shown.includes("/") && parseFileRef(shown))) {
         pushText(shown);
       } else {
         out.push({ kind: "link", href: `https://${shown}`, children: [{ kind: "text", text: shown }] });

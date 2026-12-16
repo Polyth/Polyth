@@ -98,10 +98,15 @@ test("catalog invalidation does not rewarm every runtime", () => {
 });
 
 test("ordinary window focus does not force harness discovery", () => {
-  // Only a return from a pending sign-in forces a fresh probe on focus.
+  // Focus re-reads the pending sign-in record, but only returns from a pending
+  // sign-in forces a fresh probe.
   const signIn = readFileSync(
     join(dirname(fileURLToPath(import.meta.url)), "../../harness-runtime/widgets/HarnessSignIn.tsx"),
     "utf8",
   );
-  assert.match(signIn, /if \(!active\) return;[\s\S]*window\.addEventListener\("focus", focus\)/);
+  assert.match(
+    signIn,
+    /const focus = \(\) => \{[\s\S]*const current = readPendingSignIn\(\);[\s\S]*if \(current\) void latest\.current\(\);[\s\S]*\};[\s\S]*window\.addEventListener\("focus", focus\)/,
+  );
+  assert.doesNotMatch(signIn, /if \(!active\) return;/);
 });
