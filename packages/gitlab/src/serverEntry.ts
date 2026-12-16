@@ -4,15 +4,16 @@ import { scrubInheritedEnv } from "@polyth/kernel/inherited-env";
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import type { JsonObject, RouteHandler, SecureSafeService, SpaceStorage } from "@polyth/contracts";
+import type { JsonObject, RouteHandler, SecureSafeService, SpaceContext, SpaceStorage } from "@polyth/contracts";
 import { roleAtLeast } from "@polyth/contracts";
 import { atomicWriteSync, localOnlyRemoteAccess, serverServiceKey, type ServerPackage, type ServerPackageHost } from "@polyth/plugins";
 import { GIT_BINARY_ENV, resolveExecutable } from "@polyth/kernel/executable";
 import { describeChangeRequest, hostingRoutes } from "@polyth/code-hosting/routes";
 import { createGitlabAccountStore, type GitlabAccountStore } from "./auth.ts";
 import { createGitlabApiClient, createGlabApiClient, type GitlabApiClient } from "./client.ts";
-import { detectGitRemotes, normalizeGitlabInstance, requireCurrentRemote, type GitExec, type GitlabRemoteBinding } from "./remote.ts";
+import { detectGitRemotes, normalizeGitlabInstance, parseGitRemoteUrl, requireCurrentRemote, type GitExec, type GitlabRemoteBinding } from "./remote.ts";
 import { createGitlabService } from "./resources.ts";
+import { createGitlabCiProvider, type GitCiContextShape, type GitCiProviderRegistryShape } from "./ciProvider.ts";
 import {
   SOURCE_CONTROL_CREDENTIAL_REGISTRY,
   type SourceControlCredentialProvider,
@@ -154,6 +155,53 @@ export function createGitlabCredentialProvider(host: Pick<ServerPackageHost, "de
   };
 }
 
+type GitlabClientDeps = {
+  accounts: GitlabAccountStore;
+  client?: (accountId: string) => GitlabApiClient;
+  people?: PersonHostingAccounts;
+};
+/** The client of one Space (service) account; glab logins stay with the instance owner. */
+function serviceAccountClient(host: Pick<ServerPackageHost, "deployment" | "spaceStorage">, deps: GitlabClientDeps, space: SpaceContext, storage: SpaceStorage, accountId: string, installation: boolean): GitlabApiClient {
+  const account = deps.accounts.get(storage, accountId) ?? fail("not-found", "GitLab account not found.");
+  if (deps.client) return deps.client(accountId);
+  const instance = normalizeGitlabInstance(account.instanceId);
+  const auth = deps.accounts.resolve(space, storage, accountId);
+  if (auth.kind === "glab") {
+    // A glab login is the host's own account: the instance owner's.
+    if (!installation) return fail("permission-denied", "System CLI credentials are available only to the instance owner.");
+    return createGlabApiClient({ instance, deployment: host.deployment, expectedUsername: auth.username });
+  }
+  return createGitlabApiClient({ instance, deployment: host.deployment, token: auth.token });
+}
+/**
+ * Whose GitLab account acts for one person on one instance (Spaces §14.4):
+ * their own account turned on in this Space → the Space (service) account
+ * (always for their own UI, only when the Space lets agents use it for an
+ * agent) → refused. Runs from a SpaceContext, with or without an HTTP request.
+ */
+function actingGitlabClient(host: Pick<ServerPackageHost, "deployment" | "spaceStorage" | "people">, deps: GitlabClientDeps, input: {
+  space: SpaceContext; storage: SpaceStorage; instanceId: string; serviceAccountId?: string; installation: boolean; origin: "person-ui" | "agent";
+}): { ok: true; client: GitlabApiClient; username: string } | { ok: false; reason: "not-a-member" | "connect-your-account" | "service-not-allowed" } {
+  const { space, storage } = input;
+  const personal = (deps.people?.enabledIn(space.userId, space.spaceId) ?? [])
+    .filter((row) => row.origin === normalizeGitlabInstance(input.instanceId).origin);
+  const service = !input.serviceAccountId || input.serviceAccountId.startsWith("p-") ? undefined : deps.accounts.get(storage, input.serviceAccountId);
+  if (service && service.instanceId !== input.instanceId) return fail("stale-state", "Repository identity changed; select the account again.");
+  const decision = resolveConnectionOwner({
+    actorUserId: space.userId,
+    spaceId: space.spaceId,
+    isMember: (userId, spaceId) => host.people?.isMember(userId, spaceId) ?? true,
+    personalEnabled: personal.map((row) => row.id),
+    hasService: !!service && (service.authKind === "pat" || input.installation),
+    policy: { agentsMayUseService: input.origin === "agent" && (host.people?.servicePolicy(space.spaceId, "gitlab").agentsMayUseService ?? false) },
+    origin: input.origin,
+  });
+  if (decision.kind === "refused") return { ok: false, reason: decision.reason };
+  return decision.kind === "personal"
+    ? { ok: true, username: personal[0]!.login, client: deps.client ? deps.client(personal[0]!.id) : createGitlabApiClient({ instance: normalizeGitlabInstance(input.instanceId), deployment: host.deployment, token: deps.people!.token(space.userId, space.spaceId, personal[0]!.id) }) }
+    : { ok: true, username: service!.username, client: serviceAccountClient(host, deps, space, storage, service!.id, input.installation) };
+}
+
 export function gitlabRoutes(host: ServerPackageHost, deps: {
   accounts: GitlabAccountStore;
   exec?: GitExec;
@@ -166,7 +214,6 @@ export function gitlabRoutes(host: ServerPackageHost, deps: {
 } ): RouteHandler {
   const exec = deps.exec ?? gitExec;
   const write = createMutationReceipts();
-  const isMember = (userId: string, spaceId: string) => host.people?.isMember(userId, spaceId) ?? true;
   return async rc => {
     if (rc.path !== "/api/gitlab" && !rc.path.startsWith("/api/gitlab/")) return false;
     try {
@@ -203,18 +250,7 @@ export function gitlabRoutes(host: ServerPackageHost, deps: {
         const authority = rc.path.startsWith("/api/gitlab/accounts") || rc.path === "/api/gitlab/binding" ? "admin" : "member";
         if (!roleAtLeast(rc.space.role, authority)) return fail("permission-denied", "Your Space role cannot perform this GitLab operation.");
       }
-      const accountClient = (accountId: string): GitlabApiClient => {
-        const account = deps.accounts.get(storage, accountId) ?? fail("not-found", "GitLab account not found.");
-        if (deps.client) return deps.client(accountId);
-        const instance = normalizeGitlabInstance(account.instanceId);
-        const auth = deps.accounts.resolve(rc.space, storage, accountId);
-        if (auth.kind === "glab") {
-          // A glab login is the host's own account: the instance owner's.
-          if (!installation) return fail("permission-denied", "System CLI credentials are available only to the instance owner.");
-          return createGlabApiClient({ instance, deployment: host.deployment, expectedUsername: auth.username });
-        }
-        return createGitlabApiClient({ instance, deployment: host.deployment, token: auth.token });
-      };
+      const accountClient = (accountId: string): GitlabApiClient => serviceAccountClient(host, deps, rc.space, storage, accountId, installation);
       if (rc.path === "/api/gitlab/accounts") {
         if (rc.method === "GET") { rc.json(200, { ok: true, data: deps.accounts.list(storage) }); return true; }
         if (rc.method !== "POST") return false;
@@ -274,8 +310,6 @@ export function gitlabRoutes(host: ServerPackageHost, deps: {
       // account for this instance turned on in this Space → the project's
       // Space (service) account → refused. A personal account also works on a
       // project nobody bound yet, on its first matching remote.
-      const personalFor = (instanceId: string) => (deps.people?.enabledIn(rc.space.userId, rc.space.spaceId) ?? [])
-        .filter((row) => row.origin === normalizeGitlabInstance(instanceId).origin);
       if (!binding && deps.people) {
         const mineHere = deps.people.enabledIn(rc.space.userId, rc.space.spaceId);
         const remote = remotes.find((candidate) => mineHere.some((row) => sameEndpoint(candidate.url, row.origin, candidate.hostname)));
@@ -288,28 +322,15 @@ export function gitlabRoutes(host: ServerPackageHost, deps: {
       }
       const remote = requireCurrentRemote(binding, remotes);
       if (!sameEndpoint(remote.url, binding.instanceId, remote.hostname)) return fail("stale-state", "Repository identity changed; select the account again.");
-      const personal = personalFor(binding.instanceId);
-      const service = binding.accountId.startsWith("p-") ? undefined : deps.accounts.get(storage, binding.accountId);
-      if (service && service.instanceId !== binding.instanceId) return fail("stale-state", "Repository identity changed; select the account again.");
-      const decision = resolveConnectionOwner({
-        actorUserId: rc.space.userId,
-        spaceId: rc.space.spaceId,
-        isMember,
-        personalEnabled: personal.map((row) => row.id),
-        hasService: !!service && (service.authKind === "pat" || installation),
-        policy: { agentsMayUseService: false },
-        origin: "person-ui",
-      });
-      if (decision.kind === "refused") {
+      const decision = actingGitlabClient(host, deps, { space: rc.space, storage, instanceId: binding.instanceId, serviceAccountId: binding.accountId, installation, origin: "person-ui" });
+      if (!decision.ok) {
         const reason = decision.reason === "not-a-member"
           ? "You are no longer a member of this Space."
           : "Connect your GitLab account in Profile → Accounts and turn it on for this Space.";
         if (rc.method !== "GET") { rc.json(409, { ok: false, code: GIT_ACCOUNT_REQUIRED, reason, mutationOutcome: "not-started" }); return true; }
         rc.json(200, rc.path.endsWith("/status") ? { installed: true, authenticated: false, user: null, repo: null, reason } : { ok: false, code: GIT_ACCOUNT_REQUIRED, reason }); return true;
       }
-      const acting = decision.kind === "personal"
-        ? { client: deps.client ? deps.client(personal[0]!.id) : createGitlabApiClient({ instance: normalizeGitlabInstance(binding.instanceId), deployment: host.deployment, token: deps.people!.token(rc.space.userId, rc.space.spaceId, personal[0]!.id) }), username: personal[0]!.login }
-        : { client: accountClient(service!.id), username: service!.username };
+      const acting = decision;
       const provider = createGitlabService({ client: acting.client, projectPath: remote.fullPath, instance: binding.instanceId, user: { login: acting.username, avatarUrl: "" }, currentBranch: cwd => exec("git", ["branch", "--show-current"], { cwd }).then(r => r.stdout.trim()) });
       const handler = hostingRoutes({
         projects: scoped.projects, provider, prefix: "/api/gitlab", mergeStrategies: ["merge", "squash"],
@@ -339,9 +360,48 @@ export function gitlabRoutes(host: ServerPackageHost, deps: {
   };
 }
 
+/**
+ * The person's GitLab client for the CI provider: the same account choice as
+ * their own requests, taken from a SpaceContext (`host.personSpaceContext`)
+ * instead of an HTTP request. Never another member's account, never a project
+ * outside the Space.
+ */
+export function createGitlabCiAccess(host: Pick<ServerPackageHost, "deployment" | "spaceStorage" | "forSpace" | "people" | "personSpaceContext">, deps: GitlabClientDeps & { exec?: GitExec }) {
+  const exec = deps.exec ?? gitExec;
+  return async (ctx: GitCiContextShape, target: { url: string } | { repo: string }): Promise<{ client: GitlabApiClient } | null> => {
+    const required = () => fail(GIT_ACCOUNT_REQUIRED, "Connect your GitLab account in Profile → Accounts and turn it on for this Space.");
+    const space = host.personSpaceContext?.(ctx.actorUserId, ctx.spaceId);
+    if (!space || space.spaceId !== ctx.spaceId) return required();
+    const project = await host.forSpace(space).projects.get(ctx.projectId);
+    if (!project || (project.spaceId && project.spaceId !== ctx.spaceId)) return fail("not-found", "Project not found.");
+    const storage = host.spaceStorage(space);
+    const remotes = await detectGitRemotes(project.path, exec).catch(() => []);
+    const wanted = "url" in target ? parseGitRemoteUrl(target.url) : remotes.find(r => r.fullPath.replace(/\.git$/i, "") === target.repo) ?? null;
+    if (!wanted) return "url" in target ? null : fail("not-found", "No remote of this project matches that repository.");
+    // The instances this person can reach: their own accounts on in this Space, the project's binding and the Space's accounts.
+    const binding = bindings(storage).rows.find(b => b.projectId === ctx.projectId);
+    const mine = deps.people?.enabledIn(space.userId, space.spaceId) ?? [];
+    const candidates = [
+      ...mine.map(row => ({ instanceId: row.origin })),
+      ...(binding ? [{ instanceId: binding.instanceId, serviceAccountId: binding.accountId }] : []),
+      ...deps.accounts.list(storage).map(account => ({ instanceId: account.instanceId, serviceAccountId: account.id })),
+    ].filter(row => sameEndpoint(wanted.url, row.instanceId, wanted.hostname));
+    const first = candidates[0];
+    if (!first) return "url" in target ? null : required();
+    const service = candidates.find(row => "serviceAccountId" in row && row.instanceId === first.instanceId) as { instanceId: string; serviceAccountId?: string } | undefined;
+    const decision = actingGitlabClient(host, deps, {
+      space, storage, instanceId: first.instanceId, ...(service?.serviceAccountId ? { serviceAccountId: service.serviceAccountId } : {}),
+      installation: contextMayUseInstallation(space), origin: "agent",
+    });
+    if (!decision.ok) return required();
+    return { client: decision.client };
+  };
+}
+
 export default function registerPackage(host: ServerPackageHost): ServerPackage {
   let routes: RouteHandler | undefined;
   let unregisterCredentials: (() => void) | undefined;
+  let unregisterCi: { dispose(): void | Promise<void> } | undefined;
   return {
     remoteAccess: localOnlyRemoteAccess(["gitlab"]),
     routes: async rc => routes ? routes(rc) : false,
@@ -353,7 +413,14 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
       unregisterCredentials = host.services
         .get(serverServiceKey<SourceControlCredentialRegistry>(SOURCE_CONTROL_CREDENTIAL_REGISTRY))
         ?.register(createGitlabCredentialProvider(host, { accounts, ...(people ? { people } : {}) }));
+      // The git package's CI service is optional; resolved here, never at load.
+      unregisterCi = host.services.get(serverServiceKey<GitCiProviderRegistryShape>("git.ci-providers"))
+        ?.register(createGitlabCiProvider({ access: createGitlabCiAccess(host, { accounts, ...(people ? { people } : {}) }) }));
     },
-    onDisable() { routes = undefined; unregisterCredentials?.(); unregisterCredentials = undefined; },
+    onDisable() {
+      routes = undefined; unregisterCredentials?.(); unregisterCredentials = undefined;
+      const ci = unregisterCi; unregisterCi = undefined;
+      void Promise.resolve(ci?.dispose()).catch(() => {});
+    },
   };
 }

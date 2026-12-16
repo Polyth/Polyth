@@ -208,6 +208,26 @@ starts Node or OpenCode. See `docs/mobile/architecture.md`.
     temp directory), `github_run` (contributed by `packages/github` through
     the optional `wait.conditions` service, checked with the person's
     account), or `seconds`.
+  - Another package can start a provider wait for a chat without a tool call
+    (`wait.conditions.start`), with the tool's checks: the chat is in the
+    project and Space, acts for the given person, and the per-chat and
+    per-Space limits hold. A provider's `key` makes a new wait replace the
+    chat's pending wait of the same kind and key (ended `superseded`), and a
+    poll result with `wake: false` ends a wait without a turn.
+  - CI is watched without the agent asking: the git package owns a `git_ci`
+    wait kind and `packages/git/src/ci.ts`. After `polyth_git_publish` pushes,
+    it watches the pushed commit's runs (keyed by branch, so the next push
+    replaces it, 4 h timeout) and wakes the chat once every run finished and
+    stayed finished for one more 30 s poll, with each run's result and the
+    failed jobs' annotations and log tail. When no run starts within 4
+    minutes, the watch ends quietly. `polyth_ci` (runs, workflows, view,
+    watch) and `polyth_ci_run` (dispatch, rerun, cancel; the first two watch
+    the run they start) give agents the same CI. Code hosts plug in through
+    the `git.ci-providers` service (`packages/git/src/ciContract.ts`):
+    `packages/github` (GitHub Actions through `gh`) and `packages/gitlab`
+    (pipelines through the person's GitLab client), each deciding with the
+    person's own account. The GitHub pull request watch does not wake for a
+    failure on a commit that a `git_ci` wait of the same chat covers.
   - Every wait ends by `timeoutMinutes` (default 2 h, at most 24 h) and is
     never silent: a send that keeps failing raises a chat attention notice.
   - Waits are stored per Space under the package's directory and survive a

@@ -48,6 +48,8 @@ import {
   type GitService,
 } from "./index.ts";
 import { agentSafePush, createGitPublishTool, gitCurrentBranch, gitHasStaged, gitHead, gitPublishInstruction, gitToplevel } from "./agentPublish.ts";
+import { createGitCi, gitUpstreamRemote, type CiWaitRegistryShape } from "./ci.ts";
+import { GIT_CI_PROVIDERS_SERVICE_ID, type GitCiProviderRegistry } from "./ciContract.ts";
 import { commitMessageInstruction, createCommitDraftStore, createCommitMessageTool, type CommitDraftStore } from "./commitDraft.ts";
 import {
   createSourceControlAccountService,
@@ -1810,6 +1812,20 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
     },
     accounts,
   });
+  const waitConditions = () => host.services.get(serverServiceKey<CiWaitRegistryShape>("wait.conditions"));
+  const ci = createGitCi({
+    waits: waitConditions,
+    projection: (sessionId) => host.store.projection(sessionId),
+    toplevel: gitToplevel,
+    currentBranch: gitCurrentBranch,
+    head: gitHead,
+    remoteUrl: gitRemoteUrl,
+    upstreamRemote: gitUpstreamRemote,
+    remoteProject: async (projectId) => !!(await host.projects.get(projectId))?.remote,
+  });
+  // Published at load time, like `wait.conditions`, so GitHub and GitLab find
+  // it in their own enable hooks whatever the enable order.
+  host.services.provide<GitCiProviderRegistry>(serverServiceKey(GIT_CI_PROVIDERS_SERVICE_ID), ci.registry);
   const publishTool = createGitPublishTool({
     projection: (sessionId) => host.store.projection(sessionId),
     actingGit,
@@ -1817,6 +1833,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
     toplevel: gitToplevel,
     currentBranch: gitCurrentBranch,
     remoteProject: async (projectId) => !!(await host.projects.get(projectId))?.remote,
+    watchCi: (ctx, input) => ci.watchCommit(ctx, input),
   });
   const commitDrafts = createCommitDraftStore({ toplevel: gitToplevel, head: gitHead });
   const commitMessageTool = createCommitMessageTool({
@@ -2005,12 +2022,18 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
           capabilities.register("git", publishTool),
           capabilities.register("git", commitMessageInstruction),
           capabilities.register("git", commitMessageTool),
+          capabilities.register("git", ci.instruction),
+          ...ci.tools.map((tool) => capabilities.register("git", tool)),
         ]
         : [];
+      // Without the wait package nothing can wake a chat; CI reads still work.
+      const waits = waitConditions();
+      if (waits) registrations.push(waits.register(ci.waitProvider));
     },
     async onDisable() {
       for (const registration of registrations.toReversed()) await registration.dispose();
       registrations = [];
+      ci.dispose();
     },
   };
 }

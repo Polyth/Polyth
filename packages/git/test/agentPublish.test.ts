@@ -61,6 +61,26 @@ test("pushes the checked-out branch as the session's actor", async () => {
   assert.deepEqual(pushes, [["/work/repo", "upstream"]]);
 });
 
+test("after the push it watches the pushed commit's CI, unless told not to", async () => {
+  const calls: unknown[] = [];
+  const tool = createGitPublishTool({
+    projection: () => session(),
+    actingGit: async (_input, fn) => fn(),
+    push: async () => undefined,
+    toplevel: async () => "/work/repo",
+    currentBranch: async () => "feature/x",
+    watchCi: async (ctx, input) => { calls.push({ ctx, input }); return "Watching GitHub Actions for abc1234."; },
+  });
+  assert.deepEqual(await tool.execute!({}, context()), { output: "Pushed feature/x to origin.\nWatching GitHub Actions for abc1234." });
+  assert.deepEqual(calls, [{
+    ctx: { spaceId: "space-1", projectId: "p1", sessionId: "s1", actorUserId: "alice" },
+    input: { root: "/work/repo", remote: "origin", branch: "feature/x" },
+  }]);
+  assert.deepEqual(await tool.execute!({ watchCi: false }, context()), { output: "Pushed feature/x to origin." });
+  assert.equal(calls.length, 1);
+  await assert.rejects(tool.execute!({ watchCi: "yes" }, context()), /watchCi/);
+});
+
 test("the remote defaults to origin", async () => {
   const { run, acting, pushes } = setup();
   assert.deepEqual(await run(), { output: "Pushed feature/x to origin." });

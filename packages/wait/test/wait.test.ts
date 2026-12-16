@@ -18,7 +18,7 @@ interface Rig {
   events: Array<{ type: string; data: Record<string, unknown> }>;
   holds: string[];
   releases: string[];
-  state: { status: string; failSends: number; projectId: string; remote: boolean; notified: number; nativeTasks?: Array<{ id: string; description?: string }> };
+  state: { status: string; failSends: number; projectId: string; remote: boolean; notified: number; nativeTasks?: Array<{ id: string; description?: string }>; actor?: string };
   ctx(over?: Partial<ToolExecutionContext>): ToolExecutionContext;
   cleanup(): void;
 }
@@ -58,6 +58,7 @@ function rig(): Rig {
       projection: async (sessionId: string) => sessionId === "gone" ? null : {
         projectId: r.state.projectId, spaceId: "s1", status: r.state.status,
         ...(r.state.nativeTasks ? { nativeBackgroundTasks: { tasks: r.state.nativeTasks } } : {}),
+        ...(r.state.actor ? { actor: { userId: r.state.actor } } : {}),
       },
     },
     events: { append: async (_id: string, type: string, data: Record<string, unknown>) => { r.events.push({ type, data }); } },
@@ -345,6 +346,52 @@ test("a registered provider drives a custom kind; without one the start is refus
     assert.match(r.sent[0]!.text, /The run finished\./);
     assert.equal(manager.records("s1")[0]!.outcome, "completed");
     registration.dispose();
+  } finally { manager.dispose(); r.cleanup(); }
+});
+
+test("another package starts a provider wait; a keyed start supersedes, a quiet end does not wake", async () => {
+  const r = rig();
+  let t = 30_000_000;
+  const manager = createWaitManager({ host: r.host, now: () => t, tickMs: 3_600_000 });
+  try {
+    const context = { spaceId: "s1", projectId: "p1", sessionId: "c1", actorUserId: "u1", cwd: r.project };
+    await assert.rejects(manager.start({ kind: "git_ci", input: {}, context }), /No wait provider/);
+    const results = new Map<string, { done: true; outcome: string; text: string; wake?: boolean }>();
+    manager.register({
+      kind: "git_ci", intervalMs: 5000,
+      async start(input: JsonObject) { return { label: `CI for ${input.sha}`, target: { sha: input.sha as string }, key: "branch:main" }; },
+      async poll(record) { return results.get(String(record.target.sha)) ?? { done: false }; },
+    });
+    const first = await manager.start({ kind: "git_ci", input: { sha: "aaa" }, context, note: "merge when green", timeoutMinutes: 240 });
+    assert.deepEqual(first.superseded, []);
+    assert.equal(first.deadline, t + 240 * 60_000);
+    const second = await manager.start({ kind: "git_ci", input: { sha: "bbb" }, context });
+    assert.deepEqual(second.superseded, [first.id]);
+    assert.equal(manager.records("s1").find((row) => row.id === first.id)!.outcome, "superseded");
+
+    // Nothing ran for the commit: the wait ends without a turn.
+    results.set("bbb", { done: true, outcome: "no-runs", text: "No CI ran.", wake: false });
+    t += 6000;
+    await manager.tick();
+    assert.equal(r.sent.length, 0);
+    const ended = manager.records("s1").find((row) => row.id === second.id)!;
+    assert.equal(ended.state, "done");
+    assert.equal(ended.outcome, "no-runs");
+
+    const third = await manager.start({ kind: "git_ci", input: { sha: "ccc" }, context, note: "merge when green" });
+    results.set("ccc", { done: true, outcome: "success", text: "CI passed." });
+    t += 6000;
+    await manager.tick();
+    assert.equal(r.sent.length, 1);
+    assert.match(r.sent[0]!.text, /CI passed\.\nYour note: merge when green/);
+    assert.equal(manager.records("s1").find((row) => row.id === third.id)!.outcome, "success");
+
+    // Only as the person the chat acts for, and only for a chat of this project.
+    r.state.actor = "u2";
+    await assert.rejects(manager.start({ kind: "git_ci", input: { sha: "ddd" }, context }), /different person/);
+    r.state.actor = undefined;
+    await assert.rejects(manager.start({ kind: "git_ci", input: { sha: "ddd" }, context: { ...context, projectId: "p2" } }), /not available/);
+    await assert.rejects(manager.start({ kind: "git_ci", input: { sha: "ddd" }, context, timeoutMinutes: 0 }), /timeoutMinutes/);
   } finally { manager.dispose(); r.cleanup(); }
 });
 

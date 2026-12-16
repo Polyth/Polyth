@@ -31,6 +31,7 @@ import {
 } from "./index.ts";
 import { createUserCache, type UserCache, type UserLoad } from "./userCache.ts";
 import { createGithubPrWatch, type GithubPrWatch } from "./prWatch.ts";
+import { createGithubCiProvider, type GitCiProviderRegistryShape, type GithubCiProvider } from "./ciProvider.ts";
 import { createGithubRunWaitProvider, type WaitConditionRegistryShape } from "./waitProvider.ts";
 import {
   createGithubRepoWatch,
@@ -184,6 +185,7 @@ export function createGithubPackage(host: ServerPackageHost, seams: GithubPackag
   let prWatch: GithubPrWatch | null = null;
   let toolRegistrations: Disposable[] = [];
   let waitRegistration: Disposable | undefined;
+  let ciRegistration: { dispose(): void | Promise<void> } | undefined;
   let repoWatch: GithubRepoWatch | null = null;
   let sourceRegistration: { sources: AgentEventSources; registration: Disposable } | undefined;
   /** The Agents package may enable after GitHub: register when it appears. */
@@ -220,10 +222,20 @@ export function createGithubPackage(host: ServerPackageHost, seams: GithubPackag
         .get(serverServiceKey<SourceControlCredentialRegistry>(SOURCE_CONTROL_CREDENTIAL_REGISTRY))
         ?.register(createGithubCredentialProvider({ allowed: (space) => contextMayUseInstallation(space), ...(people ? { people } : {}) }));
       const accountRoutes = people ? githubAccountRoutes({ people, installation }) : null;
+      const remoteHostsOf = async (path: string) => [...new Set((await remotesAt(path)).map((remote) => remote.hostname.toLowerCase()))];
+      const decideFor = (space: import("@polyth/contracts").SpaceContext, hosts: string[]) => {
+        const access = githubRequestAuth({ people, request: { space }, hosts, isMember });
+        return access.kind === "personal" ? { kind: "personal" as const, auth: access.auth } : access;
+      };
+      // GitHub Actions as a git CI provider. Optional: without the git CI
+      // registry nothing registers, and a pull request watch keeps waking alone.
+      const ciProvider: GithubCiProvider = createGithubCiProvider({ host, remoteHosts: remoteHostsOf, decide: decideFor });
+      ciRegistration = host.services.get(serverServiceKey<GitCiProviderRegistryShape>("git.ci-providers"))?.register(ciProvider);
       // A chat's pull request watch polls as the person who started it.
       prWatch = createGithubPrWatch({
         host,
         github,
+        ciCovers: (watch, sha) => ciProvider.covers(watch.sessionId, sha),
         remoteHosts: async (path) => [...new Set((await remotesAt(path)).map((remote) => remote.hostname.toLowerCase()))],
         decide: (space, hosts) => {
           const access = githubRequestAuth({ people, request: { space }, hosts, isMember });
@@ -370,6 +382,8 @@ export function createGithubPackage(host: ServerPackageHost, seams: GithubPackag
       unregisterCredentials = undefined;
       waitRegistration?.dispose();
       waitRegistration = undefined;
+      void ciRegistration?.dispose();
+      ciRegistration = undefined;
       prWatch?.dispose();
       prWatch = null;
       repoWatch?.stop();

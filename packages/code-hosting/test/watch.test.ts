@@ -20,7 +20,7 @@ const comment = (id: string, over: Partial<ChangeRequestWatchComment> = {}): Cha
   id, author: "alice", body: `body ${id}`, createdAt: `2026-10-29T10:00:0${id.length % 10}Z`, url: "https://x/c", kind: "comment", trusted: true, ...over,
 });
 
-function harness(options: { store?: ChangeRequestWatchStore; maxWakes?: number } = {}) {
+function harness(options: { store?: ChangeRequestWatchStore; maxWakes?: number; ciCovers?: (watch: ChangeRequestWatchRecord, sha: string) => boolean } = {}) {
   let clock = 1_000_000;
   let snapshot: ChangeRequestWatchSnapshot = {
     number: 12, title: "Fix login", url: "https://github.com/o/r/pull/12", state: "open",
@@ -65,6 +65,7 @@ function harness(options: { store?: ChangeRequestWatchStore; maxWakes?: number }
       return { cancel: () => { timer.cancelled = true; } };
     },
     ...(options.maxWakes ? { maxWakes: options.maxWakes } : {}),
+    ...(options.ciCovers ? { ciCovers: options.ciCovers } : {}),
     log: () => {},
   });
   const start = (over: Partial<Parameters<typeof watcher.start>[0]> = {}) =>
@@ -110,6 +111,23 @@ test("a failing check wakes an idle chat once with its annotations and log tail"
   const current = await h.watcher.get("s1", "chat");
   assert.equal(current?.wakes, 1);
   assert.deepEqual(current?.failedChecks, ["build"]);
+});
+
+test("failures another wake covers are recorded as seen and never wake later", async () => {
+  let covered = true;
+  const asked: string[] = [];
+  const h = harness({ ciCovers: (watch, sha) => { asked.push(`${watch.sessionId}:${sha}`); return covered; } });
+  await h.start();
+  h.set({ checks: [check("build", "failure")] });
+  await h.pollNow();
+  assert.equal(h.wakes.length, 0, "a covered failure does not wake");
+  assert.deepEqual(asked, ["chat:aaaaaaa1111"]);
+  covered = false;
+  await h.pollNow();
+  assert.equal(h.wakes.length, 0, "and it never wakes later, even once coverage lapses");
+  h.set({ headSha: "bbbbbbb2222" });
+  await h.pollNow();
+  assert.equal(h.wakes.length, 1, "a new commit's failure still wakes when nothing covers it");
 });
 
 test("a busy chat is not interrupted: the wake waits until it is free", async () => {

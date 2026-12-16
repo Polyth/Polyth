@@ -38,6 +38,8 @@ interface GithubPrWatchDeps {
   remoteHosts(path: string): Promise<string[]>;
   /** The account decision for a person's Space context and those hosts. */
   decide(space: SpaceContext, hosts: string[]): GithubAccessDecision;
+  /** True when a git CI wait for the chat already covers this commit's CI results. */
+  ciCovers?(watch: ChangeRequestWatchRecord, headSha: string): boolean;
 }
 
 export interface GithubPrWatch {
@@ -82,6 +84,7 @@ export function createGithubPrWatch(deps: GithubPrWatchDeps): GithubPrWatch {
       spaces: async () => [...new Set((await host.projects.list()).map((project) => project.spaceId).filter((id): id is string => !!id))],
     }),
     access: (watch) => accessFor(watch.spaceId, watch.projectId, watch.actorUserId),
+    ...(deps.ciCovers ? { ciCovers: deps.ciCovers } : {}),
     session: {
       async state(watch) {
         // The project's Space is checked on every poll (access); a chat that

@@ -208,6 +208,41 @@ const TRUSTED_ASSOCIATIONS = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
 const ACTIONS_JOB_URL = /\/actions\/runs\/\d+\/jobs?\/(\d+)/;
 const EXIT_CODE_NOTE = /^Process completed with exit code \d+\.?$/i;
 
+export interface ActionsJobEvidence {
+  annotations: Array<{ path?: string; line?: number; level?: string; message: string }>;
+  /** `--log-failed` output without its job/step prefixes. */
+  log?: string;
+}
+
+/**
+ * The evidence for one failed GitHub Actions job (a check run's id is its job
+ * id): its annotations and the failed log. Shared by the pull request watch
+ * (`repo` unset: the checkout decides) and the git CI provider (`repo` is
+ * `owner/name`, so the working directory never decides). Contents are data.
+ */
+export async function fetchActionsJobEvidence(exec: ExecFn, cwd: string, jobId: string, repo?: string): Promise<ActionsJobEvidence> {
+  if (!/^\d+$/.test(jobId)) return { annotations: [] };
+  const target = repo ?? "{owner}/{repo}";
+  const [notes, log] = await Promise.all([
+    exec("gh", ["api", `repos/${target}/check-runs/${jobId}/annotations?per_page=20`], { cwd })
+      .then(({ stdout }) => JSON.parse(stdout) as unknown, () => null),
+    exec("gh", ["run", "view", "--job", jobId, ...(repo ? ["--repo", repo] : []), "--log-failed"], { cwd }).then(({ stdout }) => stdout, () => ""),
+  ]);
+  type Note = { path?: string; start_line?: number; annotation_level?: string; message?: string; title?: string };
+  return {
+    annotations: (Array.isArray(notes) ? (notes as Note[]) : [])
+      .filter((note) => (note.message ?? "").trim() && !EXIT_CODE_NOTE.test((note.message ?? "").trim()))
+      .map((note) => ({
+        ...(note.path && note.path !== ".github" ? { path: note.path } : {}),
+        ...(typeof note.start_line === "number" && note.start_line > 0 ? { line: note.start_line } : {}),
+        ...(note.annotation_level ? { level: note.annotation_level } : {}),
+        message: note.title && !note.message!.startsWith(note.title) ? `${note.title}: ${note.message}` : note.message!,
+      })),
+    // `--log-failed` prefixes every line with the job and step names.
+    ...(log.trim() ? { log: log.split("\n").map((line) => line.replace(/^[^\t]*\t[^\t]*\t/, "")).join("\n") } : {}),
+  };
+}
+
 interface GhAuthor { login?: string; is_bot?: boolean }
 const isBot = (author: GhAuthor | null | undefined, type?: string): boolean =>
   author?.is_bot === true || type === "Bot" || /\[bot\]$/i.test(author?.login ?? "");
@@ -757,24 +792,7 @@ function createGithubWatchSource(exec: ExecFn, ghJson: GhJson): ChangeRequestWat
     async failure(cwd, check) {
       const jobId = check.url ? ACTIONS_JOB_URL.exec(check.url)?.[1] : undefined;
       if (!jobId) return { ok: false, reason: "This check has no GitHub Actions log." };
-      const [annotations, log] = await Promise.all([
-        ghJson<Array<{ path?: string; start_line?: number; annotation_level?: string; message?: string; title?: string }>>(
-          cwd, ["api", `repos/{owner}/{repo}/check-runs/${jobId}/annotations?per_page=20`],
-        ),
-        exec("gh", ["run", "view", "--job", jobId, "--log-failed"], { cwd }).then(({ stdout }) => stdout, () => ""),
-      ]);
-      const detail: ChangeRequestCheckFailure = {
-        annotations: (annotations.ok && Array.isArray(annotations.data) ? annotations.data : [])
-          .filter((note) => (note.message ?? "").trim() && !EXIT_CODE_NOTE.test((note.message ?? "").trim()))
-          .map((note) => ({
-            ...(note.path && note.path !== ".github" ? { path: note.path } : {}),
-            ...(typeof note.start_line === "number" && note.start_line > 0 ? { line: note.start_line } : {}),
-            ...(note.annotation_level ? { level: note.annotation_level } : {}),
-            message: note.title && !note.message!.startsWith(note.title) ? `${note.title}: ${note.message}` : note.message!,
-          })),
-        // `--log-failed` prefixes every line with the job and step names.
-        ...(log.trim() ? { log: log.split("\n").map((line) => line.replace(/^[^\t]*\t[^\t]*\t/, "")).join("\n") } : {}),
-      };
+      const detail: ChangeRequestCheckFailure = await fetchActionsJobEvidence(exec, cwd, jobId);
       return { ok: true, data: detail };
     },
   };

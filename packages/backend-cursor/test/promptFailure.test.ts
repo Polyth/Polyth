@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createAcpRuntime } from "../../backend-acp/src/index.ts";
+import { createAcpRuntime } from "@polyth/backend-acp";
 import { fakeRpc } from "../../harness-runtime/test/rpcPeer.ts";
 import { classifyCursorPromptFailure } from "../src/failures.ts";
 import { createCursorProfile } from "../src/serverEntry.ts";

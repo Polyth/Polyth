@@ -38,6 +38,12 @@ export interface GitPublishToolDeps {
   /** True when the project's checkout lives on another host: its path must
    *  never be resolved (and pushed) on this one. */
   remoteProject?(projectId: string): Promise<boolean>;
+  /** After a successful push: watch the pushed commit's CI so Polyth wakes
+   *  the chat when it finishes. Returns a line for the agent; never throws. */
+  watchCi?(
+    ctx: { spaceId: string; projectId: string; sessionId: string; actorUserId: string },
+    input: { root: string; remote: string; branch: string },
+  ): Promise<string>;
 }
 
 const readLine = (cwd: string, args: string[]): Promise<string | null> =>
@@ -165,8 +171,15 @@ export function createGitPublishTool(deps: GitPublishToolDeps): AgentCapabilityC
     // No `requester`: the credentials are the session actor's. A session from
     // before Spaces takes the grant's, so actingGit never runs unscoped.
     const session = projection.spaceId ? projection : { ...projection, spaceId };
+    if (input.watchCi !== undefined && typeof input.watchCi !== "boolean") throw fail("invalid-input", "watchCi must be true or false");
     await deps.actingGit({ session, transport: { root, remote } }, () => deps.push(root, remote, branch));
-    return `Pushed ${branch} to ${remote}.`;
+    const pushed = `Pushed ${branch} to ${remote}.`;
+    if (input.watchCi === false || !deps.watchCi) return pushed;
+    const ci = await deps.watchCi(
+      { spaceId, projectId: context.projectId, sessionId: context.sessionId, actorUserId: context.actorUserId },
+      { root, remote, branch },
+    ).catch((error: unknown) => `CI is not watched: ${error instanceof Error ? error.message : String(error)}`);
+    return `${pushed}\n${ci}`;
   };
 
   return {
@@ -175,14 +188,15 @@ export function createGitPublishTool(deps: GitPublishToolDeps): AgentCapabilityC
       kind: "tool",
       owner: "git",
       scope: "deployment",
-      revision: "1",
+      revision: "2",
       name: GIT_PUBLISH_TOOL_NAME,
-      description: "Push this chat's checked-out branch to the same-named branch of a remote with the GitHub/GitLab account that the person this chat acts for linked in Polyth (Profile → Accounts), or a Space service account when the Space lets agents use it. The server's own logins are used only for the instance owner of a local-trusted install. Prefer it over `git push` in the shell on a shared server. It never force-pushes, runs no Git hooks, and refuses when Git settings could redirect the push. The person is asked unless the chat has Full access.",
+      description: "Push this chat's checked-out branch to the same-named branch of a remote with the GitHub/GitLab account that the person this chat acts for linked in Polyth (Profile → Accounts), or a Space service account when the Space lets agents use it. The server's own logins are used only for the instance owner of a local-trusted install. Prefer it over `git push` in the shell on a shared server. It never force-pushes, runs no Git hooks, and refuses when Git settings could redirect the push. The person is asked unless the chat has Full access. Afterwards Polyth watches the pushed commit's CI (GitHub Actions, GitLab pipelines) and wakes this chat when its runs finish, with the failed jobs' logs, so end your turn instead of polling.",
       inputSchema: {
         type: "object",
         additionalProperties: false,
         properties: {
           remote: { type: "string", description: "Remote name (default \"origin\")." },
+          watchCi: { type: "boolean", description: "Wake this chat when the pushed commit's CI finishes (default true). False for a push whose CI result does not matter to you now." },
         },
       },
       trust: "credentialed",
