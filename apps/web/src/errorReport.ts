@@ -75,3 +75,15 @@ export function copyErrorAction(report: string): UiErrorAction {
     },
   };
 }
+
+/** A failed mutation's notice: the text people read stays as given, and the
+ *  action carries the full report (also kept for nightly bug reports). */
+export function failureNotice(shown: string, error: unknown, action: string): { message: string; action: UiErrorAction } {
+  return { message: shown, action: copyErrorAction(errorReportText(error, { action, shown })) };
+}
+
+/** Raise a failed mutation's notice with its copyable report. */
+export function setFailureError(shown: string, error: unknown, action: string): void {
+  const notice = failureNotice(shown, error, action);
+  setUiError(notice.message, notice.action);
+}
