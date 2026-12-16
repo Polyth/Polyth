@@ -1,6 +1,7 @@
-import type { NotificationRecord } from "@polyth/contracts";
+import { isGrantBoundPrincipal, type NotificationActionOutcome, type NotificationRecord } from "@polyth/contracts";
 import type { RouteHandler, RouteRequest } from "../http.ts";
-import type { NotificationStore } from "../notifications.ts";
+import type { NotificationAccount, NotificationStore } from "../notifications.ts";
+import type { NoticeActionHandlers } from "../voiceNotices.ts";
 
 const MAX_IDS = 200;
 const MAX_ID_CHARS = 128;
@@ -32,7 +33,23 @@ const ACTION_SEGMENTS = new Set(["read", "read-all", "clear"]);
  *  it stays retained, so regaining access brings it back. */
 type VisibleNotificationProjects = (space: RouteRequest["space"]) => Promise<ReadonlySet<string>>;
 
-export function notificationRoutes(notifications: NotificationStore, visibleProjects?: VisibleNotificationProjects): RouteHandler {
+/** What pressing a notice's button needs from the host. */
+export interface NoticeActionDeps {
+  handlers: NoticeActionHandlers;
+  /** The person still belongs to the Space. */
+  member(account: NotificationAccount): boolean;
+  /** Tells the recipient's clients the row changed (the read-state path). */
+  broadcast(record: NotificationRecord, recipient: NotificationAccount): void;
+  now?: () => number;
+}
+
+const ACTION_PATH = /^\/api\/notifications\/([^/]+)\/actions\/([^/]+)$/;
+const notFound = { error: "not-found", message: "notification not found" };
+
+export function notificationRoutes(notifications: NotificationStore, visibleProjects?: VisibleNotificationProjects, noticeActions?: NoticeActionDeps): RouteHandler {
+  /** Presses in flight, per recipient and notification: concurrent presses
+   *  share one dispatch and its outcome. */
+  const inFlight = new Map<string, Promise<NotificationActionOutcome>>();
   return async (rc) => {
     if (rc.path !== "/api/notifications" && !rc.path.startsWith("/api/notifications/")) return false;
     const account = accountOf(rc);
@@ -59,6 +76,55 @@ export function notificationRoutes(notifications: NotificationStore, visibleProj
         items: all.filter((r) => r.ts > after),
         unread: all.reduce((n, r) => n + (r.read ? 0 : 1), 0),
       });
+      return true;
+    }
+    const pressed = rc.method === "POST" ? rc.path.match(ACTION_PATH) : null;
+    if (pressed) {
+      if (!noticeActions) return false;
+      // Handlers change package data whose own routes may be local-only, so a
+      // narrower grant must not reach them through a button.
+      if (isGrantBoundPrincipal(rc.principal)) { rc.json(403, { error: "forbidden", message: "full access required" }); return true; }
+      let id: string; let actionId: string;
+      try { id = decodeURIComponent(pressed[1]!); actionId = decodeURIComponent(pressed[2]!); }
+      catch { rc.json(404, notFound); return true; }
+      const record = noticeActions.member(account) ? await notifications.get(account, id) : undefined;
+      const shown = record ? await visible() : null;
+      if (!record || (shown && !shown(record)) || !record.actions?.some((a) => a.id === actionId)) { rc.json(404, notFound); return true; }
+      const now = (noticeActions.now ?? Date.now)();
+      if (record.actionsExpireAt !== undefined && record.actionsExpireAt <= now) {
+        rc.json(200, { status: "expired", actionId } satisfies NotificationActionOutcome);
+        return true;
+      }
+      if (record.acted) {
+        rc.json(200, { status: "answered", actionId: record.acted.actionId, ...(record.acted.message ? { message: record.acted.message } : {}) } satisfies NotificationActionOutcome);
+        return true;
+      }
+      if (!noticeActions.handlers.has(record.key)) {
+        rc.json(200, { status: "unavailable", actionId } satisfies NotificationActionOutcome);
+        return true;
+      }
+      const flightKey = `${account.spaceId}\0${account.userId}\0${record.id}`;
+      let flight = inFlight.get(flightKey);
+      if (!flight) {
+        flight = (async (): Promise<NotificationActionOutcome> => {
+          const result = await noticeActions.handlers.run(account, record, actionId);
+          if (!result) return { status: "unavailable", actionId };
+          // An `answered` result names the action that decided it earlier.
+          const decided = result.status === "answered" && result.actionId ? result.actionId : actionId;
+          const stamped = await notifications.act(account, record.id, {
+            actionId: decided, at: now, ...(result.message ? { message: result.message } : {}),
+          });
+          if (stamped) noticeActions.broadcast(stamped, account);
+          return { status: result.status, actionId: decided, ...(result.message ? { message: result.message } : {}), ...(result.open ? { open: result.open } : {}) };
+        })().finally(() => { inFlight.delete(flightKey); });
+        inFlight.set(flightKey, flight);
+      }
+      try {
+        rc.json(200, await flight);
+      } catch {
+        // Never log the notice's text; the record stays unstamped for a retry.
+        rc.json(500, { error: "action-failed", message: "the action did not complete" });
+      }
       return true;
     }
     const byId = rc.path.match(/^\/api\/notifications\/([^/]+)$/);

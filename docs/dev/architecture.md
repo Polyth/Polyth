@@ -724,7 +724,10 @@ newest 200 retained FIFO; a package may take over the routine turn
 notifications of sessions it owns through
 `SESSION_ATTENTION_SERVICE.claimTurnNotifications` and report outcomes itself
 with `notify` (approval and question notifications are never claimed)),
-`/api/sessions/:id/goal*`.
+`/api/sessions/:id/goal*`; `POST /api/notifications/:id/actions/:actionId` presses a
+button of a package notice (see
+[native push content](../mobile/native-push-content.md): the recipient's own row
+only, full-access principals only, outcome `done|answered|stale|expired|unavailable`).
 
 Errors are `{ error: code, message }` with mapped status; a dead OpenCode transport
 returns 503 `unavailable` (the pool respawns on the next call). When a UI password

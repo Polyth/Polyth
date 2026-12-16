@@ -9230,6 +9230,29 @@ export interface NotificationPrefs {
   summarize: boolean;
 }
 
+/** A button on a notification (inbox row, banner, web push). */
+export interface NotificationAction {
+  /** Stable within the notification: /^[a-z0-9][a-z0-9-]{0,31}$/. */
+  id: string;
+  /** Button label in the recipient's language, 1..24 characters after trim (code points). */
+  title: string;
+  /** background: performed without opening Polyth. open: Polyth opens at the outcome's target. */
+  mode: "background" | "open";
+}
+
+export interface NotificationActionOutcome {
+  /** done: performed now. answered: an earlier press already decided this notification.
+   *  stale: the offer no longer applies. expired: past actionsExpireAt.
+   *  unavailable: no handler for the namespace (package disabled or removed). */
+  status: "done" | "answered" | "stale" | "expired" | "unavailable";
+  /** The pressed action, or for `answered` the earlier one. */
+  actionId: string;
+  /** One short line for a toast or the centre row, at most 120 chars, recipient's language. */
+  message?: string;
+  /** Where Polyth opens. Absent = nothing opens. `packageId` is set by the host (= namespace). */
+  open?: { projectId: string; sessionId?: string; packageId?: string; intent?: string };
+}
+
 /** One retained notification-centre row (NTF-01). Derived server state:
  *  never a `SessionEvent`, never model-visible, never in the session log.
  *  `id` is the REST/WS merge identity and mutation handle; `key` is the
@@ -9264,6 +9287,12 @@ export type NotificationRecord = {
    *  recipient's one-shots): an open Polyth plays it instead of its usual
    *  sound, and a phone that holds it plays it as the notification sound. */
   sound?: string;
+  /** Buttons the notice offers (1..2); none after `actionsExpireAt` or once `acted`. */
+  actions?: NotificationAction[];
+  /** Epoch ms; no buttons after it. */
+  actionsExpireAt?: number;
+  /** The press that decided this notice. */
+  acted?: { actionId: string; at: number; message?: string };
 };
 
 // Well-known capability keys

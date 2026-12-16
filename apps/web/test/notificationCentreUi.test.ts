@@ -390,3 +390,50 @@ test("a failed mutation surfaces the retryable error strip; Retry re-fetches", a
     await unmount();
   }
 });
+
+test("a package notice's live buttons sit beside its row and post the action; an answered row shows its outcome instead", async () => {
+  const future = Date.now() + 60_000;
+  const { centre } = await seededCentre([
+    rec({
+      id: "n1", ts: 2, sessionId: "", projectId: "p9", kind: "reminder", title: "Workout", body: "Easy version, 5 min",
+      actions: [{ id: "later", title: "At 13:00", mode: "background" }, { id: "skip", title: "Not today", mode: "background" }],
+      actionsExpireAt: future,
+    }),
+    rec({
+      id: "n2", ts: 1, sessionId: "", projectId: "p9", kind: "reminder", title: "Answered",
+      actions: [{ id: "later", title: "At 13:00", mode: "background" }],
+      actionsExpireAt: future, acted: { actionId: "later", at: 1, message: "I'll remind you at 13:00" },
+    }),
+  ]);
+  const posted: string[] = [];
+  const toasts: string[] = [];
+  const { installNoticeActions } = await import("../src/noticeActions.ts");
+  const uninstall = installNoticeActions({
+    post: async (notificationId, actionId) => {
+      posted.push(`${notificationId}/${actionId}`);
+      return { status: "done", actionId, message: "I'll remind you at 13:00" };
+    },
+    toast: (message) => { toasts.push(message); },
+    openSession: async () => {},
+    openProject: () => {},
+    record: async () => undefined,
+    deliverIntent: () => {},
+  });
+  const { container, unmount } = await mount(createElement(NotificationCentrePanel, { centre, open: async () => {} }));
+  try {
+    const items = container.querySelectorAll("li");
+    const first = items[0]!;
+    const second = items[1]!;
+    assert.deepEqual([...first.querySelectorAll(".ntc-actions button")].map((b) => b.textContent), ["At 13:00", "Not today"]);
+    // Never nested inside the row's own button.
+    assert.equal(first.querySelector(".ntc-row .ntc-actions") === null, true);
+    assert.equal(second.querySelector(".ntc-actions") === null, true);
+    assert.equal(second.querySelector(".ntc-acted")?.textContent ?? null, "I'll remind you at 13:00");
+    await act(async () => { click(first.querySelector(".ntc-actions button")!); });
+    assert.deepEqual(posted, ["n1/later"]);
+    assert.deepEqual(toasts, ["I'll remind you at 13:00"]);
+  } finally {
+    uninstall();
+    await unmount();
+  }
+});

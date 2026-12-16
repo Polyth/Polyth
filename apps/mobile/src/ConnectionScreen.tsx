@@ -406,7 +406,7 @@ function ConnectionScreen({ launch, veil }: { launch: ConnectLaunch; veil: Launc
     // every outer query key. A push tap wins over an unrelated old deep link.
     const pending = launch.pendingPushOpen;
     const nextPath = pending && next.connectionId === pending.connectionId
-      ? `/?nativePushOpen=${encodeURIComponent(pending.notificationId)}`
+      ? `/?nativePushOpen=${encodeURIComponent(pending.notificationId)}${pending.actionId ? `&nativePushAction=${encodeURIComponent(pending.actionId)}` : ""}`
       : launch.deepLinkPath;
     const target = bootstrapUrlWithNext(next.bootstrapUrl, nextPath);
     void (async () => {

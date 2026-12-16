@@ -19,6 +19,8 @@ export function resetCoachData(file: string, opts: { now?: () => number } = {}):
   const tableExists = (name: string): boolean => Boolean(
     db.prepare("SELECT 1 AS ok FROM sqlite_master WHERE type = 'table' AND name = ?").get(name),
   );
+  const columnExists = (table: string, column: string): boolean =>
+    (db.prepare(`PRAGMA table_info(${table})`).all() as unknown as Array<{ name: string }>).some((c) => c.name === column);
   const clear = (name: string): void => {
     if (tableExists(name)) db.exec(`DELETE FROM ${name}`);
   };
@@ -34,6 +36,7 @@ export function resetCoachData(file: string, opts: { now?: () => number } = {}):
     clear("coach_milestones");
     clear("coach_commitments");
     clear("coach_routine_occurrences");
+    clear("coach_practice_results");
     clear("coach_routines");
     clear("coach_insights");
     clear("coach_proposals");
@@ -43,10 +46,14 @@ export function resetCoachData(file: string, opts: { now?: () => number } = {}):
     clear("coach_areas");
     clear("coach_events");
     clear("coach_day_sessions");
+    clear("coach_intake");
+    clear("coach_outreach");
 
     // Keep tone/initiative/timezone/challenge preference: reset means "what
     // Coach knows and plans", not "forget how I configured the UI".
     db.prepare("UPDATE coach_profile SET onboarding_state = 'new', onboarding_completed_at = NULL, updated_at = ? WHERE id = 1").run(at);
+    // The coaching rhythm is consent to a plan that no longer exists.
+    if (columnExists("coach_profile", "rhythm")) db.exec("UPDATE coach_profile SET rhythm = NULL, rhythm_consent_at = NULL WHERE id = 1");
     // The next "Ask Coach" starts a fresh conversation: a reset must not resume
     // a chat whose context describes state that no longer exists.
     db.prepare("UPDATE coach_meta SET revision = revision + 1, canonical_session_id = NULL WHERE id = 1").run();

@@ -46,4 +46,4 @@
 
 .personal-coach-settings :where(.coach-settings-value) { color: var(--muted); font-size: var(--font-meta); }
 .personal-coach-settings :where(.coach-settings-reset) { color: var(--red); }
-.personal-coach-settings :where(.coach-settings-reminders) .coach-rem { inline-size: 100%; max-inline-size: 30rem; }
+.personal-coach-settings :where(.coach-settings-reminders) .coach-rem { inline-size: 100%; }

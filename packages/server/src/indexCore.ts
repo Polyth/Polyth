@@ -158,7 +158,7 @@ import { resolveSessionAccount } from "./sessionAccount.ts";
 import { notificationRoutes } from "./routes/notifications.ts";
 import { apnsFromDir, createNativePushService, nativePushRoutes, relaySender } from "./nativePush.ts";
 import { createNotificationSounds, notificationSoundRoutes } from "./notificationSounds.ts";
-import { createVoiceNotices } from "./voiceNotices.ts";
+import { createNoticeActionHandlers, createVoiceNotices } from "./voiceNotices.ts";
 import { createCalendarSources } from "./calendarSources.ts";
 import { workstationPushDisabled } from "./workstationPolicy.ts";
 import { registerDiscoveredPackages, registerServerPackage } from "./packageDiscovery.ts";
@@ -2580,15 +2580,24 @@ export async function boot(opts: BootOptions = {}) {
   // Calendars a package can read for one person (server.calendar-sources).
   services.provide(SERVER_CALENDAR_SOURCES, createCalendarSources());
   // Spoken reminders a package files for one person (server.voice-notices).
+  const noticeProjects = async ({ userId, spaceId }: { userId: string; spaceId: string }) => new Set(
+    (await spaceServices(spaceGateway.resolver.forUser(userId, spaceId)).projects.list()).map((project) => project.id));
+  const noticeChat = (sessionId: string) => store.projection(sessionId);
+  const noticeMayRead = ({ userId, spaceId }: { userId: string; spaceId: string }, row: Parameters<typeof rowForReader>[0]) =>
+    Boolean(rowForReader(row, userId, spaceId));
+  // The buttons on those notices, answered by the package whose key prefix they carry.
+  const noticeActionHandlers = createNoticeActionHandlers({ chat: noticeChat, mayRead: noticeMayRead, projects: noticeProjects });
   services.provide(SERVER_VOICE_NOTICES, createVoiceNotices({
     sounds: notificationSounds,
     soundsChanged: (account) => live?.notificationSoundsChanged(account),
     member: notificationAccess,
-    chat: (sessionId) => store.projection(sessionId),
-    mayRead: ({ userId, spaceId }, row) => Boolean(rowForReader(row, userId, spaceId)),
-    projects: async ({ userId, spaceId }) => new Set(
-      (await spaceServices(spaceGateway.resolver.forUser(userId, spaceId)).projects.list()).map((project) => project.id)),
+    chat: noticeChat,
+    mayRead: noticeMayRead,
+    projects: noticeProjects,
     deliver: recipientDelivery.deliver,
+    actions: noticeActionHandlers,
+    inbox: notifications,
+    broadcast: (record, recipient) => broadcast.notification?.(record, recipient),
   }));
   // One provider-limit notice per recipient and limit window, however many
   // chats stop on it (read by the notifier's send sink below).
@@ -3961,6 +3970,10 @@ export async function boot(opts: BootOptions = {}) {
     notificationRoutes(notifications, async (space) => {
       const listed = (await spaceServices(space).projects.list()).map((p) => p.id);
       return shownNotificationProjects([...listed, ...notificationRoomProjects(projects, space, listed)]);
+    }, {
+      handlers: noticeActionHandlers,
+      member: notificationAccess,
+      broadcast: (record, recipient) => broadcast.notification?.(record, recipient),
     }),
     browseRoutes(dataDir),
     iconifyRoutes(),

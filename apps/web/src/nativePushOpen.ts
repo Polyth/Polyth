@@ -3,6 +3,8 @@
 // supplies the page, the native bridge and the server.
 
 const PARAM = "nativePushOpen";
+const ACTION_PARAM = "nativePushAction";
+const ACTION_ID = /^[a-z0-9][a-z0-9-]{0,31}$/u;
 const NOTIFICATION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
 
 /** The tapped notification the landing address names, if it is a canonical id.
@@ -16,12 +18,22 @@ export function landedNativePushOpen(search: string): string | undefined {
   return id && NOTIFICATION_ID.test(id) ? id.toLowerCase() : undefined;
 }
 
+/** The notification button the tap pressed, when the landing address names one. */
+export function landedNativePushAction(search: string): string | undefined {
+  const id = new URLSearchParams(search).get(ACTION_PARAM);
+  return id && ACTION_ID.test(id) ? id : undefined;
+}
+
+/** A claimed tap: the notification, and the button pressed on it if any. */
+export interface NativePushTap { notificationId: string; actionId?: string }
+
 /** `href` as a same-origin path without the tap's id, or `undefined` when it
  *  carries none (nothing to clean, so the address is left alone). */
 export function withoutNativePushOpen(href: string): string | undefined {
   const url = new URL(href);
-  if (!url.searchParams.has(PARAM)) return undefined;
+  if (!url.searchParams.has(PARAM) && !url.searchParams.has(ACTION_PARAM)) return undefined;
   url.searchParams.delete(PARAM);
+  url.searchParams.delete(ACTION_PARAM);
   return `${url.pathname}${url.search}${url.hash}`;
 }
 
@@ -105,9 +117,10 @@ export async function openNativePushTarget<Row extends { sessionId: string }>(
 interface NativePushTapDeps {
   /** The tap the native app holds for this page's server and account, if any.
    *  Claiming does not remove it: `settle` does. */
-  claim(): Promise<string | undefined>;
-  /** Opens the tap's chat; resolves when the attempt is over either way. */
-  open(notificationId: string): Promise<unknown>;
+  claim(): Promise<string | NativePushTap | undefined>;
+  /** Opens the tap's chat, or presses its button when `actionId` is given;
+   *  resolves when the attempt is over either way. */
+  open(notificationId: string, actionId?: string): Promise<unknown>;
   settle(notificationId: string): Promise<void>;
 }
 
@@ -120,26 +133,28 @@ interface NativePushTapDeps {
  *  the hub after a few seconds, and that reloads the page. */
 export function nativePushTaps(deps: NativePushTapDeps): {
   /** A tap already in hand: the landing address, or a claim made during boot. */
-  open(notificationId: string): Promise<void>;
+  open(notificationId: string, actionId?: string): Promise<void>;
   /** The native app announced a tap, or one may have arrived unannounced. */
   take(): Promise<void>;
 } {
   const handled = new Set<string>();
   let chain: Promise<void> = Promise.resolve();
-  const run = (id: Promise<string | undefined>): Promise<void> => {
+  const run = (tap: Promise<string | NativePushTap | undefined>): Promise<void> => {
     chain = chain.then(async () => {
-      const notificationId = await id.catch(() => undefined);
+      const claimed = await tap.catch(() => undefined);
+      const notificationId = typeof claimed === "string" ? claimed : claimed?.notificationId;
       if (!notificationId) return;
+      const actionId = typeof claimed === "object" ? claimed.actionId : undefined;
       if (!handled.has(notificationId)) {
         handled.add(notificationId);
-        await deps.open(notificationId).catch(() => undefined);
+        await (actionId ? deps.open(notificationId, actionId) : deps.open(notificationId)).catch(() => undefined);
       }
       await deps.settle(notificationId).catch(() => undefined);
     });
     return chain;
   };
   return {
-    open: (notificationId) => run(Promise.resolve(notificationId)),
+    open: (notificationId, actionId) => run(Promise.resolve(actionId ? { notificationId, actionId } : notificationId)),
     take: () => run(deps.claim()),
   };
 }

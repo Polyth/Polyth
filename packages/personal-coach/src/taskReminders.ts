@@ -1,5 +1,11 @@
 import type { CoachReminderPrefs, CoachStore } from "./index.ts";
+import { nextPracticeNotice, practiceNoticeText } from "./practiceNotices.ts";
 import { isCoachTimeZone, localDateAt, localInstant, localMinuteOfDay } from "./home.ts";
+import {
+  EASY_LATER_LATE_MS, INITIATIVE_LATE_MS, deliveredToday, lastActivityMs, endOfLocalDay, nextOutreach, notTwiceApplies, outreachGate,
+  practicedOn, zoneOf, type OutreachDue,
+} from "./outreach.ts";
+import { outreachContent, practiceActions, taskActions, type NoticeAction } from "./outreachNotice.ts";
 
 /** The notice service the host provides (`SERVER_VOICE_NOTICES`), narrowed. */
 export interface ReminderNotices {
@@ -8,7 +14,25 @@ export interface ReminderNotices {
     title: string;
     body: string;
     projectId?: string;
+    /** 1..2 buttons; sent only when the host has `onAction`. */
+    actions?: NoticeAction[];
+    /** Epoch ms after which the buttons are gone. */
+    expiresAt?: number;
   }): Promise<void>;
+  /** Present on a host that supports notification buttons; absent on an older one. */
+  onAction?(namespace: string, handler: (input: {
+    account: { userId: string; spaceId: string };
+    notification: { id: string; key: string; projectId?: string; sessionId?: string };
+    actionId: string;
+  }) => Promise<{
+    status: "done" | "answered" | "stale";
+    /** For `answered`: the action that decided it earlier. */
+    actionId?: string;
+    message?: string;
+    open?: { projectId: string; sessionId?: string; intent?: string };
+  }>): () => void;
+  /** Present on a host that can settle a notice answered elsewhere (the Today card). */
+  resolve?(account: { userId: string; spaceId: string }, key: string, acted: { actionId: string; message?: string }): Promise<void>;
 }
 
 export interface TaskReminderOptions {
@@ -24,6 +48,11 @@ export interface TaskReminderOptions {
   listProjects?(): Array<{ id: string; spaceId: string; ownerUserId?: string }> | undefined;
   /** Receives a message that names at most a project id. */
   log?(message: string): void;
+  /** The newest instant this person wrote in a chat of the project, or `undefined`
+   *  when there is none; rejects when the chats cannot be read. Silence only. */
+  lastPersonMessageAt?(owner: ReminderOwner, projectId: string, sinceMs?: number): Promise<number | undefined | { at?: number; unknown: boolean }>;
+  /** Scheduled coach chats still to come today (they count against the daily cap). */
+  reservedToday?(owner: ReminderOwner, projectId: string, store: CoachStore, nowMs: number): number;
 }
 
 export interface ReminderOwner { userId: string; spaceId: string }
@@ -45,10 +74,31 @@ export const REMINDER_TIMER_CAP_MS = 6 * 60 * 60 * 1000;
 export const REMINDER_LATE_LIMIT_MS = 6 * 60 * 60 * 1000;
 const BACKOFF_MS = [60_000, 5 * 60_000, 15 * 60_000] as const;
 const BACKOFF_LAST_MS = 30 * 60_000;
+/** Reads of the person's chats tried per silence key before the message is held as unreadable. */
+const SILENCE_READ_ATTEMPTS = 3;
 const TITLE_MAX = 120;
 
+/** The body of a task notice: the project's name after "Coach · ", or "Coach" alone when the name is missing or is "Coach". */
+export const taskNoticeBody = (name: string | undefined): string => {
+  const trimmed = name?.trim();
+  return !trimmed || trimmed.toLowerCase() === "coach" ? "Coach" : `Coach · ${trimmed}`;
+};
+
 /** `deliverMs` is `atMs`, or the end of the quiet hours it falls in. */
-interface Earliest { commitmentId: string; at: string; atMs: number; deliverMs: number }
+interface Earliest {
+  /** A task reminder (commitment id) or a practice notice (routine id). */
+  kind: "task" | "practice" | "outreach";
+  /** Practice: the routine id; outreach: its key. */
+  commitmentId: string;
+  /** The reminder instant (task) or the practice's local day (practice). */
+  at: string;
+  atMs: number;
+  deliverMs: number;
+  /** Practice only: the practice's own start; the notice is `missed` once it has passed. */
+  startMs?: number;
+  /** Outreach only. */
+  outreach?: OutreachDue;
+}
 interface Retry { key: string; attempt: number; notBefore: number }
 
 /**
@@ -78,18 +128,49 @@ export function quietDeliveryAt(
 const deliveryOf = (store: CoachStore, atMs: number): number =>
   quietDeliveryAt(atMs, store.profile().timeZone, store.reminderPrefs().quietHours);
 
+/** The earliest open item of a project: its next task reminder or practice notice. */
+const earliestOf = (store: CoachStore, nowMs: number, chatMessageAt?: number): Earliest | undefined => {
+  const task = store.nextReminder();
+  const taskItem: Earliest | undefined = task
+    ? { kind: "task", commitmentId: task.commitment.id, at: task.commitment.reminder!.at, atMs: task.atMs, deliverMs: deliveryOf(store, task.atMs) }
+    : undefined;
+  const practice = nextPracticeNotice(store, nowMs);
+  const practiceItem: Earliest | undefined = practice
+    // Quiet hours never move a practice notice.
+    ? { kind: "practice", commitmentId: practice.routine.id, at: practice.dateKey, atMs: practice.atMs, deliverMs: practice.atMs, startMs: practice.startMs }
+    : undefined;
+  const due = nextOutreach(store, nowMs, chatMessageAt);
+  const outreachItem: Earliest | undefined = due
+    ? { kind: "outreach", commitmentId: due.key, at: due.dateKey, atMs: due.atMs, deliverMs: due.atMs, outreach: due }
+    : undefined;
+  return [taskItem, practiceItem, outreachItem].reduce<Earliest | undefined>(
+    (best, item) => item && (!best || item.atMs < best.atMs) ? item : best, undefined);
+};
+
+/** Buttons and their expiry, only when the host can take them. */
+const withActions = (
+  notices: ReminderNotices, actions: NoticeAction[], expiresAt: number,
+): { actions?: NoticeAction[]; expiresAt?: number } =>
+  notices.onAction ? { actions, expiresAt } : {};
+
 const isNotFound = (cause: unknown): boolean => (cause as { code?: string })?.code === "not-found";
 
 export function createTaskReminderScheduler(options: TaskReminderOptions): TaskReminderScheduler {
   const owners = new Map<string, ReminderOwner>();
   const earliest = new Map<string, Earliest>();
   const retries = new Map<string, Retry>();
+  /** What the chats showed about the person: their newest message, and which silence keys were checked. */
+  const chats = new Map<string, {
+    at: number; checked: Set<string>;
+    /** Failed reads per silence key, and the keys whose answer stays unknown or unreadable. */
+    failures: Map<string, number>; holds: Map<string, "unknown" | "unreadable">;
+  }>();
   let cancel: (() => void) | undefined;
   let disposed = false;
   let firing: Promise<void> | undefined;
   let rearmWanted = false;
 
-  const keyOf = (item: Earliest): string => `${item.commitmentId}:${item.at}`;
+  const keyOf = (item: Earliest): string => `${item.kind}:${item.commitmentId}:${item.at}`;
   const effectiveAt = (projectId: string, item: Earliest): number => {
     const retry = retries.get(projectId);
     return retry && retry.key === keyOf(item) ? Math.max(item.deliverMs, retry.notBefore) : item.deliverMs;
@@ -110,15 +191,16 @@ export function createTaskReminderScheduler(options: TaskReminderOptions): TaskR
     const owner = owners.get(projectId);
     if (!owner) return;
     const store = await options.storeFor(owner, projectId);
-    const next = store.nextReminder();
+    const next = earliestOf(store, options.now(), chats.get(projectId)?.at);
     if (!next) { earliest.delete(projectId); retries.delete(projectId); return; }
-    earliest.set(projectId, { commitmentId: next.commitment.id, at: next.commitment.reminder!.at, atMs: next.atMs, deliverMs: deliveryOf(store, next.atMs) });
+    earliest.set(projectId, next);
   };
 
   const drop = (projectId: string): void => {
     owners.delete(projectId);
     earliest.delete(projectId);
     retries.delete(projectId);
+    chats.delete(projectId);
   };
 
   const backoff = (projectId: string, item: Earliest): void => {
@@ -126,6 +208,102 @@ export function createTaskReminderScheduler(options: TaskReminderOptions): TaskR
     const previous = retries.get(projectId);
     const attempt = previous && previous.key === key ? previous.attempt + 1 : 0;
     retries.set(projectId, { key, attempt, notBefore: options.now() + (BACKOFF_MS[attempt] ?? BACKOFF_LAST_MS) });
+  };
+
+  /**
+   * One outreach item: materialize its row, apply the gates, then deliver or
+   * record why not. `stop` leaves the item for a later pass (retry, hold for a
+   * check), `next` moves on to the following item of the project.
+   */
+  const processOutreach = async (
+    projectId: string, owner: ReminderOwner, store: CoachStore, item: Earliest, now: number,
+  ): Promise<"next" | "stop"> => {
+    const due = item.outreach!;
+    const prefs = store.reminderPrefs();
+    const zone = zoneOf(store);
+    // Silence counts the person's chat messages too: look once per key before deciding.
+    if (due.kind === "silence" && !due.rowId && prefs.enabled) {
+      const state = chats.get(projectId) ?? { at: 0, checked: new Set<string>(), failures: new Map(), holds: new Map() };
+      if (!state.checked.has(due.key)) {
+        if (!options.lastPersonMessageAt) { state.checked.add(due.key); chats.set(projectId, state); return "next"; }
+        const wait = retries.get(projectId);
+        if (wait && wait.key === keyOf(item) && wait.notBefore > now) return "stop";
+        try {
+          const found = await options.lastPersonMessageAt(owner, projectId, lastActivityMs(store, state.at));
+          const at = typeof found === "object" ? found.at : found;
+          if (typeof found === "object" && found.unknown) state.holds.set(due.key, "unknown");
+          state.at = Math.max(state.at, at ?? 0);
+          state.checked.add(due.key);
+          chats.set(projectId, state);
+          return "next"; // the candidate is re-derived with that activity
+        } catch {
+          // At most 3 reads per key: then the message is held, not retried for ever.
+          const failed = (state.failures.get(due.key) ?? 0) + 1;
+          state.failures.set(due.key, failed);
+          chats.set(projectId, state);
+          if (failed >= SILENCE_READ_ATTEMPTS) {
+            state.holds.set(due.key, "unreadable");
+            state.checked.add(due.key);
+            retries.delete(projectId);
+            return "next";
+          }
+          backoff(projectId, item);
+          return "stop";
+        }
+      }
+    }
+    const created = due.rowId
+      ? { row: store.getOutreach(due.rowId)!, created: false }
+      : store.createOutreach({
+          kind: due.kind, key: due.key, ...(due.routineId ? { routineId: due.routineId } : {}),
+          dateKey: due.dateKey, dueAt: due.atMs, payload: due.payload,
+          expiresAt: endOfLocalDay(store, Math.max(now, due.atMs)),
+        });
+    const row = created.row;
+    if (row.status !== "pending") return "next";
+    const settle = (status: "held" | "dropped", reason: string): "next" => {
+      store.markOutreach(row.id, { status, reason });
+      retries.delete(projectId);
+      return "next";
+    };
+    // Late: an initiative (after-skip, silence) is no longer worth sending; a requested reminder waits longer.
+    const lateMs = due.kind === "easy-later" ? EASY_LATER_LATE_MS : INITIATIVE_LATE_MS;
+    if (now - due.atMs > lateMs) return settle("dropped", "late");
+    // The person's chat activity could not be read, or not fully: never decide silence on it.
+    const hold = due.kind === "silence" ? chats.get(projectId)?.holds.get(due.key) : undefined;
+    if (hold) return settle("held", hold);
+    if (due.kind !== "silence") {
+      const routine = row.routineId ? store.getRoutine(row.routineId) : undefined;
+      if (!routine || routine.status !== "active" || practicedOn(store, routine.id, row.dateKey)
+        || (store.getRoutineOccurrence(routine.id, row.dateKey) !== undefined)) return settle("dropped", "stale");
+    }
+    const gate = outreachGate({
+      kind: due.kind, enabled: prefs.enabled, rhythm: store.profile().rhythm, quiet: prefs.quietHours,
+      minuteOfDay: localMinuteOfDay(now, zone),
+      loadToday: deliveredToday(store, now) + (options.reservedToday?.(owner, projectId, store, now) ?? 0),
+    });
+    if (gate !== "ok") return settle(gate === "cap" || gate === "quiet" ? "held" : "dropped", gate);
+    const retry = retries.get(projectId);
+    if (retry && retry.key === keyOf(item) && retry.notBefore > now) return "stop";
+    const notices = options.notices();
+    if (!notices) { backoff(projectId, item); return "stop"; }
+    const locale = store.locale() ?? "en";
+    const content = outreachContent(store, row, locale);
+    try {
+      await notices.deliver(owner, {
+        key: `personal-coach:outreach:${projectId}:${row.id}`,
+        title: content.title,
+        body: content.body,
+        projectId,
+        ...withActions(notices, content.actions, row.expiresAt ?? endOfLocalDay(store, now)),
+      });
+    } catch {
+      backoff(projectId, item);
+      return "stop";
+    }
+    store.markOutreach(row.id, { status: "sent", sentAt: options.now() });
+    retries.delete(projectId);
+    return "next";
   };
 
   /** Deliver everything due in one project; leaves its index entry on the next one. */
@@ -144,15 +322,23 @@ export function createTaskReminderScheduler(options: TaskReminderOptions): TaskR
       return;
     }
     for (let guard = 0; guard < 500 && !disposed; guard++) {
-      const next = store.nextReminder();
-      if (!next) { earliest.delete(projectId); retries.delete(projectId); return; }
-      const item: Earliest = { commitmentId: next.commitment.id, at: next.commitment.reminder!.at, atMs: next.atMs, deliverMs: deliveryOf(store, next.atMs) };
+      const item = earliestOf(store, options.now(), chats.get(projectId)?.at);
+      if (!item) { earliest.delete(projectId); retries.delete(projectId); return; }
       earliest.set(projectId, item);
       const now = options.now();
       if (item.atMs > now) return; // the earliest is still ahead
+      const record = (state: "delivered" | "missed"): void => {
+        if (item.kind === "practice") store.markPracticeNotice(item.commitmentId, item.at, state);
+        else if (item.kind === "task") store.markReminder(item.commitmentId, item.at, state);
+      };
+      if (item.kind === "outreach") {
+        const step = await processOutreach(projectId, owner, store, item, now);
+        if (step === "stop") return;
+        continue;
+      }
       // The master switch is off: the moment passed without a notice.
       if (!store.reminderPrefs().enabled) {
-        store.markReminder(item.commitmentId, item.at, "missed");
+        record("missed");
         retries.delete(projectId);
         continue;
       }
@@ -160,28 +346,46 @@ export function createTaskReminderScheduler(options: TaskReminderOptions): TaskR
       if (item.deliverMs > now) return;
       const retry = retries.get(projectId);
       if (retry && retry.key === keyOf(item) && retry.notBefore > now) return;
-      if (now - item.deliverMs > REMINDER_LATE_LIMIT_MS) {
-        store.markReminder(item.commitmentId, item.at, "missed");
+      // A practice notice is useless once the practice has begun; a task reminder waits up to the late limit.
+      const tooLate = item.kind === "practice" ? now > item.startMs! : now - item.deliverMs > REMINDER_LATE_LIMIT_MS;
+      if (tooLate) {
+        record("missed");
         retries.delete(projectId);
         continue;
       }
       const notices = options.notices();
       if (!notices) { backoff(projectId, item); return; }
       try {
-        const name = await options.projectName(owner, projectId).catch(() => undefined);
-        await notices.deliver(owner, {
-          key: `personal-coach:reminder:${projectId}:${item.commitmentId}:${item.at}`,
-          title: next.commitment.title.trim().slice(0, TITLE_MAX),
-          body: `Coach · ${name ?? "Coach"}`,
-          projectId,
-        });
+        if (item.kind === "practice") {
+          const routine = store.getRoutine(item.commitmentId);
+          if (!routine) { record("missed"); continue; }
+          const locale = store.locale() ?? "en";
+          const text = practiceNoticeText(routine, { locale, notTwice: notTwiceApplies(store, routine, item.at) });
+          await notices.deliver(owner, {
+            key: `personal-coach:practice:${projectId}:${item.commitmentId}:${item.at}`,
+            title: text.title,
+            body: text.body,
+            projectId,
+            ...withActions(notices, practiceActions(routine, locale), item.startMs! + 3 * 3_600_000),
+          });
+        } else {
+          const commitment = store.getCommitment(item.commitmentId);
+          const name = await options.projectName(owner, projectId).catch(() => undefined);
+          await notices.deliver(owner, {
+            key: `personal-coach:reminder:${projectId}:${item.commitmentId}:${item.at}`,
+            title: (commitment?.title ?? "").trim().slice(0, TITLE_MAX),
+            body: taskNoticeBody(name),
+            projectId,
+            ...withActions(notices, taskActions(store.locale() ?? "en"), options.now() + 12 * 3_600_000),
+          });
+        }
       } catch {
         backoff(projectId, item);
         return;
       }
       // Recorded only after `deliver` resolved. A crash right here may repeat
       // the notice once; its stable key replaces rather than stacks it.
-      store.markReminder(item.commitmentId, item.at, "delivered");
+      record("delivered");
       retries.delete(projectId);
     }
   };

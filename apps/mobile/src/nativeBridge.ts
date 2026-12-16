@@ -28,6 +28,7 @@ import { refreshNativePushStatus } from "./nativePush.ts";
 export {
   NATIVE_PUSH_OPEN_EVENT,
   claimNativePushOpen,
+  claimNativePushOpenTarget,
   consumeNativePushOpen,
   disableNativePush,
   enableNativePush,

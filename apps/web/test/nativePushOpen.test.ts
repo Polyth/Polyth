@@ -2,10 +2,12 @@
 // address before boot rewrites it, and a brief failure right after the app
 // reconnects does not lose the tap.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import {
   NATIVE_PUSH_BOOT_WAIT_MS,
   NATIVE_PUSH_OPEN_RETRY_MS,
+  landedNativePushAction,
   landedNativePushOpen,
   nativePushTaps,
   offerNativePushBootTarget,
@@ -196,4 +198,44 @@ test("nothing held opens nothing, and a failed open still releases the tap", asy
   held = ID;
   await taps.take();
   assert.deepEqual(log, [`settle ${ID}`]);
+});
+
+test("the landing address names the pressed button, validated like the other ids, and both params are stripped", () => {
+  assert.equal(landedNativePushAction(`?nativePushOpen=${ID}&nativePushAction=approve-1`), "approve-1");
+  assert.equal(landedNativePushAction(""), undefined);
+  for (const bad of ["Approve", "-x", "a b", "a/../b", "x".repeat(33)]) {
+    assert.equal(landedNativePushAction(`?nativePushAction=${encodeURIComponent(bad)}`), undefined, bad);
+  }
+  assert.equal(withoutNativePushOpen(`http://127.0.0.1:4100/p/a?tab=files&nativePushOpen=${ID}&nativePushAction=ok#x`), "/p/a?tab=files#x");
+  assert.equal(withoutNativePushOpen("http://127.0.0.1:4100/?nativePushAction=ok"), "/");
+});
+
+test("a claimed tap with a button presses it once and settles; a bare id still opens", async () => {
+  const log: string[] = [];
+  const held: Array<string | { notificationId: string; actionId?: string }> = [{ notificationId: ID, actionId: "approve" }, OTHER];
+  const taps = nativePushTaps({
+    claim: async () => held.shift(),
+    open: async (id, actionId) => { log.push(actionId ? `act ${id} ${actionId}` : `open ${id}`); },
+    settle: async (id) => { log.push(`settle ${id}`); },
+  });
+  await taps.take();
+  await taps.take();
+  assert.deepEqual(log, [`act ${ID} approve`, `settle ${ID}`, `open ${OTHER}`, `settle ${OTHER}`]);
+  // The landing address carries the button too, and a repeat of it acts once.
+  const again: string[] = [];
+  const landed = nativePushTaps({
+    claim: async () => undefined,
+    open: async (id, actionId) => { again.push(`${id} ${actionId}`); },
+    settle: async () => {},
+  });
+  await landed.open(ID, "approve");
+  await landed.open(ID, "approve");
+  assert.deepEqual(again, [`${ID} approve`]);
+});
+
+test("the page claims through the target-returning bridge and falls back to the id-only claim of an old app build", () => {
+  const web = readFileSync(new URL("../src/nativePush.ts", import.meta.url), "utf8");
+  assert.match(web, /typeof claimNativePushOpenTarget !== "function"\) \{\n\s*const notificationId = await claimNativePushOpen\(/);
+  assert.match(web, /return await claimNativePushOpenTarget\(input\)/);
+  assert.match(web, /if \(actionId\) \{[\s\S]*?await performNoticeAction\(notificationId, actionId\);\s*return "opened";/);
 });

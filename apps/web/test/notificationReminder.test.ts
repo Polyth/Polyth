@@ -110,6 +110,12 @@ test("reminder has a label, glyph, duration, centre mapping and passes the socke
   assert.ok(isSyncInbound({ type: "notification/added", notification: row("reminder", clip) }));
 });
 
+test("a package project notice (empty sessionId) passes the socket check; a frame naming neither does not", () => {
+  const base = row("reminder");
+  assert.ok(isSyncInbound({ type: "notification/added", notification: { ...base, sessionId: "" } }));
+  assert.ok(!isSyncInbound({ type: "notification/added", notification: { ...base, sessionId: "", projectId: "" } }));
+});
+
 test("a record's clip plays once, from the audio route, without the ding", async () => {
   choose(["reminder", "message"]);
   const reminder = row("reminder", clip);

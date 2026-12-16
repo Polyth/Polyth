@@ -8,10 +8,12 @@ import type {
   CoachGoalStatus,
   CoachInitiative,
   CoachRoutineCadence,
+  CoachRhythm,
   CoachRoutineStatus,
   CoachStore,
   CoachTone,
 } from "./index.ts";
+import { outreachCards } from "./outreachRoutes.ts";
 import { buildCoachHome, isCoachTimeZone, localDateAt } from "./home.ts";
 
 export interface CoachStoreResolver {
@@ -57,7 +59,7 @@ const cadenceOf = (raw: unknown): CoachRoutineCadence => {
   throw invalid("unsupported cadence kind");
 };
 
-export function personalCoachRoutes(service: CoachStoreResolver): RouteHandler {
+export function personalCoachRoutes(service: CoachStoreResolver, now: () => number = Date.now): RouteHandler {
   return async (request) => {
     if (!request.path.startsWith("/api/personal-coach")) return false;
     const projectId = await coachProjectIdOf(request, service);
@@ -66,7 +68,7 @@ export function personalCoachRoutes(service: CoachStoreResolver): RouteHandler {
 
     if (path === "/api/personal-coach/home" && method === "GET") {
       const project = await service.coachProject(request.space, projectId);
-      json(200, { ...buildCoachHome(store), ...(project.name ? { projectName: project.name } : {}) });
+      json(200, { ...buildCoachHome(store), fromCoach: outreachCards(store, now()), ...(project.name ? { projectName: project.name } : {}) });
       return true;
     }
 
@@ -84,6 +86,8 @@ export function personalCoachRoutes(service: CoachStoreResolver): RouteHandler {
         ...(input.initiative !== undefined ? { initiative: String(input.initiative) as CoachInitiative } : {}),
         ...(timeZone !== undefined ? { timeZone } : {}),
         ...(challengeAssumptions !== undefined ? { challengeAssumptions } : {}),
+        // The coaching rhythm (Active / Moderate / Off); `updateProfile` validates it.
+        ...(input.rhythm !== undefined ? { rhythm: String(input.rhythm) as CoachRhythm } : {}),
         // onboardingState is intentionally not client-writable here. The
         // Coach onboarding tool owns that transition after explicit choices.
       }));
@@ -104,10 +108,27 @@ export function personalCoachRoutes(service: CoachStoreResolver): RouteHandler {
         ...(optionalString(input.why) ? { why: optionalString(input.why)! } : {}),
         ...(input.priority !== undefined ? { priority: Number(input.priority) as 1 | 2 | 3 } : {}),
         ...(optionalNumber(input.targetAt) !== undefined ? { targetAt: optionalNumber(input.targetAt)! } : {}),
+        ...(input.measure !== undefined ? { measure: input.measure } : {}),
       }));
       return true;
     }
-    let match = path.match(/^\/api\/personal-coach\/goals\/([^/]+)\/primary$/);
+    let match = path.match(/^\/api\/personal-coach\/goals\/([^/]+)\/measure$/);
+    if (match && method === "POST") {
+      const input = await request.body();
+      try {
+        json(200, store.logMeasure(decodeURIComponent(match[1]!), { value: input.value, note: input.note }));
+      } catch (cause) {
+        if ((cause as { code?: string }).code !== "no-measure") throw cause;
+        json(400, { error: "no-measure" });
+      }
+      return true;
+    }
+    if (match && method === "GET") {
+      const limit = queryNumber(url.searchParams.get("limit"));
+      json(200, { entries: store.listMeasureEntries(decodeURIComponent(match[1]!), limit ?? 60) });
+      return true;
+    }
+    match = path.match(/^\/api\/personal-coach\/goals\/([^/]+)\/primary$/);
     if (match && method === "POST") {
       // "Primary goal" is the visible name of the top priority band. Making a
       // goal primary is a first-class user decision, not a hidden number.
@@ -132,6 +153,7 @@ export function personalCoachRoutes(service: CoachStoreResolver): RouteHandler {
         ...(input.status !== undefined ? { status: String(input.status) as CoachGoalStatus } : {}),
         ...(input.priority !== undefined ? { priority: Number(input.priority) as 1 | 2 | 3 } : {}),
         ...(input.targetAt !== undefined ? { targetAt: targetAt ?? null } : {}),
+        ...(input.measure !== undefined ? { measure: input.measure } : {}),
       }));
       return true;
     }
@@ -200,7 +222,9 @@ export function personalCoachRoutes(service: CoachStoreResolver): RouteHandler {
       const id = decodeURIComponent(match[1]!);
       const action = match[2]!;
       if (action === "complete") {
-        json(200, store.completeCommitment(id));
+        const variant = (await request.body()).variant;
+        if (variant !== undefined && variant !== null && variant !== "easy") throw invalid('variant must be "easy"');
+        json(200, store.completeCommitment(id, variant === "easy" ? "easy" : undefined));
         return true;
       }
       const input = await request.body();
@@ -289,6 +313,13 @@ export function personalCoachRoutes(service: CoachStoreResolver): RouteHandler {
 
     if (path === "/api/personal-coach/checkins" && method === "POST") {
       const input = await request.body();
+      if (input.mood !== undefined) {
+        json(200, store.recordCheckIn({
+          mood: input.mood as number,
+          ...(optionalString(input.note) ? { note: optionalString(input.note)! } : {}),
+        }));
+        return true;
+      }
       json(200, store.recordCheckIn({
         energy: Number(input.energy),
         focus: Number(input.focus),

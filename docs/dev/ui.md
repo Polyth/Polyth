@@ -2924,6 +2924,14 @@ target), `packages/server/test/joinedSpaceHttp.test.ts` (`serverName`).
 
 ## 4. The seams in detail
 
+**Package intents (`onPackageIntent`).** After a notification button opens one of
+a package's projects, Polyth hands that package an intent:
+`onPackageIntent(packageId, ({ projectId, intent }) => …)` from `@polyth/web-sdk`
+returns an unsubscribe. One still waiting (at most 60 s old, newest 8) arrives
+right after subscribing; each intent goes once to one subscriber of exactly that
+package id. The host side is `deliverPackageIntent` (`@polyth/web-sdk/package-intents`,
+`apps/web/src/noticeActions.ts`). The intent text is opaque to the host.
+
 For repository scope, canonical file identity, preview tabs and workspace search,
 see [Workspace repositories and resources](workspace.md). Repository pickers
 belong to individual surfaces; they do not establish global repository state.

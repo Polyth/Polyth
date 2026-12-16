@@ -7,7 +7,8 @@
     ".": "./src/public.ts",
     "./surface-content": "./src/surfaceContent.ts",
     "./answer-later": "./src/answerLater.ts",
-    "./pending-stack": "./src/pendingStack.ts"
+    "./pending-stack": "./src/pendingStack.ts",
+    "./package-intents": "./src/packageIntents.ts"
   },
   "dependencies": {
     "@polyth/contracts": "1.2.0"

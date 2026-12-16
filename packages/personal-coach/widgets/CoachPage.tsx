@@ -67,7 +67,7 @@ export default function CoachPage({ entry, ui, friendlyError, openSettings, open
     returnFocusRef={moreRef}
     trigger={complete && !narrow ? (trigger) => <MoreButton {...trigger} icon={bellOn ? BellGlyph : BellOffGlyph} size="lg" variant="ghost" className="coach-page-bell" label={bellLabel} /> : undefined}
   >
-    <RemindersForm state={reminders} ui={ui} />
+    <RemindersForm state={reminders} ui={ui} projectName={name} />
   </Sheet>;
   const calendarsSheet = <Sheet
     ui={ui}

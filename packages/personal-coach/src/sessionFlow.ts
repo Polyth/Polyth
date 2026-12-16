@@ -1,6 +1,7 @@
 import type { SpaceContext, SessionProjection, SessionService } from "@polyth/contracts";
 import type { CoachStore } from "./index.ts";
 import { isCoachTimeZone, localDateAt } from "./home.ts";
+import { COACH_PLAN_PROMPT, withCompletion } from "./intake.ts";
 
 interface CoachSessionInput {
   title?: string;
@@ -101,7 +102,7 @@ export function createCoachSessionFlow(deps: {
   // The day's composer is used many times a day, and "ok" twice is two
   // messages: there a repeat is told by the caller's id, never by the text.
   const lastDayMessage = new Map<string, string>();
-  return async (space: SpaceContext, projectId: string, raw: Record<string, unknown>): Promise<CoachSessionResult> => {
+  const launch = async (space: SpaceContext, projectId: string, raw: Record<string, unknown>): Promise<CoachSessionResult> => {
     // Validate before touching a profile, or spawning.
     const input = parseCoachSessionInput(raw);
     const key = `${space.spaceId}\0${space.userId}\0${projectId}`;
@@ -210,4 +211,69 @@ export function createCoachSessionFlow(deps: {
     try { return await work; }
     finally { if (pending.get(key) === work) pending.delete(key); }
   };
+
+  // The plan request after the intake. It is serialized with `launch` per
+  // person and project, and while the previous plan turn of the same chat is
+  // still running a repeat returns the same session and sends nothing.
+  const planSentAt = new Map<string, { sessionId: string; at: number }>();
+  const plan = async (space: SpaceContext, projectId: string, raw: Record<string, unknown>): Promise<{ sessionId: string }> => {
+    const input = parseCoachSessionInput({
+      ...(raw.timeZone !== undefined ? { timeZone: raw.timeZone } : {}),
+      ...(raw.displayText !== undefined ? { text: raw.displayText } : {}),
+    });
+    const key = `${space.spaceId}\0${space.userId}\0${projectId}`;
+    const previous = pending.get(key);
+    const work = (async (): Promise<CoachSessionResult> => {
+      if (previous) await previous.catch(() => undefined);
+      const store = await deps.store(space, projectId);
+      const intake = store.getIntake();
+      if (!intake?.goal?.trim()) throw Object.assign(new Error("the intake has no goal yet"), { code: "intake-incomplete" });
+      const sessions = deps.sessions(space);
+      await deps.prepare(space, projectId);
+      const clock = (deps.now ?? Date.now)();
+      store.setIntake(withCompletion(intake, clock));
+      const profile = store.profile();
+      store.updateProfile({
+        // A person who already finished onboarding keeps that state.
+        ...(profile.onboardingState === "complete" ? {} : { onboardingState: "started" as const }),
+        ...(input.timeZone && isCoachTimeZone(input.timeZone) ? { timeZone: input.timeZone } : {}),
+        ...(intake.style ? { tone: intake.style } : {}),
+      });
+      const existing = resolveCanonicalCoachSession(await sessions.list(projectId), {
+        projectId,
+        spaceId: space.spaceId,
+        ...(store.canonicalSessionId() ? { recordedId: store.canonicalSessionId()! } : {}),
+        adopt: store.canonicalSessionId() === undefined,
+      });
+      let sessionId: string;
+      if (existing) {
+        sessionId = existing.id;
+        const busy = existing.status === "working" || existing.status === "waiting"
+          || existing.status === "reconciling" || existing.status === "epoch-pending";
+        const sent = planSentAt.get(key);
+        const justSent = sent !== undefined && sent.sessionId === sessionId && clock - sent.at < 5_000;
+        store.setCanonicalSessionId(sessionId);
+        if (busy || justSent) return { sessionId };
+      } else {
+        const created = await sessions.create({ projectId, title: COACH_SESSION_TITLE });
+        sessionId = created.id;
+        store.setCanonicalSessionId(sessionId);
+      }
+      await deps.context(sessionId, store);
+      planSentAt.set(key, { sessionId, at: clock });
+      try {
+        await sessions.send(sessionId, { text: COACH_PLAN_PROMPT, ...(input.text ? { displayText: input.text } : {}) });
+      } catch {
+        return {
+          sessionId,
+          startError: "Coach opened, but the message was not confirmed. Check the conversation before sending it again.",
+        };
+      }
+      return { sessionId };
+    })();
+    pending.set(key, work);
+    try { return await work; }
+    finally { if (pending.get(key) === work) pending.delete(key); }
+  };
+  return Object.assign(launch, { plan });
 }

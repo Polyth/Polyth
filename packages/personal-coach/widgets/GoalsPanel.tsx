@@ -11,6 +11,7 @@ import {
   startOfToday,
   type CoachUiProps,
 } from "./parts.tsx";
+import { formatValue } from "./planModel.ts";
 import { QuietAdd } from "./QuietAdd.tsx";
 import { ChevronLeftGlyph, EllipsisGlyph, TargetGlyph } from "./glyphs.tsx";
 import { useCoach } from "./store.ts";
@@ -56,6 +57,8 @@ interface GoalDraft {
   title: string;
   desiredOutcome: string;
   why: string;
+  /** `null` removes the measure; absent leaves it alone. */
+  measure?: { label: string; unit?: string; baseline: number; target: number } | null;
 }
 
 /** Edits the server refused after their goal was left: reopened with it. */
@@ -73,11 +76,25 @@ function GoalEditor({ goal, draft, onSave, onCancel, props }: {
   const [title, setTitle] = useState(draft?.title ?? goal.title);
   const [outcome, setOutcome] = useState(draft?.desiredOutcome ?? goal.desiredOutcome ?? "");
   const [why, setWhy] = useState(draft?.why ?? goal.why ?? "");
+  const [mLabel, setMLabel] = useState(draft?.measure?.label ?? goal.measure?.label ?? "");
+  const [mUnit, setMUnit] = useState(draft?.measure?.unit ?? goal.measure?.unit ?? "");
+  const [mFrom, setMFrom] = useState(String(draft?.measure?.baseline ?? goal.measure?.baseline ?? ""));
+  const [mTo, setMTo] = useState(String(draft?.measure?.target ?? goal.measure?.target ?? ""));
+  const [measureError, setMeasureError] = useState("");
   const id = useId();
   return <form className="coach-form" onSubmit={(event) => {
     event.preventDefault();
     if (!title.trim()) return;
-    onSave({ title: title.trim(), desiredOutcome: outcome.trim(), why: why.trim() });
+    const base = { title: title.trim(), desiredOutcome: outcome.trim(), why: why.trim() };
+    const blank = !mLabel.trim() && !mUnit.trim() && !mFrom.trim() && !mTo.trim();
+    if (blank) { onSave(goal.measure ? { ...base, measure: null } : base); return; }
+    const baseline = Number(mFrom.replace(",", ".")), target = Number(mTo.replace(",", "."));
+    if (!mLabel.trim() || !mFrom.trim() || !mTo.trim() || !Number.isFinite(baseline) || !Number.isFinite(target) || baseline === target) {
+      setMeasureError(t("coach.goal.measureInvalid"));
+      return;
+    }
+    setMeasureError("");
+    onSave({ ...base, measure: { label: mLabel.trim(), ...(mUnit.trim() ? { unit: mUnit.trim() } : {}), baseline, target } });
   }}>
     <label className="coach-field" htmlFor={`${id}-title`}>
       <span>{t("coach.goal.titleLabel")}</span>
@@ -93,6 +110,26 @@ function GoalEditor({ goal, draft, onSave, onCancel, props }: {
       <Textarea id={`${id}-why`} rows={2} maxLength={1000} value={why}
         onChange={(event: ChangeEvent<HTMLTextAreaElement>) => setWhy(event.target.value)} />
     </label>
+    <fieldset className="coach-measure">
+      <legend>{t("coach.goal.measure")}</legend>
+      <label className="coach-field" htmlFor={`${id}-mlabel`}>
+        <span>{t("coach.goal.measureLabel")}</span>
+        <TextInput {...{ id: `${id}-mlabel`, maxLength: 80 }} value={mLabel} onChange={(event) => setMLabel(event.target.value)} />
+      </label>
+      <label className="coach-field" htmlFor={`${id}-mfrom`}>
+        <span>{t("coach.goal.measureFrom")}</span>
+        <TextInput {...{ id: `${id}-mfrom`, inputMode: "decimal" }} value={mFrom} onChange={(event) => setMFrom(event.target.value)} />
+      </label>
+      <label className="coach-field" htmlFor={`${id}-mto`}>
+        <span>{t("coach.goal.measureTo")}</span>
+        <TextInput {...{ id: `${id}-mto`, inputMode: "decimal" }} value={mTo} onChange={(event) => setMTo(event.target.value)} />
+      </label>
+      <label className="coach-field" htmlFor={`${id}-munit`}>
+        <span>{t("coach.goal.measureUnit")}</span>
+        <TextInput {...{ id: `${id}-munit`, maxLength: 16 }} value={mUnit} onChange={(event) => setMUnit(event.target.value)} />
+      </label>
+      {measureError && <p className="coach-plan-error" role="alert">{measureError}</p>}
+    </fieldset>
     <div className="coach-row-actions">
       <Button type="submit" size="sm" variant="ghost" disabled={!title.trim()}>{t("coach.goal.save")}</Button>
       <Button size="sm" variant="ghost" onClick={onCancel}>{t("coach.goal.cancel")}</Button>
@@ -190,16 +227,22 @@ function GoalDetail({ goal, data, onBack, reload, patchGoals, props, ask }: {
     );
   };
   const saveEdit = (next: GoalDraft) => {
-    const before = { title: goal.title, desiredOutcome: goal.desiredOutcome, why: goal.why };
+    const before = { title: goal.title, desiredOutcome: goal.desiredOutcome, why: goal.why, measure: goal.measure };
     setEditing(false);
     setDraft(null);
     setError("");
-    patchGoals((item) => item.id === goal.id ? { ...item, ...next } : item);
+    patchGoals((item) => {
+      if (item.id !== goal.id) return item;
+      const { measure, ...text } = next;
+      const { measure: _old, ...rest } = item;
+      const kept = measure === undefined ? item.measure : measure === null ? undefined : { ...item.measure, ...measure };
+      return { ...rest, ...text, ...(kept ? { measure: kept } : {}) };
+    });
     void api.updateGoal(goal.id, next)
       .then(async () => { await client.refresh(); reload(); })
       .catch((cause) => {
         patchGoals((item) => item.id === goal.id && item.title === next.title
-          ? { ...item, title: before.title, desiredOutcome: before.desiredOutcome, why: before.why }
+          ? { ...item, title: before.title, desiredOutcome: before.desiredOutcome, why: before.why, ...(before.measure ? { measure: before.measure } : {}) }
           : item);
         const message = friendlyError(t("coach.error.saveGoal"), cause);
         // The typed edit is never lost: back in the editor, or kept for the
@@ -262,6 +305,7 @@ function GoalDetail({ goal, data, onBack, reload, patchGoals, props, ask }: {
         </div>
         {goal.desiredOutcome && <p className="coach-lead">{goal.desiredOutcome}</p>}
         {goal.why && <p className="coach-meta">{goal.why}</p>}
+        {goal.measure && <p className="coach-meta">{goal.measure.label} · {formatValue(goal.measure.baseline)} → {formatValue(goal.measure.target, goal.measure.unit)}{goal.measure.current !== undefined ? ` · ${t("coach.plan.now", { value: formatValue(goal.measure.current, goal.measure.unit) })}` : ""}</p>}
         {goal.targetAt && <p className="coach-meta">{formatWhen(goal.targetAt, timeZone, false)}</p>}
       </header>
     </>}

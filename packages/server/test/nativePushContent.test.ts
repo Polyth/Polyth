@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { createNativePushService, parseContentKey, relaySender, sealNativeContent } from "../src/nativePush.ts";
+import { createNativePushService, parseContentKey, relaySender, sealNativeContent, validNativeActions } from "../src/nativePush.ts";
 
 // Receiver-side reference opener: steps 1-11 of docs/mobile/native-push-content.md,
 // written independently of encryptWebPush (HMAC/ECDH/AES-GCM from node:crypto only).
@@ -185,4 +185,57 @@ test("an oversized body is shortened, not dropped, in send", async () => {
   const sealed = delivered[0]!.sealed as string;
   assert.ok(sealed.length <= 3072);
   assert.ok((JSON.parse(open(b(sealed), device.priv, device.pub, device.auth).toString()) as { body: string }).body.startsWith("lorem lorem"));
+});
+
+const buttons = [{ id: "done", title: "Done", mode: "background" }, { id: "open", title: "Open", mode: "open" }];
+const openJson = (device: ReturnType<typeof newKey>, sealed: unknown) =>
+  JSON.parse(open(b(sealed as string), device.priv, device.pub, device.auth).toString()) as Record<string, unknown>;
+
+test("actions travel only inside the seal; the relay alert has no button text", async () => {
+  const device = newKey();
+  const { service, delivered } = harness();
+  await register(service, device.key);
+  await service.send({ ...sendInput, actions: buttons, actionsExpireAt: Date.now() + 60_000 });
+  const alert = delivered[0]!;
+  assert.deepEqual(Object.keys(alert).sort(), ["kind", "notificationId", "sealed", "subscriptionId", "tag", "version"]);
+  assert.equal(JSON.stringify(alert).includes("background"), false);
+  assert.deepEqual(openJson(device, alert.sealed), { v: 1, title: "Done", body: "It worked", actions: buttons });
+});
+
+test("unsealed subscriptions, acted and expired records carry no actions", async () => {
+  const device = newKey();
+  const plain = harness();
+  await register(plain.service);
+  await plain.service.send({ ...sendInput, actions: buttons });
+  assert.equal(JSON.stringify(plain.delivered[0]).includes("background"), false);
+  assert.equal(plain.delivered[0]!.sealed, undefined);
+  for (const extra of [{ acted: { actionId: "done", at: 1 } }, { actionsExpireAt: Date.now() - 1 }]) {
+    const { service, delivered } = harness();
+    await register(service, device.key);
+    await service.send({ ...sendInput, actions: buttons, ...extra });
+    assert.equal(openJson(device, delivered[0]!.sealed).actions, undefined);
+  }
+});
+
+test("invalid actions are dropped, valid text still seals", () => {
+  const device = newKey();
+  for (const bad of [
+    [{ id: "Bad", title: "x", mode: "open" }], [{ id: "a", title: "", mode: "open" }], [{ id: "a", title: "x".repeat(25), mode: "open" }],
+    [{ id: "a", title: "x", mode: "run" }], [{ id: "a", title: "x", mode: "open" }, { id: "a", title: "y", mode: "open" }],
+    [buttons[0], buttons[1], { id: "c", title: "C", mode: "open" }], "nope", [],
+  ]) {
+    const sealed = sealNativeContent(device.key, "T", "B", validNativeActions(bad));
+    assert.deepEqual(openJson(device, sealed), { v: 1, title: "T", body: "B" });
+  }
+  assert.deepEqual(validNativeActions([{ id: "a", title: " Так ", mode: "open" }]), [{ id: "a", title: "Так", mode: "open" }]);
+});
+
+test("the size fallback shortens the body first, then drops the actions", () => {
+  const device = newKey();
+  const words = Array.from({ length: 4000 }, (_, i) => `word${i}`).join(" ");
+  const sealed = sealNativeContent(device.key, "T", words, buttons as never);
+  assert.ok(sealed.length <= 3072);
+  assert.deepEqual(openJson(device, sealed).actions, buttons, "body shortened, buttons kept");
+  const huge = sealNativeContent(device.key, "T".repeat(4000), "body", buttons as never);
+  assert.equal(JSON.stringify(openJson(device, huge)).includes("background"), false, "actions dropped when text alone is too big");
 });

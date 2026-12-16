@@ -96,6 +96,6 @@ test("GET /reminders satisfies the web type after JSON, with and without Schedul
   };
   const without = await get(personalCoachReminderRoutes({ coach, schedule: () => undefined, ensureCapabilities: async () => {} }));
   assert.equal(without.available, false);
-  assert.deepEqual(without.prefs, { enabled: true, taskLeadMinutes: null, quietHours: null });
+  assert.deepEqual(without.prefs, { enabled: true, taskLeadMinutes: null, practiceLeadMinutes: null, quietHours: null });
   assert.equal(without.settings, undefined);
 });

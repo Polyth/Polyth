@@ -1,11 +1,11 @@
 // The reminder preferences as one list of quiet rows: the same component in the
 // Reminders sheet and in the settings item. Every change saves at once; a
 // failure puts the previous value back and says so in plain words.
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { CoachApi, CoachReminderPatch, CoachReminderPrefsDto, CoachRemindersDto } from "./api.ts";
 import type { CoachUi } from "./parts.tsx";
-import { ChevronDownGlyph } from "./glyphs.tsx";
-import { t } from "./strings.ts";
+import { BellGlyph, BellOffGlyph, CalendarGlyph, CircleCheckGlyph, MoonGlyph, PracticeGlyph, SunriseGlyph } from "./glyphs.tsx";
+import { t, tn } from "./strings.ts";
 
 export const LEAD_CHOICES = [0, 5, 10, 15, 30, 60, 120] as const;
 const DEFAULT_QUIET = { startMinute: 22 * 60, endMinute: 7 * 60 };
@@ -25,6 +25,8 @@ export interface RemindersState {
   reload(): void;
   saveSchedule(patch: Partial<CoachReminderPatch>): void;
   savePrefs(patch: Partial<CoachReminderPrefsDto>): void;
+  /** The coach's rhythm (Active / Moderate / Off), saved through the profile. */
+  saveRhythm(rhythm: "active" | "moderate" | "off"): void;
 }
 
 /** One GET /reminders on mount and on return to the window; saves are optimistic with rollback. */
@@ -98,7 +100,21 @@ export function useReminders(api: CoachApi, friendlyError: (action: string, caus
     commit({ ...now, prefs: { ...prefsOf(now), ...patch } }, () => api.updateReminderPrefs(patch));
   };
 
-  return { data, failed, problem, reload, saveSchedule, savePrefs };
+  const saveRhythm = (rhythm: "active" | "moderate" | "off") => {
+    const now = current.current;
+    if (!now) return;
+    const before = now;
+    setProblem("");
+    setData({ ...now, rhythm });
+    current.current = { ...now, rhythm };
+    api.updateSettings({ rhythm }).catch((cause) => {
+      if (!alive.current) return;
+      setData(before);
+      setProblem(friendlyError(t("coach.reminders.saveFailed"), cause));
+    });
+  };
+
+  return { data, failed, problem, reload, saveSchedule, savePrefs, saveRhythm };
 }
 
 const clampMinute = (value: number): number => Math.max(0, Math.min(1439, Math.trunc(value)));
@@ -127,6 +143,14 @@ const minuteValue = (value: string): number | undefined => {
   return hour > 23 || minute > 59 ? undefined : hour * 60 + minute;
 };
 
+/** The short form of a lead: a trailing value and a chip. */
+export function leadShort(minutes: number | null): string {
+  if (minutes === null) return t("coach.reminders.off");
+  if (minutes === 0) return t("coach.day.remindAtTime");
+  if (minutes % 60 === 0) return t("coach.reminders.shortHours", { count: minutes / 60 });
+  return t("coach.reminders.shortMinutes", { count: minutes });
+}
+
 export function leadLabel(minutes: number | null): string {
   if (minutes === null) return t("coach.reminders.off");
   if (minutes === 0) return t("coach.day.remindAtTime");
@@ -139,46 +163,164 @@ const DAYS: Array<[number, "monday" | "tuesday" | "wednesday" | "thursday" | "fr
   [1, "monday"], [2, "tuesday"], [3, "wednesday"], [4, "thursday"], [5, "friday"], [6, "saturday"], [0, "sunday"],
 ];
 const dayName = (day: number): string => t(`coach.settings.day.${DAYS.find(([value]) => value === day)?.[1] ?? "sunday"}`);
+/** A short weekday in the interface language (the host sets `<html lang>`); the full name when Intl cannot. */
+export function dayShort(day: number): string {
+  const lang = typeof document === "undefined" ? "" : document.documentElement.lang;
+  if (!lang) return dayName(day);
+  try {
+    // 2000-01-02 was a Sunday (day 0).
+    return new Intl.DateTimeFormat(lang, { weekday: "short", timeZone: "UTC" }).format(new Date(Date.UTC(2000, 0, 2 + day)));
+  } catch { return dayName(day); }
+}
+
+/** The body of a task notice, as `taskNoticeBody` in `src/taskReminders.ts` builds it. */
+export const taskPreviewBody = (projectName: string | undefined): string => {
+  const name = projectName?.trim();
+  return !name || name.toLowerCase() === "coach" ? "Coach" : `Coach · ${name}`;
+};
+/** The body of a practice notice: the parts and order of `practiceNoticeText` (`src/practiceNotices.ts`). */
+export const practicePreviewBody = (clock: string, minutes: number, step: string): string => [clock, `${minutes}′`, step].join(" · ");
+
+const lastSeen = (store: { current: Record<string, number | { startMinute: number; endMinute: number } | undefined> }, key: string, value: number | { startMinute: number; endMinute: number } | null | undefined) => {
+  if (value !== null && value !== undefined) store.current[key] = value;
+};
 
 interface RowProps {
   id: string;
+  icon: ReactNode;
   label: string;
+  desc: string;
   value: string;
-  off: boolean;
-  /** The switch is off: the row reads as remembered, not active. */
+  /** This row's own switch is off. */
+  rowOff: boolean;
+  /** The master switch is off: the row reads as remembered, not active. */
   dimmedBy?: string | undefined;
-  children: React.ReactNode;
+  Switch: CoachUi["Switch"];
+  onToggle(next: boolean): void;
+  children: ReactNode;
 }
 
-/** A label with its value at the trailing end; opens its choices in place. */
-function Row({ id, label, value, off, dimmedBy, children }: RowProps) {
+/** [icon] [title + one line] [value] [switch]; the first three are one button that opens the row's controls in place. */
+function Row({ id, icon, label, desc, value, rowOff, dimmedBy, Switch, onToggle, children }: RowProps) {
   const [open, setOpen] = useState(false);
   const body = `${id}-body`;
-  return <div className="coach-rem-row" data-open={open || undefined} data-off={off || undefined}>
-    <button
-      type="button"
-      className="coach-rem-head"
-      aria-expanded={open}
-      aria-controls={body}
-      {...(dimmedBy ? { "aria-describedby": dimmedBy } : {})}
-      onClick={() => setOpen((v) => !v)}
-    >
-      <span className="coach-rem-label">{label}</span>
-      <span className="coach-rem-value">{value}</span>
-      <ChevronDownGlyph size={16} className="coach-rem-chevron" />
-    </button>
+  const labelId = `${id}-label`;
+  return <div className="coach-rem-row" data-open={open || undefined} data-off={dimmedBy ? true : undefined} data-row-off={rowOff || undefined}>
+    <div className="coach-rem-top">
+      <button
+        type="button"
+        className="coach-rem-head"
+        aria-expanded={open}
+        aria-controls={body}
+        {...(dimmedBy ? { "aria-describedby": dimmedBy } : {})}
+        onClick={() => setOpen((v) => !v)}
+      >
+        <span className="coach-rem-tile" aria-hidden="true">{icon}</span>
+        <span className="coach-rem-text">
+          <span className="coach-rem-label" id={labelId}>{label}</span>
+          <span className="coach-rem-desc">{desc}</span>
+        </span>
+        <span className="coach-rem-value">{value}</span>
+      </button>
+      {Switch && <Switch checked={!rowOff} labelledBy={labelId} onChange={onToggle} />}
+    </div>
     {open && <div id={body} className="coach-rem-body" role="group" aria-label={label}>{children}</div>}
   </div>;
 }
 
-function Choice({ checked, onClick, children }: { checked: boolean; onClick(): void; children: React.ReactNode }) {
+/** One line of chips: it scrolls sideways, opens with its checked chip in view, and fades at the end(s) that hide more. */
+function ChipLine({ label, children }: { label: string; children: ReactNode }) {
+  const line = useRef<HTMLDivElement | null>(null);
+  const [fade, setFade] = useState<{ start: boolean; end: boolean }>({ start: false, end: false });
+  const measure = useCallback(() => {
+    const el = line.current;
+    if (!el) return;
+    const start = el.scrollLeft > 1;
+    const end = el.scrollLeft + el.clientWidth < el.scrollWidth - 1;
+    setFade((now) => (now.start === start && now.end === end ? now : { start, end }));
+  }, []);
+  useEffect(() => {
+    const el = line.current;
+    if (!el) return;
+    // `scrollLeft` of the line only: scrollIntoView would move the sheet and the page too.
+    const checked = el.querySelector<HTMLElement>('[aria-checked="true"]');
+    if (checked) {
+      const pad = 8;
+      if (checked.offsetLeft + checked.offsetWidth > el.scrollLeft + el.clientWidth) el.scrollLeft = checked.offsetLeft + checked.offsetWidth - el.clientWidth + pad;
+      else if (checked.offsetLeft < el.scrollLeft) el.scrollLeft = Math.max(0, checked.offsetLeft - pad);
+    }
+    measure();
+    const observer = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(measure);
+    observer?.observe(el);
+    window.addEventListener("resize", measure);
+    return () => { observer?.disconnect(); window.removeEventListener("resize", measure); };
+  }, [measure]);
+  return <div
+    ref={line} role="radiogroup" aria-label={label} className="coach-rem-chips" onScroll={measure}
+    {...(fade.start ? { "data-fade-start": "" } : {})} {...(fade.end ? { "data-fade-end": "" } : {})}
+  >{children}</div>;
+}
+
+function Choice({ checked, onClick, children }: { checked: boolean; onClick(): void; children: ReactNode }) {
   return <button type="button" role="radio" aria-checked={checked} className="coach-rem-choice" onClick={onClick}>{children}</button>;
 }
 
-export function RemindersForm({ state, ui }: { state: RemindersState; ui: CoachUi }) {
+/** The description lines of a rhythm, in the words of the Coach rhythm copy. */
+export function rhythmLines(rhythm: "active" | "moderate" | "off"): Array<{ key: "coach.rhythm.lead" | "coach.rhythm.leadOff" | "coach.rhythm.skip" | "coach.rhythm.notTwice" | "coach.rhythm.silent"; days?: number }> {
+  if (rhythm === "active") return [{ key: "coach.rhythm.lead" }, { key: "coach.rhythm.skip" }, { key: "coach.rhythm.notTwice" }];
+  if (rhythm === "moderate") return [{ key: "coach.rhythm.leadOff" }, { key: "coach.rhythm.notTwice" }];
+  return [{ key: "coach.rhythm.leadOff" }, { key: "coach.rhythm.silent" }];
+}
+
+/** The silence line of a rhythm (none for Off). */
+export const rhythmSilenceDays = (rhythm: "active" | "moderate" | "off"): number | undefined =>
+  rhythm === "active" ? 3 : rhythm === "moderate" ? 7 : undefined;
+
+/** Every line a rhythm shows, as text. */
+export function rhythmTexts(rhythm: "active" | "moderate" | "off"): string[] {
+  const lines = rhythmLines(rhythm).map((line) => t(line.key));
+  const days = rhythmSilenceDays(rhythm);
+  if (days !== undefined) lines.push(tn("coach.rhythm.silence", days, { count: days }));
+  return lines;
+}
+
+/** «Ритм коуча»: three choices and what the chosen one does. */
+function RhythmRow({ state }: { state: RemindersState }) {
+  const rhythm = state.data?.rhythm ?? "active";
+  const choices: Array<["active" | "moderate" | "off", string]> = [
+    ["active", t("coach.rhythm.active")], ["moderate", t("coach.rhythm.moderate")], ["off", t("coach.rhythm.off")],
+  ];
+  return <div className="coach-rem-group coach-rem-rhythm">
+    <span className="coach-rem-group-label">{t("coach.rhythm.label")}</span>
+    <div className="coach-rem-segment" role="group" aria-label={t("coach.rhythm.label")}>
+      {choices.map(([value, label]) => (
+        <button
+          key={value} type="button" aria-pressed={rhythm === value}
+          onClick={() => { if (rhythm !== value) state.saveRhythm(value); }}
+        >{label}</button>
+      ))}
+    </div>
+    <ul className="coach-rem-rhythm-lines">{rhythmTexts(rhythm).map((line) => <li key={line}>{line}</li>)}</ul>
+  </div>;
+}
+
+/** A phone-notification look-alike with the text the server really sends. */
+function Preview({ title, body, written }: { title: string; body: string; written?: boolean }) {
+  return <div className="coach-rem-preview">
+    <span className="coach-rem-preview-caption">{t("coach.reminders.previewCaption")}</span>
+    <div className="coach-rem-notice">
+      <span className="coach-rem-notice-app"><span className="coach-rem-notice-mark" aria-hidden="true"><BellGlyph size={11} /></span>Coach</span>
+      <span className="coach-rem-notice-title">{title}</span>
+      <span className="coach-rem-notice-body" data-written={written || undefined}>{body}</span>
+    </div>
+  </div>;
+}
+
+export function RemindersForm({ state, ui, projectName }: { state: RemindersState; ui: CoachUi; projectName?: string | undefined }) {
   const { TextInput } = ui;
   const Switch = ui.Switch;
   const uid = useId();
+  const remembered = useRef<Record<string, number | { startMinute: number; endMinute: number } | undefined>>({});
   const { data } = state;
   if (!data) {
     return <div className="coach-rem">
@@ -191,35 +333,62 @@ export function RemindersForm({ state, ui }: { state: RemindersState; ui: CoachU
     </div>;
   }
   const prefs = prefsOf(data);
+  const practiceLead = prefs.practiceLeadMinutes ?? null;
   const settings = data.settings;
   const on = prefs.enabled;
   const offId = `${uid}-off`;
   const dim = on ? undefined : offId;
   const scheduled = data.available && settings;
   const evening = settings?.eveningWrapUp ?? { enabled: false, minuteOfDay: DEFAULT_EVENING };
+  lastSeen(remembered, "task", prefs.taskLeadMinutes);
+  lastSeen(remembered, "practice", practiceLead);
+  lastSeen(remembered, "quiet", prefs.quietHours);
+  const chatTitle = projectName ?? "Coach";
 
-  const timeInput = (label: string, minute: number, onMinute: (value: number) => void) => <label className="coach-rem-time">
+  const timeInput = (label: string, aria: string, minute: number, onMinute: (value: number) => void) => <label className="coach-rem-time">
     <span>{label}</span>
     <TextInput
       type="time"
+      aria-label={aria}
       value={minuteText(minute)}
       onChange={(event) => { const value = minuteValue(event.target.value); if (value !== undefined) onMinute(value); }}
     />
   </label>;
 
+  const leadRow = (
+    key: "task" | "practice", icon: ReactNode, label: string, desc: string, lead: number | null, choices: readonly number[],
+    save: (minutes: number | null) => void, preview: ReactNode,
+  ) => <Row
+    id={`${uid}-${key}`} icon={icon} label={label} desc={desc} rowOff={lead === null} dimmedBy={dim} Switch={Switch}
+    value={leadShort(lead)}
+    onToggle={(next) => save(next ? (remembered.current[key] as number | undefined) ?? 10 : null)}
+  >
+    <ChipLine label={label}>
+      {choices.map((minutes) => (
+        <Choice key={minutes} checked={lead === minutes} onClick={() => save(minutes)}>{leadShort(minutes)}</Choice>
+      ))}
+    </ChipLine>
+    {preview}
+  </Row>;
+
+  const chatPreview = <Preview title={chatTitle} body={t("coach.reminders.previewWritten")} written />;
+
   const timeRow = (
-    key: string, label: string, enabled: boolean, minute: number,
+    key: string, icon: ReactNode, label: string, desc: string, enabled: boolean, minute: number,
     save: (enabled: boolean, minute: number) => void,
-  ) => <Row id={`${uid}-${key}`} label={label} off={!on} dimmedBy={dim} value={enabled ? minuteLabel(minute) : t("coach.reminders.off")}>
-    <div role="radiogroup" aria-label={label} className="coach-rem-choices">
-      <Choice checked={!enabled} onClick={() => save(false, minute)}>{t("coach.reminders.off")}</Choice>
-      <Choice checked={enabled} onClick={() => save(true, minute)}>{t("coach.reminders.on")}</Choice>
-    </div>
-    {timeInput(t("coach.reminders.timeOf", { name: label }), minute, (value) => save(true, value))}
+  ) => <Row
+    id={`${uid}-${key}`} icon={icon} label={label} desc={desc} rowOff={!enabled} dimmedBy={dim} Switch={Switch}
+    value={enabled ? minuteLabel(minute) : t("coach.reminders.off")}
+    onToggle={(next) => save(next, minute)}
+  >
+    {timeInput(t("coach.reminders.at"), t("coach.reminders.timeOf", { name: label }), minute, (value) => save(enabled, value))}
+    {chatPreview}
   </Row>;
 
   return <div className="coach-rem" data-on={on}>
+    <p className="coach-rem-intro">{t("coach.reminders.intro")}</p>
     <div className="coach-rem-master">
+      <span className="coach-rem-tile" data-tone="accent" aria-hidden="true"><BellGlyph size={18} /></span>
       <div className="coach-rem-master-text">
         <span id={`${uid}-master`} className="coach-rem-title">{t("coach.reminders.master")}</span>
         <span className="coach-rem-hint" id={offId}>{on ? t("coach.reminders.masterOn") : t("coach.reminders.masterOff")}</span>
@@ -227,64 +396,68 @@ export function RemindersForm({ state, ui }: { state: RemindersState; ui: CoachU
       {Switch && <Switch checked={on} labelledBy={`${uid}-master`} onChange={(enabled: boolean) => state.savePrefs({ enabled })} />}
     </div>
 
-    {scheduled
-      ? <>
-          {timeRow("morning", t("coach.reminders.morning"), settings.dailyCheckIn.enabled, settings.dailyCheckIn.minuteOfDay,
-            (enabled, minute) => state.saveSchedule({ dailyCheckIn: enabled, dailyMinuteOfDay: minute }))}
-        </>
-      : null}
+    <div className="coach-rem-group">
+      <h3 className="coach-rem-group-label">{t("coach.reminders.groupNotices")}</h3>
+      {leadRow("task", <CircleCheckGlyph size={18} />, t("coach.reminders.lead"), t("coach.reminders.leadDesc"), prefs.taskLeadMinutes, LEAD_CHOICES,
+        (minutes) => state.savePrefs({ taskLeadMinutes: minutes }),
+        <Preview title={t("coach.reminders.sampleTask")} body={taskPreviewBody(projectName)} />)}
+      {leadRow("practice", <PracticeGlyph size={18} />, t("coach.reminders.practiceLead"), t("coach.reminders.practiceLeadDesc"), practiceLead,
+        LEAD_CHOICES.filter((minutes) => minutes <= 60), (minutes) => state.savePrefs({ practiceLeadMinutes: minutes }),
+        <Preview title={t("coach.reminders.samplePractice")} body={practicePreviewBody("07:30", 10, t("coach.reminders.sampleStep"))} />)}
+    </div>
 
-    <Row id={`${uid}-lead`} label={t("coach.reminders.lead")} off={!on} dimmedBy={dim} value={leadLabel(prefs.taskLeadMinutes)}>
-      <div role="radiogroup" aria-label={t("coach.reminders.lead")} className="coach-rem-choices">
-        {[null, ...LEAD_CHOICES].map((minutes) => (
-          <Choice key={minutes ?? "off"} checked={prefs.taskLeadMinutes === minutes} onClick={() => state.savePrefs({ taskLeadMinutes: minutes })}>
-            {leadLabel(minutes)}
-          </Choice>
-        ))}
-      </div>
-    </Row>
+    <div className="coach-rem-group">
+      <h3 className="coach-rem-group-label">{t("coach.reminders.groupChats")}</h3>
+      <p className="coach-rem-group-hint">{t("coach.reminders.groupChatsHint")}</p>
+      {scheduled
+        ? <>
+            {timeRow("morning", <SunriseGlyph size={18} />, t("coach.reminders.morning"), t("coach.reminders.morningDesc"),
+              settings.dailyCheckIn.enabled, settings.dailyCheckIn.minuteOfDay,
+              (enabled, minute) => state.saveSchedule({ dailyCheckIn: enabled, dailyMinuteOfDay: minute }))}
+            {timeRow("evening", <MoonGlyph size={18} />, t("coach.reminders.evening"), t("coach.reminders.eveningDesc"),
+              evening.enabled, evening.minuteOfDay,
+              (enabled, minute) => state.saveSchedule({ eveningWrapUp: enabled, eveningMinuteOfDay: minute }))}
+            <Row
+              id={`${uid}-weekly`} icon={<CalendarGlyph size={18} />} label={t("coach.reminders.weekly")} desc={t("coach.reminders.weeklyDesc")}
+              rowOff={!settings.weeklyReview.enabled} dimmedBy={dim} Switch={Switch}
+              value={settings.weeklyReview.enabled ? `${dayShort(settings.weeklyReview.day)} ${minuteLabel(settings.weeklyReview.minuteOfDay)}` : t("coach.reminders.off")}
+              onToggle={(next) => state.saveSchedule({ weeklyReview: next })}
+            >
+              <ChipLine label={t("coach.reminders.weekly")}>
+                {DAYS.map(([day]) => (
+                  <Choice key={day} checked={settings.weeklyReview.day === day} onClick={() => state.saveSchedule({ weeklyDay: day })}>{dayShort(day)}</Choice>
+                ))}
+              </ChipLine>
+              {timeInput(t("coach.reminders.at"), t("coach.reminders.timeOf", { name: t("coach.reminders.weekly") }), settings.weeklyReview.minuteOfDay,
+                (value) => state.saveSchedule({ weeklyMinuteOfDay: value }))}
+              {chatPreview}
+            </Row>
+          </>
+        : <p className="coach-rem-line">{t("coach.reminders.scheduleMissing")}</p>}
+    </div>
 
-    {scheduled
-      ? <>
-          {timeRow("evening", t("coach.reminders.evening"), evening.enabled, evening.minuteOfDay,
-            (enabled, minute) => state.saveSchedule({ eveningWrapUp: enabled, eveningMinuteOfDay: minute }))}
-          <Row
-            id={`${uid}-weekly`} label={t("coach.reminders.weekly")} off={!on} dimmedBy={dim}
-            value={settings.weeklyReview.enabled ? `${dayName(settings.weeklyReview.day)} ${minuteLabel(settings.weeklyReview.minuteOfDay)}` : t("coach.reminders.off")}
-          >
-            <div role="radiogroup" aria-label={t("coach.reminders.weekly")} className="coach-rem-choices">
-              <Choice checked={!settings.weeklyReview.enabled} onClick={() => state.saveSchedule({ weeklyReview: false })}>{t("coach.reminders.off")}</Choice>
-              {DAYS.map(([day]) => (
-                <Choice
-                  key={day}
-                  checked={settings.weeklyReview.enabled && settings.weeklyReview.day === day}
-                  onClick={() => state.saveSchedule({ weeklyReview: true, weeklyDay: day })}
-                >{dayName(day)}</Choice>
-              ))}
-            </div>
-            {timeInput(t("coach.reminders.timeOf", { name: t("coach.reminders.weekly") }), settings.weeklyReview.minuteOfDay,
-              (value) => state.saveSchedule({ weeklyReview: true, weeklyMinuteOfDay: value }))}
-          </Row>
-        </>
-      : <p className="coach-rem-line">{t("coach.reminders.scheduleMissing")}</p>}
+    <div className="coach-rem-group">
+      <Row
+        id={`${uid}-quiet`} icon={<BellOffGlyph size={18} />} label={t("coach.reminders.quiet")} desc={t("coach.reminders.quietDesc")}
+        rowOff={!prefs.quietHours} dimmedBy={dim} Switch={Switch}
+        value={prefs.quietHours ? `${minuteLabel(prefs.quietHours.startMinute)} – ${minuteLabel(prefs.quietHours.endMinute)}` : t("coach.reminders.off")}
+        onToggle={(next) => state.savePrefs({ quietHours: next ? (remembered.current.quiet as { startMinute: number; endMinute: number } | undefined) ?? DEFAULT_QUIET : null })}
+      >
+        {(() => {
+          const quiet = prefs.quietHours ?? (remembered.current.quiet as { startMinute: number; endMinute: number } | undefined) ?? DEFAULT_QUIET;
+          return <div className="coach-rem-pair">
+            {timeInput(t("coach.reminders.from"), t("coach.reminders.from"), quiet.startMinute, (value) => {
+              if (value !== quiet.endMinute) state.savePrefs({ quietHours: { ...quiet, startMinute: value } });
+            })}
+            {timeInput(t("coach.reminders.until"), t("coach.reminders.until"), quiet.endMinute, (value) => {
+              if (value !== quiet.startMinute) state.savePrefs({ quietHours: { ...quiet, endMinute: value } });
+            })}
+          </div>;
+        })()}
+      </Row>
+    </div>
 
-    <Row
-      id={`${uid}-quiet`} label={t("coach.reminders.quiet")} off={!on} dimmedBy={dim}
-      value={prefs.quietHours ? `${minuteLabel(prefs.quietHours.startMinute)} – ${minuteLabel(prefs.quietHours.endMinute)}` : t("coach.reminders.off")}
-    >
-      <div role="radiogroup" aria-label={t("coach.reminders.quiet")} className="coach-rem-choices">
-        <Choice checked={!prefs.quietHours} onClick={() => state.savePrefs({ quietHours: null })}>{t("coach.reminders.off")}</Choice>
-        <Choice checked={!!prefs.quietHours} onClick={() => state.savePrefs({ quietHours: prefs.quietHours ?? DEFAULT_QUIET })}>{t("coach.reminders.between")}</Choice>
-      </div>
-      {prefs.quietHours && <>
-        {timeInput(t("coach.reminders.from"), prefs.quietHours.startMinute, (value) => {
-          if (value !== prefs.quietHours!.endMinute) state.savePrefs({ quietHours: { ...prefs.quietHours!, startMinute: value } });
-        })}
-        {timeInput(t("coach.reminders.until"), prefs.quietHours.endMinute, (value) => {
-          if (value !== prefs.quietHours!.startMinute) state.savePrefs({ quietHours: { ...prefs.quietHours!, endMinute: value } });
-        })}
-      </>}
-    </Row>
+    <RhythmRow state={state} />
 
     <p className="coach-rem-note">{t("coach.reminders.note")}</p>
     {state.problem && <p className="coach-rem-line" role="alert">{state.problem}</p>}

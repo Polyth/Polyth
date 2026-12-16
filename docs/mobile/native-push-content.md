@@ -63,6 +63,10 @@ App's own copy. See [Live Activity](platform-behavior.md#live-activity-dynamic-i
   (`encryptWebPush` in `packages/server/src/push.ts`).
 - At most 3072 base64url characters; a longer body is shortened before
   sealing, never dropped.
+- A notification with unexpired, unanswered buttons seals `{"v":1,"title":T,
+  "body":B,"actions":[{"id","title","mode"}]}` ([buttons](#notification-buttons-ios)).
+  If the text still does not fit after the body is shortened, the actions are
+  dropped, not the text.
 
 ## Push service
 
@@ -83,6 +87,47 @@ App's own copy. See [Live Activity](platform-behavior.md#live-activity-dynamic-i
   (`pushKind`) and the iOS delegate (`payloadKind`) each refuse a kind they do
   not list, so a new host notification kind must join all three.
 - A provider payload over 4096 bytes is delivered without `sealed`.
+
+## Notification buttons (iOS)
+
+- Buttons exist only inside the seal: the push service and APNs never see their
+  text, and a subscription without a content key gets none. The host adds them
+  only while the record has 1..2 valid actions (`id` `^[a-z0-9][a-z0-9-]{0,31}$`,
+  title 1..24 characters, `mode` `open` or `background`), is not past
+  `actionsExpireAt` and has no `acted`.
+- Dynamic categories: the Notification Service Extension validates the list
+  again, registers a category `polyth.notice.<hash of the list>` (identical
+  sets share one; at most 48 `polyth.notice.*` categories are kept, other apps'
+  and non-Polyth categories are never touched) and sets `categoryIdentifier`
+  only after `getNotificationCategories` reads the registration back. Any
+  failure, or `serviceExtensionTimeWillExpire`, shows the text with no buttons;
+  a plain tap still works. `userInfo.polythActions` carries `[{id, mode}]`.
+- `open` buttons are `.foreground`: the press stores a pending open with the
+  `actionId` (older stored entries decode without it). The page that claims it
+  (`claimPendingOpen`, or `nativePushAction` in the hub's landing URL) performs
+  the action.
+- `background` buttons are `.authenticationRequired`: the app posts
+  `/api/notifications/<id>/actions/<actionId>` through Polyth Link as the paired
+  device, inside a background task. Only the connection the phone opened last
+  can be used. On any failure the notification is posted again once as a local
+  one (`polythRetry: 1`, same text, category and `userInfo`); a failed retry
+  returns without a category.
+- The host's action route needs full access for a remote device, so a phone
+  without full access cannot press background buttons.
+- Android reads the same sealed `actions` with the same validation
+  (`PolythSealedPush.parseActions`) and adds each as a
+  `NotificationCompat.Action` with an immutable `PendingIntent` that launches
+  `MainActivity` with the notification id and `actionId`. Every button opens
+  the app, `background` ones included: the Link request exists only in the
+  native core behind the Capacitor plugin instance, and there is no
+  process-independent client for a receiver to use. The pending open stores the
+  optional `actionId` (an older stored open has none), `claimPendingOpen` /
+  `consumePendingOpen` return it, and the page performs the action as on iOS
+  (`nativePushAction`). Auto-cancel covers only a tap on the notification
+  itself, so `recordTap` cancels a pressed button's notification (by its tag and
+  id, before the seen check, so a leftover one pressed again is cleared too).
+  The unlock requirement for background actions does not apply. CI's Android
+  debug APK job is the only compile check for the Java.
 
 ## Notification sounds
 
@@ -145,6 +190,29 @@ Space so they install it. The notice itself has kind `reminder` (generic push
 text "Reminder"), carries the clip's name as its own `sound`, which overrides a
 cue, names a chat or project only when the person can open it in that Space,
 and replaces an earlier reminder with the same key in the inbox.
+
+**Buttons on a notice.** `deliver` may carry one or two `actions` (`{id, title,
+mode}`; id `/^[a-z0-9][a-z0-9-]{0,31}$/`, title 1–24 characters, mode
+`background` or `open`) and an `expiresAt` (default 24 h, clamped to 60 s–7 d
+ahead). They are kept only when valid and when a package registered
+`onAction(namespace, handler)` for the key's prefix before its first `:`;
+otherwise the notice goes out without buttons. The row stores `actions`,
+`actionsExpireAt` and, once decided, `acted`. Every inbox-backed Web Push
+payload names its row (`notificationId`) and, while unexpired, carries `actions`;
+the service worker shows them as `polyth:notice:<id>`. A press is
+`POST /api/notifications/:id/actions/:actionId` (the recipient's own row in the
+caller's Space, else 404; a paired device or token without full access gets
+403 because handlers change package data): expired, answered (the earlier
+press's outcome), unavailable (no handler) or the handler's `done` / `answered` /
+`stale` with an optional message and an `open` target the host validates
+(project openable, chat readable) and tags with the package id. Concurrent
+presses share one dispatch; a handler error or 10 s timeout is 500
+`action-failed` and leaves the row retryable. A decided row is read and is
+broadcast again to the recipient's clients. A `background` button posts from
+the service worker; an `open` button hands the press to a Polyth window
+(`polyth:notice-action`) or starts Polyth at `/?notice=<id>&noticeAction=<id>`;
+a project-only notice opens its project (`polyth:open-target`, `/?project=<id>`).
+Native push buttons are not part of this contract.
 
 ## Opening (device)
 

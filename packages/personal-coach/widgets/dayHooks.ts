@@ -2,7 +2,7 @@
 // unmount, nothing polls while the page is hidden, and each resource has one
 // request in flight.
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { CoachCalendarEventDto, CoachConversationsDto } from "./api.ts";
+import type { CoachCalendarEventDto, CoachConversationsDto, CoachProposalDto } from "./api.ts";
 import type { CoachJourneyApi } from "./journeyApi.ts";
 import type { CoachClient } from "./client.ts";
 import type { FeedHold, FeedRow } from "./dayFeed.ts";
@@ -102,7 +102,7 @@ export interface Held { hold: FeedHold; title: string; reminderAt: string | null
 export interface DayTicks {
   holds: ReadonlyMap<string, FeedHold>;
   latest: { id: string; title: string } | null;
-  tick(row: FeedRow, section: "timed" | "anytime", index: number): void;
+  tick(row: FeedRow, section: "timed" | "anytime", index: number, options?: { variant?: "easy" }): void;
   reopen(row: FeedRow): void;
   undo(id: string): void;
 }
@@ -124,14 +124,14 @@ export function useDayTicks(client: CoachClient, notify: (text: string) => void,
     setHeld((current) => { if (!current.has(id)) return current; const next = new Map(current); next.delete(id); return next; });
   }, []);
 
-  const tick = (row: FeedRow, section: "timed" | "anytime", index: number) => {
+  const tick = (row: FeedRow, section: "timed" | "anytime", index: number, options?: { variant?: "easy" }) => {
     if (row.kind === "event" || held.has(row.id)) return;
     const kind = row.kind === "routine" ? "routine" : "task";
     if (hold) {
       setHeld((current) => new Map(current).set(row.id, { hold: { id: row.id, kind, section, index }, title: row.title, reminderAt: row.reminderAt }));
       timers.current.set(row.id, setTimeout(() => drop(row.id), UNDO_MS));
     }
-    void (kind === "routine" ? client.tickRoutine(row.id) : client.tick(row.id)).then((ok) => {
+    void (kind === "routine" ? client.tickRoutine(row.id, options) : client.tick(row.id, options)).then((ok) => {
       if (ok) return;
       drop(row.id);
       notify(failure.tick(row.title));
@@ -169,4 +169,16 @@ export function useNotice(): { notice: string; say(text: string): void } {
     timer.current = setTimeout(() => { timer.current = null; setNotice(""); }, UNDO_MS);
   }, []);
   return { notice, say };
+}
+
+/** The pending suggestions the coach made, loaded only when Home says there are some. */
+export function usePendingProposals(api: Partial<CoachJourneyApi>, enabled: boolean, revision: number | undefined): readonly CoachProposalDto[] {
+  const [items, setItems] = useState<readonly CoachProposalDto[]>([]);
+  useEffect(() => {
+    if (!enabled || !api.proposals) { setItems([]); return; }
+    let live = true;
+    void api.proposals().then((list) => { if (live) setItems(list); }).catch(() => { if (live) setItems([]); });
+    return () => { live = false; };
+  }, [api, enabled, revision]);
+  return items;
 }

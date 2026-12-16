@@ -1,5 +1,6 @@
 package com.polyth.mobile;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.math.BigInteger;
@@ -19,7 +20,9 @@ import java.security.spec.ECPoint;
 import java.security.spec.ECPublicKeySpec;
 import java.security.spec.EllipticCurve;
 import java.security.spec.PKCS8EncodedKeySpec;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 
 import javax.crypto.Cipher;
 import javax.crypto.KeyAgreement;
@@ -129,8 +132,40 @@ final class PolythSealedPush {
         return o == out.length ? out : Arrays.copyOf(out, o);
     }
 
+    /** Opened content: the text, and the notification buttons (possibly none). */
+    static final class Content {
+        final String title;
+        final String body;
+        final List<Action> actions;
+
+        Content(String title, String body, List<Action> actions) {
+            this.title = title;
+            this.body = body;
+            this.actions = actions;
+        }
+    }
+
+    /** One notification button: `mode` is "open" or "background". */
+    static final class Action {
+        final String id;
+        final String title;
+        final String mode;
+
+        Action(String id, String title, String mode) {
+            this.id = id;
+            this.title = title;
+            this.mode = mode;
+        }
+    }
+
     /** Contract steps 1-11. Returns {title, body}, or null on any failure. */
     static String[] open(String sealedB64url, byte[] pkcs8Private, byte[] uaPublic65, byte[] auth16) {
+        Content content = openContent(sealedB64url, pkcs8Private, uaPublic65, auth16);
+        return content == null ? null : new String[] { content.title, content.body };
+    }
+
+    /** Like {@link #open}, with the optional `actions`. Invalid actions are dropped, the text stays. */
+    static Content openContent(String sealedB64url, byte[] pkcs8Private, byte[] uaPublic65, byte[] auth16) {
         try {
             byte[] plaintext = openPlaintext(sealedB64url, pkcs8Private, uaPublic65, auth16);
             if (plaintext == null) return null;
@@ -139,10 +174,38 @@ final class PolythSealedPush {
             Object title = json.opt("title");
             Object body = json.opt("body");
             if (!(title instanceof String) || !(body instanceof String)) return null;
-            return new String[] { clean((String) title, MAX_TITLE), clean((String) body, MAX_BODY) };
+            return new Content(clean((String) title, MAX_TITLE), clean((String) body, MAX_BODY), parseActions(json.opt("actions")));
         } catch (Exception ignored) {
             return null;
         }
+    }
+
+    /** Same limits as the host and iOS: at most 2, unique ids, title 1..24
+     * code points, known mode. Anything else: no buttons. */
+    static List<Action> parseActions(Object value) {
+        List<Action> actions = new ArrayList<>();
+        if (!(value instanceof JSONArray)) return actions;
+        JSONArray list = (JSONArray) value;
+        if (list.length() == 0 || list.length() > 2) return actions;
+        for (int i = 0; i < list.length(); i++) {
+            JSONObject entry = list.optJSONObject(i);
+            if (entry == null) return new ArrayList<>();
+            Object id = entry.opt("id");
+            Object title = entry.opt("title");
+            Object mode = entry.opt("mode");
+            if (!(id instanceof String) || !(title instanceof String) || !(mode instanceof String)) return new ArrayList<>();
+            if (!actionId((String) id) || !("open".equals(mode) || "background".equals(mode))) return new ArrayList<>();
+            for (Action known : actions) if (known.id.equals(id)) return new ArrayList<>();
+            String raw = ((String) title).trim();
+            String trimmed = clean((String) title, 24).trim();
+            if (trimmed.isEmpty() || !trimmed.equals(raw) || trimmed.codePointCount(0, trimmed.length()) > 24) return new ArrayList<>();
+            actions.add(new Action((String) id, trimmed, (String) mode));
+        }
+        return actions;
+    }
+
+    static boolean actionId(String value) {
+        return value != null && value.matches("[a-z0-9][a-z0-9-]{0,31}");
     }
 
     /** Remove control characters, then cap by code points. */

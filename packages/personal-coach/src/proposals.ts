@@ -7,6 +7,7 @@ import type {
   CoachProposalType,
   CoachRoutineCadence,
 } from "./index.ts";
+import { parseEasy, parseMeasure, parseMinutes, parseSteps } from "./practice.ts";
 
 type CoachProposalApplicationType = "goal" | "commitment" | "routine" | "plan";
 
@@ -216,6 +217,17 @@ export function createCoachProposalReviewStore(file: string, opts: { now?: () =>
       .run(eventType, entityType, entityId, JSON.stringify(payload), at);
   };
 
+  const need = <T>(value: T | Error): T => {
+    if (value instanceof Error) throw fail("invalid-input", value.message);
+    return value;
+  };
+  /** Validated steps / easy version of a payload, as JSON columns (`null` = none). */
+  const practiceOf = (payload: JsonObject): { steps: string | null; easy: string | null } => {
+    const steps = payload.steps === undefined || payload.steps === null ? [] : need(parseSteps(payload.steps));
+    const easy = payload.easy === undefined || payload.easy === null ? undefined : need(parseEasy(payload.easy));
+    return { steps: steps.length > 0 ? JSON.stringify(steps) : null, easy: easy ? JSON.stringify(easy) : null };
+  };
+
   const createGoal = (row: ProposalRow, payload: JsonObject, at: number): CoachProposalApplication => {
     const areaId = optionalText(payload.areaId, "areaId", 200);
     if (areaId) requireArea(areaId);
@@ -224,9 +236,10 @@ export function createCoachProposalReviewStore(file: string, opts: { now?: () =>
     const why = optionalText(payload.why, "why");
     const priority = payload.priority === undefined ? 2 : integer(payload.priority, "priority", 1, 3);
     const targetAt = optionalTime(payload.targetAt, "targetAt");
+    const measure = payload.measure === undefined || payload.measure === null ? undefined : need(parseMeasure(payload.measure));
     const id = randomUUID();
-    db.prepare("INSERT INTO coach_goals (id, area_id, title, desired_outcome, why, status, priority, target_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'active', ?, ?, ?, ?)")
-      .run(id, areaId ?? null, title, desiredOutcome ?? null, why ?? null, priority, targetAt ?? null, at, at);
+    db.prepare("INSERT INTO coach_goals (id, area_id, title, desired_outcome, why, status, priority, target_at, measure_label, measure_unit, measure_baseline, measure_target, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?)")
+      .run(id, areaId ?? null, title, desiredOutcome ?? null, why ?? null, priority, targetAt ?? null, measure?.label ?? null, measure?.unit ?? null, measure?.baseline ?? null, measure?.target ?? null, at, at);
     audit("goal.created", "goal", id, { title, proposalId: row.id }, at);
     return { type: "goal", id, appliedAt: at };
   };
@@ -240,9 +253,10 @@ export function createCoachProposalReviewStore(file: string, opts: { now?: () =>
     const estimate = payload.estimateMinutes === undefined
       ? undefined
       : integer(payload.estimateMinutes, "estimateMinutes", 1, 24 * 60);
+    const { steps, easy } = practiceOf(payload);
     const id = randomUUID();
-    db.prepare("INSERT INTO coach_commitments (id, goal_id, title, status, planned_for, due_at, estimate_minutes, source, source_session_id, completed_at, last_reason, created_at, updated_at) VALUES (?, ?, ?, 'open', ?, ?, ?, 'agent', ?, NULL, NULL, ?, ?)")
-      .run(id, goalId ?? null, title, plannedFor ?? null, dueAt ?? null, estimate ?? null, row.source_session_id, at, at);
+    db.prepare("INSERT INTO coach_commitments (id, goal_id, title, status, planned_for, due_at, estimate_minutes, source, source_session_id, completed_at, last_reason, steps_json, easy_json, created_at, updated_at) VALUES (?, ?, ?, 'open', ?, ?, ?, 'agent', ?, NULL, NULL, ?, ?, ?, ?)")
+      .run(id, goalId ?? null, title, plannedFor ?? null, dueAt ?? null, estimate ?? null, row.source_session_id, steps, easy, at, at);
     audit("commitment.created", "commitment", id, { title, proposalId: row.id }, at);
     return { type: "commitment", id, appliedAt: at };
   };
@@ -255,9 +269,11 @@ export function createCoachProposalReviewStore(file: string, opts: { now?: () =>
     const preferred = payload.preferredMinuteOfDay === undefined
       ? undefined
       : integer(payload.preferredMinuteOfDay, "preferredMinuteOfDay", 0, 1439);
+    const minutes = payload.minutes === undefined || payload.minutes === null ? undefined : need(parseMinutes(payload.minutes));
+    const { steps, easy } = practiceOf(payload);
     const id = randomUUID();
-    db.prepare("INSERT INTO coach_routines (id, goal_id, title, cadence, preferred_minute_of_day, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'active', ?, ?)")
-      .run(id, goalId ?? null, title, JSON.stringify(schedule), preferred ?? null, at, at);
+    db.prepare("INSERT INTO coach_routines (id, goal_id, title, cadence, preferred_minute_of_day, minutes, steps_json, easy_json, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?)")
+      .run(id, goalId ?? null, title, JSON.stringify(schedule), preferred ?? null, minutes ?? null, steps, easy, at, at);
     audit("routine.created", "routine", id, { title, proposalId: row.id }, at);
     return { type: "routine", id, appliedAt: at };
   };

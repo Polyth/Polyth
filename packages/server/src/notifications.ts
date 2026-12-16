@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync } from "node:fs";
 import { atomicWriteSync } from "@polyth/plugins";
 import { dirname } from "node:path";
-import { NOTIFICATION_SOUND_NAME, type NotificationKind, type NotificationRecord } from "@polyth/contracts";
+import { NOTIFICATION_SOUND_NAME, type NotificationAction, type NotificationKind, type NotificationRecord } from "@polyth/contracts";
 import { createDeferredAlerts } from "./deferredAlerts.ts";
 import type { DevicePresence } from "./devicePresence.ts";
 import type { NativePushService } from "./nativePush.ts";
@@ -64,6 +64,9 @@ export interface NotificationStore {
   get(account: NotificationAccount, id: string): Promise<NotificationRecord | undefined>;
   add(account: NotificationAccount, input: Omit<NotificationRecord, "id" | "ts" | "read">): Promise<NotificationRecord | undefined>;
   add(input: Omit<NotificationRecord, "id" | "ts" | "read">): Promise<NotificationRecord>;
+  /** Stamp the press that decided a notice and mark it read. Returns the
+   *  updated row; nothing when it is not this account's, or already acted. */
+  act(account: NotificationAccount, id: string, acted: NonNullable<NotificationRecord["acted"]>): Promise<NotificationRecord | undefined>;
   /** Persist immutable creator routing policy after the session itself exists. */
   registerSessionRecipient(sessionId: string, recipient: NotificationAccount): Promise<boolean>;
   /** Forked sessions inherit the parent's recipient; no ambient actor fallback. */
@@ -138,6 +141,47 @@ function validateRecord(raw: unknown): NotificationRecord | null {
     ...peopleFields(r),
     ...(settings ? { settings } : {}),
     ...soundField(r.sound),
+    ...actionFields(r),
+  };
+}
+
+const ACTION_ID = /^[a-z0-9][a-z0-9-]{0,31}$/;
+const ACTION_TITLE_MAX = 24;
+const ACTED_MESSAGE_MAX = 120;
+
+/** The buttons of a notice, only when every one is well formed: 1..2 entries
+ *  with unique ids, a title of 1..24 characters after trim and a known mode.
+ *  Anything else yields none (a notice never fails because of its buttons). */
+export function validNoticeActions(raw: unknown): NotificationAction[] | undefined {
+  if (!Array.isArray(raw) || raw.length < 1 || raw.length > 2) return undefined;
+  const seen = new Set<string>();
+  const out: NotificationAction[] = [];
+  for (const item of raw) {
+    const a = item as { id?: unknown; title?: unknown; mode?: unknown } | null;
+    if (!a || typeof a !== "object" || typeof a.id !== "string" || !ACTION_ID.test(a.id) || seen.has(a.id)) return undefined;
+    if (typeof a.title !== "string") return undefined;
+    const title = a.title.trim();
+    const length = [...title].length;
+    if (length < 1 || length > ACTION_TITLE_MAX) return undefined;
+    if (a.mode !== "background" && a.mode !== "open") return undefined;
+    seen.add(a.id);
+    out.push({ id: a.id, title, mode: a.mode });
+  }
+  return out;
+}
+
+/** Buttons, their expiry and the press that decided the row, when well formed. */
+function actionFields(r: Record<string, unknown>): Pick<NotificationRecord, "actions" | "actionsExpireAt" | "acted"> {
+  const actions = validNoticeActions(r.actions);
+  const acted = r.acted as { actionId?: unknown; at?: unknown; message?: unknown } | null | undefined;
+  return {
+    ...(actions && Number.isSafeInteger(r.actionsExpireAt) ? { actions, actionsExpireAt: r.actionsExpireAt as number } : {}),
+    ...(acted && typeof acted === "object" && typeof acted.actionId === "string" && ACTION_ID.test(acted.actionId) && Number.isSafeInteger(acted.at)
+      ? { acted: {
+          actionId: acted.actionId, at: acted.at as number,
+          ...(typeof acted.message === "string" ? { message: acted.message.slice(0, ACTED_MESSAGE_MAX) } : {}),
+        } }
+      : {}),
   };
 }
 
@@ -344,6 +388,7 @@ export function createNotificationStore(opts: {
         ...peopleFields(input as unknown as Record<string, unknown>),
         ...(settings ? { settings } : {}),
         ...soundField(input.sound),
+        ...actionFields(input as unknown as Record<string, unknown>),
       };
       // A later reminder with the same key takes the earlier one's place.
       const kept = record.kind !== "reminder" ? items : items.filter((entry) =>
@@ -352,6 +397,21 @@ export function createNotificationStore(opts: {
       persist(nextItems);
       items = nextItems;
       lastTs = ts;
+      return record;
+    }),
+    act: (account, id, acted) => serialized(() => {
+      if (!authorized(account)) return undefined;
+      const at = items.findIndex((entry) => entry.record.id === id && sameAccount(entry.recipient, account));
+      const entry = items[at];
+      if (!entry || entry.record.acted) return undefined;
+      const record: NotificationRecord = { ...entry.record, read: true, acted: {
+        actionId: acted.actionId, at: acted.at,
+        ...(acted.message ? { message: acted.message.slice(0, ACTED_MESSAGE_MAX) } : {}),
+      } };
+      const nextItems = items.slice();
+      nextItems[at] = { ...entry, record };
+      persist(nextItems);
+      items = nextItems;
       return record;
     }),
     registerSessionRecipient: (sessionId, recipient) => serialized(() => {
@@ -495,7 +555,7 @@ export function createNotificationStore(opts: {
 export type RecipientDelivery = (
   recipient: NotificationAccount,
   payload: PushPayload,
-  extra?: Pick<NotificationRecord, "author" | "chat" | "accessRequest" | "settings" | "sound">,
+  extra?: Pick<NotificationRecord, "author" | "chat" | "accessRequest" | "settings" | "sound" | "actions" | "actionsExpireAt">,
 ) => Promise<{ sent: Promise<unknown> } | undefined>;
 
 /** One recipient's delivery leg: durable inbox row -> recipient-filtered WS
@@ -507,7 +567,9 @@ export function createRecipientDelivery(opts: {
   push: Pick<PushService, "send">;
   nativePush: Pick<NativePushService, "send">;
   presence: Pick<DevicePresence, "activeUse" | "subscribe">;
+  now?: () => number;
 }): { deliver: RecipientDelivery; close(): void } {
+  const now = opts.now ?? Date.now;
   const alert = (account: NotificationAccount, payload: PushPayload, record: NotificationRecord, exceptDevice?: string) => {
     const except = exceptDevice === undefined ? undefined : { exceptDevice };
     // Delivery transports are independent best-effort legs after the durable
@@ -519,6 +581,9 @@ export function createRecipientDelivery(opts: {
         notificationId: record.id, kind: record.kind, transitionKey: record.key,
         title: record.title, body: record.body,
         ...(record.sound ? { sound: record.sound } : {}),
+        ...(record.actions ? { actions: record.actions } : {}),
+        ...(record.actionsExpireAt === undefined ? {} : { actionsExpireAt: record.actionsExpireAt }),
+        ...(record.acted ? { acted: record.acted } : {}),
         ...except,
       }),
     ]);
@@ -544,10 +609,16 @@ export function createRecipientDelivery(opts: {
     });
     if (!record) return undefined;
     opts.broadcast(record, recipient);
+    // Every inbox-backed push names its row; unexpired buttons ride along so a
+    // device can press one without opening Polyth.
+    const pushed: PushPayload = {
+      ...payload, notificationId: record.id,
+      ...(record.actions && record.actionsExpireAt !== undefined && record.actionsExpireAt > now() ? { actions: record.actions.map(({ id, title, mode }) => ({ id, title, mode })) } : {}),
+    };
     // Held before the sends, so a device going quiet meanwhile is not missed.
     const inUse = opts.presence.activeUse(recipient);
-    if (inUse) deferred.hold(recipient, record.id, { payload, record }, inUse.device);
-    return { sent: alert(recipient, payload, record) };
+    if (inUse) deferred.hold(recipient, record.id, { payload: pushed, record }, inUse.device);
+    return { sent: alert(recipient, pushed, record) };
   };
   return { deliver, close: () => deferred.close() };
 }

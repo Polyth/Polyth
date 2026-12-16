@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { parseNativePushClaim } from "../src/nativePush.ts";
-import { parseNativePushOpen, parseNativePushOpenId } from "../src/nativePushPayload.ts";
+import { parseNativePushOpenClaim, parseNativePushOpen, parseNativePushOpenId } from "../src/nativePushPayload.ts";
 
 test("native push bridge exposes only the token for the page's own server and pending-open values", async () => {
   const source = await readFile(new URL("../src/nativePush.ts", import.meta.url), "utf8");
@@ -296,7 +296,7 @@ test("the page of the tap's own server takes the tap in place; every other page 
   const claim = between(swift, "@objc func claimPendingOpen", "@objc func settlePendingOpen");
   assert.match(claim, /PolythLinkPlugin\.ownsCurrentProxy\(self\.webView\?\.url\)/);
   assert.match(claim, /pending\.connectionId == connectionId, pending\.accountId == account/);
-  assert.match(claim, /call\.resolve\(\["notificationId": pending\.notificationId\.lowercased\(\)\]\)/);
+  assert.match(claim, /var result = \["notificationId": pending\.notificationId\.lowercased\(\)\]\s*if let actionId = self\.noticeActionID\(pending\.actionId\) \{ result\["actionId"\] = actionId \}\s*call\.resolve\(result\)/);
   assert.doesNotMatch(claim, /secureRemove|"connectionId":|"accountId":/);
   const settle = between(swift, "@objc func settlePendingOpen", "@objc func setForeground");
   assert.match(settle, /requireSemanticReader\(call\)/);
@@ -355,4 +355,58 @@ test("a tapped notification's chat is looked up before the launch restores anyth
   // the launch starts: the tapped chat's reads then go out first.
   assert.match(bootstrap, /const tapClaimed = claimNativePushOpenAtBoot\(\)[\s\S]*?const pushReconciled = reconcileNativePushForeground\(true\)[\s\S]*?await pushReconciled;\s*await tapClaimed;[\s\S]*?await headStartNativePushOpen\(\)[\s\S]*?setPhase\(nextPhase\)/);
   assert.match(init, /const tappedSessionId = fromUrl\.sessionId \? undefined : await takeNativePushBootTarget\(\);/);
+});
+
+test("the pressed notification button passes through the open, the claim and the landing URL", async () => {
+  const ids = { connectionId: "connection-1", accountId: "account-1", notificationId: "6C4E4EBC-72EA-4FFB-8F59-84655C7FA5AD" };
+  assert.equal(parseNativePushOpen({ ...ids, actionId: "done" })?.actionId, "done");
+  assert.equal("actionId" in parseNativePushOpen(ids)!, false, "an old pending open has no action");
+  assert.equal("actionId" in parseNativePushOpen({ ...ids, actionId: "../x" })!, false, "an invalid action is dropped, the open stays");
+  assert.deepEqual(parseNativePushOpenClaim({ notificationId: ids.notificationId, actionId: "later-1" }), { notificationId: "6c4e4ebc-72ea-4ffb-8f59-84655c7fa5ad", actionId: "later-1" });
+  assert.deepEqual(parseNativePushOpenClaim({ notificationId: ids.notificationId }), { notificationId: "6c4e4ebc-72ea-4ffb-8f59-84655c7fa5ad" });
+  assert.equal(parseNativePushOpenClaim({ notificationId: "nope", actionId: "done" }), undefined);
+  const screen = await readFile(new URL("../src/ConnectionScreen.tsx", import.meta.url), "utf8");
+  assert.match(screen, /nativePushOpen=\$\{encodeURIComponent\(pending\.notificationId\)\}\$\{pending\.actionId \? `&nativePushAction=\$\{encodeURIComponent\(pending\.actionId\)\}` : ""\}/);
+});
+
+test("iOS notification buttons: sealed list, committed category, open vs background handling", async () => {
+  const app = await readFile(new URL("../ios/App/App/AppDelegate.swift", import.meta.url), "utf8");
+  const nse = await readFile(new URL("../ios/App/NotificationService/NotificationService.swift", import.meta.url), "utf8");
+  // An older stored open (no actionId) still decodes: the field is optional with a default.
+  assert.match(app, /struct PendingOpen: Codable \{[\s\S]*?var actionId: String\? = nil/);
+  assert.match(app, /options: \.regularExpression/);
+  // Background press: background task, Link request to the action route, one repost on failure, never a title in a log.
+  const handler = app.slice(app.indexOf("private func handleNoticeAction"), app.indexOf("private func repost"));
+  assert.match(handler, /beginBackgroundTask/);
+  assert.match(handler, /PolythLinkRuntime\.shared\.request\([\s\S]*?\/api\/notifications\/\\\(push\.notificationId\)\/actions\/\\\(actionId\)/);
+  assert.match(handler, /mode == "open"[\s\S]*?recordTapped\(info, actionId: actionId\)/);
+  assert.doesNotMatch(app.slice(app.indexOf("private func handleNoticeAction")), /NSLog|print\(|os_log/);
+  // The extension commits the category before it shows the text, and falls back to none.
+  assert.match(nse, /setNotificationCategories\(kept\)[\s\S]*?getNotificationCategories \{ registered in[\s\S]*?done\(registered\.contains/);
+  assert.match(nse, /if registered \{ updated\.categoryIdentifier = category\.identifier \}\s*self\?\.deliver\(updated\)/);
+  assert.match(nse, /\[\.foreground\] : \[\.authenticationRequired\]/);
+});
+
+test("Android notification buttons: validated sealed list, immutable open intents, actionId in the pending open", async () => {
+  const dir = "../android/app/src/main/java/com/polyth/mobile/";
+  const plugin = await readFile(new URL(`${dir}PolythPushPlugin.java`, import.meta.url), "utf8");
+  const sealed = await readFile(new URL(`${dir}PolythSealedPush.java`, import.meta.url), "utf8");
+  assert.match(sealed, /list\.length\(\) == 0 \|\| list\.length\(\) > 2/);
+  assert.match(sealed, /\[a-z0-9\]\[a-z0-9-\]\{0,31\}/);
+  assert.match(sealed, /codePointCount\(0, trimmed\.length\(\)\) > 24/);
+  assert.match(sealed, /"open"\.equals\(mode\) \|\| "background"\.equals\(mode\)/);
+  const receive = plugin.slice(plugin.indexOf("static void receiveMessage"), plugin.indexOf("private static Uri installedCue"));
+  assert.match(receive, /builder\.addAction\(0, action\.title, press\)/);
+  assert.match(receive, /\(data\.get\("notificationId"\) \+ "\\0" \+ action\.id\)\.hashCode\(\)/);
+  assert.match(receive, /FLAG_UPDATE_CURRENT \| android\.app\.PendingIntent\.FLAG_IMMUTABLE\);\s*builder\.addAction/);
+  assert.doesNotMatch(receive, /Log\./, "titles and button text are never logged");
+  const tap = plugin.slice(plugin.indexOf("static boolean recordTap"), plugin.indexOf("static boolean offerPendingOpenToLivePage"));
+  assert.match(tap, /prefix\.isEmpty\(\) \? null : intent\.getStringExtra\(prefix \+ "actionId"\)/);
+  assert.match(tap, /pending\.put\("actionId", actionId\)/);
+  // A pressed button clears its notification (the one `notify(tag, id.hashCode())` posted), even a leftover pressed twice.
+  const cancel = tap.indexOf("manager.cancel(payloadTag, id.hashCode())");
+  assert.ok(cancel > 0 && cancel < tap.indexOf("seen(context, id)"), "cancelled before the seen check");
+  assert.match(receive, /manager\.notify\(data\.get\("tag"\), data\.get\("notificationId"\)\.hashCode\(\)/);
+  const consume = plugin.slice(plugin.indexOf("consumePendingOpen(PluginCall"), plugin.indexOf("settlePendingOpen(PluginCall"));
+  assert.equal((consume.match(/result\.put\("actionId", actionId\)/g) ?? []).length, 2, "consume and claim both return it");
 });

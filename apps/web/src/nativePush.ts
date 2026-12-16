@@ -4,6 +4,7 @@ import { activeBrowserAccountId } from "./accountStorage.ts";
 import { hydrateClientRecord, writeClientPreference } from "./clientPersistence.ts";
 import { focusSession, preloadSessionOpen } from "./init.ts";
 import { openNotificationRecord } from "./notificationTarget.ts";
+import { performNoticeAction } from "./noticeActions.ts";
 import { formatAppUrl } from "./router.ts";
 import { getSpacesState, switchSpace } from "./spaces.ts";
 import { clientAccountPersistenceScope } from "./reliabilityContext.ts";
@@ -11,6 +12,7 @@ import {
   NATIVE_PUSH_OPEN_EVENT,
   NativePushController,
   claimNativePushOpen,
+  claimNativePushOpenTarget,
   disableNativePush,
   enableNativePush,
   nativePushAvailable,
@@ -23,7 +25,9 @@ import {
 } from "@polyth/mobile/native";
 import {
   NATIVE_PUSH_HEAD_START_MS,
+  landedNativePushAction,
   landedNativePushOpen,
+  type NativePushTap,
   nativePushTaps,
   offerNativePushBootTarget,
   openNativePushTarget,
@@ -186,6 +190,18 @@ export async function reconcileNativePushForeground(active: boolean): Promise<vo
 // Read while this module loads, before boot restoration rewrites the address
 // (see `landedNativePushOpen`).
 let landedOpen = typeof location === "undefined" ? undefined : landedNativePushOpen(location.search);
+let landedAction = typeof location === "undefined" ? undefined : landedNativePushAction(location.search);
+
+/** The native app's pending tap for this page. An app build without the
+ *  target-returning claim hands out the id alone: no button, a plain open. */
+async function claimTap(): Promise<NativePushTap | undefined> {
+  const input = { accountId: activeBrowserAccountId() };
+  if (typeof claimNativePushOpenTarget !== "function") {
+    const notificationId = await claimNativePushOpen({ accountId: activeBrowserAccountId() }).catch(() => undefined);
+    return notificationId ? { notificationId } : undefined;
+  }
+  return await claimNativePushOpenTarget(input).catch(() => undefined);
+}
 
 function clearNativePushOpen(): void {
   const clean = withoutNativePushOpen(location.href);
@@ -263,11 +279,16 @@ async function registrationConfirmed(): Promise<boolean> {
 let earlyRecord: { id: string; record: Promise<InboxRecord> } | undefined;
 
 const taps = nativePushTaps({
-  claim: async () => nativePushAvailable()
-    ? await claimNativePushOpen({ accountId: activeBrowserAccountId() }).catch(() => undefined)
-    : undefined,
+  claim: async () => nativePushAvailable() ? await claimTap() : undefined,
   // The provider UUID selects only an account-scoped canonical record, never a session directly.
-  open: async (notificationId) => {
+  open: async (notificationId, actionId) => {
+    // A pressed button acts on the notice itself (it opens what the outcome
+    // names), so the plain open and its inbox read are not made as well.
+    if (actionId) {
+      earlyRecord = undefined;
+      await performNoticeAction(notificationId, actionId);
+      return "opened";
+    }
     let early = earlyRecord?.id === notificationId ? earlyRecord.record : undefined;
     earlyRecord = undefined;
     return await openNativePushTarget(notificationId, {
@@ -299,7 +320,9 @@ const taps = nativePushTaps({
  *  only a few seconds for a claim before it sends the tap through the hub. */
 export async function claimNativePushOpenAtBoot(): Promise<void> {
   if (landedOpen || !nativePushAvailable()) return;
-  landedOpen = await claimNativePushOpen({ accountId: activeBrowserAccountId() }).catch(() => undefined);
+  const tap = await claimTap();
+  landedOpen = tap?.notificationId;
+  landedAction = tap?.actionId;
 }
 
 /** The inbox row of the tap this launch landed with, read once. Only with this
@@ -347,14 +370,16 @@ let listening = false;
  *  `NATIVE_PUSH_OPEN_EVENT` instead of replacing the page with the hub. */
 export async function openPendingNativePushAfterHydration(): Promise<void> {
   const notificationId = landedOpen;
+  const actionId = landedAction;
   landedOpen = undefined;
+  landedAction = undefined;
   if (typeof location !== "undefined") clearNativePushOpen();
   if (!nativePushAvailable()) return;
   if (!listening) {
     listening = true;
     window.addEventListener(NATIVE_PUSH_OPEN_EVENT, () => { void taps.take(); });
   }
-  if (notificationId) await taps.open(notificationId);
+  if (notificationId) await taps.open(notificationId, actionId);
   // A tap that arrived while this page was loading raised its event before
   // anything listened.
   await taps.take();

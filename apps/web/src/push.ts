@@ -172,12 +172,24 @@ export async function disablePush(): Promise<void> {
 
 /** Deep links from the service worker: an existing tab gets a postMessage
  *  instead of a new window. Installed once at boot. */
-export function installPushDeepLinks(openSession: (sessionId: string) => Promise<void>): void {
+export function installPushDeepLinks(
+  openSession: (sessionId: string) => Promise<void>,
+  notice?: {
+    /** A button pressed on a notification while no page was in front. */
+    action(notificationId: string, actionId: string): void;
+    /** A notification about a project (no chat) was tapped. */
+    openTarget(projectId: string, notificationId?: string): void;
+  },
+): void {
   if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) return;
   navigator.serviceWorker.addEventListener("message", (e: MessageEvent) => {
-    const d = e.data as { type?: string; sessionId?: string } | null;
+    const d = e.data as { type?: string; sessionId?: string; notificationId?: string; actionId?: string; projectId?: string } | null;
     if (d?.type === "polyth:open-session" && d.sessionId) {
       void openSession(d.sessionId).catch(() => {});
+    } else if (d?.type === "polyth:notice-action" && notice && d.notificationId && d.actionId) {
+      notice.action(d.notificationId, d.actionId);
+    } else if (d?.type === "polyth:open-target" && notice && d.projectId) {
+      notice.openTarget(d.projectId, d.notificationId);
     }
   });
 }

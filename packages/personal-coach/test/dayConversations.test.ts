@@ -125,6 +125,22 @@ test("previews are plain one-liners cut at a word", () => {
   assert.ok(long.length <= 200 && long.endsWith("…") && !long.includes("  "));
 });
 
+test("previews drop a markdown table when prose surrounds it, and keep its cells when it stands alone", () => {
+  const routine = [
+    "Я створив у Коучі пропозицію рутини. Вона чекає на твоє рішення.",
+    "",
+    "| Статус | Час | Що робити |",
+    "| --- | :---: | --- |",
+    "| todo | 1-8 хв · Шия | Підборіддя назад |",
+    "| todo | 8-12 хв | Присідання |",
+    "",
+    "Поки ти її не приймеш, нічого не зміниться.",
+  ].join("\n");
+  assert.equal(plainPreview(routine), "Я створив у Коучі пропозицію рутини. Вона чекає на твоє рішення. Поки ти її не приймеш, нічого не зміниться.");
+  assert.equal(plainPreview("| Day | Plan |\n|---|---|\n| Mon | Walk |\n| Tue | Rest |"), "Day · Plan; Mon · Walk; Tue · Rest");
+  assert.equal(plainPreview("Use a | b when unsure."), "Use a | b when unsure.");
+});
+
 function convRig(store: CoachStore, rows: SessionProjection[], logs: Record<string, SessionEvent[]>, reads: Array<{ id: string; limit?: number }> = []) {
   return createCoachConversations({
     store: async () => store,

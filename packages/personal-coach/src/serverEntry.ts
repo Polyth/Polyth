@@ -22,26 +22,34 @@ import {
   type CoachInsightCapabilitySet,
 } from "./insights.ts";
 import { personalCoachInsightRoutes } from "./insightRoutes.ts";
+import { personalCoachResultRoutes } from "./resultRoutes.ts";
 import {
   isCoachScheduleTitle,
   moveLegacyCoachReminders,
   pauseCoachSchedules,
   pauseUnownedCoachSchedules,
+  readCoachReminders,
   registerCoachOnboardingCapabilities,
   type CoachOnboardingCapabilitySet,
   type CoachScheduleService,
 } from "./onboarding.ts";
 import { coachProjectIdOf } from "./projectScope.ts";
+import { personalCoachIntakeRoutes } from "./intakeRoutes.ts";
+import { personalCoachPlanStartRoute } from "./planStart.ts";
 import { personalCoachProposalRoutes } from "./proposalRoutes.ts";
 import { personalCoachReminderRoutes } from "./reminderRoutes.ts";
 import { personalCoachResetRoute } from "./resetRoute.ts";
+import { createCoachActionHandler, parseNoticeKey } from "./outreachActions.ts";
+import { personalCoachOutreachRoutes } from "./outreachRoutes.ts";
+import { personActivity } from "./personMessages.ts";
 import { personalCoachRoutes } from "./routes.ts";
 import { createPersonalCoachService, type PersonalCoachService } from "./service.ts";
 import { personalCoachSessionRoute } from "./sessionRoute.ts";
 import { personalCoachSetupRoute } from "./setupRoute.ts";
 import { personalCoachConversationRoutes } from "./conversations.ts";
 import { personalCoachTaskReminderRoutes } from "./taskReminderRoutes.ts";
-import { createTaskReminderScheduler, type TaskReminderScheduler } from "./taskReminders.ts";
+import { createTaskReminderScheduler, type ReminderNotices, type TaskReminderScheduler } from "./taskReminders.ts";
+import { isCoachTimeZone, localDateAt, localMinuteOfDay } from "./home.ts";
 import { COACH_TEMPLATE_ID } from "./template.ts";
 
 export type { PersonalCoachService } from "./service.ts";
@@ -120,6 +128,40 @@ export default function registerPackage(host: ServerPackageHost, seams: Personal
   });
   host.services.provide(serverServiceKey<PersonalCoachService>("personal-coach"), service);
 
+  // The one handler behind the buttons of every Coach notice. Registered once
+  // per process on a host whose notice service takes buttons; an older host
+  // gets notices without them.
+  const actionHandler = createCoachActionHandler({
+    storeFor: async (account, projectId) => {
+      const person = host.personSpaceContext?.(account.userId, account.spaceId);
+      if (!person) throw Object.assign(new Error("Coach project not found"), { code: "not-found" });
+      return service.forProject(person, projectId);
+    },
+    now: seams.now ?? Date.now,
+  });
+  let actionDisposer: (() => void) | undefined;
+  const ensureActionHandler = (notices: ReminderNotices | undefined): void => {
+    if (actionDisposer || !notices?.onAction) return;
+    try {
+      actionDisposer = notices.onAction("personal-coach", async ({ account, notification, actionId }) => {
+        const parsed = parseNoticeKey(notification.key);
+        // A key that does not name this notice's own project is not ours to act on.
+        if (!parsed || (notification.projectId !== undefined && notification.projectId !== parsed.projectId)) {
+          return { status: "stale" };
+        }
+        const outcome = await actionHandler.handle({ account, projectId: parsed.projectId, target: parsed.target, actionId });
+        if (outcome.status !== "stale") {
+          // A new easy-later row or a moved reminder changes what the timer waits for.
+          reminders.learn(parsed.projectId, account);
+          await reminders.refresh(parsed.projectId);
+        }
+        return outcome;
+      });
+    } catch {
+      actionDisposer = undefined;
+    }
+  };
+
   // One timer for every Coach project; the index holds each project's earliest
   // pending task reminder (Task reminders in the README).
   const reminders: TaskReminderScheduler = createTaskReminderScheduler({
@@ -130,7 +172,35 @@ export default function registerPackage(host: ServerPackageHost, seams: Personal
       handle.unref();
       return () => clearTimeout(handle);
     }),
-    notices: () => host.services.get(SERVER_VOICE_NOTICES),
+    notices: () => {
+      const notices = host.services.get(SERVER_VOICE_NOTICES) as ReminderNotices | undefined;
+      // A host that started the notice service after this package still gets the handler.
+      ensureActionHandler(notices);
+      return notices;
+    },
+    lastPersonMessageAt: async (owner, projectId, sinceMs) => {
+      const person = host.personSpaceContext?.(owner.userId, owner.spaceId);
+      if (!person) throw Object.assign(new Error("Coach project not found"), { code: "not-found" });
+      return personActivity(host.forSpace(person).sessions, { projectId, spaceId: owner.spaceId, userId: owner.userId, ...(sinceMs !== undefined ? { sinceMs } : {}) });
+    },
+    reservedToday: (owner, projectId, store, nowMs) => {
+      const schedule = scheduleService();
+      if (!schedule) return 0;
+      try {
+        const zone = isCoachTimeZone(store.profile().timeZone) ? store.profile().timeZone : "UTC";
+        const settings = readCoachReminders(schedule, projectId, owner.userId, zone, store.reminderPrefs().enabled);
+        const minute = localMinuteOfDay(nowMs, zone);
+        const weekDay = localDateAt(nowMs, zone).weekDay;
+        // Scheduled chats still to come today count against the cap.
+        return [
+          settings.eveningWrapUp?.enabled && settings.eveningWrapUp.minuteOfDay > minute,
+          settings.dailyCheckIn.enabled && settings.dailyCheckIn.minuteOfDay > minute,
+          settings.weeklyReview.enabled && settings.weeklyReview.day === weekDay && settings.weeklyReview.minuteOfDay > minute,
+        ].filter(Boolean).length;
+      } catch {
+        return 0;
+      }
+    },
     storeFor: async (owner, projectId) => {
       const person = host.personSpaceContext?.(owner.userId, owner.spaceId);
       if (!person) throw Object.assign(new Error("Coach project not found"), { code: "not-found" });
@@ -339,15 +409,19 @@ export default function registerPackage(host: ServerPackageHost, seams: Personal
     async onEnable() {
       const handlers = [
         personalCoachSessionRoute(host, { coach: service, ensureCapabilities }),
+        personalCoachIntakeRoutes(service),
+        personalCoachPlanStartRoute({ coach: service, ensureCapabilities, schedule: scheduleService }),
         personalCoachSetupRoute({ coach: service, ensureCapabilities, schedule: scheduleService }),
+        personalCoachOutreachRoutes(service, seams.now ?? Date.now, () => host.services.get(SERVER_VOICE_NOTICES) as ReminderNotices | undefined),
         personalCoachReminderRoutes({ coach: service, ensureCapabilities, schedule: scheduleService }),
         personalCoachResetRoute({ coach: service, schedule: scheduleService }),
         personalCoachProposalRoutes(service),
         personalCoachInsightRoutes(service),
+        personalCoachResultRoutes(service),
         personalCoachTaskReminderRoutes(service),
         personalCoachConversationRoutes(service, host),
         personalCoachCalendarRoutes(service, calendars),
-        personalCoachRoutes(service),
+        personalCoachRoutes(service, seams.now ?? Date.now),
       ];
       routes = async (request) => {
         let scopedProject: string | undefined;
@@ -394,10 +468,13 @@ export default function registerPackage(host: ServerPackageHost, seams: Personal
       });
       await restoreCapabilities();
       // Off the registration path: opens each store once to read its reminder.
+      ensureActionHandler(host.services.get(SERVER_VOICE_NOTICES) as ReminderNotices | undefined);
       void reminders.start().catch(() => undefined);
     },
     async onDisable() {
       routes = null;
+      actionDisposer?.();
+      actionDisposer = undefined;
       reminders.dispose();
       templateRegistration?.();
       templateRegistration = undefined;

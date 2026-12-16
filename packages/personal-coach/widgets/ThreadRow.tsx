@@ -5,6 +5,7 @@ import type { CoachClient } from "./client.ts";
 import { coachLocalDateKey, coachLocalEpoch, coachMinuteOfDay, coachMove, type CoachMoveRequest } from "./coachTime.ts";
 import { currentReminderChoice, nb, reminderChoiceAt, rowLabel, type FeedRow } from "./dayFeed.ts";
 import type { DayTicks } from "./dayHooks.ts";
+import type { RunState } from "./runModel.ts";
 import { BellGlyph, CalendarGlyph, CheckGlyph, EllipsisGlyph, RepeatGlyph } from "./glyphs.tsx";
 import type { CoachUi } from "./parts.tsx";
 import { t } from "./strings.ts";
@@ -42,6 +43,19 @@ export interface DayCtx {
   openGoal?: (goalId: string) => void;
   say(text: string): void;
   ticks: DayTicks;
+  /** The step-by-step run (page only): starts, resumes or records a practice from the Next-up card. */
+  runner?: RunLauncher;
+  /** Carries out an intent a button answered with (`run:<id>:<mode>`, `today`); page only. */
+  openIntent?: (intent: string) => void;
+}
+
+export interface RunLauncher {
+  /** A run of this item stopped earlier today ("Continue later"), or null. */
+  paused(row: FeedRow): RunState | null;
+  start(row: FeedRow, mode: "full" | "easy"): void;
+  resume(row: FeedRow): void;
+  /** Records the outcome without a run (an item with no steps or length) and opens the finish screen. */
+  finishNow(row: FeedRow, outcome: "done" | "easy"): void;
 }
 
 export type RowSection = "earlier" | "timed" | "anytime" | "done" | "upcoming";
@@ -64,30 +78,19 @@ function RowMeta({ row }: { row: FeedRow }) {
   </span>;
 }
 
-/** One line of the day thread: bead, title, meta, time. Events are text only. */
-export function ThreadRow({ row, ctx, section, index }: { row: FeedRow; ctx: DayCtx; section: RowSection; index: number }) {
-  const { Menu, IconButton, TextInput, Button } = ctx.ui;
-  const [open, setOpen] = useState(false);
+/**
+ * The row's options: the menu entries and the inline form some of them open.
+ * One place, so the day thread's rows and the Next-up card offer the same menu.
+ */
+export function useRowActions(row: FeedRow, ctx: DayCtx, section: RowSection): { entries: WebMenuEntry[]; form: ReactNode } {
+  const { TextInput, Button } = ctx.ui;
   const [mode, setMode] = useState<null | "edit" | "day" | "time">(null);
   const [value, setValue] = useState("");
   const [time, setTime] = useState("");
   const formId = useId();
-
-  if (row.kind === "event") {
-    return <div className="coach-day-row" data-event data-key={row.key}>
-      <span className="coach-day-mark" aria-hidden="true"><span className="coach-day-glyph"><CalendarGlyph size={14} /></span></span>
-      <div className="coach-day-main" data-static role="text" aria-label={`${row.title}, ${row.time}, ${row.duration}`.replace(/, $/, "")}>
-        <span className="coach-day-title">{row.title}{row.duration && <span className="coach-day-dur">{nb(row.duration)}</span>}</span>
-      </div>
-      <span className="coach-day-time">{nb(row.time)}</span>
-    </div>;
-  }
-
-  const { client, ticks } = ctx;
+  const { client } = ctx;
   const isTask = row.kind === "task";
   const upcoming = section === "upcoming";
-  const interactive = !(row.done && !row.held);
-  const sectionKey = section === "timed" || section === "anytime" ? section : null;
 
   const report = (result: { ok: boolean; reminderCleared: boolean }, failed: string) => {
     if (!result.ok) ctx.say(failed);
@@ -163,6 +166,73 @@ export function ThreadRow({ row, ctx, section, index }: { row: FeedRow; ctx: Day
     setMode(null);
   };
 
+
+  const form = <>
+    {mode === "edit" && <form className="coach-day-inline coach-day-edit" onSubmit={submit} id={formId} aria-label={row.title}>
+      <TextInput
+        autoFocus
+        aria-label={t("coach.day.edit")}
+        type="text"
+        maxLength={240}
+        value={value}
+        onChange={(event: { target: { value: string } }) => setValue(event.target.value)}
+        onKeyDown={(event: { key: string }) => { if (event.key === "Escape") setMode(null); }}
+      />
+      <div className="coach-day-edit-line">
+        {isTask && <label className="coach-day-timefield">
+          <span>{t("coach.day.time")}</span>
+          <TextInput
+            type="time"
+            aria-label={t("coach.day.time")}
+            value={time}
+            onChange={(event: { target: { value: string } }) => setTime(event.target.value)}
+            onKeyDown={(event: { key: string }) => { if (event.key === "Escape") setMode(null); }}
+          />
+        </label>}
+        <span className="coach-day-edit-acts">
+          <Button type="submit" size="sm" variant="ghost" className="coach-day-act" disabled={!value.trim()}>{t("coach.day.save")}</Button>
+          <Button type="button" size="sm" variant="ghost" className="coach-day-act coach-day-act--dim" onClick={() => setMode(null)}>{t("coach.day.cancel")}</Button>
+        </span>
+      </div>
+    </form>}
+    {(mode === "day" || mode === "time") && <form className="coach-day-inline" onSubmit={submit} id={formId} aria-label={row.title}>
+      <TextInput
+        autoFocus
+        aria-label={mode === "day" ? t("coach.day.pickDay") : t("coach.day.remindPick")}
+        type={mode === "day" ? "date" : "datetime-local"}
+        {...(mode === "day" ? { min: ctx.today } : {})}
+        maxLength={240}
+        value={value}
+        onChange={(event: { target: { value: string } }) => setValue(event.target.value)}
+        onKeyDown={(event: { key: string }) => { if (event.key === "Escape") setMode(null); }}
+      />
+      <Button type="submit" size="sm" variant="ghost" className="coach-day-act" disabled={!value.trim()}>{t("coach.day.set")}</Button>
+      <Button type="button" size="sm" variant="ghost" className="coach-day-act coach-day-act--dim" onClick={() => setMode(null)}>{t("coach.day.cancel")}</Button>
+    </form>}
+  </>;
+  return { entries, form };
+}
+
+/** One line of the day thread: bead, title, meta, time. Events are text only. */
+export function ThreadRow({ row, ctx, section, index }: { row: FeedRow; ctx: DayCtx; section: RowSection; index: number }) {
+  const { Menu, IconButton } = ctx.ui;
+  const [open, setOpen] = useState(false);
+  const { entries, form } = useRowActions(row, ctx, section);
+
+  if (row.kind === "event") {
+    return <div className="coach-day-row" data-event data-key={row.key}>
+      <span className="coach-day-mark" aria-hidden="true"><span className="coach-day-glyph"><CalendarGlyph size={14} /></span></span>
+      <div className="coach-day-main" data-static role="text" aria-label={`${row.title}, ${row.time}, ${row.duration}`.replace(/, $/, "")}>
+        <span className="coach-day-title">{row.title}{row.duration && <span className="coach-day-dur">{nb(row.duration)}</span>}</span>
+      </div>
+      <span className="coach-day-time">{nb(row.time)}</span>
+    </div>;
+  }
+
+  const { ticks } = ctx;
+  const interactive = !(row.done && !row.held);
+  const sectionKey = section === "timed" || section === "anytime" ? section : null;
+
   const onBead = () => {
     if (row.held) ticks.undo(row.id);
     else if (row.done) ticks.reopen(row);
@@ -211,46 +281,6 @@ export function ThreadRow({ row, ctx, section, index }: { row: FeedRow; ctx: Day
       tabIndex={-1}
       onClick={() => setOpen(true)}
     />}
-    {mode === "edit" && <form className="coach-day-inline coach-day-edit" onSubmit={submit} id={formId} aria-label={row.title}>
-      <TextInput
-        autoFocus
-        aria-label={t("coach.day.edit")}
-        type="text"
-        maxLength={240}
-        value={value}
-        onChange={(event: { target: { value: string } }) => setValue(event.target.value)}
-        onKeyDown={(event: { key: string }) => { if (event.key === "Escape") setMode(null); }}
-      />
-      <div className="coach-day-edit-line">
-        {isTask && <label className="coach-day-timefield">
-          <span>{t("coach.day.time")}</span>
-          <TextInput
-            type="time"
-            aria-label={t("coach.day.time")}
-            value={time}
-            onChange={(event: { target: { value: string } }) => setTime(event.target.value)}
-            onKeyDown={(event: { key: string }) => { if (event.key === "Escape") setMode(null); }}
-          />
-        </label>}
-        <span className="coach-day-edit-acts">
-          <Button type="submit" size="sm" variant="ghost" className="coach-day-act" disabled={!value.trim()}>{t("coach.day.save")}</Button>
-          <Button type="button" size="sm" variant="ghost" className="coach-day-act coach-day-act--dim" onClick={() => setMode(null)}>{t("coach.day.cancel")}</Button>
-        </span>
-      </div>
-    </form>}
-    {(mode === "day" || mode === "time") && <form className="coach-day-inline" onSubmit={submit} id={formId} aria-label={row.title}>
-      <TextInput
-        autoFocus
-        aria-label={mode === "day" ? t("coach.day.pickDay") : t("coach.day.remindPick")}
-        type={mode === "day" ? "date" : "datetime-local"}
-        {...(mode === "day" ? { min: ctx.today } : {})}
-        maxLength={240}
-        value={value}
-        onChange={(event: { target: { value: string } }) => setValue(event.target.value)}
-        onKeyDown={(event: { key: string }) => { if (event.key === "Escape") setMode(null); }}
-      />
-      <Button type="submit" size="sm" variant="ghost" className="coach-day-act" disabled={!value.trim()}>{t("coach.day.set")}</Button>
-      <Button type="button" size="sm" variant="ghost" className="coach-day-act coach-day-act--dim" onClick={() => setMode(null)}>{t("coach.day.cancel")}</Button>
-    </form>}
+    {form}
   </div>;
 }

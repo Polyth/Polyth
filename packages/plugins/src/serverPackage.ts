@@ -569,7 +569,40 @@ export interface ServerVoiceNotices {
     sound?: string;
     sessionId?: string;
     projectId?: string;
+    /** One or two buttons (see `onAction`). Kept only when every entry is
+     *  valid and a handler is registered for the key's namespace (its prefix
+     *  before the first `:`); otherwise the notice goes out without buttons.
+     *  Never throws because of them. */
+    actions?: Array<{ id: string; title: string; mode: "background" | "open" }>;
+    /** Epoch ms after which the buttons are gone. Default now + 24 h, clamped
+     *  to [now + 60 s, now + 7 d]. */
+    expiresAt?: number;
   }): Promise<void>;
+  /** Handles presses of the buttons on notices whose key starts with
+   *  `namespace:`. One handler per namespace (a second throws `{code:
+   *  "invalid-input"}`); the returned disposer removes only this
+   *  registration. Handlers must be idempotent: a failed or timed-out call
+   *  (10 s) may run again. `open` is checked by the host (project openable by
+   *  the account, session readable) and reaches the web app together with
+   *  `intent`, which only the package's own page receives (`onPackageIntent`).
+   *  Optional: a host from before notice buttons lacks it. */
+  onAction?(namespace: string, handler: (input: {
+    account: { userId: string; spaceId: string };
+    notification: { id: string; key: string; projectId?: string; sessionId?: string };
+    actionId: string;
+  }) => Promise<{
+    status: "done" | "answered" | "stale";
+    /** For `answered`: the action that decided the notice earlier; the host
+     *  stamps it instead of the pressed one. Ignored for other statuses. */
+    actionId?: string;
+    message?: string;
+    open?: { projectId: string; sessionId?: string; intent?: string };
+  }>): () => void;
+  /** The notice was answered somewhere else (on the package's own page): stamps
+   *  that person's unanswered rows with `key` as acted and read, saves them and
+   *  tells their open apps, as a press would. Other people's rows are never
+   *  touched. Optional: a host from before notice buttons lacks it. */
+  resolve?(account: { userId: string; spaceId: string }, key: string, acted: { actionId: string; message?: string }): Promise<void>;
 }
 
 export const SERVER_VOICE_NOTICES =

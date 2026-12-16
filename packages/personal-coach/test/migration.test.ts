@@ -83,7 +83,7 @@ test("a version 1 database upgrades in place without losing user data", () => {
     db.close();
     return value;
   };
-  assert.equal(version(), 6);
+  assert.equal(version(), 10);
 
   // Nothing the user owned was dropped or rewritten.
   assert.equal(store.revision(), 7);
@@ -162,15 +162,70 @@ test("the v6 migration adds reminder preferences with defaults and keeps them ac
   const path = file();
   legacyDatabase(path, Date.parse("2026-09-01T12:00:00Z"));
   const store = createCoachStore(path);
-  assert.deepEqual(store.reminderPrefs(), { enabled: true, taskLeadMinutes: null, quietHours: null });
-  store.setReminderPrefs({ enabled: false, taskLeadMinutes: 30, quietHours: { startMinute: 1320, endMinute: 420 } });
+  assert.deepEqual(store.reminderPrefs(), { enabled: true, taskLeadMinutes: null, practiceLeadMinutes: null, quietHours: null });
+  store.setReminderPrefs({ enabled: false, taskLeadMinutes: 30, practiceLeadMinutes: null, quietHours: { startMinute: 1320, endMinute: 420 } });
   store.close();
   // Reopening (already v6) is a no-op for the stored choices.
   const again = createCoachStore(path);
-  assert.deepEqual(again.reminderPrefs(), { enabled: false, taskLeadMinutes: 30, quietHours: { startMinute: 1320, endMinute: 420 } });
+  assert.deepEqual(again.reminderPrefs(), { enabled: false, taskLeadMinutes: 30, practiceLeadMinutes: null, quietHours: { startMinute: 1320, endMinute: 420 } });
   again.close();
   resetCoachData(path);
   const afterReset = createCoachStore(path);
-  assert.deepEqual(afterReset.reminderPrefs(), { enabled: false, taskLeadMinutes: 30, quietHours: { startMinute: 1320, endMinute: 420 } });
+  assert.deepEqual(afterReset.reminderPrefs(), { enabled: false, taskLeadMinutes: 30, practiceLeadMinutes: null, quietHours: { startMinute: 1320, endMinute: 420 } });
   afterReset.close();
+});
+
+test("migration v6 → v7 keeps every row and adds empty new fields", () => {
+  const path = file();
+  const at = Date.parse("2026-09-01T12:00:00Z");
+  legacyDatabase(path, at);
+  // Bring the file to the current schema, add rows, then step it back to a real v6 shape.
+  const first = createCoachStore(path);
+  const routine = first.createRoutine({ title: "Morning workout", cadence: { kind: "daily" } });
+  first.recordCheckIn({ energy: 3, focus: 4 });
+  first.close();
+  const raw = new DatabaseSync(path);
+  raw.exec(`
+    DROP TABLE coach_practice_notices; DROP TABLE coach_measure_entries; DROP TABLE coach_intake;
+    ALTER TABLE coach_goals DROP COLUMN measure_label; ALTER TABLE coach_goals DROP COLUMN measure_unit;
+    ALTER TABLE coach_goals DROP COLUMN measure_baseline; ALTER TABLE coach_goals DROP COLUMN measure_target;
+    ALTER TABLE coach_routines DROP COLUMN minutes; ALTER TABLE coach_routines DROP COLUMN steps_json; ALTER TABLE coach_routines DROP COLUMN easy_json;
+    ALTER TABLE coach_commitments DROP COLUMN steps_json; ALTER TABLE coach_commitments DROP COLUMN easy_json;
+    ALTER TABLE coach_profile DROP COLUMN rhythm; ALTER TABLE coach_profile DROP COLUMN rhythm_consent_at;
+    ALTER TABLE coach_checkins DROP COLUMN kind;
+    ALTER TABLE coach_reminder_prefs DROP COLUMN practice_lead_minutes;
+    PRAGMA user_version = 6;
+  `);
+  raw.close();
+
+  const store = createCoachStore(path);
+  const db = new DatabaseSync(path);
+  assert.equal(Number((db.prepare("PRAGMA user_version").get() as unknown as { user_version: number }).user_version), 10);
+  db.close();
+  assert.equal(store.getGoal("g1")?.title, "Ship the beta");
+  assert.equal(store.getGoal("g1")?.measure, undefined);
+  assert.equal(store.getCommitment("c1")?.steps, undefined);
+  assert.equal(store.getRoutine(routine.id)?.steps, undefined);
+  assert.equal(store.getRoutine(routine.id)?.title, "Morning workout");
+  assert.equal(store.listCheckIns()[0]?.kind, "full");
+  assert.equal(store.reminderPrefs().practiceLeadMinutes, null);
+  assert.equal(store.getIntake(), null);
+  assert.equal(store.profile().rhythm, undefined);
+  assert.deepEqual(store.listPracticeResults(), [], "v8 adds an empty results table");
+  store.close();
+});
+
+test("a corrupt steps column reads as absent, never a crash", () => {
+  const path = file();
+  const store = createCoachStore(path);
+  const routine = store.createRoutine({ title: "Read", cadence: { kind: "daily" }, steps: [{ title: "Open the book", minutes: 5 }] });
+  assert.equal(store.getRoutine(routine.id)?.steps?.[0]?.title, "Open the book");
+  store.close();
+  const db = new DatabaseSync(path);
+  db.prepare("UPDATE coach_routines SET steps_json = '{oops', easy_json = '[1]'").run();
+  db.close();
+  const again = createCoachStore(path);
+  assert.equal(again.getRoutine(routine.id)?.steps, undefined);
+  assert.equal(again.getRoutine(routine.id)?.easy, undefined);
+  again.close();
 });

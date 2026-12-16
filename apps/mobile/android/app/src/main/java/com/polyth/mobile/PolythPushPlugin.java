@@ -305,6 +305,8 @@ public final class PolythPushPlugin extends Plugin {
                 result.put("connectionId", pending.optString("connectionId"));
                 result.put("accountId", pending.optString("accountId"));
                 result.put("notificationId", pending.optString("notificationId"));
+                String actionId = pending.optString("actionId");
+                if (PolythSealedPush.actionId(actionId)) result.put("actionId", actionId);
             }
             call.resolve(result);
         } catch (Exception ignored) { call.resolve(new JSObject()); }
@@ -327,6 +329,8 @@ public final class PolythPushPlugin extends Plugin {
                 String id = pending.optString("notificationId").toLowerCase(java.util.Locale.ROOT);
                 CLAIMED_OPEN.set(id);
                 result.put("notificationId", id);
+                String actionId = pending.optString("actionId");
+                if (PolythSealedPush.actionId(actionId)) result.put("actionId", actionId);
             }
         } catch (Exception ignored) { }
         call.resolve(result);
@@ -576,9 +580,10 @@ public final class PolythPushPlugin extends Plugin {
                 default: body = "A delegated task changed";
             }
             String sealed = data.get("sealed");
+            List<PolythSealedPush.Action> actions = new ArrayList<>();
             if (sealed != null && !sealed.isEmpty()) {
-                String[] opened = openSealed(mapping, sealed);
-                if (opened != null) { title = opened[0]; body = opened[1]; }
+                PolythSealedPush.Content opened = openSealed(mapping, sealed);
+                if (opened != null) { title = opened.title; body = opened.body; actions = opened.actions; }
             }
             android.content.Intent intent = new android.content.Intent(context, MainActivity.class)
                 .putExtra("polyth.nativePushOpen", true)
@@ -598,6 +603,17 @@ public final class PolythPushPlugin extends Plugin {
             if (voice != null) channel = VOICE_CHANNEL;
             NotificationCompat.Builder builder = new NotificationCompat.Builder(context, channel)
                 .setSmallIcon(com.polyth.mobile.R.drawable.ic_stat_polyth).setContentTitle(title).setContentText(body).setAutoCancel(true).setContentIntent(tap);
+            // Every button opens the app: Android has no process-independent
+            // authenticated request path, so a "background" button is an
+            // "open" one here and the page performs the action.
+            for (PolythSealedPush.Action action : actions) {
+                android.content.Intent actionIntent = new android.content.Intent(intent)
+                    .putExtra("polyth.nativePush.actionId", action.id);
+                android.app.PendingIntent press = android.app.PendingIntent.getActivity(
+                    context, (data.get("notificationId") + "\0" + action.id).hashCode(), actionIntent,
+                    android.app.PendingIntent.FLAG_UPDATE_CURRENT | android.app.PendingIntent.FLAG_IMMUTABLE);
+                builder.addAction(0, action.title, press);
+            }
             // Before channels (Android 7) the notification carries the sound.
             if (cue != null && Build.VERSION.SDK_INT < Build.VERSION_CODES.O) builder.setSound(cue);
             manager.notify(data.get("tag"), data.get("notificationId").hashCode(), builder.build());
@@ -673,13 +689,13 @@ public final class PolythPushPlugin extends Plugin {
     }
 
     /** Sealed text for this mapping's device key, or null (generic text). */
-    private static String[] openSealed(JSONObject mapping, String sealed) {
+    private static PolythSealedPush.Content openSealed(JSONObject mapping, String sealed) {
         try {
             byte[] privateKey = PolythSealedPush.base64UrlDecode(mapping.optString("contentPrivate"));
             byte[] publicKey = PolythSealedPush.base64UrlDecode(mapping.optString("contentPublic"));
             byte[] auth = PolythSealedPush.base64UrlDecode(mapping.optString("contentAuth"));
             if (privateKey == null || publicKey == null || auth == null) return null;
-            return PolythSealedPush.open(sealed, privateKey, publicKey, auth);
+            return PolythSealedPush.openContent(sealed, privateKey, publicKey, auth);
         } catch (Exception ignored) { return null; }
     }
 
@@ -694,13 +710,25 @@ public final class PolythPushPlugin extends Plugin {
             String kind = intent.getStringExtra(prefix + "kind");
             String payloadTag = intent.getStringExtra(prefix + "tag");
             if (!"1".equals(version) || !subscriptionId(subscription) || !notificationId(id) || !pushKind(kind) || !tag(payloadTag)) return false;
+            // Only a pressed notification button carries an action; an older stored entry has none.
+            String actionId = prefix.isEmpty() ? null : intent.getStringExtra(prefix + "actionId");
+            boolean pressed = PolythSealedPush.actionId(actionId);
+            // Auto-cancel covers only a tap on the notification itself: a pressed
+            // button would leave it, buttons and all, in the shade. Cleared before
+            // the seen check, so pressing a leftover one again still removes it.
+            if (pressed) {
+                NotificationManager manager = context.getSystemService(NotificationManager.class);
+                if (manager != null) manager.cancel(payloadTag, id.hashCode());
+            }
             SecureStore store = new SecureStore(context);
             JSONObject mapping = store.get(KEY_MAPPING + subscription);
             if (mapping == null || seen(context, id)) return false;
-            store.put(KEY_PENDING, new JSONObject()
+            JSONObject pending = new JSONObject()
                 .put("connectionId", mapping.getString("connectionId"))
                 .put("accountId", mapping.getString("accountId"))
-                .put("notificationId", id.toLowerCase(java.util.Locale.ROOT)));
+                .put("notificationId", id.toLowerCase(java.util.Locale.ROOT));
+            if (pressed) pending.put("actionId", actionId);
+            store.put(KEY_PENDING, pending);
             CLAIMED_OPEN.set(null);
             return true;
         } catch (Exception ignored) { return false; }
