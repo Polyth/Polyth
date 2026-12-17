@@ -62,7 +62,13 @@ test("presence: peers come and go, stale ones expire, and self is ignored", () =
   assert.equal(applyWindowMessage(gone, { t: "gone", id: "unknown" }, 1, "self"), gone);
 });
 
-test("a pane window follows the main window focused last", () => {
+test("a pane window stays on its own chat and project until asked to follow", () => {
+  assert.equal(win.startsPinned("pane"), true, "switching chats or projects in the main window leaves it alone");
+  assert.equal(win.startsPinned("chat"), false);
+  assert.equal(win.startsPinned("main"), false);
+});
+
+test("a following pane window follows the main window focused last", () => {
   const peers = new Map([
     ["a", { presence: presence({ id: "a", sessionId: "s-a", focusedAt: 10 }), seenAt: 1 }],
     ["b", { presence: presence({ id: "b", sessionId: "s-b", focusedAt: 20 }), seenAt: 1 }],

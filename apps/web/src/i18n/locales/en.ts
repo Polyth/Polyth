@@ -4538,7 +4538,7 @@ export const en = {
   "window.following": "following {title}",
   "window.pinnedTo": "pinned to {title}",
   "window.followingHint": "Follows the chat open in the main window. Click to stay on this chat.",
-  "window.pinnedHint": "Stays on this chat. Click to follow the main window again.",
+  "window.pinnedHint": "Stays on this chat. Click to follow the chat open in the main window.",
   "desktop.window.minimizeWindow": "Minimize window",
   "desktop.window.minimize": "Minimize",
   "desktop.window.restoreWindow": "Restore window",

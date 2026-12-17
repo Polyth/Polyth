@@ -6690,9 +6690,11 @@ and presence live in `apps/web/src/secondWindow.ts` (pure parts tested by
   `onOpenWindow`), which closes the docked pane so the chat keeps the width.
   Not on the phone shell. A blocked pop-up says so (`window.blocked`).
 - **Header.** A chat window names the chat, then "project · branch" quietly.
-  A pane window names "project · branch", then "following ‹chat›": it follows
-  the chat of the main window focused last (`leadMainWindow`) until that text
-  is clicked to pin it. *Move back to main window* hands the content back
+  A pane window names "project · branch", then "pinned to ‹chat›": it opens
+  pinned (`startsPinned`), so switching chats or projects in the main window
+  leaves it on the chat and project it was opened from. Clicking that text
+  makes it follow the chat of the main window focused last (`leadMainWindow`)
+  until it is clicked again. *Move back to main window* hands the content back
   (the main window opens the chat, or reopens the pane) and closes the window;
   it is offered only while a main window answers. The header is the window's
   title bar, in flow: the chat or package starts right under its line, with

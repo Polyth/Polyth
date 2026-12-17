@@ -77,8 +77,9 @@ export function useWindowCoordination(): void {
     });
   }, []);
 
-  // Pane window: show the surface as the whole window, and follow the chat
-  // the main window focused last until the person pins it. A window opened
+  // Pane window: show the surface as the whole window. It opens pinned to the
+  // chat it came from (`startsPinned`); only once the person unpins it does it
+  // follow the chat the main window focused last. A window opened
   // for one resource (a saved app) shows that and follows nothing.
   useEffect(() => {
     if (windowRole() !== "pane") return;

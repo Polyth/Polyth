@@ -4535,7 +4535,7 @@ export const uk: AppMessages = {
   "window.following": "за чатом {title}",
   "window.pinnedTo": "закріплено на {title}",
   "window.followingHint": "Показує чат, відкритий у головному вікні. Клацніть, щоб лишитися на цьому чаті.",
-  "window.pinnedHint": "Лишається на цьому чаті. Клацніть, щоб знову йти за головним вікном.",
+  "window.pinnedHint": "Лишається на цьому чаті. Клацніть, щоб показувати чат, відкритий у головному вікні.",
   "desktop.window.minimizeWindow": "Згорнути вікно",
   "desktop.window.minimize": "Згорнути",
   "desktop.window.restoreWindow": "Відновити вікно",
