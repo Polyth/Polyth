@@ -9,6 +9,25 @@ import {
   subscribeSendFailures,
 } from "../src/sendFailure.ts";
 
+test("a 5xx refusal the server marks not-started is reported, not left as an unknown outcome", () => {
+  clearSendFailure("session-refused");
+  try {
+    // A harness that can't run a private chat answers 501 "unsupported" before
+    // anything is written: the composer must say so instead of staying silent.
+    const refused = Object.assign(new Error("Grok can't run a private session"), {
+      status: 501,
+      code: "unsupported",
+      mutationOutcome: "not-started",
+    });
+    assert.equal(reportSendFailure("session-refused", refused), null);
+    assert.equal(getSendFailure("session-refused"), null);
+    // Without the server's not-started mark a 5xx stays uncertain.
+    assert.equal(reportSendFailure("session-refused", Object.assign(new Error("HTTP 500"), { status: 500 }))?.kind, "unknown");
+  } finally {
+    clearSendFailure("session-refused");
+  }
+});
+
 test("failed-send state distinguishes authoritative retry from unknown admission", () => {
   clearSendFailure("session-recovery");
   let notifications = 0;

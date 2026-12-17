@@ -1,3 +1,4 @@
+import { readErrorDiagnostics } from "@polyth/contracts";
 import { scopedDraftCacheKey } from "./draftRecord.ts";
 import { shouldSurfaceLocalMutationRecovery } from "./mutationIntent.ts";
 
@@ -35,7 +36,11 @@ export function reportSendFailure(sessionId: string, error: unknown, capturedSco
   // the durable `unknown` marker — or finish after that POST already succeeded
   // and cleared it. Only an orphaned durable intent is a real recovery state.
   if (code === "outcome-unknown" && !shouldSurfaceLocalMutationRecovery(sessionId)) return null;
-  if (code === "outcome-unknown" || status === 0 || status >= 500) {
+  // The server marks a refusal it answered before any effect (a 501
+  // "unsupported" harness, a can't-start 503) `not-started`: nothing is in
+  // doubt, so the caller shows the reason instead of an unknown outcome.
+  const refused = code !== "outcome-unknown" && readErrorDiagnostics(error).mutationOutcome === "not-started";
+  if (!refused && (code === "outcome-unknown" || status === 0 || status >= 500)) {
     const failure: FailedSend = { sessionId, kind: "unknown" };
     failures.set(capturedScopeKey, failure);
     publish();

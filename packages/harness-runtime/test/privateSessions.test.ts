@@ -80,26 +80,33 @@ test("turning private sessions on never changes a conversation that already has 
     await pool.dispose();
 });
 
-test("a private session stays private with the preference off and never reaches a harness that would save it", async () => {
-    const { pool, launched } = setup({});
-    const sticky = session({ privateSession: true, resolvedHarnessId: "claude", backendSessionId: "native-1" });
-    assert.equal((await pool.forSession(sticky, "/tmp")).privateSession, true);
+test("the current private leg resumes private; a leg on another harness follows that harness's own setting", async () => {
+    const { pool, launched, setPreferences } = setup({});
+    const leg = session({ privateSession: true, resolvedHarnessId: "claude", backendSessionId: "native-1" });
+    // Its transcript is not in Claude's history, so it stays private to resume.
+    assert.equal((await pool.forSession(leg, "/tmp")).privateSession, true);
     assert.equal(launched.at(-1)?.privateSession, true);
 
-    await assert.rejects(pool.forSession(sticky, "/tmp", "local"), (error: Error & { code?: string }) =>
-        error.code === "unsupported" && /Local can't run a private session/.test(error.message));
-    await assert.rejects(pool.resolve(sticky, "/tmp", { mode: "pinned", harnessId: "local" }), { code: "unsupported" });
-    // Auto passes over the harness that cannot honour it.
-    assert.equal(await pool.resolve({ ...sticky, resolvedHarnessId: undefined }, "/tmp", { mode: "auto" }), "claude");
+    // A harness without private sessions is an ordinary target, never refused.
+    const local = await pool.forSession(leg, "/tmp", "local");
+    assert.equal(local.harnessId, "local");
+    assert.equal(local.privateSession, undefined);
+    assert.equal(launched.at(-1)?.privateSession, undefined);
+    assert.equal(await pool.resolve(leg, "/tmp", { mode: "pinned", harnessId: "local" }), "local");
+    await pool.dispose();
+
+    // Back from another harness, Claude's leg follows Claude's setting now.
+    setPreferences({ claude: { privateSessions: true } });
+    const fromLocal = session({ resolvedHarnessId: "local", backendSessionId: "native-2" });
+    assert.equal((await pool.forSession(fromLocal, "/tmp", "claude")).privateSession, true);
     await pool.dispose();
 });
 
-test("Auto for a private session with no supporting harness says why", async () => {
+test("Auto with private sessions on still picks a harness without support", async () => {
     const launched: HarnessContext[] = [];
     const registry = createHarnessRegistry();
     registry.register(provider("local", 0, false, launched));
-    await assert.rejects(registry.resolve({ ...context, privateSession: true }, { mode: "auto" }),
-        /No harness that can run a private session is ready/);
+    assert.equal((await registry.resolve({ ...context, privateSession: true }, { mode: "auto" })).descriptor.id, "local");
 });
 
 type RouteRequest = Parameters<NonNullable<ServerPackage["routes"]>>[0];

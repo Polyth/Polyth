@@ -3395,11 +3395,13 @@ export interface SessionProjection {
   /** Absence on legacy sessions is migrated to Auto with the bundled harness. */
   harness?: HarnessSelection;
   resolvedHarnessId?: string;
-  /** A private session: it started on a harness whose private sessions are on
-   * in Harness Settings. Only Polyth keeps it; every native leg runs with
-   * `HarnessContext.privateSession`, so it can move only to a harness that
-   * declares `privateSessions`. Set once and never cleared; forks inherit it.
-   * Unrelated to sharing (`privateSessionOwner`). */
+  /** The current native leg is private: it was created on a harness whose
+   * private sessions are on in Harness Settings, so its transcript is not in
+   * that harness's own history (Polyth keeps it) and it resumes private.
+   * Private sessions are a harness setting, not a property of the chat: a leg
+   * on another harness follows that harness's setting and updates this mark,
+   * and any harness can take the chat. Unrelated to sharing
+   * (`privateSessionOwner`). */
   privateSession?: true;
   runtimeLeg?: RuntimeLeg;
   harnessTransition?: HarnessTransition;

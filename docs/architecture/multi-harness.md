@@ -268,6 +268,15 @@ the initial runtime publishes a releasable binding. The switch's internal abort
 does not count as the user's standalone Stop and therefore does not pause that
 queued prompt.
 
+A submit-time route sent with `queue` (or `normal`) delivery while a turn is
+running asks for the next turn on that harness, not for this one to stop: the
+server records an `after-turn` switch and queues the message behind the
+running turn, which then dispatches on the target harness. Only `steer` and
+`interrupt` deliveries carry a submit-time route as `stop-now`. A route the
+server refuses before any effect (answered with `mutationOutcome:
+"not-started"`, such as a 501 `unsupported`) leaves the composer with the
+reason; the client never treats such a 5xx as an unknown outcome.
+
 The target creation path uses the adapter's operation-aware fresh-session seam
 directly for a different harness, which has no native history to reset. A
 same-harness rewind or stale-leg replacement uses the reset seam so an adapter
@@ -1516,21 +1525,26 @@ change it. `PUT /api/harnesses/<id>/private-sessions` stores
 `PUT /api/harnesses/preferences` keeps it, and snapshots report it as
 `policy.privateSessions` on read, with no re-probe.
 
-The runtime pool decides (`forSession` in `packages/harness-runtime/src/index.ts`):
+The runtime pool decides (`forSession` in `packages/harness-runtime/src/index.ts`).
+Private sessions are a harness setting (keep that harness's own history off
+the disk), not a property of the chat:
 
-- A conversation with no native leg yet becomes private when its harness's
+- A new native leg follows the setting of the harness it runs on: a new
+  conversation, or a switch to another harness, is private when that harness's
   preference is on. The runtime gets `HarnessContext.privateSession` and is
-  marked `AgentRuntime.privateSession`. The session service then records
-  `SessionProjection.privateSession` before the native create.
-- `privateSession` on a projection is never cleared. Every later leg runs
-  private: restart, epoch recovery, rewind, compaction leg and harness switch.
-  The preference going off does not change that. Forks copy it.
-- A private session can move only to a harness that declares support. A pinned
-  switch to any other harness is refused as `unsupported` in `resolve`, before
-  the intent is committed, so the current leg is never released. Auto passes
-  over those harnesses.
-- Turning the preference on never changes a conversation that already has a
-  native leg. Delegated children follow their own harness's preference.
+  marked `AgentRuntime.privateSession`.
+- `SessionProjection.privateSession` describes the current leg. The session
+  service sets or clears it from the runtime it gets (`runtimeFor` in
+  `packages/server/src/sessions.ts`) before that leg's native create.
+- The current leg keeps its mode on the same harness (restart, epoch recovery,
+  rewind, compaction leg): a private leg has no transcript in the harness's
+  history to resume, and a saved one keeps its native history. The preference
+  changing applies from the next leg on another harness or the next
+  conversation.
+- Any harness can take any chat. A harness without support runs an ordinary
+  (saved) leg; `resolve` never refuses or skips a harness for privacy, and
+  Auto picks as for any chat. Forks copy the mark of the leg they fork.
+  Delegated children follow their own harness's preference.
 
 | Harness | Native seam | Notes |
 | --- | --- | --- |

@@ -7330,11 +7330,12 @@ export function createSessionService(deps: {
     const runtime = runtimes.forSession
       ? await runtimes.forSession(projection, cwd, targetHarnessId)
       : await runtimes.forProject(projection.projectId, cwd);
-    // The pool starts a new conversation private when its harness's private
-    // sessions are on. Record it before any native leg exists, so every later
-    // leg (restart, switch, fork) stays out of harness history too.
-    if (runtime.privateSession && !projection.privateSession) {
-      await updateProjectionQuietly(projection.id, { privateSession: true });
+    // Private sessions are a harness setting. The projection records whether
+    // the native leg this runtime runs is private (its transcript is not in
+    // the harness's own history, so it cannot be resumed from there); a leg on
+    // another harness follows that harness's setting and updates the mark.
+    if ((runtime.privateSession === true) !== (projection.privateSession === true)) {
+      await updateProjectionQuietly(projection.id, { privateSession: runtime.privateSession === true ? true : undefined });
     }
     return runtime;
   };
@@ -14825,10 +14826,16 @@ export function createSessionService(deps: {
         };
         input = { ...input };
         delete input.harness;
+        // A message queued (or sent normally) behind a running turn asks for
+        // the next turn on that harness, not for this one to stop: the switch
+        // waits for the turn and the message waits in the queue below. Only
+        // steer/interrupt ask to stop the running turn.
+        const behindRunningTurn = Boolean(deps.queue) && turnActive(sessionId)
+          && (delivery === "queue" || delivery === "normal");
         proj = await switchHarness(
           sessionId,
           selection,
-          "stop-now",
+          behindRunningTurn ? "after-turn" : "stop-now",
           launch.model || launch.agent ? launch : undefined,
         );
       }

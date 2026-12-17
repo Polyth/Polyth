@@ -135,9 +135,6 @@ export type HarnessPreferences = Record<string, {
  * preferences: only a harness that declares support can honour it. */
 export const privateSessionsOn = (descriptor: Pick<HarnessDescriptor, "privateSessions">, preference: HarnessPreferences[string] | undefined): boolean =>
     descriptor.privateSessions === true && preference?.privateSessions === true;
-/** Why a private session cannot run on this harness. */
-export const privateSessionUnsupported = (name: string): Error =>
-    harnessError("unsupported", `${name} can't run a private session: it keeps every conversation in its own history. Choose a harness with private sessions.`);
 /** The snapshot's view of the preference; absent for a harness without support. */
 const privateSessionsPolicy = (descriptor: Pick<HarnessDescriptor, "privateSessions">, preference: HarnessPreferences[string] | undefined): { privateSessions?: boolean } =>
     descriptor.privateSessions === true ? { privateSessions: preference?.privateSessions === true } : {};
@@ -689,11 +686,6 @@ export function createHarnessRegistry(options: {
             const id = selection.mode === "pinned" ? selection.harnessId : stickyId;
             const preferences = await policy(context);
             const ordered = list().filter((p) => preferences[p.descriptor.id]?.enabled !== false).sort((a, b) => (preferences[a.descriptor.id]?.priority ?? a.descriptor.priority) - (preferences[b.descriptor.id]?.priority ?? b.descriptor.priority) || a.descriptor.id.localeCompare(b.descriptor.id));
-            // A private session never reaches a harness that would save it.
-            if (context.privateSession && selection.mode === "pinned") {
-                const pinned = ordered.find((p) => p.descriptor.id === id);
-                if (pinned && !pinned.descriptor.relay && pinned.descriptor.privateSessions !== true) throw privateSessionUnsupported(pinned.descriptor.name);
-            }
             const wanted = (selection.mode === "pinned"
                 ? ordered.filter((p) => p.descriptor.id === id)
                 : [...ordered.filter((p) => p.descriptor.id === id), ...ordered.filter((p) => p.descriptor.id !== id)].filter((p) => p.descriptor.autoSelect !== false));
@@ -723,7 +715,7 @@ export function createHarnessRegistry(options: {
                     if (member && !member.descriptor.relay && !unregistering.has(member)) expanded.push(member);
                 }
             }
-            const candidates = expanded.filter((p) => !context.privateSession || p.descriptor.privateSessions === true);
+            const candidates = expanded;
             // Why the last candidate was passed over; a pinned selection reports it
             // instead of an anonymous "unavailable".
             let why = "";
@@ -811,8 +803,7 @@ export function createHarnessRegistry(options: {
             if (relayed)
                 throw harnessError("runtime-unavailable", `Every account in ${relayed.descriptor.name} is out of limits or unavailable${relayUntil !== undefined ? ` until ${new Date(relayUntil).toISOString()}` : ""}${why ? ` (${why.slice(0, 200)})` : ""}`);
             throw harnessError("runtime-unavailable", selection.mode === "pinned" ? `Selected harness ${selection.harnessId} is unavailable${why ? ` (${why.slice(0, 200)})` : ""}`
-                : context.privateSession ? "No harness that can run a private session is ready. Open Harnesses in Settings to set one up."
-                    : "No compatible harness is ready. Open Harnesses in Settings to set one up.");
+                : "No compatible harness is ready. Open Harnesses in Settings to set one up.");
         },
     };
 }
@@ -1040,17 +1031,22 @@ export function createHarnessPool(options: {
             const context: HarnessContext = {
                 ...await options.context(projection.projectId, cwd, projection.id),
                 model: projection.model,
-                ...(projection.privateSession ? { privateSession: true as const } : {}),
             };
-            /** A private session stays private on every harness it runs on. A
-             *  conversation that has no native leg yet becomes private when its
-             *  harness's private sessions are on. */
+            /** Private sessions are a harness setting (keep the harness's own
+             *  history off the disk), not a property of the conversation. The
+             *  current native leg keeps the mode it was created with: a private
+             *  leg has no transcript in the harness's history to resume. A new
+             *  leg on another harness follows that harness's own setting, and a
+             *  harness without support simply runs its ordinary launch. */
+            const currentHarnessId = projection.resolvedHarnessId
+                ?? (projection.backendSessionId ? options.legacyHarnessId : undefined);
             const sessionContext = async (provider: HarnessProvider): Promise<HarnessContext> => {
-                if (context.privateSession) {
-                    if (provider.descriptor.privateSessions !== true) throw privateSessionUnsupported(provider.descriptor.name);
-                    return context;
+                if (projection.backendSessionId && provider.descriptor.id === currentHarnessId) {
+                    return projection.privateSession && provider.descriptor.privateSessions === true
+                        ? { ...context, privateSession: true }
+                        : context;
                 }
-                if (projection.backendSessionId || provider.descriptor.privateSessions !== true) return context;
+                if (provider.descriptor.privateSessions !== true) return context;
                 return await options.registry.privateSessions?.(context, provider.descriptor.id)
                     ? { ...context, privateSession: true }
                     : context;
@@ -1119,7 +1115,6 @@ export function createHarnessPool(options: {
             const context = {
                 ...await options.context(projection.projectId, cwd, projection.id),
                 model: projection.model,
-                ...(projection.privateSession ? { privateSession: true as const } : {}),
             };
             return (await options.registry.resolve(context, selection, projection.resolvedHarnessId)).descriptor.id;
         },
