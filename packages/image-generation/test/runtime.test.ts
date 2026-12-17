@@ -105,6 +105,16 @@ test("edit passes bytes and mime sniffed from the file, not the name", async () 
   } finally { t.clean(); }
 });
 
+test("the default file name is a dash slug of the prompt, fast on long punctuation runs", async () => {
+  const t = setup();
+  try {
+    const long = await t.runtime.generate({ prompt: `--${"-".repeat(100_000)}Fox!${"-".repeat(100_000)}` }, t.ctx());
+    assert.equal(JSON.parse(long.output).images[0].path, ".polyth/images/fox-20260102-030405.png");
+    const cut = await t.runtime.generate({ prompt: "abcdefghij abcdefghij abcdefghij abcdef, tail" }, t.ctx());
+    assert.equal(JSON.parse(cut.output).images[0].path, ".polyth/images/abcdefghij-abcdefghij-abcdefghij-abcdef-20260102-030405.png");
+  } finally { t.clean(); }
+});
+
 test("default save path, mode, output shape and one call with timeout and signal", async () => {
   const t = setup();
   try {

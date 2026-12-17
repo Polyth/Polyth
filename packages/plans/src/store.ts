@@ -1,6 +1,6 @@
 // Per-Space, per-project plan storage: one JSON file per project under the
 // package's own Space directory. Node-only (widgets never import this file).
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomInt } from "node:crypto";
 import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { SpaceContext, SpaceStorage } from "@polyth/contracts";
@@ -32,9 +32,8 @@ export interface PlanStore {
 }
 
 export const newPlanId = (): string => {
-  const bytes = randomBytes(10);
   let id = "plan_";
-  for (const byte of bytes) id += (byte % 36).toString(36);
+  for (let i = 0; i < 10; i += 1) id += randomInt(36).toString(36);
   return id;
 };
 

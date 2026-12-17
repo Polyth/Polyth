@@ -114,7 +114,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 
 const text = (value: unknown, max: number, label: string): string => {
   if (typeof value !== "string") throw new PlanError("invalid-input", `${label} must be text`);
-  const trimmed = value.replace(/\s+$/u, "").replace(/^\s+/u, "");
+  const trimmed = value.trim();
   if (trimmed.length === 0) throw new PlanError("invalid-input", `${label} must not be empty`);
   if (trimmed.length > max) throw new PlanError("invalid-input", `${label} is longer than ${max} characters`);
   return trimmed;

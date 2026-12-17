@@ -59,3 +59,13 @@ test("ops are all or nothing", () => {
   assert.throws(() => run(plan, [{ op: "rename", title: "new" }, { op: "check", itemId: "missing", done: true }]));
   assert.deepEqual(plan, before);
 });
+
+test("titles are trimmed, and long whitespace runs stay fast", () => {
+  const padded = createPlan({ id: "plan_a", projectId: "p", sessionId: null, title: ` \t T \n`, actor: "user", now: 1 });
+  assert.equal(padded.title, "T");
+  const ws = "\t".repeat(100_000);
+  const started = Date.now();
+  assert.equal(createPlan({ id: "plan_b", projectId: "p", sessionId: null, title: `${ws}x${ws}`, actor: "user", now: 1 }).title, "x");
+  assert.equal(code(() => createPlan({ id: "plan_c", projectId: "p", sessionId: null, title: `${ws}`, actor: "user", now: 1 })), "invalid-input");
+  assert.ok(Date.now() - started < 1_000);
+});

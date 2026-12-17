@@ -62,7 +62,7 @@ function relativeSegments(value: string, label: string): string[] {
 }
 
 const slugOf = (prompt: string): string =>
-  prompt.normalize("NFKD").replace(/[^\x00-\x7f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40).replace(/-+$/, "") || "image";
+  prompt.normalize("NFKD").replace(/[^\x00-\x7f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40).replace(/-$/, "") || "image";
 
 /** The file name the agent asked for, without its extension. */
 const stemOf = (segments: readonly string[]): string => {
