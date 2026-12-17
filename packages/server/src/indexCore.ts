@@ -1472,6 +1472,17 @@ export async function boot(opts: BootOptions = {}) {
         ? { completeSmallModel: (request: Parameters<NonNullable<AgentRuntime["completeSmallModel"]>>[0]) =>
             useRuntime(() => inner.completeSmallModel!(request)) }
         : {}),
+      // Image generation is the same kind of stateless direct request: the
+      // capability probe is synchronous and touches no process, the request
+      // itself holds the runtime like any other provider call.
+      ...(inner.canGenerateImage
+        ? { canGenerateImage: (model: Parameters<NonNullable<AgentRuntime["canGenerateImage"]>>[0]) =>
+            inner.canGenerateImage!(model) }
+        : {}),
+      ...(inner.generateImage
+        ? { generateImage: (request: Parameters<NonNullable<AgentRuntime["generateImage"]>>[0]) =>
+            useRuntime(() => inner.generateImage!(request)) }
+        : {}),
       steer: (sessionId, text, model, agent) =>
         useRuntime(() => inner.steer?.(sessionId, text, model, agent) ?? Promise.resolve(false)),
       steerOperation: (sessionId, text, operationId, model, agent) =>

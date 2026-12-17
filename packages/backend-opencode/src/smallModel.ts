@@ -31,13 +31,13 @@ const CODEX_CLIENT_ID = "app_EMoamEEZ73f0CkXaXp7hrann";
 
 /** OpenCode's credential store is deliberately read only here. Values never
  * cross this backend boundary or appear in any DTO/log/API response. */
-const readAuth = (): AuthStore => {
+export const readAuth = (): AuthStore => {
   const dataDir = process.env.XDG_DATA_HOME ?? join(homedir(), ".local", "share");
   try { return JSON.parse(readFileSync(join(dataDir, "opencode", "auth.json"), "utf8")) as AuthStore; }
   catch { return {}; }
 };
 
-const stringValue = (value: unknown): string | undefined =>
+export const stringValue = (value: unknown): string | undefined =>
   typeof value === "string" && value ? value : undefined;
 
 const providerKey = (providerID: string, envName: string): string | undefined =>
@@ -74,7 +74,7 @@ const unsupported = (providerID: string): Error => Object.assign(
   { code: "unsupported" },
 );
 
-const timeoutSignal = (signal: AbortSignal | undefined, timeoutMs: number | undefined): AbortSignal | undefined => {
+export const timeoutSignal = (signal: AbortSignal | undefined, timeoutMs: number | undefined): AbortSignal | undefined => {
   if (!timeoutMs) return signal;
   return signal ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs);
 };

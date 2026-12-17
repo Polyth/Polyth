@@ -6280,6 +6280,42 @@ export interface SmallModelCompletionResult {
   firstTokenMs?: number;
 }
 
+/** One image crossing the runtime boundary as bytes. Never a path: the caller
+ * owns reading and writing files inside its own tenant boundary. */
+export interface ImageGenerationImage {
+  /** `image/png`, `image/jpeg` or `image/webp`. */
+  mime: string;
+  data: Uint8Array;
+}
+
+export type ImageGenerationAspect = "square" | "landscape" | "portrait";
+
+/** A stateless image generation or edit, billed by the model's provider.
+ * Like a small-model completion it has no canonical session, no tools and no
+ * event stream. The backend that owns the provider's credential makes the
+ * request; feature packages never see that credential. */
+export interface ImageGenerationRequest {
+  model: ModelRef;
+  prompt: string;
+  /** Source images for an edit, or references for a new image. The caller has
+   *  already bounded their count and size. Absent or empty: text to image. */
+  images?: ImageGenerationImage[];
+  /** Omitted: the provider's default shape. */
+  aspect?: ImageGenerationAspect;
+  timeoutMs?: number;
+  signal?: AbortSignal;
+}
+
+export interface ImageGenerationResult {
+  /** At least one image; a response without one is a failure, not a result. */
+  images: ImageGenerationImage[];
+  /** Text the model returned beside the image, when it did. */
+  text?: string;
+  providerID: string;
+  modelID: string;
+  latencyMs: number;
+}
+
 /** Provider-neutral exact-history branch request.
  *  `sourceSessionId` and `target.sessionId` are canonical ids; the server
  *  passes only the canonical effective model history and never knows a
@@ -6529,6 +6565,18 @@ export interface AgentRuntime {
   /** Direct stateless provider request for lightweight utility inference.
    * Implementations must not create a backend session. */
   completeSmallModel?(request: SmallModelCompletionRequest): Promise<SmallModelCompletionResult>;
+  /** Whether `generateImage` can address this model now: its provider has a
+   *  direct image transport and a stored credential for it. Synchronous and
+   *  free of network calls, so a settings list can ask for every candidate.
+   *  It says nothing about the model itself; callers also require the
+   *  catalog's `output:image` capability. */
+  canGenerateImage?(model: ModelRef): boolean;
+  /** Direct stateless provider request that returns image bytes. Rejects with
+   *  `code: "unsupported"` when `canGenerateImage` would be false, and with
+   *  `auth-rejected` / `invalid-model` / `refused` / `unavailable` for a
+   *  provider failure. Never retried by the caller: a retry could bill twice.
+   *  Implementations must not create a backend session. */
+  generateImage?(request: ImageGenerationRequest): Promise<ImageGenerationResult>;
   /** Live steering of an active turn. A supplied model/agent applies to this
    *  steering prompt, so changing providers does not silently retain the
    *  active turn's old selection. Returns false when unsupported/rejected;
