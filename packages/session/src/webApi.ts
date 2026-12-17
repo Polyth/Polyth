@@ -134,6 +134,27 @@ export type BrowserNavigateResponse = BrowserSessionDto | {
   approval: { origin: string; message: string };
 };
 
+/** One address the person opened in the Browser, newest first in a list. */
+export interface BrowserHistoryEntryDto {
+  url: string;
+  title: string;
+  visitedAt: number;
+  visits: number;
+}
+
+/** A web server running on the machine that hosts Polyth. */
+export interface BrowserLocalServerDto {
+  port: number;
+  url: string;
+  title: string;
+}
+
+export interface BrowserStartDto {
+  history: BrowserHistoryEntryDto[];
+  /** Whether this person may list the host's running web servers. */
+  localServers: boolean;
+}
+
 export interface BrowserVaultFillRequestDto {
   id: string;
   spaceId?: string;
@@ -2351,6 +2372,18 @@ export const api = {
     jfetch<{ available: boolean; engine: "chromium" | "fake" | null; reason?: string }>(`/api/browser/capability`).catch(
       () => ({ available: false, engine: null, reason: tr("settings.pages.serverUnreachable") }),
     ),
+  /** The Browser start page: this person's recent addresses and whether the
+   *  host's running web servers may be listed. */
+  browserStart: () =>
+    jfetch<BrowserStartDto>(`/api/browser/start`).catch((): BrowserStartDto => ({ history: [], localServers: false })),
+  /** Forget one address, or the whole history when none is given. */
+  browserForgetHistory: (url?: string) =>
+    jfetch<{ history: BrowserHistoryEntryDto[] }>(
+      `/api/browser/history${url === undefined ? "" : `?url=${encodeURIComponent(url)}`}`,
+      { method: "DELETE" },
+    ),
+  browserLocalServers: () =>
+    jfetch<{ servers: BrowserLocalServerDto[] }>(`/api/browser/local-servers`),
   browserCreate: (input: {
     projectId: string;
     sessionId?: string;
