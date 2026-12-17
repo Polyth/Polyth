@@ -849,7 +849,7 @@ test("on the native app's dynamic frame the WebView grows back before the editor
   await page.evaluate(() => (window as unknown as { __viewport: ViewportProbe }).__viewport.setNativeWebViewGrowth(null));
 });
 
-test("over a WebView the shell never resizes, the composer and the tail ride the keyboard up and down from its first frame", { skip: !CHROME }, async () => {
+test("over a WebView the shell never resizes, the composer and the tail ride the keyboard up from its first frame and glide down inside the full frame", { skip: !CHROME }, async () => {
   const page = await open("keyboard-overlay", true);
   await page.evaluate(() => (window as unknown as { __viewport: ViewportProbe }).__viewport.setNativeKeyboardOverlay(true));
   // One keyboard move as iOS delivers it: the keyboard sets off at once, its
@@ -874,7 +874,9 @@ test("over a WebView the shell never resizes, the composer and the tail ride the
     const sentAt = Date.now();
     let resized = false;
     window.addEventListener("resize", () => { resized = true; }, { once: true });
-    const frames: Array<{ gap: number; card: number; row: number }> = [];
+    const wrapTop = () => document.querySelector(".timeline-wrap")!.getBoundingClientRect().top;
+    const frames: Array<{ gap: number; card: number; row: number; root: number; wrapTop: number }> = [];
+    const startWrapTop = wrapTop();
     await new Promise<void>((resolve, reject) => setTimeout(() => {
       try {
         viewport.setNativeKeyboardMotion({ durationMs: 250, animationDurationMs: 500, sentAt, spring });
@@ -885,14 +887,14 @@ test("over a WebView the shell never resizes, the composer and the tail ride the
       }
       const sample = () => {
         const bottom = card.getBoundingClientRect().bottom;
-        frames.push({ gap: keyboard.getBoundingClientRect().top - bottom, card: bottom, row: row() });
+        frames.push({ gap: keyboard.getBoundingClientRect().top - bottom, card: bottom, row: row(), root: root.getBoundingClientRect().height, wrapTop: wrapTop() });
         if (frames.length < 45) requestAnimationFrame(sample); else resolve();
       };
       requestAnimationFrame(sample);
     }, 8));
     await new Promise((resolve) => setTimeout(resolve, 400));
     return {
-      start, frames, resized,
+      start, frames, resized, startWrapTop,
       end: { card: card.getBoundingClientRect().bottom, row: row() },
       root: root.getBoundingClientRect().height,
       rides: document.getAnimations().filter((animation) => animation.id === "keyboard-ride-transform").length,
@@ -908,9 +910,18 @@ test("over a WebView the shell never resizes, the composer and the tail ride the
     assert.ok(result.frames.length >= 30, `the ${name} was sampled (${result.frames.length} frames)`);
     const glue = result.start.row - result.start.card;
     for (const [index, frame] of result.frames.entries()) {
-      // From the first frame on the composer sits on the keyboard: no wait
-      // for a WebView resize, no chase after a commit.
-      assert.ok(frame.gap >= -2 && frame.gap <= 16, `frame ${index} of the ${name} keeps the composer on the keyboard (gap ${frame.gap}px)`);
+      // Opening: from the first frame on the composer sits on the keyboard,
+      // no wait for a WebView resize. Closing: the frame is the full WebView
+      // from the first frame (riding first over the keyboard's frame slid the
+      // chat out of it on the device, 2026-12-17: the top went blank and the
+      // rest was cut at the keyboard's old edge); the composer may trail the
+      // keyboard by the commit, never fall under it.
+      if (opening) assert.ok(frame.gap >= -2 && frame.gap <= 16, `frame ${index} of the ${name} keeps the composer on the keyboard (gap ${frame.gap}px)`);
+      else {
+        assert.ok(frame.gap >= -2, `frame ${index} of the ${name} keeps the composer above the keyboard (gap ${frame.gap}px)`);
+        assert.equal(frame.root, 844, `frame ${index} of the ${name} already has the full frame`);
+        assert.ok(frame.wrapTop <= result.startWrapTop + 1, `frame ${index} of the ${name} never slides the transcript's top down (${frame.wrapTop} vs ${result.startWrapTop})`);
+      }
       assert.ok(Math.abs((frame.row - frame.card) - glue) <= 1, `frame ${index} of the ${name} keeps the tail on the composer`);
       if (index > 0) {
         const step = frame.card - result.frames[index - 1]!.card;

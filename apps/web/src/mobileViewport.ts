@@ -158,9 +158,6 @@ const CLOSED_PROJECTION_MS = 1000;
 // WebView resize or for a commit at a grown size. visualViewport is not read
 // then: the shell's keyboard report is the only description of the keyboard.
 let nativeOverlay = false;
-// A closing keyboard's frame commits a couple of frames after its ride has
-// set off (commitClosingFrame); a newer keyboard move cancels it.
-let closingCommit = 0;
 // The last opening keyboard was ridden by a dock, so its closing is too.
 let ridingDock = false;
 let settleTimer: ReturnType<typeof setTimeout> | null = null;
@@ -851,7 +848,6 @@ export function setNativeKeyboardInset(height: number, options: NativeKeyboardOp
     return;
   }
   cancelGrowth();
-  closingCommit++;
   // The keyboard moved: a growth still awaited lands as any other from here
   // on, and a WebView already grown is the layout this move starts from.
   if (preGrowth?.timer) clearTimeout(preGrowth.timer);
@@ -866,10 +862,13 @@ export function setNativeKeyboardInset(height: number, options: NativeKeyboardOp
   let snapshot: RideSnapshot | null = null;
   if (ride) snapshot = captureRide();
   const dynamic = publishedUnits === "dvh";
-  if (!opening && snapshot && nativeOverlay && frameNativeInset > next) {
-    rideClosingOverlay(snapshot, next);
-    return;
-  }
+  // A closing keyboard over an unresized WebView (nativeOverlay) takes the
+  // pixel-frame path below: the frame grows to the full WebView at once and
+  // the riders glide down from where they were. Riding first over the
+  // keyboard's frame and committing it frames later (2026-12-16) slid the
+  // transcript and the composer out of that frame whenever the commit's
+  // restyle came after the keyboard: on the device the top of the chat went
+  // blank and the rest was cut at the keyboard's old edge (report 2026-12-17).
   if (opening && snapshot) {
     // Covering more: ride now, commit the frame once the keyboard has landed.
     scheduleSettle();
@@ -892,7 +891,7 @@ export function setNativeKeyboardInset(height: number, options: NativeKeyboardOp
     // shows only the frame it had, and a dock gliding down at once left it
     // (device report 2026-12-07: the composer vanished while the keyboard
     // closed). It trails the keyboard by that wait, as a pixel frame's does.
-    const growth = !opening && dynamic ? awaitGrowth() : 0;
+    const growth = !opening && dynamic && !nativeOverlay ? awaitGrowth() : 0;
     rideKeyboard(snapshot, {
       dockOffset: growth - (nativeKeyboardInset - frameNativeInset),
       mode: "keyboard",
@@ -912,46 +911,6 @@ export function setNativeKeyboardInset(height: number, options: NativeKeyboardOp
     syncKeyboardRiders();
     requestFrame(() => syncKeyboardRiders());
   }
-}
-
-/**
- * A ridden keyboard closing over an unresized WebView. The docks (and the
- * transcript at its tail) set off with the keyboard on its own clock, over
- * the layout that still carries it: the WebView already reaches under the
- * keyboard, so they have somewhere to go from the first frame, and no restyle
- * stands in front of the ride. The frame is committed once the ride is on the
- * compositor (commitClosingFrame), and the rides are moved across that
- * commit so every rider stays on its track.
- */
-function rideClosingOverlay(snapshot: RideSnapshot, next: number): void {
-  cancelSettle();
-  rideFrameHeight = null;
-  const travel = frameNativeInset - next;
-  // The cheap keyboard state goes now; the frame keeps the keyboard's edge.
-  measure();
-  rideKeyboard(snapshot, { dockOffset: travel, mode: "keyboard", elapsedMs: () => keyboardMoveElapsedMs() });
-  const commit = closingCommit;
-  // Two frames: the first hands the rides to the compositor, so the commit's
-  // restyle in the second stalls only the main thread, never the ride.
-  requestFrame(() => requestFrame(() => commitClosingFrame(commit)));
-  syncKeyboardRiders();
-  requestFrame(() => syncKeyboardRiders());
-}
-
-function commitClosingFrame(commit: number): void {
-  if (commit !== closingCommit || frameNativeInset <= nativeKeyboardInset) return;
-  const before = publishedFrame ? publishedFrame.top + publishedFrame.height : null;
-  frameNativeInset = nativeKeyboardInset;
-  settlingFrame = true;
-  try {
-    measure();
-  } finally {
-    settlingFrame = false;
-  }
-  const after = publishedFrame ? publishedFrame.top + publishedFrame.height : null;
-  if (before !== null && after !== null) holdRidesAcrossFrame(after - before);
-  // Whatever the layout did on the way, the riders end on it.
-  growthTimer = setTimeout(finishGrowth, Math.max(0, keyboardMotion().duration - keyboardMoveElapsedMs()) + SETTLE_TAIL_MS);
 }
 
 /** Native shell seam: the shell keeps its WebView at full size under the

@@ -150,15 +150,18 @@ truth. Electron retains its original frame and transparent-window handling.
     showed the composer dropping late while the chat was laid out again
     under the keyboard (report 2026-12-16). Opening: the ride is unchanged,
     and the frame commits (pixels) at slide + 80 ms, with no resize to wait
-    for. Closing (`rideClosingOverlay`): the docks and the transcript at its
-    tail set off with the keyboard at once, over the layout that still
-    carries it, aimed a keyboard's height down. They can do so because the
-    WebView already reaches under the keyboard. Two frames later, when the
-    rides are on the compositor, `commitClosingFrame` commits the closed
-    frame and `holdRidesAcrossFrame` moves every ride across that commit, so
-    its restyle stalls only the main thread. `nativeKeyboardMotion.test.ts`
-    ("over a WebView the shell never resizes…") samples every frame of a
-    show and a hide on the keyboard's spring. Not device-verified. Open
+    for. Closing takes the pixel-frame path: the frame grows to the full
+    WebView at once and the docks and the transcript at its tail glide down
+    from where they were (`afterCommit`, so they may trail the keyboard by
+    the commit's restyle). Never ride a closing keyboard first over the
+    keyboard's frame and commit it later (tried 2026-12-16): the rides ran on
+    the compositor, the commit waited for the main thread, and on the device
+    the transcript slid out of the old frame. The top of the chat went blank
+    and the rest was cut at the keyboard's old edge (report 2026-12-17).
+    `nativeKeyboardMotion.test.ts` ("over a WebView the shell never
+    resizes…") samples every frame of a show and a hide on the keyboard's
+    spring; the hide must have the full frame and a transcript top that
+    never moves down from its first frame. Not device-verified. Open
     questions for a device: whether WebKit pans anything with the scroll
     view held, and how the keyboard's translucent corners look over the
     page's own canvas (not the WebView background any more).
