@@ -101,7 +101,8 @@ test("V2 branches an empty canonical prefix from an empty native session without
 test("V2 catalog reads await one activation barrier per adapter and retry failed discovery", async () => {
   let activations = 0;
   const fake = transportDouble({
-    query: () => ({ data: [] }),
+    // A ready engine with nothing connected still lists its integrations.
+    query: (path: string) => ({ data: path.startsWith("/api/integration") ? [{ id: "anthropic", name: "Anthropic", methods: [], connections: [] }] : [] }),
     mutate: (call) => {
       assert.match(call.path, /^\/api\/plugin\/await-activation\?location%5Bdirectory%5D=/);
       activations += 1;

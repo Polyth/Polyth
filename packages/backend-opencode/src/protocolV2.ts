@@ -926,14 +926,23 @@ export const createV2ProtocolAdapter = (
           withLocation("/api/integration", options.endpoint.location, "deep"), deadlineMs);
         const providerConnected = hasConnectedProvider(providerBody, integrationBody);
         const inventoryEmpty = models.length > 0 && providerRows(providerBody).length === 0;
-        if (!providerConnected && !inventoryEmpty) return models;
+        // A cold engine answers all three with no rows for a second or two
+        // (observed on 2.5.1) before its integration catalogue loads. A ready
+        // engine always lists integrations, so an empty one means "starting",
+        // not "nothing is connected": returning [] here made Settings show
+        // only the disabled providers while the picker listed the real ones.
+        const engineStarting = requiredDataArray(integrationBody, "/api/integration").length === 0
+          && providerRows(providerBody).length === 0;
+        if (!providerConnected && !inventoryEmpty && !engineStarting) return models;
         const retryDelayMs = MODEL_READINESS_RETRY_DELAYS_MS[attempt];
         if (retryDelayMs === undefined) {
           throw Object.assign(
             new Error(
               models.length > 0
                 ? "OpenCode V2 model catalog is not ready: the provider inventory is still activating"
-                : "OpenCode V2 model catalog is not ready: connected providers returned no models",
+                : engineStarting
+                  ? "OpenCode V2 model catalog is not ready: the engine is still starting"
+                  : "OpenCode V2 model catalog is not ready: connected providers returned no models",
             ),
             { code: "backend-not-ready" },
           );

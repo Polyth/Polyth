@@ -7276,6 +7276,17 @@ remove another person's provider. The same file is the migration seed for
 accounts that predate the section, so existing host-global curation carries over
 into each account's list on first read.
 
+For OpenCode this page is the **only** visibility switch: it replaces the shared
+Models section, and the picker ignores any old account-local `ModelPrefs` hides
+for harness `opencode` (`hiddenModelMatcher`), so Settings and the picker always
+agree. The free auto-picks (`polyth-free`: Balanced, Fastest, Smartest) are a
+row on this page too and switch like any provider; that switch stays in
+`modelVisibility` and is never written into `opencode.json`
+(`applyProviderVisibility` drops `polyth-free`). The page's catalog comes from
+the host-global OpenCode authority; a cold engine's first second of empty
+answers is a readiness wait, not an empty catalog
+([multi-harness](../architecture/multi-harness.md#opencode-free-auto-picks)).
+
 ### Skills page (`skills` settings page)
 
 `packages/commands/widgets`. Two tabs that stay mounted behind an open skill, so

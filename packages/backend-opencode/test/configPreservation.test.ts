@@ -33,6 +33,18 @@ test("V2 launch projects model blacklists without persisting a second visibility
   assert.equal(JSON.parse(readFileSync(path, "utf8")).providers.custom.models.visible.disabled, true);
 });
 
+test("hiding Polyth's free auto-picks never writes a provider into opencode.json", async () => {
+  const configDir = tmp();
+  const applier = createConfigApplier({ configDir });
+  await applier.applyProviderVisibility({
+    disabledProviders: ["polyth-free", "nvidia"],
+    blacklists: { "polyth-free": ["balanced"], openrouter: ["slow"] },
+  });
+  const written = JSON.parse(readFileSync(join(configDir, "opencode.json"), "utf8"));
+  assert.deepEqual(written.disabled_providers, ["nvidia"]);
+  assert.deepEqual(Object.keys(written.provider), ["openrouter"]);
+});
+
 // Required regression fixture: unknown provider/model fields that no Polyth
 // DTO knows about. Every owned mutation must leave this subtree intact
 // (except the explicitly owned per-provider `blacklist` overlay).

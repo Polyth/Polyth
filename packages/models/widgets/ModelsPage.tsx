@@ -49,6 +49,8 @@ import {
   TextInput,
 } from "../../../apps/web/src/components/ui/index.ts";
 
+/** `polyth-free` (backend-opencode freeModelPicks.ts), not importable in the browser. */
+const FREE_AUTO_PICK_PROVIDER_ID = "polyth-free";
 const providerCatalogApi = createApiTransport();
 const loadOpenCodeProviders = (refresh = false) =>
   providerCatalogApi.get<ProviderCatalogDto[]>(`/api/opencode/providers${refresh ? "?refresh=1" : ""}`);
@@ -437,6 +439,8 @@ export default function ModelsPage() {
           const visibleModels = filterProviderModels(p.models, query);
           const customOwned = p.origin === "custom" && p.editable !== false;
           const externalCustom = p.origin === "externally-configured";
+          // The free auto-picks are Polyth rows, not a provider anyone signs in to.
+          const connectable = (p.origin !== "custom" || externalCustom) && p.id !== FREE_AUTO_PICK_PROVIDER_ID;
           return (
             <div
               key={p.id}
@@ -550,7 +554,7 @@ export default function ModelsPage() {
                   {externalCustom && (
                     <p className="provider-configured-outside ui-meta">{tr("settings.modelspage.configuredOutsideHint")}</p>
                   )}
-                  {(p.origin !== "custom" || externalCustom) && p.models.length === 0 && (
+                  {connectable && p.models.length === 0 && (
                     <ProviderConnect
                       providerId={p.id}
                       view={options.authCapabilities?.providers[p.id]}
@@ -558,7 +562,7 @@ export default function ModelsPage() {
                       onRetryDiscovery={() => void loadProviderOptions({ force: true })}
                     />
                   )}
-                  {(p.origin !== "custom" || externalCustom) && p.models.length > 0 && (
+                  {connectable && p.models.length > 0 && (
                     <div className="provider-connect-toggle">
                       <Button size="sm" variant="ghost" onClick={() => {
                         void loadProviderOptions();
@@ -568,7 +572,7 @@ export default function ModelsPage() {
                       </Button>
                     </div>
                   )}
-                  {(p.origin !== "custom" || externalCustom) && p.models.length > 0 && reconfiguring.has(p.id) && (
+                  {connectable && p.models.length > 0 && reconfiguring.has(p.id) && (
                     <ProviderConnect
                       providerId={p.id}
                       view={options.authCapabilities?.providers[p.id]}

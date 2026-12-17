@@ -127,6 +127,22 @@ test("OpenCode providers route seeds visibility and uses its catalog", async () 
   assert.deepEqual(catalog.map((entry) => entry.id), ["vis:anthropic", "vis:openai"]);
 });
 
+test("OpenCode providers route lists the free auto-picks so Settings can switch them off", async () => {
+  const pkg = install({
+    models: [...liveModels, {
+      providerID: "polyth-free",
+      providerName: "OpenCode · Free auto-pick",
+      modelID: "balanced",
+      name: "Balanced",
+      connected: true,
+    }],
+  });
+  const result = await getProviders(pkg);
+  const catalog = result.body as Array<{ id: string; models: Array<{ modelID: string }> }>;
+  assert.deepEqual(catalog.map((entry) => entry.id).sort(), ["anthropic", "polyth-free"]);
+  assert.deepEqual(catalog.find((entry) => entry.id === "polyth-free")?.models.map((model) => model.modelID), ["balanced"]);
+});
+
 test("OpenCode providers route ignores unrelated paths", async () => {
   const pkg = install({});
   const result = await getProviders(pkg, "/api/other");

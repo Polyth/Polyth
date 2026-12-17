@@ -37,6 +37,7 @@ import {
   providerConfigKey,
   type StagedProviderOp,
 } from "./customProvider.ts";
+import { FREE_PICK_PROVIDER_ID } from "./freeModelPicks.ts";
 
 export interface McpApplyEntry {
   name: string;
@@ -561,7 +562,9 @@ export function createConfigApplier(opts: ConfigApplierOptions = {}): BackendCon
         const existing = await readExisting();
         const next: Record<string, unknown> = { ...existing };
 
-        const disabled = [...new Set(v.disabledProviders)].sort();
+        // Polyth's free auto-picks are not an OpenCode provider: their switch
+        // lives only in Polyth's visibility state, never in opencode.json.
+        const disabled = [...new Set(v.disabledProviders)].filter((id) => id !== FREE_PICK_PROVIDER_ID).sort();
         if (disabled.length > 0) next.disabled_providers = disabled;
         else delete next.disabled_providers;
 
@@ -572,7 +575,10 @@ export function createConfigApplier(opts: ConfigApplierOptions = {}): BackendCon
           providerRaw && typeof providerRaw === "object" && !Array.isArray(providerRaw)
             ? { ...(providerRaw as Record<string, unknown>) }
             : {};
-        const ids = new Set([...Object.keys(provider), ...Object.keys(v.blacklists)]);
+        const ids = new Set([
+          ...Object.keys(provider),
+          ...Object.keys(v.blacklists).filter((id) => id !== FREE_PICK_PROVIDER_ID),
+        ]);
         for (const id of ids) {
           const entryRaw = provider[id];
           const entry: Record<string, unknown> =

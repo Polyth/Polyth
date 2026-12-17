@@ -534,13 +534,19 @@ the picks cannot form, that first free row is still the fallback, which in
 today's OpenCode order is Big Pickle. Each row is named only after its mode
 (`Fastest`, `Balanced`, `Smartest`, grouped as *OpenCode · Free auto-pick*): the
 concrete free model is chosen when a turn starts and can differ from the one
-ranked at listing time, so a model name in the row would be misleading. A row
+ranked at listing time, so a model name in the row would be misleading. The
+rows are listed on Settings → OpenCode → Providers & models as one provider, so
+an account can switch all three, or any one, off there; the switch is Polyth
+visibility only and never reaches `opencode.json`. A row
 copies the ranked model's context and capabilities. It
 offers no thinking levels. When a turn, steer or compaction names one, the
 OpenCode facade resolves it then to one concrete free model and submits that
 model. The catalog is re-read when the facade's copy is older than a minute, and
 once more before refusing, because a V2 read right after startup can report every
-provider as not yet connected. `turn/started` reports the concrete model, and the
+provider as not yet connected. For a second or two a cold V2 engine answers
+`/api/model`, `/api/provider` and `/api/integration` all empty (seen on 2.5.1);
+`models()` treats an empty integration catalogue as "still starting" and retries
+instead of reporting an empty catalog. `turn/started` reports the concrete model, and the
 session keeps the virtual choice. No free model left is a 422 `invalid-model`.
 Ranking reads nothing from model names and keeps no model table, because
 OpenCode's free roster changes every few weeks

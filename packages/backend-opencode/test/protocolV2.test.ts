@@ -155,13 +155,35 @@ test("healthy V2 model discovery queries native endpoints and never loses upstre
 
 test("V2 model discovery distinguishes empty upstream data from failures", async (t) => {
   await t.test("an empty catalog is authoritative when no provider is connected", async () => {
+    // A ready engine lists its integration catalogue even with nothing connected.
     const fake = transportDouble({
-      query: (path) => httpResponse(path.startsWith("/api/model?")
-        ? { location: endpoint.location, data: [] }
+      query: (path) => httpResponse(path.startsWith("/api/integration?")
+        ? { location: endpoint.location, data: [{ id: "anthropic", connections: [] }] }
         : { location: endpoint.location, data: [] }),
     });
     const adapter = createV2ProtocolAdapter({ transport: fake.transport, endpoint });
     assert.deepEqual(await adapter.models(), []);
+  });
+
+  await t.test("a starting engine with no models, providers or integrations is retried", async () => {
+    let modelQueries = 0;
+    const modelBody = await fixture();
+    const fake = transportDouble({
+      query: (path) => {
+        if (path.startsWith("/api/model?")) modelQueries += 1;
+        const starting = modelQueries < 2;
+        if (path.startsWith("/api/integration?")) {
+          return httpResponse({ location: endpoint.location, data: starting ? [] : [{ id: "anthropic", connections: [] }] });
+        }
+        if (path.startsWith("/api/model?")) return httpResponse(starting ? { location: endpoint.location, data: [] } : modelBody);
+        return httpResponse(starting ? { location: endpoint.location, data: [] } : providerBody);
+      },
+    });
+    const adapter = createV2ProtocolAdapter({ transport: fake.transport, endpoint, deadlineMs: 50 });
+
+    const models = await adapter.models();
+    assert.equal(models.length, 2, "the cold window is not reported as an empty catalog");
+    assert.equal(modelQueries, 2);
   });
 
   await t.test("a transient empty catalog from connected providers is retried", async () => {
