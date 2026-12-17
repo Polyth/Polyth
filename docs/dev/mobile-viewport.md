@@ -149,19 +149,44 @@ truth. Electron retains its original frame and transparent-window handling.
     moved that wait in front of the keyboard instead, and the device still
     showed the composer dropping late while the chat was laid out again
     under the keyboard (report 2026-12-16). Opening: the ride is unchanged,
-    and the frame commits (pixels) at slide + 80 ms, with no resize to wait
-    for. Closing takes the pixel-frame path: the frame grows to the full
-    WebView at once and the docks and the transcript at its tail glide down
-    from where they were (`afterCommit`, so they may trail the keyboard by
-    the commit's restyle). Never ride a closing keyboard first over the
+    and the frame commits at slide + 80 ms, with no resize to wait for.
+    Closing: the frame grows to the full WebView at once and the docks and
+    the transcript at its tail glide down from where they were. Never ride a closing keyboard first over the
     keyboard's frame and commit it later (tried 2026-12-16): the rides ran on
     the compositor, the commit waited for the main thread, and on the device
     the transcript slid out of the old frame. The top of the chat went blank
     and the rest was cut at the keyboard's old edge (report 2026-12-17).
+  - **A docked composer's keyboard never reaches `<html>` (2026-12-17).**
+    Over the overlaid keyboard the frame of a keyboard that opened for a dock
+    (`servingDock`, decided when it opens) is committed on `#root` alone:
+    `--keyboard-layout`, a registered non-inherited length written inline on
+    `#root`, which `mobileViewport.css` subtracts from its height. The root
+    variables keep the closed frame (`100dvh`, `data-keyboard-frame="native"`).
+    Measured on an 11,700-element transcript in Chromium: the root write cost
+    ~330 ms of style recalc at each commit — the landing stalled for ~430 ms,
+    and on the way down the composer stood still for ~490 ms before it set off
+    — and the transcript's collapsed code blocks (sized by `--visual-vh`)
+    changed height under the eye. On `#root` a commit costs ~3–20 ms and the
+    closing glide sets off with the keyboard (it is on a dynamic frame, so no
+    `afterCommit`). Nothing the dock's keyboard leaves on screen reads the
+    frame variables: popovers place themselves from the metrics, the
+    composer's editor cap follows `--composer-band`, and sheets, dialogs and
+    full-height layers take the keyboard down before they open. A keyboard
+    for any other field still publishes the band on `<html>`, and its body
+    state is `data-keyboard-source="overlay"`, so a full-height layer takes
+    that band as in a browser (the `"native"` rule assumes a WebView that
+    ends at the keyboard). The caret is hidden (inline `caret-color` on the
+    field) from the opening ride until 250 ms after the landing: WKWebView
+    draws it as a native layer that ignores transforms, so it stayed behind
+    and flew after the riding composer. A constant-height transcript (a
+    scroller extended under the composer) was weighed and left out: after
+    this the commit's layout costs 1–2 ms, and Timeline already compensates
+    its scrollport resize before paint.
     `nativeKeyboardMotion.test.ts` ("over a WebView the shell never
     resizes…") samples every frame of a show and a hide on the keyboard's
     spring; the hide must have the full frame and a transcript top that
-    never moves down from its first frame. Not device-verified. Open
+    never moves down from its first frame, neither move may write to
+    `<html>`, and the caret is hidden while the show rides. Not device-verified. Open
     questions for a device: whether WebKit pans anything with the scroll
     view held, and how the keyboard's translucent corners look over the
     page's own canvas (not the WebView background any more).
@@ -595,7 +620,11 @@ rewritten while the others hold still. In the native app the batch is usually
 the dynamic viewport instead (*The native app's frame is its WebView's own
 dynamic viewport*): written once, it is rewritten only when the frame switches
 between pixels and `100dvh`, and a WebView resize restyles only the boxes that
-use the variables. `--visual-offset`, the `top` of every
+use the variables. Over the iOS app's overlaid keyboard a docked composer's
+frame skips the batch altogether and lands on `#root` as a non-inherited
+property (*A docked composer's keyboard never reaches `<html>`*): a keyboard
+property that must change per move goes on the one box that reads it, never
+on the root. `--visual-offset`, the `top` of every
 sheet and dialog, is therefore the frame's own top (an alias of
 `--visual-frame-top`), not the raw `visualViewport.offsetTop`. iOS can report a
 closing keyboard's full height while its pan is still at the old offset and

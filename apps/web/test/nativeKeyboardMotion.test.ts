@@ -575,24 +575,31 @@ test("a reported keyboard slide re-times the ride to the keyboard's real spring 
   }
 });
 
-test("a keyboard serving a field outside the docks takes the frame at once", { skip: !CHROME }, async () => {
-  const page = await open("keyboard-field");
-  const state = await page.evaluate((KEYBOARD) => {
-    const viewport = (window as unknown as { __viewport: ViewportProbe }).__viewport;
-    const field = document.createElement("input");
-    document.body.append(field);
-    field.focus();
-    viewport.setNativeKeyboardInset(KEYBOARD, { followKeyboard: true });
-    return {
-      frame: document.documentElement.dataset.keyboardFrame,
-      root: document.getElementById("root")!.getBoundingClientRect().height,
-      rides: document.getAnimations().filter((animation) => animation.id === "keyboard-ride-transform").length,
-    };
-  }, KEYBOARD);
-  assert.equal(state.frame, "open", "a Settings or navigator field gets its band without waiting");
-  assert.equal(state.root, 844 - KEYBOARD);
-  assert.equal(state.rides, 0);
-});
+for (const overlay of [false, true]) {
+  test(`a keyboard serving a field outside the docks takes the frame at once${overlay ? " over a WebView the shell never resizes" : ""}`, { skip: !CHROME }, async () => {
+    const page = await open(overlay ? "keyboard-field-overlay" : "keyboard-field", overlay);
+    const state = await page.evaluate(({ KEYBOARD, overlay }) => {
+      const viewport = (window as unknown as { __viewport: ViewportProbe }).__viewport;
+      if (overlay) viewport.setNativeKeyboardOverlay(true);
+      const field = document.createElement("input");
+      document.body.append(field);
+      field.focus();
+      viewport.setNativeKeyboardInset(KEYBOARD, { followKeyboard: true });
+      return {
+        frame: document.documentElement.dataset.keyboardFrame,
+        source: document.body.dataset.keyboardSource,
+        root: document.getElementById("root")!.getBoundingClientRect().height,
+        rides: document.getAnimations().filter((animation) => animation.id === "keyboard-ride-transform").length,
+      };
+    }, { KEYBOARD, overlay });
+    assert.equal(state.frame, "open", "a Settings or navigator field gets its band without waiting");
+    // Over an overlaid keyboard the WebView keeps its size: a full-height
+    // layer takes the published band, as in a browser (mobileViewport.css).
+    assert.equal(state.source, overlay ? "overlay" : "native");
+    assert.equal(state.root, 844 - KEYBOARD);
+    assert.equal(state.rides, 0);
+  });
+}
 
 test("on the native app's dynamic frame a docked composer rides, lands with the WebView resize and glides down again with no write to <html>", { skip: !CHROME }, async () => {
   const page = await open("keyboard-dynamic", true);
@@ -849,9 +856,10 @@ test("on the native app's dynamic frame the WebView grows back before the editor
   await page.evaluate(() => (window as unknown as { __viewport: ViewportProbe }).__viewport.setNativeWebViewGrowth(null));
 });
 
-test("over a WebView the shell never resizes, the composer and the tail ride the keyboard up from its first frame and glide down inside the full frame", { skip: !CHROME }, async () => {
+test("over a WebView the shell never resizes, the composer and the tail ride the keyboard up from its first frame and glide down inside the full frame, with no write to <html>", { skip: !CHROME }, async () => {
   const page = await open("keyboard-overlay", true);
   await page.evaluate(() => (window as unknown as { __viewport: ViewportProbe }).__viewport.setNativeKeyboardOverlay(true));
+  await watchRootWrites(page);
   // One keyboard move as iOS delivers it: the keyboard sets off at once, its
   // report and its event reach the page a moment later. The viewport never
   // changes size: the keyboard slides over the WebView.
@@ -875,7 +883,7 @@ test("over a WebView the shell never resizes, the composer and the tail ride the
     let resized = false;
     window.addEventListener("resize", () => { resized = true; }, { once: true });
     const wrapTop = () => document.querySelector(".timeline-wrap")!.getBoundingClientRect().top;
-    const frames: Array<{ gap: number; card: number; row: number; root: number; wrapTop: number }> = [];
+    const frames: Array<{ gap: number; card: number; row: number; root: number; wrapTop: number; caret: string }> = [];
     const startWrapTop = wrapTop();
     await new Promise<void>((resolve, reject) => setTimeout(() => {
       try {
@@ -887,7 +895,7 @@ test("over a WebView the shell never resizes, the composer and the tail ride the
       }
       const sample = () => {
         const bottom = card.getBoundingClientRect().bottom;
-        frames.push({ gap: keyboard.getBoundingClientRect().top - bottom, card: bottom, row: row(), root: root.getBoundingClientRect().height, wrapTop: wrapTop() });
+        frames.push({ gap: keyboard.getBoundingClientRect().top - bottom, card: bottom, row: row(), root: root.getBoundingClientRect().height, wrapTop: wrapTop(), caret: getComputedStyle(textarea).caretColor });
         if (frames.length < 45) requestAnimationFrame(sample); else resolve();
       };
       requestAnimationFrame(sample);
@@ -900,6 +908,8 @@ test("over a WebView the shell never resizes, the composer and the tail ride the
       rides: document.getAnimations().filter((animation) => animation.id === "keyboard-ride-transform").length,
       keyboard: document.body.dataset.keyboard,
       frame: document.documentElement.dataset.keyboardFrame,
+      caret: getComputedStyle(textarea).caretColor,
+      caretStyle: textarea.getAttribute("style") ?? "",
     };
   }, { KEYBOARD, opening });
 
@@ -930,8 +940,16 @@ test("over a WebView the shell never resizes, the composer and the tail ride the
     }
     assert.equal(result.rides, 0, `nothing is left riding after the ${name}`);
     assert.equal(result.keyboard, opening ? "open" : "closed");
-    assert.equal(result.frame, opening ? "open" : "native", `the ${name} commits its frame`);
+    // The dock's keyboard is committed on #root alone: <html> keeps the
+    // closed frame, so no keyboard move restyles the whole app.
+    assert.equal(result.frame, "native", `the ${name} leaves the frame on <html> closed`);
+    assert.deepEqual(await rootWrites(page), [], `the ${name} never writes to <html>`);
     assert.equal(result.root, opening ? 844 - KEYBOARD : 844, `the frame ends at the keyboard after the ${name}`);
+    // WKWebView's caret ignores transforms: hidden while the composer rides
+    // up, back once it has landed.
+    if (opening) assert.ok(result.frames.slice(0, 10).every((frame) => frame.caret === "rgba(0, 0, 0, 0)"), `the caret is hidden while the ${name} rides`);
+    assert.notEqual(result.caret, "rgba(0, 0, 0, 0)", `the caret is back after the ${name}`);
+    assert.doesNotMatch(result.caretStyle, /caret-color/, `nothing is left on the field after the ${name}`);
     assert.ok(Math.abs(result.end.card - result.frames.at(-1)!.card) <= 1, `the commit after the ${name} does not move the composer`);
   }
 });

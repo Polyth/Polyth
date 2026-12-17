@@ -32,8 +32,12 @@
 // Published on <body>: data-keyboard="open" | "closed", and
 //   data-keyboard-source="native" while a native shell's keyboard plugin
 //   supplies the inset (its WebView already ends at the keyboard), otherwise
-//   "viewport"; data-band="short" | "tall". data-keyboard-frame is "native"
-//   while the frame is the native WebView's dynamic viewport (below).
+//   "viewport", or "overlay" while a native keyboard slides over a WebView
+//   that keeps its size (the iOS app); data-band="short" | "tall".
+//   data-keyboard-frame is "native" while the frame is the native WebView's
+//   dynamic viewport (below).
+// On #root, only over an overlaid keyboard serving a docked composer:
+//   --keyboard-layout, how far #root ends above the closed frame (publish()).
 // On <html>, once at start in a native shell: data-native-webview.
 //
 // Cost model (measured, docs/dev/mobile-viewport.md "Restyle cost"): any
@@ -160,6 +164,12 @@ const CLOSED_PROJECTION_MS = 1000;
 let nativeOverlay = false;
 // The last opening keyboard was ridden by a dock, so its closing is too.
 let ridingDock = false;
+// The keyboard serves a docked composer (set when it opens). Over an overlaid
+// keyboard its frame is then committed on #root alone (`--keyboard-layout`),
+// never on <html>: see publish().
+let servingDock = false;
+/** The `--keyboard-layout` last written on #root, in px. */
+let publishedKeyboardLayout = 0;
 let settleTimer: ReturnType<typeof setTimeout> | null = null;
 // A native shell's WebView is the interaction frame: KeyboardResize.Native on
 // iOS and the window insets on Android end it at the keyboard. While the frame
@@ -182,7 +192,7 @@ let publishedFrame: { top: number; height: number; bottom: number; vh: number; i
 /** How the frame variables were last written: measured pixels, or the
  *  dynamic viewport that a native WebView resize moves by itself. */
 let publishedUnits: "px" | "dvh" | null = null;
-let publishedSource: "native" | "viewport" | null = null;
+let publishedSource: "native" | "overlay" | "viewport" | null = null;
 let publishedBand: "short" | "tall" | null = null;
 /** Native shell seam: grows the WebView back to its keyboard-closed size
  *  under a keyboard that is still up (setNativeWebViewGrowth). */
@@ -276,6 +286,18 @@ function publish(
   textEntryFocused: boolean,
   projected = false,
 ): void {
+  // An overlaid keyboard serving a docked composer never reaches <html>: the
+  // frame variables keep the closed frame and #root alone ends at the
+  // keyboard, by `--keyboard-layout` (non-inherited, mobileViewport.css). A
+  // write on <html> restyled every element (~330 ms on a long chat in
+  // Chromium): at the landing the transcript was restyled and re-laid under
+  // the eye (its collapsed code blocks are sized by `--visual-vh`), and on
+  // the way down the composer waited for it before it set off. Nothing the
+  // dock's keyboard leaves on screen reads the frame variables: popovers
+  // place themselves from the metrics, sheets and layers take the keyboard
+  // down before they open. Any other field keeps the published band.
+  const keyboardLayout = nativeOverlay && servingDock && frame.covering ? frame.keyboardInset : 0;
+  if (keyboardLayout > 0) frame = { height: Math.round(layoutHeight), keyboardInset: 0, offsetTop: 0, covering: false };
   // A small closed-state visual reduction is browser chrome, not a covered
   // layout viewport. Keep the interaction frame at the layout bottom so a
   // 50–95px chrome delta cannot become a persistent strip below `.app`.
@@ -298,7 +320,11 @@ function publish(
   // under the keyboard by exactly that band.
   const frameNative = nativeFrame || (frame.covering && frameNativeInset >= KEYBOARD_MIN_INSET);
   const layerBottom = frameBottom + accessoryBand(frame.covering, frameNative);
-  const source = state.covering && nativeKeyboardInset >= KEYBOARD_MIN_INSET ? "native" : "viewport";
+  // "overlay": a native keyboard over a WebView that keeps its size, so a
+  // full-height layer takes the published band, as in a browser.
+  const source = state.covering && nativeKeyboardInset >= KEYBOARD_MIN_INSET
+    ? nativeOverlay ? "overlay" : "native"
+    : "viewport";
   const band = state.height > 0 && state.height < SHORT_VISUAL_BAND ? "short" : "tall";
   const metricsEqual =
     state.height === metrics.height
@@ -324,7 +350,8 @@ function publish(
     && Math.abs(frame.height - dynamicHeight) <= 1
     ? "dvh" : "px";
   const frameEqual = publishedUnits === units && (units === "dvh" || geometryEqual);
-  if (metricsEqual && frameEqual && geometryEqual && publishedSource === source && publishedBand === band) return;
+  if (metricsEqual && frameEqual && geometryEqual && publishedSource === source && publishedBand === band
+    && publishedKeyboardLayout === keyboardLayout) return;
   // A frame that GROWS is always safe to publish immediately: more coverage
   // never exposes the canvas. A frame that SHRINKS while a text entry is
   // focused is the one case Safari's pan-to-reveal can still be mid-flight
@@ -395,6 +422,11 @@ function publish(
     // offset held every sheet and dialog a keyboard height down the screen.
     root.style.setProperty("--visual-offset", `${frameTop}px`);
     root.dataset.keyboardFrame = frame.covering ? "open" : "closed";
+  }
+  if (keyboardLayout !== publishedKeyboardLayout) {
+    // Restyles #root alone; its subtree is only laid out again.
+    publishedKeyboardLayout = keyboardLayout;
+    document.getElementById("root")?.style.setProperty("--keyboard-layout", `${keyboardLayout}px`);
   }
   // The state is cheap: only descendants of <body> react to these.
   if (document.body) {
@@ -760,12 +792,42 @@ function scheduleSettle(): void {
   settleTimer = setTimeout(settleRide, nativeOverlay ? landed : Math.max(landed, NATIVE_RESIZE_WAIT_MS));
 }
 
+/** WKWebView draws the caret as a native layer that ignores CSS transforms:
+ *  while a docked composer rides the keyboard up the caret stays where the
+ *  field was, then flies after it. It is hidden for the ride and a moment
+ *  after the landing, when UIKit has re-placed it (scheduleCaretRefresh). */
+const CARET_AFTER_LANDING_MS = 250;
+let caretHold: { entry: HTMLElement; value: string; priority: string; timer: ReturnType<typeof setTimeout> | null } | null = null;
+
+function holdCaret(forMs: number): void {
+  const active = document.activeElement as HTMLElement | null;
+  if (caretHold && caretHold.entry !== active) releaseCaret();
+  if (!caretHold) {
+    if (!active?.matches?.(TEXT_ENTRY)) return;
+    caretHold = { entry: active, value: active.style.getPropertyValue("caret-color"), priority: active.style.getPropertyPriority("caret-color"), timer: null };
+    active.style.setProperty("caret-color", "transparent", "important");
+  }
+  if (caretHold.timer) clearTimeout(caretHold.timer);
+  caretHold.timer = setTimeout(releaseCaret, forMs);
+}
+
+function releaseCaret(): void {
+  const hold = caretHold;
+  if (!hold) return;
+  caretHold = null;
+  if (hold.timer) clearTimeout(hold.timer);
+  if (hold.value) hold.entry.style.setProperty("caret-color", hold.value, hold.priority);
+  else hold.entry.style.removeProperty("caret-color");
+  scheduleCaretRefresh();
+}
+
 /** The ridden keyboard has landed: commit its frame (on a pixel frame the one
  *  restyle of the whole move, now that nothing is moving) and glide away any
  *  residual between where the riders ended and where the layout put them. */
 function settleRide(): void {
   cancelSettle();
   preGrown = false;
+  if (caretHold) holdCaret(CARET_AFTER_LANDING_MS);
   if (frameNativeInset === nativeKeyboardInset) return;
   // A dynamic frame has already followed the WebView resize that lands the
   // keyboard, under the docks' rides: they still hold where the keyboard
@@ -859,6 +921,9 @@ export function setNativeKeyboardInset(height: number, options: NativeKeyboardOp
   const ride = followNativeKeyboard && !motionIsReduced()
     && (opening ? focusRidesKeyboard() : ridingDock);
   ridingDock = ride && next > 0;
+  // Whose keyboard it is is decided when it opens; it closes as it opened.
+  if (opening) servingDock = focusRidesKeyboard();
+  if (next === 0) servingDock = false;
   let snapshot: RideSnapshot | null = null;
   if (ride) snapshot = captureRide();
   const dynamic = publishedUnits === "dvh";
@@ -872,12 +937,16 @@ export function setNativeKeyboardInset(height: number, options: NativeKeyboardOp
   if (opening && snapshot) {
     // Covering more: ride now, commit the frame once the keyboard has landed.
     scheduleSettle();
+    // Released after the landing (settleRide); the cap only guards a
+    // landing that never comes.
+    holdCaret(KEYBOARD_CLOSE_MAX_MS + NATIVE_RESIZE_WAIT_MS);
     rideFrameHeight = dynamic ? dynamicHeight : null;
   } else {
     // Covering less (or not ridden): the frame takes it now. A pixel frame
     // is projected to the closed layout until the plugin grows the WebView
     // back; a dynamic frame grows with the WebView, and nothing is written.
     cancelSettle();
+    releaseCaret();
     rideFrameHeight = null;
     frameNativeInset = next;
     closedProjectionUntil = followNativeKeyboard && next === 0 && !dynamic ? now() + CLOSED_PROJECTION_MS : 0;
@@ -897,9 +966,11 @@ export function setNativeKeyboardInset(height: number, options: NativeKeyboardOp
       mode: "keyboard",
       held: growth > 0,
       // An opening ride starts from the frame the keyboard is already on,
-      // and so does a closing one on a dynamic frame; on a pixel frame the
-      // closing glide starts after this commit's restyle, from where the
-      // composer was — trailing the keyboard reads smoother than a jump.
+      // and so does a closing one on a dynamic frame (an overlaid dock's
+      // keyboard included: its commit touched #root alone, so the glide
+      // sets off with the keyboard); on a pixel frame the closing glide
+      // starts after this commit's restyle, from where the composer was —
+      // trailing the keyboard reads smoother than a jump.
       elapsedMs: () => keyboardMoveElapsedMs(),
       afterCommit: !opening && !dynamic,
     });

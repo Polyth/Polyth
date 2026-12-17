@@ -7,6 +7,15 @@
   }
 }
 
+/* How far an overlaid keyboard serving a docked composer cuts into #root
+   (mobileViewport.ts, written on #root only). Non-inherited: as an inherited
+   property its every write restyled the whole app, as a write on <html> does. */
+@property --keyboard-layout {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
 /* The measured interaction frame and the decorative canvas have different
    lifetimes. Never grow the flex layout just to paint a safe-area strip.
    This sheet is the final mobile viewport owner (see docs/dev/mobile-viewport.md). */
@@ -72,6 +81,13 @@
   body:not(.desktop-app) #root {
     overflow: clip;
   }
+  /* Over the iOS app's overlaid keyboard a docked composer's keyboard is
+     committed on #root alone (mobileViewport.ts): html and body keep the
+     closed frame, #root ends at the keyboard. */
+  body:not(.desktop-app) #root {
+    height: calc(var(--layer-frame-bottom, var(--visual-frame-bottom, 100dvh)) - var(--keyboard-layout));
+    max-height: calc(var(--layer-frame-bottom, var(--visual-frame-bottom, 100dvh)) - var(--keyboard-layout));
+  }
 
   body:not(.desktop-app) #root > .app {
     height: 100%;
@@ -102,11 +118,13 @@
      316008), which would push the composer off the screen. A page under the
      bar has a top safe-area inset and one below it has none, so the fill
      follows that inset: `min()` against inset × 10000 is `100vh` for any
-     real inset and 0 without one. */
+     real inset and 0 without one. Never in the native app, which is not an
+     installed web app and ends #root at its keyboard with the closed frame
+     still published. */
   @supports (-webkit-touch-callout: none) {
     @media (display-mode: standalone) {
-      html:not([data-keyboard-frame="open"]) body:not(.desktop-app),
-      html:not([data-keyboard-frame="open"]) body:not(.desktop-app) #root {
+      html:not([data-keyboard-frame="open"], [data-native-webview]) body:not(.desktop-app),
+      html:not([data-keyboard-frame="open"], [data-native-webview]) body:not(.desktop-app) #root {
         min-height: min(100vh, calc(env(safe-area-inset-top, 0px) * 10000));
       }
     }
@@ -183,7 +201,9 @@
    field still held the keyboard (device report 2026-11-10), although the chat
    chain on the same frame stood right. For the ~0.45 s before the deferred
    iOS resize lands the layer's foot sits behind the keyboard; that is where
-   the old closed-state box was too. */
+   the old closed-state box was too. The iOS app's WebView no longer resizes
+   for its keyboard (data-keyboard-source="overlay"): there a layer takes the
+   published band above, as in a browser. */
 @media (max-width: 1024px), (max-height: 480px) and (pointer: coarse) {
   body:not(.desktop-app)[data-keyboard="open"][data-keyboard-source="native"] :is(.scrim.settings-scrim, .mobile-navigator) {
     top: 0;
@@ -267,7 +287,7 @@
   [data-keyboard-rider] {
     will-change: transform;
   }
-  body[data-keyboard-source="native"] .composer-mobile .composer-card textarea {
+  body:is([data-keyboard-source="native"], [data-keyboard-source="overlay"]) .composer-mobile .composer-card textarea {
     max-height: min(var(--composer-max-input-height), calc(var(--composer-band, var(--visual-vh, 100dvh)) * .18));
     transition: border-color var(--motion-fast) var(--motion-ease), max-height var(--motion-keyboard) var(--motion-keyboard-ease);
   }
