@@ -8435,8 +8435,10 @@ click everywhere else.
   shell block (`sh`, `bash`, `zsh`, `fish`, `shell`, `console`/`shell-session`
   with its `$`/`>` prompts stripped, PowerShell) up to 200 lines: it opens the
   chat's terminal and types the block without Enter, so the person confirms. A
-  multi-line block goes in as one bracketed paste (the line editor holds it
-  until Enter; a starting shell gets 4 s to switch the mode on). A shell not in
+  starting shell gets 4 s to switch bracketed paste on before anything is
+  typed: until its line editor reads, the tty echoes the bytes and the editor
+  draws them again after its prompt. A multi-line block goes in as one
+  bracketed paste (the line editor holds it until Enter). A shell not in
   that mode gets the commands as one `&&` line (PowerShell `;`) when that is the
   same script; a loop, heredoc, open quote or inline comment is refused with a
   notice rather than run line by line (`packages/terminal/widgets/typeIntoTerminal.ts`). The floating control reserves the first line's end (`pre`
