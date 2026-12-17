@@ -3,11 +3,11 @@ import type { AgentRunArtifactDto, ScheduleRunDto, ScheduleTaskDto } from "@poly
 import type { WebPackageHost } from "@polyth/web-sdk";
 import { tr } from "../../../apps/web/src/i18n/index.ts";
 import {
-  FileDiffIcon, FileIcon, Icon, IconButton, ImageIcon, LinkIcon, TargetIcon,
+  ChevronRightIcon, FileDiffIcon, FileIcon, Icon, IconButton, ImageIcon, LinkIcon, TargetIcon,
 } from "../../../apps/web/src/components/ui/index.ts";
 import { dayLabel, timeOf } from "./agentDates.ts";
 import {
-  artifactName, artifactSources, midnightOf, streamArtifacts, type ArtifactFilter, type StreamArtifact,
+  artifactName, artifactSources, midnightOf, runArtifacts, streamArtifacts, type ArtifactFilter, type StreamArtifact,
 } from "./agentStream.ts";
 
 const IMAGE = /\.(png|jpe?g|gif|webp|svg|avif)$/i;
@@ -48,7 +48,7 @@ function ArtifactOpen({ host, projectId, sessionId, artifact, className, childre
 
 /** A run's artifacts, under its report. */
 export function ArtifactChips({ host, task, run }: { host?: WebPackageHost; task: ScheduleTaskDto; run: ScheduleRunDto }) {
-  const artifacts = run.artifacts ?? [];
+  const artifacts = runArtifacts(run);
   if (!artifacts.length) return null;
   return (
     <ul className="agent-artifact-chips" aria-label={tr("agents.artifacts")}>
@@ -90,11 +90,14 @@ function originOf(item: StreamArtifact): string {
 const SHOWN = 24;
 
 /** The agent's artifacts, newest first by day, with a light filter when the
- *  agent listed some and Polyth found others. Renders nothing without any. */
-export default function AgentArtifacts({ host, agent, onJump, className }: {
+ *  agent listed some and Polyth found others. Renders nothing without any.
+ *  `onHide`: the list sits beside the stream and folds away into the
+ *  header's Artifacts button. */
+export default function AgentArtifacts({ host, agent, onJump, onHide, className }: {
   host?: WebPackageHost;
   agent: ScheduleTaskDto;
   onJump: (runId: string) => void;
+  onHide?: () => void;
   className?: string;
 }) {
   const runs = agent.history ?? [];
@@ -128,6 +131,15 @@ export default function AgentArtifacts({ host, agent, onJump, className }: {
       <header className="agent-artifacts-head">
         <h2 className="agent-artifacts-title">{tr("agents.artifacts")}</h2>
         <span className="agent-artifacts-count">{items.length}</span>
+        {onHide && (
+          <IconButton
+            icon={ChevronRightIcon}
+            size="sm"
+            className="agent-artifacts-hide"
+            label={tr("agents.artifactsHide")}
+            onClick={onHide}
+          />
+        )}
       </header>
       {both && (
         <div className="agent-artifacts-filter" role="radiogroup" aria-label={tr("agents.artifactsFilter")}>

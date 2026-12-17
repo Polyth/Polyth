@@ -669,6 +669,7 @@ export const es: AgentsMessages = {
   "agents.artifactsAll": "Todos",
   "agents.artifactsByAgent": "Del agente",
   "agents.artifactsFound": "Encontrados",
+  "agents.artifactsHide": "Ocultar artefactos",
   "agents.artifactsFilter": "Qué artefactos mostrar",
   "agents.artifactFromReplyValue": "De la respuesta a las {time}",
   "agents.showInStream": "Mostrar en el flujo",

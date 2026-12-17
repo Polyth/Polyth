@@ -2692,7 +2692,8 @@
 /* What the agent produced: by day, newest first, with a light filter when
    it listed some and Polyth found others. */
 .agent-artifacts { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
-.agent-artifacts-head { display: flex; align-items: baseline; gap: var(--space-2); }
+.agent-artifacts-head { display: flex; align-items: center; gap: var(--space-2); }
+.agent-artifacts-hide { margin-inline-start: auto; color: var(--faint); }
 .agent-artifacts-title { margin: 0; color: var(--text); font-size: var(--font-response); font-weight: 600; }
 .agent-artifacts-count { color: var(--faint); font-size: var(--font-meta); font-variant-numeric: tabular-nums; }
 .agent-artifacts-filter { display: flex; flex-wrap: wrap; gap: var(--space-1); }
@@ -2846,7 +2847,7 @@
   .agents-page .agent-artifacts-aside { display: none; }
 }
 @container agent-screen (min-width: 980px) {
-  .agents-page .agent-head-artifacts { display: none; }
+  .agents-page .agent-head-artifacts:not([data-aside-hidden]) { display: none; }
   /* Beside the artifacts the header spans the page, as the stream and its
      side do together. */
   .agents-page .agent-screen:has(> .agent-body[data-aside]) :is(.agent-head-inner, .agent-section-bar) {

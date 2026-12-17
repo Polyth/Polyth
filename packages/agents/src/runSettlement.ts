@@ -10,7 +10,7 @@
 // final message of the last of them.
 import type { JsonObject, SessionEvent, TokenUsage } from "@polyth/contracts";
 import { extractChangedFiles } from "@polyth/contracts/tool-edits";
-import { parseAgentReport, safeArtifactLink, safeArtifactPath } from "./agentReport.ts";
+import { parseAgentReport, safeArtifactPath } from "./agentReport.ts";
 import type {
   AgentBackgroundWait, AgentRunActivity, AgentRunArtifact, AgentRunCause, AgentRunMoment, AgentWaitingRequest,
   ScheduleRunRecord, ScheduleRunSettlement,
@@ -110,10 +110,6 @@ const MOMENT_CHARS = 160;
 const WAIT_TASKS = 3;
 /** Files a run wrote or edited that its record keeps. */
 const AUTO_FILES_LIMIT = 20;
-/** Links its own final words point at that its record keeps. */
-const AUTO_LINKS_LIMIT = 8;
-/** A bare or Markdown link in the run's final words. */
-const SUMMARY_LINK = /\[[^\]]*\]\((https?:\/\/[^\s)]+)\)|<?\bhttps?:\/\/[^\s<>()"']+>?/gi;
 
 const TOOL_INPUT_KEYS = 8;
 const TOOL_INPUT_CHARS = 240;
@@ -265,21 +261,6 @@ function changedFiles(event: SessionEvent, projectRoot: string | undefined): str
     .filter((path): path is string => !!path);
 }
 
-/** http(s) links the run's own final words point at, minus what it listed. */
-function summaryLinks(body: string | undefined, listed: ReadonlySet<string>): AgentRunArtifact[] {
-  if (!body) return [];
-  const links: AgentRunArtifact[] = [];
-  const seen = new Set<string>();
-  for (const match of body.matchAll(SUMMARY_LINK)) {
-    const ref = safeArtifactLink(match[1] ?? match[0]);
-    if (!ref || listed.has(ref) || seen.has(ref)) continue;
-    seen.add(ref);
-    links.push({ kind: "link", ref, source: "auto" });
-    if (links.length >= AUTO_LINKS_LIMIT) break;
-  }
-  return links;
-}
-
 export async function settleScheduledRun(
   run: Pick<ScheduleRunRecord, "sessionId" | "markerSeq" | "queueId" | "startedAt"> & { runId?: string },
   opts: RunSettlementOptions,
@@ -424,12 +405,10 @@ export async function settleScheduledRun(
       .filter((moment) => moment.seq === undefined || moment.seq !== summarySeq)
       .slice(-MOMENTS_KEPT)
       .map(({ seq: _seq, ...moment }) => moment);
-    const report = summary === undefined ? undefined : parseAgentReport(summary);
-    const listed = new Set(report?.artifacts.map((artifact) => artifact.ref) ?? []);
-    const artifacts: AgentRunArtifact[] = [
-      ...[...written].map(([ref, at]) => ({ kind: "file" as const, ref, source: "auto" as const, at })),
-      ...summaryLinks(report?.body, listed),
-    ];
+    // Only files the run wrote count on their own: a link in its words is
+    // a source it cites, not something it made (it lists a deliverable link,
+    // such as a PR, with an "Artifact:" line).
+    const artifacts: AgentRunArtifact[] = [...written].map(([ref, at]) => ({ kind: "file" as const, ref, source: "auto" as const, at }));
     return {
       ...settled,
       ...(resumed ? { resumed } : {}),

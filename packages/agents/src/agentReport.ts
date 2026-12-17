@@ -346,11 +346,41 @@ export function withoutOpenFence(text: string): string {
   return open < 0 ? text : text.slice(0, open).trimEnd();
 }
 
+/** A ```ui or ```page fence: what the chat draws as cards, tables or a page. */
+const RICH_FENCE = /^\s*(```|~~~)\s*(ui|page)\b/i;
+
+/** Where a rich block that is open at `at` closes (the offset after its
+ *  closing line), when it closes within twice `at`; else undefined. */
+function richBlockEnd(body: string, at: number): number | undefined {
+  let offset = 0;
+  let open: { rich: boolean } | undefined;
+  for (const line of body.split("\n")) {
+    const end = offset + line.length + 1;
+    if (FENCE.test(line)) {
+      if (!open) open = { rich: RICH_FENCE.test(line) };
+      else {
+        const closed = open;
+        open = undefined;
+        if (closed.rich && offset >= at) return end <= at * 2 ? Math.min(end, body.length) : undefined;
+      }
+    }
+    if (!open && offset > at) return undefined;
+    offset = end;
+  }
+  return undefined;
+}
+
 /** A report body the record can keep: at most `limit` characters, cut at a
  *  paragraph (else a line, else a word) and never inside a code block, with
  *  "…" saying there was more. The whole message stays in the run's session. */
 export function clipReport(body: string, limit: number): string {
   if (body.length <= limit) return body;
+  const rich = richBlockEnd(body, limit - 3);
+  if (rich !== undefined) {
+    // A cards or page block the cut would fall into is what the person reads
+    // the report for: it stays whole, the words after it go.
+    return rich >= body.length ? body : `${body.slice(0, rich).trimEnd()}\n\n…`;
+  }
   const room = body.slice(0, Math.max(0, limit - 3));
   const floor = room.length * 0.6;
   const at = [room.lastIndexOf("\n\n"), room.lastIndexOf("\n"), room.lastIndexOf(" ")].find((index) => index >= floor);

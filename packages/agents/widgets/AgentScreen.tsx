@@ -26,6 +26,14 @@ import {
 } from "./agentActions.ts";
 import { artifactSources } from "./agentStream.ts";
 
+const ASIDE_HIDDEN_KEY = "polyth.agents.artifactsHidden";
+/** The page width from which the artifacts sit beside the stream (the
+ *  `agent-screen` container rule in styles.css). */
+const ASIDE_MIN_WIDTH = 980;
+const readAsideHidden = (): boolean => {
+  try { return globalThis.localStorage?.getItem(ASIDE_HIDDEN_KEY) === "1"; } catch { return false; }
+};
+
 /** The status line's colour: only states that ask something of the person
  *  or are happening now are coloured. */
 function statusTone(phase: ReturnType<typeof agentLive>["phase"]): string | undefined {
@@ -109,6 +117,22 @@ export default function AgentScreen({
   };
   const sources = artifactSources(agent.history ?? []);
   const artifactCount = sources.agent + sources.auto;
+  // Beside the stream on a wide page unless the person folded it away; then
+  // the header's Artifacts button brings it back.
+  const [asideHidden, setAsideHidden] = useState(readAsideHidden);
+  const hideAside = (hidden: boolean) => {
+    setAsideHidden(hidden);
+    try { globalThis.localStorage?.setItem(ASIDE_HIDDEN_KEY, hidden ? "1" : "0"); } catch { /* a preference only */ }
+  };
+  const aside = artifactCount > 0 && !asideHidden;
+  const openArtifacts = () => {
+    const screen = artifactsButton.current?.closest<HTMLElement>(".agent-screen");
+    if (asideHidden && screen && screen.clientWidth >= ASIDE_MIN_WIDTH) {
+      hideAside(false);
+      return;
+    }
+    setArtifactsOpen(!artifactsOpen);
+  };
 
   const guard = async (work: () => Promise<unknown>) => {
     setBusy(true);
@@ -209,7 +233,8 @@ export default function AgentScreen({
                 className="agent-head-artifacts"
                 aria-haspopup="dialog"
                 aria-expanded={artifactsOpen}
-                onClick={() => setArtifactsOpen(!artifactsOpen)}
+                data-aside-hidden={asideHidden || undefined}
+                onClick={openArtifacts}
               >
                 <Icon icon={FileIcon} size="sm" />
                 <span>{tr("agents.artifacts")}</span>
@@ -255,7 +280,7 @@ export default function AgentScreen({
       )}
 
       {tab === "conversation" && (
-        <div className="agent-body" data-aside={artifactCount > 0 || undefined}>
+        <div className="agent-body" data-aside={aside || undefined}>
           <AgentConversation
             key={agent.id}
             host={host}
@@ -271,9 +296,9 @@ export default function AgentScreen({
             })}
             onStop={async () => { await stopAgent(agent); }}
           />
-          {artifactCount > 0 && (
+          {aside && (
             <aside className="agent-artifacts-aside">
-              <AgentArtifacts {...(host ? { host } : {})} agent={agent} onJump={jumpTo} />
+              <AgentArtifacts {...(host ? { host } : {})} agent={agent} onJump={jumpTo} onHide={() => hideAside(true)} />
             </aside>
           )}
         </div>

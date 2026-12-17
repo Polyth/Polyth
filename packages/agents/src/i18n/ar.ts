@@ -669,6 +669,7 @@ export const ar: AgentsMessages = {
   "agents.artifactsAll": "الكل",
   "agents.artifactsByAgent": "من الوكيل",
   "agents.artifactsFound": "عثر عليها",
+  "agents.artifactsHide": "إخفاء المخرجات",
   "agents.artifactsFilter": "أي مخرجات تُعرض",
   "agents.artifactFromReplyValue": "من الرد في {time}",
   "agents.showInStream": "إظهار في التدفق",

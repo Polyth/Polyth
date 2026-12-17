@@ -699,6 +699,7 @@ export const uk: AgentsMessages = {
   "agents.artifactsAll": "Усі",
   "agents.artifactsByAgent": "Від агента",
   "agents.artifactsFound": "Знайдені",
+  "agents.artifactsHide": "Сховати артефакти",
   "agents.artifactsFilter": "Які артефакти показати",
   "agents.artifactFromReplyValue": "З відповіді о {time}",
   "agents.showInStream": "Показати в стрічці",

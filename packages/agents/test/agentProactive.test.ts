@@ -136,6 +136,13 @@ test("a kept report is cut whole: never inside a code block, a word or after an 
   assert.ok(words.length <= 200 && head !== words);
   assert.ok(prose.startsWith(head) && prose[head.length] === " ", "cut between words");
 
+  const cards = "```ui\ncards News\n" + Array.from({ length: 5 }, (_, i) => `- https://img.example/${i}.jpg | Item ${i} | ${"word ".repeat(30)}| Src | tag | https://example.com/${i}`).join("\n") + "\n```";
+  const digest = `Intro line.\n\n${cards}\n\n**Sources**\n${"- https://example.com/source\n".repeat(80)}`;
+  const kept2 = clipReport(digest, 600);
+  assert.equal(kept2, `Intro line.\n\n${cards}\n\n…`, "a cards block the cut falls into stays whole; the sources after it go");
+  const huge = `Intro.\n\n\`\`\`ui\ncards X\n${"- a | b | c\n".repeat(400)}\`\`\``;
+  assert.equal(clipReport(huge, 600), "Intro.\n\n…", "a block far past the limit is still dropped whole, never halved");
+
   assert.equal(withoutOpenFence("Before.\n\n```ts\nif (session.p"), "Before.");
   assert.equal(withoutOpenFence("Before.\n\n```ts\nx\n```\nAfter."), "Before.\n\n```ts\nx\n```\nAfter.", "a closed block stays");
 

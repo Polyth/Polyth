@@ -49,7 +49,7 @@ test("a conversation, a span of lone wakes, and the same session coming back are
   const first = segments[1]!;
   assert.equal(first.topic, "Check the disk", "a conversation is named by the person's first words");
   assert.equal(first.gist, "Disk 91%", "and says its newest headline");
-  assert.equal(first.artifacts, 2, "it counts the artifacts its runs produced");
+  assert.equal(first.artifacts, 1, "it counts the artifacts its runs produced, not a link they only cited");
   assert.equal(first.runs.length, 1);
   assert.equal(segments[4]!.topic, "Fix the cache", "its first words, not its latest");
   assert.equal(segments[4]!.gist, "Cache fixed");
@@ -96,7 +96,7 @@ test("the newest part opens, and so does one with news or a run at work", () => 
     "the newest and any part with news or work open; the read one stays folded");
 });
 
-test("the journal lists artifacts newest first, once per ref, filtered by who found it", () => {
+test("the journal lists artifacts newest first, once per ref, filtered by who found it, without cited links", () => {
   const runs = [
     run({
       runId: "older", ago: 40 * MIN,
@@ -110,18 +110,19 @@ test("the journal lists artifacts newest first, once per ref, filtered by who fo
       artifacts: [
         artifact({ kind: "file", ref: "reports/disk.md", source: "auto", at: now - 11 * MIN }),
         artifact({ kind: "file", ref: "notes/other.md", source: "agent", at: now - 9 * MIN }),
+        artifact({ kind: "link", ref: "https://example.com/pr/7", source: "agent", at: now - 8 * MIN }),
       ],
     }),
   ];
   assert.deepEqual(streamArtifacts(runs).map((item) => [item.run.runId, item.artifact.ref]),
-    [["newer", "notes/other.md"], ["newer", "reports/disk.md"], ["older", "https://example.com/disk"]],
-    "newest first, and the run that produced a ref last wins it");
+    [["newer", "https://example.com/pr/7"], ["newer", "notes/other.md"], ["newer", "reports/disk.md"]],
+    "newest first, the run that produced a ref last wins it, and a link Polyth lifted from the words is left out");
   assert.deepEqual(streamArtifacts(runs, "agent").map((item) => [item.run.runId, item.artifact.ref]),
-    [["newer", "notes/other.md"], ["older", "reports/disk.md"]], "only what the agent listed");
+    [["newer", "https://example.com/pr/7"], ["newer", "notes/other.md"], ["older", "reports/disk.md"]], "only what the agent listed, its links included");
   assert.deepEqual(streamArtifacts(runs, "auto").map((item) => [item.run.runId, item.artifact.ref]),
-    [["newer", "reports/disk.md"], ["older", "https://example.com/disk"]], "only what Polyth found");
-  assert.equal(streamArtifacts(runs)[1]!.at, now - 11 * MIN, "its own time when the artifact has one");
-  assert.deepEqual(artifactSources(runs), { agent: 2, auto: 2 }, "each source counted once per ref");
+    [["newer", "reports/disk.md"]], "only what Polyth found");
+  assert.equal(streamArtifacts(runs)[2]!.at, now - 11 * MIN, "its own time when the artifact has one");
+  assert.deepEqual(artifactSources(runs), { agent: 3, auto: 1 }, "each source counted once per ref");
 });
 
 test("an artifact is named by its title, else its file name or its URL", () => {
