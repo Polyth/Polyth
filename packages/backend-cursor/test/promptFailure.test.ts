@@ -71,3 +71,44 @@ test("an empty reason falls back to the generic rejection", async () => {
     assert.deepEqual(await rejection(""), { kind: "rejected", code: "runtime-rejected", message: "ACP rejected the prompt" });
     assert.deepEqual(await rejection(undefined), { kind: "rejected", code: "runtime-rejected", message: "ACP rejected the prompt" });
 });
+
+async function rejectionWithData(rpcData: unknown, remoteMessage = "Invalid params") {
+    const f = fakeRpc();
+    f.handle(async (method) => {
+        if (method === "session/new") return { sessionId: "native" };
+        if (method === "session/prompt") {
+            throw Object.assign(new Error("runtime rejected"), { code: "runtime-rejected", rpcCode: -32602, remoteMessage, ...(rpcData === undefined ? {} : { rpcData }) });
+        }
+        return {};
+    });
+    const rt = createAcpRuntime(context, f.rpc, "cursor", undefined, "Grok", { classifyPromptFailure: classifyCursorPromptFailure });
+    await rt.createSessionOperation!({ projectId: "p", sessionId: "canonical", title: "x", cwd: "/tmp" }, "create");
+    const outcome = await rt.startTurnOperation!({ sessionId: "canonical", text: "hi" }, "turn");
+    await rt.dispose();
+    return outcome as { kind: string; code: string; message: string };
+}
+
+test("an opaque Invalid params keeps the field detail from error.data", async () => {
+    const outcome = await rejectionWithData({ prompt: { 0: { text: { _errors: ["Invalid input: expected string, received undefined"] } } } });
+    assert.equal(outcome.kind, "rejected");
+    assert.equal(outcome.code, "runtime-rejected");
+    assert.equal(outcome.message, "Grok (Cursor) refused the prompt: Invalid params: prompt[0].text: Invalid input: expected string, received undefined");
+});
+
+test("error.data detail is redacted and the message stays bounded", async () => {
+    const secret = await rejectionWithData({ prompt: { _errors: ["bad Bearer abcdef1234567890abcdef and sk-abcdefghijklmnop1234"] } });
+    assert.ok(!secret.message.includes("abcdef1234567890"));
+    assert.ok(!secret.message.includes("sk-abcdefghijklmnop"));
+    assert.match(secret.message, /prompt: bad/);
+    const huge = await rejectionWithData({ prompt: { _errors: ["x".repeat(5000)] }, other: Object.fromEntries(Array.from({ length: 200 }, (_, i) => [`k${i}`, { _errors: ["e".repeat(100)] }])) });
+    assert.ok(huge.message.length < 480, String(huge.message.length));
+});
+
+test("without error.data the opaque message is unchanged and -32602 is not classified", async () => {
+    const outcome = await rejectionWithData(undefined);
+    assert.equal(outcome.message, "Grok (Cursor) refused the prompt: Invalid params");
+    const failure = classifyCursorPromptFailure({ rpcCode: -32602, message: "Invalid params", data: { model: { _errors: ["unknown model"] } } });
+    assert.equal(failure?.code, undefined);
+    assert.equal(failure?.admitted, false);
+    assert.match(failure!.message, /model: unknown model/);
+});
