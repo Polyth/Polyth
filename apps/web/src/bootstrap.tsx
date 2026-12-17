@@ -19,7 +19,7 @@ import { installCommandSlotBridge } from "./commandBridge.ts";
 import { installNativeConnectionCommands, isLinkClientPage, returnToConnectionHub } from "./nativeConnections.ts";
 import { applySettingsToDom } from "./settings.ts";
 import { applyUiSettings } from "./uiPrefs.ts";
-import { setNativeKeyboardInset, setNativeKeyboardMotion, setNativeWebViewGrowth, startMobileViewport } from "./mobileViewport.ts";
+import { setNativeKeyboardInset, setNativeKeyboardMotion, setNativeKeyboardOverlay, setNativeWebViewGrowth, startMobileViewport } from "./mobileViewport.ts";
 import { setNativeLowPowerMode } from "./lowPowerMode.ts";
 import { applyDeviceTier } from "./deviceTier.ts";
 import { applyLegacyEngine, offerEngineUpdate } from "./legacyEngine.ts";
@@ -186,6 +186,7 @@ installNativeMobileIntegration({
   setKeyboardInset: setNativeKeyboardInset,
   setKeyboardMotion: setNativeKeyboardMotion,
   setWebViewGrowth: setNativeWebViewGrowth,
+  setKeyboardOverlay: setNativeKeyboardOverlay,
   setLowPowerMode: setNativeLowPowerMode,
 });
 installShell();

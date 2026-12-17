@@ -136,6 +136,32 @@ truth. Electron retains its original frame and transparent-window handling.
   passes `followKeyboard: true` with the plugin's `keyboardWillShow` height and
   its `keyboardWillHide` (iOS only — Android's WebView is resized by the window
   insets and keeps measuring), and the page follows the keyboard itself:
+  - **The WebView no longer resizes (since 2026-12-16).** At install the
+    bridge switches the plugin to `KeyboardResize.None` and holds the
+    WebView's own scroll view at the origin (`Keyboard.setScroll`), then
+    tells the page (`setKeyboardOverlay` → `setNativeKeyboardOverlay`). The
+    keyboard slides over a full-size WebView; the page alone moves its frame
+    and ignores `visualViewport` (WebKit still cuts it at the keyboard the
+    moment it sets off). Every resize-based path below stays as the fallback
+    for a shell that still resizes (the mode switch failed, an older build).
+    Why: with a resized WebView every keyboard move waited for the page to
+    commit at the new size. The 2026-12-15 growth (`growWebView`, below)
+    moved that wait in front of the keyboard instead, and the device still
+    showed the composer dropping late while the chat was laid out again
+    under the keyboard (report 2026-12-16). Opening: the ride is unchanged,
+    and the frame commits (pixels) at slide + 80 ms, with no resize to wait
+    for. Closing (`rideClosingOverlay`): the docks and the transcript at its
+    tail set off with the keyboard at once, over the layout that still
+    carries it, aimed a keyboard's height down. They can do so because the
+    WebView already reaches under the keyboard. Two frames later, when the
+    rides are on the compositor, `commitClosingFrame` commits the closed
+    frame and `holdRidesAcrossFrame` moves every ride across that commit, so
+    its restyle stalls only the main thread. `nativeKeyboardMotion.test.ts`
+    ("over a WebView the shell never resizes…") samples every frame of a
+    show and a hide on the keyboard's spring. Not device-verified. Open
+    questions for a device: whether WebKit pans anything with the scroll
+    view held, and how the keyboard's translucent corners look over the
+    page's own canvas (not the WebView background any more).
   - **The keyboard state and the frame are published apart.** The state —
     `body[data-keyboard]`, `[data-keyboard-source]`, `[data-band]` and the
     metrics React reads — follows the keyboard at once. It is cheap: only

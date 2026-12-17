@@ -90,7 +90,7 @@ async function fixture(): Promise<string> {
   })).outputFiles.find((file) => file.path.endsWith("/main.css"))!.text;
   const viewport = (await build({
     stdin: {
-      contents: 'import { releaseKeyboard, setNativeKeyboardInset, setNativeKeyboardMotion, setNativeWebViewGrowth, startMobileViewport } from "./mobileViewport.ts"; import { springEasing } from "./keyboardMotion.ts"; window.__viewport = { releaseKeyboard, setNativeKeyboardInset, setNativeKeyboardMotion, setNativeWebViewGrowth, startMobileViewport, springEasing };',
+      contents: 'import { releaseKeyboard, setNativeKeyboardInset, setNativeKeyboardMotion, setNativeKeyboardOverlay, setNativeWebViewGrowth, startMobileViewport } from "./mobileViewport.ts"; import { springEasing } from "./keyboardMotion.ts"; window.__viewport = { releaseKeyboard, setNativeKeyboardInset, setNativeKeyboardMotion, setNativeKeyboardOverlay, setNativeWebViewGrowth, startMobileViewport, springEasing };',
       resolveDir: fileURLToPath(new URL("../src/", import.meta.url)),
       loader: "ts",
     },
@@ -138,6 +138,7 @@ type ViewportProbe = {
   startMobileViewport(options?: { nativeFrame?: boolean }): void;
   releaseKeyboard(): void;
   setNativeWebViewGrowth(grow: (() => Promise<boolean>) | null): void;
+  setNativeKeyboardOverlay(overlay: boolean): void;
 };
 
 /** `nativeFrame`: the page runs as the native app does, its frame the
@@ -846,6 +847,82 @@ test("on the native app's dynamic frame the WebView grows back before the editor
   assert.equal(leave.rides, 0, "nothing is left holding the dock");
   assert.deepEqual(await rootWrites(page), [], "the whole move wrote nothing to <html>");
   await page.evaluate(() => (window as unknown as { __viewport: ViewportProbe }).__viewport.setNativeWebViewGrowth(null));
+});
+
+test("over a WebView the shell never resizes, the composer and the tail ride the keyboard up and down from its first frame", { skip: !CHROME }, async () => {
+  const page = await open("keyboard-overlay", true);
+  await page.evaluate(() => (window as unknown as { __viewport: ViewportProbe }).__viewport.setNativeKeyboardOverlay(true));
+  // One keyboard move as iOS delivers it: the keyboard sets off at once, its
+  // report and its event reach the page a moment later. The viewport never
+  // changes size: the keyboard slides over the WebView.
+  const move = (opening: boolean) => page.evaluate(async ({ KEYBOARD, opening }) => {
+    const viewport = (window as unknown as { __viewport: ViewportProbe }).__viewport;
+    const textarea = document.querySelector<HTMLTextAreaElement>("textarea")!;
+    const card = document.querySelector<HTMLElement>(".composer-card")!;
+    const keyboard = document.getElementById("keyboard")!;
+    const root = document.getElementById("root")!;
+    const row = () => document.querySelector(".timeline > :last-child")!.getBoundingClientRect().bottom;
+    keyboard.style.transition = "none";
+    const start = { card: card.getBoundingClientRect().bottom, row: row() };
+    const spring = { mass: 3, stiffness: 1000, damping: 500, initialVelocity: 0 };
+    if (opening) textarea.focus(); else textarea.blur();
+    // The keyboard sets off now, on the clock the report's sentAt is read on:
+    // a script animation would start at the last (or the next) frame's time.
+    const slide = keyboard.animate([{ transform: `translate3d(0, ${opening ? "100%" : "0"}, 0)` }, { transform: `translate3d(0, ${opening ? "0" : "100%"}, 0)` }],
+      { duration: 500, easing: viewport.springEasing(spring, 500), fill: "forwards" });
+    slide.startTime = performance.now();
+    const sentAt = Date.now();
+    let resized = false;
+    window.addEventListener("resize", () => { resized = true; }, { once: true });
+    const frames: Array<{ gap: number; card: number; row: number }> = [];
+    await new Promise<void>((resolve, reject) => setTimeout(() => {
+      try {
+        viewport.setNativeKeyboardMotion({ durationMs: 250, animationDurationMs: 500, sentAt, spring });
+        viewport.setNativeKeyboardInset(opening ? KEYBOARD : 0, { followKeyboard: true });
+      } catch (error) {
+        reject(error);
+        return;
+      }
+      const sample = () => {
+        const bottom = card.getBoundingClientRect().bottom;
+        frames.push({ gap: keyboard.getBoundingClientRect().top - bottom, card: bottom, row: row() });
+        if (frames.length < 45) requestAnimationFrame(sample); else resolve();
+      };
+      requestAnimationFrame(sample);
+    }, 8));
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    return {
+      start, frames, resized,
+      end: { card: card.getBoundingClientRect().bottom, row: row() },
+      root: root.getBoundingClientRect().height,
+      rides: document.getAnimations().filter((animation) => animation.id === "keyboard-ride-transform").length,
+      keyboard: document.body.dataset.keyboard,
+      frame: document.documentElement.dataset.keyboardFrame,
+    };
+  }, { KEYBOARD, opening });
+
+  for (const opening of [true, false]) {
+    const name = opening ? "show" : "hide";
+    const result = await move(opening);
+    assert.equal(result.resized, false, `the ${name} never resizes the viewport`);
+    assert.ok(result.frames.length >= 30, `the ${name} was sampled (${result.frames.length} frames)`);
+    const glue = result.start.row - result.start.card;
+    for (const [index, frame] of result.frames.entries()) {
+      // From the first frame on the composer sits on the keyboard: no wait
+      // for a WebView resize, no chase after a commit.
+      assert.ok(frame.gap >= -2 && frame.gap <= 16, `frame ${index} of the ${name} keeps the composer on the keyboard (gap ${frame.gap}px)`);
+      assert.ok(Math.abs((frame.row - frame.card) - glue) <= 1, `frame ${index} of the ${name} keeps the tail on the composer`);
+      if (index > 0) {
+        const step = frame.card - result.frames[index - 1]!.card;
+        assert.ok(opening ? step <= 0.5 : step >= -0.5, `frame ${index} of the ${name} moves the composer one way only (${step}px)`);
+      }
+    }
+    assert.equal(result.rides, 0, `nothing is left riding after the ${name}`);
+    assert.equal(result.keyboard, opening ? "open" : "closed");
+    assert.equal(result.frame, opening ? "open" : "native", `the ${name} commits its frame`);
+    assert.equal(result.root, opening ? 844 - KEYBOARD : 844, `the frame ends at the keyboard after the ${name}`);
+    assert.ok(Math.abs(result.end.card - result.frames.at(-1)!.card) <= 1, `the commit after the ${name} does not move the composer`);
+  }
 });
 
 // The WebView resizes under the dynamic frame mid-ride: the column it shortens
