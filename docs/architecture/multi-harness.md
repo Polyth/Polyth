@@ -569,10 +569,17 @@ OpenCode's free roster changes every few weeks
 Measurements are shared by every OpenCode runtime in the server process (they
 describe a free model, not a Space) and live in memory. A failed probe, test or
 download waits 15 minutes before the next attempt; an older sample stays in use.
-The first turn on a pick waits at most 25 seconds for missing evidence; whatever
-is measured by then ranks first, the rest keeps measuring in the background. A
+Measuring never holds a turn whose mode already has a measured model: a stale
+or still-running measurement refreshes behind the turn. Only a mode with no
+measured model waits, at most 25 seconds and only until the first model is
+measured; the rest keeps measuring in the background. A wait that measured
+nothing is not repeated on that mode for 15 minutes, so a pool that cannot be
+measured costs one wait, not one per turn. A
 model without the evidence its mode needs ranks after every measured one, in
 OpenCode's order, which is also the whole ranking before anything is measured.
+A model whose test response failed outright (not one that only answered too
+briefly to time) ranks with the cooling-down models until its retry is due, so
+a turn is not routed to a model that has just refused the probe.
 `balanced` needs both measurements and takes the geometric mean of both axes,
 each normalized to the pool's spread. `fastest` asks for the model's lowest
 reasoning variant, `smartest` for its highest, and `balanced` keeps the

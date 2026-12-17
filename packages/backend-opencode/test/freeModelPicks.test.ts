@@ -72,6 +72,8 @@ const fixedEvidence = (input: {
     refreshSpeed: async (models) => { calls.push(`speed:${models.length}`); },
     refreshArena: async () => { calls.push("arena"); },
     refreshEvaluations: async (models) => { calls.push(`eval:${models.length}`); },
+    unreachable: () => false,
+    subscribe: () => () => {},
   };
   return { evidence, calls };
 };
@@ -271,6 +273,87 @@ test("preparing a mode gathers only what it ranks by and does not wait on the te
   const started = Date.now();
   await pickerWith(stuck).prepare("smartest", 30);
   assert.ok(Date.now() - started < 1_000);
+});
+
+test("a turn is not held for a refresh when the mode already has measured evidence", async () => {
+  // A stale or in-flight sample never settles here; the measured one is enough.
+  const evidence: FreeModelEvidence = {
+    ...fixedEvidence({ speeds: { "big-pickle": speed(900, 40) } }).evidence,
+    refreshSpeed: () => new Promise(() => {}),
+  };
+  const started = Date.now();
+  await pickerWith(evidence).prepare("fastest", 5_000);
+  assert.ok(Date.now() - started < 1_000);
+});
+
+test("a cold pick waits only until the first model is measured, not for the whole pool", async () => {
+  const store = createFreeModelEvidence({ log: () => {} });
+  const picker = createFreeModelPicker({
+    evidence: store,
+    measurements: {
+      measureSpeed: (model) => model.modelID === "nemotron-3-ultra-free"
+        ? new Promise((resolve) => setTimeout(() => resolve(speed(400, 80)), 20))
+        : new Promise(() => {}),
+      evaluate: () => new Promise(() => {}),
+    },
+  });
+  picker.withPicks(catalog);
+  const started = Date.now();
+  await picker.prepare("fastest", 5_000);
+  assert.ok(Date.now() - started < 1_000);
+  const resolved = picker.resolve(pick("fastest"));
+  assert.equal(resolved?.measured, true);
+  assert.equal(resolved?.model.modelID, "nemotron-3-ultra-free");
+});
+
+test("a wait that measured nothing is not repeated until the retry window passes", async () => {
+  let now = 0;
+  const stuck: FreeModelEvidence = { ...fixedEvidence().evidence, refreshSpeed: () => new Promise(() => {}) };
+  const picker = pickerWith(stuck, () => now);
+  let started = Date.now();
+  await picker.prepare("fastest", 60);
+  assert.ok(Date.now() - started >= 50);
+  started = Date.now();
+  await picker.prepare("fastest", 5_000);
+  assert.ok(Date.now() - started < 1_000);
+  // Another mode has not waited yet, and the window reopens the wait.
+  started = Date.now();
+  await picker.prepare("balanced", 60);
+  assert.ok(Date.now() - started >= 50);
+  now += 15 * 60_000;
+  started = Date.now();
+  await picker.prepare("fastest", 60);
+  assert.ok(Date.now() - started >= 50);
+});
+
+test("a model whose test response just failed ranks after the rest until it is retried", async () => {
+  let now = 0;
+  const store = createFreeModelEvidence({ now: () => now, log: () => {} });
+  const picker = createFreeModelPicker({
+    now: () => now,
+    evidence: store,
+    measurements: {
+      measureSpeed: async (model) => {
+        if (model.modelID === "big-pickle") throw new Error("Provider returned error");
+        // Answered, but too briefly to time: reachable, only unmeasured.
+        if (model.modelID === "nemotron-3-ultra-free") throw Object.assign(new Error("too little output"), { code: "insufficient" });
+        return new Promise(() => {});
+      },
+      evaluate: () => new Promise(() => {}),
+    },
+  });
+  picker.withPicks(catalog);
+  assert.equal(picker.resolve(pick("fastest"))?.model.modelID, "big-pickle");
+  await picker.prepare("fastest", 40);
+  assert.equal(store.unreachable({ providerID: "opencode", modelID: "big-pickle" }), true);
+  assert.equal(store.unreachable({ providerID: "opencode", modelID: "nemotron-3-ultra-free" }), false);
+  const ranked = picker.rank("fastest");
+  assert.equal(ranked[0]?.model.modelID, "nemotron-3-ultra-free");
+  assert.equal(ranked.at(-1)?.model.modelID, "big-pickle");
+  assert.equal(ranked.at(-1)?.coolingDown, true);
+  // The failure is forgotten when the probe may run again.
+  now += 15 * 60_000;
+  assert.equal(store.unreachable({ providerID: "opencode", modelID: "big-pickle" }), false);
 });
 
 test("the evidence store measures once per TTL, shares in-flight work and backs off after a failure", async () => {
