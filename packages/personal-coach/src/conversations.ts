@@ -43,9 +43,26 @@ const BUSY: ReadonlySet<string> = new Set(["working", "waiting", "reconciling"])
 
 interface Preview { text?: string; at?: number }
 
-/** Plain one-line text: markdown markers and whitespace gone, cut at a word with "…". */
+const TABLE_ROW = /^\s*\|.*\|\s*$/;
+const TABLE_RULE = /^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)*\|?\s*$/;
+
+/** A markdown table reads as noise on one line: drop it when prose is around it, else keep its cells as "a · b; c · d". */
+function withoutTables(raw: string): string {
+  const prose: string[] = [];
+  const rows: string[] = [];
+  for (const line of raw.split("\n")) {
+    if (TABLE_RULE.test(line)) continue;
+    if (!TABLE_ROW.test(line)) { prose.push(line); continue; }
+    const cells = line.trim().slice(1, -1).split("|").map((cell) => cell.trim()).filter(Boolean);
+    if (cells.length > 0) rows.push(cells.join(" · "));
+  }
+  if (rows.length === 0) return prose.join("\n");
+  return prose.join("").trim() !== "" ? prose.join("\n") : rows.join("; ");
+}
+
+/** Plain one-line text: markdown markers, tables and whitespace gone, cut at a word with "…". */
 export function plainPreview(raw: string): string {
-  let text = raw
+  let text = withoutTables(raw)
     .replace(/```[^\n]*\n?/g, " ")
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
     .replace(/^\s{0,3}(?:#{1,6}|>+|[-*+]|\d+[.)])\s+/gm, "")

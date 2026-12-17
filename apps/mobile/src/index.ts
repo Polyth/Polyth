@@ -16,6 +16,7 @@ export { renderMobileConnection } from "./ConnectionScreen.tsx";
 export {
   NATIVE_PUSH_OPEN_EVENT,
   claimNativePushOpen,
+  claimNativePushOpenTarget,
   consumeNativePushOpen,
   disableNativePush,
   enableNativePush,

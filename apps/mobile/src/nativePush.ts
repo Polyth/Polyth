@@ -1,5 +1,5 @@
 import { Capacitor, registerPlugin } from "@capacitor/core";
-import { OPAQUE_NATIVE_PUSH_ID, parseNativePushOpen, parseNativePushOpenId, type NativePushOpen } from "./nativePushPayload.ts";
+import { OPAQUE_NATIVE_PUSH_ID, parseNativePushOpenClaim, parseNativePushOpen, type NativePushOpen } from "./nativePushPayload.ts";
 
 /** Values which may cross the WebView bridge. The page carries the device's
  * APNs or FCM token to its own server over Polyth Link; that server sends
@@ -39,7 +39,7 @@ export interface NativePushContentKey {
   auth: string;
 }
 
-export { parseNativePushOpen, parseNativePushOpenId, type NativePushOpen } from "./nativePushPayload.ts";
+export { parseNativePushOpenClaim, parseNativePushOpen, parseNativePushOpenId, type NativePushOpen } from "./nativePushPayload.ts";
 
 /** Raised on `window` by the native app when a tapped notification belongs to
  * the server whose page is on screen (iOS `offerToLivePage`, Android
@@ -73,7 +73,7 @@ interface NativePushPlugin {
   enable(options: NativePushEnableInput): Promise<NativePushClaim>;
   disable(options: Pick<NativePushEnableInput, "accountId">): Promise<{ ok: boolean }>;
   consumePendingOpen(): Promise<Partial<NativePushOpen>>;
-  claimPendingOpen(options: Pick<NativePushEnableInput, "accountId">): Promise<{ notificationId?: unknown }>;
+  claimPendingOpen(options: Pick<NativePushEnableInput, "accountId">): Promise<{ notificationId?: unknown; actionId?: unknown }>;
   settlePendingOpen(options: { notificationId: string }): Promise<void>;
   setForeground(options: Pick<NativePushEnableInput, "accountId"> & { active: boolean }): Promise<void>;
   getSounds(): Promise<NativeNotificationSounds>;
@@ -183,9 +183,14 @@ export async function consumeNativePushOpen(): Promise<NativePushOpen | undefine
  * `undefined` and the tap stays for the hub. The tap stays stored until
  * `settleNativePushOpen`, so a page loaded again in between can claim it once more. */
 export async function claimNativePushOpen(input: Pick<NativePushEnableInput, "accountId">): Promise<string | undefined> {
+  return (await claimNativePushOpenTarget(input))?.notificationId;
+}
+
+/** Like `claimNativePushOpen`, with the notification button that was pressed (`actionId`), if one was. */
+export async function claimNativePushOpenTarget(input: Pick<NativePushEnableInput, "accountId">): Promise<{ notificationId: string; actionId?: string } | undefined> {
   if (!nativePushAvailable()) return undefined;
   assertOpaque(input.accountId, "account id");
-  return parseNativePushOpenId(await NativePush.claimPendingOpen(input));
+  return parseNativePushOpenClaim(await NativePush.claimPendingOpen(input));
 }
 
 /** The page is done with the tap it claimed: its chat is open, or the tap was given up. */

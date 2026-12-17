@@ -1078,8 +1078,10 @@ const LATE_REPORT_MS = 24 * 60 * 60_000;
 const LATE_CHECK_MS = 60_000;
 /** Records from before schema 6 read once for a late report: each agent's newest. */
 const LATE_BACKFILL_RUNS = 10;
-/** Journal note bound; the full answer stays in the session. */
-const SUMMARY_LIMIT = 2_000;
+/** Journal note bound; the full answer stays in the session. Room for a
+ *  digest's ```ui cards block with its image and article URLs: a cut block
+ *  is dropped whole and the page shows only "…". */
+const SUMMARY_LIMIT = 8_000;
 const DEFAULT_MAX_CONCURRENT_RUNS = 4;
 const INPUT_LIMIT = AGENT_INPUT_LIMIT;
 const WEBHOOK_PER_MINUTE = 120;

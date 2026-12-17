@@ -5,8 +5,9 @@
 // ../notificationCentre.ts; records are the server's canonical, already
 // redacted payloads and are rendered as-is (never re-templated here), except
 // that a limit notice reads as a reached limit on the reader's own clock.
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import type { NotificationKind as CentreKind, NotificationRecord } from "@polyth/contracts";
+import { liveNoticeActions, performNoticeAction } from "../noticeActions.ts";
 import { registerSlot } from "../slots.ts";
 import { toggleRailPlugin, useStore } from "../store.ts";
 import { openSession } from "../init.ts";
@@ -71,8 +72,16 @@ function NotificationRow({
   alive: boolean;
   onActivate: (record: NotificationRecord) => void;
 }) {
+  // A package's buttons sit beside the row button, never inside it (no nested
+  // interactive content); the row reserves their space at its bottom edge.
+  const actions = liveNoticeActions(record);
+  const [busy, setBusy] = useState<string | null>(null);
+  const press = (actionId: string): void => {
+    setBusy(actionId);
+    void performNoticeAction(record.id, actionId).catch(() => undefined).finally(() => setBusy(null));
+  };
   return (
-    <li>
+    <li className={actions.length > 0 ? "ntc-item ntc-item--actions" : "ntc-item"}>
       {/* A real <button>: pointer and Enter/Space share this one handler. */}
       <button
         className={`ntc-row${record.read ? "" : " unread"}`}
@@ -102,9 +111,24 @@ function NotificationRow({
             {!record.read && <span className="sr-only">{tr("notificationcentre.unread")}</span>}
             <time className="ntc-time" dateTime={new Date(record.ts).toISOString()}>{notificationWhen(record.ts)}</time>
           </span>
+          {record.acted?.message && <span className="ntc-acted">{record.acted.message}</span>}
           {!alive && <span className="ntc-gone">{tr("notificationcentre.sessionNoLongerAvailable")}</span>}
         </span>
       </button>
+      {actions.length > 0 && (
+        <div className="ntc-actions" role="group" aria-label={record.title}>
+          {actions.map((action, index) => (
+            <Button
+              key={action.id}
+              size="sm"
+              variant={index === 0 ? "primary" : "quiet"}
+              busy={busy === action.id}
+              disabled={busy !== null}
+              onClick={() => press(action.id)}
+            >{action.title}</Button>
+          ))}
+        </div>
+      )}
     </li>
   );
 }
@@ -122,6 +146,8 @@ export function NotificationCentrePanel({
 }) {
   const state = useNotificationCentre(centre);
   const sessions = useStore((s) => s.sessions);
+  const projects = useStore((s) => s.projectRegistry.projects);
+  const projectIds = useMemo(() => new Set(projects.map((project) => project.id)), [projects]);
   const historyOn = useUiSettings().notificationCentreHistory;
   const [confirmClear, setConfirmClear] = useState(false);
   const rows = centreRows(state.items, historyOn);
@@ -129,7 +155,8 @@ export function NotificationCentrePanel({
   const activate = (record: NotificationRecord): void => {
     const marked = record.read ? undefined : centre.markRead([record.id]);
     // Switching to a joined Space reloads the page: the row is marked read first.
-    const opened = record.joinedSpace || record.settings
+    // A package's notice about a project, with no chat, opens that project.
+    const opened = record.joinedSpace || record.settings || (!record.sessionId && record.projectId)
       ? Promise.resolve(marked).catch(() => {}).then(() => openNotificationRecord(record, open))
       : open(record.sessionId);
     void opened.catch(() => {});
@@ -184,7 +211,7 @@ export function NotificationCentrePanel({
             <NotificationRow
               key={record.id}
               record={record}
-              alive={canOpenNotification(record, sessions)}
+              alive={canOpenNotification(record, sessions, projectIds)}
               onActivate={activate}
             />
           ))}

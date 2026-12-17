@@ -12,9 +12,10 @@ import type {
   RemoteAccessPolicy,
   RouteHandler,
   SessionEvent,
+  SpaceContext,
   SpaceStorage,
 } from "@polyth/contracts";
-import { REMOTE_CAPABILITY } from "@polyth/contracts";
+import { REMOTE_CAPABILITY, roleAtLeast } from "@polyth/contracts";
 import {
   SERVER_APPLICATION_SURFACE,
   SERVER_NATIVE_WEB_VIEWS,
@@ -52,6 +53,8 @@ import { readBrowserAgentAutoApproveState, writeBrowserAgentAutoApprove } from "
 import { createNativeDriver } from "./nativeDriver.ts";
 import { originOf } from "./policy.ts";
 import { isBrowserArtifactId } from "./artifacts.ts";
+import { forgetBrowserHistory, readBrowserHistory, recordBrowserVisit } from "./history.ts";
+import { createLocalServerFinder, type LocalServerFinder } from "./localServers.ts";
 import {
   allowBrowserVaultFill,
   clearBrowserVaultFillApprovals,
@@ -95,8 +98,18 @@ export function browserRoutes(deps: {
   /** The signed-in person; absent for server work. A browser another person
    * owns is not-found to everyone else (§14.6). */
   userId?: string;
+  /** Finds web servers running on the host. Present only for a caller who may
+   *  already act on the host (see `mayListLocalServers`). */
+  localServers?: LocalServerFinder;
 }): RouteHandler {
   const { browser, profiles, append, artifacts } = deps;
+
+  /** Remember an address the person opened themselves. History is a
+   *  convenience: failing to write it never fails the navigation. */
+  const remember = (session: BrowserSessionDto | null | undefined): void => {
+    if (!deps.storage || !deps.userId || !session || session.url === "about:blank") return;
+    void recordBrowserVisit(deps.storage, deps.userId, { url: session.url, title: session.title }).catch(() => {});
+  };
 
   /** May this caller see and drive this browser? Its chat/project must be
    * open to them, and a person's browser is theirs alone. */
@@ -204,6 +217,32 @@ export function browserRoutes(deps: {
       }
       if (path === "/api/browser/capability" && method === "GET") {
         json(200, browser.capability());
+        return true;
+      }
+      // The start page: this person's own recent addresses, and whether the
+      // host's running web servers may be listed for them.
+      if (path === "/api/browser/start" && method === "GET") {
+        json(200, {
+          history: deps.storage && deps.userId ? await readBrowserHistory(deps.storage, deps.userId) : [],
+          localServers: Boolean(deps.localServers),
+        });
+        return true;
+      }
+      if (path === "/api/browser/history" && method === "DELETE") {
+        const target = url.searchParams.get("url");
+        json(200, {
+          history: deps.storage && deps.userId
+            ? await forgetBrowserHistory(deps.storage, deps.userId, target ?? undefined)
+            : [],
+        });
+        return true;
+      }
+      if (path === "/api/browser/local-servers" && method === "GET") {
+        if (!deps.localServers) {
+          json(403, { error: "forbidden", message: "Local servers are not listed on this installation." });
+          return true;
+        }
+        json(200, { servers: await deps.localServers.list() });
         return true;
       }
       if (path === "/api/browser/vault-fill-requests" && method === "GET") {
@@ -403,6 +442,7 @@ export function browserRoutes(deps: {
             approval: { origin: originOf(target) ?? target, message: `external origin ${originOf(target) ?? target} needs a per-origin approval` },
           });
         } else {
+          if (target) remember(session);
           json(200, session);
         }
         return true;
@@ -434,6 +474,7 @@ export function browserRoutes(deps: {
         const target = String(input.url ?? "");
         try {
           const session = await browser.navigate(id, target, actor);
+          if (actor === "user") remember(session);
           json(200, session);
         } catch (error) {
           const failure = error as Error & { code?: string };
@@ -621,6 +662,9 @@ export const BROWSER_REMOTE_ACCESS: RemoteAccessPolicy = {
   routeScopes: ["browser"],
   http: [
     { methods: ["GET"], path: "/api/browser/capability", capability: REMOTE_CAPABILITY.browserUse, mutation: false },
+    { methods: ["GET"], path: "/api/browser/start", capability: REMOTE_CAPABILITY.browserUse, mutation: false },
+    { methods: ["DELETE"], path: "/api/browser/history", capability: REMOTE_CAPABILITY.browserUse, mutation: true },
+    { methods: ["GET"], path: "/api/browser/local-servers", capability: REMOTE_CAPABILITY.browserUse, mutation: false },
     { methods: ["GET"], path: "/api/browser/vault-fill-requests", capability: REMOTE_CAPABILITY.browserUse, mutation: false },
     { methods: ["POST"], path: "/api/browser/vault-fill-requests/:id", capability: REMOTE_CAPABILITY.browserUse, mutation: true },
     { methods: ["GET"], path: "/api/browser/vault-fill-approvals", capability: REMOTE_CAPABILITY.browserUse, mutation: false },
@@ -671,6 +715,16 @@ export function spaceArtifactsDir(storage: Pick<SpaceStorage, "packageDir" | "pa
     }
   }
   return dir;
+}
+
+/**
+ * May this caller see which web servers run on the host? The list names host
+ * ports, so it follows host execution: a deployment whose members already run
+ * commands on the host (local or trusted server) shows it to members, never to
+ * viewers; a sandboxed multi-tenant deployment shows it to nobody.
+ */
+export function mayListLocalServers(space: Pick<SpaceContext, "deployment" | "role">): boolean {
+  return space.deployment !== "multi-tenant-sandboxed" && roleAtLeast(space.role, "member");
 }
 
 export default async function registerPackage(host: ServerPackageHost): Promise<ServerPackage> {
@@ -727,6 +781,7 @@ export default async function registerPackage(host: ServerPackageHost): Promise<
       return join(storage.packageDir("browser"), "profiles", person);
     },
   });
+  const localServers = createLocalServerFinder();
   host.services.provide(serverServiceKey<BrowserService>("browser"), browser);
   host.services.provide(serverServiceKey<ProfileRegistry>("browser.profiles"), profiles);
   const storageForSpace = (spaceId: string): SpaceStorage | undefined => {
@@ -820,6 +875,7 @@ export default async function registerPackage(host: ServerPackageHost): Promise<
           spaceId: request.space.spaceId,
           ...(request.space.userId && !request.space.userId.startsWith("system:") ? { userId: request.space.userId } : {}),
           vaultFill,
+          ...(mayListLocalServers(request.space) ? { localServers } : {}),
           canAccess: async (projectId, sessionId) => {
             try {
               if (!await scoped.projects.get(projectId)) return false;

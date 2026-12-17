@@ -438,3 +438,13 @@ test("quietDeliveryAt follows the profile zone across DST days", () => {
   assert.equal(quietDeliveryAt(1_000, ny, null), 1_000);
   assert.equal(quietDeliveryAt(Date.parse("2030-01-01T13:30:00Z"), "UTC", { startMinute: 13 * 60, endMinute: 15 * 60 }), Date.parse("2030-01-01T15:00:00Z"));
 });
+
+test("the task notice body names the project, and is just \"Coach\" when the name is missing or is Coach", async () => {
+  const { taskNoticeBody } = await import("../src/taskReminders.ts");
+  assert.equal(taskNoticeBody("Morning"), "Coach · Morning");
+  assert.equal(taskNoticeBody("  Morning "), "Coach · Morning");
+  assert.equal(taskNoticeBody("Coach"), "Coach");
+  assert.equal(taskNoticeBody(" coach "), "Coach");
+  assert.equal(taskNoticeBody(undefined), "Coach");
+  assert.equal(taskNoticeBody(""), "Coach");
+});

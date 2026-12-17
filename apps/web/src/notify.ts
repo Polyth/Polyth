@@ -17,6 +17,7 @@ import { notificationCentre } from "./notificationCentre.ts";
 import { activeElsewhere } from "./devicePresence.ts";
 import { notificationSource, openNotificationRecord, openNotifiedSession } from "./notificationTarget.ts";
 import { eventHaptic } from "./haptics.ts";
+import { liveNoticeActions, performNoticeAction } from "./noticeActions.ts";
 import {
   nativePushLocalProjectionEnabled,
   requestNativeNotificationPermission,
@@ -316,12 +317,18 @@ function alertReminder(record: NotificationRecord, clipPlays: boolean): void {
   const ui = getUiSettings();
   if (!ui.notifyKinds.includes("reminder") || activeElsewhere()) return;
   if (pageVisible()) {
+    const noticeButtons = liveNoticeActions(record);
     showBanner({
       id: `reminder:${record.key}`,
       kind: "reminder",
       title: record.title,
       body: record.body,
-      ...(record.sessionId ? {
+      ...(noticeButtons.length > 0 ? {
+        actions: noticeButtons.map((button, index) => ({
+          label: button.title, primary: index === 0,
+          run: () => { void performNoticeAction(record.id, button.id).catch(() => undefined); },
+        })),
+      } : record.sessionId ? {
         actions: [{ label: tr("notify.openChat"), primary: true, run: () => openNotificationRecord(record, openSession).catch(() => undefined) }],
       } : {}),
     });
@@ -357,6 +364,9 @@ async function playRecordClip(sound: string): Promise<void> {
  *  row): its clip plays, and a person's message or mention is routed by
  *  `planPeopleAlert`. */
 export function alertPersonMessage(record: NotificationRecord): void {
+  // A row stamped `acted` is the answer to a notice already shown, re-sent so
+  // every client drops its buttons: it updates the centre, it never alerts again.
+  if (record.acted) return;
   const clip = claimRecordClip(record);
   if (clip) void playRecordClip(clip);
   if (record.kind === "reminder") { alertReminder(record, Boolean(clip)); return; }

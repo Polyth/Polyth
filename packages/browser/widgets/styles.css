@@ -568,3 +568,112 @@ font-weight: 650; white-space: nowrap;
   .preview-view .browser-reader-column { padding-inline: var(--space-3); }
   .preview-view .browser-reader-head { padding-inline: var(--space-3); }
 }
+
+/* Start page: a quiet mark and two shelves that open on a click. */
+.preview-view .browser-start {
+  flex: 1; min-height: 0; overflow-y: auto;
+  display: flex; flex-direction: column; align-items: center;
+  padding: 0 var(--space-4) var(--space-5);
+}
+/* The mark keeps its place when a shelf opens; the gap above gives way only
+   when the stage runs out of room. */
+.preview-view .browser-start::before { content: ""; flex: 0 1 14%; }
+.preview-view .browser-start.is-overlay {
+  position: absolute; inset: 0; z-index: 2; background: var(--sunken);
+}
+.preview-view .browser-start > .empty-state {
+  flex: none; margin: 0; padding-bottom: var(--space-4);
+}
+.preview-view .browser-start-shelves {
+  width: min(100%, 440px); display: grid; gap: var(--space-3); justify-items: center;
+}
+.preview-view .browser-start-switch {
+  display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-1);
+}
+.preview-view .browser-start-toggle { color: var(--muted); }
+.preview-view .browser-start-toggle[aria-expanded="true"] {
+  background: var(--elevated); color: var(--text);
+}
+.preview-view .browser-start-panel {
+  width: 100%; min-width: 0; display: grid; gap: var(--space-1);
+  padding: var(--space-2);
+  border: 1px solid var(--border-soft); border-radius: var(--radius-card);
+  background: var(--elevated);
+  animation: browser-context-enter var(--motion-fast) var(--motion-ease);
+}
+.preview-view .browser-start-note {
+  display: flex; align-items: center; gap: var(--space-2);
+  margin: 0; padding: 0 0 0 var(--space-2);
+  color: var(--muted); font-size: var(--font-meta); line-height: var(--font-meta-lh); text-align: start;
+}
+.preview-view .browser-start-note > span { flex: 1; min-width: 0; text-wrap: pretty; }
+.preview-view .browser-start-status {
+  display: flex; align-items: center; justify-content: center; gap: var(--space-2);
+  margin: 0; padding: var(--space-3) var(--space-2);
+  color: var(--muted); font-size: var(--font-meta);
+}
+.preview-view .browser-start-list {
+  display: grid; gap: 1px; margin: 0; padding: 0; list-style: none;
+}
+.preview-view .browser-start-row {
+  display: flex; align-items: center; gap: 2px; min-width: 0;
+  border-radius: var(--radius-control);
+}
+.preview-view .browser-start-open {
+  flex: 1; min-width: 0; min-height: var(--control-h);
+  display: grid; grid-template-columns: 24px minmax(0, 1fr) minmax(0, auto); align-items: center; gap: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  border: 0; border-radius: var(--radius-control); background: transparent;
+  color: var(--text); font: inherit; font-size: var(--font-label); text-align: start; cursor: pointer;
+}
+.preview-view .browser-start-open:disabled { cursor: default; color: var(--control-disabled-ink); }
+.preview-view .browser-start-open:focus-visible {
+  outline: 2px solid var(--accent-line); outline-offset: -2px;
+}
+.preview-view .browser-start-mark {
+  width: 24px; height: 24px; display: grid; place-items: center;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+  color: var(--muted); font-size: var(--font-meta); font-weight: 650; line-height: 1;
+}
+.preview-view .browser-start-mark.is-live { background: transparent; }
+.preview-view .browser-start-mark.is-live::before {
+  content: ""; width: 7px; height: 7px; border-radius: 50%;
+  background: var(--green);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--green) 20%, transparent);
+}
+.preview-view .browser-start-name {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.preview-view .browser-start-address {
+  min-width: 0; max-width: 20ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  color: var(--faint); font-family: var(--mono); font-size: var(--font-meta); text-align: end;
+}
+.preview-view .browser-start-forget { flex: none; opacity: 0; }
+.preview-view .browser-start-row:focus-within .browser-start-forget { opacity: 1; }
+.preview-view .browser-start-foot {
+  display: flex; align-items: center; gap: var(--space-3);
+  padding: var(--space-1) var(--space-2) 0;
+}
+.preview-view .browser-start-link {
+  padding: var(--space-1) 0; border: 0; background: transparent;
+  color: var(--muted); font: inherit; font-size: var(--font-meta); cursor: pointer;
+}
+.preview-view .browser-start-link.is-end { margin-inline-start: auto; }
+.preview-view .browser-start-link:focus-visible {
+  outline: 2px solid var(--accent-line); outline-offset: 2px; border-radius: var(--radius-sm);
+}
+@media (hover: hover) {
+  .preview-view .browser-start-row:hover .browser-start-forget { opacity: 1; }
+  .preview-view .browser-start-open:where(:not(:disabled)):hover { background: var(--raised); }
+  .preview-view .browser-start-link:where(:not(:disabled)):hover { color: var(--text); }
+}
+@media (hover: none), (pointer: coarse) {
+  .preview-view .browser-start-forget { opacity: 1; }
+  .preview-view .browser-start-open { min-height: var(--tap); }
+  .preview-view .browser-start-link { min-height: var(--tap); }
+}
+@container browser-preview (max-width: 480px) {
+  .preview-view .browser-start { padding-inline: var(--space-3); }
+  .preview-view .browser-start-address { max-width: 15ch; }
+}

@@ -1,6 +1,7 @@
 import UIKit
 import Foundation
 import WebKit
+import UserNotifications
 import Capacitor
 
 private final class PolythPendingNavigation {
@@ -468,7 +469,8 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         // Scene-based cold launches surface a notification action here rather
         // than reliably through AppDelegate launch options. Receipt alone is
         // still inert; only this user-selected response records an open.
-        if let response = connectionOptions.notificationResponse {
+        // A button press is handled by didReceive, which knows the action; only a plain tap opens here.
+        if let response = connectionOptions.notificationResponse, response.actionIdentifier == UNNotificationDefaultActionIdentifier {
             PolythPushPlugin.shared.recordTapped(response.notification.request.content.userInfo)
         }
 

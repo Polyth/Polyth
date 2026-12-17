@@ -11,7 +11,11 @@ import type { GitlabInstanceEndpoint } from "./remote.ts";
 import { validateGitlabInstance } from "./remote.ts";
 
 type GitlabRequestMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
-interface GitlabRequestOptions { method?: GitlabRequestMethod; body?: unknown; signal?: AbortSignal }
+interface GitlabRequestOptions {
+  method?: GitlabRequestMethod; body?: unknown; signal?: AbortSignal;
+  /** Return the response as text (a job trace), keeping at most this many trailing bytes. */
+  text?: { tailBytes: number };
+}
 export interface GitlabApiClient {
   request<T>(path: string, options?: GitlabRequestOptions): Promise<T>;
   list<T>(path: string, limit?: number): Promise<T[]>;
@@ -55,7 +59,7 @@ function endpoint(instance: GitlabInstanceEndpoint, path: string): URL {
   return url;
 }
 
-function parseBody<T>(result: PinnedHttpResult, method: GitlabRequestMethod): T {
+function parseBody<T>(result: PinnedHttpResult, method: GitlabRequestMethod, text?: { tailBytes: number }): T {
   if (result.status < 200 || result.status >= 300) {
     if (result.status === 401) return fail("invalid-token", "GitLab rejected the configured credential");
     if (result.status === 403) return fail("forbidden", "GitLab denied this operation");
@@ -66,8 +70,16 @@ function parseBody<T>(result: PinnedHttpResult, method: GitlabRequestMethod): T 
         ? fail("unavailable", "GitLab service is unavailable")
         : unknownMutation("GitLab mutation outcome is unknown; inspect the resource before retrying");
     }
-    return fail("gitlab-http-error", `GitLab request failed (${result.status})`);
+    // GitLab's reason for a rejected request is data; keep a bounded text of it for callers that surface it.
+    let detail = "";
+    try {
+      const parsed: unknown = JSON.parse(result.body.toString("utf8"));
+      const reason = parsed && typeof parsed === "object" ? (parsed as Record<string, unknown>).message ?? (parsed as Record<string, unknown>).error : undefined;
+      detail = (typeof reason === "string" ? reason : reason === undefined ? "" : JSON.stringify(reason)).slice(0, 300);
+    } catch { /* not JSON */ }
+    throw Object.assign(new Error(`GitLab request failed (${result.status})`), { code: "gitlab-http-error", status: result.status, ...(detail ? { detail } : {}) });
   }
+  if (text) return result.body.subarray(Math.max(0, result.body.length - text.tailBytes)).toString("utf8") as T;
   if (!result.body.length) return undefined as T;
   try {
     return JSON.parse(result.body.toString("utf8")) as T;
@@ -109,17 +121,20 @@ export function createGitlabApiClient(input: {
       result = await transport(url, { address, family: address.includes(":") ? 6 : 4 }, {
         method,
         headers: {
-          accept: "application/json",
+          accept: options.text ? "text/plain" : "application/json",
           // GitLab accepts Bearer for both PATs and OAuth tokens. This keeps
           // transient tokens from an existing glab OAuth login usable without
           // guessing their credential type.
           authorization: `Bearer ${input.token}`,
           ...(body ? { "content-type": "application/json" } : {}),
+          // Ask for the tail only; a server that ignores Range still answers in full (capped below).
+          ...(options.text ? { range: `bytes=-${options.text.tailBytes}` } : {}),
         },
         ...(body ? { body } : {}),
         ...(options.signal ? { signal: options.signal } : {}),
         timeoutMs: 20_000,
-        maxBytes: 1024 * 1024,
+        // A server that ignores Range sends the whole trace: cap it, keep the tail.
+        maxBytes: options.text ? 8 * 1024 * 1024 : 1024 * 1024,
       });
     } catch {
       return method === "GET"
@@ -131,7 +146,7 @@ export function createGitlabApiClient(input: {
         ? fail("NETWORK_ORIGIN_DENIED", "GitLab redirects are not allowed")
         : unknownMutation("GitLab redirected after a mutation; inspect the resource before retrying");
     }
-    return parseBody<T>(result, method);
+    return parseBody<T>(result, method, options.text);
   };
   return {
     request: requestPage,

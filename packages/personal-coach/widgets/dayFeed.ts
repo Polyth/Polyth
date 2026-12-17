@@ -1,7 +1,8 @@
 // The day as one ordered thread. Pure: no DOM, no React, no network. The page
 // hands it the Coach home, the day's calendar events and "now"; it answers with
 // the sections in reading order (CONTRACT §1, SPEC "Day order").
-import type { CoachCalendarEventDto, CoachCommitmentDto, CoachDueRoutineDto, CoachHomeDto } from "./api.ts";
+import type { CoachCalendarEventDto, CoachCommitmentDto, CoachDueRoutineDto, CoachEasyVersionDto, CoachHomeDto, CoachStepDto } from "./api.ts";
+import { cadenceLabel } from "./planModel.ts";
 import { coachLocalDateKey, coachLocalEpoch } from "./coachTime.ts";
 import { t } from "./strings.ts";
 
@@ -41,6 +42,10 @@ export interface FeedRow {
   /** The day the task is planned for (epoch), when it has one. */
   plannedFor?: number;
   duration: string;
+  /** A practice's (or task's) steps, easy version and length, when the server sent them. */
+  steps?: CoachStepDto[];
+  easy?: CoachEasyVersionDto;
+  minutes?: number;
 }
 
 export interface FeedHold {
@@ -149,6 +154,9 @@ export function buildDayFeed({ home, events, now, holds }: BuildInput): DayFeed 
       ...(c.plannedFor !== undefined ? { plannedFor: c.plannedFor } : {}),
       ...(c.dueAt ? { dueAt: c.dueAt, startMs: c.dueAt, time: formatClockTime(c.dueAt, timeZone) } : {}),
       meta: [title, duration].filter(Boolean), duration,
+      ...(c.steps?.length ? { steps: c.steps } : {}),
+      ...(c.easy ? { easy: c.easy } : {}),
+      ...(c.estimateMinutes ? { minutes: c.estimateMinutes } : {}),
       bell: reminderAt !== null, reminderAt,
       done: c.status === "done",
       ...extra,
@@ -159,12 +167,15 @@ export function buildDayFeed({ home, events, now, holds }: BuildInput): DayFeed 
     const r = due.routine;
     const minute = r.preferredMinuteOfDay;
     const startMs = minute === undefined ? undefined : coachLocalEpoch(today, minute, timeZone);
-    const cadence = r.cadence.kind === "daily" ? t("coach.day.daily")
-      : r.cadence.kind === "weekly" ? t("coach.cadence.weekly") : t("coach.cadence.interval");
+    const cadence = cadenceLabel(r.cadence)
+      ?? (r.cadence.kind === "daily" ? t("coach.day.daily") : r.cadence.kind === "weekly" ? t("coach.cadence.weekly") : t("coach.cadence.interval"));
     return withNarrow(blank({
       key: `routine:${r.id}`, kind: "routine", id: r.id, title: r.title, repeat: true,
       ...(r.goalId ? { goalId: r.goalId } : {}),
       ...(startMs !== undefined ? { startMs, time: formatClockTime(startMs, timeZone) } : {}),
+      ...(r.steps?.length ? { steps: r.steps } : {}),
+      ...(r.easy ? { easy: r.easy } : {}),
+      ...(r.minutes ? { minutes: r.minutes } : {}),
       meta: [cadence, goalTitle(r.goalId)].filter(Boolean),
       done: due.status === "done",
       ...extra,
@@ -325,4 +336,41 @@ export function longDay(key: string): string {
   try {
     return new Intl.DateTimeFormat(undefined, { weekday: "long", month: "long", day: "numeric" }).format(new Date(year, month - 1, day));
   } catch { return key; }
+}
+
+/** The first open (or just-ticked) task or practice of the day: the Next-up card's subject. */
+export function focalOf(feed: DayFeed): { row: FeedRow; section: "timed" | "anytime"; index: number } | null {
+  const timed = feed.timed.findIndex((r) => r.focal);
+  if (timed >= 0) return { row: feed.timed[timed]!, section: "timed", index: timed };
+  const anytime = feed.anytime.findIndex((r) => r.focal);
+  return anytime >= 0 ? { row: feed.anytime[anytime]!, section: "anytime", index: anytime } : null;
+}
+
+/** `low | okay | good | great` today, from the latest mood check-in (energy = [1,3,4,5][mood-1]). */
+export function moodOfToday(home: CoachHomeDto, timeZone: string): 1 | 2 | 3 | 4 | null {
+  const c = home.checkIn;
+  if (!c || c.kind !== "mood" || coachLocalDateKey(c.createdAt, timeZone) !== home.date) return null;
+  return ({ 1: 1, 3: 2, 4: 3, 5: 4 } as const)[c.energy as 1] ?? null;
+}
+
+/**
+ * The coach's one line for the top of Today (SPEC W4). Low energy replaces the
+ * focus with the easy version (or the smallest step); yesterday's miss is
+ * acknowledged without blame.
+ */
+export function coachLine(feed: DayFeed, home: CoachHomeDto, mood: number | null): { text: string; easy: boolean } {
+  const focal = [...feed.timed, ...feed.anytime].find((r) => r.kind !== "event" && !r.done) ?? null;
+  const slipped = home.week?.length ? home.week[home.week.length - 2]?.status === "missed" : false;
+  if (mood === 1 && focal && !focal.done) {
+    return focal.easy
+      ? { text: t("coach.card.lowEasy", { minutes: focal.easy.minutes }), easy: true }
+      : { text: t("coach.card.lowSmall"), easy: false };
+  }
+  if (feed.allDone) return { text: t("coach.card.allDone"), easy: false };
+  const base = focal && !focal.done
+    ? (focal.time && focal.kind !== "event"
+      ? t("coach.card.focusTimed", { title: focal.title, time: focal.time })
+      : t("coach.card.focus", { title: focal.title }))
+    : t("coach.card.nothing");
+  return { text: slipped ? `${base} ${t("coach.card.slipped")}` : base, easy: false };
 }

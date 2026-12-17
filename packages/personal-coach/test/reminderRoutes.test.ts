@@ -116,7 +116,7 @@ test("reminder settings round-trip through the existing Schedule service", async
       eveningWrapUp: { enabled: false, minuteOfDay: 1260 },
       timeZone: "Europe/Kyiv",
     },
-    prefs: { enabled: true, taskLeadMinutes: null, quietHours: null },
+    prefs: { enabled: true, taskLeadMinutes: null, practiceLeadMinutes: null, quietHours: null },
   });
 
   const saved = await invoke(h.route, h.ctx, "PUT", {
@@ -215,7 +215,7 @@ test("missing Schedule reports unavailable without registering anything", async 
   const h = harness(undefined);
   (await h.coach.forProject(h.ctx, COACH_PROJECT)).updateProfile({ onboardingState: "complete" });
   const response = await invoke(h.route, h.ctx, "GET");
-  assert.deepEqual(response.value, { available: false, prefs: { enabled: true, taskLeadMinutes: null, quietHours: null }, });
+  assert.deepEqual(response.value, { available: false, prefs: { enabled: true, taskLeadMinutes: null, practiceLeadMinutes: null, quietHours: null }, });
   assert.equal(h.prepared.length, 0);
   h.coach.close();
 });
@@ -227,17 +227,17 @@ const FULL = { dailyCheckIn: true, dailyMinuteOfDay: 480, weeklyReview: true, we
 
 test("prefs: only given fields change, invalid values are refused, no Schedule needed", async () => {
   const h = harness(undefined);
-  const first = await putPrefs(h, { taskLeadMinutes: 10, quietHours: { startMinute: 1320, endMinute: 420 } });
+  const first = await putPrefs(h, { taskLeadMinutes: 10, practiceLeadMinutes: null, quietHours: { startMinute: 1320, endMinute: 420 } });
   assert.deepEqual(first.value, {
     available: false,
-    prefs: { enabled: true, taskLeadMinutes: 10, quietHours: { startMinute: 1320, endMinute: 420 } },
+    prefs: { enabled: true, taskLeadMinutes: 10, practiceLeadMinutes: null, quietHours: { startMinute: 1320, endMinute: 420 } },
   });
   const second = await putPrefs(h, { enabled: false });
   assert.deepEqual((second.value as { prefs: unknown }).prefs, {
-    enabled: false, taskLeadMinutes: 10, quietHours: { startMinute: 1320, endMinute: 420 },
+    enabled: false, taskLeadMinutes: 10, practiceLeadMinutes: null, quietHours: { startMinute: 1320, endMinute: 420 },
   });
-  assert.deepEqual((await putPrefs(h, { taskLeadMinutes: null, quietHours: null })).value, {
-    available: false, prefs: { enabled: false, taskLeadMinutes: null, quietHours: null },
+  assert.deepEqual((await putPrefs(h, { taskLeadMinutes: null, practiceLeadMinutes: null, quietHours: null })).value, {
+    available: false, prefs: { enabled: false, taskLeadMinutes: null, practiceLeadMinutes: null, quietHours: null },
   });
   for (const bad of [{ taskLeadMinutes: 7 }, { enabled: "yes" }, { quietHours: { startMinute: 5, endMinute: 5 } }, { quietHours: { startMinute: -1, endMinute: 5 } }, { quietHours: { startMinute: 0, endMinute: 1440 } }, { quietHours: 3 }]) {
     await assert.rejects(() => putPrefs(h, bad), (cause: Error & { code?: string }) => cause.code === "invalid-input");

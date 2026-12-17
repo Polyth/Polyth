@@ -40,6 +40,9 @@ export function createPersonNotices(opts: {
         userId: account.userId, spaceId: account.spaceId,
         notificationId: record.id, kind: record.kind, transitionKey: record.key,
         title: payload.title, body: payload.body,
+        ...(record.actions ? { actions: record.actions } : {}),
+        ...(record.actionsExpireAt === undefined ? {} : { actionsExpireAt: record.actionsExpireAt }),
+        ...(record.acted ? { acted: record.acted } : {}),
         ...(exceptDevice === undefined ? {} : { exceptDevice }),
       }),
     ]));

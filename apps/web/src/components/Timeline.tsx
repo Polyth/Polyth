@@ -1638,7 +1638,7 @@ const ActivityRow = memo(function ActivityRow({
 // position, ticks swell in a proximity wave under the cursor, and hover/focus
 // reveals a recent-turns panel. Click jumps via the existing
 // jump()/scrollIntoView path. Presentation-only — no SessionEvent.
-function PromptNavigator({ prompts, side, onJump, containerRef, canLoadOlder, olderBusy, onLoadOlder }: {
+export function PromptNavigator({ prompts, side, onJump, containerRef, canLoadOlder, olderBusy, onLoadOlder }: {
   prompts: Array<{ id: string; preview: string; text: string }>;
   side: PromptRailSide;
   onJump: (id: string) => void;
@@ -1654,6 +1654,13 @@ function PromptNavigator({ prompts, side, onJump, containerRef, canLoadOlder, ol
   const [inset, setInset] = useState<number | null>(null);
   const navRef = useRef<HTMLElement>(null);
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // The pointer is over the rail or its panel. A focused arrow that loses
+  // focus without moving it anywhere (a click on it, its own removal once
+  // every prompt is shown) must not close the panel under the pointer.
+  const pointerInside = useRef(false);
+  // First prompt of the panel page whose ↑ asked for older history; once that
+  // history lands the panel shows the page just above it.
+  const olderAnchor = useRef<string | null>(null);
 
   // Hug the visible edge of the chat. The launcher strip, a slide-over pane or
   // a collapsed navigator may be drawn over the viewport at different widths
@@ -1744,15 +1751,34 @@ function PromptNavigator({ prompts, side, onJump, containerRef, canLoadOlder, ol
   }, [prompts, containerRef]);
   useEffect(() => () => { if (closeTimer.current !== null) clearTimeout(closeTimer.current); }, []);
 
+  // Older history requested from the panel: once it lands, page up to the
+  // prompts it brought. A page holding no prompt (a long tool run) loads the
+  // next one, until a prompt arrives or the chat's start is reached.
+  useEffect(() => {
+    const anchor = olderAnchor.current;
+    if (anchor === null || olderBusy) return;
+    const at = prompts.findIndex((p) => p.id === anchor);
+    if (at > 0) {
+      olderAnchor.current = null;
+      setPanelStart(Math.max(0, at - RAIL_PANEL_ROWS));
+      return;
+    }
+    if (at === 0 && canLoadOlder) { onLoadOlder(); return; }
+    olderAnchor.current = null;
+  }, [prompts, olderBusy, canLoadOlder]);
+
   const reveal = () => {
     if (closeTimer.current !== null) { clearTimeout(closeTimer.current); closeTimer.current = null; }
-    setPanelStart(Math.max(0, prompts.length - RAIL_PANEL_ROWS));
+    // An open panel keeps the page the reader paged to.
+    if (!open) setPanelStart(Math.max(0, prompts.length - RAIL_PANEL_ROWS));
     setOpen(true);
   };
   // 160ms leave grace so the pointer can cross the gap into the panel.
   const scheduleClose = () => {
     if (closeTimer.current !== null) clearTimeout(closeTimer.current);
-    closeTimer.current = setTimeout(() => { closeTimer.current = null; setOpen(false); setHovered(-1); }, 160);
+    closeTimer.current = setTimeout(() => {
+      closeTimer.current = null; olderAnchor.current = null; setOpen(false); setHovered(-1);
+    }, 160);
   };
 
   // Hovering a text row can target a prompt outside the current 30-tick
@@ -1767,10 +1793,16 @@ function PromptNavigator({ prompts, side, onJump, containerRef, canLoadOlder, ol
   const maxPanelStart = Math.max(0, prompts.length - RAIL_PANEL_ROWS);
   const currentPanelStart = Math.min(panelStart, maxPanelStart);
   const panelPrompts = prompts.slice(currentPanelStart, currentPanelStart + RAIL_PANEL_ROWS);
-  const jumpTo = (id: string) => { onJump(id); setOpen(false); setHovered(-1); };
+  const jumpTo = (id: string) => { olderAnchor.current = null; onJump(id); setOpen(false); setHovered(-1); };
   const showEarlier = () => {
     if (start > 0 && earlierPrompt) { jumpTo(earlierPrompt.id); return; }
-    if (canLoadOlder) onLoadOlder();
+    if (canLoadOlder && !olderBusy) onLoadOlder();
+  };
+  const panelEarlier = () => {
+    if (currentPanelStart > 0) { setPanelStart(Math.max(0, currentPanelStart - RAIL_PANEL_ROWS)); return; }
+    if (!canLoadOlder || olderBusy) return;
+    olderAnchor.current = prompts[0]?.id ?? null;
+    onLoadOlder();
   };
   const showLater = () => {
     if (laterPrompt) jumpTo(laterPrompt.id);
@@ -1783,10 +1815,13 @@ function PromptNavigator({ prompts, side, onJump, containerRef, canLoadOlder, ol
       data-side={side}
       style={inset === null ? undefined : { "--prompt-nav-inset": `${inset}px` } as CSSProperties}
       aria-label={PROMPT_NAV_NAME}
-      onMouseEnter={reveal}
-      onMouseLeave={scheduleClose}
+      onMouseEnter={() => { pointerInside.current = true; reveal(); }}
+      onMouseLeave={() => { pointerInside.current = false; scheduleClose(); }}
       onFocus={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) reveal(); }}
-      onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) scheduleClose(); }}
+      onBlur={(e) => {
+        if (pointerInside.current || e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+        scheduleClose();
+      }}
     >
       {hasEarlier && (
         <button
@@ -1794,7 +1829,7 @@ function PromptNavigator({ prompts, side, onJump, containerRef, canLoadOlder, ol
           className="prompt-nav-page prompt-nav-edge"
           aria-label={start > 0 ? tr("timeline.showEarlierMessages") : tr("timeline.loadEarlierHistory")}
           title={start > 0 ? tr("timeline.showEarlierMessages") : tr("timeline.loadEarlierHistory")}
-          disabled={olderBusy}
+          aria-disabled={olderBusy || undefined}
           onClick={showEarlier}
         >↑</button>
       )}
@@ -1849,11 +1884,8 @@ function PromptNavigator({ prompts, side, onJump, containerRef, canLoadOlder, ol
               className="prompt-nav-page"
               aria-label={currentPanelStart === 0 && canLoadOlder ? tr("timeline.loadEarlierHistory") : tr("timeline.showEarlierMessages")}
               title={currentPanelStart === 0 && canLoadOlder ? tr("timeline.loadEarlierHistory") : tr("timeline.showEarlierMessages")}
-              disabled={olderBusy}
-              onClick={() => {
-                if (currentPanelStart === 0 && canLoadOlder) onLoadOlder();
-                else setPanelStart((value) => Math.max(0, value - RAIL_PANEL_ROWS));
-              }}
+              aria-disabled={(currentPanelStart === 0 && olderBusy) || undefined}
+              onClick={panelEarlier}
             >↑</button>
           )}
           {panelPrompts.map((p, i) => {
@@ -1882,7 +1914,7 @@ function PromptNavigator({ prompts, side, onJump, containerRef, canLoadOlder, ol
               className="prompt-nav-page"
               aria-label={tr("timeline.showLaterMessages")}
               title={tr("timeline.showLaterMessages")}
-              onClick={() => setPanelStart((value) => Math.min(maxPanelStart, value + RAIL_PANEL_ROWS))}
+              onClick={() => setPanelStart(Math.min(maxPanelStart, currentPanelStart + RAIL_PANEL_ROWS))}
             >↓</button>
           )}
         </div>

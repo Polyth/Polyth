@@ -6,6 +6,7 @@ import type { NotificationRecord } from "@polyth/contracts";
 import { notificationCentre, type NotificationCentre } from "./notificationCentre.ts";
 import { formatAppUrl } from "./router.ts";
 import { getSpacesState, switchSpace } from "./spaces.ts";
+import { openNoticeTarget } from "./noticeActions.ts";
 import { openSettingsPage } from "./store.ts";
 
 type Target = Pick<NotificationRecord, "sessionId" | "projectId" | "joinedSpace" | "settings">;
@@ -17,6 +18,8 @@ export function openNotificationRecord(record: Target, open: (sessionId: string)
     return Promise.resolve();
   }
   const joined = record.joinedSpace;
+  // A notice about a project and no chat (a package's reminder) opens the project.
+  if (!joined && !record.sessionId && record.projectId) return openNoticeTarget({ projectId: record.projectId });
   if (!joined || joined.id === getSpacesState().activeSpaceId) return open(record.sessionId);
   return switchSpace(joined.id, formatAppUrl(record.projectId, record.sessionId));
 }

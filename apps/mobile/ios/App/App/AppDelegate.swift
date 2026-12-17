@@ -1572,7 +1572,9 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
             // This launch option is supplied for a user notification action;
             // Polyth does not rely on silent pushes. Persist only this tapped
             // cold-start payload, never a routine foreground receipt.
-            PolythPushPlugin.shared.recordTapped(payload)
+            // A notification with buttons may have been launched by one of them, which this option
+            // cannot tell: those arrive through didReceive, which knows the action.
+            if payload["polythActions"] == nil { PolythPushPlugin.shared.recordTapped(payload) }
         }
         return true
     }
@@ -1676,6 +1678,43 @@ final class PolythPushPlugin: CAPPlugin, CAPBridgedPlugin, UNUserNotificationCen
         let connectionId: String
         let accountId: String
         let notificationId: String
+        /** The notification button that opened Polyth. Absent in entries stored by older builds. */
+        var actionId: String? = nil
+    }
+
+    /** Runs a block once, whichever path (answer, expiry) reaches it first. */
+    private final class OneShot {
+        private let lock = NSLock()
+        private var block: (() -> Void)?
+        init(_ block: @escaping () -> Void) { self.block = block }
+        func run() {
+            lock.lock()
+            let pending = block
+            block = nil
+            lock.unlock()
+            pending?()
+        }
+    }
+
+    /** Settles a race between two paths: only the first `trip()` wins. */
+    private final class Latch {
+        private let lock = NSLock()
+        private var tripped = false
+        func trip() -> Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            if tripped { return false }
+            tripped = true
+            return true
+        }
+    }
+
+    private static let noticeActionPrefix = "polyth.notice.action."
+
+    /** The host's notification action ids: a short lowercase slug. */
+    private func noticeActionID(_ value: String?) -> String? {
+        guard let value, value.range(of: "^[a-z0-9][a-z0-9-]{0,31}$", options: .regularExpression) != nil else { return nil }
+        return value
     }
 
     private struct ValidatedPush {
@@ -2031,7 +2070,9 @@ final class PolythPushPlugin: CAPPlugin, CAPBridgedPlugin, UNUserNotificationCen
             guard let data = try? self.secureGet(Self.pendingKey),
                   let pending = try? JSONDecoder().decode(PendingOpen.self, from: data),
                   self.opaque(pending.connectionId), self.opaque(pending.accountId), self.notificationID(pending.notificationId) != nil else { call.resolve([:]); return }
-            call.resolve(["connectionId": pending.connectionId, "accountId": pending.accountId, "notificationId": pending.notificationId.lowercased()])
+            var result = ["connectionId": pending.connectionId, "accountId": pending.accountId, "notificationId": pending.notificationId.lowercased()]
+            if let actionId = self.noticeActionID(pending.actionId) { result["actionId"] = actionId }
+            call.resolve(result)
         }
     }
 
@@ -2052,7 +2093,9 @@ final class PolythPushPlugin: CAPPlugin, CAPBridgedPlugin, UNUserNotificationCen
                       pending.connectionId == connectionId, pending.accountId == account,
                       self.notificationID(pending.notificationId) != nil else { call.resolve([:]); return }
                 self.claimedOpen = pending.notificationId.lowercased()
-                call.resolve(["notificationId": pending.notificationId.lowercased()])
+                var result = ["notificationId": pending.notificationId.lowercased()]
+                if let actionId = self.noticeActionID(pending.actionId) { result["actionId"] = actionId }
+                call.resolve(result)
             }
         }
     }
@@ -2277,11 +2320,11 @@ final class PolythPushPlugin: CAPPlugin, CAPBridgedPlugin, UNUserNotificationCen
 
     /** A pending open exists only after a user notification action. Receipt
      * validation is separate so foreground delivery cannot navigate. */
-    func recordTapped(_ payload: [AnyHashable: Any]) {
+    func recordTapped(_ payload: [AnyHashable: Any], actionId: String? = nil) {
         guard let push = validated(payload) else { return }
         queue.async {
             guard !self.seen(push.notificationId), let item = try? self.mappings().first(where: { $0.subscriptionId == push.subscriptionId }) else { return }
-            let pending = PendingOpen(connectionId: item.connectionId, accountId: item.accountId, notificationId: push.notificationId)
+            let pending = PendingOpen(connectionId: item.connectionId, accountId: item.accountId, notificationId: push.notificationId, actionId: self.noticeActionID(actionId))
             try? self.secureSet(JSONEncoder().encode(pending), account: Self.pendingKey)
             self.claimedOpen = nil
             self.offerToLivePage(pending)
@@ -2362,7 +2405,82 @@ final class PolythPushPlugin: CAPPlugin, CAPBridgedPlugin, UNUserNotificationCen
             }
             return
         }
-        if response.actionIdentifier == UNNotificationDefaultActionIdentifier { recordTapped(response.notification.request.content.userInfo) }
-        completionHandler()
+        if response.actionIdentifier == UNNotificationDefaultActionIdentifier {
+            recordTapped(response.notification.request.content.userInfo)
+            completionHandler()
+        } else {
+            handleNoticeAction(response, completionHandler)
+        }
+    }
+
+    /** A button of a notification (category registered by the Notification Service Extension).
+     * `open` stores a pending open that carries the action; `background` performs it over the
+     * paired link and, when that fails, puts the notification back once. Titles and bodies are never logged. */
+    private func handleNoticeAction(_ response: UNNotificationResponse, _ completionHandler: @escaping () -> Void) {
+        let identifier = response.actionIdentifier
+        let info = response.notification.request.content.userInfo
+        guard identifier.hasPrefix(Self.noticeActionPrefix),
+              let actionId = noticeActionID(String(identifier.dropFirst(Self.noticeActionPrefix.count))),
+              let push = validated(info),
+              let offered = info["polythActions"] as? [[String: Any]],
+              let mode = offered.first(where: { ($0["id"] as? String) == actionId })?["mode"] as? String else {
+            completionHandler()
+            return
+        }
+        if mode == "open" {
+            recordTapped(info, actionId: actionId)
+            completionHandler()
+            return
+        }
+        guard mode == "background" else { completionHandler(); return }
+
+        var task = UIBackgroundTaskIdentifier.invalid
+        let finish = OneShot {
+            if task != .invalid { UIApplication.shared.endBackgroundTask(task) }
+            completionHandler()
+        }
+        let content = response.notification.request.content
+        // Time ran out while the request was in flight: put the notification back, then end the task.
+        // Whichever of expiry and the answer trips the latch first owns the outcome.
+        let latch = Latch()
+        task = UIApplication.shared.beginBackgroundTask(withName: "polyth-notice-action") {
+            if latch.trip() { self.repost(content, then: { finish.run() }) }
+        }
+        queue.async {
+            guard let item = try? self.mappings().first(where: { $0.subscriptionId == push.subscriptionId }) else {
+                if latch.trip() { finish.run() }
+                return
+            }
+            DispatchQueue.global(qos: .userInitiated).async {
+                // `request` goes to the server this phone opened last; another one counts as a failure.
+                var done = false
+                if PolythLinkRuntime.shared.currentConnectionID == item.connectionId,
+                   let answer = try? PolythLinkRuntime.shared.request(
+                       method: "POST", path: "/api/notifications/\(push.notificationId)/actions/\(actionId)",
+                       contentType: "application/json", body: Data("{}".utf8)) {
+                    done = (200..<300).contains(answer.status)
+                }
+                guard latch.trip() else { return }
+                if done { finish.run(); return }
+                self.repost(content, then: { finish.run() })
+            }
+        }
+    }
+
+    /** The notification again as a local one, so its buttons and its tap still work. Once with the
+     * category (`polythRetry` 1); a retry that fails again comes back without it, as a plain tap. */
+    private func repost(_ content: UNNotificationContent, then: @escaping () -> Void) {
+        var userInfo = content.userInfo
+        let retried = (userInfo["polythRetry"] as? NSNumber)?.intValue == 1
+        userInfo["polythRetry"] = 1
+        userInfo.removeValue(forKey: "sealed")
+        let again = UNMutableNotificationContent()
+        again.title = content.title
+        again.body = content.body
+        again.sound = content.sound
+        again.userInfo = userInfo
+        if !retried { again.categoryIdentifier = content.categoryIdentifier }
+        let id = (userInfo["notificationId"] as? String) ?? UUID().uuidString
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "polyth.retry.\(id)", content: again, trigger: nil)) { _ in then() }
     }
 }

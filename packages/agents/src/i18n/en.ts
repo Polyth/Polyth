@@ -701,6 +701,7 @@ export const en = {
   "agents.artifactsAll": "All",
   "agents.artifactsByAgent": "From the agent",
   "agents.artifactsFound": "Found",
+  "agents.artifactsHide": "Hide artifacts",
   "agents.artifactsFilter": "Which artifacts to show",
   "agents.artifactFromReplyValue": "From the reply at {time}",
   "agents.showInStream": "Show in the stream",

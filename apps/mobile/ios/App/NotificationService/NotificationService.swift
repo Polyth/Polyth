@@ -27,7 +27,21 @@ final class NotificationService: UNNotificationServiceExtension {
         }
         updated.title = text.title
         updated.body = text.body
-        deliver(updated)
+        guard !text.actions.isEmpty else {
+            deliver(updated)
+            return
+        }
+        // The buttons need their category registered before the banner is shown:
+        // set the category only after the registration was read back. Any
+        // failure or the time limit shows the text without buttons.
+        let category = Self.category(for: text.actions)
+        var userInfo = updated.userInfo
+        userInfo["polythActions"] = text.actions.map { ["id": $0.id, "mode": $0.mode] }
+        updated.userInfo = userInfo
+        Self.register(category) { [weak self] registered in
+            if registered { updated.categoryIdentifier = category.identifier }
+            self?.deliver(updated)
+        }
     }
 
     override func serviceExtensionTimeWillExpire() {
@@ -44,6 +58,67 @@ final class NotificationService: UNNotificationServiceExtension {
         contentHandler = nil
         lock.unlock()
         handler?(content)
+    }
+
+    // MARK: - Buttons
+
+    struct Action {
+        let id: String
+        let title: String
+        let mode: String
+    }
+
+    private static let categoryPrefix = "polyth.notice."
+    private static let actionPrefix = "polyth.notice.action."
+    private static let maxCategories = 48
+
+    /** Same limits as the host: at most 2, unique ids, title 1...24 characters, known mode. Anything else: no buttons. */
+    private static func parseActions(_ value: Any?) -> [Action] {
+        guard let list = value as? [[String: Any]], !list.isEmpty, list.count <= 2 else { return [] }
+        var actions: [Action] = []
+        for entry in list {
+            guard let id = entry["id"] as? String, let title = entry["title"] as? String, let mode = entry["mode"] as? String,
+                  id.range(of: "^[a-z0-9][a-z0-9-]{0,31}$", options: .regularExpression) != nil,
+                  mode == "open" || mode == "background",
+                  !actions.contains(where: { $0.id == id }) else { return [] }
+            let trimmed = clean(title, max: 24).trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty, trimmed.count <= 24, trimmed == title.trimmingCharacters(in: .whitespacesAndNewlines) else { return [] }
+            actions.append(Action(id: id, title: trimmed, mode: mode))
+        }
+        return actions
+    }
+
+    /** Identical button sets share one category (a short stable hash of the list). */
+    private static func category(for actions: [Action]) -> UNNotificationCategory {
+        let digest = SHA256.hash(data: Data(actions.map { "\($0.id)\u{1}\($0.mode)\u{1}\($0.title)" }.joined(separator: "\u{2}").utf8))
+        let short = digest.prefix(8).map { String(format: "%02x", $0) }.joined()
+        let buttons = actions.map { action in
+            UNNotificationAction(
+                identifier: actionPrefix + action.id,
+                title: action.title,
+                options: action.mode == "open" ? [.foreground] : [.authenticationRequired]
+            )
+        }
+        return UNNotificationCategory(identifier: categoryPrefix + short, actions: buttons, intentIdentifiers: [], options: [])
+    }
+
+    /** Adds the category to the registered ones (never touching other apps' or non-Polyth categories) and
+     * reports once the registration reads back. Calls `done` exactly once on every path. */
+    private static func register(_ category: UNNotificationCategory, done: @escaping (Bool) -> Void) {
+        let center = UNUserNotificationCenter.current()
+        center.getNotificationCategories { existing in
+            var kept = existing.filter { $0.identifier != category.identifier }
+            let polyth = kept.filter { $0.identifier.hasPrefix(Self.categoryPrefix) }.map { $0.identifier }.sorted()
+            if polyth.count > Self.maxCategories - 1 {
+                let drop = Set(polyth.prefix(polyth.count - (Self.maxCategories - 1)))
+                kept = kept.filter { !drop.contains($0.identifier) }
+            }
+            kept.insert(category)
+            center.setNotificationCategories(kept)
+            center.getNotificationCategories { registered in
+                done(registered.contains(where: { $0.identifier == category.identifier }))
+            }
+        }
     }
 
     // MARK: - Opening
@@ -97,7 +172,7 @@ final class NotificationService: UNNotificationServiceExtension {
     }
 
     /** Contract steps 1-11. Returns nil on any failure. */
-    static func open(sealed: String, subscriptionId: String) -> (title: String, body: String)? {
+    static func open(sealed: String, subscriptionId: String) -> (title: String, body: String, actions: [Action])? {
         guard let stored = loadKey(subscriptionId: subscriptionId),
               let message = base64URLDecode(sealed) else { return nil }
         let b = [UInt8](message)
@@ -149,7 +224,7 @@ final class NotificationService: UNNotificationServiceExtension {
             guard let json = try JSONSerialization.jsonObject(with: Data(padded)) as? [String: Any],
                   let version = json["v"] as? NSNumber, version.intValue == 1,
                   let title = json["title"] as? String, let body = json["body"] as? String else { return nil }
-            return (clean(title, max: maxTitle), clean(body, max: maxBody))
+            return (clean(title, max: maxTitle), clean(body, max: maxBody), parseActions(json["actions"]))
         } catch {
             return nil
         }

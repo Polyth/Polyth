@@ -26,6 +26,7 @@ import { sessionLeadMark, sessionLeadState, type SessionLeadMark } from "../../s
 import { fmtSessionElapsed, fullSessionTitle } from "../../format.ts";
 import { draftTitleSource, sessionDraftMark } from "../../sessionDraft.ts";
 import { friendlyError } from "../../settings.ts";
+import { setFailureError } from "../../errorReport.ts";
 import {
   archiveSessionWithPolicy,
   confirmSessionDelete,
@@ -388,7 +389,7 @@ export function SessionRow({
       })
       .catch((e) => {
         errorFeedback();
-        setUiError(friendlyError(tr("common.error"), e));
+        setFailureError(friendlyError(tr("common.error"), e), e, "Archive chat");
       });
   };
 
@@ -403,7 +404,7 @@ export function SessionRow({
       })
       .catch((e) => {
         errorFeedback();
-        setUiError(friendlyError(tr("common.error"), e));
+        setFailureError(friendlyError(tr("common.error"), e), e, "Delete chat");
       });
   };
 
@@ -431,7 +432,7 @@ export function SessionRow({
       announce(tr("sidebar.sessionlist.sessionRenamedToValue", { t: renamed }));
       onChanged();
     } catch (e) {
-      setUiError(friendlyError(tr("common.error"), e));
+      setFailureError(friendlyError(tr("common.error"), e), e, "Rename chat");
     }
   };
 
@@ -452,7 +453,7 @@ export function SessionRow({
       );
       onChanged();
     } catch (e) {
-      setUiError(friendlyError(tr("sidebar.sessionlist.couldnTUpdateSessionLabels"), e));
+      setFailureError(friendlyError(tr("sidebar.sessionlist.couldnTUpdateSessionLabels"), e), e, "Update chat labels");
     }
   };
   const copyTarget = sessionCopyTarget(typeof location === "undefined" ? null : location.origin, s.projectId, s.id);
@@ -469,7 +470,7 @@ export function SessionRow({
       await setSessionMuted(s.id, !s.muted);
       onChanged();
     } catch (e) {
-      setUiError(friendlyError(tr("common.error"), e));
+      setFailureError(friendlyError(tr("common.error"), e), e, "Mute chat");
     }
   };
   // A direct chat reads as the other person wherever it is listed.
@@ -534,7 +535,7 @@ export function SessionRow({
     ...(!s.isolation ? [{
       id: "fork",
       label: tr("sidebar.sessionlist.fork"),
-      onSelect: () => void forkSession(s.id).catch((e) => setUiError(friendlyError(tr("common.error"), e))),
+      onSelect: () => void forkSession(s.id).catch((e) => setFailureError(friendlyError(tr("common.error"), e), e, "Fork chat")),
     } satisfies MenuEntry] : []),
     // Someone else can read this chat: take the next words somewhere they can't.
     ...(chatReadByOthers(s) && s.sharing?.access !== "view" ? [{
@@ -570,9 +571,9 @@ export function SessionRow({
     ...chatMuteEntry(s, () => void toggleMute()),
     ...chatExitEntries(s, { manage, canArchive: verbs.archive, canDelete: verbs.delete }, {
       archive: () => void quickArchive(),
-      restore: () => void restoreSession(s.id).then(onChanged).catch((e) => setUiError(friendlyError(tr("common.error"), e))),
+      restore: () => void restoreSession(s.id).then(onChanged).catch((e) => setFailureError(friendlyError(tr("common.error"), e), e, "Restore chat")),
       remove: () => void quickDelete(),
-      run: (action) => void action().then(onChanged).catch((e) => setUiError(friendlyError(tr("common.error"), e))),
+      run: (action) => void action().then(onChanged).catch((e) => setFailureError(friendlyError(tr("common.error"), e), e, "Update chat")),
     }),
     ...(labels.length > 0 ? [{ heading: tr("sidebar.sessionlist.labels") }] : []),
     ...labelEntries,
@@ -1022,7 +1023,7 @@ export default function SessionList({
     const controller = new AbortController();
     void collectSessionSummaries(api.listSessionSummaries, { projectId, worktreePath: removeTarget.path }, controller.signal)
       .then((rows) => { if (!controller.signal.aborted) setRemovalSessions(rows.filter((row) => !isIsolatedSession(row))); })
-      .catch((error) => { if (!controller.signal.aborted) setUiError(friendlyError(tr("sidebar.sessionlist.couldnTRemoveTheWorktree"), error)); });
+      .catch((error) => { if (!controller.signal.aborted) setFailureError(friendlyError(tr("sidebar.sessionlist.couldnTRemoveTheWorktree"), error), error, "Remove worktree"); });
     return () => controller.abort();
   }, [projectId, removeTarget]);
   // Shift-key customization mode is a desktop mouse-only affordance: shift+hover
@@ -1237,7 +1238,7 @@ export default function SessionList({
       successFeedback();
       onChanged();
     } catch (error) {
-      setUiError(friendlyError(tr("common.error"), error));
+      setFailureError(friendlyError(tr("common.error"), error), error, "Update chat");
     }
   };
 
@@ -1745,7 +1746,7 @@ export default function SessionList({
                         setDirtyChanges(errorChangesOf(error));
                         return;
                       }
-                      setUiError(friendlyError(tr("sidebar.sessionlist.couldnTRemoveTheWorktree"), error));
+                      setFailureError(friendlyError(tr("sidebar.sessionlist.couldnTRemoveTheWorktree"), error), error, "Remove worktree");
                     })
                     .finally(() => setRemoveBusy(false));
                 }}

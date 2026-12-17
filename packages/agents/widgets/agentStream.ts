@@ -104,7 +104,7 @@ export function streamSegments(days: readonly ConversationDay[]): StreamSegment[
         }
         for (const run of itemRuns(item)) {
           segment.runs.push(run);
-          segment.artifacts += run.artifacts?.length ?? 0;
+          segment.artifacts += runArtifacts(run).length;
           segment.from = Math.min(segment.from, run.startedAt);
           segment.to = Math.max(segment.to, run.finishedAt ?? run.startedAt);
         }
@@ -146,6 +146,14 @@ export interface StreamArtifact {
   at: number;
 }
 
+/** What a run made that the page lists: the files it wrote and what the
+ *  agent itself listed. A link Polyth once lifted from the run's words is a
+ *  source it cited, not something it made; records from before that rule
+ *  still carry such links, so they are left out here. */
+export function runArtifacts(run: ScheduleRunDto): AgentRunArtifactDto[] {
+  return (run.artifacts ?? []).filter((artifact) => artifact.kind !== "link" || artifact.source === "agent");
+}
+
 /** Which artifacts the panel lists: everything, those the agent listed, or
  *  those Polyth found. */
 export type ArtifactFilter = "all" | "agent" | "auto";
@@ -157,7 +165,7 @@ export function streamArtifacts(runs: readonly ScheduleRunDto[], filter: Artifac
   const out: StreamArtifact[] = [];
   const sorted = [...runs].sort((a, b) => (b.finishedAt ?? b.startedAt) - (a.finishedAt ?? a.startedAt));
   for (const run of sorted) {
-    for (const artifact of run.artifacts ?? []) {
+    for (const artifact of runArtifacts(run)) {
       if (filter !== "all" && artifact.source !== filter) continue;
       const id = `${artifact.kind}:${artifact.ref}`;
       if (seen.has(id)) continue;
@@ -172,7 +180,7 @@ export function streamArtifacts(runs: readonly ScheduleRunDto[], filter: Artifac
  *  filter worth showing). */
 export function artifactSources(runs: readonly ScheduleRunDto[]): { agent: number; auto: number } {
   const keys = { agent: new Set<string>(), auto: new Set<string>() };
-  for (const run of runs) for (const artifact of run.artifacts ?? []) keys[artifact.source].add(`${artifact.kind}:${artifact.ref}`);
+  for (const run of runs) for (const artifact of runArtifacts(run)) keys[artifact.source].add(`${artifact.kind}:${artifact.ref}`);
   return { agent: keys.agent.size, auto: keys.auto.size };
 }
 

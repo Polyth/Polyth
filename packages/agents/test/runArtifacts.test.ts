@@ -74,7 +74,7 @@ const opts = (events: SessionEvent[]) => ({
 
 const run = { sessionId: "s1", markerSeq: 10, startedAt: 0 };
 
-test("a settled run reports the files its turn wrote and the links it gave", async () => {
+test("a settled run reports the files its turn wrote, never the links it cites", async () => {
   const events = [
     ev(11, "user/message", { text: "Nightly check." }),
     ev(12, "turn/started"),
@@ -94,7 +94,6 @@ test("a settled run reports the files its turn wrote and the links it gave", asy
   assert.deepEqual(result.artifacts, [
     { kind: "file", ref: "docs/draft.md", source: "auto", at: 1_013 },
     { kind: "file", ref: "src/a.ts", source: "auto", at: 1_014 },
-    { kind: "link", ref: "https://example.com/draft", source: "auto" },
   ]);
 });
 

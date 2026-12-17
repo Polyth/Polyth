@@ -1222,6 +1222,27 @@ test("active switch waits for completion; queued admission uses the new harness"
   await f.close();
 });
 
+test("a message queued for another harness waits for the running turn instead of stopping it", async () => {
+  const f = fixture(); const { id } = await f.sessions.create({ projectId: "p" });
+  await f.sessions.send(id, { text: "working" });
+  const result = await f.sessions.send(id, {
+    text: "next on B",
+    delivery: "queue",
+    harness: { mode: "pinned", harnessId: "fake-b" },
+  });
+  assert.equal(result.queued, true);
+  const queued = await f.store.events(id);
+  assert.equal(queued.some((event) => event.type === "turn/abort-requested"), false);
+  assert.equal(queued.findLast((event) => event.type === "harness/switch-requested")?.data.timing, "after-turn");
+  assert.equal(f.engines.length, 1);
+  f.engines[0]!.complete();
+  await until(async () => f.engines.at(-1)?.requests.some((r) => r.text.endsWith("next on B")) ?? false);
+  assert.equal(f.engines.at(-1)!.harnessId, "fake-b");
+  assert.equal((await f.store.events(id)).some((event) => event.type === "turn/abort-requested"), false);
+  f.engines.at(-1)!.complete(); await f.idle(id);
+  await f.close();
+});
+
 test("runtime features follow the newly selected harness", async () => {
   const f = fixture();
   const { id } = await f.sessions.create({ projectId: "p" });
@@ -2842,7 +2863,7 @@ test("a message sent while Polyth compacts queues for the fresh leg", async () =
   }
 });
 
-test("a conversation started on a harness with private sessions on stays private on every leg and cannot move to a harness that would save it", async () => {
+test("private sessions are a harness setting: each new leg follows its harness, and any harness can take the chat", async () => {
   const f = fixture(":memory:", { privateSessions: { supported: ["fake-a", "fake-c"], preferences: { "fake-a": { privateSessions: true } } } });
   try {
     const { id } = await f.sessions.create({ projectId: "p" });
@@ -2851,20 +2872,18 @@ test("a conversation started on a harness with private sessions on stays private
     await f.sessions.send(id, { text: "A1" }); f.engines.at(-1)!.complete();
     await f.idle(id);
 
-    // The preference goes off; the conversation that started private stays so.
-    f.setPrivatePreferences({});
-    const moved = await f.sessions.switchHarness!(id, { mode: "pinned", harnessId: "fake-c" });
-    assert.equal(moved.resolvedHarnessId, "fake-c");
-    assert.equal(moved.privateSession, true);
+    // fake-c has private sessions on: its leg is private too.
+    f.setPrivatePreferences({ "fake-a": { privateSessions: true }, "fake-c": { privateSessions: true } });
+    const toC = await f.sessions.switchHarness!(id, { mode: "pinned", harnessId: "fake-c" });
+    assert.equal(toC.resolvedHarnessId, "fake-c");
     assert.deepEqual(f.launches.at(-1), { harnessId: "fake-c", privateSession: true });
+    assert.equal((await f.store.projection(id))?.privateSession, true);
 
-    const launchesBefore = f.launches.length;
-    await assert.rejects(f.sessions.switchHarness!(id, { mode: "pinned", harnessId: "fake-b" }), (error: Error & { code?: string }) =>
-      error.code === "unsupported" && /can't run a private session/.test(error.message));
-    const after = (await f.store.projection(id))!;
-    assert.equal(after.resolvedHarnessId, "fake-c", "the refused switch never released the private leg");
-    assert.equal(after.harnessTransition, undefined);
-    assert.equal(f.launches.length, launchesBefore, "no runtime was started on the harness that would save it");
+    // fake-b has no private sessions: the chat still moves, as an ordinary leg.
+    const toB = await f.sessions.switchHarness!(id, { mode: "pinned", harnessId: "fake-b" });
+    assert.equal(toB.resolvedHarnessId, "fake-b");
+    assert.deepEqual(f.launches.at(-1), { harnessId: "fake-b", privateSession: false });
+    assert.equal((await f.store.projection(id))?.privateSession, undefined);
   } finally {
     await f.close();
   }
@@ -2875,7 +2894,7 @@ test("private sessions apply to new conversations only and never to a harness wi
   try {
     const { id: before } = await f.sessions.create({ projectId: "p" });
     f.setPrivatePreferences({ "fake-a": { privateSessions: true }, "fake-b": { privateSessions: true } });
-    // An existing conversation keeps how it started, on every later leg.
+    // A leg on a harness without support is ordinary, whatever the others say.
     const moved = await f.sessions.switchHarness!(before, { mode: "pinned", harnessId: "fake-b" });
     assert.equal(moved.privateSession, undefined);
     assert.deepEqual(f.launches.at(-1), { harnessId: "fake-b", privateSession: false });

@@ -41,6 +41,11 @@ const home = (): CoachHomeDto => ({
 
 function fakeApi(overrides: Partial<CoachApi> = {}): CoachApi {
   return {
+    projectId: "p1",
+    recordResult: async () => { throw new Error("unused"); },
+    updateResult: async () => { throw new Error("unused"); },
+    answerOffer: async () => { throw new Error("unused"); },
+    deleteResult: async () => ({ ok: true as const }),
     home: async () => home(),
     settings: async () => ({ revision: 1, profile: home().profile }),
     updateSettings: async (patch) => ({ ...home().profile, ...patch }),
@@ -66,11 +71,14 @@ function fakeApi(overrides: Partial<CoachApi> = {}): CoachApi {
       },
     }),
     updateReminderPrefs: async () => ({ available: true }),
+    outreachAction: async () => { throw new Error("unused"); },
+    reportLocale: async () => ({}),
     calendars: async () => ({ available: [], selected: [] }),
     selectCalendars: async () => ({ available: [], selected: [] }),
     completeCommitment: async (id) => ({ id, title: "Done", status: "done" }),
     skipCommitment: async (id, reason) => ({ id, title: "Skipped", status: "skipped", ...(reason ? { lastReason: reason } : {}) }),
     recordCheckIn: async ({ energy, focus }) => ({ id: "check", energy, focus, createdAt: 1 }),
+    recordMood: async (mood) => ({ id: "mood", energy: mood, focus: mood, kind: "mood", createdAt: 1 }),
     createSession: async () => ({ sessionId: "coach-session" }),
     insight: async (id) => ({
       id,

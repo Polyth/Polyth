@@ -112,6 +112,8 @@ A Relay with fewer than `RELAY_MIN_MEMBERS` (2) members the caller may use has n
 
 A provider may also answer `HarnessProvider.completeUtility(request)`: one stateless model turn through its CLI's print mode, on exactly that provider's login, in the caller's directory, with no runtime, native session or project. Background work that has no canonical session needs it, because an Antigravity runtime exists only for one. Claude Code, Codex, Antigravity and Pi implement it; a harness that serves a whole workspace (OpenCode) answers through a project runtime's `completeSmallModel` instead. [Limit windows](../../packages/limit-windows/README.md) is its consumer. Purpose `minimal` asks a runtime for the lowest-cost utility turn (OpenCode's tool-less `title` agent).
 
+The OpenCode backend also answers `AgentRuntime.canGenerateImage` / `generateImage`: a stateless, billed image generation or edit sent straight to the provider with the credential OpenCode already holds (`packages/backend-opencode/src/imageGeneration.ts`), like its small-model transport and with no session. Exactly three providers: OpenAI (API key only; an OAuth login does not count), Google and OpenRouter; any other provider or a missing key is `unsupported`. Requests are never retried (a retry could bill twice), the response and each decoded image are size-bounded, the image type is decided from the bytes, and a provider link is never fetched.
+
 ## Delegation ownership
 
 Polyth, not the selected harness, owns agent delegation. The only supported product spawn path is the Polyth session-control capability `agent.spawn`. It creates an ordinary canonical session with `parentId` pointing to the caller; nested workers therefore form the same durable session tree that the sidebar, notifications, recovery, authorization and event replay already understand. The caller chooses whether the child shares its checkout or works in its own isolated worktree that it must merge back ([workspace choice](../agents/orchestration.md#choosing-the-workers-workspace)).
@@ -265,6 +267,15 @@ latest projection so the transition survives, and switching begins only after
 the initial runtime publishes a releasable binding. The switch's internal abort
 does not count as the user's standalone Stop and therefore does not pause that
 queued prompt.
+
+A submit-time route sent with `queue` (or `normal`) delivery while a turn is
+running asks for the next turn on that harness, not for this one to stop: the
+server records an `after-turn` switch and queues the message behind the
+running turn, which then dispatches on the target harness. Only `steer` and
+`interrupt` deliveries carry a submit-time route as `stop-now`. A route the
+server refuses before any effect (answered with `mutationOutcome:
+"not-started"`, such as a 501 `unsupported`) leaves the composer with the
+reason; the client never treats such a 5xx as an unknown outcome.
 
 The target creation path uses the adapter's operation-aware fresh-session seam
 directly for a different harness, which has no native history to reset. A
@@ -534,13 +545,19 @@ the picks cannot form, that first free row is still the fallback, which in
 today's OpenCode order is Big Pickle. Each row is named only after its mode
 (`Fastest`, `Balanced`, `Smartest`, grouped as *OpenCode · Free auto-pick*): the
 concrete free model is chosen when a turn starts and can differ from the one
-ranked at listing time, so a model name in the row would be misleading. A row
+ranked at listing time, so a model name in the row would be misleading. The
+rows are listed on Settings → OpenCode → Providers & models as one provider, so
+an account can switch all three, or any one, off there; the switch is Polyth
+visibility only and never reaches `opencode.json`. A row
 copies the ranked model's context and capabilities. It
 offers no thinking levels. When a turn, steer or compaction names one, the
 OpenCode facade resolves it then to one concrete free model and submits that
 model. The catalog is re-read when the facade's copy is older than a minute, and
 once more before refusing, because a V2 read right after startup can report every
-provider as not yet connected. `turn/started` reports the concrete model, and the
+provider as not yet connected. For a second or two a cold V2 engine answers
+`/api/model`, `/api/provider` and `/api/integration` all empty (seen on 2.5.1);
+`models()` treats an empty integration catalogue as "still starting" and retries
+instead of reporting an empty catalog. `turn/started` reports the concrete model, and the
 session keeps the virtual choice. No free model left is a 422 `invalid-model`.
 Ranking reads nothing from model names and keeps no model table, because
 OpenCode's free roster changes every few weeks
@@ -552,10 +569,17 @@ OpenCode's free roster changes every few weeks
 Measurements are shared by every OpenCode runtime in the server process (they
 describe a free model, not a Space) and live in memory. A failed probe, test or
 download waits 15 minutes before the next attempt; an older sample stays in use.
-The first turn on a pick waits at most 25 seconds for missing evidence; whatever
-is measured by then ranks first, the rest keeps measuring in the background. A
+Measuring never holds a turn whose mode already has a measured model: a stale
+or still-running measurement refreshes behind the turn. Only a mode with no
+measured model waits, at most 25 seconds and only until the first model is
+measured; the rest keeps measuring in the background. A wait that measured
+nothing is not repeated on that mode for 15 minutes, so a pool that cannot be
+measured costs one wait, not one per turn. A
 model without the evidence its mode needs ranks after every measured one, in
 OpenCode's order, which is also the whole ranking before anything is measured.
+A model whose test response failed outright (not one that only answered too
+briefly to time) ranks with the cooling-down models until its retry is due, so
+a turn is not routed to a model that has just refused the probe.
 `balanced` needs both measurements and takes the geometric mean of both axes,
 each normalized to the pool's spread. `fastest` asks for the model's lowest
 reasoning variant, `smartest` for its highest, and `balanced` keeps the
@@ -1508,21 +1532,26 @@ change it. `PUT /api/harnesses/<id>/private-sessions` stores
 `PUT /api/harnesses/preferences` keeps it, and snapshots report it as
 `policy.privateSessions` on read, with no re-probe.
 
-The runtime pool decides (`forSession` in `packages/harness-runtime/src/index.ts`):
+The runtime pool decides (`forSession` in `packages/harness-runtime/src/index.ts`).
+Private sessions are a harness setting (keep that harness's own history off
+the disk), not a property of the chat:
 
-- A conversation with no native leg yet becomes private when its harness's
+- A new native leg follows the setting of the harness it runs on: a new
+  conversation, or a switch to another harness, is private when that harness's
   preference is on. The runtime gets `HarnessContext.privateSession` and is
-  marked `AgentRuntime.privateSession`. The session service then records
-  `SessionProjection.privateSession` before the native create.
-- `privateSession` on a projection is never cleared. Every later leg runs
-  private: restart, epoch recovery, rewind, compaction leg and harness switch.
-  The preference going off does not change that. Forks copy it.
-- A private session can move only to a harness that declares support. A pinned
-  switch to any other harness is refused as `unsupported` in `resolve`, before
-  the intent is committed, so the current leg is never released. Auto passes
-  over those harnesses.
-- Turning the preference on never changes a conversation that already has a
-  native leg. Delegated children follow their own harness's preference.
+  marked `AgentRuntime.privateSession`.
+- `SessionProjection.privateSession` describes the current leg. The session
+  service sets or clears it from the runtime it gets (`runtimeFor` in
+  `packages/server/src/sessions.ts`) before that leg's native create.
+- The current leg keeps its mode on the same harness (restart, epoch recovery,
+  rewind, compaction leg): a private leg has no transcript in the harness's
+  history to resume, and a saved one keeps its native history. The preference
+  changing applies from the next leg on another harness or the next
+  conversation.
+- Any harness can take any chat. A harness without support runs an ordinary
+  (saved) leg; `resolve` never refuses or skips a harness for privacy, and
+  Auto picks as for any chat. Forks copy the mark of the leg they fork.
+  Delegated children follow their own harness's preference.
 
 | Harness | Native seam | Notes |
 | --- | --- | --- |

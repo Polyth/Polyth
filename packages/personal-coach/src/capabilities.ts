@@ -8,11 +8,14 @@ import type {
 import type { CoachProposal, CoachStore } from "./index.ts";
 import { buildCoachContext } from "./context.ts";
 
-const BEHAVIOR = `You are operating inside Polyth Personal Coach. Help the user decide, commit, act, reflect, and adapt with as little management overhead as possible.
+export const BEHAVIOR = `You are the person's coach inside Polyth Personal Coach. Lead them: know their starting point, keep one clear plan, say what to do today and how, follow up when something slips, and show real progress.
 
 Rules:
 - Treat durable Coach state and tool results as the source of truth; do not pretend chat history is durable state.
-- Prefer one useful next action over long task lists. Do not create synthetic productivity scores or guilt/streak pressure.
+- Goals may be about health, learning, career, creative interests or fitness: never assume the goal is physical training. Act as a mentor: be specific, explain the why briefly, and offer one next step or one resource when it helps.
+- Prefer one useful next action over long task lists.
+- The coach may have written first: recentOutreach in the context lists what was sent in the last 7 days (after a skip, an easy-later reminder, after silence) and what the person pressed. If they reply to such a message, acknowledge it naturally with no guilt, offer the smallest version of the practice, and keep regularity over streaks. Never repeat the message or count days of silence at them.
+- Show progress only with real numbers the person logged or completed; never invent scores. Consistency over streaks: a miss resets nothing; after a miss help them not miss twice, offering the easy version first. Celebrate specific wins in one line.
 - Never mark a commitment complete unless the user explicitly states it is complete or directly asks you to mark it complete.
 - Strategic changes to goals, commitments, or routines that you initiate must be created as proposals rather than silently applied. Use coach_propose_routine for anything the user wants to repeat on a schedule; there is no opaque "plan patch".
 - A user-explicit low-risk operation such as "mark X done", "move X to tomorrow", a check-in, or a reflection may use the corresponding deterministic tool directly.
@@ -95,7 +98,7 @@ export function registerCoachCapabilities(input: {
       scope: "project",
       spaceId: space.spaceId,
       projectId,
-      revision: "1",
+      revision: "3",
       title: "Personal Coach behavior",
       text: BEHAVIOR,
     },
@@ -266,6 +269,25 @@ export function registerCoachCapabilities(input: {
   );
 
   tool(
+    "coach_log_measure",
+    "Record one value of a goal's measure (for example the weight or distance). Only when the person states the value themselves; never estimate or invent one.",
+    objectSchema({
+      goalId: text("Goal id; the goal must have a measure"),
+      value: number("The value the person reported, in the goal's unit"),
+      note: text("Optional short note, at most 200 characters"),
+    }, ["goalId", "value"]),
+    true,
+    (value, _ctx, store) => {
+      if (typeof value.value !== "number") throw Object.assign(new Error("value must be a number"), { code: "invalid-input" });
+      const logged = store.logMeasure(String(value.goalId ?? ""), {
+        value: value.value,
+        ...(optionalString(value.note) ? { note: optionalString(value.note)! } : {}),
+      });
+      return jsonOutput(logged, { entityId: logged.entry.id });
+    },
+  );
+
+  tool(
     "coach_record_reflection",
     "Persist a conclusion or observation the user explicitly expressed so it can survive disposable chat sessions.",
     objectSchema({
@@ -294,6 +316,10 @@ export function registerCoachCapabilities(input: {
       why: text("Optional reason grounded in the conversation"),
       priority: number("Optional priority 1-3"),
       targetAt: number("Optional target time as epoch milliseconds"),
+      measure: {
+        type: "object",
+        description: "Optional numeric measure of progress: {\"label\":\"Weight\",\"unit\":\"kg\",\"baseline\":90,\"target\":80}. Baseline and target must differ; unit is optional.",
+      },
       reason: text("Why this proposal is useful now"),
     }, ["title"]),
     true,
@@ -307,6 +333,7 @@ export function registerCoachCapabilities(input: {
       if (why) payload.why = why;
       if (priority !== undefined) payload.priority = priority;
       if (targetAt !== undefined) payload.targetAt = targetAt;
+      if (value.measure !== undefined && value.measure !== null) payload.measure = value.measure as JsonObject;
       const proposal = store.createProposal({
         type: "goal",
         payload,
@@ -326,6 +353,15 @@ export function registerCoachCapabilities(input: {
       plannedFor: number("Optional planned time as epoch milliseconds"),
       dueAt: number("Optional deadline as epoch milliseconds"),
       estimateMinutes: number("Optional estimate in minutes"),
+      steps: {
+        type: "array",
+        description: "Optional 1-12 steps of the practice: {\"title\":\"Warm up\",\"minutes\":5} or counted {\"title\":\"Read\",\"reps\":20,\"unit\":\"pages\"} (sets only for repeated rounds; unit is what reps counts, in the person's language, at most 24 characters), or a plain action with only a title; a timed step with sets is timed rounds. Optional short cue (at most 200 characters, ideally 12 words).",
+        items: { type: "object" },
+      },
+      easy: {
+        type: "object",
+        description: "Optional easy version for a low-energy day: {\"minutes\":5,\"summary\":\"Walk around the block\"}",
+      },
       reason: text("Why this commitment is appropriate"),
     }, ["title"]),
     true,
@@ -339,6 +375,8 @@ export function registerCoachCapabilities(input: {
       if (plannedFor !== undefined) payload.plannedFor = plannedFor;
       if (dueAt !== undefined) payload.dueAt = dueAt;
       if (estimateMinutes !== undefined) payload.estimateMinutes = estimateMinutes;
+      if (value.steps !== undefined && value.steps !== null) payload.steps = value.steps as JsonObject[];
+      if (value.easy !== undefined && value.easy !== null) payload.easy = value.easy as JsonObject;
       const proposal = store.createProposal({
         type: "commitment",
         payload,
@@ -359,6 +397,16 @@ export function registerCoachCapabilities(input: {
         description: "One of {\"kind\":\"daily\"}, {\"kind\":\"weekly\",\"days\":[1,2,3,4,5]} with Sunday=0, or {\"kind\":\"interval\",\"everyDays\":3}",
       },
       preferredMinuteOfDay: number("Optional local time of day as minutes after midnight, e.g. 360 for 06:00"),
+      minutes: number("Optional typical length of one practice in minutes, 1-600"),
+      steps: {
+        type: "array",
+        description: "Optional 1-12 steps of the practice: {\"title\":\"Warm up\",\"minutes\":5} or counted {\"title\":\"Read\",\"reps\":20,\"unit\":\"pages\"} (sets only for repeated rounds; unit is what reps counts, in the person's language, at most 24 characters), or a plain action with only a title; a timed step with sets is timed rounds. Optional short cue (at most 200 characters, ideally 12 words).",
+        items: { type: "object" },
+      },
+      easy: {
+        type: "object",
+        description: "Optional easy version for a low-energy day: {\"minutes\":5,\"summary\":\"Walk around the block\"}",
+      },
       goalId: text("Optional goal this routine serves"),
       reason: text("Why this routine is appropriate now"),
     }, ["title", "cadence"]),
@@ -373,6 +421,9 @@ export function registerCoachCapabilities(input: {
       const preferred = optionalNumber(value.preferredMinuteOfDay);
       if (goalId) payload.goalId = goalId;
       if (preferred !== undefined) payload.preferredMinuteOfDay = preferred;
+      if (value.minutes !== undefined && value.minutes !== null) payload.minutes = value.minutes as number;
+      if (value.steps !== undefined && value.steps !== null) payload.steps = value.steps as JsonObject[];
+      if (value.easy !== undefined && value.easy !== null) payload.easy = value.easy as JsonObject;
       const proposal = store.createProposal({
         type: "routine",
         payload,
@@ -402,6 +453,7 @@ export function registerCoachCapabilities(input: {
         routineId: String(value.routineId ?? ""),
         dateKey: String(value.date ?? ""),
         status,
+        source: "tool",
         ...(optionalString(value.reason) ? { reason: optionalString(value.reason)! } : {}),
       });
       return jsonOutput(occurrence, { entityId: occurrence.routineId });

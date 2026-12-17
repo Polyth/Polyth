@@ -374,6 +374,11 @@ export interface FreeModelEvidence {
   refreshSpeed(models: readonly Model[], measure: (model: Model) => Promise<SpeedSample>): Promise<void>;
   refreshArena(): Promise<void>;
   refreshEvaluations(models: readonly Model[], evaluate: (model: Model) => Promise<EvalResult>): Promise<void>;
+  /** The model's last test response failed outright and its retry is not due
+   *  yet. An answer too short to time is not a failure of the model. */
+  unreachable(model: Model): boolean;
+  /** Called after each measurement or download lands; returns the unsubscribe. */
+  subscribe(listener: () => void): () => void;
 }
 
 const pool = async <T,>(items: readonly T[], concurrency: number, run: (item: T) => Promise<void>): Promise<void> => {
@@ -394,27 +399,42 @@ export const createFreeModelEvidence = (options: {
   const speeds = new Map<string, SpeedSample>();
   const evaluations = new Map<string, EvalResult>();
   const failedAt = new Map<string, number>();
+  /** Failures that say the model itself did not answer (not `insufficient`). */
+  const unanswered = new Set<string>();
   const inFlight = new Map<string, Promise<void>>();
+  const listeners = new Set<() => void>();
+  const changed = (): void => { for (const listener of [...listeners]) listener(); };
   let arenaRows: ArenaEntry[] | undefined;
   let arenaAt: number | undefined;
 
   const wanted = (key: string, measuredAt: number | undefined, ttl: number): boolean => {
     if (inFlight.has(key)) return true;
+    if (backingOff(key)) return false;
+    return measuredAt === undefined || now() - measuredAt >= ttl;
+  };
+
+  const backingOff = (key: string): boolean => {
     const failed = failedAt.get(key);
     const backoff = key.startsWith("eval:") ? EVAL_RETRY_AFTER_FAILURE_MS : RETRY_AFTER_FAILURE_MS;
-    if (failed !== undefined && now() - failed < backoff) return false;
-    return measuredAt === undefined || now() - measuredAt >= ttl;
+    return failed !== undefined && now() - failed < backoff;
   };
 
   const once = (key: string, run: () => Promise<void>): Promise<void> => {
     const running = inFlight.get(key);
     if (running) return running;
     const promise = run()
-      .then(() => { failedAt.delete(key); })
+      .then(() => {
+        failedAt.delete(key);
+        unanswered.delete(key);
+        changed();
+      })
       .catch((error: unknown) => {
         // A runtime that went away cancelled the work; the model did not fail.
-        if ((error as { code?: unknown })?.code === "cancelled") return;
+        const code = (error as { code?: unknown })?.code;
+        if (code === "cancelled") return;
         failedAt.set(key, now());
+        if (code === "insufficient") unanswered.delete(key);
+        else unanswered.add(key);
         log("free model evidence failed", { key, error: String((error as Error)?.message ?? error) });
       })
       .finally(() => { inFlight.delete(key); });
@@ -426,6 +446,14 @@ export const createFreeModelEvidence = (options: {
     speed: (model) => speeds.get(modelKey(model)),
     evaluation: (model) => evaluations.get(modelKey(model)),
     arena: () => arenaRows,
+    unreachable: (model) => {
+      const key = `speed:${modelKey(model)}`;
+      return unanswered.has(key) && backingOff(key);
+    },
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => { listeners.delete(listener); };
+    },
     async refreshSpeed(models, measure) {
       const work = models.filter((model) => wanted(`speed:${modelKey(model)}`, speeds.get(modelKey(model))?.measuredAt, SPEED_TTL_MS));
       // Two at a time: concurrent probes would measure each other's queueing.

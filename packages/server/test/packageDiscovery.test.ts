@@ -7,7 +7,7 @@ import type { ServerPackageHost } from "@polyth/plugins";
 import type { RouteRequest } from "../src/http.ts";
 import { createRouteRegistry } from "../src/routeRegistry.ts";
 import { createPackageLifecycle } from "../src/packageLifecycle.ts";
-import { registerDiscoveredPackages } from "../src/packageDiscovery.ts";
+import { registerBundledPackages, registerDiscoveredPackages } from "../src/packageDiscovery.ts";
 import { BUILTIN_PACKAGES } from "../src/packages.ts";
 import { discoverServerPackages } from "@polyth/plugins";
 
@@ -106,6 +106,33 @@ test("each package receives its own pluginId on the shared host", async () => {
   await lifecycle.enable("second");
   assert.equal(await routes.handler(request("/api/id/first")), true);
   assert.equal(await routes.handler(request("/api/id/second")), true);
+});
+
+test("a bundled package gets the governed host, as a discovered one does", async () => {
+  // Desktop and the packaged server app register bundled packages. Handing
+  // them the raw host let a package create sessions with no canonical
+  // resource (an isolated agent.spawn), which then failed every session list.
+  const storageDir = mkdtempSync(join(tmpdir(), "polyth-bundled-"));
+  const raw = { ...packageHost(storageDir), store: { appendBatch: () => assert.fail("raw store reached") } } as unknown as Omit<ServerPackageHost, "pluginId">;
+  let seen: ServerPackageHost | undefined;
+  const routes = createRouteRegistry();
+  const lifecycle = createPackageLifecycle(routes);
+  const registered = await registerBundledPackages({
+    packages: [{ id: "bundled", factory: (host) => { seen = host; return {}; } }],
+    hostFor: (id) => ({ ...raw, pluginId: id }),
+    lifecycle,
+    routes,
+  });
+
+  assert.deepEqual(registered, ["bundled"]);
+  assert.ok(seen);
+  assert.equal(seen.pluginId, "bundled");
+  assert.notEqual(seen.sessions, raw.sessions);
+  assert.notEqual(seen.store, raw.store);
+  assert.notEqual(seen.runtimes, raw.runtimes);
+  // Session creation goes through the canonical system Space service.
+  await assert.rejects(seen.sessions.create({ projectId: "prj_any" } as never));
+  assert.throws(() => (seen!.store as unknown as { appendBatch(): void }).appendBatch(), /raw package persistence mutation is unavailable/);
 });
 
 test("every server feature package owns its discoverable descriptor", async () => {

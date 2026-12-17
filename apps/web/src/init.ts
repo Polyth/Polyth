@@ -1,5 +1,6 @@
 // Bootstrapping + user actions: REST load, WS wiring, session lifecycle.
-import { api, errorCodeOf } from "@polyth/session/web-api";
+import { api, errorCodeOf, sessionFetch } from "@polyth/session/web-api";
+import { deliverPackageIntent } from "@polyth/web-sdk/package-intents";
 import { SyncClient, type SyncFreshness, type SyncStatus } from "./sync.ts";
 import { installDevicePresence } from "./devicePresence.ts";
 import { adoptPreconnectedSync, adoptedSocketOpenBefore, syncSocketUrl } from "./syncPreconnect.ts";
@@ -22,13 +23,15 @@ import { claimPersonalProjectAttempt } from "./personalProject.ts";
 import { projectIsolationLevel } from "@polyth/contracts";
 import { creationModelAndAgent } from "./creationDefaults.ts";
 import { CONNECTION_RESTORED_EVENT, setConnectionGate } from "@polyth/contracts/transport-retry";
-import type { AttachmentRef, HarnessSelection, JsonObject, ManagedProjectInput, ModelRef, Project, ProjectCloneInput, ProjectDefaults, ProjectPatch, ResumeTurnOptions, SessionDeleteOptions, SessionCreationSharing, SessionEvent, SessionProjection, SessionStartRequest, StartSessionResult, StartWorktreeSessionInput } from "@polyth/contracts";
+import type { AttachmentRef, HarnessSelection, JsonObject, ManagedProjectInput, NotificationRecord, ModelRef, Project, ProjectCloneInput, ProjectDefaults, ProjectPatch, ResumeTurnOptions, SessionDeleteOptions, SessionCreationSharing, SessionEvent, SessionProjection, SessionStartRequest, StartSessionResult, StartWorktreeSessionInput } from "@polyth/contracts";
 import { suggestWorktreeBranch, temporaryWorktreeBranch } from "./worktreeSessions.ts";
 import { installPushDeepLinks, installPushPresence, reconcilePushSubscription, registerServiceWorker } from "./push.ts";
 import { openNotifiedSession } from "./notificationTarget.ts";
 import { takeNativePushBootTarget } from "./nativePushOpen.ts";
 import { alertPersonMessage, installNotify } from "./notify.ts";
 import { notificationCentre } from "./notificationCentre.ts";
+import { installNoticeActions, noticeBootParams, performNoticeAction } from "./noticeActions.ts";
+import { notify as showToast } from "./notify/store.ts";
 import { applyComposerSeed, hydrateComposerDraft } from "./drafts.ts";
 import { lastUserText, loadDraft, saveDraft, syncDraftToServer } from "./utils.ts";
 import { requestComposerCompareReplace } from "./composerInsert.ts";
@@ -990,7 +993,29 @@ export function init(): Promise<void> {
   installNotify();
   // Notification clicks from the service worker land here when a tab
   // already exists (postMessage instead of a second window).
-  installPushDeepLinks((sessionId) => openNotifiedSession(sessionId, openSession));
+  installPushDeepLinks((sessionId) => openNotifiedSession(sessionId, openSession), {
+    action: (notificationId, actionId) => { void performNoticeAction(notificationId, actionId).catch(() => undefined); },
+    openTarget: (projectId) => store.activateProject(projectId),
+  });
+  installNoticeActions({
+    post: (notificationId, actionId) => sessionFetch(
+      `/api/notifications/${encodeURIComponent(notificationId)}/actions/${encodeURIComponent(actionId)}`,
+      { method: "POST", headers: { "content-type": "application/json" }, body: "{}" },
+    ),
+    toast: (message) => { showToast({ kind: "info", title: message }); },
+    openSession: (sessionId) => openSession(sessionId),
+    openProject: (projectId) => store.activateProject(projectId),
+    record: async (notificationId) => notificationCentre.getState().items.find((item) => item.id === notificationId)
+      ?? await sessionFetch<NotificationRecord>(`/api/notifications/${encodeURIComponent(notificationId)}`).catch(() => undefined),
+    deliverIntent: deliverPackageIntent,
+  });
+  // A notification button or project tap that started Polyth: `?notice=&noticeAction=` / `?project=`.
+  const noticeBoot = noticeBootParams(location.search);
+  if (noticeBoot.notice || noticeBoot.projectId) {
+    history.replaceState(history.state, "", `${location.pathname}${noticeBoot.cleaned}${location.hash}`);
+    if (noticeBoot.notice) void performNoticeAction(noticeBoot.notice.notificationId, noticeBoot.notice.actionId).catch(() => undefined);
+    else if (noticeBoot.projectId) store.activateProject(noticeBoot.projectId);
+  }
   if (sync) subscribeSyncScope(sync);
   store.subscribeStore(() => {
     const s = store.getState();

@@ -669,6 +669,7 @@ export const bg: AgentsMessages = {
   "agents.artifactsAll": "Всички",
   "agents.artifactsByAgent": "От агента",
   "agents.artifactsFound": "Намерени",
+  "agents.artifactsHide": "Скрий артефактите",
   "agents.artifactsFilter": "Кои артефакти да се показват",
   "agents.artifactFromReplyValue": "От отговора в {time}",
   "agents.showInStream": "Показване в потока",

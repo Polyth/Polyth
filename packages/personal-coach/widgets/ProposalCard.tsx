@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { SessionEvent } from "@polyth/contracts";
 import type { CoachApi, CoachProposalApplicationDto, CoachProposalDto } from "./api.ts";
 import { formatClock, formatEstimate, formatWhen, type CoachUi } from "./parts.tsx";
+import { cadenceLabel } from "./planModel.ts";
 import type { CoachClient } from "./store.ts";
 import { t } from "./strings.ts";
 
@@ -19,36 +20,6 @@ function proposalStatusLabel(status: CoachProposalDto["status"]): string {
   if (status === "rejected") return t("coach.proposal.status.rejected");
   if (status === "expired") return t("coach.proposal.status.expired");
   return t("coach.proposal.status.pending");
-}
-
-const DAY_NAMES = [
-  "coach.proposal.day.sun",
-  "coach.proposal.day.mon",
-  "coach.proposal.day.tue",
-  "coach.proposal.day.wed",
-  "coach.proposal.day.thu",
-  "coach.proposal.day.fri",
-  "coach.proposal.day.sat",
-] as const;
-
-function cadenceLabel(value: unknown): string | null {
-  if (!value || typeof value !== "object") return null;
-  const cadence = value as { kind?: unknown; days?: unknown; everyDays?: unknown };
-  if (cadence.kind === "daily") return t("coach.proposal.cadence.daily");
-  if (cadence.kind === "interval" && typeof cadence.everyDays === "number") {
-    return cadence.everyDays === 1
-      ? t("coach.proposal.cadence.daily")
-      : t("coach.proposal.cadence.everyDays", { count: cadence.everyDays });
-  }
-  if (cadence.kind === "weekly" && Array.isArray(cadence.days)) {
-    const days = cadence.days.filter((day): day is number => typeof day === "number" && day >= 0 && day <= 6);
-    if (days.length === 7) return t("coach.proposal.cadence.daily");
-    if (days.length === 5 && [1, 2, 3, 4, 5].every((day) => days.includes(day))) {
-      return t("coach.proposal.cadence.weekdays");
-    }
-    return days.map((day) => t(DAY_NAMES[day]!)).join(", ");
-  }
-  return null;
 }
 
 /**

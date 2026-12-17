@@ -92,9 +92,19 @@ const DEFAULT_WEEKLY_MINUTE = 18 * 60;
 
 const DAILY_PROMPT = `This is a user-enabled Personal Coach daily check-in. Call coach_read_context first. Keep the interaction short and practical. Ask for the user's current energy and focus only if they have not already provided them, then help identify one useful focus for today. Use coach_record_checkin only for values the user actually gives you. Do not invent state, create guilt, or turn this into a questionnaire.`;
 
-const WEEKLY_PROMPT = `This is a user-enabled Personal Coach weekly review. Call coach_read_context first. Review the durable goals, commitments, recent check-ins, reflections, and evidence that actually exist. Summarize what changed, what seems to be working, and what may need adjustment. Treat patterns as hypotheses. Any strategic goal, commitment, routine, or plan change you initiate must be created as a proposal for explicit user approval. After the user has participated and the review conclusions are established, persist one concise summary with coach_record_weekly_review. Create an insight only when there is real recent evidence, using coach_propose_insight with the supporting Coach event sequence numbers.`;
+const WEEKLY_PROMPT = `This is a user-enabled Personal Coach weekly review. Call coach_read_context first. Review the durable goals, commitments, recent check-ins, reflections, and evidence that actually exist. Summarize what changed, what seems to be working, and what may need adjustment. Use recentResults from the context (real numbers, feel, the person's own note, adjustments) as evidence and never invent numbers. Treat patterns as hypotheses. Any strategic goal, commitment, routine, or plan change you initiate must be created as a proposal for explicit user approval. After the user has participated and the review conclusions are established, persist one concise summary with coach_record_weekly_review. Create an insight only when there is real recent evidence, using coach_propose_insight with the supporting Coach event sequence numbers.`;
 
-const EVENING_PROMPT = `This is a user-enabled Personal Coach evening wrap-up. Call coach_read_context first. In a few lines, say what got done today and what is still open. Offer to move what is left to another day, only through the existing proposal tools and never silently. Do not set new goals. Stop after one exchange unless the person continues.`;
+const EVENING_PROMPT = `This is a user-enabled Personal Coach evening wrap-up. Call coach_read_context first. In a few lines, say what got done today, using recentResults (real numbers, feel, the person's note) as evidence and never inventing numbers; and what is still open. Offer to move what is left to another day, only through the existing proposal tools and never silently. Do not set new goals. Stop after one exchange unless the person continues.`;
+
+/** What the coach does after the intake: one plan, built from the person's own answers. */
+export const PLAN_BUILDING = `Plan-building instruction (intake done, onboarding not complete):
+1) Read coach_read_context: the intake answers, the starting point, preferences and any existing goals.
+intake.area is the domain the person picked (health, fitness, learning, career, interest, habit): design the goal, measure and steps typical for it; when absent, infer the domain from the goal text.
+2) Propose exactly one goal with coach_propose_goal: a concrete title, the why taken from their motivation, targetAt 6 to 12 weeks ahead, and a measure (label, unit, baseline from their starting point, a realistic target) whenever a sensible number exists.
+3) Propose 1 to 3 practices with coach_propose_routine that fit minutesPerDay, preferredTimes and days. Give each a preferredMinuteOfDay, minutes, 2 to 8 steps that fit the domain: timed (minutes), counted (reps plus a unit in the person's language that fits the planned number, e.g. "pages"; sets only for repeated rounds) or a plain action; a habit with nothing to time or count may have no steps. A step may carry a cue of at most 12 words. Give each practice an easy version no longer than a third of the time.
+4) Design around the obstacles they named: time means short and early; forget means anchoring the practice to something they already do, in the cue; pain means gentle, and suggest checking with a professional; unsure means a tiny concrete first step whose cue names exactly where to start.
+5) Reply in at most 3 short sentences, in the person's language, and say that one button starts the plan. Ask exactly one question only if no plan is possible without it.
+6) Never call coach_finish_onboarding or coach_set_reminder in this step; the "Start the plan" button gives the consent.`;
 
 const ONBOARDING = `Personal Coach onboarding is intentionally short. When coach_read_context reports onboardingState "new" or "started":
 1. Start with one open question: what would the user like help making progress on?
@@ -104,7 +114,11 @@ const ONBOARDING = `Personal Coach onboarding is intentionally short. When coach
 5. Ask separately whether the user wants a daily check-in and a weekly review, including preferred local times. Never opt them in by assumption.
 6. Call coach_finish_onboarding only after the user explicitly confirms those choices. If they decline reminders, pass false. Do not infer consent from silence.
 
-A completed profile stays durable across disposable Coach chats; do not rerun onboarding unless the user asks to revisit setup.`;
+A completed profile stays durable across disposable Coach chats; do not rerun onboarding unless the user asks to revisit setup.
+
+When coach_read_context carries an intake with completedAt and onboardingState is not "complete", the person already answered the questions in the app: skip the steps above and follow the plan-building instruction below instead.
+
+${PLAN_BUILDING}`;
 
 const schema = (properties: JsonObject, required: string[] = []): JsonObject => ({
   type: "object",
@@ -377,7 +391,7 @@ export function registerCoachOnboardingCapabilities(input: {
       scope: "project",
       spaceId: input.space.spaceId,
       projectId: input.projectId,
-      revision: "1",
+      revision: "3",
       title: "Personal Coach onboarding",
       text: ONBOARDING,
     },

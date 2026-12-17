@@ -2924,6 +2924,14 @@ target), `packages/server/test/joinedSpaceHttp.test.ts` (`serverName`).
 
 ## 4. The seams in detail
 
+**Package intents (`onPackageIntent`).** After a notification button opens one of
+a package's projects, Polyth hands that package an intent:
+`onPackageIntent(packageId, ({ projectId, intent }) => …)` from `@polyth/web-sdk`
+returns an unsubscribe. One still waiting (at most 60 s old, newest 8) arrives
+right after subscribing; each intent goes once to one subscriber of exactly that
+package id. The host side is `deliverPackageIntent` (`@polyth/web-sdk/package-intents`,
+`apps/web/src/noticeActions.ts`). The intent text is opaque to the host.
+
 For repository scope, canonical file identity, preview tabs and workspace search,
 see [Workspace repositories and resources](workspace.md). Repository pickers
 belong to individual surfaces; they do not establish global repository state.
@@ -6682,9 +6690,11 @@ and presence live in `apps/web/src/secondWindow.ts` (pure parts tested by
   `onOpenWindow`), which closes the docked pane so the chat keeps the width.
   Not on the phone shell. A blocked pop-up says so (`window.blocked`).
 - **Header.** A chat window names the chat, then "project · branch" quietly.
-  A pane window names "project · branch", then "following ‹chat›": it follows
-  the chat of the main window focused last (`leadMainWindow`) until that text
-  is clicked to pin it. *Move back to main window* hands the content back
+  A pane window names "project · branch", then "pinned to ‹chat›": it opens
+  pinned (`startsPinned`), so switching chats or projects in the main window
+  leaves it on the chat and project it was opened from. Clicking that text
+  makes it follow the chat of the main window focused last (`leadMainWindow`)
+  until it is clicked again. *Move back to main window* hands the content back
   (the main window opens the chat, or reopens the pane) and closes the window;
   it is offered only while a main window answers. The header is the window's
   title bar, in flow: the chat or package starts right under its line, with
@@ -7265,6 +7275,17 @@ account disabled is written there, so one person's hide can never physically
 remove another person's provider. The same file is the migration seed for
 accounts that predate the section, so existing host-global curation carries over
 into each account's list on first read.
+
+For OpenCode this page is the **only** visibility switch: it replaces the shared
+Models section, and the picker ignores any old account-local `ModelPrefs` hides
+for harness `opencode` (`hiddenModelMatcher`), so Settings and the picker always
+agree. The free auto-picks (`polyth-free`: Balanced, Fastest, Smartest) are a
+row on this page too and switch like any provider; that switch stays in
+`modelVisibility` and is never written into `opencode.json`
+(`applyProviderVisibility` drops `polyth-free`). The page's catalog comes from
+the host-global OpenCode authority; a cold engine's first second of empty
+answers is a readiness wait, not an empty catalog
+([multi-harness](../architecture/multi-harness.md#opencode-free-auto-picks)).
 
 ### Skills page (`skills` settings page)
 
@@ -8414,8 +8435,10 @@ click everywhere else.
   shell block (`sh`, `bash`, `zsh`, `fish`, `shell`, `console`/`shell-session`
   with its `$`/`>` prompts stripped, PowerShell) up to 200 lines: it opens the
   chat's terminal and types the block without Enter, so the person confirms. A
-  multi-line block goes in as one bracketed paste (the line editor holds it
-  until Enter; a starting shell gets 4 s to switch the mode on). A shell not in
+  starting shell gets 4 s to switch bracketed paste on before anything is
+  typed: until its line editor reads, the tty echoes the bytes and the editor
+  draws them again after its prompt. A multi-line block goes in as one
+  bracketed paste (the line editor holds it until Enter). A shell not in
   that mode gets the commands as one `&&` line (PowerShell `;`) when that is the
   same script; a loop, heredoc, open quote or inline comment is refused with a
   notice rather than run line by line (`packages/terminal/widgets/typeIntoTerminal.ts`). The floating control reserves the first line's end (`pre`

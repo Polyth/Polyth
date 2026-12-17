@@ -59,12 +59,15 @@ const dayKey = new Date(NOW).toISOString().slice(0, 10);
 const startOfToday = coachLocalEpoch(dayKey, 0, "UTC");
 const DUE = Math.floor((NOW + 120 * MIN) / MIN) * MIN;
 const REMINDER = new Date(DUE - 10 * MIN).toISOString();
+const SOON = Math.floor((NOW + 30 * MIN) / MIN) * MIN;
 
 interface Call { method: string; path: string; body?: Record<string, unknown> }
 function fakeServer(options: { eventsFail?: boolean; calendar?: boolean; sendFails?: number; conversations?: unknown; cleared?: boolean; firstRun?: boolean; replying?: boolean; gate?: Promise<void> } = {}) {
   const calls: Call[] = [];
   const state = {
     open: [
+      // The earliest open item is the Next-up card's; the others stay rows with their menus.
+      { id: "warm", title: "Stretch", status: "open", plannedFor: NOW, dueAt: SOON },
       { id: "check", title: "Write the checklist", status: "open", plannedFor: NOW, dueAt: DUE, goalId: "g1", estimateMinutes: 90, reminder: { at: REMINDER, state: "pending" } },
       { id: "read", title: "Read 20 pages", status: "open", plannedFor: NOW },
       { id: "mom", title: "Call mom", status: "open", plannedFor: NOW },
@@ -160,15 +163,16 @@ const typeInto = (el: HTMLInputElement | HTMLTextAreaElement, value: string) => 
 const bead = (c: ParentNode, title: string) => c.querySelector<HTMLElement>(`[role="checkbox"][aria-label="${title}"]`)!;
 const caption = (c: ParentNode) => [...c.querySelectorAll(".coach-day-cap")].map(text).find((t) => t.startsWith("Today")) ?? "";
 
-test("Today reads as one thread: word row, caption from home.today.count, the first open row focal", async () => {
+test("Today reads as one thread: word row, caption from home.today.count, the first open item in the Next-up card", async () => {
   const view = await mount();
   try {
     const nav = view.container.querySelector("nav")!;
     assert.equal(nav.getAttribute("aria-label"), "Coach views");
-    assert.deepEqual([...nav.querySelectorAll("a")].map(text), ["Today", "Goals", "Review", "Chats"]);
+    assert.deepEqual([...nav.querySelectorAll("a")].map(text), ["Today", "Plan", "Review", "Chats"]);
     assert.equal(nav.querySelector('[aria-current="page"]')!.textContent, "Today");
-    assert.equal(caption(view.container), "Today · 1 of 4");
-    assert.equal(view.container.querySelector("[data-focal] .coach-day-title")!.textContent, "Write the checklist");
+    assert.equal(caption(view.container), "Today · 1 of 5");
+    assert.equal(view.container.querySelector(".coach-next .coach-next-title")!.textContent, "Stretch", "the first open item is the Next-up card");
+    assert.equal(view.container.querySelector('[data-key="task:warm"]'), null, "…and is not repeated in the list");
     assert.match(text(view.container.querySelector(".coach-whisper")!), /Coach · .*Want me to move reading/);
     const label = view.container.querySelector<HTMLElement>('button[aria-label^="Write the checklist,"]')!;
     assert.match(label.getAttribute("aria-label")!, /^Write the checklist, .+, options$/);
@@ -183,7 +187,7 @@ test("tick: the bead toggles in place, the count moves at once, Undo calls reope
     await flush();
     assert.deepEqual(view.calls.filter((c) => c.path.endsWith("/complete")).map((c) => c.path), ["/api/personal-coach/commitments/check/complete"]);
     assert.equal(bead(view.container, "Write the checklist").getAttribute("aria-checked"), "true", "the row stays where it was");
-    assert.equal(caption(view.container), "Today · 2 of 4");
+    assert.equal(caption(view.container), "Today · 2 of 5");
     const whisper = view.container.querySelector(".coach-whisper")!;
     assert.equal(whisper.getAttribute("role"), "status");
     assert.match(text(whisper), /Done:\s*Write the checklist/);
@@ -195,11 +199,11 @@ test("tick: the bead toggles in place, the count moves at once, Undo calls reope
     assert.equal(reopen.path, "/api/personal-coach/commitments/check/reopen");
     assert.equal(reopen.body!.reminderAt, REMINDER);
     assert.equal(bead(view.container, "Write the checklist").getAttribute("aria-checked"), "false");
-    assert.equal(caption(view.container), "Today · 1 of 4");
+    assert.equal(caption(view.container), "Today · 1 of 5");
   } finally { await view.unmount(); }
 });
 
-test("after 6 seconds the ticked row leaves for Done and the next open row is focal", async (t) => {
+test("after 6 seconds the ticked row leaves for Done", async (t) => {
   const view = await mount();
   try {
     t.mock.timers.enable({ apis: ["setTimeout"] });
@@ -212,7 +216,7 @@ test("after 6 seconds the ticked row leaves for Done and the next open row is fo
     await flush();
     assert.equal(view.container.querySelector('[role="checkbox"][aria-label="Write the checklist"]'), null, "gone from the open list");
     assert.doesNotMatch(text(view.container.querySelector(".coach-dock")!), /Undo/);
-    assert.equal(view.container.querySelector("[data-focal] .coach-day-title")!.textContent, "Read 20 pages");
+    assert.equal(view.container.querySelector(".coach-next .coach-next-title")!.textContent, "Stretch");
     const fold = [...view.container.querySelectorAll("button")].find((b) => /^Done · 2$/.test(text(b)))!;
     await click(fold);
     assert.ok(byLabel(view.container, "Write the checklist") || [...view.container.querySelectorAll(".coach-day-title")].some((e) => text(e) === "Write the checklist"));
@@ -230,7 +234,7 @@ test("a refused tick restores the row and says so in the whisper slot", async ()
     await click(bead(view.container, "Call mom"));
     await flush();
     assert.equal(bead(view.container, "Call mom").getAttribute("aria-checked"), "false");
-    assert.equal(caption(view.container), "Today · 1 of 4");
+    assert.equal(caption(view.container), "Today · 1 of 5");
     assert.match(text(view.container.querySelector(".coach-whisper")!), /Could not mark “Call mom” done/);
   } finally { await view.unmount(); }
 });
@@ -277,7 +281,7 @@ test("the task menu calls the right routes with the right bodies", async () => {
     await click(entry(row(), "ask"));
     assert.match((view.container.querySelector("textarea") as HTMLTextAreaElement).value, /Write the checklist/);
     await click(entry(row(), "goal"));
-    assert.equal(view.container.querySelector('nav [aria-current="page"]')!.textContent, "Goals");
+    assert.equal(view.container.querySelector('nav [aria-current="page"]')!.textContent, "Plan");
   } finally { await view.unmount(); }
 });
 

@@ -33,6 +33,7 @@ import {
 } from "./browserPreview.ts";
 import { recalledBrowserTab, rememberBrowserTab, selectBrowserTab, sessionBrowserTabs } from "./browserTabs.ts";
 import { BrowserContextPreview } from "./BrowserContextPreview.tsx";
+import BrowserStart from "./BrowserStart.tsx";
 import { readerParagraphs } from "./messageLinks.ts";
 import ReaderView, { type ReaderState } from "./ReaderView.tsx";
 import { takePendingNavigation } from "./openInBrowser.ts";
@@ -634,7 +635,7 @@ function BrowserTabView({ host, projectId, activeSessionId, initialBrowser, tabs
     setRemoteFocus(false);
   };
 
-  const openBrowser = async (newTab = false) => {
+  const openBrowser = async (newTab = false, address?: string) => {
     if (!projectId || !cap?.available || operation || restoring) return;
     const gen = currentGeneration();
     onCreating(true);
@@ -654,7 +655,7 @@ function BrowserTabView({ host, projectId, activeSessionId, initialBrowser, tabs
       rememberViewportMode(dto.id, "responsive");
       if (gen !== currentGeneration()) return;
       let opened = dto;
-      const requestedUrl = newTab ? "" : urlInput.trim();
+      const requestedUrl = newTab ? "" : (address ?? urlInput).trim();
       if (requestedUrl) {
         const navigation = await api.browserNavigate(dto.id, requestedUrl, "user");
         if (isApprovalResponse(navigation)) {
@@ -1829,6 +1830,16 @@ function BrowserTabView({ host, projectId, activeSessionId, initialBrowser, tabs
                 onRetry={() => setReaderAttempt((value) => value + 1)}
               />
             )}
+            {browserMode && frame && browser.url === "about:blank" && !nativeLive && !reader && (
+              <BrowserStart
+                overlay
+                disabled={busy}
+                onOpen={(address) => {
+                  setUrlInput(address);
+                  void navigate(address);
+                }}
+              />
+            )}
             {browserMode ? (
               frame ? (
                 <div className="browser-frame-wrap">
@@ -1964,10 +1975,12 @@ function BrowserTabView({ host, projectId, activeSessionId, initialBrowser, tabs
                 mark={<span className="browser-spinner browser-spinner-large" />}
               />
             ) : cap.available ? (
-              <EmptyState
-                title={tr("previewview.internalBrowser")}
-                description={tr("previewview.enterAnHttpSAddressAbove")}
-                mark={<Icon icon={GlobeIcon} size="lg" />}
+              <BrowserStart
+                disabled={busy}
+                onOpen={(address) => {
+                  setUrlInput(address);
+                  void openBrowser(false, address);
+                }}
               />
             ) : (
               <EmptyState

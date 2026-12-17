@@ -54,6 +54,7 @@ import {
   type ProtocolSelection,
 } from "./protocol.ts";
 import { completeSmallModelDirect } from "./smallModel.ts";
+import { canGenerateImageDirect, generateImageDirect } from "./imageGeneration.ts";
 import {
   createSpeedMeter,
   EVAL_PURPOSE,
@@ -1241,6 +1242,8 @@ export const createOpenCodeRuntimeFacade = (
       return outcome;
     },
     completeSmallModel: (request) => completeSmallModelDirect(request),
+    canGenerateImage: (model) => canGenerateImageDirect(model),
+    generateImage: (request) => generateImageDirect(request),
     async steer(sessionId: string, text: string, model?: ModelRef, agent?: string): Promise<boolean> {
       // Only meaningful while a turn is active; posting to an idle session
       // would start a fresh turn instead of steering.

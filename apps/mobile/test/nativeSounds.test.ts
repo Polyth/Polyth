@@ -87,7 +87,7 @@ test("Android posts on a cue channel only for an installed data sound", async ()
   assert.match(receive, /installedCue\(context, data\.get\("sound"\)\)/);
   assert.match(receive, /\? ATTENTION_CHANNEL : ACTIVITY_CHANNEL;/);
   assert.match(receive, /if \(cue != null && Build\.VERSION\.SDK_INT >= Build\.VERSION_CODES\.O\) channel = soundChannelId\(data\.get\("sound"\)\);/);
-  const cue = between(java, "private static Uri installedCue", "private static String[] openSealed");
+  const cue = between(java, "private static Uri installedCue", "private static PolythSealedPush.Content openSealed");
   assert.match(cue, /if \(!soundName\(name\)\) return null;/);
   assert.match(cue, /if \(!file\.isFile\(\)\) return null;/);
   assert.match(cue, /getNotificationChannel\(soundChannelId\(name\)\) == null\) return null;/);
@@ -141,7 +141,7 @@ test("Android plays a one-shot only when the phone would ring, and releases the 
   assert.match(audible, /getCurrentInterruptionFilter\(\) == NotificationManager\.INTERRUPTION_FILTER_ALL/);
   assert.match(audible, /getRingerMode\(\) == AudioManager\.RINGER_MODE_NORMAL/);
   assert.match(audible, /areNotificationsEnabled\(\)/);
-  const play = between(java, "private static void playVoice", "private static String[] openSealed");
+  const play = between(java, "private static void playVoice", "private static PolythSealedPush.Content openSealed");
   assert.match(play, /try \{\s*if \(!voiceAudible\(context\)\) return;/);
   assert.match(play, /USAGE_NOTIFICATION_EVENT[\s\S]*CONTENT_TYPE_SPEECH/);
   assert.match(play, /setOnCompletionListener\(PolythPushPlugin::releaseVoice\)/);

@@ -171,6 +171,8 @@ export interface AcpPromptError {
     rpcCode?: number;
     /** Sanitized remote message (secrets redacted by the RPC layer). */
     message: string;
+    /** Sanitized, bounded JSON-RPC `error.data` (`rpcData`), when the agent sent one. */
+    data?: unknown;
 }
 
 /** What a profile can prove about a failed prompt from the agent's own words. */
@@ -1345,6 +1347,7 @@ export function createAcpRuntime(
                     const failure = rejected ? options.classifyPromptFailure?.({
                         ...(typeof (error as { rpcCode?: unknown }).rpcCode === "number" ? { rpcCode: (error as { rpcCode: number }).rpcCode } : {}),
                         message: (error as { remoteMessage?: string }).remoteMessage ?? "",
+                        ...((error as { rpcData?: unknown }).rpcData === undefined ? {} : { data: (error as { rpcData?: unknown }).rpcData }),
                     }) : undefined;
                     // A turn the agent ran and then failed is an admitted turn
                     // with an error ending, not a refused prompt.

@@ -5,6 +5,9 @@ import "./settings.css";
 import "./page.css";
 import "./day.css";
 import "./sheets.css";
+import "./intake.css";
+import "./plan.css";
+import "./run.css";
 import { createElement, type ReactNode } from "react";
 import type { SessionEvent } from "@polyth/contracts";
 import { defineWebPackage } from "@polyth/web-sdk";
@@ -31,7 +34,7 @@ import { COACH_TEMPLATE_ID } from "../src/template.ts";
 import { registerCoachTemplate } from "./templateRegistration.ts";
 
 export default defineWebPackage((host) => () => {
-  setCoachTranslator((key, values) => host.ui.locale.translate(key, values));
+  setCoachTranslator((key, values) => host.ui.locale.translate(key, values), () => host.ui.locale.get());
   const errorText = host.errors.friendly;
   const ui = host.ui.components;
   const scope = createCoachScope({

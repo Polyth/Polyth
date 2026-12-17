@@ -59,6 +59,16 @@ interface CoachUpcoming {
   total: number;
 }
 
+/** One day of the 7-day strip (see `buildWeek`). */
+export interface CoachWeekDay {
+  dateKey: string;
+  /** 0 = Sunday. */
+  weekday: number;
+  due: number;
+  done: number;
+  status: "done" | "partial" | "missed" | "rest" | "open";
+}
+
 interface CoachHomeProjection {
   revision: number;
   /** Local calendar day this projection describes, `YYYY-MM-DD`. */
@@ -79,9 +89,11 @@ interface CoachHomeProjection {
   reviewDue: boolean;
   /** Whether the person chose calendars to plan around; events are read separately. */
   calendar: { enabled: boolean };
+  /** The last 7 local days, oldest first; the last one is today. */
+  week: CoachWeekDay[];
 }
 
-interface LocalDate {
+export interface LocalDate {
   year: number;
   month: number;
   day: number;
@@ -208,6 +220,19 @@ export function localDayWindow(date: LocalDate, timeZone: string): CoachDayWindo
   return { start, end };
 }
 
+/** The local day `delta` days from `date` (DST-safe: it reads the zone at 2 h past local midnight). */
+export function shiftLocalDate(date: Pick<LocalDate, "year" | "month" | "day">, delta: number, timeZone: string): LocalDate {
+  const moved = new Date(Date.UTC(date.year, date.month - 1, date.day + delta));
+  const ymd = { year: moved.getUTCFullYear(), month: moved.getUTCMonth() + 1, day: moved.getUTCDate() };
+  return localDateAt(startOfLocalDay(ymd, timeZone) + 2 * 3_600_000, timeZone);
+}
+
+/** Whether an active routine falls due on `date` by its cadence (not before it existed). */
+export function routineDueOn(routine: CoachRoutine, date: LocalDate, timeZone: string): boolean {
+  return dueToday(routine, date, timeZone)
+    && date.ordinal >= localDateAt(routine.createdAt, timeZone).ordinal;
+}
+
 function dueToday(routine: CoachRoutine, today: LocalDate, timeZone: string): boolean {
   if (routine.status !== "active") return false;
   if (routine.cadence.kind === "daily") return true;
@@ -215,6 +240,49 @@ function dueToday(routine: CoachRoutine, today: LocalDate, timeZone: string): bo
   const created = localDateAt(routine.createdAt, timeZone);
   const elapsed = Math.max(0, today.ordinal - created.ordinal);
   return elapsed % routine.cadence.everyDays === 0;
+}
+
+/**
+ * The 7-day strip. Due = the active routines due by cadence that day (not
+ * before the routine existed) plus the commitments planned that day that were
+ * not cancelled; done = routine occurrences done that day plus commitments
+ * completed that day. No due items is a rest day, everything done is done,
+ * some done is partial, today still open is open, anything else is missed
+ * (shown as a dashed outline, never as a failure).
+ */
+function buildWeek(store: CoachStore, today: LocalDate, timeZone: string): CoachWeekDay[] {
+  const days = [-6, -5, -4, -3, -2, -1, 0].map((delta) => shiftLocalDate(today, delta, timeZone));
+  const windows = days.map((day) => localDayWindow(day, timeZone));
+  // Epoch 0 is the earliest instant a store accepts.
+  const span = { start: Math.max(0, windows[0]!.start), end: windows[6]!.end };
+  const keyOf = (epochMs: number): string => localDateAt(epochMs, timeZone).key;
+  const planned = new Map<string, number>();
+  for (const item of store.listCommitments({ from: span.start, to: span.end, limit: 500 })) {
+    if (item.status === "cancelled" || item.plannedFor === undefined) continue;
+    const key = keyOf(item.plannedFor);
+    planned.set(key, (planned.get(key) ?? 0) + 1);
+  }
+  const completed = new Map<string, number>();
+  for (const item of store.listDoneBetween(span, 500)) {
+    if (item.completedAt === undefined) continue;
+    const key = keyOf(item.completedAt);
+    completed.set(key, (completed.get(key) ?? 0) + 1);
+  }
+  const practiceDone = new Map<string, number>();
+  for (const occurrence of store.listRoutineOccurrences({ dateKeys: days.map((day) => day.key), limit: 500 })) {
+    if (occurrence.status === "done") practiceDone.set(occurrence.dateKey, (practiceDone.get(occurrence.dateKey) ?? 0) + 1);
+  }
+  const routines = store.listRoutines("active");
+  return days.map((day) => {
+    const due = routines.filter((routine) => routineDueOn(routine, day, timeZone)).length + (planned.get(day.key) ?? 0);
+    const done = (practiceDone.get(day.key) ?? 0) + (completed.get(day.key) ?? 0);
+    const status: CoachWeekDay["status"] = due === 0 ? "rest"
+      : done >= due ? "done"
+      : done > 0 ? "partial"
+      : day.key === today.key ? "open"
+      : "missed";
+    return { dateKey: day.key, weekday: day.weekDay, due, done, status };
+  });
 }
 
 export function buildCoachHome(
@@ -316,5 +384,6 @@ export function buildCoachHome(
     suggestionCount: store.countProposals("pending"),
     reviewDue,
     calendar: { enabled: store.calendars().length > 0 },
+    week: buildWeek(store, todayDate, timeZone),
   };
 }

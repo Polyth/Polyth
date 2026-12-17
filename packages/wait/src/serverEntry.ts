@@ -25,7 +25,7 @@ export const waitSkill = {
     kind: "skill" as const,
     owner: "wait",
     scope: "deployment" as const,
-    revision: "2",
+    revision: "3",
     name: "polyth-wait",
     title: "Wait for background work",
     description: "End your turn while a command, build or CI run keeps going; Polyth wakes this chat when it finishes.",
@@ -35,7 +35,7 @@ export const waitSkill = {
    \`mkdir -p .polyth-wait && nohup sh -c '<cmd> > .polyth-wait/build.log 2>&1; echo $? > .polyth-wait/build.exit' >/dev/null 2>&1 &\`
    (\`.polyth-wait/\` is scratch: never commit it. Remove a stale \`build.exit\` before reusing the name.)
    Then call \`polyth_wait {file: ".polyth-wait/build.exit", note: "..."}\`. Waiting on the exit file is better than waiting on a pid because it carries the status; a pid wait only learns that the process is gone.
-2. For a GitHub Actions run use \`polyth_wait {github_run: {id}}\`; get the id with \`gh run list --branch <b> --limit 1 --json databaseId\`. For pull requests, \`watch_pull_request\` covers failing checks and reviews.
+2. CI needs no wait of yours: \`polyth_git_publish\` already watches the commit it pushes, and \`polyth_ci\` (\`watch\`) or \`polyth_ci_run\` (\`dispatch\`, \`rerun\`) watch other runs, on GitHub and GitLab alike. \`polyth_wait {github_run: {id}}\` still works for a GitHub Actions run. For pull requests, \`watch_pull_request\` covers failing checks and reviews.
 3. \`seconds\` is a plain timer. Every wait ends by itself after \`timeoutMinutes\` (default 120), so nothing waits forever.
 4. Always set \`note\` to what you plan to do on wake. Do not sleep-poll. Then end your turn.
 5. \`polyth_wait {action: "list"}\` shows this chat's waits; \`{action: "cancel", id}\` cancels one you no longer need.
@@ -101,7 +101,10 @@ export function createWaitPackage(host: ServerPackageHost, seams: WaitPackageSea
   let registrations: Disposable[] = [];
   // Published at load time, like the GitHub service, so a provider package can
   // find it in its own enable hook whatever the enable order.
-  host.services.provide<WaitConditionRegistry>(serverServiceKey(WAIT_CONDITIONS_SERVICE_ID), { register: (provider) => manager.register(provider) });
+  host.services.provide<WaitConditionRegistry>(serverServiceKey(WAIT_CONDITIONS_SERVICE_ID), {
+    register: (provider) => manager.register(provider),
+    start: (request) => manager.start(request),
+  });
   return {
     async onEnable() {
       const capabilities = host.services.get(serverServiceKey<AgentCapabilityContributionRegistry>("harness.capabilities"));

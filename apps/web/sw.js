@@ -9,7 +9,19 @@ const ACTIONS = {
   permissionReject: "polyth:permission-reject",
   questionReject: "polyth:question-reject",
   questionPrefix: "polyth:question-",
+  noticePrefix: "polyth:notice:",
 };
+
+const NOTICE_ACTION_ID = /^[a-z0-9][a-z0-9-]{0,31}$/;
+
+/** Buttons a notice offers: the server sends them only while unexpired. */
+function noticeButtons(payload) {
+  if (typeof payload.notificationId !== "string" || !payload.notificationId || !Array.isArray(payload.actions)) return [];
+  return payload.actions
+    .filter((a) => a && typeof a.id === "string" && NOTICE_ACTION_ID.test(a.id)
+      && typeof a.title === "string" && a.title && (a.mode === "background" || a.mode === "open"))
+    .slice(0, 2);
+}
 
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim()));
@@ -23,6 +35,10 @@ function quickAnswers(payload) {
 }
 
 function notificationActions(payload) {
+  const buttons = noticeButtons(payload);
+  if (buttons.length > 0) {
+    return buttons.map((a) => ({ action: `${ACTIONS.noticePrefix}${a.id}`, title: a.title }));
+  }
   if (!payload.requestId) return [];
   if (payload.kind === "permission") {
     return [
@@ -72,6 +88,9 @@ self.addEventListener("push", (event) => {
         kind: payload.kind || "",
         requestId: payload.requestId || "",
         quickAnswers: quickAnswers(payload),
+        projectId: typeof payload.projectId === "string" ? payload.projectId : "",
+        notificationId: typeof payload.notificationId === "string" ? payload.notificationId : "",
+        noticeActions: noticeButtons(payload).map((a) => ({ id: a.id, mode: a.mode })),
         ...(people ? { lines: people.lines, count: people.count } : {}),
       },
     });
@@ -109,6 +128,55 @@ async function openSession(sessionId) {
     return;
   }
   await self.clients.openWindow(sessionId ? `/?session=${encodeURIComponent(sessionId)}` : "/");
+}
+
+/** A notice with a project and no chat: an open window moves to the project,
+ *  otherwise Polyth starts there. */
+async function openProject(projectId, notificationId) {
+  const wins = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+  const win = wins[0];
+  if (win) {
+    await win.focus();
+    win.postMessage({ type: "polyth:open-target", projectId, notificationId });
+    return;
+  }
+  await self.clients.openWindow(`/?project=${encodeURIComponent(projectId)}`);
+}
+
+/** Where a notification's body tap leads: its chat, else its project. */
+function openNotice(data) {
+  const sessionId = typeof data.sessionId === "string" ? data.sessionId : "";
+  const projectId = typeof data.projectId === "string" ? data.projectId : "";
+  const notificationId = typeof data.notificationId === "string" ? data.notificationId : "";
+  if (!sessionId && projectId) return openProject(projectId, notificationId);
+  return openSession(sessionId);
+}
+
+/** An `open` button: the page performs the request and shows the result. The
+ *  window is opened straight from the click, never after an awaited fetch. */
+async function openNoticeAction(notificationId, actionId) {
+  const wins = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+  const win = wins[0];
+  if (win) {
+    await win.focus();
+    win.postMessage({ type: "polyth:notice-action", notificationId, actionId });
+    return;
+  }
+  await self.clients.openWindow(`/?notice=${encodeURIComponent(notificationId)}&noticeAction=${encodeURIComponent(actionId)}`);
+}
+
+/** A `background` button: any 200 settles it (the outcome is the server's).
+ *  A network error or other status opens Polyth at the notification. */
+async function backgroundNoticeAction(notificationId, actionId) {
+  try {
+    const response = await fetch(`/api/notifications/${encodeURIComponent(notificationId)}/actions/${encodeURIComponent(actionId)}`, {
+      method: "POST",
+      credentials: "same-origin",
+    });
+    return response.status === 200;
+  } catch {
+    return false;
+  }
 }
 
 function responseRequest(action, data) {
@@ -161,6 +229,17 @@ self.addEventListener("notificationclick", (event) => {
   const data = event.notification.data || {};
   const sessionId = typeof data.sessionId === "string" ? data.sessionId : "";
   event.waitUntil((async () => {
+    if (event.action && event.action.startsWith(ACTIONS.noticePrefix)) {
+      const actionId = event.action.slice(ACTIONS.noticePrefix.length);
+      const notificationId = typeof data.notificationId === "string" ? data.notificationId : "";
+      const offered = Array.isArray(data.noticeActions) ? data.noticeActions.find((a) => a && a.id === actionId) : undefined;
+      if (notificationId && offered) {
+        if (offered.mode === "open") return openNoticeAction(notificationId, actionId);
+        if (await backgroundNoticeAction(notificationId, actionId)) return;
+      }
+      await openNotice(data);
+      return;
+    }
     try {
       if (event.action && event.action !== ACTIONS.open && await sendResponse(event.action, data)) return;
     } catch {
@@ -168,6 +247,6 @@ self.addEventListener("notificationclick", (event) => {
       // reported as success. Open the owning session so the user can retry or
       // authenticate; the server has not rerouted the request.
     }
-    await openSession(sessionId);
+    await openNotice({ ...data, sessionId });
   })());
 });

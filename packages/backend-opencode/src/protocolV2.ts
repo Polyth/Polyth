@@ -216,6 +216,14 @@ const requiredDataArray = (body: unknown, path: string): unknown[] => {
   return data;
 };
 
+/** OpenCode's typed refusal of a form reply or cancel: the form is already
+ * answered/cancelled (409) or it never existed in this runtime (404). */
+const formSettledRejection = (status: number, body: unknown): boolean => {
+  const tag = asRecord(body)?._tag;
+  return (status === 409 && tag === "FormAlreadySettledError")
+    || (status === 404 && tag === "FormNotFoundError");
+};
+
 const classifyMutation = <T>(
   result: MutationTransportResult<unknown>,
   operationId: string,
@@ -918,14 +926,23 @@ export const createV2ProtocolAdapter = (
           withLocation("/api/integration", options.endpoint.location, "deep"), deadlineMs);
         const providerConnected = hasConnectedProvider(providerBody, integrationBody);
         const inventoryEmpty = models.length > 0 && providerRows(providerBody).length === 0;
-        if (!providerConnected && !inventoryEmpty) return models;
+        // A cold engine answers all three with no rows for a second or two
+        // (observed on 2.5.1) before its integration catalogue loads. A ready
+        // engine always lists integrations, so an empty one means "starting",
+        // not "nothing is connected": returning [] here made Settings show
+        // only the disabled providers while the picker listed the real ones.
+        const engineStarting = requiredDataArray(integrationBody, "/api/integration").length === 0
+          && providerRows(providerBody).length === 0;
+        if (!providerConnected && !inventoryEmpty && !engineStarting) return models;
         const retryDelayMs = MODEL_READINESS_RETRY_DELAYS_MS[attempt];
         if (retryDelayMs === undefined) {
           throw Object.assign(
             new Error(
               models.length > 0
                 ? "OpenCode V2 model catalog is not ready: the provider inventory is still activating"
-                : "OpenCode V2 model catalog is not ready: connected providers returned no models",
+                : engineStarting
+                  ? "OpenCode V2 model catalog is not ready: the engine is still starting"
+                  : "OpenCode V2 model catalog is not ready: connected providers returned no models",
             ),
             { code: "backend-not-ready" },
           );
@@ -1196,10 +1213,25 @@ export const createV2ProtocolAdapter = (
         `/api/session/${encodeURIComponent(bound.id)}/form/${encodeURIComponent(requestId)}`,
         input.location,
       );
-      const form = v2FormInfoOf(
-        requiredData(await queryRequired(options.transport, formPath, deadlineMs), formPath),
-        bound.id,
-      );
+      // A form OpenCode already settled (answered elsewhere, cancelled with its
+      // turn) or no longer holds can never take this reply. Report it as gone
+      // so the canonical card closes instead of failing on every click.
+      const settled = {
+        kind: "rejected",
+        code: "not-found",
+        message: "OpenCode V2 form is no longer pending",
+      } as const;
+      let formBody: unknown;
+      try {
+        formBody = await queryRequired(options.transport, formPath, deadlineMs);
+      } catch (error) {
+        if ((error as { status?: unknown }).status === 404) return settled;
+        throw error;
+      }
+      const formData = requiredData(formBody, formPath);
+      const formState = asRecord(asRecord(formData)?.state)?.status;
+      if (typeof formState === "string" && formState !== "pending") return settled;
+      const form = v2FormInfoOf(formData, bound.id);
       if (!form || form.id !== requestId) {
         throw invalidResponse(formPath, "a Form.Info owned by this session");
       }
@@ -1222,6 +1254,8 @@ export const createV2ProtocolAdapter = (
         deadlineMs,
         replay: NEVER_REPLAY,
       });
+      // The form settled between the read and this write.
+      if (result.kind !== "unknown" && formSettledRejection(result.status, result.body)) return settled;
       return classifyMutation(result, operationId, confirmedEmpty);
     },
     async reconcile(input: RuntimeReconciliationBinding): Promise<RuntimeSnapshot> {

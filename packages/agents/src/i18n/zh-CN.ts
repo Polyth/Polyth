@@ -669,6 +669,7 @@ export const zhCN: AgentsMessages = {
   "agents.artifactsAll": "全部",
   "agents.artifactsByAgent": "来自代理",
   "agents.artifactsFound": "已找到",
+  "agents.artifactsHide": "隐藏产物",
   "agents.artifactsFilter": "显示哪些产物",
   "agents.artifactFromReplyValue": "来自 {time} 的回复",
   "agents.showInStream": "在流中显示",

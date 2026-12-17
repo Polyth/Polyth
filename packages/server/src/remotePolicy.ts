@@ -195,6 +195,8 @@ export const CORE_REMOTE_ACCESS: RemoteAccessPolicy = {
     { methods: ["POST"], path: "/api/notifications/read", capability: REMOTE_CAPABILITY.coreNotificationsRead, mutation: true },
     { methods: ["POST"], path: "/api/notifications/read-all", capability: REMOTE_CAPABILITY.coreNotificationsRead, mutation: true },
     { methods: ["POST"], path: "/api/notifications/clear", capability: REMOTE_CAPABILITY.coreNotificationsRead, mutation: true },
+    // The route itself also refuses a device without full access: handlers change package data.
+    { methods: ["POST"], path: "/api/notifications/:id/actions/:actionId", capability: REMOTE_CAPABILITY.coreRequestsRespond, mutation: true },
     { methods: ["GET"], path: "/api/native-push", capability: REMOTE_CAPABILITY.coreNotificationsRead, mutation: false },
     { methods: ["POST"], path: "/api/native-push", capability: REMOTE_CAPABILITY.coreNotificationsRead, mutation: true },
     { methods: ["DELETE"], path: "/api/native-push", capability: REMOTE_CAPABILITY.coreNotificationsRead, mutation: true },

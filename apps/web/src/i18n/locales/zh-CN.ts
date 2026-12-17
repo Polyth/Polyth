@@ -5130,6 +5130,8 @@ export const zhCN: AppMessages = {
   "toolcall.planner.active": "正在更新计划器",
   "toolcall.gitPublish": "已推送到远端",
   "toolcall.gitPublish.active": "正在推送到远端",
+  "toolcall.commitMessage": "已准备提交信息",
+  "toolcall.commitMessage.active": "正在准备提交信息",
   "toolcall.watchPullRequest": "已开始关注 pull request",
   "toolcall.watchPullRequest.active": "正在开始关注 pull request",
   "toolcall.sharedChat": "已读取共享聊天",

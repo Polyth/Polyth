@@ -199,6 +199,11 @@ export function hiddenModelMatcher(p: Pick<ModelPrefs, "hiddenProviders" | "hidd
   return (model: ModelLike, fallbackHarnessId?: string): boolean => {
     if (providers.size === 0 && hidden.size === 0) return false;
     const harnessId = model.harnessId ?? fallbackHarnessId ?? "opencode";
+    // OpenCode's list is curated on the server (Settings → OpenCode →
+    // Providers & models), which already filters what the picker receives.
+    // Old account-local OpenCode hides have no switch left anywhere, so
+    // honouring them would hide models Settings shows as on.
+    if (harnessId === "opencode") return false;
     const key = `${harnessId}::${model.providerID}/${model.modelID}`;
     return providers.has(`${harnessId}::${model.providerID}`) ? !shown.has(key) : hidden.has(key);
   };

@@ -86,7 +86,7 @@ test("narrow meta puts the start time first; routines carry the repeat mark's la
   assert.equal(check.bell, true);
   const walk = feed.timed.find((r) => r.id === "walk")!;
   assert.equal(walk.repeat, true);
-  assert.equal(walk.meta[0], "Daily");
+  assert.equal(walk.meta[0], "Every day");
   assert.equal(rowLabel(check, "options", "no time"), `Write the checklist, ${check.time}, options`);
   assert.equal(rowLabel(feed.anytime[0]!, "options", "no time"), "Read 20 pages, no time, options");
 });

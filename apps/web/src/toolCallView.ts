@@ -960,6 +960,7 @@ const POLYTH_TOOL_TITLES: Readonly<Record<string, ActionKey>> = {
   polyth_packages: "toolcall.packages",
   polyth_planner: "toolcall.planner",
   polyth_git_publish: "toolcall.gitPublish",
+  polyth_commit_message: "toolcall.commitMessage",
   watch_pull_request: "toolcall.watchPullRequest",
   shared_chat: "toolcall.sharedChat",
 };
@@ -976,6 +977,7 @@ const POLYTH_TOOL_GLYPHS: Readonly<Record<string, ActionGlyph>> = {
   polyth_packages: "package",
   polyth_planner: "calendar",
   polyth_git_publish: "publish",
+  polyth_commit_message: "git",
   watch_pull_request: "pullRequest",
   shared_chat: "link",
   polyth_say: "voice",

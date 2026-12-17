@@ -376,3 +376,23 @@ test("reload drops the left Space's inbox and ignores its answer still on its wa
   assert.deepEqual(centre.getState().items.map((r) => r.id), ["work-1"]);
   assert.equal(centre.getState().unread, 1);
 });
+
+test("a re-broadcast row stamped `acted` replaces the shown one; a plain replay stays a no-op", async () => {
+  const remote = fakeRemote().remote;
+  const centre = createNotificationCentre(remote);
+  const buttons = [{ id: "done", title: "Done", mode: "background" as const }];
+  centre.append(rec({ id: "n1", ts: 10, kind: "reminder", actions: buttons }));
+  assert.equal(centre.getState().unread, 1);
+  let notified = 0;
+  centre.subscribe(() => { notified++; });
+  centre.append(rec({ id: "n1", ts: 10, kind: "reminder", actions: buttons }));
+  assert.equal(notified, 0);
+  const acted = { actionId: "done", at: 20, message: "Logged" };
+  centre.append(rec({ id: "n1", ts: 10, kind: "reminder", actions: buttons, read: true, acted }));
+  const row = centre.getState().items[0]!;
+  assert.deepEqual([centre.getState().items.length, row.acted, row.read, centre.getState().unread], [1, acted, true, 0]);
+  assert.equal(notified, 1);
+  // A late replay of the unstamped row does not undo it.
+  centre.append(rec({ id: "n1", ts: 10, kind: "reminder", actions: buttons }));
+  assert.deepEqual(centre.getState().items[0]!.acted, acted);
+});

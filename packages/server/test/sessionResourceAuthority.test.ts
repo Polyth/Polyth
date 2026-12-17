@@ -371,8 +371,16 @@ test("a missing resource for a forked child fails closed instead of inventing it
   const sessions = canonicalSessionService(f.ctx("usr_owner", "owner"), f.base, f.projects);
   const parent = await sessions.create({ projectId: "prj_one" });
   const orphan = f.domain.insertForkOrphan(parent.id);
-  await assert.rejects(sessions.list("prj_one"), { code: "recovery-required" });
+  const warn = t.mock.method(console, "warn", () => {});
+  // The orphan stays out and unreadable; the rest of the list still loads
+  // (a single such row used to fail Usage, routing and every delete).
+  const listed = await sessions.list("prj_one");
+  assert.deepEqual(listed.map((row) => row.id), [parent.id]);
+  assert.deepEqual((await sessions.sync("prj_one")).map((row) => row.id), [parent.id]);
   assert.equal(f.security.resources.resource(orphan.id), undefined);
+  await assert.rejects(sessions.snapshot(orphan.id), { code: "recovery-required" });
+  await assert.rejects(sessions.events(orphan.id), { code: "recovery-required" });
+  assert.equal(warn.mock.callCount(), 1);
 });
 
 test("a leftover session from a retired Space does not fail closed the current list", async t => {

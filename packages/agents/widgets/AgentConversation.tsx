@@ -35,7 +35,7 @@ import { formatWake } from "./agentTime.ts";
 import {
   carries, continuesInto, conversationDays, dayItems, queues, type ConversationItem, type PendingMessage,
 } from "./agentThreads.ts";
-import { openByDefault, segmentOfRun, streamSegments, type StreamSegment } from "./agentStream.ts";
+import { openByDefault, runArtifacts, segmentOfRun, streamSegments, type StreamSegment } from "./agentStream.ts";
 import { ArtifactChips } from "./AgentArtifacts.tsx";
 import { runIcon } from "./agentRunIcon.ts";
 import { dayHeading, daySpan, timeOf, whenOf } from "./agentDates.ts";
@@ -394,7 +394,7 @@ function Report({ host, task, run, compact, focus, latest, dated, onFeedback, on
     !reply ? duration : null,
   ].filter(Boolean).join(" · ") || tr("agents.howItWent");
   const restId = `${id}-rest`;
-  const artifacts = run.artifacts?.length ?? 0;
+  const artifacts = runArtifacts(run).length;
   const work = hasMore ? (
     <div className="agent-run-work">
       <button

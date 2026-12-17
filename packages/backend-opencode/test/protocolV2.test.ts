@@ -155,13 +155,35 @@ test("healthy V2 model discovery queries native endpoints and never loses upstre
 
 test("V2 model discovery distinguishes empty upstream data from failures", async (t) => {
   await t.test("an empty catalog is authoritative when no provider is connected", async () => {
+    // A ready engine lists its integration catalogue even with nothing connected.
     const fake = transportDouble({
-      query: (path) => httpResponse(path.startsWith("/api/model?")
-        ? { location: endpoint.location, data: [] }
+      query: (path) => httpResponse(path.startsWith("/api/integration?")
+        ? { location: endpoint.location, data: [{ id: "anthropic", connections: [] }] }
         : { location: endpoint.location, data: [] }),
     });
     const adapter = createV2ProtocolAdapter({ transport: fake.transport, endpoint });
     assert.deepEqual(await adapter.models(), []);
+  });
+
+  await t.test("a starting engine with no models, providers or integrations is retried", async () => {
+    let modelQueries = 0;
+    const modelBody = await fixture();
+    const fake = transportDouble({
+      query: (path) => {
+        if (path.startsWith("/api/model?")) modelQueries += 1;
+        const starting = modelQueries < 2;
+        if (path.startsWith("/api/integration?")) {
+          return httpResponse({ location: endpoint.location, data: starting ? [] : [{ id: "anthropic", connections: [] }] });
+        }
+        if (path.startsWith("/api/model?")) return httpResponse(starting ? { location: endpoint.location, data: [] } : modelBody);
+        return httpResponse(starting ? { location: endpoint.location, data: [] } : providerBody);
+      },
+    });
+    const adapter = createV2ProtocolAdapter({ transport: fake.transport, endpoint, deadlineMs: 50 });
+
+    const models = await adapter.models();
+    assert.equal(models.length, 2, "the cold window is not reported as an empty catalog");
+    assert.equal(modelQueries, 2);
   });
 
   await t.test("a transient empty catalog from connected providers is retried", async () => {
@@ -1185,4 +1207,70 @@ test("a signed-in OpenCode account still offers its paid models before free ones
     ],
   }, { data: [{ id: "opencode", name: "OpenCode", activation: "enabled", settings: {} }] });
   assert.equal(models[0]?.modelID, "claude-sonnet-4-6");
+});
+
+test("a V2 form OpenCode already settled closes as not-found instead of failing every reply", async () => {
+  const formInfo = {
+    id: "frm_web",
+    sessionID: "ses_form",
+    title: "Web search",
+    fields: [{
+      key: "choice",
+      type: "string",
+      required: true,
+      options: [{ value: "allow", label: "Allow" }, { value: "disable", label: "Disable" }],
+    }],
+  };
+  const notPending = { kind: "rejected", code: "not-found", message: "OpenCode V2 form is no longer pending" };
+  const session = binding("ses_form");
+
+  // The form was answered or cancelled elsewhere: no write is attempted.
+  for (const state of [{ status: "answered", answer: { choice: "allow" } }, { status: "cancelled" }]) {
+    const fake = transportDouble({
+      query: () => httpResponse({ data: { ...formInfo, state } }),
+      mutate: () => { throw new Error("a settled form must not be written"); },
+    });
+    const adapter = createV2ProtocolAdapter({ transport: fake.transport, endpoint });
+    assert.deepEqual(await adapter.replyQuestion(session, "frm_web", { answers: [["allow"]] }, "op-a"), notPending);
+    assert.deepEqual(await adapter.replyQuestion(session, "frm_web", { action: "reject" }, "op-b"), notPending);
+    assert.equal(fake.mutations.length, 0);
+  }
+
+  // The runtime no longer knows the form.
+  const missing = transportDouble({
+    query: () => httpResponse({ _tag: "FormNotFoundError", id: "frm_web", message: "Form not found: frm_web" }, 404),
+  });
+  assert.deepEqual(
+    await createV2ProtocolAdapter({ transport: missing.transport, endpoint })
+      .replyQuestion(session, "frm_web", { answers: [["allow"]] }, "op-c"),
+    notPending,
+  );
+
+  // It settled between the read and the write: OpenCode's typed 409.
+  const raced = transportDouble({
+    query: (path) => path.startsWith("/api/info")
+      ? httpResponse({ version: "2.5.1", pid: 42 })
+      : httpResponse({ data: { ...formInfo, state: { status: "pending" } } }),
+    mutate: () => ({
+      kind: "response",
+      status: 409,
+      headers: {},
+      body: { _tag: "FormAlreadySettledError", id: "frm_web", message: "Form already settled: frm_web" },
+    }),
+  });
+  const racedAdapter = createV2ProtocolAdapter({ transport: raced.transport, endpoint });
+  assert.deepEqual(await racedAdapter.replyQuestion(session, "frm_web", { answers: [["allow"]] }, "op-d"), notPending);
+  assert.deepEqual(await racedAdapter.replyQuestion(session, "frm_web", { action: "reject" }, "op-e"), notPending);
+  assert.deepEqual(raced.mutations.find((call) => call.operationId === "op-d")?.body, { answer: { choice: "allow" } });
+
+  // Any other 409 stays an honest runtime rejection.
+  const conflict = transportDouble({
+    query: () => httpResponse({ data: { ...formInfo, state: { status: "pending" } } }),
+    mutate: () => ({ kind: "response", status: 409, headers: {}, body: { _tag: "SessionBusyError" } }),
+  });
+  assert.deepEqual(
+    await createV2ProtocolAdapter({ transport: conflict.transport, endpoint })
+      .replyQuestion(session, "frm_web", { answers: [["allow"]] }, "op-f"),
+    { kind: "rejected", code: "http-409", message: "OpenCode V2 rejected the operation (HTTP 409)" },
+  );
 });

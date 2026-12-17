@@ -1,4 +1,4 @@
-// The few marks the web SDK's icon set lacks (repeat, calendar, heart-pulse, bell,
+// The few marks the web SDK's icon set lacks (repeat, calendar, heart-pulse, bell, sunrise, moon, practice,
 // ellipsis, plus, send). Lucide path data (ISC), drawn with the host Icon's own
 // stroke attributes so they sit beside host glyphs unnoticed.
 import type { ReactNode } from "react";
@@ -87,3 +87,54 @@ export const TargetGlyph = make([
   ["circle", { cx: "12", cy: "12", r: "2" }],
 ]);
 export const ChevronLeftGlyph = make([["path", { d: "m15 18-6-6 6-6" }]]);
+export const PracticeGlyph = make([
+  ["path", { d: "M12 2a3 3 0 1 0 0 6 3 3 0 0 0 0-6z" }],
+  ["path", { d: "M4 22v-3a8 8 0 0 1 16 0v3" }],
+  ["path", { d: "M12 11v4" }],
+]);
+export const SunriseGlyph = make([
+  ["path", { d: "M12 2v8" }],
+  ["path", { d: "m4.93 10.93 1.41 1.41" }],
+  ["path", { d: "M2 18h2" }],
+  ["path", { d: "M20 18h2" }],
+  ["path", { d: "m19.07 10.93-1.41 1.41" }],
+  ["path", { d: "M22 22H2" }],
+  ["path", { d: "m8 6 4-4 4 4" }],
+  ["path", { d: "M16 18a4 4 0 0 0-8 0" }],
+]);
+export const MoonGlyph = make([
+  ["path", { d: "M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401" }],
+]);
+export const QuietGlyph = make([
+  ["path", { d: "M10.268 21a2 2 0 0 0 3.464 0" }],
+  ["path", { d: "M17 17H4a1 1 0 0 1-.74-1.673C4.59 13.956 6 12.499 6 8a6 6 0 0 1 .258-1.742" }],
+  ["path", { d: "m2 2 20 20" }],
+  ["path", { d: "M8.668 3.01A6 6 0 0 1 18 8c0 2.687.77 4.653 1.707 6.05" }],
+]);
+
+// Area marks of the first intake step (Lucide shapes, ISC).
+export const DumbbellGlyph = make([
+  ["path", { d: "M6.5 6.5v11" }], ["path", { d: "M17.5 6.5v11" }], ["path", { d: "M3.5 9v6" }],
+  ["path", { d: "M20.5 9v6" }], ["path", { d: "M6.5 12h11" }],
+]);
+export const BookOpenGlyph = make([
+  ["path", { d: "M12 7v14" }],
+  ["path", { d: "M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z" }],
+]);
+export const BriefcaseGlyph = make([
+  ["rect", { x: "2", y: "7", width: "20", height: "14", rx: "2" }],
+  ["path", { d: "M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16" }],
+]);
+export const MusicGlyph = make([
+  ["path", { d: "M9 18V5l12-2v13" }], ["circle", { cx: "6", cy: "18", r: "3" }], ["circle", { cx: "18", cy: "16", r: "3" }],
+]);
+
+// Run-view controls (Lucide shapes, ISC).
+export const XGlyph = make([["path", { d: "M18 6 6 18" }], ["path", { d: "m6 6 12 12" }]]);
+export const PlayGlyph = make([["path", { d: "M6 4v16l14-8z", fill: "currentColor" }]]);
+export const PauseGlyph = make([
+  ["rect", { x: "6", y: "4", width: "4", height: "16", rx: "1", fill: "currentColor" }],
+  ["rect", { x: "14", y: "4", width: "4", height: "16", rx: "1", fill: "currentColor" }],
+]);
+export const SkipBackGlyph = make([["path", { d: "M19 20 9 12l10-8z" }], ["path", { d: "M5 19V5" }]]);
+export const SkipForwardGlyph = make([["path", { d: "m5 4 10 8-10 8z" }], ["path", { d: "M19 5v14" }]]);

@@ -24,6 +24,11 @@ const integer = (value: unknown, name: string, min: number, max: number): number
   return n;
 };
 
+const rhythmOf = (store: { profile(): { rhythm?: string } }): { rhythm?: string } => {
+  const rhythm = store.profile().rhythm;
+  return rhythm ? { rhythm } : {};
+};
+
 interface CoachReminderRouteDeps {
   coach: PersonalCoachService;
   schedule(): CoachScheduleService | undefined;
@@ -50,8 +55,9 @@ export function personalCoachReminderRoutes(
             available: true,
             settings: readCoachReminders(schedule, projectId, request.space.userId, store.profile().timeZone, prefs.enabled),
             prefs,
+            ...rhythmOf(store),
           }
-        : { available: false, prefs });
+        : { available: false, prefs, ...rhythmOf(store) });
     };
     if (request.method === "GET" && !prefsPath) {
       answer();
@@ -65,6 +71,7 @@ export function personalCoachReminderRoutes(
       const next = store.setReminderPrefs({
         ...(input.enabled !== undefined ? { enabled: input.enabled } : {}),
         ...(input.taskLeadMinutes !== undefined ? { taskLeadMinutes: input.taskLeadMinutes } : {}),
+        ...(input.practiceLeadMinutes !== undefined ? { practiceLeadMinutes: input.practiceLeadMinutes } : {}),
         ...(input.quietHours !== undefined ? { quietHours: input.quietHours } : {}),
       });
       if (schedule && next.enabled !== before.enabled) {

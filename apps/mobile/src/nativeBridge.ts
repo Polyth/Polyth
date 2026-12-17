@@ -3,7 +3,7 @@ import { Browser } from "@capacitor/browser";
 import { Clipboard } from "@capacitor/clipboard";
 import { Capacitor, registerPlugin, type PluginListenerHandle } from "@capacitor/core";
 import { Directory, Filesystem } from "@capacitor/filesystem";
-import { Keyboard } from "@capacitor/keyboard";
+import { Keyboard, KeyboardResize } from "@capacitor/keyboard";
 import { LocalNotifications } from "@capacitor/local-notifications";
 import { Share } from "@capacitor/share";
 import { SafeArea, SystemBarsStyle } from "@capacitor-community/safe-area";
@@ -28,6 +28,7 @@ import { refreshNativePushStatus } from "./nativePush.ts";
 export {
   NATIVE_PUSH_OPEN_EVENT,
   claimNativePushOpen,
+  claimNativePushOpenTarget,
   consumeNativePushOpen,
   disableNativePush,
   enableNativePush,
@@ -87,6 +88,10 @@ export interface NativeMobileCallbacks {
    *  when the shell cannot. The page asks for it before it gives the keyboard
    *  up, so a docked composer leaves with the keyboard. */
   setWebViewGrowth?(grow: (() => Promise<boolean>) | null): void;
+  /** The shell keeps its WebView at full size under the keyboard from now
+   *  on: the keyboard slides over it and the page moves its own frame (iOS
+   *  app only). */
+  setKeyboardOverlay?(overlay: boolean): void;
   /** iOS Low Power Mode / Android Battery Saver, read at install, on every
    *  switch and whenever the app returns to the foreground. */
   setLowPowerMode?(enabled: boolean): void;
@@ -441,10 +446,11 @@ export function installNativeMobileIntegration(callbacks: NativeMobileCallbacks)
     if (!callbacks.handleBack()) void App.minimizeApp();
   }));
 
-  // The iOS plugin (KeyboardResize.Native) resizes the WebView only after the
-  // keyboard's slide plus 0.2 s, so the page follows the keyboard from these
-  // will-show/will-hide events. Android's WebView is resized by the window
-  // insets themselves and keeps measuring its own geometry.
+  // On iOS the page follows the keyboard from these will-show/will-hide
+  // events: over a WebView the plugin no longer resizes (below), or, until
+  // that is set, one it resizes only after the slide plus 0.2 s. Android's
+  // WebView is resized by the window insets themselves and keeps measuring
+  // its own geometry.
   const followKeyboard = Capacitor.getPlatform() === "ios";
   retainNativeListener(generation, Keyboard.addListener("keyboardWillShow", ({ keyboardHeight }) => {
     keyboardVisible = true;
@@ -468,6 +474,28 @@ export function installNativeMobileIntegration(callbacks: NativeMobileCallbacks)
     callbacks.setWebViewGrowth(nativeMethodAvailable("PolythKeyboardMotion", "growWebView")
       ? () => KeyboardMotion.growWebView().then((result) => result?.grown === true)
       : null);
+  }
+  // The WebView stops resizing for the keyboard: it slides over the full-size
+  // WebView and the page moves its own frame (mobileViewport.ts nativeOverlay).
+  // A resized WebView made every keyboard move wait for a commit at the new
+  // size: the composer stood still while a closing keyboard fell away, and
+  // the chat was laid out again under the keyboard (device report 2026-12-16,
+  // after the growth above). The WebView's own scroll view is held at the
+  // origin, or WebKit pans the whole page up to reveal the focused composer
+  // that is still at the bottom when the keyboard sets off; the app's
+  // document never scrolls (html/body clip, mobileViewport.css).
+  if (followKeyboard && callbacks.setKeyboardOverlay) {
+    const setKeyboardOverlay = callbacks.setKeyboardOverlay;
+    void Keyboard.setResizeMode({ mode: KeyboardResize.None })
+      .then(() => Keyboard.setScroll({ isDisabled: true }))
+      .then(() => {
+        if (!installed || generation !== installationGeneration) return;
+        callbacks.setWebViewGrowth?.(null);
+        setKeyboardOverlay(true);
+      }, () => {
+        // The resize mode stays as configured: native, which the page follows.
+        void Keyboard.setResizeMode({ mode: KeyboardResize.Native }).catch(() => undefined);
+      });
   }
 
   retainNativeListener(generation, LocalNotifications.addListener("localNotificationActionPerformed", ({ notification }) => {

@@ -5,8 +5,9 @@
 // A second window is the same client with a role (`?window=chat|pane`):
 // - chat: the chat named by the URL, full width, no navigator or work panes;
 // - pane: one workspace window (`&surface=`, e.g. the project's files) shown
-//   full size — the "code window". It follows the chat the main window shows
-//   (its project and checkout) until the person pins it. With `&resource=` it
+//   full size — the "code window". It stays on the chat and project it was
+//   opened from; it follows the chat the main window shows (its project and
+//   checkout) only once the person asks it to. With `&resource=` it
 //   is a window for that one thing (a package's item, such as a saved app):
 //   one window per surface and resource, named by its content, following
 //   nothing.
@@ -335,8 +336,15 @@ function randomId(): string {
   return `w-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
+/** Pure: whether a window starts pinned. A pane window stays on the chat and
+ *  project it was opened from: switching chats or projects in the main window
+ *  does not change it until the person chooses to follow the main window. */
+export function startsPinned(windowRoleValue: WindowRole): boolean {
+  return windowRoleValue === "pane";
+}
+
 const selfId = randomId();
-let self: WindowPresence = { id: selfId, role, projectId: null, sessionId: null, pinned: false, focusedAt: 0 };
+let self: WindowPresence = { id: selfId, role, projectId: null, sessionId: null, pinned: startsPinned(role), focusedAt: 0 };
 let peers: ReadonlyMap<string, PeerRecord> = new Map();
 let channel: BroadcastChannel | null = null;
 let heartbeat: ReturnType<typeof setInterval> | null = null;

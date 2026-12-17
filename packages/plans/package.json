@@ -1,0 +1,35 @@
+{
+  "name": "@polyth/plans",
+  "version": "0.1.0",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/model.ts",
+    "./model": "./src/model.ts",
+    "./widgets": "./widgets/index.tsx"
+  },
+  "polyth": {
+    "serverEntry": "./src/serverEntry.ts",
+    "webEntry": "./widgets/index.tsx",
+    "descriptor": {
+      "name": "Plans",
+      "description": "Checklists and working plans you keep beside your chats; you and your agents check them off together.",
+      "core": false,
+      "enabled": false,
+      "maturity": "beta",
+      "settingsGroup": "Customize",
+      "icon": "check",
+      "hasSettings": false,
+      "category": "workspace",
+      "projectAffinity": {}
+    }
+  },
+  "dependencies": {
+    "@polyth/contracts": "1.2.0",
+    "@polyth/plugins": "0.1.0",
+    "@polyth/web-sdk": "0.1.0"
+  },
+  "peerDependencies": {
+    "react": "^19.0.0"
+  }
+}

@@ -414,6 +414,11 @@ export type PushPayload = JsonObject & {
   /** Direct answers are deliberately limited to one single-choice question
    *  with at most two closed options (the practical notification action cap). */
   quickAnswers?: PushQuickAnswer[];
+  /** The inbox row this push belongs to (every inbox-backed notification). */
+  notificationId?: string;
+  /** Unexpired buttons of that row; a press posts to
+   *  `/api/notifications/<notificationId>/actions/<id>`. */
+  actions?: Array<{ id: string; title: string; mode: "background" | "open" }>;
   /** Explicit Settings test: service workers display it even with a visible window. */
   test?: true;
 };

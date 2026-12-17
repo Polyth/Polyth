@@ -5130,6 +5130,8 @@ export const it: AppMessages = {
   "toolcall.planner.active": "Aggiornamento del pianificatore",
   "toolcall.gitPublish": "Push sul remoto eseguito",
   "toolcall.gitPublish.active": "Push sul remoto",
+  "toolcall.commitMessage": "Messaggio di commit preparato",
+  "toolcall.commitMessage.active": "Prepara il messaggio di commit",
   "toolcall.watchPullRequest": "Osservazione della pull request avviata",
   "toolcall.watchPullRequest.active": "Osservazione di una pull request",
   "toolcall.sharedChat": "Chat condivisa letta",

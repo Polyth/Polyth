@@ -24,7 +24,11 @@ import {
  * A model without the evidence a mode needs ranks after every model that has
  * it, in OpenCode's own order. Failures seen on real turns lower reliability,
  * and a rate-limited or refused model cools down so the next turn routes
- * around it.
+ * around it; so does a model whose test response just failed.
+ *
+ * Measuring never holds a turn that already has something to rank by: a
+ * stale or still-running measurement refreshes behind it. Only a mode with
+ * no measured model at all waits, and then only for the first one.
  */
 
 export const FREE_PICK_PROVIDER_ID = "polyth-free";
@@ -124,8 +128,10 @@ export interface FreeModelPicker {
   /** Age of the remembered catalog in ms; Infinity before the first one. */
   catalogAge(): number;
   /**
-   * Gather evidence a mode needs. Resolves once what the mode ranks by is
-   * present (or `waitMs` passes); slow, refreshable work keeps running.
+   * Gather evidence a mode needs. Returns at once when the mode already has a
+   * measured model; otherwise when the first one is measured, the refresh
+   * settles or `waitMs` passes. The rest keeps measuring. A wait that
+   * measured nothing is not repeated for `EMPTY_WAIT_RETRY_MS`.
    */
   prepare(mode: FreePickMode, waitMs: number): Promise<void>;
   rank(mode: FreePickMode): FreePickRanking[];
@@ -161,6 +167,10 @@ const boundedWait = async (work: Promise<unknown>, ms: number): Promise<void> =>
   }
 };
 
+/** After a wait that measured nothing, later turns on that mode go straight
+ *  to OpenCode's order for this long instead of each paying the wait again. */
+const EMPTY_WAIT_RETRY_MS = 15 * 60_000;
+
 interface FreePickMeasurements {
   /** One test response through OpenCode, timed from its events. */
   measureSpeed(model: ModelRef): Promise<SpeedSample>;
@@ -175,6 +185,7 @@ export const createFreeModelPicker = (
   const evidence = options.evidence ?? sharedFreeModelEvidence();
   const measurements = options.measurements;
   const stats = new Map<string, ModelStats>();
+  const emptyWaitAt = new Map<FreePickMode, number>();
   let catalog: ModelDescriptor[] = [];
   let catalogAt: number | undefined;
 
@@ -246,7 +257,7 @@ export const createFreeModelPicker = (
         ...(smart ? { intelligence: smart } : {}),
         ...(evaluation ? { evaluation } : {}),
         reliability: (successes + 3) / (successes + failures + 3),
-        coolingDown: entry?.coolUntil !== undefined && entry.coolUntil > at,
+        coolingDown: (entry?.coolUntil !== undefined && entry.coolUntil > at) || evidence.unreachable(model),
         measured: false,
         score: 0,
       };
@@ -339,7 +350,21 @@ export const createFreeModelPicker = (
     async prepare(mode, waitMs) {
       const work = refresh(mode);
       void work.background;
-      await boundedWait(work.needed, waitMs);
+      const measured = (): boolean => rank(mode).some((row) => row.measured);
+      if (measured()) return;
+      const waited = emptyWaitAt.get(mode);
+      if (waited !== undefined && now() - waited < EMPTY_WAIT_RETRY_MS) return;
+      let unsubscribe = (): void => {};
+      const first = new Promise<void>((resolve) => {
+        unsubscribe = evidence.subscribe(() => { if (measured()) resolve(); });
+      });
+      try {
+        await boundedWait(Promise.race([work.needed, first]), waitMs);
+      } finally {
+        unsubscribe();
+      }
+      if (measured()) emptyWaitAt.delete(mode);
+      else emptyWaitAt.set(mode, now());
     },
     rank,
     resolve,

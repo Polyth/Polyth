@@ -3,6 +3,15 @@ import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { JsonObject } from "@polyth/contracts";
+import {
+  unwrap, checkProposalPractice, parseEasy, parseMeasure, parseMinutes, parseSteps, readJson,
+  type CoachEasyVersion, type CoachGoalMeasure, type CoachMeasureEntry, type CoachStep,
+} from "./practice.ts";
+import type { CoachIntake } from "./intake.ts";
+import type { CoachFeel, CoachRunAmount, CoachRunOutcome } from "./runReply.ts";
+
+export type { CoachEasyVersion, CoachGoalMeasure, CoachMeasureEntry, CoachStep } from "./practice.ts";
+export type { CoachIntake, CoachIntakeArea, CoachIntakeObstacle } from "./intake.ts";
 
 export type CoachTone = "supportive" | "balanced" | "direct";
 export type CoachInitiative = "reactive" | "balanced" | "proactive";
@@ -34,7 +43,13 @@ export interface CoachProfile {
   /** When setup was actually completed. The semantic anchor for "first weekly
    *  review is due"; editing tone/initiative/timezone must never move it. */
   onboardingCompletedAt?: number;
+  /** How actively the coach leads. Absent on a profile that never consented. */
+  rhythm?: CoachRhythm;
+  /** When the person first tapped "Start the plan"; set once. */
+  rhythmConsentAt?: number;
 }
+
+export type CoachRhythm = "active" | "moderate" | "off";
 
 export interface CoachArea {
   id: string;
@@ -54,6 +69,7 @@ export interface CoachGoal {
   status: CoachGoalStatus;
   priority: 1 | 2 | 3;
   targetAt?: number;
+  measure?: CoachGoalMeasure;
   createdAt: number;
   updatedAt: number;
 }
@@ -90,6 +106,8 @@ export interface CoachCommitment {
   sourceSessionId?: string;
   completedAt?: number;
   lastReason?: string;
+  steps?: CoachStep[];
+  easy?: CoachEasyVersion;
   /** At most one; `null` unless the person (or the coach at their request) set it. */
   reminder: CoachReminder | null;
   createdAt: number;
@@ -111,6 +129,9 @@ export interface CoachRoutine {
   title: string;
   cadence: CoachRoutineCadence;
   preferredMinuteOfDay?: number;
+  minutes?: number;
+  steps?: CoachStep[];
+  easy?: CoachEasyVersion;
   status: CoachRoutineStatus;
   createdAt: number;
   updatedAt: number;
@@ -129,8 +150,11 @@ export interface CoachRoutineOccurrence {
   createdAt: number;
 }
 
+export type CoachCheckInKind = "full" | "mood";
+
 export interface CoachCheckIn {
   id: string;
+  kind: CoachCheckInKind;
   energy: number;
   focus: number;
   note?: string;
@@ -201,6 +225,8 @@ export const COACH_CALENDARS_MAX = 4;
 
 /** The lead choices for a task's default reminder, in minutes before its time. */
 export const COACH_TASK_LEAD_MINUTES: readonly number[] = [0, 5, 10, 15, 30, 60, 120];
+/** The lead choices for a practice reminder. */
+export const COACH_PRACTICE_LEAD_MINUTES: readonly number[] = [0, 5, 10, 15, 30, 60];
 
 /** The person's standing reminder choices (configuration, kept across a data reset). */
 export interface CoachReminderPrefs {
@@ -208,14 +234,61 @@ export interface CoachReminderPrefs {
   enabled: boolean;
   /** Reminder set when a task first gets a time; `null` = none. */
   taskLeadMinutes: number | null;
+  /** Practice reminder lead; `null` = no practice notices. */
+  practiceLeadMinutes: number | null;
   /** Task notices inside this local window wait for its end; may wrap midnight. */
   quietHours: { startMinute: number; endMinute: number } | null;
+}
+
+
+/** One practice result: one row per item per local day (`results.ts` turns it into the DTO). */
+export interface CoachPracticeResult {
+  id: string;
+  kind: "routine" | "commitment";
+  itemId: string;
+  date: string;
+  outcome: CoachRunOutcome;
+  stepsDone?: number;
+  stepsTotal?: number;
+  activeSeconds?: number;
+  feel?: CoachFeel;
+  note?: string;
+  measureEntryId?: string;
+  offerState?: "accepted" | "declined";
+  adjustment?: { stepIndex?: number; title: string; from: CoachRunAmount; to: CoachRunAmount };
+  createdAt: number;
+  updatedAt: number;
+}
+
+export type CoachOutreachKind = "after-skip" | "easy-later" | "silence";
+export type CoachOutreachStatus = "pending" | "sent" | "held" | "dropped";
+
+/** One coach-initiated message and what became of it (`outreach.ts`). */
+export interface CoachOutreach {
+  id: string;
+  kind: CoachOutreachKind;
+  key: string;
+  routineId?: string;
+  dateKey: string;
+  dueAt: number;
+  status: CoachOutreachStatus;
+  reason?: string;
+  payload: JsonObject;
+  sentAt?: number;
+  expiresAt?: number;
+  action?: string;
+  actedAt?: number;
+  outcomeMessage?: string;
 }
 
 export interface CoachStore {
   revision(): number;
   profile(): CoachProfile;
-  updateProfile(patch: Partial<Pick<CoachProfile, "tone" | "initiative" | "timeZone" | "challengeAssumptions" | "onboardingState">>): CoachProfile;
+  updateProfile(patch: Partial<Pick<CoachProfile, "tone" | "initiative" | "timeZone" | "challengeAssumptions" | "onboardingState" | "rhythm">>): CoachProfile;
+  /** The person's intake answers, or `null` before the first save. Bookkeeping: no revision, no event. */
+  getIntake(): CoachIntake | null;
+  /** Replace the stored intake. The caller (`intake.ts`) validates and merges. */
+  setIntake(intake: CoachIntake): CoachIntake;
   /** The calendar accounts the person chose to plan around (Calendars in the
    * README); empty = the feature is off. Not a coach event: it bumps no revision. */
   calendars(): CoachCalendarSelection[];
@@ -223,7 +296,34 @@ export interface CoachStore {
   /** The person's reminder preferences. Bookkeeping like the calendars: no revision, no event. */
   reminderPrefs(): CoachReminderPrefs;
   /** Change only the given fields; an invalid value is `invalid-input`. */
-  setReminderPrefs(patch: { enabled?: unknown; taskLeadMinutes?: unknown; quietHours?: unknown }): CoachReminderPrefs;
+  setReminderPrefs(patch: { enabled?: unknown; taskLeadMinutes?: unknown; practiceLeadMinutes?: unknown; quietHours?: unknown }): CoachReminderPrefs;
+  /** Practice notice bookkeeping: one row per routine and local day. */
+  getPracticeNotice(routineId: string, dateKey: string): { state: "delivered" | "missed"; at: number } | undefined;
+  markPracticeNotice(routineId: string, dateKey: string, state: "delivered" | "missed"): boolean;
+  /** Practice notices delivered inside `window` (a coach message of that day). */
+  countPracticeNoticesDelivered(window: CoachDayWindow): number;
+  /** Task reminders delivered inside `window`. */
+  countRemindersDelivered(window: CoachDayWindow): number;
+
+  /** Outreach bookkeeping (stage 3): bookkeeping like the notices, no revision, no event. */
+  getOutreach(id: string): CoachOutreach | undefined;
+  findOutreachByKey(key: string): CoachOutreach | undefined;
+  /** Newest first. */
+  listOutreach(input?: { kind?: CoachOutreachKind; dateKey?: string; sinceMs?: number; status?: CoachOutreachStatus; limit?: number }): CoachOutreach[];
+  /** Insert by unique `key`; an existing row is returned with `created: false`. */
+  createOutreach(input: {
+    kind: CoachOutreachKind; key: string; routineId?: string; dateKey: string; dueAt: number;
+    status?: CoachOutreachStatus; reason?: string; payload?: JsonObject; sentAt?: number; expiresAt?: number;
+  }): { row: CoachOutreach; created: boolean };
+  /** Move a row to a new state (`sent` stamps `sentAt`). */
+  markOutreach(id: string, patch: { status: CoachOutreachStatus; reason?: string | null; sentAt?: number }): CoachOutreach | undefined;
+  /** The first answer wins: true only for the press that set `action`. */
+  answerOutreach(id: string, input: { action: string; message: string }): boolean;
+  /** The newest person-made record, epoch ms; 0 when there is none. Chat messages are not here. */
+  lastActivityAt(): number;
+  /** The person's UI language as the widgets last reported it. Not reset. */
+  locale(): string | undefined;
+  setLocale(locale: string): void;
 
   /** Canonical "Ask Coach" session for this Space, or undefined when none has
    *  been established. Scheduled and other special-purpose sessions never
@@ -245,6 +345,7 @@ export interface CoachStore {
     why?: string;
     priority?: 1 | 2 | 3;
     targetAt?: number;
+    measure?: unknown;
   }): CoachGoal;
   updateGoal(id: string, patch: {
     areaId?: string | null;
@@ -254,7 +355,35 @@ export interface CoachStore {
     status?: CoachGoalStatus;
     priority?: 1 | 2 | 3;
     targetAt?: number | null;
+    /** `null` clears the measure (logged entries are kept but `current` is hidden). */
+    measure?: unknown;
   }): CoachGoal;
+  /** Change the value of one logged entry (`not-found` for an unknown id). */
+  updateMeasureEntry(entryId: string, value: unknown): CoachMeasureEntry;
+  /** Remove one logged entry; unknown ids are ignored. */
+  deleteMeasureEntry(entryId: string): void;
+  getMeasureEntry(entryId: string): CoachMeasureEntry | undefined;
+
+  getPracticeResult(id: string): CoachPracticeResult | undefined;
+  findPracticeResult(kind: "routine" | "commitment", itemId: string, date: string): CoachPracticeResult | undefined;
+  /** Newest date first. */
+  listPracticeResults(input?: { kind?: "routine" | "commitment"; itemId?: string; fromDate?: string; toDate?: string; limit?: number }): CoachPracticeResult[];
+  /** Upsert by (kind, itemId, date); feel, note, linked entry and offer state survive a re-post. */
+  savePracticeResult(input: {
+    kind: "routine" | "commitment"; itemId: string; date: string; outcome: CoachRunOutcome;
+    stepsDone?: number; stepsTotal?: number; activeSeconds?: number;
+  }): CoachPracticeResult;
+  /** `null` clears a field. */
+  updatePracticeResult(id: string, patch: {
+    feel?: CoachFeel | null; note?: string | null; measureEntryId?: string | null;
+    offerState?: "accepted" | "declined" | null; adjustment?: CoachPracticeResult["adjustment"] | null;
+  }): CoachPracticeResult;
+  deletePracticeResult(id: string): void;
+
+  /** Log one value for a goal that has a measure (`no-measure` otherwise). */
+  logMeasure(goalId: string, input: { value: unknown; note?: unknown }): { goal: CoachGoal; entry: CoachMeasureEntry };
+  /** Newest first. */
+  listMeasureEntries(goalId: string, limit?: number): CoachMeasureEntry[];
   /** Make one goal the user's primary goal, demoting any previous one. This is
    *  the only writer of the top priority band, so server ordering and the
    *  visible "Primary" control cannot drift apart. */
@@ -285,8 +414,11 @@ export interface CoachStore {
     estimateMinutes?: number;
     source?: CoachSource;
     sourceSessionId?: string;
+    steps?: unknown;
+    easy?: unknown;
   }): CoachCommitment;
-  completeCommitment(id: string): CoachCommitment;
+  /** `variant: "easy"` records `lastReason: "easy"`. */
+  completeCommitment(id: string, variant?: "easy"): CoachCommitment;
   /** `dueAt` (when given) also sets (a number) or removes (`null`) the time on the new day. */
   rescheduleCommitment(id: string, plannedFor: number, reason?: string, dueAt?: number | null): CoachRescheduleResult;
   /** Undo a tick: a done or skipped commitment becomes open again (any other
@@ -328,6 +460,9 @@ export interface CoachStore {
     title: string;
     cadence: CoachRoutineCadence;
     preferredMinuteOfDay?: number;
+    minutes?: unknown;
+    steps?: unknown;
+    easy?: unknown;
   }): CoachRoutine;
   updateRoutine(id: string, patch: {
     goalId?: string | null;
@@ -335,6 +470,10 @@ export interface CoachStore {
     cadence?: CoachRoutineCadence;
     preferredMinuteOfDay?: number | null;
     status?: CoachRoutineStatus;
+    /** `null` clears. */
+    minutes?: unknown;
+    steps?: unknown;
+    easy?: unknown;
   }): CoachRoutine;
 
   getRoutineOccurrence(routineId: string, dateKey: string): CoachRoutineOccurrence | undefined;
@@ -348,10 +487,13 @@ export interface CoachStore {
     dateKey: string;
     status: CoachOccurrenceStatus;
     reason?: string;
+    /** `tool`: the model's own tool wrote it; such a row is not the person's activity. */
+    source?: "user" | "tool";
   }): CoachRoutineOccurrence;
   clearRoutineOccurrence(routineId: string, dateKey: string): void;
 
-  recordCheckIn(input: { energy: number; focus: number; note?: string }): CoachCheckIn;
+  /** `mood` (1..4) records a quick check-in: energy = focus = [1,3,4,5][mood-1]. */
+  recordCheckIn(input: { energy?: number; focus?: number; note?: string; mood?: number }): CoachCheckIn;
   listCheckIns(input?: { since?: number; limit?: number }): CoachCheckIn[];
 
   recordReflection(input: { kind?: CoachReflectionKind; text: string; sourceSessionId?: string }): CoachReflection;
@@ -370,7 +512,7 @@ export interface CoachStore {
   close(): void;
 }
 
-const SCHEMA_VERSION = 6;
+const SCHEMA_VERSION = 10;
 /** A reminder may be set at most this far ahead, and up to this much in the past (clock skew). */
 const REMINDER_MAX_AHEAD_MS = 366 * 24 * 60 * 60 * 1000;
 const REMINDER_SLACK_MS = 30_000;
@@ -497,6 +639,8 @@ interface ProfileRow {
   onboarding_state: string;
   updated_at: number;
   onboarding_completed_at: number | null;
+  rhythm: string | null;
+  rhythm_consent_at: number | null;
 }
 
 interface OccurrenceRow {
@@ -525,9 +669,22 @@ interface GoalRow {
   status: string;
   priority: number;
   target_at: number | null;
+  measure_label: string | null;
+  measure_unit: string | null;
+  measure_baseline: number | null;
+  measure_target: number | null;
   created_at: number;
   updated_at: number;
 }
+
+interface PracticeResultRow {
+  id: string; item_kind: "routine" | "commitment"; item_id: string; date_key: string; outcome: CoachRunOutcome;
+  steps_done: number | null; steps_total: number | null; active_seconds: number | null; feel: CoachFeel | null;
+  note: string | null; measure_entry_id: string | null; offer_state: "accepted" | "declined" | null;
+  adjustment_json: string | null; created_at: number; updated_at: number;
+}
+
+interface MeasureEntryRow { id: string; goal_id: string; value: number; note: string | null; created_at: number }
 
 interface MilestoneRow {
   id: string;
@@ -555,6 +712,8 @@ interface CommitmentRow {
   reminder_at: string | null;
   reminder_delivered_at: string | null;
   reminder_missed_at: string | null;
+  steps_json: string | null;
+  easy_json: string | null;
   created_at: number;
   updated_at: number;
 }
@@ -565,12 +724,15 @@ interface RoutineRow {
   title: string;
   cadence: string;
   preferred_minute_of_day: number | null;
+  minutes: number | null;
+  steps_json: string | null;
+  easy_json: string | null;
   status: string;
   created_at: number;
   updated_at: number;
 }
 
-interface CheckInRow { id: string; energy: number; focus: number; note: string | null; created_at: number }
+interface CheckInRow { id: string; kind: string; energy: number; focus: number; note: string | null; created_at: number }
 interface ReflectionRow { id: string; kind: string; text: string; source_session_id: string | null; created_at: number }
 interface InsightRow { id: string; statement: string; confidence: string; evidence: string; status: string; created_at: number; updated_at: number }
 interface ProposalRow { id: string; type: string; payload: string; reason: string | null; status: string; source_session_id: string | null; created_at: number; updated_at: number }
@@ -584,6 +746,8 @@ const profileOf = (r: ProfileRow): CoachProfile => ({
   onboardingState: r.onboarding_state as CoachOnboardingState,
   updatedAt: Number(r.updated_at),
   ...(r.onboarding_completed_at !== null ? { onboardingCompletedAt: Number(r.onboarding_completed_at) } : {}),
+  ...(r.rhythm === "active" || r.rhythm === "moderate" || r.rhythm === "off" ? { rhythm: r.rhythm } : {}),
+  ...(r.rhythm_consent_at !== null && r.rhythm_consent_at !== undefined ? { rhythmConsentAt: Number(r.rhythm_consent_at) } : {}),
 });
 
 const occurrenceOf = (r: OccurrenceRow): CoachRoutineOccurrence => ({
@@ -595,8 +759,52 @@ const occurrenceOf = (r: OccurrenceRow): CoachRoutineOccurrence => ({
 });
 
 const areaOf = (r: AreaRow): CoachArea => ({ id: r.id, title: r.title, status: r.status as CoachAreaStatus, sortOrder: Number(r.sort_order), createdAt: Number(r.created_at), updatedAt: Number(r.updated_at) });
-const goalOf = (r: GoalRow): CoachGoal => ({ id: r.id, ...(r.area_id ? { areaId: r.area_id } : {}), title: r.title, ...(r.desired_outcome ? { desiredOutcome: r.desired_outcome } : {}), ...(r.why ? { why: r.why } : {}), status: r.status as CoachGoalStatus, priority: Number(r.priority) as 1 | 2 | 3, ...(r.target_at !== null ? { targetAt: Number(r.target_at) } : {}), createdAt: Number(r.created_at), updatedAt: Number(r.updated_at) });
+const measureOf = (r: GoalRow, latest?: { value: number; created_at: number }): CoachGoalMeasure | undefined => {
+  if (r.measure_label === null || r.measure_baseline === null || r.measure_target === null) return undefined;
+  return {
+    label: r.measure_label,
+    ...(r.measure_unit ? { unit: r.measure_unit } : {}),
+    baseline: Number(r.measure_baseline),
+    target: Number(r.measure_target),
+    ...(latest ? { current: Number(latest.value), currentAt: Number(latest.created_at) } : {}),
+  };
+};
+const goalOf = (r: GoalRow, latest?: { value: number; created_at: number }): CoachGoal => ({ id: r.id, ...(r.area_id ? { areaId: r.area_id } : {}), title: r.title, ...(r.desired_outcome ? { desiredOutcome: r.desired_outcome } : {}), ...(r.why ? { why: r.why } : {}), status: r.status as CoachGoalStatus, priority: Number(r.priority) as 1 | 2 | 3, ...(r.target_at !== null ? { targetAt: Number(r.target_at) } : {}), ...(measureOf(r, latest) ? { measure: measureOf(r, latest)! } : {}), createdAt: Number(r.created_at), updatedAt: Number(r.updated_at) });
+const practiceResultOf = (r: PracticeResultRow): CoachPracticeResult => {
+  const adjustment = r.adjustment_json ? readJson(r.adjustment_json, (value) => value as NonNullable<CoachPracticeResult["adjustment"]>) : undefined;
+  return {
+    id: r.id, kind: r.item_kind, itemId: r.item_id, date: r.date_key, outcome: r.outcome,
+    ...(r.steps_done !== null ? { stepsDone: Number(r.steps_done) } : {}),
+    ...(r.steps_total !== null ? { stepsTotal: Number(r.steps_total) } : {}),
+    ...(r.active_seconds !== null ? { activeSeconds: Number(r.active_seconds) } : {}),
+    ...(r.feel ? { feel: r.feel } : {}),
+    ...(r.note ? { note: r.note } : {}),
+    ...(r.measure_entry_id ? { measureEntryId: r.measure_entry_id } : {}),
+    ...(r.offer_state ? { offerState: r.offer_state } : {}),
+    ...(adjustment ? { adjustment } : {}),
+    createdAt: Number(r.created_at), updatedAt: Number(r.updated_at),
+  };
+};
+const measureEntryOf = (r: MeasureEntryRow): CoachMeasureEntry => ({ id: r.id, goalId: r.goal_id, value: Number(r.value), ...(r.note ? { note: r.note } : {}), createdAt: Number(r.created_at) });
 const milestoneOf = (r: MilestoneRow): CoachMilestone => ({ id: r.id, goalId: r.goal_id, title: r.title, status: r.status as CoachMilestoneStatus, ...(r.due_at !== null ? { dueAt: Number(r.due_at) } : {}), sortOrder: Number(r.sort_order), createdAt: Number(r.created_at), updatedAt: Number(r.updated_at) });
+interface OutreachRow {
+  id: string; kind: CoachOutreachKind; key: string; routine_id: string | null; date_key: string; due_at: number;
+  status: CoachOutreachStatus; reason: string | null; payload: string; sent_at: number | null; expires_at: number | null;
+  action: string | null; acted_at: number | null; outcome_message: string | null;
+}
+const outreachOf = (r: OutreachRow): CoachOutreach => ({
+  id: r.id, kind: r.kind, key: r.key,
+  ...(r.routine_id !== null ? { routineId: r.routine_id } : {}),
+  dateKey: r.date_key, dueAt: Number(r.due_at), status: r.status,
+  ...(r.reason !== null ? { reason: r.reason } : {}),
+  payload: parseObject(r.payload),
+  ...(r.sent_at !== null ? { sentAt: Number(r.sent_at) } : {}),
+  ...(r.expires_at !== null ? { expiresAt: Number(r.expires_at) } : {}),
+  ...(r.action !== null ? { action: r.action } : {}),
+  ...(r.acted_at !== null ? { actedAt: Number(r.acted_at) } : {}),
+  ...(r.outcome_message !== null ? { outcomeMessage: r.outcome_message } : {}),
+});
+
 const reminderOf = (r: CommitmentRow): CoachReminder | null => r.reminder_at === null
   ? null
   : { at: r.reminder_at, state: r.reminder_delivered_at !== null ? "delivered" : r.reminder_missed_at !== null ? "missed" : "pending" };
@@ -604,9 +812,14 @@ const reminderPending = (r: CommitmentRow): boolean =>
   r.reminder_at !== null && r.reminder_delivered_at === null && r.reminder_missed_at === null;
 const CLEAR_REMINDER_SQL = "reminder_at = NULL, reminder_delivered_at = NULL, reminder_missed_at = NULL";
 
-const commitmentOf = (r: CommitmentRow): CoachCommitment => ({ id: r.id, ...(r.goal_id ? { goalId: r.goal_id } : {}), title: r.title, status: r.status as CoachCommitmentStatus, ...(r.planned_for !== null ? { plannedFor: Number(r.planned_for) } : {}), ...(r.due_at !== null ? { dueAt: Number(r.due_at) } : {}), ...(r.estimate_minutes !== null ? { estimateMinutes: Number(r.estimate_minutes) } : {}), source: r.source as CoachSource, ...(r.source_session_id ? { sourceSessionId: r.source_session_id } : {}), ...(r.completed_at !== null ? { completedAt: Number(r.completed_at) } : {}), ...(r.last_reason ? { lastReason: r.last_reason } : {}), reminder: reminderOf(r), createdAt: Number(r.created_at), updatedAt: Number(r.updated_at) });
-const routineOf = (r: RoutineRow): CoachRoutine => ({ id: r.id, ...(r.goal_id ? { goalId: r.goal_id } : {}), title: r.title, cadence: JSON.parse(r.cadence) as CoachRoutineCadence, ...(r.preferred_minute_of_day !== null ? { preferredMinuteOfDay: Number(r.preferred_minute_of_day) } : {}), status: r.status as CoachRoutineStatus, createdAt: Number(r.created_at), updatedAt: Number(r.updated_at) });
-const checkInOf = (r: CheckInRow): CoachCheckIn => ({ id: r.id, energy: Number(r.energy), focus: Number(r.focus), ...(r.note ? { note: r.note } : {}), createdAt: Number(r.created_at) });
+const stepsEasyOf = (r: { steps_json: string | null; easy_json: string | null }): { steps?: CoachStep[]; easy?: CoachEasyVersion } => {
+  const steps = readJson(r.steps_json, parseSteps);
+  const easy = readJson(r.easy_json, parseEasy);
+  return { ...(steps && steps.length > 0 ? { steps } : {}), ...(easy ? { easy } : {}) };
+};
+const commitmentOf = (r: CommitmentRow): CoachCommitment => ({ id: r.id, ...(r.goal_id ? { goalId: r.goal_id } : {}), title: r.title, status: r.status as CoachCommitmentStatus, ...(r.planned_for !== null ? { plannedFor: Number(r.planned_for) } : {}), ...(r.due_at !== null ? { dueAt: Number(r.due_at) } : {}), ...(r.estimate_minutes !== null ? { estimateMinutes: Number(r.estimate_minutes) } : {}), source: r.source as CoachSource, ...(r.source_session_id ? { sourceSessionId: r.source_session_id } : {}), ...(r.completed_at !== null ? { completedAt: Number(r.completed_at) } : {}), ...(r.last_reason ? { lastReason: r.last_reason } : {}), ...stepsEasyOf(r), reminder: reminderOf(r), createdAt: Number(r.created_at), updatedAt: Number(r.updated_at) });
+const routineOf = (r: RoutineRow): CoachRoutine => ({ id: r.id, ...(r.goal_id ? { goalId: r.goal_id } : {}), title: r.title, cadence: JSON.parse(r.cadence) as CoachRoutineCadence, ...(r.preferred_minute_of_day !== null ? { preferredMinuteOfDay: Number(r.preferred_minute_of_day) } : {}), ...(r.minutes !== null && r.minutes !== undefined ? { minutes: Number(r.minutes) } : {}), ...stepsEasyOf(r), status: r.status as CoachRoutineStatus, createdAt: Number(r.created_at), updatedAt: Number(r.updated_at) });
+const checkInOf = (r: CheckInRow): CoachCheckIn => ({ id: r.id, kind: r.kind === "mood" ? "mood" : "full", energy: Number(r.energy), focus: Number(r.focus), ...(r.note ? { note: r.note } : {}), createdAt: Number(r.created_at) });
 const reflectionOf = (r: ReflectionRow): CoachReflection => ({ id: r.id, kind: r.kind as CoachReflectionKind, text: r.text, ...(r.source_session_id ? { sourceSessionId: r.source_session_id } : {}), createdAt: Number(r.created_at) });
 const insightOf = (r: InsightRow): CoachInsight => ({ id: r.id, statement: r.statement, confidence: r.confidence as CoachInsightConfidence, evidence: JSON.parse(r.evidence) as CoachInsightEvidence[], status: r.status as CoachInsightStatus, createdAt: Number(r.created_at), updatedAt: Number(r.updated_at) });
 const proposalOf = (r: ProposalRow): CoachProposal => ({ id: r.id, type: r.type as CoachProposalType, payload: parseObject(r.payload), ...(r.reason ? { reason: r.reason } : {}), status: r.status as CoachProposalStatus, ...(r.source_session_id ? { sourceSessionId: r.source_session_id } : {}), createdAt: Number(r.created_at), updatedAt: Number(r.updated_at) });
@@ -924,6 +1137,150 @@ export function createCoachStore(file: string, opts: { now?: () => number } = {}
     }
   }
 
+  // v6 -> v7. Additive: goal measures and their log, practice steps / easy
+  // version / minutes, the intake answers, the rhythm consent, a check-in kind,
+  // the practice lead and the practice notice ledger. An old row reads as
+  // "none of these".
+  // Idempotent ADD COLUMN: a store stepped back by hand (or a half-applied
+  // older build) may already have some of the columns.
+  const addColumn = (table: string, column: string, definition: string): void => {
+    const have = (db.prepare(`PRAGMA table_info(${table})`).all() as unknown as Array<{ name: string }>).some((c) => c.name === column);
+    if (!have) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+  };
+
+  if (version < 7) {
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      addColumn("coach_goals", "measure_label", "TEXT");
+      addColumn("coach_goals", "measure_unit", "TEXT");
+      addColumn("coach_goals", "measure_baseline", "REAL");
+      addColumn("coach_goals", "measure_target", "REAL");
+      addColumn("coach_routines", "minutes", "INTEGER");
+      addColumn("coach_routines", "steps_json", "TEXT");
+      addColumn("coach_routines", "easy_json", "TEXT");
+      addColumn("coach_commitments", "steps_json", "TEXT");
+      addColumn("coach_commitments", "easy_json", "TEXT");
+      addColumn("coach_profile", "rhythm", "TEXT");
+      addColumn("coach_profile", "rhythm_consent_at", "INTEGER");
+      addColumn("coach_checkins", "kind", "TEXT NOT NULL DEFAULT 'full'");
+      addColumn("coach_reminder_prefs", "practice_lead_minutes", "INTEGER");
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS coach_measure_entries (
+          id TEXT PRIMARY KEY,
+          goal_id TEXT NOT NULL REFERENCES coach_goals(id) ON DELETE CASCADE,
+          value REAL NOT NULL,
+          note TEXT,
+          created_at INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_coach_measure_entries_goal
+          ON coach_measure_entries(goal_id, created_at DESC);
+        CREATE TABLE IF NOT EXISTS coach_intake (
+          id INTEGER PRIMARY KEY CHECK (id = 1),
+          json TEXT NOT NULL,
+          updated_at INTEGER NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS coach_practice_notices (
+          routine_id TEXT NOT NULL REFERENCES coach_routines(id) ON DELETE CASCADE,
+          date_key TEXT NOT NULL,
+          state TEXT NOT NULL CHECK (state IN ('delivered','missed')),
+          at INTEGER NOT NULL,
+          PRIMARY KEY (routine_id, date_key)
+        );
+        PRAGMA user_version = 7;
+      `);
+      db.exec("COMMIT");
+    } catch (cause) {
+      try { db.exec("ROLLBACK"); } catch { /* preserve the original failure */ }
+      db.close();
+      throw cause;
+    }
+  }
+
+  if (version < 8) {
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS coach_practice_results (
+          id TEXT PRIMARY KEY,
+          item_kind TEXT NOT NULL CHECK (item_kind IN ('routine','commitment')),
+          item_id TEXT NOT NULL,
+          date_key TEXT NOT NULL,
+          outcome TEXT NOT NULL CHECK (outcome IN ('done','partial','easy')),
+          steps_done INTEGER,
+          steps_total INTEGER,
+          active_seconds INTEGER,
+          feel TEXT CHECK (feel IN ('easy','ok','hard')),
+          note TEXT,
+          measure_entry_id TEXT,
+          offer_state TEXT CHECK (offer_state IN ('accepted','declined')),
+          adjustment_json TEXT,
+          created_at INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL,
+          UNIQUE (item_kind, item_id, date_key)
+        );
+        CREATE INDEX IF NOT EXISTS idx_coach_practice_results_date
+          ON coach_practice_results(date_key DESC, updated_at DESC);
+        PRAGMA user_version = 8;
+      `);
+      db.exec("COMMIT");
+    } catch (cause) {
+      try { db.exec("ROLLBACK"); } catch { /* preserve the original failure */ }
+      db.close();
+      throw cause;
+    }
+  }
+
+  if (version < 9) {
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS coach_outreach (
+          id TEXT PRIMARY KEY,
+          kind TEXT NOT NULL CHECK (kind IN ('after-skip','easy-later','silence')),
+          key TEXT NOT NULL UNIQUE,
+          routine_id TEXT,
+          date_key TEXT NOT NULL,
+          due_at INTEGER NOT NULL,
+          status TEXT NOT NULL CHECK (status IN ('pending','sent','held','dropped')),
+          reason TEXT,
+          payload TEXT NOT NULL DEFAULT '{}',
+          sent_at INTEGER,
+          expires_at INTEGER,
+          action TEXT,
+          acted_at INTEGER,
+          outcome_message TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_coach_outreach_date ON coach_outreach(date_key DESC, due_at DESC);
+        CREATE TABLE IF NOT EXISTS coach_kv (
+          key TEXT PRIMARY KEY,
+          value TEXT NOT NULL
+        );
+        PRAGMA user_version = 9;
+      `);
+      db.exec("COMMIT");
+    } catch (cause) {
+      try { db.exec("ROLLBACK"); } catch { /* preserve the original failure */ }
+      db.close();
+      throw cause;
+    }
+  }
+  if (version < 10) {
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      // 1 = resolved by the model's own tool, not by the person: not an activity signal.
+      const columns = db.prepare("PRAGMA table_info(coach_routine_occurrences)").all() as unknown as Array<{ name: string }>;
+      if (!columns.some((column) => column.name === "by_tool")) {
+        db.exec("ALTER TABLE coach_routine_occurrences ADD COLUMN by_tool INTEGER NOT NULL DEFAULT 0");
+      }
+      db.exec("PRAGMA user_version = 10");
+      db.exec("COMMIT");
+    } catch (cause) {
+      try { db.exec("ROLLBACK"); } catch { /* preserve the original failure */ }
+      db.close();
+      throw cause;
+    }
+  }
+
   const transaction = <T>(fn: () => T): T => {
     db.exec("BEGIN IMMEDIATE");
     try {
@@ -991,6 +1348,25 @@ export function createCoachStore(file: string, opts: { now?: () => number } = {}
   const ensureArea = (id?: string): void => { if (id) mustArea(id); };
   const ensureGoal = (id?: string): void => { if (id) mustGoal(id); };
 
+  const latestMeasure = (goalId: string): { value: number; created_at: number } | undefined =>
+    db.prepare("SELECT value, created_at FROM coach_measure_entries WHERE goal_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1")
+      .get(goalId) as unknown as { value: number; created_at: number } | undefined;
+  const goalFull = (r: GoalRow): CoachGoal => goalOf(r, r.measure_label === null ? undefined : latestMeasure(r.id));
+  const optionalMeasure = (value: unknown): CoachGoalMeasure | undefined => {
+    if (value === undefined || value === null) return undefined;
+    return unwrap(parseMeasure(value));
+  };
+  const optionalSteps = (value: unknown): CoachStep[] | undefined => {
+    if (value === undefined || value === null) return undefined;
+    const steps = unwrap(parseSteps(value));
+    return steps.length > 0 ? steps : undefined;
+  };
+  const optionalEasy = (value: unknown): CoachEasyVersion | undefined =>
+    value === undefined || value === null ? undefined : unwrap(parseEasy(value));
+  const optionalMinutes = (value: unknown): number | undefined =>
+    value === undefined || value === null ? undefined : unwrap(parseMinutes(value));
+  const jsonOrNull = (value: unknown): string | null => (value === undefined ? null : JSON.stringify(value));
+
   const store: CoachStore = {
     revision,
     profile() {
@@ -1003,6 +1379,7 @@ export function createCoachStore(file: string, opts: { now?: () => number } = {}
       const timeZone = patch.timeZone === undefined ? before.timeZone : requiredText(patch.timeZone, "timeZone", TIME_ZONE_MAX);
       const onboardingState = patch.onboardingState === undefined ? before.onboardingState : enumValue(patch.onboardingState, "onboardingState", ["new", "started", "complete"] as const);
       const challenge = patch.challengeAssumptions ?? before.challengeAssumptions;
+      const rhythm = patch.rhythm === undefined ? before.rhythm : enumValue(patch.rhythm, "rhythm", ["active", "moderate", "off"] as const);
       return mutate("profile.updated", "profile", "profile", {}, (at) => {
         // The completion instant is stamped once, on the transition into
         // "complete". Later tone/initiative/timezone edits leave it alone, so
@@ -1010,10 +1387,28 @@ export function createCoachStore(file: string, opts: { now?: () => number } = {}
         const completedAt = onboardingState === "complete"
           ? before.onboardingCompletedAt ?? at
           : null;
-        db.prepare("UPDATE coach_profile SET tone = ?, initiative = ?, time_zone = ?, challenge_assumptions = ?, onboarding_state = ?, updated_at = ?, onboarding_completed_at = ? WHERE id = 1")
-          .run(tone, initiative, timeZone, challenge ? 1 : 0, onboardingState, at, completedAt);
+        // The consent instant is stamped once, the first time the rhythm is chosen.
+        const consentAt = before.rhythmConsentAt ?? (rhythm === "active" || rhythm === "moderate" ? at : null);
+        db.prepare("UPDATE coach_profile SET tone = ?, initiative = ?, time_zone = ?, challenge_assumptions = ?, onboarding_state = ?, updated_at = ?, onboarding_completed_at = ?, rhythm = ?, rhythm_consent_at = ? WHERE id = 1")
+          .run(tone, initiative, timeZone, challenge ? 1 : 0, onboardingState, at, completedAt, rhythm ?? null, consentAt);
         return store.profile();
       });
+    },
+    getIntake() {
+      const row = db.prepare("SELECT json FROM coach_intake WHERE id = 1").get() as unknown as { json: string } | undefined;
+      if (!row) return null;
+      try {
+        const parsed = JSON.parse(row.json) as unknown;
+        return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed) ? parsed as CoachIntake : null;
+      } catch {
+        return null;
+      }
+    },
+    setIntake(intake) {
+      // Bookkeeping like the calendars: no revision, no event.
+      db.prepare("INSERT INTO coach_intake (id, json, updated_at) VALUES (1, ?, ?) ON CONFLICT(id) DO UPDATE SET json = excluded.json, updated_at = excluded.updated_at")
+        .run(JSON.stringify(intake), now());
+      return intake;
     },
 
     canonicalSessionId() {
@@ -1061,11 +1456,11 @@ export function createCoachStore(file: string, opts: { now?: () => number } = {}
       const rows = (status
         ? db.prepare("SELECT * FROM coach_goals WHERE status = ? ORDER BY priority DESC, updated_at DESC").all(status)
         : db.prepare("SELECT * FROM coach_goals ORDER BY priority DESC, updated_at DESC").all()) as unknown as GoalRow[];
-      return rows.map(goalOf);
+      return rows.map(goalFull);
     },
     getGoal(id) {
       const row = db.prepare("SELECT * FROM coach_goals WHERE id = ?").get(id) as unknown as GoalRow | undefined;
-      return row ? goalOf(row) : undefined;
+      return row ? goalFull(row) : undefined;
     },
     createGoal(input) {
       ensureArea(input.areaId);
@@ -1075,14 +1470,15 @@ export function createCoachStore(file: string, opts: { now?: () => number } = {}
       const why = optionalText(input.why, "why");
       const priority = intRange(input.priority ?? 2, "priority", 1, 3) as 1 | 2 | 3;
       const targetAt = optionalTime(input.targetAt, "targetAt");
+      const measure = optionalMeasure(input.measure);
       return mutate("goal.created", "goal", id, { title }, (at) => {
-        db.prepare("INSERT INTO coach_goals (id, area_id, title, desired_outcome, why, status, priority, target_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'active', ?, ?, ?, ?)")
-          .run(id, input.areaId ?? null, title, desiredOutcome ?? null, why ?? null, priority, targetAt ?? null, at, at);
-        return goalOf(mustGoal(id));
+        db.prepare("INSERT INTO coach_goals (id, area_id, title, desired_outcome, why, status, priority, target_at, measure_label, measure_unit, measure_baseline, measure_target, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?)")
+          .run(id, input.areaId ?? null, title, desiredOutcome ?? null, why ?? null, priority, targetAt ?? null, measure?.label ?? null, measure?.unit ?? null, measure?.baseline ?? null, measure?.target ?? null, at, at);
+        return goalFull(mustGoal(id));
       });
     },
     updateGoal(id, patch) {
-      const current = goalOf(mustGoal(id));
+      const current = goalFull(mustGoal(id));
       const areaId = patch.areaId === undefined ? current.areaId : patch.areaId ?? undefined;
       ensureArea(areaId);
       const title = patch.title === undefined ? current.title : requiredText(patch.title, "title");
@@ -1091,11 +1487,119 @@ export function createCoachStore(file: string, opts: { now?: () => number } = {}
       const status = patch.status === undefined ? current.status : enumValue(patch.status, "status", ["active", "paused", "completed", "cancelled"] as const);
       const priority = patch.priority === undefined ? current.priority : intRange(patch.priority, "priority", 1, 3) as 1 | 2 | 3;
       const targetAt = patch.targetAt === undefined ? current.targetAt : optionalTime(patch.targetAt, "targetAt");
+      const measure = patch.measure === undefined
+        ? current.measure && { label: current.measure.label, ...(current.measure.unit ? { unit: current.measure.unit } : {}), baseline: current.measure.baseline, target: current.measure.target }
+        : optionalMeasure(patch.measure);
       return mutate("goal.updated", "goal", id, {}, (at) => {
-        db.prepare("UPDATE coach_goals SET area_id = ?, title = ?, desired_outcome = ?, why = ?, status = ?, priority = ?, target_at = ?, updated_at = ? WHERE id = ?")
-          .run(areaId ?? null, title, desiredOutcome ?? null, why ?? null, status, priority, targetAt ?? null, at, id);
-        return goalOf(mustGoal(id));
+        db.prepare("UPDATE coach_goals SET area_id = ?, title = ?, desired_outcome = ?, why = ?, status = ?, priority = ?, target_at = ?, measure_label = ?, measure_unit = ?, measure_baseline = ?, measure_target = ?, updated_at = ? WHERE id = ?")
+          .run(areaId ?? null, title, desiredOutcome ?? null, why ?? null, status, priority, targetAt ?? null, measure?.label ?? null, measure?.unit ?? null, measure?.baseline ?? null, measure?.target ?? null, at, id);
+        return goalFull(mustGoal(id));
       });
+    },
+    logMeasure(goalId, input) {
+      const row = mustGoal(goalId);
+      if (row.measure_label === null) throw err("no-measure", "this goal has no measure");
+      const value = input.value;
+      if (typeof value !== "number" || !Number.isFinite(value) || Math.abs(value) > 1e9) throw err("invalid-input", "value must be a finite number");
+      const note = optionalText(input.note, "note", 200);
+      const id = randomUUID();
+      return mutate("goal.measure-logged", "goal", goalId, { value }, (at) => {
+        db.prepare("INSERT INTO coach_measure_entries (id, goal_id, value, note, created_at) VALUES (?, ?, ?, ?, ?)").run(id, goalId, value, note ?? null, at);
+        return {
+          goal: goalFull(mustGoal(goalId)),
+          entry: measureEntryOf(db.prepare("SELECT * FROM coach_measure_entries WHERE id = ?").get(id) as unknown as MeasureEntryRow),
+        };
+      });
+    },
+    updateMeasureEntry(entryId, value) {
+      const row = db.prepare("SELECT * FROM coach_measure_entries WHERE id = ?").get(entryId) as unknown as MeasureEntryRow | undefined;
+      if (!row) throw err("not-found", "measure entry not found");
+      if (typeof value !== "number" || !Number.isFinite(value) || Math.abs(value) > 1e9) throw err("invalid-input", "value must be a finite number");
+      return mutate("goal.measure-updated", "goal", row.goal_id, { value }, () => {
+        db.prepare("UPDATE coach_measure_entries SET value = ? WHERE id = ?").run(value, entryId);
+        return measureEntryOf(db.prepare("SELECT * FROM coach_measure_entries WHERE id = ?").get(entryId) as unknown as MeasureEntryRow);
+      });
+    },
+    deleteMeasureEntry(entryId) {
+      const row = db.prepare("SELECT * FROM coach_measure_entries WHERE id = ?").get(entryId) as unknown as MeasureEntryRow | undefined;
+      if (!row) return;
+      mutate("goal.measure-removed", "goal", row.goal_id, {}, () => {
+        db.prepare("DELETE FROM coach_measure_entries WHERE id = ?").run(entryId);
+      });
+    },
+    getMeasureEntry(entryId) {
+      const row = db.prepare("SELECT * FROM coach_measure_entries WHERE id = ?").get(entryId) as unknown as MeasureEntryRow | undefined;
+      return row ? measureEntryOf(row) : undefined;
+    },
+
+    getPracticeResult(id) {
+      const row = db.prepare("SELECT * FROM coach_practice_results WHERE id = ?").get(id) as unknown as PracticeResultRow | undefined;
+      return row ? practiceResultOf(row) : undefined;
+    },
+    findPracticeResult(kind, itemId, date) {
+      const row = db.prepare("SELECT * FROM coach_practice_results WHERE item_kind = ? AND item_id = ? AND date_key = ?")
+        .get(kind, itemId, dateKeyOf(date, "date")) as unknown as PracticeResultRow | undefined;
+      return row ? practiceResultOf(row) : undefined;
+    },
+    listPracticeResults(input = {}) {
+      const where: string[] = [];
+      const args: Array<string | number> = [];
+      if (input.kind) { where.push("item_kind = ?"); args.push(enumValue(input.kind, "kind", ["routine", "commitment"] as const)); }
+      if (input.itemId) { where.push("item_id = ?"); args.push(input.itemId); }
+      if (input.fromDate) { where.push("date_key >= ?"); args.push(dateKeyOf(input.fromDate, "fromDate")); }
+      if (input.toDate) { where.push("date_key <= ?"); args.push(dateKeyOf(input.toDate, "toDate")); }
+      args.push(intRange(input.limit ?? 100, "limit", 1, LIMIT_MAX));
+      const sql = `SELECT * FROM coach_practice_results${where.length ? ` WHERE ${where.join(" AND ")}` : ""} ORDER BY date_key DESC, updated_at DESC, rowid DESC LIMIT ?`;
+      return (db.prepare(sql).all(...args) as unknown as PracticeResultRow[]).map(practiceResultOf);
+    },
+    savePracticeResult(input) {
+      const kind = enumValue(input.kind, "kind", ["routine", "commitment"] as const);
+      const date = dateKeyOf(input.date, "date");
+      const outcome = enumValue(input.outcome, "outcome", ["done", "partial", "easy"] as const);
+      const done = input.stepsDone === undefined ? null : intRange(input.stepsDone, "stepsDone", 0, 100);
+      const total = input.stepsTotal === undefined ? null : intRange(input.stepsTotal, "stepsTotal", 0, 100);
+      if (done !== null && total !== null && done > total) throw err("invalid-input", "stepsDone exceeds stepsTotal");
+      const seconds = input.activeSeconds === undefined ? null : intRange(input.activeSeconds, "activeSeconds", 0, 86_400);
+      const itemId = requiredText(input.itemId, "itemId", 200);
+      const id = randomUUID();
+      return mutate("result.recorded", "result", id, { kind, date, outcome }, (at) => {
+        db.prepare(`INSERT INTO coach_practice_results (id, item_kind, item_id, date_key, outcome, steps_done, steps_total, active_seconds, created_at, updated_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(item_kind, item_id, date_key) DO UPDATE SET outcome = excluded.outcome, steps_done = excluded.steps_done,
+            steps_total = excluded.steps_total, active_seconds = excluded.active_seconds, updated_at = excluded.updated_at`)
+          .run(id, kind, itemId, date, outcome, done, total, seconds, at, at);
+        return practiceResultOf(db.prepare("SELECT * FROM coach_practice_results WHERE item_kind = ? AND item_id = ? AND date_key = ?")
+          .get(kind, itemId, date) as unknown as PracticeResultRow);
+      });
+    },
+    updatePracticeResult(id, patch) {
+      const row = db.prepare("SELECT * FROM coach_practice_results WHERE id = ?").get(id) as unknown as PracticeResultRow | undefined;
+      if (!row) throw err("not-found", "result not found");
+      const set: string[] = [];
+      const args: Array<string | number | null> = [];
+      if (patch.feel !== undefined) { set.push("feel = ?"); args.push(patch.feel === null ? null : enumValue(patch.feel, "feel", ["easy", "ok", "hard"] as const)); }
+      if (patch.note !== undefined) { set.push("note = ?"); args.push(patch.note === null ? null : optionalText(patch.note, "note", 280) ?? null); }
+      if (patch.measureEntryId !== undefined) { set.push("measure_entry_id = ?"); args.push(patch.measureEntryId); }
+      if (patch.offerState !== undefined) { set.push("offer_state = ?"); args.push(patch.offerState === null ? null : enumValue(patch.offerState, "offerState", ["accepted", "declined"] as const)); }
+      if (patch.adjustment !== undefined) { set.push("adjustment_json = ?"); args.push(patch.adjustment === null ? null : JSON.stringify(patch.adjustment)); }
+      if (set.length === 0) return practiceResultOf(row);
+      return mutate("result.updated", "result", id, {}, (at) => {
+        db.prepare(`UPDATE coach_practice_results SET ${set.join(", ")}, updated_at = ? WHERE id = ?`).run(...args, at, id);
+        return practiceResultOf(db.prepare("SELECT * FROM coach_practice_results WHERE id = ?").get(id) as unknown as PracticeResultRow);
+      });
+    },
+    deletePracticeResult(id) {
+      if (!db.prepare("SELECT 1 AS ok FROM coach_practice_results WHERE id = ?").get(id)) return;
+      mutate("result.removed", "result", id, {}, () => {
+        db.prepare("DELETE FROM coach_practice_results WHERE id = ?").run(id);
+      });
+    },
+
+    listMeasureEntries(goalId, limit = 60) {
+      mustGoal(goalId);
+      const bounded = intRange(limit, "limit", 1, 60);
+      return (db.prepare("SELECT * FROM coach_measure_entries WHERE goal_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?")
+        .all(goalId, bounded) as unknown as MeasureEntryRow[]).map(measureEntryOf);
     },
     setPrimaryGoal(id) {
       if (id === null) {
@@ -1104,14 +1608,14 @@ export function createCoachStore(file: string, opts: { now?: () => number } = {}
           return undefined;
         });
       }
-      const current = goalOf(mustGoal(id));
+      const current = goalFull(mustGoal(id));
       if (current.status !== "active") throw err("conflict", "only an active goal can be the primary goal");
       return mutate("goal.primary-set", "goal", id, { title: current.title }, (at) => {
         // Exactly one goal holds the top band. Demote first so a crash cannot
         // leave two primaries behind — both statements share one transaction.
         db.prepare("UPDATE coach_goals SET priority = 2, updated_at = ? WHERE priority = 3 AND id <> ?").run(at, id);
         db.prepare("UPDATE coach_goals SET priority = 3, updated_at = ? WHERE id = ?").run(at, id);
-        return goalOf(mustGoal(id));
+        return goalFull(mustGoal(id));
       });
     },
 
@@ -1191,20 +1695,26 @@ export function createCoachStore(file: string, opts: { now?: () => number } = {}
       const estimateMinutes = input.estimateMinutes === undefined ? undefined : intRange(input.estimateMinutes, "estimateMinutes", 1, 24 * 60);
       const source = enumValue(input.source ?? "user", "source", ["user", "agent", "import"] as const);
       const sourceSessionId = optionalText(input.sourceSessionId, "sourceSessionId", 200);
+      const steps = optionalSteps(input.steps);
+      const easy = optionalEasy(input.easy);
       return mutate("commitment.created", "commitment", id, { title }, (at) => {
-        db.prepare("INSERT INTO coach_commitments (id, goal_id, title, status, planned_for, due_at, estimate_minutes, source, source_session_id, completed_at, last_reason, created_at, updated_at) VALUES (?, ?, ?, 'open', ?, ?, ?, ?, ?, NULL, NULL, ?, ?)")
-          .run(id, input.goalId ?? null, title, plannedFor ?? null, dueAt ?? null, estimateMinutes ?? null, source, sourceSessionId ?? null, at, at);
+        db.prepare("INSERT INTO coach_commitments (id, goal_id, title, status, planned_for, due_at, estimate_minutes, source, source_session_id, completed_at, last_reason, steps_json, easy_json, created_at, updated_at) VALUES (?, ?, ?, 'open', ?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?, ?)")
+          .run(id, input.goalId ?? null, title, plannedFor ?? null, dueAt ?? null, estimateMinutes ?? null, source, sourceSessionId ?? null, jsonOrNull(steps), jsonOrNull(easy), at, at);
         if (dueAt !== undefined) applyDefaultLead(id);
         return commitmentOf(mustCommitment(id));
       });
     },
-    completeCommitment(id) {
+    completeCommitment(id, variant) {
       const current = commitmentOf(mustCommitment(id));
       if (current.status === "done") return current;
       if (current.status === "cancelled") throw err("conflict", "cancelled commitment cannot be completed");
       const clear = reminderPending(mustCommitment(id)) ? `, ${CLEAR_REMINDER_SQL}` : "";
       return mutate("commitment.completed", "commitment", id, {}, (at) => {
-        db.prepare(`UPDATE coach_commitments SET status = 'done', completed_at = ?, updated_at = ?${clear} WHERE id = ?`).run(at, at, id);
+        if (variant === "easy") {
+          db.prepare(`UPDATE coach_commitments SET status = 'done', completed_at = ?, updated_at = ?, last_reason = 'easy'${clear} WHERE id = ?`).run(at, at, id);
+        } else {
+          db.prepare(`UPDATE coach_commitments SET status = 'done', completed_at = ?, updated_at = ?${clear} WHERE id = ?`).run(at, at, id);
+        }
         return commitmentOf(mustCommitment(id));
       });
     },
@@ -1403,9 +1913,12 @@ export function createCoachStore(file: string, opts: { now?: () => number } = {}
       const title = requiredText(input.title, "title");
       const cadence = validateCadence(input.cadence);
       const preferred = input.preferredMinuteOfDay === undefined ? undefined : intRange(input.preferredMinuteOfDay, "preferredMinuteOfDay", 0, 1439);
+      const minutes = optionalMinutes(input.minutes);
+      const steps = optionalSteps(input.steps);
+      const easy = optionalEasy(input.easy);
       return mutate("routine.created", "routine", id, { title }, (at) => {
-        db.prepare("INSERT INTO coach_routines (id, goal_id, title, cadence, preferred_minute_of_day, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'active', ?, ?)")
-          .run(id, input.goalId ?? null, title, JSON.stringify(cadence), preferred ?? null, at, at);
+        db.prepare("INSERT INTO coach_routines (id, goal_id, title, cadence, preferred_minute_of_day, minutes, steps_json, easy_json, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?)")
+          .run(id, input.goalId ?? null, title, JSON.stringify(cadence), preferred ?? null, minutes ?? null, jsonOrNull(steps), jsonOrNull(easy), at, at);
         return routineOf(mustRoutine(id));
       });
     },
@@ -1417,9 +1930,12 @@ export function createCoachStore(file: string, opts: { now?: () => number } = {}
       const cadence = patch.cadence === undefined ? current.cadence : validateCadence(patch.cadence);
       const preferred = patch.preferredMinuteOfDay === undefined ? current.preferredMinuteOfDay : patch.preferredMinuteOfDay === null ? undefined : intRange(patch.preferredMinuteOfDay, "preferredMinuteOfDay", 0, 1439);
       const status = patch.status === undefined ? current.status : enumValue(patch.status, "status", ["active", "paused", "archived"] as const);
+      const minutes = patch.minutes === undefined ? current.minutes : optionalMinutes(patch.minutes);
+      const steps = patch.steps === undefined ? current.steps : optionalSteps(patch.steps);
+      const easy = patch.easy === undefined ? current.easy : optionalEasy(patch.easy);
       return mutate("routine.updated", "routine", id, {}, (at) => {
-        db.prepare("UPDATE coach_routines SET goal_id = ?, title = ?, cadence = ?, preferred_minute_of_day = ?, status = ?, updated_at = ? WHERE id = ?")
-          .run(goalId ?? null, title, JSON.stringify(cadence), preferred ?? null, status, at, id);
+        db.prepare("UPDATE coach_routines SET goal_id = ?, title = ?, cadence = ?, preferred_minute_of_day = ?, minutes = ?, steps_json = ?, easy_json = ?, status = ?, updated_at = ? WHERE id = ?")
+          .run(goalId ?? null, title, JSON.stringify(cadence), preferred ?? null, minutes ?? null, jsonOrNull(steps), jsonOrNull(easy), status, at, id);
         return routineOf(mustRoutine(id));
       });
     },
@@ -1458,10 +1974,11 @@ export function createCoachStore(file: string, opts: { now?: () => number } = {}
         ...(reason ? { reason } : {}),
       }, (at) => {
         // One row per routine-day: re-resolving replaces, never appends.
-        db.prepare(`INSERT INTO coach_routine_occurrences (routine_id, date_key, status, reason, created_at)
-          VALUES (?, ?, ?, ?, ?)
-          ON CONFLICT(routine_id, date_key) DO UPDATE SET status = excluded.status, reason = excluded.reason, created_at = excluded.created_at`)
-          .run(input.routineId, dateKey, status, reason ?? null, at);
+        db.prepare(`INSERT INTO coach_routine_occurrences (routine_id, date_key, status, reason, created_at, by_tool)
+          VALUES (?, ?, ?, ?, ?, ?)
+          ON CONFLICT(routine_id, date_key) DO UPDATE SET status = excluded.status, reason = excluded.reason,
+            created_at = excluded.created_at, by_tool = excluded.by_tool`)
+          .run(input.routineId, dateKey, status, reason ?? null, at, input.source === "tool" ? 1 : 0);
         return occurrenceOf(db.prepare("SELECT * FROM coach_routine_occurrences WHERE routine_id = ? AND date_key = ?")
           .get(input.routineId, dateKey) as unknown as OccurrenceRow);
       });
@@ -1477,11 +1994,13 @@ export function createCoachStore(file: string, opts: { now?: () => number } = {}
 
     recordCheckIn(input) {
       const id = randomUUID();
-      const energy = intRange(input.energy, "energy", 1, 5);
-      const focus = intRange(input.focus, "focus", 1, 5);
+      const kind = input.mood === undefined ? "full" : "mood";
+      const level = kind === "mood" ? [1, 3, 4, 5][intRange(input.mood, "mood", 1, 4) - 1]! : undefined;
+      const energy = level ?? intRange(input.energy, "energy", 1, 5);
+      const focus = level ?? intRange(input.focus, "focus", 1, 5);
       const note = optionalText(input.note, "note", REASON_MAX);
       return mutate("checkin.recorded", "checkin", id, { energy, focus }, (at) => {
-        db.prepare("INSERT INTO coach_checkins (id, energy, focus, note, created_at) VALUES (?, ?, ?, ?, ?)").run(id, energy, focus, note ?? null, at);
+        db.prepare("INSERT INTO coach_checkins (id, kind, energy, focus, note, created_at) VALUES (?, ?, ?, ?, ?, ?)").run(id, kind, energy, focus, note ?? null, at);
         return checkInOf(db.prepare("SELECT * FROM coach_checkins WHERE id = ?").get(id) as unknown as CheckInRow);
       });
     },
@@ -1489,9 +2008,9 @@ export function createCoachStore(file: string, opts: { now?: () => number } = {}
       const limit = intRange(input.limit ?? 50, "limit", 1, LIMIT_MAX);
       if (input.since !== undefined) {
         const since = optionalTime(input.since, "since")!;
-        return (db.prepare("SELECT * FROM coach_checkins WHERE created_at >= ? ORDER BY created_at DESC LIMIT ?").all(since, limit) as unknown as CheckInRow[]).map(checkInOf);
+        return (db.prepare("SELECT * FROM coach_checkins WHERE created_at >= ? ORDER BY created_at DESC, rowid DESC LIMIT ?").all(since, limit) as unknown as CheckInRow[]).map(checkInOf);
       }
-      return (db.prepare("SELECT * FROM coach_checkins ORDER BY created_at DESC LIMIT ?").all(limit) as unknown as CheckInRow[]).map(checkInOf);
+      return (db.prepare("SELECT * FROM coach_checkins ORDER BY created_at DESC, rowid DESC LIMIT ?").all(limit) as unknown as CheckInRow[]).map(checkInOf);
     },
 
     recordReflection(input) {
@@ -1542,6 +2061,8 @@ export function createCoachStore(file: string, opts: { now?: () => number } = {}
       const id = randomUUID();
       const type = enumValue(input.type, "type", ["goal", "commitment", "routine", "plan-change"] as const);
       const payload = validateJsonObject(input.payload);
+      const practiceError = checkProposalPractice(type, payload);
+      if (practiceError) throw practiceError;
       const reason = optionalText(input.reason, "reason", SHORT_TEXT_MAX);
       const sourceSessionId = optionalText(input.sourceSessionId, "sourceSessionId", 200);
       return mutate("proposal.created", "proposal", id, { type }, (at) => {
@@ -1611,11 +2132,12 @@ export function createCoachStore(file: string, opts: { now?: () => number } = {}
 
     reminderPrefs() {
       const row = db.prepare("SELECT * FROM coach_reminder_prefs WHERE id = 1").get() as unknown as
-        { enabled: number; task_lead_minutes: number | null; quiet_start: number | null; quiet_end: number | null } | undefined;
-      if (!row) return { enabled: true, taskLeadMinutes: null, quietHours: null };
+        { enabled: number; task_lead_minutes: number | null; practice_lead_minutes: number | null; quiet_start: number | null; quiet_end: number | null } | undefined;
+      if (!row) return { enabled: true, taskLeadMinutes: null, practiceLeadMinutes: null, quietHours: null };
       return {
         enabled: row.enabled !== 0,
         taskLeadMinutes: row.task_lead_minutes === null ? null : Number(row.task_lead_minutes),
+        practiceLeadMinutes: row.practice_lead_minutes === null || row.practice_lead_minutes === undefined ? null : Number(row.practice_lead_minutes),
         quietHours: row.quiet_start === null || row.quiet_end === null
           ? null
           : { startMinute: Number(row.quiet_start), endMinute: Number(row.quiet_end) },
@@ -1625,6 +2147,7 @@ export function createCoachStore(file: string, opts: { now?: () => number } = {}
       const before = store.reminderPrefs();
       let enabled = before.enabled;
       let lead = before.taskLeadMinutes;
+      let practiceLead = before.practiceLeadMinutes;
       let quiet = before.quietHours;
       if (patch.enabled !== undefined) {
         if (typeof patch.enabled !== "boolean") throw err("invalid-input", "enabled must be a boolean");
@@ -1637,6 +2160,13 @@ export function createCoachStore(file: string, opts: { now?: () => number } = {}
         }
         lead = v;
       }
+      if (patch.practiceLeadMinutes !== undefined) {
+        const v = patch.practiceLeadMinutes;
+        if (v !== null && (typeof v !== "number" || !COACH_PRACTICE_LEAD_MINUTES.includes(v))) {
+          throw err("invalid-input", `practiceLeadMinutes must be null or one of ${COACH_PRACTICE_LEAD_MINUTES.join(", ")}`);
+        }
+        practiceLead = v;
+      }
       if (patch.quietHours !== undefined) {
         const v = patch.quietHours as { startMinute?: unknown; endMinute?: unknown } | null;
         if (v === null) quiet = null;
@@ -1648,9 +2178,96 @@ export function createCoachStore(file: string, opts: { now?: () => number } = {}
           quiet = { startMinute: v.startMinute, endMinute: v.endMinute };
         }
       }
-      db.prepare("UPDATE coach_reminder_prefs SET enabled = ?, task_lead_minutes = ?, quiet_start = ?, quiet_end = ? WHERE id = 1")
-        .run(enabled ? 1 : 0, lead, quiet?.startMinute ?? null, quiet?.endMinute ?? null);
+      db.prepare("UPDATE coach_reminder_prefs SET enabled = ?, task_lead_minutes = ?, practice_lead_minutes = ?, quiet_start = ?, quiet_end = ? WHERE id = 1")
+        .run(enabled ? 1 : 0, lead, practiceLead, quiet?.startMinute ?? null, quiet?.endMinute ?? null);
       return store.reminderPrefs();
+    },
+    getPracticeNotice(routineId, dateKey) {
+      const row = db.prepare("SELECT state, at FROM coach_practice_notices WHERE routine_id = ? AND date_key = ?")
+        .get(routineId, dateKeyOf(dateKey, "dateKey")) as unknown as { state: "delivered" | "missed"; at: number } | undefined;
+      return row ? { state: row.state, at: Number(row.at) } : undefined;
+    },
+    markPracticeNotice(routineId, dateKey, state) {
+      mustRoutine(routineId);
+      const result = db.prepare("INSERT OR IGNORE INTO coach_practice_notices (routine_id, date_key, state, at) VALUES (?, ?, ?, ?)")
+        .run(routineId, dateKeyOf(dateKey, "dateKey"), state, now());
+      return Number(result.changes) > 0;
+    },
+
+    countPracticeNoticesDelivered(window) {
+      return Number((db.prepare("SELECT COUNT(*) AS n FROM coach_practice_notices WHERE state = 'delivered' AND at >= ? AND at < ?")
+        .get(window.start, window.end) as unknown as { n: number }).n);
+    },
+    countRemindersDelivered(window) {
+      return Number((db.prepare("SELECT COUNT(*) AS n FROM coach_commitments WHERE reminder_delivered_at >= ? AND reminder_delivered_at < ?")
+        .get(new Date(window.start).toISOString(), new Date(window.end).toISOString()) as unknown as { n: number }).n);
+    },
+
+    getOutreach(id) {
+      const row = db.prepare("SELECT * FROM coach_outreach WHERE id = ?").get(id) as unknown as OutreachRow | undefined;
+      return row ? outreachOf(row) : undefined;
+    },
+    findOutreachByKey(key) {
+      const row = db.prepare("SELECT * FROM coach_outreach WHERE key = ?").get(key) as unknown as OutreachRow | undefined;
+      return row ? outreachOf(row) : undefined;
+    },
+    listOutreach(input = {}) {
+      const where: string[] = [];
+      const args: Array<string | number> = [];
+      if (input.kind) { where.push("kind = ?"); args.push(input.kind); }
+      if (input.dateKey) { where.push("date_key = ?"); args.push(dateKeyOf(input.dateKey, "dateKey")); }
+      if (input.status) { where.push("status = ?"); args.push(input.status); }
+      if (input.sinceMs !== undefined) { where.push("due_at >= ?"); args.push(input.sinceMs); }
+      args.push(intRange(input.limit ?? 60, "limit", 1, LIMIT_MAX));
+      const sql = `SELECT * FROM coach_outreach${where.length ? ` WHERE ${where.join(" AND ")}` : ""} ORDER BY due_at DESC, id DESC LIMIT ?`;
+      return (db.prepare(sql).all(...args) as unknown as OutreachRow[]).map(outreachOf);
+    },
+    createOutreach(input) {
+      const existing = store.findOutreachByKey(input.key);
+      if (existing) return { row: existing, created: false };
+      const id = randomUUID();
+      db.prepare("INSERT INTO coach_outreach (id, kind, key, routine_id, date_key, due_at, status, reason, payload, sent_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+        .run(id, input.kind, input.key, input.routineId ?? null, dateKeyOf(input.dateKey, "dateKey"), Math.trunc(input.dueAt),
+          input.status ?? "pending", input.reason ?? null, JSON.stringify(validateJsonObject(input.payload ?? {})),
+          input.sentAt ?? null, input.expiresAt ?? null);
+      return { row: store.getOutreach(id)!, created: true };
+    },
+    markOutreach(id, patch) {
+      db.prepare("UPDATE coach_outreach SET status = ?, reason = ?, sent_at = COALESCE(?, sent_at) WHERE id = ?")
+        .run(patch.status, patch.reason ?? null, patch.status === "sent" ? patch.sentAt ?? now() : null, id);
+      return store.getOutreach(id);
+    },
+    answerOutreach(id, input) {
+      const result = db.prepare("UPDATE coach_outreach SET action = ?, acted_at = ?, outcome_message = ? WHERE id = ? AND action IS NULL")
+        .run(input.action, now(), input.message.slice(0, 200), id);
+      return Number(result.changes) > 0;
+    },
+    lastActivityAt() {
+      // Person-made records only. A reflection written by a scheduled chat run
+      // is kind "daily"/"weekly"; a day the model's tool resolved is `by_tool`;
+      // the person's own words are counted from the chat itself
+      // (`taskReminders.ts`). Practice results are written by the person-facing
+      // result routes only.
+      const row = db.prepare(`SELECT MAX(v) AS at FROM (
+        SELECT MAX(updated_at) AS v FROM coach_practice_results
+        UNION ALL SELECT MAX(created_at) FROM coach_routine_occurrences WHERE by_tool = 0
+        UNION ALL SELECT MAX(created_at) FROM coach_checkins
+        UNION ALL SELECT MAX(created_at) FROM coach_commitments WHERE source = 'user'
+        UNION ALL SELECT MAX(completed_at) FROM coach_commitments
+        UNION ALL SELECT MAX(created_at) FROM coach_reflections WHERE kind = 'note'
+        UNION ALL SELECT MAX(updated_at) FROM coach_insights WHERE status IN ('accepted','rejected')
+        UNION ALL SELECT MAX(updated_at) FROM coach_proposals WHERE status IN ('accepted','rejected')
+        UNION ALL SELECT MAX(acted_at) FROM coach_outreach WHERE action IS NOT NULL AND action <> 'not-now'
+      )`).get() as unknown as { at: number | null };
+      return row.at === null ? 0 : Number(row.at);
+    },
+    locale() {
+      const row = db.prepare("SELECT value FROM coach_kv WHERE key = 'locale'").get() as unknown as { value: string } | undefined;
+      return row?.value;
+    },
+    setLocale(locale) {
+      if (!/^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})?$/.test(locale)) throw err("invalid-input", "locale must be a language tag");
+      db.prepare("INSERT INTO coach_kv (key, value) VALUES ('locale', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(locale);
     },
 
     close() { db.close(); },

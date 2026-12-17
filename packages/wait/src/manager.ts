@@ -7,7 +7,7 @@ import { SESSION_WAIT_ARMED_EVENT, SESSION_WAIT_ENDED_EVENT } from "@polyth/cont
 import type { Disposable, JsonObject, SessionWaitChange, SpaceContext, ToolExecutionContext } from "@polyth/contracts";
 import { atomicWriteSync } from "@polyth/plugins/atomic-write";
 import { SESSION_ATTENTION_SERVICE, type ServerPackageHost } from "@polyth/plugins";
-import type { WaitConditionProvider, WaitConditionRegistry } from "./index.ts";
+import type { WaitConditionContext, WaitConditionProvider, WaitConditionRegistry, WaitStarted, WaitStartRequest } from "./index.ts";
 import { allowedRoots, confineFile, fail, fileAppeared, identifyProcess, nativeBackgroundTaskOf, processGone, workspaceRoots, type ProcessIdentity } from "./local.ts";
 
 /** A wait is the host's `SessionWait`: the chat's projection lists it. */
@@ -35,6 +35,9 @@ interface WaitRecord {
   label: string;
   target: JsonObject;
   note?: string;
+  /** A provider's supersede key: a newer wait of the same kind and key in the
+   *  same chat replaces this one. */
+  key?: string;
   createdAt: number;
   deadline: number;
   state: WaitState;
@@ -70,6 +73,7 @@ const isInt = (value: unknown, min: number, max: number): value is number =>
   typeof value === "number" && Number.isSafeInteger(value) && value >= min && value <= max;
 
 export interface WaitManager extends WaitConditionRegistry {
+  start(request: WaitStartRequest): Promise<WaitStarted>;
   runTool(input: JsonObject, ctx: ToolExecutionContext): Promise<string>;
   resume(): Promise<void>;
   /** Run one scan now (tests drive time with it). */
@@ -168,12 +172,21 @@ export function createWaitManager(options: WaitManagerOptions): WaitManager {
     return projection.status === "working" || projection.status === "waiting" ? "busy" : "ok";
   };
 
-  const cancelSilently = async (record: WaitRecord): Promise<void> => {
+  const cancelSilently = async (record: WaitRecord, outcome = "cancelled"): Promise<void> => {
     record.state = "cancelled";
-    record.outcome = "cancelled";
+    record.outcome = outcome;
     release(record);
     save(record.spaceId);
-    await append(record, WAIT_ENDED_EVENT, "cancelled");
+    await append(record, WAIT_ENDED_EVENT, outcome);
+  };
+
+  /** The provider found nothing worth a turn: the wait ends, the chat sleeps on. */
+  const endQuietly = async (record: WaitRecord, outcome: string): Promise<void> => {
+    record.state = "done";
+    record.outcome = outcome;
+    release(record);
+    save(record.spaceId);
+    await append(record, WAIT_ENDED_EVENT, outcome);
   };
 
   const waitedFor = (record: WaitRecord): string => {
@@ -269,6 +282,7 @@ export function createWaitManager(options: WaitManagerOptions): WaitManager {
           id: record.id, spaceId: record.spaceId, projectId: record.projectId, sessionId: record.sessionId,
           actorUserId: record.actorUserId, kind: record.kind, label: record.label, target: record.target,
         }).catch(() => ({ done: false as const })).finally(() => inFlight.delete(record.id));
+        if (result.done && result.wake === false) { await endQuietly(record, result.outcome); return; }
         if (result.done) { await fire(record, result.outcome, result.text); return; }
       }
     }
@@ -320,16 +334,52 @@ export function createWaitManager(options: WaitManagerOptions): WaitManager {
   const live = (rows: WaitRecord[], sessionId?: string) =>
     rows.filter((row) => (row.state === "pending" || row.state === "firing") && (!sessionId || row.sessionId === sessionId));
 
+  /** The chat is in this project and Space, and the project in this Space. */
+  const verifyChat = async (spaceId: string, projectId: string, sessionId: string) => {
+    const projection = await host.store.projection(sessionId);
+    if (!projection || projection.projectId !== projectId || (projection.spaceId && projection.spaceId !== spaceId)) {
+      throw fail("not-found", "This chat is not available.");
+    }
+    const project = await host.projects.get(projectId);
+    if (!project || (project.spaceId && project.spaceId !== spaceId)) throw fail("not-found", "The project is not available.");
+    return { projection, project };
+  };
+
+  const checkLimits = (rows: WaitRecord[], sessionId: string): void => {
+    const pending = live(rows);
+    if (live(pending, sessionId).length >= MAX_PENDING_PER_CHAT) throw fail("limit", `This chat already has ${MAX_PENDING_PER_CHAT} pending waits; cancel one first.`);
+    if (pending.length >= MAX_PENDING_PER_SPACE) throw fail("limit", `This Space already has ${MAX_PENDING_PER_SPACE} pending waits; try again later.`);
+  };
+
+  const checkOptions = (note: unknown, timeoutMinutes: unknown): void => {
+    if (note !== undefined && (typeof note !== "string" || note.length > 500)) throw fail("invalid-input", "note must be text of at most 500 characters.");
+    if (timeoutMinutes !== undefined && !isInt(timeoutMinutes, 1, 1440)) throw fail("invalid-input", "timeoutMinutes must be an integer from 1 to 1440.");
+  };
+
+  const pendingWithKey = (rows: WaitRecord[], sessionId: string, kind: string, key: string): WaitRecord[] =>
+    rows.filter((row) => row.state === "pending" && row.sessionId === sessionId && row.kind === kind && row.key === key);
+
+  /** Store and show a new pending wait; first end the ones its key replaces. */
+  const arm = async (
+    rows: WaitRecord[],
+    fields: Omit<WaitRecord, "id" | "state">,
+  ): Promise<{ record: WaitRecord; superseded: string[] }> => {
+    const replaced = fields.key ? pendingWithKey(rows, fields.sessionId, fields.kind, fields.key) : [];
+    for (const row of replaced) await cancelSilently(row, "superseded");
+    const record: WaitRecord = { id: `w_${randomBytes(6).toString("hex")}`, ...fields, state: "pending" };
+    rows.push(record);
+    save(record.spaceId);
+    hold(record);
+    ensureTimer();
+    await append(record, WAIT_STARTED_EVENT);
+    return { record, superseded: replaced.map((row) => row.id) };
+  };
+
   const runTool = (input: JsonObject, ctx: ToolExecutionContext): Promise<string> => serial(async () => {
     const spaceId = ctx.spaceId;
     if (!spaceId) throw fail("forbidden", "This chat has no Space.");
     if (!ctx.actorUserId) throw fail("forbidden", "A wait acts for a person, and this turn acts for no one.");
-    const projection = await host.store.projection(ctx.sessionId);
-    if (!projection || projection.projectId !== ctx.projectId || (projection.spaceId && projection.spaceId !== spaceId)) {
-      throw fail("not-found", "This chat is not available.");
-    }
-    const project = await host.projects.get(ctx.projectId);
-    if (!project || (project.spaceId && project.spaceId !== spaceId)) throw fail("not-found", "The project is not available.");
+    const { projection, project } = await verifyChat(spaceId, ctx.projectId, ctx.sessionId);
     const action = input.action === undefined ? "start" : input.action;
     const rows = await load(spaceId);
 
@@ -352,16 +402,14 @@ export function createWaitManager(options: WaitManagerOptions): WaitManager {
     const conditions = (["pid", "file", "github_run", "seconds"] as const).filter((key) => input[key] !== undefined);
     if (conditions.length !== 1) throw fail("invalid-input", "Pass exactly one of pid, file, github_run or seconds.");
     const [condition] = conditions;
-    const pending = live(rows);
-    if (live(pending, ctx.sessionId).length >= MAX_PENDING_PER_CHAT) throw fail("limit", `This chat already has ${MAX_PENDING_PER_CHAT} pending waits; cancel one first.`);
-    if (pending.length >= MAX_PENDING_PER_SPACE) throw fail("limit", `This Space already has ${MAX_PENDING_PER_SPACE} pending waits; try again later.`);
-    if (input.note !== undefined && (typeof input.note !== "string" || input.note.length > 500)) throw fail("invalid-input", "note must be text of at most 500 characters.");
-    if (input.timeoutMinutes !== undefined && !isInt(input.timeoutMinutes, 1, 1440)) throw fail("invalid-input", "timeoutMinutes must be an integer from 1 to 1440.");
+    checkLimits(rows, ctx.sessionId);
+    checkOptions(input.note, input.timeoutMinutes);
     const t = now();
     const timeoutMinutes = (input.timeoutMinutes as number | undefined) ?? DEFAULT_TIMEOUT_MINUTES;
     let kind: WaitKind = condition!;
     let label = "";
     let target: JsonObject = {};
+    let key: string | undefined;
     let deadline = t + timeoutMinutes * 60_000;
     if (condition === "seconds") {
       if (!isInt(input.seconds, 1, 86_400)) throw fail("invalid-input", "seconds must be an integer from 1 to 86400.");
@@ -398,20 +446,42 @@ export function createWaitManager(options: WaitManagerOptions): WaitManager {
       kind = provider.kind;
       label = started.label;
       target = started.target;
+      key = started.key;
     }
-    const record: WaitRecord = {
-      id: `w_${randomBytes(6).toString("hex")}`, spaceId, projectId: ctx.projectId, sessionId: ctx.sessionId,
-      actorUserId: ctx.actorUserId, kind, label, target, ...(typeof input.note === "string" && input.note ? { note: input.note } : {}),
-      createdAt: t, deadline, state: "pending",
-    };
-    rows.push(record);
-    save(spaceId);
-    hold(record);
-    ensureTimer();
-    await append(record, WAIT_STARTED_EVENT);
+    const { record } = await arm(rows, {
+      spaceId, projectId: ctx.projectId, sessionId: ctx.sessionId, actorUserId: ctx.actorUserId, kind, label, target,
+      ...(key ? { key } : {}), ...(typeof input.note === "string" && input.note ? { note: input.note } : {}), createdAt: t, deadline,
+    });
     const when = condition === "seconds" ? "the time is up" : condition === "pid" ? "exits" : condition === "file" ? "appears" : "finishes";
     const limit = condition === "seconds" ? "" : `, or after ${timeoutMinutes} minutes`;
     return `Waiting for ${label} for this chat (id ${record.id}). You will be woken here when it ${condition === "seconds" ? "elapses" : when}${limit}. End your turn now; do not poll.`;
+  });
+
+  /** A wait another package starts for a chat (`wait.conditions.start`). */
+  const start = (request: WaitStartRequest): Promise<WaitStarted> => serial(async () => {
+    const ctx: WaitConditionContext = request.context;
+    if (!ctx?.spaceId || !ctx.projectId || !ctx.sessionId || !ctx.actorUserId) throw fail("forbidden", "A wait acts for a person in a chat.");
+    const { projection } = await verifyChat(ctx.spaceId, ctx.projectId, ctx.sessionId);
+    // A package wakes a chat only as the person that chat acts for.
+    if (projection.actor?.userId && projection.actor.userId !== ctx.actorUserId) {
+      throw fail("forbidden", "This chat acts for a different person.");
+    }
+    const provider = providers.get(request.kind);
+    if (!provider) throw fail("unsupported", `No wait provider for ${request.kind}.`);
+    checkOptions(request.note, request.timeoutMinutes);
+    const rows = await load(ctx.spaceId);
+    const started = await provider.start(request.input, ctx);
+    // The waits this one replaces do not count against the limit it checks.
+    const replaced = started.key ? pendingWithKey(rows, ctx.sessionId, provider.kind, started.key) : [];
+    checkLimits(rows.filter((row) => !replaced.includes(row)), ctx.sessionId);
+    const t = now();
+    const { record, superseded } = await arm(rows, {
+      spaceId: ctx.spaceId, projectId: ctx.projectId, sessionId: ctx.sessionId, actorUserId: ctx.actorUserId,
+      kind: provider.kind, label: started.label, target: started.target, ...(started.key ? { key: started.key } : {}),
+      ...(request.note ? { note: request.note } : {}), createdAt: t,
+      deadline: t + (request.timeoutMinutes ?? DEFAULT_TIMEOUT_MINUTES) * 60_000,
+    });
+    return { id: record.id, label: record.label, deadline: record.deadline, superseded };
   });
 
   return {
@@ -419,6 +489,7 @@ export function createWaitManager(options: WaitManagerOptions): WaitManager {
       providers.set(provider.kind, provider);
       return { dispose: () => { if (providers.get(provider.kind) === provider) providers.delete(provider.kind); } };
     },
+    start,
     runTool,
     resume,
     tick,

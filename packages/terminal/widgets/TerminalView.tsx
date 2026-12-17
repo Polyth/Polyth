@@ -40,8 +40,9 @@ import { isImeComposing } from "@polyth/web-sdk";
 
 type ConnectionState = "connecting" | "connected" | "reconnecting" | "disconnected";
 
-/** How long a starting shell gets to switch bracketed paste on before a
- *  multi-line "Run in terminal" block falls back to one `&&` line. */
+/** How long a starting shell gets to switch bracketed paste on (its line
+ *  editor is reading) before "Run in terminal" types into it anyway; a
+ *  multi-line block then falls back to one `&&` line. */
 const SHELL_START_MS = 4000;
 
 function connectionLabel(connection: ConnectionState): string {
@@ -322,8 +323,11 @@ export default function TerminalView({
   // shell (never with Enter) once one is attached, spawning one when the pane
   // opened with none. Several lines go in as one bracketed paste, so the line
   // editor holds them until Enter. A shell that is still starting has not
-  // switched that mode on yet: a multi-line block waits for it (briefly)
-  // instead of falling back to one `&&` line.
+  // switched that mode on yet, and its line editor is not reading: bytes
+  // typed then are echoed by the tty, and the editor draws them again after
+  // its prompt (the command shows twice). So every request waits (briefly)
+  // for the mode, which the editor switches on as it starts; a multi-line
+  // block would otherwise also fall back to one `&&` line.
   useSyncExternalStore(subscribeTypeRequests, typeRequestVersion);
   const typeSpawned = useRef(false);
   const spawnedAt = useRef(new Map<string, number>());
@@ -337,7 +341,7 @@ export default function TerminalView({
       const request = peekTypeRequest(sessionId!);
       if (!request) return;
       const bracketed = getEmu(target.id).modes().bracketedPaste;
-      if (request.block.multiline && !bracketed) {
+      if (!bracketed) {
         const now = Date.now();
         if (typeSeen.current?.id !== request.id) typeSeen.current = { id: request.id, at: now };
         const starting = target.connection !== "connected" || now - (spawnedAt.current.get(target.id) ?? 0) < SHELL_START_MS;

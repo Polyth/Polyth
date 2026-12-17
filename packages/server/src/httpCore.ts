@@ -1703,6 +1703,9 @@ async function dispatchHttp(
             : 422
           )
         : typeof e.status === "number" && e.status >= 400 && e.status < 600 ? e.status
+        // A runtime's typed refusal ("OpenCode V2 rejected the operation (HTTP
+        // 409)") is upstream news like runtime-rejected, not a Polyth bug.
+        : typeof e.code === "string" && /^http-\d{3}$/.test(e.code) ? 502
         : 500;
       const message =
         e.code === "invalid-path" ? "The requested path is invalid."

@@ -1199,6 +1199,14 @@ transport settings with the person's credential in the environment, so a hook
 an agent planted in that checkout could read it; hardening them changes the
 behavior of a person's own pre-push hooks and is a separate decision.
 
+The CI the push starts is read the same way: `polyth_ci`, `polyth_ci_run` and
+the `git_ci` wait (`packages/git/src/ci.ts`) call a code host's
+`git.ci-providers` provider with the chat's person (`GitCiContext`), only when
+the turn's person is the chat's actor, and the GitHub and GitLab providers
+decide with that person's own linked account or the Space account the Space
+lets agents use, never another member's. Run logs and annotations reach the
+agent as fenced data.
+
 ### 14.8 People talking in sessions (implemented)
 
 Status: source-inspected, unit-tested and exercised on a local three-person

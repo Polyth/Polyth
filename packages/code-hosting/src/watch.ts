@@ -122,6 +122,9 @@ export interface ChangeRequestWatcherDeps {
   now?(): number;
   /** Timer seam for tests. Production timers never keep the process alive. */
   schedule?(fn: () => void, ms: number): { cancel(): void };
+  /** True when another wake for the same chat already covers the CI results
+   *  of `headSha`; its failures are then recorded as seen without waking. */
+  ciCovers?(watch: ChangeRequestWatchRecord, headSha: string): boolean;
   maxWakes?: number;
   log?(message: string, error?: unknown): void;
 }
@@ -444,7 +447,13 @@ export function createChangeRequestWatcher(deps: ChangeRequestWatcherDeps): Chan
     const trusted = fresh.filter((comment) => comment.trusted)
       .sort((a, b) => (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0));
     const seenFailures = new Set(record.seenFailures);
-    const newFailures = failedChecks.filter((check) => !seenFailures.has(failureKey(snapshot.headSha, check)));
+    let newFailures = failedChecks.filter((check) => !seenFailures.has(failureKey(snapshot.headSha, check)));
+    // Another wake already reports this commit's CI failures to the chat: mark
+    // them seen so they never wake here, now or later.
+    if (newFailures.length && deps.ciCovers?.(record, snapshot.headSha)) {
+      record.seenFailures = bounded([...record.seenFailures, ...newFailures.map((check) => failureKey(snapshot.headSha, check))]);
+      newFailures = [];
+    }
     if (changed || fresh.length) record.lastActivityAt = now();
 
     // All green on this commit: tell the person once; the agent sleeps on.

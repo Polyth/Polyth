@@ -9,7 +9,6 @@ import {
 import { createFolderSkillManager, nativeSkillFolders } from "@polyth/harness-runtime/native-skills";
 import { configureOpenCodeCapabilityDelivery } from "./capabilityDelivery.ts";
 import { createOpenCodeHarness } from "./harness.ts";
-import { FREE_PICK_PROVIDER_ID } from "./freeModelPicks.ts";
 import { configureFreeModelUtility } from "./freeModelEvidence.ts";
 import { createOpenCodeNativePlugins } from "./nativePlugins.ts";
 import { createOpenCodeProvisioner } from "./provisioner.ts";
@@ -122,10 +121,11 @@ export default function registerPackage(host: ServerPackageHost) {
         if (request.url.searchParams.get("refresh") === "1") admin.catalog?.invalidateModels();
         await admin.visibility?.seed?.();
         const runtime = await openCodeRuntime(request.space);
-        // Free auto-picks route to models listed under their real provider;
-        // they are not a provider anyone administers.
+        // The free auto-picks (Balanced/Fastest/Smartest) are listed here too:
+        // the picker offers them, so this page is where they are switched off.
+        // Their switch stays in Polyth's visibility state; the config applier
+        // never writes `polyth-free` into OpenCode's configuration.
         const models = (await runtime.models())
-          .filter((model) => model.providerID !== FREE_PICK_PROVIDER_ID)
           .map((model) => ({
             ...model,
             harnessId: "opencode",

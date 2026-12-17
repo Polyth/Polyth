@@ -3395,11 +3395,13 @@ export interface SessionProjection {
   /** Absence on legacy sessions is migrated to Auto with the bundled harness. */
   harness?: HarnessSelection;
   resolvedHarnessId?: string;
-  /** A private session: it started on a harness whose private sessions are on
-   * in Harness Settings. Only Polyth keeps it; every native leg runs with
-   * `HarnessContext.privateSession`, so it can move only to a harness that
-   * declares `privateSessions`. Set once and never cleared; forks inherit it.
-   * Unrelated to sharing (`privateSessionOwner`). */
+  /** The current native leg is private: it was created on a harness whose
+   * private sessions are on in Harness Settings, so its transcript is not in
+   * that harness's own history (Polyth keeps it) and it resumes private.
+   * Private sessions are a harness setting, not a property of the chat: a leg
+   * on another harness follows that harness's setting and updates this mark,
+   * and any harness can take the chat. Unrelated to sharing
+   * (`privateSessionOwner`). */
   privateSession?: true;
   runtimeLeg?: RuntimeLeg;
   harnessTransition?: HarnessTransition;
@@ -6280,6 +6282,42 @@ export interface SmallModelCompletionResult {
   firstTokenMs?: number;
 }
 
+/** One image crossing the runtime boundary as bytes. Never a path: the caller
+ * owns reading and writing files inside its own tenant boundary. */
+export interface ImageGenerationImage {
+  /** `image/png`, `image/jpeg` or `image/webp`. */
+  mime: string;
+  data: Uint8Array;
+}
+
+export type ImageGenerationAspect = "square" | "landscape" | "portrait";
+
+/** A stateless image generation or edit, billed by the model's provider.
+ * Like a small-model completion it has no canonical session, no tools and no
+ * event stream. The backend that owns the provider's credential makes the
+ * request; feature packages never see that credential. */
+export interface ImageGenerationRequest {
+  model: ModelRef;
+  prompt: string;
+  /** Source images for an edit, or references for a new image. The caller has
+   *  already bounded their count and size. Absent or empty: text to image. */
+  images?: ImageGenerationImage[];
+  /** Omitted: the provider's default shape. */
+  aspect?: ImageGenerationAspect;
+  timeoutMs?: number;
+  signal?: AbortSignal;
+}
+
+export interface ImageGenerationResult {
+  /** At least one image; a response without one is a failure, not a result. */
+  images: ImageGenerationImage[];
+  /** Text the model returned beside the image, when it did. */
+  text?: string;
+  providerID: string;
+  modelID: string;
+  latencyMs: number;
+}
+
 /** Provider-neutral exact-history branch request.
  *  `sourceSessionId` and `target.sessionId` are canonical ids; the server
  *  passes only the canonical effective model history and never knows a
@@ -6529,6 +6567,18 @@ export interface AgentRuntime {
   /** Direct stateless provider request for lightweight utility inference.
    * Implementations must not create a backend session. */
   completeSmallModel?(request: SmallModelCompletionRequest): Promise<SmallModelCompletionResult>;
+  /** Whether `generateImage` can address this model now: its provider has a
+   *  direct image transport and a stored credential for it. Synchronous and
+   *  free of network calls, so a settings list can ask for every candidate.
+   *  It says nothing about the model itself; callers also require the
+   *  catalog's `output:image` capability. */
+  canGenerateImage?(model: ModelRef): boolean;
+  /** Direct stateless provider request that returns image bytes. Rejects with
+   *  `code: "unsupported"` when `canGenerateImage` would be false, and with
+   *  `auth-rejected` / `invalid-model` / `refused` / `unavailable` for a
+   *  provider failure. Never retried by the caller: a retry could bill twice.
+   *  Implementations must not create a backend session. */
+  generateImage?(request: ImageGenerationRequest): Promise<ImageGenerationResult>;
   /** Live steering of an active turn. A supplied model/agent applies to this
    *  steering prompt, so changing providers does not silently retain the
    *  active turn's old selection. Returns false when unsupported/rejected;
@@ -9230,6 +9280,29 @@ export interface NotificationPrefs {
   summarize: boolean;
 }
 
+/** A button on a notification (inbox row, banner, web push). */
+export interface NotificationAction {
+  /** Stable within the notification: /^[a-z0-9][a-z0-9-]{0,31}$/. */
+  id: string;
+  /** Button label in the recipient's language, 1..24 characters after trim (code points). */
+  title: string;
+  /** background: performed without opening Polyth. open: Polyth opens at the outcome's target. */
+  mode: "background" | "open";
+}
+
+export interface NotificationActionOutcome {
+  /** done: performed now. answered: an earlier press already decided this notification.
+   *  stale: the offer no longer applies. expired: past actionsExpireAt.
+   *  unavailable: no handler for the namespace (package disabled or removed). */
+  status: "done" | "answered" | "stale" | "expired" | "unavailable";
+  /** The pressed action, or for `answered` the earlier one. */
+  actionId: string;
+  /** One short line for a toast or the centre row, at most 120 chars, recipient's language. */
+  message?: string;
+  /** Where Polyth opens. Absent = nothing opens. `packageId` is set by the host (= namespace). */
+  open?: { projectId: string; sessionId?: string; packageId?: string; intent?: string };
+}
+
 /** One retained notification-centre row (NTF-01). Derived server state:
  *  never a `SessionEvent`, never model-visible, never in the session log.
  *  `id` is the REST/WS merge identity and mutation handle; `key` is the
@@ -9264,6 +9337,12 @@ export type NotificationRecord = {
    *  recipient's one-shots): an open Polyth plays it instead of its usual
    *  sound, and a phone that holds it plays it as the notification sound. */
   sound?: string;
+  /** Buttons the notice offers (1..2); none after `actionsExpireAt` or once `acted`. */
+  actions?: NotificationAction[];
+  /** Epoch ms; no buttons after it. */
+  actionsExpireAt?: number;
+  /** The press that decided this notice. */
+  acted?: { actionId: string; at: number; message?: string };
 };
 
 // Well-known capability keys

@@ -15,6 +15,7 @@ import { cursorModelDiscoverySupport } from "./version.ts";
 import { createCursorSmallModelRunner } from "./smallModel.ts";
 import { cursorSessionsDir, listCursorSessions, readCursorSession } from "./history.ts";
 import { readCursorAuthReport } from "./authStatus.ts";
+import { classifyCursorPromptFailure } from "./failures.ts";
 const exec = promisify(execFile);
 
 /** Cursor's CLI became part of Grok; the harness id stays `cursor` so existing
@@ -222,6 +223,7 @@ export function createCursorProfile(account?: ResolvedHarnessAccount): Registere
         // Clock-seeded revisions stay ahead of snapshots from an earlier leg.
         createClientTranslator: () => createCursorClientTranslator({ revisionClock: Date.now }),
         admitOnThought: true,
+        classifyPromptFailure: classifyCursorPromptFailure,
         versionStore: CURSOR_VERSION_STORE,
         // `agent -p --mode ask` is the CLI's read-only print mode; the ACP
         // session command (`agent acp`) cannot be reused for a stateless turn.

@@ -251,11 +251,34 @@ export const parseContentKey = (value: unknown): NativeContentKey | undefined =>
   return { p256dh, auth };
 };
 
-/** base64url RFC 8291 body of `{v,title,body}`, the body shortened on a word boundary until it fits. */
-export const sealNativeContent = (key: NativeContentKey, title: string, body: string): string => {
-  const seal = (text: string) => b64u(encryptWebPush(key.p256dh, key.auth, Buffer.from(JSON.stringify({ v: 1, title, body: text }))));
+/** A button on a notification, sealed with the text; the relay never sees it. */
+export interface NativePushAction { id: string; title: string; mode: "background" | "open" }
+const ACTION_ID = /^[a-z0-9][a-z0-9-]{0,31}$/;
+
+/** Runtime validation of untrusted actions: at most 2, unique ids, title 1..24 code points. Invalid → none. */
+export const validNativeActions = (value: unknown): NativePushAction[] => {
+  if (!Array.isArray(value) || value.length < 1 || value.length > 2) return [];
+  const out: NativePushAction[] = [];
+  for (const raw of value) {
+    if (!raw || typeof raw !== "object") return [];
+    const { id, title, mode } = raw as Record<string, unknown>;
+    if (typeof id !== "string" || !ACTION_ID.test(id) || out.some((entry) => entry.id === id)) return [];
+    if (typeof title !== "string") return [];
+    const text = title.trim();
+    const length = Array.from(text).length;
+    if (length < 1 || length > 24 || (mode !== "background" && mode !== "open")) return [];
+    out.push({ id, title: text, mode });
+  }
+  return out;
+};
+
+/** base64url RFC 8291 body of `{v,title,body,actions?}`, the body shortened on a word boundary until it fits, then the actions dropped. */
+export const sealNativeContent = (key: NativeContentKey, title: string, body: string, actions?: readonly NativePushAction[]): string => {
+  const seal = (text: string, withActions: boolean) => b64u(encryptWebPush(key.p256dh, key.auth, Buffer.from(JSON.stringify({
+    v: 1, title, body: text, ...(withActions && actions?.length ? { actions } : {}),
+  }))));
   let text = Array.from(body);
-  let sealed = seal(text.join(""));
+  let sealed = seal(text.join(""), true);
   while (sealed.length > MAX_SEALED_CHARS && text.length > 0) {
     // Cut by the estimated overshoot (4 base64 chars per 3 bytes), then to a word boundary.
     const over = Math.max(1, Math.ceil(((sealed.length - MAX_SEALED_CHARS) * 3) / 4));
@@ -264,8 +287,10 @@ export const sealNativeContent = (key: NativeContentKey, title: string, body: st
     if (space > 0) next = next.slice(0, space);
     if (next.length >= text.length) next = text.slice(0, -1);
     text = next;
-    sealed = seal(text.join(""));
+    sealed = seal(text.join(""), true);
   }
+  // The text is already as short as it gets and still does not fit: buttons go.
+  if (sealed.length > MAX_SEALED_CHARS) sealed = seal(text.join(""), false);
   return sealed;
 };
 
@@ -439,7 +464,9 @@ export interface NativePushService {
    *  the alert (deferredAlerts.ts); the person's other phones get it now.
    *  `sound` (`NOTIFICATION_SOUND_NAME`) is this notice's own clip, played
    *  instead of the person's cue for the kind. */
-  send(input: { userId: string; spaceId: string; notificationId: string; kind: NotificationKind; transitionKey: string; title?: string; body?: string; sound?: string; exceptDevice?: string }): Promise<{ sent: number }>;
+  send(input: { userId: string; spaceId: string; notificationId: string; kind: NotificationKind; transitionKey: string; title?: string; body?: string; sound?: string; exceptDevice?: string;
+    /** The record's buttons, expiry and answer; read defensively, sealed only. */
+    actions?: unknown; actionsExpireAt?: number; acted?: unknown }): Promise<{ sent: number }>;
   /** Live Activity push (docs/mobile/platform-behavior.md): the activity's
    *  push token, the chat it shows, and pushes of state changes while the app
    *  is suspended. */
@@ -871,10 +898,12 @@ export function createNativePushService(opts: {
       const sound = !devices.length ? undefined
         : input.sound && NOTIFICATION_SOUND_NAME.test(input.sound) ? input.sound
         : opts.soundFor?.({ userId: input.userId, spaceId: input.spaceId }, input.kind);
+      const actions = input.acted || (typeof input.actionsExpireAt === "number" && input.actionsExpireAt <= firstAt)
+        ? [] : validNativeActions(input.actions);
       await Promise.all(devices.map(async (entry) => {
         let sealed: string | undefined;
         if (entry.contentKey && typeof input.title === "string" && typeof input.body === "string") {
-          try { sealed = sealNativeContent(entry.contentKey, input.title, input.body); } catch { /* generic text */ }
+          try { sealed = sealNativeContent(entry.contentKey, input.title, input.body, actions); } catch { /* generic text */ }
         }
         const alert: DeliveryInput = {
           version: 1, subscriptionId: entry.subscriptionId, notificationId: input.notificationId, kind: input.kind, tag: nativePushTag(input.transitionKey),

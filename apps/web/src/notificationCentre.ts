@@ -39,7 +39,8 @@ export interface NotificationCentre {
    *  drop this one and read that one. A read still on its way for the left
    *  Space is ignored. */
   reload(): Promise<void>;
-  /** Live `notification/added` ingestion; duplicate ids are a no-op. */
+  /** Live `notification/added` ingestion; a duplicate id is a no-op, except a row
+   *  the server stamped `acted` replaces the shown one. */
   append(record: NotificationRecord): void;
   markRead(ids: string[]): Promise<void>;
   markAllRead(): Promise<void>;
@@ -114,7 +115,19 @@ export function createNotificationCentre(remote: NotificationCentreRemote): Noti
     },
 
     append(record) {
-      if (state.items.some((r) => r.id === record.id)) return; // WS/REST race
+      const known = state.items.find((r) => r.id === record.id);
+      if (known) {
+        // The server re-broadcasts a row it changed (a pressed button stamps
+        // `acted`): the newer record replaces the shown one. A replay of the
+        // same row changes nothing, and a row once read stays read.
+        if (!record.acted || known.acted) return; // WS/REST race
+        const next = { ...record, read: record.read || known.read };
+        set({
+          items: state.items.map((r) => (r.id === record.id ? next : r)),
+          unread: Math.max(0, state.unread - (!known.read && next.read ? 1 : 0)),
+        });
+        return;
+      }
       const replaced = record.joinedSpace
         ? state.items.filter((r) => r.joinedSpace && r.key === record.key && !r.read).length
         : 0;
@@ -288,6 +301,10 @@ export function centreRows(items: NotificationRecord[], historyOn: boolean): Not
 export function canOpenNotification(
   record: Pick<NotificationRecord, "sessionId" | "projectId" | "joinedSpace" | "settings">,
   sessions: ReadonlyArray<{ id: string; projectId: string }>,
+  /** Projects the person can open: a row naming one and no chat opens it. */
+  projectIds?: ReadonlySet<string>,
 ): boolean {
-  return record.joinedSpace !== undefined || record.settings !== undefined || sessions.some((s) => s.id === record.sessionId && s.projectId === record.projectId);
+  if (record.joinedSpace !== undefined || record.settings !== undefined) return true;
+  if (!record.sessionId && record.projectId) return projectIds?.has(record.projectId) === true;
+  return sessions.some((s) => s.id === record.sessionId && s.projectId === record.projectId);
 }

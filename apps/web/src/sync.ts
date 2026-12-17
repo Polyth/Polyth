@@ -165,8 +165,10 @@ export function isSyncInbound(raw: unknown): raw is SyncInbound {
       && typeof n.id === "string" && n.id.length > 0
       && typeof n.key === "string" && n.key.length > 0
       && NOTIFICATION_KINDS.includes(n.kind as NotificationKind)
-      && typeof n.sessionId === "string" && n.sessionId.length > 0
-      && typeof n.projectId === "string" && n.projectId.length > 0
+      && typeof n.sessionId === "string" && typeof n.projectId === "string"
+      // A package's project notice has no chat: an empty session id is valid
+      // when the project is named. A frame naming neither is rejected.
+      && (n.sessionId.length > 0 || n.projectId.length > 0)
       && typeof n.title === "string" && typeof n.body === "string"
       && typeof n.ts === "number" && Number.isFinite(n.ts)
       && typeof n.read === "boolean";

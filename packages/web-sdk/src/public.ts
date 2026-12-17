@@ -23,3 +23,4 @@ declare module "./index.ts" {
 export * from "./index.ts";
 
 export * from "./hostUi.ts";
+export * from "./packageIntents.ts";

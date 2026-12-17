@@ -9318,10 +9318,10 @@ body[data-glass="clear"] .prompt-nav-panel { --prompt-nav-panel-blur: 22px; }
 }
 .prompt-nav-edge { flex: none; height: 20px; transform: translateX(4px); }
 .prompt-nav-panel > .prompt-nav-page { height: 18px; font-size: 13px; }
-.prompt-nav-page:disabled { opacity: .55; cursor: wait; }
+.prompt-nav-page:is(:disabled, [aria-disabled="true"]) { opacity: .55; cursor: wait; }
 .prompt-nav-page:focus-visible { background: var(--panel); color: var(--text); }
 @media (hover: hover) {
-  .prompt-nav-page:hover:where(:not(:disabled)) { background: var(--panel); color: var(--text); }
+  .prompt-nav-page:hover:where(:not(:disabled, [aria-disabled="true"])) { background: var(--panel); color: var(--text); }
 }
 .prompt-nav-row.hovered { background: var(--accent-wash); color: var(--text); }
 /* Left placement mirrors the gutter: ticks, their growth and the edge arrows
@@ -11969,6 +11969,22 @@ min-height: var(--tap);
 .ntc-kind { color: var(--muted); }
 .ntc-time { margin-inline-start: auto; font-size: var(--font-meta); color: var(--faint); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .ntc-gone { font-style: italic; color: var(--faint); }
+/* A package notice's buttons (≤ 2) are siblings of the row button, laid over
+   the bottom edge of its card; the row reserves exactly one small control of
+   height for them, and labels shrink with an ellipsis rather than wrap. */
+.ntc-item--actions { position: relative; }
+.ntc-item--actions > .ntc-row { padding-block-end: calc(var(--space-3) + var(--space-2) + max(var(--control-h-sm), var(--hit-min))); }
+.ntc-actions {
+  position: absolute;
+  inset-inline: calc(var(--space-3) + var(--space-1)) var(--space-3);
+  inset-block-end: var(--space-3);
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+.ntc-actions > .ui-btn { min-inline-size: 0; }
+.ntc-acted { color: var(--muted); }
+.ntc-acted::before { content: "✓ " / ""; color: var(--green); }
 
 /* Compact rail-sheet mode: toolbar/error actions grow to 44px targets. */
 .panel-sheet .ntc-toolbar .small-btn,

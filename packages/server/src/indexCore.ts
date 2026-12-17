@@ -158,10 +158,10 @@ import { resolveSessionAccount } from "./sessionAccount.ts";
 import { notificationRoutes } from "./routes/notifications.ts";
 import { apnsFromDir, createNativePushService, nativePushRoutes, relaySender } from "./nativePush.ts";
 import { createNotificationSounds, notificationSoundRoutes } from "./notificationSounds.ts";
-import { createVoiceNotices } from "./voiceNotices.ts";
+import { createNoticeActionHandlers, createVoiceNotices } from "./voiceNotices.ts";
 import { createCalendarSources } from "./calendarSources.ts";
 import { workstationPushDisabled } from "./workstationPolicy.ts";
-import { registerDiscoveredPackages, registerServerPackage } from "./packageDiscovery.ts";
+import { registerBundledPackages, registerDiscoveredPackages } from "./packageDiscovery.ts";
 import { queueRoutes } from "./routes/queue.ts";
 import { behaviorSectionTitle, createBehaviorSectionRegistry, createBehaviorService, type BehaviorSection } from "./behavior.ts";
 import { BEHAVIOR_UPDATE_TOOL_ID, behaviorUpdateApprovalMetadata, createBehaviorAgentTools } from "./behaviorTools.ts";
@@ -1472,6 +1472,17 @@ export async function boot(opts: BootOptions = {}) {
         ? { completeSmallModel: (request: Parameters<NonNullable<AgentRuntime["completeSmallModel"]>>[0]) =>
             useRuntime(() => inner.completeSmallModel!(request)) }
         : {}),
+      // Image generation is the same kind of stateless direct request: the
+      // capability probe is synchronous and touches no process, the request
+      // itself holds the runtime like any other provider call.
+      ...(inner.canGenerateImage
+        ? { canGenerateImage: (model: Parameters<NonNullable<AgentRuntime["canGenerateImage"]>>[0]) =>
+            inner.canGenerateImage!(model) }
+        : {}),
+      ...(inner.generateImage
+        ? { generateImage: (request: Parameters<NonNullable<AgentRuntime["generateImage"]>>[0]) =>
+            useRuntime(() => inner.generateImage!(request)) }
+        : {}),
       steer: (sessionId, text, model, agent) =>
         useRuntime(() => inner.steer?.(sessionId, text, model, agent) ?? Promise.resolve(false)),
       steerOperation: (sessionId, text, operationId, model, agent) =>
@@ -1991,7 +2002,7 @@ export async function boot(opts: BootOptions = {}) {
       if (!capabilityController) return;
       await capabilityController.reconcile(provider, context);
       // The chat's shell reaches the same tools through `polyth-tools`.
-      const launchEnv = capabilityController.launchEnv(context);
+      const launchEnv = capabilityController.launchEnv(context, provider.descriptor.id);
       return launchEnv ? { launchEnv } : undefined;
     },
     allowProviderUnregistration: isShuttingDown,
@@ -2580,15 +2591,24 @@ export async function boot(opts: BootOptions = {}) {
   // Calendars a package can read for one person (server.calendar-sources).
   services.provide(SERVER_CALENDAR_SOURCES, createCalendarSources());
   // Spoken reminders a package files for one person (server.voice-notices).
+  const noticeProjects = async ({ userId, spaceId }: { userId: string; spaceId: string }) => new Set(
+    (await spaceServices(spaceGateway.resolver.forUser(userId, spaceId)).projects.list()).map((project) => project.id));
+  const noticeChat = (sessionId: string) => store.projection(sessionId);
+  const noticeMayRead = ({ userId, spaceId }: { userId: string; spaceId: string }, row: Parameters<typeof rowForReader>[0]) =>
+    Boolean(rowForReader(row, userId, spaceId));
+  // The buttons on those notices, answered by the package whose key prefix they carry.
+  const noticeActionHandlers = createNoticeActionHandlers({ chat: noticeChat, mayRead: noticeMayRead, projects: noticeProjects });
   services.provide(SERVER_VOICE_NOTICES, createVoiceNotices({
     sounds: notificationSounds,
     soundsChanged: (account) => live?.notificationSoundsChanged(account),
     member: notificationAccess,
-    chat: (sessionId) => store.projection(sessionId),
-    mayRead: ({ userId, spaceId }, row) => Boolean(rowForReader(row, userId, spaceId)),
-    projects: async ({ userId, spaceId }) => new Set(
-      (await spaceServices(spaceGateway.resolver.forUser(userId, spaceId)).projects.list()).map((project) => project.id)),
+    chat: noticeChat,
+    mayRead: noticeMayRead,
+    projects: noticeProjects,
     deliver: recipientDelivery.deliver,
+    actions: noticeActionHandlers,
+    inbox: notifications,
+    broadcast: (record, recipient) => broadcast.notification?.(record, recipient),
   }));
   // One provider-limit notice per recipient and limit window, however many
   // chats stop on it (read by the notifier's send sink below).
@@ -3090,19 +3110,13 @@ export async function boot(opts: BootOptions = {}) {
     pairedSockets,
   };
   const discoveredPackages = await (bundledServerPackages
-    ? (async () => {
-      const registered: string[] = [];
-      for (const source of bundledServerPackages) {
-        try {
-          const pkg = await source.factory(hostFor(source.id));
-          registerServerPackage({ lifecycle: packageLifecycle, routes: routeRegistry }, source.id, pkg);
-          registered.push(source.id);
-        } catch (error) {
-          console.error(`[polyth] server package "${source.id}" failed to load`, error);
-        }
-      }
-      return registered;
-    })()
+    ? registerBundledPackages({
+      packages: bundledServerPackages,
+      hostFor,
+      lifecycle: packageLifecycle,
+      routes: routeRegistry,
+      onError: (id, error) => console.error(`[polyth] server package "${id}" failed to load`, error),
+    })
     : registerDiscoveredPackages({
       packagesDir,
       discovered: discoveredPackageManifests,
@@ -3961,6 +3975,10 @@ export async function boot(opts: BootOptions = {}) {
     notificationRoutes(notifications, async (space) => {
       const listed = (await spaceServices(space).projects.list()).map((p) => p.id);
       return shownNotificationProjects([...listed, ...notificationRoomProjects(projects, space, listed)]);
+    }, {
+      handlers: noticeActionHandlers,
+      member: notificationAccess,
+      broadcast: (record, recipient) => broadcast.notification?.(record, recipient),
     }),
     browseRoutes(dataDir),
     iconifyRoutes(),

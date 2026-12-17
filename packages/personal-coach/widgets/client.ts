@@ -21,16 +21,18 @@ export interface CoachClient {
   complete(id: string): Promise<void>;
   skip(id: string, reason?: string): Promise<void>;
   checkIn(energy: number, focus: number, note?: string): Promise<void>;
+  /** One-tap mood (1 low … 4 great); the check-in joins the shared projection. */
+  mood(mood: 1 | 2 | 3 | 4): Promise<void>;
   /** Open (or continue) the one Coach conversation, optionally with context. */
   talk(context?: string): Promise<void>;
   start(text: string, timeZone: string): Promise<boolean>;
   finishSetup(input: CoachSetupPreferences): Promise<boolean>;
   reschedule(id: string, plannedFor: number, dueAt?: number | null): Promise<boolean>;
   /** Tick a task: it leaves the open lists at once and the count follows. `false` = refused, rolled back. */
-  tick(id: string): Promise<boolean>;
+  tick(id: string, options?: { variant?: "easy" }): Promise<boolean>;
   /** Undo of a tick; `reminderAt` sets the task's previous reminder again. */
   untick(id: string, reminderAt?: string | null): Promise<boolean>;
-  tickRoutine(id: string): Promise<boolean>;
+  tickRoutine(id: string, options?: { variant?: "easy" }): Promise<boolean>;
   untickRoutine(id: string): Promise<boolean>;
   edit(id: string, patch: { title?: string; dueAt?: number | null; plannedFor?: number }): Promise<MoveResult>;
   setReminder(id: string, at: string | null): Promise<boolean>;
@@ -230,13 +232,13 @@ export function createCoachClient(input: {
     } catch { return { ok: false, reminderCleared: false }; }
     finally { setBusy(key, false); }
   };
-  const routineStep = async (id: string, action: "done" | "reopen"): Promise<boolean> => {
+  const routineStep = async (id: string, action: "done" | "reopen", reason?: string): Promise<boolean> => {
     const key = `routine:${id}`;
     const before = snapshot.home;
     if (!before || disposed || snapshot.busy.has(key)) return false;
     publish({ ...snapshot, home: setRoutineStatus(before, id, action === "done" ? "done" : undefined), error: undefined });
     setBusy(key, true);
-    try { await input.api.resolveRoutineDay(id, action); await reconcile(); return true; }
+    try { await input.api.resolveRoutineDay(id, action, reason); await reconcile(); return true; }
     catch {
       const current = snapshot.home;
       if (current) publish({ ...snapshot, home: setRoutineStatus(current, id, action === "done" ? undefined : "done") });
@@ -309,6 +311,15 @@ export function createCoachClient(input: {
       } catch (cause) { fail(t("coach.error.saveCheckIn"), cause); }
       finally { setBusy("checkin", false); }
     },
+    async mood(mood) {
+      if (disposed || snapshot.busy.has("checkin")) return;
+      setBusy("checkin", true);
+      try {
+        const checkIn = await input.api.recordMood(mood);
+        if (snapshot.home) publish({ ...snapshot, home: { ...snapshot.home, checkIn }, error: undefined });
+      } catch (cause) { fail(t("coach.error.saveCheckIn"), cause); }
+      finally { setBusy("checkin", false); }
+    },
     // One resumable Coach conversation. Context travels as the message the user
     // is effectively sending, never as a second competing session.
     async talk(context) {
@@ -339,7 +350,7 @@ export function createCoachClient(input: {
       } catch (cause) { fail(t("coach.error.moveCommitment"), cause); return false; }
       finally { setBusy(key, false); }
     },
-    async tick(id) {
+    async tick(id, options) {
       const before = snapshot.home;
       const key = `commitment:${id}`;
       if (!before || disposed || snapshot.busy.has(key)) return false;
@@ -349,7 +360,7 @@ export function createCoachClient(input: {
       ticks.set(id, slot);
       setBusy(key, true);
       const run = (async () => {
-        try { await input.api.completeCommitment(id); await reconcile(); return true; }
+        try { await input.api.completeCommitment(id, options); await reconcile(); return true; }
         catch {
           // Roll back only this row, not a newer check-in or another mutation.
           const current = snapshot.home;
@@ -381,7 +392,7 @@ export function createCoachClient(input: {
       inflight.set(key, run);
       try { return await run; } finally { if (inflight.get(key) === run) inflight.delete(key); }
     },
-    async tickRoutine(id) { return routineStep(id, "done"); },
+    async tickRoutine(id, options) { return routineStep(id, "done", options?.variant); },
     async untickRoutine(id) { return routineStep(id, "reopen"); },
     async edit(id, patch) {
       return changed(`commitment:${id}`, async () => {

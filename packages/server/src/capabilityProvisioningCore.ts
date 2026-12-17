@@ -101,11 +101,12 @@ export interface CapabilityProvisioningController {
   /** The chat's runtime that could carry personal MCP servers is gone. */
   forgetPersonalMcp(spaceId: string, sessionId: string): void;
   instructionState(context: HarnessContext, harnessId?: string): Promise<InstructionProvisionState>;
-  /** What a local process launched for this chat adds to its environment so
-   *  its shell runs `polyth-tools` under the chat's own tool grant; undefined
-   *  without a shell-tools directory, a session, tools, or for a remote leg.
-   *  Read after `reconcile`, which writes the grant file. */
-  launchEnv(context: HarnessContext): HarnessLaunchEnv | undefined;
+  /** What a local process of `harnessId` launched for this chat adds to its
+   *  environment so its shell runs `polyth-tools` under the grant that harness
+   *  was given for the chat; undefined without a shell-tools directory, a
+   *  session, tools, or for a remote leg. Read after `reconcile` of the same
+   *  harness, which writes the grant file. */
+  launchEnv(context: HarnessContext, harnessId: string): HarnessLaunchEnv | undefined;
   dispose(): void;
 }
 
@@ -410,9 +411,15 @@ export function createCapabilityProvisioningController(opts: {
   /** `space:session` keys whose runtime may have been handed personal MCP servers. */
   const personalMcpSessions = new Set<string>();
 
-  // Shell tools (`polyth-tools`): one grant file per local chat, holding the
-  // same session-scoped grant its MCP tools use, rewritten when that grant is
-  // re-minted and removed when it is revoked.
+  // Shell tools (`polyth-tools`): one grant file per local chat and harness,
+  // holding the same session-scoped grant that harness's MCP tools use,
+  // rewritten when that grant is re-minted and removed when it is revoked.
+  // Per harness because a chat can keep several harness targets remembered
+  // (one it switched away from, or one whose start failed, is not always
+  // released), and a live reconcile re-provisions every one of them: a
+  // shared file would end up naming whichever harness reconciled last, and
+  // the running harness's shell would call with a grant for another harness,
+  // which the bridge refuses as no live session owning the call.
   const shellBin = opts.shellToolsDir ? join(opts.shellToolsDir, "bin") : undefined;
   const grantDir = opts.shellToolsDir ? join(opts.shellToolsDir, "grants") : undefined;
   /** Grant file path → the token written in it. */
@@ -423,8 +430,8 @@ export function createCapabilityProvisioningController(opts: {
     try { rmSync(grantDir, { recursive: true, force: true }); } catch { /* nothing to clear */ }
   }
   let launchersWritten = false;
-  const grantFileFor = (spaceId: string, sessionId: string): string | undefined => grantDir
-    ? join(grantDir, `${createDigest("sha256").update(`${spaceId}\0${sessionId}`).digest("hex").slice(0, 32)}.json`)
+  const grantFileFor = (spaceId: string, sessionId: string, harnessId: string): string | undefined => grantDir
+    ? join(grantDir, `${createDigest("sha256").update(`${spaceId}\0${sessionId}\0${harnessId}`).digest("hex").slice(0, 32)}.json`)
     : undefined;
   const ensureLaunchers = (): boolean => {
     if (launchersWritten || !shellBin) return launchersWritten;
@@ -882,7 +889,7 @@ export function createCapabilityProvisioningController(opts: {
           ? { Authorization: `Bearer ${token}` }
           : stdio!.env;
         const grantFile = lifetime === "session" && applyContext.sessionId && !context.remote
-          ? grantFileFor(applyContext.spaceId, applyContext.sessionId)
+          ? grantFileFor(applyContext.spaceId, applyContext.sessionId, provider.descriptor.id)
           : undefined;
         if (grantFile && ensureLaunchers()) writeGrantFile(grantFile, endpoint, token);
         const mcpMode = mcpSupport.modes.find((mode) => mode !== "unsupported") ?? "unsupported";
@@ -1376,9 +1383,9 @@ export function createCapabilityProvisioningController(opts: {
       personalMcpSessions.delete(`${spaceId}:${sessionId}`);
     },
     instructionState,
-    launchEnv(context) {
+    launchEnv(context, harnessId) {
       if (!shellBin || !context.sessionId || context.remote) return undefined;
-      const file = grantFileFor(context.spaceId, context.sessionId);
+      const file = grantFileFor(context.spaceId, context.sessionId, harnessId);
       if (!file || !grantFiles.has(file)) return undefined;
       return { env: { [AGENT_TOOLS_GRANT_FILE_ENV]: file }, pathPrepend: [shellBin] };
     },
