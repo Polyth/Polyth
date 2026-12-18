@@ -165,6 +165,7 @@ is always present.
 - todos
 - usage
 - visual-review
+- wait
 <!-- workstation-packages:end -->
 
 ## Local security
