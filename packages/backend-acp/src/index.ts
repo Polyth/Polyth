@@ -1048,13 +1048,14 @@ export function createAcpRuntime(
     const applySelection = async (
         modelId: string | undefined,
         variant: string | undefined,
+        timeoutMs?: number,
     ): Promise<{ ok: true } | { ok: false; code: "unsupported" | "native-failure"; message: string }> => {
         const setOption = async (configId: string, value: string) => {
             const updated = await rpc.request<{ configOptions?: unknown }>("session/set_config_option", {
                 sessionId: nativeId,
                 configId,
                 value: configId === sessionConfig.model?.id ? nativeOptionValue(sessionConfig.model, value) : value,
-            });
+            }, timeoutMs);
             sessionConfig = applyConfigOptionUpdate(sessionConfig, updated, options.modelIdCodec);
         };
         const methodMissing = (error: unknown): boolean =>
@@ -1067,7 +1068,7 @@ export function createAcpRuntime(
                 const control = modelControl(sessionConfig);
                 if (control.kind === "config-option") await setOption(control.configId, modelId);
                 else if (control.kind === "legacy-set-model") {
-                    await rpc.request("session/set_model", { sessionId: nativeId, modelId });
+                    await rpc.request("session/set_model", { sessionId: nativeId, modelId }, timeoutMs);
                     if (sessionConfig.legacyModels) {
                         sessionConfig = { ...sessionConfig, legacyModels: { ...sessionConfig.legacyModels, current: modelId } };
                     }
@@ -1239,27 +1240,22 @@ export function createAcpRuntime(
                 }
             }
             prompt.push({ type: "text", text: delivered.text });
-            if (request.model) {
-                // A selection saved under an alias the agent resolves itself
-                // is applied as the row it names, so the agent's current value
-                // matches and the change is not re-sent every turn.
-                const modelId = selection.descriptor?.modelID ?? request.model.modelID;
-                const applied = await applySelection(modelId, selection.variant);
-                if (!applied.ok) return { kind: "rejected", code: applied.code, message: applied.message };
-                desiredModelId = modelId;
-                desiredVariant = selection.variant;
-            }
+            // A selection saved under an alias the agent resolves itself is
+            // applied as the row it names, so the agent's current value matches
+            // and the change is not re-sent every turn.
+            const selectedModelId = request.model ? selection.descriptor?.modelID ?? request.model.modelID : undefined;
             // ACP announces its model once per session, not per turn, so the
             // canonical turn has to publish the one that actually runs: without
             // it the live dock and the answer footer fall back to "Auto" for
             // every ACP harness even while a concrete model and level are set.
-            admittedModel = acpTurnModelRef(harnessId, sessionConfig, request.model && desiredModelId
+            const turnModel = () => acpTurnModelRef(harnessId, sessionConfig, request.model && selectedModelId
                 ? {
                     providerID: request.model.providerID,
-                    modelID: desiredModelId,
-                    ...(desiredVariant ? { variant: desiredVariant } : {}),
+                    modelID: selectedModelId,
+                    ...(selection.variant ? { variant: selection.variant } : {}),
                 }
                 : undefined);
+            admittedModel = turnModel();
             active = true;
             turnId = operationId;
             progressThrottle.clear();
@@ -1292,96 +1288,128 @@ export function createAcpRuntime(
                         if (timer) clearTimeout(timer);
                     }
                 };
-                const sentAt = Date.now();
-                if (options.probeAdmission) {
-                    const probe = options.probeAdmission;
-                    // Read through a function: the admission resolver changes
-                    // under the awaits below.
-                    const unproven = () => resolveAdmission !== undefined && active && turnId === operationId;
-                    void (async () => {
-                        while (unproven() && Date.now() - sentAt < ADMISSION_POLL_LIMIT_MS) {
-                            await new Promise((resolve) => setTimeout(resolve, ADMISSION_POLL_MS));
-                            if (!unproven()) return;
-                            const admitted = await probe({ backendSessionId, turnId: operationId, sentAt }).catch(() => false);
-                            if (admitted && unproven()) {
-                                touchPromptWatchdog();
-                                markAccepted();
-                                return;
+                // The model is pushed inside the admission, not before it: an
+                // agent may ask the person to confirm the switch (Hermes's
+                // "Large Context Switch Warning") and hold the reply until they
+                // answer. That request admits the turn, which frees the session
+                // for the permission card; asked before admission, the card
+                // could not be shown until a fixed request timeout failed the
+                // turn. No fixed timeout here: the prompt watchdog's liveness
+                // probe ends a turn whose agent stops answering.
+                const sendPrompt = () => {
+                    const sentAt = Date.now();
+                    if (options.probeAdmission) {
+                        const probe = options.probeAdmission;
+                        // Read through a function: the admission resolver changes
+                        // under the awaits below.
+                        const unproven = () => resolveAdmission !== undefined && active && turnId === operationId;
+                        void (async () => {
+                            while (unproven() && Date.now() - sentAt < ADMISSION_POLL_LIMIT_MS) {
+                                await new Promise((resolve) => setTimeout(resolve, ADMISSION_POLL_MS));
+                                if (!unproven()) return;
+                                const admitted = await probe({ backendSessionId, turnId: operationId, sentAt }).catch(() => false);
+                                if (admitted && unproven()) {
+                                    touchPromptWatchdog();
+                                    markAccepted();
+                                    return;
+                                }
                             }
-                        }
-                    })();
-                }
-                void rpc.request<{
-                    stopReason: string;
-                }>("session/prompt", { sessionId: nativeId, prompt }, 0).then(async (result) => {
-                    if (!active || turnId !== operationId) return;
-                    clearPromptWatchdog();
-                    markAccepted();
-                    finishMessagePart();
-                    const extra = await settled(result && typeof result === "object" ? result as unknown as Record<string, unknown> : undefined);
-                    if (!active || turnId !== operationId) return;
-                    for (const event of extra) emit(event);
-                    active = false;
-                    admittedModel = undefined;
-                    order++;
-                    const failed = result.stopReason === "cancelled" ? undefined : noticedFailure;
-                    noticedFailure = undefined;
-                    emit(failed
-                        ? {
-                            type: "turn/stopped",
-                            turnId,
-                            reason: "error",
-                            error: failed.message,
-                            ...(failed.code ? { code: failed.code } : {}),
-                            ...(failed.retry ? { retry: failed.retry } : {}),
-                        }
-                        : { type: "turn/stopped", turnId, reason: result.stopReason === "cancelled" ? "aborted" : "completed", ...(result.stopReason === "max_tokens" ? { outputLimit: true as const } : {}) });
-                    for (const cb of lifecycle)
-                        cb({ type: "stream-connected", authorityId: rpc.authorityId, generation: rpc.generation });
-                }, async (error) => {
-                    if (!active || turnId !== operationId) return;
-                    clearPromptWatchdog();
-                    const rejected = (error as {
-                        code?: string;
-                    }).code === "runtime-rejected";
-                    const failure = rejected ? options.classifyPromptFailure?.({
-                        ...(typeof (error as { rpcCode?: unknown }).rpcCode === "number" ? { rpcCode: (error as { rpcCode: number }).rpcCode } : {}),
-                        message: (error as { remoteMessage?: string }).remoteMessage ?? "",
-                        ...((error as { rpcData?: unknown }).rpcData === undefined ? {} : { data: (error as { rpcData?: unknown }).rpcData }),
-                    }) : undefined;
-                    // A turn the agent ran and then failed is an admitted turn
-                    // with an error ending, not a refused prompt.
-                    if (failure?.admitted) {
+                        })();
+                    }
+                    void rpc.request<{
+                        stopReason: string;
+                    }>("session/prompt", { sessionId: nativeId, prompt }, 0).then(async (result) => {
+                        if (!active || turnId !== operationId) return;
+                        clearPromptWatchdog();
                         markAccepted();
                         finishMessagePart();
-                        const extra = await settled();
+                        const extra = await settled(result && typeof result === "object" ? result as unknown as Record<string, unknown> : undefined);
                         if (!active || turnId !== operationId) return;
                         for (const event of extra) emit(event);
+                        active = false;
+                        admittedModel = undefined;
+                        order++;
+                        const failed = result.stopReason === "cancelled" ? undefined : noticedFailure;
+                        noticedFailure = undefined;
+                        emit(failed
+                            ? {
+                                type: "turn/stopped",
+                                turnId,
+                                reason: "error",
+                                error: failed.message,
+                                ...(failed.code ? { code: failed.code } : {}),
+                                ...(failed.retry ? { retry: failed.retry } : {}),
+                            }
+                            : { type: "turn/stopped", turnId, reason: result.stopReason === "cancelled" ? "aborted" : "completed", ...(result.stopReason === "max_tokens" ? { outputLimit: true as const } : {}) });
+                        for (const cb of lifecycle)
+                            cb({ type: "stream-connected", authorityId: rpc.authorityId, generation: rpc.generation });
+                    }, async (error) => {
+                        if (!active || turnId !== operationId) return;
+                        clearPromptWatchdog();
+                        const rejected = (error as {
+                            code?: string;
+                        }).code === "runtime-rejected";
+                        const failure = rejected ? options.classifyPromptFailure?.({
+                            ...(typeof (error as { rpcCode?: unknown }).rpcCode === "number" ? { rpcCode: (error as { rpcCode: number }).rpcCode } : {}),
+                            message: (error as { remoteMessage?: string }).remoteMessage ?? "",
+                            ...((error as { rpcData?: unknown }).rpcData === undefined ? {} : { data: (error as { rpcData?: unknown }).rpcData }),
+                        }) : undefined;
+                        // A turn the agent ran and then failed is an admitted turn
+                        // with an error ending, not a refused prompt.
+                        if (failure?.admitted) {
+                            markAccepted();
+                            finishMessagePart();
+                            const extra = await settled();
+                            if (!active || turnId !== operationId) return;
+                            for (const event of extra) emit(event);
+                        }
+                        const pendingAdmission = resolveAdmission;
+                        resolveAdmission = undefined;
+                        if (pendingAdmission) {
+                            pendingAdmission(failure
+                                ? { kind: "rejected", code: promptRejectionCode(failure.code), message: failure.message }
+                                : rejected ? { kind: "rejected", code: "runtime-rejected", message: "ACP rejected the prompt" } : { kind: "unknown", operationId, message: "ACP response was lost" });
+                        }
+                        active = false;
+                        admittedModel = undefined;
+                        order++;
+                        // Once admission was observed, every failed prompt must
+                        // close the canonical turn even when the native outcome is
+                        // unknown. Before admission, the durable operation records
+                        // rejection/uncertainty instead.
+                        if (!pendingAdmission) {
+                            emit({
+                                type: "turn/stopped",
+                                turnId,
+                                reason: "error",
+                                error: failure?.message ?? (rejected ? "ACP rejected the prompt" : "ACP response was lost before a terminal result"),
+                                ...(failure?.code ? { code: failure.code } : !rejected ? { code: "unknown" as const } : {}),
+                                ...(failure?.retry ? { retry: failure.retry } : {}),
+                            });
+                        }
+                    });
+                };
+                if (!selectedModelId) {
+                    sendPrompt();
+                    return;
+                }
+                void applySelection(selectedModelId, selection.variant, 0).then((applied) => {
+                    if (!active || turnId !== operationId) return;
+                    if (applied.ok) {
+                        desiredModelId = selectedModelId;
+                        desiredVariant = selection.variant;
+                        admittedModel = turnModel();
+                        sendPrompt();
+                        return;
                     }
+                    clearPromptWatchdog();
                     const pendingAdmission = resolveAdmission;
                     resolveAdmission = undefined;
-                    if (pendingAdmission) {
-                        pendingAdmission(failure
-                            ? { kind: "rejected", code: promptRejectionCode(failure.code), message: failure.message }
-                            : rejected ? { kind: "rejected", code: "runtime-rejected", message: "ACP rejected the prompt" } : { kind: "unknown", operationId, message: "ACP response was lost" });
-                    }
                     active = false;
                     admittedModel = undefined;
                     order++;
-                    // Once admission was observed, every failed prompt must
-                    // close the canonical turn even when the native outcome is
-                    // unknown. Before admission, the durable operation records
-                    // rejection/uncertainty instead.
-                    if (!pendingAdmission) {
-                        emit({
-                            type: "turn/stopped",
-                            turnId,
-                            reason: "error",
-                            error: failure?.message ?? (rejected ? "ACP rejected the prompt" : "ACP response was lost before a terminal result"),
-                            ...(failure?.code ? { code: failure.code } : !rejected ? { code: "unknown" as const } : {}),
-                            ...(failure?.retry ? { retry: failure.retry } : {}),
-                        });
-                    }
+                    if (pendingAdmission) pendingAdmission({ kind: "rejected", code: applied.code, message: applied.message });
+                    else emit({ type: "turn/stopped", turnId: operationId, reason: "error", error: applied.message });
                 });
             });
         },

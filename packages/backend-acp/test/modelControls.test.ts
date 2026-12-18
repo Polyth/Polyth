@@ -247,6 +247,87 @@ test("a model change is pushed with set_config_option before the prompt", async 
     assert.ok(order.indexOf("session/set_config_option") < order.indexOf("session/prompt"));
 });
 
+test("an agent that asks to confirm a model switch gets its answer inside the admitted turn", async () => {
+    // Hermes holds `set_config_option` open behind a "Large Context Switch
+    // Warning" permission. The server serializes admission with runtime
+    // events, so a card asked before admission could not be shown until the
+    // request timed out and failed the turn.
+    const f = fakeRpc();
+    const timeouts: Array<[string, number | undefined]> = [];
+    const request = f.rpc.request;
+    f.rpc.request = ((method: string, params: unknown, timeoutMs?: number) => {
+        timeouts.push([method, timeoutMs]);
+        return request(method, params, timeoutMs);
+    }) as typeof f.rpc.request;
+    let confirmed: unknown;
+    f.handle(async (method) => {
+        if (method === "session/new") return configOptionsSession;
+        if (method === "session/set_config_option") {
+            confirmed = await f.request("session/request_permission", {
+                sessionId: "native",
+                toolCall: { toolCallId: "model-confirm-1", kind: "other", title: "Large Context Switch Warning: deep-2" },
+                options: [{ optionId: "allow_once", kind: "allow_once" }, { optionId: "deny", kind: "reject_once" }],
+            });
+            return { configOptions: sessionConfigAt("deep-2", "medium").configOptions };
+        }
+        if (method === "session/prompt") return { stopReason: "end_turn" };
+        return {};
+    });
+    const rt = createAcpRuntime(context, f.rpc, "acp", undefined, "Test Agent");
+    await rt.createSessionOperation!({ projectId: "p", sessionId: "canonical", title: "x", cwd: "/tmp" }, "create");
+    const events: RuntimeEvent[] = [];
+    rt.onEvent((_sid, event) => events.push(event));
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const admission = await Promise.race([
+        rt.startTurnOperation!({ sessionId: "canonical", text: "task", model: { providerID: "acp", modelID: "deep-2" } }, "submit"),
+        new Promise<"deadlock">((resolve) => { timer = setTimeout(() => resolve("deadlock"), 1000); }),
+    ]);
+    clearTimeout(timer);
+    assert.equal(admission === "deadlock" ? admission : admission.kind, "confirmed");
+    const asked = events.find((event) => event.type === "permission/requested");
+    assert.ok(asked?.type === "permission/requested");
+    assert.ok(!f.calls.some((call) => call.method === "session/prompt"), "the prompt waits for the switch");
+    await rt.replyPermission!("canonical", asked.requestId, "once");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.deepEqual(confirmed, { outcome: { outcome: "selected", optionId: "allow_once" } });
+    assert.ok(f.calls.some((call) => call.method === "session/prompt"));
+    assert.ok(events.some((event) => event.type === "turn/stopped" && event.reason === "completed"));
+    // A person may take longer than any fixed request timeout to answer.
+    assert.deepEqual(timeouts.find(([method]) => method === "session/set_config_option"), ["session/set_config_option", 0]);
+});
+
+test("a model switch the person declines ends the admitted turn with the agent's refusal", async () => {
+    const f = fakeRpc();
+    f.handle(async (method) => {
+        if (method === "session/new") return configOptionsSession;
+        if (method === "session/set_config_option") {
+            await f.request("session/request_permission", {
+                sessionId: "native",
+                toolCall: { toolCallId: "model-confirm-2", kind: "other", title: "Large Context Switch Warning: deep-2" },
+                options: [{ optionId: "allow_once", kind: "allow_once" }, { optionId: "deny", kind: "reject_once" }],
+            });
+            throw Object.assign(new Error("model_switch_cancelled"), { code: "runtime-rejected" });
+        }
+        if (method === "session/prompt") return { stopReason: "end_turn" };
+        return {};
+    });
+    const rt = createAcpRuntime(context, f.rpc, "acp", undefined, "Test Agent");
+    await rt.createSessionOperation!({ projectId: "p", sessionId: "canonical", title: "x", cwd: "/tmp" }, "create");
+    const events: RuntimeEvent[] = [];
+    rt.onEvent((_sid, event) => events.push(event));
+    const admission = await rt.startTurnOperation!({ sessionId: "canonical", text: "task", model: { providerID: "acp", modelID: "deep-2" } }, "submit");
+    assert.equal(admission.kind, "confirmed");
+    const asked = events.find((event) => event.type === "permission/requested");
+    assert.ok(asked?.type === "permission/requested");
+    await rt.replyPermission!("canonical", asked.requestId, "reject");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.ok(!f.calls.some((call) => call.method === "session/prompt"));
+    const stopped = events.find((event) => event.type === "turn/stopped");
+    assert.deepEqual(stopped && { ...stopped }, {
+        type: "turn/stopped", turnId: "submit", reason: "error", error: "The agent did not accept this model selection.",
+    });
+});
+
 test("a variant change is pushed onto the thought_level option", async () => {
     const { f, rt } = await startedRuntime(configOptionsSession);
     await rt.startTurnOperation!(
