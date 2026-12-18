@@ -606,6 +606,40 @@ test("a failed native check revokes carried readiness", async (t) => {
     assert.equal((await registry.snapshots(context))[0]?.availability.state, "unknown", "the failed check is the latest answer");
 });
 
+test("a discovery that reports itself degraded is asked again instead of trusted for the detail window", async (t) => {
+    t.mock.timers.enable({ apis: ["Date"], now: 1_000_000 });
+    const registry = createHarnessRegistry();
+    let discoveries = 0;
+    let slow = true;
+    registry.register({
+        descriptor: { id: "acp", name: "Acp", integration: "test", priority: 0 },
+        probe: async () => ({ harnessId: "acp", installed: true, healthy: true, authenticated: "unknown" as const, state: "unknown" as const }),
+        // An ACP discovery timeout is returned, not thrown.
+        discover: async () => {
+            discoveries += 1;
+            return slow
+                ? { state: "degraded" as const, message: "ACP model discovery timed out" }
+                : { state: "ready" as const, catalog: { models: [{ providerID: "p", modelID: "m", name: "Model" }] } };
+        },
+        createRuntime: async () => ({ dispose: async () => { } } as AgentRuntime),
+    });
+    const [failed] = await registry.snapshots(context, { harnessId: "acp", detail: true });
+    assert.equal(failed?.availability.state, "degraded");
+    // The listing's cheap probe refreshes the row in between.
+    t.mock.timers.tick(20_000);
+    assert.equal((await registry.snapshots(context))[0]?.availability.state, "unknown");
+    const [again] = await registry.snapshots(context, { harnessId: "acp", detail: true });
+    assert.equal(discoveries, 2, "a failed discovery is not a fresh catalog answer");
+    assert.equal(again?.availability.state, "degraded", "the picker hears the failure, not an empty catalog");
+    slow = false;
+    const [recovered] = await registry.snapshots(context, { harnessId: "acp", detail: true, verify: true });
+    assert.equal(discoveries, 3);
+    assert.equal(recovered?.catalog?.models?.[0]?.modelID, "m");
+    // A successful answer is trusted for the window.
+    await registry.snapshots(context, { harnessId: "acp", detail: true });
+    assert.equal(discoveries, 3);
+});
+
 test("a verifying detail read waits for the native answer instead of the last-known catalog", async (t) => {
     t.mock.timers.enable({ apis: ["Date"], now: 1_000_000 });
     const registry = createHarnessRegistry();

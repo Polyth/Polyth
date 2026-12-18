@@ -561,7 +561,13 @@ export function createHarnessRegistry(options: {
                             });
                         }
                         entry.current = snapshot;
-                        if (detail && provider.discover && discoveryError === undefined)
+                        // Only an answer is trusted for the detail window. A
+                        // discovery that reported itself degraded (an ACP
+                        // timeout returns, it does not throw) is a failure like
+                        // a thrown one: trusting it let the next cheap probe
+                        // turn it into a plain "unknown" with no catalog, and
+                        // every detail read served that for five minutes.
+                        if (detail && provider.discover && !degraded)
                             entry.detailedAt = checkedAt;
                         // Carried evidence is presentation: the execution
                         // boundary still refines an "unknown" probe natively.
