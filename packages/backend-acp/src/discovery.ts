@@ -55,6 +55,29 @@ const DEGRADED_TTL_MS = 20_000;
 /** A cold `agent acp` plus a network round trip to list models can take well
  * over ten seconds on the first call; only give up once it is clearly stuck. */
 const DEFAULT_TIMEOUT_MS = 30_000;
+/** The switch back to the starting model has a budget of its own: the probe
+ * may already have spent the discovery budget when it runs. */
+const RESTORE_TIMEOUT_MS = 5_000;
+
+/** `promise`, or a rejection as soon as `signal` aborts. A late settlement is
+ * absorbed, so an abandoned request never becomes an unhandled rejection. */
+const untilAborted = <T>(promise: Promise<T>, signal: AbortSignal): Promise<T> => {
+  if (signal.aborted) {
+    promise.catch(() => {});
+    return Promise.reject(new Error("aborted"));
+  }
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(new Error("aborted"));
+    signal.addEventListener("abort", onAbort, { once: true });
+    promise.then((value) => {
+      signal.removeEventListener("abort", onAbort);
+      resolve(value);
+    }, (error: unknown) => {
+      signal.removeEventListener("abort", onAbort);
+      reject(error);
+    });
+  });
+};
 
 const cacheKey = (options: AcpDiscoveryOptions): string =>
   JSON.stringify([options.harnessId, options.version, options.authFingerprint, options.cacheIdentity ?? ""]);
@@ -70,23 +93,28 @@ const withoutVariants = (model: ModelDescriptor): ModelDescriptor => {
 const discoverDescriptors = async (
   opened: Awaited<ReturnType<AcpDiscoveryProbe["open"]>>,
   harnessId: string,
-  codec?: AcpModelIdCodec,
+  codec: AcpModelIdCodec | undefined,
+  signal: AbortSignal,
 ): Promise<ModelDescriptor[]> => {
   if (opened.models) return opened.models;
   const initial = parseSessionConfig(opened.result, codec);
   const models = acpModelDescriptors(initial, harnessId, codec).map(withoutVariants);
   // The fresh session's controls say nothing about the other models: selecting
   // one may add a thought-level select that was absent here, so every model is
-  // probed. The timeout above, not a guess, bounds the cost.
+  // probed. The discovery budget, not a guess, bounds the cost; once it is
+  // spent the catalog is still returned, and a model the probe did not reach
+  // keeps no levels rather than borrowing another model's (Hermes: a ~13 s
+  // cold `session/new`, then ~2 s per switch across 18 models).
   const select = initial.model;
   if (!select || !opened.setConfigOption) return models;
   let switched = false;
   for (const model of models) {
+    if (signal.aborted) break;
     try {
       let result = opened.result;
       if (select.currentValue !== model.modelID) {
         switched = true;
-        result = await opened.setConfigOption(select.id, nativeOptionValue(select, model.modelID));
+        result = await untilAborted(opened.setConfigOption(select.id, nativeOptionValue(select, model.modelID)), signal);
       }
       const selected = acpModelDescriptors(parseSessionConfig(result, codec), harnessId, codec)
         .find((candidate) => candidate.modelID === model.modelID);
@@ -101,7 +129,7 @@ const discoverDescriptors = async (
   // so the probe ends on the model the agent started on.
   if (switched && select.currentValue !== undefined) {
     try {
-      await opened.setConfigOption(select.id, nativeOptionValue(select, select.currentValue));
+      await untilAborted(opened.setConfigOption(select.id, nativeOptionValue(select, select.currentValue)), AbortSignal.timeout(RESTORE_TIMEOUT_MS));
     } catch {
       // The catalog is already known; a refused switch back changes nothing here.
     }
@@ -150,9 +178,11 @@ export function discoverAcpModels(options: AcpDiscoveryOptions): Promise<AcpDisc
         if (controller.signal.aborted) void late.close().catch(() => {});
       }, () => {});
        session = await Promise.race([opened, timedOut]);
+       // Past this point the catalog is known: the budget only cuts the
+       // per-model probe short, it never discards the list.
        return {
          state: "ready",
-         models: await Promise.race([discoverDescriptors(session, options.harnessId, options.modelIdCodec), timedOut]),
+         models: await discoverDescriptors(session, options.harnessId, options.modelIdCodec, controller.signal),
        };
     } catch (error) {
       const auth = authRefusal(error);

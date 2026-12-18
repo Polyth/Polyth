@@ -152,6 +152,38 @@ test("cold discovery leaves the agent on the model it started on", async () => {
     assert.deepEqual(switches, []);
 });
 
+test("a discovery budget spent on the per-model probe keeps the catalog and restores the model", async () => {
+    invalidateAcpDiscovery();
+    // Hermes: a slow cold session/new leaves the probe too little budget for
+    // every model switch. The list is known; only the unreached levels are not.
+    const switches: string[] = [];
+    const result = await discoverAcpModels({
+        harnessId: "acp",
+        version: "budget",
+        authFingerprint: "true",
+        timeoutMs: 50,
+        probe: {
+            async open() {
+                return {
+                    result: configOptionsSession,
+                    setConfigOption(_id: string, value: string) {
+                        switches.push(value);
+                        // The switch to deep-2 never answers within the budget.
+                        return value === "deep-2" ? new Promise<never>(() => {}) : Promise.resolve(sessionConfigAt(value, "medium"));
+                    },
+                    close: async () => {},
+                };
+            },
+        },
+    });
+    assert.equal(result.state, "ready");
+    assert.deepEqual(result.state === "ready" ? result.models.map((model) => [model.modelID, model.variants]) : [], [
+        ["fast-1", ["low", "medium", "high"]],
+        ["deep-2", undefined],
+    ]);
+    assert.deepEqual(switches, ["deep-2", "fast-1"]);
+});
+
 test("cold discovery probes models whose thinking levels appear only once selected", async () => {
     invalidateAcpDiscovery();
     // A fresh session that advertises no thought_level proves nothing about the
@@ -892,7 +924,13 @@ test("model capability probing is bounded and closes a late session", async () =
             },
         },
     });
-    assert.equal(result.state, "degraded");
+    // Bounded: the catalog from session/new survives, only the levels the
+    // probe could not confirm in time are left out.
+    assert.equal(result.state, "ready");
+    assert.deepEqual(result.state === "ready" ? result.models.map((model) => [model.modelID, model.variants]) : [], [
+        ["fast-1", ["low", "medium", "high"]],
+        ["deep-2", undefined],
+    ]);
     assert.equal(closes, 1);
 });
 
