@@ -493,11 +493,11 @@ html[data-theme-style="liquid-glass"] :is(.ui-input.settings-nav-search, .settin
 html[data-theme-style="liquid-glass"] .composer-card {
   border-color: var(--contour);
   background-clip: padding-box;
-  box-shadow: var(--lg-rim), var(--shadow-md);
+  box-shadow: var(--lg-rim), var(--composer-shadow);
 }
 html[data-theme-style="liquid-glass"] .composer-card:focus-within {
   border-color: var(--lg-stroke-strong);
-  box-shadow: var(--lg-rim), var(--shadow-md);
+  box-shadow: var(--lg-rim), var(--composer-shadow);
 }
 /* The phone composer drops its shadow (styles.css); the rim stays. The top
    islands and the prompt island under them are the same floating glass, so

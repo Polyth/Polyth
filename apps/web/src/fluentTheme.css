@@ -455,13 +455,13 @@ html[data-theme-style="fluent"] .settings-nav-item { font-weight: 400; }
 html[data-theme-style="fluent"] .composer-card {
   border-color: var(--contour);
   background-clip: padding-box;
-  box-shadow: var(--shadow-md);
+  box-shadow: var(--composer-shadow);
 }
 /* Fluent's field underline stays, in neutral ink: the composer's focus is
    the caret, and accent is left for Send. */
 html[data-theme-style="fluent"] .composer-card:focus-within {
   border-color: var(--contour) var(--contour) var(--hair-strong);
-  box-shadow: var(--shadow-md), inset 0 -1px 0 var(--hair-strong);
+  box-shadow: var(--composer-shadow), inset 0 -1px 0 var(--hair-strong);
 }
 /* Fluent floats the phone composer on its shadow too; the top islands and the
    prompt island under them are the same floating glass, so they take the

@@ -3845,7 +3845,7 @@ body[data-desktop-low-resource="true"] .timeline > .rewind-leaving { animation: 
 .composer-card {
   background: var(--material-glass-strong);
   border: 1px solid var(--material-glass-border); border-radius: var(--radius-composer);
-  box-shadow: var(--material-glass-highlight), var(--shadow-md);
+  box-shadow: var(--material-glass-highlight), var(--composer-shadow);
   transition: border-color var(--motion-normal) var(--motion-ease), box-shadow var(--motion-normal) var(--motion-ease);
 }
 /* The caret says where typing goes; the card only firms its contour. An
@@ -12120,7 +12120,7 @@ min-height: var(--tap);
   overflow: visible;
   border-radius: var(--radius-composer);
   background: var(--material-glass-strong);
-  box-shadow: var(--material-glass-highlight), var(--shadow-md);
+  box-shadow: var(--material-glass-highlight), var(--composer-shadow);
 }
 .composer-simple .composer-input { order: 1; }
 .composer-simple .composer-rail {
@@ -14402,7 +14402,7 @@ html[data-sheet="open"], html[data-sheet="open"] body { overflow: hidden; }
     border: 1px solid var(--material-glass-border);
     border-radius: var(--radius-composer);
     background: var(--material-glass-strong);
-    box-shadow: var(--material-glass-highlight), var(--shadow-md);
+    box-shadow: var(--material-glass-highlight), var(--composer-shadow);
     transition: border-color var(--motion-normal) var(--motion-ease), box-shadow var(--motion-normal) var(--motion-ease);
   }
   /* A short visible band (small phone + tall keyboard, or landscape) can not
@@ -23175,10 +23175,11 @@ body[data-hide-borders="true"] {
    controls, the composer, menus, popovers and dialogs. Focus keeps its own
    edge. --panel-line-ink carries the same share to the lines a theme draws
    without the contour (the interface styles' rules and edges, Liquid Glass's
-   rim; tokens.css). */
+   rim; tokens.css), and the composer drops to the style's small shadow. */
 body[data-panel-lines="faint"] {
   --contour: var(--contour-faint);
   --panel-line-ink: var(--panel-line-faint);
+  --composer-shadow: var(--shadow-sm);
 }
 
 @layer appearance { /* cascade layers: docs/dev/styles.md */

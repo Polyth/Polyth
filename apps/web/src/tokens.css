@@ -33,6 +33,9 @@
   /* The contour as Faint draws it. Resolved here, after a style recipe has
      replaced --contour. */
   --contour-faint: color-mix(in srgb, var(--contour) calc(100% * var(--panel-line-faint)), transparent);
+  /* The composer's drop shadow: the style's medium one, or its small one
+     under Faint (styles.css), so the card sits closer to the page. */
+  --composer-shadow: var(--shadow-md);
   /* Inks for the chat's plateless chrome (activity blocks, the agent status
      and edited files above the composer). They equal --text-dim, --muted,
      --faint, --green and --red until a wallpaper fights the appearance;

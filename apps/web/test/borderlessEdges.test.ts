@@ -125,7 +125,7 @@ test("Faint lines keep every contour, the composer's included, mixed almost into
   assert.match(tokens, /--panel-line-faint:\s*0\.2;/);
   assert.match(tokens, /--panel-line-ink:\s*1;/);
   assert.match(tokens, /--contour-faint:\s*color-mix\(in srgb, var\(--contour\) calc\(100% \* var\(--panel-line-faint\)\), transparent\);/);
-  assert.match(css, /body\[data-panel-lines="faint"\] \{\s*--contour:\s*var\(--contour-faint\);\s*--panel-line-ink:\s*var\(--panel-line-faint\);\s*\}/);
+  assert.match(css, /body\[data-panel-lines="faint"\] \{\s*--contour:\s*var\(--contour-faint\);\s*--panel-line-ink:\s*var\(--panel-line-faint\);\s*--composer-shadow:\s*var\(--shadow-sm\);\s*\}/);
   // That one body rule is all: no surface, the composer included, is exempt.
   assert.equal(css.split('data-panel-lines="faint"').length - 1, 1);
   // No recipe sets --contour on body, where it would outrank the faint one.
@@ -157,4 +157,16 @@ test("Faint lines reach the lines a theme draws without the contour", () => {
   assert.equal((rim[1].match(/var\(--panel-line-ink\)/g) ?? []).length, 2);
   assert.match(rim[1], /--material-glass-highlight:\s*var\(--lg-rim\);/);
   assert.equal(/html\[[^{]*\{[^}]*--lg-rim:/.test(glass.replace(rim[0], "")), false, "no rim is set on the root");
+});
+
+test("Faint lines drop the composer to the style's small shadow", () => {
+  assert.match(tokens, /--composer-shadow:\s*var\(--shadow-md\);/);
+  // Every composer card shadow, shared or a style's, reads the token.
+  for (const [name, sheet] of Object.entries({ "styles.css": css, ...recipes })) {
+    for (const [, selector, body] of sheet.matchAll(/([^{}]*\.composer-card[^{}]*)\{([^}]*)\}/g)) {
+      const shadow = /box-shadow:\s*([^;]*);/.exec(body)?.[1];
+      if (!shadow || !/--shadow-/.test(shadow)) continue;
+      assert.match(shadow, /var\(--composer-shadow\)/, `${name} ${selector.trim()} draws its own shadow`);
+    }
+  }
 });
