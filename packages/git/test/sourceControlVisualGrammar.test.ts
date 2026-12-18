@@ -190,6 +190,13 @@ test("header controls share one height and one type size", () => {
     String.raw`\.source-remote-buttons > \.source-sync-btn`,
   ]) assert.match(polish, new RegExp(`\\.git-page ${selector}\\s*\\{[^}]*min-height:\\s*var\\(--sc-head-h\\);`), selector);
   assert.match(polish, /\.git-page \.source-remote-buttons > \.source-sync-btn\s*\{[^}]*font-size:\s*var\(--font-meta\);/);
+  // The branch trigger is a host Picker chip, a "legacy" button to the host's
+  // narrow-panel tap floor (44px on every pointer). Its header height must
+  // out-rank that rule, or the branch half outgrows the ahead/behind half.
+  const hostCss = readFileSync(new URL("../../../apps/web/src/styles.css", import.meta.url), "utf8");
+  assert.match(hostCss, /@container feature-panel \(max-width: 700px\) \{\s*:is\(\.module-view-content, \.settings-pane-body, \.widget-card-body\)\s*button:not\(\.switch\)[^{]*\{\s*min-width: var\(--tap\);\s*min-height: var\(--tap\);/);
+  assert.match(polish, /\.git-page \.source-branch-picker > :is\(\.picker-chip, #[\w-]+\)\s*\{\s*min-width:\s*0;\s*min-height:\s*var\(--sc-head-h\);/);
+  assert.match(polish, /\.git-page \.source-control-head :is\(\.ui-btn, \.picker-chip\)::after\s*\{[^}]*height:\s*max\(100%, var\(--hit-min\)\);/);
 });
 
 test("identity/provider selection keeps the existing slot context", () => {

@@ -288,6 +288,16 @@
   line-height: inherit;
   letter-spacing: normal;
 }
+/* The host's narrow-panel tap floor (styles.css, `feature-panel` ≤700px)
+   lifts legacy buttons such as this trigger to 44px on every pointer, which
+   stood the branch half taller than the ahead/behind half and every other
+   header control. The trigger keeps the header height; touch gets its target
+   from the hit area of the pointer: coarse block, as the header Buttons do.
+   The never-matching id only raises specificity above that rule. */
+.git-page .source-branch-picker > :is(.picker-chip, #source-branch-specificity) {
+  min-width: 0;
+  min-height: var(--sc-head-h);
+}
 .git-page .source-control-title > .source-branch-picker:has(+ .git-ahead-behind) > .picker-chip { padding-inline-end: var(--space-2); }
 .git-page .source-branch-picker .picker-trigger-icon,
 .git-page .source-branch-picker .picker-trigger-icon svg { color: var(--accent-text); }
@@ -1938,8 +1948,8 @@ body[data-desktop-low-resource="true"] .git-page .git-landing {
      around it, as IconButton's does, and the gaps keep neighbours' areas
      apart. */
   .git-page .source-control-head { --sc-head-h: var(--control-h); --sc-sub-h: var(--control-h-sm); }
-  .git-page .source-control-head .ui-btn { position: relative; }
-  .git-page .source-control-head .ui-btn::after {
+  .git-page .source-control-head :is(.ui-btn, .picker-chip) { position: relative; }
+  .git-page .source-control-head :is(.ui-btn, .picker-chip)::after {
     content: "";
     position: absolute;
     left: 50%;
