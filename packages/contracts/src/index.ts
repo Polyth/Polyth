@@ -5687,6 +5687,11 @@ export interface HarnessLaunchEnv {
   env: Readonly<Record<string, string>>;
   /** Directories put in front of PATH. */
   pathPrepend: readonly string[];
+  /** Set when the chat acts for a person the owner keeps apart
+   *  (`AccountLimits.separated`): their private home directory. The process then
+   *  takes its Git, GitHub, GnuPG and SSH identity from there instead of the
+   *  host's (`personCredentialEnv`, Spaces §14.7). */
+  personHome?: string;
 }
 
 /** What Polyth wants an agent to have. Distinct from RuntimeCapabilities, which
@@ -9744,6 +9749,10 @@ export interface AccountLimits {
   harnesses: string[] | null;
   messagesPerDay: number | null;
   chatsPerDay: number | null;
+  /** People separation (Spaces §14.7): this person's agents and terminals take
+   *  their Git, GitHub and SSH identity from their own private home instead of
+   *  the host's. Present only when on, so limits without it keep their shape. */
+  separated?: true;
 }
 
 export interface AccountUsageToday {
@@ -9784,6 +9793,13 @@ const limitFlag = (value: unknown, label: string): boolean | null => {
   return value ? null : false;
 };
 
+/** `true` separates; `false`, `null` and absent all mean not separated. */
+const limitSeparated = (value: unknown): boolean => {
+  if (value === null || value === undefined) return false;
+  if (typeof value !== "boolean") throw guardrailError("limits separated must be true, false or null");
+  return value;
+};
+
 /** Validate untrusted input into canonical limits. Throws `invalid-input`. */
 export function normalizeAccountLimits(raw: unknown): AccountLimits {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw guardrailError("limits must be an object");
@@ -9794,13 +9810,17 @@ export function normalizeAccountLimits(raw: unknown): AccountLimits {
     harnesses: limitIds(input.harnesses ?? null, "harnesses"),
     messagesPerDay: limitCount(input.messagesPerDay ?? null, "messagesPerDay"),
     chatsPerDay: limitCount(input.chatsPerDay ?? null, "chatsPerDay"),
+    ...(limitSeparated(input.separated) ? { separated: true as const } : {}),
   };
 }
 
 /** Limits with every field null restrict nothing; store them as removed. */
 export const accountLimitsEmpty = (limits: AccountLimits): boolean =>
   limits.projects === null && limits.createProjects === null && limits.harnesses === null
-  && limits.messagesPerDay === null && limits.chatsPerDay === null;
+  && limits.messagesPerDay === null && limits.chatsPerDay === null && limits.separated !== true;
+
+/** Does the owner keep this account apart from the host's own logins? */
+export const accountLimitSeparated = (limits: AccountLimits | null): boolean => limits?.separated === true;
 
 export const accountLimitAllowsProject = (limits: AccountLimits | null, projectId: string): boolean =>
   !limits || limits.projects === null || limits.projects.includes(projectId);

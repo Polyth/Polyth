@@ -17,6 +17,7 @@
 // surface is identical either way.
 import { spawn, type ChildProcess } from "node:child_process";
 import { AGENT_BETA_READ_ONLY_MESSAGE, agentBetaEnabled } from "@polyth/harness-runtime";
+import { personCredentialEnv } from "@polyth/kernel/person-env";
 import { randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
 import { userInfo } from "node:os";
@@ -220,6 +221,12 @@ export interface TerminalServerCreateOptions {
   local?: boolean;
   /** Extra non-secret environment for a local terminal (never `POLYTH_SAFE_*`). */
   env?: Readonly<Record<string, string>>;
+  /** People separation (Spaces §14.7): the private home of the person this
+   *  local terminal runs for, when they do not own the installation. Its Git,
+   *  GitHub, GnuPG and SSH identity then comes from there, not from the host.
+   *  The caller takes it from the server (`PeopleHost.executionHome`), never
+   *  from request input. A terminal on a remote host is not affected. */
+  personHome?: string;
   title?: string;
   purpose?: TerminalInfo["purpose"];
 }
@@ -253,6 +260,8 @@ export interface TerminalService {
 export interface TerminalRunInput extends TerminalCreateInput {
   cmd: string;
   secureEnv?: Readonly<Record<string, string>>;
+  /** People separation: see `TerminalServerCreateOptions.personHome`. */
+  personHome?: string;
 }
 
 export interface TerminalRunResult {
@@ -473,8 +482,9 @@ export function createTerminalService(opts: {
       const rows = clampCols(input.rows, 32, 200);
       // node-pty expects concrete string values; process.env's type permits
       // undefined, so discard those entries before passing the environment on.
+      const inherited = input.personHome ? personCredentialEnv(process.env, input.personHome) : process.env;
       const env = Object.fromEntries(
-        Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined),
+        Object.entries(inherited).filter((entry): entry is [string, string] => entry[1] !== undefined),
       );
       const secureEnv = input.secureEnv ?? {};
       for (const [key, value] of Object.entries(secureEnv)) {

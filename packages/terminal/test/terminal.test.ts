@@ -490,6 +490,28 @@ test("rename mutates the title; replay survives socket-free reads; unknown ids a
   assert.equal(t.replay(id), undefined, "closed terminals free their ring");
 });
 
+test("a run for a person who does not own the installation takes Git and SSH identity from their home", async () => {
+  const t = newService();
+  const saved = { sock: process.env.SSH_AUTH_SOCK, token: process.env.GH_TOKEN };
+  process.env.SSH_AUTH_SOCK = "/run/host-agent";
+  process.env.GH_TOKEN = "host-token";
+  const probe = "printenv SSH_AUTH_SOCK GH_TOKEN; printf '%s|%s' \"$GIT_CONFIG_GLOBAL\" \"$HOME\"";
+  try {
+    const host = await t.run({ projectId: "p", cwd, cmd: probe }, { timeoutMs: 5_000, maxOutputBytes: 1_024 });
+    assert.match(host.output, /host-agent[\s\S]*host-token/, "without a person home the host environment is untouched");
+    const person = await t.run(
+      { projectId: "p", cwd, cmd: probe, personHome: "/data/people/usr_bob/home" },
+      { timeoutMs: 5_000, maxOutputBytes: 1_024 },
+    );
+    assert.equal(person.output, `/data/people/usr_bob/home/.gitconfig|${process.env.HOME ?? ""}`);
+  } finally {
+    for (const [key, value] of [["SSH_AUTH_SOCK", saved.sock], ["GH_TOKEN", saved.token]] as const) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+});
+
 test("bounded run injects only reserved Credential Vault keys and strips inherited host refs", async () => {
   const t = newService();
   const previous = process.env.POLYTH_SAFE_HOST_LEAK;

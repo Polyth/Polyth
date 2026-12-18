@@ -25,6 +25,7 @@ import {
 import { SessionOutputCache } from "@polyth/session/output-cache";
 import { VAULT_RUN_SERVICE, VAULT_RUN_TOOL_ID, vaultRunApprovalMetadata, type VaultRunService } from "@polyth/credential-vault";
 import {
+  accountLimitSeparated,
   CAP,
   HARNESS_PERSON_DEFAULTS_SERVICE,
   SERVER_CAPABILITY_IDS,
@@ -165,6 +166,7 @@ import { registerBundledPackages, registerDiscoveredPackages } from "./packageDi
 import { queueRoutes } from "./routes/queue.ts";
 import { behaviorSectionTitle, createBehaviorSectionRegistry, createBehaviorService, type BehaviorSection } from "./behavior.ts";
 import { BEHAVIOR_UPDATE_TOOL_ID, behaviorUpdateApprovalMetadata, createBehaviorAgentTools } from "./behaviorTools.ts";
+import { createPeopleSeparation } from "./peopleSeparation.ts";
 import { alwaysAsksPerson } from "./sessions/personApprovedTools.ts";
 import { createContextSourceStates } from "./contextSources.ts";
 import { createSessionStartStepRegistry } from "./sessionStartSteps.ts";
@@ -192,7 +194,7 @@ import { sharingRoutes } from "./routes/sharing.ts";
 import { createSessionSharingService, privateSessionOwner, rowForReader, sessionAccess, sessionPrivacy } from "./sessionSharing.ts";
 import { erasePrivateChats, privateDataBytes, privateDataRoutes } from "./routes/privateData.ts";
 import { accountDeletionRoutes } from "./routes/accountDeletion.ts";
-import { projectVisibleToUser, setPeopleRoomLookup, setPrivateRoomParentLookup } from "./accountLimits.ts";
+import { limitsForUser, projectVisibleToUser, setPeopleRoomLookup, setPrivateRoomParentLookup } from "./accountLimits.ts";
 import { createPersonalMcpReprovisioner, type PersonalMcpReprovisioner } from "./personalMcpReprovision.ts";
 import { assertRemoteOpenCodeUsable, type RemoteOpenCodeAccessDeps } from "./remoteOpenCodeAccess.ts";
 import { canonicalSecurity, isSourceEntrypoint } from "./runtimeSecurity.ts";
@@ -1978,6 +1980,24 @@ export async function boot(opts: BootOptions = {}) {
     onRestart: (listener) => openCodePool.onRestart?.(async (runtime) => { await listener(runtime); })
       ?? { dispose() {} },
   });
+  const isInstanceOwnerAccount = (userId: string, spaceId: string | undefined): boolean => {
+    if (userId.startsWith("system:")) return false;
+    // A pre-canonical installation has one person, who owns it.
+    if (!canonicalSecurity()) return true;
+    if (!spaceId) return false;
+    try {
+      return (spaceGateway.resolver.forUser(userId, spaceId) as { instanceOwner?: boolean }).instanceOwner === true;
+    } catch {
+      return false;
+    }
+  };
+  // People separation (Spaces §14.7): whose identity a process started for a
+  // person takes. One decision for harnesses, terminals and bounded shell runs.
+  const peopleSeparation = createPeopleSeparation({
+    dataDir,
+    isInstanceOwner: isInstanceOwnerAccount,
+    separated: (userId) => accountLimitSeparated(limitsForUser(userId)),
+  });
   const harnessPool = createHarnessPool({
     registry: harnesses,
     legacyHarnessId: "opencode",
@@ -1999,11 +2019,14 @@ export async function boot(opts: BootOptions = {}) {
       await dispose();
     },
     async beforeCreate(provider, context) {
-      if (!capabilityController) return;
-      await capabilityController.reconcile(provider, context);
+      if (capabilityController) await capabilityController.reconcile(provider, context);
       // The chat's shell reaches the same tools through `polyth-tools`.
-      const launchEnv = capabilityController.launchEnv(context, provider.descriptor.id);
-      return launchEnv ? { launchEnv } : undefined;
+      const tools = capabilityController?.launchEnv(context, provider.descriptor.id);
+      // A local process for a person who does not own the installation takes
+      // its Git/GitHub/SSH identity from their own home, not from the host.
+      const personHome = context.remote ? undefined : peopleSeparation.homeFor(context.actorUserId, context.spaceId);
+      if (!tools && !personHome) return undefined;
+      return { launchEnv: { env: tools?.env ?? {}, pathPrepend: tools?.pathPrepend ?? [], ...(personHome ? { personHome } : {}) } };
     },
     allowProviderUnregistration: isShuttingDown,
   });
@@ -2238,17 +2261,7 @@ export async function boot(opts: BootOptions = {}) {
   // owner's own turn may change them, and a person approves every change.
   for (const tool of createBehaviorAgentTools({
     behavior,
-    isInstanceOwner: (userId, spaceId) => {
-      if (userId.startsWith("system:")) return false;
-      // A pre-canonical installation has one person, who owns it.
-      if (!canonicalSecurity()) return true;
-      if (!spaceId) return false;
-      try {
-        return (spaceGateway.resolver.forUser(userId, spaceId) as { instanceOwner?: boolean }).instanceOwner === true;
-      } catch {
-        return false;
-      }
-    },
+    isInstanceOwner: isInstanceOwnerAccount,
   })) capabilityContributions.register("polyth", tool);
   refreshSafeBehavior = async () => {
     try {
@@ -3041,6 +3054,7 @@ export async function boot(opts: BootOptions = {}) {
         return false;
       }
     },
+    executionHome: (userId, spaceId) => peopleSeparation.homeFor(userId, spaceId),
   });
   personalMcpPeople = people.forPackage(PERSONAL_MCP_PACKAGE);
 
@@ -3357,6 +3371,7 @@ export async function boot(opts: BootOptions = {}) {
     },
     ...(gitService ? { worktrees: gitService.worktrees } : {}),
     ...(terminalService ? { shell: terminalService } : {}),
+    personHome: (userId, spaceId) => peopleSeparation.homeFor(userId, spaceId),
     // Legacy JSON is supplied only for one-way migration. New explicit
     // choices live with the canonical session projection.
     ...(autoAcceptStore ? { autoAccept: autoAcceptStore } : {}),

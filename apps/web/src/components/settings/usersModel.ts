@@ -18,6 +18,8 @@ export interface LimitsDraft {
   harnesses: string[];
   messagesPerDay: number | null;
   chatsPerDay: number | null;
+  /** Agents and terminals use their own Git/GitHub/SSH identity, not the host's. */
+  separated: boolean;
 }
 
 export const DEFAULT_MESSAGES_PER_DAY = 50;
@@ -32,6 +34,7 @@ export function limitsDraftFrom(limits: AccountLimits | null): LimitsDraft {
     harnesses: [...(limits?.harnesses ?? [])],
     messagesPerDay: limits?.messagesPerDay ?? null,
     chatsPerDay: limits?.chatsPerDay ?? null,
+    separated: limits?.separated === true,
   };
 }
 
@@ -43,9 +46,10 @@ export function buildLimits(draft: LimitsDraft): AccountLimits | null {
     harnesses: draft.harnessScope === "selected" ? [...new Set(draft.harnesses)] : null,
     messagesPerDay: draft.messagesPerDay,
     chatsPerDay: draft.chatsPerDay,
+    ...(draft.separated ? { separated: true as const } : {}),
   };
   return limits.projects === null && limits.createProjects === null && limits.harnesses === null
-    && limits.messagesPerDay === null && limits.chatsPerDay === null ? null : limits;
+    && limits.messagesPerDay === null && limits.chatsPerDay === null && limits.separated !== true ? null : limits;
 }
 
 const sameList = (a: readonly string[] | null, b: readonly string[] | null, ordered: boolean): boolean => {
@@ -61,7 +65,8 @@ export function limitsChanged(a: LimitsDraft, b: LimitsDraft): boolean {
     || left.createProjects !== right.createProjects
     || !sameList(left.harnesses, right.harnesses, true)
     || left.messagesPerDay !== right.messagesPerDay
-    || left.chatsPerDay !== right.chatsPerDay;
+    || left.chatsPerDay !== right.chatsPerDay
+    || (left.separated === true) !== (right.separated === true);
 }
 
 /** Toggle one id in an ordered selection; new ids go last. */
@@ -106,6 +111,7 @@ export function limitsSummary(
   }
   if (limits.messagesPerDay !== null) parts.push(tr("settings.users.messagesADay", { count: limits.messagesPerDay }));
   if (limits.chatsPerDay !== null) parts.push(tr("settings.users.newChatsADay", { count: limits.chatsPerDay }));
+  if (limits.separated === true) parts.push(tr("settings.users.separatedSummary"));
   return parts;
 }
 

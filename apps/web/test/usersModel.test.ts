@@ -137,3 +137,20 @@ test("the invitation greets by first name and carries the sign-in without a trai
   const without = invitationText({ name: "Oleh", login: "oleh", password: "x".repeat(8), address: null });
   assert.doesNotMatch(without, /Open /);
 });
+
+test("keeping a person apart round-trips, counts as a limit on its own and shows in the summary", () => {
+  const only = { projects: null, createProjects: null, harnesses: null, messagesPerDay: null, chatsPerDay: null, separated: true as const };
+  const draft = limitsDraftFrom(only);
+  assert.equal(draft.separated, true);
+  assert.deepEqual(buildLimits(draft), only);
+  assert.equal(limitsDraftFrom(null).separated, false);
+  assert.equal(limitsDraftFrom({ ...only, separated: undefined } as never).separated, false);
+  assert.equal(buildLimits({ ...draft, separated: false }), null);
+  assert.equal("separated" in buildLimits({ ...draft, messagesPerDay: 5 })!, true);
+  assert.equal("separated" in buildLimits({ ...draft, separated: false, messagesPerDay: 5 })!, false);
+  assert.equal(limitsChanged(limitsDraftFrom(null), draft), true);
+  assert.equal(limitsChanged(draft, limitsDraftFrom(only)), false);
+  assert.equal(limitsChanged(draft, { ...draft, separated: false }), true);
+  assert.deepEqual(limitsSummary(only), ["kept apart"]);
+  assert.deepEqual(limitsSummary({ ...only, separated: undefined } as never), []);
+});

@@ -1096,6 +1096,10 @@ export function createSessionService(deps: {
    *  sees Space entries only. Throws when that Space does not admit them.
    *  Without it, `secureSafe` sees only the host's legacy root store. */
   vaultSpace?: (input: { spaceId: string | undefined; actorUserId?: string }) => SpaceContext;
+  /** People separation (Spaces §14.7): the private home a local process
+   *  started for this person takes its Git/GitHub/SSH identity from, or
+   *  undefined to keep the host environment (`PeopleSeparation.homeFor`). */
+  personHome?: (userId: string | undefined, spaceId: string | undefined) => string | undefined;
   /** Bounded composer-shell executor backed by @polyth/terminal. */
   shell?: {
     run(
@@ -1105,6 +1109,8 @@ export function createSessionService(deps: {
         cmd: string;
         /** Resolved Credential Vault values for this one local bounded run. */
         secureEnv?: Readonly<Record<string, string>>;
+        /** People separation: the acting person's private home (`personHome`). */
+        personHome?: string;
       },
       opts?: { timeoutMs?: number; maxOutputBytes?: number },
     ): Promise<{ output: string; exitCode: number | null; timedOut: boolean; truncated: boolean }>;
@@ -7901,11 +7907,17 @@ export function createSessionService(deps: {
       secureEnv = resolved.env;
       handles = resolved.handles;
     }
+    // A local run acts as the person who runs or approved it; a remote one
+    // runs on another host, where their home does not exist.
+    const personHome = input.project.remote
+      ? undefined
+      : deps.personHome?.(input.actorUserId, input.proj.spaceId ?? input.project.spaceId);
     const result = await deps.shell.run({
       projectId: input.proj.projectId,
       cwd: await executionCwd(input.proj, input.project),
       cmd: input.command,
       ...(secureEnv ? { secureEnv } : {}),
+      ...(personHome ? { personHome } : {}),
     }, { timeoutMs: input.timeoutMs ?? 120_000, maxOutputBytes: input.maxOutputBytes ?? 64 * 1_024 });
     const suffix = result.timedOut
       ? "\n[command timed out]"

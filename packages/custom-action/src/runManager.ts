@@ -25,6 +25,8 @@ export interface RunTerminals {
     rows?: number;
     /** Keep the process out of interactive Terminal tab lists. */
     hidden?: boolean;
+    /** People separation: the starting person's private home (Spaces §14.7). */
+    personHome?: string;
   }): Promise<{ id: string }>;
   close(id: string): Promise<void>;
   onData(cb: (id: string, data: string) => void): { dispose(): void };
@@ -42,6 +44,10 @@ export interface StartChatInput {
 
 interface RunManagerDeps {
   terminals(): RunTerminals | undefined;
+  /** People separation: the private home a run started by this person takes
+   *  its Git/GitHub/SSH identity from, or undefined to keep the host
+   *  environment (`host.people.executionHome`). */
+  personHome?(space: SpaceContext): string | undefined;
   /** Create the chat and send its first message; resolves the new session id.
    *  A rejection whose error carries `sessionId` means the chat exists but its
    *  message was not confirmed. */
@@ -328,6 +334,9 @@ export function createRunManager(deps: RunManagerDeps): RunManager {
       pendingStarts += 1;
       let terminalId: string;
       try {
+        // Inside the try: a refused decision ends this run, it never starts
+        // the command with the host's identity instead.
+        const personHome = deps.personHome?.(input.space);
         ({ id: terminalId } = await terminals.create({
           projectId: input.projectId,
           cwd: input.cwd,
@@ -335,6 +344,7 @@ export function createRunManager(deps: RunManagerDeps): RunManager {
           cols: 140,
           rows: 40,
           hidden: true,
+          ...(personHome ? { personHome } : {}),
         }));
       } catch (error) {
         pendingStarts -= 1;

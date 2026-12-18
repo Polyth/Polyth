@@ -20,9 +20,11 @@ import Dialog from "../a11y/Dialog.tsx";
 import { refreshProjects } from "../../init.ts";
 import {
   accountGuardrails,
+  accountLimits,
   createAccount,
   inviteAccount,
   setAccountGuardrails,
+  setAccountLimits,
   type AccountChoice,
 } from "../../accounts.ts";
 import { invitationUrl } from "../../invitationLink.ts";
@@ -45,7 +47,7 @@ import {
   SuccessIcon,
   type LucideIcon,
 } from "../ui/icons.ts";
-import { FormField } from "./parts.tsx";
+import { FormField, Row, Toggle } from "./parts.tsx";
 import { PassphraseField } from "./UserDetail.tsx";
 import { buildGuardrails } from "./accountGuardrailsModel.ts";
 import { checkedInvitation, listInviteMethods, type InviteMethod } from "./inviteMethods.ts";
@@ -123,6 +125,7 @@ export default function AddUserWizard({ spaceAccess, withReauth, onClose, onCrea
   const [visible, setVisible] = useState(true);
   const [copied, setCopied] = useState(false);
   const [preset, setPreset] = useState<UserPreset>(() => defaultPreset(canManageMembers));
+  const [separated, setSeparated] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [created, setCreated] = useState<Created | null>(null);
@@ -214,8 +217,27 @@ export default function AddUserWizard({ spaceAccess, withReauth, onClose, onCrea
           }));
         }
       }
+      // Keeping someone apart also comes before access, for the same reason.
+      let kept = !separated;
+      if (separated) {
+        try {
+          const current = await accountLimits(account.id);
+          const limits = {
+            projects: null, createProjects: null, harnesses: null, messagesPerDay: null, chatsPerDay: null,
+            ...(current.limits ?? {}),
+            separated: true as const,
+          };
+          await withReauth(() => setAccountLimits(account.id, limits, current.revision));
+          kept = true;
+        } catch (cause) {
+          problems.push(tr("settings.users.createdSeparateFailed", {
+            name: shownName,
+            reason: isReauthCancelled(cause) ? tr("settings.users.errorPasskeyCancelled") : accountErrorText(cause),
+          }));
+        }
+      }
       let member = false;
-      if (plan.role && spaceAccess && guarded) {
+      if (plan.role && spaceAccess && guarded && kept) {
         try {
           await grantSpaceMember(spaceAccess.id, account.id, plan.role);
           member = true;
@@ -398,6 +420,9 @@ export default function AddUserWizard({ spaceAccess, withReauth, onClose, onCrea
                 );
               })}
             </div>
+            <Row label={tr("settings.users.separated")} hint={tr("settings.users.separatedHint")}>
+              <Toggle on={separated} disabled={busy} label={tr("settings.users.separated")} onChange={setSeparated} />
+            </Row>
             {error && <Notice tone="error" role="alert">{error}</Notice>}
           </div>
           <footer className="user-wizard-foot">

@@ -51,6 +51,9 @@ export function terminalRoutes(deps: {
   sessions: SessionService;
   terminals: TerminalService;
   spaceStorage?: (space: import("@polyth/contracts").SpaceContext) => SpaceStorage;
+  /** People separation: the caller's private home, or undefined to keep the
+   *  host environment (`PeopleHost.executionHome`). */
+  personHome?: (space: import("@polyth/contracts").SpaceContext) => string | undefined;
   events?: {
     append(sessionId: string, type: string, data: JsonObject): Promise<SessionEvent>;
   };
@@ -188,8 +191,12 @@ export function terminalRoutes(deps: {
       }
       let id: string;
       try {
+        // The signed-in person's own identity for a local terminal, decided
+        // by the server from the gateway-validated context.
+        const personHome = project.remote ? undefined : deps.personHome?.(space);
         ({ id } = await terminals.create({
           ...(shell ? { shell } : {}),
+          ...(personHome ? { personHome } : {}),
           projectId,
           cwd,
           ...(input.cmd ? { cmd: String(input.cmd) } : {}),
@@ -467,6 +474,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
         sessions: host.sessions,
         terminals,
         spaceStorage: host.spaceStorage,
+        personHome: (space) => (space.userId ? host.people?.executionHome?.(space.userId, space.spaceId) : undefined),
         events: {
           append: (sessionId, type, data) => host.events.append(
             sessionId,

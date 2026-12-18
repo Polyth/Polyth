@@ -51,6 +51,15 @@ export interface PeopleHost {
   setServicePolicy(spaceId: string, packageId: string, policy: PackageServicePolicy, expectedRevision?: number): void;
   /** Is this person an active member of this Space? False for unknown ids. */
   isMember(userId: string, spaceId: string): boolean;
+  /**
+   * People separation (Spaces §14.7): the private home a local process this
+   * package starts for the person must take its Git, GitHub, GnuPG and SSH
+   * identity from (`personCredentialEnv` in `@polyth/kernel/person-env`).
+   * Undefined while separation is off, for the instance owner and for a
+   * non-person id: keep the host environment then. The decision is the
+   * server's; a package never derives it from a role itself.
+   */
+  executionHome?(userId: string, spaceId: string): string | undefined;
 }
 
 export type ConnectionOrigin = "person-ui" | "agent" | "system";

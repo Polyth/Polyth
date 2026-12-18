@@ -62,6 +62,33 @@ function fakeTerminals(options: { exitOnClose?: boolean; failClose?: boolean; fa
 
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 
+test("a run started by a person who does not own the installation carries their private home", async () => {
+  const fake = fakeTerminals();
+  const asked: string[] = [];
+  const runs = createRunManager({
+    terminals: () => fake.terminals,
+    startChat: async () => "never",
+    personHome: (who) => { asked.push(who.userId); return "/data/people/u1/home"; },
+  });
+  await runs.start({ space: space(), action: action(), projectId: "p1", sessionId: null, cwd: "/repo" });
+  assert.deepEqual(asked, [space().userId], "decided for the person who started it");
+  assert.equal(fake.created[0]!.input.personHome, "/data/people/u1/home");
+  await runs.dispose();
+});
+
+test("a run does not start with the host's identity when the separation decision fails", async () => {
+  const fake = fakeTerminals();
+  const runs = createRunManager({
+    terminals: () => fake.terminals,
+    startChat: async () => "never",
+    personHome: () => { throw new Error("policy unreadable"); },
+  });
+  const { run } = await runs.start({ space: space(), action: action(), projectId: "p1", sessionId: null, cwd: "/repo" });
+  assert.equal(run.status, "error");
+  assert.equal(fake.created.length, 0);
+  await runs.dispose();
+});
+
 test("a background run captures output incrementally and finishes with the exit code", async () => {
   const fake = fakeTerminals();
   let clock = 100;

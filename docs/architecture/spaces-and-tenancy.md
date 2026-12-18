@@ -629,6 +629,9 @@ do not pin one), `messagesPerDay`, `chatsPerDay`; `null` means no limit and
 all-null is stored as removed. `createProjects: false` (Settings → Users →
 Projects → "Can create projects") closes off adding, creating, cloning and
 Polyth-folder projects without narrowing which projects the account can see.
+A sixth, optional field, `separated: true` (present only when on), keeps the
+person apart from the host's own Git/GitHub/SSH logins (§14.7); an account with
+nothing but that is still stored.
 Set only by the instance owner (elevated) in Settings → Users, stored
 in the control plane (`account_limits` + per-day counters `account_usage`,
 migration v9; NULL row = removed, revision monotonic, audited as
@@ -938,6 +941,7 @@ person's default harness in it, §13). The host gives every server package
 | `enabled` / `setEnabled(userId, spaceId, packageId, connectionId, on)` | Per-Space enablement in `people/<userId>/connections.json`, never in the Space. Turning on requires active membership; turning off always works |
 | `servicePolicy` / `setServicePolicy(spaceId, packageId, {agentsMayUseService})` | In `<space>/connected-accounts.json`; default off, unknown Space reads off. Admin-only write is the calling route's job |
 | `isMember(userId, spaceId)` | Active membership from the tenancy store |
+| `executionHome(userId, spaceId)` | The private home (`people/<userId>/home`) a local process started for this person takes its Git/GitHub/SSH identity from, or undefined to keep the host environment: a person the owner does not keep apart (`AccountLimits.separated`), the instance owner, or not a person (§14.7). The server decides; a package never derives it from a role |
 | `resolveConnectionOwner(...)` (`@polyth/plugins`, browser-safe `@polyth/plugins/people`) | Non-member actor → `not-a-member`; the actor's enabled connection → `personal`; else the service account for `person-ui` when one exists, for `agent` only under policy; else `connect-your-account`. No actor (`system`, or an agent turn nobody started) → service only under policy, else `service-not-allowed`. Never another person |
 
 Removing someone from a Space deletes nothing: their enablement for it stays
@@ -1088,7 +1092,7 @@ What this promises, and what it doesn't:
 | A member or Space admin | UI, API, search | Closed |
 | The instance owner | UI, API | Closed; they see one size (§14.5) |
 | The instance owner | Sets the password and signs in | Possible, and the person is told |
-| Another person's agent, or a terminal | Shell reads of files and databases | **Not closed**: every agent runs as one OS user (§14.7) |
+| Another person's agent, or a terminal | Shell reads of files and databases | **Not closed**: every agent runs as one OS user; people separation moves only Git/GitHub/SSH identity (§14.7) |
 | Root, disk, backups | Direct file access | **Not closed**: nothing is encrypted per person |
 | The model provider | The account a chat runs through | **Not closed**: a shared account stays its owner's |
 
@@ -1178,6 +1182,55 @@ use the acting person's identity and accounts (§14.4), but `git` an agent runs
 in its own shell (and Terminal) runs in the one harness process the chat
 shares, with the host's default Git identity, credential helpers, `gh` logins
 and SSH keys. That is a deliberate scope decision, not an enforced boundary.
+
+**People separation** is the owner's choice per person: the account limit
+`AccountLimits.separated` (§12), set while creating the person in the add-user
+wizard or later on their page, so separated and unseparated people share one
+server and nobody is separated by default (source-inspected and unit-tested,
+not live-verified). A local process Polyth starts for a separated person gets
+`personCredentialEnv` (`packages/kernel/src/personEnv.ts`): the variables that
+hand over a Git, GitHub, GnuPG or SSH identity are dropped (`SSH_AUTH_SOCK`,
+`GH_TOKEN`, `GIT_ASKPASS`, `GIT_AUTHOR_*`…), and `GIT_CONFIG_GLOBAL`,
+`GH_CONFIG_DIR`, `GNUPGHOME` and `GIT_SSH_COMMAND` point into the person's
+private home `<dataDir>/people/<userId>/home` (0700, deleted with the account).
+One decision, `PeopleSeparation.homeFor`
+(`packages/server/src/peopleSeparation.ts`), serves every launcher: harness
+runtimes through `HarnessLaunchEnv.personHome` and `withLaunchEnv`, the
+Terminal route, bounded shell runs and custom action runs through the
+terminal's `personHome`, and packages through `PeopleHost.executionHome`. The
+instance owner, an unseparated person, system work and a remote (SSH) launch
+keep the host environment. A corrupt limits row reads as separated, like every
+other limit fails closed.
+
+What it is and is not:
+
+- It is a default for well-behaved tools, not containment. `HOME`, `PATH` and
+  the user bus are kept so harness logins and host toolchains keep working, and
+  a process can still read host files by path, including `~/.ssh` (`ssh` run
+  directly takes its keys from the account database, not from the environment).
+- A harness runtime takes the environment of the chat's acting person when the
+  process is created; a later actor in a shared chat keeps it, like the tool
+  list (`HarnessContext.actorUserId`).
+- Not covered yet: the shared OpenCode runtime (one process per project
+  directory for every person), and launchers that build their own environment
+  without `withLaunchEnv`.
+- Model-provider logins are out of its scope: who may use which harness account
+  is the account allowlist's decision, and people who share one login share its
+  token and native transcripts.
+- A fresh home has no Git name: `git commit` in a repository without its own
+  identity asks for one, instead of committing as the host's owner.
+
+Containment is the next step on the same seam and is **not implemented**: one
+allowlist profile per launch (read: system directories, the chat's project;
+write: its worktree, the person's home, a private temp), enforced by the
+platform's own unprivileged sandbox: bubblewrap on Linux, Landlock applied by
+`polyth-supervisor` where user namespaces are unavailable (a default Docker
+container: probed on Docker 28, kernel 6.8, where Landlock ABI 4 works and
+bubblewrap is refused), `sandbox-exec` on macOS (unprobed). Windows has no
+planned native enforcer; strict separation there means running the server in
+WSL2 or a container. A separate OS user or container per person was rejected:
+it needs a privileged helper and ACLs on shared repositories, or a container
+runtime on every host.
 
 So an agent that must push uses the git package's `polyth_git_publish` tool
 (`packages/git/src/agentPublish.ts`) instead of `git push`: it pushes the

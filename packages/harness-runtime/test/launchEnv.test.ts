@@ -22,3 +22,17 @@ test("a remote launch or a context without additions is left alone", () => {
   assert.equal(withLaunchEnv(base, {}), base);
   assert.equal(withLaunchEnv(base, undefined), base);
 });
+
+test("a launch for a person who does not own the installation drops the host's Git and SSH identity", () => {
+  const host = { PATH: "/usr/bin", HOME: "/home/x", SSH_AUTH_SOCK: "/run/agent", GH_TOKEN: "host", CLAUDE_CONFIG_DIR: "/acc" };
+  const env = withLaunchEnv(host, { launchEnv: { env: { POLYTH_TOOLS_GRANT_FILE: "/g.json" }, pathPrepend: [], personHome: "/data/people/u1/home" } }, ":");
+  assert.equal("SSH_AUTH_SOCK" in env, false);
+  assert.equal("GH_TOKEN" in env, false);
+  assert.equal(env.GIT_CONFIG_GLOBAL?.replaceAll("\\", "/"), "/data/people/u1/home/.gitconfig");
+  // The home, the harness's own login and what the launch adds are kept.
+  assert.equal(env.HOME, "/home/x");
+  assert.equal(env.CLAUDE_CONFIG_DIR, "/acc");
+  assert.equal(env.POLYTH_TOOLS_GRANT_FILE, "/g.json");
+  // A remote launch keeps the host environment: the home is not on that host.
+  assert.equal(withLaunchEnv(host, { launchEnv: { env: {}, pathPrepend: [], personHome: "/p" }, remote: true }), host);
+});

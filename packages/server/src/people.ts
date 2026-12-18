@@ -3,14 +3,16 @@
 //   <dataDir>/people/<userId>/packages/<packageId>/   package storage (host.people.storage)
 //   <dataDir>/people/<userId>/vault/<packageId>/      opaque secrets (host.people.vault)
 //   <dataDir>/people/<userId>/connections.json        per-Space enablement
+//   <dataDir>/people/<userId>/home/                   private home (people separation, §14.7)
 //   <spaceRoot>/connected-accounts.json               per-Space service-account policy
 //
 // Nothing a person owns lives under a Space, so leaving a Space deletes
 // nothing: enablement for that Space is ignored because membership fails.
 // Deleting the account removes the whole `people/<userId>` tree.
-import { mkdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
 import type { SecureSafeService } from "@polyth/contracts";
+import { personCredentialDirs } from "@polyth/kernel/person-env";
 import { createSecureSafeService, releaseSecureSafeService } from "@polyth/credential-vault";
 import type { PackageServicePolicy, PeopleHost, PersonPackageStorage } from "@polyth/plugins";
 import { atomicWriteSync } from "@polyth/plugins/atomic-write";
@@ -59,6 +61,8 @@ interface PeopleStoreOptions {
   spaceRoot(spaceId: string): string | undefined;
   /** Active membership of a person in a Space. */
   isMember(userId: string, spaceId: string): boolean;
+  /** People separation's decision (`PeopleSeparation.homeFor`); absent = off. */
+  executionHome?(userId: string, spaceId: string): string | undefined;
 }
 
 interface PeopleStore {
@@ -70,6 +74,31 @@ interface PeopleStore {
 
 /** `<dataDir>/people`: every person's own tree. */
 export const peopleRootDir = (dataDir: string): string => join(resolve(dataDir), "people");
+
+/**
+ * `<dataDir>/people/<userId>/home`: the person's private home, where a process
+ * started for them keeps its Git, GitHub, GnuPG and SSH identity
+ * (`personCredentialEnv`). Created private, with the directories `ssh` and
+ * `gpg` will not create themselves; the files inside are the person's own and
+ * are never written here. Removed with the account, like the rest of the tree.
+ */
+export function ensurePersonHome(dataDir: string, userId: string): string {
+  const peopleRoot = peopleRootDir(dataDir);
+  mkdirSync(peopleRoot, { recursive: true });
+  const relative = join(valid(USER_ID, userId, "userId"), "home");
+  mkdirSync(resolveInside(peopleRoot, relative), { recursive: true, mode: 0o700 });
+  // Re-check after creation: a symlink planted between check and mkdir must
+  // not move the home outside the person's tree.
+  const home = realpathSync.native(resolveInside(peopleRoot, relative));
+  // `mode` applies only to a directory mkdir creates; an older one is tightened.
+  chmodSync(home, 0o700);
+  for (const dir of personCredentialDirs(home)) {
+    // Inside the home everything is the person's own: if they replaced one of
+    // these with something else, that is their arrangement, not a launch error.
+    try { mkdirSync(dir, { recursive: true, mode: 0o700 }); } catch { /* theirs */ }
+  }
+  return home;
+}
 
 export function createPeopleStore(opts: PeopleStoreOptions): PeopleStore {
   const peopleRoot = peopleRootDir(opts.dataDir);
@@ -228,6 +257,7 @@ export function createPeopleStore(opts: PeopleStoreOptions): PeopleStore {
         servicePolicyRevision: (spaceId, id) => servicePolicyRevision(spaceId, own(id)),
         setServicePolicy: (spaceId, id, policy, expectedRevision) => setServicePolicy(spaceId, own(id), policy, expectedRevision),
         isMember,
+        executionHome: (userId, spaceId) => opts.executionHome?.(userId, spaceId),
       };
     },
     removePerson(userId) {

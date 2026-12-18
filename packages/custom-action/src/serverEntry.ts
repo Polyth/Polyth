@@ -51,6 +51,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
       // Resolved per run: the terminal package may load after this one.
       const runs = createRunManager({
         terminals: () => host.services.get(serverServiceKey<RunTerminals>("terminal")),
+        personHome: (space) => (space.userId ? host.people?.executionHome?.(space.userId, space.spaceId) : undefined),
         startChat: (input) => startChat(host, input),
         log,
       });

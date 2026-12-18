@@ -14,6 +14,8 @@ A person's private rooms and personal notes have no administrator path, and a ch
 
 People inside one Space see only the chats shared with them (§14.3). Every `SessionService` method that names a session needs a level in `METHOD_ACCESS` (`packages/server/src/sessionResourceAccess.ts`); an unlisted method is not access-checked there. A new listing, search, recall or broadcast of sessions must filter through `rowsForReader`/`sessionAccess` (`sessionSharing.ts`), and a chat the reader cannot open must answer exactly like a foreign id. Test sharing changes with a known-valid id of someone else's private chat, not a random id.
 
+A local process started for a person (a harness runtime, a terminal, a bounded shell run, a package's own child) takes its environment through the people-separation seam, never a bare copy of `process.env`: `withLaunchEnv` for harness launches, `personHome` for the terminal, `host.people.executionHome` in a package, all answered by `PeopleSeparation.homeFor` from the owner's per-account choice `AccountLimits.separated` (§14.7). It moves Git/GitHub/SSH identity only and is not containment; do not describe it as a sandbox, and do not derive "is the owner" in the launcher.
+
 Test two real fixture Spaces, foreign IDs, altered path segments and repeated access after membership or grants change. An unknown random ID is insufficient to prove isolation. A migration must adopt legacy data deliberately rather than exposing it globally.
 
 ## HTTP, WebSockets and remote access

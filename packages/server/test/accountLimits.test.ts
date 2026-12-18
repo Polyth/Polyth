@@ -125,7 +125,7 @@ test("a corrupt stored policy fails closed", async t => {
   // The process cache is only invalidated by `set`; a fresh service reads the row.
   const fresh = createIdentityService(f.control, { passwords, normalizeLimits });
   t.after(() => fresh.close());
-  assert.deepEqual(fresh.limits.forUser(f.member.id).limits, { projects: [], createProjects: false, harnesses: [], messagesPerDay: 0, chatsPerDay: 0 });
+  assert.deepEqual(fresh.limits.forUser(f.member.id).limits, { projects: [], createProjects: false, harnesses: [], messagesPerDay: 0, chatsPerDay: 0, separated: true });
 });
 
 test("daily use is counted per server-local day, capped and refundable", async t => {

@@ -747,6 +747,14 @@ export default function UserDetail({ account, name, spaceAccess, withReauth, onB
                   </div>
                 )
               )}
+              <Row label={tr("settings.users.separated")} hint={tr("settings.users.separatedHint")}>
+                <Toggle
+                  on={limitsDraft.separated}
+                  disabled={busy}
+                  label={tr("settings.users.separated")}
+                  onChange={(separated) => updateLimits({ separated })}
+                />
+              </Row>
             </Section>
 
             <Section title={tr("settings.users.assistants")} hint={tr("settings.users.assistantsHint")}>
