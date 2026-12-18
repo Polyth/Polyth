@@ -2399,7 +2399,8 @@ pre code { background: none; border: none; padding: 0; display: block; white-spa
 @media (hover: hover) {
   .session-btn:hover:where(:not(:disabled)) { background: transparent; }
 }
-.session-row:hover .session-btn::before { background: color-mix(in srgb, var(--session-blue, var(--accent)) 6%, transparent); opacity: 1; }
+.session-row:hover .session-btn::before,
+.session-btn:focus-visible::before { background: color-mix(in srgb, var(--session-blue, var(--accent)) 6%, transparent); opacity: 1; }
 /* Hover, selection, press and focus share one extent; only their paint
    differs. A pinned chat is marked by its Pinned chats caption and its pin,
    never by a second glass pill: two identical plates made the current chat
@@ -2412,14 +2413,10 @@ pre code { background: none; border: none; padding: 0; display: block; white-spa
   background: var(--surface-overlay-strong);
   opacity: 1;
 }
-/* Keyboard focus rings the pill itself (inside its edge, so it stays clear of
-   the scrollbar), not the wider row box under it. */
+/* Keyboard focus lights the pill with the hover wash (above), never an accent
+   ring: closing a row's menu hands focus back to the row, and the ring then
+   stayed around the chat as a coloured frame. */
 .session-btn:focus-visible { outline: none; box-shadow: none; }
-.session-btn:focus-visible::before {
-  opacity: 1;
-  outline: 2px solid var(--focus-ring);
-  outline-offset: -2px;
-}
 .session-row-body {
   position: relative;
   z-index: 1;

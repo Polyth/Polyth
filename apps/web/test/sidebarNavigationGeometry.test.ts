@@ -219,8 +219,12 @@ test("the highlight pill hugs the title when the state column is empty, and a re
   assert.match(styles, /\.session-row\.active \.session-btn::before\s*\{([^}]*)\}/, "the current row rule exists");
   const activePill = styles.match(/\.session-row\.active \.session-btn::before\s*\{([^}]*)\}/)![1]!;
   assert.match(activePill, /background:\s*var\(--surface-overlay-strong\);/, "the current row is the mode-aware selection wash");
-  assert.match(styles, /\.session-btn:focus-visible::before\s*\{[^}]*outline:\s*2px solid var\(--focus-ring\);[^}]*outline-offset:\s*-2px;/,
-    "keyboard focus rings the pill, not the row box");
+  // Keyboard focus lights the pill with the hover wash, never an accent ring:
+  // closing a row's menu returns focus to the row and the ring stayed behind
+  // as a coloured frame around the chat.
+  assert.match(styles, /\.session-row:hover \.session-btn::before,\s*\.session-btn:focus-visible::before\s*\{[^}]*opacity:\s*1;/,
+    "keyboard focus lights the pill like hover");
+  assert.doesNotMatch(styles, /\.session-btn:focus-visible::before\s*\{[^}]*outline:/, "no focus ring on the chat pill");
   assert.doesNotMatch(styles, /\.session-btn::before\s*\{[^}]*inset-inline:\s*calc\(var\(--session-body-start\)/,
     "no rule pins the pill to the state column directly");
   // The global reduced-motion and reduce-animations rules switch the slide off.

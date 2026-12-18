@@ -241,7 +241,8 @@ body[data-shell-look]:not([data-shell-look="standard"]) .session-row .session-bt
   border-radius: var(--look-select-radius);
 }
 
-body[data-shell-look]:not([data-shell-look="standard"]) .session-row:not(.active):hover .session-btn::before {
+body[data-shell-look]:not([data-shell-look="standard"]) .session-row:not(.active):hover .session-btn::before,
+body[data-shell-look]:not([data-shell-look="standard"]) .session-row:not(.active) .session-btn:focus-visible::before {
   background: var(--look-hover);
 }
 
