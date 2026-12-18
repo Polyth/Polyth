@@ -2564,6 +2564,7 @@ export async function boot(opts: BootOptions = {}) {
   const recipientDelivery = createRecipientDelivery({
     store: notifications, push, nativePush, presence: devicePresence,
     broadcast: (record, recipient) => broadcast.notification?.(record, recipient),
+    readCursor: (account, sessionId) => store.personStates?.([sessionId], account.userId)[sessionId]?.readSeq,
   });
   // Notices from Spaces a person joined on other servers (Polyth Link).
   services.provide(SERVER_PERSON_NOTICES, {

@@ -690,6 +690,9 @@ test("notifier puts the concrete content in the body and falls back to status te
     "Quiet — finished",
   ]);
   assert.ok(sent.every((p) => p.title.startsWith("Polyth — ") && p.body.length <= 201));
+  // What the alert reports, so reading the chat past it counts as seen: the
+  // closing reply, the failed stop; none without a reply or for a child's end.
+  assert.deepEqual(sent.map((p) => p.subjectSeq), [3, 6, undefined, undefined, undefined, undefined, undefined]);
 });
 
 test("a failing tail read falls back to the status text", async () => {

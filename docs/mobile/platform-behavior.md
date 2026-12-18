@@ -616,7 +616,13 @@ the first one, when its inbox row is still unread and either:
 - the device in use is only a hidden page, and 2 minutes have passed since
   both the alert and the person leaving that page.
 
-A row that was read is not sent on. Neither is one whose person moved to
+A row that was read is not sent on. Neither is a turn's end the person saw
+in the chat itself: a completion, failure or "waiting for your answer" alert
+names the event it reports (the closing reply, the failed stop; server-only,
+never sent to a device), and once the person's own read cursor in that chat
+has reached it, the alert stays on the device where they read it. Alerts
+without such an event (a delegated agent's end, a question, a permission, a
+package's report) still follow the inbox row. Neither is one whose person moved to
 another device: that device is open and shows the inbox. A device that stays
 on screen and in use keeps its alerts to itself until it goes quiet.
 

@@ -11,7 +11,8 @@
 //   minutes after both the alert and their leaving: the others are alerted;
 // - the person moves to another device: that one shows the inbox, nothing is
 //   sent;
-// - the row was read: nothing is sent.
+// - the row was read, or the person read the chat past what the alert
+//   reports (they watched that reply arrive): nothing is sent.
 //
 // Memory only, like presence itself: a restart forgets what was held and the
 // inbox rows stay. Contract: docs/mobile/platform-behavior.md "Only the
@@ -55,8 +56,9 @@ const accountKey = (account: NotificationAccount): string => `${account.userId}\
 
 export function createDeferredAlerts<T>(opts: {
   activeUse: (account: NotificationAccount) => DeviceUse | undefined;
-  /** The inbox row still exists and nobody has read it. */
-  unread: (account: NotificationAccount, id: string) => Promise<boolean>;
+  /** The inbox row still exists and nobody has read it (nor the chat past
+   *  what the alert reports). */
+  unread: (account: NotificationAccount, id: string, alert: T) => Promise<boolean>;
   /** Alert every device of the person except `exceptDevice`. */
   deliver: (account: NotificationAccount, alert: T, exceptDevice: string) => Promise<void>;
   now?: () => number;
@@ -76,7 +78,7 @@ export function createDeferredAlerts<T>(opts: {
   const release = (entry: Held<T>): void => {
     const run = (async () => {
       try {
-        if (await opts.unread(entry.account, entry.id)) await opts.deliver(entry.account, entry.alert, entry.device);
+        if (await opts.unread(entry.account, entry.id, entry.alert)) await opts.deliver(entry.account, entry.alert, entry.device);
       } catch { /* a failed leg keeps the inbox row; nothing is retried */ }
     })();
     sending.add(run);

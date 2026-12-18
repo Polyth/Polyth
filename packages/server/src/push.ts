@@ -232,30 +232,22 @@ const eventText = (event: SessionEvent, key: string): string | undefined => {
 
 /** The agent's closing reply of the newest turn found in a bounded event tail:
  *  the last non-blank `assistant/message` after the newest `turn/started`. */
-function finalReplyFromTail(tail: readonly SessionEvent[]): string | undefined {
+function finalReplyFromTail(tail: readonly SessionEvent[]): { text: string; seq: number } | undefined {
   for (let i = tail.length - 1; i >= 0; i--) {
     const event = tail[i]!;
     if (event.type === "turn/started") return undefined;
     if (event.type === "assistant/message") {
       const text = eventText(event, "text");
-      if (text) return text;
+      if (text) return { text, seq: event.seq };
     }
   }
   return undefined;
 }
 
-/** `error` of the newest `turn/stopped` in the tail. */
-function turnErrorFromTail(tail: readonly SessionEvent[]): string | undefined {
+/** The newest `turn/stopped` in the tail. */
+function turnStoppedFromTail(tail: readonly SessionEvent[]): SessionEvent | undefined {
   for (let i = tail.length - 1; i >= 0; i--) {
-    if (tail[i]!.type === "turn/stopped") return eventText(tail[i]!, "error");
-  }
-  return undefined;
-}
-
-/** The data of the newest `turn/stopped` in the tail (its `retry`, `code`). */
-function turnStopFromTail(tail: readonly SessionEvent[]): JsonObject | undefined {
-  for (let i = tail.length - 1; i >= 0; i--) {
-    if (tail[i]!.type === "turn/stopped") return tail[i]!.data as JsonObject | undefined;
+    if (tail[i]!.type === "turn/stopped") return tail[i]!;
   }
   return undefined;
 }
@@ -408,6 +400,11 @@ export type PushPayload = JsonObject & {
   /** When that episode's provider window resets (ms epoch): the sink keeps the
    *  episode quiet until then. */
   limitUntil?: number;
+  /** Server-internal: seq of the event in `sessionId` this alert reports (the
+   *  closing reply, the failed stop). Once the person's read cursor in that
+   *  chat reaches it they have seen it, so it is not sent on to their other
+   *  devices (deferredAlerts.ts). Never sent to a device. */
+  subjectSeq?: number;
   /** Pending request identity. The service worker sends actions only when this
    *  is present; the authenticated session API still validates it is open. */
   requestId?: string;
@@ -478,6 +475,8 @@ export function buildPushPayload(kind: PushKind, opts: {
    *  of adding another identical alert. */
   limitKey?: string;
   limitUntil?: number;
+  /** See `PushPayload.subjectSeq`. */
+  subjectSeq?: number;
   test?: boolean;
 }): PushPayload {
   const session = clip(opts.sessionTitle || "Session", MAX_VAR_CHARS);
@@ -502,6 +501,7 @@ export function buildPushPayload(kind: PushKind, opts: {
     projectId: opts.projectId ?? "",
     ...(opts.limitKey !== undefined ? { limitKey: opts.limitKey } : {}),
     ...(opts.limitKey !== undefined && opts.limitUntil !== undefined ? { limitUntil: opts.limitUntil } : {}),
+    ...(opts.subjectSeq !== undefined ? { subjectSeq: opts.subjectSeq } : {}),
     ...(opts.requestId ? { requestId: opts.requestId } : {}),
     ...(quickAnswers.length > 0 ? { quickAnswers } : {}),
     ...(opts.test ? { test: true as const } : {}),
@@ -922,16 +922,21 @@ export function createPushNotifier(deps: {
   const isReply = (event: SessionEvent) =>
     event.type === "assistant/message" && typeof (event.data as JsonObject | undefined)?.text === "string"
     && ((event.data as JsonObject).text as string).trim() !== "";
-  const replyExcerpt = async (sessionId: string, cap = MAX_BODY_CHARS): Promise<string> =>
-    plainTextExcerpt(finalReplyFromTail(await tailWindow(sessionId, isReply)), cap);
-  const errorExcerpt = async (sessionId: string, cap = MAX_BODY_CHARS): Promise<string> =>
-    plainTextExcerpt(turnErrorFromTail(await tailWindow(sessionId, (event) => event.type === "turn/stopped")), cap);
+  /** The closing reply's excerpt and its seq (what the person reads in the chat). */
+  const replyNotice = async (sessionId: string, cap = MAX_BODY_CHARS): Promise<{ text: string; seq?: number }> => {
+    const reply = finalReplyFromTail(await tailWindow(sessionId, isReply));
+    return { text: plainTextExcerpt(reply?.text, cap), ...(reply ? { seq: reply.seq } : {}) };
+  };
   /** The error excerpt and the stop that carries the adapter's classification:
-   *  one tail read serves both the notification body and limit detection. */
-  const errorNotice = async (sessionId: string, cap = MAX_BODY_CHARS): Promise<{ text: string; stop?: JsonObject }> => {
-    const tail = await tailWindow(sessionId, (event) => event.type === "turn/stopped");
-    const stop = turnStopFromTail(tail);
-    return { text: plainTextExcerpt(turnErrorFromTail(tail), cap), ...(stop ? { stop } : {}) };
+   *  one tail read serves the notification body, limit detection and the seq. */
+  const errorNotice = async (sessionId: string, cap = MAX_BODY_CHARS): Promise<{ text: string; stop?: JsonObject; seq?: number }> => {
+    const stopped = turnStoppedFromTail(await tailWindow(sessionId, (event) => event.type === "turn/stopped"));
+    const stop = stopped?.data as JsonObject | undefined;
+    return {
+      text: plainTextExcerpt(stopped ? eventText(stopped, "error") : undefined, cap),
+      ...(stop ? { stop } : {}),
+      ...(stopped ? { seq: stopped.seq } : {}),
+    };
   };
 
   return {
@@ -970,12 +975,13 @@ export function createPushNotifier(deps: {
         // Only an idle top-level chat: a running or waiting session already
         // has its own, more precise notification.
         if (!proj || delegated(proj) || proj.status !== "idle") return;
-        const content = await replyExcerpt(sessionId);
+        const reply = await replyNotice(sessionId);
         await deps.send(buildPushPayload("question", {
           sessionId,
           sessionTitle: proj.title,
           statusText: "is waiting for your answer",
-          ...(content ? { content } : {}),
+          ...(reply.text ? { content: reply.text } : {}),
+          ...(reply.seq !== undefined ? { subjectSeq: reply.seq } : {}),
           // Same key as the turn notification it replaces.
           key: `${sessionId}:turn:idle`,
           projectId: proj.projectId,
@@ -1012,7 +1018,7 @@ export function createPushNotifier(deps: {
           if (woken) return;
           let content = "";
           if (!parent.spaceId || !proj.spaceId || parent.spaceId === proj.spaceId) {
-            const detail = reason === "error" ? await errorExcerpt(sessionId, 140) : await replyExcerpt(sessionId, 140);
+            const detail = (reason === "error" ? await errorNotice(sessionId, 140) : await replyNotice(sessionId, 140)).text;
             if (detail) content = plainTextExcerpt(`${proj.title || "Delegated agent"}${reason === "error" ? " failed" : ""}: ${detail}`);
           }
           await deps.send(buildPushPayload("subagent", {
@@ -1037,17 +1043,19 @@ export function createPushNotifier(deps: {
             sessionTitle: proj.title,
             ...(notice.text ? { content: notice.text } : {}),
             ...(limit ? { limitKey: limit.key, limitUntil: limit.until, statusText: "the provider limit is reached" } : {}),
+            ...(notice.seq !== undefined ? { subjectSeq: notice.seq } : {}),
             key: `${sessionId}:turn:failed`,
             projectId: proj.projectId,
           }));
           return;
         }
         if (resumed(proj)) return;
-        const content = await replyExcerpt(sessionId);
+        const reply = await replyNotice(sessionId);
         await deps.send(buildPushPayload("completed", {
           sessionId,
           sessionTitle: proj.title,
-          ...(content ? { content } : {}),
+          ...(reply.text ? { content: reply.text } : {}),
+          ...(reply.seq !== undefined ? { subjectSeq: reply.seq } : {}),
           key: `${sessionId}:turn:idle`,
           projectId: proj.projectId,
         }));
