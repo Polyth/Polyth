@@ -497,7 +497,7 @@ html[data-theme-style="fluent"] ::selection { background: var(--accent); color: 
    not a push button: its red line is what identifies it (styles.css). */
 @layer appearance { /* cascade layers: docs/dev/styles.md */
 html[data-theme-style="fluent"] body[data-hide-borders="true"] :is(.ui-popover, .picker-pop, .menu-popup, .ui-tooltip, .dialog-panel) {
-  border-color: var(--fluent-stroke-surface);
+  border-color: var(--contour); /* the surface stroke, thinned by Faint */
 }
 html[data-theme-style="fluent"] body[data-hide-borders="true"] :is(.ui-btn--quiet, .ui-btn--danger:not(.execution-stop), .ui-icon-btn--quiet, .seg button.active, .seg button.on, .seg label.on, .ui-tab--selected):not(:disabled) {
   border-color: var(--fluent-edge-top) var(--fluent-stroke-control) var(--fluent-edge-bottom);

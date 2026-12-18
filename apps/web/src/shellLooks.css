@@ -52,7 +52,7 @@
      token as the veil ladder's entry point.) */
   --look-round: calc(var(--corner-radius-scale) / 1.8 * var(--corner-keep));
   --look-pill-radius: calc(25px * var(--look-round) + var(--radius-full-island));
-  --look-line: color-mix(in srgb, var(--text) 13%, transparent);
+  --look-line: color-mix(in srgb, var(--text) calc(13% * var(--panel-line-ink)), transparent);
   /* Quiet text uses the theme's own contrast-checked inks, never an alpha of
      --text: an alpha mix loses contrast over every lighter backdrop. */
   --look-ink-quiet: var(--muted);
@@ -107,7 +107,7 @@
   /* The same material with no transparency, for a layer that slides over
      another layer of its own surface (the phone Settings page). */
   --look-overlay-solid: var(--look-float);
-  --look-float-edge: color-mix(in srgb, var(--text) 10%, transparent);
+  --look-float-edge: color-mix(in srgb, var(--text) calc(10% * var(--panel-line-ink)), transparent);
   --look-float-shadow: 0 12px 32px -16px rgba(0, 0, 0, 0.35);
   --look-float-radius: calc(14px * var(--look-round) + var(--radius-full-surface));
   --look-card: transparent;
@@ -1289,7 +1289,7 @@ body[data-shell-look="paper"] {
   --look-field: transparent;
   --look-field-rule: var(--look-line);
   --look-field-radius: 0px;
-  --look-line: color-mix(in srgb, var(--text) 14%, transparent);
+  --look-line: color-mix(in srgb, var(--text) calc(14% * var(--panel-line-ink)), transparent);
   --look-hover: color-mix(in srgb, var(--text) 4%, transparent);
   --look-select: transparent;
   --look-select-radius: calc(6px * var(--look-round) + var(--radius-full-control));
@@ -1508,7 +1508,7 @@ body[data-shell-look="monolith"] {
   --look-chrome: color-mix(in srgb, var(--look-backdrop) var(--look-veil-soft), transparent);
   --look-sheet-solid: var(--bg);
   --look-sheet: color-mix(in srgb, var(--look-sheet-solid) var(--look-veil), transparent);
-  --look-edge: color-mix(in srgb, var(--text) 9%, transparent);
+  --look-edge: color-mix(in srgb, var(--text) calc(9% * var(--panel-line-ink)), transparent);
   --look-sheet-shadow: 0 0 0 1px var(--look-edge), 0 6px 18px -10px rgba(0, 0, 0, 0.32), 0 1px 2px rgba(0, 0, 0, 0.14);
   --look-float: var(--look-sheet-solid);
   --look-float-edge: var(--look-edge);

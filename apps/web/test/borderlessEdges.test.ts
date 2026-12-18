@@ -120,13 +120,41 @@ test("running rings are activity signals, so hiding borders keeps them", () => {
 });
 
 test("Faint lines keep every contour, the composer's included, mixed almost into its surface", () => {
-  // Resolved on the root, after a style recipe replaced --contour.
-  assert.match(tokens, /--contour-faint:\s*color-mix\(in srgb, var\(--contour\) 20%, transparent\);/);
-  assert.match(css, /body\[data-panel-lines="faint"\] \{\s*--contour:\s*var\(--contour-faint\);\s*\}/);
+  // One share for every theme, resolved on the root after a style recipe
+  // replaced --contour.
+  assert.match(tokens, /--panel-line-faint:\s*0\.2;/);
+  assert.match(tokens, /--panel-line-ink:\s*1;/);
+  assert.match(tokens, /--contour-faint:\s*color-mix\(in srgb, var\(--contour\) calc\(100% \* var\(--panel-line-faint\)\), transparent\);/);
+  assert.match(css, /body\[data-panel-lines="faint"\] \{\s*--contour:\s*var\(--contour-faint\);\s*--panel-line-ink:\s*var\(--panel-line-faint\);\s*\}/);
   // That one body rule is all: no surface, the composer included, is exempt.
   assert.equal(css.split('data-panel-lines="faint"').length - 1, 1);
   // No recipe sets --contour on body, where it would outrank the faint one.
   for (const [style, recipe] of Object.entries(recipes)) {
     assert.equal(/body[^{]*\{[^}]*--contour:/.test(recipe), false, `${style} sets --contour on body`);
+    // Menus, popovers, help tags and dialogs keep the contour, not the
+    // recipe's own stroke, so Faint thins them too.
+    assert.match(
+      recipe,
+      /body\[data-hide-borders="true"\] :is\(\.ui-popover, \.picker-pop, \.menu-popup, \.ui-tooltip, \.dialog-panel\) \{\s*border-color:\s*var\(--contour\);/,
+      `${style} keeps the contour on floating surfaces`,
+    );
   }
+});
+
+test("Faint lines reach the lines a theme draws without the contour", () => {
+  // Paper and Monolith draw every rule and edge from these tokens.
+  const looks = read("shellLooks.css");
+  for (const token of ["--look-line", "--look-float-edge", "--look-edge"]) {
+    const declarations = [...looks.matchAll(new RegExp(`\\s${token}:\\s*color-mix\\([^;]*;`, "g"))].map((m) => m[0]);
+    assert.ok(declarations.length > 0, `shellLooks.css mixes ${token}`);
+    for (const d of declarations) assert.match(d, /calc\(\d+% \* var\(--panel-line-ink\)\)/, `${token} follows --panel-line-ink: ${d}`);
+  }
+  // Liquid Glass's rim is composed on body, where Faint sets the share, and
+  // the glass highlight follows it there.
+  const glass = recipes["liquid-glass"];
+  const rim = /html\[data-theme-style="liquid-glass"\] body \{([^}]*)\}/.exec(glass);
+  assert.ok(rim, "the rim is composed on body");
+  assert.equal((rim[1].match(/var\(--panel-line-ink\)/g) ?? []).length, 2);
+  assert.match(rim[1], /--material-glass-highlight:\s*var\(--lg-rim\);/);
+  assert.equal(/html\[[^{]*\{[^}]*--lg-rim:/.test(glass.replace(rim[0], "")), false, "no rim is set on the root");
 });

@@ -23173,9 +23173,12 @@ body[data-hide-borders="true"] {
 /* Lines between panels → Faint is Borderless with every contour it keeps
    mixed almost into its surface: the rails' frames, the top rail, header
    controls, the composer, menus, popovers and dialogs. Focus keeps its own
-   edge. */
+   edge. --panel-line-ink carries the same share to the lines a theme draws
+   without the contour (the interface styles' rules and edges, Liquid Glass's
+   rim; tokens.css). */
 body[data-panel-lines="faint"] {
   --contour: var(--contour-faint);
+  --panel-line-ink: var(--panel-line-faint);
 }
 
 @layer appearance { /* cascade layers: docs/dev/styles.md */

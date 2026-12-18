@@ -60,7 +60,7 @@ html[data-theme-style="liquid-glass"] {
   /* The style's one contour for every glass surface and shell control. */
   --contour: var(--lg-stroke-glass);
   --material-glass-border: var(--contour);
-  --material-glass-highlight: var(--lg-rim);
+  /* --material-glass-highlight is the rim, set with it on body (below). */
   --material-glass-shadow: var(--shadow-md);
 }
 
@@ -71,7 +71,8 @@ html[data-theme-style="liquid-glass"][data-appearance="light"] {
   --lg-stroke-field: rgba(0, 0, 0, 0.12);
   --lg-stroke-strong: rgba(0, 0, 0, 0.2);
   --lg-separator: rgba(0, 0, 0, 0.08);
-  --lg-rim: inset 0 0.5px 0 rgba(255, 255, 255, 0.95), inset 0 0 0 0.5px rgba(255, 255, 255, 0.5);
+  --lg-rim-top: 0.95;
+  --lg-rim-ring: 0.5;
   --lg-fill: rgba(0, 0, 0, 0.078);
   --lg-fill-hover: rgba(0, 0, 0, 0.1);
   --lg-fill-pressed: rgba(0, 0, 0, 0.16);
@@ -88,7 +89,8 @@ html[data-theme-style="liquid-glass"][data-appearance="dark"] {
   --lg-stroke-field: rgba(255, 255, 255, 0.12);
   --lg-stroke-strong: rgba(255, 255, 255, 0.24);
   --lg-separator: rgba(255, 255, 255, 0.08);
-  --lg-rim: inset 0 0.5px 0 rgba(255, 255, 255, 0.2), inset 0 0 0 0.5px rgba(255, 255, 255, 0.08);
+  --lg-rim-top: 0.2;
+  --lg-rim-ring: 0.08;
   --lg-fill: rgba(255, 255, 255, 0.1);
   --lg-fill-hover: rgba(255, 255, 255, 0.13);
   --lg-fill-pressed: rgba(255, 255, 255, 0.2);
@@ -98,6 +100,15 @@ html[data-theme-style="liquid-glass"][data-appearance="dark"] {
   --lg-press: linear-gradient(rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.14));
   --lg-selection: color-mix(in srgb, var(--accent) 40%, transparent);
   --lg-tint: 22%;
+}
+/* The specular rim: a bright top edge and a hairline ring, in the scheme's
+   strengths above. Composed on body, where Lines between panels → Faint sets
+   --panel-line-ink (styles.css), so Faint thins the rim with every other
+   line; the glass highlight follows it. */
+html[data-theme-style="liquid-glass"] body {
+  --lg-rim: inset 0 0.5px 0 rgb(255 255 255 / calc(var(--lg-rim-top) * var(--panel-line-ink))),
+    inset 0 0 0 0.5px rgb(255 255 255 / calc(var(--lg-rim-ring) * var(--panel-line-ink)));
+  --material-glass-highlight: var(--lg-rim);
 }
 
 /* Interface font: San Francisco where the platform has it, Inter (the closest
@@ -526,7 +537,7 @@ html[data-theme-style="liquid-glass"] ::selection { background: var(--lg-selecti
    look. */
 @layer appearance { /* cascade layers: docs/dev/styles.md */
 html[data-theme-style="liquid-glass"] body[data-hide-borders="true"] :is(.ui-popover, .picker-pop, .menu-popup, .ui-tooltip, .dialog-panel) {
-  border-color: var(--lg-stroke-glass);
+  border-color: var(--contour); /* the glass stroke, thinned by Faint */
 }
 html[data-theme-style="liquid-glass"] body[data-hide-borders="true"] :is(.ui-input, .ui-textarea, .sel select):not(:where(.ui-field-well, .ui-field-frame) *):focus-visible {
   border-color: transparent;

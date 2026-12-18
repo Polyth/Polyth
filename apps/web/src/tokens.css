@@ -22,10 +22,17 @@
      stroke. Resolved here on the root, so Hide interface borders (which clears
      --border-soft on body) cannot thin it: contours are not borders. */
   --contour: color-mix(in srgb, var(--border-soft) 88%, var(--text) 12%);
-  /* The contour as Lines between panels → Faint draws it: a fifth of its
-     ink, so the edge takes nearly the colour of the surfaces it sits between.
-     Resolved here, after a style recipe has replaced --contour. */
-  --contour-faint: color-mix(in srgb, var(--contour) 20%, transparent);
+  /* Lines between panels → Faint keeps every line at this share of its ink,
+     so an edge takes nearly the colour of the surfaces it sits between. The
+     one number for every theme: the contour below, the interface styles' own
+     lines (--look-line, --look-edge, shellLooks.css) and Liquid Glass's rim.
+     --panel-line-ink is the share a line is drawn at now: 1, or this on
+     body[data-panel-lines="faint"] (styles.css). */
+  --panel-line-faint: 0.2;
+  --panel-line-ink: 1;
+  /* The contour as Faint draws it. Resolved here, after a style recipe has
+     replaced --contour. */
+  --contour-faint: color-mix(in srgb, var(--contour) calc(100% * var(--panel-line-faint)), transparent);
   /* Inks for the chat's plateless chrome (activity blocks, the agent status
      and edited files above the composer). They equal --text-dim, --muted,
      --faint, --green and --red until a wallpaper fights the appearance;
