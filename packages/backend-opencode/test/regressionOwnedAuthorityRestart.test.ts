@@ -366,6 +366,82 @@ test("in-place binary digest change quarantines DB, mints authority, and rejects
   }
 });
 
+test("a forward OpenCode release upgrade keeps the DB, the authority and verified sessions", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "polyth-local-upgrade-"));
+  const runtimeDir = join(directory, "isolated-runtime");
+  const stateFile = join(directory, "local-runtime.lease.json");
+  let engine = engineIdentity("a".repeat(64), "1.18.18");
+  const diagnostics: string[] = [];
+  const boot = createLeaseBooter(directory, {
+    runtimeDir,
+    stateFile,
+    bin: "same-opencode-path",
+    inspectEngine: async () => engine,
+    onRuntimeDiagnostic: (message) => diagnostics.push(message),
+  });
+  try {
+    const lease = await boot(44061);
+    let protocolCalls = 0;
+    const runtime = await createRuntimeLifecycle({
+      lease,
+      createTransport: noOpTransport,
+      createProtocol: (_transport, endpoint) =>
+        protocolFor(endpoint, () => { protocolCalls += 1; }),
+    });
+    const original = await runtime.endpoint();
+    await writeFile(join(runtimeDir, "opencode.db"), "sessions before upgrade", { mode: 0o600 });
+
+    engine = engineIdentity("b".repeat(64), "1.19.0");
+    if (runtime.control.kind !== "owned" || !("restart" in runtime)) {
+      assert.fail("owned local lifecycle must expose restart");
+    }
+    const upgraded = await runtime.restart("manual");
+    assert.equal(upgraded.authorityId, original.authorityId);
+    assert.ok(upgraded.generation > original.generation);
+    // The fake child rewrites the DB when it starts; the copy shows what the
+    // new engine received, and no rollover entry means it was not rotated.
+    const quarantineNames = await readdir(join(runtimeDir, "quarantine"));
+    assert.equal(quarantineNames.length, 1);
+    assert.match(quarantineNames[0]!, /-pre-upgrade$/);
+    assert.equal(
+      await readFile(join(runtimeDir, "quarantine", quarantineNames[0]!, "opencode.db"), "utf8"),
+      "sessions before upgrade",
+    );
+    const metadata = JSON.parse(
+      await readFile(join(runtimeDir, "runtime.json"), "utf8"),
+    ) as { binaryDigest: string; version: string; runtimeAuthority: string };
+    assert.equal(metadata.binaryDigest, "b".repeat(64));
+    assert.equal(metadata.version, "1.19.0");
+    assert.equal(metadata.runtimeAuthority, original.authorityId);
+    assert.equal(diagnostics.length, 1);
+    assert.match(diagnostics[0]!, /runtime\.engine\.upgrade/);
+
+    assert.equal(
+      (await runtime.ensureSession({
+        canonicalSessionId: "canonical-before-upgrade",
+        backendSessionId: "backend-before-upgrade",
+        authorityId: original.authorityId,
+        generation: original.generation,
+        continuity: original.continuity,
+        location: original.location,
+        protocol: "legacy",
+      }, "operation-before-upgrade")).kind,
+      "confirmed",
+    );
+    assert.equal(protocolCalls, 1);
+
+    // Going back down is not a path OpenCode migrates: it rolls over.
+    engine = engineIdentity("a".repeat(64), "1.18.18");
+    const downgraded = await runtime.restart("manual");
+    assert.notEqual(downgraded.authorityId, original.authorityId);
+    assert.match(diagnostics.at(-1)!, /runtime\.engine\.rollover/);
+    assert.ok((await readdir(join(runtimeDir, "quarantine"))).some((name) => name.endsWith("-incompatible-engine")));
+    await runtime.dispose();
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
 test("legacy temporary local authority is not reused for an isolated DB", async () => {
   const directory = await mkdtemp(join(tmpdir(), "polyth-v1-authority-"));
   const pidFile = join(directory, "tmp", "runtime.pid.json");

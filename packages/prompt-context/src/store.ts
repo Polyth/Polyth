@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { atomicWriteSync } from "@polyth/plugins";
 import type { ContextSourceState } from "@polyth/plugins";
 import {
+  DEFAULT_POLICY,
   EMPTY_POLICY,
   FULL_PROFILE_ID,
   MAX_ASSIGNMENTS,
@@ -96,10 +97,10 @@ export function createContextPolicyStore(dirOf: (spaceId: string) => string): Co
       const revision = Number.isSafeInteger(stored.revision) && (stored.revision as number) >= 0 ? stored.revision as number : 0;
       return { revision, ...normalizePolicy(stored) };
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
-        // A damaged file must not cost every chat its context: read as empty.
-        console.error("[polyth] context policy unreadable; everything stays on", error);
-      }
+      // A Space that never saved a policy gets the default one.
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return DEFAULT_POLICY;
+      // A damaged file must not cost every chat its context: read as empty.
+      console.error("[polyth] context policy unreadable; everything stays on", error);
       return EMPTY_POLICY;
     }
   };

@@ -48,6 +48,39 @@ export const EMPTY_POLICY: ContextPolicyDoc = {
   assignments: { space: FULL_PROFILE_ID, projects: {}, harnesses: {} },
 };
 
+export const ON_DEMAND_PROFILE_ID = "tools-on-demand";
+
+/** The policy of a Space that has not saved one. OpenCode sends every tool
+ *  schema with every request and defers none (Claude Code defers them
+ *  natively), so Polyth's ~70 package tools alone cost about 35k tokens per
+ *  request there: minutes of prefill on a local model and a context that is
+ *  full before the chat starts. OpenCode therefore starts on a profile that
+ *  keeps everyday tools and loads the rest through `polyth_more_tools`. It is
+ *  an ordinary profile, so the Space can edit or unassign it. */
+export const DEFAULT_POLICY: ContextPolicyDoc = {
+  revision: 0,
+  profiles: [{
+    id: ON_DEMAND_PROFILE_ID,
+    name: "Tools on demand",
+    rules: {
+      "kind:tool": "lazy",
+      "owner:memory": "on",
+      "owner:wait": "on",
+      "owner:web-search": "on",
+      "owner:files": "on",
+      "owner:todos": "on",
+      "owner:harness-runtime": "on",
+      "owner:session-folders": "on",
+      "owner:secure-safe": "on",
+    },
+  }],
+  assignments: {
+    space: FULL_PROFILE_ID,
+    projects: {},
+    harnesses: { opencode: ON_DEMAND_PROFILE_ID },
+  },
+};
+
 export interface ContextPolicySnapshot {
   policy: ContextPolicyDoc;
   /** Whether the caller's Space role may save the policy. */

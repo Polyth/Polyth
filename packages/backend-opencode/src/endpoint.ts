@@ -936,13 +936,15 @@ export const createOwnedLocalEndpointLease = async (
       if (!runtime) throw unavailable("isolated OpenCode runtime was not prepared");
       return createDurableOwnedRuntimeState(
         stateFile,
+        // storageId names the DB the sessions live in and changes whenever
+        // prepareOpenCodeRuntime refuses to carry it to the selected engine.
+        // Version and digest stay out so a forward upgrade that keeps the DB
+        // keeps the authority, and its sessions rebind with native history.
         ownedRuntimeIdentityKey({
           kind: "owned-local",
           directory: cwd,
           projectId: options.projectId,
           engine: runtime.engineIdentity.engine,
-          version: runtime.engineIdentity.version,
-          binaryDigest: runtime.engineIdentity.binaryDigest,
           protocolGeneration: runtime.engineIdentity.protocolGeneration,
           storageId: runtime.storageId,
         }),

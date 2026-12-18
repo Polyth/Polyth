@@ -40,6 +40,16 @@ A scope takes its project's profile, else its harness's, else the Space's
 (`profileFor` in `src/types.ts`). An assignment to `full` stops the
 fall-through.
 
+A Space that has not saved a policy reads `DEFAULT_POLICY`: one ordinary
+profile, **Tools on demand** (`tools-on-demand`: `kind:tool` lazy, with the
+everyday owners `memory`, `wait`, `web-search`, `files`, `todos`,
+`harness-runtime`, `session-folders` and `secure-safe` on), assigned to the
+`opencode` harness. OpenCode sends every tool schema with every request and
+defers none, so the full set of Polyth package tools (about 35k tokens) made a
+"hello" cost 44k input tokens and filled a 64k local model before the chat
+started. Claude Code defers tools natively and keeps `full`. The first save
+stores the default like any other policy, so a Space can edit or unassign it.
+
 The policy is one file per Space, `policy.json` in the package's Space
 directory. Reading is open to Space members; saving needs the Space admin role
 and the revision that was read.

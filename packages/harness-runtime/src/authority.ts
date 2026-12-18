@@ -167,6 +167,15 @@ const systemdContainment = (): ProcessContainmentController | undefined => {
     });
     if (probe.status !== 0) {
         detectedContainment = null;
+        // systemd is installed but this process cannot reach its user
+        // manager (typically a system unit without XDG_RUNTIME_DIR and
+        // DBUS_SESSION_BUS_ADDRESS). Executors then share this server's
+        // cgroup, and a restart that kills them leaves no release proof
+        // until the host reboots, so say so once instead of failing later.
+        console.warn("[polyth] runtime.containment.unavailable: `systemctl --user` is unreachable, so harness "
+            + "executors run without a systemd scope. After a server restart their release cannot be proven "
+            + "until reboot. Run the server as a user unit, or give its unit XDG_RUNTIME_DIR and "
+            + "DBUS_SESSION_BUS_ADDRESS of a lingering user.");
         return undefined;
     }
     if (!BOOT_ID_RE.test(currentBootId())) {

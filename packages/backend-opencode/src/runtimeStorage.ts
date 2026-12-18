@@ -4,6 +4,7 @@ import { constants as fsConstants, createReadStream } from "node:fs";
 import {
   access,
   chmod,
+  copyFile,
   lstat,
   mkdir,
   mkdtemp,
@@ -534,6 +535,45 @@ export const openCodeEnginesMatch = (
   && left.binaryDigest === right.binaryDigest
   && left.protocolGeneration === right.protocolGeneration;
 
+const releaseVersion = (version: string): [number, number, number] | undefined => {
+  const match = /^(?:opencode\s+)?v?(\d+)\.(\d+)\.(\d+)$/i.exec(version.trim());
+  return match ? [Number(match[1]), Number(match[2]), Number(match[3])] : undefined;
+};
+
+/** Whether a runtime DB written by `previous` may be opened by `selected`.
+ * An identical engine always may. A different digest may only on a strict
+ * forward release upgrade within one major version and Polyth protocol
+ * generation: that is the path standalone OpenCode takes on every update,
+ * migrating its own DB forward. A rebuilt binary with an equal version, a
+ * downgrade, a major jump or a non-release version string leaves the schema
+ * relationship unknown, so those still roll over. */
+export const openCodeStorageCarriesForward = (
+  previous: OpenCodeEngineIdentity,
+  selected: OpenCodeEngineIdentity,
+): boolean => {
+  if (openCodeEnginesMatch(previous, selected)) return true;
+  if (
+    previous.engine !== selected.engine
+    || previous.protocolGeneration !== selected.protocolGeneration
+  ) {
+    return false;
+  }
+  const from = releaseVersion(previous.version);
+  const to = releaseVersion(selected.version);
+  if (!from || !to || from[0] !== to[0]) return false;
+  return to[1] !== from[1] ? to[1] > from[1] : to[2] > from[2];
+};
+
+export const formatEngineUpgradeDiagnostic = (
+  location: string,
+  previous: OpenCodeEngineIdentity,
+  selected: OpenCodeEngineIdentity,
+): string =>
+  `runtime.engine.upgrade ${location}: carried the runtime DB forward from `
+  + `${previous.version} (digest ${previous.binaryDigest.slice(0, 12)}) to `
+  + `${selected.version} (digest ${selected.binaryDigest.slice(0, 12)}); `
+  + "a pre-upgrade copy was kept in quarantine.";
+
 /** Digest is the safety identity. Version strings are diagnostic only and
  * may stay equal across incompatible binaries. */
 export const formatEngineRolloverDiagnostic = (
@@ -584,6 +624,31 @@ const rotateDatabase = async (
   await mkdir(destination, { mode: 0o700 });
   await chmod(destination, 0o700);
   for (const name of names) await rename(join(runtimeDir, name), join(destination, name));
+};
+
+/** Copies the regular DB files aside before a newer engine migrates them, so
+ * an upgrade that breaks the DB can still be recovered by hand. The TTL prune
+ * of quarantine removes the copy later. */
+const backupDatabase = async (
+  runtimeDir: string,
+  reason: string,
+  now: number,
+): Promise<void> => {
+  const names = await existingDatabaseNames(runtimeDir);
+  const quarantineRoot = join(runtimeDir, "quarantine");
+  await mkdir(quarantineRoot, { recursive: true, mode: 0o700 });
+  await chmod(quarantineRoot, 0o700);
+  const destination = join(quarantineRoot, `${now}-${reason}`);
+  await mkdir(destination, { mode: 0o700 });
+  await chmod(destination, 0o700);
+  for (const name of names) {
+    const source = join(runtimeDir, name);
+    const info = await lstat(source);
+    if (!info.isFile() || info.isSymbolicLink()) {
+      throw unavailable(`OpenCode DB path ${source} is not a regular file`);
+    }
+    await copyFile(source, join(destination, name), fsConstants.COPYFILE_EXCL);
+  }
 };
 
 const atomicMetadataWrite = async (
@@ -675,16 +740,31 @@ export const prepareOpenCodeRuntime = async (options: {
   } catch (error) {
     throw unavailable(`could not inspect isolated OpenCode DB in ${runtimeDir}`, error);
   }
-  const engineCompatible = previous && sameLocation
-    && openCodeEnginesMatch(previous, options.engineIdentity);
+  const engineMatches = Boolean(previous && sameLocation
+    && openCodeEnginesMatch(previous, options.engineIdentity));
+  let engineCompatible = Boolean(previous && sameLocation
+    && openCodeStorageCarriesForward(previous, options.engineIdentity));
+  let upgraded = engineCompatible && !engineMatches && databaseIsRegular;
+  if (upgraded) {
+    try {
+      await backupDatabase(runtimeDir, "pre-upgrade", now);
+    } catch {
+      // Without a recoverable copy the upgrade is not worth the risk: fall
+      // back to the rollover below, which never opens the old DB.
+      engineCompatible = false;
+      upgraded = false;
+    }
+  }
   const compatible = engineCompatible && databaseIsRegular;
   const diagnostic = previous && sameLocation
-    ? !openCodeEnginesMatch(previous, options.engineIdentity)
+    ? !engineCompatible
       ? formatEngineRolloverDiagnostic(runtimeDir, previous, options.engineIdentity)
       : !databaseIsRegular
         ? `OpenCode runtime storage was missing or unsafe for ${runtimeDir}; recognized DB paths were quarantined without being opened. `
           + "Existing sessions will require a new runtime epoch."
-        : undefined
+        : upgraded
+          ? formatEngineUpgradeDiagnostic(runtimeDir, previous, options.engineIdentity)
+          : undefined
     : undefined;
   if (!compatible) {
     const reason = metadataExists

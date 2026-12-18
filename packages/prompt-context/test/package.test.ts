@@ -17,7 +17,9 @@ import { createContextPolicyStore, normalizePolicy } from "../src/store.ts";
 import {
   CONTEXT_POLICY_PATH,
   CONTEXT_REPORT_PATH,
+  DEFAULT_POLICY,
   EMPTY_POLICY,
+  ON_DEMAND_PROFILE_ID,
   profileFor,
   ruleFor,
   type ContextPolicyDoc,
@@ -68,13 +70,13 @@ test("policy: malformed input is refused, never stored", () => {
 test("store: saves need the revision they read, each Space has its own file, a damaged file reads as empty", () => {
   const dir = tmp();
   const store = createContextPolicyStore((spaceId) => join(dir, spaceId));
-  assert.deepEqual(store.read("space-a"), EMPTY_POLICY);
-  assert.equal(store.filtering(), false);
+  assert.deepEqual(store.read("space-a"), DEFAULT_POLICY, "a Space without a file starts on the default");
+  assert.equal(store.filtering(), true, "the default keeps OpenCode's tools on demand");
   const saved = store.save("space-a", policyInput({ space: "lean" }), 0);
   assert.equal(saved.revision, 1);
   assert.throws(() => store.save("space-a", policyInput(), 0), { code: "conflict" });
   assert.equal(store.filtering(), true);
-  assert.deepEqual(store.read("space-b"), EMPTY_POLICY, "another Space sees none of it");
+  assert.deepEqual(store.read("space-b"), DEFAULT_POLICY, "another Space sees none of it");
   assert.equal(JSON.parse(readFileSync(join(dir, "space-a", "policy.json"), "utf8")).assignments.space, "lean");
 
   const reopened = createContextPolicyStore((spaceId) => join(dir, spaceId));
@@ -156,7 +158,7 @@ test("package: members read the policy, only Space admins change it, and a chang
   assert.equal(seen.policies.length, 1, "the policy is installed once");
 
   const member = await call(space("space-a", "member"), "GET", CONTEXT_POLICY_PATH);
-  assert.deepEqual(member.body, { policy: EMPTY_POLICY, canManage: false });
+  assert.deepEqual(member.body, { policy: DEFAULT_POLICY, canManage: false });
   const refused = await call(space("space-a", "member"), "PUT", CONTEXT_POLICY_PATH, { policy: policyInput({ space: "lean" }), expectedRevision: 0 });
   assert.equal(refused.code, 403);
   assert.equal(seen.changed, 0);
@@ -174,8 +176,8 @@ test("package: members read the policy, only Space admins change it, and a chang
   const tool = { id: "example.tool", kind: "tool" as const, owner: "example" };
   assert.equal(policy(tool, { spaceId: "space-a", projectId: "p1" }), "lazy");
   assert.equal(policy(tool, { spaceId: "space-b", projectId: "p1" }), undefined, "another Space's chats are untouched");
-  assert.deepEqual((await call(space("space-b", "owner"), "GET", CONTEXT_POLICY_PATH)).body.policy, EMPTY_POLICY,
-    "another Space reads its own, empty policy");
+  assert.deepEqual((await call(space("space-b", "owner"), "GET", CONTEXT_POLICY_PATH)).body.policy, DEFAULT_POLICY,
+    "another Space reads its own, default policy");
 
   await pkg.onDisable?.();
   assert.equal(seen.disposed, 1);
@@ -205,4 +207,19 @@ test("package: the report names the scope's profile and measures only the caller
   const plain = await call(space("space-a", "member"), "GET", `${CONTEXT_REPORT_PATH}?projectId=${encodeURIComponent("bad id")}`);
   assert.equal((seen.reports.at(-1) as { projectId?: string }).projectId, undefined, "a malformed id is dropped, not passed on");
   assert.equal(plain.code, 200);
+});
+
+test("default policy: OpenCode loads Polyth's tools on demand and keeps everyday ones", () => {
+  const profile = profileFor(DEFAULT_POLICY, { harnessId: "opencode", projectId: "p1" });
+  assert.equal(profile?.id, ON_DEMAND_PROFILE_ID);
+  const tool = (owner: string) => ({ id: `${owner}.tool`, kind: "tool" as const, owner });
+  assert.equal(ruleFor(profile, tool("google")), "lazy");
+  assert.equal(ruleFor(profile, tool("creative-studio")), "lazy");
+  for (const owner of ["memory", "wait", "web-search", "files", "todos", "harness-runtime", "session-folders", "secure-safe"]) {
+    assert.equal(ruleFor(profile, tool(owner)), "on", owner);
+  }
+  assert.equal(ruleFor(profile, { id: "behavior:creative-studio", kind: "behavior", owner: "creative-studio" }), undefined, "instructions stay");
+  assert.equal(profileFor(DEFAULT_POLICY, { harnessId: "claude" }), undefined, "Claude Code defers tools itself");
+  assert.deepEqual(normalizePolicy(DEFAULT_POLICY), { profiles: DEFAULT_POLICY.profiles, assignments: DEFAULT_POLICY.assignments },
+    "the default saves as an ordinary policy");
 });

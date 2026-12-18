@@ -14,7 +14,10 @@ import {
   resolveOpenCodeBinary,
   sweepOpenCodeRuntimes,
 } from "../src/index.ts";
-import { formatEngineRolloverDiagnostic } from "../src/runtimeStorage.ts";
+import {
+  formatEngineRolloverDiagnostic,
+  openCodeStorageCarriesForward,
+} from "../src/runtimeStorage.ts";
 
 const TEST_ENGINE = {
   engine: "opencode" as const,
@@ -408,4 +411,52 @@ test("engine identity is digest-based: equal versions with different digests rol
   await assert.rejects(() => stat(join(runtimeDir, "opencode.db")));
   const entries = await readdir(join(runtimeDir, "quarantine"));
   assert.ok(entries.some((name) => name.includes("incompatible-engine")));
+});
+
+test("only a forward release upgrade in one major version carries the DB", () => {
+  const at = (version: string, digest: string, protocolGeneration = 1) => ({
+    ...TEST_ENGINE,
+    version,
+    binaryDigest: digest.repeat(64),
+    protocolGeneration,
+  });
+  const from = at("opencode v2.5.1", "a");
+  assert.equal(openCodeStorageCarriesForward(from, at("opencode v2.5.1", "a")), true);
+  assert.equal(openCodeStorageCarriesForward(from, at("opencode v2.5.2", "b")), true);
+  assert.equal(openCodeStorageCarriesForward(from, at("opencode v2.6.0", "b")), true);
+  assert.equal(openCodeStorageCarriesForward(at("1.18.18", "a"), at("1.19.0", "b")), true);
+  // Same version, different bytes: a rebuilt or replaced binary.
+  assert.equal(openCodeStorageCarriesForward(from, at("opencode v2.5.1", "b")), false);
+  assert.equal(openCodeStorageCarriesForward(from, at("opencode v2.5.0", "b")), false);
+  assert.equal(openCodeStorageCarriesForward(from, at("opencode v2.4.9", "b")), false);
+  assert.equal(openCodeStorageCarriesForward(from, at("opencode v3.0.0", "b")), false);
+  assert.equal(openCodeStorageCarriesForward(from, at("opencode v2.6.0-beta.1", "b")), false);
+  assert.equal(openCodeStorageCarriesForward(from, at("opencode v2.6.0", "b", 2)), false);
+});
+
+test("a forward upgrade keeps the DB and storage id and leaves a pre-upgrade copy", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "polyth-engine-upgrade-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const runtimeDir = join(directory, "runtime");
+  const cwd = join(directory, "cwd");
+  await mkdir(runtimeDir, { recursive: true, mode: 0o700 });
+  await mkdir(cwd, { recursive: true });
+  const previous = metadata("project-a", cwd, Date.now());
+  await writeFile(join(runtimeDir, "runtime.json"), JSON.stringify(previous));
+  await writeFile(join(runtimeDir, "opencode.db"), "engine-a-db", { mode: 0o600 });
+  await writeFile(join(runtimeDir, "opencode.db-wal"), "engine-a-wal", { mode: 0o600 });
+  const prepared = await prepareOpenCodeRuntime({
+    runtimeDir,
+    projectId: "project-a",
+    cwd,
+    engineIdentity: { ...TEST_ENGINE, version: "1.18.19", binaryDigest: "b".repeat(64) },
+    binary: TEST_BINARY,
+  });
+  assert.equal(prepared.storageId, previous.storageId);
+  assert.match(prepared.diagnostic ?? "", /runtime\.engine\.upgrade/);
+  assert.equal(await readFile(join(runtimeDir, "opencode.db"), "utf8"), "engine-a-db");
+  const [backup, ...rest] = await readdir(join(runtimeDir, "quarantine"));
+  assert.equal(rest.length, 0);
+  assert.match(backup ?? "", /-pre-upgrade$/);
+  assert.equal(await readFile(join(runtimeDir, "quarantine", backup!, "opencode.db-wal"), "utf8"), "engine-a-wal");
 });
