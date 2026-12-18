@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { formatCombo } from "@polyth/hotkeys";
 import {
-  getState, useOpenPage, useStore, workspaceProjectId, workspaceSessionId,
+  getState, useActiveModel, useOpenPage, useStore, workspaceProjectId, workspaceSessionId,
   openSettingsPage, setOverlay, setRailPlugin, setSidebarOpen,
   toggleWorkspacePane,
 } from "../store.ts";
@@ -13,6 +13,8 @@ import {
 } from "../capabilities.ts";
 import { isCapabilityActive, toggleCapability } from "../builtinCapabilities.ts";
 import SlotHost, { useSlotHasContent } from "./slots/SlotHost.ts";
+import RailBadge from "./RailBadge.tsx";
+import { useSourceControlChangeCount } from "../../../../packages/git/widgets/sourceControlChangeCount.ts";
 import SessionHeaderStatus from "./SessionHeaderStatus.tsx";
 import { POLYTH_MARK_SRC } from "../brandAsset.ts";
 import {
@@ -92,6 +94,11 @@ export function CapabilityNav({ orientation = "horizontal" }: { orientation?: Sh
   const editing = useWorkspaceMode() === "edit";
   useStore((s) => `${s.activeView}:${s.railPlugin ?? ""}:${s.paneFullscreen}:${s.activePage?.pageId ?? ""}`);
   const isActive = (c: ResolvedCapability): boolean => isCapabilityActive(c.descriptor.id);
+  // Same count the right rail's Source control launcher shows.
+  const projectId = useStore(workspaceProjectId);
+  const sessionId = useStore(workspaceSessionId);
+  const model = useActiveModel();
+  const changeCount = useSourceControlChangeCount(projectId, sessionId, model.turn?.status === "working" ? "turn" : false);
 
   // Workflow and Terminal retain their discoverable defaults only until the
   // user explicitly changes them; a capability whose launcher widget is placed
@@ -166,6 +173,7 @@ export function CapabilityNav({ orientation = "horizontal" }: { orientation?: Sh
                 : toggleCapability(c.descriptor.id, c.descriptor.open)}
             >
               <RailIcon />
+              {c.descriptor.id === "git" && <RailBadge n={changeCount} />}
             </button>
           );
         })}

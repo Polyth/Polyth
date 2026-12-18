@@ -28,6 +28,7 @@ import {
   getState, setRailPlugin, setSidebarOpen, setUiError, toggleRailPlugin, useActiveModel, useStore, workspaceProjectId, workspaceSessionId,
 } from "../store.ts";
 import { openPaneWindow, windowRole } from "../secondWindow.ts";
+import RailBadge from "./RailBadge.tsx";
 import { useSourceControlChangeCount } from "../../../../packages/git/widgets/sourceControlChangeCount.ts";
 import {
   CHAT_FLOOR, clampDockWidth, commitFocusedChatWidth, decideDock, decideFocusedSplit, FOCUSED_WORK_MAX, FOCUSED_WORK_MIN, keptSurfaces, listSurfaces, paneDockEdge, paneDockOptions, paneWindowLayout, slotSurfaces, useSurfaceVersion, visibleSurfaces,
@@ -119,12 +120,6 @@ function popOutPane(surfaceId: string): void {
     return;
   }
   closeWorkspacePane({ restoreFocus: false });
-}
-
-function Badge({ n }: { n: number }) {
-  if (n <= 0) return null;
-  // The whole count: only past three digits would it cover the icon.
-  return <span className="strip-badge"><bdi>{n > 999 ? "999+" : n}</bdi></span>;
 }
 
 /** Measured workspace widths within this distance are the SAME geometry: the
@@ -1593,7 +1588,7 @@ export default function ContextRail() {
                     onClick={s.activate}
                   >
                     <s.icon />
-                    <Badge n={s.badge} />
+                    <RailBadge n={s.badge} />
                   </button>
                 );
               })}
