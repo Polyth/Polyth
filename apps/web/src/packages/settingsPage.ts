@@ -1,5 +1,5 @@
 import { createElement, type ComponentType } from "react";
-import type { SettingsNavigationTarget, SettingsPageGroup, SettingsPageRedirect } from "@polyth/web-sdk";
+import type { SettingsNavigationTarget, SettingsPageContainer, SettingsPageGroup, SettingsPageRedirect } from "@polyth/web-sdk";
 import { registerSlot } from "../slots.ts";
 import type { SettingsSearchItem } from "../settings/registry.ts";
 
@@ -12,6 +12,8 @@ interface PackageSettingsPage {
   group: SettingsPageGroup;
   icon?: string;
   order?: number;
+  primary?: boolean;
+  partOf?: SettingsPageContainer;
   nav?: boolean;
   redirect?: SettingsPageRedirect;
   component: ComponentType<{ settingsTarget?: SettingsNavigationTarget }>;
@@ -33,6 +35,8 @@ export function installSettingsPage(page: PackageSettingsPage): () => void {
       group: page.group,
       ...(page.icon ? { icon: page.icon } : {}),
       ...(typeof page.order === "number" ? { order: page.order } : {}),
+      ...(page.primary === true ? { primary: true } : {}),
+      ...(page.partOf ? { partOf: page.partOf } : {}),
       ...(page.nav === false ? { nav: false } : {}),
       ...(page.redirect ? { redirect: page.redirect } : {}),
       packageId: ownerPackageId,

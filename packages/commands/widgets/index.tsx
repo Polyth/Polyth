@@ -12,6 +12,7 @@ export default defineWebPackage((host) => () => {
     group: "Agents",
     icon: "command",
     order: 50,
+    partOf: "tools",
     component: CommandsPage,
     settingsItems: [
       { id: "commands.catalog", pageId: "commands", label: t("settings.commandspage.slashCommands"), description: t("settings.commandsindex.slashDescription"), keywords: ["slash", "action", "prompt", "custom", "built-in"], focusTarget: "commands.catalog" },
@@ -25,6 +26,7 @@ export default defineWebPackage((host) => () => {
     group: "Agents",
     icon: "knowledge",
     order: 40,
+    partOf: "tools",
     component: SkillsPage,
     settingsItems: [
       { id: "skills.catalog", pageId: "skills", label: t("settings.commandsindex.agentSkillsLabel"), description: t("settings.commandsindex.skillsDescription"), keywords: ["skill", "slash", "action", "instruction", "project", "space", "agent"], focusTarget: "skills.catalog" },

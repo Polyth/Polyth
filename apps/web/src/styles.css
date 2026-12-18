@@ -11370,6 +11370,14 @@ html[dir="rtl"] input[type="number"] {
 .settings-nav-search { margin: 12px 12px 8px; }
 .settings-nav-list { padding: 0 8px 10px; }
 .settings-nav-group { padding: 12px 10px 4px; font-size: var(--font-meta); }
+/* Main / Packages: one strip the width of the list, both halves equal. The
+   tab names the first group under it, so that group has no caption. */
+.settings-nav-tabs { display: flex; flex: none; margin: 0 var(--space-3) var(--space-2); }
+.settings-nav-tabs > .ui-tab { flex: 1; min-width: 0; }
+/* A combined row (Tools, Access) opens into sub-rows: same row, empty icon
+   column. Where rows show a chevron (phone), an open row turns it down. */
+.settings-nav-parent.open { color: var(--text); }
+.settings-nav-parent.open > .settings-nav-chevron { transform: rotate(90deg); }
 .settings-nav-item { min-height: var(--control-h-sm); display: flex; align-items: center; padding: 0 var(--space-2); border-radius: var(--radius-control); font-size: var(--font-body); }
 .settings-nav-item.active { color: var(--text); background: var(--accent-wash); font-weight: 650; }
 .settings-nav-icon {

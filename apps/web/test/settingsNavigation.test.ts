@@ -471,3 +471,152 @@ test("the Appearance page mirror layout toggle writes mirrorLayout", async () =>
     container.remove();
   }
 });
+
+test("package pages list under the Packages tab, and a pin brings one into Main", async () => {
+  // A managed package's page: it can never claim Main (settings/navTabs.ts).
+  const offPage = registerSlot(
+    "settings.pages",
+    "test.plugin-page",
+    () => createElement("div", { "data-plugin-page": true }, "Plugin page"),
+    10,
+    { pageId: "plugin-page", label: "Plugin Page", group: "Code", pluginId: "third.party" },
+  );
+  const container = document.createElement("div");
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  const flush = async () => { await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); }); };
+  const tabs = () => [...container.querySelectorAll<HTMLElement>(".settings-nav-tabs [role=tab]")];
+  const selectedTab = () => tabs().findIndex((tab) => tab.getAttribute("aria-selected") === "true");
+  const rows = () => [...container.querySelectorAll<HTMLElement>(".settings-nav-item")];
+  const row = (label: string) => rows().find((item) => item.querySelector(".settings-nav-label")?.textContent === label);
+  const click = async (element: HTMLElement | undefined | null) => {
+    assert.ok(element, "the control exists");
+    await act(async () => { element.click(); });
+    await flush();
+  };
+  try {
+    openSettingsPage("general");
+    await act(async () => { root.render(createElement(SettingsView)); });
+    await flush();
+    await flush();
+
+    // Main is in front and does not list the package's page.
+    assert.equal(tabs().length, 2);
+    assert.equal(selectedTab(), 0);
+    assert.equal(row("Plugin Page"), undefined);
+    const mainRows = rows().length;
+    assert.ok(mainRows > 0);
+
+    // Packages opens on the package library and lists the page.
+    await click(tabs()[1]);
+    assert.equal(selectedTab(), 1);
+    assert.ok(container.querySelector(".settings-page-packages"));
+    assert.ok(row("Plugin Page"));
+    assert.equal(container.querySelector(".settings-head-pin"), null, "the library itself cannot be pinned");
+
+    // The package page carries the pin; pinning lists it in Main as well.
+    await click(row("Plugin Page"));
+    assert.ok(container.querySelector(".settings-page-plugin-page"));
+    assert.equal(selectedTab(), 1);
+    await click(container.querySelector<HTMLElement>(".settings-head-pin"));
+    assert.equal(container.querySelector(".settings-head-pin")?.getAttribute("aria-pressed"), "true");
+    assert.equal(selectedTab(), 1, "pinning does not move the list the page was opened from");
+
+    await click(tabs()[0]);
+    assert.equal(selectedTab(), 0);
+    assert.ok(container.querySelector(".settings-page-general"), "Main reopens the page last seen there");
+    assert.ok(row("Plugin Page"));
+    assert.equal(rows().length, mainRows + 1);
+
+    // Opened from Main it stays in Main; unpinning sends the nav to where it lives.
+    await click(row("Plugin Page"));
+    assert.ok(container.querySelector(".settings-page-plugin-page"));
+    assert.equal(selectedTab(), 0);
+    await click(container.querySelector<HTMLElement>(".settings-head-pin"));
+    assert.equal(selectedTab(), 1);
+
+    // A deep link brings its page's own tab forward.
+    await act(async () => { openSettingsPage("general"); });
+    await flush();
+    assert.equal(selectedTab(), 0);
+    assert.equal(row("Plugin Page"), undefined);
+    await act(async () => { openSettingsPage("plugin-page"); });
+    await flush();
+    assert.equal(selectedTab(), 1);
+  } finally {
+    await act(async () => { root.unmount(); });
+    container.remove();
+    offPage();
+    setOverlay(null);
+    for (let index = localStorage.length - 1; index >= 0; index--) {
+      const key = localStorage.key(index);
+      if (key?.includes("polyth.settings.pinnedPages")) localStorage.removeItem(key);
+    }
+  }
+});
+
+test("pages of a combined host row list as its sub-rows, never as a second tab strip", async () => {
+  const offMcp = registerSlot("settings.pages", "test.mcp", () => createElement("div", { "data-member": "mcp" }), 30,
+    { pageId: "mcp", label: "MCP", group: "Agents", order: 30, partOf: "tools" });
+  const container = document.createElement("div");
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  const flush = async () => { await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); }); };
+  const labels = (selector = ".settings-nav-item") =>
+    [...container.querySelectorAll(`${selector} .settings-nav-label`)].map((node) => node.textContent);
+  const parent = () => container.querySelector<HTMLElement>(".settings-nav-parent");
+  const row = (label: string) => [...container.querySelectorAll<HTMLElement>(".settings-nav-item")]
+    .find((item) => item.querySelector(".settings-nav-label")?.textContent === label);
+  const click = async (element: HTMLElement | undefined | null) => {
+    assert.ok(element, "the control exists");
+    await act(async () => { element.click(); });
+    await flush();
+  };
+  let offSkills = () => {};
+  try {
+    openSettingsPage("mcp");
+    await act(async () => { root.render(createElement(SettingsView)); });
+    await flush();
+    await flush();
+
+    // Alone, the page is an ordinary one: its own row, no parent row.
+    assert.ok(container.querySelector(".settings-page-mcp"));
+    assert.equal(labels().includes("MCP"), true);
+    assert.equal(parent(), null);
+    const rowsAlone = labels().length;
+
+    // A second page makes the combined row; it is open because its page is on screen.
+    await act(async () => {
+      offSkills = registerSlot("settings.pages", "test.skills", () => createElement("div", { "data-member": "skills" }), 40,
+        { pageId: "skills", label: "Skills", group: "Agents", order: 40, partOf: "tools" });
+    });
+    await flush();
+    assert.equal(parent()?.getAttribute("aria-expanded"), "true");
+    assert.deepEqual(labels(".settings-nav-child"), ["MCP", "Skills"]);
+    assert.equal(labels().length, rowsAlone + 2);
+    assert.deepEqual(labels(".settings-nav-item.active"), ["MCP"]);
+    // The page keeps its own title, and nothing adds a tab strip to the pane.
+    assert.equal(container.querySelector(".settings-pane-title")?.textContent?.trim(), "MCP");
+    assert.equal(container.querySelector(".settings-pane [role=tablist]"), null);
+
+    await click(row("Skills"));
+    assert.ok(container.querySelector(".settings-page-skills"));
+    assert.ok(container.querySelector("[data-member=skills]"));
+
+    // Leaving closes the row; the row itself reopens the page last seen under it.
+    await act(async () => { openSettingsPage("general"); });
+    await flush();
+    assert.equal(parent()?.getAttribute("aria-expanded"), "false");
+    assert.deepEqual(labels(".settings-nav-child"), []);
+    assert.equal(labels().length, rowsAlone);
+    await click(parent());
+    assert.ok(container.querySelector(".settings-page-skills"));
+    assert.deepEqual(labels(".settings-nav-item.active"), ["Skills"]);
+  } finally {
+    await act(async () => { root.unmount(); });
+    container.remove();
+    offSkills();
+    offMcp();
+    setOverlay(null);
+  }
+});

@@ -4,7 +4,7 @@
 // to the exact row; page-title filtering remains the fallback for plugin
 // pages without item metadata.
 import {
-  useEffect, useMemo, useRef, useState, useSyncExternalStore,
+  Fragment, useEffect, useMemo, useRef, useState, useSyncExternalStore,
   type ReactNode,
 } from "react";
 import { flushSync } from "react-dom";
@@ -46,8 +46,9 @@ import { motionIsReduced, scheduleSurfaceExit } from "../motionPresence.ts";
 import { useExitGhost } from "../exitGhost.ts";
 import { setSettingsBackHandler, takeSettingsOrigin, type SettingsOrigin } from "../settingsPresentation.ts";
 import { Button, Icon, IconButton, TextInput } from "./ui/index.ts";
-import { BackIcon, ChevronRightIcon, CloseIcon, HelpIcon, SearchIcon } from "./ui/icons.ts";
-import type { SettingsNavigationTarget } from "@polyth/web-sdk";
+import Tabs, { tabPanelId } from "./ui/Tabs.tsx";
+import { BackIcon, ChevronRightIcon, CloseIcon, HelpIcon, PinIcon, SearchIcon } from "./ui/icons.ts";
+import type { SettingsNavigationTarget, SettingsPageContainer } from "@polyth/web-sdk";
 import { guardedSettingsPageVisible, useGuardrails } from "../guardrails.ts";
 import { joinedSpaceSettingsPageVisible } from "../joinedSpaceSettings.ts";
 import { activeJoinedSpace, useSpaces } from "../spaces.ts";
@@ -55,6 +56,11 @@ import { spaceName } from "./spaceMenu.tsx";
 import { SettingsSubpageContext, type SettingsSubpage } from "./settings/subpage.tsx";
 import { AutosaveStatus, noteSettingsClosed, noteSettingsOpened } from "./settings/autosaveUi.tsx";
 import { noteSettingsInteraction } from "../settings/saveTracker.ts";
+import {
+  PACKAGE_LIBRARY_PAGE, SETTINGS_CONTAINERS, readPinnedSettingsPages, resolveSettingsContainers,
+  settingsNavTabFor, settingsPageContainer, settingsPageListedIn, settingsPageTab,
+  togglePinnedSettingsPage, writePinnedSettingsPages, type SettingsNavTab,
+} from "../settings/navTabs.ts";
 
 type DeclaredGroup = "Workspace" | "Agents" | "Code" | "Integrations" | "Engineering" | "Customize" | "System";
 type NavGroup = "Workspace" | "Agents" | "Code" | "Integrations" | "Customize" | "System";
@@ -64,6 +70,10 @@ interface PageDef {
   label: string;
   group: NavGroup;
   order: number;
+  /** The nav list the page belongs to (settings/navTabs.ts). */
+  tab: SettingsNavTab;
+  /** The combined host row this page lists under, while that row exists. */
+  container?: SettingsPageContainer;
   icon?: string;
   nav?: boolean;
   redirect?: { pageId: string; target?: SettingsNavigationTarget };
@@ -136,15 +146,17 @@ function useMobileSettings() {
 // `host.settings.registerPage`): the host never names a package here, so a
 // removed package leaves nothing behind. Orders are per group; the host's own
 // pages hold multiples of 10, and a page without one sorts after the ordered
-// pages, by label.
+// pages, by label. The nav has two lists (settings/navTabs.ts): Main carries
+// the host's pages and the few package pages marked `primary`; every other
+// package page lists under Packages, led by the host's package library.
 const HOST_PAGE_PLACEMENT: ReadonlyMap<string, { group: NavGroup; order: number }> = new Map([
   ["general", { group: "Workspace", order: 0 }],
   ["appearance", { group: "Workspace", order: 10 }],
   ["chat", { group: "Workspace", order: 20 }],
   ["notifications", { group: "Workspace", order: 30 }],
   ["sessions", { group: "Workspace", order: 40 }],
+  ["projects", { group: "Workspace", order: 50 }],
   ["behavior", { group: "Agents", order: 10 }],
-  ["projects", { group: "Code", order: 0 }],
   ["packages", { group: "Customize", order: 10 }],
   ["users", { group: "System", order: 0 }],
   ["spaces", { group: "System", order: 10 }],
@@ -181,10 +193,19 @@ const BUILTIN: PageDef[] = ([
   { id: "spaces", label: tr("spaces.title"), declared: "System", render: (target) => <SpacesPage {...(target ? { settingsTarget: target } : {})} /> },
   { id: "command-line", label: tr("settingsview.commandLine"), declared: "System", render: () => <CommandLinePage /> },
   { id: "about", label: tr("settingsview.about"), declared: "System", render: () => <AboutPage /> },
-] as (Omit<PageDef, "group" | "order"> & { declared: DeclaredGroup })[]).map(({ declared, ...page }) => ({
+] as (Omit<PageDef, "group" | "order" | "tab" | "container"> & { declared: DeclaredGroup })[]).map(({ declared, ...page }) => ({
   ...page,
   ...placePage(page.id, declared),
+  tab: page.id === PACKAGE_LIBRARY_PAGE ? "packages" : "main",
+  ...(page.id === "command-line" ? { container: "access" as const } : {}),
 }));
+
+// Combined pages: one nav row that opens into a sub-row per page. The host
+// owns the row; a package's page joins with `partOf` on registerPage.
+const HOST_CONTAINERS: Readonly<Record<SettingsPageContainer, { label: string; group: NavGroup; order: number; icon: string }>> = {
+  tools: { label: tr("settingsview.tools"), group: "Agents", order: 30, icon: "plugin" },
+  access: { label: tr("settingsview.access"), group: "System", order: 20, icon: "key" },
+};
 
 
 const GROUP_LABELS: Record<NavGroup, string> = {
@@ -268,6 +289,16 @@ export default function SettingsView({ onClose = () => setOverlay(null) }: { onC
   const [subpage, setSubpage] = useState<SettingsSubpage | null>(null);
   const [filter, setFilter] = useState("");
   const [cursor, setCursor] = useState(0);
+  // The nav list the person switched to, and the package pages they pinned
+  // into Main. The shown tab is derived (settingsNavTabFor): a page opened
+  // from search or a deep link brings its own tab forward.
+  const [tabChoice, setTabChoice] = useState<SettingsNavTab | null>(null);
+  const [pinned, setPinned] = useState<string[]>(readPinnedSettingsPages);
+  const lastInTab = useRef<Record<SettingsNavTab, string | null>>({ main: null, packages: null });
+  const lastInContainer = useRef<Partial<Record<SettingsPageContainer, string>>>({});
+  // The combined row a phone has open in the list; a desktop opens the one
+  // that holds the page on screen.
+  const [openContainer, setOpenContainer] = useState<SettingsPageContainer | null>(null);
   const paneRef = useRef<HTMLDivElement>(null);
   // Autosave: attribute each change to the row the person touched (capture
   // phase runs before the page's own handler), start every visit quiet, and
@@ -574,6 +605,8 @@ export default function SettingsView({ onClose = () => setOverlay(null) }: { onC
           ? meta.label
           : item.id.replace(/^[^.]*\./, "").replace(/[-_]/g, " ").replace(/^\w/, (c) => c.toUpperCase()),
         ...placePage(id, group, meta?.order),
+        tab: settingsPageTab(item.meta),
+        ...(settingsPageContainer(item.meta) ? { container: settingsPageContainer(item.meta)! } : {}),
         ...(typeof meta?.icon === "string" ? { icon: meta.icon } : {}),
         ...(meta?.nav === false ? { nav: false } : {}),
         ...(meta?.redirect && typeof meta.redirect === "object" && typeof (meta.redirect as { pageId?: unknown }).pageId === "string"
@@ -582,13 +615,13 @@ export default function SettingsView({ onClose = () => setOverlay(null) }: { onC
         render: (settingsTarget) => <>{item.render({ prefs, settingsTarget })}</>,
       };
     });
-    return [...BUILTIN, ...extra]
+    return resolveSettingsContainers([...BUILTIN, ...extra]
       .filter((page) => guardedSettingsPageVisible(guardrails, page.id) && joinedSpaceSettingsPageVisible(inJoinedSpace, page.id))
       .sort(
       (a, b) => GROUP_ORDER.indexOf(a.group) - GROUP_ORDER.indexOf(b.group)
         || a.order - b.order
         || a.label.localeCompare(b.label),
-    );
+    ));
   }, [prefs, visibleSlotItems, guardrails, inJoinedSpace]);
 
   useEffect(() => {
@@ -680,6 +713,12 @@ export default function SettingsView({ onClose = () => setOverlay(null) }: { onC
     for (const page of searchSettingsPages(q, pages)) {
       if (!page.redirect) ordered.push(page);
     }
+    // A combined page is found by its own name too: its pages are the hits.
+    const needle = q.toLocaleLowerCase();
+    for (const page of pages) {
+      if (page.container && !page.redirect && !ordered.includes(page)
+        && HOST_CONTAINERS[page.container].label.toLocaleLowerCase().includes(needle)) ordered.push(page);
+    }
     for (const page of pages) {
       if (byPage.has(page.id) && !ordered.includes(page)) ordered.push(page);
     }
@@ -703,6 +742,33 @@ export default function SettingsView({ onClose = () => setOverlay(null) }: { onC
   const subpageHost = useMemo(() => ({ shown: mobile, set: setSubpage }), [mobile]);
   const mobileSub = mobile ? subpage : null;
   const navPages = pages.filter((page) => page.nav !== false);
+  const mainPages = navPages.filter((page) => page.tab === "main");
+  const packagePages = navPages.filter((page) => page.tab === "packages");
+  // Two lists only when both have something to show; otherwise one plain list.
+  const tabbed = mainPages.length > 0 && packagePages.length > 0;
+  const libraryPage = packagePages.find((page) => page.id === PACKAGE_LIBRARY_PAGE);
+  const pinnedPages = pinned
+    .map((id) => packagePages.find((page) => page.id === id && page !== libraryPage))
+    .filter((page): page is PageDef => !!page);
+  const navTab: SettingsNavTab = tabbed ? settingsNavTabFor(current, tabChoice, pinned) : "main";
+  lastInTab.current[navTab] = current.id;
+  if (current.container) lastInContainer.current[current.container] = current.id;
+  const canPin = tabbed && current.tab === "packages" && current !== libraryPage && current.nav !== false;
+  const isPinned = pinned.includes(current.id);
+  const togglePin = () => {
+    const next = togglePinnedSettingsPage(pinned, current.id);
+    setPinned(next);
+    writePinnedSettingsPages(next);
+  };
+  const pinAction = canPin && (
+    <IconButton
+      className="settings-head-pin"
+      icon={PinIcon}
+      pressed={isPinned}
+      label={tr(isPinned ? "settingsview.unpinFromMain" : "settingsview.pinToMain", { name: current.label })}
+      onClick={togglePin}
+    />
+  );
   const tourId = settingsPageToPackageId(current.id, visibleSlotItems);
   const tour = useSyncExternalStore(subscribePackageOnboardings, () => tourId ? getPackageOnboarding(tourId) : undefined, () => undefined);
   const tourHelp = tour && <IconButton icon={HelpIcon} label={tr("settings.packagespage.previewTheValueTour", { name: current.label })} onClick={() => openPackageTour(tour.packageId, "preview")} />;
@@ -786,10 +852,101 @@ export default function SettingsView({ onClose = () => setOverlay(null) }: { onC
     modalRef.current?.querySelector<HTMLInputElement>(".settings-nav-search")?.focus();
   };
   const navigateTo = (id: string) => {
+    // A row is opened from the list on screen: keep that list, also for a
+    // pinned page that lives in both.
+    setTabChoice(navTab);
     setActive(id);
     setSettingsTarget(undefined);
     if (mobile) setMobileStage("page");
   };
+  // Switching lists opens the page last seen in that list (the package
+  // library first time), so the pane never shows a page its list lacks. A
+  // phone stays on the list stage.
+  const switchNavTab = (tab: SettingsNavTab) => {
+    if (tab === navTab) return;
+    const list = tab === "packages" ? packagePages : [...mainPages, ...pinnedPages];
+    const target = list.find((page) => page.id === lastInTab.current[tab])
+      ?? (tab === "packages" ? libraryPage : undefined)
+      ?? list[0];
+    if (!target) return;
+    setTabChoice(tab);
+    setActive(target.id);
+    setSettingsTarget(undefined);
+  };
+  // A sub-row keeps the icon column empty, so its label lines up under its
+  // parent's in every layout.
+  const navRow = (p: PageDef, label = p.label, child = false) => (
+    <button
+      key={p.id}
+      type="button"
+      className={`settings-nav-item${child ? " settings-nav-child" : ""} ${current.id === p.id ? "active" : ""}`}
+      aria-current={current.id === p.id ? "page" : undefined}
+      onClick={() => navigateTo(p.id)}
+    >
+      <span className="settings-nav-icon" aria-hidden="true">{!child && <SettingsNavIcon pageId={p.id} icon={p.icon} />}</span>
+      <span className="settings-nav-label">{label}</span>
+      <Icon icon={ChevronRightIcon} size="sm" className="settings-nav-chevron" />
+    </button>
+  );
+  const navSection = (key: string, caption: string | null, rows: ReactNode[]) => rows.length === 0 ? null : (
+    <section
+      className="settings-nav-section"
+      key={key}
+      {...(caption ? { "aria-labelledby": `settings-nav-group-${key}` } : {})}
+    >
+      {caption && <div className="settings-nav-group" id={`settings-nav-group-${key}`}>{caption}</div>}
+      <div className="settings-nav-group-list">{rows}</div>
+    </section>
+  );
+  // A combined page is one row with a sub-row per page, never a second tab
+  // strip over a page that has tabs of its own. On a desktop the row opens
+  // the page last seen under it and stays open while one of its pages is on
+  // screen; on a phone a tap opens and closes it in the list.
+  const containerRow = (id: SettingsPageContainer, members: PageDef[]) => {
+    const open = mobile ? openContainer === id : current.container === id;
+    return (
+      <Fragment key={`container:${id}`}>
+        <button
+          type="button"
+          className={`settings-nav-item settings-nav-parent${open ? " open" : ""}`}
+          aria-expanded={open}
+          onClick={() => {
+            if (mobile) setOpenContainer(open ? null : id);
+            else navigateTo((members.find((page) => page.id === lastInContainer.current[id]) ?? members[0]!).id);
+          }}
+        >
+          <span className="settings-nav-icon" aria-hidden="true"><PackageGlyph icon={HOST_CONTAINERS[id].icon} size={16} strokeWidth={1.8} /></span>
+          <span className="settings-nav-label">{HOST_CONTAINERS[id].label}</span>
+          <Icon icon={ChevronRightIcon} size="sm" className="settings-nav-chevron" />
+        </button>
+        {open && members.map((page) => navRow(page, page.label, true))}
+      </Fragment>
+    );
+  };
+  // Main: the host's groups, then what the person pinned. Packages: the
+  // library, then every package page under its group. The tab names its first
+  // group, so that one carries no caption of its own.
+  const listed = navPages.filter((page) => !tabbed || (settingsPageListedIn(page, navTab, []) && page !== libraryPage));
+  const navEntries = [
+    ...listed.filter((page) => !page.container)
+      .map((page) => ({ group: page.group, order: page.order, label: page.label, node: navRow(page) as ReactNode })),
+    ...(navTab === "main" ? SETTINGS_CONTAINERS : []).flatMap((id) => {
+      const members = navPages.filter((page) => page.container === id);
+      return members.length === 0 ? [] : [{ ...HOST_CONTAINERS[id], node: containerRow(id, members) as ReactNode }];
+    }),
+  ].sort((a, b) => a.order - b.order || a.label.localeCompare(b.label));
+  const groupSections = GROUP_ORDER
+    .map((group) => ({ group, rows: navEntries.filter((entry) => entry.group === group).map((entry) => entry.node) }))
+    .filter((section) => section.rows.length > 0)
+    .map((section, index) => navSection(
+      section.group,
+      tabbed && navTab === "main" && index === 0 ? null : GROUP_LABELS[section.group],
+      section.rows,
+    ));
+  const navSections = !tabbed ? groupSections
+    : navTab === "packages"
+      ? [navSection("library", null, libraryPage ? [navRow(libraryPage, tr("settingsview.allPackages"))] : []), ...groupSections]
+      : [...groupSections, navSection("pinned", tr("settingsview.pinned"), pinnedPages.map((page) => navRow(page)))];
   const searchHint = tr("settingsview.searchPlaceholder");
   const shortcutHint = `${modKeyLabel()}${modKeyLabel() === "⌘" ? "" : "+"}K`;
   const activeOption = q && resultCount > 0 ? `settings-search-option-${cursor}` : undefined;
@@ -849,6 +1006,20 @@ export default function SettingsView({ onClose = () => setOverlay(null) }: { onC
                 {tr("settingsview.joinedSpaceNote", { space: spaceName(joinedSpace), server: joinedSpace.serverLabel })}
               </p>
             )}
+            {tabbed && !q && packagesSettled && (
+              <Tabs
+                className="settings-nav-tabs"
+                size="sm"
+                idBase="settings-nav"
+                label={tr("settingsview.navTabs")}
+                value={navTab}
+                onChange={(id) => switchNavTab(id as SettingsNavTab)}
+                tabs={[
+                  { id: "main", label: tr("settingsview.tabMain") },
+                  { id: "packages", label: tr("settingsview.packages") },
+                ]}
+              />
+            )}
             {q ? (
               <div className="settings-results" id="settings-search-results" role="listbox" aria-label={tr("settingsview.settingsSearchResults")}>
                 {searchEntries.map((entry, i) => entry.kind === "page" ? (
@@ -894,31 +1065,13 @@ export default function SettingsView({ onClose = () => setOverlay(null) }: { onC
                 )}
               </div>
             ) : (
-              <nav className="settings-nav-list" aria-label={tr("settingsview.settingsPages")} aria-busy={!packagesSettled || undefined}>
-                {packagesSettled ? GROUP_ORDER.map((group) => {
-                  const groupPages = navPages.filter((page) => page.group === group);
-                  if (groupPages.length === 0) return null;
-                  return (
-                    <section className="settings-nav-section" key={group} aria-labelledby={`settings-nav-group-${group}`}>
-                      <div className="settings-nav-group" id={`settings-nav-group-${group}`}>{GROUP_LABELS[group]}</div>
-                      <div className="settings-nav-group-list">
-                        {groupPages.map((p) => (
-                          <button
-                            key={p.id}
-                            type="button"
-                            className={`settings-nav-item ${current.id === p.id ? "active" : ""}`}
-                            aria-current={current.id === p.id ? "page" : undefined}
-                            onClick={() => navigateTo(p.id)}
-                          >
-                            <span className="settings-nav-icon" aria-hidden="true"><SettingsNavIcon pageId={p.id} icon={p.icon} /></span>
-                            <span className="settings-nav-label">{p.label}</span>
-                            <Icon icon={ChevronRightIcon} size="sm" className="settings-nav-chevron" />
-                          </button>
-                        ))}
-                      </div>
-                    </section>
-                  );
-                }) : (
+              <nav
+                className="settings-nav-list"
+                id={tabPanelId("settings-nav", navTab)}
+                aria-label={tr("settingsview.settingsPages")}
+                aria-busy={!packagesSettled || undefined}
+              >
+                {packagesSettled ? navSections : (
                   <div className="settings-nav-skeleton" role="status" aria-label={tr("settingsview.loadingPages")}>
                     {Array.from({ length: NAV_SKELETON_ROWS }, (_, i) => (
                       <span key={i} className={`settings-nav-skeleton-row${i % 5 === 0 ? " is-group" : ""}`} aria-hidden="true" />
@@ -951,6 +1104,7 @@ export default function SettingsView({ onClose = () => setOverlay(null) }: { onC
                 <h1 className="settings-mobile-title" tabIndex={-1}>{mobileSub ? mobileSub.title : current.label}</h1>
                 <div className="settings-pane-head-actions">
                   <span className="settings-head-help-slot">{tourHelp}</span>
+                  {pinAction}
                   <IconButton icon={CloseIcon} label={tr("common.close")} onClick={closeSettings} />
                 </div>
               </div>
@@ -969,6 +1123,7 @@ export default function SettingsView({ onClose = () => setOverlay(null) }: { onC
                   {/* Fixed-width slot: the close button never shifts between
                       pages with and without a package tour. */}
                   <span className="settings-head-help-slot">{tourHelp}</span>
+                  {pinAction}
                   <IconButton icon={CloseIcon} label={tr("common.close")} onClick={closeSettings} />
                 </div>
               </>

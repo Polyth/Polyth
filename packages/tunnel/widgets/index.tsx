@@ -100,6 +100,7 @@ export default defineWebPackage((host) => () => {
       group: "System",
       icon: "qr",
       order: 30,
+      partOf: "access",
       component: ({ settingsTarget }) => createElement(LinkPage, { host, ...(settingsTarget ? { settingsTarget } : {}) }),
     }),
     // Add user → "How will they connect?": the Polyth app over Polyth Link.

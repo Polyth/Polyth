@@ -228,6 +228,7 @@ export default defineWebPackage((host) => () => {
       group: "Agents",
       order: 20,
       icon: "shield",
+      primary: true,
       component: PermissionsSettingsPage,
       settingsItems: [{
         id: "permissions.defaultLevel",

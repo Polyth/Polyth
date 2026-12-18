@@ -6859,8 +6859,12 @@ keeps its fixed Back, title and Close bar. Desktop keeps its two-pane window.
 
 - `registerPage` contributes a page into the Settings modal
   (`settings.pages` slot under the hood). `group` is one of
-  `"Workspace" | "Engineering" | "Customize" | "System"`; `order` sorts
-  within the group; `component` is a plain React component. A compatibility
+  `"Workspace" | "Agents" | "Code" | "Integrations" | "Customize" | "System"`
+  (`Engineering` is the older name of Code); `order` sorts within the group;
+  `component` is a plain React component. The page lists in the **Packages**
+  tab; `primary: true` (a row in Main) and `partOf` (a sub-row of the host's
+  Tools or Access row) are only for a page the product cannot be set up without
+  (see "Shell" below). A compatibility
   route may set `nav: false` and `redirect: { pageId, target? }` so an older
   page id lands on the canonical page without composing a second surface.
 - `registerItems([{ id, pageId, label, description, keywords, focusTarget }])`
@@ -7104,7 +7108,49 @@ where it goes on `host.settings.registerPage`: `group` (`Engineering` is the
 older name of Code; an unknown group lands in Customize), `order` within the
 group (the host's own pages hold multiples of 10; a page without one comes
 after the ordered pages, by label) and `icon`. The host never names a package
-there, so removing one leaves nothing behind. Until the first package
+there, so removing one leaves nothing behind.
+
+The nav has two lists behind one tab strip (`Tabs`, under the search field;
+`settings/navTabs.ts`):
+
+- **Main** holds the host's pages and the package pages registered with
+  `primary: true`. It is the product's own settings and must stay short: the
+  number of `primary` pages is budgeted in
+  `apps/web/test/settingsNavTabs.test.ts`, and an installed (managed) package
+  cannot claim it. The tab names its first group, so that group has no caption.
+- **Packages** holds every other package page under its declared group, led by
+  the host's package library (the `packages` page, shown there as "All
+  packages"). A new package's settings always arrive here.
+
+The shown tab is derived from the open page (`settingsNavTabFor`): a page
+opened from search or a deep link brings its tab forward, and switching tabs
+opens the page last seen in that list, so the pane never shows a page its list
+lacks. Search covers both lists and hides the strip while a query is typed.
+With nothing to show in one of the lists (a joined Space, for example) there
+is no strip and the nav is one plain list.
+
+Two host rows are **combined rows**: Tools (what agents can call) and Access
+(ways into this server), `HOST_CONTAINERS` in `SettingsView.tsx`. A page joins
+one with `partOf: "tools" | "access"` on `registerPage`; the host's own
+Command line page is part of Access. A combined row is one nav row in Main that
+opens into a sub-row per page (`.settings-nav-parent`, `.settings-nav-child`).
+On a desktop it opens the page last seen under it and stays open while one of
+its pages is on screen; on a phone a tap opens and closes it in the list. The
+pages are never a tab strip: a page may have `SettingsTabs` of its own, and two
+strips stacked read as tabs inside tabs (rejected 2026-12-17). Each page keeps
+its id and its own title: deep links, search items and the last-open page work
+as before. A combined row exists while at least two of its pages are listed
+(`resolveSettingsContainers`); a page left alone lists as an ordinary page.
+`partOf` puts a package's page in Main, so it shares the `primary` budget and
+an installed package cannot claim it. Search finds the pages of a combined row
+by its name as well.
+
+A package page carries a pin button in the pane head. A pinned page also lists
+in Main under "Pinned", in pin order. Pins are stored per account in this
+browser (`polyth.settings.pinnedPages`), like the last open page, and are not
+synced.
+
+Until the first package
 boot settles (`whenPackagesSettled`) the nav shows a skeleton instead of a
 partial list. Search matches page titles, `SETTINGS_PAGE_KEYWORDS` page
 synonyms (`settings/registry.ts`) and registered items, and groups results

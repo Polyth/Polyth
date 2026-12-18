@@ -111,9 +111,10 @@ export default defineWebPackage((host) => () => {
       id: "usage",
       packageId: "usage",
       label: translate("settings.pages.usage"),
-      group: "Workspace",
+      group: "Agents",
       icon: "usage",
-      order: 90,
+      order: 60,
+      primary: true,
       component: UsageLimitsSettings,
     }),
     host.settings.registerItems([

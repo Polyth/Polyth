@@ -1001,6 +1001,10 @@ export interface SettingsPageRedirect {
   target?: SettingsNavigationTarget;
 }
 
+/** Host settings rows that gather several pages: the row opens into a
+ *  sub-row per page (`partOf` on `registerPage`). */
+export type SettingsPageContainer = "tools" | "access";
+
 /** Settings navigation groups. `Engineering` is the older name of `Code`. */
 export type SettingsPageGroup = "Workspace" | "Agents" | "Code" | "Integrations" | "Customize" | "System" | "Engineering";
 
@@ -1066,6 +1070,24 @@ export interface SettingsPageDefinition {
   /** Position within the group, lower first. The host's own pages hold
    * multiples of 10; a page without one comes after every ordered page, by label. */
   order?: number;
+  /**
+   * Settings has two lists: Main (the product's own settings) and Packages.
+   * A package's page lists under Packages. Set this only for a page the
+   * product cannot be configured without (harnesses, permissions): it then
+   * lists in Main beside the host's pages. Installed packages cannot claim
+   * it, and the number of pages that do is budgeted
+   * (`apps/web/test/settingsNavTabs.test.ts`).
+   */
+  primary?: boolean;
+  /**
+   * List the page as a sub-row of a host row instead of a nav row of its
+   * own: `tools` (what agents can call) or `access` (ways into this server).
+   * The page keeps its id, title, deep links and search items. It lists in
+   * Main with the host row, so it counts toward the same budget as `primary`;
+   * an installed package cannot claim it. While it is the only page of that
+   * host row, it is listed as an ordinary page.
+   */
+  partOf?: SettingsPageContainer;
   /** Keep compatibility aliases addressable without showing another nav row. */
   nav?: boolean;
   redirect?: SettingsPageRedirect;

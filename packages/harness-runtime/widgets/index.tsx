@@ -116,6 +116,7 @@ export default defineWebPackage((host) => () => {
     group: "Agents",
     icon: "server",
     order: 30,
+    partOf: "tools",
     // The page needs the host only for one thing: a way into the integration
     // catalog. It asks `pages.has` first, so a disabled catalog leaves no dead
     // control behind.
