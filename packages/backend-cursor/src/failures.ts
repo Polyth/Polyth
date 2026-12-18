@@ -1,4 +1,4 @@
-// What a failed `session/prompt` from the Grok (ex Cursor) ACP agent proves.
+// What a failed `session/prompt` from the Cursor Agent ACP agent proves.
 //
 // An ACP error answer to `session/prompt` normally means the agent refused the
 // prompt before a turn ran, so the failure is not admitted unless the agent's
@@ -15,6 +15,10 @@ const AUTH = /unauthenticated|not (?:logged|signed) in|log ?in required|sign[\s-
 const RATE = /rate[\s_-]?limit|too many requests|\b429\b/i;
 const QUOTA = /usage limit|quota|out of (?:credits?|usage)|insufficient (?:credits?|funds|balance)|spend limit|payment required|\b402\b/i;
 const MODEL = /\bmodel (?:not found|is not available|does not exist|unavailable)|unknown model|invalid model|unsupported model|model .{0,80}not (?:available|supported)/i;
+// The account is signed in but not entitled to the selected model, e.g.
+// "Permission Denied: Grok Build isn't available for this account yet." for
+// a Grok model the CLI lists before the account's rollout reaches it.
+const ACCESS = /permission denied|(?:isn['’]t|is not|not) (?:yet )?(?:available|enabled) (?:for|on|to) (?:this|your) (?:account|plan|team|subscription)|no access to (?:this |the )?model/i;
 const CONTEXT = /context (?:length|window)|too many tokens|prompt is too long|token limit|exceeds? (?:the )?(?:maximum|max) (?:context|input)/i;
 const RAN = /\bturn (?:failed|ended|aborted)\b|stream (?:ended|disconnected|interrupted) (?:mid|during)/i;
 
@@ -69,13 +73,13 @@ export function classifyCursorPromptFailure(error: AcpPromptError): AcpPromptFai
     const detail = error.data !== undefined && (OPAQUE.test(raw) || error.rpcCode === -32602) ? renderDetail(error.data) : "";
     const admitted = RAN.test(reason);
     if (AUTH.test(reason)) {
-        return { admitted, code: "auth-expired", message: `Grok (Cursor) needs you to sign in again: ${reason}` };
+        return { admitted, code: "auth-expired", message: `Cursor Agent needs you to sign in again: ${reason}` };
     }
     if (RATE.test(reason)) {
         return {
             admitted,
             code: "rate-limited",
-            message: `Grok (Cursor) rate limit: ${reason}`,
+            message: `Cursor Agent rate limit: ${reason}`,
             retry: { scope: "rate", provider: PROVIDER, retryable: true },
         };
     }
@@ -83,19 +87,22 @@ export function classifyCursorPromptFailure(error: AcpPromptError): AcpPromptFai
         return {
             admitted,
             code: "quota-exhausted",
-            message: `Grok (Cursor) usage limit reached: ${reason}`,
+            message: `Cursor Agent usage limit reached: ${reason}`,
             retry: { scope: "quota", provider: PROVIDER, retryable: false },
         };
     }
+    if (ACCESS.test(reason)) {
+        return { admitted, code: "model-unavailable", message: `This Cursor account has no access to the selected model; pick another model: ${reason}` };
+    }
     if (MODEL.test(reason)) {
-        return { admitted, code: "model-unavailable", message: `Grok (Cursor) cannot use this model: ${reason}` };
+        return { admitted, code: "model-unavailable", message: `Cursor Agent cannot use this model: ${reason}` };
     }
     if (CONTEXT.test(reason)) {
-        return { admitted, code: "context-full", message: `The conversation is too large for Grok (Cursor): ${reason}` };
+        return { admitted, code: "context-full", message: `The conversation is too large for Cursor Agent: ${reason}` };
     }
     if (detail) {
         // Opaque `Invalid params`: keep the agent's field detail, bounded as a whole.
-        return { admitted, message: `Grok (Cursor) refused the prompt: ${clip(`${reason}: ${detail}`)}` };
+        return { admitted, message: `Cursor Agent refused the prompt: ${clip(`${reason}: ${detail}`)}` };
     }
-    return { admitted, message: admitted ? `Grok (Cursor) turn failed: ${reason}` : `Grok (Cursor) refused the prompt: ${reason}` };
+    return { admitted, message: admitted ? `Cursor Agent turn failed: ${reason}` : `Cursor Agent refused the prompt: ${reason}` };
 }

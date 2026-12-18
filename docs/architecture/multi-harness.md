@@ -19,7 +19,7 @@ flowchart TD
   REG --> AG[backend-antigravity: Gemini stream]
   REG --> CMD[backend-commandcode: headless stream]
   REG --> PI[backend-pi: native RPC]
-  ACP --> PROFILES[Cursor shown as Grok ex Cursor, fx, Grok Build, OMP, DeepSeek, GitHub Copilot, Hermes Agent and Mistral Vibe profiles]
+  ACP --> PROFILES[Cursor Agent, fx, Grok Build, OMP, DeepSeek, GitHub Copilot, Hermes Agent and Mistral Vibe profiles]
   OC --> AUTH[Owned process supervision and release receipts]
   CX --> AUTH
   CC --> AUTH

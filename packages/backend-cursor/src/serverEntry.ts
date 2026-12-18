@@ -18,9 +18,10 @@ import { readCursorAuthReport } from "./authStatus.ts";
 import { classifyCursorPromptFailure } from "./failures.ts";
 const exec = promisify(execFile);
 
-/** Cursor's CLI became part of Grok; the harness id stays `cursor` so existing
- *  chats, accounts and settings keep working. */
-export const CURSOR_HARNESS_NAME = "Grok (ex Cursor)";
+/** The Cursor Agent CLI (`agent`/`cursor-agent`). Grok Build is the separate
+ *  `grok` harness (`backend-grok`): a Cursor account can list Grok models it is
+ *  not yet entitled to, while the CLI itself keeps working with other models. */
+export const CURSOR_HARNESS_NAME = "Cursor Agent";
 /** Cursor's CLI installers (cursor.com/docs/cli/installation). */
 const CURSOR_INSTALLER = { posix: "https://cursor.com/install", windowsPowerShell: "https://cursor.com/install?win32=true" };
 /** The installer and `agent update` put each release in

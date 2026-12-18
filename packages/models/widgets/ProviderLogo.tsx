@@ -116,6 +116,13 @@ function SvgMark({ provider }: { provider: ProviderKey }) {
       </svg>
     );
   }
+  if (provider === "cursor") {
+    return (
+      <svg {...fillProps}>
+        <path d="M11.503.131 1.891 5.678a.84.84 0 0 0-.42.726v11.188c0 .3.162.575.42.724l9.609 5.55a1 1 0 0 0 .998 0l9.61-5.55a.84.84 0 0 0 .42-.724V6.404a.84.84 0 0 0-.42-.726L12.497.131a1.01 1.01 0 0 0-.996 0M2.657 6.338h18.55c.263 0 .43.287.297.515L12.23 22.918c-.062.107-.229.064-.229-.06V12.335a.59.59 0 0 0-.295-.51l-9.11-5.257c-.109-.063-.064-.23.061-.23" />
+      </svg>
+    );
+  }
   if (provider === "zai") {
     return (
       <svg {...fillProps}>
@@ -171,9 +178,8 @@ function SvgMark({ provider }: { provider: ProviderKey }) {
     );
   }
   // Current Grok brand mark (the orbital swirl from grok.com), monochrome on
-  // the theme color like every other provider identity mark. Cursor's CLI is
-  // now Grok (ex Cursor), so the `cursor` key keeps its id and wears this mark.
-  if (provider === "xai" || provider === "cursor") {
+  // the theme color like every other provider identity mark.
+  if (provider === "xai") {
     return (
       <svg viewBox="0 0 35 33" fill="currentColor" aria-hidden="true" focusable="false">
         <path d="M13.2371 21.0407L24.3186 12.8506C24.8619 12.4491 25.6384 12.6057 25.8973 13.2294C27.2597 16.5185 26.651 20.4712 23.9403 23.1851C21.2297 25.8989 17.4581 26.4941 14.0108 25.1386L10.2449 26.8843C15.6463 30.5806 22.2053 29.6665 26.304 25.5601C29.5551 22.3051 30.562 17.8683 29.6205 13.8673L29.629 13.8758C28.2637 7.99809 29.9647 5.64871 33.449 0.844576C33.5314 0.730667 33.6139 0.616757 33.6964 0.5L29.1113 5.09055V5.07631L13.2343 21.0436" />

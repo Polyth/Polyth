@@ -21,7 +21,7 @@ test("harness package icons render the shared provider brand mark", async () => 
   });
   try {
     await paint("cursor");
-    assert.ok(container.querySelector('.provider-logo[data-provider="cursor"] svg'), "Grok (ex Cursor) harness keeps its cursor key");
+    assert.ok(container.querySelector('.provider-logo[data-provider="cursor"] svg'), "Cursor Agent harness uses the Cursor mark");
 
     await paint("antigravity");
     assert.ok(container.querySelector('.provider-logo[data-provider="antigravity"] svg'), "Antigravity harness resolves its own mark");

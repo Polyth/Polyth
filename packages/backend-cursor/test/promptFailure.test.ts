@@ -50,6 +50,20 @@ test("quota, rate, model and context refusals are classified and keep the reason
     }
 });
 
+test("a model the account is not entitled to reads as a model access problem", async () => {
+    // Cursor Agent's real answer when the account's rollout lacks Grok Build.
+    const text = "Invalid params: Permission Denied: Grok Build isn't available for this account yet.";
+    const failure = classifyCursorPromptFailure({ rpcCode: -32602, message: text });
+    assert.equal(failure?.code, "model-unavailable");
+    assert.equal(failure?.admitted, false);
+    assert.match(failure!.message, /^This Cursor account has no access to the selected model; pick another model: /);
+    assert.ok(failure!.message.includes("Grok Build isn't available for this account yet."));
+    const outcome = await rejection(text, -32602) as { kind: string; message: string };
+    assert.equal(outcome.kind, "rejected");
+    assert.doesNotMatch(outcome.message, /refused the prompt/);
+    assert.match(outcome.message, /no access to the selected model/);
+});
+
 test("an unclassified reason is preserved, truncated and redacted instead of the generic message", async () => {
     const outcome = await rejection("Something odd happened with Bearer abcdef1234567890abcdef " + "x".repeat(600));
     assert.equal(outcome.kind, "rejected");
@@ -92,7 +106,7 @@ test("an opaque Invalid params keeps the field detail from error.data", async ()
     const outcome = await rejectionWithData({ prompt: { 0: { text: { _errors: ["Invalid input: expected string, received undefined"] } } } });
     assert.equal(outcome.kind, "rejected");
     assert.equal(outcome.code, "runtime-rejected");
-    assert.equal(outcome.message, "Grok (Cursor) refused the prompt: Invalid params: prompt[0].text: Invalid input: expected string, received undefined");
+    assert.equal(outcome.message, "Cursor Agent refused the prompt: Invalid params: prompt[0].text: Invalid input: expected string, received undefined");
 });
 
 test("error.data detail is redacted and the message stays bounded", async () => {
@@ -106,7 +120,7 @@ test("error.data detail is redacted and the message stays bounded", async () => 
 
 test("without error.data the opaque message is unchanged and -32602 is not classified", async () => {
     const outcome = await rejectionWithData(undefined);
-    assert.equal(outcome.message, "Grok (Cursor) refused the prompt: Invalid params");
+    assert.equal(outcome.message, "Cursor Agent refused the prompt: Invalid params");
     const failure = classifyCursorPromptFailure({ rpcCode: -32602, message: "Invalid params", data: { model: { _errors: ["unknown model"] } } });
     assert.equal(failure?.code, undefined);
     assert.equal(failure?.admitted, false);

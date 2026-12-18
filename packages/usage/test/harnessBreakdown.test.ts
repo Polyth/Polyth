@@ -171,7 +171,7 @@ test("a harness under one percent reads <1% rather than a misleading 0%", async 
     // A leading LRM stops the "<" from being mirrored inside right-to-left text.
     assert.deepEqual(legend(container).map(({ label, share }) => [label, share]), [
       ["Claude Code", "100%"],
-      ["Grok (ex Cursor)", "\u200E<1%"],
+      ["Cursor Agent", "\u200E<1%"],
     ]);
     assert.equal(legend(container)[1]?.value, "1");
   });
@@ -191,7 +191,7 @@ test("the Global scope shows the same breakdown across every project", async () 
     assert.equal(requests.at(-1)?.projectIds, undefined);
     assert.deepEqual(legend(container).map(({ label, share }) => [label, share]), [
       ["Claude Code", "50%"],
-      ["Grok (ex Cursor)", "50%"],
+      ["Cursor Agent", "50%"],
     ]);
   });
 });

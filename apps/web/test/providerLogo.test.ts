@@ -169,9 +169,9 @@ test("registered harness identities reuse the shared provider marks", async () =
     assert.doesNotMatch(html, /#[\da-f]{3,8}\b/i);
   }
   const cursorMark = await render({ providerID: "cursor", providerName: "Cursor" });
-  // Grok (ex Cursor) wears the Grok swirl, not the old Cursor cube.
-  assert.match(cursorMark, /M13\.2371 21\.0407/);
-  assert.doesNotMatch(cursorMark, /M11\.503\.131/);
+  // The Cursor Agent harness wears the Cursor cube, not the Grok swirl.
+  assert.match(cursorMark, /M11\.503\.131/);
+  assert.doesNotMatch(cursorMark, /M13\.2371 21\.0407/);
   assert.doesNotMatch(cursorMark, /M4 5\.5 12 12 4 18\.5/);
 });
 
@@ -202,7 +202,7 @@ test("brand harness models keep the harness mark beside provider identity", asyn
     harnessId: "cursor",
   });
   assert.match(acpModel, /data-provider="cursor"/);
-  assert.match(acpModel, /M13\.2371 21\.0407/);
+  assert.match(acpModel, /M11\.503\.131/);
 
   const routedAnthropic = await render({
     providerID: "anthropic",
