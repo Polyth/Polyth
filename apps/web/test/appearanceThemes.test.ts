@@ -25,7 +25,7 @@ const stateOf = (id: AppearanceThemeId, over: Partial<AppearanceState> = {}): Ap
     floatingColumns: theme.floatingColumns,
     columnsApply: true,
     glassEffect: theme.glassEffect,
-    hideBorders: theme.hideBorders,
+    panelLines: theme.panelLines,
     background: theme.background,
     ...over,
   };
@@ -75,7 +75,8 @@ test("a changed part is named, and nothing else is", () => {
   assert.deepEqual(customizedThemeParts("glass", stateOf("glass", { style: "classic" })), ["controls"]);
   assert.deepEqual(customizedThemeParts("polyth", stateOf("polyth", { floatingColumns: true })), ["columns"]);
   assert.deepEqual(customizedThemeParts("polyth", stateOf("polyth", { background: "drafting-grid", glassEffect: "matte" })), ["background", "transparency"]);
-  assert.deepEqual(customizedThemeParts("paper", stateOf("paper", { hideBorders: false })), ["lines"]);
+  assert.deepEqual(customizedThemeParts("paper", stateOf("paper", { panelLines: "strong" })), ["lines"]);
+  assert.deepEqual(customizedThemeParts("paper", stateOf("paper", { panelLines: "faint" })), ["lines"]);
   // The Classic window layout has no floating columns, so the setting is not a difference there.
   assert.deepEqual(customizedThemeParts("polyth", stateOf("polyth", { floatingColumns: true, columnsApply: false })), []);
   // An image the person added is a changed background like any other.
@@ -85,7 +86,7 @@ test("a changed part is named, and nothing else is", () => {
 test("picking a theme writes its parts and never replaces the person's own image", async () => {
   const picker = await read("../src/components/settings/AppearanceThemePicker.tsx");
   const pick = picker.slice(picker.indexOf("export function pickAppearanceTheme"), picker.indexOf("\n}\n", picker.indexOf("export function pickAppearanceTheme")));
-  for (const part of ["shellLook: theme.look", "floatingColumns: theme.floatingColumns", "glassEffect: theme.glassEffect", "hideBorders: theme.hideBorders", "topRailSurface: theme.topRailSurface"]) {
+  for (const part of ["shellLook: theme.look", "floatingColumns: theme.floatingColumns", "glassEffect: theme.glassEffect", "panelLines: theme.panelLines", "topRailSurface: theme.topRailSurface"]) {
     assert.ok(pick.includes(part), `the pick does not write ${part}`);
   }
   assert.match(pick, /updateSettings\(\{ themeStyle: theme\.style \}\);/);
@@ -130,7 +131,7 @@ test("a fresh install is the Polyth theme as designed", () => {
     floatingColumns: ui.floatingColumns,
     columnsApply: ui.shellLayout !== "classic",
     glassEffect: ui.glassEffect,
-    hideBorders: ui.hideBorders,
+    panelLines: ui.panelLines,
     background: DEFAULT_BACKGROUND_ID,
   }), []);
   assert.equal(ui.topRailSurface, APPEARANCE_THEMES.polyth.topRailSurface);

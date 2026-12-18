@@ -31,6 +31,12 @@ type NotificationKindPref = NotificationKind;
 type MessageCopyFormat = "markdown" | "json";
 type TopRailAlignment = "center" | "left";
 export type GlassEffect = "off" | "matte" | "clear";
+/** Appearance → Lines between panels: `strong` draws every outline and
+ *  separator; `medium` (the default) keeps only the contours that frame a
+ *  surface; `faint` keeps those contours too, mixed almost into the surfaces
+ *  they edge. */
+export type PanelLines = "strong" | "medium" | "faint";
+export const PANEL_LINES: readonly PanelLines[] = ["strong", "medium", "faint"];
 /** Chat reading measure (`--chat-measure`): `normal` is the 768px default,
  *  `wide` a 1180px column and `ultrawide` fills the workspace between the
  *  gutters. */
@@ -168,7 +174,11 @@ export interface UiSettings {
   rounding: number;
   /** One material treatment for shell chrome, conversation blocks, and overlays. */
   glassEffect: GlassEffect;
-  /** Remove interface borders except subtle resize edges and the composer. */
+  /** How strongly panels are outlined (see `PanelLines`). */
+  panelLines: PanelLines;
+  /** `panelLines` as the switch shells drew before it: true unless the lines
+   *  are `strong`. Kept in step with it so an older shell on the same account
+   *  still draws close to it, and drawn as `body[data-hide-borders]`. */
   hideBorders: boolean;
   /** Whole-shell interface style; `standard` keeps the default shell. */
   shellLook: ShellLook;
@@ -349,6 +359,7 @@ export const UI_DEFAULTS: UiSettings = {
   // on the scheme's own colour, no glass and no backdrop. A saved record
   // that lacks one of these keeps what it drew (the LEGACY_* values below).
   glassEffect: "off",
+  panelLines: "medium",
   hideBorders: true,
   shellLook: "standard",
   mirrorLayout: false,
@@ -436,6 +447,16 @@ function orderedIds<T extends string>(value: unknown, allowed: readonly T[]): T[
     seen.add(id as T);
     return true;
   });
+}
+
+/** The stored lines setting. `hideBorders` is the older shells' switch: when
+ *  one of them flipped it, `panelLines` no longer agrees and the switch wins
+ *  (on reads as `strong`, off as `medium`). */
+export function parsePanelLines(panelLines: unknown, hideBorders: unknown): Pick<UiSettings, "panelLines" | "hideBorders"> {
+  const hide = typeof hideBorders === "boolean" ? hideBorders : UI_DEFAULTS.hideBorders;
+  const lines = PANEL_LINES.includes(panelLines as PanelLines) ? panelLines as PanelLines : undefined;
+  if (lines && (lines !== "strong") === hide) return { panelLines: lines, hideBorders: hide };
+  return { panelLines: hide ? "medium" : "strong", hideBorders: hide };
 }
 
 function oneOf<T extends string>(value: unknown, allowed: readonly T[], fallback: T): T {
@@ -554,7 +575,7 @@ export function parseUiSettings(raw: string | null, previous?: Pick<UiSettings, 
       // A saved record without the field keeps the matte glass it drew; only
       // a fresh install starts from UI_DEFAULTS.
       glassEffect: data.glassEffect === "off" || data.glassEffect === "clear" ? data.glassEffect : "matte",
-      hideBorders: typeof data.hideBorders === "boolean" ? data.hideBorders : UI_DEFAULTS.hideBorders,
+      ...parsePanelLines(data.panelLines, data.hideBorders),
       shellLook: parseShellLook(data.shellLook),
       mirrorLayout: typeof data.mirrorLayout === "boolean" ? data.mirrorLayout : UI_DEFAULTS.mirrorLayout,
       chatWidth: oneOf(data.chatWidth, CHAT_WIDTHS, UI_DEFAULTS.chatWidth),
@@ -725,7 +746,10 @@ export function applyUiSettings(s: UiSettings = settings): void {
   b.dataset.density = s.density;
   b.dataset.rounding = String(s.cornerRounding);
   b.dataset.glass = s.glassEffect;
-  b.dataset.hideBorders = String(s.hideBorders);
+  // A caller that set only one of the two fields still draws what it asked.
+  const lines = parsePanelLines(s.panelLines, s.hideBorders);
+  b.dataset.hideBorders = String(lines.hideBorders);
+  b.dataset.panelLines = lines.panelLines;
   b.dataset.shellLook = s.shellLook;
   b.dataset.topRailSurface = s.topRailSurface;
   b.dataset.chatwidth = s.chatWidth;
@@ -809,6 +833,9 @@ export function setUiSettings(patch: Partial<UiSettings>): void {
   // One shape in both fields: a change to either carries the other.
   if (patch.cornerRounding !== undefined && patch.rounding === undefined) settings.rounding = legacyRounding(settings.cornerRounding);
   else if (patch.rounding !== undefined && patch.cornerRounding === undefined) settings.cornerRounding = cornerRoundingFromLegacy(settings.rounding);
+  // The same for the lines: the three-way setting and the older switch.
+  if (patch.panelLines !== undefined) settings.hideBorders = settings.panelLines !== "strong";
+  else if (patch.hideBorders !== undefined) settings.panelLines = settings.hideBorders ? "medium" : "strong";
   if (settings.actionGrouping === "ungrouped" && settings.thinkingDisplayMode === "activity") {
     settings.thinkingDisplayMode = "collapsed";
   }

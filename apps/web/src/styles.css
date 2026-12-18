@@ -23173,6 +23173,14 @@ body[data-hide-borders="true"] {
   --bubble-user-line: transparent;
 }
 
+/* Lines between panels → Faint is Borderless with every contour it keeps
+   mixed almost into its surface: the rails' frames, the top rail, header
+   controls, the composer, menus, popovers and dialogs. Focus keeps its own
+   edge. */
+body[data-panel-lines="faint"] {
+  --contour: var(--contour-faint);
+}
+
 @layer appearance { /* cascade layers: docs/dev/styles.md */
 body[data-hide-borders="true"] *,
 body[data-hide-borders="true"] *::before,

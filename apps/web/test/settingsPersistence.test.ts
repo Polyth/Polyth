@@ -328,6 +328,16 @@ test("glass is off on a fresh install, a saved record keeps its matte, modes val
   assert.equal(ui.parseUiSettings(null).hideBorders, true);
   assert.equal(ui.parseUiSettings(JSON.stringify({ hideBorders: false })).hideBorders, false);
   assert.equal(ui.parseUiSettings(JSON.stringify({ hideBorders: "false" })).hideBorders, true);
+  // Lines between panels: three strengths, kept in step with the older switch.
+  assert.equal(ui.parseUiSettings(null).panelLines, "medium");
+  assert.equal(ui.parseUiSettings(JSON.stringify({ hideBorders: false })).panelLines, "strong");
+  assert.equal(ui.parseUiSettings(JSON.stringify({ hideBorders: true })).panelLines, "medium");
+  assert.equal(ui.parseUiSettings(JSON.stringify({ panelLines: "faint", hideBorders: true })).panelLines, "faint");
+  assert.equal(ui.parseUiSettings(JSON.stringify({ panelLines: "faint" })).panelLines, "faint");
+  assert.equal(ui.parseUiSettings(JSON.stringify({ panelLines: "bogus", hideBorders: false })).panelLines, "strong");
+  // An older shell that switched the lines on (or off) since wins over the stale strength.
+  assert.deepEqual(ui.parsePanelLines("faint", false), { panelLines: "strong", hideBorders: false });
+  assert.deepEqual(ui.parsePanelLines("strong", true), { panelLines: "medium", hideBorders: true });
   assert.equal(ui.parseUiSettings(JSON.stringify({ glassEffect: "clear" })).glassEffect, "clear");
   assert.equal(ui.parseUiSettings(JSON.stringify({ glassEffect: "opaque" })).glassEffect, "matte");
 

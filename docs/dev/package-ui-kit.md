@@ -413,8 +413,9 @@ there instead of copying values. What matters when writing package CSS:
 
 ### `hideBorders` removes every border
 
-Appearance → **Lines between panels** is stored as `hideBorders`, which defaults to on (lines hidden). The
-host sets `data-hide-borders="true"` on `<body>`, turns the border tokens
+Appearance → **Lines between panels** is stored as `panelLines` (`strong`, `medium` by default, or `faint`)
+with the older `hideBorders` kept in step (true unless `strong`). For Medium and Faint the
+host sets `data-hide-borders="true"` on `<body>` (and `data-panel-lines`, which a package should not key on), turns the border tokens
 (`--border`, `--border-soft`, `--border-subtle`, `--hair*`, `--control-border`,
 `--surface-divider`, `--material-glass-border`, `--overlay-border`,
 `--bubble-user-line`) transparent, **and** applies `border-color: transparent

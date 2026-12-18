@@ -118,3 +118,15 @@ test("running rings are activity signals, so hiding borders keeps them", () => {
   assert.match(phone, /body\[data-hide-borders="true"\] \.mobile-nav-running-ring \{[^}]*border-top-color:\s*var\(--accent\)/);
   assertInAppearanceLayer(phone, 'body[data-hide-borders="true"] .mobile-nav-running-ring {', "the phone running ring sits in the appearance layer");
 });
+
+test("Faint lines keep every contour, the composer's included, mixed almost into its surface", () => {
+  // Resolved on the root, after a style recipe replaced --contour.
+  assert.match(tokens, /--contour-faint:\s*color-mix\(in srgb, var\(--contour\) 20%, transparent\);/);
+  assert.match(css, /body\[data-panel-lines="faint"\] \{\s*--contour:\s*var\(--contour-faint\);\s*\}/);
+  // That one body rule is all: no surface, the composer included, is exempt.
+  assert.equal(css.split('data-panel-lines="faint"').length - 1, 1);
+  // No recipe sets --contour on body, where it would outrank the faint one.
+  for (const [style, recipe] of Object.entries(recipes)) {
+    assert.equal(/body[^{]*\{[^}]*--contour:/.test(recipe), false, `${style} sets --contour on body`);
+  }
+});

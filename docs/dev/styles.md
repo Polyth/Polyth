@@ -45,7 +45,8 @@ list — other docs link here instead of restating it.
 | `--app-background-image` | Decorative workspace backdrop selected by the user; preset choice is mirrored by account settings, while an uploaded image stays on its device. |
 | `--border` | Structural boundary. |
 | `--border-soft` | Decorative separator that does not identify a control. |
-| `--contour` | The theme's one contour: the edge every glass surface and shell control draws (both rails, the top rail card, header capsules and glyph buttons, the session title, the composer, menus, popovers, help tags, dialogs, sheets and the sessions peek). Resolved on the root, so `hideBorders` cannot thin it; each style recipe sets it to its own stroke, and `--material-glass-border` is this token. |
+| `--contour` | The theme's one contour: the edge every glass surface and shell control draws (both rails, the top rail card, header capsules and glyph buttons, the session title, the composer, menus, popovers, help tags, dialogs, sheets and the sessions peek). Resolved on the root, so `hideBorders` cannot thin it; each style recipe sets it to its own stroke, and `--material-glass-border` is this token. Lines between panels → **Faint** replaces it on `body` with `--contour-faint`. |
+| `--contour-faint` | The contour at 20% of its ink, resolved on the root after the style recipe. Faint sets `--contour: var(--contour-faint)` on `body`, so every contour, the composer's included, draws it. Never draw from it directly. |
 | `--borderless-edge` | Subtle 12% ink line for intentional lines inside content that survive `hideBorders`: the chat activity thread, the outlines of the activity looks, the lock screen's fields and a file drop target. Not a surface contour; use `--contour` for those. |
 | `--control-border` | Recognizable input, button, and interactive-card boundary; stronger on light themes. |
 | `--surface-divider` | Divider between adjacent surfaces. |
@@ -63,8 +64,16 @@ list — other docs link here instead of restating it.
 | `--control-disabled-border` | Edge of a disabled button chip. |
 | `--control-disabled-ink` | Label and glyph of a disabled button: visibly unavailable, still identifiable (about 3:1). See "Buttons" in [the design system](design-system.md#buttons). |
 
-The Appearance page's **Lines between panels** switch is stored inverted, as
-`hideBorders`: the switch is off by default, which is `hideBorders: true`.
+The Appearance page's **Lines between panels** row has three strengths,
+stored as `panelLines` and published as `body[data-panel-lines]`:
+**Strong** (`strong`) draws every border; **Medium** (`medium`, the default)
+is the borderless appearance below; **Faint** (`faint`) is the same
+borderless appearance with the contours it keeps mixed almost into their
+surfaces (`--contour-faint`, see the token table), the composer's outline
+included. The older boolean `hideBorders` is kept in step for older shells
+on the same account (`true` unless `strong`; when one of them flips it,
+`parsePanelLines` lets the switch win) and is still what CSS keys on:
+`body[data-hide-borders="true"]` holds for Medium and Faint alike.
 With the lines hidden, component border colors clear throughout the shell and
 active packages: separators and the lines inside a surface go. Contours are not borders: every glass surface and
 shell control keeps the theme's `--contour` (the list is in the token table

@@ -201,8 +201,8 @@ test("Appearance reads Theme, Color, Window, Background and surfaces, Text, Dens
   assert.match(background, /itemId="appearance\.glass"/);
   assert.match(background, /itemId="appearance\.hideBorders"/);
   assert.match(background, /itemId="appearance\.rounding"/);
-  // The row asks whether lines are drawn; the stored preference hides them.
-  assert.match(background, /on=\{!ui\.hideBorders\}[\s\S]*?setUiSettings\(\{ hideBorders: !lines \}\)/);
+  // Three strengths, stored as panelLines (setUiSettings keeps hideBorders in step).
+  assert.match(background, /<Seg<PanelLines>[\s\S]*?value=\{ui\.panelLines\}[\s\S]*?setUiSettings\(\{ panelLines \}\)/);
   // The window is rows, never cards: columns, the top bar, and the mirror.
   for (const id of ["floatingColumns", "windowLayout", "mirrorLayout"]) assert.match(layout, new RegExp(`itemId="appearance\\.${id}"`));
   assert.equal(layout.includes("<Section"), false, "the rows sit in the page's Window section");

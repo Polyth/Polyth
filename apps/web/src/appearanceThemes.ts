@@ -1,6 +1,6 @@
 import type { BackgroundId, BackgroundPresetId } from "./backgrounds.ts";
 import type { ThemeStyleChoice } from "./theme.ts";
-import type { GlassEffect, ShellLook, TopRailSurface } from "./uiPrefs.ts";
+import type { GlassEffect, PanelLines, ShellLook, TopRailSurface } from "./uiPrefs.ts";
 
 /** A theme is the whole window chosen at once (Settings → Appearance →
  *  Theme): an interface style, the controls drawn with it and the parts that
@@ -26,7 +26,7 @@ interface AppearanceTheme {
   readonly style: AppearanceThemeStyle;
   readonly floatingColumns: boolean;
   readonly glassEffect: GlassEffect;
-  readonly hideBorders: boolean;
+  readonly panelLines: PanelLines;
   readonly background: BackgroundPresetId;
   /** How a top bar meets the workspace. The theme owns it: there is no row. */
   readonly topRailSurface: TopRailSurface;
@@ -34,13 +34,13 @@ interface AppearanceTheme {
 
 export const APPEARANCE_THEMES: Readonly<Record<AppearanceThemeId, AppearanceTheme>> = {
   // Flat and quiet: flush columns on the scheme's own colour, no backdrop.
-  polyth: { look: "standard", style: "fluent", floatingColumns: false, glassEffect: "off", hideBorders: true, background: "none", topRailSurface: "flat" },
+  polyth: { look: "standard", style: "fluent", floatingColumns: false, glassEffect: "off", panelLines: "medium", background: "none", topRailSurface: "flat" },
   // Floating glass islands over a backdrop.
-  glass: { look: "standard", style: "liquid-glass", floatingColumns: true, glassEffect: "matte", hideBorders: true, background: "signal-bloom", topRailSurface: "floating" },
+  glass: { look: "standard", style: "liquid-glass", floatingColumns: true, glassEffect: "matte", panelLines: "medium", background: "signal-bloom", topRailSurface: "floating" },
   // One sheet: type and rules instead of panels.
-  paper: { look: "paper", style: "classic", floatingColumns: false, glassEffect: "off", hideBorders: true, background: "none", topRailSurface: "flat" },
+  paper: { look: "paper", style: "classic", floatingColumns: false, glassEffect: "off", panelLines: "medium", background: "none", topRailSurface: "flat" },
   // Deep chrome with the conversation on a raised sheet.
-  monolith: { look: "monolith", style: "classic", floatingColumns: false, glassEffect: "off", hideBorders: true, background: "none", topRailSurface: "flat" },
+  monolith: { look: "monolith", style: "classic", floatingColumns: false, glassEffect: "off", panelLines: "medium", background: "none", topRailSurface: "flat" },
 };
 
 /** The theme a profile is on. Total over every stored combination: an
@@ -62,7 +62,7 @@ export interface AppearanceState {
   /** False under the Classic window layout, which has no floating columns. */
   readonly columnsApply: boolean;
   readonly glassEffect: GlassEffect;
-  readonly hideBorders: boolean;
+  readonly panelLines: PanelLines;
   readonly background: BackgroundId;
 }
 
@@ -76,6 +76,6 @@ export function customizedThemeParts(id: AppearanceThemeId, state: AppearanceSta
   if (state.columnsApply && state.floatingColumns !== theme.floatingColumns) parts.push("columns");
   if (state.background !== theme.background) parts.push("background");
   if (state.glassEffect !== theme.glassEffect) parts.push("transparency");
-  if (state.hideBorders !== theme.hideBorders) parts.push("lines");
+  if (state.panelLines !== theme.panelLines) parts.push("lines");
   return parts;
 }

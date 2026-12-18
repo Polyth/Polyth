@@ -252,7 +252,7 @@ test("style, colour scheme and accent are separate choices in Appearance", async
     await page.unmount();
     updateSettings({ theme: DEFAULT_SETTINGS.theme, themeStyle: DEFAULT_SETTINGS.themeStyle, accentColor: "" });
     // A theme writes its parts too: put the window and the backdrop back.
-    setUiSettings({ shellLook: UI_DEFAULTS.shellLook, floatingColumns: UI_DEFAULTS.floatingColumns, glassEffect: UI_DEFAULTS.glassEffect, hideBorders: UI_DEFAULTS.hideBorders, topRailSurface: UI_DEFAULTS.topRailSurface });
+    setUiSettings({ shellLook: UI_DEFAULTS.shellLook, floatingColumns: UI_DEFAULTS.floatingColumns, glassEffect: UI_DEFAULTS.glassEffect, panelLines: UI_DEFAULTS.panelLines, topRailSurface: UI_DEFAULTS.topRailSurface });
     setBackground(DEFAULT_BACKGROUND_ID);
   }
 });

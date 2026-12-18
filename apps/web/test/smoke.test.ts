@@ -936,6 +936,7 @@ test("setUiSettings persists and applies visual data attributes", () => {
     rounding: "10",
     glass: UI_DEFAULTS.glassEffect,
     hideBorders: "true",
+    panelLines: "medium",
     shellLook: "standard",
     chatwidth: "wide",
     technical: "true",

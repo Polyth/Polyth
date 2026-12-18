@@ -57,7 +57,7 @@ export function pickAppearanceTheme(id: AppearanceThemeId): void {
     shellLook: theme.look,
     floatingColumns: theme.floatingColumns,
     glassEffect: theme.glassEffect,
-    hideBorders: theme.hideBorders,
+    panelLines: theme.panelLines,
     topRailSurface: theme.topRailSurface,
   });
   updateSettings({ themeStyle: theme.style });
@@ -110,7 +110,7 @@ export function AppearanceThemePicker() {
     floatingColumns: ui.floatingColumns,
     columnsApply: ui.shellLayout !== "classic",
     glassEffect: ui.glassEffect,
-    hideBorders: ui.hideBorders,
+    panelLines: ui.panelLines,
     background: background.id,
   });
   return (

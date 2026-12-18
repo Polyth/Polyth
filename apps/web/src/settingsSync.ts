@@ -145,7 +145,7 @@ export const APPEARANCE_PRODUCT_KEYS = [
 /** UI settings that shape the look, from the Appearance page. */
 export const APPEARANCE_UI_KEYS = [
   "density", "fontSize", "headerFontSize", "subheaderFontSize", "terminalFontSize",
-  "editorFontSize", "cornerRounding", "rounding", "glassEffect", "hideBorders", "shellLook",
+  "editorFontSize", "cornerRounding", "rounding", "glassEffect", "panelLines", "hideBorders", "shellLook",
   "mirrorLayout", "chatWidth", "topRailSurface", "shellLayout", "shellBarStyle",
   "floatingColumns", "shellToolsDock", "shellActionsDock", "shellBarActionsDock", "shellTitle",
   "topRailSize", "rightRailSize", "leftRailSize", "railSpacing",

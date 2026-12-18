@@ -11,7 +11,7 @@ import {
 } from "../../store.ts";
 import { useOrderedProjects } from "../../projectRecency.ts";
 import { deviceLooksWeak, setDeviceEffects, useDeviceEffects, type DeviceEffects } from "../../deviceTier.ts";
-import { RAIL_SIZE_MAX, RAIL_SIZE_MIN, RAIL_SIZE_STEP, RAIL_SPACING_MAX, RAIL_SPACING_MIN, RAIL_SPACING_STEP, UI_DEFAULTS, setUiSettings, useUiSettings, type GlassEffect, type StatusBarMode, type SwipeNavigationMode } from "../../uiPrefs.ts";
+import { RAIL_SIZE_MAX, RAIL_SIZE_MIN, RAIL_SIZE_STEP, RAIL_SPACING_MAX, RAIL_SPACING_MIN, RAIL_SPACING_STEP, UI_DEFAULTS, setUiSettings, useUiSettings, type GlassEffect, type PanelLines, type StatusBarMode, type SwipeNavigationMode } from "../../uiPrefs.ts";
 import { ROW_SWIPE_ACTION_IDS, ROW_SWIPE_MAX_ACTIONS, type RowSwipeActionId } from "../mobile/sessionRowSwipe.ts";
 import { isAppearanceSyncEnabled, setAppearanceSyncEnabled, subscribeAppearanceSync } from "../../settingsSync.ts";
 import { projectIsolatesByDefault, projectIsolationLevel } from "@polyth/contracts";
@@ -1140,16 +1140,21 @@ export function AppearancePage({ settingsTarget }: { settingsTarget?: SettingsNa
             />
           </Row>
         )}
-        {/* The stored preference is "hide borders"; the row asks the plain
-            question, so on means the lines are drawn. */}
+        {/* Three strengths; setUiSettings keeps the older `hideBorders`
+            switch in step. The item id predates them. */}
         <Row
           label={tr("settings.pages.panelLines")}
           hint={tr("settings.pages.panelLinesHint")}
           itemId="appearance.hideBorders"
         >
-          <Toggle
-            on={!ui.hideBorders}
-            onChange={(lines) => setUiSettings({ hideBorders: !lines })}
+          <Seg<PanelLines>
+            value={ui.panelLines}
+            options={[
+              ["strong", tr("settings.pages.panelLinesStrong")],
+              ["medium", tr("settings.pages.panelLinesMedium")],
+              ["faint", tr("settings.pages.panelLinesFaint")],
+            ]}
+            onChange={(panelLines) => setUiSettings({ panelLines })}
             label={tr("settings.pages.panelLines")}
           />
         </Row>

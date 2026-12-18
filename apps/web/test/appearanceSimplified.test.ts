@@ -286,16 +286,26 @@ test("the window is rows: columns, the top bar and what only one bar has", async
   }
 });
 
-test("lines between panels is the plain question, and the Window reset returns the theme's columns", async () => {
+test("lines between panels has three strengths, and the Window reset returns the theme's columns", async () => {
   updateSettings({ theme: "fluent", themeStyle: "fluent" });
-  setUiSettings({ ...UI_DEFAULTS, shellLook: "standard", hideBorders: true, floatingColumns: true, mirrorLayout: true, statusBar: "always" });
+  setUiSettings({ ...UI_DEFAULTS, shellLook: "standard", panelLines: "medium", floatingColumns: true, mirrorLayout: true, statusBar: "always" });
   const page = await mount();
-  const toggle = () => page.item("appearance.hideBorders")?.querySelector('[role="switch"]') as unknown as HTMLButtonElement;
+  const choices = () => [...(page.item("appearance.hideBorders")?.querySelectorAll(".seg button") ?? [])] as unknown as HTMLButtonElement[];
+  const choice = (label: string) => choices().find((button) => button.textContent === label)!;
   try {
-    assert.equal(toggle().getAttribute("aria-checked"), "false", "hidden borders read as no lines");
-    await page.click(toggle());
-    assert.equal(getUiSettings().hideBorders, false);
-    assert.equal(toggle().getAttribute("aria-checked"), "true");
+    assert.deepEqual(choices().map((button) => button.textContent), [
+      tr("settings.pages.panelLinesStrong"), tr("settings.pages.panelLinesMedium"), tr("settings.pages.panelLinesFaint"),
+    ]);
+    assert.equal(choice(tr("settings.pages.panelLinesMedium")).getAttribute("aria-pressed"), "true", "the default is Medium");
+    await page.click(choice(tr("settings.pages.panelLinesStrong")));
+    assert.deepEqual([getUiSettings().panelLines, getUiSettings().hideBorders], ["strong", false]);
+    assert.equal(document.body.dataset.hideBorders, "false");
+    await page.click(choice(tr("settings.pages.panelLinesFaint")));
+    // Faint is Borderless with fainter contours: an older shell reads "lines hidden".
+    assert.deepEqual([getUiSettings().panelLines, getUiSettings().hideBorders], ["faint", true]);
+    assert.equal(document.body.dataset.hideBorders, "true");
+    assert.equal(document.body.dataset.panelLines, "faint");
+    assert.equal(choice(tr("settings.pages.panelLinesFaint")).getAttribute("aria-pressed"), "true");
     // Corner rounding sits with the surfaces it rounds; the status bar with the window.
     const section = (id: string) => page.item(id)?.closest(".settings-section")?.querySelector(".settings-section-title")?.textContent;
     assert.equal(section("appearance.rounding"), tr("settings.pages.backgroundSurfaces"));
