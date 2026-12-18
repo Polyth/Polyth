@@ -391,10 +391,12 @@ export function preferredOrDefaultWidth(
 
 /** Spec formula:
  *    maxPane   = workspaceWidth - CHAT_FLOOR - chrome
- *    candidate = min(rememberedOrDefault, preferredMaxWidth, maxPane)
+ *    candidate = min(max(rememberedOrDefault, minWidth), preferredMaxWidth, maxPane)
  *    dock      = candidate >= minWidth
  *  A remembered width is clamped when possible and falls back to full-screen
- *  when its content minimum plus the Chat floor cannot both fit. */
+ *  only when its content minimum plus the Chat floor cannot both fit. A ratio
+ *  that lands below the content minimum (Browser: 0.45 × a laptop-sized
+ *  workspace < 380) is raised to it, never read as "does not fit". */
 export function decideDock(
   remembered: number | null | undefined,
   presentation: WorkspacePanePresentation,
@@ -402,8 +404,8 @@ export function decideDock(
 ): DockDecision {
   const maxPane = geo.workspaceWidth - CHAT_FLOOR - geo.chrome;
   const candidate = Math.min(
-    preferredOrDefaultWidth(remembered, presentation, geo),
-    presentation.preferredMaxWidth,
+    Math.max(preferredOrDefaultWidth(remembered, presentation, geo), presentation.minWidth),
+    Math.max(presentation.preferredMaxWidth, presentation.minWidth),
     maxPane,
   );
   return { dock: candidate >= presentation.minWidth, width: candidate, maxPane };

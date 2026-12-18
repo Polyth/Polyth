@@ -50,6 +50,17 @@ test("dock: falls back to full-screen when minWidth plus the Chat floor cannot b
   assert.equal(CHAT_FLOOR, 320);
 });
 
+test("dock: a default ratio below minWidth is raised to it, not sent full-screen", () => {
+  // Browser on a laptop: 760px workspace, ratio 0.45 → 342 < minWidth 380,
+  // yet maxPane = 760 - 320 - 6 = 434 fits 380 beside Chat. Pinning it must
+  // dock at the content minimum instead of covering the whole window.
+  const d = decideDock(null, pres({ defaultRatio: 0.45, minWidth: 380 }), geo(760));
+  assert.equal(d.dock, true);
+  assert.equal(d.width, 380);
+  // A remembered width below the minimum is raised the same way.
+  assert.equal(decideDock(300, pres({ minWidth: 380 }), geo(760)).width, 380);
+});
+
 test("dock: boundary — candidate exactly at minWidth docks", () => {
   // workspace = 320 + 6 + 380 → maxPane = 380 = minWidth.
   const d = decideDock(9999, pres({ minWidth: 380 }), geo(706));

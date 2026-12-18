@@ -5791,6 +5791,9 @@ host.surfaces.register({
   minWidth, preferredMaxWidth, keepAlive, escape }` block, which makes them
   dockable beside Chat with the pane host. Contextual surfaces
   (Context/Knowledge/Usage/Events) leave `presentation` undefined.
+  `defaultRatio` only seeds the width: a ratio (or remembered width) below
+  `minWidth` is raised to `minWidth`, and a pinned side pane goes full-screen
+  only when `minWidth` plus Chat's 320px floor cannot fit (`decideDock`).
   - Optional `dock: "side" | "bottom"` picks the edge a **pinned** pane
     attaches to. Omitted (or `"side"`) keeps the classic dock beside Chat with
     a vertical resize. `"bottom"` pins the pane as a full-width strip under the
