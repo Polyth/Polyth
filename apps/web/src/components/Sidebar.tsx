@@ -67,8 +67,9 @@ import { useSpaces } from "../spaces.ts";
 import { useExpandedProjects } from "../expandedProjects.ts";
 import EmptyState from "./EmptyState.tsx";
 import {
-  ChevronRightIcon, CloseIcon, ComposeIcon, EditIcon, FilterIcon, Icon as UiIcon, IconButton, Menu, MoreIcon, PlusIcon,
-  RefreshIcon, ResponsiveOverlay, SearchIcon, SelectIcon, SidebarCollapseIcon, SidebarExpandIcon, SortIcon, Tooltip,
+  BranchIcon, ChatIcon, ChevronRightIcon, CloseIcon, ComposeIcon, CopyIcon, EditIcon, FilterIcon, Icon as UiIcon, IconButton,
+  LockIcon, Menu, MoreIcon, PlusIcon, RefreshIcon, RepositoriesIcon, ResponsiveOverlay, SearchIcon, SelectIcon, SessionIcon,
+  SettingsIcon, SharedIcon, SidebarCollapseIcon, SidebarExpandIcon, SortIcon, Tooltip,
   type MenuEntry,
 } from "./ui/index.ts";
 import RailEditor from "./RailEditor.tsx";
@@ -80,6 +81,7 @@ import {
 } from "../sidebarLayout.ts";
 import { useEscape } from "../useEscape.ts";
 import { announce } from "./a11y/live.tsx";
+import { copyText } from "../utils.ts";
 import ProjectAppearanceDialog from "./ProjectAppearanceDialog.tsx";
 import ConversationCreateDialog from "./ConversationCreateDialog.tsx";
 import SharedChatDialog from "./SharedChatDialog.tsx";
@@ -1375,10 +1377,15 @@ export default function Sidebar() {
     openProjectMenu(id, event.currentTarget, source);
   };
 
+  const copyProjectPath = async (p: Project) => {
+    if (await copyText(p.path)) announce(tr("sidebar.projectPathCopied"));
+    else setUiError(tr("questioncards.copyFailedClipboardUnavailable"));
+  };
   const projectMenuEntries = (p: Project): MenuEntry[] => [
     {
       id: "conversation",
       label: tr("conversation.new"),
+      icon: ChatIcon,
       onSelect: () => setConversationProjectId(p.id),
     },
     {
@@ -1386,6 +1393,7 @@ export default function Sidebar() {
       // which sharing an existing chat can only ask about afterwards (§14.6).
       id: "shared-chat",
       label: tr("sharing.newSharedChat"),
+      icon: SharedIcon,
       onSelect: () => {
         if (p.id !== activeProjectId) activateProject(p.id);
         setSharedChatProjectId(p.id);
@@ -1394,36 +1402,50 @@ export default function Sidebar() {
     ...(offersPrivateRoom(p) ? [{
       id: "private-chat",
       label: tr("privateRoom.newChat"),
+      icon: SessionIcon,
       onSelect: () => { void startPrivateChat(p); closeDrawer(); },
     }] : []),
     {
       id: "select",
       label: selectMode ? tr("sidebar.cancelSessionSelection") : tr("sidebar.selectSessions"),
+      icon: SelectIcon,
       onSelect: toggleSelectMode,
     },
     ...(projectIsolationLevel(p.defaults) !== "off" ? [{
       id: "worktree",
       label: tr("sidebar.newSessionInWorktree"),
+      icon: LockIcon,
       onSelect: () => openWorktreeSessionDialog(p.id),
     }] : []),
     {
       id: "rename",
       label: tr("sidebar.renameProject"),
+      icon: EditIcon,
       onSelect: () => { setRenamingProject(p.id); setProjectName(p.name); },
     },
+    // A people room keeps a file, not a workspace, as its path (§14.9).
+    ...(p.people ? [] : [{
+      id: "copy-path",
+      label: tr("sidebar.copyProjectPath"),
+      icon: CopyIcon,
+      onSelect: () => void copyProjectPath(p),
+    }]),
     {
       id: "appearance",
       label: tr("sidebar.projectSettings"),
+      icon: SettingsIcon,
       onSelect: () => { setProjectSettingsPage("menu"); setAppearanceProjectId(p.id); },
     },
     {
       id: "repositories",
       label: tr("sidebar.repositories"),
+      icon: RepositoriesIcon,
       onSelect: () => { setProjectSettingsPage("contribution:files.repositories"); setAppearanceProjectId(p.id); },
     },
     {
       id: "git",
-      label: tr("sidebar.sourceControlGitAmpWorktrees"),
+      label: tr("capabilities.sourceControl"),
+      icon: BranchIcon,
       onSelect: () => {
         if (p.id !== activeProjectId) activateProject(p.id);
         openWorkspacePane("git");
@@ -1433,6 +1455,7 @@ export default function Sidebar() {
     {
       id: "close",
       label: tr("sidebar.closeProject"),
+      icon: CloseIcon,
       danger: true,
       onSelect: () => {
         void confirmAlert(
@@ -1559,6 +1582,7 @@ export default function Sidebar() {
               setProjectMenuSource(open ? "card" : null);
             }}
             returnFocusRef={projectMenuReturnRef}
+            compact
             entries={projectMenuEntries(p)}
             footer={<SlotHost slot="sidebar.project.actions" context={{ projectId: p.id, closeMenu: closeProjectMenu }} />}
           >
@@ -1717,6 +1741,7 @@ export default function Sidebar() {
                       setProjectMenuSource(open ? "rail" : null);
                     }}
                     returnFocusRef={projectMenuReturnRef}
+                    compact
                     entries={projectMenuEntries(candidate)}
                     footer={<SlotHost slot="sidebar.project.actions" context={{ projectId: candidate.id, closeMenu: closeProjectMenu }} />}
                   >

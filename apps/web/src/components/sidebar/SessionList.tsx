@@ -62,7 +62,7 @@ import { useSessionKind } from "../../sessionKinds.ts";
 import { PackageGlyph } from "../settings/packageIcons.tsx";
 import UiIcon from "../ui/Icon.tsx";
 import Badge from "../ui/Badge.tsx";
-import { ArchiveIcon, AwaitingIcon, ChevronRightIcon, FolderIcon, MentionIcon, NewWindowIcon, PeopleIcon, SharedIcon, SplitViewIcon, TimerIcon } from "../ui/icons.ts";
+import { ArchiveIcon, AwaitingIcon, ChevronRightIcon, CopyIcon, EditIcon, FolderIcon, ForkIcon, LinkIcon, LockIcon, MarkdownIcon, MentionIcon, NewWindowIcon, PeopleIcon, PinIcon, SharedIcon, SplitViewIcon, TagIcon, TimerIcon } from "../ui/icons.ts";
 import { getLocale, tr } from "../../i18n/index.ts";
 import {
   arrangeSessions, BUILTIN_GROUPINGS, getVisibleSessionCount, isIsolatedSession, sessionGroupsOf, setVisibleSessionCount,
@@ -492,6 +492,7 @@ export function SessionRow({
     ? [{
         id: "labels",
         label: tr("sidebar.sessionlist.labelsMenu"),
+        icon: TagIcon,
         onSelect: () => {
           setLabelQuery("");
           setLabelPickerOpen(true);
@@ -529,47 +530,54 @@ export function SessionRow({
     status: s.status,
     toProject: movable ? () => openSessionMove(s.id) : undefined,
     closeMenu: closeRowMenu,
+    icon: true,
   });
   const menuEntries: MenuEntry[] = [
-    ...(verbs.rename ? [{ id: "rename", label: tr("common.rename"), onSelect: () => { setTitle(s.title); setRenaming(true); } } satisfies MenuEntry] : []),
+    ...(verbs.rename ? [{ id: "rename", label: tr("common.rename"), icon: EditIcon, onSelect: () => { setTitle(s.title); setRenaming(true); } } satisfies MenuEntry] : []),
     ...(!s.isolation ? [{
       id: "fork",
       label: tr("sidebar.sessionlist.fork"),
+      icon: ForkIcon,
       onSelect: () => void forkSession(s.id).catch((e) => setFailureError(friendlyError(tr("common.error"), e), e, "Fork chat")),
     } satisfies MenuEntry] : []),
     // Someone else can read this chat: take the next words somewhere they can't.
     ...(chatReadByOthers(s) && s.sharing?.access !== "view" ? [{
       id: "continue-private",
       label: tr("privateRoom.continue"),
+      icon: LockIcon,
       onSelect: () => void continuePrivately(s),
     } satisfies MenuEntry] : []),
     ...(splitAvailable ? [{
       id: "split",
       label: tr("split.openBeside"),
+      icon: SplitViewIcon,
       onSelect: () => { prefetchSessionTail(s.id); openSessionInSplit(s.id); },
-      ...(rowDragPointer ? { detail: tr("split.altClickHint") } : {}),
+      ...(rowDragPointer ? { hint: tr("split.altClickHint") } : {}),
     } satisfies MenuEntry] : []),
     ...(windowAvailable ? [{
       id: "new-window",
       label: tr("window.openChat"),
+      icon: NewWindowIcon,
       onSelect: openInWindow,
-      ...(rowDragPointer ? { detail: tr("window.shiftClickHint") } : {}),
+      ...(rowDragPointer ? { hint: tr("window.shiftClickHint") } : {}),
     } satisfies MenuEntry] : []),
     ...moveEntry,
-    { id: "copy", label: tr(copyTarget.link ? "sidebar.sessionlist.copySessionLink" : "sidebar.sessionlist.copySessionId"), onSelect: () => void copySession() },
-    { id: "export-markdown", label: tr("sidebar.sessionlist.exportMarkdown"), onSelect: () => void exportSessionMarkdown(s.id) },
+    { id: "copy", label: tr(copyTarget.link ? "sidebar.sessionlist.copySessionLink" : "sidebar.sessionlist.copySessionId"), icon: copyTarget.link ? LinkIcon : CopyIcon, onSelect: () => void copySession() },
+    { id: "export-markdown", label: tr("sidebar.sessionlist.exportMarkdown"), icon: MarkdownIcon, onSelect: () => void exportSessionMarkdown(s.id) },
     {
       id: "pin",
       label: s.pinned ? tr("sidebar.sessionlist.unpin") : tr("sidebar.sessionlist.pinToTop"),
+      icon: PinIcon,
       onSelect: () => onTogglePin(s),
     },
     ...(s.sharing && verbs.share ? [{
       id: "share",
       label: manage ? tr("sharing.share") : tr("sharing.whoHasAccess"),
+      icon: SharedIcon,
       onSelect: () => openSessionSharing(s.id),
     } satisfies MenuEntry] : []),
-    ...chatMuteEntry(s, () => void toggleMute()),
-    ...chatExitEntries(s, { manage, canArchive: verbs.archive, canDelete: verbs.delete }, {
+    ...chatMuteEntry(s, () => void toggleMute(), { icon: true }),
+    ...chatExitEntries(s, { manage, canArchive: verbs.archive, canDelete: verbs.delete, icons: true }, {
       archive: () => void quickArchive(),
       restore: () => void restoreSession(s.id).then(onChanged).catch((e) => setFailureError(friendlyError(tr("common.error"), e), e, "Restore chat")),
       remove: () => void quickDelete(),
@@ -808,6 +816,7 @@ export function SessionRow({
           onOpenChange={setMenuOpen}
           returnFocusRef={menuReturnRef}
           flat
+          compact
           entries={menuEntries}
           footer={<SlotHost slot="sidebar.session.actions" context={{
             sessionId: s.id,

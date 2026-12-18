@@ -20,7 +20,11 @@
 // it alone makes a row a drill-in, so packages can fill one list.
 //
 // `trailing` draws a quiet decoration at a row's end (a status seal);
+// `hint` is the row's tooltip (a pointer shortcut: "Alt+click");
 // `secondary` adds an icon-only action on the same line, its own menu item.
+//
+// `compact` draws tighter rows with smaller type and no row gap (the
+// navigator's chat and project menus); touch keeps its tap-sized rows.
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type Ref, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { usePackageWindowOwner } from "./PackageWindowContext.ts";
@@ -39,6 +43,9 @@ export interface MenuAction {
   label: string;
   icon?: LucideIcon | (() => ReactNode);
   detail?: string;
+  /** The row's tooltip (a pointer shortcut: "Alt+click"), for a hint that
+   *  should not cost the row a second line of `detail`. */
+  hint?: string;
   danger?: boolean;
   disabled?: boolean;
   /** Selection semantics: plain action (default), one-of radio, checkbox, or
@@ -136,6 +143,9 @@ export interface MenuProps {
    *  Back row and package-drawn `.ui-separator` rows are left out, so a short
    *  menu reads as one list (the chat row menu). Headings still group. */
   flat?: boolean;
+  /** Tighter rows, smaller type and no row gap, for a menu opened from a
+   *  dense list (the navigator's chat and project rows). */
+  compact?: boolean;
   /** Leave focus where it is (a selection toolbar over an editor): the menu
    *  does not take focus, typing outside it dismisses it while the keys reach
    *  their target, and choosing an entry returns focus to the element that
@@ -161,7 +171,7 @@ function roleOf(action: MenuAction): "menuitem" | "menuitemradio" | "menuitemche
 export default function Menu({
   label, title, entries, children, align = "start", className,
   phonePresentation = "popover", open: controlledOpen, onOpenChange, returnFocusRef, anchorRef, header, footer,
-  renderContent, passive = false, flat = false,
+  renderContent, passive = false, flat = false, compact = false,
 }: MenuProps) {
   const packageWindowOwner = usePackageWindowOwner();
   const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
@@ -348,6 +358,7 @@ export default function Menu({
         data-menu-entry={entry.id}
         className={`${sheet ? "ui-menu-sheet-item" : "ui-menu-item"}${entry.danger ? " ui-menu-item--danger" : ""}${entry.checked && entry.kind !== "switch" ? " ui-menu-item--checked" : ""}`}
         disabled={entry.disabled}
+        title={entry.hint}
         onClick={(event) => select(entry, event.currentTarget)}
       >
         {itemContent(entry, sheet ? "lg" : "sm")}
@@ -405,7 +416,7 @@ export default function Menu({
         <Sheet
           title={title ?? label}
           onClose={close}
-          className={`ui-menu-sheet${renderContent ? " ui-menu-sheet-custom" : ""}${flat ? " ui-menu--flat" : ""}`}
+          className={`ui-menu-sheet${renderContent ? " ui-menu-sheet-custom" : ""}${flat ? " ui-menu--flat" : ""}${compact ? " ui-menu--compact" : ""}`}
         >
           <div className="ui-menu-sheet-list">
             {renderContent
@@ -419,7 +430,7 @@ export default function Menu({
           ref={surfaceGhostRef}
           role="menu"
           aria-label={label}
-          className={`ui-popover ui-menu${flat ? " ui-menu--flat" : ""}${className ? ` ${className}` : ""}`}
+          className={`ui-popover ui-menu${flat ? " ui-menu--flat" : ""}${compact ? " ui-menu--compact" : ""}${className ? ` ${className}` : ""}`}
           style={{
             top: position.top,
             left: position.left,

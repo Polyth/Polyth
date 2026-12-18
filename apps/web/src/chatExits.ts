@@ -20,7 +20,7 @@ import {
 import { loadSessionSharing } from "./sessionSharing.ts";
 import { sessionDisplayTitle } from "./team.ts";
 import type { MenuEntry } from "./components/ui/Menu.tsx";
-import { ArchiveIcon, BellIcon, DeleteIcon, LeaveIcon, RestoreIcon, SendIcon } from "./components/ui/icons.ts";
+import { ArchiveIcon, BellIcon, DeleteIcon, LeaveIcon, RestoreIcon, SendIcon, SessionIcon, SharedIcon } from "./components/ui/icons.ts";
 
 export type ChatExitTarget = Pick<
   SessionProjection,
@@ -179,8 +179,8 @@ export function chatExitEntries(
           ...icon(ArchiveIcon),
           onSelect: () => {},
           entries: [
-            { id: "archive-everyone", label: tr("chatExits.archiveForEveryone"), detail: tr("chatExits.archiveForEveryoneDetail"), onSelect: (context) => handlers.archive(context?.origin) },
-            { id: "archive-me", label: tr("chatExits.archiveJustForMe"), detail: tr("chatExits.archiveJustForMeDetail"), onSelect: forMe },
+            { id: "archive-everyone", label: tr("chatExits.archiveForEveryone"), detail: tr("chatExits.archiveForEveryoneDetail"), ...icon(SharedIcon), onSelect: (context) => handlers.archive(context?.origin) },
+            { id: "archive-me", label: tr("chatExits.archiveJustForMe"), detail: tr("chatExits.archiveJustForMeDetail"), ...icon(SessionIcon), onSelect: forMe },
           ],
         } satisfies MenuEntry]
       : !archived && canArchive
@@ -198,8 +198,8 @@ export function chatExitEntries(
           ...icon(SendIcon),
           onSelect: () => {},
           entries: [
-            { id: "ask-archive", label: tr("chatExits.askArchive"), onSelect: () => ask("archive") },
-            { id: "ask-delete", label: tr("chatExits.askDelete"), onSelect: () => ask("delete") },
+            { id: "ask-archive", label: tr("chatExits.askArchive"), ...icon(ArchiveIcon), onSelect: () => ask("archive") },
+            { id: "ask-delete", label: tr("chatExits.askDelete"), ...icon(DeleteIcon), onSelect: () => ask("delete") },
           ],
         } satisfies MenuEntry]
       : []),

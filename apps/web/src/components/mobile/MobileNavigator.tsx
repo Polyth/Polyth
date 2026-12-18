@@ -95,14 +95,22 @@ import {
   AddProjectIcon,
   ArchiveIcon,
   BellIcon,
+  ChatIcon,
   CheckIcon,
+  CloseIcon,
+  CopyIcon,
   DeleteIcon,
+  EditIcon,
+  LinkIcon,
+  LockIcon,
   MentionIcon,
   MoreIcon,
   NewChatIcon,
   PeopleIcon,
   PinIcon,
   SelectIcon,
+  SessionIcon,
+  SettingsIcon,
   SharedIcon,
   FolderIcon,
   FolderOpenIcon,
@@ -601,11 +609,13 @@ function SessionRow({
     status: session.status,
     toProject: canMoveSession(session, getState().projectRegistry.projects) ? () => openSessionMove(session.id) : undefined,
     closeMenu: closeRowMenu,
+    icon: true,
   });
   const entries: MenuEntry[] = [
     ...(verbs.rename ? [{
       id: "rename",
       label: tr("common.rename"),
+      icon: EditIcon,
       onSelect: () => {
         setTitle(session.title);
         setRenaming(true);
@@ -614,21 +624,24 @@ function SessionRow({
     {
       id: "copy",
       label: tr(copyTarget.link ? "sidebar.sessionlist.copySessionLink" : "sidebar.sessionlist.copySessionId"),
+      icon: copyTarget.link ? LinkIcon : CopyIcon,
       onSelect: () => void copySession(),
     },
     {
       id: "pin",
       label: session.pinned ? tr("sidebar.sessionlist.unpin") : tr("sidebar.sessionlist.pinToTop"),
+      icon: PinIcon,
       onSelect: () => void togglePin(),
     },
     ...(session.sharing && verbs.share ? [{
       id: "share",
       label: manage ? tr("sharing.share") : tr("sharing.whoHasAccess"),
+      icon: SharedIcon,
       onSelect: () => openSessionSharing(session.id),
     } satisfies MenuEntry] : []),
     ...moveEntry,
-    ...chatMuteEntry(session, () => void toggleMute()),
-    ...chatExitEntries(session, { manage, canArchive: verbs.archive, canDelete: verbs.delete }, {
+    ...chatMuteEntry(session, () => void toggleMute(), { icon: true }),
+    ...chatExitEntries(session, { manage, canArchive: verbs.archive, canDelete: verbs.delete, icons: true }, {
       archive: (origin) => void archive(0, origin ? { origin } : {}),
       restore: () => void restoreSession(session.id).then(onChanged).catch((error) => setUiError(friendlyError(tr("common.error"), error))),
       remove: (origin) => void remove(origin),
@@ -2338,6 +2351,7 @@ export default function MobileNavigator() {
               {
                 id: "conversation",
                 label: tr("conversation.new"),
+                icon: ChatIcon,
                 onSelect: () => setConversationProjectId(project.id),
               },
               {
@@ -2345,42 +2359,55 @@ export default function MobileNavigator() {
                 // the creator's personal notes (Spaces §14.6).
                 id: "shared-chat",
                 label: tr("sharing.newSharedChat"),
+                icon: SharedIcon,
                 onSelect: () => setSharedChatProjectId(project.id),
               },
               ...(offersPrivateRoom(project) ? [{
                 id: "private-chat",
                 label: tr("privateRoom.newChat"),
+                icon: SessionIcon,
                 onSelect: () => { void startPrivateChat(project); setSidebarOpen(false); },
               }] : []),
               {
                 id: "rename",
                 label: tr("common.rename"),
+                icon: EditIcon,
                 onSelect: () => setRenamingProjectId(project.id),
               },
-              {
+              // A people room keeps a file, not a workspace, as its path (§14.9).
+              ...(project.people ? [] : [{
                 id: "copy-path",
-                label: tr("editor.filepane.copyPath"),
-                onSelect: () => { void navigator.clipboard?.writeText(project.path); },
-              },
+                label: tr("sidebar.copyProjectPath"),
+                icon: CopyIcon,
+                onSelect: () => {
+                  void copyText(project.path).then((copied) => copied
+                    ? announce(tr("sidebar.projectPathCopied"))
+                    : setUiError(tr("questioncards.copyFailedClipboardUnavailable")));
+                },
+              }]),
               ...(projectIsolationLevel(project.defaults) !== "off" ? [{
                 id: "isolate",
                 label: tr("sidebar.newSessionInWorktree"),
+                icon: LockIcon,
                 onSelect: () => openWorktreeSessionDialog(project.id),
               }] : []),
               {
                 id: "appearance",
                 label: tr("sidebar.projectSettings"),
+                icon: SettingsIcon,
                 onSelect: () => setAppearanceProjectId(project.id),
               },
               {
                 id: "archived",
                 label: tr("archivedsessions.title"),
+                icon: ArchiveIcon,
                 onSelect: () => { openArchivedSessions(project.id); setSidebarOpen(false); },
               },
               "separator",
               {
                 id: "remove",
                 label: tr("sidebar.closeProject"),
+                icon: CloseIcon,
                 danger: true,
                 onSelect: () => {
                   void confirmAlert(tr("sidebar.closeValueThisRemovesItFrom", { name: project.name || project.path }), {

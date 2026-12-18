@@ -231,7 +231,12 @@ viewport**:
   e.g. a status seal) and one icon-only second action on the same line
   (`MenuAction.secondary`, e.g. a primary action with a trailing gear). The second action is its own `menuitem` with an accessible
   name, reached by the arrow keys after its row; never nest a button inside a
-  row.
+  row. A pointer shortcut ("Alt+click") goes in `MenuAction.hint`, the row's
+  tooltip, not in a second-line `detail`.
+- A menu opened from a dense list passes `Menu compact`: 26px rows in the
+  navigator's compact type with no row gap, in every interface style (touch
+  keeps `--hit-min` rows). The navigator's chat and project menus use it and
+  draw an icon on every row, package rows included.
 - Keyboard navigation: every interactive element reachable and operable by
   keyboard; visible focus (`--focus-ring`, `focus-visible` styles).
 - Accessible names: `aria-label`/`aria-labelledby` on icon-only controls

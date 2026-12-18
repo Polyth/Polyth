@@ -270,7 +270,7 @@ test("session actions stay a nested menu and copy the chat's link (its id withou
   // which hands the chosen row to the confirmation.
   const exits = await read("../src/chatExits.ts");
   assert.match(exits, /id: "delete"[\s\S]*?onSelect: \(context\) => handlers\.remove\(context\?\.origin\)/);
-  assert.match(source, /chatExitEntries\(session, \{ manage, canArchive: verbs\.archive, canDelete: verbs\.delete \}[\s\S]*?remove: \(origin\) => void remove\(origin\)/);
+  assert.match(source, /chatExitEntries\(session, \{ manage, canArchive: verbs\.archive, canDelete: verbs\.delete, icons: true \}[\s\S]*?remove: \(origin\) => void remove\(origin\)/);
   assert.doesNotMatch(source, /if \(session\.isolation\) return;/,
     "explicit hard-delete stays available while isolation recovery is pending");
   // Delete asks through the confirmation every chat menu shares.

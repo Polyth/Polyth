@@ -19491,6 +19491,18 @@ body .ui-btn .ui-spinner {
 .ui-menu .ui-separator--horizontal { margin: 0 calc(-1 * var(--space-1)); }
 /* A flat menu (the chat row menu) draws no rules, package rows included. */
 .ui-menu--flat .ui-separator { display: none; }
+/* A compact menu (Menu `compact`: the navigator's chat and project menus)
+ * reads in the navigator's own compact type, 26px rows with no gap between
+ * them, in every interface style (the extra classes outrank a style's own
+ * `html[data-theme-style] .ui-menu`/`.ui-menu-item`). Touch keeps --hit-min
+ * rows. */
+.ui-popover.ui-menu.ui-menu--compact { min-width: 160px; --menu-row-gap: 0px; }
+.ui-menu.ui-menu--compact .ui-menu-item {
+  min-height: max(26px, var(--hit-min));
+  padding-block: 2px;
+  font-size: var(--font-session-title-compact);
+}
+.ui-menu.ui-menu--compact .ui-menu-heading { padding-block: var(--space-1) 2px; }
 /* The sheet draws the same list on a phone: same even rhythm, same divider,
  * and the same flex-column `gap` so nothing can add to it. */
 .ui-menu-sheet-list { --menu-row-gap: var(--space-1); gap: var(--menu-row-gap); }
