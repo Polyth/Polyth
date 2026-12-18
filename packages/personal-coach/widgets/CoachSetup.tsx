@@ -24,7 +24,7 @@ const minuteOfDay = (value: string, fallback: number) => {
   return hours! < 24 && minutes! < 60 ? hours! * 60 + minutes! : fallback;
 };
 
-function Preferences({ client, api, ui, friendlyError }: CoachUiProps) {
+function Preferences({ client, ui }: CoachUiProps) {
   const { home, busy } = useCoach(client);
   const { Button, Select, TextInput } = ui;
   const profile = home!.profile;
@@ -37,14 +37,7 @@ function Preferences({ client, api, ui, friendlyError }: CoachUiProps) {
     dailyCheckIn: false, dailyMinuteOfDay: 480,
     weeklyReview: false, weeklyDay: 0, weeklyMinuteOfDay: 1080,
   }));
-  const [available, setAvailable] = useState<boolean | null>(null), [error, setError] = useState("");
   const id = useId();
-  useEffect(() => {
-    let live = true;
-    void api.reminders().then((response) => { if (live) setAvailable(response.available); })
-      .catch((cause) => { if (live) { setAvailable(false); setError(friendlyError(t("coach.setup.error.reminders"), cause)); } });
-    return () => { live = false; };
-  }, [api, friendlyError]);
   const patch = (value: Partial<CoachSetupPreferences>) => setPreferences((current) => ({ ...current, ...value }));
   const disabled = busy.has("setup");
   const remindersOn = preferences.dailyCheckIn || preferences.weeklyReview;
@@ -70,7 +63,7 @@ function Preferences({ client, api, ui, friendlyError }: CoachUiProps) {
         ]} />
       </div></details>
     </fieldset>
-    <fieldset disabled={disabled || available !== true} className="coach-preferences">
+    <fieldset disabled={disabled} className="coach-preferences">
       <legend>{t("coach.setup.remindersLegend")}</legend>
       <p className="coach-meta">{t("coach.setup.remindersBody")}</p>
       <div className="coach-preference-row"><div className="coach-pref"><span className="coach-pref-cap" aria-hidden="true">{t("coach.settings.daily")}</span><Select label={t("coach.settings.daily")} ariaLabel={t("coach.settings.daily")} value={String(preferences.dailyCheckIn)} onChange={(value: string) => patch({ dailyCheckIn: value === "true" })} options={[
@@ -85,9 +78,6 @@ function Preferences({ client, api, ui, friendlyError }: CoachUiProps) {
         <TextInput type="time" aria-label={t("coach.settings.weeklyTime")} value={clock(preferences.weeklyMinuteOfDay)} onChange={(event) => patch({ weeklyMinuteOfDay: minuteOfDay(event.target.value, preferences.weeklyMinuteOfDay) })} />
       </>}</div>
     </fieldset>
-    {available === null && <p className="coach-meta" role="status">{t("coach.setup.checkingAvailability")}</p>}
-    {available === false && <p className="coach-meta">{t("coach.setup.remindersUnavailable")}</p>}
-    {error && <p className="coach-meta" role="status">{error}</p>}
     <p className="coach-meta">{remindersOn ? t("coach.setup.onlySelected") : t("coach.setup.noReminders")}</p>
     <Button type="submit" variant="primary" busy={disabled}>{remindersOn ? t("coach.setup.finish") : t("coach.setup.finishWithout")}</Button>
   </form>;

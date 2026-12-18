@@ -102,7 +102,8 @@ export interface PersonalCoachServiceInput {
   /** Called with the adopting project BEFORE the legacy files are removed, and
    * again on every re-run until they are, so it must be idempotent. A failure
    * is logged and retried on a later open; it never fails the request. */
-  onLegacyAdopted?(person: SpaceContext, projectId: string): void | Promise<void>;
+  /** `file` is the adopting project's store file. */
+  onLegacyAdopted?(person: SpaceContext, projectId: string, file: string): void | Promise<void>;
   /** Where a non-fatal adoption problem is reported; never receives a path. */
   log?(message: string): void;
   /** Test seam: replaces `linkSync` (hard links are unsupported on some filesystems). */
@@ -201,7 +202,7 @@ export function createPersonalCoachService(input: PersonalCoachServiceInput): Pe
       if (!existsSync(marker)) writeJsonAtomic(marker, { projectId: adopter, adoptedAt: Date.now() });
       rmSync(tmpOf(adopter), { force: true });
       try {
-        await input.onLegacyAdopted?.(person, adopter);
+        await input.onLegacyAdopted?.(person, adopter, join(spaceDir, "projects", adopter, "coach.db"));
         removeLegacy();
       } catch {
         input.log?.("Coach could not finish moving earlier data yet; it will retry");

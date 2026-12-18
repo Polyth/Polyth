@@ -1,0 +1,75 @@
+/* Week tab and the story. Same rules as path.css: shapes carry status, tokens only, container-driven. */
+.personal-coach-root :where(.coach-week-tab) { display: flex; flex-direction: column; max-inline-size: 40rem; min-inline-size: 0; }
+.personal-coach-root :where(.coach-wk-latest) { padding-block: var(--space-4) 0; }
+.personal-coach-root :where(.coach-wk-cap) { margin: 0 0 2px; color: var(--muted); font-size: var(--font-meta); }
+.personal-coach-root :where(.coach-wk-big) { margin: 2px 0 0; color: var(--text); font-size: var(--font-heading); font-weight: 650; letter-spacing: -0.01em; line-height: 1.25; }
+.personal-coach-root :where(.coach-wk-lead) { margin: 6px 0 0; color: var(--text-dim); font-size: var(--font-body); text-wrap: pretty; }
+.personal-coach-root :where(.coach-wk-actions) { display: flex; gap: var(--space-2); margin-block-start: var(--space-3); }
+.personal-coach-root :where(.coach-wk-list) { margin: 0; padding: 0; list-style: none; }
+.personal-coach-root :where(.coach-wk) { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; align-items: center; padding-block: 14px; }
+.personal-coach-root :where(.coach-wk + .coach-wk) { box-shadow: inset 0 1px 0 var(--borderless-edge); }
+.personal-coach-root :where(.coach-wk-range) { color: var(--text); font-weight: 550; }
+.personal-coach-root :where(.coach-wk-count) { color: var(--muted); font-size: var(--font-meta); font-variant-numeric: tabular-nums; }
+.personal-coach-root :where(.coach-wk > .coach-wdots, .coach-wk-focus) { grid-column: 1 / -1; }
+.personal-coach-root :where(.coach-wk-focus) { color: var(--muted); font-size: var(--font-meta); }
+
+/* day marks */
+.personal-coach-root :where(.coach-wdots) { display: flex; gap: 4px; margin-block-start: 4px; }
+.personal-coach-root :where(.coach-wdot) { position: relative; display: inline-block; inline-size: 10px; block-size: 10px; border-radius: 50%; background: var(--surface-overlay); box-shadow: inset 0 0 0 1px var(--borderless-edge); vertical-align: middle; }
+.personal-coach-root :where(.coach-wdot[data-size="lg"]) { inline-size: 30px; block-size: 30px; }
+.personal-coach-root :where(.coach-wdot[data-state="done"]) { background: var(--accent); box-shadow: none; }
+.personal-coach-root :where(.coach-wdot[data-state="partial"]) { background: linear-gradient(90deg, var(--accent) 50%, var(--surface-overlay-strong) 50%); box-shadow: none; }
+.personal-coach-root :where(.coach-wdot[data-state="missed"]) { background: none; box-shadow: inset 0 0 0 1.5px var(--borderless-edge); }
+.personal-coach-root :where(.coach-wdot[data-state="missed"])::after { content: ""; position: absolute; inset: 50% 28%; block-size: 1.5px; margin-block-start: -0.75px; border-radius: 1px; background: var(--muted); }
+.personal-coach-root :where(.coach-wdot[data-state="rest"]) { box-shadow: none; }
+.personal-coach-root :where(.coach-wdot[data-state="future"]) { background: none; opacity: 0.6; }
+.personal-coach-root :where(.coach-wdot[data-state="open"]) { background: none; box-shadow: inset 0 0 0 1.5px var(--text); }
+.personal-coach-root :where(.coach-wdots--lg) { display: grid; grid-template-columns: repeat(7, 1fr); gap: 8px; margin-block-start: 28px; text-align: center; }
+.personal-coach-root :where(.coach-wdots-day) { display: flex; flex-direction: column; align-items: center; gap: 8px; color: var(--muted); font-size: var(--font-meta); }
+
+/* the story: full screen over the Coach, on the page's own surface */
+.personal-coach-root .coach-story {
+  position: absolute; inset: 0; z-index: 30; display: flex; flex-direction: column; box-sizing: border-box; outline: none;
+  padding: max(64px, calc(env(safe-area-inset-top) + 14px)) 22px max(28px, env(safe-area-inset-bottom)); /* clears the host's floating menu and tool islands */
+  background: radial-gradient(120% 70% at 50% 0%, color-mix(in srgb, var(--accent) 16%, var(--bg)) 0%, var(--bg) 70%);
+  color: var(--text); container-type: inline-size;
+}
+.personal-coach-root .coach-story > *:not(.coach-story-tap) { inline-size: 100%; max-inline-size: 30rem; margin-inline: auto; }
+.personal-coach-root :where(.coach-story-segs) { display: flex; gap: 4px; }
+.personal-coach-root :where(.coach-story-segs i) { flex: 1; block-size: 3px; border-radius: 2px; background: color-mix(in srgb, var(--text) 18%, transparent); }
+.personal-coach-root :where(.coach-story-segs i[data-on]) { background: var(--text); }
+.personal-coach-root :where(.coach-story-top) { position: relative; z-index: 2; display: flex; align-items: center; justify-content: space-between; margin-block-start: 14px; color: var(--text-dim); }
+.personal-coach-root :where(.coach-story-who) { display: inline-flex; align-items: center; gap: var(--space-2); font-size: var(--font-meta); }
+.personal-coach-root :where(.coach-story-x) { display: grid; place-items: center; inline-size: 44px; block-size: 44px; margin-inline-end: -10px; border: 0; border-radius: var(--radius-round); background: none; color: inherit; cursor: pointer; }
+.personal-coach-root :where(.coach-story-body) { position: relative; z-index: 1; flex: 1; display: flex; flex-direction: column; justify-content: center; min-block-size: 0; animation: coach-story-in var(--motion-surface, 220ms) var(--motion-ease, ease-out); }
+.personal-coach-root :where(.coach-story-body[data-dir="back"]) { animation-name: coach-story-back; }
+@keyframes coach-story-in { from { opacity: 0; transform: translateX(24px); } }
+@keyframes coach-story-back { from { opacity: 0; transform: translateX(-24px); } }
+@media (prefers-reduced-motion: reduce) { .personal-coach-root :where(.coach-story-body) { animation: none; } }
+:is(html[data-reduce-animations="true"], body[data-desktop-low-resource="true"]) .personal-coach-root :where(.coach-story-body) { animation: none; }
+.personal-coach-root :where(.coach-story-kicker) { color: var(--text-dim); font-size: var(--font-label); font-weight: 500; }
+.personal-coach-root :where(.coach-story-huge) { margin: 6px 0 0; font-size: clamp(3.5rem, 22cqi, 5.25rem); font-weight: 600; letter-spacing: -0.04em; line-height: 0.95; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.personal-coach-root :where(.coach-story-huge--word) { font-size: clamp(2.5rem, 14cqi, 3.5rem); letter-spacing: -0.03em; }
+.personal-coach-root :where(.coach-story-huge small) { color: var(--text-dim); font-size: 0.4em; font-weight: 500; letter-spacing: -0.02em; }
+.personal-coach-root :where(.coach-story-sub) { margin: 10px 0 0; color: var(--text-dim); font-size: var(--font-heading); font-weight: 500; }
+.personal-coach-root :where(.coach-story-sub--body) { font-size: var(--font-body); font-weight: 400; line-height: 1.5; text-wrap: pretty; }
+.personal-coach-root :where(.coach-story-say) { margin: 34px 0 0; font-size: 1.25rem; font-weight: 550; line-height: 1.35; letter-spacing: -0.01em; text-wrap: pretty; }
+.personal-coach-root :where(.coach-story-say--lead) { margin-block-start: 12px; }
+.personal-coach-root :where(.coach-story-say--title) { margin-block-start: 10px; font-size: 1.75rem; font-weight: 600; line-height: 1.2; letter-spacing: -0.02em; }
+.personal-coach-root :where(.coach-story-spark) { display: block; inline-size: 100%; block-size: 72px; margin-block-start: 20px; overflow: visible; }
+.personal-coach-root :where(.coach-story-sum) { margin: 22px 0 0; padding: 0; list-style: none; }
+.personal-coach-root :where(.coach-story-sum li) { display: grid; grid-template-columns: 18px 1fr; gap: 8px; align-items: baseline; padding-block: 3px; }
+.personal-coach-root :where(.coach-story-sum svg) { align-self: center; color: var(--accent-text); }
+.personal-coach-root :where(.coach-story-sum li[data-status="accepted"]) { color: var(--text-dim); }
+.personal-coach-root :where(.coach-story-tap) { position: absolute; z-index: 0; inset-block: 72px 0; inline-size: 33%; padding: 0; border: 0; background: none; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.personal-coach-root :where(.coach-story-tap--back) { inset-inline-start: 0; }
+.personal-coach-root :where(.coach-story-tap--next) { inset-inline-end: 0; inline-size: 67%; }
+.personal-coach-root :where(.coach-story-foot) { position: relative; z-index: 2; display: flex; flex-direction: column; gap: 10px; }
+.personal-coach-root :where(.coach-story-foot .ui-btn) { inline-size: 100%; }
+.personal-coach-root :where(.coach-story-outcome) { margin: 0; color: var(--text-dim); font-size: var(--font-label); text-align: center; }
+.personal-coach-root :where(.coach-story-hint) { position: relative; z-index: 2; margin: 0; color: var(--muted); font-size: var(--font-meta); text-align: center; pointer-events: none; }
+
+/* the card index is read, not drawn */
+.personal-coach-root :where(.coach-story-pos) { position: absolute; inline-size: 1px; block-size: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.personal-coach-root :where(.coach-story-tap):focus-visible { outline: var(--focus-ring); outline-offset: -3px; }
+.personal-coach-root :where(.coach-wk-latest .coach-wdots) { margin-block: var(--space-2) 0; }

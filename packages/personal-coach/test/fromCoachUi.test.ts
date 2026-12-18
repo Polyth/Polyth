@@ -113,7 +113,8 @@ test("the card sits above Next-up with its title, body and the notification's ow
   const view = await mount({ cards: [CARD] });
   try {
     const kids = [...view.container.querySelector(".coach-today")!.children].map((c) => c.className.split(" ")[0]);
-    assert.ok(kids.indexOf("coach-from") >= 0 && kids.indexOf("coach-from") < kids.indexOf("coach-next"), kids.join());
+    const thread = [...view.container.querySelectorAll(".coach-thread > .coach-thread-item")].map((c) => c.className.includes("coach-from-card") ? "from" : "next");
+    assert.deepEqual(thread, ["from", "next"], kids.join());
     const card = view.container.querySelector(".coach-from-card")!;
     assert.equal(text(card.querySelector(".coach-from-title")), CARD.title);
     assert.equal(text(card.querySelector(".coach-from-body")), CARD.body);
@@ -121,7 +122,7 @@ test("the card sits above Next-up with its title, body and the notification's ow
     assert.deepEqual([...card.querySelectorAll(".coach-from-actions button")].map(text), ["At 13:00", "Not today"]);
   } finally { await view.unmount(); }
   const none = await mount({});
-  try { assert.equal(none.container.querySelector(".coach-from"), null, "no card without outreach"); } finally { await none.unmount(); }
+  try { assert.equal(none.container.querySelector(".coach-from-card"), null, "no card without outreach"); } finally { await none.unmount(); }
 });
 
 test("a button posts to the outreach route and the card collapses to the outcome line", async () => {
@@ -220,13 +221,13 @@ test("the intent adapter works before and after the host change, and parses only
   assert.deepEqual(parseCoachIntent("run:abc-1:easy"), { kind: "run", routineId: "abc-1", mode: "easy" });
   assert.deepEqual(parseCoachIntent("run:abc:full"), { kind: "run", routineId: "abc", mode: "full" });
   assert.deepEqual(parseCoachIntent("today"), { kind: "today" });
+  assert.deepEqual(parseCoachIntent("week"), { kind: "week" });
   for (const bad of ["run:abc:fast", "run::easy", "run:abc", "Today", "", "open:today"]) assert.equal(parseCoachIntent(bad), undefined, bad);
 });
 
 // ── the rhythm row ───────────────────────────────────────────────────────
 
 const REMINDERS: CoachRemindersDto = {
-  available: true,
   settings: {
     timeZone: "UTC",
     dailyCheckIn: { enabled: false, minuteOfDay: 8 * 60 },

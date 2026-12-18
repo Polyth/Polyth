@@ -1,3 +1,4 @@
+import ConversationView from "../components/ConversationView.tsx";
 import ProjectFolderDialog from "../components/ProjectFolderDialog.tsx";
 import { setDragResource } from "../dnd.ts";
 import ResourceLink from "../components/ResourceLink.tsx";
@@ -327,6 +328,7 @@ export const webPackageHost: WebPackageHost = {
       startNewSession(projectId, seed);
     },
     openSession,
+    View: ConversationView,
     registerSelectionAction: registerConversationSelectionAction,
     openConversationStart: (request) => {
       const session = getState().sessions.find((row) => row.id === request.sessionId);

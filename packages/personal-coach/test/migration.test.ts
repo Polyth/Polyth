@@ -83,7 +83,7 @@ test("a version 1 database upgrades in place without losing user data", () => {
     db.close();
     return value;
   };
-  assert.equal(version(), 10);
+  assert.equal(version(), 12);
 
   // Nothing the user owned was dropped or rewritten.
   assert.equal(store.revision(), 7);
@@ -200,7 +200,7 @@ test("migration v6 → v7 keeps every row and adds empty new fields", () => {
 
   const store = createCoachStore(path);
   const db = new DatabaseSync(path);
-  assert.equal(Number((db.prepare("PRAGMA user_version").get() as unknown as { user_version: number }).user_version), 10);
+  assert.equal(Number((db.prepare("PRAGMA user_version").get() as unknown as { user_version: number }).user_version), 12);
   db.close();
   assert.equal(store.getGoal("g1")?.title, "Ship the beta");
   assert.equal(store.getGoal("g1")?.measure, undefined);

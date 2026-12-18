@@ -156,7 +156,7 @@ test("onboarding plan: goal with measure, practices that expand into steps, the 
 test("Start the plan posts the displayed ids once, then Today shows with a quiet skipped notice", async () => {
   const view = await mount({
     proposals: [pendingGoal, pendingRoutine],
-    startResult: { profile: {}, accepted: ["pg"], skipped: ["pr"], reminders: { evening: true, weekly: true, schedule: "unavailable" } },
+    startResult: { profile: {}, accepted: ["pg"], skipped: ["pr"], reminders: { evening: true, weekly: true } },
   });
   try {
     const start = button(view.container, "Start the plan")!;
@@ -166,7 +166,7 @@ test("Start the plan posts the displayed ids once, then Today shows with a quiet
     assert.equal(posts.length, 1);
     assert.deepEqual(posts[0]!.body!.proposalIds, ["pg", "pr"]);
     assert.ok(view.container.querySelector("nav"), "the Today page with its word row replaces the plan");
-    assert.match(text(view.container), /1 suggestions had already been handled and were left out\. Reminders couldn't be scheduled yet\./);
+    assert.match(text(view.container), /1 suggestions had already been handled and were left out\./);
   } finally { await view.unmount(); }
 });
 
@@ -185,8 +185,8 @@ test("Plan tab: goals with direction-aware progress, log a result, pending propo
   const view = await mount({ state: "complete", goals, proposals: [pendingRoutine], routines: [{ id: "r1", title: "Evening walk", cadence: { kind: "daily" }, status: "active", minutes: 30 }] });
   try {
     const nav = view.container.querySelector("nav")!;
-    assert.deepEqual([...nav.querySelectorAll("a")].map(text), ["Today", "Plan", "Review", "Chats"]);
-    await click([...nav.querySelectorAll("a")].find((a) => text(a) === "Plan"));
+    assert.deepEqual([...nav.querySelectorAll("a")].map(text), ["Today", "Path", "Week"]);
+    await click([...nav.querySelectorAll("a")].find((a) => text(a) === "Path"));
     await settle();
     const page = text(view.container);
     assert.match(page, /Lose weight/);
@@ -203,7 +203,7 @@ test("Plan tab: goals with direction-aware progress, log a result, pending propo
     assert.match(text(view.container), /Now 83\.5 kg/);
     await click(button(view.container, "All goals"));
     await settle();
-    assert.equal(view.container.querySelector('nav [aria-current="page"]')!.textContent, "Plan");
+    assert.equal(view.container.querySelector('nav [aria-current="page"]')!.textContent, "Path");
   } finally { await view.unmount(); }
 });
 
@@ -214,7 +214,7 @@ test("a goal with no measure shows no progress shell; the editor refuses baselin
   ];
   const view = await mount({ state: "complete", goals });
   try {
-    await click([...view.container.querySelectorAll("nav a")].find((a) => text(a) === "Plan"));
+    await click([...view.container.querySelectorAll("nav a")].find((a) => text(a) === "Path"));
     await settle();
     assert.equal(view.container.querySelectorAll('[role="progressbar"]').length, 0);
     await click(button(view.container, "All goals"));

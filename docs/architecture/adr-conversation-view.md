@@ -1,0 +1,48 @@
+# ADR: host-rendered conversation for packages (`conversation.View`)
+
+Status: accepted. Date: 2026-12-18.
+
+Sources: `packages/web-sdk/src/index.ts` (`conversation.View`,
+`ConversationViewProps`), `apps/web/src/components/ConversationView.tsx`,
+`apps/web/src/backgroundSessionFeed.ts`, `apps/web/src/timelineSession.ts`.
+
+## Problem
+
+A package surface (a coach tab, a task panel) sometimes needs a real Polyth
+conversation inline, not a jump to the chat. Letting each package render its own
+transcript would create parallel chat implementations that drift from tool
+cards, approvals, markdown, motion and density settings.
+
+## Decision
+
+The host exposes an optional `host.conversation.View` component. It renders the
+host's own `Timeline` for one session and a lean composer, filling its container;
+the package owns height and any sheet. Nothing in it is package-specific.
+
+- **Same transcript, no fork.** It is the split view's companion path: a
+  `TimelineSessionProvider` scope plus `useBackgroundSessionFeed` (extracted from
+  `SessionSplitView`, which now uses it too). It never makes its session active,
+  so it can be mounted while the chat shows the same session; the socket still
+  follows only the active chat and the view polls the suffix like the companion.
+  The scope is `companion`: rows that would act on the active chat stay inert.
+- **Access rule = `openSession`.** Reads go through the same session endpoints.
+  A session that does not exist and one the reader may not read both fail the read
+  and render one neutral empty state, indistinguishable from each other, without a
+  composer. A reader below `collaborate` access, or an archived session, gets the
+  transcript without a composer.
+- **`send` override.** Without `send`, submit goes through the host's
+  `sendToConversation` (canonical send path, queue and delivery rules). With
+  `send({ text, clientId })`, the package owns delivery: it may add hidden context
+  and call its own server route. A rejected send keeps the draft and shows the
+  host error toast. The package must still record the user's turn canonically.
+- **Teardown.** Unmounting stops the feed timer and the session-cache pin and
+  ignores late replies.
+
+## Limit and why
+
+The chat `Composer` is a singleton bound to the active session (draft, attachment
+and insert/focus/dictation buses). Scoping it to a second session would be a
+rewrite of the central chat component, so the view's composer is deliberately
+lean: text and send only, no model picker, slash commands or attachments. Moving
+those into a session-scoped composer is a separate change; this seam's contract
+does not need to change for it.

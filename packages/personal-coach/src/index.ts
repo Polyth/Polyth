@@ -260,7 +260,27 @@ export interface CoachPracticeResult {
   updatedAt: number;
 }
 
-export type CoachOutreachKind = "after-skip" | "easy-later" | "silence";
+/** One built weekly summary (`weeks.ts`); `payload` is the card set, kept as it was built. */
+export interface CoachWeekRecord {
+  id: string;
+  /** The local ISO week in the profile time zone, `YYYY-Www`. */
+  weekKey: string;
+  payload: JsonObject;
+  createdAt: number;
+  acceptedAt?: number;
+}
+
+export type CoachOutreachKind = "after-skip" | "easy-later" | "silence" | "morning" | "evening" | "weekly";
+/** The coach moments a person can switch on (`moments.ts`); each is also an outreach kind. */
+export type CoachMomentKind = "morning" | "evening" | "weekly";
+
+/** One moment's setting. `weekday` (0 = Sunday) only for `weekly`. */
+export interface CoachMoment {
+  kind: CoachMomentKind;
+  enabled: boolean;
+  minuteOfDay: number;
+  weekday?: number;
+}
 export type CoachOutreachStatus = "pending" | "sent" | "held" | "dropped";
 
 /** One coach-initiated message and what became of it (`outreach.ts`). */
@@ -319,11 +339,30 @@ export interface CoachStore {
   markOutreach(id: string, patch: { status: CoachOutreachStatus; reason?: string | null; sentAt?: number }): CoachOutreach | undefined;
   /** The first answer wins: true only for the press that set `action`. */
   answerOutreach(id: string, input: { action: string; message: string }): boolean;
+  /** The stored moment settings (`coach_moments`); a moment never saved has no row. Bookkeeping: no revision, no event. */
+  moments(): CoachMoment[];
+  /** Insert or replace one moment's setting; an invalid value is `invalid-input`. */
+  setMoment(input: CoachMoment): CoachMoment;
+  /** Whether the Schedule tasks of the earlier versions were moved here (`coach_kv['moments:migrated']`). */
+  momentsMigrated(): boolean;
+  markMomentsMigrated(): void;
+  /** The week built for `weekKey`, if any. Bookkeeping: no revision, no event. */
+  getWeekByKey(weekKey: string): CoachWeekRecord | undefined;
+  getWeek(id: string): CoachWeekRecord | undefined;
+  /** Newest first (by week, then creation). */
+  listWeeks(limit?: number): CoachWeekRecord[];
+  /** Insert the week once per `weekKey`: a second call returns the stored one (`created: false`). */
+  createWeek(input: { weekKey: string; payload: JsonObject }): { week: CoachWeekRecord; created: boolean };
+  /** Set `acceptedAt` once; a repeat keeps the first time. */
+  acceptWeek(id: string): CoachWeekRecord;
   /** The newest person-made record, epoch ms; 0 when there is none. Chat messages are not here. */
   lastActivityAt(): number;
   /** The person's UI language as the widgets last reported it. Not reset. */
   locale(): string | undefined;
   setLocale(locale: string): void;
+  /** Small string facts in `coach_kv` (phrase history). Not a mutation: no revision, no event. */
+  kvGet(key: string): string | undefined;
+  kvSet(key: string, value: string): void;
 
   /** Canonical "Ask Coach" session for this Space, or undefined when none has
    *  been established. Scheduled and other special-purpose sessions never
@@ -498,6 +537,10 @@ export interface CoachStore {
 
   recordReflection(input: { kind?: CoachReflectionKind; text: string; sourceSessionId?: string }): CoachReflection;
   listReflections(limit?: number): CoachReflection[];
+  /** The person's one line about a local day (`day:<key>` note), or undefined. */
+  dayReflection(dateKey: string): CoachReflection | undefined;
+  /** Write (or replace) the person's one line about a local day; counts as person activity. */
+  upsertDayReflection(dateKey: string, text: string): CoachReflection;
 
   createInsight(input: { statement: string; confidence: CoachInsightConfidence; evidence: CoachInsightEvidence[] }): CoachInsight;
   listInsights(status?: CoachInsightStatus): CoachInsight[];
@@ -512,7 +555,7 @@ export interface CoachStore {
   close(): void;
 }
 
-const SCHEMA_VERSION = 10;
+const SCHEMA_VERSION = 12;
 /** A reminder may be set at most this far ahead, and up to this much in the past (clock skew). */
 const REMINDER_MAX_AHEAD_MS = 366 * 24 * 60 * 60 * 1000;
 const REMINDER_SLACK_MS = 30_000;
@@ -822,6 +865,12 @@ const routineOf = (r: RoutineRow): CoachRoutine => ({ id: r.id, ...(r.goal_id ? 
 const checkInOf = (r: CheckInRow): CoachCheckIn => ({ id: r.id, kind: r.kind === "mood" ? "mood" : "full", energy: Number(r.energy), focus: Number(r.focus), ...(r.note ? { note: r.note } : {}), createdAt: Number(r.created_at) });
 const reflectionOf = (r: ReflectionRow): CoachReflection => ({ id: r.id, kind: r.kind as CoachReflectionKind, text: r.text, ...(r.source_session_id ? { sourceSessionId: r.source_session_id } : {}), createdAt: Number(r.created_at) });
 const insightOf = (r: InsightRow): CoachInsight => ({ id: r.id, statement: r.statement, confidence: r.confidence as CoachInsightConfidence, evidence: JSON.parse(r.evidence) as CoachInsightEvidence[], status: r.status as CoachInsightStatus, createdAt: Number(r.created_at), updatedAt: Number(r.updated_at) });
+interface WeekRow { id: string; week_key: string; payload: string; created_at: number; accepted_at: number | null }
+const weekOf = (r: WeekRow): CoachWeekRecord => ({
+  id: r.id, weekKey: r.week_key, payload: parseObject(r.payload), createdAt: Number(r.created_at),
+  ...(r.accepted_at !== null ? { acceptedAt: Number(r.accepted_at) } : {}),
+});
+
 const proposalOf = (r: ProposalRow): CoachProposal => ({ id: r.id, type: r.type as CoachProposalType, payload: parseObject(r.payload), ...(r.reason ? { reason: r.reason } : {}), status: r.status as CoachProposalStatus, ...(r.source_session_id ? { sourceSessionId: r.source_session_id } : {}), createdAt: Number(r.created_at), updatedAt: Number(r.updated_at) });
 const eventOf = (r: EventRow): CoachEvent => ({ seq: Number(r.seq), eventType: r.event_type, entityType: r.entity_type, entityId: r.entity_id, payload: parseObject(r.payload), createdAt: Number(r.created_at) });
 
@@ -1281,6 +1330,62 @@ export function createCoachStore(file: string, opts: { now?: () => number } = {}
     }
   }
 
+  if (version < 11) {
+    // The CHECK on `coach_outreach.kind` cannot change in place: a new table, the rows copied, then renamed, in one transaction.
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      db.exec(`
+        CREATE TABLE coach_outreach_v11 (
+          id TEXT PRIMARY KEY,
+          kind TEXT NOT NULL CHECK (kind IN ('after-skip','easy-later','silence','morning','evening','weekly')),
+          key TEXT NOT NULL UNIQUE,
+          routine_id TEXT,
+          date_key TEXT NOT NULL,
+          due_at INTEGER NOT NULL,
+          status TEXT NOT NULL CHECK (status IN ('pending','sent','held','dropped')),
+          reason TEXT,
+          payload TEXT NOT NULL DEFAULT '{}',
+          sent_at INTEGER,
+          expires_at INTEGER,
+          action TEXT,
+          acted_at INTEGER,
+          outcome_message TEXT
+        );
+        INSERT INTO coach_outreach_v11 (id, kind, key, routine_id, date_key, due_at, status, reason, payload, sent_at, expires_at, action, acted_at, outcome_message)
+          SELECT id, kind, key, routine_id, date_key, due_at, status, reason, payload, sent_at, expires_at, action, acted_at, outcome_message FROM coach_outreach;
+        DROP TABLE coach_outreach;
+        ALTER TABLE coach_outreach_v11 RENAME TO coach_outreach;
+        CREATE INDEX IF NOT EXISTS idx_coach_outreach_date ON coach_outreach(date_key DESC, due_at DESC);
+        CREATE TABLE IF NOT EXISTS coach_moments (
+          kind TEXT PRIMARY KEY CHECK (kind IN ('morning','evening','weekly')),
+          enabled INTEGER NOT NULL CHECK (enabled IN (0,1)),
+          minute_of_day INTEGER NOT NULL CHECK (minute_of_day BETWEEN 0 AND 1439),
+          weekday INTEGER CHECK (weekday IS NULL OR weekday BETWEEN 0 AND 6)
+        );
+        PRAGMA user_version = 11;
+      `);
+      db.exec("COMMIT");
+    } catch (cause) {
+      try { db.exec("ROLLBACK"); } catch { /* preserve the original failure */ }
+      db.close();
+      throw cause;
+    }
+  }
+
+  if (version < 12) {
+    // Weekly summaries (weeks.ts): one row per local ISO week, built once.
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS coach_weeks (
+        id TEXT PRIMARY KEY,
+        week_key TEXT NOT NULL UNIQUE,
+        payload TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        accepted_at INTEGER
+      );
+      PRAGMA user_version = 12;
+    `);
+  }
+
   const transaction = <T>(fn: () => T): T => {
     db.exec("BEGIN IMMEDIATE");
     try {
@@ -1597,7 +1702,7 @@ export function createCoachStore(file: string, opts: { now?: () => number } = {}
 
     listMeasureEntries(goalId, limit = 60) {
       mustGoal(goalId);
-      const bounded = intRange(limit, "limit", 1, 60);
+      const bounded = intRange(limit, "limit", 1, LIMIT_MAX);
       return (db.prepare("SELECT * FROM coach_measure_entries WHERE goal_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?")
         .all(goalId, bounded) as unknown as MeasureEntryRow[]).map(measureEntryOf);
     },
@@ -2023,6 +2128,22 @@ export function createCoachStore(file: string, opts: { now?: () => number } = {}
         return reflectionOf(db.prepare("SELECT * FROM coach_reflections WHERE id = ?").get(id) as unknown as ReflectionRow);
       });
     },
+    dayReflection(dateKey) {
+      const row = db.prepare("SELECT * FROM coach_reflections WHERE kind = 'note' AND source_session_id = ?").get(`day:${dateKey}`) as unknown as ReflectionRow | undefined;
+      return row ? reflectionOf(row) : undefined;
+    },
+    upsertDayReflection(dateKey, text) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(dateKey)) throw err("invalid-input", "dateKey must be YYYY-MM-DD");
+      const clean = requiredText(text, "text", REFLECTION_MAX);
+      const marker = `day:${dateKey}`;
+      return mutate("reflection.recorded", "reflection", marker, { kind: "note" }, (at) => {
+        const found = db.prepare("SELECT id FROM coach_reflections WHERE kind = 'note' AND source_session_id = ?").get(marker) as unknown as { id: string } | undefined;
+        const id = found?.id ?? randomUUID();
+        if (found) db.prepare("UPDATE coach_reflections SET text = ?, created_at = ? WHERE id = ?").run(clean, at, id);
+        else db.prepare("INSERT INTO coach_reflections (id, kind, text, source_session_id, created_at) VALUES (?, 'note', ?, ?, ?)").run(id, clean, marker, at);
+        return reflectionOf(db.prepare("SELECT * FROM coach_reflections WHERE id = ?").get(id) as unknown as ReflectionRow);
+      });
+    },
     listReflections(limit = 50) {
       const bounded = intRange(limit, "limit", 1, LIMIT_MAX);
       return (db.prepare("SELECT * FROM coach_reflections ORDER BY created_at DESC LIMIT ?").all(bounded) as unknown as ReflectionRow[]).map(reflectionOf);
@@ -2242,6 +2363,56 @@ export function createCoachStore(file: string, opts: { now?: () => number } = {}
         .run(input.action, now(), input.message.slice(0, 200), id);
       return Number(result.changes) > 0;
     },
+    moments() {
+      const rows = db.prepare("SELECT kind, enabled, minute_of_day, weekday FROM coach_moments ORDER BY kind").all() as unknown as
+        Array<{ kind: CoachMomentKind; enabled: number; minute_of_day: number; weekday: number | null }>;
+      return rows.map((row) => ({
+        kind: row.kind, enabled: Number(row.enabled) === 1, minuteOfDay: Number(row.minute_of_day),
+        ...(row.weekday !== null ? { weekday: Number(row.weekday) } : {}),
+      }));
+    },
+    setMoment(input) {
+      const kind = enumValue(input.kind, "kind", ["morning", "evening", "weekly"] as const);
+      if (typeof input.enabled !== "boolean") throw err("invalid-input", "enabled must be true or false");
+      const minute = intRange(input.minuteOfDay, "minuteOfDay", 0, 1439);
+      const weekday = kind === "weekly" ? intRange(input.weekday ?? 0, "weekday", 0, 6) : null;
+      db.prepare("INSERT INTO coach_moments (kind, enabled, minute_of_day, weekday) VALUES (?, ?, ?, ?) ON CONFLICT(kind) DO UPDATE SET enabled = excluded.enabled, minute_of_day = excluded.minute_of_day, weekday = excluded.weekday")
+        .run(kind, input.enabled ? 1 : 0, minute, weekday);
+      return store.moments().find((moment) => moment.kind === kind)!;
+    },
+    momentsMigrated() {
+      return db.prepare("SELECT 1 AS x FROM coach_kv WHERE key = 'moments:migrated'").get() !== undefined;
+    },
+    markMomentsMigrated() {
+      db.prepare("INSERT INTO coach_kv (key, value) VALUES ('moments:migrated', '1') ON CONFLICT(key) DO NOTHING").run();
+    },
+    getWeekByKey(weekKey) {
+      const row = db.prepare("SELECT * FROM coach_weeks WHERE week_key = ?").get(weekKey) as unknown as WeekRow | undefined;
+      return row ? weekOf(row) : undefined;
+    },
+    getWeek(id) {
+      const row = db.prepare("SELECT * FROM coach_weeks WHERE id = ?").get(id) as unknown as WeekRow | undefined;
+      return row ? weekOf(row) : undefined;
+    },
+    listWeeks(limit = 12) {
+      const bounded = Math.min(Math.max(1, Math.trunc(Number(limit)) || 12), 104);
+      return (db.prepare("SELECT * FROM coach_weeks ORDER BY week_key DESC, created_at DESC LIMIT ?").all(bounded) as unknown as WeekRow[]).map(weekOf);
+    },
+    createWeek(input) {
+      const weekKey = requiredText(input.weekKey, "weekKey", 16);
+      const payload = validateJsonObject(input.payload);
+      const found = db.prepare("SELECT * FROM coach_weeks WHERE week_key = ?").get(weekKey) as unknown as WeekRow | undefined;
+      if (found) return { week: weekOf(found), created: false };
+      const id = randomUUID();
+      db.prepare("INSERT INTO coach_weeks (id, week_key, payload, created_at) VALUES (?, ?, ?, ?)").run(id, weekKey, JSON.stringify(payload), now());
+      return { week: weekOf(db.prepare("SELECT * FROM coach_weeks WHERE id = ?").get(id) as unknown as WeekRow), created: true };
+    },
+    acceptWeek(id) {
+      const row = db.prepare("SELECT * FROM coach_weeks WHERE id = ?").get(id) as unknown as WeekRow | undefined;
+      if (!row) throw err("not-found", "week not found");
+      if (row.accepted_at === null) db.prepare("UPDATE coach_weeks SET accepted_at = ? WHERE id = ?").run(now(), id);
+      return weekOf(db.prepare("SELECT * FROM coach_weeks WHERE id = ?").get(id) as unknown as WeekRow);
+    },
     lastActivityAt() {
       // Person-made records only. A reflection written by a scheduled chat run
       // is kind "daily"/"weekly"; a day the model's tool resolved is `by_tool`;
@@ -2258,6 +2429,7 @@ export function createCoachStore(file: string, opts: { now?: () => number } = {}
         UNION ALL SELECT MAX(updated_at) FROM coach_insights WHERE status IN ('accepted','rejected')
         UNION ALL SELECT MAX(updated_at) FROM coach_proposals WHERE status IN ('accepted','rejected')
         UNION ALL SELECT MAX(acted_at) FROM coach_outreach WHERE action IS NOT NULL AND action <> 'not-now'
+        UNION ALL SELECT MAX(accepted_at) FROM coach_weeks
       )`).get() as unknown as { at: number | null };
       return row.at === null ? 0 : Number(row.at);
     },
@@ -2268,6 +2440,15 @@ export function createCoachStore(file: string, opts: { now?: () => number } = {}
     setLocale(locale) {
       if (!/^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})?$/.test(locale)) throw err("invalid-input", "locale must be a language tag");
       db.prepare("INSERT INTO coach_kv (key, value) VALUES ('locale', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(locale);
+    },
+
+    kvGet(key) {
+      const row = db.prepare("SELECT value FROM coach_kv WHERE key = ?").get(key) as unknown as { value: string } | undefined;
+      return row?.value;
+    },
+    kvSet(key, value) {
+      if (key.length > 200 || value.length > 2000) throw err("invalid-input", "kv entry too large");
+      db.prepare("INSERT INTO coach_kv (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(key, value);
     },
 
     close() { db.close(); },

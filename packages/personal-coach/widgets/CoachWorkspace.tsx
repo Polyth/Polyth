@@ -3,9 +3,10 @@ import CoachSetup from "./CoachSetup.tsx";
 import IntakeFlow from "./IntakeFlow.tsx";
 import PlanGate from "./PlanGate.tsx";
 import PlanPage from "./PlanPage.tsx";
+import PathScreen from "./PathScreen.tsx";
+import { WeekStory } from "./WeekStory.tsx";
 import GoalsPanel from "./GoalsPanel.tsx";
-import ReviewPanel from "./ReviewPanel.tsx";
-import { ChatsList } from "./ChatsList.tsx";
+import { WeekTab } from "./WeekTab.tsx";
 import { Composer, Whisper, type WhisperSlot } from "./DayDock.tsx";
 import { TodayFeed } from "./TodayFeed.tsx";
 import type { DayCtx, RunLauncher } from "./ThreadRow.tsx";
@@ -14,20 +15,21 @@ import {
   buildPlan, createRun, loadRun, markAllDone, planFor, play, runSource, saveRun, type RunPlan, type RunState,
 } from "./runModel.ts";
 import { buildDayFeed, formatClockTime } from "./dayFeed.ts";
-import { useCalendarEvents, useConversations, useDayTicks, useNotice, useNow, usePendingProposals } from "./dayHooks.ts";
+import { useCalendarEvents, useConversations, useDayTicks, useNotice, useNow, usePath, usePendingProposals } from "./dayHooks.ts";
 import { CoachError, type CoachUiProps } from "./parts.tsx";
 import { useCoach } from "./store.ts";
+import { useCelebrations } from "./celebrate.ts";
+import { primaryMeasured, goalFacts } from "./GoalLine.tsx";
 import { parseCoachIntent, subscribePackageIntent, type CoachIntent } from "./packageIntent.ts";
 import { currentLocale, t } from "./strings.ts";
 
-export type CoachView = "today" | "plan" | "goals" | "review" | "chats";
+export type CoachView = "today" | "path" | "goals" | "week";
 
-function WordRow({ view, reviewCount, onChange, trailing }: { view: CoachView; reviewCount: number; onChange(next: CoachView): void; trailing?: ReactNode }) {
+function WordRow({ view, onChange, trailing }: { view: CoachView; onChange(next: CoachView): void; trailing?: ReactNode }) {
   const words: Array<[CoachView, string]> = [
     ["today", t("coach.tab.today")],
-    ["plan", t("coach.tab.plan")],
-    ["review", reviewCount > 0 ? `${t("coach.tab.review")} · ${reviewCount}` : t("coach.tab.review")],
-    ["chats", t("coach.tab.chats")],
+    ["path", t("coach.tab.path")],
+    ["week", t("coach.tab.week")],
   ];
   const nav = <nav className="coach-words" aria-label={t("coach.workspace.views")}>
     {words.map(([id, label]) => (
@@ -35,7 +37,7 @@ function WordRow({ view, reviewCount, onChange, trailing }: { view: CoachView; r
         key={id}
         href={`#${id}`}
         className="coach-word"
-        {...(view === id || (id === "plan" && view === "goals") ? { "aria-current": "page" as const } : {})}
+        {...(view === id || (id === "path" && view === "goals") ? { "aria-current": "page" as const } : {})}
         onClick={(event) => { event.preventDefault(); onChange(id); }}
       >{label}</a>
     ))}
@@ -86,6 +88,7 @@ export default function CoachWorkspace(props: CoachUiProps & {
   const [manualSetup, setManualSetup] = useState(false);
   const [runSession, setRunSession] = useState<{ plan: RunPlan; start: RunStart; key: number } | null>(null);
   const [runRevision, setRunRevision] = useState(0);
+  const [storyId, setStoryId] = useState<string | null>(null);
   const starterIds = useRef(new Map<string, string>());
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   useEffect(() => { void client.refresh(); }, [client]);
@@ -119,11 +122,18 @@ export default function CoachWorkspace(props: CoachUiProps & {
   const { notice, say } = useNotice();
   const conversations = useConversations(api, page && !!home);
   const events = useCalendarEvents(api, home?.date, home?.calendar?.enabled === true, props.calendarsRevision ?? 0);
+  const path = usePath(api, page && !!home, home?.revision);
   const proposals = usePendingProposals(api, page && (home?.suggestionCount ?? 0) > 0, home?.revision);
   const ticks = useDayTicks(client, say, {
     tick: (title) => t("coach.day.tickFailed", { title }),
     undo: (title) => t("coach.day.undoFailed", { title }),
   }, page);
+
+  const celebrate = useCelebrations(
+    home ? (home.ring ?? { done: home.today.count?.done ?? 0, due: home.today.count?.total ?? 0 }) : null,
+    home ? (() => { const goal = primaryMeasured(home.activeGoals); return goal ? goalFacts(goal.measure)?.pct ?? null : null; })() : null,
+    home?.date ?? "",
+  );
 
   const feed = useMemo(() => {
     if (!home) return null;
@@ -155,7 +165,7 @@ export default function CoachWorkspace(props: CoachUiProps & {
 
   if (!home) {
     return <div className="personal-coach-root coach-workspace" data-variant={variant} aria-busy={snapshot.status === "loading"}>
-      {page && <WordRow view="today" reviewCount={0} onChange={() => {}} trailing={props.wordRowTrailing} />}
+      {page && <WordRow view="today" onChange={() => {}} trailing={props.wordRowTrailing} />}
       <div className="coach-scroll">
         {snapshot.error
           ? <div className="coach-day"><p className="coach-day-line" role="alert">
@@ -175,17 +185,12 @@ export default function CoachWorkspace(props: CoachUiProps & {
           : <PlanGate
               {...props} timeZone={home.profile.timeZone || "UTC"} onManual={() => setManualSetup(true)}
               renderPlan={(proposals) => <PlanPage {...props} variant="onboarding" proposals={proposals} onStarted={(result) => {
-                const parts = [
-                  result.skipped.length ? t("coach.plan.skippedNotice", { n: result.skipped.length }) : "",
-                  result.reminders.schedule === "unavailable" ? t("coach.plan.scheduleUnavailable") : "",
-                ].filter(Boolean);
-                if (parts.length) say(parts.join(" "));
+                if (result.skipped.length) say(t("coach.plan.skippedNotice", { n: result.skipped.length }));
               }} />}
             />}
     </div>;
   }
 
-  const reviewCount = home.suggestionCount + (home.reviewDue ? 1 : 0);
   const timeZone = home.profile.timeZone || "UTC";
   const ask = (text: string) => { setDraft(text); setView("today"); setFocusTick((n) => n + 1); };
   const openGoal = (id: string) => { setGoalId(id); setView("goals"); };
@@ -220,6 +225,7 @@ export default function CoachWorkspace(props: CoachUiProps & {
   /** `run:<id>:<mode>` starts the same run as Next-up Start / Easy; `today` shows the Today page. */
   const carryOut = (intent: CoachIntent): void => {
     setView("today");
+    if (intent.kind === "week") { setRunSession(null); setView("week"); if (intent.weekId) setStoryId(intent.weekId); return; }
     if (intent.kind === "today") { setRunSession(null); return; }
     const row = feed ? [...feed.earlier, ...feed.timed, ...feed.anytime].find((candidate) => candidate.kind === "routine" && candidate.id === intent.routineId && !candidate.done) : undefined;
     if (!row || !runSource(row)) { say(t("coach.outreach.stale")); return; }
@@ -236,7 +242,9 @@ export default function CoachWorkspace(props: CoachUiProps & {
     ...(page ? { ask, openGoal, runner, openIntent: (intent: string) => { const parsed = parseCoachIntent(intent); if (parsed) carryOut(parsed); } } : {}),
   };
   const whisper = conversations.data?.whisper;
-  const slot: WhisperSlot | null = ticks.latest
+  const slot: WhisperSlot | null = celebrate.phrase
+    ? { kind: "celebrate", text: celebrate.phrase, ...(ticks.latest ? { onUndo: () => ticks.undo(ticks.latest!.id), undoTitle: ticks.latest.title } : {}) }
+    : ticks.latest
     ? { kind: "undo", title: ticks.latest.title, onUndo: () => ticks.undo(ticks.latest!.id) }
     : notice ? { kind: "notice", text: notice }
     : snapshot.error ? { kind: "notice", text: snapshot.error }
@@ -245,7 +253,7 @@ export default function CoachWorkspace(props: CoachUiProps & {
     : null;
 
   const send = async (text: string, clientId: string): Promise<boolean> => {
-    const ok = await client.sendToDay(text, home.profile.timeZone, clientId);
+    const ok = await client.sendToThread(text, home.profile.timeZone, clientId);
     conversations.refresh();
     if (!ok) say(t("coach.day.sendFailed"));
     return ok;
@@ -256,13 +264,13 @@ export default function CoachWorkspace(props: CoachUiProps & {
     const id = starterIds.current.get(text) ?? crypto.randomUUID();
     starterIds.current.set(text, id);
     setStarting(true);
-    void client.sendToDay(text, home.profile.timeZone, id).then((ok) => {
+    void client.sendToThread(text, home.profile.timeZone, id).then((ok) => {
       if (ok) starterIds.current.delete(text); else say(t("coach.day.sendFailed"));
       conversations.refresh();
     }).finally(() => setStarting(false));
   };
 
-  const today = feed && <TodayFeed ctx={ctx} home={home} feed={feed} variant={variant} friendlyError={friendlyError} proposals={proposals} {...(page ? { onStarter: starter, startersBusy: starting } : {})} {...(page && props.openSheet ? { onOpenSheet: props.openSheet } : {})} />;
+  const today = feed && <TodayFeed ctx={ctx} home={home} feed={feed} variant={variant} celebrate={celebrate} friendlyError={friendlyError} proposals={proposals} path={path} onOpenPath={() => setView("path")} {...(page ? { onStarter: starter, startersBusy: starting } : {})} {...(page && props.openSheet ? { onOpenSheet: props.openSheet } : {})} />;
   if (!page) {
     return <div className="personal-coach-root coach-workspace" data-variant="side">
       {today}
@@ -284,31 +292,29 @@ export default function CoachWorkspace(props: CoachUiProps & {
   return <div className="personal-coach-root coach-workspace" data-variant="page">
     <WordRow
       view={view}
-      reviewCount={reviewCount}
       trailing={props.wordRowTrailing}
       onChange={(next) => { setView(next); if (next !== "goals") setGoalId(null); }}
     />
     <div className="coach-scroll">
       {view === "today" && today}
-      {view === "chats" && <ChatsList
-        client={client} ui={ui} today={home.date} timeZone={timeZone}
-        conversations={conversations.data?.conversations ?? []}
-        loaded={conversations.loaded}
-        onOpened={conversations.refresh}
-      />}
-      {view === "plan" && <div className="coach-body">
+      {view === "path" && <div className="coach-body">
         {snapshot.error && <CoachError message={snapshot.error} ui={ui} onRetry={() => void client.refresh()} />}
-        <PlanPage {...props} variant="tab" onAllGoals={() => setView("goals")} />
+        <PathScreen {...props} onAllGoals={() => setView("goals")} />
       </div>}
-      {(view === "goals" || view === "review") && <div className="coach-body">
+      {view === "goals" && <div className="coach-body">
         {snapshot.error && <CoachError message={snapshot.error} ui={ui} onRetry={() => void client.refresh()} />}
-        {view === "goals" && <GoalsPanel {...props} ask={ask} selectedGoalId={goalId} onSelectGoal={setGoalId} />}
-        {view === "review" && <ReviewPanel {...props} ask={ask} />}
+        <GoalsPanel {...props} ask={ask} selectedGoalId={goalId} onSelectGoal={setGoalId} />
       </div>}
+      {view === "week" && <div className="coach-body"><WeekTab api={api} ui={ui} friendlyError={friendlyError} timeZone={timeZone} revision={home.revision} onOpen={setStoryId} /></div>}
     </div>
-    {(view === "today" || view === "chats") && <div className="coach-dock">
+    {storyId && <WeekStory
+      api={api} ui={ui} weekId={storyId} onClose={() => setStoryId(null)}
+      onChange={() => { setStoryId(null); setView("path"); }}
+      onDiscuss={(sessionId) => { setStoryId(null); void client.openChat(sessionId); }}
+    />}
+    {view === "today" && <div className="coach-dock">
       <Whisper slot={slot} ui={ui} />
-      <Composer ui={ui} draft={draft} setDraft={setDraft} inputRef={inputRef} onSend={send} />
+      <div className="coach-float"><Composer ui={ui} draft={draft} setDraft={setDraft} inputRef={inputRef} onSend={send} /></div>
     </div>}
   </div>;
 }

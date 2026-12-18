@@ -1,0 +1,142 @@
+import type { SessionProjection, SessionService, SpaceContext } from "@polyth/contracts";
+import { buildCoachHome } from "./home.ts";
+import type { CoachStore } from "./index.ts";
+import { resultItem, resultMeasure } from "./results.ts";
+
+/** Title of the one conversation with the coach (a Polyth chat, in the Coach project). */
+export const COACH_THREAD_TITLE = "Coach";
+export const COACH_STATE_MAX_CHARS = 2000;
+const THREAD_KEY_PREFIX = "thread:";
+
+export const threadKey = (userId: string): string => `${THREAD_KEY_PREFIX}${userId}`;
+
+const clip = (value: string | undefined, max: number): string | undefined => {
+  if (!value) return undefined;
+  return value.length <= max ? value : `${value.slice(0, max - 1)}…`;
+};
+
+/**
+ * The fresh compact state that rides on every thread message as hidden text:
+ * the day, the ring, the goal and its measure, the last moments and answers.
+ * Never longer than `COACH_STATE_MAX_CHARS`; whole facts are dropped, never cut.
+ */
+export function buildCoachStateBlock(store: CoachStore, nowMs: number): string {
+  const home = buildCoachHome(store, { now: nowMs });
+  const goal = store.listGoals("active").find((item) => item.priority === 3) ?? store.listGoals("active")[0];
+  const results = store.listPracticeResults({ limit: 3 }).map((result) => {
+    const measure = resultMeasure(store, result);
+    return {
+      date: result.date,
+      title: clip(resultItem(store, result.kind, result.itemId)?.title, 60),
+      outcome: result.outcome,
+      ...(result.feel !== undefined ? { feel: result.feel } : {}),
+      ...(measure ? { measure: { label: measure.label, unit: measure.unit, value: measure.value } } : {}),
+    };
+  });
+  const outreach = store.listOutreach({ sinceMs: nowMs - 7 * 24 * 3_600_000, limit: 3 }).map((row) => ({
+    kind: row.kind,
+    at: row.sentAt ?? row.dueAt,
+    ...(row.action ? { answer: row.action } : {}),
+  }));
+  const full = {
+    day: home.date,
+    ring: home.today.count,
+    goal: goal ? { title: clip(goal.title, 120), ...(goal.measure ? { measure: goal.measure } : {}) } : undefined,
+    results,
+    outreach,
+  };
+  const attempts: Array<Record<string, unknown>> = [
+    full,
+    { ...full, results: results.slice(0, 1), outreach: outreach.slice(0, 1) },
+    { day: full.day, ring: full.ring, goal: goal ? { title: clip(goal.title, 120) } : undefined },
+    { day: full.day, ring: full.ring },
+  ];
+  const wrap = (body: Record<string, unknown>) =>
+    `<coach-state as-of="${new Date(nowMs).toISOString()}">${JSON.stringify(body)}</coach-state>`;
+  for (const body of attempts) {
+    const block = wrap(body);
+    if (block.length <= COACH_STATE_MAX_CHARS) return block;
+  }
+  return wrap({ day: full.day });
+}
+
+export interface CoachThreadSendInput {
+  text: string;
+  clientId?: string;
+}
+
+export interface CoachThreadResult {
+  sessionId: string;
+  startError?: string;
+}
+
+type ThreadSessions = Pick<SessionService, "list" | "create" | "send">;
+
+/** The recorded thread session while it still exists and is not archived. */
+export async function liveThreadSession(
+  store: CoachStore,
+  sessions: Pick<SessionService, "list">,
+  space: SpaceContext,
+  projectId: string,
+): Promise<SessionProjection | undefined> {
+  const recorded = store.kvGet(threadKey(space.userId));
+  if (!recorded) return undefined;
+  return (await sessions.list(projectId)).find((session) => session.id === recorded
+    && session.projectId === projectId
+    && session.spaceId === space.spaceId
+    && session.status !== "archived");
+}
+
+const defaultSeen = new Map<string, string>();
+
+/**
+ * Send one message into the person's single coach thread, creating the session
+ * when there is none (or the recorded one was deleted or archived: the old one
+ * stays as history). The caller passes a store already validated for the
+ * person's own Coach project. Used by the session route and, later, by the
+ * weekly-summary `discuss` route.
+ */
+export async function sendToCoachThread(
+  store: CoachStore,
+  sessions: ThreadSessions,
+  input: {
+    space: SpaceContext;
+    projectId: string;
+    text?: string;
+    /** What the timeline shows for `text` (the hidden message); defaults to `text`. */
+    displayText?: string;
+    clientId?: string;
+    now?: number;
+    /** Per-flow clientId memory; a repeat of the same id is not sent again. */
+    seen?: Map<string, string>;
+    context?(sessionId: string): Promise<void>;
+  },
+): Promise<CoachThreadResult & { created: boolean }> {
+  const now = input.now ?? Date.now();
+  const live = await liveThreadSession(store, sessions, input.space, input.projectId);
+  let sessionId = live?.id;
+  let created = false;
+  if (!sessionId) {
+    sessionId = (await sessions.create({ projectId: input.projectId, title: COACH_THREAD_TITLE })).id;
+    store.kvSet(threadKey(input.space.userId), sessionId);
+    created = true;
+  }
+  if (created) await input.context?.(sessionId);
+  const text = input.text?.trim();
+  if (!text) return { sessionId, created };
+  const lastClientId = input.seen ?? defaultSeen;
+  const key = `${input.space.spaceId}\0${input.space.userId}\0${input.projectId}`;
+  if (input.clientId !== undefined && lastClientId.get(key) === input.clientId) return { sessionId, created };
+  // Recorded BEFORE the send: an uncertain admission may already hold the message.
+  if (input.clientId !== undefined) lastClientId.set(key, input.clientId);
+  try {
+    await sessions.send(sessionId, { text: `${buildCoachStateBlock(store, now)}\n\n${text}`, displayText: input.displayText?.trim() || text });
+  } catch {
+    return {
+      sessionId,
+      created,
+      startError: "Coach opened, but the message was not confirmed. Check the conversation before sending it again.",
+    };
+  }
+  return { sessionId, created };
+}

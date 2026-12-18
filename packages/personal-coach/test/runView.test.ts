@@ -580,17 +580,18 @@ test("Next-up matrix: runnable → Start / Easy / Done; not runnable → Done (a
   localStorage.clear();
   const runnable = await mountDay([routine({ minutes: 20, steps: STEPS, easy: { minutes: 8, summary: "Neck" } }) as never]);
   try {
-    assert.deepEqual(labels(nextCard(runnable.container)), ["Start", "Easy · 8 min", "Done"]);
-    assert.equal(nextCard(runnable.container).querySelectorAll(".coach-next-actions button").length >= 3, true);
+    assert.deepEqual(labels(nextCard(runnable.container)), ["Start", "Easy · 8 min"]);
+    assert.ok(nextCard(runnable.container).querySelector('[data-entry="done"]'), "Done lives in the menu next to a Start");
   } finally { await runnable.unmount(); }
   const minutesOnly = await mountDay([routine({ minutes: 15 }) as never]);
-  try { assert.deepEqual(labels(nextCard(minutesOnly.container)), ["Start", "Done"]); } finally { await minutesOnly.unmount(); }
+  try { assert.deepEqual(labels(nextCard(minutesOnly.container)), ["Start"]); } finally { await minutesOnly.unmount(); }
   const sleep = await mountDay([routine({ title: "Sleep by 23:00", easy: { minutes: 5, summary: "Wind down" } }) as never]);
   try { assert.deepEqual(labels(nextCard(sleep.container)), ["Done", "Easy · 5 min"]); } finally { await sleep.unmount(); }
   const plain = await mountDay([], [{ id: "t1", title: "Call the bank", status: "open", plannedFor: NOW } as never]);
   try {
-    assert.deepEqual(labels(nextCard(plain.container)).filter((l) => l !== "Later"), ["Done"]);
-    assert.ok(button(nextCard(plain.container), "Later"), "tasks keep Later");
+    assert.deepEqual(labels(nextCard(plain.container)), ["Done"], "nothing to run: Done stays the one filled action");
+    assert.ok(nextCard(plain.container).querySelector('[data-entry="later"]'), "tasks keep Later, in the menu");
+    assert.equal(nextCard(plain.container).querySelector('[data-entry="done"]'), null, "Done is not repeated in the menu");
   } finally { await plain.unmount(); }
 });
 
@@ -611,7 +612,7 @@ test("Next-up: Start opens the run; Continue later brings «Continue · step n o
   } finally { await view.unmount(); }
   const again = await mountDay([routine({ minutes: 20, steps: STEPS, easy: { minutes: 8, summary: "Neck" } }) as never]);
   try {
-    assert.deepEqual(labels(nextCard(again.container)), ["Continue · step 2 of 4", "Done"], "easy is hidden while a run is paused");
+    assert.deepEqual(labels(nextCard(again.container)), ["Continue · step 2 of 4"], "easy is hidden while a run is paused");
     await click(button(nextCard(again.container), /Continue · step 2 of 4/));
     assert.match(text(again.container.querySelector(".coach-run-kicker")), /Step 2 of 4/);
     assert.ok(button(again.container, "Resume"), "a timed step comes back paused");
@@ -625,7 +626,7 @@ test("a paused run is dropped when its steps changed", async () => {
   model.saveRun("p1", state, Date.now());
   const changed = await mountDay([routine({ minutes: 20, steps: [{ title: "Neck", minutes: 6 }] }) as never]);
   try {
-    assert.deepEqual(labels(nextCard(changed.container)), ["Start", "Done"]);
+    assert.deepEqual(labels(nextCard(changed.container)), ["Start"]);
     assert.equal(stored(), null);
   } finally { await changed.unmount(); }
 });

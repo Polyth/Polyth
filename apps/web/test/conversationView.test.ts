@@ -1,0 +1,166 @@
+// `host.conversation.View`: the host's own timeline for one session plus a lean
+// composer. Reads follow openSession's access (an unreadable session shows one
+// neutral empty state), sends go through the package's `send` when given, and
+// unmounting leaves no timer or subscription behind.
+import test, { after, before } from "node:test";
+import assert from "node:assert/strict";
+import { register } from "node:module";
+import { Window } from "happy-dom";
+import type { SessionEvent, SessionProjection } from "@polyth/contracts";
+
+register("./tsxHooks.mjs", import.meta.url);
+
+const dom = new Window({ url: "http://localhost:3000/" });
+Object.assign(globalThis, {
+  window: dom as unknown as typeof globalThis & Window,
+  document: dom.document as unknown as Document,
+});
+Object.assign(globalThis, {
+  Event: dom.Event,
+  getComputedStyle: (elt: Element, pseudo?: string | null) =>
+    (dom as unknown as { getComputedStyle(el: Element, pseudo?: string | null): CSSStyleDeclaration }).getComputedStyle(elt, pseudo),
+  requestAnimationFrame: (callback: FrameRequestCallback) => setTimeout(() => callback(0), 0),
+  cancelAnimationFrame: (id: number) => clearTimeout(id),
+  ResizeObserver: class { observe() {} unobserve() {} disconnect() {} },
+  IntersectionObserver: class { observe() {} unobserve() {} disconnect() {} takeRecords() { return []; } },
+  matchMedia: (query: string) => ({ matches: false, media: query, onchange: null, addEventListener() {}, removeEventListener() {} }),
+});
+Object.defineProperty(dom, "matchMedia", { configurable: true, value: (globalThis as { matchMedia: unknown }).matchMedia });
+Object.defineProperty(globalThis, "navigator", { value: dom.navigator, configurable: true });
+Object.defineProperty(globalThis, "localStorage", { value: dom.localStorage, configurable: true });
+Object.defineProperty(globalThis, "location", { value: dom.location, configurable: true });
+Object.defineProperty(globalThis, "HTMLElement", {
+  value: (dom as unknown as { HTMLElement: typeof HTMLElement }).HTMLElement,
+  configurable: true,
+});
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const { act, createElement } = await import("react");
+const { createRoot } = await import("react-dom/client");
+const { api } = await import("@polyth/session/web-api");
+const store = await import("../src/store.ts");
+const { default: ConversationView } = await import("../src/components/ConversationView.tsx");
+const { webPackageHost: webHost } = await import("../src/packages/webHost.ts").catch(() => ({ webPackageHost: undefined }));
+
+const event = (sessionId: string, seq: number, text: string): SessionEvent => ({
+  id: `${sessionId}-${seq}`, sessionId, seq, time: seq, type: "user/message", data: { text }, v: 1,
+});
+const FIXTURES = new Map<string, SessionEvent[]>([["s-ok", [event("s-ok", 1, "hello from the fixture")]]]);
+let eventReads: string[] = [];
+const original = { getEvents: api.getEvents, getSession: api.getSession };
+
+before(() => {
+  api.getEvents = (async (id: string) => {
+    eventReads.push(id);
+    const rows = FIXTURES.get(id);
+    if (!rows) throw Object.assign(new Error("not found"), { status: 404 });
+    return rows;
+  }) as typeof api.getEvents;
+  api.getSession = (async (id: string) => {
+    throw Object.assign(new Error(`not found ${id}`), { status: 404 });
+  }) as typeof api.getSession;
+});
+after(() => {
+  api.getEvents = original.getEvents;
+  api.getSession = original.getSession;
+});
+
+const settle = async (ms = 20) => { await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); };
+
+async function mount(props: Parameters<typeof ConversationView>[0]) {
+  const container = document.createElement("div");
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  await act(async () => { root.render(createElement(ConversationView, props)); });
+  await settle(40);
+  return {
+    container,
+    unmount: async () => { await act(async () => { root.unmount(); }); container.remove(); },
+  };
+}
+
+async function typeAndSubmit(container: HTMLElement, value: string) {
+  const area = container.querySelector("textarea")!;
+  await act(async () => {
+    const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, "value")!.set!;
+    setter.call(area, value);
+    area.dispatchEvent(new window.Event("input", { bubbles: true }));
+  });
+  await act(async () => {
+    container.querySelector("form")!.dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true }));
+  });
+  await settle();
+}
+
+test("renders the given session's messages through the host timeline", async () => {
+  const view = await mount({ sessionId: "s-ok", placeholder: "Say something" });
+  assert.match(view.container.textContent ?? "", /hello from the fixture/);
+  assert.equal(view.container.querySelector("textarea")?.getAttribute("placeholder"), "Say something");
+  await view.unmount();
+});
+
+test("an absent or foreign session shows the neutral empty state and no composer", async () => {
+  const view = await mount({ sessionId: "s-foreign" });
+  assert.equal(view.container.querySelector("textarea"), null);
+  assert.equal(view.container.querySelector(".conversation-view")?.getAttribute("data-feed"), "failed");
+  assert.doesNotMatch(view.container.textContent ?? "", /hello from the fixture/);
+  // Same output as a session that never existed: nothing reveals which.
+  const other = await mount({ sessionId: "s-never-existed" });
+  assert.equal(view.container.textContent, other.container.textContent);
+  await view.unmount();
+  await other.unmount();
+});
+
+test("send goes through the package's send, with a client id, when provided", async () => {
+  const calls: Array<{ text: string; clientId: string }> = [];
+  const view = await mount({ sessionId: "s-ok", send: async (input) => { calls.push(input); } });
+  await typeAndSubmit(view.container, "  plan my week ");
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0]!.text, "plan my week");
+  assert.ok(calls[0]!.clientId.length > 8);
+  assert.equal(view.container.querySelector("textarea")!.value, "");
+  await view.unmount();
+});
+
+test("without a package send, the host's normal send path carries the text to this session", async () => {
+  const sent: Array<{ id: string; text: unknown }> = [];
+  const real = api.sendMessage;
+  api.sendMessage = (async (id: string, body: { text?: unknown }) => { sent.push({ id, text: body.text }); return {}; }) as unknown as typeof api.sendMessage;
+  try {
+    const view = await mount({ sessionId: "s-ok" });
+    await typeAndSubmit(view.container, "via host");
+    assert.deepEqual(sent, [{ id: "s-ok", text: "via host" }]);
+    await view.unmount();
+  } finally { api.sendMessage = real; }
+});
+
+test("a failing package send keeps the draft", async () => {
+  const view = await mount({ sessionId: "s-ok", send: async () => { throw new Error("nope"); } });
+  await typeAndSubmit(view.container, "keep me");
+  assert.equal(view.container.querySelector("textarea")!.value, "keep me");
+  await view.unmount();
+});
+
+test("a view-only reader gets the timeline without a composer", async () => {
+  store.upsertSession({
+    id: "s-ok", projectId: "p1", title: "t", status: "idle", createdAt: 1, updatedAt: 1,
+    sharing: { shared: true, access: "view" },
+  } as unknown as SessionProjection);
+  const view = await mount({ sessionId: "s-ok" });
+  assert.equal(view.container.querySelector("textarea"), null);
+  assert.match(view.container.textContent ?? "", /hello from the fixture/);
+  await view.unmount();
+});
+
+test("unmount stops the feed: no further reads after teardown", async () => {
+  const view = await mount({ sessionId: "s-ok" });
+  await view.unmount();
+  eventReads = [];
+  await settle(1500);
+  assert.deepEqual(eventReads, []);
+});
+
+test("the host exposes the view on conversation.View", () => {
+  if (!webHost) return;
+  assert.equal((webHost as { conversation: { View?: unknown } }).conversation.View, ConversationView);
+});

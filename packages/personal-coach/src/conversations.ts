@@ -1,6 +1,7 @@
 import type { RouteHandler, SessionEvent, SessionProjection, SessionService, SpaceContext } from "@polyth/contracts";
 import { isCoachTimeZone, localDateAt } from "./home.ts";
 import type { CoachStore } from "./index.ts";
+import { threadKey } from "./thread.ts";
 import { coachProjectIdOf } from "./projectScope.ts";
 import type { CoachStoreResolver } from "./routes.ts";
 
@@ -126,8 +127,11 @@ export function createCoachConversations(deps: {
     const sessions = deps.sessions(space);
     const dayChats = new Map(store.listDaySessions(60).map((row) => [row.sessionId, row.dayKey] as const));
 
+    // The person's one thread has its own sheet; it is not a day to browse.
+    const threadId = store.kvGet(threadKey(space.userId));
     const owned = (await sessions.list(projectId))
       .filter((session: SessionProjection) => session.projectId === projectId
+        && session.id !== threadId
         && session.spaceId === space.spaceId
         && session.status !== "archived"
         && !session.archivedForMe

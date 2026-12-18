@@ -16,7 +16,7 @@ import {
 } from "@polyth/plugins";
 import { registerCoachCapabilities, type CoachCapabilitySet } from "./capabilities.ts";
 import { createCoachCalendars, personalCoachCalendarRoutes } from "./calendars.ts";
-import type { CoachProposal, CoachStore } from "./index.ts";
+import { createCoachStore, type CoachProposal, type CoachStore } from "./index.ts";
 import {
   registerCoachInsightCapabilities,
   type CoachInsightCapabilitySet,
@@ -25,14 +25,10 @@ import { personalCoachInsightRoutes } from "./insightRoutes.ts";
 import { personalCoachResultRoutes } from "./resultRoutes.ts";
 import {
   isCoachScheduleTitle,
-  moveLegacyCoachReminders,
-  pauseCoachSchedules,
-  pauseUnownedCoachSchedules,
-  readCoachReminders,
   registerCoachOnboardingCapabilities,
   type CoachOnboardingCapabilitySet,
-  type CoachScheduleService,
 } from "./onboarding.ts";
+import { listScheduledTasks, migrateCoachSchedule, type CoachScheduleCleanup } from "./scheduleMigration.ts";
 import { coachProjectIdOf } from "./projectScope.ts";
 import { personalCoachIntakeRoutes } from "./intakeRoutes.ts";
 import { personalCoachPlanStartRoute } from "./planStart.ts";
@@ -44,12 +40,12 @@ import { personalCoachOutreachRoutes } from "./outreachRoutes.ts";
 import { personActivity } from "./personMessages.ts";
 import { personalCoachRoutes } from "./routes.ts";
 import { createPersonalCoachService, type PersonalCoachService } from "./service.ts";
-import { personalCoachSessionRoute } from "./sessionRoute.ts";
+import { createCoachLaunch, personalCoachSessionRoute } from "./sessionRoute.ts";
+import { personalCoachWeekRoutes } from "./weekRoutes.ts";
 import { personalCoachSetupRoute } from "./setupRoute.ts";
 import { personalCoachConversationRoutes } from "./conversations.ts";
 import { personalCoachTaskReminderRoutes } from "./taskReminderRoutes.ts";
 import { createTaskReminderScheduler, type ReminderNotices, type TaskReminderScheduler } from "./taskReminders.ts";
-import { isCoachTimeZone, localDateAt, localMinuteOfDay } from "./home.ts";
 import { COACH_TEMPLATE_ID } from "./template.ts";
 
 export type { PersonalCoachService } from "./service.ts";
@@ -87,43 +83,44 @@ export interface PersonalCoachRegisterOptions {
 }
 
 export default function registerPackage(host: ServerPackageHost, seams: PersonalCoachRegisterOptions = {}): ServerPackage {
-  const scheduleService = (): CoachScheduleService | undefined =>
-    host.services.get(serverServiceKey<CoachScheduleService>("agents"));
-  // Schedule is provided at registration but only builds its task store when
-  // it is enabled (and may never be); until then it answers `unavailable`.
-  const scheduledTasks = (schedule: CoachScheduleService | undefined): ReturnType<CoachScheduleService["list"]> => {
+  // The `agents` service is read only by the one-time move of the earlier Schedule tasks (`scheduleMigration.ts`).
+  const scheduleService = (): CoachScheduleCleanup | undefined =>
+    host.services.get(serverServiceKey<CoachScheduleCleanup>("agents"));
+
+  /** Move the person's Schedule tasks of these projects into the moments of `projectId`; never throws. */
+  const migrateSchedule = async (person: SpaceContext, projectId: string, projectIds: readonly string[] = [projectId]): Promise<void> => {
     try {
-      return schedule?.list() ?? [];
-    } catch (cause) {
-      if ((cause as { code?: string }).code !== "unavailable") throw cause;
-      return [];
+      const store = await service.forProject(person, projectId);
+      migrateCoachSchedule({ store, schedule: scheduleService(), userId: person.userId!, projectIds });
+    } catch {
+      // Tried again on the next start or reminder read; the earlier tasks are untouched until then.
     }
   };
 
   const service = createPersonalCoachService({
     projectsFor: (space) => host.forSpace(space).projects,
     people: () => host.people,
-    // Re-points this person's reminders from the hidden workspace to the
+    // Moves this person's earlier reminders from the hidden workspace into the
     // adopting project. Runs before the legacy files are removed, so a crash
     // re-runs it.
-    onLegacyAdopted: async (person, projectId) => {
-      const schedule = scheduleService();
-      if (!schedule) return;
-      const tasks = scheduledTasks(schedule).filter((task) =>
-        task.ownerUserId === person.userId && task.projectId.startsWith("__polyth_pkg_") && isCoachScheduleTitle(task.title));
+    onLegacyAdopted: async (person, projectId, file) => {
+      const tasks = listScheduledTasks(scheduleService()) ?? [];
       const legacyProjectIds: string[] = [];
-      for (const projectId of new Set(tasks.map((task) => task.projectId))) {
-        const legacy = await host.projects.get(projectId);
-        if (legacy?.spaceId === person.spaceId && isLegacyWorkspace(legacy)) legacyProjectIds.push(projectId);
+      for (const id of new Set(tasks.filter((task) =>
+        task.ownerUserId === person.userId && task.projectId.startsWith("__polyth_pkg_") && isCoachScheduleTitle(task.title)).map((task) => task.projectId))) {
+        const legacy = await host.projects.get(id);
+        if (legacy?.spaceId === person.spaceId && isLegacyWorkspace(legacy)) legacyProjectIds.push(id);
       }
       if (!legacyProjectIds.length) return;
-      const adopter = await host.forSpace(person).projects.get(projectId);
-      moveLegacyCoachReminders(schedule, {
-        userId: person.userId,
-        projectId,
-        ...(adopter?.name ? { projectName: adopter.name } : {}),
-        legacyProjectIds,
-      });
+      // The store is being adopted right now: a second connection, not `forProject`.
+      const store = createCoachStore(file);
+      try {
+        const result = migrateCoachSchedule({ store, schedule: scheduleService(), userId: person.userId!, projectIds: [projectId, ...legacyProjectIds] });
+        // A removal that failed leaves the legacy files in place, so the adoption finishes on a later open.
+        if (result.state === "pending") throw new Error("Coach reminders were not moved yet");
+      } finally {
+        store.close();
+      }
     },
   });
   host.services.provide(serverServiceKey<PersonalCoachService>("personal-coach"), service);
@@ -183,24 +180,6 @@ export default function registerPackage(host: ServerPackageHost, seams: Personal
       if (!person) throw Object.assign(new Error("Coach project not found"), { code: "not-found" });
       return personActivity(host.forSpace(person).sessions, { projectId, spaceId: owner.spaceId, userId: owner.userId, ...(sinceMs !== undefined ? { sinceMs } : {}) });
     },
-    reservedToday: (owner, projectId, store, nowMs) => {
-      const schedule = scheduleService();
-      if (!schedule) return 0;
-      try {
-        const zone = isCoachTimeZone(store.profile().timeZone) ? store.profile().timeZone : "UTC";
-        const settings = readCoachReminders(schedule, projectId, owner.userId, zone, store.reminderPrefs().enabled);
-        const minute = localMinuteOfDay(nowMs, zone);
-        const weekDay = localDateAt(nowMs, zone).weekDay;
-        // Scheduled chats still to come today count against the cap.
-        return [
-          settings.eveningWrapUp?.enabled && settings.eveningWrapUp.minuteOfDay > minute,
-          settings.dailyCheckIn.enabled && settings.dailyCheckIn.minuteOfDay > minute,
-          settings.weeklyReview.enabled && settings.weeklyReview.day === weekDay && settings.weeklyReview.minuteOfDay > minute,
-        ].filter(Boolean).length;
-      } catch {
-        return 0;
-      }
-    },
     storeFor: async (owner, projectId) => {
       const person = host.personSpaceContext?.(owner.userId, owner.spaceId);
       if (!person) throw Object.assign(new Error("Coach project not found"), { code: "not-found" });
@@ -245,9 +224,6 @@ export default function registerPackage(host: ServerPackageHost, seams: Personal
   };
   const storeFor = async (ctx: ToolExecutionContext): Promise<CoachStore> =>
     service.forProject(personOf(ctx), ctx.projectId);
-  const projectName = async (ctx: ToolExecutionContext): Promise<string | undefined> =>
-    (await service.coachProject(personOf(ctx), ctx.projectId)).name;
-
   const registerFor = (spaceId: string, projectId: string): void => {
     const space = { spaceId };
     const registry = host.services.require(
@@ -287,8 +263,11 @@ export default function registerPackage(host: ServerPackageHost, seams: Personal
       space,
       projectId,
       storeFor,
-      projectName,
-      schedule: scheduleService,
+      refresh: async (ctx) => {
+        if (!ctx.actorUserId || !ctx.spaceId) return;
+        reminders.learn(projectId, { userId: ctx.actorUserId, spaceId: ctx.spaceId });
+        await reminders.refresh(projectId);
+      },
     });
     const insights: CoachInsightCapabilitySet = registerCoachInsightCapabilities({
       registry,
@@ -330,76 +309,54 @@ export default function registerPackage(host: ServerPackageHost, seams: Personal
     registerFor(project.spaceId ?? space.spaceId, projectId);
   };
 
-  /** A Coach project that no longer exists: drop its tool registrations and its
-   * reminder tasks. Its store is deliberately kept. */
+  /** A Coach project that no longer exists: drop its tool registrations and timers. Its store is deliberately kept. */
   const forget = async (projectId: string): Promise<void> => {
     const bundle = capabilities.get(projectId);
     capabilities.delete(projectId);
     reminders.drop(projectId);
     calendars.drop(projectId);
     await bundle?.dispose();
-    const schedule = scheduleService();
-    if (!schedule) return;
-    for (const task of scheduledTasks(schedule)) {
-      if (task.projectId === projectId && isCoachScheduleTitle(task.title)) schedule.remove(task.id);
-    }
+    await sweepSchedule();
   };
 
-  const pauseUnowned = (schedule: CoachScheduleService, projectId: string): void => {
+  /**
+   * The one-time cleanup of the earlier Schedule tasks: the Coach tasks of a
+   * project that is gone or that have no owner are removed; each person's own
+   * move into their moments runs per project (`migrateSchedule`). Never throws.
+   */
+  const sweepSchedule = async (): Promise<void> => {
+    const schedule = scheduleService();
     try {
-      pauseUnownedCoachSchedules(schedule, projectId);
-    } catch (cause) {
-      if ((cause as { code?: string }).code !== "unavailable") throw cause;
+      for (const task of listScheduledTasks(schedule) ?? []) {
+        if (!isCoachScheduleTitle(task.title)) continue;
+        const project = await host.projects.get(task.projectId);
+        const gone = !project && !task.projectId.startsWith("__polyth_pkg_");
+        // Never another package's tasks: Coach projects and the legacy workspace only.
+        const ours = isCoachProjectRow(project) || isLegacyWorkspace(project);
+        if (gone || (ours && !task.ownerUserId)) schedule!.remove(task.id);
+      }
+    } catch {
+      // Retried on the next start.
     }
   };
 
-  /** Every project carrying the template, in every Space, plus the projects the
-   * schedule's durable inventory points at. */
+  /** Every project carrying the template, in every Space. */
   const restoreCapabilities = async (): Promise<void> => {
-    const schedule = scheduleService();
     const candidates = new Map<string, Project>();
     for (const project of await host.projects.list()) {
       if (isCoachProjectRow(project) && project.spaceId) candidates.set(project.id, project);
     }
-    for (const task of scheduledTasks(schedule)) {
-      if (candidates.has(task.projectId) || !isCoachScheduleTitle(task.title)) continue;
-      const project = await host.projects.get(task.projectId);
-      if (isCoachProjectRow(project) && project.spaceId) candidates.set(project.id, project);
-    }
     for (const project of candidates.values()) {
       if (!capabilities.has(project.id)) registerFor(project.spaceId!, project.id);
-      if (schedule) pauseUnowned(schedule, project.id);
     }
-    // Registrations and reminder tasks of a Coach project that is gone.
+    // Registrations of a Coach project that is gone.
     for (const projectId of [...capabilities.keys()]) {
       if (!candidates.has(projectId) && !(await host.projects.get(projectId))) await forget(projectId);
     }
-    for (const task of scheduledTasks(schedule)) {
-      if (!isCoachScheduleTitle(task.title) || task.projectId.startsWith("__polyth_pkg_") || candidates.has(task.projectId)) continue;
-      if (!(await host.projects.get(task.projectId))) await forget(task.projectId);
-    }
-  };
-
-  const pauseOwnedSchedules = async (): Promise<void> => {
-    const schedule = scheduleService();
-    if (!schedule) return;
-    let tasks: ReturnType<CoachScheduleService["list"]>;
-    try {
-      tasks = schedule.list();
-    } catch (cause) {
-      // A schedule that was never enabled has nothing running to pause.
-      if ((cause as { code?: string }).code === "unavailable") return;
-      throw cause;
-    }
-    const projectIds = new Set<string>(capabilities.keys());
-    for (const task of tasks) {
-      if (isCoachScheduleTitle(task.title)) projectIds.add(task.projectId);
-    }
-    for (const projectId of projectIds) {
-      // Ownership check: never touch another package's tasks that happen to
-      // share the schedule titles. Coach projects and the legacy workspace only.
-      const project = await host.projects.get(projectId);
-      if (isCoachProjectRow(project) || isLegacyWorkspace(project)) pauseCoachSchedules(schedule, projectId);
+    await sweepSchedule();
+    for (const project of host.projectTemplates?.projects?.(COACH_TEMPLATE_ID) ?? []) {
+      const person = project.ownerUserId ? host.personSpaceContext?.(project.ownerUserId, project.spaceId) : undefined;
+      if (person) await migrateSchedule(person, project.id);
     }
   };
 
@@ -407,14 +364,16 @@ export default function registerPackage(host: ServerPackageHost, seams: Personal
     remoteAccess: localOnlyRemoteAccess(["personal-coach"]),
     routes: async (request) => routes ? routes(request) : false,
     async onEnable() {
+      const launch = createCoachLaunch(host, { coach: service, ensureCapabilities });
       const handlers = [
-        personalCoachSessionRoute(host, { coach: service, ensureCapabilities }),
+        personalCoachSessionRoute(host, { coach: service, ensureCapabilities }, launch),
+        personalCoachWeekRoutes(service, launch, seams.now ?? Date.now),
         personalCoachIntakeRoutes(service),
-        personalCoachPlanStartRoute({ coach: service, ensureCapabilities, schedule: scheduleService }),
-        personalCoachSetupRoute({ coach: service, ensureCapabilities, schedule: scheduleService }),
+        personalCoachPlanStartRoute({ coach: service, ensureCapabilities }),
+        personalCoachSetupRoute({ coach: service, ensureCapabilities }),
         personalCoachOutreachRoutes(service, seams.now ?? Date.now, () => host.services.get(SERVER_VOICE_NOTICES) as ReminderNotices | undefined),
-        personalCoachReminderRoutes({ coach: service, ensureCapabilities, schedule: scheduleService }),
-        personalCoachResetRoute({ coach: service, schedule: scheduleService }),
+        personalCoachReminderRoutes({ coach: service, ensureCapabilities, migrate: (space, projectId) => migrateSchedule(space, projectId) }),
+        personalCoachResetRoute({ coach: service }),
         personalCoachProposalRoutes(service),
         personalCoachInsightRoutes(service),
         personalCoachResultRoutes(service),
@@ -478,7 +437,6 @@ export default function registerPackage(host: ServerPackageHost, seams: Personal
       reminders.dispose();
       templateRegistration?.();
       templateRegistration = undefined;
-      await pauseOwnedSchedules();
       for (const capability of [...capabilities.values()].toReversed()) {
         await capability.dispose();
       }

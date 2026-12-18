@@ -6,7 +6,7 @@ import { nb } from "./dayFeed.ts";
 import { stepAmount } from "./planModel.ts";
 import { runnable, runSource } from "./runModel.ts";
 import { t, tn } from "./strings.ts";
-import { EllipsisGlyph } from "./glyphs.tsx";
+import { EllipsisGlyph, PlayGlyph } from "./glyphs.tsx";
 import { useRowActions, type DayCtx } from "./ThreadRow.tsx";
 
 const CHIPS = 3;
@@ -22,11 +22,11 @@ export function NextUpCard({ row, ctx }: {
   const [checked, setChecked] = useState<ReadonlySet<number>>(new Set());
   const listId = useId();
   const steps = row.steps ?? [];
-  const meta = [
-    row.minutes && steps.length ? tn("coach.next.meta", steps.length, { minutes: row.minutes })
-      : row.minutes ? t("coach.next.metaMinutes", { minutes: row.minutes })
-      : steps.length ? tn("coach.next.metaSteps", steps.length) : "",
-  ].filter(Boolean);
+  // The minutes sit in the kicker; the meta line counts the steps.
+  const meta = [steps.length ? tn("coach.next.metaSteps", steps.length) : ""].filter(Boolean);
+  const kicker = row.time
+    ? row.minutes ? t("coach.next.kickerMin", { time: nb(row.time), minutes: row.minutes }) : t("coach.next.kicker", { time: nb(row.time) })
+    : row.minutes ? t("coach.next.kickerNoTimeMin", { minutes: row.minutes }) : t("coach.next.kickerNoTime");
   const isTask = row.kind === "task";
   const done = row.done;
   const runner = ctx.runner;
@@ -41,8 +41,21 @@ export function NextUpCard({ row, ctx }: {
       else if (result.reminderCleared) ctx.say(t("coach.day.reminderCleared"));
     });
   };
-  return <article className="coach-next" data-done={done || undefined} aria-label={row.title}>
-    <span className="coach-next-kicker">{row.time ? t("coach.next.kicker", { time: nb(row.time) }) : t("coach.next.kickerNoTime")}</span>
+  const finish = () => { if (runner) runner.finishNow(row, "done"); else ctx.ticks.tick(row, "timed", 0); };
+  // With a run to start, Done and Later live in the menu; without one Done stays the filled button.
+  const primaryIsDone = !(paused || (canRun && runner));
+  const menu = [
+    ...(primaryIsDone ? [] : [{ id: "done", label: t("coach.next.done"), disabled: done, onSelect: finish }]),
+    ...(isTask ? [
+      { id: "later", label: t("coach.day.laterToday"), disabled: done, onSelect: () => move("later") },
+      { id: "tomorrow", label: t("coach.day.tomorrow"), disabled: done, onSelect: () => move("tomorrow") },
+    ] : []),
+    ...entries,
+  ];
+  return <article className="coach-thread-item coach-next" data-done={done || undefined} aria-label={row.title}>
+    <span className="coach-thread-col" aria-hidden="true"><span className="coach-next-bead" /></span>
+    <div className="coach-thread-body">
+    <span className="coach-next-kicker">{kicker}</span>
     <strong className="coach-next-title">{row.title}</strong>
     {meta.length > 0 && <span className="coach-next-meta">{nb(meta.join(""))}</span>}
     {steps.length > 0 && <>
@@ -70,35 +83,23 @@ export function NextUpCard({ row, ctx }: {
     </>}
     <div className="coach-next-actions">
       {paused
-        ? <>
-            <Button type="button" variant="primary" disabled={done} onClick={() => runner!.resume(row)}>
-              {t("coach.run.continue", { n: Math.min(paused.index + 1, steps.length || 1), total: steps.length || 1 })}
-            </Button>
-            <Button type="button" variant="ghost" disabled={done} onClick={() => runner!.finishNow(row, "done")}>{t("coach.next.done")}</Button>
-          </>
+        ? <Button type="button" variant="primary" disabled={done} onClick={() => runner!.resume(row)}>
+            <PlayGlyph size={16} />{t("coach.run.continue", { n: Math.min(paused.index + 1, steps.length || 1), total: steps.length || 1 })}
+          </Button>
         : canRun && runner
           ? <>
-              <Button type="button" variant="primary" disabled={done} onClick={() => runner.start(row, "full")}>{t("coach.run.start")}</Button>
-              {row.easy && <Button type="button" variant="ghost" disabled={done} onClick={() => runner.start(row, "easy")}>{easyLabel}</Button>}
-              <Button type="button" variant="ghost" disabled={done} onClick={() => runner.finishNow(row, "done")}>{t("coach.next.done")}</Button>
+              <Button type="button" variant="primary" disabled={done} onClick={() => runner.start(row, "full")}><PlayGlyph size={16} />{t("coach.run.start")}</Button>
+              {row.easy && <Button type="button" variant="quiet" disabled={done} onClick={() => runner.start(row, "easy")}>{easyLabel}</Button>}
             </>
           : <>
-              <Button type="button" variant="primary" disabled={done} onClick={() => runner ? runner.finishNow(row, "done") : ctx.ticks.tick(row, "timed", 0)}>{t("coach.next.done")}</Button>
-              {row.easy && <Button type="button" variant="ghost" disabled={done} onClick={() => runner ? runner.finishNow(row, "easy") : ctx.ticks.tick(row, "timed", 0, { variant: "easy" })}>{easyLabel}</Button>}
+              <Button type="button" variant="primary" disabled={done} onClick={finish}>{t("coach.next.done")}</Button>
+              {row.easy && <Button type="button" variant="quiet" disabled={done} onClick={() => runner ? runner.finishNow(row, "easy") : ctx.ticks.tick(row, "timed", 0, { variant: "easy" })}>{easyLabel}</Button>}
             </>}
-      {isTask && <Menu
-        label={t("coach.next.later")} title={t("coach.next.later")} align="end"
-        entries={[
-          { id: "later", label: t("coach.day.laterToday"), onSelect: () => move("later") },
-          { id: "tomorrow", label: t("coach.day.tomorrow"), onSelect: () => move("tomorrow") },
-        ]}
-      >
-        {(trigger: WebMenuTriggerProps) => <Button {...trigger} type="button" variant="ghost" disabled={done}>{t("coach.next.later")}</Button>}
-      </Menu>}
-      <Menu label={row.title} title={row.title} entries={entries} align="end" phonePresentation="popover">
+      <Menu label={row.title} title={row.title} entries={menu} align="end" phonePresentation="popover">
         {(trigger: WebMenuTriggerProps) => <IconButton {...trigger} icon={EllipsisGlyph} size="lg" variant="ghost" label={t("coach.day.moreOptions")} className="coach-next-more" />}
       </Menu>
     </div>
     {form}
+    </div>
   </article>;
 }

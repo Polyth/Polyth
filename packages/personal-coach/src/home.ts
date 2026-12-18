@@ -42,6 +42,8 @@ interface CoachToday {
   done: CoachCommitment[];
   /** Done over total for the day; carried-over open work is not counted. */
   count: { done: number; total: number };
+  /** The person's one line about this day (`POST /reflections/day`); absent when none. */
+  reflection?: { text: string; at: number };
 }
 
 /** Work that needs replanning rather than doing. Never merged into Today. */
@@ -69,6 +71,11 @@ export interface CoachWeekDay {
   status: "done" | "partial" | "missed" | "rest" | "open";
 }
 
+/** A day of `weekAhead`: the strip's statuses plus `future` for days after today. */
+export interface CoachWeekAheadDay extends Omit<CoachWeekDay, "status"> {
+  status: CoachWeekDay["status"] | "future";
+}
+
 interface CoachHomeProjection {
   revision: number;
   /** Local calendar day this projection describes, `YYYY-MM-DD`. */
@@ -87,10 +94,14 @@ interface CoachHomeProjection {
   insight?: CoachInsight;
   suggestionCount: number;
   reviewDue: boolean;
+  /** The newest built weekly summary (`weeks.ts`); absent before the first. */
+  latestWeek?: { id: string; weekKey: string; createdAt: number; acceptedAt?: number };
   /** Whether the person chose calendars to plan around; events are read separately. */
   calendar: { enabled: boolean };
   /** The last 7 local days, oldest first; the last one is today. */
   week: CoachWeekDay[];
+  /** The current local Monday–Sunday week (Monday first); days after today are `future`. */
+  weekAhead: CoachWeekAheadDay[];
 }
 
 export interface LocalDate {
@@ -242,6 +253,15 @@ function dueToday(routine: CoachRoutine, today: LocalDate, timeZone: string): bo
   return elapsed % routine.cadence.everyDays === 0;
 }
 
+/** The one rule for a past or current day's state, shared by the week strip and the month map. */
+export function classifyDay(due: number, done: number, isToday: boolean): CoachWeekDay["status"] {
+  return due === 0 ? "rest"
+    : done >= due ? "done"
+    : done > 0 ? "partial"
+    : isToday ? "open"
+    : "missed";
+}
+
 /**
  * The 7-day strip. Due = the active routines due by cadence that day (not
  * before the routine existed) plus the commitments planned that day that were
@@ -251,10 +271,20 @@ function dueToday(routine: CoachRoutine, today: LocalDate, timeZone: string): bo
  * (shown as a dashed outline, never as a failure).
  */
 function buildWeek(store: CoachStore, today: LocalDate, timeZone: string): CoachWeekDay[] {
-  const days = [-6, -5, -4, -3, -2, -1, 0].map((delta) => shiftLocalDate(today, delta, timeZone));
+  return buildDays(store, today, timeZone, [-6, -5, -4, -3, -2, -1, 0]) as CoachWeekDay[];
+}
+
+/** The local Monday–Sunday week that holds today; future days are `future` and never counted as done. */
+function buildWeekAhead(store: CoachStore, today: LocalDate, timeZone: string): CoachWeekAheadDay[] {
+  const sinceMonday = (today.weekDay + 6) % 7;
+  return buildDays(store, today, timeZone, [0, 1, 2, 3, 4, 5, 6].map((index) => index - sinceMonday));
+}
+
+function buildDays(store: CoachStore, today: LocalDate, timeZone: string, deltas: number[]): CoachWeekAheadDay[] {
+  const days = deltas.map((delta) => shiftLocalDate(today, delta, timeZone));
   const windows = days.map((day) => localDayWindow(day, timeZone));
   // Epoch 0 is the earliest instant a store accepts.
-  const span = { start: Math.max(0, windows[0]!.start), end: windows[6]!.end };
+  const span = { start: Math.max(0, windows[0]!.start), end: windows[windows.length - 1]!.end };
   const keyOf = (epochMs: number): string => localDateAt(epochMs, timeZone).key;
   const planned = new Map<string, number>();
   for (const item of store.listCommitments({ from: span.start, to: span.end, limit: 500 })) {
@@ -276,11 +306,7 @@ function buildWeek(store: CoachStore, today: LocalDate, timeZone: string): Coach
   return days.map((day) => {
     const due = routines.filter((routine) => routineDueOn(routine, day, timeZone)).length + (planned.get(day.key) ?? 0);
     const done = (practiceDone.get(day.key) ?? 0) + (completed.get(day.key) ?? 0);
-    const status: CoachWeekDay["status"] = due === 0 ? "rest"
-      : done >= due ? "done"
-      : done > 0 ? "partial"
-      : day.key === today.key ? "open"
-      : "missed";
+    const status: CoachWeekAheadDay["status"] = day.ordinal > today.ordinal ? "future" : classifyDay(due, done, day.key === today.key);
     return { dateKey: day.key, weekday: day.weekDay, due, done, status };
   });
 }
@@ -335,17 +361,20 @@ export function buildCoachHome(
 
   const insight = store.listInsights("accepted")[0];
 
-  // A weekly Reflection is the canonical review record. When none exists yet
-  // the anchor is the moment setup was completed — never `profile.updatedAt`,
+  // The newest built week (`coach_weeks`) is the review record; data from
+  // before it fall back to the weekly Reflection. When neither exists the
+  // anchor is the moment setup was completed — never `profile.updatedAt`,
   // which every tone/timezone edit would push forward and thereby postpone the
   // first review indefinitely.
-  const lastWeeklyReview = store.listReflections(50).find((item) => item.kind === "weekly");
+  const newestWeek = store.listWeeks(1)[0];
+  const lastWeeklyReview = newestWeek ?? store.listReflections(50).find((item) => item.kind === "weekly");
   const reviewAnchor = lastWeeklyReview?.createdAt ?? profile.onboardingCompletedAt;
   const reviewDue = profile.onboardingState === "complete"
     && reviewAnchor !== undefined
     && reviewAnchor > 0
     && todayDate.ordinal - localDateAt(reviewAnchor, timeZone).ordinal >= 7;
 
+  const reflection = store.dayReflection(todayDate.key);
   const [next, ...rest] = upcomingItems;
 
   return {
@@ -365,6 +394,7 @@ export function buildCoachHome(
       })),
       done,
       count: { done: doneCount, total: countTotal },
+      ...(reflection ? { reflection: { text: reflection.text, at: reflection.createdAt } } : {}),
     },
     attention: {
       overdue,
@@ -383,7 +413,9 @@ export function buildCoachHome(
     ...(insight ? { insight } : {}),
     suggestionCount: store.countProposals("pending"),
     reviewDue,
+    ...(newestWeek ? { latestWeek: { id: newestWeek.id, weekKey: newestWeek.weekKey, createdAt: newestWeek.createdAt, ...(newestWeek.acceptedAt !== undefined ? { acceptedAt: newestWeek.acceptedAt } : {}) } } : {}),
     calendar: { enabled: store.calendars().length > 0 },
     week: buildWeek(store, todayDate, timeZone),
+    weekAhead: buildWeekAhead(store, todayDate, timeZone),
   };
 }

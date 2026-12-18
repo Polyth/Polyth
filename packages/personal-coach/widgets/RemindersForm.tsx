@@ -9,7 +9,9 @@ import { t, tn } from "./strings.ts";
 
 export const LEAD_CHOICES = [0, 5, 10, 15, 30, 60, 120] as const;
 const DEFAULT_QUIET = { startMinute: 22 * 60, endMinute: 7 * 60 };
+const DEFAULT_MORNING = 8 * 60;
 const DEFAULT_EVENING = 21 * 60;
+const DEFAULT_WEEKLY = 18 * 60;
 
 const DEFAULT_PREFS: CoachReminderPrefsDto = { enabled: true, taskLeadMinutes: null, quietHours: null };
 export const prefsOf = (data: CoachRemindersDto | null): CoachReminderPrefsDto => data?.prefs ?? DEFAULT_PREFS;
@@ -305,13 +307,13 @@ function RhythmRow({ state }: { state: RemindersState }) {
 }
 
 /** A phone-notification look-alike with the text the server really sends. */
-function Preview({ title, body, written }: { title: string; body: string; written?: boolean }) {
+function Preview({ title, body }: { title: string; body: string }) {
   return <div className="coach-rem-preview">
     <span className="coach-rem-preview-caption">{t("coach.reminders.previewCaption")}</span>
     <div className="coach-rem-notice">
       <span className="coach-rem-notice-app"><span className="coach-rem-notice-mark" aria-hidden="true"><BellGlyph size={11} /></span>Coach</span>
       <span className="coach-rem-notice-title">{title}</span>
-      <span className="coach-rem-notice-body" data-written={written || undefined}>{body}</span>
+      <span className="coach-rem-notice-body">{body}</span>
     </div>
   </div>;
 }
@@ -338,12 +340,12 @@ export function RemindersForm({ state, ui, projectName }: { state: RemindersStat
   const on = prefs.enabled;
   const offId = `${uid}-off`;
   const dim = on ? undefined : offId;
-  const scheduled = data.available && settings;
+  const morning = settings?.dailyCheckIn ?? { enabled: false, minuteOfDay: DEFAULT_MORNING };
   const evening = settings?.eveningWrapUp ?? { enabled: false, minuteOfDay: DEFAULT_EVENING };
+  const weekly = settings?.weeklyReview ?? { enabled: false, day: 0, minuteOfDay: DEFAULT_WEEKLY };
   lastSeen(remembered, "task", prefs.taskLeadMinutes);
   lastSeen(remembered, "practice", practiceLead);
   lastSeen(remembered, "quiet", prefs.quietHours);
-  const chatTitle = projectName ?? "Coach";
 
   const timeInput = (label: string, aria: string, minute: number, onMinute: (value: number) => void) => <label className="coach-rem-time">
     <span>{label}</span>
@@ -371,18 +373,25 @@ export function RemindersForm({ state, ui, projectName }: { state: RemindersStat
     {preview}
   </Row>;
 
-  const chatPreview = <Preview title={chatTitle} body={t("coach.reminders.previewWritten")} written />;
+  // The text the server sends for each moment (`moments.ts`), with sample items.
+  const sampleDone = t("coach.moment.evening.done", { list: t("coach.reminders.samplePractice") });
+  const sampleLeft = t("coach.moment.evening.left", { list: t("coach.reminders.sampleTask") });
+  const previews = {
+    morning: <Preview title={t("coach.moment.morning.title")} body={t("coach.moment.morning.body")} />,
+    evening: <Preview title={t("coach.moment.evening.title")} body={`${sampleDone} ${sampleLeft} ${t("coach.moment.evening.offer")}`} />,
+    weekly: <Preview title={t("coach.moment.weekly.title")} body={t("coach.moment.weekly.body")} />,
+  };
 
   const timeRow = (
     key: string, icon: ReactNode, label: string, desc: string, enabled: boolean, minute: number,
-    save: (enabled: boolean, minute: number) => void,
+    save: (enabled: boolean, minute: number) => void, preview: ReactNode,
   ) => <Row
     id={`${uid}-${key}`} icon={icon} label={label} desc={desc} rowOff={!enabled} dimmedBy={dim} Switch={Switch}
     value={enabled ? minuteLabel(minute) : t("coach.reminders.off")}
     onToggle={(next) => save(next, minute)}
   >
     {timeInput(t("coach.reminders.at"), t("coach.reminders.timeOf", { name: label }), minute, (value) => save(enabled, value))}
-    {chatPreview}
+    {preview}
   </Row>;
 
   return <div className="coach-rem" data-on={on}>
@@ -407,33 +416,31 @@ export function RemindersForm({ state, ui, projectName }: { state: RemindersStat
     </div>
 
     <div className="coach-rem-group">
-      <h3 className="coach-rem-group-label">{t("coach.reminders.groupChats")}</h3>
-      <p className="coach-rem-group-hint">{t("coach.reminders.groupChatsHint")}</p>
-      {scheduled
-        ? <>
-            {timeRow("morning", <SunriseGlyph size={18} />, t("coach.reminders.morning"), t("coach.reminders.morningDesc"),
-              settings.dailyCheckIn.enabled, settings.dailyCheckIn.minuteOfDay,
-              (enabled, minute) => state.saveSchedule({ dailyCheckIn: enabled, dailyMinuteOfDay: minute }))}
-            {timeRow("evening", <MoonGlyph size={18} />, t("coach.reminders.evening"), t("coach.reminders.eveningDesc"),
-              evening.enabled, evening.minuteOfDay,
-              (enabled, minute) => state.saveSchedule({ eveningWrapUp: enabled, eveningMinuteOfDay: minute }))}
-            <Row
-              id={`${uid}-weekly`} icon={<CalendarGlyph size={18} />} label={t("coach.reminders.weekly")} desc={t("coach.reminders.weeklyDesc")}
-              rowOff={!settings.weeklyReview.enabled} dimmedBy={dim} Switch={Switch}
-              value={settings.weeklyReview.enabled ? `${dayShort(settings.weeklyReview.day)} ${minuteLabel(settings.weeklyReview.minuteOfDay)}` : t("coach.reminders.off")}
-              onToggle={(next) => state.saveSchedule({ weeklyReview: next })}
-            >
-              <ChipLine label={t("coach.reminders.weekly")}>
-                {DAYS.map(([day]) => (
-                  <Choice key={day} checked={settings.weeklyReview.day === day} onClick={() => state.saveSchedule({ weeklyDay: day })}>{dayShort(day)}</Choice>
-                ))}
-              </ChipLine>
-              {timeInput(t("coach.reminders.at"), t("coach.reminders.timeOf", { name: t("coach.reminders.weekly") }), settings.weeklyReview.minuteOfDay,
-                (value) => state.saveSchedule({ weeklyMinuteOfDay: value }))}
-              {chatPreview}
-            </Row>
-          </>
-        : <p className="coach-rem-line">{t("coach.reminders.scheduleMissing")}</p>}
+      <h3 className="coach-rem-group-label">{t("coach.reminders.groupMoments")}</h3>
+      <p className="coach-rem-group-hint">{t("coach.reminders.groupMomentsHint")}</p>
+      <>
+        {timeRow("morning", <SunriseGlyph size={18} />, t("coach.reminders.morning"), t("coach.reminders.morningDesc"),
+          morning.enabled, morning.minuteOfDay,
+          (enabled, minute) => state.saveSchedule({ dailyCheckIn: enabled, dailyMinuteOfDay: minute }), previews.morning)}
+        {timeRow("evening", <MoonGlyph size={18} />, t("coach.reminders.evening"), t("coach.reminders.eveningDesc"),
+          evening.enabled, evening.minuteOfDay,
+          (enabled, minute) => state.saveSchedule({ eveningWrapUp: enabled, eveningMinuteOfDay: minute }), previews.evening)}
+        <Row
+          id={`${uid}-weekly`} icon={<CalendarGlyph size={18} />} label={t("coach.reminders.weekly")} desc={t("coach.reminders.weeklyDesc")}
+          rowOff={!weekly.enabled} dimmedBy={dim} Switch={Switch}
+          value={weekly.enabled ? `${dayShort(weekly.day)} ${minuteLabel(weekly.minuteOfDay)}` : t("coach.reminders.off")}
+          onToggle={(next) => state.saveSchedule({ weeklyReview: next })}
+        >
+          <ChipLine label={t("coach.reminders.weekly")}>
+            {DAYS.map(([day]) => (
+              <Choice key={day} checked={weekly.day === day} onClick={() => state.saveSchedule({ weeklyDay: day })}>{dayShort(day)}</Choice>
+            ))}
+          </ChipLine>
+          {timeInput(t("coach.reminders.at"), t("coach.reminders.timeOf", { name: t("coach.reminders.weekly") }), weekly.minuteOfDay,
+            (value) => state.saveSchedule({ weeklyMinuteOfDay: value }))}
+          {previews.weekly}
+        </Row>
+      </>
     </div>
 
     <div className="coach-rem-group">

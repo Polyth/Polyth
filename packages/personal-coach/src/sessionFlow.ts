@@ -1,6 +1,7 @@
 import type { SpaceContext, SessionProjection, SessionService } from "@polyth/contracts";
 import type { CoachStore } from "./index.ts";
 import { isCoachTimeZone, localDateAt } from "./home.ts";
+import { sendToCoachThread } from "./thread.ts";
 import { COACH_PLAN_PROMPT, withCompletion } from "./intake.ts";
 
 interface CoachSessionInput {
@@ -8,7 +9,11 @@ interface CoachSessionInput {
   resume?: boolean;
   /** The day's conversation: one chat per (project, local day). */
   day?: boolean;
+  /** The one conversation with the coach (the Coach sheet); sends carry a hidden `<coach-state>`. */
+  thread?: boolean;
   text?: string;
+  /** Day mode: what the timeline shows for `text` (the hidden message). */
+  displayText?: string;
   timeZone?: string;
   /** Day mode: the caller's id for this one message. A repeat of the same id
    *  (a retry, a second tab) is not sent again. */
@@ -28,7 +33,7 @@ const invalid = (message: string) => Object.assign(new Error(message), { code: "
 export function parseCoachSessionInput(value: Record<string, unknown>): CoachSessionInput {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw invalid("Expected an object");
   const result: CoachSessionInput = {};
-  for (const [key, limit] of [["title", 120], ["text", 4000], ["timeZone", 120], ["clientId", 64]] as const) {
+  for (const [key, limit] of [["title", 120], ["text", 4000], ["displayText", 400], ["timeZone", 120], ["clientId", 64]] as const) {
     const raw = value[key];
     if (raw === undefined || raw === null || raw === "") continue;
     if (typeof raw !== "string" || !raw.trim() || raw.trim().length > limit) {
@@ -43,6 +48,10 @@ export function parseCoachSessionInput(value: Record<string, unknown>): CoachSes
   if (value.day !== undefined) {
     if (typeof value.day !== "boolean") throw invalid("day must be a boolean");
     result.day = value.day;
+  }
+  if (value.thread !== undefined) {
+    if (typeof value.thread !== "boolean") throw invalid("thread must be a boolean");
+    result.thread = value.thread;
   }
   if (result.timeZone) {
     try { new Intl.DateTimeFormat("en", { timeZone: result.timeZone }).format(0); }
@@ -102,6 +111,7 @@ export function createCoachSessionFlow(deps: {
   // The day's composer is used many times a day, and "ok" twice is two
   // messages: there a repeat is told by the caller's id, never by the text.
   const lastDayMessage = new Map<string, string>();
+  const lastThreadMessage = new Map<string, string>();
   const launch = async (space: SpaceContext, projectId: string, raw: Record<string, unknown>): Promise<CoachSessionResult> => {
     // Validate before touching a profile, or spawning.
     const input = parseCoachSessionInput(raw);
@@ -114,13 +124,13 @@ export function createCoachSessionFlow(deps: {
       const profile = store.profile();
       await deps.prepare(space, projectId);
       const onboarding = profile.onboardingState !== "complete";
-      const deliver = async (sessionId: string, text: string): Promise<CoachSessionResult | undefined> => {
+      const deliver = async (sessionId: string, text: string, displayText?: string): Promise<CoachSessionResult | undefined> => {
         // Recorded BEFORE the send: an uncertain admission may already have
         // persisted the message, so the retry path must not replay it either.
         lastDelivered.set(key, text);
         try {
           // Canonical admission persists the user message before runtime delivery.
-          await sessions.send(sessionId, { text });
+          await sessions.send(sessionId, { text, ...(displayText ? { displayText } : {}) });
           return undefined;
         } catch {
           // Admission can be uncertain. Return the real session for recovery;
@@ -132,6 +142,18 @@ export function createCoachSessionFlow(deps: {
         }
       };
 
+      if (input.thread) {
+        return sendToCoachThread(store, sessions, {
+          space,
+          projectId,
+          ...(input.text ? { text: input.text } : {}),
+          ...(input.displayText ? { displayText: input.displayText } : {}),
+          ...(input.clientId !== undefined ? { clientId: input.clientId } : {}),
+          now: (deps.now ?? Date.now)(),
+          seen: lastThreadMessage,
+          context: (sessionId) => deps.context(sessionId, store),
+        }).then(({ sessionId, startError }) => ({ sessionId, ...(startError ? { startError } : {}) }));
+      }
       if (input.day) {
         const timeZone = isCoachTimeZone(profile.timeZone) ? profile.timeZone : "UTC";
         const dayKey = localDateAt((deps.now ?? Date.now)(), timeZone).key;
@@ -156,7 +178,7 @@ export function createCoachSessionFlow(deps: {
           // Recorded BEFORE the send, like `lastDelivered`: an uncertain
           // admission may already have persisted the message.
           if (input.clientId !== undefined) lastDayMessage.set(key, input.clientId);
-          const failed = await deliver(sessionId, input.text);
+          const failed = await deliver(sessionId, input.text, input.displayText);
           if (failed) return { ...failed, ...(live ? { resumed: true } : {}), dayKey };
         }
         return { sessionId, ...(live ? { resumed: true } : {}), dayKey };

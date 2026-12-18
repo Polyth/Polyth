@@ -1,6 +1,7 @@
 /* The Coach project's page. Tokens only; the lane variables are the canvas's
    (0px when no launcher strip floats over it). */
 .personal-coach-root.coach-page {
+  position: relative;
   display: flex;
   flex-direction: column;
   block-size: 100%;
@@ -90,4 +91,90 @@
   inline-size: 100%;
   max-inline-size: var(--chat-measure, 720px);
   margin-inline: auto;
+}
+
+/* The one conversation: a sheet over the page. Full height on a phone (the page
+   title peeks above it), a side sheet once the container is wide. The transcript
+   and composer are the host's `conversation.View`; only its wrapper is styled here. */
+.personal-coach-root .coach-convo {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+.personal-coach-root .coach-convo-scrim {
+  position: absolute;
+  inset: 0;
+  padding: 0;
+  border: 0;
+  background: var(--scrim, rgb(0 0 0 / 0.32));
+  cursor: default;
+}
+.personal-coach-root .coach-convo-sheet {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-block-size: 0;
+  /* Clears the shell's top islands on a phone, as the page title peeks above. */
+  margin-block-start: calc(2.5rem + var(--safe-top, 0px));
+  border-start-start-radius: var(--radius-sheet);
+  border-start-end-radius: var(--radius-sheet);
+  background: var(--panel);
+  box-shadow: var(--shadow-lg);
+  overflow: hidden;
+  animation: coach-convo-in var(--motion-base, 220ms) var(--ease-out, ease-out);
+}
+@keyframes coach-convo-in { from { transform: translateY(8%); opacity: 0; } to { transform: none; opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .personal-coach-root .coach-convo-sheet { animation: none; } }
+.personal-coach-root .coach-convo-top { flex: none; touch-action: none; }
+.personal-coach-root .coach-convo-grab {
+  display: block;
+  inline-size: 36px;
+  block-size: 5px;
+  margin: var(--space-2) auto 0;
+  border-radius: 3px;
+  background: var(--surface-overlay-strong);
+}
+.personal-coach-root .coach-convo-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3) var(--space-2) var(--space-4);
+}
+.personal-coach-root .coach-convo-name { font-size: var(--font-window-title, 15px); font-weight: 650; }
+.personal-coach-root .coach-convo-meta { color: var(--muted); font-size: var(--text-sm, 13px); min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.personal-coach-root .coach-convo-sp { flex: 1; }
+.personal-coach-root .coach-convo-mark {
+  flex: none;
+  inline-size: 18px;
+  block-size: 18px;
+  border-radius: 50%;
+  border: 2px solid var(--accent-line, var(--accent));
+  background: radial-gradient(circle, var(--accent) 0 38%, transparent 42%);
+}
+.personal-coach-root .coach-convo-x { display: grid; place-items: center; inline-size: 40px; block-size: 40px; border: 0; background: none; color: var(--muted); }
+.personal-coach-root .coach-convo-view { flex: 1 1 auto; min-block-size: 0; block-size: auto; }
+/* The lean composer is the view's last child: lift it into the floating pill of the page's own composer. */
+.personal-coach-root .coach-convo-view > :last-child {
+  margin: 0 var(--space-4) calc(var(--space-4) + var(--safe-bottom, 0px));
+  padding: var(--space-1) var(--space-2) var(--space-1) var(--space-3);
+  align-items: center;
+  border: 1px solid var(--material-glass-border);
+  border-radius: var(--radius-composer);
+  background: var(--material-glass-strong);
+  box-shadow: var(--material-glass-highlight), var(--shadow-md);
+}
+@container (min-width: 720px) {
+  .personal-coach-root .coach-convo { flex-direction: row; justify-content: flex-end; }
+  .personal-coach-root .coach-convo-sheet {
+    flex: none;
+    inline-size: min(30rem, 100%);
+    margin-block-start: 0;
+    margin-inline-end: var(--page-lane-inline-end, 0px);
+    border-radius: var(--radius-sheet);
+  }
+  .personal-coach-root .coach-convo-grab { display: none; }
 }

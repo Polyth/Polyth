@@ -21,40 +21,76 @@ that id; nothing else is ever treated as one.
   `onProjectCreated` host hook, so a chat started from the navigator or another
   device already has them) and lazily on a route call. They resolve the store
   from the calling session's project and its owner. A project that no longer
-  exists loses its registrations and reminder tasks (its store stays). The
+  exists loses its registrations and timers (its store stays). The
   `package/context` state snapshot is injected only into chats created through
   Coach's own route; no host seam lets a package add context to other chats, so
   those rely on the behavior instruction and `coach_read_context`.
 - The launcher, the workspace pane and the timeline cards act only inside a
   Coach project; the capability is `available()` only while one is open. The
   dashboard widgets show `Open a coach project to see this.` elsewhere.
-- Reminders (Schedule tasks) are per project, titled
-  `Coach · Daily check-in · <project name>` / `Coach · Weekly review · <project name>`
-  / `Coach · Evening wrap-up · <project name>` and target that project.
+- Coach moments (morning, evening, week) are per project and person, kept in the
+  project's own store (`coach_moments`), and run on the package's timer: no Schedule
+  task, no session, no model turn. Earlier versions kept them as Schedule tasks
+  (`Coach · Daily check-in …`); they are moved once and removed (see *Task reminders*).
 
 ## The day page
 
 The Coach page is one thread, not a dashboard: the project name, the date, a
-`⋯` menu (`Calendars`, `Reminders` when the page is narrower than 360 px, `Coach settings`), a bell, a word row (`Today  Plan  Review · N  Chats`, a
-`nav` with `aria-current`) and, under Today and Chats, the coach's last words
-(the whisper) with the composer pinned at the bottom.
+`⋯` menu (`Earlier chats`, `Calendars`, `Reminders` when the page is narrower than
+360 px, `Coach settings`), a bell, a word row (`Today  Path  Week`, a `nav` with
+`aria-current`) and, under Today, the coach's last words (the whisper) with the
+composer pinned at the bottom.
 
+- **Path** (`widgets/PathScreen.tsx`, model in `pathModel.ts`, styles `path.css`) reads `GET /path[?goalId]`: the goal head («Goal · by <date>», the
+  title, the big current number «of N unit» with the change since the first entry), an SVG chart (area and line, the dashed target, ¼ ½ ¾ guides,
+  start/today/target-date labels, the projection as a dotted line to «≈ <date>») with a caption («At this pace — …», or «Not enough data for a
+  forecast» and the other `projection.reason`s), `Log a result` (the existing `LogResult`), «Regularity · <month>» with the % and a 36 px Monday-first
+  month heatmap (done filled, partial half, missed a faint ring with a dash, rest faint, future dimmed, today ringed, plus a legend and the best day),
+  «Practices · this week» with seven ticks each (cadence, time and length come from `GET /routines`), and «Milestones» on a hairline thread with the
+  next one emphasised. With more than one active goal that has a measure a switcher of goal chips appears (each asks the server for its own `goalId`);
+  with none, only regularity, practices and the Plan show. Below it all comes the Plan as before (`PlanPage` tab variant: pending proposals first,
+  goals, practices, editing; `All goals` opens the goals panel). Status is always a shape (fill, half, ring, dash), never colour or a border alone, so
+  borderless mode keeps it (`borderlessShapes.test.ts` covers `path.css` and `week.css`).
+  **Week** (`WeekTab.tsx`, `weekParts.tsx`, `week.css`) lists `GET /weeks`: the newest summary is the headline («Week 14–20 December · ready at HH:MM»,
+  «4 of 5 days, +2 pages», one sentence) with `View`; earlier weeks are rows (title, `x of y · Δ`, seven dots, the first focus proposal as the focus
+  line; each row reads `GET /weeks/:id` for the dots and the focus). With no summary yet it is the quiet empty line («The first summary arrives on
+  Sunday at HH:MM», the weekly moment's own time from `GET /reminders`).
+  **The story** (`WeekStory.tsx`) is a full-screen dialog over the Coach opened by `View` and by the `week:<weekId>` package intent (a plain `week`
+  intent only shows the Week tab; `today` shows Today). One card per server card with segments on top: tap the right side or press →/the left side or
+  ←, Esc, the X or a swipe down closes; slide transitions stop under reduced motion and low-resource. The last card lists the focus proposals with
+  `Accept` (once: `POST /weeks/:id/accept`, then a line «Accepted: n»), `Change` (closes the story and opens Path, where the pending proposals are
+  on top) and `Discuss with the coach` (`POST /weeks/:id/discuss`, then the conversation opens through `client.openChat`, as the other chat links do).
+  There is no Review or Chats tab: pending suggestions stay on Today and Path, and
+  `Earlier chats` (a `⋯` sheet, `ChatsList.tsx`) lists `GET /conversations`
+  without the coach thread (`withoutThread`); `New conversation` opens today's.
 - **Today** (`widgets/TodayFeed.tsx`, ordered by `widgets/dayFeed.ts`, which is
-  pure) opens with the coach, then the day, in this order: the **coach card**
-  (`CoachCard.tsx`: one line, the 7-day week strip from `home.week`, four mood
-  chips posting `{mood}`), the **Next-up card** (`NextUpCard.tsx`: the first open
-  task or practice with minutes, step chips, a local step checklist, `Start` when
-  the item has steps or minutes (`Continue · step N of M` while a run of it is kept
-  for today), `Easy · N min` (starts the easy run), `Done` (records the result and
-  opens the finish screen), `Later` and a quiet `⋯` with the same menu the item's
-  thread row gives, shared through `useRowActions` in `ThreadRow.tsx`; without
-  steps or minutes `Done` is the filled button), pending suggestions as compact cards, then
-  `From earlier days`, `Today · X of Y` (`X of Y` is `home.today.count`, never
-  recomputed), timed tasks, routines and one-line calendar events together
-  (ended events hidden), `Anytime`, `Add a task`, collapsed `Done` and
-  `Upcoming`. The card's item is not repeated in the list. A container ≥ 720 px
-  wide puts goals (with their measure) and suggestions in an aside. A failing or
-  slow `GET /calendar-events` never blocks or blanks the tasks.
+  pure) reads top to bottom: the **hero** (`CoachCard.tsx`: the day ring from
+  `home.ring` with `done / due` and «today»; the coach mark, whose core breathes
+  — off under reduced motion, Reduce animations and low resource — plus «Coach»;
+  `home.phrase.text`, or the existing coach line when there is no phrase), the
+  **goal line** (`GoalLine.tsx`: the first active goal with a measure, baseline →
+  current / target, a bar with ¼ ½ ¾ ticks, a meta line «+change since the start ·
+  distance to the next mark» computed from the measure; a tap opens Path), the
+  **7-day strip** (`WeekStrip`: done fill, half fill, dashed outline for a miss,
+  never red), the **thread** (`.coach-thread`, a hairline column: the coach's
+  moments and outreach cards from `home.fromCoach` — the morning question with
+  four options, the evening summary with its actions, the weekly note, after-skip
+  and silence cards, all through `POST /outreach/:id/action` — then the
+  **Next item**, `NextUpCard.tsx`: kicker, a title, steps as a dotted line, a local
+  step checklist, `Start` when the item has steps or minutes (`Continue · step N
+  of M` while a run of it is kept for today), `Easy · N min` (starts the easy
+  run), `Done` (records the result and opens the finish screen), `Later` and a
+  quiet `⋯` with the same menu the item's thread row gives, shared through
+  `useRowActions` in `ThreadRow.tsx`; without steps or minutes `Done` is the
+  filled button), pending suggestions as compact cards, then `From earlier days`,
+  `Today · X of Y` (`X of Y` is `home.today.count`, never recomputed), timed
+  tasks, routines and one-line calendar events together (ended events hidden),
+  `Anytime`, `Add a task`, collapsed `Done` and `Upcoming`. The Next item is not
+  repeated in the list. A container ≥ 720 px wide moves the goal line and the
+  week strip into an aside (`TodayAside`: the goal as a figure with a small chart
+  from `GET /path`, regularity % with the week strip, the next milestone; style in
+  `today.css`). A failing or slow `GET /calendar-events` or `GET /path` never
+  blocks or blanks the tasks.
   - The coach line (`coachLine`): `Today's focus: <title> at <time>.` (no time
     when untimed); yesterday `missed` in `home.week` appends `Yesterday slipped —
     let's not miss twice.`; all done and nothing planned have their own lines; a
@@ -103,10 +139,19 @@ The Coach page is one thread, not a dashboard: the project name, the date, a
 - **Task menu** (tap the row; a hover `⋯` on a pointer device): move (a task with a
   time keeps its local clock time on the new day: `plannedFor` and `dueAt`), remind
   (`PUT /commitments/:id/reminder`), edit, ask the coach, not doing it, open goal.
-  The composer sends to today's conversation (`POST /session {day:true, text,
-  timeZone, clientId}`, one `clientId` per composed message, reused on a retry) and
-  opens it; there is no attach button.
-- **Chats** lists `GET /conversations`; `New conversation` opens today's.
+  The composer and every «ask the coach» action send to the one coach thread
+  (`POST /session {thread:true, text, timeZone, clientId}`, one `clientId` per
+  composed message, reused on a retry) and open the conversation sheet
+  (`ConversationSheet.tsx`, below); there is no attach button. Setup (before the
+  plan is made) keeps its own `resume` flow.
+- **Conversation sheet.** A layer over the Coach page: grab handle, header (coach
+  mark, `Coach`, «one conversation, since <day>», close chevron) and the host's
+  `conversation.View` on the thread session, with `send` set to the package route so
+  the hidden state is attached. A phone gets it full height (swipe down or the
+  chevron closes; so does Escape); a container ≥ 720 px gets a side sheet. The
+  composer's floating-pill look comes from styling the View's wrapper
+  (`className`) and its last child only. A host without `conversation.View` has no
+  sheet: the thread opens with `conversation.openSession` instead.
 - **Side pane.** The registered `personal-coach` surface renders the same Today
   list (`variant="side"`): no word row, whisper or composer. Layout follows the
   container width: below 320 px of container (about a 360 px phone) the start
@@ -114,10 +159,10 @@ The Coach page is one thread, not a dashboard: the project name, the date, a
 - **Reminders sheet** (`widgets/RemindersForm.tsx`, one form shared by the sheet
   and the Coach settings item; bell in the header, or at the end of the word row
   on a phone). An intro line, a master card (switch), then two labelled groups:
-  *Notices · fixed text* (`Before a task`, `Before a practice` with `practiceLeadMinutes`;
-  no model turn, works without Schedule) and *Conversations · the coach writes*
-  (`Morning plan`, `Evening wrap-up`, `Weekly review`: host-scheduled chats that use the
-  model), then `Quiet hours` (it delays task notices only; practices ignore it).
+  *Notices · fixed text* (`Before a task`, `Before a practice` with `practiceLeadMinutes`)
+  and *Coach moments* (`Morning plan`, `Evening wrap-up`, `Weekly review`: each a time, the
+  weekday for the weekly one, a switch and a preview of the notice it sends; fixed text from
+  the person's records, no chat, no model, no Schedule), then `Quiet hours` (it delays task notices only; practices ignore it).
   A row is `[icon] [title + line] [value] [switch]`: the first three are one button
   (`aria-expanded`) that opens one line of chips or time inputs plus a notification
   preview; the switch is its sibling. Chips never wrap: the line scrolls sideways,
@@ -130,10 +175,10 @@ The Coach page is one thread, not a dashboard: the project name, the date, a
   mirrors the server's text (`taskPreviewBody` follows `taskNoticeBody` in
   `src/taskReminders.ts`: `Coach · <project>`, or `Coach` alone when the name is
   missing or is itself "Coach"; `practicePreviewBody` is pinned against
-  `src/practiceNotices.ts` by `sheetsUi.test.ts`); a chat's preview quotes nothing.
+  `src/practiceNotices.ts` by `sheetsUi.test.ts`); a moment's preview is its own server text
+  (`coach.moment.*`) with sample items.
   Switched off (master), the rows stay readable and point at the "off" line
   (`aria-describedby`). Saves are optimistic and roll back with a plain message.
-  Without the Schedule service the conversation rows give way to one line.
   The SDK has no notification-permission API, so the sheet cannot ask for it.
 - **Calendars sheet** (`widgets/CalendarsForm.tsx`) reads `GET /calendars` and
   writes `PUT /calendars {selected}`: one block per source, accounts as
@@ -143,7 +188,7 @@ The Coach page is one thread, not a dashboard: the project name, the date, a
   Coach project (`sidebar.project.leading`) and one quiet line `Today · X of Y` above the
   composer of that project's chats (`session.composer.before`; the whole line opens the day). Both read the
   per-project client's `home.today.count`; neither polls.
-- Plan, a goal's detail and Review use the day's family: no panel boxes, a
+- Path, a goal's detail and Review use the day's family: no panel boxes, a
   hairline-free list, one default button per screen, `+ Add a …` rows in place
   of forms. Host limits: the SDK has no rename-project call, so `Rename project`
   is not offered.
@@ -182,7 +227,7 @@ All routes live under `/api/personal-coach` and act in one Coach project (the
   cancels it with `reminderCleared`.
 - `POST /commitments/:id/reschedule` also takes `dueAt` (a number, or `null` to
   drop the time on the new day).
-- `GET /conversations` lists this project's non-archived chats (≤ 30, newest
+- `GET /conversations` lists this project's non-archived chats except the session stored as the person's thread (`coach_kv['thread:<userId>']`; ≤ 30, newest
   first) with `kind` (`day`, `checkin`, `review`, `other`), a one-line
   `preview` of the last assistant message and the day's `whisper`. A preview is
   a bounded tail read (`events` with `limit` 40, at most three pages back from
@@ -198,6 +243,21 @@ All routes live under `/api/personal-coach` and act in one Coach project (the
   one message: a repeat with the same id as the previous day message is not
   sent again, while the same words under a new id, or without one, are a new
   message.
+- `POST /session` `{ thread: true, text?, timeZone?, clientId? }` is the one
+  conversation with the coach: it resolves the person's thread (pointer
+  `thread:<userId>` in `coach_kv`, so per person and Coach project; no schema
+  change), creates it when there is none or the recorded chat was deleted or
+  archived (the old one stays as history) and answers `{ sessionId, startError? }`.
+  Every send is hidden `text` = `<coach-state as-of="ISO">{…}</coach-state>` + the
+  person's words, with the words as `displayText`. The block (`buildCoachStateBlock`,
+  ≤ 2000 characters, whole facts dropped before it is cut) holds the day, the ring
+  (`done`/`total`), the primary goal and its measure, the last practice results
+  and the last coach messages with the person's answers. The behaviour
+  instruction says only the latest block is current. `clientId` de-duplicates like
+  the day mode. `GET /thread` answers `{ sessionId | null }` for the live thread.
+  Other server code sends through `sendToCoachThread(store, sessions, { space,
+  projectId, text, clientId?, now?, context? })` (`src/thread.ts`) after validating the
+  project. `day: true` keeps working unchanged.
 
 ## Task reminders
 
@@ -229,7 +289,8 @@ request) sets it.
   deliver and the write may repeat the notice once.
 - **Preferences** (the Reminders sheet; stored per project in the Coach
   store, table `coach_reminder_prefs`, schema v6, v7 adds `practice_lead_minutes`; kept across a data reset):
-  `GET /reminders` answers `{ available, settings?, prefs }` where `prefs` is
+  `GET /reminders` answers `{ settings, prefs, rhythm? }` (no `available`: the moments
+  never depend on Schedule) where `prefs` is
   `{ enabled (master switch, default true), taskLeadMinutes (null | 0, 5, 10,
   15, 30, 60, 120; default null), practiceLeadMinutes (null | 0, 5, 10, 15,
   30, 60; default null; schema v7), quietHours ({ startMinute, endMinute } |
@@ -237,13 +298,26 @@ request) sets it.
   minuteOfDay }` (default off, 21:00). `PUT /reminders` keeps its five required
   fields and takes optional `eveningWrapUp` / `eveningMinuteOfDay` (absent =
   the evening choice is left as is). `PUT /reminders/prefs` changes only the
-  fields given (invalid → `invalid-input`) and works without Schedule.
-  - *Master switch:* a scheduled chat is enabled in Schedule iff the switch is
-    on and the person's remembered choice for it is on. Off keeps the tasks
-    disabled (their existence is the remembered choice, and `settings` reports
-    it); on re-enables them. Every configuring path (route, settings page,
-    `coach_finish_onboarding`) applies it. While off, a task reminder whose
-    moment passes is recorded `missed` without a notice.
+  fields given (invalid → `invalid-input`).
+  - *Coach moments* (schema v11, table `coach_moments(kind, enabled, minute_of_day, weekday)`,
+    one row per kind of the project's store): `settings` is read from it
+    (`dailyCheckIn` = morning, `eveningWrapUp`, `weeklyReview` with its weekday), and `PUT
+    /reminders`, `POST /setup`, `coach_finish_onboarding` and `POST /reset` (which clears it) write it.
+    A kind never saved reads as off at its default time (08:00, 21:00, Sunday 18:00).
+    The moments themselves are described in *Coach writes first*.
+  - *The move off Schedule* (`src/scheduleMigration.ts`, the only code that still reads the
+    `agents` service): at package start and on a `GET /reminders` the person's owned Coach Schedule tasks
+    (`isCoachScheduleTitle` + `ownerUserId`) of the project, and of the hidden workspace
+    when its store is adopted, are copied once into `coach_moments` (Daily check-in becomes the
+    morning, on whether or not the task was paused, because switching a chat off removed its task;
+    time and weekday from a plain cron, else the default; a moment the person already set is kept) and removed. Coach tasks without an owner, and those of a project that is gone, are
+    removed too; another person's or another package's task never is. It is idempotent
+    (`coach_kv['moments:migrated']` is set only when nothing was left to remove, so a failed
+    removal is retried) and, with Schedule unavailable, moves nothing and keeps the defaults.
+  - *Master switch:* a gate when a moment comes due, not a setting: the person's chosen moments
+    stay as they are (`settings` reports them) and a moment that comes due while it is off is
+    recorded `dropped` (`disabled`). While off, a task reminder whose moment passes is recorded
+    `missed` without a notice.
   - *Default lead:* when a task first gets a time (created with `dueAt`, or
     `dueAt` goes from none to a value) and has no pending reminder, a reminder
     is set at `dueAt - lead` if that is ahead. It lives in the store, so
@@ -252,7 +326,7 @@ request) sets it.
   - *Quiet hours:* a task notice whose moment falls inside them is delivered
     at their end in the profile time zone (DST-safe); the 6 h lateness rule is
     measured from that end and the timer is re-armed for it, not polled.
-    Scheduled chats are not moved. **Practice notices ignore quiet hours** (see
+    Coach moments are held by them (`held`, `quiet`), not moved. **Practice notices ignore quiet hours** (see
     below): the person chose the practice time, and a notice that waited until
     morning would arrive after the practice.
 - **Practice notices:** the same timer also serves routines. A routine with a
@@ -311,18 +385,17 @@ project-scoped like the rest.
   proposal that is still pending (the rest are `skipped`), sets `rhythm:
   "active"`, `rhythmConsentAt` (first time) and onboarding `complete`, fills
   only unset reminder defaults (`taskLeadMinutes` 10, `practiceLeadMinutes` 10,
-  quiet hours 22:00-07:00; `enabled` untouched) and sets up the evening
-  wrap-up (21:00) and weekly review (Sunday 18:00) through the existing
-  Schedule configuration, keeping any time the person already chose and never
-  adding a morning chat. Without Schedule: `reminders.schedule:
-  "unavailable"`, everything else still applies. A second call duplicates
-  nothing. A data reset clears the intake and the rhythm.
+  quiet hours 22:00-07:00; `enabled` untouched) and switches on the evening
+  (21:00) and weekly (Sunday 18:00) coach moments in `coach_moments`, keeping any
+  time the person already chose and never switching the morning on or off. The answer's
+  `reminders` is `{ evening, weekly }`. A second call duplicates nothing. A data reset clears the intake and the rhythm.
 - **Measures:** `POST /goals/:id/measure` `{ value, note? }` → `{ goal, entry }`
   (400 `{ error: "no-measure" }` when the goal has none), `GET
   /goals/:id/measure?limit` (≤ 60, newest first), the goal create/update routes
   take `measure` (`null` clears), event `goal.measure-logged`, agent tool
   `coach_log_measure` (only for a value the person states).
-- **Home:** `GET /home` adds `week`, 7 items oldest first, the last being
+- **Home:** `GET /home` also carries `weekAhead` (stage 6a): the current local Monday–Sunday week, Monday first, the same items as `week` with
+  status `future` for days after today (never counted as done; `due` shows what is planned). `week` is unchanged. `GET /home` adds `week`, 7 items oldest first, the last being
   today: `{ dateKey, weekday (0 = Sunday), due, done, status }`. Due = active
   routines due that day (not before they existed) + non-cancelled commitments
   planned that day; done = routine occurrences done + commitments completed
@@ -372,7 +445,7 @@ is **adopted into that project**, in this order: WAL checkpoint (must report
 `busy = 0` and a fully merged log), intent file, copy to `coach.db.adopting` and
 fsync, link into place (rename where hard links are unsupported; neither
 overwrites), marker (project id and time), the person's reminder tasks on the
-hidden package workspace are recreated for the project and removed, then the
+hidden package workspace are moved into the project's coach moments and removed, then the
 legacy files and the intent are deleted.
 
 What is guaranteed:
@@ -440,6 +513,43 @@ rounds) or a plain action; the unit is free text from the plan.
   (7 days, at most 20; 5 in the reduced form) so evening and weekly prompts quote
   real numbers, feel and the person's own note.
 
+## Facts and phrases
+
+Server-side facts for the Today ring and the Path screen, and one line under the ring. All pure
+functions over records (`src/facts.ts`, `src/phrases.ts`); `src/factsLoad.ts` reads the store,
+`src/pathRoutes.ts` serves `GET /api/personal-coach/path`. No model runs for any of it, no schema
+change (the phrase history uses the existing `coach_kv`).
+
+**Home.** `GET /home` adds `ring {done, due}` (exactly `today.count`, relabelled, never recounted)
+and `phrase {id, text} | null`.
+
+**Path.** `GET /path?projectId=[&goalId=]` returns `goal` (the first active goal with a measure, or
+`goalId`; `null` without one): `measure`, `current`, `progressPct`, `series` (≤120 entries),
+`milestones`, `projection`; plus `regularity`, `month` (heat map) and `practices` (last 7 days per
+routine). A foreign or unknown project, or a `goalId` that is not in that project, is `not-found`.
+
+| Fact | Rule |
+|---|---|
+| Day state | The `home.week` rule (`classifyDay`): no due items `rest`, all done `done`, some `partial`, today with none `open`, an earlier day with none `missed`; after today `future`. Due = routines due by cadence (not before they existed) + planned commitments; done = routine occurrences + completed commitments. |
+| Regularity | Share of planned days with any practice (`done` or `partial`) over the last 30 days and over the calendar month so far; a day counts once it is over or already practiced (today still open is left out); `null` with no planned day. |
+| Best weekday | Over the last 56 days, only when the first planned day is ≥21 days ago and a weekday has ≥3 planned days; highest practiced share, ties to the later weekday (Monday first). |
+| Milestones | 25/50/75/100 % of the way from baseline to target, each with the first measure entry that crossed it (later regress does not undo it). Works for decreasing goals; 1e-9 tolerance for decimals; none when baseline = target. |
+| Projection | Least-squares line through entries of the last 42 days; only with ≥3 entries spanning ≥7 days and a slope toward the target. The date is where the line meets the target, rounded to a day (local noon), never before today. Otherwise `{dateKey: null, reason}` with `too-few-entries`, `too-short-span`, `no-trend`, `away-from-target`, `reached` or `too-far` (more than 730 days ahead). |
+| Weeks in a row | Consecutive 7-day windows ending today, each with ≥4 practice days. |
+
+**Phrases.** Twelve templates, each with a condition over recorded facts; the highest priority
+whose condition holds and that is not resting wins: `milestone` (reached in the last 3 days) >
+`record` (newest of ≥3 measure entries, strictly the best, within 3 days) > `firstDay` >
+`comeback` (something done today, the last planned day before it missed) > `weeksInRow` (≥2) >
+`nth` (a routine done today, ≥3 times in all) > `easyDone` (low energy check-in, an easy version
+exists, something done) > `allDone` > `strongWeek` (1 week of ≥4 days) > `easyOffer` >
+`nothingPlanned` > `progress`. None applies: `phrase` is `null`. Every number is filled from a
+record; there is no streak or reproach wording. A phrase is recorded as `coach_kv['phrase:last:<id>']`
+= the local day it was first shown; it is shown again only on that same day (a refresh keeps its
+line) or ≥7 days later. Text follows the stored widget locale (see Language); `uk` and `en` are
+authored, the other ten (`src/phrasesCopy.ts`) are machine-translated and need a native review.
+The loader reads at most 500 planned, 500 done and 500 occurrence rows over the 56-day history.
+
 ## Coach writes first (stage 3, schema v9)
 
 The coach can write first, by rules over the person's own records. No model runs for any of it; the
@@ -472,7 +582,7 @@ min` in place of the first step.
 **After silence**: the whole local days strictly between the last activity and the sending day reach
 the rhythm's number. Activity is any person-made record: practice results, routine occurrences,
 check-ins, commitments the person created (not the agent) or completed, reflections of kind `note`
-(the daily and weekly ones are written by scheduled runs), proposals and insights acted on, and every
+(an old daily or weekly one was written by a scheduled run), proposals and insights acted on, and every
 outreach button but «Не зараз» — plus the person's own messages in the project's chats (below). Sent at
 10:00 local, or the end of quiet hours when later; ≥ 7 days after the previous one (or after «Не зараз»),
 at most 2 in a row, reset by activity; only after the plan has started. It names the shortest easy
@@ -487,8 +597,8 @@ candidate, and a chat that cannot be read holds the message back instead of gues
 **Gates at fire time.** Master switch off → nothing is delivered. Initiatives (after a skip, after
 silence) go out 07:00–21:30 local, outside quiet hours, with rhythm Active (silence: Active or
 Moderate), and only while delivered + reserved < 3: the cap counts today's delivered practice and task
-reminders, easy-later and outreach, plus scheduled coach chats still to come today (evening wrap-up,
-daily check-in, weekly review on its weekday). A held or dropped initiative is recorded once with its
+reminders, easy-later and outreach, plus the coach moments still to come today (read from
+`coach_moments`: enabled, later than now, weekly only on its weekday, no row yet). A held or dropped initiative is recorded once with its
 reason (`cap`, `quiet`, `rhythm`, `disabled`, or `late`/`stale`) and never retried that day. Reminders
 and easy-later are never dropped by the cap.
 
@@ -515,6 +625,35 @@ packages. The catalogs are the package's own 12; counted messages use `Intl.Plur
 **Copy.** `en` and `uk` are authored; the other ten locales are machine-translated and need a native
 review before release.
 
+**Coach moments** (schema v11; `src/moments.ts`). Three more outreach kinds, `morning`, `evening` and
+`weekly`, each a deterministic notice on the same timer: no model turn, no session, no Schedule. The
+person's settings live in `coach_moments`; each delivery is a `coach_outreach` row (key
+`<kind>:<local date>`), so the card, the answer and `recentOutreach` are one history. Gates are the
+outreach ones that apply to a time the person chose: master switch (`disabled`), quiet hours (`quiet`), and
+the 3/day cap (`cap`); there is no rhythm and no 07:00-21:30 window. Later than 2 h past its time it is
+`dropped` (`late`). A moment with nothing to say stays silent (`dropped`, `no-data`): an evening with no
+record of the day, a week with no activity. A skipped, disabled, late or silent moment frees its cap slot.
+- *Morning* (off unless switched on; "Start the plan" never changes it): «Good morning. How are you today?»
+  The card has the four moods (`mood-1..4`, `POST /checkins {mood}` semantics); the notice has «Good»
+  (`mood-3`) and «Hard» (`mood-1`).
+- *Evening card items* (stage 6a): the outreach card DTO adds `evening: { items, doneCount, leftCount }` next to the unchanged `body`
+  (notices and old clients keep the text). `items` are `{ title, state: "done" | "left", detail }`, written in the language of the row's locale:
+  a done item's `detail` is the measure value and unit (`12 pages`), minutes and the feel (`12 pages, 14 min, easy`); a left item's is
+  `planned HH:MM` (a commitment's `dueAt`, else a routine's preferred time) or `left over`. Every number comes from the row's recorded payload
+  (`done[].measure`, `minutes`, `left[].minuteOfDay`); rows written before 6a simply lack the measure and the time.
+- *The day line* (stage 6a): `POST /reflections/day { projectId, text }` writes the person's one line about the current local day (≤ 280 chars,
+  empty rejected) as a `note` reflection with `source_session_id = 'day:<date>'`; one per local day, a repeat replaces text and time
+  (`upsertDayReflection`). It counts as person activity (`lastActivityAt`) and is returned as `home.today.reflection { text, at }`.
+- *Evening*: the day's records (done, with minutes and easy/ok/hard; what is left) and one offer. Card:
+  `move-tomorrow` (primary: open commitments move to tomorrow keeping their time of day; today's open
+  routines get a skipped occurrence with reason `evening`), `open-run` only when exactly one routine
+  is left, `dismiss`. Notice: «Tomorrow» (`move-tomorrow`) and «Open» (`open`, hands `today` to the app).
+- *Weekly* (default Sunday 18:00): the notice «Your week's summary is ready» [View] hands the `week:<weekId>` intent
+  (the week named in the row's payload; plain `week` when it names none) to the app, so a tap opens the story; the summary itself comes with the week tab. Until then the app shows Today.
+The row's payload keeps what the text and buttons need, so a card never reads other records. Every
+answer is recorded like any outreach `action`. Defaults: "Start the plan" turns the evening and the
+weekly moment on; a reset clears the settings.
+
 **What the model sees.** `recentOutreach`: `{ kind, at, status, practice?, days?, action?, actedAt? }`
 for the last 7 days, and one guidance line (acknowledge a reply naturally, offer the smallest version,
 regularity over streaks).
@@ -522,3 +661,59 @@ regularity over streaks).
 **Storage.** `coach_outreach` (`id`, `kind`, `key` unique, `routine_id`, `date_key`, `due_at`,
 `status` pending/sent/held/dropped, `reason`, `payload`, `sent_at`, `expires_at`, `action`, `acted_at`,
 `outcome_message`) and `coach_kv`. A data reset clears the outreach; the language stays.
+
+## Weekly summary (stage 4a, schema v12)
+
+`src/weeks.ts` builds one summary per local ISO week and keeps it in `coach_weeks(id, week_key UNIQUE, payload JSON, created_at, accepted_at)`.
+`week_key` is `YYYY-Www` in the profile time zone (Monday to Sunday). No model runs to build it; every number is counted from records
+(`facts.ts` day states, practice results, measure entries).
+
+- **Cards** (`payload.cards`, in this order): `days` (practice days, planned days, seven day states, a phrase), `goal` (the first active goal with a
+  measure: `start` = the last entry before the week, else the baseline; `end` = the last entry of the week; `delta`; the week's series; all `null`
+  without an entry in the week; the card is absent without a measured goal), `best` (best day, ties to the earliest; best practice by done days),
+  `observation` (only when at least 6 timed results, 2 or more before 12:00 and 2 or more from 17:00, differ in average minutes by 20% or more;
+  otherwise absent) and `focus` (1–2 proposals).
+- **Focus** are real pending `plan-change` proposals (`coach_proposals`), each carrying `weekKey` and `changes.{kind, routineId, …}`: `raise` (the
+  stage-2 progression offer, up only: `offerFor`), `time` (move a practice from the worse to the better time of day, 08:00 or 19:00, only with an
+  observation) and `easy` (the easy version, after two hard results of a practice that has one). Accepting applies the routine change of `time` and
+  `raise` (a `raise` is skipped when the person has changed that amount meanwhile); `easy` is recorded as the plan revision only.
+- **Built always** (§9.4), whatever the notice setting: by the package timer at the weekly moment's time (default Sunday 18:00; `nextWeekBuild` is an
+  outreach item with `build`, it creates no message), or lazily by `GET /weeks` and `GET /home` for the week that ended and for the current week once
+  its moment has passed. Idempotent per `week_key` (the unique key; proposals are created only with the row). A week without records builds nothing
+  and is remembered in `coach_kv['weeks:skip:<week>']` (`ended`; `partial` for an unfinished week, re-read once it ends). Quiet hours delay only
+  the notice; the weekly notice row carries `payload.weekId` and the Today card `weekId`.
+- **Routes** (`src/weekRoutes.ts`, scoped by `projectId`; a foreign project or week is `not-found`): `GET /weeks?limit` (newest first, short form
+  `{ id, weekKey, from, to, headline, pendingProposals, createdAt, acceptedAt? }`), `GET /weeks/:id` (the cards, each focus proposal with its current
+  `status`), `POST /weeks/:id/accept` (accepts the still-pending proposals; `{ accepted, skipped: [{ id, status }] }`; sets `accepted_at` once, counted as
+  person activity), `POST /weeks/:id/discuss` (one message into the person's one coach thread through `sendToCoachThread` (`thread: true` in the shared
+  session flow): the summary as hidden `text` after the `<coach-state>` block, a short `displayText`; the only model turn; answers `{ sessionId }`, plus
+  `startError` when the send was not confirmed).
+- `home.latestWeek` and `home.reviewDue` read the newest `coach_weeks` row and fall back to the weekly reflection for data from before v12.
+  `coach_read_context` carries `latestWeek` headline numbers (practice days, goal delta, best day and practice, pending proposals).
+- Copy (`weeksCopy.ts`): `uk` and `en` are authored; the other ten locales are machine-translated and need a native review.
+
+## Today, Path and Week, finished (stage 6b)
+
+- **Today.** The evening card draws `evening.items` as a list (done: check-circle and detail; left: clock and «left over» or the planned time), the
+  offer line when something is left, and under it «One line about the day»: an underlined field (`FromCoachCard.tsx` `DayLine`) that saves through
+  `POST /reflections/day` (`api.saveDayLine`), shows the saved text from `home.today.reflection` and says «Saved». A card without `evening`
+  (older server) keeps its `body`. The Next card's row is `[▶ Start]` filled, `[Easy · N min]` quiet and `⋯`; Done and Later (tasks) live in the menu
+  when a run can start, while an item with nothing to run keeps Done as the one filled action. The minutes are in the kicker («Next · 08:30 · 20 min»).
+  The strip is `home.weekAhead` (Monday to Sunday, today marked, later days a hairline ring, status `future`), falling back to `home.week`. The wide aside
+  reuses the Path chart (`PathChart.tsx`: date axis, «≈ <date>» point) with «At this pace — ≈ <date>». The composer sits in the package's own `.coach-float`
+  wrapper: opaque `--elevated` fallback, glass and blur only under `@supports`.
+- **Path.** The change reads «+N pages in K weeks» (`tn`, plural-aware); the forecast caption adds «N weeks ahead of / behind plan» once the gap to
+  `targetAt` is a week or more; units follow the language's plural rule (`units.ts`: forms written as `one/few/many`, plus a few known words; any other
+  unit stays as typed). The Plan below has no plates (rows on hairlines); a proposal's Apply is its one filled button there (`ProposalCard quiet`).
+- **Week.** The newest week shows its seven dots. The weekly notice (and its card's `open` action) hands `week:<weekId>` (`weekIntent` in `moments.ts`).
+  The story is `position: absolute` inside the Coach page, so on desktop it covers the page or package window and not the host sidebar.
+- **Celebrations** (`celebrate.ts`, `today.css`; allowed in `docs/dev/design-system.md` §5). When `done` rises to `due` (> 0) the ring plays a short
+  completion (`data-celebrate`) and the whisper slot says one coach line (`coach.celebrate.ring.*`, one per day); when a logged measure crosses a quarter
+  mark that mark pulses (Today's goal bar, Path's milestone) with its phrase (`coach.celebrate.milestone.*`). Opening an already closed day celebrates
+  nothing. Under reduced motion, Reduce animations and Low resource mode nothing moves; the attribute and the phrase remain.
+- **Accessibility.** The ring, chart (title, current, target, %) and heatmap (done of due days) have text alternatives; the morning mood is a
+  `radiogroup` (roving tab stop, arrows); the story traps Tab, keeps its card index («Card 2 of 5») in a polite live region and its tap zones are
+  focusable; controls are 44 px on coarse pointers.
+- **Not in this package.** The conversation sheet's day dividers and activity rows come from the host timeline (`conversation.View`); they are not
+  restyled here (host follow-up).
+- Copy: `uk` and `en` are authored for the new keys; the other locales carry the English text until reviewed.

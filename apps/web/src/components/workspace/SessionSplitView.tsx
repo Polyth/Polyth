@@ -9,7 +9,6 @@
 // its new place while the companion slides in; closing leaves an exit ghost
 // of the companion; a focus change lifts the composer into its new pane.
 import {
-  useCallback,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -23,8 +22,9 @@ import {
 } from "react";
 import type { SessionProjection } from "@polyth/contracts";
 import Timeline from "../Timeline.tsx";
-import { focusComposer, pinSessionCache, setUiError, useSessionModel, useStore } from "../../store.ts";
-import { openSession, refreshBackgroundSession } from "../../init.ts";
+import { focusComposer, setUiError, useSessionModel, useStore } from "../../store.ts";
+import { useBackgroundSessionFeed } from "../../backgroundSessionFeed.ts";
+import { openSession } from "../../init.ts";
 import {
   closeSessionSplit,
   companionSessionId,
@@ -77,12 +77,6 @@ const GLIDE_EASE = "cubic-bezier(0.16, 1, 0.3, 1)";
 const LIFT_MS = 260;
 /** A pane is focused by a click, not by the end of a text-selection drag. */
 const CLICK_SLOP_PX = 6;
-/** Live polling cadence while the companion's agent works (socket follows only the focused chat). */
-const LIVE_REFRESH_MS = 1200;
-
-function isLiveStatus(session: SessionProjection | undefined): boolean {
-  return session?.status === "working" || session?.status === "waiting";
-}
 
 function statusTone(kind: SessionStatusKind): "working" | "attention" | "failed" | "idle" {
   if (kind === "working" || kind === "reconciling" || kind === "epoch-pending") return "working";
@@ -104,38 +98,6 @@ function focusSplitSession(sessionId: string): void {
       if (typeof matchMedia === "function" && matchMedia("(pointer: fine)").matches) focusComposer();
     })
     .catch((error: unknown) => setUiError(friendlyError(tr("common.error"), error)));
-}
-
-/** Keep the companion's history cached and current. The socket follows only
- *  the active chat, so the pane reads the suffix whenever its projection
- *  moves, and on a short cadence while its agent works. */
-function useCompanionFeed(sessionId: string, session: SessionProjection | undefined): "ready" | "loading" | "failed" {
-  const cached = useStore((state) => state.events[sessionId] !== undefined);
-  const [failed, setFailed] = useState(false);
-  useEffect(() => pinSessionCache(sessionId), [sessionId]);
-  const inFlight = useRef(false);
-  const refresh = useCallback(() => {
-    if (inFlight.current) return;
-    inFlight.current = true;
-    refreshBackgroundSession(sessionId)
-      .then(() => setFailed(false))
-      .catch((error: unknown) => {
-        if ((error as { status?: number }).status === 404) dropSplitSession(sessionId);
-        else setFailed(true);
-      })
-      .finally(() => { inFlight.current = false; });
-  }, [sessionId]);
-  const stamp = session ? `${session.updatedAt}:${session.status}:${session.lastTurnAt ?? ""}` : "";
-  useEffect(() => { refresh(); }, [refresh, stamp]);
-  const live = isLiveStatus(session);
-  useEffect(() => {
-    if (!live) return;
-    const timer = setInterval(() => {
-      if (typeof document === "undefined" || document.visibilityState === "visible") refresh();
-    }, LIVE_REFRESH_MS);
-    return () => clearInterval(timer);
-  }, [live, refresh]);
-  return cached ? "ready" : failed ? "failed" : "loading";
 }
 
 /** Show a split chat in a window of its own; the split closes around it. */
@@ -220,7 +182,7 @@ function CompanionPane({ sessionId, side, enter: arrival, paneRef }: {
   // How it arrived plays once: a later render must not restart the motion.
   const [enter] = useState(arrival);
   const session = useStore((state) => state.sessions.find((candidate) => candidate.id === sessionId));
-  const feed = useCompanionFeed(sessionId, session);
+  const feed = useBackgroundSessionFeed(sessionId, session, () => dropSplitSession(sessionId));
   const model = useSessionModel(sessionId);
   const status = session ? resolveSessionStatus(session) : null;
   const tone = status ? statusTone(status.kind) : "idle";

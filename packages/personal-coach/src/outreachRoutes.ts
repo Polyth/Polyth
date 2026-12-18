@@ -2,6 +2,7 @@ import type { RouteHandler } from "@polyth/contracts";
 import type { CoachOutreach, CoachStore } from "./index.ts";
 import { isCoachTimeZone, localDateAt, localDayWindow } from "./home.ts";
 import { createCoachActionHandler, accountOf } from "./outreachActions.ts";
+import { eveningItems, type EveningItem } from "./moments.ts";
 import { outreachContent, type NoticeAction } from "./outreachNotice.ts";
 import { coachProjectIdOf } from "./projectScope.ts";
 import type { CoachStoreResolver } from "./routes.ts";
@@ -16,6 +17,10 @@ export interface CoachOutreachCardDto {
   /** When it was sent. */
   at: number;
   actions: NoticeAction[];
+  /** The weekly card: the built week it points to (`weeks.ts`); absent when the week had no records. */
+  weekId?: string;
+  /** The evening card: what the day's records say, as items; `body` stays for notices and old clients. */
+  evening?: { items: EveningItem[]; doneCount: number; leftCount: number };
   /** Set once a button was pressed; the card shows this line instead of the buttons. */
   answered?: { actionId: string; message: string };
 }
@@ -31,9 +36,12 @@ export function outreachCards(store: CoachStore, nowMs: number): CoachOutreachCa
     .sort((a, b) => (b.sentAt ?? 0) - (a.sentAt ?? 0))
     .map((row) => {
       const content = outreachContent(store, row, locale);
+      const evening = eveningItems(row, locale);
       return {
         id: row.id, kind: row.kind, title: content.title, body: content.body, at: row.sentAt!,
         actions: row.action ? [] : content.actions,
+        ...(evening ? { evening } : {}),
+        ...(row.kind === "weekly" && typeof row.payload.weekId === "string" ? { weekId: row.payload.weekId } : {}),
         ...(row.action ? { answered: { actionId: row.action, message: row.outcomeMessage ?? "" } } : {}),
       };
     });

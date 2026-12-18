@@ -53,12 +53,9 @@ export function parseCoachSetup(value: Record<string, unknown>): CoachSetupInput
 export function completeCoachSetup(
   store: Pick<CoachStore, "updateProfile">,
   input: CoachSetupInput,
-  configure?: (input: CoachSetupInput) => void,
+  configure: (input: CoachSetupInput) => void,
 ) {
-  if ((input.dailyCheckIn || input.weeklyReview) && !configure) {
-    throw Object.assign(new Error("Schedule is unavailable. Turn reminders off to finish setup."), { code: "unavailable" });
-  }
-  configure?.(input);
+  configure(input);
   return store.updateProfile({
     timeZone: input.timeZone,
     tone: input.tone,

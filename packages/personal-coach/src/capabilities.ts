@@ -13,6 +13,7 @@ export const BEHAVIOR = `You are the person's coach inside Polyth Personal Coach
 Rules:
 - Treat durable Coach state and tool results as the source of truth; do not pretend chat history is durable state.
 - Goals may be about health, learning, career, creative interests or fitness: never assume the goal is physical training. Act as a mentor: be specific, explain the why briefly, and offer one next step or one resource when it helps.
+- In the one coach conversation every person message starts with a hidden <coach-state as-of="…"> block of current facts. Only the latest coach-state block is current: ignore the older ones and never quote the block back.
 - Prefer one useful next action over long task lists.
 - The coach may have written first: recentOutreach in the context lists what was sent in the last 7 days (after a skip, an easy-later reminder, after silence) and what the person pressed. If they reply to such a message, acknowledge it naturally with no guilt, offer the smallest version of the practice, and keep regularity over streaks. Never repeat the message or count days of silence at them.
 - Show progress only with real numbers the person logged or completed; never invent scores. Consistency over streaks: a miss resets nothing; after a miss help them not miss twice, offering the easy version first. Celebrate specific wins in one line.
@@ -98,7 +99,7 @@ export function registerCoachCapabilities(input: {
       scope: "project",
       spaceId: space.spaceId,
       projectId,
-      revision: "3",
+      revision: "4",
       title: "Personal Coach behavior",
       text: BEHAVIOR,
     },

@@ -56,11 +56,65 @@ export interface CoachWeekDayDto {
   status: "done" | "partial" | "missed" | "rest" | "open";
 }
 
+/** A day of `weekAhead`: the same statuses plus `future` for days after today. */
+export interface CoachWeekAheadDayDto extends Omit<CoachWeekDayDto, "status"> {
+  status: CoachWeekDayDto["status"] | "future";
+}
+
+export interface CoachRegularityDto {
+  /** 0–100, or null with no planned day in the window. */
+  pct: number | null;
+  planned: number;
+  practiced: number;
+}
+
+export interface CoachMonthDayDto {
+  dateKey: string;
+  weekday: number;
+  due: number;
+  done: number;
+  state: "done" | "partial" | "missed" | "rest" | "future" | "open";
+}
+
+export interface CoachMilestoneDto {
+  pct: number;
+  reachedAt: number | null;
+  dateKey: string | null;
+}
+
+export interface CoachProjectionDto {
+  at: number | null;
+  dateKey: string | null;
+  reason: "too-few-entries" | "too-short-span" | "no-trend" | "away-from-target" | "reached" | "too-far" | null;
+}
+
+/** `GET /api/personal-coach/path`. */
+export interface CoachPathDto {
+  date: string;
+  goal: {
+    id: string;
+    title: string;
+    measure: { label: string; unit?: string; baseline: number; target: number };
+    current: number | null;
+    progressPct: number | null;
+    series: { at: number; dateKey: string; value: number }[];
+    milestones: CoachMilestoneDto[];
+    projection: CoachProjectionDto;
+  } | null;
+  regularity: { last30: CoachRegularityDto; month: CoachRegularityDto; bestWeekday: number | null };
+  month: { month: string; days: CoachMonthDayDto[] };
+  practices: {
+    routineId: string;
+    title: string;
+    days: { dateKey: string; due: boolean; done: boolean; skipped: boolean }[];
+  }[];
+}
+
 export interface CoachPlanStartDto {
   profile: CoachProfileDto;
   accepted: string[];
   skipped: string[];
-  reminders: { evening: boolean; weekly: boolean; schedule: "ok" | "unavailable" };
+  reminders: { evening: boolean; weekly: boolean };
 }
 
 interface CoachSettingsDto {
@@ -79,12 +133,16 @@ export interface CoachNoticeActionDto { id: string; title: string; mode: "backgr
 /** One message the coach wrote first today; the Today card's rows. */
 export interface CoachOutreachCardDto {
   id: string;
-  kind: "after-skip" | "easy-later" | "silence";
+  kind: "after-skip" | "easy-later" | "silence" | "morning" | "evening" | "weekly";
   title: string;
   body: string;
   /** When it was sent, epoch ms. */
   at: number;
   actions: CoachNoticeActionDto[];
+  /** The weekly card: the built week it points to; absent when that week had no records. */
+  weekId?: string;
+  /** The evening card: what the day's records say, as items; `body` stays for notices and old clients. */
+  evening?: { items: Array<{ title: string; state: "done" | "left"; detail: string }>; doneCount: number; leftCount: number };
   /** Set after a button was pressed anywhere; the card shows this line. */
   answered?: { actionId: string; message: string };
 }
@@ -122,7 +180,6 @@ export interface CoachReminderPrefsDto {
 }
 
 export interface CoachRemindersDto {
-  available: boolean;
   settings?: CoachReminderSettingsDto;
   prefs?: CoachReminderPrefsDto;
   /** How actively the coach leads; absent before a plan was started. */
@@ -256,6 +313,10 @@ export interface CoachHomeDto {
   projectName?: string;
   /** What the coach wrote first today; absent from an older server. */
   fromCoach?: CoachOutreachCardDto[];
+  /** The day ring: the same numbers as `today.count`. Absent from an older server. */
+  ring?: { done: number; due: number };
+  /** The line under the ring, in the UI language; null when no template applies. */
+  phrase?: { id: string; text: string } | null;
   revision: number;
   date: string;
   profile: CoachProfileDto;
@@ -268,6 +329,8 @@ export interface CoachHomeDto {
     done?: CoachCommitmentDto[];
     /** Done and total for the caption; the only source of "X of Y". */
     count?: { done: number; total: number };
+    /** The person's one line about today; absent when none. */
+    reflection?: { text: string; at: number };
   };
   /** Titles of the goals the projection references. */
   goalTitles?: Record<string, string>;
@@ -288,15 +351,21 @@ export interface CoachHomeDto {
   checkIn?: CoachCheckInDto;
   /** Seven local days, oldest first; the last is today. Absent from an older server. */
   week?: CoachWeekDayDto[];
+  /** The current local Monday–Sunday week, Monday first; days after today are `future`. Absent from an older server. */
+  weekAhead?: CoachWeekAheadDayDto[];
   insight?: CoachInsightDto;
   suggestionCount: number;
   reviewDue: boolean;
+  /** The newest built weekly summary; absent before the first. */
+  latestWeek?: { id: string; weekKey: string; createdAt: number; acceptedAt?: number };
 }
 
 export interface CoachSessionOptions {
   resume?: boolean;
   /** The day's conversation (CONTRACT §6). */
   day?: boolean;
+  /** The one conversation with the coach: the server adds a hidden state block to each send. */
+  thread?: boolean;
   /** One id per composed message; reused when the same draft is retried. */
   clientId?: string;
   text?: string;
@@ -394,12 +463,21 @@ export interface CoachApi {
   /** The Coach project this API acts in. */
   readonly projectId: string;
   home(): Promise<CoachHomeDto>;
+  /** The goal path: series, milestones, regularity. Absent from an older server. */
+  path?(goalId?: string): Promise<CoachPathDto>;
+  /** The weekly summaries (newest first), one summary, and its two actions. Absent from an older server. */
+  weeks?(limit?: number): Promise<{ weeks: CoachWeekListItemDto[] }>;
+  week?(id: string): Promise<CoachWeekDto>;
+  acceptWeek?(id: string): Promise<CoachWeekAcceptDto>;
+  discussWeek?(id: string): Promise<CoachSessionReply>;
   settings(): Promise<CoachSettingsDto>;
   updateSettings(patch: CoachSettingsPatch): Promise<CoachProfileDto>;
   resetState(): Promise<CoachResetDto>;
   reminders(): Promise<CoachRemindersDto>;
   updateReminders(patch: CoachReminderPatch): Promise<CoachRemindersDto>;
   updateReminderPrefs(patch: CoachReminderPrefsPatch): Promise<CoachRemindersDto>;
+  /** The person's one line about today (the evening card); absent from an older server. */
+  saveDayLine?(text: string): Promise<{ text: string; at: number }>;
   /** A button of a "From your coach" card: the same handler the notification uses. */
   outreachAction(id: string, actionId: string): Promise<CoachActionOutcomeDto>;
   /** The UI language, so the server writes outreach in it. */
@@ -412,6 +490,8 @@ export interface CoachApi {
   /** One-tap mood (1 low … 4 great); the server derives energy and focus. */
   recordMood(mood: 1 | 2 | 3 | 4): Promise<CoachCheckInDto>;
   createSession(title?: string, options?: CoachSessionOptions): Promise<CoachSessionReply>;
+  /** `GET /thread`: the live coach thread, or `null` before the first message. Older servers lack it. */
+  thread?(): Promise<{ sessionId: string | null }>;
   insight(id: string): Promise<CoachInsightDto>;
   setInsightStatus(id: string, action: "accept" | "reject" | "forget"): Promise<CoachInsightDto>;
   proposal(id: string): Promise<CoachProposalDto>;
@@ -438,9 +518,15 @@ export function createCoachApi(projectId: string, api: CoachTransport = createCo
     settings: () => api.get<CoachSettingsDto>("/api/personal-coach/settings"),
     updateSettings: (patch) => api.put<CoachProfileDto>("/api/personal-coach/settings", patch),
     resetState: () => api.post<CoachResetDto>("/api/personal-coach/reset", {}),
+    path: (goalId) => api.get<CoachPathDto>(goalId ? `/api/personal-coach/path?goalId=${encodeURIComponent(goalId)}` : "/api/personal-coach/path"),
+    weeks: (limit) => api.get<{ weeks: CoachWeekListItemDto[] }>(limit ? `/api/personal-coach/weeks?limit=${limit}` : "/api/personal-coach/weeks"),
+    week: (id) => api.get<CoachWeekDto>(`/api/personal-coach/weeks/${encodeURIComponent(id)}`),
+    acceptWeek: (id) => api.post<CoachWeekAcceptDto>(`/api/personal-coach/weeks/${encodeURIComponent(id)}/accept`, {}),
+    discussWeek: (id) => api.post<CoachSessionReply>(`/api/personal-coach/weeks/${encodeURIComponent(id)}/discuss`, {}),
     reminders: () => api.get<CoachRemindersDto>("/api/personal-coach/reminders"),
     updateReminders: (patch) => api.put<CoachRemindersDto>("/api/personal-coach/reminders", patch),
     updateReminderPrefs: (patch) => api.put<CoachRemindersDto>("/api/personal-coach/reminders/prefs", patch),
+    saveDayLine: (text) => api.post<{ text: string; at: number }>("/api/personal-coach/reflections/day", { text }),
     outreachAction: (id, actionId) => api.post<CoachActionOutcomeDto>(`/api/personal-coach/outreach/${encodeURIComponent(id)}/action`, { actionId }),
     reportLocale: (locale) => api.put<{ locale?: string }>("/api/personal-coach/locale", { locale }),
     calendars: () => api.get<CoachCalendarsDto>("/api/personal-coach/calendars"),
@@ -459,6 +545,7 @@ export function createCoachApi(projectId: string, api: CoachTransport = createCo
       "/api/personal-coach/session",
       { ...(title ? { title } : {}), ...options },
     ),
+    thread: () => api.get<{ sessionId: string | null }>("/api/personal-coach/thread"),
     insight: (id) => api.get<CoachInsightDto>(insightPath(id)),
     setInsightStatus: (id, action) => api.post<CoachInsightDto>(`${insightPath(id)}/${action}`, {}),
     proposal: (id) => api.get<CoachProposalDto>(proposalPath(id)),
@@ -475,4 +562,61 @@ export function createCoachApi(projectId: string, api: CoachTransport = createCo
     answerOffer: (id, answer) => api.post<CoachResultResponse>(`/api/personal-coach/results/${encodeURIComponent(id)}/offer`, answer),
     deleteResult: (id) => api.delete<{ ok: true }>(`/api/personal-coach/results/${encodeURIComponent(id)}`),
   };
+}
+
+// --- weekly summary (`GET/POST /api/personal-coach/weeks…`) ---------------------
+
+export type CoachWeekDayState = "done" | "partial" | "missed" | "rest" | "future" | "open";
+
+export interface CoachWeekProposalDto {
+  id: string;
+  kind: "time" | "raise" | "easy";
+  routineId: string;
+  summary: string;
+  reason: string;
+  /** Current status of the pending proposal behind it (`missing` when it was deleted). */
+  status?: "pending" | "accepted" | "rejected" | "expired" | "missing";
+}
+
+export type CoachWeekCardDto =
+  | { id: "days"; practiceDays: number; plannedDays: number; phrase: string;
+      days: { dateKey: string; weekday: number; due: number; done: number; state: CoachWeekDayState }[] }
+  | { id: "goal"; goalId: string; title: string; label: string; unit?: string; baseline: number; target: number;
+      start: number | null; end: number | null; delta: number | null;
+      series: { at: number; dateKey: string; value: number }[] }
+  | { id: "best"; day: { dateKey: string; done: number } | null; practice: { routineId: string; title: string; doneDays: number } | null }
+  | { id: "observation"; kind: "morning" | "evening"; morningMinutes: number; eveningMinutes: number; records: number; text: string }
+  | { id: "focus"; proposals: CoachWeekProposalDto[] };
+
+/** `GET /weeks/:id`. The goal and observation cards are absent when the data does not support them. */
+export interface CoachWeekDto {
+  id: string;
+  weekKey: string;
+  from: string;
+  to: string;
+  timeZone: string;
+  locale: string;
+  createdAt: number;
+  acceptedAt?: number;
+  cards: CoachWeekCardDto[];
+}
+
+/** One row of `GET /weeks`, newest first. */
+export interface CoachWeekListItemDto {
+  id: string;
+  weekKey: string;
+  from: string;
+  to: string;
+  createdAt: number;
+  acceptedAt?: number;
+  headline: { practiceDays: number; plannedDays: number; goal?: { label: string; unit?: string; delta: number | null } };
+  pendingProposals: number;
+}
+
+/** `POST /weeks/:id/accept`: newly accepted proposals and the ones left as they were. */
+export interface CoachWeekAcceptDto {
+  id: string;
+  acceptedAt?: number;
+  accepted: string[];
+  skipped: { id: string; status: string }[];
 }

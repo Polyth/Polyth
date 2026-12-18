@@ -43,7 +43,6 @@ export function schedulerKit(setup: {
   store: CoachStore;
   clock: { t: number };
   withActions?: boolean;
-  reserved?: () => number;
   chatAt?: () => Promise<number | undefined | { at?: number; unknown: boolean }>;
 }) {
   const timers: FakeTimer[] = [];
@@ -62,7 +61,6 @@ export function schedulerKit(setup: {
     notices: () => notices,
     storeFor: async () => setup.store,
     projectName: async () => "Coach",
-    ...(setup.reserved ? { reservedToday: () => setup.reserved!() } : {}),
     ...(setup.chatAt ? { lastPersonMessageAt: setup.chatAt } : {}),
   });
   scheduler.learn("p1", OWNER);
@@ -77,4 +75,11 @@ export function schedulerKit(setup: {
       else await scheduler.refresh("p1");
     },
   };
+}
+
+/** `count` coach moments still to come today (23:59), which count against the daily cap. */
+export function reserveMoments(store: CoachStore, nowMs: number, count: number): void {
+  const weekday = new Date(nowMs).getUTCDay();
+  const kinds = ["morning", "evening", "weekly"] as const;
+  for (const kind of kinds.slice(0, count)) store.setMoment({ kind, enabled: true, minuteOfDay: 1439, ...(kind === "weekly" ? { weekday } : {}) });
 }

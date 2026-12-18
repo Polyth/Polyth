@@ -6,6 +6,10 @@ import {
   practicedOn, zoneOf, type OutreachDue,
 } from "./outreach.ts";
 import { outreachContent, practiceActions, taskActions, type NoticeAction } from "./outreachNotice.ts";
+import { ensureWeeks, weekForMoment } from "./weeks.ts";
+import {
+  MOMENT_LATE_MS, eveningDigest, eveningPayload, isMomentKind, momentOf, reservedMoments, weeklyHasData,
+} from "./moments.ts";
 
 /** The notice service the host provides (`SERVER_VOICE_NOTICES`), narrowed. */
 export interface ReminderNotices {
@@ -51,8 +55,6 @@ export interface TaskReminderOptions {
   /** The newest instant this person wrote in a chat of the project, or `undefined`
    *  when there is none; rejects when the chats cannot be read. Silence only. */
   lastPersonMessageAt?(owner: ReminderOwner, projectId: string, sinceMs?: number): Promise<number | undefined | { at?: number; unknown: boolean }>;
-  /** Scheduled coach chats still to come today (they count against the daily cap). */
-  reservedToday?(owner: ReminderOwner, projectId: string, store: CoachStore, nowMs: number): number;
 }
 
 export interface ReminderOwner { userId: string; spaceId: string }
@@ -219,6 +221,12 @@ export function createTaskReminderScheduler(options: TaskReminderOptions): TaskR
     projectId: string, owner: ReminderOwner, store: CoachStore, item: Earliest, now: number,
   ): Promise<"next" | "stop"> => {
     const due = item.outreach!;
+    // The weekly summary is built whatever the notice setting says; this item is not a message.
+    if (due.build) {
+      try { ensureWeeks(store, now); } catch { backoff(projectId, item); return "stop"; }
+      retries.delete(projectId);
+      return "next";
+    }
     const prefs = store.reminderPrefs();
     const zone = zoneOf(store);
     // Silence counts the person's chat messages too: look once per key before deciding.
@@ -252,11 +260,17 @@ export function createTaskReminderScheduler(options: TaskReminderOptions): TaskR
         }
       }
     }
+    // A moment states what it says when it is written: the day's records, read once.
+    const moment = isMomentKind(due.kind);
+    const digest = moment && due.kind === "evening" && !due.rowId ? eveningDigest(store, now) : undefined;
+    // The weekly notice points at the week it speaks of; with no records there is no week and no link.
+    const week = due.kind === "weekly" && !due.rowId ? weekForMoment(store, due.atMs, now) : undefined;
     const created = due.rowId
       ? { row: store.getOutreach(due.rowId)!, created: false }
       : store.createOutreach({
           kind: due.kind, key: due.key, ...(due.routineId ? { routineId: due.routineId } : {}),
-          dateKey: due.dateKey, dueAt: due.atMs, payload: due.payload,
+          dateKey: due.dateKey, dueAt: due.atMs,
+          payload: digest ? eveningPayload(digest) : week ? { weekId: week.id, weekKey: week.weekKey } : due.payload,
           expiresAt: endOfLocalDay(store, Math.max(now, due.atMs)),
         });
     const row = created.row;
@@ -267,12 +281,18 @@ export function createTaskReminderScheduler(options: TaskReminderOptions): TaskR
       return "next";
     };
     // Late: an initiative (after-skip, silence) is no longer worth sending; a requested reminder waits longer.
-    const lateMs = due.kind === "easy-later" ? EASY_LATER_LATE_MS : INITIATIVE_LATE_MS;
+    const lateMs = moment ? MOMENT_LATE_MS : due.kind === "easy-later" ? EASY_LATER_LATE_MS : INITIATIVE_LATE_MS;
     if (now - due.atMs > lateMs) return settle("dropped", "late");
+    if (moment) {
+      // Switched off since it was written, or nothing to say: silent, and its cap slot is free.
+      if (!momentOf(store, due.kind as "morning" | "evening" | "weekly").enabled) return settle("dropped", "disabled");
+      if (due.kind === "evening" && !digest && !due.rowId) return settle("dropped", "no-data");
+      if (due.kind === "weekly" && !weeklyHasData(store, now)) return settle("dropped", "no-data");
+    }
     // The person's chat activity could not be read, or not fully: never decide silence on it.
     const hold = due.kind === "silence" ? chats.get(projectId)?.holds.get(due.key) : undefined;
     if (hold) return settle("held", hold);
-    if (due.kind !== "silence") {
+    if (due.kind !== "silence" && !moment) {
       const routine = row.routineId ? store.getRoutine(row.routineId) : undefined;
       if (!routine || routine.status !== "active" || practicedOn(store, routine.id, row.dateKey)
         || (store.getRoutineOccurrence(routine.id, row.dateKey) !== undefined)) return settle("dropped", "stale");
@@ -280,7 +300,7 @@ export function createTaskReminderScheduler(options: TaskReminderOptions): TaskR
     const gate = outreachGate({
       kind: due.kind, enabled: prefs.enabled, rhythm: store.profile().rhythm, quiet: prefs.quietHours,
       minuteOfDay: localMinuteOfDay(now, zone),
-      loadToday: deliveredToday(store, now) + (options.reservedToday?.(owner, projectId, store, now) ?? 0),
+      loadToday: deliveredToday(store, now) + reservedMoments(store, now),
     });
     if (gate !== "ok") return settle(gate === "cap" || gate === "quiet" ? "held" : "dropped", gate);
     const retry = retries.get(projectId);
@@ -295,7 +315,7 @@ export function createTaskReminderScheduler(options: TaskReminderOptions): TaskR
         title: content.title,
         body: content.body,
         projectId,
-        ...withActions(notices, content.actions, row.expiresAt ?? endOfLocalDay(store, now)),
+        ...withActions(notices, content.noticeActions ?? content.actions, row.expiresAt ?? endOfLocalDay(store, now)),
       });
     } catch {
       backoff(projectId, item);

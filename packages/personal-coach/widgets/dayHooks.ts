@@ -2,7 +2,7 @@
 // unmount, nothing polls while the page is hidden, and each resource has one
 // request in flight.
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { CoachCalendarEventDto, CoachConversationsDto, CoachProposalDto } from "./api.ts";
+import type { CoachCalendarEventDto, CoachConversationsDto, CoachPathDto, CoachProposalDto } from "./api.ts";
 import type { CoachJourneyApi } from "./journeyApi.ts";
 import type { CoachClient } from "./client.ts";
 import type { FeedHold, FeedRow } from "./dayFeed.ts";
@@ -181,4 +181,16 @@ export function usePendingProposals(api: Partial<CoachJourneyApi>, enabled: bool
     return () => { live = false; };
   }, [api, enabled, revision]);
   return items;
+}
+
+/** The goal path (series, milestones, regularity) for the wide aside; null while loading, from an older server or on failure. */
+export function usePath(api: { path?: () => Promise<CoachPathDto> }, enabled: boolean, revision: number | undefined): CoachPathDto | null {
+  const [path, setPath] = useState<CoachPathDto | null>(null);
+  useEffect(() => {
+    if (!enabled || !api.path) { setPath(null); return; }
+    let live = true;
+    void api.path().then((next) => { if (live) setPath(next); }).catch(() => { /* keep what is shown */ });
+    return () => { live = false; };
+  }, [api, enabled, revision]);
+  return path;
 }

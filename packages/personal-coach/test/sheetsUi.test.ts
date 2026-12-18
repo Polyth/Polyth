@@ -51,7 +51,6 @@ async function mountNode(node: ReactNode) {
 }
 
 const REMINDERS: CoachRemindersDto = {
-  available: true,
   settings: {
     dailyCheckIn: { enabled: true, minuteOfDay: 480 },
     weeklyReview: { enabled: false, day: 0, minuteOfDay: 1080 },
@@ -253,8 +252,8 @@ test("reminders: the rows come grouped, notices before conversations, with the i
     const groups = [...view.container.querySelectorAll<HTMLElement>(".coach-rem-group")];
     assert.match(text(groups[0]!.querySelector(".coach-rem-group-label")!), /^Notices · fixed text/);
     assert.deepEqual([...groups[0]!.querySelectorAll(".coach-rem-label")].map(text), ["Before a task", "Before a practice"]);
-    assert.match(text(groups[1]!.querySelector(".coach-rem-group-label")!), /^Conversations · the coach writes/);
-    assert.match(text(groups[1]!), /Each one opens a short chat and uses your model\./);
+    assert.match(text(groups[1]!.querySelector(".coach-rem-group-label")!), /^Coach moments/);
+    assert.match(text(groups[1]!), /Fixed text from your records\. No chat, no model\./);
     assert.deepEqual([...groups[1]!.querySelectorAll(".coach-rem-label")].map(text), ["Morning plan", "Evening wrap-up", "Weekly review"]);
     assert.deepEqual([...groups[2]!.querySelectorAll(".coach-rem-label")].map(text), ["Quiet hours"]);
     assert.match(text(headOf(view, "Quiet hours")), /Task notices wait until it ends; practices still come on time/);
@@ -342,7 +341,7 @@ test("reminders: Tasks chips reach 2 h, a pick saves", async () => {
   } finally { await view.unmount(); }
 });
 
-test("reminders: the previews follow what the server builds, and a chat preview quotes nothing", async () => {
+test("reminders: the previews follow what the server builds, and a moment previews its own text", async () => {
   const { practiceNoticeText } = await import("../src/practiceNotices.ts");
   const { taskNoticeBody } = await import("../src/taskReminders.ts");
   const { taskPreviewBody } = await import("../widgets/RemindersForm.tsx");
@@ -366,9 +365,8 @@ test("reminders: the previews follow what the server builds, and a chat preview 
     await click(headOf(view, "Before a practice"));
     await click(headOf(view, "Morning plan"));
     notice = view.container.querySelector(".coach-rem-notice")!;
-    assert.equal(text(notice.querySelector(".coach-rem-notice-title")!), "Life");
-    assert.equal(text(notice.querySelector(".coach-rem-notice-body")!), "The coach writes this from your day");
-    assert.ok(notice.querySelector(".coach-rem-notice-body")!.hasAttribute("data-written"));
+    assert.equal(text(notice.querySelector(".coach-rem-notice-title")!), "Good morning");
+    assert.equal(text(notice.querySelector(".coach-rem-notice-body")!), "How are you today?", "the morning moment's own question, as the server sends it");
   } finally { await view.unmount(); }
 });
 

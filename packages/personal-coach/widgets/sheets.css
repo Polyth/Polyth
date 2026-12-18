@@ -256,7 +256,6 @@
 }
 .personal-coach-root :where(.coach-rem-notice-title) { color: var(--text); font-size: var(--font-label); font-weight: 650; overflow-wrap: anywhere; }
 .personal-coach-root :where(.coach-rem-notice-body) { color: var(--text-dim); overflow-wrap: anywhere; }
-.personal-coach-root :where(.coach-rem-notice-body[data-written]) { color: var(--muted); font-style: italic; }
 .personal-coach-root :where(.coach-rem-top, .coach-rem-head, .coach-rem-choice):focus-visible { outline: 0; }
 .personal-coach-root :where(.coach-rem-head, .coach-rem-choice):focus-visible { box-shadow: 0 0 0 2px var(--focus-ring); border-radius: var(--radius-control); }
 

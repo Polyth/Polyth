@@ -1,5 +1,6 @@
 import { buildCoachHome, localDateAt, shiftLocalDate } from "./home.ts";
 import type { CoachCommitment, CoachEvent, CoachPracticeResult, CoachStore } from "./index.ts";
+import { weekHeadline } from "./weeks.ts";
 import { resultItem, resultMeasure } from "./results.ts";
 
 export const COACH_CONTEXT_MAX_CHARS = 12_000;
@@ -149,6 +150,8 @@ export function buildCoachContext(
       items: home.upcoming.items.map(commitmentFact),
     },
     pendingSuggestions: home.suggestionCount,
+    // The newest weekly summary: headline numbers only (the cards are read through the Week screen).
+    latestWeek: weekHeadline(store),
     recentResults: store.listPracticeResults({
       fromDate: shiftLocalDate(localDateAt(opts.now ?? Date.now(), home.profile.timeZone), -(RECENT_RESULT_DAYS - 1), home.profile.timeZone).key,
       limit: RECENT_RESULTS_MAX,

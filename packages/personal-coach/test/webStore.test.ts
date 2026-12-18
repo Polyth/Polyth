@@ -70,7 +70,7 @@ function fakeApi(overrides: Partial<CoachApi> = {}): CoachApi {
         timeZone: "Europe/Kyiv",
       },
     }),
-    updateReminderPrefs: async () => ({ available: true }),
+    updateReminderPrefs: async () => ({}),
     outreachAction: async () => { throw new Error("unused"); },
     reportLocale: async () => ({}),
     calendars: async () => ({ available: [], selected: [] }),
@@ -241,7 +241,7 @@ test("check-in updates the shared projection without a Home round trip", async (
   assert.equal(homeCalls, 1);
 });
 
-test("Ask Coach always resumes the one Coach conversation", async () => {
+test("Ask Coach always joins the one coach thread once the plan is made", async () => {
   const opened: string[] = [];
   const calls: Array<{ title?: string; options?: unknown }> = [];
   const c = client(fakeApi({
@@ -252,8 +252,8 @@ test("Ask Coach always resumes the one Coach conversation", async () => {
   // No per-topic title, so no second session competes to become "latest".
   assert.deepEqual(calls.map((call) => call.title), [undefined, undefined]);
   assert.deepEqual(calls.map((call) => call.options), [
-    { resume: true },
-    { resume: true, text: "Help me with goal g1." },
+    { thread: true },
+    { thread: true, text: "Help me with goal g1." },
   ]);
   assert.deepEqual(opened, ["coach-session", "coach-session"]);
   assert.equal(c.getSnapshot().busy.has("talk"), false);

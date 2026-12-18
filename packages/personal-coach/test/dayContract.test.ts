@@ -76,7 +76,7 @@ test("the conversations list satisfies the web type after JSON", async () => {
   } finally { store.close(); }
 });
 
-test("GET /reminders satisfies the web type after JSON, with and without Schedule", async () => {
+test("GET /reminders satisfies the web type after JSON, from the coach moments", async () => {
   const root = tempDir(join(tmpdir(), "polyth-coach-contract-"));
   const ctx = { spaceId: "space-a", spaceSlug: "space-a", userId: "user", role: "owner", deployment: "local-trusted", storageDir: root } as SpaceContext;
   const coach = createPersonalCoachService({
@@ -94,8 +94,12 @@ test("GET /reminders satisfies the web type after JSON, with and without Schedul
     });
     return wire(value as CoachRemindersDto);
   };
-  const without = await get(personalCoachReminderRoutes({ coach, schedule: () => undefined, ensureCapabilities: async () => {} }));
-  assert.equal(without.available, false);
-  assert.deepEqual(without.prefs, { enabled: true, taskLeadMinutes: null, practiceLeadMinutes: null, quietHours: null });
-  assert.equal(without.settings, undefined);
+  const read = await get(personalCoachReminderRoutes({ coach, ensureCapabilities: async () => {} }));
+  assert.deepEqual(read.prefs, { enabled: true, taskLeadMinutes: null, practiceLeadMinutes: null, quietHours: null });
+  assert.deepEqual(read.settings, {
+    timeZone: "Europe/Kyiv",
+    dailyCheckIn: { enabled: false, minuteOfDay: 480 },
+    weeklyReview: { enabled: false, day: 0, minuteOfDay: 1080 },
+    eveningWrapUp: { enabled: false, minuteOfDay: 1260 },
+  });
 });

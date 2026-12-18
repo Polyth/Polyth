@@ -7,7 +7,7 @@ import { createCapabilityContributionRegistry } from "@polyth/harness-runtime";
 import type { Project, RouteRequest, SpaceContext } from "@polyth/contracts";
 import { serverServiceKey } from "@polyth/plugins";
 import { createCoachStore } from "../src/index.ts";
-import type { CoachScheduleService, CoachScheduleTask } from "../src/onboarding.ts";
+import type { CoachScheduleTask } from "../src/onboarding.ts";
 import registerPackage from "../src/serverEntry.ts";
 import { COACH_TEMPLATE_ID } from "../src/template.ts";
 import { fakePeople, legacyPersonFile } from "./fakePeople.ts";
@@ -21,18 +21,15 @@ const space = (root: string, userId = "alice"): SpaceContext => ({
 function memorySchedule() {
   let next = 1;
   const tasks: Array<CoachScheduleTask & Record<string, unknown>> = [];
-  const service: CoachScheduleService = {
-    list: (projectId) => tasks.filter((task) => projectId === undefined || task.projectId === projectId),
-    create(input) { const task = { id: `t${next++}`, ...input }; tasks.push(task); return task; },
-    update(id, patch) { const task = tasks.find((t) => t.id === id)!; Object.assign(task, patch); return task; },
-    setEnabled(id, enabled) { const task = tasks.find((t) => t.id === id)!; task.enabled = enabled; return task; },
-    remove(id) { const i = tasks.findIndex((t) => t.id === id); if (i < 0) return false; tasks.splice(i, 1); return true; },
-    preview: () => ({}),
+  const service = {
+    list: (projectId?: string) => tasks.filter((task) => projectId === undefined || task.projectId === projectId),
+    create(input: Record<string, unknown>) { const task = { id: `t${next++}`, ...input } as CoachScheduleTask & Record<string, unknown>; tasks.push(task); return task; },
+    remove(id: string) { const i = tasks.findIndex((t) => t.id === id); if (i < 0) return false; tasks.splice(i, 1); return true; },
   };
   return { service, tasks };
 }
 
-function fakeHost(options: { withTemplates?: boolean; projects?: Project[] } = {}) {
+function fakeHost(options: { withTemplates?: boolean; projects?: Project[]; listed?: Array<{ id: string; spaceId: string; ownerUserId?: string }> } = {}) {
   const root = tempDir(join(tmpdir(), "polyth-coach-server-"));
   const registry = createCapabilityContributionRegistry();
   const schedule = memorySchedule();
@@ -60,6 +57,7 @@ function fakeHost(options: { withTemplates?: boolean; projects?: Project[] } = {
     events: { append: async () => ({ seq: 1 }) },
     ...(options.withTemplates === false ? {} : {
       projectTemplates: {
+        ...(options.listed ? { projects: () => options.listed } : {}),
         register: (definition: { id: string; visibility?: string; onProjectCreated?: (project: { id: string; spaceId: string; ownerUserId: string }) => void }) => {
           registered.push(definition);
           return () => { disposed.push(definition.id); };
@@ -163,7 +161,7 @@ test("tools refuse when the session's project is not the person's Coach project"
   await h.pkg.onDisable?.();
 });
 
-test("adopting the legacy store re-points the person's reminders from the hidden workspace to the project", async () => {
+test("adopting the legacy store moves the person's reminders from the hidden workspace into the project's moments", async () => {
   const legacyWorkspace: Project = {
     id: "__polyth_pkg_legacy", name: "workspace", createdAt: 1, spaceId: "space-a",
     path: "/data/space/packages/personal-coach/workspace",
@@ -185,12 +183,14 @@ test("adopting the legacy store re-points the person's reminders from the hidden
   await h.pkg.routes!(request(h.root, "/api/personal-coach/goals", "POST", { projectId: "coach-a1", title: "New" }));
   assert.deepEqual(
     h.schedule.tasks.map((task) => [task.projectId, task.ownerUserId, task.title, task.enabled]),
-    [
-      [legacyWorkspace.id, "bob", "Coach · Daily check-in", true],
-      ["coach-a1", "alice", "Coach · Daily check-in · Morning", true],
-    ],
-    "alice's task moved; bob's stays where it was",
+    [[legacyWorkspace.id, "bob", "Coach · Daily check-in", true]],
+    "alice's task is gone from Schedule; bob's stays where it was",
   );
+  const moved = createCoachStore(join(h.root, "people", "alice", "packages", "personal-coach", "spaces", "space-a", "projects", "coach-a1", "coach.db"));
+  try {
+    assert.deepEqual(moved.moments(), [{ kind: "morning", enabled: true, minuteOfDay: 8 * 60 + 30 }], "the daily check-in became the morning moment, at its time");
+    assert.equal(moved.momentsMigrated(), true);
+  } finally { moved.close(); }
   await h.pkg.onDisable?.();
 });
 
@@ -258,5 +258,38 @@ test("onProjectCreated registers the new project's tools before any route call",
   // A chat in an ordinary project has neither.
   const plain = h.registry.resolve({ ...base, projectId: "plain" });
   assert.equal(plain.filter((item) => item.owner === "personal-coach").length, 0);
+  await h.pkg.onDisable?.();
+});
+
+test("startup moves each person's Coach tasks into their moments once, and removes the unowned and the ghost ones", async () => {
+  const h = fakeHost({
+    projects: [coachRow("coach-a1", "space-a", "Morning")],
+    listed: [{ id: "coach-a1", spaceId: "space-a", ownerUserId: "alice" }],
+  });
+  const cron = (expression: string) => ({ kind: "cron", expression, timeZone: "Europe/Kyiv" }) as never;
+  const add = (projectId: string, title: string, extra: Record<string, unknown> = {}) => h.schedule.service.create({
+    projectId, ownerUserId: "alice", prompt: "p", cadence: cron("30 8 * * *"), target: { mode: "new-session-per-run" },
+    overlapPolicy: "skip", title, enabled: true, ...extra,
+  });
+  add("coach-a1", "Coach · Daily check-in · Morning");
+  add("coach-a1", "Coach · Evening wrap-up · Morning", { cadence: cron("0 22 * * *") });
+  add("coach-a1", "Coach · Weekly review · Morning", { ownerUserId: undefined });
+  add("coach-ghost", "Coach · Daily check-in · X");
+  add("coach-a1", "Somebody else's task");
+  await h.pkg.onEnable?.();
+  assert.deepEqual(h.schedule.tasks.map((task) => task.title), ["Somebody else's task"]);
+  const file = join(h.root, "people", "alice", "packages", "personal-coach", "spaces", "space-a", "projects", "coach-a1", "coach.db");
+  const store = createCoachStore(file);
+  try {
+    assert.deepEqual(store.moments(), [
+      { kind: "evening", enabled: true, minuteOfDay: 22 * 60 },
+      { kind: "morning", enabled: true, minuteOfDay: 8 * 60 + 30 },
+    ]);
+    assert.equal(store.momentsMigrated(), true);
+  } finally { store.close(); }
+  await h.pkg.onDisable?.();
+  // A second start finds nothing to do.
+  await h.pkg.onEnable?.();
+  assert.equal(h.schedule.tasks.length, 1);
   await h.pkg.onDisable?.();
 });

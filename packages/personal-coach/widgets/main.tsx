@@ -4,7 +4,10 @@ import "./workspace.css";
 import "./settings.css";
 import "./page.css";
 import "./day.css";
+import "./today.css";
 import "./sheets.css";
+import "./path.css";
+import "./week.css";
 import "./intake.css";
 import "./plan.css";
 import "./run.css";
@@ -108,6 +111,7 @@ export default defineWebPackage((host) => () => {
         openProvider: (sourceId: string) => host.navigation.openSettingsPage(sourceId),
         navigatorLabel: host.ui.locale.translate("mobile.island.openNavigation"),
         projectHome: props.projectHome === true,
+        ...(host.conversation.View ? { ConversationView: host.conversation.View } : {}),
       }),
     })),
     host.surfaces.register({

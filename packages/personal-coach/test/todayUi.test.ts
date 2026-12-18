@@ -25,6 +25,7 @@ register("../../../apps/web/test/tsxHooks.mjs", import.meta.url);
 const { act, createElement: h } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { default: CoachWorkspace } = await import("../widgets/CoachWorkspace.tsx");
+const { ChatsList } = await import("../widgets/ChatsList.tsx");
 const { createCoachApi } = await import("../widgets/api.ts");
 const { createCoachJourneyApi } = await import("../widgets/journeyApi.ts");
 const { createCoachClient } = await import("../widgets/store.ts");
@@ -137,7 +138,7 @@ function fakeServer(options: { eventsFail?: boolean; calendar?: boolean; sendFai
 const flush = async (rounds = 12) => { for (let i = 0; i < rounds; i++) await act(async () => { await Promise.resolve(); }); };
 const settle = async () => { for (let i = 0; i < 3; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
 
-async function mount(options: Parameters<typeof fakeServer>[0] & { openSheet?: (which: string) => void } = {}) {
+async function mount(options: Parameters<typeof fakeServer>[0] & { openSheet?: (which: string) => void; only?: (props: { api: any; client: any }) => Promise<ReactNode> } = {}) {
   const server = fakeServer(options);
   const opened: string[] = [];
   const api = createCoachJourneyApi(createCoachApi("p1", server.transport as never), "p1", server.transport as never);
@@ -146,7 +147,8 @@ async function mount(options: Parameters<typeof fakeServer>[0] & { openSheet?: (
   document.body.appendChild(container);
   const root = createRoot(container);
   const props = { api, client, ui, friendlyError: (a: string) => a, openSettings: () => {}, ...(options.openSheet ? { openSheet: options.openSheet } : {}) };
-  await act(async () => { root.render(h(CoachWorkspace as never, props as never)); });
+  const node = options.only ? await options.only(props) : h(CoachWorkspace as never, props as never);
+  await act(async () => { root.render(node); });
   await settle();
   return { ...server, opened, container, unmount: () => act(async () => { root.unmount(); container.remove(); }) };
 }
@@ -168,7 +170,7 @@ test("Today reads as one thread: word row, caption from home.today.count, the fi
   try {
     const nav = view.container.querySelector("nav")!;
     assert.equal(nav.getAttribute("aria-label"), "Coach views");
-    assert.deepEqual([...nav.querySelectorAll("a")].map(text), ["Today", "Plan", "Review", "Chats"]);
+    assert.deepEqual([...nav.querySelectorAll("a")].map(text), ["Today", "Path", "Week"]);
     assert.equal(nav.querySelector('[aria-current="page"]')!.textContent, "Today");
     assert.equal(caption(view.container), "Today · 1 of 5");
     assert.equal(view.container.querySelector(".coach-next .coach-next-title")!.textContent, "Stretch", "the first open item is the Next-up card");
@@ -281,11 +283,11 @@ test("the task menu calls the right routes with the right bodies", async () => {
     await click(entry(row(), "ask"));
     assert.match((view.container.querySelector("textarea") as HTMLTextAreaElement).value, /Write the checklist/);
     await click(entry(row(), "goal"));
-    assert.equal(view.container.querySelector('nav [aria-current="page"]')!.textContent, "Plan");
+    assert.equal(view.container.querySelector('nav [aria-current="page"]')!.textContent, "Path");
   } finally { await view.unmount(); }
 });
 
-test("the composer sends to today's conversation, opens it, and keeps the draft (and its id) when sending fails", async () => {
+test("the composer sends to the one coach thread, opens it, and keeps the draft (and its id) when sending fails", async () => {
   const view = await mount({ sendFails: 1 });
   try {
     const field = () => view.container.querySelector("textarea") as HTMLTextAreaElement;
@@ -303,7 +305,8 @@ test("the composer sends to today's conversation, opens it, and keeps the draft 
     await flush();
     const sessions = view.calls.filter((c) => c.path.endsWith("/session"));
     assert.equal(sessions.length, 2);
-    assert.equal(sessions[1]!.body!.day, true);
+    assert.equal(sessions[1]!.body!.thread, true);
+    assert.equal(sessions[1]!.body!.day, undefined);
     assert.equal(sessions[1]!.body!.text, "Can you find a slot for a run?");
     assert.equal(sessions[1]!.body!.timeZone, "UTC");
     assert.match(String(sessions[1]!.body!.clientId), /^[0-9a-f-]{36}$/);
@@ -356,14 +359,16 @@ test("events join the day as plain text rows when the call succeeds", async () =
   } finally { await view.unmount(); }
 });
 
-test("Chats lists the conversations and opens one; New conversation opens today's", async () => {
+test("the earlier-chats sheet lists the conversations and opens one; New conversation opens today's", async () => {
   const conversations = { today: dayKey, whisper: undefined, conversations: [
     { sessionId: "s-day", kind: "day", dayKey, title: "Saturday, Dec 12", updatedAt: NOW, busy: true, preview: "<b>bold</b> stays text" },
     { sessionId: "s-old", kind: "day", dayKey: "2000-01-01", title: "Saturday, Jan 1", updatedAt: NOW - 86_400_000 * 3, busy: false, preview: "Good week." },
   ] };
-  const view = await mount({ conversations });
+  const view = await mount({ conversations, only: async (props) => h(ChatsList as never, {
+    client: props.client, ui, today: dayKey, timeZone: "UTC", loaded: true, onOpened: () => {},
+    conversations: (await props.api.conversations()).conversations,
+  } as never) });
   try {
-    await click([...view.container.querySelectorAll("nav a")].find((a) => text(a) === "Chats"));
     const titles = [...view.container.querySelectorAll(".coach-day-row .coach-day-title")].map(text);
     assert.deepEqual(titles, ["Today", "Saturday, Jan 1", "New conversation"]);
     assert.equal(text(view.container).includes("<b>bold</b> stays text"), true, "a preview is plain text");

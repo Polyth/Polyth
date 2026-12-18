@@ -8081,6 +8081,19 @@ was shown.
   turn runs: `queue` waits behind it, `interrupt` stops it and sends, `steer`
   adds the text to the running turn, and a harness that cannot steer stops the
   turn instead). It never dismisses a pending permission/question request.
+- `host.conversation.View?` (`ConversationViewProps`: `sessionId`, `placeholder?`,
+  `send?`, `className?`) embeds a real conversation for one session inside a
+  package surface: the host's own Timeline plus a lean composer (text, send;
+  no model picker, slash commands or attachments), filling its container —
+  the package owns height and any sheet. It renders a background session like
+  the split view's companion pane (`TimelineSessionProvider`,
+  `useBackgroundSessionFeed`), so it never changes the active chat and may sit
+  beside the same chat. A session that is absent or not the reader's shows one
+  neutral empty state (no composer); a view-only reader gets the transcript
+  without a composer. With `send`, submit calls `send({ text, clientId })` and
+  the package owns delivery (hidden context, its own server call); otherwise
+  the host's `sendToConversation`. Optional for older hosts: feature-detect it.
+  See the [ADR](../architecture/adr-conversation-view.md).
 - `host.conversation.dictate?(update)` streams a spoken transcript into the
   mounted composer as a run-scoped span (`{ runId, text, final, discard? }`,
   `text` always cumulative). It edits only the draft — never a canonical turn —

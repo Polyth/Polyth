@@ -155,7 +155,15 @@ measured voice level; reduced motion, Reduce animations and Low resource mode
 keep the same strip but step it one bar at a time instead of gliding), the launch veil's breathing mark (only while a boot or connect
 is still running after its status delay) and the one-shot puff of smoke that
 confirms a rail icon dragged away from every rail is gone (`railDrag.ts`, about
-480ms, none under reduced motion), which are activity semantics. A
+480ms, none under reduced motion), the Personal Coach's breathing mark (the
+core of its mark on Today and in its thread, looping slowly, still under
+reduced motion, Reduce animations and Low resource mode) and its two
+celebrations, each a single play of about 700ms that marks a state change the
+person caused: the day ring closing (a short swell of the ring with one coach
+line in the whisper slot) and a goal milestone being crossed (a pulse on that
+milestone). Under reduced motion, Reduce animations and Low resource mode
+neither moves; the closed ring, the highlighted milestone and the phrase stay
+(`packages/personal-coach/widgets/today.css`). These are activity semantics. A
 phone or native boot is revealed once, from the launch veil, onto a settled
 workspace — see "Launch and reveal" in `docs/mobile/platform-behavior.md`. Phone navigation destinations,
 session overviews, and full-screen Workspace panels keep a short

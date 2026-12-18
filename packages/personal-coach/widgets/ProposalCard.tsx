@@ -61,10 +61,12 @@ function changeLines(proposal: CoachProposalDto, timeZone?: string): string[] {
   return lines;
 }
 
-export default function ProposalCard({ event, proposalId: suppliedId, api, client, ui, friendlyError, ask }: {
+export default function ProposalCard({ event, proposalId: suppliedId, api, client, ui, friendlyError, ask, quiet = false }: {
   event?: SessionEvent;
   /** Puts a sentence in the day composer; without it Discuss opens the coach chat. */
   ask?: (text: string) => void;
+  /** On the Path the card is a row, not a plate: Apply is its one filled button. */
+  quiet?: boolean;
   proposalId?: string;
   api: CoachApi;
   client: CoachClient;
@@ -110,7 +112,7 @@ export default function ProposalCard({ event, proposalId: suppliedId, api, clien
       ));
     } finally { setBusy(null); }
   };
-  return <article className="coach-proposal-card" aria-label={t("coach.proposal.aria", { type: typeLabel(type) })}>
+  return <article className="coach-proposal-card" {...(quiet ? { "data-quiet": "" } : {})} aria-label={t("coach.proposal.aria", { type: typeLabel(type) })}>
     <div className="coach-proposal-head">
       <span className="coach-proposal-kind ui-meta">{typeLabel(type)}</span>
       <span className={`coach-proposal-status ui-meta is-${status}`} role="status">{proposalStatusLabel(status)}</span>
@@ -130,7 +132,7 @@ export default function ProposalCard({ event, proposalId: suppliedId, api, clien
       ? <Button size="sm" variant="ghost" onClick={() => setRetry((n) => n + 1)}>{t("coach.proposal.retry")}</Button>
       : <span className="coach-proposal-loading ui-meta" role="status">{t("coach.proposal.loading")}</span>)}
     {proposal?.status === "pending" && <div className="coach-proposal-actions">
-      <Button size="sm" variant="ghost" busy={busy === "accept"} disabled={busy !== null} onClick={() => void act("accept")}>
+      <Button size="sm" variant={quiet ? "primary" : "ghost"} busy={busy === "accept"} disabled={busy !== null} onClick={() => void act("accept")}>
         {t("coach.proposal.apply")}
       </Button>
       <Button

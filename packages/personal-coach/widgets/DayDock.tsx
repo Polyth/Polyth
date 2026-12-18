@@ -1,5 +1,6 @@
 import { useRef, useState, type KeyboardEvent, type RefObject } from "react";
 import type { CoachUi } from "./parts.tsx";
+import { CoachMark } from "./CoachCard.tsx";
 import { SendGlyph } from "./glyphs.tsx";
 import { t } from "./strings.ts";
 
@@ -7,6 +8,7 @@ export const COMPOSER_LIMIT = 4000;
 
 export type WhisperSlot =
   | { kind: "undo"; title: string; onUndo(): void }
+  | { kind: "celebrate"; text: string; onUndo?: () => void; undoTitle?: string }
   | { kind: "notice"; text: string }
   | { kind: "replying"; onOpen(): void }
   | { kind: "whisper"; text: string; time: string; onOpen(): void };
@@ -26,6 +28,13 @@ export function Whisper({ slot, ui }: { slot: WhisperSlot | null; ui: CoachUi })
       {Spinner ? <Spinner size="sm" /> : <span className="coach-whisper-mark" aria-hidden="true" />}
       <span className="coach-whisper-text">{t("coach.day.replying")}</span>
     </button>;
+  }
+  if (slot.kind === "celebrate") {
+    return <div className="coach-whisper coach-whisper--celebrate" role="status" data-flex>
+      <CoachMark size={14} />
+      <span className="coach-whisper-text">{slot.text}</span>
+      {slot.onUndo && <button type="button" className="coach-whisper-undo" aria-label={`${t("coach.day.undo")}: ${slot.undoTitle ?? ""}`} onClick={slot.onUndo}>{t("coach.day.undo")}</button>}
+    </div>;
   }
   return <div className="coach-whisper" role="status" data-flex>
     <span className="coach-whisper-text">

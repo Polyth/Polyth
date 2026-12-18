@@ -1,0 +1,165 @@
+/* Today: the hero, the goal line, the week, the thread and the wide aside.
+   Quiet by design: typography and hairlines, no plates; status is a fill or a
+   dashed outline (borderless mode makes every `border` transparent). Layout
+   follows the container, never the device. */
+.personal-coach-root :where(.coach-today) { display: flex; flex-direction: column; inline-size: 100%; min-inline-size: 0; }
+.personal-coach-root :where(.coach-today-main) { display: flex; flex-direction: column; gap: var(--space-3); min-inline-size: 0; }
+.personal-coach-root :where(.coach-aside) { display: none; }
+
+/* hero: ring + the coach's line */
+.personal-coach-root :where(.coach-hero) { display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: var(--space-4); align-items: center; padding-block: var(--space-3) var(--space-1); }
+.personal-coach-root :where(.coach-ring) { position: relative; inline-size: 104px; block-size: 104px; }
+.personal-coach-root :where(.coach-ring svg) { display: block; inline-size: 100%; block-size: 100%; transform: rotate(-90deg); }
+.personal-coach-root :where(.coach-ring-track) { stroke: var(--surface-overlay-strong); }
+.personal-coach-root :where(.coach-ring-fill) { stroke: var(--accent); transition: stroke-dasharray var(--motion-surface) var(--motion-ease); }
+.personal-coach-root :where(.coach-ring-label) { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; color: var(--muted); font-size: var(--font-meta); }
+.personal-coach-root :where(.coach-ring-label b) { color: var(--text); font-size: 1.625rem; font-weight: 600; letter-spacing: -0.02em; line-height: 1; font-variant-numeric: tabular-nums; }
+.personal-coach-root :where(.coach-ring-of) { color: var(--muted); font-size: var(--font-label); font-weight: 400; }
+.personal-coach-root :where(.coach-hero-voice) { display: flex; flex-direction: column; gap: var(--space-2); min-inline-size: 0; }
+.personal-coach-root :where(.coach-hero-who) { display: inline-flex; align-items: center; gap: var(--space-2); color: var(--muted); font-size: var(--font-meta); }
+.personal-coach-root :where(.coach-hero-phrase) { margin: 0; color: var(--text); font-size: var(--font-heading); font-weight: 550; line-height: 1.3; letter-spacing: -0.01em; text-wrap: pretty; }
+.personal-coach-root .coach-hero-phrase .coach-day-inlinebtn { color: var(--text-dim); text-decoration: underline; text-underline-offset: 0.2em; }
+.personal-coach-root :where(.coach-mark) { flex: none; color: var(--accent-text); }
+.personal-coach-root :where(.coach-mark-core) { transform-box: fill-box; transform-origin: center; animation: coach-breathe 4.6s ease-in-out infinite; }
+@keyframes coach-breathe { 0%, 100% { transform: scale(0.8); opacity: 0.75; } 50% { transform: scale(1); opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .personal-coach-root :where(.coach-mark-core) { animation: none; } .personal-coach-root :where(.coach-ring-fill) { transition: none; } }
+:is(html[data-reduce-animations="true"], body[data-desktop-low-resource="true"]) .personal-coach-root :where(.coach-mark-core, .coach-ring-fill) { animation: none; transition: none; }
+
+/* goal line */
+.personal-coach-root :where(.coach-goalline) { display: flex; flex-direction: column; gap: var(--space-1); inline-size: 100%; padding: var(--space-3) 0 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.personal-coach-root :where(.coach-goalline-row) { display: flex; align-items: baseline; gap: var(--space-2); min-inline-size: 0; }
+.personal-coach-root :where(.coach-goalline-title) { flex: 1 1 auto; min-inline-size: 0; color: var(--text); font-size: var(--font-label); font-weight: 550; overflow-wrap: anywhere; }
+.personal-coach-root :where(.coach-goalline-vals) { display: inline-flex; flex: none; align-items: baseline; gap: var(--space-1); color: var(--muted); font-size: var(--font-meta); font-variant-numeric: tabular-nums; }
+.personal-coach-root :where(.coach-goalline-vals b) { color: var(--text); font-size: var(--font-label); font-weight: 600; }
+.personal-coach-root :where(.coach-goalbar) { position: relative; display: block; block-size: 6px; margin-block: var(--space-2) var(--space-1); border-radius: var(--radius-round); background: var(--surface-overlay-strong); }
+.personal-coach-root :where(.coach-goalbar i) { position: absolute; inset-block: 0; inset-inline-start: 0; border-radius: inherit; background: var(--accent); }
+.personal-coach-root :where(.coach-goalbar u) { position: absolute; inset-block-start: -3px; inline-size: 2px; block-size: 12px; border-radius: 1px; background: var(--bg); }
+.personal-coach-root :where(.coach-goalbar em) { position: absolute; inset-block-start: 50%; inline-size: 12px; block-size: 12px; margin: -6px 0 0 -6px; border-radius: var(--radius-circle); background: var(--bg); box-shadow: inset 0 0 0 3px var(--accent); }
+.personal-coach-root :where(.coach-goalline-meta) { color: var(--muted); font-size: var(--font-meta); }
+
+/* week strip: fills and outlines only */
+.personal-coach-root :where(.coach-today-week) { padding-block-start: var(--space-2); }
+.personal-coach-root :where(.coach-week) { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: var(--space-1); margin: 0; padding: 0; list-style: none; text-align: center; }
+.personal-coach-root :where(.coach-week-day) { display: flex; flex-direction: column; align-items: center; gap: 5px; }
+.personal-coach-root :where(.coach-week-name) { color: var(--muted); font-size: 0.6875rem; }
+.personal-coach-root :where(.coach-week-day[aria-current="date"] .coach-week-name) { color: var(--text); font-weight: 600; }
+.personal-coach-root :where(.coach-week-cell) { display: block; box-sizing: border-box; inline-size: 14px; block-size: 14px; border-radius: var(--radius-circle); background: none; box-shadow: inset 0 0 0 1px var(--faint); }
+.personal-coach-root :where(.coach-week-cell[data-status="done"]) { background: var(--accent); box-shadow: none; }
+.personal-coach-root :where(.coach-week-cell[data-status="partial"]) { background: linear-gradient(90deg, var(--accent) 50%, var(--surface-overlay-strong) 50%); box-shadow: none; }
+.personal-coach-root :where(.coach-week-cell[data-status="missed"]) { background: none; box-shadow: none; outline: 1.5px dashed var(--muted); outline-offset: -1.5px; }
+.personal-coach-root :where(.coach-week-cell[data-status="rest"]) { background: var(--surface-overlay); box-shadow: none; }
+.personal-coach-root :where(.coach-week-cell[data-status="open"]) { box-shadow: inset 0 0 0 1.5px var(--text); }
+
+/* the thread: a hairline column at the start; coach moments and Next are its items */
+.personal-coach-root :where(.coach-thread) { display: flex; flex-direction: column; margin-block-start: var(--space-3); min-inline-size: 0; }
+.personal-coach-root :where(.coach-thread-item) { position: relative; display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: var(--space-3); padding-block: var(--space-3); }
+.personal-coach-root :where(.coach-thread-item)::before { content: ""; position: absolute; inset-inline-start: 10px; inset-block: 34px calc(var(--space-3) * -1); inline-size: 1px; background: var(--borderless-edge); }
+.personal-coach-root :where(.coach-thread-item:last-child)::before { display: none; }
+.personal-coach-root :where(.coach-thread-col) { display: flex; justify-content: center; padding-block-start: 1px; }
+.personal-coach-root :where(.coach-thread-body) { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-1); min-inline-size: 0; }
+.personal-coach-root :where(.coach-next-bead) { display: block; box-sizing: border-box; inline-size: 20px; block-size: 20px; border-radius: var(--radius-circle); box-shadow: inset 0 0 0 1.5px var(--muted); }
+.personal-coach-root :where(.coach-from-kicker, .coach-from-body, .coach-next-kicker, .coach-next-meta) { color: var(--muted); font-size: var(--font-meta); }
+.personal-coach-root :where(.coach-from-title, .coach-next-title) { color: var(--text); font-size: var(--font-heading); font-weight: 650; letter-spacing: -0.01em; line-height: 1.25; overflow-wrap: anywhere; }
+.personal-coach-root :where(.coach-from-card[data-kind="after-skip"], .coach-from-card[data-kind="easy-later"], .coach-from-card[data-kind="silence"]) :where(.coach-from-title) { font-size: var(--font-label); font-weight: 600; }
+.personal-coach-root :where(.coach-from-line) { margin: 0; color: var(--text-dim); font-size: var(--font-label); }
+.personal-coach-root :where(.coach-from-actions, .coach-next-actions) { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-block-start: var(--space-2); align-self: stretch; }
+.personal-coach-root .coach-next-actions > :last-child { margin-inline-start: auto; }
+.personal-coach-root :where(.coach-next[data-done]) { opacity: .6; }
+.personal-coach-root :where(.coach-moods) { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; align-self: stretch; margin-block-start: var(--space-2); }
+.personal-coach-root :where(.coach-moods .coach-mood-chip) { display: flex; align-items: center; justify-content: center; min-block-size: 40px; padding: 0 var(--space-1); border: 0; border-radius: var(--radius-control); background: var(--surface-overlay); box-shadow: none; color: var(--text-dim); font: inherit; font-size: var(--font-meta); font-weight: 500; cursor: pointer; overflow-wrap: anywhere; }
+.personal-coach-root :where(.coach-mood-chip):focus-visible { outline: var(--focus-ring); }
+/* steps: one dotted line, not chips */
+.personal-coach-root .coach-next-chips { display: flex; flex-wrap: wrap; gap: 2px 0; margin: 0; padding: 0; list-style: none; color: var(--text-dim); font-size: var(--font-meta); }
+.personal-coach-root :where(.coach-next-chips li) { padding: 0; border-radius: 0; box-shadow: none; }
+.personal-coach-root :where(.coach-next-chips li + li)::before { content: "·"; margin-inline: var(--space-2); color: var(--faint); }
+.personal-coach-root .coach-next-steps { display: flex; flex-direction: column; gap: var(--space-2); margin: 0; padding: 0; list-style: none; align-self: stretch; }
+.personal-coach-root :where(.coach-next-steps label) { display: flex; align-items: center; gap: var(--space-2); min-block-size: var(--tap); color: var(--text); font-size: var(--font-label); }
+.personal-coach-root :where(.coach-next-steps em) { display: block; padding-inline-start: calc(var(--space-2) + 1.6em); color: var(--muted); font-size: var(--font-meta); font-style: normal; }
+.personal-coach-root .coach-next .coach-plan-link { margin-block: calc((1.25rem - var(--tap)) / 2); }
+
+/* compact suggestion cards keep their own look, tightened */
+.personal-coach-root :where(.coach-today-proposals) { display: flex; flex-direction: column; gap: var(--space-2); margin-block-start: var(--space-2); }
+.personal-coach-root :where(.coach-today-proposals .coach-proposal-card) { margin-inline: 0; padding: var(--space-2) var(--space-3); }
+
+/* week tab */
+.personal-coach-root :where(.coach-week-empty) { margin: var(--space-6, 2rem) 0; color: var(--muted); font-size: var(--font-label); text-align: center; text-wrap: balance; }
+
+/* aside parts (shown in a wide container) */
+.personal-coach-root :where(.coach-aside-goal) { display: flex; flex-direction: column; gap: var(--space-1); inline-size: 100%; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.personal-coach-root :where(.coach-aside-kicker, .coach-aside-cap, .coach-aside-meta) { margin: 0; color: var(--muted); font-size: var(--font-meta); font-weight: 400; }
+.personal-coach-root :where(.coach-aside-title) { color: var(--text); font-size: var(--font-heading); font-weight: 650; letter-spacing: -0.01em; line-height: 1.25; }
+.personal-coach-root :where(.coach-aside-figure) { display: flex; align-items: baseline; gap: var(--space-2); color: var(--text-dim); font-size: var(--font-label); }
+.personal-coach-root :where(.coach-aside-figure b) { color: var(--text); font-size: 2.75rem; font-weight: 600; letter-spacing: -0.03em; line-height: 1; font-variant-numeric: tabular-nums; }
+.personal-coach-root :where(.coach-aside-delta) { margin-inline-start: auto; color: var(--text-dim); font-size: var(--font-meta); font-weight: 500; }
+.personal-coach-root :where(.coach-aside-block) { display: flex; flex-direction: column; gap: var(--space-3); margin-block-start: var(--space-5); }
+.personal-coach-root :where(.coach-aside-mark) { display: flex; align-items: center; gap: var(--space-2); margin: 0; color: var(--text); font-size: var(--font-label); font-weight: 600; }
+.personal-coach-root :where(.coach-aside-bead) { flex: none; box-sizing: border-box; inline-size: 20px; block-size: 20px; border-radius: var(--radius-circle); box-shadow: inset 0 0 0 2px var(--accent); }
+.personal-coach-root :where(.coach-chart) { display: block; inline-size: 100%; margin-block-start: var(--space-3); overflow: visible; }
+.personal-coach-root :where(.coach-chart text) { fill: var(--muted); font-size: 11px; font-family: inherit; }
+.personal-coach-root :where(.coach-chart-grid) { stroke: var(--borderless-edge); stroke-width: 1; }
+.personal-coach-root :where(.coach-chart-target) { stroke: var(--text-dim); stroke-width: 1; stroke-dasharray: 2 4; }
+.personal-coach-root :where(.coach-chart-line) { stroke: var(--accent); stroke-width: 2.25; stroke-linecap: round; stroke-linejoin: round; }
+.personal-coach-root :where(.coach-chart-now) { fill: var(--accent); }
+
+@container (min-width: 720px) {
+  .personal-coach-root :where(.coach-today) { display: grid; grid-template-columns: minmax(0, 35rem) minmax(15rem, 20rem); column-gap: 3.5rem; justify-content: center; align-items: start; }
+  .personal-coach-root :where(.coach-aside) { display: flex; flex-direction: column; padding-block-start: var(--space-4); }
+  .personal-coach-root :where(.coach-goalline, .coach-today-week) { display: none; }
+}
+
+/* ---- stage 6b: evening list, the day line, Next actions, the week strip's later days ---- */
+.personal-coach-root :where(.coach-week-cell[data-status="future"]) { background: none; box-shadow: inset 0 0 0 1px var(--borderless-edge); opacity: 0.8; }
+.personal-coach-root :where(.coach-evening) { display: flex; flex-direction: column; gap: var(--space-2); inline-size: 100%; margin: var(--space-1) 0 0; padding: 0; list-style: none; }
+.personal-coach-root :where(.coach-evening-item) { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; align-items: center; column-gap: var(--space-3); min-block-size: 28px; color: var(--text); font-size: var(--font-heading); }
+.personal-coach-root :where(.coach-evening-item[data-state="done"] .coach-evening-mark) { color: var(--accent-text, var(--accent)); }
+.personal-coach-root :where(.coach-evening-item[data-state="left"] .coach-evening-mark) { color: var(--muted); }
+.personal-coach-root :where(.coach-evening-mark) { display: grid; place-items: center; }
+.personal-coach-root :where(.coach-evening-title) { min-inline-size: 0; overflow-wrap: anywhere; }
+.personal-coach-root :where(.coach-evening-detail) { color: var(--muted); font-size: var(--font-meta); font-variant-numeric: tabular-nums; text-align: end; }
+.personal-coach-root :where(.coach-evening-offer) { margin: var(--space-2) 0 0; color: var(--text); font-size: var(--font-heading); line-height: 1.35; text-wrap: pretty; }
+.personal-coach-root :where(.coach-dayline-input) { box-sizing: border-box; inline-size: 100%; min-block-size: var(--tap, 44px); margin: 0; padding: var(--space-2) 0; border: 0; border-radius: 0; background: none; box-shadow: inset 0 -1px 0 var(--borderless-edge); color: var(--text); font: inherit; font-size: var(--font-heading); outline: none; }
+.personal-coach-root :where(.coach-dayline-input)::placeholder { color: var(--faint); }
+.personal-coach-root :where(.coach-dayline-input):focus-visible { box-shadow: inset 0 -2px 0 var(--accent); }
+.personal-coach-root :where(.coach-dayline-foot) { display: flex; align-items: center; min-block-size: 24px; }
+.personal-coach-root :where(.coach-next-actions .ui-btn) { display: inline-flex; align-items: center; gap: var(--space-2); }
+.personal-coach-root :where(.coach-next-actions .ui-btn svg) { flex: none; margin-inline-end: var(--space-2); }
+.personal-coach-root :where(.coach-next-more) { margin-inline-start: auto; }
+.personal-coach-root :where(.coach-aside-pace) { color: var(--text-dim); font-size: var(--font-meta); }
+.personal-coach-root :where(.coach-aside-goal .coach-path-chart) { display: block; inline-size: 100%; block-size: auto; margin-block: var(--space-2) 0; overflow: visible; }
+
+/* the composer floats: the dock fades out the page behind it, the field is glass (opaque where blur is missing) */
+.personal-coach-root :where(.coach-dock) { margin-block-start: calc(var(--space-6, 32px) * -1); background: linear-gradient(to bottom, transparent, var(--bg) 40%); pointer-events: none; }
+.personal-coach-root :where(.coach-dock > *) { pointer-events: auto; }
+.personal-coach-root :where(.coach-dock) :where(.coach-whisper) { background: none; }
+.personal-coach-root :where(.coach-scroll) { padding-block-end: var(--space-6, 32px); }
+.personal-coach-root :where(.coach-float .coach-composer) { background: var(--elevated, var(--bg)); box-shadow: var(--material-glass-highlight), var(--shadow-md); }
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .personal-coach-root :where(.coach-float .coach-composer) {
+    background: var(--material-glass-strong, var(--elevated, var(--bg)));
+    -webkit-backdrop-filter: blur(var(--material-glass-blur)) saturate(var(--material-glass-saturation, 1.2));
+    backdrop-filter: blur(var(--material-glass-blur)) saturate(var(--material-glass-saturation, 1.2));
+  }
+}
+
+/* celebrations (DESIGN §4.5): one short play each; the state and the phrase stay without motion */
+.personal-coach-root :where(.coach-ring[data-celebrate] .coach-ring-fill) { stroke: var(--accent); animation: coach-ring-done calc(var(--motion-surface) * 3) var(--motion-ease) 1; transform-origin: 52px 52px; }
+.personal-coach-root :where(.coach-ring[data-celebrate]) { animation: coach-ring-pop calc(var(--motion-surface) * 2) var(--motion-ease) 1; }
+@keyframes coach-ring-pop { 40% { transform: scale(1.06); } }
+@keyframes coach-ring-done { 0% { stroke-width: 10; } 45% { stroke-width: 14; } 100% { stroke-width: 10; } }
+.personal-coach-root :where(.coach-goalbar u[data-celebrate], .coach-goalbar em[data-celebrate]) { animation: coach-mark-pulse calc(var(--motion-surface) * 3) var(--motion-ease) 1; }
+.personal-coach-root :where(.coach-mile[data-celebrate] .coach-mile-bead) { animation: coach-mark-pulse calc(var(--motion-surface) * 3) var(--motion-ease) 1; }
+@keyframes coach-mark-pulse { 40% { transform: scale(1.5); } }
+.personal-coach-root :where(.coach-mile[data-celebrate] .coach-mile-title) { color: var(--text); }
+.personal-coach-root :where(.coach-whisper--celebrate) { color: var(--text); animation: coach-whisper-in var(--motion-surface) var(--motion-ease) 1; }
+.personal-coach-root :where(.coach-whisper--celebrate .coach-mark) { color: var(--accent); }
+@keyframes coach-whisper-in { from { opacity: 0; transform: translateY(6px); } }
+@media (prefers-reduced-motion: reduce) {
+  .personal-coach-root :where(.coach-ring[data-celebrate], .coach-ring[data-celebrate] .coach-ring-fill, .coach-goalbar u[data-celebrate], .coach-goalbar em[data-celebrate], .coach-mile[data-celebrate] .coach-mile-bead, .coach-whisper--celebrate) { animation: none; }
+}
+:is(html[data-reduce-animations="true"], body[data-desktop-low-resource="true"]) .personal-coach-root :where(.coach-ring[data-celebrate], .coach-ring[data-celebrate] .coach-ring-fill, .coach-goalbar u[data-celebrate], .coach-goalbar em[data-celebrate], .coach-mile[data-celebrate] .coach-mile-bead, .coach-whisper--celebrate) { animation: none; }
+
+/* every control is a 44 px target on a touch screen */
+@media (pointer: coarse) {
+  .personal-coach-root :where(.coach-mood-chip, .coach-day-inlinebtn, .coach-plan-link, .coach-day-start, .coach-path-chip, .coach-story-x, .coach-whisper-undo, .coach-next-more, .coach-dayline-input) { min-block-size: 44px; min-inline-size: 44px; }
+  .personal-coach-root :where(.coach-next-actions .ui-btn, .coach-from-actions .ui-btn, .coach-story-foot .ui-btn) { min-block-size: 44px; }
+}

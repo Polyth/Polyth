@@ -30,7 +30,7 @@ test("the plan-building instruction is registered with the onboarding instructio
   const registry = createCapabilityContributionRegistry();
   registerCoachOnboardingCapabilities({
     registry, space: { spaceId: "space-a" }, projectId,
-    storeFor: async () => fresh(), schedule: () => undefined,
+    storeFor: async () => fresh(),
   });
   const instruction = registry.resolve(ctx).find((item) => item.kind === "instruction" && item.title === "Personal Coach onboarding") as { text?: string } | undefined;
   assert.ok(instruction?.text?.includes(PLAN_BUILDING));

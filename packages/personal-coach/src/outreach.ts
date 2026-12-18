@@ -9,6 +9,8 @@ import {
   isCoachTimeZone, localDateAt, localDayWindow, localInstant, localMinuteOfDay, routineDueOn, shiftLocalDate,
   type LocalDate,
 } from "./home.ts";
+import { momentCandidates } from "./moments.ts";
+import { nextWeekBuild } from "./weeks.ts";
 
 const MIN = 60_000;
 export const NOON_ANCHOR = 13 * 60;
@@ -53,6 +55,8 @@ export interface OutreachDue {
   /** The persisted row, when one already exists (pending). */
   rowId?: string;
   payload: JsonObject;
+  /** Not a message: the timer builds this week's summary at the weekly moment, even with the notice off (`weeks.ts`). */
+  build?: { weekKey: string };
 }
 
 const easyMinutesOf = (routine: CoachRoutine): number | undefined => routine.easy?.minutes;
@@ -216,9 +220,11 @@ export function pendingOutreach(store: CoachStore): OutreachDue[] {
 
 /** The earliest open outreach item of a project. */
 export function nextOutreach(store: CoachStore, nowMs: number, chatMessageAt?: number): OutreachDue | undefined {
-  const all = [...pendingOutreach(store), ...afterSkipCandidates(store, nowMs)];
+  const all = [...pendingOutreach(store), ...afterSkipCandidates(store, nowMs), ...momentCandidates(store, nowMs)];
   const silence = silenceCandidate(store, nowMs, chatMessageAt);
   if (silence) all.push(silence);
+  const build = nextWeekBuild(store, nowMs);
+  if (build) all.push({ kind: "weekly", key: build.key, dateKey: build.dateKey, atMs: build.atMs, payload: {}, build: { weekKey: build.weekKey } });
   return all.reduce<OutreachDue | undefined>((best, item) => !best || item.atMs < best.atMs ? item : best, undefined);
 }
 
@@ -240,6 +246,11 @@ export interface OutreachGateInput {
 export function outreachGate(input: OutreachGateInput): "ok" | OutreachHoldReason {
   if (!input.enabled) return "disabled";
   if (input.kind === "easy-later") return "ok";
+  if (input.kind === "morning" || input.kind === "evening" || input.kind === "weekly") {
+    // A moment is the person's own choice of time: no rhythm and no 07:00-21:30 window, only quiet hours and the cap.
+    if (inQuiet(input.minuteOfDay, input.quiet)) return "quiet";
+    return input.loadToday >= DAILY_CAP ? "cap" : "ok";
+  }
   if (input.kind === "after-skip" ? input.rhythm !== "active" : input.rhythm !== "active" && input.rhythm !== "moderate") return "rhythm";
   if (input.minuteOfDay < INITIATIVE_FROM_MINUTE || input.minuteOfDay > INITIATIVE_UNTIL_MINUTE || inQuiet(input.minuteOfDay, input.quiet)) return "quiet";
   if (input.loadToday >= DAILY_CAP) return "cap";

@@ -1738,6 +1738,17 @@ export interface WebPageActionsContext {
   compact: boolean;
 }
 
+/** Props of `host.conversation.View`. */
+export interface ConversationViewProps {
+  sessionId: string;
+  placeholder?: string;
+  /** When given, the composer's send goes through the package (it may add
+   *  hidden context and calls the server itself); otherwise the host's normal
+   *  send. `clientId` is unique per submission. */
+  send?: (input: { text: string; clientId: string }) => Promise<void>;
+  className?: string;
+}
+
 export interface ConversationSeed {
   title?: string;
   draft?: string;
@@ -2220,6 +2231,12 @@ export interface WebPackageHost {
     revealComposer?(): void;
     startNewSession(projectId: string, seed?: ConversationSeed): void;
     openSession(sessionId: string): Promise<void>;
+    /** The host's own conversation (its timeline and a composer) for one session,
+     * filling its container; the package owns height and any sheet. Reading
+     * follows `openSession`: a session that is absent or not the reader's shows
+     * a neutral empty state. Safe to mount while the same session is open in the
+     * chat. Optional for older hosts; feature-detect it. */
+    View?: ComponentType<ConversationViewProps>;
     /** Add an action to the conversation message selection bar. Optional for
      * older hosts. */
     registerSelectionAction?(action: ConversationSelectionAction): Unregister;

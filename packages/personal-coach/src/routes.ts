@@ -14,6 +14,10 @@ import type {
   CoachTone,
 } from "./index.ts";
 import { outreachCards } from "./outreachRoutes.ts";
+import { handlePath } from "./pathRoutes.ts";
+import { ensureWeeksSafe } from "./weeks.ts";
+import { homePhrase } from "./factsLoad.ts";
+import { ringOf } from "./facts.ts";
 import { buildCoachHome, isCoachTimeZone, localDateAt } from "./home.ts";
 
 export interface CoachStoreResolver {
@@ -59,6 +63,9 @@ const cadenceOf = (raw: unknown): CoachRoutineCadence => {
   throw invalid("unsupported cadence kind");
 };
 
+/** The one line about the day ("Один рядок про день"). */
+export const DAY_REFLECTION_MAX = 280;
+
 export function personalCoachRoutes(service: CoachStoreResolver, now: () => number = Date.now): RouteHandler {
   return async (request) => {
     if (!request.path.startsWith("/api/personal-coach")) return false;
@@ -68,9 +75,25 @@ export function personalCoachRoutes(service: CoachStoreResolver, now: () => numb
 
     if (path === "/api/personal-coach/home" && method === "GET") {
       const project = await service.coachProject(request.space, projectId);
-      json(200, { ...buildCoachHome(store), fromCoach: outreachCards(store, now()), ...(project.name ? { projectName: project.name } : {}) });
+      ensureWeeksSafe(store, now());
+      const home = buildCoachHome(store, { now: now() });
+      json(200, {
+        ...home, ring: ringOf(home.today.count), phrase: homePhrase(store, now(), home.today.count),
+        fromCoach: outreachCards(store, now()), ...(project.name ? { projectName: project.name } : {}),
+      });
       return true;
     }
+    if (path === "/api/personal-coach/reflections/day" && method === "POST") {
+      const input = await request.body();
+      const text = typeof input.text === "string" ? input.text.trim() : "";
+      if (!text) throw invalid("text is required");
+      if (text.length > DAY_REFLECTION_MAX) throw invalid(`text exceeds ${DAY_REFLECTION_MAX} characters`);
+      const zone = store.profile().timeZone;
+      const saved = store.upsertDayReflection(localDateAt(now(), isCoachTimeZone(zone) ? zone : "UTC").key, text);
+      json(200, { text: saved.text, at: saved.createdAt });
+      return true;
+    }
+    if (handlePath(request, store, now(), json)) return true;
 
     if (path === "/api/personal-coach/settings" && method === "GET") {
       json(200, { revision: store.revision(), profile: store.profile() });

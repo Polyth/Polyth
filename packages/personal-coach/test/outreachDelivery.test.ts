@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { addRoutine, at, plannedStore, schedulerKit, HOUR } from "./outreachKit.ts";
+import { addRoutine, at, plannedStore, reserveMoments, schedulerKit, HOUR } from "./outreachKit.ts";
 
 const iso = (ms: number): string => new Date(ms).toISOString();
 
@@ -10,7 +10,8 @@ async function afterSkipDay(options: { reserved?: number; withActions?: boolean;
   if (options.prefs) store.setReminderPrefs(options.prefs);
   if (options.locale) store.setLocale(options.locale);
   clock.t = at(1, "08:00");
-  const kit = schedulerKit({ store, clock, ...(options.withActions !== undefined ? { withActions: options.withActions } : {}), reserved: () => options.reserved ?? 0 });
+  reserveMoments(store, clock.t, options.reserved ?? 0);
+  const kit = schedulerKit({ store, clock, ...(options.withActions !== undefined ? { withActions: options.withActions } : {}) });
   await kit.scheduler.refresh("p1");
   return { store, clock, kit };
 }
@@ -102,7 +103,8 @@ test("easy-later is the person's request: sent at its slot even past the cap and
   const routine = addRoutine(store, { minute: 9 * 60 });
   clock.t = at(1, "11:00");
   store.createOutreach({ kind: "easy-later", key: `easy-later:${routine.id}:2030-01-02`, routineId: routine.id, dateKey: "2030-01-02", dueAt: at(1, "13:00"), payload: { minutes: 5, slotMinute: 780 }, expiresAt: at(2, "00:00") });
-  const kit = schedulerKit({ store, clock, reserved: () => 3 });
+  reserveMoments(store, clock.t, 3);
+  const kit = schedulerKit({ store, clock });
   await kit.scheduler.refresh("p1");
   await kit.runAt(at(1, "13:00"));
   assert.equal(kit.delivered.length, 1);

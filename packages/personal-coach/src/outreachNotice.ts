@@ -1,5 +1,6 @@
 import type { CoachOutreach, CoachRoutine, CoachStore } from "./index.ts";
 import { clock, message, messageN } from "./outreachCopy.ts";
+import { momentContent, weekIntent } from "./moments.ts";
 
 /** A notification button, as the host's `NotificationAction`. */
 export interface NoticeAction { id: string; title: string; mode: "background" | "open" }
@@ -7,7 +8,14 @@ export interface NoticeAction { id: string; title: string; mode: "background" | 
 const TITLE_MAX = 120;
 const clip = (text: string, max = TITLE_MAX): string => text.trim().slice(0, max);
 
-export interface NoticeContent { title: string; body: string; actions: NoticeAction[] }
+export interface NoticeContent {
+  title: string;
+  body: string;
+  /** The Today card's buttons. */
+  actions: NoticeAction[];
+  /** The notification's buttons (at most 2), when they differ from the card's. */
+  noticeActions?: NoticeAction[];
+}
 
 /** Buttons of a practice reminder: Start, and the easy version when the routine has one. */
 export function practiceActions(routine: CoachRoutine, locale: string): NoticeAction[] {
@@ -28,6 +36,7 @@ const num = (value: unknown): number | undefined => typeof value === "number" &&
 
 /** The text and buttons of one outreach row, from its record only. */
 export function outreachContent(store: CoachStore, row: CoachOutreach, locale: string): NoticeContent {
+  if (row.kind === "morning" || row.kind === "evening" || row.kind === "weekly") return momentContent(row, locale);
   const routine = row.routineId ? store.getRoutine(row.routineId) : undefined;
   const practice = routine?.title.trim() ?? "";
   const minutes = num(row.payload.minutes);
@@ -67,6 +76,7 @@ export function outreachContent(store: CoachStore, row: CoachOutreach, locale: s
 
 /** The intent a `start` press on an outreach row hands to the app. */
 export function startIntent(row: CoachOutreach): string {
+  if (row.kind === "weekly") return weekIntent(row);
   if (!row.routineId) return "today";
   return `run:${row.routineId}:${row.kind === "after-skip" ? "full" : "easy"}`;
 }

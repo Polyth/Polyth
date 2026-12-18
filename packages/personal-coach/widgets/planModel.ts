@@ -1,5 +1,6 @@
 import type { CoachEasyVersionDto, CoachGoalMeasureDto, CoachStepDto } from "./api.ts";
 import { t } from "./strings.ts";
+import { measureText } from "./units.ts";
 
 const DAY_NAMES = [
   "coach.proposal.day.sun", "coach.proposal.day.mon", "coach.proposal.day.tue", "coach.proposal.day.wed",
@@ -28,8 +29,7 @@ export function cadenceLabel(value: unknown): string | null {
 
 /** A number without float noise: 72.5, 8, 0.33. */
 export function formatValue(value: number, unit?: string): string {
-  const text = String(Number(value.toFixed(2)));
-  return unit ? `${text} ${unit}` : text;
+  return measureText(value, unit);
 }
 
 /** Share of the way from baseline to target (0..100); works for a target below the baseline (90 → 80). */

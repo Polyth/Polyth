@@ -63,6 +63,7 @@ interface Call { method: string; path: string; body?: Record<string, unknown> }
 type Opts = {
   open?: CoachCommitmentDto[]; done?: CoachCommitmentDto[]; routines?: CoachHomeDto["today"]["routines"];
   week?: unknown; checkIn?: unknown; suggestions?: number; goals?: CoachHomeDto["activeGoals"]; upcoming?: CoachCommitmentDto[];
+  ring?: { done: number; due: number }; phrase?: { id: string; text: string } | null; cards?: unknown[];
 };
 function fakeServer(o: Opts = {}) {
   const calls: Call[] = [];
@@ -77,7 +78,7 @@ function fakeServer(o: Opts = {}) {
     attention: { overdue: [], overdueTotal: 0, overloaded: false },
     upcoming: { items: o.upcoming ?? [], total: (o.upcoming ?? []).length },
     activeGoals: goals, activeGoalTotal: goals.length, suggestionCount: o.suggestions ?? 0, reviewDue: false,
-    ...(o.week ? { week: o.week as never } : {}), ...(o.checkIn ? { checkIn: o.checkIn as never } : {}),
+    ...(o.week ? { week: o.week as never } : {}), ...(o.ring ? { ring: o.ring } : {}), ...(o.phrase !== undefined ? { phrase: o.phrase } : {}), ...(o.cards ? { fromCoach: o.cards as never } : {}), ...(o.checkIn ? { checkIn: o.checkIn as never } : {}),
   });
   const route = async (method: string, path: string, body?: Record<string, unknown>): Promise<unknown> => {
     calls.push({ method, path, ...(body ? { body } : {}) });
@@ -85,6 +86,8 @@ function fakeServer(o: Opts = {}) {
     if (bare === "/api/personal-coach/home") return home();
     if (bare === "/api/personal-coach/proposals") return { proposals: o.suggestions ? [PROPOSAL] : [] };
     if (bare === "/api/personal-coach/proposals/pp") return PROPOSAL;
+    if (bare === "/api/personal-coach/goals") return { goals: [] };
+    if (bare === "/api/personal-coach/routines") return { routines: [] };
     if (bare === "/api/personal-coach/conversations") return { today: dayKey, conversations: [{ sessionId: "s1", kind: "day", dayKey, title: "Today", updatedAt: 1, busy: false }] };
     if (bare === "/api/personal-coach/checkins") return { id: "c", energy: [1, 3, 4, 5][Number(body!.mood) - 1], focus: 1, kind: "mood", createdAt: NOW };
     if (bare === "/api/personal-coach/session") return { sessionId: "s1" };
@@ -114,7 +117,7 @@ async function mount(o: Opts = {}) {
 const text = (el: ParentNode | null | undefined) => (el as HTMLElement | null)?.textContent ?? "";
 const click = (el: Element | null | undefined) => act(async () => { (el as HTMLElement).click(); });
 const button = (c: ParentNode, label: string | RegExp) => [...c.querySelectorAll("button")].find((b) => typeof label === "string" ? text(b) === label : label.test(text(b))) as HTMLButtonElement | undefined;
-const line = (c: ParentNode) => text(c.querySelector(".coach-card-line"));
+const line = (c: ParentNode) => text(c.querySelector(".coach-hero-phrase"));
 const task = (id: string, title: string, extra: Partial<CoachCommitmentDto> = {}): CoachCommitmentDto => ({ id, title, status: "open", plannedFor: NOW, ...extra });
 
 test("order: coach card, Next-up, suggestions, rest of the day (focal not repeated), Done fold, Upcoming fold", async () => {
@@ -126,8 +129,11 @@ test("order: coach card, Next-up, suggestions, rest of the day (focal not repeat
   });
   try {
     const kids = [...view.container.querySelector(".coach-today")!.children].map((c) => c.className.split(" ")[0]);
-    assert.deepEqual(kids, ["coach-card", "coach-next", "coach-today-aside", "coach-day"]);
-    assert.ok(view.container.querySelector(".coach-today-aside .coach-proposal-card"), "the suggestion is a compact card");
+    assert.deepEqual(kids, ["coach-today-main", "coach-aside"]);
+    const main = [...view.container.querySelector(".coach-today-main")!.children].map((c) => c.className.split(" ")[0]);
+    assert.deepEqual(main.filter((c) => c !== "coach-goalline" && c !== "coach-today-week"), ["coach-hero", "coach-thread", "coach-today-proposals", "coach-day"]);
+    assert.ok(view.container.querySelector(".coach-thread > .coach-next"), "Next is the last item of the thread");
+    assert.ok(view.container.querySelector(".coach-today-proposals .coach-proposal-card"), "the suggestion is a compact card");
     const day = text(view.container.querySelector(".coach-day"));
     assert.doesNotMatch(day, /Write the checklist/);
     assert.match(day, /Call mom/);
@@ -156,27 +162,24 @@ test("the coach line: timed focus, untimed focus, yesterday slipped, all done, n
 test("week strip: seven labelled cells with statuses; a miss is a dashed outline, not red", async () => {
   const view = await mount({ open: [task("a", "Read")], week: WEEK(["done", "partial", "missed", "rest", "done", "done", "open"]) });
   try {
-    const cells = [...view.container.querySelectorAll(".coach-week-cell")];
+    const cells = [...view.container.querySelectorAll(".coach-today-week .coach-week-cell")];
     assert.equal(cells.length, 7);
     assert.deepEqual(cells.map((c) => c.getAttribute("data-status")), ["done", "partial", "missed", "rest", "done", "done", "open"]);
     assert.equal(cells[2]!.getAttribute("aria-label"), "Sun: not done");
-    assert.equal(view.container.querySelectorAll('.coach-week-day[aria-current="date"]').length, 1);
-    assert.deepEqual([...view.container.querySelectorAll(".coach-week-name")].map(text).slice(0, 2), ["Fri", "Sat"]);
+    assert.equal(view.container.querySelectorAll('.coach-today-week .coach-week-day[aria-current="date"]').length, 1);
+    assert.deepEqual([...view.container.querySelectorAll(".coach-today-week .coach-week-name")].map(text).slice(0, 2), ["Fri", "Sat"]);
   } finally { await view.unmount(); }
 });
 
-test("mood chips post {mood}; Low turns the line into the easy version, which completes with variant easy", async () => {
-  const view = await mount({ open: [task("a", "Strength block", { dueAt: SOON, steps: STEPS, easy: { minutes: 5, summary: "Walk" } })] });
+test("a low mood turns the hero line into the easy version, which completes with variant easy", async () => {
+  const view = await mount({
+    open: [task("a", "Strength block", { dueAt: SOON, steps: STEPS, easy: { minutes: 5, summary: "Walk" } })],
+    checkIn: { id: "c", energy: 1, focus: 1, kind: "mood", createdAt: NOW },
+  });
   try {
-    assert.deepEqual([...view.container.querySelectorAll(".coach-mood-chip")].map(text), ["Low", "Okay", "Good", "Great"]);
-    await click(button(view.container, "Okay"));
-    await settle();
-    assert.deepEqual(view.calls.find((c) => c.path === "/api/personal-coach/checkins")!.body, { mood: 2 });
-    await click(button(view.container, "Low"));
-    await settle();
-    assert.equal(view.calls.filter((c) => c.path === "/api/personal-coach/checkins").length, 2);
+    assert.equal(view.container.querySelector(".coach-mood-chip"), null, "the mood question lives in the morning moment, not here");
     assert.match(line(view.container), /^Low on energy\? Do the easy version — 5 min\. It still counts\./);
-    await click(view.container.querySelector(".coach-card-line button"));
+    await click(view.container.querySelector(".coach-hero-phrase button"));
     await settle();
     const complete = view.calls.find((c) => c.path.endsWith("/commitments/a/complete"))!;
     assert.equal(complete.body!.variant, "easy");
@@ -187,7 +190,67 @@ test("Low without an easy version asks for the smallest step", async () => {
   const view = await mount({ open: [task("a", "Read")], checkIn: { id: "c", energy: 1, focus: 1, kind: "mood", createdAt: NOW } });
   try {
     assert.equal(line(view.container), "Low on energy? Do the smallest step and stop there.");
-    assert.equal(view.container.querySelector('.coach-mood-chip[aria-checked="true"]')!.textContent, "Low");
+  } finally { await view.unmount(); }
+});
+
+test("hero: the ring carries done / due from home.ring, and the phrase replaces the existing line", async () => {
+  const view = await mount({ open: [task("a", "Read")], ring: { done: 2, due: 5 }, phrase: { id: "p1", text: "Reading is already in. Two more and half the day is closed." } });
+  try {
+    const ring = view.container.querySelector(".coach-ring")!;
+    assert.equal(ring.getAttribute("aria-label"), "2 of 5 done today");
+    assert.equal(text(ring.querySelector(".coach-ring-label")), "2 / 5today");
+    assert.ok(ring.querySelector(".coach-ring-fill"), "a partly done day draws an arc");
+    assert.equal(line(view.container), "Reading is already in. Two more and half the day is closed.");
+    assert.ok(view.container.querySelector(".coach-hero .coach-mark"), "the coach mark");
+  } finally { await view.unmount(); }
+  const none = await mount({ open: [task("a", "Read")], ring: { done: 0, due: 1 }, phrase: null });
+  try {
+    assert.match(line(none.container), /^Today's focus: Read/, "no phrase: the existing coach line");
+    assert.equal(none.container.querySelector(".coach-ring-fill"), null, "an empty ring has no arc");
+  } finally { await none.unmount(); }
+});
+
+test("goal line: baseline → current / target, a bar with ¼ ½ ¾ ticks, the meta line; a tap opens the Path", async () => {
+  const goals = [{ id: "g1", title: "Read 20 pages a day", status: "active" as const, priority: 3 as const, measure: { label: "Pages", baseline: 8, target: 20, current: 12 } }];
+  const view = await mount({ open: [task("a", "Read")], goals });
+  try {
+    const row = view.container.querySelector(".coach-goalline")!;
+    assert.equal(text(row.querySelector(".coach-goalline-title")), "Read 20 pages a day");
+    assert.equal(text(row.querySelector(".coach-goalline-vals")), "8 →12/ 20");
+    assert.equal(row.querySelectorAll(".coach-goalbar u").length, 3);
+    assert.equal(row.querySelector('[role="progressbar"]')!.getAttribute("aria-valuenow"), "33");
+    assert.equal(text(row.querySelector(".coach-goalline-meta")), "+4 since the start · 2 to the ½ mark");
+    await click(row);
+    assert.equal(view.container.querySelector('nav [aria-current="page"]')!.textContent, "Path");
+  } finally { await view.unmount(); }
+});
+
+test("moment cards: the morning question has four options that post their action; the evening summary leads with its filled action", async () => {
+  const morning = { id: "m1", kind: "morning", title: "Good morning. How are you today?", body: "", at: NOW, actions: [1, 2, 3, 4].map((n) => ({ id: `mood-${n}`, title: ["Low", "Okay", "Good", "Great"][n - 1], mode: "background" })) };
+  const evening = { id: "e1", kind: "evening", title: "Evening", body: "Done: Read. Left: Walk.", at: NOW, actions: [{ id: "move-tomorrow", title: "Move to tomorrow", mode: "background" }, { id: "dismiss", title: "No", mode: "background" }] };
+  const view = await mount({ open: [task("a", "Read")], cards: [morning, evening] });
+  try {
+    const cards = [...view.container.querySelectorAll(".coach-thread > .coach-thread-item:not(.coach-dayline)")];
+    assert.ok(view.container.querySelector(".coach-dayline"), "an evening card brings the one-line field");
+    assert.deepEqual(cards.map((c) => c.getAttribute("data-kind") ?? "next"), ["morning", "evening", "next"]);
+    assert.deepEqual([...cards[0]!.querySelectorAll(".coach-mood-chip")].map(text), ["Low", "Okay", "Good", "Great"]);
+    assert.match(text(cards[0]!.querySelector(".coach-from-kicker")), /^Morning · /);
+    assert.deepEqual([...cards[1]!.querySelectorAll(".coach-from-actions button")].map(text), ["Move to tomorrow", "No"]);
+    await click(button(cards[0]!, "Good"));
+    await settle();
+    assert.ok(view.calls.some((c) => c.path.includes("/outreach/m1/action") && c.body!.actionId === "mood-3"));
+  } finally { await view.unmount(); }
+});
+
+test("tabs: Today, Path and Week; Week is a quiet empty state with the weekly moment's time", async () => {
+  const view = await mount({ open: [task("a", "Read")] });
+  try {
+    const nav = view.container.querySelector("nav")!;
+    assert.deepEqual([...nav.querySelectorAll("a")].map(text), ["Today", "Path", "Week"]);
+    await click([...nav.querySelectorAll("a")].find((a) => text(a) === "Week"));
+    await settle();
+    assert.match(text(view.container.querySelector(".coach-week-empty")), /^The first summary arrives (on Sunday at|weekly at) \d\d:\d\d$/);
+    assert.equal(view.container.querySelector(".coach-composer"), null, "the composer belongs to Today");
   } finally { await view.unmount(); }
 });
 
@@ -195,8 +258,8 @@ test("Next-up: kicker, meta, step chips, local checklist, Done / Easy / Later", 
   const view = await mount({ open: [task("a", "Strength block", { dueAt: SOON, estimateMinutes: 20, steps: STEPS, easy: { minutes: 5, summary: "Walk" } }), task("b", "Call mom")] });
   try {
     const card = view.container.querySelector(".coach-next")!;
-    assert.match(text(card.querySelector(".coach-next-kicker")), /^Next · \S+/);
-    assert.equal(text(card.querySelector(".coach-next-meta")), "20 min · 4 steps");
+    assert.match(text(card.querySelector(".coach-next-kicker")), /^Next · .+ · 20 min$/);
+    assert.equal(text(card.querySelector(".coach-next-meta")), "4 steps");
     assert.deepEqual([...card.querySelectorAll(".coach-next-chips li")].map(text), ["Warm up", "Push-ups", "Cool down", "+1"]);
     assert.equal(card.querySelector(".coach-next-steps"), null);
     await click(button(card, "Show steps"));
@@ -206,7 +269,8 @@ test("Next-up: kicker, meta, step chips, local checklist, Done / Easy / Later", 
     await click(boxes[0]);
     assert.equal(card.querySelector<HTMLInputElement>('.coach-next-steps input')!.checked, true);
     assert.equal(view.calls.some((c) => c.path.endsWith("/complete")), false, "ticking a step is local");
-    await click(button(card, "Later"));
+    assert.equal(button(card, "Later"), undefined, "Later lives in the menu");
+    assert.ok(card.querySelector('[data-entry="later"]'));
     await click(card.querySelector('[data-entry="tomorrow"]'));
     await settle();
     assert.ok(view.calls.some((c) => c.path.endsWith("/commitments/a/reschedule")));
@@ -252,6 +316,7 @@ test("a legacy profile (no week, steps, easy or measure) renders without empty s
   const view = await mount({ open: [task("a", "Read 20 pages")] });
   try {
     assert.equal(view.container.querySelector(".coach-week"), null);
+    assert.equal(view.container.querySelector(".coach-goalline"), null, "no goal line without a measure");
     assert.equal(view.container.querySelector(".coach-next-chips"), null);
     assert.equal(view.container.querySelector(".coach-next-meta"), null);
     assert.equal(button(view.container.querySelector(".coach-next")!, /^Easy/), undefined);
@@ -260,13 +325,16 @@ test("a legacy profile (no week, steps, easy or measure) renders without empty s
   } finally { await view.unmount(); }
 });
 
-test("wide aside: goals carry their measure next to the suggestions", async () => {
+test("wide aside: the goal figure, regularity with the week strip and the next milestone sit beside the day", async () => {
   const goals = [{ id: "g1", title: "Lose weight", status: "active" as const, priority: 3 as const, measure: { label: "Weight", unit: "kg", baseline: 90, target: 80, current: 85 } }];
-  const view = await mount({ open: [task("a", "Read")], goals, suggestions: 1 });
+  const view = await mount({ open: [task("a", "Read")], goals, suggestions: 1, week: WEEK(["done", "done", "missed", "rest", "partial", "done", "open"]) });
   try {
-    const aside = view.container.querySelector(".coach-today-aside")!;
-    assert.match(text(aside.querySelector(".coach-today-goals")), /Lose weight.*Weight · 90 → 80 kg · Now 85 kg/);
-    assert.ok(aside.querySelector(".coach-today-proposals"));
+    const aside = view.container.querySelector(".coach-aside")!;
+    assert.match(text(aside.querySelector(".coach-aside-title")), /Lose weight/);
+    assert.equal(text(aside.querySelector(".coach-aside-figure b")), "85");
+    assert.equal(aside.querySelectorAll(".coach-week-cell").length, 7);
+    assert.match(text(aside), /Next milestone.*2.5 kg to the ¾ mark|Next milestone.*to the/);
+    assert.ok(view.container.querySelector(".coach-today-proposals"), "suggestions stay on Today");
   } finally { await view.unmount(); }
 });
 

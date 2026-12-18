@@ -6,7 +6,9 @@ import { join } from "node:path";
 import { createCapabilityContributionRegistry } from "@polyth/harness-runtime";
 import type { SpaceContext, SpaceRole, ToolExecutionContext } from "@polyth/contracts";
 import { registerCoachCapabilities } from "../src/capabilities.ts";
-import { configureCoachReminders, readCoachReminders, pauseUnownedCoachSchedules, type CoachScheduleService, type CoachScheduleTask } from "../src/onboarding.ts";
+import { createCoachStore } from "../src/index.ts";
+import { migrateCoachSchedule } from "../src/scheduleMigration.ts";
+import type { CoachScheduleTask } from "../src/onboarding.ts";
 import { personalCoachReminderRoutes } from "../src/reminderRoutes.ts";
 import { createPersonalCoachService } from "../src/service.ts";
 import { fakePeople, personFile } from "./fakePeople.ts";
@@ -139,43 +141,27 @@ test("agent tools open the store of the session's project and the acting person,
   coach.close();
 });
 
-function memorySchedule() {
-  let next = 1;
-  const tasks: Array<CoachScheduleTask & Record<string, unknown>> = [];
-  const service: CoachScheduleService = {
-    list: (projectId) => tasks.filter((task) => projectId === undefined || task.projectId === projectId),
-    create(input) { const task = { id: `t${next++}`, ...input }; tasks.push(task); return task; },
-    update(id, patch) { const task = tasks.find((t) => t.id === id)!; Object.assign(task, patch); return task; },
-    setEnabled(id, enabled) { const task = tasks.find((t) => t.id === id)!; task.enabled = enabled; return task; },
-    remove(id) { const i = tasks.findIndex((t) => t.id === id); if (i < 0) return false; tasks.splice(i, 1); return true; },
-    preview: () => ({}),
+test("the move off Schedule is scoped to the person: another person's task stays, an unowned one goes", () => {
+  const cron = { kind: "cron", expression: "0 8 * * *", timeZone: "UTC" };
+  const tasks: CoachScheduleTask[] = [
+    { id: "a", projectId: "p", ownerUserId: "alice", title: "Coach · Daily check-in", enabled: true, cadence: cron },
+    { id: "b", projectId: "p", ownerUserId: "bob", title: "Coach · Daily check-in", enabled: true, cadence: cron },
+    { id: "u", projectId: "p", title: "Coach · Weekly review", enabled: true, cadence: cron },
+  ];
+  const schedule = {
+    list: (projectId?: string) => tasks.filter((task) => projectId === undefined || task.projectId === projectId),
+    remove: (id: string) => { const i = tasks.findIndex((task) => task.id === id); if (i < 0) return false; tasks.splice(i, 1); return true; },
   };
-  return { service, tasks };
-}
-
-test("reminders are scoped to the person; legacy unowned tasks are replaced or paused", () => {
-  const { service, tasks } = memorySchedule();
-  const settings = {
-    timeZone: "Europe/Kyiv",
-    dailyCheckIn: { enabled: true, minuteOfDay: 480 },
-    weeklyReview: { enabled: false, day: 0, minuteOfDay: 1080 },
-  };
-  service.create({ projectId: "p", ownerUserId: "", prompt: "old", cadence: { kind: "cron", expression: "0 8 * * *", timeZone: "UTC" }, target: { mode: "new-session-per-run" }, overlapPolicy: "skip", title: "Coach · Daily check-in", enabled: true });
-  delete tasks[0]!.ownerUserId;
-  assert.equal(pauseUnownedCoachSchedules(service, "p"), 1);
-  assert.equal(tasks[0]!.enabled, false);
-  configureCoachReminders(service, "p", "alice", settings);
-  assert.equal(tasks.filter((t) => t.ownerUserId === "alice").length, 1);
-  assert.equal(tasks.some((t) => !t.ownerUserId), false, "legacy task was replaced");
-  assert.equal(readCoachReminders(service, "p", "alice", "Europe/Kyiv").dailyCheckIn.enabled, true);
-  assert.equal(readCoachReminders(service, "p", "bob", "Europe/Kyiv").dailyCheckIn.enabled, false);
-  configureCoachReminders(service, "p", "bob", { ...settings, dailyCheckIn: { enabled: false, minuteOfDay: 480 } });
-  assert.equal(tasks.filter((t) => t.ownerUserId === "alice").length, 1, "bob cannot remove alice's reminder");
+  const store = createCoachStore(join(mkdtempSync(join(tmpdir(), "polyth-coach-iso-")), "coach.db"));
+  assert.equal(migrateCoachSchedule({ store, schedule, userId: "alice", projectIds: ["p"] }).state, "done");
+  assert.deepEqual(tasks.map((task) => task.id), ["b"], "bob's reminder is not alice's to move or remove");
+  assert.deepEqual(store.moments().map((moment) => [moment.kind, moment.enabled]), [["morning", true]]);
+  store.close();
 });
 
 test("PUT /reminders/prefs: a valid foreign project id is refused like an unknown one and changes nothing", async () => {
   const { root, coach } = harness();
-  const route = personalCoachReminderRoutes({ coach, schedule: () => undefined, ensureCapabilities: async () => {} });
+  const route = personalCoachReminderRoutes({ coach, ensureCapabilities: async () => {} });
   const put = async (userId: string, projectId: string | null) => {
     const path = "/api/personal-coach/reminders/prefs";
     const { url, body } = scoped(path, "PUT", { enabled: false, taskLeadMinutes: 60 }, projectId);

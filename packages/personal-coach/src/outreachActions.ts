@@ -9,6 +9,7 @@ import { localDateAt, localInstant, localMinuteOfDay, routineDueOn, shiftLocalDa
 import { clock, message } from "./outreachCopy.ts";
 import { startIntent } from "./outreachNotice.ts";
 import { practicedOn, zoneOf } from "./outreach.ts";
+import { answerMoment, isMomentKind } from "./moments.ts";
 import { quietDeliveryAt } from "./taskReminders.ts";
 
 export interface CoachActionOutcome {
@@ -91,6 +92,11 @@ export function createCoachActionHandler(deps: CoachActionDeps) {
     const now = deps.now();
     if (row.expiresAt !== undefined && row.expiresAt <= now) return stale(store, projectId);
     if (row.status !== "sent") return stale(store, projectId);
+    if (isMomentKind(row.kind)) {
+      const answer = answerMoment(store, row, actionId, now);
+      if (!answer) return stale(store, projectId);
+      return finish(store, row, actionId, answer.message, answer.open ? { projectId, intent: answer.open } : undefined);
+    }
     const routine = row.routineId ? store.getRoutine(row.routineId) : undefined;
     const zone = zoneOf(store);
     const today = localDateAt(now, zone).key;

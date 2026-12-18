@@ -23,7 +23,7 @@ const userVersion = (path: string): number => {
 test("schema v9: a fresh database has the outreach table and a v8 one gains it without touching its rows", () => {
   const path = freshPath();
   const store = createCoachStore(path);
-  assert.equal(userVersion(path), 10);
+  assert.equal(userVersion(path), 12);
   const goal = store.createGoal({ title: "Keep" });
   store.close();
   // Take it back to v8: no outreach table, no kv table.
@@ -31,7 +31,7 @@ test("schema v9: a fresh database has the outreach table and a v8 one gains it w
   raw.exec("DROP TABLE coach_outreach; DROP TABLE coach_kv; PRAGMA user_version = 8;");
   raw.close();
   const again = createCoachStore(path);
-  assert.equal(userVersion(path), 10);
+  assert.equal(userVersion(path), 12);
   assert.equal(again.getGoal(goal.id)!.title, "Keep");
   assert.deepEqual(again.listOutreach(), []);
   assert.equal(again.locale(), undefined);

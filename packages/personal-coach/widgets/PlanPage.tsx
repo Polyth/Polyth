@@ -60,7 +60,7 @@ export function MeasureLine({ goal }: { goal: Pick<CoachGoalDto, "measure"> }) {
 }
 
 /** "Log a result": a number, posted to the goal's measure. */
-function LogResult({ goal, props, onLogged }: { goal: CoachGoalDto; props: CoachUiProps; onLogged(goal: CoachGoalDto): void }) {
+export function LogResult({ goal, props, onLogged, button }: { goal: CoachGoalDto; props: CoachUiProps; onLogged(goal: CoachGoalDto): void; /** A quiet button instead of the inline link (the Path header). */ button?: boolean }) {
   const { api, client, ui, friendlyError } = props;
   const { Button, TextInput } = ui;
   const [open, setOpen] = useState(false);
@@ -81,7 +81,9 @@ function LogResult({ goal, props, onLogged }: { goal: CoachGoalDto; props: Coach
       await client.refresh();
     } catch (cause) { setError(friendlyError(t("coach.plan.logFailed"), cause)); } finally { setBusy(false); }
   };
-  if (!open) return <button type="button" className="coach-plan-link" onClick={() => setOpen(true)}>{t("coach.plan.log")}</button>;
+  if (!open) return button
+    ? <Button type="button" variant="quiet" onClick={() => setOpen(true)}>{t("coach.plan.log")}</Button>
+    : <button type="button" className="coach-plan-link" onClick={() => setOpen(true)}>{t("coach.plan.log")}</button>;
   return <form className="coach-plan-log" onSubmit={(event) => { event.preventDefault(); void save(); }}>
     <label htmlFor={id} className="coach-plan-meta">{goal.measure.label}{goal.measure.unit ? ` (${goal.measure.unit})` : ""}</label>
     <TextInput {...{ id, inputMode: "decimal", autoFocus: true }} value={value} onChange={(event: { target: { value: string } }) => setValue(event.target.value)} />
@@ -190,7 +192,7 @@ function PlanTab({ props, onAllGoals }: { props: CoachUiProps; onAllGoals(): voi
   return <div className="coach-plan">
     {error && <p className="coach-plan-error" role="alert">{error}</p>}
     {pending.map((p) => (
-      <ProposalCard key={p.id} proposalId={p.id} api={props.api} client={client} ui={props.ui} friendlyError={friendlyError} />
+      <ProposalCard key={p.id} proposalId={p.id} api={props.api} client={client} ui={props.ui} friendlyError={friendlyError} quiet />
     ))}
     <section aria-labelledby="coach-plan-goals-h">
       <h3 id="coach-plan-goals-h" className="coach-plan-head">{t("coach.plan.goals")}</h3>

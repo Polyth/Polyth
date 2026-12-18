@@ -1,12 +1,7 @@
 import type { RouteHandler, SpaceContext } from "@polyth/contracts";
 import { coachProjectIdOf } from "./projectScope.ts";
-import {
-  applyCoachMasterSwitch,
-  configureCoachReminders,
-  readCoachReminders,
-  type CoachReminderSettings,
-  type CoachScheduleService,
-} from "./onboarding.ts";
+import { configureMoments, readMomentSettings } from "./moments.ts";
+import type { CoachReminderSettings } from "./onboarding.ts";
 import type { PersonalCoachService } from "./service.ts";
 
 const fail = (code: string, message: string): Error => Object.assign(new Error(message), { code });
@@ -31,8 +26,9 @@ const rhythmOf = (store: { profile(): { rhythm?: string } }): { rhythm?: string 
 
 interface CoachReminderRouteDeps {
   coach: PersonalCoachService;
-  schedule(): CoachScheduleService | undefined;
   ensureCapabilities(space: SpaceContext, projectId: string): void | Promise<void>;
+  /** The one-time move off Schedule, tried again on a read (idempotent). */
+  migrate?(space: SpaceContext, projectId: string): void | Promise<void>;
 }
 
 /** User-facing reminder control for one Coach project; it can only address a
@@ -45,19 +41,11 @@ export function personalCoachReminderRoutes(
     if (request.path !== "/api/personal-coach/reminders" && !prefsPath) return false;
     if (prefsPath && request.method !== "PUT") return false;
     const projectId = await coachProjectIdOf(request, deps.coach);
-    const project = await deps.coach.coachProject(request.space, projectId);
-    const schedule = deps.schedule();
+    await deps.coach.coachProject(request.space, projectId);
     const store = await deps.coach.forProject(request.space, projectId);
+    await deps.migrate?.(request.space, projectId);
     const answer = (): void => {
-      const prefs = store.reminderPrefs();
-      request.json(200, schedule
-        ? {
-            available: true,
-            settings: readCoachReminders(schedule, projectId, request.space.userId, store.profile().timeZone, prefs.enabled),
-            prefs,
-            ...rhythmOf(store),
-          }
-        : { available: false, prefs, ...rhythmOf(store) });
+      request.json(200, { settings: readMomentSettings(store), prefs: store.reminderPrefs(), ...rhythmOf(store) });
     };
     if (request.method === "GET" && !prefsPath) {
       answer();
@@ -67,27 +55,23 @@ export function personalCoachReminderRoutes(
 
     if (prefsPath) {
       const input = await request.body();
-      const before = store.reminderPrefs();
-      const next = store.setReminderPrefs({
+      store.setReminderPrefs({
         ...(input.enabled !== undefined ? { enabled: input.enabled } : {}),
         ...(input.taskLeadMinutes !== undefined ? { taskLeadMinutes: input.taskLeadMinutes } : {}),
         ...(input.practiceLeadMinutes !== undefined ? { practiceLeadMinutes: input.practiceLeadMinutes } : {}),
         ...(input.quietHours !== undefined ? { quietHours: input.quietHours } : {}),
       });
-      if (schedule && next.enabled !== before.enabled) {
-        applyCoachMasterSwitch(schedule, projectId, request.space.userId, next.enabled);
-      }
-      answer();
+      // The master switch is a gate when a moment comes due: the settings stay as they are.
+        answer();
       return true;
     }
 
-    if (!schedule) throw fail("unavailable", "Schedule package is unavailable");
     const profile = store.profile();
     if (profile.onboardingState !== "complete") {
       throw fail("conflict", "Finish Personal Coach setup before enabling scheduled check-ins");
     }
     const input = await request.body();
-    const current = readCoachReminders(schedule, projectId, request.space.userId, profile.timeZone, store.reminderPrefs().enabled);
+    const current = readMomentSettings(store);
     const settings: CoachReminderSettings = {
       timeZone: profile.timeZone,
       dailyCheckIn: {
@@ -112,9 +96,7 @@ export function personalCoachReminderRoutes(
         : {}),
     };
 
-    // Register the project's capabilities before Schedule can fire.
-    await deps.ensureCapabilities(request.space, projectId);
-    configureCoachReminders(schedule, projectId, request.space.userId, settings, project.name, store.reminderPrefs().enabled);
+    configureMoments(store, settings);
     answer();
     return true;
   };

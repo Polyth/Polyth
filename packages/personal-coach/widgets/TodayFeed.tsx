@@ -1,10 +1,10 @@
 import { useId, useState, type ReactNode } from "react";
-import type { CoachHomeDto, CoachProposalDto } from "./api.ts";
-import { CoachCard } from "./CoachCard.tsx";
+import type { CoachHomeDto, CoachPathDto, CoachProposalDto } from "./api.ts";
+import { CoachHero, WeekStrip } from "./CoachCard.tsx";
+import { GoalLine, TodayAside, primaryMeasured } from "./GoalLine.tsx";
 import { FromCoachCard } from "./FromCoachCard.tsx";
 import { focalOf, type DayFeed } from "./dayFeed.ts";
 import { NextUpCard } from "./NextUpCard.tsx";
-import { MeasureLine } from "./PlanPage.tsx";
 import ProposalCard from "./ProposalCard.tsx";
 import { ChevronDownGlyph, ChevronRightGlyph } from "./glyphs.tsx";
 import { QuietAdd } from "./QuietAdd.tsx";
@@ -47,7 +47,7 @@ const Cap = ({ children, dim = false }: { children: ReactNode; dim?: boolean }) 
  * events, anytime, add, done, upcoming, check-in. The page and the side pane
  * render this one list; `variant` only drops what a pane has no room for.
  */
-export function TodayFeed({ ctx, home, feed, variant, friendlyError, onStarter, startersBusy = false, onOpenSheet, proposals = [] }: {
+export function TodayFeed({ ctx, home, feed, variant, friendlyError, onStarter, startersBusy = false, onOpenSheet, proposals = [], path, onOpenPath, celebrate }: {
   ctx: DayCtx;
   home: CoachHomeDto;
   feed: DayFeed;
@@ -61,6 +61,12 @@ export function TodayFeed({ ctx, home, feed, variant, friendlyError, onStarter, 
   onOpenSheet?: (which: "reminders" | "calendars") => void;
   /** Pending suggestions (page): compact cards under the Next-up card. */
   proposals?: readonly CoachProposalDto[];
+  /** The goal path for the wide aside's chart and regularity. */
+  path?: CoachPathDto | null;
+  /** The goal line and the aside open the Path tab. */
+  onOpenPath?: () => void;
+  /** The ring just closed / the milestone just crossed (`useCelebrations`). */
+  celebrate?: { ring: boolean; mark: number | null };
 }) {
   const [doneOpen, setDoneOpen] = useState(false);
   const [upOpen, setUpOpen] = useState(false);
@@ -123,30 +129,29 @@ export function TodayFeed({ ctx, home, feed, variant, friendlyError, onStarter, 
   </div>;
   if (!page) return list;
   const easy = (row: NonNullable<typeof focal>) => ctx.ticks.tick(row.row, row.section, row.index, { variant: "easy" });
+  const goal = primaryMeasured(home.activeGoals);
+  const strip = home.weekAhead?.length ? home.weekAhead : home.week;
   return <div className="coach-today">
-    <CoachCard
-      home={home} feed={feed} client={ctx.client} timeZone={ctx.timeZone}
-      onEasy={() => { if (focal) easy(focal); }}
-      {...(onStarter ? { onPlan: () => onStarter(t("coach.day.starterPlan")) } : {})}
-    />
-    <FromCoachCard cards={home.fromCoach ?? []} ctx={ctx} friendlyError={friendlyError} />
-    {focal && <NextUpCard row={focal.row} ctx={ctx} />}
-    <div className="coach-today-aside">
+    <div className="coach-today-main">
+      <CoachHero
+        home={home} feed={feed} timeZone={ctx.timeZone} celebrating={celebrate?.ring === true}
+        onEasy={() => { if (focal) easy(focal); }}
+        {...(onStarter ? { onPlan: () => onStarter(t("coach.day.starterPlan")) } : {})}
+      />
+      {goal && <GoalLine goal={goal} mark={celebrate?.mark ?? null} onOpen={() => onOpenPath?.()} />}
+      {strip && strip.length > 0 && <div className="coach-today-week"><WeekStrip week={strip} {...(home.weekAhead?.length ? { today: home.date } : {})} /></div>}
+      {((home.fromCoach?.length ?? 0) > 0 || focal) && <div className="coach-thread">
+        <FromCoachCard cards={home.fromCoach ?? []} ctx={ctx} friendlyError={friendlyError} reflection={home.today.reflection} />
+        {focal && <NextUpCard row={focal.row} ctx={ctx} />}
+      </div>}
       {proposals.length > 0 && <section className="coach-today-proposals" aria-label={t("coach.today.suggestions")}>
         {proposals.map((p) => (
           <ProposalCard key={p.id} proposalId={p.id} api={ctx.api} client={ctx.client} ui={ctx.ui} friendlyError={friendlyError}
             {...(ctx.ask ? { ask: ctx.ask } : {})} />
         ))}
       </section>}
-      {home.activeGoals.length > 0 && <section className="coach-today-goals" aria-label={t("coach.today.goals")}>
-        {home.activeGoals.map((goal) => (
-          <article key={goal.id} className="coach-plan-goal">
-            <strong className="coach-plan-goaltitle">{goal.title}</strong>
-            <MeasureLine goal={goal} />
-          </article>
-        ))}
-      </section>}
+      {list}
     </div>
-    {list}
+    <TodayAside goal={goal} path={path ?? null} week={home.week} weekAhead={home.weekAhead} today={home.date} timeZone={ctx.timeZone} onOpen={() => onOpenPath?.()} />
   </div>;
 }

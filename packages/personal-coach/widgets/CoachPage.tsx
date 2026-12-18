@@ -1,11 +1,15 @@
 import { IconButton, MenuIcon } from "../../../apps/web/src/components/ui/index.ts";
 import { openPhoneNavigator } from "../../../apps/web/src/components/mobile/openPhoneLayer.ts";
 import { useShellMode } from "../../../apps/web/src/responsiveShell.ts";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState, type ComponentType } from "react";
+import type { ConversationViewProps } from "@polyth/web-sdk";
+import { ConversationSheet, withoutThread } from "./ConversationSheet.tsx";
 import CoachWorkspace from "./CoachWorkspace.tsx";
 import { RemindersForm, prefsOf, useReminders } from "./RemindersForm.tsx";
 import { Sheet, mergeRefs, useNarrow } from "./CoachSheets.tsx";
 import { CalendarsPanel } from "./CalendarsForm.tsx";
+import { ChatsList } from "./ChatsList.tsx";
+import { useConversations } from "./dayHooks.ts";
 import type { CoachEntry } from "./coachScope.ts";
 import type { CoachUi } from "./parts.tsx";
 import { briefDay, longDay } from "./dayFeed.ts";
@@ -18,7 +22,7 @@ import { t } from "./strings.ts";
  * view. It keeps clear of the launcher strip through the page lane. The name
  * comes with the Coach home, and the navigator label from the host's locale
  * (`navigatorLabel`), so only the navigator button itself reaches into the shell. */
-export default function CoachPage({ entry, ui, friendlyError, openSettings, openProvider, navigatorLabel, projectHome }: {
+export default function CoachPage({ entry, ui, friendlyError, openSettings, openProvider, navigatorLabel, projectHome, ConversationView }: {
   entry: CoachEntry;
   ui: CoachUi;
   friendlyError(action: string, cause: unknown): string;
@@ -28,9 +32,12 @@ export default function CoachPage({ entry, ui, friendlyError, openSettings, open
   navigatorLabel: string;
   /** The shell keeps its own navigation over a project's home page. */
   projectHome: boolean;
+  /** `host.conversation.View`; an older host has none and the thread opens as a host chat. */
+  ConversationView?: ComponentType<ConversationViewProps>;
 }) {
   const phone = useShellMode() === "phone";
-  const home = useCoach(entry.client).home;
+  const snapshot = useCoach(entry.client);
+  const home = snapshot.home;
   const name = home?.projectName;
   const { Menu, IconButton: MoreButton } = ui;
   // A phone's shell islands take both ends of the first row, so `⋯` rides the word row.
@@ -38,14 +45,31 @@ export default function CoachPage({ entry, ui, friendlyError, openSettings, open
   const root = useRef<HTMLDivElement | null>(null);
   const actions = useRef<HTMLSpanElement | null>(null);
   const moreRef = useRef<HTMLButtonElement | null>(null);
-  const [sheet, setSheet] = useState<"reminders" | "calendars" | null>(null);
+  const [sheet, setSheet] = useState<"reminders" | "calendars" | "chats" | null>(null);
   const [calendarsRevision, setCalendarsRevision] = useState(0);
   const narrow = useNarrow(root, 360);
   const complete = home?.profile.onboardingState === "complete";
+  const chats = useConversations(entry.api, sheet === "chats" || !!snapshot.sheet);
+  // The one coach thread is not an "earlier chat": the list keeps the old day chats only.
+  const [threadId, setThreadId] = useState<string | null>(null);
+  const sheetSession = snapshot.sheet?.sessionId;
+  useEffect(() => {
+    if (!ConversationView) return;
+    return entry.client.registerSheet();
+  }, [ConversationView, entry.client]);
+  useEffect(() => {
+    let live = true;
+    if (typeof entry.api.thread !== "function") return;
+    void entry.api.thread().then((reply) => { if (!live) return; setThreadId(reply.sessionId); if (reply.sessionId) entry.client.noteThread(reply.sessionId); }, () => undefined);
+    return () => { live = false; };
+  }, [entry.api, sheetSession, sheet]);
+  const threadChat = (chats.data?.conversations ?? []).find((item) => item.sessionId === (sheetSession ?? threadId));
+  const earlier = withoutThread(chats.data?.conversations ?? [], threadId, sheetSession);
   const reminders = useReminders(entry.api, friendlyError, complete);
   const bellOn = prefsOf(reminders.data).enabled;
   const bellLabel = bellOn ? t("coach.reminders.bell") : t("coach.reminders.bellOff");
   const entries = [
+    ...(complete ? [{ id: "chats", label: t("coach.chats.earlier"), onSelect: () => setSheet("chats") }] : []),
     { id: "calendars", label: t("coach.calendars.title"), onSelect: () => setSheet("calendars") },
     ...(narrow && complete ? [{ id: "reminders", label: t("coach.reminders.title"), onSelect: () => setSheet("reminders") }] : []),
     { id: "settings", label: t("coach.workspace.settings"), onSelect: openSettings },
@@ -86,7 +110,22 @@ export default function CoachPage({ entry, ui, friendlyError, openSettings, open
       {...(openProvider ? { openProvider } : {})}
     />
   </Sheet>;
-  const trailing = <span className="coach-page-actions" ref={actions}>{bell}{calendarsSheet}{more}</span>;
+  const chatsSheet = <Sheet
+    ui={ui}
+    title={t("coach.chats.earlier")}
+    open={sheet === "chats"}
+    onOpenChange={(open) => { setSheet(open ? "chats" : null); }}
+    anchorRef={actions}
+    returnFocusRef={moreRef}
+  >
+    {home && <ChatsList
+      client={entry.client} ui={ui} today={home.date} timeZone={home.profile.timeZone || "UTC"}
+      conversations={earlier}
+      loaded={chats.loaded}
+      onOpened={() => { chats.refresh(); setSheet(null); }}
+    />}
+  </Sheet>;
+  const trailing = <span className="coach-page-actions" ref={actions}>{bell}{calendarsSheet}{chatsSheet}{more}</span>;
   return <div className="personal-coach-root coach-page" ref={root}>
     <header className="coach-page-bar">
       <div className="coach-page-bar-inner">
@@ -111,5 +150,13 @@ export default function CoachPage({ entry, ui, friendlyError, openSettings, open
     <div className="coach-page-body">
       <CoachWorkspace api={entry.api} client={entry.client} ui={ui} friendlyError={friendlyError} openSettings={openSettings} calendarsRevision={calendarsRevision} openSheet={(which) => { setSheet(which); if (which === "reminders") reminders.reload(); }} {...(onWordRow ? { wordRowTrailing: trailing } : {})} />
     </div>
+    {ConversationView && sheetSession && <ConversationSheet
+      View={ConversationView}
+      ui={ui}
+      sessionId={sheetSession}
+      {...(threadChat ? { since: threadChat.dayKey } : home ? { since: home.date } : {})}
+      send={({ text, clientId }) => entry.client.sendThread(text, clientId)}
+      onClose={() => entry.client.closeSheet()}
+    />}
   </div>;
 }
