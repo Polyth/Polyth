@@ -82,6 +82,42 @@ function setKeyDown(down: boolean): void {
  *  must not re-arm it. Cleared once Shift is seen released. */
 let holdSuppressed = false;
 
+/** The text-field hold tells a capital letter from a deliberate Shift, but
+ *  opening a chat focuses its composer, so without more it delayed every
+ *  Shift+hover in the navigator (and a Shift pressed mid-wait looked like it
+ *  needed another mouse move). A mouse that travelled since the last typed
+ *  key or click means the hand is on the pointer: Shift then arms at once,
+ *  and a move during a pending hold ends the wait. */
+const POINTER_TRAVEL_PX = 3;
+let pointerAnchor: { x: number; y: number } | null = null;
+let pointerLast: { x: number; y: number } | null = null;
+let pointerTravelled = false;
+
+/** Typing or clicking re-anchors the pointer: until it moves again, Shift in
+ *  a text field is a capital letter first. */
+function anchorPointer(at: { x: number; y: number } | null = pointerLast): void {
+  pointerAnchor = at;
+  pointerTravelled = false;
+}
+
+function trackPointer(event: PointerEvent): void {
+  const at = { x: event.clientX, y: event.clientY };
+  pointerLast = at;
+  if (event.type === "pointerdown") {
+    anchorPointer(at);
+    return;
+  }
+  if (pointerAnchor === null) {
+    pointerAnchor = at;
+    return;
+  }
+  if (!pointerTravelled && Math.hypot(at.x - pointerAnchor.x, at.y - pointerAnchor.y) > POINTER_TRAVEL_PX) {
+    pointerTravelled = true;
+  }
+}
+
+const MODIFIER_KEYS = new Set(["Shift", "Control", "Alt", "Meta", "AltGraph", "CapsLock", "Fn", "OS"]);
+
 function disarm(): void {
   cancelPendingArm();
   holdSuppressed = false;
@@ -113,15 +149,24 @@ function syncFromPointer(event: PointerEvent): void {
     disarm();
     return;
   }
+  if (event.pointerType === "mouse") trackPointer(event);
   if (!event.shiftKey) {
     holdSuppressed = false;
     if (shiftKeyDown || pendingArm !== null) disarm();
     return;
   }
-  if (shiftKeyDown || pendingArm !== null || holdSuppressed) return;
+  if (shiftKeyDown || holdSuppressed) return;
   if (event.pointerType !== "mouse" || event.ctrlKey || event.altKey || event.metaKey) return;
+  if (pendingArm !== null) {
+    // Pointing with Shift held: the text-field wait has done its job.
+    if (pointerTravelled) {
+      cancelPendingArm();
+      setKeyDown(true);
+    }
+    return;
+  }
   if (!canArmShiftPointer()) return;
-  beginHold(isTextEditing(null));
+  beginHold(isTextEditing(null) && !pointerTravelled);
 }
 
 function ensureListeners(): void {
@@ -135,6 +180,7 @@ function ensureListeners(): void {
     if (event.key === "Shift" && event.repeat && (pendingArm !== null || shiftKeyDown)) return;
     cancelPendingArm();
     if (event.key !== "Shift") {
+      if (!MODIFIER_KEYS.has(event.key)) anchorPointer();
       holdSuppressed = event.shiftKey;
       setKeyDown(false);
       return;
@@ -144,7 +190,7 @@ function ensureListeners(): void {
       setKeyDown(false);
       return;
     }
-    beginHold(isTextEditing(event.target));
+    beginHold(isTextEditing(event.target) && !pointerTravelled);
   }, true);
   window.addEventListener("keyup", (event) => {
     if (event.key !== "Shift") return;

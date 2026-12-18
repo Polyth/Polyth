@@ -2016,7 +2016,12 @@ mouse (`useShiftArmed.ts`, which raises `body[data-shift-held]`). While a text
 field has focus, Shift is mostly a capital letter or Shift+Enter, so there it
 arms only after `SHIFT_HOLD_IN_TEXT_MS` (500 ms) held alone; any other key
 cancels the hold. Without that, the new chat — whose composer keeps focus —
-could never be customized with Shift (`customizeZones.test.ts`). Key events
+could never be customized with Shift (`customizeZones.test.ts`). The hold
+applies only while the hand is on the keyboard: opening a chat focuses its
+composer, so a hold every time delayed Shift+hover on navigator rows and read
+as needing another mouse move. Once the mouse has travelled more than 3 px
+since the last typed key or click, Shift arms at once even in a text field, and
+travel during a pending hold ends the wait. Key events
 are read in the capture phase, so a component that stops propagation cannot
 hide them. They still miss a Shift pressed while focus is in an iframe or
 another window, and a lost keyup leaves the mode on. So every mouse event

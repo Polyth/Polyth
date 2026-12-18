@@ -144,6 +144,36 @@ test("bare Shift ignores text editing and disarms as soon as typing starts", asy
     assert.equal(container.textContent, "armed");
     await move({ shiftKey: false });
     assert.equal(container.textContent, "idle");
+
+    // Opening a chat focuses its composer, so the text-field hold must not
+    // stand between the pointer and the navigator: a mouse that travelled
+    // since the last typed key arms Shift at once, even from a text field.
+    const shiftDown = () => act(async () => input.dispatchEvent(new dom.KeyboardEvent("keydown", { key: "Shift", bubbles: true }) as unknown as Event));
+    const shiftUp = () => act(async () => input.dispatchEvent(new dom.KeyboardEvent("keyup", { key: "Shift", bubbles: true }) as unknown as Event));
+    const type = (key: string) => act(async () => input.dispatchEvent(new dom.KeyboardEvent("keydown", { key, bubbles: true }) as unknown as Event));
+    input.focus();
+    await type("a");
+    await move({ clientX: 40, clientY: 0 });
+    await shiftDown();
+    assert.equal(container.textContent, "armed", "Shift after pointing arms at once in a text field");
+    await shiftUp();
+    assert.equal(container.textContent, "idle");
+    // Typing re-anchors the pointer: the next Shift is a capital letter first.
+    await type("b");
+    await shiftDown();
+    assert.equal(container.textContent, "idle", "Shift right after typing keeps the text-field hold");
+    await move({ shiftKey: true, clientX: 41, clientY: 1 });
+    assert.equal(container.textContent, "idle", "a twitch of the mouse is not pointing");
+    // Moving the mouse during the wait ends it without a second move.
+    await move({ shiftKey: true, clientX: 80, clientY: 0 });
+    assert.equal(container.textContent, "armed", "pointing during the text-field hold arms at once");
+    await shiftUp();
+    assert.equal(container.textContent, "idle");
+    // A click re-anchors too: clicking places the caret before typing.
+    await act(async () => input.dispatchEvent(new dom.PointerEvent("pointerdown", { pointerType: "mouse", clientX: 80, clientY: 0, bubbles: true }) as unknown as Event));
+    await shiftDown();
+    assert.equal(container.textContent, "idle", "Shift right after a click keeps the text-field hold");
+    await shiftUp();
   } finally {
     await act(async () => root.unmount());
     container.remove();
