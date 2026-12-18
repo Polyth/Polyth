@@ -154,8 +154,9 @@ test("Faint lines reach the lines a theme draws without the contour", () => {
   const glass = recipes["liquid-glass"];
   const rim = /html\[data-theme-style="liquid-glass"\] body \{([^}]*)\}/.exec(glass);
   assert.ok(rim, "the rim is composed on body");
-  assert.equal((rim[1].match(/var\(--panel-line-ink\)/g) ?? []).length, 2);
-  assert.match(rim[1], /--material-glass-highlight:\s*var\(--lg-rim\);/);
+  const rimBody = rim[1] ?? "";
+  assert.equal((rimBody.match(/var\(--panel-line-ink\)/g) ?? []).length, 2);
+  assert.match(rimBody, /--material-glass-highlight:\s*var\(--lg-rim\);/);
   assert.equal(/html\[[^{]*\{[^}]*--lg-rim:/.test(glass.replace(rim[0], "")), false, "no rim is set on the root");
 });
 
@@ -163,7 +164,7 @@ test("Faint lines drop the composer to the style's small shadow", () => {
   assert.match(tokens, /--composer-shadow:\s*var\(--shadow-md\);/);
   // Every composer card shadow, shared or a style's, reads the token.
   for (const [name, sheet] of Object.entries({ "styles.css": css, ...recipes })) {
-    for (const [, selector, body] of sheet.matchAll(/([^{}]*\.composer-card[^{}]*)\{([^}]*)\}/g)) {
+    for (const [, selector = "", body = ""] of sheet.matchAll(/([^{}]*\.composer-card[^{}]*)\{([^}]*)\}/g)) {
       const shadow = /box-shadow:\s*([^;]*);/.exec(body)?.[1];
       if (!shadow || !/--shadow-/.test(shadow)) continue;
       assert.match(shadow, /var\(--composer-shadow\)/, `${name} ${selector.trim()} draws its own shadow`);
