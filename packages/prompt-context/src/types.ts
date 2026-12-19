@@ -50,13 +50,22 @@ export const EMPTY_POLICY: ContextPolicyDoc = {
 
 export const ON_DEMAND_PROFILE_ID = "tools-on-demand";
 
-/** The policy of a Space that has not saved one. OpenCode sends every tool
- *  schema with every request and defers none (Claude Code defers them
- *  natively), so Polyth's ~70 package tools alone cost about 35k tokens per
- *  request there: minutes of prefill on a local model and a context that is
- *  full before the chat starts. OpenCode therefore starts on a profile that
- *  keeps everyday tools and loads the rest through `polyth_more_tools`. It is
- *  an ordinary profile, so the Space can edit or unassign it. */
+/** Harnesses that send every tool schema with every request and defer none.
+ *  Claude Code defers MCP tool schemas natively, and Codex defers them through
+ *  its own `tool_search` (a captured first request carries no `tools` array),
+ *  so both stay on `full`. Account harnesses (`pi-<account>`) reach their base
+ *  harness's assignment through `harnessAssignment`. */
+export const NON_DEFERRING_HARNESS_IDS: readonly string[] = [
+  "opencode", "pi", "omp", "grok", "deepseek", "vibe", "copilot", "commandcode", "hermes", "cursor", "antigravity",
+];
+
+/** The policy of a Space that has not saved one. The harnesses above send
+ *  every tool schema with every request, so Polyth's ~70 package tools alone
+ *  cost about 27k tokens per request there: minutes of prefill on a local
+ *  model, a context that is full before the chat starts, and on Pi a
+ *  65k-token first request. They therefore start on a profile that keeps
+ *  everyday tools and loads the rest through `polyth_more_tools`. It is an
+ *  ordinary profile, so the Space can edit or unassign it. */
 export const DEFAULT_POLICY: ContextPolicyDoc = {
   revision: 0,
   profiles: [{
@@ -77,7 +86,7 @@ export const DEFAULT_POLICY: ContextPolicyDoc = {
   assignments: {
     space: FULL_PROFILE_ID,
     projects: {},
-    harnesses: { opencode: ON_DEMAND_PROFILE_ID },
+    harnesses: Object.fromEntries(NON_DEFERRING_HARNESS_IDS.map((id) => [id, ON_DEMAND_PROFILE_ID])),
   },
 };
 
@@ -114,7 +123,19 @@ export interface ContextReport {
   measured?: { firstRequestTokens: number };
 }
 
-/** The profile that answers for a scope: the project's, else the harness's,
+/** A harness's assignment: its own id's, else the nearest base harness's. An
+ *  account harness is `<base>-<account>` (`pi-work`, `antigravity-iryna`), so
+ *  dropping trailing `-` segments finds the base. An id with its own
+ *  assignment never falls back. */
+export function harnessAssignment(policy: ContextPolicyDoc, harnessId: string | undefined): string | undefined {
+  for (let id = harnessId; id; id = id.includes("-") ? id.slice(0, id.lastIndexOf("-")) : undefined) {
+    const assigned = Object.hasOwn(policy.assignments.harnesses, id) ? policy.assignments.harnesses[id] : undefined;
+    if (assigned !== undefined) return assigned;
+  }
+  return undefined;
+}
+
+/** The profile that answers for a scope: the project's, else the harness's (or its base harness's),
  *  else the Space's; an assignment naming a missing profile falls through. */
 export function profileFor(
   policy: ContextPolicyDoc,
@@ -124,7 +145,7 @@ export function profileFor(
     id && id !== FULL_PROFILE_ID ? policy.profiles.find((profile) => profile.id === id) : undefined;
   const assigned = [
     scope.projectId ? policy.assignments.projects[scope.projectId] : undefined,
-    scope.harnessId ? policy.assignments.harnesses[scope.harnessId] : undefined,
+    harnessAssignment(policy, scope.harnessId),
     policy.assignments.space,
   ];
   for (const id of assigned) {

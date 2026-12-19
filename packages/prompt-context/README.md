@@ -44,10 +44,18 @@ A Space that has not saved a policy reads `DEFAULT_POLICY`: one ordinary
 profile, **Tools on demand** (`tools-on-demand`: `kind:tool` lazy, with the
 everyday owners `memory`, `wait`, `web-search`, `files`, `todos`,
 `harness-runtime`, `session-folders` and `secure-safe` on), assigned to the
-`opencode` harness. OpenCode sends every tool schema with every request and
-defers none, so the full set of Polyth package tools (about 35k tokens) made a
-"hello" cost 44k input tokens and filled a 64k local model before the chat
-started. Claude Code defers tools natively and keeps `full`. The first save
+harnesses that send every tool schema with every request and defer none
+(`NON_DEFERRING_HARNESS_IDS`: `opencode`, `pi`, `omp`, `grok`, `deepseek`,
+`vibe`, `copilot`, `commandcode`, `hermes`, `cursor`, `antigravity`). Their
+account harnesses (`pi-<account>`, `antigravity-iryna`) have no assignment of
+their own and inherit their base harness's (`harnessAssignment`: the exact id
+first, then the id without its last `-` segment, and so on), so an account
+follows what the Space sets for its base. The full set of Polyth package tools (about 108k characters,
+~27k tokens, measured 2026-12-19) made an OpenCode "hello" cost 44k input
+tokens and filled a 64k local model before the chat started, and put Pi's
+average first request at 65.7k tokens. Claude Code (and its accounts) defers tools natively and keeps `full`; Codex
+keeps `full` too: its first request carries no `tools` array, because Codex
+defers MCP tools through its own `tool_search`. The first save
 stores the default like any other policy, so a Space can edit or unassign it.
 
 The policy is one file per Space, `policy.json` in the package's Space

@@ -209,17 +209,27 @@ test("package: the report names the scope's profile and measures only the caller
   assert.equal(plain.code, 200);
 });
 
-test("default policy: OpenCode loads Polyth's tools on demand and keeps everyday ones", () => {
+test("default policy: OpenCode and Pi load Polyth's tools on demand and keep everyday ones", () => {
   const profile = profileFor(DEFAULT_POLICY, { harnessId: "opencode", projectId: "p1" });
   assert.equal(profile?.id, ON_DEMAND_PROFILE_ID);
+  assert.equal(profileFor(DEFAULT_POLICY, { harnessId: "pi" })?.id, ON_DEMAND_PROFILE_ID, "Pi sends every tool schema too");
   const tool = (owner: string) => ({ id: `${owner}.tool`, kind: "tool" as const, owner });
   assert.equal(ruleFor(profile, tool("google")), "lazy");
   assert.equal(ruleFor(profile, tool("creative-studio")), "lazy");
   for (const owner of ["memory", "wait", "web-search", "files", "todos", "harness-runtime", "session-folders", "secure-safe"]) {
     assert.equal(ruleFor(profile, tool(owner)), "on", owner);
   }
+  assert.equal(ruleFor(profile, { id: "commands.skills-manage", kind: "tool", owner: "commands" }), "lazy");
   assert.equal(ruleFor(profile, { id: "behavior:creative-studio", kind: "behavior", owner: "creative-studio" }), undefined, "instructions stay");
   assert.equal(profileFor(DEFAULT_POLICY, { harnessId: "claude" }), undefined, "Claude Code defers tools itself");
+  assert.equal(profileFor(DEFAULT_POLICY, { harnessId: "codex" }), undefined, "Codex defers tools through tool_search");
+  for (const id of ["pi-work", "pi-2", "antigravity-iryna", "cursor", "hermes-a-b"]) {
+    assert.equal(profileFor(DEFAULT_POLICY, { harnessId: id })?.id, ON_DEMAND_PROFILE_ID, id);
+  }
+  for (const id of ["claude-iryna", "claude-2", "codex-2", "piano"]) assert.equal(profileFor(DEFAULT_POLICY, { harnessId: id }), undefined, id);
+  const edited = { ...DEFAULT_POLICY, assignments: { ...DEFAULT_POLICY.assignments, harnesses: { ...DEFAULT_POLICY.assignments.harnesses, "pi-work": "full" } } };
+  assert.equal(profileFor(edited, { harnessId: "pi-work" }), undefined, "an account's own assignment wins over its base");
+  assert.equal(profileFor(edited, { harnessId: "pi-other" })?.id, ON_DEMAND_PROFILE_ID);
   assert.deepEqual(normalizePolicy(DEFAULT_POLICY), { profiles: DEFAULT_POLICY.profiles, assignments: DEFAULT_POLICY.assignments },
     "the default saves as an ordinary policy");
 });

@@ -18,6 +18,8 @@ type ToolDescriptor = Extract<AgentCapabilityDescriptor, { kind: "tool" }>;
  *  not a registered contribution and no policy is asked about it. */
 export const MORE_TOOLS_ID = "polyth.more-tools";
 export const MORE_TOOLS_NAME = "polyth_more_tools";
+export const READ_SKILL_ID = "polyth.skill-read";
+export const READ_SKILL_NAME = "polyth_read_skill";
 
 export const behaviorSourceId = (sectionId: string): string => `behavior:${sectionId}`;
 
@@ -123,6 +125,43 @@ export function moreToolsDescriptor(lazy: readonly ToolDescriptor[]): ToolDescri
     trust: "pure",
     mutating: false,
   };
+}
+
+/** A skill a prompt-delivered harness reads by name instead of carrying it. */
+export interface GrantedSkill { name: string; title: string; instructions: string }
+
+/** The tool a prompt-delivered harness reads skill instructions with. It is
+ *  server-owned (`polyth`), so a context policy can never make it lazy or off,
+ *  and it answers only from the skills its grant carries. */
+export function readSkillDescriptor(): ToolDescriptor {
+  return {
+    id: READ_SKILL_ID,
+    kind: "tool",
+    owner: "polyth",
+    scope: "deployment",
+    revision: "",
+    name: READ_SKILL_NAME,
+    description: "Reads the full instructions of a skill listed in your prompt, by its name.",
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      required: ["name"],
+      properties: { name: { type: "string", description: "The skill's name, as listed in your prompt." } },
+    },
+    trust: "pure",
+    mutating: false,
+  };
+}
+
+export type ReadSkillResult = { ok: true; text: string } | { ok: false; message: string };
+
+/** Answers one `polyth_read_skill` call from the skills a grant carries. */
+export function readSkillRequest(skills: readonly GrantedSkill[], input: Record<string, unknown>): ReadSkillResult {
+  const found = typeof input.name === "string" ? skills.find((skill) => skill.name === input.name) : undefined;
+  if (!found) {
+    return { ok: false, message: `skill not found; available: ${skills.map((skill) => skill.name).toSorted().join(", ") || "none"}` };
+  }
+  return { ok: true, text: `Skill: ${found.title}\n\n${found.instructions}` };
 }
 
 export type MoreToolsRequest =

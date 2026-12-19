@@ -18,7 +18,7 @@ import type {
 } from "@polyth/contracts";
 import { semanticCapabilityRevision } from "@polyth/harness-runtime";
 import { READ_FILE_TOOL_NAME, type SessionOutputCache } from "@polyth/session/output-cache";
-import { MORE_TOOLS_ID, readMoreToolsRequest } from "./contextSources.ts";
+import { MORE_TOOLS_ID, READ_SKILL_ID, readMoreToolsRequest, readSkillRequest, type GrantedSkill } from "./contextSources.ts";
 
 export const AGENT_TOOLS_MCP_NAME = "polyth-agent-tools";
 export const AGENT_TOOLS_PATH = "/internal/agent-tools";
@@ -49,6 +49,9 @@ interface AgentToolGrant {
   /** Callable but never listed: the model reaches these through the
    *  `polyth_more_tools` stand-in, which is itself one of `tools`. */
   lazyTools?: Array<Extract<AgentCapabilityDescriptor, { kind: "tool" }>>;
+  /** The skills `polyth_read_skill` serves, and only these: no registry lookup,
+   *  so the tenant scope is exactly the provisioning plan's. */
+  skills?: GrantedSkill[];
   bindings: AgentToolBinding[];
 }
 
@@ -437,6 +440,12 @@ export function createAgentToolBridge(opts: {
     signal: AbortSignal,
     runtimeSessionId?: string,
   ): Promise<InvocationResult> => {
+    if (id === READ_SKILL_ID && grant.tools.some((item) => item.id === READ_SKILL_ID)) {
+      const result = readSkillRequest(grant.skills ?? [], input);
+      return result.ok
+        ? { status: 200, body: { output: result.text } }
+        : { status: 404, body: { error: { code: "not-found", message: result.message } } };
+    }
     if (id !== MORE_TOOLS_ID || !grant.tools.some((item) => item.id === MORE_TOOLS_ID)) {
       return invoke(token, grant, id, input, signal, runtimeSessionId);
     }
@@ -454,9 +463,9 @@ export function createAgentToolBridge(opts: {
       const grant: AgentToolGrant = {
         ...input,
         token,
-        // The stand-in is answered here and is no registered contribution.
+        // The stand-ins are answered here and is no registered contribution.
         bindings: [...input.tools, ...(input.lazyTools ?? [])]
-          .filter((tool) => tool.id !== MORE_TOOLS_ID)
+          .filter((tool) => tool.id !== MORE_TOOLS_ID && tool.id !== READ_SKILL_ID)
           .map(bindingOf),
       };
       grants.set(token, grant);

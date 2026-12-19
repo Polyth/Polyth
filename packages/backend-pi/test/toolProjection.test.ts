@@ -13,7 +13,7 @@ import type {
 import { setCapabilityReceiptSink } from "@polyth/harness-runtime";
 import { createPiCapabilitySync } from "../src/capabilitySync.ts";
 import { PI_BOOTSTRAP_SOURCE } from "../src/bootstrapSource.ts";
-import { createPiProvisioner, piOverlays } from "../src/provisioner.ts";
+import { createPiProvisioner, piOverlays, promptSnippet } from "../src/provisioner.ts";
 import type { PiRpc, PiRpcEvent } from "../src/rpc.ts";
 import { PI_WORKER_SOURCE } from "../src/workerSource.ts";
 
@@ -160,6 +160,7 @@ test("Pi stages browser and other package tools as a private extension without w
   assert.match(extension, /pi\.registerTool/);
   assert.match(extension, /polyth_browser/);
   assert.match(extension, /Type\.Unsafe/);
+  assert.match(extension, /promptSnippet: tool\.snippet/, "the system prompt line is the short snippet, not the description again");
   assert.doesNotMatch(extension, /opaque-pi-token|127\.0\.0\.1:7777/);
   const checked = spawnSync(process.execPath, ["--check", overlay.extensionFile], { encoding: "utf8" });
   assert.equal(checked.status, 0, checked.stderr);
@@ -168,6 +169,14 @@ test("Pi stages browser and other package tools as a private extension without w
   provisioner.release?.(context);
   assert.equal(piOverlays.peek(context, "pi"), undefined);
   assert.equal(existsSync(extensionPath), false);
+});
+
+test("Pi's system prompt line for a tool is its first sentence, bounded", () => {
+  assert.equal(promptSnippet("Control canonical sessions. Polyth owns delegation: never use Task."), "Control canonical sessions.");
+  assert.equal(promptSnippet("Read a file\n  by path"), "Read a file by path");
+  assert.equal(promptSnippet("Version 2.1 is read here. Then more."), "Version 2.1 is read here.", "a dot inside a number does not end the sentence");
+  const long = promptSnippet(`${"word ".repeat(80)}end.`);
+  assert.ok(long.length <= 160 && long.endsWith("…"));
 });
 
 test("Pi appends global and harness system prompts and picks up live revisions", async () => {

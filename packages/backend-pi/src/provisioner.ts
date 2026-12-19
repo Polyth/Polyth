@@ -61,6 +61,25 @@ const record = (
 
 const token = (value: string): string => createHash("sha256").update(value).digest("hex").slice(0, 24);
 
+/** Bumped whenever the generated extension changes for the same plan. A
+ *  revision's extension file is immutable, so a new format needs its own
+ *  directory; the old one is swept like any revision no longer kept. */
+const EXTENSION_FORMAT = 2;
+const revisionToken = (revision: string): string => token(`pi-extension-v${EXTENSION_FORMAT}\0${revision}`);
+
+const SNIPPET_MAX = 160;
+
+/** Pi lists a custom tool's `promptSnippet` as one line of `<tools>` in its
+ *  system prompt, next to the full definition it already sends. The whole
+ *  description there sent every tool's text twice, so the line carries only
+ *  the first sentence. */
+export const promptSnippet = (description: string): string => {
+  const flat = description.replace(/\s+/g, " ").trim();
+  const end = flat.search(/[.!?](\s|$)/);
+  const sentence = end >= 0 ? flat.slice(0, end + 1) : flat;
+  return sentence.length <= SNIPPET_MAX ? sentence : `${sentence.slice(0, SNIPPET_MAX - 1).trimEnd()}…`;
+};
+
 const privateDirectory = (spaceRoot: string, ...parts: string[]): string => {
   let current = resolve(spaceRoot);
   const root = lstatSync(current);
@@ -93,6 +112,7 @@ const extensionDocument = (
     id: tool.id,
     name: tool.name,
     description: tool.description,
+    snippet: promptSnippet(tool.description),
     inputSchema: tool.inputSchema,
   }));
   return [
@@ -132,7 +152,7 @@ const extensionDocument = (
     '});',
     'export default function polythTools(pi) {',
     '  for (const tool of tools) pi.registerTool({',
-    '    name: tool.name, label: tool.name, description: tool.description, promptSnippet: tool.description,',
+    '    name: tool.name, label: tool.name, description: tool.description, promptSnippet: tool.snippet,',
     '    parameters: Type.Unsafe(tool.inputSchema),',
     '    async execute(_callId, input, signal) { return invoke(tool, input, signal); },',
     '  });',
@@ -185,7 +205,7 @@ export function createPiProvisioner(harnessId = "pi"): HarnessProvisioner {
             context.space.storageDir,
             "packages", "backend-pi", "capabilities", harnessId,
             token(JSON.stringify([context.projectId, context.cwd, context.sessionId ?? ""])),
-            "revisions", token(plan.desiredRevision),
+            "revisions", revisionToken(plan.desiredRevision),
           );
           const tools = toolItems.map((item) => item.capability)
             .filter((item): item is Extract<typeof item, { kind: "tool" }> => item.kind === "tool");
@@ -217,7 +237,7 @@ export function createPiProvisioner(harnessId = "pi"): HarnessProvisioner {
         token(JSON.stringify([context.projectId, context.cwd, context.sessionId ?? ""])), "revisions",
       );
       if (revisions) {
-        const keep = new Set([...(plan.keepRevisions ?? []), plan.desiredRevision].map(token));
+        const keep = new Set([...(plan.keepRevisions ?? []), plan.desiredRevision].map(revisionToken));
         for (const entry of readdirSync(revisions, { withFileTypes: true })) {
           if (entry.isDirectory() && !entry.isSymbolicLink() && !keep.has(entry.name)) rmSync(join(revisions, entry.name), { recursive: true, force: true });
         }

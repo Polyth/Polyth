@@ -36,6 +36,9 @@ import type { BehaviorSection, BehaviorService } from "./behavior.ts";
 import {
   contextSourceReport,
   MORE_TOOLS_ID,
+  READ_SKILL_ID,
+  readSkillDescriptor,
+  type GrantedSkill,
   moreToolsDescriptor,
   type ContextSourceStates,
 } from "./contextSources.ts";
@@ -681,6 +684,16 @@ export function createCapabilityProvisioningController(opts: {
     return sortDescriptors([...items, { ...standIn, revision: semanticCapabilityRevision(standIn) }]);
   };
 
+  /** A prompt-delivered skill without a folder is read through one stand-in tool. */
+  const withReadSkill = (items: AgentCapabilityDescriptor[]): AgentCapabilityDescriptor[] => {
+    const tool = readSkillDescriptor();
+    return sortDescriptors([...items, { ...tool, revision: semanticCapabilityRevision(tool) }]);
+  };
+  const promptSkills = (plan: ReturnType<typeof planHarnessCapabilities>["items"]): GrantedSkill[] =>
+    plan.flatMap((item) => item.mode === "prompt" && item.capability.kind === "skill" && !item.capability.bundleDir
+      ? [{ name: item.capability.name, title: item.capability.title, instructions: item.capability.instructions }]
+      : []);
+
   /** One target's capability set. `all` is before the context-source policy
    *  (what a report sizes); `items` is what the policy keeps in the prompt;
    *  `lazy` are the agent tools it keeps callable but unlisted. */
@@ -828,6 +841,11 @@ export function createCapabilityProvisioningController(opts: {
       const parts = await desiredParts(applyContext, mcpSnapshot, provider.descriptor.id);
       lazyTools = parts.lazy.filter((item) => targetsHarness(item, provider.descriptor));
       items = withMoreTools(parts.items.filter((item) => targetsHarness(item, provider.descriptor)), lazyTools);
+      // Only a prompt-mode skill needs the reader; native modes never get it.
+      if (provider.provisioner && support?.kinds.skill?.modes.includes("prompt")
+        && promptSkills(planHarnessCapabilities(provider.descriptor.id, items, support, applyContext).items).length) {
+        items = withReadSkill(items);
+      }
       const desiredRevision = desiredBundleRevision(items);
       if (!provider.provisioner || !support) {
         const next = unsupportedResult(items, "Harness has no capability provisioner");
@@ -835,6 +853,7 @@ export function createCapabilityProvisioningController(opts: {
         return { harnessId: provider.descriptor.id, desiredRevision, records: next.map(sanitize), target };
       }
       const plan = planHarnessCapabilities(provider.descriptor.id, items, support, applyContext);
+      const grantedSkills = promptSkills(plan.items);
       planned = plan.items;
       // Remembered before apply, which can stage the config a launch reads.
       // Never cleared here: a reconcile does not reload a running process.
@@ -854,7 +873,11 @@ export function createCapabilityProvisioningController(opts: {
           .filter((item): item is Extract<AgentCapabilityDescriptor, { kind: "tool" }> => item.kind === "tool");
         // Lazy tools are callable only where their stand-in was delivered.
         const granted = tools.some((tool) => tool.id === MORE_TOOLS_ID) ? lazyTools : [];
-        const revision = desiredBundleRevision([...tools, ...granted]);
+        const readsSkills = tools.some((tool) => tool.id === READ_SKILL_ID);
+        const skillItems = readsSkills
+          ? plan.items.flatMap((item) => item.mode === "prompt" && item.capability.kind === "skill" && !item.capability.bundleDir ? [item.capability] : [])
+          : [];
+        const revision = desiredBundleRevision([...tools, ...granted, ...skillItems]);
         const stagedLease = upsertStagedLease(targetKey, desiredRevision);
         let token = stagedLease.toolToken;
         const existing = token ? activeTokens.get(token) : undefined;
@@ -869,6 +892,7 @@ export function createCapabilityProvisioningController(opts: {
             ...(toolScope === "session" && applyContext.sessionId ? { sessionId: applyContext.sessionId } : {}),
             tools,
             ...(granted.length ? { lazyTools: granted } : {}),
+            ...(readsSkills && grantedSkills.length ? { skills: grantedSkills } : {}),
           }).token;
           stagedLease.toolToken = token;
           activeTokens.set(token, { revision, targetKey });

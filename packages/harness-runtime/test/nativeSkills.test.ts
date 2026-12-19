@@ -268,3 +268,22 @@ test("a prompt-delivered skill stored with its files is read on demand", () => {
   assert.doesNotMatch(onDemand, /SECRET FULL TEXT/);
   assert.match(renderCapabilityText(skillPlan({}))!, /SECRET FULL TEXT/, "one with no files stays inline");
 });
+
+const readerItem = (mode: string) => ({
+  mode,
+  mutability: "immediate",
+  capability: { id: "polyth.skill-read", kind: "tool", owner: "polyth", scope: "deployment", revision: "1", name: "polyth_read_skill", description: "d", inputSchema: {}, trust: "workspace", mutating: false },
+});
+
+test("a prompt-delivered skill without files points at polyth_read_skill only when the plan grants it", () => {
+  const base = skillPlan({}) as { items: unknown[] };
+  const granted = renderCapabilityText({ ...base, items: [readerItem("mcp"), ...base.items] } as never)!;
+  assert.match(granted, /## Skill: pdf\n\nWork with PDFs\.\n\nBefore using this skill, load its instructions with the `polyth_read_skill` tool \(name `pdf`\)/);
+  assert.doesNotMatch(granted, /SECRET FULL TEXT/);
+  for (const mode of ["unsupported"]) {
+    assert.match(renderCapabilityText({ ...base, items: [readerItem(mode), ...base.items] } as never)!, /SECRET FULL TEXT/);
+  }
+  assert.match(renderCapabilityText(base as never)!, /SECRET FULL TEXT/, "no reader in the plan: inline as before");
+  const files = renderCapabilityText({ ...base, items: [readerItem("mcp"), { ...(base.items[0] as object), capability: { ...((base.items[0] as { capability: object }).capability), bundleDir: "/store/abc" } }] } as never)!;
+  assert.match(files, /read `\/store\/abc\/SKILL\.md`/, "bundleDir keeps its file pointer");
+});

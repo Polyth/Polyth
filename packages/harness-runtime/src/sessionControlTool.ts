@@ -71,23 +71,22 @@ const SEND_OUTCOME_NOTES = {
 } as const;
 
 const DESCRIPTION =
-  "Control canonical Polyth sessions regardless of which harness runs them. "
-  + "Polyth owns delegation: never use a harness-native Agent, Task, task, agent, invoke_subagent, or equivalent spawn surface. Use agent.spawn instead. "
-  + "Before agent.spawn, call agent.models once: a few lines ranking the user's favorite and most-used harness/model pairs, named as each harness's live model catalog lists them, with live quota headroom, then other offered models (ask first); pass the chosen row's harnessId and model to agent.spawn exactly. "
-  + "agent.spawn always creates a canonical child Session of the calling Session, so every delegated worker has a durable parentId and appears as a Polyth sub-session. "
-  + "session.create in your own project also files the new chat under you as a sub-session; pass parameters.standalone=true when the person asked for chats they can see and steer themselves: it becomes a chat of its own in the project's session list, with no parent. If your work waits on a chat you create, pass parameters.watchCaller=true (or session.watch it): nothing else wakes you, and your chat then shows the person what it waits for. "
-  + "A session an automation started (a Polyth Agent's run, a monitoring chat) has no subagents: there agent.spawn and session.create always open a standalone chat the person sees in the project's session list, isolated when you ask, which the person reviews and merges from its isolation card; agent.merge does not apply to it. "
-  + "Choose each child's workspace with parameters.isolation: shared (default) runs it in your checkout, where it sees your uncommitted files; isolated gives it its own git worktree branched from your last commit, so parallel or risky edits cannot collide. "
-  + "Isolated work reaches your checkout only through agent.merge (agent.resolve for conflicts, agent.discard to drop it on purpose); merge or discard every isolated child before you finish. "
-  + "Inside the current project, session orchestration is autonomous: spawn, create, inspect, debug, message, cancel, archive, fork, and switch harnesses without a Polyth orchestration approval on every call. "
-  + "project.list discovers every project in the current authorized Space. Set parameters.projectId to target another project; Polyth protects that cross-project boundary with a target-specific approval that can be allowed once, for the session, or always for this source project. "
-  + "session.isolate moves an existing chat at rest (never your own running session) into its own git worktree branched from the last commit of the checkout it works in; its uncommitted files stay behind, and its work returns there through agent.merge (for your own child) or the chat's isolation card. "
-  + "Use session.watch for event-driven cross-session completion signals instead of polling; session.watches/session.unwatch inspect or remove them. "
-  + "session.send messages another chat; parameters.delivery picks how it lands while that chat is busy: queue (default) waits for its current turn, interrupt stops that turn and runs your message next, steer adds it to the running turn. An idle chat starts at once in every mode. "
-  + "session.messages reads a chat's user and assistant messages, one per line: the newest parameters.limit (default 20), narrowed by parameters.query (text contains) or paged with parameters.beforeSeq and parameters.afterSeq; the result counts the matching messages older and newer than the page. session.list takes parameters.limit for only the most recently updated chats. "
-  + "To look for chats use session.find (one line per chat, newest first): parameters.query holds words (title, branch, worktree) and filters is:working|waiting|idle|done|failed|archived|pinned|isolated|paused|attention|top|child (-is: negates), iso:<state>, label:, harness:, model:, parent:<id|me>, id:<prefix>, since:3d, text:\"in a message\", in:all. "
-  + "Use session.debug for the bounded, redacted troubleshooting surface. "
-  + "When the user delegates a subagent's permission request to you, you are woken with its details; decide with permission.reply (reply once or reject). Without that delegation, approving stays the user's decision.";
+  "Control canonical Polyth sessions. "
+  + "Polyth owns delegation: never use a harness-native Agent, Task, task, agent, invoke_subagent or equivalent; use agent.spawn (a canonical child of the caller with a durable parentId). "
+  + "Call agent.models once before agent.spawn: it ranks the user's favorite and most-used harness/model pairs (live-catalog names) with quota headroom, then other models (ask first). Pass the chosen row's harnessId and model exactly. "
+  + "session.create files the chat under you; standalone=true makes it the project's own chat, no parent, for the person to steer. "
+  + "If your work waits on a chat you create, pass watchCaller=true (or session.watch): nothing else wakes you; your chat shows what it waits for. "
+  + "An automation's session (Polyth Agent run, monitoring chat) has no subagents: agent.spawn and session.create there open a standalone chat in the project's list, isolated when asked, merged by the person from its isolation card (agent.merge n/a). "
+  + "isolation: shared (default) uses your checkout and sees uncommitted files; isolated gets its own git worktree from your last commit, for parallel or risky edits. "
+  + "Isolated work returns only via agent.merge (agent.resolve for conflicts, agent.discard to drop it); merge or discard every isolated child before finishing. "
+  + "session.isolate moves a chat at rest (never your own running session) into a worktree from its checkout's last commit, leaving uncommitted files behind; work returns via agent.merge (your child) or its isolation card. "
+  + "Your own project needs no per-call approval. project.list lists the Space's projects; projectId targets another, needing target-specific approval (once, session, or always for this source project). "
+  + "session.watch signals completion without polling; session.watches/unwatch list and remove. "
+  + "session.send to a busy chat, delivery: queue (default) waits its turn, interrupt stops the turn and runs yours next, steer joins the running turn; an idle chat starts at once. "
+  + "session.messages: user and assistant messages, one per line, newest limit (20), narrowed by query (text contains), paged by beforeSeq/afterSeq; counts matches older/newer. "
+  + "session.find, one chat per line, newest first: query words (title, branch, worktree) and filters is:working|waiting|idle|done|failed|archived|pinned|isolated|paused|attention|top|child (-is: negates), iso:<state>, label:, harness:, model:, parent:<id|me>, id:<prefix>, since:3d, text:\"in a message\", in:all. "
+  + "session.debug: bounded, redacted diagnostics. "
+  + "permission.reply (once|reject) only when the user delegated a subagent's permission request to you (you are woken with it); otherwise approval is the user's.";
 
 // Deployment skill: always available in any project/Space, not a managed project skill.
 // Design/debug skills remain opt-in; this only covers core session/subagent orchestration.
@@ -147,26 +146,26 @@ const inputSchema: JsonObject = {
       properties: {
         projectId: {
           type: "string",
-          description: "Target project id. Omit for the current project. A different project requires Polyth approval before the action runs.",
+          description: "Target project (default: current); another needs approval.",
         },
-        sessionId: { type: "string", description: "Canonical Polyth session id." },
+        sessionId: { type: "string", description: "Polyth session id." },
         title: {
           type: "string",
           minLength: 1,
           maxLength: SESSION_TITLE_MAX,
-          description: "Concise human-readable title for a session or delegated agent; never paste the full prompt.",
+          description: "Short title; never the full prompt.",
         },
-        prompt: { type: "string", description: "Optional first prompt for session.create or agent.spawn." },
+        prompt: { type: "string", description: "First prompt for session.create or agent.spawn." },
         text: { type: "string", description: "Prompt to send with session.send." },
         harnessId: {
           type: "string",
-          description: "Registered harness id, or 'auto'. Omit on create to use Polyth Auto selection.",
+          description: "Harness id, or 'auto'. Omit on create for Auto.",
         },
         timing: { type: "string", enum: ["after-turn", "stop-now"] },
         delivery: {
           type: "string",
           enum: [...SEND_DELIVERIES],
-          description: "session.send while the target is busy. queue (default): wait for its current turn to finish. interrupt: stop that turn now and run this message next. steer: add it to the running turn without stopping it (harnesses that cannot steer stop the turn instead). An idle target starts the message at once.",
+          description: "session.send to a busy chat: queue (default), interrupt, or steer (a harness that cannot steer stops the turn).",
         },
         agent: { type: "string" },
         model: {
@@ -184,51 +183,51 @@ const inputSchema: JsonObject = {
           type: "integer",
           minimum: 1,
           maximum: SESSION_MESSAGE_LIMIT,
-          description: "session.messages: how many messages to return (default 20). session.list: only the N most recently updated chats (default: all of them). session.find: chats (default 20). agent.models: rows (default 12).",
+          description: "Rows. Defaults: session.messages/find 20, agent.models 12, session.list all.",
         },
         beforeSeq: {
           type: "integer",
           minimum: 1,
-          description: "session.messages: only messages before this seq; the page is the newest of them. Pass the first seq of a page to read further back.",
+          description: "session.messages: only before this seq; pass a page's first seq to go back.",
         },
         afterSeq: {
           type: "integer",
           minimum: 0,
-          description: "session.messages: only messages after this seq, oldest first (0 starts at the beginning of the chat). Pass the last seq of a page to read on.",
+          description: "session.messages: only after this seq, oldest first (0 = start); pass a page's last seq to read on.",
         },
         query: {
           type: "string",
           maxLength: SESSION_QUERY_MAX,
-          description: "session.messages: only messages whose text contains this, ignoring case. session.find: the finder line, words and filters (e.g. \"is:failed is:top since:7d\").",
+          description: "session.messages: text contains (case-insensitive). session.find: words and filters, e.g. \"is:failed is:top since:7d\".",
         },
-        windowDays: { type: "integer", minimum: 1, maximum: 365, description: "agent.models usage window; default 30." },
+        windowDays: { type: "integer", minimum: 1, maximum: 365, description: "agent.models window in days (30)." },
         worktreePath: {
           type: "string",
-          description: "Optional worktree path for session.create or agent.spawn. Omit to inherit from the parent session.",
+          description: "Worktree path for session.create or agent.spawn; omit to inherit the parent's.",
         },
         isolation: {
           type: "string",
           enum: ["shared", "isolated"],
-          description: "agent.spawn workspace. shared (default): the child works in your checkout. isolated: its own git worktree from your last commit; merge it back with agent.merge.",
+          description: "agent.spawn workspace: shared (default) or isolated.",
         },
         standalone: {
           type: "boolean",
-          description: "session.create only: make the chat one of the project's own, listed for the person to see and steer, instead of a sub-session of yours. Use it when the person wants visible sessions rather than subagents; you can still session.send, session.watch and session.isolate it.",
+          description: "session.create: a chat of the project's own, not your sub-session; for visible sessions rather than subagents.",
         },
         force: {
           type: "boolean",
-          description: "agent.discard: also drop an isolated child's unmerged changes.",
+          description: "agent.discard: drop unmerged changes too.",
         },
         targetSessionId: {
           type: "string",
-          description: "Receiving session for a watch. Defaults to the calling session.",
+          description: "Watch receiver; default: caller.",
         },
-        watchId: { type: "string", description: "Durable session watch id." },
-        requestId: { type: "string", description: "Permission request id for permission.reply." },
+        watchId: { type: "string", description: "Session watch id." },
+        requestId: { type: "string", description: "permission.reply request id." },
         reply: {
           type: "string",
           enum: ["once", "reject"],
-          description: "permission.reply decision: allow once, or reject.",
+          description: "permission.reply decision.",
         },
         events: {
           type: "array",
@@ -240,7 +239,7 @@ const inputSchema: JsonObject = {
         once: { type: "boolean" },
         watchCaller: {
           type: "boolean",
-          description: "For agent.spawn (and session.create), wake the calling session once when the new chat terminates. Pass it whenever your work waits on that chat: nothing else wakes you.",
+          description: "Wake the caller once when the new chat ends.",
         },
       },
     },

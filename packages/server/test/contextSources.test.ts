@@ -15,6 +15,9 @@ import {
   createContextSourceStates,
   MORE_TOOLS_ID,
   MORE_TOOLS_NAME,
+  READ_SKILL_ID,
+  READ_SKILL_NAME,
+  readSkillRequest,
   moreToolsDescriptor,
   readMoreToolsRequest,
 } from "../src/contextSources.ts";
@@ -169,7 +172,7 @@ const spaceOf = (dir: string): SpaceContext => ({
 });
 
 /** A controller with one harness whose plans and tool grants are captured. */
-async function rig(policy: ContextSourcePolicy) {
+async function rig(policy: ContextSourcePolicy, skillMode?: "prompt" | "native") {
   const dir = tmp();
   const space = spaceOf(dir);
   const context = { spaceId: space.spaceId, projectId: "p", cwd: "/tmp/p", space };
@@ -192,6 +195,11 @@ async function rig(policy: ContextSourcePolicy) {
   registry.register("example-feature", {
     descriptor: { id: "example-feature.rule", kind: "instruction", owner: "example-feature", scope: "space", revision: "1", title: "Rule", text: "## Example rule" },
   });
+  if (skillMode) {
+    registry.register("example-feature", {
+      descriptor: { id: "example-feature.skill", kind: "skill", owner: "example-feature", scope: "space", revision: "1", name: "pdf", title: "PDF tools", description: "Work with PDFs.", instructions: "FULL PDF TEXT" },
+    });
+  }
   const plans: HarnessProvisioningPlan[] = [];
   const harness: HarnessProvider = {
     descriptor: { id: "claude", name: "claude", priority: 0, integration: "test" },
@@ -204,6 +212,7 @@ async function rig(policy: ContextSourcePolicy) {
           instruction: { modes: ["native"], mutability: "session-create" },
           tool: { modes: ["mcp"], mutability: "session-create" },
           "mcp-server": { modes: ["native"], mutability: "session-create" },
+          ...(skillMode ? { skill: { modes: [skillMode === "prompt" ? "prompt" : "native"], mutability: "session-create" } } : {}),
         },
       }),
       apply: async (_ctx, plan) => {
@@ -319,6 +328,35 @@ test("context policy: a lazy tool is unlisted, reachable through the stand-in an
   assert.equal(direct.code, 400, "the stand-in only reaches lazy tools");
   const unknown = await route(AGENT_TOOLS_PATH, grant.token, { id: "example-feature.other", arguments: {} });
   assert.equal(unknown.code, 404);
+});
+
+test("a prompt-mode harness gets polyth_read_skill and a grant holding the skill texts", async () => {
+  // Even a policy that turns every tool lazy cannot hide the server-owned reader.
+  const { context, controller, harness, plans, grants, route } = await rig((source) => source.kind === "tool" ? "lazy" : undefined, "prompt");
+  await controller.reconcile(harness, context);
+  const ids = plans.at(-1)!.items.map((item) => item.capability.id);
+  assert.equal(ids.includes(READ_SKILL_ID), true);
+  const grant = grants.at(-1)!;
+  assert.equal(grant.tools.some((item) => item.name === READ_SKILL_NAME), true);
+  assert.deepEqual(grant.skills, [{ name: "pdf", title: "PDF tools", instructions: "FULL PDF TEXT" }]);
+
+  const known = await route(AGENT_TOOLS_PATH, grant.token, { id: READ_SKILL_ID, arguments: { name: "pdf" } });
+  assert.equal(known.code, 200);
+  assert.equal(known.body.output, "Skill: PDF tools\n\nFULL PDF TEXT");
+  const unknown = await route(AGENT_TOOLS_PATH, grant.token, { id: READ_SKILL_ID, arguments: { name: "nope" } });
+  assert.equal(unknown.code, 404);
+  assert.match(JSON.stringify(unknown.body), /available: pdf/);
+  // A skill this grant does not carry is never served, whatever the registry holds.
+  assert.equal(readSkillRequest(grant.skills ?? [], { name: "other-space-skill" }).ok, false);
+  assert.equal(readSkillRequest([], { name: "pdf" }).ok, false);
+});
+
+test("a native-skill harness never gets polyth_read_skill", async () => {
+  const { context, controller, harness, plans, grants } = await rig(() => undefined, "native");
+  await controller.reconcile(harness, context);
+  assert.equal(plans.at(-1)!.items.some((item) => item.capability.id === READ_SKILL_ID), false);
+  assert.equal(grants.at(-1)!.skills, undefined);
+  assert.equal(grants.at(-1)!.tools.some((item) => item.name === READ_SKILL_NAME), false);
 });
 
 test("context policy: removing the policy restores the full set and rotates the tool grant", async () => {
