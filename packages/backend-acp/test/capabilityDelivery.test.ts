@@ -21,12 +21,13 @@ function fixture(options: { staged?: ReturnType<typeof overlay>; agent?: unknown
   const receipts: HarnessCapabilityApplicationReceipt[] = [];
   let respond: (method: string, params: unknown) => Promise<unknown> = async (method) =>
     method === "session/new" ? { sessionId: "native-a" } : { stopReason: "end_turn" };
+  let inbound: ((method: string, params: unknown) => void) | undefined;
   const rpc: RpcPeer = {
     request: async <T>(method: string, params: unknown, timeoutMs?: number) => {
       calls.push({ method, params, timeoutMs });
       return await respond(method, params) as T;
     },
-    notify() {}, onNotification() {}, onRequest() {}, onClose() {}, async close() {},
+    notify() {}, onNotification(handler) { inbound = handler; }, onRequest() {}, onClose() {}, async close() {},
     authorityId: "authority-a", generation: 1, releasedAuthorities: [], receipts: {}, async receipt() {},
   };
   const before = { notify: rpc.notify, onRequest: rpc.onRequest, close: rpc.close };
@@ -35,12 +36,14 @@ function fixture(options: { staged?: ReturnType<typeof overlay>; agent?: unknown
     peek(ctx, id) { assert.equal(ctx, context); assert.equal(id, harnessId); return staged; },
     acknowledge: (receipt) => { receipts.push(receipt); },
   });
+  rpc.onNotification(() => {});
   assert.equal(rpc.notify, before.notify);
   assert.equal(rpc.onRequest, before.onRequest);
   assert.equal(rpc.close, before.close);
   return {
     rpc, calls, receipts,
     stage(next: typeof staged) { staged = next; },
+    usage(used: number, id = "native-a") { inbound?.("session/update", { sessionId: id, update: { sessionUpdate: "usage_update", used, size: 200000 } }); },
     response(fn: typeof respond) { respond = fn; },
     async create() { return rpc.request("session/new", { cwd: context.cwd, mcpServers: staged?.value.mcpServers ?? [] }); },
     async prompt(id = "native-a") { return rpc.request("session/prompt", { sessionId: id, prompt: [{ type: "text", text: "/review patch" }] }, 0); },
@@ -135,13 +138,94 @@ test("session creation does not acknowledge text; prompt preserves user blocks a
   });
 });
 
-test("text repeats on subsequent prompts, including after native compaction", async () => {
+const projectionBlocks = (call: { params: unknown } | undefined, text: string): number =>
+  ((call?.params as { prompt: Array<{ text?: string }> }).prompt).filter((block) => block.text === `\n\n${text}`).length;
+
+const TEXT = "Project A skill and context";
+
+test("without any usage_update the projection repeats on every prompt", async () => {
   const f = fixture();
   await f.create();
   await f.prompt();
   await f.prompt();
-  assert.deepEqual(f.calls[1]?.params, f.calls[2]?.params);
-  assert.equal(f.receipts.length, 2);
+  await f.prompt();
+  for (const i of [1, 2, 3]) assert.equal(projectionBlocks(f.calls[i], TEXT), 1);
+});
+
+test("once usage is reported and does not drop, the projection is not re-sent", async () => {
+  const f = fixture();
+  await f.create();
+  await f.prompt();
+  f.usage(20000);
+  await f.prompt();
+  f.usage(30000);
+  await f.prompt();
+  assert.equal(projectionBlocks(f.calls[1], TEXT), 1);
+  assert.equal(projectionBlocks(f.calls[2], TEXT), 0);
+  assert.equal(projectionBlocks(f.calls[3], TEXT), 0);
+  assert.deepEqual((f.calls[3]?.params as { prompt: unknown[] }).prompt, [{ type: "text", text: "/review patch" }]);
+  assert.equal(f.receipts.length, 3);
+  assert.match(f.receipts[2]!.evidence.source, /already delivered.*not re-sent/);
+});
+
+test("a drop of more than half in used context re-delivers once", async () => {
+  const f = fixture();
+  await f.create();
+  await f.prompt();
+  f.usage(40000);
+  await f.prompt();
+  f.usage(15000);
+  await f.prompt();
+  f.usage(18000);
+  await f.prompt();
+  assert.equal(projectionBlocks(f.calls[2], TEXT), 0);
+  assert.equal(projectionBlocks(f.calls[3], TEXT), 1);
+  assert.equal(projectionBlocks(f.calls[4], TEXT), 0);
+});
+
+test("a drop of exactly half or less is not a compaction", async () => {
+  const f = fixture();
+  await f.create();
+  await f.prompt();
+  f.usage(40000);
+  f.usage(20000);
+  await f.prompt();
+  assert.equal(projectionBlocks(f.calls[2], TEXT), 0);
+});
+
+test("usage from another native session is ignored", async () => {
+  const f = fixture();
+  await f.create();
+  await f.prompt();
+  f.usage(40000);
+  f.usage(100, "foreign");
+  await f.prompt();
+  assert.equal(projectionBlocks(f.calls[2], TEXT), 0);
+});
+
+test("a rejected prompt does not mark the text delivered or lose a pending compaction", async () => {
+  const f = fixture();
+  await f.create();
+  await f.prompt();
+  f.usage(40000);
+  f.usage(5000);
+  f.response(async (method) => { if (method === "session/prompt") throw new Error("boom"); return {}; });
+  await assert.rejects(f.prompt());
+  f.response(async () => ({ stopReason: "end_turn" }));
+  await f.prompt();
+  assert.equal(projectionBlocks(f.calls.at(-1), TEXT), 1);
+});
+
+test("a new bind delivers again and resets usage tracking", async () => {
+  const f = fixture();
+  await f.create();
+  await f.prompt();
+  f.usage(40000);
+  await f.rpc.request("session/load", { sessionId: "native-a", cwd: context.cwd, mcpServers: [] });
+  await f.prompt();
+  await f.prompt();
+  assert.equal(projectionBlocks(f.calls.at(-2), TEXT), 1);
+  assert.equal(projectionBlocks(f.calls.at(-1), TEXT), 1);
 });
 
 test("a newer staged revision cannot replace a live native session's text", async () => {
@@ -150,6 +234,7 @@ test("a newer staged revision cannot replace a live native session's text", asyn
   f.stage(overlay("New revision", "revision-b"));
   await f.prompt();
   assert.match(JSON.stringify(f.calls.at(-1)?.params), /Project A skill/);
+  assert.doesNotMatch(JSON.stringify(f.calls.at(-1)?.params), /New revision/);
   assert.equal(f.receipts[0]?.desiredRevision, "revision-a");
 });
 

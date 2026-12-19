@@ -9,14 +9,34 @@ import type { PiRpc, PiRpcEvent } from "./rpc.ts";
 const appendCapabilityText = (text: string, projection: string): string =>
   text.trim() ? `${text}\n\n${projection}` : projection;
 
-export function createPiCapabilitySync(context: HarnessContext, rpc: PiRpc, harnessId = "pi"): PiRpc {
+export interface PiCapabilitySyncOptions {
+  /**
+   * The prompt projection this process was launched with through
+   * `--append-system-prompt`. While the staged projection is still exactly
+   * this text, the model already has it in its system prompt, so a prompt is
+   * sent as written. A later revision goes with the next prompt once.
+   */
+  launchedPrompt?: string;
+}
+
+export function createPiCapabilitySync(
+  context: HarnessContext,
+  rpc: PiRpc,
+  harnessId = "pi",
+  options: PiCapabilitySyncOptions = {},
+): PiRpc {
   const launchStaged = piOverlays.peek(context, harnessId);
   const target = provisioningTarget(context, harnessId, {
     authorityId: rpc.authorityId,
     generation: rpc.generation,
   });
   let discovered = false;
+  // The projection text the model has now: in the system prompt, or appended
+  // to an earlier prompt of this process. Compaction can summarize an appended
+  // copy away; the system prompt survives it.
+  let delivered = options.launchedPrompt;
   const observe = (event: PiRpcEvent) => {
+    if (event.type === "compaction_end") delivered = options.launchedPrompt;
     if (
       launchStaged
       && launchStaged.value.toolCapabilityIds.length
@@ -59,17 +79,24 @@ export function createPiCapabilitySync(context: HarnessContext, rpc: PiRpc, harn
     if (!staged || !projection?.text || !projection.capabilityIds.length) {
       return rpc.request<T>(command, timeoutMs);
     }
-    const result = await rpc.request<T>({
+    const inSystemPrompt = options.launchedPrompt !== undefined && options.launchedPrompt === projection.text;
+    const alreadyDelivered = delivered === projection.text;
+    const result = await rpc.request<T>(alreadyDelivered ? command : {
       ...command,
       message: appendCapabilityText(command.message, projection.text),
     }, timeoutMs);
+    if (!alreadyDelivered) delivered = projection.text;
     acknowledgeCapabilityApplication({
       target,
       desiredRevision: staged.desiredRevision,
       capabilityIds: projection.capabilityIds,
       outcome: "unverifiable",
-      reason: "Pi accepted the prompt text projection; native model consumption is not observable",
-      evidence: { stage: "staged", source: "Pi RPC prompt text projection" },
+      reason: inSystemPrompt
+        ? "Pi was launched with the projection as its system prompt addendum; native model consumption is not observable"
+        : "Pi accepted the prompt text projection; native model consumption is not observable",
+      evidence: inSystemPrompt
+        ? { stage: "staged", source: "Pi --append-system-prompt projection" }
+        : { stage: "staged", source: "Pi RPC prompt text projection" },
     });
     return result;
   };

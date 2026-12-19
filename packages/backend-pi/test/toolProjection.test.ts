@@ -229,6 +229,67 @@ test("Pi appends global and harness system prompts and picks up live revisions",
   }
 });
 
+test("Pi chats share one system prompt addendum file and stop repeating it in every prompt", async () => {
+  const storage = temporaryDirectory();
+  const first = contextAt(storage);
+  const second = { ...contextAt(storage), sessionId: "other-session" };
+  const provisioner = createPiProvisioner();
+  const calls: Array<Record<string, unknown>> = [];
+  let emit: (event: PiRpcEvent) => void = () => {};
+  const rpc: PiRpc = {
+    authorityId: "pi-addendum-authority",
+    generation: 1,
+    receipts: {},
+    releasedAuthorities: [],
+    request: async <T>(command: Record<string, unknown> & { type: string }) => {
+      calls.push(command);
+      return { accepted: true } as T;
+    },
+    receipt: async () => undefined,
+    onEvent: (callback) => { emit = callback; return { dispose() {} }; },
+    onClose: () => ({ dispose() {} }),
+    close: async () => undefined,
+  };
+  const receipts: HarnessCapabilityApplicationReceipt[] = [];
+  const release = setCapabilityReceiptSink((receipt) => receipts.push(receipt));
+  try {
+    await provisioner.apply(first, promptPlan("pi-addendum-r1", "Pi-only R1."), { mcpSecrets: () => ({}) });
+    await provisioner.apply(second, promptPlan("pi-addendum-r1", "Pi-only R1."), { mcpSecrets: () => ({}) });
+    const staged = piOverlays.peek(first, "pi")?.value.prompt;
+    assert.ok(staged?.file);
+    // Same instructions, same bytes, same file: the provider sees one prefix.
+    assert.equal(piOverlays.peek(second, "pi")?.value.prompt?.file, staged.file);
+    assert.equal(readFileSync(staged.file, "utf8"), "Global behavior.\n\nPi-only R1.");
+
+    const synced = createPiCapabilitySync(first, rpc, "pi", { launchedPrompt: staged.text });
+    synced.onEvent(() => {});
+    await synced.request({ type: "prompt", message: "Question" });
+    await synced.request({ type: "prompt", message: "Again" });
+    assert.deepEqual(calls.map((call) => call.message), ["Question", "Again"]);
+    assert.equal(receipts[0]?.evidence?.source, "Pi --append-system-prompt projection");
+
+    // A revision after launch is not in the system prompt: it goes with the prompt.
+    await provisioner.apply(first, promptPlan("pi-addendum-r2", "Pi-only R2."), { mcpSecrets: () => ({}) });
+    await synced.request({ type: "prompt", message: "Next" });
+    assert.equal(calls[2]?.message, "Next\n\nGlobal behavior.\n\nPi-only R2.");
+    assert.equal(receipts[2]?.evidence?.source, "Pi RPC prompt text projection");
+    // Once is enough while the model still has it...
+    await synced.request({ type: "prompt", message: "Later" });
+    assert.equal(calls[3]?.message, "Later");
+    // ...but compaction can summarize an appended copy away.
+    emit({ type: "compaction_end" });
+    await synced.request({ type: "prompt", message: "After compaction" });
+    assert.equal(calls[4]?.message, "After compaction\n\nGlobal behavior.\n\nPi-only R2.");
+    assert.notEqual(piOverlays.peek(first, "pi")?.value.prompt?.file, staged.file);
+    // The other chat still runs on the first text, so its file stays.
+    assert.equal(existsSync(staged.file), true);
+  } finally {
+    release();
+    provisioner.release?.(first);
+    provisioner.release?.(second);
+  }
+});
+
 test("Pi delivers a Secure Safe skill through its prompt overlay", async () => {
   const context = contextAt(temporaryDirectory());
   const provisioner = createPiProvisioner();
@@ -320,4 +381,36 @@ test("Pi's generated relay is valid JavaScript and strips bridge credentials fro
   const bootstrapChecked = spawnSync(process.execPath, ["--check", bootstrap], { encoding: "utf8" });
   assert.equal(bootstrapChecked.status, 0, bootstrapChecked.stderr);
   assert.match(PI_BOOTSTRAP_SOURCE, /setInterval\(\(\) => \{\}, 1_000\)/);
+});
+
+test("Pi's cache-route extension shares OpenCode's route only where Pi already sends it", async () => {
+  const { PI_CACHE_ROUTE_SOURCE } = await import("../src/cacheRouteSource.ts");
+  const file = join(temporaryDirectory(), "pi-cache-route.mjs");
+  writeFileSync(file, PI_CACHE_ROUTE_SOURCE);
+  const load = async (key: string | undefined) => {
+    const previous = process.env.POLYTH_PI_CACHE_ROUTE;
+    if (key === undefined) delete process.env.POLYTH_PI_CACHE_ROUTE;
+    else process.env.POLYTH_PI_CACHE_ROUTE = key;
+    const handlers: Array<(event: { headers: Record<string, string | null> }) => void> = [];
+    try {
+      const module = await import(`${file}?${Math.random()}`) as { default: (pi: unknown) => void };
+      module.default({ on: (name: string, handler: (event: { headers: Record<string, string | null> }) => void) => {
+        if (name === "before_provider_headers") handlers.push(handler);
+      } });
+    } finally {
+      if (previous === undefined) delete process.env.POLYTH_PI_CACHE_ROUTE;
+      else process.env.POLYTH_PI_CACHE_ROUTE = previous;
+    }
+    return handlers;
+  };
+  const [route] = await load("polyth-shared");
+  assert.ok(route);
+  const opencode = { headers: { "x-opencode-session": "pi-session-1", authorization: "x" } as Record<string, string | null> };
+  route(opencode);
+  assert.equal(opencode.headers["x-opencode-session"], "polyth-shared");
+  const other = { headers: { authorization: "x" } as Record<string, string | null> };
+  route(other);
+  assert.deepEqual(other.headers, { authorization: "x" });
+  assert.equal((await load(undefined)).length, 0);
+  assert.equal(spawnSync(process.execPath, ["--check", file], { encoding: "utf8" }).status, 0);
 });

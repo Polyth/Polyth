@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, utimesSync } from "node:fs";
 import { join, resolve } from "node:path";
 import type {
   CapabilitySecretResolver,
@@ -26,7 +26,8 @@ export interface PiLaunchOverlay {
   toolCapabilityIds: string[];
   toolNames: Record<string, string>;
   toolBridge?: PiToolBridge;
-  prompt?: { text: string; capabilityIds: string[] };
+  /** `file` holds exactly `text` for Pi's `--append-system-prompt`. */
+  prompt?: { text: string; capabilityIds: string[]; file?: string };
 }
 
 export const piOverlays: LaunchOverlayStore<PiLaunchOverlay> = createLaunchOverlayStore<PiLaunchOverlay>();
@@ -103,6 +104,38 @@ const existingDirectory = (spaceRoot: string, ...parts: string[]): string | unde
     if (stat.isSymbolicLink() || !stat.isDirectory()) throw new Error("Pi capability storage is not private");
   }
   return current;
+};
+
+/** Files of a prompt no runtime has launched with for this long are removed. */
+const ADDENDUM_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
+
+/**
+ * Polyth's instructions as a file for Pi's `--append-system-prompt`. Pi puts
+ * that text right after its own base prompt and before the project's context
+ * files, skills and working directory, so every chat with the same
+ * instructions starts its request with the same bytes and the provider's
+ * prompt cache serves them to the next chat. The file is named by its content
+ * and shared by all of a Space's chats; it is never rewritten in place,
+ * because a running Pi reads it again when it reloads its resources.
+ */
+const promptAddendumFile = (spaceRoot: string, text: string): string | undefined => {
+  try {
+    const directory = privateDirectory(spaceRoot, "packages", "backend-pi", "prompt-addenda");
+    const name = `${createHash("sha256").update(text).digest("hex")}.md`;
+    const file = join(directory, name);
+    if (!existsSync(file) || readFileSync(file, "utf8") !== text) atomicWriteSync(file, text, 0o600);
+    const now = new Date();
+    utimesSync(file, now, now);
+    for (const entry of readdirSync(directory, { withFileTypes: true })) {
+      if (!entry.isFile() || entry.name === name || !entry.name.endsWith(".md")) continue;
+      const other = join(directory, entry.name);
+      if (now.getTime() - statSync(other).mtimeMs > ADDENDUM_RETENTION_MS) rmSync(other, { force: true });
+    }
+    return file;
+  } catch {
+    // The text still reaches the model with the prompt (capabilitySync.ts).
+    return undefined;
+  }
 };
 
 const extensionDocument = (
@@ -187,7 +220,12 @@ export function createPiProvisioner(harnessId = "pi"): HarnessProvisioner {
       if (promptItems.length) {
         const promptText = renderCapabilityText(plan);
         if (promptText?.trim()) {
-          overlay.prompt = { text: promptText, capabilityIds: promptItems.map((item) => item.capability.id) };
+          const file = promptAddendumFile(context.space.storageDir, promptText);
+          overlay.prompt = {
+            text: promptText,
+            capabilityIds: promptItems.map((item) => item.capability.id),
+            ...(file ? { file } : {}),
+          };
           for (const item of promptItems) records.push(record(item, "pending", "Staged for Pi prompt projection"));
         } else {
           for (const item of promptItems) records.push(record(item, "failed", "Pi prompt projection is empty"));

@@ -1065,3 +1065,46 @@ test("reconciliation retains native admission receipts across runtime recreation
   await assert.rejects(f.runtime.ensureSession({ ...request, model: { ...model, variant: "low" }, backendSessionId: "native-a" }), { code: "unsupported" });
   assert.equal(f.inputs.length, 0);
 });
+
+test("the prompt projection is delivered once per native binding, again when it changes or after a compaction", async (t) => {
+  const stage = (text: string) => antigravityOverlays.set(context, { prompt: { text, capabilityIds: ["polyth.behavior"] }, launchCapabilityIds: [] },
+    "antigravity", { desiredRevision: text, capabilityIds: ["polyth.behavior"] });
+  const content = (f: ReturnType<typeof fixture>, index: number) => (f.inputs[index]?.message as { content: string }).content;
+  const turn = async (f: ReturnType<typeof fixture>, id: string, body: string, extra: Record<string, unknown> = {}, compact = false) => {
+    const pending = f.start(id, body, extra); await until(() => f.inputs.length > Number(id.slice(5)));
+    f.inputStep(steps += 10); assert.equal((await pending).kind, "confirmed");
+    if (compact) { f.send({ event: "step_update", step_update: { conversation_id: "native-a", step_index: steps + 5, state: "DONE", step_type: "checkpoint" } }); await flush(); }
+    f.finish(steps / 10, steps * 100, steps); await flush();
+  };
+  let steps = 0;
+  t.after(() => antigravityOverlays.release(context));
+  const f = fixture(t, { commands: async () => [{ id: "native:antigravity:automation", name: "automation", owner: "native", harnessId: "antigravity", acceptsArguments: true, availability: "session", invocation: "raw-native-input" }] });
+  stage("Behavior v1.");
+  await f.runtime.createSessionOperation!(request, "create-a");
+  await flush();
+  await f.runtime.commands!(context.sessionId); await flush();
+  await turn(f, "turn-0", "one");
+  assert.ok(content(f, 0).includes("Behavior v1."), "first message carries the projection");
+  stage("Behavior v1.");
+  await turn(f, "turn-1", "two");
+  assert.equal(content(f, 1), "two", "second message does not");
+  // A native command stays untouched.
+  stage("Behavior v2.");
+  await turn(f, "turn-2", "/automation x", { command: { id: "native:antigravity:automation", owner: "native", name: "automation", args: "x" } });
+  assert.equal(content(f, 2), "/automation x");
+  await turn(f, "turn-3", "three");
+  assert.ok(content(f, 3).includes("Behavior v2.") && !content(f, 3).includes("Behavior v1."), "changed text is delivered once");
+  // A native compaction during this turn may have folded the projection away.
+  await turn(f, "turn-4", "four", {}, true);
+  assert.equal(content(f, 4), "four");
+  await turn(f, "turn-5", "five");
+  assert.ok(content(f, 5).includes("Behavior v2."), "compaction re-delivers");
+  await turn(f, "turn-6", "six");
+  assert.equal(content(f, 6), "six");
+  // A new process on the same conversation starts a new binding.
+  const g = fixture(t, { receipts: { "create:create-a": "native-a" } });
+  await g.runtime.ensureSession({ ...request, backendSessionId: "native-a" });
+  steps = 0;
+  await turn(g, "turn-0", "again");
+  assert.ok(content(g, 0).includes("Behavior v2."), "a new binding delivers again");
+});

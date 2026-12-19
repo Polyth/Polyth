@@ -2,6 +2,7 @@ import { homedir } from "node:os";
 import { createHash } from "node:crypto";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import { existsSync } from "node:fs";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { HarnessContext, HarnessProvider, HarnessRegistry, RuntimeSessionBinding, SmallModelCompletionRequest } from "@polyth/contracts";
@@ -21,6 +22,7 @@ import { createPiNativePlugins, piAgentDir, piProjectTrusted } from "./nativePlu
 import { createPiProvisioner, piOverlays } from "./provisioner.ts";
 import { PI_BOOTSTRAP_SOURCE } from "./bootstrapSource.ts";
 import { PI_WORKER_SOURCE } from "./workerSource.ts";
+import { PI_CACHE_ROUTE_SOURCE } from "./cacheRouteSource.ts";
 import { isPiBookkeepingLine, listPiSessions, piTranscriptPath, readPiSession } from "./history.ts";
 import { remotePiEnv } from "./remoteConfig.ts";
 
@@ -78,6 +80,23 @@ const writeGenerated = async (file: string, content: string): Promise<void> => {
   await rename(temp, file);
 };
 
+/**
+ * `--append-system-prompt` for Polyth's instructions. Pi reads
+ * `APPEND_SYSTEM.md` only when no such flag is given, so the person's own file
+ * is passed too, chosen as Pi chooses it: the trusted project's, else the
+ * agent directory's. Polyth's text goes first: it is the same in every chat,
+ * so it belongs in the cached head of the prompt.
+ */
+const appendSystemPromptArgs = async (file: string, env: NodeJS.ProcessEnv, cwd: string): Promise<string[]> => {
+  const agentDir = piAgentDir(env);
+  const project = join(cwd, ".pi", "APPEND_SYSTEM.md");
+  const global = join(agentDir, "APPEND_SYSTEM.md");
+  const own = existsSync(project) && await piProjectTrusted({ agentDir, cwd, home: env.HOME?.trim() || homedir() })
+    ? project
+    : existsSync(global) ? global : undefined;
+  return ["--append-system-prompt", file, ...(own ? ["--append-system-prompt", own] : [])];
+};
+
 const connectPi = async (
   context: HarnessContext,
   options: {
@@ -90,6 +109,10 @@ const connectPi = async (
     remote?: RemoteProcessHost;
     /** The connection allows this machine's Pi configuration on the host. */
     remoteLocalConfig?: boolean;
+    /** Launch with the staged prompt projection in the system prompt. */
+    systemPromptAddendum?: boolean;
+    /** cacheRouteSource.ts, loaded with the addendum: chats sharing it share a route. */
+    cacheRouteExtension?: string;
   } = {},
 ) => {
   const harnessId = options.harnessId ?? "pi";
@@ -122,6 +145,17 @@ const connectPi = async (
     && staged.value.toolBridge
     ? staged
     : undefined;
+  const addendum = options.systemPromptAddendum ? staged?.value.prompt : undefined;
+  const launchedPrompt = addendum?.file && existsSync(addendum.file) ? addendum : undefined;
+  if (launchedPrompt) {
+    args.push(...await appendSystemPromptArgs(launchedPrompt.file!, env, context.cwd));
+    if (options.cacheRouteExtension && context.space) {
+      args.push("--extension", options.cacheRouteExtension);
+      // Same Space, same instructions, same route; nothing else identifies the chat or person.
+      env.POLYTH_PI_CACHE_ROUTE = `polyth-${createHash("sha256")
+        .update(`${context.space.spaceId}\0${launchedPrompt.text}`).digest("hex").slice(0, 32)}`;
+    }
+  }
   if (toolProjection) {
     captureCapabilityLaunch({
       target: provisioningTarget(context, harnessId),
@@ -143,7 +177,7 @@ const connectPi = async (
     stableAuthority: Boolean(options.stateFile),
   });
   return {
-    rpc: createPiCapabilitySync(context, rpc, harnessId),
+    rpc: createPiCapabilitySync(context, rpc, harnessId, launchedPrompt ? { launchedPrompt: launchedPrompt.text } : {}),
     command,
     env,
   };
@@ -155,7 +189,11 @@ export function createPiProvider(host: ServerPackageHost, account?: ResolvedHarn
   const generatedPaths = (context: HarnessContext) => {
     if (!context.space) throw Object.assign(new Error("Local Space context required"), { code: "unsupported" });
     const root = join(host.spaceStorage(context.space).packageDir(host.pluginId), "generated");
-    return { worker: join(root, "pi-worker.mjs"), bootstrap: join(root, "pi-bootstrap.mjs") };
+    return {
+      worker: join(root, "pi-worker.mjs"),
+      bootstrap: join(root, "pi-bootstrap.mjs"),
+      cacheRoute: join(root, "pi-cache-route.ts"),
+    };
   };
   const stateFile = (context: HarnessContext) => {
     const key = createHash("sha256")
@@ -277,6 +315,7 @@ export function createPiProvider(host: ServerPackageHost, account?: ResolvedHarn
       await Promise.all([
         writeGenerated(generated.worker, PI_WORKER_SOURCE),
         writeGenerated(generated.bootstrap, PI_BOOTSTRAP_SOURCE),
+        writeGenerated(generated.cacheRoute, PI_CACHE_ROUTE_SOURCE),
       ]);
       const { rpc, command, env } = await connectPi(context, {
         stateFile: stateFile(context),
@@ -285,6 +324,8 @@ export function createPiProvider(host: ServerPackageHost, account?: ResolvedHarn
         workerPath: generated.worker,
         bootstrapPath: generated.bootstrap,
         harnessId,
+        systemPromptAddendum: true,
+        cacheRouteExtension: generated.cacheRoute,
         ...(account ? { account } : {}),
       });
       try {

@@ -142,9 +142,36 @@ export function configureOpenCodeCapabilityDelivery(
   configured.add(runtime);
 
   const endpoint = runtime.endpoint?.bind(runtime);
+  // The projection is delivered once per native session binding (session id
+  // on one runtime authority generation): OpenCode keeps every prompt in its
+  // history, so repeating ~80k characters each turn only grows the context.
+  // OpenCode's prompt body has a `system` field, but Polyth's turn binding
+  // (RuntimeTurnBinding) cannot carry it without a shared-contract change, so
+  // the text rides the first prompt, again when it changes, and after a native
+  // compaction (which may have summarised it away).
+  const delivered = new Map<string, { binding: string; text: string }>();
+  const bindingOf = (endpoint: RuntimeEndpoint | undefined): string =>
+    endpoint ? `${endpoint.authorityId}:${endpoint.generation}` : "unknown";
+  const forget = (sessionId: string): void => { delivered.delete(sessionId); };
+  const onCompacted = (sessionId: string, events: readonly { type: string }[]): void => {
+    if (events.some((event) => event.type === "session/compacted")) forget(sessionId);
+  };
+  runtime.onObservation?.((sessionId, observation) => onCompacted(sessionId, observation.events));
+  runtime.onEvent?.((sessionId, event) => onCompacted(sessionId, [event]));
+
+  const pending = (
+    sessionId: string,
+    text: string | undefined,
+    before: RuntimeEndpoint | undefined,
+  ): boolean => {
+    if (!text) return false;
+    const last = delivered.get(sessionId);
+    return !last || last.binding !== bindingOf(before) || last.text !== text;
+  };
   const acknowledge = async (
     staged: OpenCodeLaunchOverlay | undefined,
     before: RuntimeEndpoint | undefined,
+    resent: boolean,
   ): Promise<void> => {
     const projection = staged?.prompt;
     if (!staged || !projection?.capabilityIds.length || !endpoint || !before) return;
@@ -162,8 +189,14 @@ export function configureOpenCodeCapabilityDelivery(
       desiredRevision: staged.desiredRevision,
       capabilityIds: projection.capabilityIds,
       outcome: "unverifiable",
-      reason: "OpenCode accepted the prompt text projection; native model consumption is not observable",
+      reason: resent
+        ? "OpenCode accepted the prompt text projection; native model consumption is not observable"
+        : "OpenCode already holds the projection delivered earlier in this native session; native model consumption is not observable",
+      ...(resent ? {} : { evidence: { stage: "staged" as const, source: "OpenCode earlier prompt text projection" } }),
     });
+  };
+  const remember = (sessionId: string, text: string | undefined, before: RuntimeEndpoint | undefined): void => {
+    if (text) delivered.set(sessionId, { binding: bindingOf(before), text });
   };
 
   const startTurn = runtime.startTurn.bind(runtime);
@@ -172,13 +205,15 @@ export function configureOpenCodeCapabilityDelivery(
     const staged = capabilities.peek(context);
     const projection = staged?.prompt;
     const before = endpoint ? await endpoint() : undefined;
+    const send = pending(request.sessionId, projection?.text, before);
     await startTurn({
       ...request,
-      ...(projection?.text
+      ...(send && projection?.text
         ? { text: appendCapabilityText(request.text, projection.text) }
         : {}),
     });
-    await acknowledge(staged, before);
+    if (send) remember(request.sessionId, projection?.text, before);
+    await acknowledge(staged, before, send);
   };
 
   const startTurnOperation = runtime.startTurnOperation?.bind(runtime);
@@ -189,13 +224,17 @@ export function configureOpenCodeCapabilityDelivery(
       const staged = capabilities.peek(context);
       const projection = staged?.prompt;
       const before = endpoint ? await endpoint() : undefined;
+      const send = pending(request.sessionId, projection?.text, before);
       const outcome = await startTurnOperation({
         ...request,
-        ...(projection?.text
+        ...(send && projection?.text
           ? { text: appendCapabilityText(request.text, projection.text) }
           : {}),
       }, operationId);
-      if (outcome.kind === "confirmed") await acknowledge(staged, before);
+      if (outcome.kind === "confirmed") {
+        if (send) remember(request.sessionId, projection?.text, before);
+        await acknowledge(staged, before, send);
+      }
       return outcome;
     };
   }

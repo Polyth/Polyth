@@ -105,6 +105,14 @@ export function configureAcpCapabilityDelivery(
     sessionId: string;
     staged: StagedCapabilities | undefined;
     userPromptText?: string;
+    /** Projection text the native session last accepted on this binding. */
+    deliveredText?: string;
+    /** True once a usage_update with a `used` value was seen on this binding. */
+    usageSeen?: boolean;
+    /** Highest `used` observed since the projection was last sent. */
+    peakUsed?: number;
+    /** A native compaction/clear was inferred; send the projection again. */
+    compacted?: boolean;
   } | undefined;
 
   // The runtime registers its notification handler after this delivery layer.
@@ -113,6 +121,23 @@ export function configureAcpCapabilityDelivery(
     const payload = object(params);
     const update = object(payload?.update);
     const current = bound;
+    if (
+      method === "session/update"
+      && current
+      && payload?.sessionId === current.sessionId
+      && update?.sessionUpdate === "usage_update"
+    ) {
+      const used = typeof update.usedTokens === "number" ? update.usedTokens
+        : typeof update.used === "number" ? update.used : undefined;
+      if (used !== undefined) {
+        current.usageSeen = true;
+        // ACP has no compaction event. A context that shrinks by more than
+        // half against its peak since the last delivery means the agent
+        // compacted or cleared it, taking Polyth's rules with it.
+        if (current.peakUsed !== undefined && used < current.peakUsed / 2) current.compacted = true;
+        current.peakUsed = Math.max(current.peakUsed ?? 0, used);
+      }
+    }
     if (
       method === "session/update"
       && current
@@ -147,22 +172,39 @@ export function configureAcpCapabilityDelivery(
       return result;
     }
     const current = bound;
-    const staged = current?.staged;
-    const projection = staged?.value.prompt;
-    if (method !== "session/prompt" || !current || !staged || !projection || !input || input.sessionId !== current.sessionId
+    if (method !== "session/prompt" || !current || !input || input.sessionId !== current.sessionId
       || !Array.isArray(input.prompt)) {
       return request<T>(method, params, timeoutMs);
     }
+    // Instructions are `session-create`: a newer staged overlay never reaches
+    // a live binding; only the text bound at session/new|load|resume is sent.
+    const staged = current.staged;
+    const projection = staged?.value.prompt;
+    if (!staged || !projection) return request<T>(method, params, timeoutMs);
     current.userPromptText = promptText(input.prompt);
-    const result = await request<T>(method, {
-      ...input,
-      // The first user block remains first so native slash-command detection
-      // is not replaced by the capability preamble. Some agents (DeepSeek
-      // Harness) join adjacent text blocks without a separator, so the block
-      // opens with its own paragraph break.
-      prompt: [...input.prompt, { type: "text", text: `\n\n${projection.text}` }],
-    }, timeoutMs);
+    // ACP has no system-prompt channel, so the projection rides the first
+    // prompt after each bind. Without a usage signal compaction cannot be
+    // seen, so every prompt repeats it (the safe default); once the agent
+    // reports context occupancy it is re-sent only after a detected drop.
+    const deliver = current.deliveredText === undefined || !current.usageSeen || current.compacted === true;
+    const wasCompacted = current.compacted;
+    if (deliver) { current.compacted = false; current.peakUsed = undefined; }
+    let result: T;
+    try {
+      result = await request<T>(method, deliver ? {
+        ...input,
+        // The first user block remains first so native slash-command detection
+        // is not replaced by the capability preamble. Some agents (DeepSeek
+        // Harness) join adjacent text blocks without a separator, so the block
+        // opens with its own paragraph break.
+        prompt: [...input.prompt, { type: "text", text: `\n\n${projection.text}` }],
+      } : params, timeoutMs);
+    } catch (error) {
+      if (wasCompacted) current.compacted = true;
+      throw error;
+    }
     if (bound === current) {
+      if (deliver) current.deliveredText = projection.text;
       capabilities.acknowledge({
         target: {
           spaceId: context.spaceId,
@@ -177,7 +219,9 @@ export function configureAcpCapabilityDelivery(
         reason: "ACP accepted the prompt text projection; native model consumption is not observable",
         evidence: {
           stage: "staged",
-          source: "ACP prompt text projection was appended; native model consumption is not observable",
+          source: deliver
+            ? "ACP prompt text projection was appended; native model consumption is not observable"
+            : "ACP prompt text projection already delivered on this native session binding and no compaction observed; not re-sent",
         },
       });
     }

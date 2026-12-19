@@ -168,3 +168,74 @@ test("only a title or a minimal utility turn selects OpenCode's tool-less title 
   assert.equal(turnAgent({}), undefined);
   assert.equal(turnAgent({ agent: "plan", utility: { purpose: "custom-title" } }), "plan");
 });
+
+const deliveryRuntime = (generation: () => number = () => 7) => {
+  const submitted: string[] = [];
+  const observers: Array<(sessionId: string, o: { events: Array<{ type: string }> }) => void> = [];
+  const runtime = {
+    async startTurn() {},
+    async startTurnOperation(request: { text: string }) {
+      submitted.push(request.text);
+      return { kind: "confirmed", value: { admissionId: "a" } } as const;
+    },
+    async endpoint() { return endpoint(generation()); },
+    onObservation(cb: (typeof observers)[number]) { observers.push(cb); return { dispose() {} }; },
+    onEvent() { return { dispose() {} }; },
+  } as unknown as AgentRuntime;
+  return { runtime, submitted, observers };
+};
+
+test("OpenCode delivers the projection once per native session, again on change and after compaction", async () => {
+  const receipts: HarnessCapabilityApplicationReceipt[] = [];
+  let current = overlay;
+  const { runtime, submitted, observers } = deliveryRuntime();
+  configureOpenCodeCapabilityDelivery(runtime, context, {
+    peek: () => current,
+    acknowledge: (receipt) => receipts.push(receipt),
+  });
+  const send = (text: string, sessionId = "s1") => runtime.startTurnOperation!({ sessionId, text }, "op");
+
+  await send("one");
+  await send("two");
+  assert.match(submitted[0]!, /Project context$/);
+  assert.equal(submitted[1], "two");
+  assert.equal(receipts.length, 2);
+  assert.equal(receipts[1]!.evidence?.source, "OpenCode earlier prompt text projection");
+
+  current = { ...overlay, prompt: { ...overlay.prompt, text: "Changed text" } };
+  await send("three");
+  await send("four");
+  assert.equal(submitted[2], "three\n\nChanged text");
+  assert.equal(submitted[3], "four");
+
+  observers[0]!("s1", { events: [{ type: "session/compacted" }] });
+  await send("five");
+  await send("six");
+  assert.equal(submitted[4], "five\n\nChanged text");
+  assert.equal(submitted[5], "six");
+
+  await send("other", "s2");
+  assert.equal(submitted[6], "other\n\nChanged text");
+});
+
+test("OpenCode redelivers in a new runtime generation and not after a rejected prompt", async () => {
+  let generation = 7;
+  const { runtime, submitted } = deliveryRuntime(() => generation);
+  let reject = true;
+  const inner = runtime.startTurnOperation!.bind(runtime);
+  runtime.startTurnOperation = async (request, id) => {
+    if (reject) { submitted.push(request.text); return { kind: "rejected", code: "busy", message: "busy" } as const; }
+    return inner(request, id);
+  };
+  configureOpenCodeCapabilityDelivery(runtime, context, { peek: () => overlay, acknowledge: () => {} });
+  await runtime.startTurnOperation!({ sessionId: "s1", text: "a" }, "op");
+  reject = false;
+  await runtime.startTurnOperation!({ sessionId: "s1", text: "b" }, "op");
+  await runtime.startTurnOperation!({ sessionId: "s1", text: "c" }, "op");
+  generation = 8;
+  await runtime.startTurnOperation!({ sessionId: "s1", text: "d" }, "op");
+  assert.match(submitted[0]!, /Project context$/);
+  assert.match(submitted[1]!, /Project context$/);
+  assert.equal(submitted[2], "c");
+  assert.match(submitted[3]!, /Project context$/);
+});

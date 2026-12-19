@@ -66,6 +66,10 @@ export function createAntigravityRuntime(options: AntigravityRuntimeOptions): Ag
   const mcpSchemaOptions = options.mcpSchemaRoot ? { mcpSchemaRoot: options.mcpSchemaRoot } : {};
   let child: ChildProcess | undefined;
   let nativeId = "";
+  /** Projection text the native conversation already holds. One runtime is one
+   * native binding (a new process starts empty), and a native compaction
+   * (`session/compacted`) may have folded it away, so it is cleared there. */
+  let deliveredProjection: string | undefined;
   let sessionTitle = "";
   let createId = "";
   let selectedModel: ModelRef | undefined;
@@ -94,6 +98,10 @@ export function createAntigravityRuntime(options: AntigravityRuntimeOptions): Ag
     admit?: (outcome: Admission) => void;
     timer?: ReturnType<typeof setTimeout>;
     promptProjection?: {
+      /** Text carried by this prompt, absent when the conversation already holds it. */
+      sent?: string;
+      /** Text the conversation holds once this prompt is admitted. */
+      text: string;
       target: ReturnType<typeof provisioningTarget>;
       desiredRevision: string;
       capabilityIds: string[];
@@ -168,6 +176,7 @@ export function createAntigravityRuntime(options: AntigravityRuntimeOptions): Ag
     for (const callback of lifecycle) callback({ type: connected ? "stream-connected" : "stream-disconnected", authorityId: authority.authorityId, generation: authority.generation });
   };
   const emit = (event: RuntimeEvent) => {
+    if (event.type === "session/compacted") deliveredProjection = undefined;
     if (!activeSessionId) return;
     const entityKey = `${active?.id || createId || nativeId}:${++serial}`;
     const revision = createHash("sha256").update(JSON.stringify(event)).digest("hex");
@@ -440,14 +449,18 @@ export function createAntigravityRuntime(options: AntigravityRuntimeOptions): Ag
     await authority.receipt(`turn:${current.id}`, nativeId);
     if (stopping || !connected || active !== current) return;
     accepted.push({ operationId: current.id, mutationKind: "turn-submit", receipt: current.id, backendSessionId: nativeId });
+    if (current.promptProjection?.sent !== undefined) deliveredProjection = current.promptProjection.sent;
     if (current.promptProjection?.capabilityIds.length) {
+      const resent = current.promptProjection.sent !== undefined;
       acknowledgeCapabilityApplication({
         target: current.promptProjection.target,
         desiredRevision: current.promptProjection.desiredRevision,
         capabilityIds: current.promptProjection.capabilityIds,
         outcome: "unverifiable",
-        reason: "Antigravity admitted the prompt text projection; native model consumption is not observable",
-        evidence: { stage: "staged", source: "Antigravity user prompt projection" },
+        reason: resent
+          ? "Antigravity admitted the prompt text projection; native model consumption is not observable"
+          : "Antigravity already holds this projection from an earlier prompt of the conversation; native model consumption is not observable",
+        evidence: { stage: "staged", source: resent ? "Antigravity user prompt projection" : "Antigravity conversation holds an earlier prompt projection" },
       });
     }
     emit({ type: "turn/started", turnId: current.id, ...(selectedModel ? { model: selectedModel } : {}) });
@@ -835,7 +848,7 @@ export function createAntigravityRuntime(options: AntigravityRuntimeOptions): Ag
             const earlier = `Messages the user sent while you were finishing the previous turn:\n${carried.map((body) => `- ${body}`).join("\n")}`;
             promptContent = promptContent.trim() ? `${earlier}\n\n${promptContent}` : earlier;
           }
-          if (projection?.text) {
+          if (projection?.text && deliveredProjection !== projection.text) {
             promptContent = promptContent.trim()
               ? `${promptContent}\n\n${projection.text}`
               : projection.text;
@@ -870,6 +883,8 @@ export function createAntigravityRuntime(options: AntigravityRuntimeOptions): Ag
             ...(staged && projection?.capabilityIds.length
               ? {
                 promptProjection: {
+                  text: projection!.text,
+                  ...(deliveredProjection !== projection!.text ? { sent: projection!.text } : {}),
                   target: provisioningTarget(context, harnessId),
                   desiredRevision: staged.desiredRevision,
                   capabilityIds: projection.capabilityIds,
