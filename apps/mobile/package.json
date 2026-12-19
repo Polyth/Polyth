@@ -40,7 +40,7 @@
     "@capacitor/preferences": "^8.0.0",
     "@capacitor/share": "^8.0.3",
     "@capacitor/splash-screen": "^8.0.0",
-    "@capawesome/capacitor-file-picker": "^8.1.1",
+    "@capawesome/capacitor-file-picker": "^9.0.0",
     "@polyth/pairing-qr": "0.1.0"
   }
 }
