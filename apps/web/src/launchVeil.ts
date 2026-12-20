@@ -4,6 +4,7 @@
 // launchReveal.ts in the workspace and by the Connection Hub while connecting.
 import type { LaunchVeil } from "@polyth/mobile/launch";
 import { motionIsReduced } from "./motionPresence.ts";
+import { notePageLeave } from "./pageLife.ts";
 
 const VEIL_ID = "polyth-launch";
 const VEIL_NIGHT = "rgb(7, 9, 28)";
@@ -209,5 +210,6 @@ export const launchVeil: LaunchVeil = {
 /** Reload the page from behind its veil: the next document paints the same
  *  picture first, so a sign-in or retry never cuts to it. */
 export function reloadBehindVeil(): void {
+  notePageLeave("reload");
   void launchVeil.restore().catch(() => undefined).finally(() => location.reload());
 }

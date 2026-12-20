@@ -316,6 +316,17 @@ export async function returnToMobileConnectionHub(
   } finally {
     // The page's veil comes back and the native curtain covers the swap: the
     // hub that re-opens a server never flashes between the two pages.
+    // The page's own launch timeline records why it was replaced (the web
+    // shell's pageLife.ts listens; a more specific cause noted first is kept).
+    try {
+      window.dispatchEvent(new CustomEvent("polyth:page-leave", {
+        detail: options?.resume
+          ? "hub-resume"
+          : options?.selectServer || options?.addServer ? "server-menu" : deepLinkPath ? "deep-link" : "hub",
+      }));
+    } catch {
+      // The leave does not depend on its record.
+    }
     await coverPageForLeave().catch(() => undefined);
     location.replace(mobileConnectionHubUrl(bundledMobileOrigin(), options));
   }

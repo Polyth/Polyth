@@ -2,6 +2,7 @@ import { chooseMobileServer, isNativeMobile, returnToMobileConnectionHub } from 
 import { registerCommand } from "./commands.ts";
 import { desktopBridge, onRemoteDesktopSurface } from "./desktopBridge.ts";
 import { tr } from "./i18n/index.ts";
+import { notePageLeave } from "./pageLife.ts";
 
 /** Only the native app has a connection hub to go back to. */
 export const canSwitchMobileServer = (): boolean => isNativeMobile();
@@ -36,8 +37,10 @@ export function switchDesktopServer(trigger?: Element | null): void {
 /** This page is a client of a server elsewhere, through a local Link proxy. */
 export const isLinkClientPage = (): boolean => isNativeMobile() || desktopBridge()?.linkProxy === true;
 
-/** The open server's page lost its local proxy: go back and reconnect it. */
-export async function returnToConnectionHub(path: string): Promise<void> {
+/** The open server's page lost its local proxy: go back and reconnect it.
+ *  `cause` goes into the next page's launch timeline (pageLife.ts). */
+export async function returnToConnectionHub(path: string, cause: string): Promise<void> {
+  notePageLeave(cause);
   const servers = onRemoteDesktopSurface() ? desktopBridge()?.servers : undefined;
   if (servers) await servers.resume(path);
   else await returnToMobileConnectionHub(path, { resume: true });

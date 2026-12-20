@@ -93,6 +93,18 @@ const LIVENESS_BUSY_LIMIT: Duration = Duration::from_secs(30);
 /// connections per device, so the spare never displaces the old link, and a
 /// late Pong or arriving data drops the spare instead.
 const LIVENESS_HEDGE_AFTER: Duration = Duration::from_millis(1_500);
+/// How long this process may have stood still before its link counts as lost
+/// without waiting for proof. Both ends close a QUIC connection that stays
+/// idle this long, and the host's clock kept running while the phone was
+/// suspended, so after a longer freeze the host has already dropped the
+/// connection: waiting `LIVENESS_HEDGE_AFTER` for a Pong that cannot come only
+/// adds that wait to every return. The Ping is still sent; a link that does
+/// answer keeps its place and the spare is dropped.
+const FROZEN_LINK_STALE: Duration = Duration::from_secs(30);
+/// How often the control loop notes that it is running. A gap between two
+/// notes is a freeze (the app was suspended), which no monotonic clock shows:
+/// it keeps counting while another app is on screen.
+const AWAKE_TICK: Duration = Duration::from_secs(1);
 
 struct ProxyHandle {
     origin: String,
@@ -100,6 +112,8 @@ struct ProxyHandle {
     boot: Arc<Mutex<ProxyBootstrap>>,
     listener: OwnedLoopback,
     control: Arc<LoopbackControl>,
+    /// The session's phases, served by the client-context answer.
+    launch: LaunchPhases,
 }
 
 impl ProxyHandle {
@@ -193,9 +207,65 @@ struct ClientState {
 }
 
 /// Phase timestamps (unix ms) of the launch connect, served as `launch` by the
-/// client-context answer. Only the launch connect writes it, so a reconnect
-/// never rewrites it; it holds no identifiers, addresses, ports or secrets.
+/// client-context answer. Only the launch connect writes the connect phases,
+/// so a reconnect never rewrites them. The `resume*` keys are the exception:
+/// each return to the foreground rewrites them (`mark_resume`), so the page can
+/// report what its last return cost. It holds no identifiers, addresses, ports
+/// or secrets.
 type LaunchPhases = Arc<std::sync::Mutex<serde_json::Map<String, Value>>>;
+
+/// What the last probe of the link came to; cleared when the next one starts.
+const RESUME_OUTCOME_KEYS: [&str; 3] = ["resumeHedgedAt", "resumeAnsweredAt", "resumeReplacedAt"];
+
+/// Probes this close together belong to one return to the foreground.
+const RESUME_SAME_RETURN_MS: u64 = 10_000;
+
+/// A probe of the link starts: its instant, and since when the process had
+/// stood still (`None` for a probe that followed no freeze).
+fn mark_resume_probe(trace: &LaunchPhases, frozen_from: Option<u64>) {
+    let now = now_ms();
+    let mut phases = trace.lock().unwrap_or_else(|error| error.into_inner());
+    // The status read of a return whose freeze the loop already saw asks for
+    // one more probe: it belongs to that return and must not erase its record.
+    let follows = frozen_from.is_none()
+        && phases
+            .get("resumeProbeAt")
+            .and_then(Value::as_u64)
+            .is_some_and(|at| now.saturating_sub(at) < RESUME_SAME_RETURN_MS);
+    if follows {
+        return;
+    }
+    for key in RESUME_OUTCOME_KEYS {
+        phases.remove(key);
+    }
+    match frozen_from {
+        Some(at) => phases.insert("resumeFrozenFrom".into(), json!(at)),
+        None => phases.remove("resumeFrozenFrom"),
+    };
+    phases.insert("resumeProbeAt".into(), json!(now));
+}
+
+/// The wall clock the control loop measures a freeze with.
+fn awake_ms(trace: &LaunchPhases) -> u64 {
+    // A test cannot suspend its own process: it leaves a freeze for this
+    // session's loop to find, once, on its next pass.
+    #[cfg(test)]
+    let frozen = trace
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .remove(TEST_FREEZE_MS)
+        .and_then(|value| value.as_u64())
+        .unwrap_or(0);
+    #[cfg(not(test))]
+    let frozen = {
+        let _ = trace;
+        0
+    };
+    now_ms() + frozen
+}
+
+#[cfg(test)]
+const TEST_FREEZE_MS: &str = "testFreezeMs";
 
 fn new_launch(started_at_ms: u64) -> LaunchPhases {
     let mut map = serde_json::Map::new();
@@ -463,13 +533,19 @@ async fn dispatch(
                 if guard.revoked_hosts.contains(id) {
                     return Ok(json!({ "state": "revoked", "error": LinkError::DeviceRevoked.code() }));
                 }
-                guard.sessions.get(id).map(|session| session.proxy.probe())
+                guard
+                    .sessions
+                    .get(id)
+                    .map(|session| (session.proxy.probe(), session.proxy.launch.clone()))
             };
             // "connected" promises the page's origin is served. A listener the
             // OS reclaimed is rebound on its port or closed here, so the shell
             // reconnects instead of reloading a dead origin.
-            if let Some(probe) = probe {
-                ensure_loopback(&probe).await;
+            if let Some((probe, trace)) = probe {
+                mark_launch(&trace, "resumeStatusAt");
+                let loopback = ensure_loopback_outcome(&probe).await;
+                mark_launch_value(&trace, "resumeLoopback", json!(loopback.label()));
+                mark_launch(&trace, "resumeLoopbackAt");
             }
             let guard = state.lock().await;
             if guard.revoked_hosts.contains(id) {
@@ -738,6 +814,7 @@ async fn confirm_pairing(
                 let origin = proxy.origin.clone();
                 let bootstrap = proxy.bootstrap.clone();
                 let proxy_listener = proxy.listener.clone();
+                let trace = proxy.launch.clone();
                 let generation;
                 let previous;
                 {
@@ -772,6 +849,7 @@ async fn confirm_pairing(
                     attempt.endpoint,
                     reconnect_addr,
                     probe,
+                    trace,
                 );
                 return Ok(json!({
                     "connectionId": connection_id,
@@ -985,6 +1063,7 @@ async fn connect_existing(
     let origin = proxy.origin.clone();
     let bootstrap = proxy.bootstrap.clone();
     let proxy_listener = proxy.listener.clone();
+    let trace = proxy.launch.clone();
     let generation;
     let previous;
     {
@@ -1024,6 +1103,7 @@ async fn connect_existing(
         endpoint,
         addr,
         probe,
+        trace,
     );
     let mut result = json!({
         "origin": origin,
@@ -1223,6 +1303,7 @@ async fn start_proxy(
         bind_connection_loopback(&data_dir, &connection_scope, preferred_port).await?;
     let port = owned.port;
     mark_launch_value(&launch, "portReused", json!(wanted == Some(port)));
+    let trace = launch.clone();
     let closer = owned.clone();
     let boot = Arc::new(Mutex::new(ProxyBootstrap::new(port)));
     let bootstrap = boot.lock().await.bootstrap_url();
@@ -1314,6 +1395,7 @@ async fn start_proxy(
         boot: boot_handle,
         listener: owned,
         control,
+        launch: trace,
     })
 }
 
@@ -1385,22 +1467,47 @@ async fn loopback_answers(probe: &LoopbackProbe) -> bool {
 /// to reclaim its port (the page's origin, cookie and storage stay valid);
 /// when that fails the listener is closed so callers replace the session.
 async fn ensure_loopback(probe: &LoopbackProbe) -> bool {
+    ensure_loopback_outcome(probe).await != LoopbackOutcome::Closed
+}
+
+/// What keeping a proxy's origin serving took.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum LoopbackOutcome {
+    /// The listener took a connection as it was.
+    Answered,
+    /// Its socket was dead and the same port was bound again.
+    Rebound,
+    /// The port could not be served again: the origin is gone.
+    Closed,
+}
+
+impl LoopbackOutcome {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Answered => "ok",
+            Self::Rebound => "rebound",
+            Self::Closed => "closed",
+        }
+    }
+}
+
+async fn ensure_loopback_outcome(probe: &LoopbackProbe) -> LoopbackOutcome {
     if probe.listener.is_closed() {
-        return false;
+        return LoopbackOutcome::Closed;
     }
     if loopback_answers(probe).await {
-        return true;
+        return LoopbackOutcome::Answered;
     }
     probe.control.rebind.notify_one();
     let deadline = Instant::now() + LOOPBACK_RECOVERY_WAIT;
     while Instant::now() < deadline && !probe.listener.is_closed() {
         tokio::time::sleep(Duration::from_millis(100)).await;
         if loopback_answers(probe).await {
-            return true;
+            return LoopbackOutcome::Rebound;
         }
     }
     probe.listener.close();
-    false
+    LoopbackOutcome::Closed
 }
 
 /// Consecutive accept errors tolerated before the listener counts as dead.
@@ -1797,6 +1904,31 @@ struct PendingProbe {
     hedged: bool,
 }
 
+/// Ask the host to answer now. `hedge_after` is how long the link may stay
+/// silent before a spare is dialed next to it; `None` when the Ping could not
+/// be written.
+async fn start_probe(
+    send: &mut SendStream,
+    connection: &Connection,
+    hedge_after: Duration,
+    frozen_from: Option<u64>,
+    trace: &LaunchPhases,
+) -> Option<PendingProbe> {
+    let mut nonce = [0u8; 16];
+    rand::thread_rng().fill_bytes(&mut nonce);
+    write_control(send, &ControlMessage::Ping { nonce }).await.ok()?;
+    mark_resume_probe(trace, frozen_from);
+    let now = tokio::time::Instant::now();
+    Some(PendingProbe {
+        nonce,
+        deadline: now + LIVENESS_TIMEOUT,
+        give_up_at: now + LIVENESS_BUSY_LIMIT,
+        stream_frames: connection.stats().frame_rx.stream,
+        hedge_at: now + hedge_after,
+        hedged: false,
+    })
+}
+
 /// The outcome of one reconnect handshake.
 type Dialed = Result<(Connection, SendStream, RecvStream), ReconnectFailure>;
 
@@ -1860,11 +1992,36 @@ async fn serve_control(
     connection: &Connection,
     hedge: &HedgeTarget<'_>,
     spare: &mut SpareLink,
+    trace: &LaunchPhases,
 ) -> ControlEnd {
     // `ControlReader` keeps a partial frame across the select below.
     let mut reader = ControlReader::new(recv);
     let mut pending: Option<PendingProbe> = None;
+    // When this loop last ran, on the wall clock.
+    let mut awake_at = now_ms();
     loop {
+        let woke_at = awake_ms(trace);
+        let frozen_from = (woke_at.saturating_sub(awake_at) >= FROZEN_LINK_STALE.as_millis() as u64)
+            .then_some(awake_at);
+        awake_at = woke_at;
+        if let Some(frozen_from) = frozen_from {
+            // The process stood still for longer than the host keeps an idle
+            // connection: dial the spare now, next to the Ping, instead of
+            // first waiting out a silence that is already certain. This also
+            // covers a return nobody announced with a status read.
+            match pending.as_mut() {
+                Some(waiting) => {
+                    if !waiting.hedged {
+                        waiting.hedge_at = tokio::time::Instant::now();
+                    }
+                    mark_launch_value(trace, "resumeFrozenFrom", json!(frozen_from));
+                }
+                None => match start_probe(send, connection, Duration::ZERO, Some(frozen_from), trace).await {
+                    Some(probing) => pending = Some(probing),
+                    None => return ControlEnd::Lost,
+                },
+            }
+        }
         let deadline = pending.map(|pending| pending.deadline);
         let hedge_at = pending
             .filter(|waiting| !waiting.hedged && spare.dialing.is_none())
@@ -1880,10 +2037,13 @@ async fn serve_control(
                     waiting.hedged = true;
                     if connection.stats().frame_rx.stream == waiting.stream_frames {
                         spare.dialing = Some(hedge.dial());
+                        mark_launch(trace, "resumeHedgedAt");
                     }
                 }
                 continue;
             }
+            // Nothing to do: the pass through the top of the loop is the point.
+            _ = tokio::time::sleep(AWAKE_TICK) => continue,
             dialed = spare_settled(&mut spare.dialing), if dialing => {
                 spare.dialing = None;
                 let silent = pending.is_some_and(|waiting| connection.stats().frame_rx.stream == waiting.stream_frames);
@@ -1905,20 +2065,10 @@ async fn serve_control(
                 continue;
             }
             _ = probe.notified(), if pending.is_none() => {
-                let mut nonce = [0u8; 16];
-                rand::thread_rng().fill_bytes(&mut nonce);
-                if write_control(send, &ControlMessage::Ping { nonce }).await.is_err() {
-                    return ControlEnd::Lost;
+                match start_probe(send, connection, LIVENESS_HEDGE_AFTER, None, trace).await {
+                    Some(probing) => pending = Some(probing),
+                    None => return ControlEnd::Lost,
                 }
-                let now = tokio::time::Instant::now();
-                pending = Some(PendingProbe {
-                    nonce,
-                    deadline: now + LIVENESS_TIMEOUT,
-                    give_up_at: now + LIVENESS_BUSY_LIMIT,
-                    stream_frames: connection.stats().frame_rx.stream,
-                    hedge_at: now + LIVENESS_HEDGE_AFTER,
-                    hedged: false,
-                });
                 continue;
             }
             _ = tokio::time::sleep_until(deadline.unwrap_or_else(tokio::time::Instant::now)),
@@ -1942,6 +2092,7 @@ async fn serve_control(
             Ok(ControlMessage::Pong { nonce }) => {
                 if pending.is_some_and(|waiting| waiting.nonce == nonce) {
                     pending = None;
+                    mark_launch(trace, "resumeAnsweredAt");
                     // The link answered: a spare dialed meanwhile is not needed.
                     spare.abort();
                 }
@@ -2107,12 +2258,14 @@ fn spawn_control_loop(
     endpoint: iroh::Endpoint,
     addr: iroh::EndpointAddr,
     probe: Arc<Notify>,
+    trace: LaunchPhases,
 ) {
     tokio::spawn(async move {
         let mut spare = SpareLink::default();
         loop {
             let hedge = HedgeTarget { endpoint: &endpoint, addr: &addr, host_id: &connection_id };
-            if serve_control(&mut send, &mut recv, &probe, &connection, &hedge, &mut spare).await
+            if serve_control(&mut send, &mut recv, &probe, &connection, &hedge, &mut spare, &trace)
+                .await
                 == ControlEnd::Revoked
             {
                 spare.abort();
@@ -2139,6 +2292,7 @@ fn spawn_control_loop(
                         next.close(0u32.into(), b"closed");
                         return;
                     }
+                    mark_launch(&trace, "resumeReplacedAt");
                     connection = next;
                     send = next_send;
                     recv = next_recv;
@@ -2173,6 +2327,7 @@ fn spawn_control_loop(
                             next.close(0u32.into(), b"closed");
                             return;
                         }
+                        mark_launch(&trace, "resumeReplacedAt");
                         connection = next;
                         send = next_send;
                         recv = next_recv;
@@ -3513,6 +3668,7 @@ mod tests {
             proxy.boot.lock().await.session_hex()
         );
         let proxy_listener = proxy.listener.clone();
+        let trace = proxy.launch.clone();
         let generation = {
             let mut guard = state.lock().await;
             let generation = next_generation(&mut guard);
@@ -3542,6 +3698,7 @@ mod tests {
             device,
             addr,
             probe,
+            trace,
         );
         (
             LinkFixture { _dir: dir, state, host_id, port, cookie },
@@ -3805,6 +3962,95 @@ mod tests {
         .expect("request parked until the link returned")
         .unwrap();
         assert!(response.ends_with("conn-2"), "{response}");
+    }
+
+    async fn session_trace(fixture: &LinkFixture) -> LaunchPhases {
+        fixture
+            .state
+            .lock()
+            .await
+            .sessions
+            .get(&fixture.host_id)
+            .expect("the fixture's session")
+            .proxy
+            .launch
+            .clone()
+    }
+
+    fn phase(trace: &LaunchPhases, name: &str) -> Option<u64> {
+        trace.lock().unwrap().get(name).and_then(Value::as_u64)
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_link_frozen_past_the_idle_timeout_gets_its_spare_at_once() {
+        let (fixture, mut connections) =
+            link_fixture(vec![FakeHostAnswer::Mute, FakeHostAnswer::Accept]).await;
+        connections.recv().await.unwrap();
+        let trace = session_trace(&fixture).await;
+        // The process stood still for a minute: longer than the host keeps an
+        // idle connection, so the silence that follows the Ping is certain.
+        mark_launch_value(&trace, TEST_FREEZE_MS, json!(60_000u64));
+        dispatch(
+            fixture.state.clone(),
+            "status",
+            json!({ "connectionId": fixture.host_id }),
+        )
+        .await
+        .unwrap();
+        tokio::time::timeout(Duration::from_secs(10), connections.recv())
+            .await
+            .expect("a frozen link was not replaced")
+            .unwrap();
+        let probed = phase(&trace, "resumeProbeAt").expect("the probe is recorded");
+        let hedged = phase(&trace, "resumeHedgedAt").expect("the spare dial is recorded");
+        // Not the handshake's duration, which depends on the machine: the
+        // spare is dialed with the Ping, not `LIVENESS_HEDGE_AFTER` later.
+        assert!(
+            hedged.saturating_sub(probed) < LIVENESS_HEDGE_AFTER.as_millis() as u64 / 2,
+            "the spare waited {} ms after a freeze",
+            hedged.saturating_sub(probed)
+        );
+        assert!(phase(&trace, "resumeFrozenFrom").is_some(), "the freeze is recorded");
+        assert_eq!(trace.lock().unwrap()["resumeLoopback"], "ok");
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while phase(&trace, "resumeReplacedAt").is_none() {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("the replacement is recorded");
+        let response = proxied_get(fixture.port, &fixture.cookie).await.unwrap();
+        assert!(response.ends_with("conn-2"), "{response}");
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn an_answering_link_survives_a_freeze() {
+        // A second answer stands ready: the spare dialed with the Ping may
+        // reach the host before the Pong drops it.
+        let (fixture, mut connections) =
+            link_fixture(vec![FakeHostAnswer::Accept, FakeHostAnswer::Accept]).await;
+        connections.recv().await.unwrap();
+        let trace = session_trace(&fixture).await;
+        mark_launch_value(&trace, TEST_FREEZE_MS, json!(60_000u64));
+        dispatch(
+            fixture.state.clone(),
+            "status",
+            json!({ "connectionId": fixture.host_id }),
+        )
+        .await
+        .unwrap();
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while phase(&trace, "resumeAnsweredAt").is_none() {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("the link's answer is recorded");
+        // Past the point where a spare would have taken over.
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        assert!(phase(&trace, "resumeReplacedAt").is_none(), "a link that answered was replaced");
+        let response = proxied_get(fixture.port, &fixture.cookie).await.unwrap();
+        assert!(response.ends_with("conn-1"), "{response}");
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

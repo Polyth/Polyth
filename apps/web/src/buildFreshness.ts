@@ -1,3 +1,5 @@
+import { notePageLeave } from "./pageLife.ts";
+
 declare const __POLYTH_WEB_BUILD_ID__: string;
 declare const __POLYTH_WEB_BUILD_FRESHNESS_ENABLED__: boolean;
 
@@ -134,6 +136,7 @@ function requestedBuildId(windowRef: Window): string | null {
 }
 
 function replaceIntoBuild(windowRef: Window, serverBuildId: string): void {
+  notePageLeave("build");
   try {
     const target = new URL(windowRef.location.href);
     target.searchParams.set(WEB_BUILD_QUERY, serverBuildId);

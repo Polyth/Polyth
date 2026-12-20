@@ -13,6 +13,9 @@ import { createSpaceStorage } from "@polyth/tenancy";
 export const LAUNCH_TIMELINES_PATH = "/api/client/launch-timelines";
 /** A record is about sixty small numbers; this bounds a paired device's body. */
 export const LAUNCH_TIMELINE_MAX_BODY_BYTES = 16 * 1024;
+/** Kept of each kind: a launch, and a return to a page that stayed alive
+ *  (`info.navigation = "resume"`). Returns are several times as frequent, so
+ *  one shared window would hold no launch at all. */
 const KEPT_PER_PERSON = 60;
 const DEFAULT_LIMIT = 20;
 const MAX_ENTRIES = 64;
@@ -96,6 +99,21 @@ function read(file: string): StoredLaunchTimeline[] {
   }
 }
 
+const isResume = (record: StoredLaunchTimeline): boolean => record.info?.navigation === "resume";
+
+/** The newest `KEPT_PER_PERSON` launches and as many returns, in arrival order. */
+export function retainLaunchTimelines(records: readonly StoredLaunchTimeline[]): StoredLaunchTimeline[] {
+  let launches = 0;
+  let resumes = 0;
+  const kept: StoredLaunchTimeline[] = [];
+  for (let index = records.length - 1; index >= 0; index -= 1) {
+    const record = records[index]!;
+    if (isResume(record) ? ++resumes > KEPT_PER_PERSON : ++launches > KEPT_PER_PERSON) continue;
+    kept.push(record);
+  }
+  return kept.reverse();
+}
+
 function parseLimit(raw: string | null): number {
   if (raw === null || raw === "") return DEFAULT_LIMIT;
   const limit = /^\d+$/.test(raw) ? Number(raw) : 0;
@@ -116,7 +134,7 @@ export function launchTimelineRoutes(deps: { now?: () => number } = {}): RouteHa
     if (rc.method !== "POST") return false;
     const record = parseLaunchTimeline(await rc.body(), now(), rc.principal.kind);
     const file = fileFor(rc.space);
-    const records = [...read(file), record].slice(-KEPT_PER_PERSON);
+    const records = retainLaunchTimelines([...read(file), record]);
     mkdirSync(dirname(file), { recursive: true });
     atomicWriteSync(file, JSON.stringify({ v: 1, records }), 0o600);
     rc.json(200, { stored: true });

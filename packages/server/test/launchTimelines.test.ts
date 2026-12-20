@@ -4,7 +4,13 @@ import { mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { SpaceContext } from "@polyth/contracts";
-import { launchTimelineRoutes, LAUNCH_TIMELINES_PATH, LAUNCH_TIMELINE_MAX_BODY_BYTES } from "../src/routes/launchTimelines.ts";
+import {
+  launchTimelineRoutes,
+  LAUNCH_TIMELINES_PATH,
+  LAUNCH_TIMELINE_MAX_BODY_BYTES,
+  retainLaunchTimelines,
+  type StoredLaunchTimeline,
+} from "../src/routes/launchTimelines.ts";
 import { CORE_REMOTE_ACCESS, findRemoteHttpRule } from "../src/remotePolicy.ts";
 
 const NOW = 1_797_000_000_000;
@@ -120,4 +126,26 @@ test("a paired device may report and read its launch timelines within the body b
   assert.equal(post?.rule.maxBodyBytes, LAUNCH_TIMELINE_MAX_BODY_BYTES);
   assert.equal(findRemoteHttpRule(policies, "GET", LAUNCH_TIMELINES_PATH)?.rule.mutation, false);
   assert.equal(findRemoteHttpRule(policies, "DELETE", LAUNCH_TIMELINES_PATH), null);
+});
+
+test("returns to a live page never push launches out of the kept window", () => {
+  const record = (at: number, navigation: string): StoredLaunchTimeline => ({
+    v: 1, at, receivedAt: at, client: "paired-device", marks: {}, link: {}, info: { navigation },
+  });
+  // Three launches, then far more returns than one window holds.
+  const records = [
+    record(1, "navigate"), record(2, "navigate"), record(3, "reload"),
+    ...Array.from({ length: 200 }, (_, index) => record(10 + index, "resume")),
+  ];
+  const kept = retainLaunchTimelines(records);
+  assert.deepEqual(kept.filter((entry) => entry.info.navigation !== "resume").map((entry) => entry.at), [1, 2, 3]);
+  const resumes = kept.filter((entry) => entry.info.navigation === "resume").map((entry) => entry.at);
+  assert.equal(resumes.length, 60);
+  assert.equal(resumes[0], 150);
+  assert.equal(resumes.at(-1), 209);
+  // Arrival order survives, and launches are bounded the same way.
+  assert.deepEqual(kept.map((entry) => entry.at), [...kept.map((entry) => entry.at)].sort((a, b) => a - b));
+  const launches = retainLaunchTimelines(Array.from({ length: 70 }, (_, index) => record(index, "navigate")));
+  assert.equal(launches.length, 60);
+  assert.equal(launches[0]!.at, 10);
 });

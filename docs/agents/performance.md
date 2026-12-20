@@ -169,11 +169,25 @@ numbers this file has: the tables above come from a headless browser.
   and resource timing into one record and posts it to
   `POST /api/client/launch-timelines`. A launch that never lifts its veil
   writes nothing.
-- The server keeps the newest 60 per person, inside the Space
+- The server keeps the newest 60 launches and the newest 60 returns (below)
+  per person, inside the Space
   (`<space>/diagnostics/launch-timelines/<digest>.json`,
   `packages/server/src/routes/launchTimelines.ts`), and returns the caller's
   own, newest first, from `GET /api/client/launch-timelines?limit=20`. A record
   holds timings and flags only: no identifiers, addresses or content.
+- Every document also leaves a note in its origin's storage about its own end
+  (`apps/web/src/pageLife.ts`), and the next one reads it into `info`. A page
+  of the phone app is replaced in several ways (the proxy watch's bounce, the
+  launch failsafe, a native recovery load, WebKit ending the content process, a
+  reload behind the veil) and each of them is a `navigate`: the note is what
+  tells them apart. Code that replaces the page on purpose calls
+  `notePageLeave("<cause>")` first; the mobile runtime announces its return to
+  the hub with a `polyth:page-leave` event instead of an import.
+- A return to a page that stayed alive writes a record of its own
+  (`apps/web/src/resumeTimeline.ts`, phones and Link clients, after at least
+  15 s away): `info.navigation` is `resume`, `at` is the moment the page was on
+  screen again, and `link` holds the Link client's `resume*` instants on that
+  clock. A return the person left again before it settled writes nothing.
 
 Reading a record: `at` is the document's navigation start (unix ms); `marks`
 are ms after it; `link` holds the client's phases on the same clock, so a
@@ -193,6 +207,13 @@ connection hub was on screen).
 | `marks.revealed`, `veil-gone` | The veil started to lift; its exit finished |
 | `info.resources`, `resourcesCached`, `transferBytes` | Requests of the launch, how many the HTTP cache answered, bytes that crossed the wire |
 | `info.hidden` | The page was in the background during the launch: its timers were throttled, do not compare it |
+| `info.cause` | Why the previous document left, when it said so: `proxy-down`, `proxy-silent` (linkProxyWatch.ts; `proxy-probe` in records before 2026-12-19), `link-session`, `unrendered-hub`, `unrendered-reload`, `reload`, `build`, `hub-resume`, `server-menu`, `deep-link`, `hub` |
+| `info.prevEnded` | `unload`: the previous document was navigated away. `none`: nothing ran at its end, so the system ended its process (or the whole app: then `link.runtimeStartedAt` is recent) |
+| `info.prevVisibleAgo`, `prevHiddenFor` | The previous document was on screen and had come there this long before this one started, after this long away. A few seconds after a long absence is a live page replaced under the person |
+| `info.prevHiddenAgo` | The previous document was off screen, and had been for this long |
+| `marks.resume:lost`, `resume:connected` | In a `resume` record: when the connection stopped being `connected` and when it was again, ms after the return |
+| `info.outcome`, `hiddenFor` | In a `resume` record: `kept` (the socket survived), `reconnected` or `timeout` (not connected after 45 s); how long the page was away |
+| `link.resumeStatusAt` … `resumeReplacedAt` | The Link client's last return to the foreground ([Polyth Link](../architecture/polyth-link.md#the-loopback-origin)) |
 
 `resourcesCached` against `resources` is the direct measure of the remembered
 loopback port and the static cache policy: on a second launch of the same app

@@ -6,6 +6,7 @@ import "./arrayCompat.ts";
 import { ensureLocale, getLocaleSnapshot } from "./i18n/index.ts";
 import { prefetchAuthStatus } from "./authPrefetch.ts";
 import { markLaunch, startLaunchTimeline } from "./launchTimeline.ts";
+import { notePageLeave, startPageLife } from "./pageLife.ts";
 import { authBootstrapPhase } from "./authBootstrap.ts";
 import { preconnectSync, syncSocketUrl } from "./syncPreconnect.ts";
 import { installBuildFreshnessWatcher } from "./buildFreshness.ts";
@@ -58,6 +59,8 @@ import "./chatMotion.ts";
 
 // The launch's own timeline starts with this chunk (launchTimeline.ts).
 startLaunchTimeline();
+// What the previous document left about its end, before this one overwrites it.
+startPageLife();
 
 // Installed before async boot so an iOS standalone PWA that resumes an old
 // frozen WebView learns of the server's freshly rebuilt shell; the healthy
@@ -90,9 +93,11 @@ function recoverUnrenderedLaunch(): void {
     now,
   });
   if (fallback === "hub") {
+    notePageLeave("unrendered-hub");
     void returnToMobileConnectionHub(`${location.pathname}${location.search}${location.hash}`, { resume: true });
   } else if (fallback === "reload") {
     try { sessionStorage.setItem(UNRENDERED_RELOAD_KEY, String(now)); } catch { /* reload once anyway */ }
+    notePageLeave("unrendered-reload");
     reloadBehindVeil();
   } else {
     void launchVeil.lift();

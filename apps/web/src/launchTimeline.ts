@@ -156,7 +156,7 @@ const platformOf = (userAgent: string): string =>
  *  is dropped; the next launch writes its own. */
 export function reportLaunchTimelineOnce(
   send: (record: LaunchTimelineRecord) => Promise<unknown>,
-  info: { native: boolean; build: string },
+  info: { native: boolean; build: string; extra?: Record<string, Scalar> },
 ): void {
   if (reporting) return;
   reporting = true;
@@ -182,6 +182,9 @@ export function reportLaunchTimelineOnce(
             : undefined,
           resources: perf.getEntriesByType("resource") as PerformanceResourceTiming[],
           info: {
+            // How the previous document ended and why this one replaced it
+            // (pageLife.ts); the fixed fields below win over a same-named one.
+            ...info.extra,
             kind: info.native ? "native" : "browser",
             platform: platformOf(typeof navigator === "undefined" ? "" : navigator.userAgent),
             build: info.build.slice(0, 64),

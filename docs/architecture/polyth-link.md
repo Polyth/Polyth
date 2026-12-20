@@ -178,6 +178,15 @@ or unauthenticated share link.
   A link that died during suspension is therefore back after about 1.5 s plus
   one handshake, not 5 s plus one handshake. A rejection the spare receives
   (for example, a revoked device) ends the session as usual.
+  After a long freeze even those 1.5 s are not waited. The control loop notes
+  once a second (`AWAKE_TICK`) that it is running, on the wall clock: a gap
+  between two notes is a freeze, which a monotonic clock does not show because
+  it keeps counting while another app is on screen. When the gap reaches
+  `FROZEN_LINK_STALE` (30 s, the idle timeout after which both ends close a
+  connection) the host has already dropped the link, so the loop sends the
+  `Ping` and dials the spare in the same step. It does so with or without a
+  `status` read, so a return the shell did not announce is covered too. A link
+  that does answer keeps its place and the spare is dropped, exactly as above.
   `status` and `connect` first prove the origin is served: a loopback probe
   must be *accepted by this proxy's accept loop* (a reclaimed iOS listener
   can fail silently, and a bare TCP connect could reach another local
@@ -190,11 +199,28 @@ or unauthenticated share link.
   after each launch; if the page is still there the connection stops
   reading "Connected" and the next attempt `disconnect`s it first so a new
   proxy is started. When the open server's page itself bounces to the hub
-  because its local proxy stopped answering (`init.ts` proxy probe, the
+  because its local proxy is gone (the proxy watch below, the
   `bootstrap.tsx` session bounce) it passes `?resume=1`: the hub re-opens
   the server that is still connected natively at the same path without a
   tap, at most once per 60 s. Other carried paths (OS deep links) still wait
   for an explicit choice.
+- **A reconnecting tunnel never replaces the page.** The tunnel comes back
+  behind the unchanged origin, so the page only waits. It leaves for the hub
+  only when the proxy itself is gone, which `apps/web/src/linkProxyWatch.ts`
+  decides while the sync connection is `reconnecting` and the page is on
+  screen: it reads `/__polyth/client-context` (answered by the proxy without
+  the tunnel) once a second and needs an unbroken run of failures. A refused
+  or wrong answer counts after 5 s (`proxy-down`), past the 2.5 s the native
+  status read gives a reclaimed listener to rebind. A timeout counts only
+  after 20 s (`proxy-silent`): the request may sit in the WebView's queue for
+  the origin behind requests the proxy holds up to 15 s for its tunnel
+  (`LINK_WAIT`). One answer ends the run, and so does the page leaving or
+  returning to the screen or not running for 6 s: a failure from before a
+  freeze says nothing about the proxy after it. The earlier rule (two
+  failures 3 s apart, timeouts included, never reset by a freeze) sent live
+  pages through the hub on a return from the background; in all 18 such
+  loads recorded on 14–19 December 2026 the hub handed back the same proxy
+  session, so none of them had needed to leave.
 - `crates/polyth-link-uniffi` — stable native C ABI over the shared client.
   It contains no second pairing or transport implementation.
 - `polyth-link-client stdio <data dir>` — the desktop app's transport to the same
@@ -236,6 +262,14 @@ last one.
   holds no identifiers, addresses or ports, a reconnect does not rewrite it,
   and the page folds it into its
   [launch timeline](../agents/performance.md#launch-timeline).
+  The same object carries the last return to the foreground, as `resume*`
+  keys that each return rewrites: `resumeStatusAt` (the shell's `status` read),
+  `resumeLoopback` (`ok`, `rebound` or `closed`) with `resumeLoopbackAt`,
+  `resumeFrozenFrom` (since when the process had stood still, only after a
+  freeze), `resumeProbeAt` (the `Ping`), `resumeHedgedAt` (the spare dial) and
+  then `resumeAnsweredAt` (the `Pong`) or `resumeReplacedAt` (the new link was
+  published). A second probe within 10 s belongs to the same return and does
+  not erase them.
 
 ## Host readiness and recovery
 

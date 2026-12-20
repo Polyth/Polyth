@@ -53,11 +53,14 @@ import { markSessionPerformance } from "./sessionPerformance.ts";
 import { shouldRefreshRuntimeFeatures } from "./runtimeFeaturesSync.ts";
 import { flushClientPersistence, type PersistenceScope } from "./clientPersistence.ts";
 import { reportLaunchTimelineOnce } from "./launchTimeline.ts";
+import { pageLifeInfo } from "./pageLife.ts";
+import { createResumeTimeline, type ResumeTimeline } from "./resumeTimeline.ts";
 import { hydrateLocalMutationIntent, loadLocalMutationIntent, reconcileLocalMutationIntent, submitDirectPrompt } from "./mutationIntent.ts";
 import { createSessionWithRecovery } from "./sessionCreateRecovery.ts";
 import { reconcileInterruptedFirstSend } from "./interruptedFirstSend.ts";
 import { isNativeMobile, isPolythLinkLoopbackOrigin } from "@polyth/mobile/runtime";
 import { isLinkClientPage, returnToConnectionHub } from "./nativeConnections.ts";
+import { createLinkProxyWatch, type LinkProxyWatch, type ProxyProbeResult } from "./linkProxyWatch.ts";
 import { loadScopedDraftRecord, scopedDraftCacheKey, updateScopedDraftRecord, type ScopedDraftRecord } from "./draftRecord.ts";
 import { clientPersistenceScope, persistenceScopeIsCurrent } from "./reliabilityContext.ts";
 import {
@@ -98,10 +101,8 @@ let runtimeCatalogInvalidationSubscribed = false;
 let externalCapabilityDragInstalled = false;
 let runtimeCatalogGeneration = 0;
 let runtimeCatalogPolicy: "browser" | "pending" | "project" | "interaction" = "browser";
-let nativeProxyProbe: Promise<void> | null = null;
-let nativeProxyProbeFailures = 0;
-let nativeProxyFirstFailureAt = 0;
-let returningToConnectionHub = false;
+let linkProxyWatch: LinkProxyWatch | null | undefined;
+let resumeTimeline: ResumeTimeline | null = null;
 let openSessionGeneration = 0;
 const hydratedSessions = new Set<string>();
 // Hints may be forgotten: the canonical cache/persisted log remains authoritative.
@@ -623,59 +624,103 @@ function waitForLiveConnection(signal?: AbortSignal | null): Promise<void> {
 setConnectionGate(waitForLiveConnection);
 
 function publishSyncStatus(status: SyncStatus): void {
+  resumeTimeline?.status(status);
   if (status !== syncStatus) {
     syncStatus = status;
     for (const listener of [...syncStatusListeners]) listener();
   }
-  if (status === "connected") {
-    nativeProxyProbeFailures = 0;
-    nativeProxyFirstFailureAt = 0;
-  } else if (status === "reconnecting") {
-    void verifyNativeLoopbackProxy();
-  }
+  localLinkProxyWatch()?.status(status);
 }
 
-function verifyNativeLoopbackProxy(): Promise<void> {
-  if (!isLinkClientPage() || !isPolythLinkLoopbackOrigin(location.origin)
-    || returningToConnectionHub) return Promise.resolve();
-  if (nativeProxyProbe) return nativeProxyProbe;
-  nativeProxyProbe = (async () => {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 1_500);
-    try {
-      const response = await fetch("/__polyth/client-context", {
-        credentials: "include",
-        cache: "no-store",
-        signal: controller.signal,
-      });
-      if (!response.ok) throw new Error(`local proxy context: HTTP ${response.status}`);
-      const value = await response.json() as { protocolVersion?: unknown; connectionScope?: unknown };
-      if (value.protocolVersion !== 1 || typeof value.connectionScope !== "string" || !value.connectionScope) {
-        throw new Error("local proxy context is invalid");
-      }
-      nativeProxyProbeFailures = 0;
-      nativeProxyFirstFailureAt = 0;
-    } catch {
-      const now = Date.now();
-      if (nativeProxyProbeFailures === 0) nativeProxyFirstFailureAt = now;
-      nativeProxyProbeFailures += 1;
-      // Give the native foreground controller time to restore a suspended
-      // transport. Persistent local HTTP failure is distinct from a healthy
-      // proxy whose remote /ws leg is temporarily unreachable.
-      if (nativeProxyProbeFailures >= 2
-        && now - nativeProxyFirstFailureAt >= 3_000
-        && syncStatus === "reconnecting"
-        && (typeof document === "undefined" || document.visibilityState !== "hidden")) {
-        returningToConnectionHub = true;
+/** A return to a page that stayed alive gets a record of its own: how long the
+ *  person was away and when the connection was usable again. Phones and Link
+ *  clients only; a desktop tab's return is not what this measures. */
+function installResumeTimeline(build: string): void {
+  if (resumeTimeline || typeof document === "undefined" || typeof window === "undefined") return;
+  const linkPage = isLinkClientPage();
+  if (!linkPage && window.matchMedia?.("(pointer: coarse)").matches !== true) return;
+  const loopback = linkPage && isPolythLinkLoopbackOrigin(location.origin);
+  resumeTimeline = createResumeTimeline({
+    now: () => Date.now(),
+    setTimer: (run, ms) => window.setTimeout(run, ms),
+    clearTimer: (handle) => { if (typeof handle === "number") window.clearTimeout(handle); },
+    linkPhases: async () => {
+      if (!loopback) return {};
+      const response = await fetch("/__polyth/client-context", { credentials: "include", cache: "no-store" });
+      if (!response.ok) return {};
+      const launch = (await response.json() as { launch?: unknown }).launch;
+      return typeof launch === "object" && launch !== null && !Array.isArray(launch)
+        ? launch as Record<string, unknown>
+        : {};
+    },
+    info: () => ({
+      kind: isNativeMobile() ? "native" : "browser",
+      build: build.slice(0, 64),
+      width: innerWidth,
+      height: innerHeight,
+    }),
+    send: (record) => { void api.reportLaunchTimeline(record).catch(() => undefined); },
+  });
+  resumeTimeline.status(syncStatus);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") resumeTimeline?.hidden();
+    else resumeTimeline?.visible();
+  });
+}
+
+/**
+ * The watch over the local Link proxy that serves this page (linkProxyWatch.ts);
+ * none for a page that reaches its server directly. Only a proxy that is gone
+ * sends the page back to the connection hub: a tunnel that is reconnecting
+ * behind a live proxy keeps the page.
+ */
+function localLinkProxyWatch(): LinkProxyWatch | null {
+  if (linkProxyWatch !== undefined) return linkProxyWatch;
+  if (typeof document === "undefined" || typeof window === "undefined"
+    || !isLinkClientPage() || !isPolythLinkLoopbackOrigin(location.origin)) {
+    linkProxyWatch = null;
+    return linkProxyWatch;
+  }
+  const watch = createLinkProxyWatch({
+    visible: document.visibilityState !== "hidden",
+    now: () => Date.now(),
+    setTimer: (run, ms) => window.setTimeout(run, ms),
+    clearTimer: (handle) => { if (typeof handle === "number") window.clearTimeout(handle); },
+    probe: probeLocalLinkProxy,
+    lost: (cause) => {
+      void (async () => {
         await flushClientPersistence().catch(() => undefined);
-        await returnToConnectionHub(`${location.pathname}${location.search}${location.hash}`);
-      }
-    } finally {
-      clearTimeout(timeout);
-      nativeProxyProbe = null;
-    }
-  })();
-  return nativeProxyProbe;
+        await returnToConnectionHub(`${location.pathname}${location.search}${location.hash}`, cause);
+      })();
+    },
+  });
+  document.addEventListener("visibilitychange", () => watch.visibility(document.visibilityState !== "hidden"));
+  linkProxyWatch = watch;
+  return linkProxyWatch;
+}
+
+/** One read of the proxy's own answer, which needs no tunnel. */
+async function probeLocalLinkProxy(): Promise<ProxyProbeResult> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 1_500);
+  try {
+    const response = await fetch("/__polyth/client-context", {
+      credentials: "include",
+      cache: "no-store",
+      signal: controller.signal,
+    });
+    if (!response.ok) return "down";
+    const value = await response.json() as { protocolVersion?: unknown; connectionScope?: unknown };
+    return value.protocolVersion === 1 && typeof value.connectionScope === "string" && value.connectionScope
+      ? "ok"
+      : "down";
+  } catch {
+    // Our own abort is silence, which a queue can explain; anything else is
+    // the proxy refusing or answering with something that is not its context.
+    return controller.signal.aborted ? "timeout" : "down";
+  } finally {
+    clearTimeout(timeout);
+  }
 }
 
 async function reconcileClientMutation(sessionId: string, hydrate = false): Promise<void> {
@@ -917,10 +962,13 @@ export function init(): Promise<void> {
     .then(() => { installPushPresence(); })
     .catch((err) => console.warn("push registration reconcile failed", err));
   // One record of this launch's timings, sent a moment after its veil lifts.
+  const build = typeof __POLYTH_WEB_BUILD_ID__ === "string" ? __POLYTH_WEB_BUILD_ID__ : "";
   reportLaunchTimelineOnce((record) => api.reportLaunchTimeline(record), {
     native: isNativeMobile(),
-    build: typeof __POLYTH_WEB_BUILD_ID__ === "string" ? __POLYTH_WEB_BUILD_ID__ : "",
+    build,
+    extra: pageLifeInfo(),
   });
+  installResumeTimeline(build);
   // Project presentation records are server-backed, while the existing local
   // records remain the synchronous/offline rendering path.
   initProjectPresentationSync(store.subscribeStore, () => store.workspaceProjectId(store.getState()));

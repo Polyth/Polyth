@@ -277,7 +277,7 @@ function Root() {
         if (cancelled || invalidated) return;
         if (isLinkClientPage() && isPolythLinkLoopbackOrigin(location.origin)
           && claimLinkSessionBounce(error, sessionStorage)) {
-          await returnToConnectionHub(`${location.pathname}${location.search}${location.hash}`);
+          await returnToConnectionHub(`${location.pathname}${location.search}${location.hash}`, "link-session");
           return;
         }
         setPhase("unavailable");
