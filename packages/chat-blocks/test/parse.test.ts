@@ -188,6 +188,8 @@ test("the always-on rule stays small and names every view; the skill carries the
     assert.ok(CHAT_BLOCKS_REFERENCE.includes(`\n${view} `), `reference documents ${view}`);
   }
   assert.ok(CHAT_BLOCKS_RULE.includes("```ui") && CHAT_BLOCKS_RULE.includes("from=") && CHAT_BLOCKS_RULE.includes("polyth-chat-blocks"));
+  // Diagrams: the web client renders ```mermaid (markdown/Mermaid.tsx).
+  assert.ok(CHAT_BLOCKS_RULE.includes("```mermaid") && CHAT_BLOCKS_RULE.includes("```page"));
   // ≈4 characters per token: the always-on cost stays near 450 tokens. The
   // budget grew once, for the opening paragraph and the gallery example that
   // make agents show a picture instead of naming its file.

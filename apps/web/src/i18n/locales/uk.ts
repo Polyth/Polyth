@@ -701,6 +701,7 @@ export const uk: AppMessages = {
   "markdown.mermaid.diagram": "Діаграма",
   "markdown.mermaid.diagramRendererUnavailable": "засіб відображення діаграм недоступний",
   "markdown.mermaid.fullscreen": "Повний екран",
+  "markdown.mermaid.copyCode": "Копіювати код діаграми",
   "markdown.mermaid.mermaidFailed": "Помилка Mermaid:",
   "markdown.mermaid.zoomIn": "Збільшити",
   "markdown.mermaid.zoomOut": "Зменшити",

@@ -704,6 +704,7 @@ export const en = {
   "markdown.mermaid.diagram": "Diagram",
   "markdown.mermaid.diagramRendererUnavailable": "diagram renderer unavailable",
   "markdown.mermaid.fullscreen": "Fullscreen",
+  "markdown.mermaid.copyCode": "Copy diagram code",
   "markdown.mermaid.mermaidFailed": "Mermaid failed:",
   "markdown.mermaid.zoomIn": "Zoom in",
   "markdown.mermaid.zoomOut": "Zoom out",

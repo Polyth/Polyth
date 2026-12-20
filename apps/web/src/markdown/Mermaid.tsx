@@ -9,6 +9,7 @@ import {
   ZoomInIcon,
   ZoomOutIcon,
 } from "../components/ui/index.ts";
+import CopyButton from "../components/CopyButton.tsx";
 
 type MermaidApi = {
   initialize(cfg: Record<string, unknown>): void;
@@ -119,6 +120,7 @@ export default function Mermaid({ code }: { code: string }) {
         <span className="mermaid-zoom ui-meta">{Math.round(zoom * 100)}%</span>
         <IconButton icon={ZoomInIcon} size="sm" label={tr("markdown.mermaid.zoomIn")} disabled={zoomIdx === ZOOMS.length - 1} onClick={() => setZoomIdx((i) => Math.min(ZOOMS.length - 1, i + 1))} />
         <IconButton icon={ExpandIcon} size="sm" label={tr("markdown.mermaid.fullscreen")} onClick={() => setFull(true)} />
+        <CopyButton text={code} label={tr("markdown.mermaid.copyCode")} />
       </div>
       <SvgPane svg={svg} zoom={zoom} />
       {full && (
@@ -127,6 +129,7 @@ export default function Mermaid({ code }: { code: string }) {
             <IconButton icon={ZoomOutIcon} size="sm" label={tr("markdown.mermaid.zoomOut")} disabled={zoomIdx === 0} onClick={() => setZoomIdx((i) => Math.max(0, i - 1))} />
             <span className="mermaid-zoom ui-meta">{Math.round(zoom * 100)}%</span>
             <IconButton icon={ZoomInIcon} size="sm" label={tr("markdown.mermaid.zoomIn")} disabled={zoomIdx === ZOOMS.length - 1} onClick={() => setZoomIdx((i) => Math.min(ZOOMS.length - 1, i + 1))} />
+            <CopyButton text={code} label={tr("markdown.mermaid.copyCode")} />
           </div>
           <SvgPane svg={svg} zoom={zoom} />
         </Dialog>

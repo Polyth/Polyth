@@ -701,6 +701,7 @@ export const ptBR: AppMessages = {
   "markdown.mermaid.diagram": "Diagrama",
   "markdown.mermaid.diagramRendererUnavailable": "renderizador de diagramas indisponível",
   "markdown.mermaid.fullscreen": "Tela cheia",
+  "markdown.mermaid.copyCode": "Copiar código do diagrama",
   "markdown.mermaid.mermaidFailed": "Falha no Mermaid:",
   "markdown.mermaid.zoomIn": "Aumentar zoom",
   "markdown.mermaid.zoomOut": "Diminuir zoom",

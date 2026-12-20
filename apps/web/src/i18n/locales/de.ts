@@ -701,6 +701,7 @@ export const de: AppMessages = {
   "markdown.mermaid.diagram": "Diagramm",
   "markdown.mermaid.diagramRendererUnavailable": "Diagrammrenderer nicht verfügbar",
   "markdown.mermaid.fullscreen": "Vollbild",
+  "markdown.mermaid.copyCode": "Diagrammcode kopieren",
   "markdown.mermaid.mermaidFailed": "Mermaid fehlgeschlagen:",
   "markdown.mermaid.zoomIn": "Vergrößern",
   "markdown.mermaid.zoomOut": "Verkleinern",

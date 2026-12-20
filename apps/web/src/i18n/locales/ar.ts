@@ -701,6 +701,7 @@ export const ar: AppMessages = {
   "markdown.mermaid.diagram": "رسم بياني",
   "markdown.mermaid.diagramRendererUnavailable": "برنامج عرض المخططات غير متوفر",
   "markdown.mermaid.fullscreen": "ملء الشاشة",
+  "markdown.mermaid.copyCode": "نسخ شيفرة المخطط",
   "markdown.mermaid.mermaidFailed": "فشل مخطط Mermaid:",
   "markdown.mermaid.zoomIn": "تكبير الصورة",
   "markdown.mermaid.zoomOut": "تصغير العرض",

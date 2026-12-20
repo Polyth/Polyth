@@ -701,6 +701,7 @@ export const zhCN: AppMessages = {
   "markdown.mermaid.diagram": "图表",
   "markdown.mermaid.diagramRendererUnavailable": "图表渲染器不可用",
   "markdown.mermaid.fullscreen": "全屏",
+  "markdown.mermaid.copyCode": "复制图表代码",
   "markdown.mermaid.mermaidFailed": "Mermaid 失败：",
   "markdown.mermaid.zoomIn": "放大",
   "markdown.mermaid.zoomOut": "缩小",

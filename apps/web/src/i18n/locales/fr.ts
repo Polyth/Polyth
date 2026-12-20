@@ -701,6 +701,7 @@ export const fr: AppMessages = {
   "markdown.mermaid.diagram": "Diagramme",
   "markdown.mermaid.diagramRendererUnavailable": "Le moteur de rendu de diagrammes est indisponible.",
   "markdown.mermaid.fullscreen": "Plein écran",
+  "markdown.mermaid.copyCode": "Copier le code du diagramme",
   "markdown.mermaid.mermaidFailed": "Échec du rendu Mermaid :",
   "markdown.mermaid.zoomIn": "Zoom avant",
   "markdown.mermaid.zoomOut": "Zoom arrière",

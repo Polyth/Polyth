@@ -701,6 +701,7 @@ export const es: AppMessages = {
   "markdown.mermaid.diagram": "Diagrama",
   "markdown.mermaid.diagramRendererUnavailable": "El generador de diagramas no está disponible.",
   "markdown.mermaid.fullscreen": "Pantalla completa",
+  "markdown.mermaid.copyCode": "Copiar código del diagrama",
   "markdown.mermaid.mermaidFailed": "Fallo de Mermaid:",
   "markdown.mermaid.zoomIn": "Acercar",
   "markdown.mermaid.zoomOut": "Alejar",

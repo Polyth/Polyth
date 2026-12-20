@@ -701,6 +701,7 @@ export const bg: AppMessages = {
   "markdown.mermaid.diagram": "Диаграма",
   "markdown.mermaid.diagramRendererUnavailable": "Рендерът на диаграми не е наличен",
   "markdown.mermaid.fullscreen": "Цял екран",
+  "markdown.mermaid.copyCode": "Копиране на кода на диаграмата",
   "markdown.mermaid.mermaidFailed": "Грешка в Mermaid:",
   "markdown.mermaid.zoomIn": "Увеличаване",
   "markdown.mermaid.zoomOut": "Намаляване",

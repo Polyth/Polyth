@@ -28,7 +28,7 @@ export const CHAT_BLOCKS_RULE = [
   "- shots/before.png | Before",
   "- shots/after.png | After",
   "```",
-  "A self-contained HTML mockup, diagram or interactive chart goes in a ```page fence (no network; ```ui suits lists, tables, charts); `window.polyth.send(text)` in it offers a reply.",
+  "When a flow, architecture or sequence is clearer drawn, add a ```mermaid diagram. A custom HTML mockup or interactive chart goes in a ```page fence (no network); `window.polyth.send(text)` in it offers a reply.",
 ].join("\n");
 
 /** The section appended to global behavior while the package is enabled. */

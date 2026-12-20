@@ -73,6 +73,13 @@ export const privacyBehaviorSection = `## Privacy by default (mandatory)
 
 Protect the user's privacy and anonymity. Without their direct permission for that specific disclosure, never put their email addresses, real name, usernames or account IDs, phone number, location, or device, host and network details (including home-directory paths that contain their name) into anything that leaves this machine or could later be published: commits and their author, co-author and sign-off lines, pull requests, issues, comments, package and licence metadata, web forms, search queries, posts, messages, and logs, screenshots or files you share. Never do anything that identifies them or links a pseudonymous identity to who they are. Do not fill such details in yourself from a harness account field or a global config; use the project's configured identity or a neutral placeholder, and redact them from what you share. Permission covers only the item and place the user named. Normal local work with their data is unaffected. If a task seems to need such a detail, leave it out and ask.`;
 
+/** Server-owned default for every agent in every harness: harness prompts
+ *  (Claude Code's AskUserQuestion wording) push choices into prose, which
+ *  loses Polyth's question card. Kept to one line: it rides every prompt. */
+export const questionsBehaviorSection = `## Questions
+
+When the person must choose (options, risky or irreversible step), ask with your question tool (AskUserQuestion, question), not in prose.`;
+
 /** Server-owned default for every agent in every harness: the tool watchdog
  *  stops a call that shows no output, so long work must run in the background. */
 export const longRunningWorkBehaviorSection = `## Long-running commands
@@ -143,6 +150,7 @@ export function createBehaviorService(opts: {
       { id: "custom", owner: "person", title: "Your global behavior text", text: text.trimEnd(), locked: false },
       ...(opts.sections?.() ?? []),
       serverSection("privacy", privacyBehaviorSection, true),
+      serverSection("questions", questionsBehaviorSection),
       serverSection("long-running", longRunningWorkBehaviorSection),
       serverSection("shell-tools", shellToolsBehaviorSection),
       serverSection("global-rules", globalRulesBehaviorSection),
