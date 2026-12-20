@@ -67,8 +67,8 @@
     "polyth": "node packages/cli/bin/polyth.mjs"
   },
   "devDependencies": {
-    "@types/node": "^22.20.7",
-    "@types/react": "^19.3.3",
+    "@types/node": "^22.20.8",
+    "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@types/ws": "^8.18.2",
     "esbuild": "^0.28.2",
@@ -80,6 +80,6 @@
     "mermaid": "^11.17.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "ws": "^8.23.2"
+    "ws": "^8.23.3"
   }
 }
