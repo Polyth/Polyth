@@ -150,3 +150,22 @@ test("the turn's PromptResponse usage becomes a recorded turn total", async () =
     assert.deepEqual(await settleTurn({ backendSessionId: "s", turnId: "t", promptResult: { usage: {} } }), []);
     assert.deepEqual(await settleTurn({ backendSessionId: "s", turnId: "t", promptResult: { usage: { inputTokens: 1, outputTokens: 1 } } }), []);
 });
+
+test("model discovery recognises only Nous's exact browser-check link on stderr", () => {
+    const { launchNotice } = createHermesProfile();
+    const code = "w75XyXtowBqAa4uhCoRragiEzIcQbuBp";
+    // As Hermes prints it, ANSI styling included.
+    const notice = launchNotice?.(`  Open: \u001b[4mhttps://portal.nousresearch.com/challenge?code=${code}\u001b[0m`);
+    assert.deepEqual(notice?.link, { url: `https://portal.nousresearch.com/challenge?code=${code}`, label: "Open the Nous check" });
+    assert.equal(notice?.kind, "browser-check");
+    assert.doesNotMatch(notice?.message ?? "", /Open:/);
+    for (const line of [
+        "Nous needs to run a quick check before starting your free session.",
+        `Open: http://portal.nousresearch.com/challenge?code=${code}`,
+        `Open: https://portal.nousresearch.com.evil.example/challenge?code=${code}`,
+        `Open: https://evil.example/?u=https://portal.nousresearch.com/x&code=${code}`,
+        `Open: https://portal.nousresearch.com/challenge?code=${code}&next=https://evil.example`,
+        `Open: https://portal.nousresearch.com/challenge?code=short`,
+        `Open: https://portal.nousresearch.com/other?code=${code}`,
+    ]) assert.equal(launchNotice?.(line), undefined, line);
+});

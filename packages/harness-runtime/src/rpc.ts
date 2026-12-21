@@ -43,6 +43,8 @@ const MAX_LINE_BYTES = RPC_MAX_LINE_BYTES;
 const OVERSIZED_HEAD_BYTES = 256;
 /** Consecutive lines that are not JSON-RPC before the stream counts as broken. */
 const MAX_UNREADABLE_LINES = 32;
+/** Longest stderr line (in UTF-16 units) handed to `onStderrLine`. */
+export const RPC_STDERR_LINE_CHARS = 8 * 1024;
 export interface RpcPeer {
     request<T = Record<string, unknown>>(method: string, params: unknown, timeoutMs?: number): Promise<T>;
     notify(method: string, params: unknown): void;
@@ -68,6 +70,10 @@ export async function createStdioRpc(options: {
     stateFile?: string;
     stableAuthority?: boolean;
     env?: NodeJS.ProcessEnv;
+    /** Each stderr line (at most {@link RPC_STDERR_LINE_CHARS}; longer lines
+     *  are cut) for an adapter that recognises one allowlisted signal in it.
+     *  The line itself is never to be forwarded, logged or shown. */
+    onStderrLine?(line: string): void;
 }): Promise<RpcPeer> {
     const authority = await createHarnessProcessAuthority(options.stateFile, options.stableAuthority);
     const child = authority.spawn(options.command, options.args, { cwd: options.cwd, env: options.env ?? process.env });
@@ -110,7 +116,25 @@ export async function createStdioRpc(options: {
     child.stderr!.on("error", disconnected);
     // Always consume stderr; credentials/diagnostics from native CLIs are never
     // reflected verbatim in an API response or continuity context.
-    child.stderr!.resume();
+    if (options.onStderrLine) {
+        const onLine = options.onStderrLine;
+        let partial = "";
+        const emit = (line: string) => {
+            try { onLine(line.slice(0, RPC_STDERR_LINE_CHARS)); }
+            catch { /* an adapter's recogniser never breaks the connection */ }
+        };
+        child.stderr!.setEncoding("utf8");
+        child.stderr!.on("data", (chunk: string) => {
+            const lines = (partial + chunk).split(/\r?\n/);
+            partial = lines.pop() ?? "";
+            for (const line of lines) emit(line);
+            // A line with no end in sight is cut, not buffered without bound.
+            if (partial.length > RPC_STDERR_LINE_CHARS) { emit(partial); partial = ""; }
+        });
+    }
+    else {
+        child.stderr!.resume();
+    }
     const send = (value: unknown) => { if (closed)
         throw Object.assign(new Error("Runtime connection is closed"), { code: "outcome-unknown" }); child.stdin!.write(JSON.stringify(value) + "\n"); };
     const fail = () => {

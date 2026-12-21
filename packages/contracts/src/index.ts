@@ -795,7 +795,7 @@ export type ModelDiscoveryState =
    *  when a caller has a human-readable diagnostic; `code` when the surface
    *  must choose a structured recovery action. */
   | { state: "empty"; reason?: string; code?: ModelDiscoveryEmptyCode }
-  | { state: "unavailable"; reason: string };
+  | { state: "unavailable"; reason: string; link?: HarnessAvailabilityLink };
 
 /** Product-level rejection vocabulary for a refused turn or refused control.
  *  Adapters, admission and the composer all speak these codes so the user sees
@@ -5534,6 +5534,18 @@ export interface HarnessProbe {
    *  with `installed: false` and `state: "not-installed"`, so a client that
    *  does not know this field still offers Install. */
   installBroken?: HarnessInstallBroken;
+  /** A page the person opens to clear what blocks the harness right now
+   *  (see {@link HarnessAvailabilityLink}). */
+  link?: HarnessAvailabilityLink;
+}
+/** A page that clears a harness's current blocker, e.g. a provider's browser
+ *  check the native CLI waits on. The adapter sets it only from a pattern it
+ *  allowlists (an exact https origin and path), never from free-form native
+ *  output; clients still open nothing but `https:`. */
+export interface HarnessAvailabilityLink {
+  url: string;
+  /** Button text, e.g. "Open the Nous check". */
+  label: string;
 }
 export interface HarnessInstallBroken {
   /** The command that was found, as a person would look for it. */
@@ -5592,6 +5604,8 @@ export interface HarnessDiscovery {
   state?: HarnessAvailabilityState;
   authenticated?: boolean | "unknown";
   message?: string;
+  /** With a state other than `ready`: the page that clears it. */
+  link?: HarnessAvailabilityLink;
   capabilities?: RuntimeCapabilities;
   catalog?: {
     providers?: Array<{ id: string; name: string; connected?: boolean }>;

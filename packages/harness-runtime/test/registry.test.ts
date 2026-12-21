@@ -932,3 +932,25 @@ test("a pinned Relay reports the refill time when every account is out of limits
         },
     );
 });
+
+test("a degraded discovery's link reaches the availability, and a ready one drops it", async (t) => {
+    t.mock.timers.enable({ apis: ["Date"], now: 1_000_000 });
+    const registry = createHarnessRegistry();
+    let waiting = true;
+    const link = { url: "https://portal.nousresearch.com/challenge?code=abcdefgh", label: "Open the Nous check" };
+    registry.register({
+        descriptor: { id: "acp", name: "Acp", integration: "test", priority: 0 },
+        probe: async () => ({ harnessId: "acp", installed: true, healthy: true, authenticated: "unknown" as const, state: "unknown" as const }),
+        discover: async () => waiting
+            ? { state: "degraded" as const, message: "waiting for the check", link }
+            : { state: "ready" as const, link, catalog: { models: [{ providerID: "p", modelID: "m", name: "Model" }] } },
+        createRuntime: async () => ({ dispose: async () => { } } as AgentRuntime),
+    });
+    const [blocked] = await registry.snapshots(context, { harnessId: "acp", detail: true });
+    assert.deepEqual(blocked?.availability.link, link);
+    assert.equal(blocked?.availability.message, "waiting for the check");
+    waiting = false;
+    const [ready] = await registry.snapshots(context, { harnessId: "acp", detail: true, verify: true });
+    assert.equal(ready?.availability.state, "ready");
+    assert.equal(ready?.availability.link, undefined);
+});

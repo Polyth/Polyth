@@ -470,7 +470,9 @@ const catalogFromSnapshot = (snapshot: HarnessSnapshot | undefined, harnessId?: 
     ready: true,
     harnessId,
     harnessName: snapshot.identity.name,
-    discovery: catalogModels.length > 0 ? { state: "available" } : reason ? { state: "unavailable", reason } : { state: "empty" },
+    discovery: catalogModels.length > 0 ? { state: "available" }
+      : reason ? { state: "unavailable", reason, ...(snapshot.availability.link ? { link: snapshot.availability.link } : {}) }
+      : { state: "empty" },
   };
 };
 

@@ -7,6 +7,7 @@ import type { HostPathStatDto, SnippetDef, StrictListResult } from "@polyth/sess
 import type {
   HarnessTransition,
   ModelDescriptor,
+  HarnessAvailabilityLink,
   ModelDiscoveryState,
   ModelRef,
   SessionMentionCandidateDto,
@@ -41,7 +42,8 @@ export type CatalogState<T> =
   | { state: "loading" }
   | { state: "available"; items: T[] }
   | { state: "empty" }
-  | { state: "unavailable"; reason: string };
+  /** `link`: a page that clears the cause (see `HarnessAvailabilityLink`). */
+  | { state: "unavailable"; reason: string; link?: HarnessAvailabilityLink };
 
 export const CATALOG_LOADING: CatalogState<never> = { state: "loading" };
 
@@ -254,7 +256,11 @@ export function harnessModelCatalog(input: {
   const chat = owned.filter(modelSupportsTextWorkflow);
   if (chat.length > 0) return { state: "available", items: chat };
   if (input.discovery.state === "unavailable") {
-    return { state: "unavailable", reason: input.discovery.reason };
+    return {
+      state: "unavailable",
+      reason: input.discovery.reason,
+      ...(input.discovery.link ? { link: input.discovery.link } : {}),
+    };
   }
   if (input.discovery.state === "pending") return { state: "loading" };
   return { state: "empty" };

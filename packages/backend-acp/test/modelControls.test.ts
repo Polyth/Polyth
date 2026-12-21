@@ -10,7 +10,7 @@ import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import type { RuntimeEvent } from "@polyth/contracts";
 import { createAcpRuntime, acpModelDescriptors, acpTurnModelRef, modelControl, parseSessionConfig } from "../src/index.ts";
-import { discoverAcpModels, invalidateAcpDiscovery } from "../src/discovery.ts";
+import { discoverAcpModels, invalidateAcpDiscovery, type AcpDiscoveryObserver } from "../src/discovery.ts";
 import { fakeRpc } from "../../harness-runtime/test/rpcPeer.ts";
 
 const context = { spaceId: "s", projectId: "p", cwd: "/tmp", sessionId: "canonical" };
@@ -1037,4 +1037,88 @@ test("the generic ACP adapter names no vendor", async () => {
         const body = await readFile(join(src, name), "utf8");
         assert.doesNotMatch(body, /cursor/i, `${name} must stay provider-neutral`);
     }
+});
+
+test("a discovery timeout names the step the agent was stuck at", async () => {
+    invalidateAcpDiscovery();
+    const result = await discoverAcpModels({
+        harnessId: "hermes", name: "Hermes Agent", version: "stuck", authFingerprint: "true", timeoutMs: 5,
+        probe: { open(_signal, observer) {
+            observer?.stage("start");
+            observer?.stage("initialize");
+            return new Promise<never>(() => {});
+        } },
+    });
+    assert.deepEqual(result, {
+        state: "degraded",
+        reason: "Hermes Agent started but did not answer the ACP handshake (initialize) within 1 s",
+    });
+});
+
+test("a failed discovery names the step it failed at", async () => {
+    invalidateAcpDiscovery();
+    const result = await discoverAcpModels({
+        harnessId: "acp", name: "Agent", version: "session-fails", authFingerprint: "true",
+        probe: { async open(_signal, observer) {
+            observer?.stage("initialize");
+            observer?.stage("session");
+            throw new Error("Runtime response timed out");
+        } },
+    });
+    assert.deepEqual(result, {
+        state: "degraded",
+        reason: "Agent failed while opening a session (session/new): Runtime response timed out",
+    });
+});
+
+test("a browser check is answered at once with its link, and the waiting agent is kept, not restarted", async () => {
+    invalidateAcpDiscovery();
+    let opens = 0;
+    let closes = 0;
+    let passCheck: () => void = () => {};
+    const link = { url: "https://portal.nousresearch.com/challenge?code=abc", label: "Open the Nous check" };
+    const options = {
+        harnessId: "hermes", name: "Hermes Agent", version: "check", authFingerprint: "true", timeoutMs: 5,
+        probe: { async open(_signal?: AbortSignal, observer?: AcpDiscoveryObserver) {
+            opens++;
+            observer?.stage("initialize");
+            observer?.notice({ kind: "browser-check" as const, message: "Hermes is waiting for the Nous check", link });
+            await new Promise<void>((resolve) => { passCheck = resolve; });
+            return { result: configOptionsSession, close: async () => { closes++; } };
+        } },
+    };
+    const first = await discoverAcpModels(options);
+    assert.deepEqual(first, { state: "degraded", reason: "Hermes is waiting for the Nous check", link });
+    // Past the ordinary budget, and after a Reconnect dropped the cache, the
+    // same waiting agent answers with the same link.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    invalidateAcpDiscovery({ harnessId: "hermes" });
+    assert.deepEqual(await discoverAcpModels(options), first);
+    assert.equal(opens, 1);
+    passCheck();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    const after = await discoverAcpModels(options);
+    assert.equal(after.state, "ready");
+    assert.equal(opens, 1);
+    assert.equal(closes, 1);
+});
+
+test("a browser check nobody passes ends the wait without a stale link", async () => {
+    invalidateAcpDiscovery();
+    const link = { url: "https://portal.nousresearch.com/challenge?code=abc", label: "Open the Nous check" };
+    const options = {
+        harnessId: "hermes", name: "Hermes Agent", version: "check-expired", authFingerprint: "true", browserCheckWaitMs: 10,
+        probe: { open(_signal?: AbortSignal, observer?: AcpDiscoveryObserver) {
+            observer?.stage("initialize");
+            observer?.notice({ kind: "browser-check" as const, message: "waiting", link });
+            return new Promise<never>(() => {});
+        } },
+    };
+    assert.equal((await discoverAcpModels(options)).state, "degraded");
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    const expired = await discoverAcpModels(options);
+    assert.deepEqual(expired, {
+        state: "degraded",
+        reason: "Hermes Agent waited 1 s for the browser check and gave up; press Reconnect for a new link",
+    });
 });

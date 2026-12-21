@@ -296,7 +296,7 @@ import { openProjectSettings } from "../projectSettings.ts";
 import { soloPersonalProject } from "../personalProject.ts";
 import { chatAmongOthers, rootProjects } from "../privateRoom.ts";
 import { ChatAudienceChip } from "./ChatAudience.tsx";
-import { AssistIcon, BotIcon, Button, ChatIcon, LayersIcon, CheckIcon, ChevronDownIcon, CloseIcon, CommandIcon, FileIcon, FolderIcon, GlassDock, Icon as UiIcon, IconButton, Menu, Notice, QueueSendIcon, SendIcon, SettingsIcon, ShowIcon, StopIcon, Switch, UploadIcon, type MenuEntry } from "./ui/index.ts";
+import { AssistIcon, BotIcon, Button, buttonClassName, ChatIcon, LayersIcon, CheckIcon, ChevronDownIcon, CloseIcon, CommandIcon, FileIcon, FolderIcon, GlassDock, Icon as UiIcon, IconButton, Menu, Notice, QueueSendIcon, SendIcon, SettingsIcon, ShowIcon, StopIcon, Switch, UploadIcon, type MenuEntry } from "./ui/index.ts";
 import { canCollaborateSession, ownerName } from "../sessionSharing.ts";
 import { getSendFailure, subscribeSendFailures } from "../sendFailure.ts";
 import { isNativeMobile } from "@polyth/mobile/runtime";
@@ -355,6 +355,12 @@ async function loadComposerCatalog(projectId: string): Promise<ComposerCatalogRe
 }
 
 const PROFILE_MISSING_NOTE = tr("composer.profileUnavailableChooseAnother");
+/** The link only when it is an https URL; anything else is not offered. */
+const httpsLink = (link: { url: string; label: string } | undefined): { url: string; label: string } | undefined => {
+  if (!link?.label.trim()) return undefined;
+  try { return new URL(link.url).protocol === "https:" ? link : undefined; }
+  catch { return undefined; }
+};
 const MODEL_WARNING_DELAY_MS = 8_000;
 /** How long Send shows its "kept as a draft" check after a hold. */
 const SEND_PARKED_MS = 1_400;
@@ -1228,6 +1234,9 @@ function ComposerBody({
   const modelAbsenceReason = modelCatalog.state === "unavailable"
     ? modelCatalog.reason
     : emptyModelCatalogReason(routeCatalog.discovery);
+  // A page that clears the cause (a provider's browser check the engine waits
+  // on). The server allowlists it; the client still opens nothing but https.
+  const modelAbsenceLink = modelCatalog.state === "unavailable" ? httpsLink(modelCatalog.link) : undefined;
   const failedSend = useSyncExternalStore(
     subscribeSendFailures,
     () => getSendFailure(session?.id ?? null),
@@ -5812,7 +5821,7 @@ function ComposerBody({
       )}
       <ImageSizePrompt choice={imageChoice} />
       {!conversation && showModelWarning && !hostOnlyCommandReady && (
-        <div className="composer-note composer-runtime-unavailable" role="status">
+        <div className={`composer-note composer-runtime-unavailable${modelAbsenceLink && modelAbsence !== "loading" ? " composer-runtime-unavailable--action" : ""}`} role="status">
           <span>
             {modelAbsence === "loading"
               ? tr("common.loading")
@@ -5820,6 +5829,11 @@ function ComposerBody({
                 ?? runtimeUnavailable?.message
                 ?? tr("composer.noModelsAvailableCheckThatTheBackend")}
           </span>
+          {modelAbsence !== "loading" && modelAbsenceLink && (
+            <a className={buttonClassName({ variant: "primary", size: "sm" })} href={modelAbsenceLink.url} target="_blank" rel="noopener noreferrer">
+              {modelAbsenceLink.label} <Icon.external />
+            </a>
+          )}
           {modelAbsence !== "loading" && (modelRecovery === "manage-harnesses"
             ? <Button size="sm" onClick={() => openSettingsPage("harnesses")}>{tr("composer.manageHarnesses")}</Button>
             : <Button size="sm" onClick={retryModelConnection}>{tr("sidebar.reconnect")}</Button>)}

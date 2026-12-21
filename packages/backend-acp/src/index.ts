@@ -26,7 +26,7 @@ import { lstat, mkdir, mkdtemp, open, readdir, readFile, realpath, rm, stat } fr
 import { tmpdir } from "node:os";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
-import type { AgentRuntime, HarnessContext, HarnessDescriptor, HarnessProvider, JsonObject, ModelDescriptor, ModelRef, MutationOutcome, RateLimitRetryHint, RuntimeCommandDescriptor, RuntimeErrorCode, RuntimeEvent, RuntimeSnapshot } from "@polyth/contracts";
+import type { AgentRuntime, HarnessAvailabilityLink, HarnessContext, HarnessDescriptor, HarnessProvider, JsonObject, ModelDescriptor, ModelRef, MutationOutcome, RateLimitRetryHint, RuntimeCommandDescriptor, RuntimeErrorCode, RuntimeEvent, RuntimeSnapshot } from "@polyth/contracts";
 import { createToolProgressThrottle } from "@polyth/contracts";
 import {
     acknowledgeCapabilityApplication,
@@ -155,6 +155,30 @@ export interface AcpProfile {
      * every local launch; without a sandbox it changes nothing.
      */
     sandboxPaths?(input: { env: NodeJS.ProcessEnv }): AcpSandboxPaths;
+    /**
+     * Recognises one stderr line of a starting agent that names something only
+     * the person can do (a provider's browser check). Must match an exact,
+     * allowlisted shape and return values built from it, never the line itself:
+     * stderr may carry credentials. Consulted by model discovery only.
+     */
+    launchNotice?(stderrLine: string): AcpLaunchNotice | undefined;
+}
+
+/** What {@link AcpProfile.launchNotice} recognised. */
+export interface AcpLaunchNotice {
+    kind: "browser-check";
+    /** One sentence for the person, naming what to do. */
+    message: string;
+    link: HarnessAvailabilityLink;
+}
+
+/** How a discovery launch reports its progress (see `connectAcp`). */
+export interface AcpLaunchObserver {
+    /** The process is spawned and the `initialize` request is sent. */
+    initializing?(): void;
+    notice?(notice: AcpLaunchNotice): void;
+    /** Overrides the RPC's own `initialize` timeout; 0 leaves only `signal`. */
+    initializeTimeoutMs?: number;
 }
 
 /** Folders {@link AcpProfile.sandboxPaths} names for a person's sandbox. */
@@ -497,13 +521,20 @@ export async function connectAcp(
     signal?: AbortSignal,
     /** Replaces the local launch, e.g. the agent running on a remote host. */
     launch?: { command: string; args: string[]; cwd: string; env: NodeJS.ProcessEnv },
+    observer?: AcpLaunchObserver,
 ): Promise<AcpConnection> {
     const prepared = launch ? undefined : await prepareLocalLaunch(profile, context, stateFile);
+    const recognise = profile.launchNotice;
+    const onNotice = observer?.notice;
+    const stderr = recognise && onNotice
+        ? { onStderrLine(line: string) { const notice = recognise(line); if (notice) onNotice(notice); } }
+        : {};
     let rpc: RpcPeer;
     try {
         rpc = await createStdioRpc(launch
-            ? { ...launch, stateFile }
+            ? { ...launch, stateFile, ...stderr }
             : {
+                ...stderr,
                 command: profile.command,
                 args: prepared?.args ?? profile.args,
                 cwd: context.cwd,
@@ -528,6 +559,7 @@ export async function connectAcp(
     signal?.addEventListener("abort", abort, { once: true });
     try {
         if (signal?.aborted) throw Object.assign(new Error("ACP connection cancelled"), { code: "discovery-unavailable" });
+        observer?.initializing?.();
         const result = await rpc.request<{
             protocolVersion: number;
             agentCapabilities?: AcpAgentCapabilities;
@@ -540,7 +572,7 @@ export async function connectAcp(
                 ...(profile.initializeClientMeta ? { _meta: profile.initializeClientMeta } : {}),
             },
             clientInfo: { name: "polyth", version: "0.1.0" },
-        });
+        }, observer?.initializeTimeoutMs);
         if (result.protocolVersion !== 1)
             throw new Error("unsupported ACP version");
         const authMethods = parseAuthMethods(result.authMethods);

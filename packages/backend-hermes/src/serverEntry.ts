@@ -3,7 +3,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import type { HarnessRegistry, RuntimeEvent, TokenUsage } from "@polyth/contracts";
-import { createAcpProvider } from "@polyth/backend-acp";
+import { createAcpProvider, type AcpLaunchNotice } from "@polyth/backend-acp";
 import type { RegisteredAcpProfile } from "@polyth/backend-acp/profile";
 import { createHarnessAccountFamily, harnessCommandLine, type HarnessAccountStatus, type ResolvedHarnessAccount } from "@polyth/harness-runtime/accounts";
 import { brokenInstallProbe, discoverHarnessExecutable, harnessBrokenInstallError, harnessExecutableChildEnv, harnessInstallBrokenOf } from "@polyth/harness-runtime/executable-discovery";
@@ -147,6 +147,26 @@ export function hermesTurnUsage(promptResult: Record<string, unknown> | undefine
     };
 }
 
+/** The browser check Nous's account service may ask of the anonymous free
+ *  tier before `initialize` answers: Hermes prints this link on stderr and
+ *  polls it for 120 s (`hermes_cli/anon_challenge.py`). Only this exact
+ *  origin, path and single `code` parameter is recognised; the notice is
+ *  built from the parsed URL, never from the line. */
+const NOUS_CHALLENGE = /https:\/\/portal\.nousresearch\.com\/challenge\?code=[A-Za-z0-9_-]{8,256}(?![A-Za-z0-9_\-&=%#])/;
+
+export function hermesBrowserCheck(stderrLine: string): AcpLaunchNotice | undefined {
+    const match = NOUS_CHALLENGE.exec(stderrLine);
+    if (!match) return undefined;
+    const url = new URL(match[0]);
+    if (url.origin !== "https://portal.nousresearch.com" || url.pathname !== "/challenge"
+        || [...url.searchParams.keys()].join() !== "code") return undefined;
+    return {
+        kind: "browser-check",
+        message: "Hermes Agent is waiting for Nous's browser check before it can list models. Open the check and finish it, then press Reconnect.",
+        link: { url: url.href, label: "Open the Nous check" },
+    };
+}
+
 /** A signed-in answer is kept longer than one a sign-in is about to change. */
 const SIGNED_IN_TTL_MS = 30_000;
 const SIGNED_OUT_TTL_MS = 5_000;
@@ -175,6 +195,7 @@ export function createHermesProfile(account?: ResolvedHarnessAccount): Registere
         sandboxPaths: ({ env }) => ({ readWrite: [hermesRealHome(env)], readOnly: [env.HERMES_MANAGED_DIR?.trim()] }),
         command: process.env.POLYTH_HERMES_BIN?.trim() || "hermes",
         args: [...HERMES_ACP_ARGS],
+        launchNotice: hermesBrowserCheck,
         ...(account ? { env: accountChildEnv(process.env, account) } : {}),
         // Every local launch gets a private HERMES_HOME: `hermes acp` only
         // attaches to (or auto-starts) a gateway daemon keyed by that home, and

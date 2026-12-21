@@ -444,6 +444,8 @@ export function createHarnessRegistry(options: {
                             : carried?.authenticated !== undefined ? { authenticated: carried.authenticated } : {}),
                         ...(state === "auth-required" ? { authenticated: false as const } : {}),
                         ...(message ? { message } : {}),
+                        // Only the discovery that found the blocker names its page.
+                        ...(!discoveryError && discovery?.link && state !== "ready" ? { link: discovery.link } : {}),
                         state,
                         checkedAt,
                     });

@@ -3971,6 +3971,10 @@ body[data-desktop-low-resource="true"] .timeline > .rewind-leaving { animation: 
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  /* A banner with a page to open says what to do there: its text keeps its
+     own lines, the actions wrap below it. */
+  .composer-runtime-unavailable--action { flex-wrap: wrap; }
+  .composer-runtime-unavailable--action > span { flex-basis: 100%; white-space: normal; }
 }
 .composer-input { position: relative; }
 /* The harness's suggested next prompt is one line of the pending stack above
@@ -19009,6 +19013,8 @@ html[dir="rtl"] .reasoning-preview {
   font-weight: 600;
   line-height: 1.2;
   white-space: nowrap;
+  /* A link drawn as a button (`<a class="ui-btn">`) reads as one. */
+  text-decoration: none;
   box-shadow: var(--material-glass-highlight), var(--shadow-sm);
 }
 .ui-btn--sm { min-height: max(var(--control-h-sm), var(--hit-min)); padding: 0 var(--control-pad-x-sm); font-size: var(--font-meta); }

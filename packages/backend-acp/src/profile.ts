@@ -5,7 +5,7 @@ import { probeRemoteHarness, remoteHarnessLaunch, resolveRemoteHarnessHost } fro
 import { localOnlyRemoteAccess, serverServiceKey, type ServerPackageHost } from "@polyth/plugins";
 import { rm } from "node:fs/promises";
 import { ACP_STATIC_FEATURES, connectAcp, createAcpRuntime, isAcpStdioMcpServer, type AcpClientMethodTranslator, type AcpProfile } from "./index.ts";
-import { discoverAcpModels, invalidateAcpDiscovery } from "./discovery.ts";
+import { discoverAcpModels, invalidateAcpDiscovery, type AcpDiscoveryObserver } from "./discovery.ts";
 import { acpOverlays, createAcpProvisioner } from "./provisioner.ts";
 import { configureAcpCapabilityDelivery } from "./capabilityDelivery.ts";
 
@@ -115,8 +115,16 @@ export function createAcpProvider(host: ServerPackageHost, profile: RegisteredAc
     };
     /** Read catalog metadata without creating a canonical Polyth session. */
     const discoveryProbe = (context: HarnessContext) => ({
-        async open(signal?: AbortSignal) {
-            const connection = await connectAcp(profile, context, undefined, signal, await remoteLaunch(context));
+        async open(signal?: AbortSignal, observer?: AcpDiscoveryObserver) {
+            observer?.stage("start");
+            const connection = await connectAcp(profile, context, undefined, signal, await remoteLaunch(context), {
+                initializing: () => observer?.stage("initialize"),
+                ...(observer ? { notice: observer.notice } : {}),
+                // Discovery's own budget (the abort signal) bounds the
+                // handshake, so a timeout names the step that was stuck and a
+                // browser check the agent waits on can extend it.
+                ...(signal ? { initializeTimeoutMs: 0 } : {}),
+            });
             const abort = () => { void connection.rpc.close().catch(() => {}); };
             signal?.addEventListener("abort", abort, { once: true });
             const close = async () => {
@@ -126,8 +134,10 @@ export function createAcpProvider(host: ServerPackageHost, profile: RegisteredAc
             try {
                 // Profiles may expose a connection-level catalog. Older ACP
                 // runtimes still fall back to metadata from a throwaway session.
+                if (profile.discoverModels) observer?.stage("models");
                 const models = await profile.discoverModels?.(connection, context);
                 if (models) return { result: {}, models, close };
+                observer?.stage("session");
                 const result = await connection.rpc.request("session/new", { cwd: context.cwd, mcpServers: [] });
                 return {
                     result,
@@ -184,6 +194,7 @@ export function createAcpProvider(host: ServerPackageHost, profile: RegisteredAc
             }
             const discovery = await discoverAcpModels({
                 harnessId: profile.descriptor.id,
+                name: profile.descriptor.name,
                 version: availability.version ?? "unknown",
                 authFingerprint: String(availability.authenticated ?? "unknown"),
                 cacheIdentity: contextKey(context),
@@ -197,6 +208,7 @@ export function createAcpProvider(host: ServerPackageHost, profile: RegisteredAc
                     message: discovery.state === "auth-required"
                         ? `${profile.descriptor.name} needs a native sign-in before it can list models`
                         : discovery.reason,
+                    ...(discovery.state === "degraded" && discovery.link ? { link: discovery.link } : {}),
                 };
             }
             if (catalogs.get(key) === catalogEntry) catalogEntry.models = discovery.models;

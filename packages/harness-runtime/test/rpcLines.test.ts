@@ -3,7 +3,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { createStdioRpc, RPC_MAX_LINE_BYTES } from "../src/rpc.ts";
+import { createStdioRpc, RPC_MAX_LINE_BYTES, RPC_STDERR_LINE_CHARS } from "../src/rpc.ts";
 
 // A small stand-in for a harness: each request names what it should print.
 const SERVER = `
@@ -15,6 +15,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   if (method === "big") reply({ text: "x".repeat(params.bytes) });
   if (method === "banner") { process.stdout.write("Active code page: 65001\\n"); reply({ ok: true }); }
   if (method === "noise") { for (let i = 0; i < params.lines; i += 1) process.stdout.write("not json\\n"); reply({ ok: true }); }
+  if (method === "stderr") { process.stderr.write("first\\r\\nsec"); process.stderr.write("ond\\n" + "y".repeat(params.long) + "\\n"); reply({ ok: true }); }
   if (method === "bigNotice") { process.stdout.write(JSON.stringify({ method: "note", params: { id: 7, text: "x".repeat(params.bytes) } }) + "\\n"); reply({ ok: true }); }
 });
 `;
@@ -69,4 +70,26 @@ test("a stray line on stdout does not end the runtime, a stream of them does", a
   assert.equal(isClosed(), false, "the count starts over after a valid line");
   await assert.rejects(rpc.request("noise", { lines: 200 }, 10_000));
   assert.equal(isClosed(), true);
+});
+
+test("stderr reaches a recogniser line by line, each line bounded", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "polyth-rpc-stderr-"));
+  const script = join(dir, "server.cjs");
+  await writeFile(script, SERVER);
+  const lines: string[] = [];
+  const rpc = await createStdioRpc({
+    command: process.execPath, args: [script], cwd: dir, stateFile: join(dir, "state.json"),
+    onStderrLine: (line) => { lines.push(line); if (line === "first") throw new Error("a recogniser bug"); },
+  });
+  t.after(async () => {
+    await rpc.close().catch(() => undefined);
+    await rm(dir, { recursive: true, force: true });
+  });
+  await rpc.request("stderr", { long: RPC_STDERR_LINE_CHARS * 3 });
+  // The reply can overtake stderr; wait for the last line.
+  for (let i = 0; i < 100 && lines.length < 3; i += 1) await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.deepEqual(lines.slice(0, 2), ["first", "second"]);
+  assert.ok(lines.slice(2).every((line) => line.length <= RPC_STDERR_LINE_CHARS && /^y+$/.test(line)));
+  // A throwing recogniser left the connection working.
+  assert.deepEqual(await rpc.request("echo", { value: 1 }), { echoed: 1 });
 });

@@ -358,7 +358,7 @@ export function runtimeCatalogRoutes(
       const discovery: ModelDiscoveryState = models.length > 0
         ? { state: "available" }
         : unavailable
-          ? { state: "unavailable", reason }
+          ? { state: "unavailable", reason, ...(snapshot.availability.link ? { link: snapshot.availability.link } : {}) }
           : emptyDiscovery(nativeModels.length);
       request.json(200, {
         models,
