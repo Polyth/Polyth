@@ -1118,6 +1118,21 @@ export function createGitService(opts: GitServiceOptions = {}): GitService {
     }
   };
 
+  /** `origin/x` → `{ remote: "origin", branch: "x" }` when `name` is only a
+   *  remote-tracking branch (no local branch literally named `origin/x`). */
+  const remoteTrackingParts = async (root: string, name: string): Promise<{ remote: string; branch: string } | null> => {
+    if (!name || name.startsWith("-")) return null;
+    if ((await run(root, ["show-ref", "--verify", "--quiet", `refs/heads/${name}`], true)).code === 0) return null;
+    if ((await run(root, ["show-ref", "--verify", "--quiet", `refs/remotes/${name}`], true)).code !== 0) return null;
+    // Longest remote name first: a remote may itself contain a slash.
+    const remotes = (await run(root, ["remote"], true)).stdout.split("\n").map((l) => l.trim()).filter(Boolean)
+      .sort((a, b) => b.length - a.length);
+    const remote = remotes.find((candidate) => name.startsWith(`${candidate}/`));
+    if (!remote) return null;
+    const branch = name.slice(remote.length + 1);
+    return branch && branch !== "HEAD" ? { remote, branch } : null;
+  };
+
   const hashDirtyTree = async (root: string): Promise<string> => {
     const porcelain = (await run(root, ["status", "--porcelain=v1", "-unormal", "-z"], true)).stdout;
     const trackedDirty = (await run(root, ["diff", "HEAD", "--name-only", "-z"], true)).stdout;
@@ -1751,8 +1766,9 @@ export function createGitService(opts: GitServiceOptions = {}): GitService {
       const current = cur.code === 0 && cur.stdout.trim() !== "HEAD" ? cur.stdout.trim() : null;
       const local = await run(root, ["branch", "--format=%(refname:short)"], true);
       const remote = await run(root, ["branch", "-r", "--format=%(refname:short)"], true);
+      // A detached HEAD lists as "(HEAD detached at …)": it is not a branch.
       const branches: GitBranches["branches"] = local.stdout
-        .split("\n").map((l) => l.trim()).filter(Boolean)
+        .split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("("))
         .map((name) => ({ name, current: name === current }));
       for (const name of remote.stdout.split("\n").map((l) => l.trim()).filter(Boolean)) {
         if (name.includes("HEAD ->")) continue;
@@ -1777,6 +1793,18 @@ export function createGitService(opts: GitServiceOptions = {}): GitService {
     },
 
     async checkout(root, name) {
+      // `git checkout origin/x` detaches HEAD. A remote-tracking branch with
+      // no local branch of that name switches to its local counterpart,
+      // creating it to track the remote when it does not exist yet.
+      const remote = await remoteTrackingParts(root, name);
+      if (remote) {
+        const local = await run(root, ["show-ref", "--verify", "--quiet", `refs/heads/${remote.branch}`], true);
+        const args = local.code === 0
+          ? ["switch", remote.branch]
+          : ["switch", "--track", "-c", remote.branch, name];
+        await refusable(root, args, { branch: remote.branch });
+        return;
+      }
       await refusable(root, ["checkout", name], { branch: name });
     },
 

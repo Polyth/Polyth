@@ -254,6 +254,28 @@ test("branches, createBranch and checkout", async () => {
   assert.equal((await git.branches(dir)).current, "feature/x");
 });
 
+test("checkout of a remote-tracking branch switches to a local tracking branch, not a detached HEAD", async () => {
+  const upstream = repo();
+  execFileSync(REAL_GIT, ["branch", "devel-x"], { cwd: upstream });
+  const dir = mkdtempSync(join(tmpdir(), "polyth-git-clone-"));
+  execFileSync(REAL_GIT, ["clone", "-q", upstream, dir]);
+  // Start from a detached HEAD, as the reported checkout did.
+  execFileSync(REAL_GIT, ["checkout", "-q", "--detach", "origin/devel-x"], { cwd: dir });
+  const detached = await git.branches(dir);
+  assert.equal(detached.current, null);
+  assert.equal(detached.branches.some((b) => b.name.startsWith("(")), false);
+
+  await git.checkout(dir, "origin/devel-x");
+  assert.equal((await git.branches(dir)).current, "devel-x");
+  const upstreamRef = execFileSync(REAL_GIT, ["rev-parse", "--abbrev-ref", "devel-x@{upstream}"], { cwd: dir, encoding: "utf8" }).trim();
+  assert.equal(upstreamRef, "origin/devel-x");
+
+  // A second checkout of the remote row reuses the existing local branch.
+  await git.checkout(dir, "main");
+  await git.checkout(dir, "origin/devel-x");
+  assert.equal((await git.branches(dir)).current, "devel-x");
+});
+
 test("discard reverts tracked edits and removes untracked files", async () => {
   const dir = repo();
   writeFileSync(join(dir, "README.md"), "oops\n");
