@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -46,7 +46,7 @@ test("the process authority starts a separated person's process inside their san
   await once(child, "close");
   await authority.close();
   assert.equal(output, "pid1=bwrap\n", `host home hidden, marker removed, own process namespace ${errors.slice(0, 300)}`);
-  assert.equal(spawnSync("/bin/cat", [join(cwd, "out")], { encoding: "utf8" }).stdout, "made\n", "the project is the real one");
+  assert.equal(readFileSync(join(cwd, "out"), "utf8"), "made\n", "the project is the real one");
 });
 
 test("a launch the sandbox refuses is not started on the host", { skip: process.platform !== "linux" }, async (t) => {

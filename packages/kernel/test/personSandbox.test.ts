@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -209,7 +209,7 @@ test("a real sandbox hides host files and keeps the project writable", { skip: p
   const launch = personSandboxLaunch({ ...policy, executable: bwrap! }, { command: "/bin/sh", args: ["-c", script], cwd, projectRoots: [cwd], env: { PATH: "/usr/bin:/bin" } });
   const result = spawnSync(launch.command, launch.args, { env: { PATH: "/usr/bin:/bin", HOME: hostHome }, encoding: "utf8" });
   assert.equal(result.status, 0, result.stderr);
-  assert.equal(spawnSync("/bin/cat", [join(cwd, "out")], { encoding: "utf8" }).stdout, "made\n");
+  assert.equal(readFileSync(join(cwd, "out"), "utf8"), "made\n");
 });
 
 test("a real sandbox runs a project in the person's home, and a link there leads to nothing of the host's", { skip: process.platform !== "linux" || !bwrap }, (t) => {
@@ -227,7 +227,7 @@ test("a real sandbox runs a project in the person's home, and a link there leads
   mkdirSync(app, { recursive: true });
   const worked = run(app, `test "$(pwd -P)" = "${app}" || exit 31; echo made > ./out || exit 32; test -e "$HOME/Polyth/app/out" || exit 33`);
   assert.equal(worked.status, 0, worked.stderr);
-  assert.equal(spawnSync("/bin/cat", [join(app, "out")], { encoding: "utf8" }).stdout, "made\n");
+  assert.equal(readFileSync(join(app, "out"), "utf8"), "made\n");
   // On the host this link names the host's keys; inside, the person's own (absent) folder.
   const swapped = join(home, "Polyth", "swapped");
   symlinkSync(join(hostHome, ".ssh"), swapped);
@@ -355,14 +355,14 @@ test("a real sandbox does not follow a working directory swapped for a link whil
   });
   const run = () => spawnSync(launch.command, launch.args, { env: { PATH: "/usr/bin:/bin", HOME: hostHome }, encoding: "utf8" });
   assert.equal(run().status, 0);
-  assert.equal(spawnSync("/bin/cat", [join(nested, "out")], { encoding: "utf8" }).stdout, "made\n");
+  assert.equal(readFileSync(join(nested, "out"), "utf8"), "made\n");
   // The swap lands after the launch was decided: the sandbox was built from the project's folder.
   rmSync(nested, { recursive: true });
   symlinkSync(secret, nested);
   const swapped = run();
   assert.notEqual(swapped.status, 0);
   assert.ok(!swapped.stdout.includes("secret"));
-  assert.equal(spawnSync("/bin/cat", [join(secret, "out")], { encoding: "utf8" }).status, 1, "nothing was written through the link");
+  assert.equal(existsSync(join(secret, "out")), false, "nothing was written through the link");
 });
 
 test("the self-test reports a host that cannot sandbox instead of passing", (t) => {
