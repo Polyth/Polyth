@@ -69,6 +69,28 @@ and the revision that was read.
 | `GET /api/prompt-context/policy` | `{ policy, canManage }` |
 | `PUT /api/prompt-context/policy` | `{ policy, expectedRevision }` → the saved snapshot; re-projects live chats |
 | `GET /api/prompt-context/report?projectId=&harnessId=&sessionId=` | sources, totals and, for a chat that has made a request, the provider-counted input of its first request |
+| `GET /api/prompt-context/chat?sessionId=` | one chat's switchable tools (by package) and skills, `canEdit`, `perChat` |
+| `PUT /api/prompt-context/chat` | `{ sessionId, tools, skills }` (what the chat keeps out) → the chat's view; re-projects live chats |
+
+## A chat's own switches
+
+The composer's Add menu heads its list with **Tools** and **Skills** (an
+`agent` section of `host.composer.registerAddMenuItem`, each with a submenu).
+There a person turns a package's agent tools, or a single managed skill, off
+for one chat; **Use now** on a skill inserts `/<skill> ` into the draft. A chat
+can only take things away: what the Space's profile keeps out stays out and
+shows as "Off for this Space". The answer is `off` for that `sessionId` and
+wins over the profile (`chatRule` in `src/types.ts`).
+
+Switches are stored per Space in `chats.json` in the package's Space
+directory (at most 2000 chats; the longest untouched goes first). Reading
+needs access to the chat (the Space-scoped session service refuses another
+Space's chat as not found); changing needs the Space `member` role. Locked
+sources (Polyth's own tools, MCP servers) have no switch here. A harness that
+runs one runtime for several chats (OpenCode) mints one tool list for all of
+them, so the view reports `perChat: false` and the menu says so instead of
+offering switches. Whether a running chat drops a tool before its next turn
+depends on the harness, as for any change here.
 
 The measured first request covers everything the provider received, including
 what Polyth does not own: the harness's own system prompt and tools, and the
@@ -78,8 +100,8 @@ each.
 
 ## Limits
 
-- No per-chat profile: a runtime's tool list is minted when it is created, and
-  some harnesses share one runtime between chats.
+- No per-chat profile, only per-chat `off` switches (above), and those cannot
+  reach a harness that shares one runtime between chats.
 - Per-turn blocks (`<polyth-people>`, `<polyth-project-memory>`, package turn
   context) are not sources here; memory recall has its own limits in the
   project's Memory settings.

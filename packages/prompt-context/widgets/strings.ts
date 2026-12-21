@@ -63,6 +63,29 @@ const en = {
   cardEstimate: "≈ {count} tokens in the first prompt",
   cardProfile: "{profile} profile",
   cardOpen: "Context settings",
+
+  chatTools: "Tools",
+  chatSkills: "Skills",
+  chatToolsHint: "Turn a package's tools on or off for this chat",
+  chatSkillsHint: "Turn skills on or off for this chat, or use one now",
+  chatSearchTools: "Search tools",
+  chatSearchSkills: "Search skills",
+  chatOff: "{count} off",
+  chatOnlyHere: "For this chat only",
+  chatManage: "Manage",
+  chatAllOn: "Turn all on",
+  chatUseNow: "Use now",
+  chatUseNamed: "Use {name} now",
+  chatUseSkillText: "Use the {name} skill: ",
+  chatHeld: "Off for this Space",
+  chatNoMatch: "Nothing matches",
+  chatNoTools: "No tools to switch here",
+  chatNoSkills: "No skills yet",
+  chatLoading: "Loading…",
+  chatLoadFailed: "Couldn't load this chat's tools",
+  chatSaveFailed: "Couldn't save the change",
+  chatReadOnly: "Only Space members can change this",
+  chatShared: "This chat's harness shares one tool list between its chats, so switches here can't reach it.",
 };
 
 export type ContextStrings = typeof en;
@@ -129,6 +152,29 @@ const uk: Partial<ContextStrings> = {
   cardEstimate: "≈ {count} токенів у першому промпті",
   cardProfile: "Профіль «{profile}»",
   cardOpen: "Налаштування контексту",
+
+  chatTools: "Інструменти",
+  chatSkills: "Скіли",
+  chatToolsHint: "Увімкнути чи вимкнути інструменти пакета в цьому чаті",
+  chatSkillsHint: "Увімкнути чи вимкнути скіли в цьому чаті або використати одразу",
+  chatSearchTools: "Пошук інструментів",
+  chatSearchSkills: "Пошук скілів",
+  chatOff: "{count} вимк.",
+  chatOnlyHere: "Лише для цього чату",
+  chatManage: "Керувати",
+  chatAllOn: "Увімкнути всі",
+  chatUseNow: "Використати",
+  chatUseNamed: "Використати {name} зараз",
+  chatUseSkillText: "Використай скіл {name}: ",
+  chatHeld: "Вимкнено для цього Space",
+  chatNoMatch: "Нічого не знайдено",
+  chatNoTools: "Тут немає інструментів для перемикання",
+  chatNoSkills: "Скілів ще немає",
+  chatLoading: "Завантаження…",
+  chatLoadFailed: "Не вдалося завантажити інструменти чату",
+  chatSaveFailed: "Не вдалося зберегти зміну",
+  chatReadOnly: "Змінювати можуть лише учасники Space",
+  chatShared: "Харнес цього чату має один список інструментів на всі свої чати, тож перемикачі тут до нього не дійдуть.",
 };
 
 const LOCALES: Record<string, Partial<ContextStrings>> = { uk };
@@ -137,6 +183,15 @@ export function contextStrings(locale: string): ContextStrings {
   const own = LOCALES[locale] ?? LOCALES[locale.split("-")[0] ?? ""];
   return own ? { ...en, ...own } : en;
 }
+
+/** `harness-runtime` → "Harness runtime": package ids are the only name the
+ *  widgets have for a source's owner. */
+export const ownerName = (owner: string, t: ContextStrings): string => {
+  if (owner === "person") return t.ownerPerson;
+  if (owner === "polyth") return t.ownerPolyth;
+  const words = owner.replace(/[-_.]+/g, " ").trim();
+  return words ? words[0]!.toUpperCase() + words.slice(1) : owner;
+};
 
 export const fill = (template: string, values: Record<string, string | number>): string =>
   template.replace(/\{(\w+)\}/g, (match, key: string) => key in values ? String(values[key]) : match);

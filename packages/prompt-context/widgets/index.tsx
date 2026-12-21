@@ -1,7 +1,8 @@
 import "./styles.css";
-import { createElement } from "react";
+import { createElement, type ReactNode } from "react";
 import { defineWebPackage } from "@polyth/web-sdk";
 import { CONTEXT_PACKAGE_ID } from "../src/types.ts";
+import { ChatSourcesMarker, ChatSourcesPanel, ChatSourcesSummary, type ChatSourcesKind } from "./ChatSourcesMenu.tsx";
 import { ContextCard } from "./ContextCard.tsx";
 import ContextSettingsPage from "./ContextSettingsPage.tsx";
 import { contextStrings } from "./strings.ts";
@@ -50,5 +51,31 @@ export default defineWebPackage((host) => () => {
       />
     ),
   });
-  return () => { offPage(); offCard(); };
+  // Tools and Skills head the composer's Add menu: switched per chat.
+  // Older hosts have no composer seam: the rows are simply absent there.
+  const chatItem = (kind: ChatSourcesKind, order: number, icon: () => ReactNode) =>
+    host.composer?.registerAddMenuItem({
+      id: `prompt-context.${kind}`,
+      section: "agent",
+      order,
+      label: () => kind === "tools" ? contextStrings(host.ui.locale.get()).chatTools : contextStrings(host.ui.locale.get()).chatSkills,
+      description: () => kind === "tools"
+        ? contextStrings(host.ui.locale.get()).chatToolsHint
+        : contextStrings(host.ui.locale.get()).chatSkillsHint,
+      icon,
+      // A chat that does not exist yet has nothing to switch.
+      isAvailable: (context) => context.sessionId !== null,
+      summary: (scope) => <ChatSourcesSummary host={host} kind={kind} {...scope} />,
+      panel: (props) => <ChatSourcesPanel host={host} kind={kind} {...props} />,
+      ...(kind === "tools" ? { marker: ChatSourcesMarker } : {}),
+      // Hosts without submenus open the same content as a dialog.
+      activate: (context) => {
+        context.openDialog((close) => (
+          <ChatSourcesPanel host={host} kind={kind} context={context} back={close} closeMenu={close} />
+        ));
+      },
+    });
+  const offTools = chatItem("tools", -20, () => host.ui.icons.plug?.() ?? null);
+  const offSkills = chatItem("skills", -10, () => host.ui.icons.book?.() ?? null);
+  return () => { offPage(); offCard(); offTools?.(); offSkills?.(); };
 });

@@ -109,7 +109,7 @@ test("shell entry never reinterprets a nonempty prompt draft", () => {
 
 // ---------------------------------------------------------------- Add menu
 
-test("add menu: exact rows, contributed items in order, sigil hints, and no Skills/Variant", () => {
+test("add menu: exact rows, contributed items in order, sigil hints, and no Skills/Variant of its own", () => {
   const rows = addMenuRows({
     hasProject: true, hasSession: true, draftText: "",
     commands: { state: "available", items: [cmd("a"), cmd("b")] },
@@ -123,8 +123,8 @@ test("add menu: exact rows, contributed items in order, sigil hints, and no Skil
   assert.deepEqual(rows.map((r) => r.label), [
     tr("composer.discovery.photos"),
     tr("composer.files"),
-    tr("composer.discovery.addContext"),
-    tr("composer.discovery.mentionFileOrChat"),
+    tr("composer.discovery.context"),
+    tr("composer.discovery.fileOrChat"),
     "Link GitHub issue or pull request…",
     "Attach goal",
     tr("composer.discovery.compose"),
@@ -150,12 +150,38 @@ test("add menu: exact rows, contributed items in order, sigil hints, and no Skil
   assert.equal(byId.get("snippets")?.hint, "#");
   assert.equal(byId.get("shell")?.hint, "!");
   assert.equal(byId.get("shell")?.description, tr("composer.discovery.permissionCheckedOutputIsAddedToContext"));
-  assert.equal(byId.get("commands")?.detail, tr("composer.discovery.valueAvailable", { value: 2 }));
+  // The short label is the row; the longer outcome is its description.
+  assert.equal(byId.get("mention")?.description, tr("composer.discovery.mentionFileOrChat"));
+  // A ready catalog is a quiet count; any other state is said in words.
+  assert.equal(byId.get("commands")?.count, 2);
+  assert.equal(byId.get("commands")?.detail, undefined);
   assert.equal(byId.get("snippets")?.detail, tr("composer.discovery.noSnippetsYet"));
-  // capability honesty: nothing advertises Skills or a model Variant
+  assert.equal(byId.get("snippets")?.count, undefined);
+  // Without an agent contribution there is no Agent group, and the host
+  // advertises no Skills or model Variant of its own.
+  assert.equal(byId.get("group-agent"), undefined);
   const all = JSON.stringify(rows).toLowerCase();
   assert.ok(!all.includes("skill"));
   assert.ok(!all.includes("variant"));
+});
+
+test("add menu: agent contributions head the list as their own group and open submenus", () => {
+  const rows = addMenuRows({
+    hasProject: true, hasSession: true, draftText: "",
+    commands: { state: "empty" }, snippets: { state: "empty" },
+    contributions: [
+      { id: "ctx.tools", label: "Tools", order: -20, section: "agent", panel: true },
+      { id: "github.link", label: "GitHub issue or PR", order: 10 },
+      { id: "ctx.skills", label: "Skills", order: -10, section: "agent", panel: true },
+    ],
+  });
+  assert.deepEqual(rows.filter((r) => !r.tile).map((r) => r.id).slice(0, 7), [
+    "group-agent", "contribution:ctx.tools", "contribution:ctx.skills",
+    "group-context", "mention", "contribution:github.link", "group-compose",
+  ]);
+  assert.equal(rows.find((r) => r.id === "group-agent")?.label, tr("composer.discovery.agent"));
+  assert.equal(rows.find((r) => r.id === "contribution:ctx.tools")?.opensPanel, true);
+  assert.equal(rows.find((r) => r.id === "contribution:github.link")?.opensPanel, undefined);
 });
 
 test("add menu: visible disabled reasons for a missing project and a drafted shell", () => {
@@ -167,7 +193,8 @@ test("add menu: visible disabled reasons for a missing project and a drafted she
     assert.equal(noProject.find((r) => r.id === id)?.disabledReason, OPEN_PROJECT_FIRST, id);
   }
   // A new chat has no other chats to offer, so its mention row names files only.
-  assert.equal(noProject.find((r) => r.id === "mention")?.label, tr("composer.discovery.mentionProjectFile"));
+  assert.equal(noProject.find((r) => r.id === "mention")?.label, tr("composer.discovery.projectFile"));
+  assert.equal(noProject.find((r) => r.id === "commands")?.detail, tr("common.loading"));
   // No registry contribution supplies these rows; the host never invents them.
   assert.equal(noProject.find((r) => r.id === "contribution:github.link"), undefined);
 

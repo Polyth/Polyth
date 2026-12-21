@@ -284,12 +284,23 @@ attach · Any format · up to 50 files" fades in (`is-drop-target`,
 `.composer-drop-overlay`, always mounted and never taking the pointer). A chat
 row dragged from the navigator lights the card the same way; over it the
 sheet shows the chat mark and "Drop to mention this chat", and the drop writes
-that chat's mention ("A chat's id is that chat" below). Below them the labelled rows (Add context: mention
-and package contributions; Compose: commands, snippets, shell) retain
-capability reasons and catalog states, and a hairline closes the list with
-**More composer tools**. Labels and supporting copy wrap with the menu font
-setting, and catalog details sit below labels so they cannot squeeze them off
-the edge.
+that chat's mention ("A chat's id is that chat" below). Below them come the
+labelled rows: **Agent** (package rows with `section: "agent"`, such as the
+Context package's Tools and Skills; the group is absent without one),
+**Context** (File or chat `@`, then package contributions) and **Compose**
+(Commands `/`, Snippets `#`, Previous prompts, Shell command `!`). Each row is
+an icon and one short label; the longer outcome is its tooltip and accessible
+description, and only a capability reason or a catalog that is not ready
+(loading, empty, unavailable) adds a visible second line. A ready catalog is a
+quiet count in the trailing lane, before the sigil. A row whose contribution
+has a `panel` shows a chevron and opens that panel in place of the first page,
+in the same Popover: the host draws a back button, the label and the
+contribution's `summary`; Escape steps back first, and going back focuses the
+row that opened it. There is no settings detour in the menu (the old "More
+composer tools" row only opened Settings). A contribution's `marker` mounts in
+the trigger; one accent dot stands for every mark that renders (the Tools row
+marks a chat that keeps tools or skills out). Labels wrap with the menu font
+setting.
 
 **Drafts.** Pressing and holding Send (idle Send and the running-turn delivery
 button alike) keeps the message as a draft instead of sending it. The gesture
@@ -531,10 +542,15 @@ belong to [Session Assist](../../packages/recap/README.md).
 
 Packages add composer behaviour through `host.composer` (web-sdk; host side
 `apps/web/src/composer/contributions.ts`), never by the composer importing
-them: `registerAddMenuItem` adds one Add-menu row (after the mention row; `shortLabel`
-is no longer drawn) whose `activate`
-gets project/session ids, the draft, `openDialog(render)`, `insertText` and
-`error`; `registerPasteHandler` sees pasted text before the default paste and
+them: `registerAddMenuItem` adds one Add-menu row (after the mention row, or in
+the Agent group at the top with `section: "agent"`; `shortLabel` is no longer
+drawn) whose `activate` gets project/session ids, the draft,
+`openDialog(render)`, `insertText` and `error`. Optional `summary` (a
+trailing component: a count, "2 off"), `panel` (a submenu component given the
+same context plus `back()` and `closeMenu()`; current hosts open it instead of
+calling `activate`, which stays the fallback for older hosts) and `marker` (a
+component mounted in the trigger; any element it renders lights the trigger's
+dot); `registerPasteHandler` sees pasted text before the default paste and
 consumes it by returning true (GitHub URLs); `registerSessionStartExtension`
 adds a start step: its `collect({ projectId, text })` is asked once per Send on
 a new chat and its payload rides that chat's single start request as

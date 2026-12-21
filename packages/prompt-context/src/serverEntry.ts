@@ -8,14 +8,18 @@ import {
   type ServerPackageHost,
 } from "@polyth/plugins";
 import { firstRequestTokens, reportTotals } from "./report.ts";
+import { chatSourceRows, createChatOverridesStore, normalizeChatOverrides } from "./chat.ts";
 import { createContextPolicyStore } from "./store.ts";
 import {
+  CONTEXT_CHAT_PATH,
   CONTEXT_PACKAGE_ID,
   CONTEXT_POLICY_PATH,
   CONTEXT_REPORT_PATH,
   FULL_PROFILE_ID,
+  chatRule,
   profileFor,
   ruleFor,
+  type ChatSourcesView,
   type ContextPolicySnapshot,
   type ContextReport,
 } from "./types.ts";
@@ -26,6 +30,8 @@ const publicError = (cause: unknown): { status: number; code: string; message: s
   if (code === "invalid-input") return { status: 400, code, message };
   if (code === "conflict") return { status: 409, code, message };
   if (code === "forbidden") return { status: 403, code, message };
+  // A chat of another Space reads like one that does not exist.
+  if (code === "not-found") return { status: 404, code, message: "Chat not found" };
   return { status: 503, code: "unavailable", message: "Context settings are unavailable" };
 };
 
@@ -36,14 +42,45 @@ const queryId = (url: URL, name: string): string | undefined => {
 };
 
 export default function registerPackage(host: ServerPackageHost): ServerPackage {
-  const store = createContextPolicyStore((spaceId) =>
-    host.spaceStorage(host.systemSpaceContext(spaceId)).packageDir(CONTEXT_PACKAGE_ID));
+  const dirOf = (spaceId: string): string =>
+    host.spaceStorage(host.systemSpaceContext(spaceId)).packageDir(CONTEXT_PACKAGE_ID);
+  const store = createContextPolicyStore(dirOf);
+  const chats = createChatOverridesStore(dirOf);
   let installed: Disposable | undefined;
   // A chat's first request never changes once it is recorded.
   const measured = new Map<string, { projectId: string; tokens: number }>();
 
+  // A chat's own switch only takes a source away; the profile answers the rest.
   const policy: ContextSourcePolicy = (source, scope) =>
-    ruleFor(profileFor(store.read(scope.spaceId), scope), source);
+    (scope.sessionId ? chatRule(chats.read(scope.spaceId, scope.sessionId), source) : undefined)
+      ?? ruleFor(profileFor(store.read(scope.spaceId), scope), source);
+
+  /** The chat as the caller may see it: the Space-scoped service refuses a
+   *  chat of another Space or one hidden from this person. */
+  const chatView = async (space: SpaceContext, sessionId: string): Promise<ChatSourcesView> => {
+    const sources = host.services.get(CONTEXT_SOURCES);
+    if (!sources) throw Object.assign(new Error("context sources are unavailable"), { code: "unavailable" });
+    const session = await host.forSpace(space).sessions.snapshot(sessionId);
+    const harnessId = session.resolvedHarnessId
+      ?? (session.harness?.mode === "pinned" ? session.harness.harnessId : undefined);
+    const rows = await sources.report({
+      space,
+      projectId: session.projectId,
+      sessionId,
+      ...(harnessId ? { harnessId } : {}),
+    });
+    const profile = profileFor(store.read(space.spaceId), { projectId: session.projectId, harnessId });
+    // A chat whose harness is not chosen yet starts on a per-chat runtime unless told otherwise.
+    const perChat = harnessId && sources.perChat
+      ? await sources.perChat({ space, projectId: session.projectId, harnessId }).catch(() => true)
+      : true;
+    return {
+      sessionId,
+      ...chatSourceRows(rows, profile, chats.read(space.spaceId, sessionId)),
+      canEdit: roleAtLeast(space.role, "member"),
+      perChat,
+    };
+  };
 
   const snapshot = (space: SpaceContext): ContextPolicySnapshot =>
     ({ policy: store.read(space.spaceId), canManage: roleAtLeast(space.role, "admin") });
@@ -67,7 +104,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
 
   const routes: RouteHandler = async (request) => {
     const { path, method, space, url, body, json } = request;
-    if (path !== CONTEXT_POLICY_PATH && path !== CONTEXT_REPORT_PATH) return false;
+    if (path !== CONTEXT_POLICY_PATH && path !== CONTEXT_REPORT_PATH && path !== CONTEXT_CHAT_PATH) return false;
     try {
       if (path === CONTEXT_POLICY_PATH && method === "GET") {
         json(200, snapshot(space));
@@ -82,6 +119,27 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
         store.save(space.spaceId, input.policy, input.expectedRevision);
         await host.services.get(CONTEXT_SOURCES)?.changed();
         json(200, snapshot(space));
+        return true;
+      }
+      if (path === CONTEXT_CHAT_PATH && method === "GET") {
+        const sessionId = queryId(url, "sessionId");
+        if (!sessionId) throw Object.assign(new Error("name a chat"), { code: "invalid-input" });
+        json(200, await chatView(space, sessionId));
+        return true;
+      }
+      if (path === CONTEXT_CHAT_PATH && method === "PUT") {
+        const input = await body();
+        const sessionId = typeof input.sessionId === "string" && ID_RE.test(input.sessionId) ? input.sessionId : undefined;
+        if (!sessionId) throw Object.assign(new Error("name a chat"), { code: "invalid-input" });
+        // A viewer reads chats; changing what a chat's agent gets is a member's.
+        if (!roleAtLeast(space.role, "member")) {
+          throw Object.assign(new Error("Only Space members can change a chat's tools"), { code: "forbidden" });
+        }
+        const overrides = normalizeChatOverrides(input);
+        await host.forSpace(space).sessions.snapshot(sessionId);
+        chats.save(space.spaceId, sessionId, overrides);
+        await host.services.get(CONTEXT_SOURCES)?.changed();
+        json(200, await chatView(space, sessionId));
         return true;
       }
       if (path === CONTEXT_REPORT_PATH && method === "GET") {
@@ -122,7 +180,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
       installed ??= host.services.get(CONTEXT_SOURCES)?.setPolicy(CONTEXT_PACKAGE_ID, policy);
     },
     async onDisable() {
-      const filtering = installed !== undefined && store.filtering();
+      const filtering = installed !== undefined && (store.filtering() || chats.filtering());
       await installed?.dispose();
       installed = undefined;
       // Chats that were told less get the full set back.

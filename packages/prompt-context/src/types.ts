@@ -5,6 +5,70 @@ import type { ContextSourceRef, ContextSourceReport, ContextSourceState } from "
 export const CONTEXT_PACKAGE_ID = "prompt-context";
 export const CONTEXT_POLICY_PATH = "/api/prompt-context/policy";
 export const CONTEXT_REPORT_PATH = "/api/prompt-context/report";
+/** One chat's own switches: `GET ?sessionId=`, `PUT {sessionId, tools, skills}`. */
+export const CONTEXT_CHAT_PATH = "/api/prompt-context/chat";
+
+/** At most this many switches of each kind per chat. */
+export const MAX_CHAT_OFF = 256;
+
+/** What one chat keeps out on top of its profile. A chat can only take
+ *  things away: what the Space's profile leaves out stays out. */
+export interface ChatOverrides {
+  /** Package ids whose agent tools this chat does not get. */
+  tools: string[];
+  /** Skill source ids this chat does not get. */
+  skills: string[];
+}
+
+export const NO_CHAT_OVERRIDES: ChatOverrides = { tools: [], skills: [] };
+
+/** A chat's answer for one source; `undefined` when the chat has no switch for it. */
+export function chatRule(overrides: ChatOverrides | undefined, source: ContextSourceRef): ContextSourceState | undefined {
+  if (!overrides) return undefined;
+  if (source.kind === "tool" && overrides.tools.includes(source.owner)) return "off";
+  if (source.kind === "skill" && overrides.skills.includes(source.id)) return "off";
+  return undefined;
+}
+
+/** One package's agent tools in one chat. */
+export interface ChatToolGroup {
+  owner: string;
+  /** Tool names, as the model sees them. */
+  tools: string[];
+  on: boolean;
+  /** The Space's profile leaves every tool of this package out. */
+  heldBySpace: boolean;
+}
+
+export interface ChatSkillRow {
+  id: string;
+  /** The skill's own name. */
+  name: string;
+  /** Its display title (the name when it has none). */
+  title: string;
+  /** A managed skill: `/<name>` in the composer invokes it. */
+  slash: boolean;
+  description?: string;
+  on: boolean;
+  heldBySpace: boolean;
+}
+
+export interface ChatSourcesView {
+  sessionId: string;
+  tools: ChatToolGroup[];
+  skills: ChatSkillRow[];
+  /** Whether the caller may change this chat's switches. */
+  canEdit: boolean;
+  /** Whether the switches reach this chat: false while its harness runs one
+   *  runtime for several chats (its tools are minted per runtime). */
+  perChat: boolean;
+}
+
+export interface ChatOverridesSaveRequest {
+  sessionId: string;
+  tools: string[];
+  skills: string[];
+}
 
 /** The profile every scope uses until another is assigned: no rules, so
  *  everything is delivered. It cannot be edited or removed. */

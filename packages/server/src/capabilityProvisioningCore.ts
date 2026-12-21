@@ -79,6 +79,9 @@ export interface CapabilityProvisioningController {
    *  harness when the policy may differ by harness. */
   desired(context: HarnessContext, harnessId?: string): Promise<AgentCapabilityDescriptor[]>;
   contextReport(context: HarnessContext, harnessId?: string): Promise<ContextSourceReport[]>;
+  /** Whether the harness provisions each chat apart, so a policy answer for
+   *  one chat reaches only that chat. False for a runtime shared by chats. */
+  perChat(context: HarnessContext, harnessId: string): Promise<boolean>;
   acknowledge(receipt: HarnessCapabilityApplicationReceipt): void;
   captureLaunch(input: {
     spaceId: string;
@@ -1400,6 +1403,16 @@ export function createCapabilityProvisioningController(opts: {
     },
     desired: (context, harnessId) => desired(context, undefined, harnessId),
     contextReport,
+    async perChat(context, harnessId) {
+      const provider = opts.harnesses.providers().find((item) => item.descriptor.id === harnessId);
+      if (!provider?.provisioner) return true;
+      try {
+        return (await provider.provisioner.support(context)).targetLifetime !== "physical-runtime";
+      } catch {
+        // An unreachable harness is not known to share; its next launch is per chat.
+        return true;
+      }
+    },
     acknowledge,
     captureLaunch,
     releaseLaunch,

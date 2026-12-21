@@ -132,6 +132,9 @@ test("context sources: the report sizes each source by how it is delivered", () 
     { chars: listed.get("example-feature.skill")!.chars, deferred: listed.get("example-feature.skill")!.deferredChars },
     { chars: "guide".length + "When to use it".length, deferred: 900 },
   );
+  assert.equal(listed.get("example-feature.skill")!.description, "When to use it", "a skill reports its first sentence");
+  assert.equal(listed.get("example-feature.skill")!.name, "guide", "and its own name beside its display title");
+  assert.equal(listed.get("example-feature.rule")!.description, undefined);
   assert.equal(listed.get("behavior:todos")!.state, "off");
   assert.equal(listed.get("behavior:todos")!.chars, "## Todo\n\nKeep a list.".length);
   assert.equal(listed.get("behavior:privacy")!.locked, true);

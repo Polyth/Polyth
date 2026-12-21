@@ -1230,6 +1230,22 @@ export interface ComposerMode {
 
 /** One composer Add-menu contribution. The host owns menu chrome, roles, focus
  *  and ordering; the package owns the label, activation and any dialog. */
+/** What a contributed Add-menu row's summary and trigger marker are told. */
+export interface ComposerAddMenuScope {
+  projectId: string | null;
+  sessionId: string | null;
+}
+
+/** Props of a contributed submenu. The host draws its frame: a back button,
+ *  the item's label and its summary; the panel draws the rest. */
+export interface ComposerAddMenuPanelProps {
+  context: ComposerContributionContext;
+  /** Return to the menu's first page. */
+  back(): void;
+  /** Close the whole menu; focus returns to the Add trigger. */
+  closeMenu(): void;
+}
+
 export interface ComposerAddMenuItem {
   id: string;
   /** Resolved on every render so a locale switch stays live. */
@@ -1244,7 +1260,23 @@ export interface ComposerAddMenuItem {
   order?: number;
   /** False hides the item in this context (never a disabled label). */
   isAvailable?(context: ComposerContributionContext): boolean;
+  /** Called when the row is chosen. With `panel`, hosts that draw panels
+   *  open it instead and never call this; it stays the fallback for older
+   *  hosts (open the same content with `openDialog`). */
   activate(context: ComposerContributionContext): void;
+  /** `agent`: the row joins the group that heads the menu, for what the
+   *  chat's agent may use. Default `context`: after the mention row. */
+  section?: "agent" | "context";
+  /** A short trailing summary (a count, "2 off"), drawn before the chevron
+   *  and in the panel header. A component, so it may keep its own state. */
+  summary?: ComponentType<ComposerAddMenuScope>;
+  /** A submenu shown in place of the menu's first page. Optional for older
+   *  hosts, which call `activate`. */
+  panel?: ComponentType<ComposerAddMenuPanelProps>;
+  /** Mounted inside the Add trigger while the composer is: render any
+   *  element to mark the trigger (the host draws one dot for all marks),
+   *  `null` for none. Optional for older hosts. */
+  marker?: ComponentType<ComposerAddMenuScope>;
 }
 
 /** One composer paste handler. Handlers are offered pasted text before the

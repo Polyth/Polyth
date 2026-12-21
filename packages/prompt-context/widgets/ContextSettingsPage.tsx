@@ -37,7 +37,7 @@ import {
   withSourceRule,
   type OwnerGroup,
 } from "./model.ts";
-import { compactCount, contextStrings, fill, type ContextStrings } from "./strings.ts";
+import { compactCount, contextStrings, fill, ownerName, type ContextStrings } from "./strings.ts";
 
 /** The policy plus the read-only fact whether this person may change it. */
 type PolicyRecord = Pick<ContextPolicyDoc, "profiles" | "assignments"> & { canManage: boolean };
@@ -74,14 +74,6 @@ const KIND_LABEL: Record<ContextSourceReport["kind"], keyof ContextStrings> = {
   "mcp-server": "kindMcp",
 };
 
-/** `harness-runtime` → "Harness runtime": package ids are the only name the
- *  page has for a source's owner. */
-const ownerName = (owner: string, t: ContextStrings): string => {
-  if (owner === "person") return t.ownerPerson;
-  if (owner === "polyth") return t.ownerPolyth;
-  const words = owner.replace(/[-_.]+/g, " ").trim();
-  return words ? words[0]!.toUpperCase() + words.slice(1) : owner;
-};
 
 const tokens = (t: ContextStrings, chars: number): string => fill(t.tokens, { count: compactCount(approxTokens(chars)) });
 

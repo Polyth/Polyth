@@ -410,13 +410,18 @@ export interface AddMenuRow {
   description?: string;
   /** Secondary expert hint (the sigil column). */
   hint?: string;
-  /** Authoritative catalog state/count line. */
+  /** Catalog state line while the catalog is not ready (loading, empty,
+   *  unavailable); a ready catalog shows `count` instead. */
   detail?: string;
+  /** Items a ready catalog holds, drawn as a quiet trailing number. */
+  count?: number;
   /** Visible reason; row stays operable for reading but never activates. */
   disabledReason?: string;
   action?: AddMenuAction;
   /** Contributed item id; activation belongs to the registering package. */
   contributionId?: string;
+  /** The row opens a submenu in place of the menu (drawn with a chevron). */
+  opensPanel?: boolean;
 }
 
 /** A package-owned Add-menu item resolved into the host row model. */
@@ -425,18 +430,22 @@ export interface AddMenuContributionRow {
   label: string;
   description?: string;
   order: number;
+  /** `agent` rows head the list; `context` rows follow the mention row. */
+  section?: "agent" | "context";
+  /** The package draws a submenu for the row. */
+  panel?: boolean;
 }
 
 export const OPEN_PROJECT_FIRST = tr("composer.discovery.openProjectFirst");
 
-function catalogDetail(kind: "commands" | "snippets", state: CatalogState<unknown>): string {
-  if (state.state === "loading") return tr("common.loading");
-  if (state.state === "unavailable") return tr("composer.discovery.currentlyUnavailable");
-  if (state.state === "empty") return kind === "commands"
-    ? tr("composer.discovery.noCommandsAvailable")
-    : tr("composer.discovery.noSnippetsYet");
-  const n = state.items.length;
-  return tr("composer.discovery.valueAvailable", { value: n });
+/** A ready catalog is a count; any other state is said in words. */
+function catalogState(kind: "commands" | "snippets", state: CatalogState<unknown>): { detail: string } | { count: number } {
+  if (state.state === "loading") return { detail: tr("common.loading") };
+  if (state.state === "unavailable") return { detail: tr("composer.discovery.currentlyUnavailable") };
+  if (state.state === "empty") return {
+    detail: kind === "commands" ? tr("composer.discovery.noCommandsAvailable") : tr("composer.discovery.noSnippetsYet"),
+  };
+  return { count: state.items.length };
 }
 
 export function addMenuRows(input: {
@@ -462,41 +471,50 @@ export function addMenuRows(input: {
     id, kind: "item", tile: true, label, description, action: id,
     ...(attachBlock ? { disabledReason: attachBlock } : {}),
   });
+  const contributed = (contribution: AddMenuContributionRow): AddMenuRow => ({
+    id: `contribution:${contribution.id}`,
+    kind: "item",
+    label: contribution.label,
+    contributionId: contribution.id,
+    ...(contribution.description ? { description: contribution.description } : {}),
+    ...(contribution.panel ? { opensPanel: true } : {}),
+  });
+  const agent = (input.contributions ?? []).filter((contribution) => contribution.section === "agent");
+  const context = (input.contributions ?? []).filter((contribution) => contribution.section !== "agent");
+  // Rows carry one short line each; the longer outcome stays in `description`,
+  // which the menu offers as the row's tooltip and accessible description.
   const rows: AddMenuRow[] = [
     ...(input.canCapturePhoto
       ? [attach("camera", tr("composer.discovery.camera"), tr("composer.discovery.takePhoto"))]
       : []),
     attach("photos", tr("composer.discovery.photos"), tr("composer.discovery.choosePhotos")),
     attach("upload", tr("composer.files"), tr("composer.discovery.uploadFiles")),
-    { id: "group-context", kind: "group", label: tr("composer.discovery.addContext") },
+  ];
+  if (agent.length > 0) {
+    // What the agent of this chat may use comes first: it changes every turn.
+    rows.push({ id: "group-agent", kind: "group", label: tr("composer.discovery.agent") }, ...agent.map(contributed));
+  }
+  rows.push(
+    { id: "group-context", kind: "group", label: tr("composer.discovery.context") },
     {
       // In a chat, @ also lists the project's other chats: say so where a
       // person looks for it (a new chat has no chats to offer yet).
       id: "mention", kind: "item",
-      label: tr(input.hasSession ? "composer.discovery.mentionFileOrChat" : "composer.discovery.mentionProjectFile"),
+      label: tr(input.hasSession ? "composer.discovery.fileOrChat" : "composer.discovery.projectFile"),
+      description: tr(input.hasSession ? "composer.discovery.mentionFileOrChat" : "composer.discovery.mentionProjectFile"),
       action: "mention", hint: "@",
       ...(needsProject ? { disabledReason: needsProject } : {}),
     },
-  ];
-  for (const contribution of input.contributions ?? []) {
-    rows.push({
-      id: `contribution:${contribution.id}`,
-      kind: "item",
-      label: contribution.label,
-      contributionId: contribution.id,
-      ...(contribution.description ? { description: contribution.description } : {}),
-    });
-  }
-  rows.push(
+    ...context.map(contributed),
     { id: "group-compose", kind: "group", label: tr("composer.discovery.compose") },
     {
       id: "commands", kind: "item", label: tr("composer.discovery.commands"), action: "commands", hint: "/",
-      detail: catalogDetail("commands", input.commands),
+      ...catalogState("commands", input.commands),
       ...(needsProject ? { disabledReason: needsProject } : {}),
     },
     {
       id: "snippets", kind: "item", label: tr("composer.discovery.snippets"), action: "snippets", hint: "#",
-      detail: catalogDetail("snippets", input.snippets),
+      ...catalogState("snippets", input.snippets),
       ...(needsProject ? { disabledReason: needsProject } : {}),
     },
     {

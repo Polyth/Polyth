@@ -2273,6 +2273,19 @@ export async function boot(opts: BootOptions = {}) {
         ...(session && session.projectId === project?.id ? { sessionId: scope.sessionId } : {}),
       }, scope.harnessId);
     },
+    async perChat(scope) {
+      if (!capabilityController) return true;
+      const spaceId = scope.space.spaceId;
+      const found = await projects.get(scope.projectId);
+      const project = found && spaceGateway.resolveInternal(found.spaceId).spaceId === spaceId ? found : undefined;
+      return capabilityController.perChat({
+        space: scope.space,
+        spaceId,
+        projectId: project?.id ?? "__default__",
+        cwd: project?.path ?? process.cwd(),
+        remote: Boolean(project?.remote),
+      }, scope.harnessId);
+    },
   });
   // Package-owned steps of a chat's start (`SessionStartRequest.extensions`).
   const sessionStartSteps = createSessionStartStepRegistry();

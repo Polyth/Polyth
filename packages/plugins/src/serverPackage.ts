@@ -1332,6 +1332,10 @@ export interface ContextSourceScope {
  *  Sizes are characters of what Polyth hands the harness, not provider tokens. */
 export interface ContextSourceReport extends ContextSourceRef {
   readonly title: string;
+  /** First sentence of a skill's or agent tool's own description. */
+  readonly description?: string;
+  /** A skill's or agent tool's own name (`title` may be a display name). */
+  readonly name?: string;
   /** Characters in the first prompt while the source is `on`. */
   readonly chars: number;
   /** Characters the model loads only when it asks for them: the body of a
@@ -1362,6 +1366,14 @@ export interface ContextSourceRegistry {
   setPolicy(owner: string, policy: ContextSourcePolicy): Disposable;
   /** Call after the policy's answers change so live harnesses re-project. */
   changed(): Promise<void>;
+  /** Whether `harnessId` provisions each chat apart, so an answer for one
+   *  `sessionId` reaches that chat alone. False for a runtime that several
+   *  chats share (its tool list is minted per runtime). Absent on older hosts. */
+  perChat?(scope: {
+    readonly space: SpaceContext;
+    readonly projectId: string;
+    readonly harnessId: string;
+  }): Promise<boolean>;
   /** Sources for one project of `space` (gateway-validated). A project that is
    *  not the Space's own reports as if no project were given. */
   report(scope: {

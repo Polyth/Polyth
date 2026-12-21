@@ -52,3 +52,154 @@
   font: inherit;
   cursor: pointer;
 }
+
+/* The Add menu's Tools and Skills submenus. The host draws the frame (back,
+   title, summary); rows follow the Add menu's own rhythm and tokens. */
+.pc-chat {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+.pc-chat-visually-hidden {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.pc-chat-search {
+  inline-size: 100%;
+  min-block-size: max(var(--control-h), var(--hit-min));
+  margin-block-end: var(--space-1);
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: var(--surface-overlay);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--font-label);
+}
+.pc-chat-search::placeholder { color: var(--faint); }
+.pc-chat-search:focus,
+.pc-chat-search:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 1px var(--accent-line);
+}
+.pc-chat-list {
+  display: flex;
+  flex-direction: column;
+  max-block-size: min(22rem, 52dvh);
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  list-style: none;
+}
+.pc-chat-row {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+  min-block-size: max(var(--control-h), var(--hit-min));
+  padding: var(--space-2);
+  border-radius: var(--radius-control);
+}
+@media (hover: hover) {
+  .pc-chat-row:hover { background: var(--surface-overlay-hover); }
+}
+.pc-chat-text {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: calc(var(--space-1) / 2);
+  min-inline-size: 0;
+}
+.pc-chat-name {
+  overflow-wrap: anywhere;
+  color: var(--text);
+  font-size: var(--font-label);
+  font-weight: 550;
+  line-height: 1.3;
+}
+.pc-chat-row[data-off="true"] .pc-chat-name { color: var(--text-dim); }
+.pc-chat-detail {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: var(--font-meta);
+  line-height: var(--font-meta-lh);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* Use now waits for the pointer on desktop; touch always shows it. */
+.pc-chat-use {
+  flex: none;
+  min-block-size: calc(var(--control-h) * 0.8);
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: var(--accent-wash);
+  color: var(--accent-text);
+  font: inherit;
+  font-size: var(--font-meta);
+  font-weight: 600;
+}
+@media (hover: hover) and (pointer: fine) {
+  .pc-chat-use { opacity: 0; }
+  .pc-chat-row:hover .pc-chat-use,
+  .pc-chat-row:focus-within .pc-chat-use { opacity: 1; }
+}
+.pc-chat-use:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+.pc-chat-note {
+  margin: 0;
+  padding: var(--space-3) var(--space-2);
+  color: var(--muted);
+  font-size: var(--font-meta);
+  line-height: var(--font-meta-lh);
+}
+.pc-chat-foot {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin-block-start: var(--space-1);
+  padding: var(--space-2) var(--space-2) 0;
+  border-block-start: 1px solid var(--border-soft);
+}
+.pc-chat-scope {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  color: var(--muted);
+  font-size: var(--font-meta);
+  line-height: var(--font-meta-lh);
+}
+.pc-chat-link {
+  flex: none;
+  min-block-size: var(--hit-min);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--accent-text);
+  font: inherit;
+  font-size: var(--font-meta);
+  font-weight: 600;
+}
+.pc-chat-link:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+.pc-chat-off {
+  padding: 1px var(--space-2);
+  border-radius: 999px;
+  background: var(--accent-wash);
+  color: var(--accent-text);
+  font-weight: 600;
+}
+.pc-chat-shared {
+  padding-block: var(--space-1) var(--space-2);
+  color: var(--text-dim);
+}

@@ -39,18 +39,32 @@ test("composer Add menu shows attach tiles and labelled rows, each outcome once"
   assert.ok(source.includes('id="composer-add-attach-note"'), "one note names the _inbox destination or the shared reason");
   assert.ok(source.includes('className="add-menu-sections"'), "the complete labelled action list remains visible");
   assert.ok(source.includes('listRows.map((row) => row.kind === "group"'),
-    "Add context and Compose groups still come from the capability-truth model");
-  assert.ok(source.includes("row.description"), "plain-language outcomes stay visible");
+    "Agent, Context and Compose groups still come from the capability-truth model");
+  assert.ok(source.includes("title={row.disabledReason ? undefined : row.description}")
+    && source.includes("aria-describedby={descriptionId}"),
+    "each row is one short label; the longer outcome is its tooltip and accessible description");
   assert.ok(source.includes("row.disabledReason"), "unavailable actions keep an honest visible reason");
-  assert.ok(source.includes('className="add-menu-meta"'), "sigils keep their quiet trailing metadata lane");
+  assert.ok(source.includes('className="add-menu-meta"'), "counts and sigils keep their quiet trailing lane");
 });
 
-test("composer Add menu exposes advanced controls without duplicating model/thinking controls", async () => {
+test("composer Add menu: contributed submenus, a trigger mark, and no settings detour", async () => {
   const source = await read("../src/components/ComposerAddMenu.tsx");
 
-  assert.ok(source.includes('tr("composeraddmenu.moreComposerTools")'));
-  assert.ok(source.includes('openSettingsPage("harnesses")'),
-    "More controls reaches the harness/tool configuration surface");
+  // The old "More composer tools" row only opened Settings; it is gone.
+  assert.ok(!source.includes("moreComposerTools") && !source.includes("openSettingsPage"),
+    "the menu does not send people to Settings");
+  // A contributed panel replaces the first page inside the same Popover; the
+  // host draws its back button and title, and Escape steps back first.
+  assert.ok(source.includes("{panelPage || menuRows}"));
+  assert.ok(source.includes('className="add-menu-back"') && source.includes('tr("composeraddmenu.back")'));
+  assert.ok(source.includes("useEscape(panelItem !== undefined, back)"));
+  assert.ok(source.includes("<Panel context={props.contributionContext(panelItem)} back={back} closeMenu={closeToTrigger} />"));
+  assert.ok(source.includes("panelOpenerRef.current = row.id"), "going back returns focus to the row that opened it");
+  // Escape after a mouse or tap open does not leave a keyboard ring behind.
+  assert.ok(source.includes("openedByPointerRef.current = event.detail > 0"));
+  assert.ok(source.includes("focusVisible: false"));
+  // Package marks share one dot on the trigger.
+  assert.ok(source.includes('className="composer-add-marks"'));
   assert.ok(!source.includes("EffortMenu"), "thinking remains owned by the model picker");
   assert.ok(!source.includes("ModelPicker"), "model selection is not duplicated inside Add");
 });

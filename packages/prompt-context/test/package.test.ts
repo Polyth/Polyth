@@ -14,7 +14,9 @@ import {
 import registerPackage from "../src/serverEntry.ts";
 import { firstRequestTokens, reportTotals } from "../src/report.ts";
 import { createContextPolicyStore, normalizePolicy } from "../src/store.ts";
+import { chatSourceRows, createChatOverridesStore, MAX_CHATS, normalizeChatOverrides } from "../src/chat.ts";
 import {
+  CONTEXT_CHAT_PATH,
   CONTEXT_POLICY_PATH,
   CONTEXT_REPORT_PATH,
   DEFAULT_POLICY,
@@ -22,6 +24,7 @@ import {
   ON_DEMAND_PROFILE_ID,
   profileFor,
   ruleFor,
+  type ChatSourcesView,
   type ContextPolicyDoc,
   type ContextReport,
 } from "../src/types.ts";
@@ -111,16 +114,21 @@ test("report: totals split what is sent, what waits and what the policy keeps ou
 
 /** The package against a fake host: per-Space storage on disk, a recording
  *  context-source registry, and one chat in space-a / project p1. */
-function rig() {
+const DEFAULT_ROWS: ContextSourceReport[] = [
+  { id: "example.tool", kind: "tool", owner: "example", title: "tool", chars: 400, deferredChars: 0, locked: false, lazy: true, state: "on" },
+];
+
+function rig(rows: ContextSourceReport[] = DEFAULT_ROWS) {
   const dir = tmp();
   const services = createServerServiceRegistry();
-  const seen = { policies: [] as ContextSourcePolicy[], changed: 0, reports: [] as unknown[], disposed: 0 };
+  const seen = { policies: [] as ContextSourcePolicy[], changed: 0, reports: [] as unknown[], disposed: 0, perChat: [] as string[] };
   services.provide(CONTEXT_SOURCES, {
     setPolicy: (_owner, policy) => { seen.policies.push(policy); return { dispose: () => { seen.disposed += 1; } }; },
     changed: async () => { seen.changed += 1; },
+    perChat: async (scope) => { seen.perChat.push(scope.harnessId); return scope.harnessId !== "opencode"; },
     report: async (scope) => {
       seen.reports.push({ spaceId: scope.space.spaceId, projectId: scope.projectId, harnessId: scope.harnessId, sessionId: scope.sessionId });
-      return [{ id: "example.tool", kind: "tool", owner: "example", title: "tool", chars: 400, deferredChars: 0, locked: false, lazy: true, state: "on" }];
+      return rows;
     },
   });
   const host = {
@@ -131,7 +139,7 @@ function rig() {
       sessions: {
         snapshot: async (sessionId: string) => {
           if (ctx.spaceId !== "space-a" || sessionId !== "s1") throw Object.assign(new Error("session not found"), { code: "not-found" });
-          return { id: "s1", projectId: "p1" };
+          return { id: "s1", projectId: "p1", resolvedHarnessId: "pi" };
         },
         events: async () => [{ seq: 1, time: 1, type: "usage/recorded", data: { tokens: { input: 10, cacheWrite: 60_000 } } }],
       },
@@ -232,4 +240,118 @@ test("default policy: OpenCode and Pi load Polyth's tools on demand and keep eve
   assert.equal(profileFor(edited, { harnessId: "pi-other" })?.id, ON_DEMAND_PROFILE_ID);
   assert.deepEqual(normalizePolicy(DEFAULT_POLICY), { profiles: DEFAULT_POLICY.profiles, assignments: DEFAULT_POLICY.assignments },
     "the default saves as an ordinary policy");
+});
+
+const source = (id: string, kind: ContextSourceReport["kind"], owner: string, title: string, extra: Partial<ContextSourceReport> = {}): ContextSourceReport =>
+  ({ id, kind, owner, title, chars: 10, deferredChars: 0, locked: false, lazy: kind === "tool", state: "on", ...extra });
+
+const CHAT_ROWS: ContextSourceReport[] = [
+  source("browser.open", "tool", "browser", "browser_open", { description: "Open a page." }),
+  source("browser.click", "tool", "browser", "browser_click"),
+  source("memory.get", "tool", "memory", "memory_get"),
+  source("todos.tool", "tool", "todos", "polyth_todo"),
+  source("polyth.agents", "tool", "polyth", "polyth", { locked: true, lazy: false }),
+  source("mcp.github", "mcp-server", "polyth", "github", { locked: true, lazy: false }),
+  source("commands.skill.a", "skill", "commands", "brainstorming", { description: "Explore first.", name: "brainstorming" }),
+  source("commands.skill.b", "skill", "commands", "debugging"),
+  source("images.skill", "skill", "images", "Images", { name: "polyth-images" }),
+  source("behavior:todos", "behavior", "todos", "Todos"),
+];
+
+test("chat switches: a chat can only take tools and skills away, by package and by skill", () => {
+  const profile = { id: "lean", name: "Lean", rules: { "owner:todos": "off" as const, "kind:tool": "lazy" as const } };
+  const rows = chatSourceRows(CHAT_ROWS, profile, { tools: ["memory"], skills: ["commands.skill.b"] });
+  assert.deepEqual(rows.tools.map((group) => [group.owner, group.on, group.heldBySpace]), [
+    ["browser", true, false],
+    ["memory", false, false],
+    ["todos", false, true],
+  ], "locked tools and MCP servers have no switch; a lazy tool counts as on");
+  assert.deepEqual(rows.tools[0]!.tools, ["browser_click", "browser_open"]);
+  assert.deepEqual(rows.skills.map((skill) => [skill.title, skill.name, skill.slash, skill.on]), [
+    ["brainstorming", "brainstorming", true, true],
+    ["debugging", "debugging", true, false],
+    ["Images", "polyth-images", false, true],
+  ], "a package skill keeps its own name for the agent, its title for people");
+  assert.equal(rows.skills[0]!.description, "Explore first.");
+
+  assert.deepEqual(normalizeChatOverrides({ tools: ["b", "a", "a"] }), { tools: ["a", "b"], skills: [] });
+  for (const bad of [{ tools: "a" }, { tools: ["has space"] }, { skills: [1] }, { tools: Array.from({ length: 257 }, (_, i) => `t${i}`) }]) {
+    assert.throws(() => normalizeChatOverrides(bad), { code: "invalid-input" }, JSON.stringify(bad));
+  }
+});
+
+test("chat store: per Space, an emptied chat is forgotten, the longest untouched chat goes first", () => {
+  const dir = tmp();
+  let clock = 0;
+  const store = createChatOverridesStore((spaceId) => join(dir, spaceId), () => ++clock, 5);
+  assert.equal(store.read("space-a", "s1"), undefined);
+  assert.equal(store.filtering(), false);
+  store.save("space-a", "s1", { tools: ["memory"], skills: [] });
+  assert.deepEqual(store.read("space-a", "s1"), { tools: ["memory"], skills: [] });
+  assert.equal(store.read("space-b", "s1"), undefined, "another Space's chat with the same id is untouched");
+  assert.equal(store.filtering(), true);
+  const reopened = createChatOverridesStore((spaceId) => join(dir, spaceId));
+  assert.deepEqual(reopened.read("space-a", "s1"), { tools: ["memory"], skills: [] }, "switches survive a restart");
+  store.save("space-a", "s1", { tools: [], skills: [] });
+  assert.equal(store.read("space-a", "s1"), undefined);
+  assert.deepEqual(JSON.parse(readFileSync(join(dir, "space-a", "chats.json"), "utf8")), { chats: {} });
+
+  assert.ok(MAX_CHATS >= 1000, "a Space remembers plenty of chats");
+  for (let index = 0; index <= 5; index += 1) store.save("space-a", `c${index}`, { tools: ["memory"], skills: [] });
+  assert.equal(store.read("space-a", "c0"), undefined, "the oldest chat is dropped past the limit");
+  assert.deepEqual(store.read("space-a", "c5"), { tools: ["memory"], skills: [] });
+
+  mkdirSync(join(dir, "space-c"), { recursive: true });
+  writeFileSync(join(dir, "space-c", "chats.json"), "{not json");
+  const error = console.error;
+  console.error = () => {};
+  try {
+    assert.equal(createChatOverridesStore((spaceId) => join(dir, spaceId)).read("space-c", "s1"), undefined);
+  } finally {
+    console.error = error;
+  }
+});
+
+test("package: a member switches a chat's tools and skills; the policy answers for that chat only", async () => {
+  const { pkg, call, seen } = rig(CHAT_ROWS);
+  await pkg.onEnable?.();
+  const view = await call(space("space-a", "member"), "GET", `${CONTEXT_CHAT_PATH}?sessionId=s1`);
+  assert.equal(view.code, 200);
+  const body = view.body as unknown as ChatSourcesView;
+  assert.equal(body.canEdit, true);
+  assert.equal(body.perChat, true, "pi provisions each chat apart");
+  assert.deepEqual(seen.perChat, ["pi"]);
+  assert.deepEqual(body.tools.map((group) => group.owner), ["browser", "memory", "todos"]);
+  assert.deepEqual(seen.reports.at(-1), { spaceId: "space-a", projectId: "p1", harnessId: "pi", sessionId: "s1" },
+    "the chat's own project and harness answer, never the caller's");
+
+  const saved = await call(space("space-a", "member"), "PUT", CONTEXT_CHAT_PATH, { sessionId: "s1", tools: ["memory"], skills: ["commands.skill.a"] });
+  assert.equal(saved.code, 200);
+  assert.equal(seen.changed, 1, "live chats re-project");
+  const after = saved.body as unknown as ChatSourcesView;
+  assert.equal(after.tools.find((group) => group.owner === "memory")?.on, false);
+  assert.equal(after.skills.find((skill) => skill.id === "commands.skill.a")?.on, false);
+
+  const policy = seen.policies[0]!;
+  const memory = { id: "memory.get", kind: "tool" as const, owner: "memory" };
+  assert.equal(policy(memory, { spaceId: "space-a", projectId: "p1", sessionId: "s1" }), "off");
+  assert.equal(policy({ id: "commands.skill.a", kind: "skill", owner: "commands" }, { spaceId: "space-a", projectId: "p1", sessionId: "s1" }), "off");
+  assert.equal(policy(memory, { spaceId: "space-a", projectId: "p1", sessionId: "s2" }), undefined, "another chat keeps its tools");
+  assert.equal(policy(memory, { spaceId: "space-b", projectId: "p1", sessionId: "s1" }), undefined, "another Space is untouched");
+  assert.equal(policy({ id: "memory.rule", kind: "instruction", owner: "memory" }, { spaceId: "space-a", projectId: "p1", sessionId: "s1" }),
+    undefined, "a tools switch does not reach the package's other sources");
+
+  const viewer = await call(space("space-a", "viewer"), "PUT", CONTEXT_CHAT_PATH, { sessionId: "s1", tools: [], skills: [] });
+  assert.equal(viewer.code, 403);
+  assert.equal((await call(space("space-a", "viewer"), "GET", `${CONTEXT_CHAT_PATH}?sessionId=s1`)).body.canEdit, false);
+  const foreign = await call(space("space-b", "owner"), "PUT", CONTEXT_CHAT_PATH, { sessionId: "s1", tools: ["memory"], skills: [] });
+  assert.equal(foreign.code, 404, "a known-valid chat of another Space reads as absent");
+  assert.equal(policy(memory, { spaceId: "space-b", projectId: "p1", sessionId: "s1" }), undefined, "and nothing is stored for it");
+  assert.equal((await call(space("space-b", "owner"), "GET", `${CONTEXT_CHAT_PATH}?sessionId=s1`)).code, 404);
+  assert.equal((await call(space("space-a", "member"), "PUT", CONTEXT_CHAT_PATH, { sessionId: "s1", tools: "memory" })).code, 400);
+  assert.equal((await call(space("space-a", "member"), "GET", CONTEXT_CHAT_PATH)).code, 400);
+  assert.equal(seen.changed, 1, "refused changes re-project nothing");
+
+  await pkg.onDisable?.();
+  assert.equal(seen.changed, 2, "a chat that was told less gets the full set back");
 });

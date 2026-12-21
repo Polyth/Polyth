@@ -1,9 +1,11 @@
 // The persistent `Add` trigger and its discovery surface.
 // The compact composer stays writing-first; this menu owns attachments,
-// context and compose utilities. Attach sources (camera, photos, files) are
-// tiles; everything else is one labelled row. No outcome appears twice.
+// what the agent may use, context and compose utilities. Attach sources
+// (camera, photos, files) are tiles; everything else is one short labelled
+// row. A contributed row may open its package's submenu in place of the
+// first page; the host draws that page's frame. No outcome appears twice.
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import type { CSSProperties } from "react";
+import type { CSSProperties, MouseEvent } from "react";
 import {
   addMenuRows,
   type AddMenuAction,
@@ -12,27 +14,28 @@ import {
   type CatalogState,
   type ComposerCommand,
 } from "../composer/discovery.ts";
-import type { ComposerAddMenuItem } from "@polyth/web-sdk";
+import type { ComposerAddMenuItem, ComposerContributionContext } from "@polyth/web-sdk";
 import type { SnippetDef } from "@polyth/session/web-api";
-import { openSettingsPage, useStore } from "../store.ts";
+import { useStore } from "../store.ts";
 import { listSlots, slotVersion, subscribeSlots } from "../slots.ts";
 import { tr } from "../i18n/index.ts";
 import { useShellMode } from "../responsiveShell.ts";
 import { dismissKeyboard, focusUnlessKeyboardHeld } from "../mobileViewport.ts";
+import { useEscape } from "../useEscape.ts";
 import { useDismissibleMenu } from "./a11y/Menu.ts";
 import Popover from "./ui/Popover.tsx";
 import SlotHost from "./slots/SlotHost.ts";
 import ResponsiveOverlay from "./ui/ResponsiveOverlay.tsx";
 import {
   CameraIcon,
+  ChevronLeftIcon,
   ChevronRightIcon,
   CodeIcon,
   CommandIcon,
-  FileIcon,
   HistoryIcon,
   ImageIcon,
+  MentionIcon,
   PlusIcon,
-  SettingsIcon,
   TerminalIcon,
   UploadIcon,
   type LucideIcon,
@@ -61,8 +64,8 @@ interface ComposerAddMenuProps {
   /** Available package contributions, sorted by the host registry. */
   contributions: ComposerAddMenuItem[];
   onActivateContribution: (item: ComposerAddMenuItem) => void;
-  /** Optional override for the broader harness/tool configuration surface. */
-  onMoreControls?: () => void;
+  /** The context a contributed submenu works in. */
+  contributionContext: (item: ComposerAddMenuItem) => ComposerContributionContext;
 }
 
 interface ExtensionProvider {
@@ -76,7 +79,7 @@ const actionIcons: Record<AddMenuAction, LucideIcon> = {
   camera: CameraIcon,
   photos: ImageIcon,
   upload: UploadIcon,
-  mention: FileIcon,
+  mention: MentionIcon,
   commands: CommandIcon,
   snippets: CodeIcon,
   history: HistoryIcon,
@@ -99,6 +102,12 @@ const resolveText = (value: string | (() => string)): string =>
 export default function ComposerAddMenu(props: ComposerAddMenuProps) {
   const [open, setOpen] = useState(false);
   const [providerOpen, setProviderOpen] = useState<string | null>(null);
+  /** The contributed submenu shown in place of the first page. */
+  const [panelId, setPanelId] = useState<string | null>(null);
+  /** The row that opened it, focused again on the way back. */
+  const panelOpenerRef = useRef<string | null>(null);
+  /** Opened with a pointer or a tap rather than the keyboard. */
+  const openedByPointerRef = useRef(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const phone = useShellMode() === "phone";
@@ -124,37 +133,76 @@ export default function ComposerAddMenu(props: ComposerAddMenuProps) {
 
   const closeToTrigger = () => {
     setOpen(false);
+    setPanelId(null);
     focusUnlessKeyboardHeld(triggerRef.current);
   };
   const onMenuKeyDown = useDismissibleMenu({
     open,
     menuRef,
     triggerRef,
-    onClose: () => setOpen(false),
+    onClose: () => { setOpen(false); setPanelId(null); },
   });
 
-  const toggleOpen = () => {
+  const toggleOpen = (event: MouseEvent<HTMLButtonElement>) => {
     if (open) {
       closeToTrigger();
       return;
     }
+    // A keyboard press clicks with `detail` 0; a mouse or a tap counts clicks.
+    openedByPointerRef.current = event.detail > 0;
+    setPanelId(null);
     setOpen(true);
     if (phone) void dismissKeyboard();
   };
 
+  const panelItem = open && panelId ? props.contributions.find((item) => item.id === panelId && item.panel) : undefined;
+  // Escape inside a submenu goes back a page; the next one closes the menu.
+  const back = () => setPanelId(null);
+  useEscape(panelItem !== undefined, back);
+
+  // Focus goes back to the trigger on every close. Escape is a key, so the
+  // browser rings the trigger even for a menu opened by mouse or tap; such a
+  // person never asked for keyboard focus, so take the ring back off.
+  const wasOpen = useRef(false);
+  useEffect(() => {
+    if (open) { wasOpen.current = true; return; }
+    if (!wasOpen.current) return;
+    wasOpen.current = false;
+    if (!openedByPointerRef.current) return;
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => {
+        const trigger = triggerRef.current;
+        if (!trigger || document.activeElement !== trigger || !trigger.matches(":focus-visible")) return;
+        trigger.blur();
+        trigger.focus({ preventScroll: true, focusVisible: false } as FocusOptions);
+      });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [open]);
+
   useEffect(() => {
     if (!open) return;
-    const first = menuRef.current?.querySelector<HTMLButtonElement>(
-      "button[role='menuitem']:not([aria-disabled='true'])",
-    );
-    focusUnlessKeyboardHeld(first);
-  }, [open]);
+    const menu = menuRef.current;
+    if (panelId) {
+      // A pointer opens search straight away; a phone keeps its keyboard down.
+      const search = phone ? null : menu?.querySelector<HTMLElement>("input:not([disabled])");
+      focusUnlessKeyboardHeld(search ?? menu?.querySelector<HTMLElement>(".add-menu-back"));
+      return;
+    }
+    const opener = panelOpenerRef.current;
+    panelOpenerRef.current = null;
+    const target = (opener && menu?.querySelector<HTMLButtonElement>(`[data-row-id="${CSS.escape(opener)}"]`))
+      || menu?.querySelector<HTMLButtonElement>("button[role='menuitem']:not([aria-disabled='true'])");
+    focusUnlessKeyboardHeld(target);
+  }, [open, panelId, phone]);
 
   const contributionRows: AddMenuContributionRow[] = props.contributions.map((item) => ({
     id: item.id,
     label: resolveText(item.label),
     order: item.order ?? 0,
     ...(item.description ? { description: resolveText(item.description) } : {}),
+    ...(item.section ? { section: item.section } : {}),
+    ...(item.panel ? { panel: true } : {}),
   }));
   const contributionById = new Map(props.contributions.map((item) => [item.id, item] as const));
 
@@ -199,9 +247,17 @@ export default function ComposerAddMenu(props: ComposerAddMenuProps) {
 
   const activateRow = (row: AddMenuRow) => {
     if (row.kind !== "item" || row.disabledReason) return;
+    if (row.opensPanel && row.contributionId) {
+      panelOpenerRef.current = row.id;
+      setPanelId(row.contributionId);
+      return;
+    }
     if (row.contributionId) { activateContribution(row.contributionId); return; }
     if (row.action) activate(row.action);
   };
+
+  const scope = { projectId, sessionId };
+  const markers = props.contributions.filter((item) => item.marker);
 
   const menuRows = (
     <div
@@ -247,33 +303,13 @@ export default function ComposerAddMenu(props: ComposerAddMenuProps) {
         {listRows.map((row) => row.kind === "group" ? (
           <div key={row.id} className="add-menu-group ui-meta" role="presentation">{row.label}</div>
         ) : (
-          <button
+          <MenuRow
             key={row.id}
-            type="button"
-            role="menuitem"
-            className="add-menu-item"
-            aria-disabled={row.disabledReason ? true : undefined}
-            onClick={() => activateRow(row)}
-          >
-            {(row.action || (row.contributionId && contributionById.get(row.contributionId)?.icon)) && (
-              <span className="add-menu-item-icon" aria-hidden="true">
-                {row.action
-                  ? <ActionIcon action={row.action} />
-                  : contributionById.get(row.contributionId!)?.icon?.()}
-              </span>
-            )}
-            <span className="add-menu-main">
-              <span className="add-menu-label">{row.label}</span>
-              {row.description && <span className="add-menu-desc ui-meta">{row.description}</span>}
-              {row.disabledReason && <span className="add-menu-reason">{row.disabledReason}</span>}
-              {row.detail && <span className="add-menu-detail">{row.detail}</span>}
-            </span>
-            {row.hint && (
-              <span className="add-menu-meta">
-                <span className="add-menu-hint" aria-hidden="true">{row.hint}</span>
-              </span>
-            )}
-          </button>
+            row={row}
+            contribution={row.contributionId ? contributionById.get(row.contributionId) : undefined}
+            scope={scope}
+            onActivate={() => activateRow(row)}
+          />
         ))}
 
         {providers.length > 0 && (
@@ -301,23 +337,28 @@ export default function ComposerAddMenu(props: ComposerAddMenuProps) {
             ))}
           </>
         )}
-
-        <button
-          type="button"
-          role="menuitem"
-          className="add-menu-item add-menu-more"
-          onClick={() => {
-            setOpen(false);
-            (props.onMoreControls ?? (() => openSettingsPage("harnesses")))();
-          }}
-        >
-          <span className="add-menu-more-icon" aria-hidden="true"><SettingsIcon /></span>
-          <span className="add-menu-main">
-            <span className="add-menu-label">{tr("composeraddmenu.moreComposerTools")}</span>
-          </span>
-          <span className="add-menu-more-arrow" aria-hidden="true"><ChevronRightIcon /></span>
-        </button>
       </div>
+    </div>
+  );
+
+  const Panel = panelItem?.panel;
+  const PanelSummary = panelItem?.summary;
+  const panelPage = panelItem && Panel && (
+    <div
+      id="composer-add-menu"
+      ref={menuRef}
+      role="group"
+      aria-labelledby="composer-add-panel-title"
+      className={`add-menu add-menu-v2 add-menu-panel ${props.direction}`}
+    >
+      <div className="add-menu-panel-head">
+        <button type="button" className="add-menu-back" aria-label={tr("composeraddmenu.back")} onClick={back}>
+          <ChevronLeftIcon aria-hidden="true" />
+        </button>
+        <h2 id="composer-add-panel-title" className="add-menu-panel-title">{resolveText(panelItem.label)}</h2>
+        {PanelSummary && <span className="add-menu-count"><PanelSummary {...scope} /></span>}
+      </div>
+      <Panel context={props.contributionContext(panelItem)} back={back} closeMenu={closeToTrigger} />
     </div>
   );
 
@@ -335,6 +376,16 @@ export default function ComposerAddMenu(props: ComposerAddMenuProps) {
       >
         <span aria-hidden="true" className="composer-add-icon"><PlusIcon /></span>
         <span className="composer-add-label">{tr("common.add")}</span>
+        {markers.length > 0 && (
+          // A package marks the trigger (tools off in this chat); one dot
+          // stands for every mark, drawn only while one renders.
+          <span className="composer-add-marks" aria-hidden="true">
+            {markers.map((item) => {
+              const Marker = item.marker!;
+              return <Marker key={item.id} {...scope} />;
+            })}
+          </span>
+        )}
       </button>
       {open && (
         <Popover
@@ -349,7 +400,7 @@ export default function ComposerAddMenu(props: ComposerAddMenuProps) {
           role="presentation"
           restoreFocusRef={triggerRef}
         >
-          {menuRows}
+          {panelPage || menuRows}
         </Popover>
       )}
       <ResponsiveOverlay
@@ -376,5 +427,48 @@ export default function ComposerAddMenu(props: ComposerAddMenuProps) {
         )}
       </ResponsiveOverlay>
     </span>
+  );
+}
+
+/** One labelled row: icon, short label, and a quiet trailing lane for a
+ *  package's summary, a catalog count, the sigil and a submenu chevron. The
+ *  longer outcome is the tooltip and accessible description. */
+function MenuRow({ row, contribution, scope, onActivate }: {
+  row: AddMenuRow;
+  contribution: ComposerAddMenuItem | undefined;
+  scope: { projectId: string | null; sessionId: string | null };
+  onActivate: () => void;
+}) {
+  const Summary = contribution?.summary;
+  const descriptionId = row.description ? `composer-add-desc-${row.id.replace(/[^A-Za-z0-9_-]/g, "_")}` : undefined;
+  const icon = row.action ? <ActionIcon action={row.action} /> : contribution?.icon?.();
+  return (
+    <button
+      type="button"
+      role="menuitem"
+      className="add-menu-item"
+      data-row-id={row.id}
+      aria-disabled={row.disabledReason ? true : undefined}
+      aria-haspopup={row.opensPanel ? "true" : undefined}
+      aria-describedby={descriptionId}
+      title={row.disabledReason ? undefined : row.description}
+      onClick={onActivate}
+    >
+      {icon && <span className="add-menu-item-icon" aria-hidden="true">{icon}</span>}
+      <span className="add-menu-main">
+        <span className="add-menu-label">{row.label}</span>
+        {descriptionId && <span id={descriptionId} hidden>{row.description}</span>}
+        {row.disabledReason && <span className="add-menu-reason">{row.disabledReason}</span>}
+        {!row.disabledReason && row.detail && <span className="add-menu-detail">{row.detail}</span>}
+      </span>
+      {(Summary || row.count !== undefined || row.hint || row.opensPanel) && (
+        <span className="add-menu-meta">
+          {Summary && <span className="add-menu-count"><Summary {...scope} /></span>}
+          {row.count !== undefined && !row.disabledReason && <span className="add-menu-count">{row.count}</span>}
+          {row.hint && <span className="add-menu-hint" aria-hidden="true">{row.hint}</span>}
+          {row.opensPanel && <span className="add-menu-chevron" aria-hidden="true"><ChevronRightIcon /></span>}
+        </span>
+      )}
+    </button>
   );
 }

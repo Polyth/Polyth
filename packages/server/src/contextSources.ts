@@ -245,6 +245,8 @@ export function contextSourceReport(input: {
         report.push({
           ...base,
           title: descriptor.title || descriptor.name,
+          name: descriptor.name,
+          ...(descriptor.description ? { description: firstSentence(descriptor.description) } : {}),
           chars: inline ? listing + body : listing,
           deferredChars: inline ? 0 : body,
         });
@@ -257,6 +259,8 @@ export function contextSourceReport(input: {
         report.push({
           ...base,
           title: descriptor.name,
+          name: descriptor.name,
+          ...(descriptor.description ? { description: firstSentence(descriptor.description) } : {}),
           chars: base.state === "lazy" ? listed : full,
           deferredChars: base.state === "lazy" ? full - listed : 0,
         });

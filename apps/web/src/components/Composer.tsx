@@ -5406,6 +5406,7 @@ function ComposerBody({
       shellHidden={!shellAllowed}
       contributions={composerContributions}
       onActivateContribution={(item) => item.activate(buildContributionContext(item.id))}
+      contributionContext={(item) => buildContributionContext(item.id)}
     />
   );
   // A phone rail has room for a glyph; the label stays the accessible name.
