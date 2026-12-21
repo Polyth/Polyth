@@ -826,101 +826,98 @@ comes up (tap or swipe peek), and when the current chat changes while it is
 up, the project that chat was created in is added to the open set and scrolled
 into view: nothing moves when the project row and the chat's row are already
 visible, otherwise the project row leads the list (pulled further when the
-chat would sit below the fold). The placement is instant and repeats only for
-1.5 s while session lists arrive; the user's touch, wheel or key in the list
-ends it, and a fold made while the navigator is open stands until it next
-opens (`mobileNavigatorRelaunch.test.ts`).
+chat would sit below the fold). The placement is instant and happens once,
+before the drawer moves; only the chat's own row, arriving with a late
+session list within 1.5 s, may place it once more. The user's touch, wheel
+or key in the list ends it, and a fold made while the navigator is open
+stands until it next opens (`mobileNavigatorRelaunch.test.ts`).
 
-While the phone navigator's list scrolls it keeps projects pinned on both
-edges. The projects already passed stack under the toolbar, the current
-project's header last; the projects still ahead wait in a stack on the bottom
-edge, nearest in front. Every card is its project's closed header as the list
-draws it (same line, type and mark). The top stack steps by the list's own
-section pitch, so it reads as a run of closed projects. The bottom stack is a
-compact deck: its front card, the next project, is full size, and each card
-behind it is drawn smaller and closer (`deckScale`: 1, .8, .67, .57), so four
-projects take about three quarters of the room a run of four would. A deck
-card shrinks from its top start corner and is laid out wider by as much, so
-its mark stays in the list's column (nothing reads as nested) and its `+k`
-keeps its own size at the row's end. A card moving forward grows as it comes;
-the front one is the list's own size when the list takes it over, and every
-value follows the scroll, never a timer. A card behind the front one is also
-a little quieter, and only a card over a live header shows its New chat and ⋯
-(they fade with the same scroll that moves the card). Each
-edge holds at most the count chosen under *Pinned while scrolling* in the
-list options (Off, 1–4; default 2, `polyth.sidebar.pinnedProjects`), and the
-farthest card counts the rest (`+k`). The geometry is pure
-(`navigatorPinLayout.ts`, with `navigatorPinLayout.test.ts` holding the
-constant laid-out card size, the deck's no-overlap and compactness, the
-no-jump and no-step depth/size rules, the wheel and the per-edge limits). The
-driver (`navigatorPins.ts`) works outside React renders:
-- Every project header is `position: sticky` on its own dock line, so the
-  header a finger presses, and the menu it opens, stand where the card is drawn.
-  The project's body is a stacking context of its own (`isolation: isolate`),
-  so nothing in it (chat rows, ⋯, a package's Agents group) rises over the
-  pinned header: a tap there is the header's under every motion setting, not
-  only while the body's entrance animation happens to hold the rows below it
-  (`mobileNavigatorLayout.test.ts`).
-- The cards are a picture in `.mobile-nav-pins`, a layer over the list that
-  takes no touch. The list scrolls natively while the cards and the mask follow
-  from scroll events, a frame or more late (more on a phone saving battery), so
-  a real header whose card is shown is hidden (`data-pin-covered`): the stale
-  mask never shows a clipped second copy of it beside its card.
-- Per frame the driver writes only properties of the element that draws them
-  (a card's transform, insets, opacity and corners; its header row's, actions'
-  and `+k`'s opacity), never a custom property on the card: one restyles the
-  card's whole subtree, and on docking frames those writes were most of the
-  scroll's style cost (about 9× in the screenshot rig).
-- The list is masked under both stacks, so it vanishes on any material,
-  translucent glass included. On an island look (`--nav-pin-islands: 1`)
-  an island running on under the bottom stack ends one section gap
-  above it, with its own round corners (`pinListEnd`), never straight into the
-  next project's card.
-- `.mobile-nav-pin-shield`, a sticky invisible layer inside the list, covers the
-  stacks. A touch there never presses a hidden chat and still reaches the
-  drawer's sideways swipes. On the top stack a drag scrolls the list; the
-  bottom stack's zone is `touch-action: pan-x` (not `none`, which
-  `contentOwnsSwipe` reads as content owning the drawer's swipe), so an
-  upright drag there is a slide (below).
+While the phone navigator's list scrolls, the project being read keeps its
+header and one line on the bottom edge names the project that comes next
+("one edge"). Nothing in it follows the scroll from a script, so nothing can
+lag the list, on a throttled CPU included:
+- Every project header is the browser's own `position: sticky` on the list's
+  top line (`.mobile-nav-scroll[data-pins]`; the offset is the list's top
+  padding negated, `--nav-scroll-lead`, because sticky offsets are measured
+  inside the padding). The header a finger presses is the real one, with its
+  New chat and ⋯. The project's body is a stacking context of its own
+  (`isolation: isolate`), so nothing in it (chat rows, ⋯, a package's Agents
+  group) rises over the pinned header: a tap there is the header's under
+  every motion setting (`mobileNavigatorLayout.test.ts`).
+- The chats pass behind one plate, `.mobile-nav-stick`: a sticky strip
+  rendered before the first project, as tall as a header, under the headers
+  and over the bodies. It paints the sheet's own opaque material
+  (`--nav-stick-surface`; a look paints its phone layer) and fades over the
+  header's own bottom air (`--nav-stick-fade`). A backdrop blur cannot stand
+  in for it: nested in the sheet's own blur it left the rows readable under
+  the header. On a translucent sheet the plate and the bottom line therefore
+  read as quiet bars a shade denser than the sheet. The driver switches the
+  plate off (`data-off`) while no project is pinned, so the sheet shows no
+  bar at rest.
+- The bottom line, `.mobile-nav-next` (`NavigatorNextLine.tsx`), lies over
+  the list's last tap of height in the same material. It names the first
+  project whose header is still below it; a tap goes there (the project
+  opens whole and the list scrolls to it). Its chip counts the projects
+  after that one (`+k`, a list glyph when none) and opens All projects. With
+  no project left below, the line steps aside.
+- The driver (`navigatorEdge.ts`) reads the sections' places only when the
+  list's layout changes (a fold, rows arriving, a resize) and, per scroll
+  frame, compares numbers it already has. It writes nothing that moves: the
+  line's text when another project becomes the next one, the plate's
+  `data-off`, and the spare room a fold left at the list's end.
+  `edgeNextIndex` and `edgeHereIndex` are pure (`navigatorEdge.test.ts`). The
+  line owns the driver and its own state, so a scroll re-renders the line
+  alone.
 
-A finger sliding up or down over the bottom deck (past 8 px, more upright than
-sideways, before a hold engages) turns it into a wheel of every project
-(`layoutWheel`): the project in focus stands full size on the deck's front
-line, the ones after it below as the deck draws them, up to three before it
-above, smaller going up and never into the top stack, while the list's mask
-draws back to the wheel's top. Starting at rest the wheel's lower half is the
-deck itself, so nothing jumps. A slow finger turns one project per section
-pitch it moves; a faster one up to three times as far (`wheelTurn`), so a
-flick crosses a long list; past either end the wheel only gives a little
-(`wheelFocus`). Each project coming into focus plays a selection haptic. The
-wheel draws copies of the cards in `.mobile-nav-wheel`, cloned on first sight
-and dropped when it folds; per frame only the cards' boxes, opacity and the
-mask change, from one animation frame however fast the finger reports.
-Lifting on another project fades the wheel while the list goes there (the
-same jump as a card tap); lifting where it started, or a cancelled touch,
-turns it back onto the deck. The finger is captured for the slide, and the
-click that ends it is no tap.
+*Pinned while scrolling* in the list options turns this on or off
+(`polyth.sidebar.pinnedProjects`: `0` is off, any other stored count is on;
+default on). It is also off during a search, while a project is being moved,
+and for the lone personal project.
 
-A tap on a card scrolls to its project and opens it. A tap on the pinned
-header's name folds or opens the project in place: the driver first rests it
-on its dock line. Pinning is off during a search, while a project is being
-moved, and for the lone personal project. A look styles the cards through
-`--nav-pin-surface`, `--nav-pin-radius`, `--nav-pin-fade` and
-`--nav-pin-islands`.
+Folding is one motion, mirrored (`NavigatorFold.tsx`): a project's chats under
+its header, and the chats past *Show more*, which are a part of their own
+(`.mobile-nav-more-fold`) directly above the control. A part opens in 260 ms
+and closes in 220 ms on the stack curve, by height, and only what is on
+screen moves: a long body opens as far as the bottom line and closes from
+what was showing. What the finger pressed stays where it is. A pinned header
+keeps its line while its chats close under it (the part already scrolled
+under the header is taken out of the scroll offset at the start); *Show
+less* stays under the finger while the rows above it come down; a project
+opened at the bottom edge brings the list up until three of its rows show.
+A fold that shortens the list near its end leaves spare room
+(`.mobile-nav-fold-room`), which the driver gives back as the list moves on,
+so the list is never pulled down under the finger. The body stays mounted
+through its exit. No motion: reduced motion, a phone saving battery (a
+height animation is laid out on every frame), a search opening every
+project, the drawer placing the current chat, and a jump from the bottom
+line. While a part folds the list has `overflow-anchor: none`.
+
+Chats that change places glide there (`navigatorReorder.ts`): a chat that
+starts working and rises, or one pinned. After each render the rows' places
+in their project are compared with the render before; when the same chats
+are in another order, each moved row plays the way from its old place
+(transform only, 300 ms). The row that travelled farthest passes over the
+others on a plate of the sheet's material (`data-reorder-lift`). Rows
+appearing, leaving or folding are not a reorder (`navigatorReorder.test.ts`).
+A tapped chat row lights at once and stays lit while the drawer leaves
+(`is-opening`).
+
+The drawer travels on the stack clock (`--motion-stack`, 300 ms), like every
+full-screen phone layer, by tap and by swipe.
 
 *All projects* (`NavigatorAllProjects.tsx`) reaches every project from the
-stacks. A tap on a stack's `+k` opens it as a glass sheet on that stack's
-edge, over the list's box; its rows are the projects' closed headers with
-their status pills, in list order, the project the list is in marked. Holding
-a stack (350 ms without moving) opens it under the finger, which then scrubs
+bottom line. A tap on its `+k` opens it as a glass sheet on the bottom edge,
+over the list's box; its rows are the projects' closed headers with their
+status pills, in list order, the project the list is in marked. Holding the
+line (350 ms without moving) opens it under the finger, which then scrubs
 the rows without lifting: the row under it lights as a press does, with a
 selection haptic on each change, the sheet scrolls when the finger nears its
-edge, and lifting on a row goes to that project (the same jump as a card
-tap). Lifting elsewhere leaves the sheet open for a tap. While a hold is
-engaged the shield cancels the touch's moves (a listener registered up front,
-since iOS only lets one that existed at `touchstart` cancel), and the
-drawer's close swipe stands down. A tap on the scrim, Escape or Back, or a
-swipe on the sheet's title toward its edge closes it.
+edge, and lifting on a row goes to that project. Lifting elsewhere leaves
+the sheet open for a tap. The line is `touch-action: pan-x` (not `none`,
+which `contentOwnsSwipe` reads as content owning the drawer's swipe), and
+the drawer's close swipe stands down while the sheet is open. A tap on the
+scrim, Escape or Back, or a swipe on the sheet's title toward its edge
+closes it.
 
 A browser keeps them in localStorage. The mobile app cannot: it serves the shell
 from a Link loopback port that changes on every launch, so localStorage starts

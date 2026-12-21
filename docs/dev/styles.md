@@ -1517,8 +1517,7 @@ here are whole-app restyles, not the animations themselves. Measured on a
   insertion, removal or attribute change of one item restyle all its
   siblings. Let the list name the position instead (`.mobile-nav-project.
   is-after-first`, set while rendering). Per-item values a driver measures go
-  on the item that uses them (`--nav-pin-top` on each project header), never
-  on an ancestor every row inherits from.
+  on the item that uses them, never on an ancestor every row inherits from.
 - A surface that opens often stays mounted once built: the phone Navigator
   parks (`.is-parked`: off-screen, `aria-hidden`, focus sent back, its parked
   React tree reused) instead of unmounting, and is built ahead in an idle

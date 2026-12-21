@@ -9,8 +9,6 @@ import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { register } from "node:module";
-import { fileURLToPath } from "node:url";
-import { build } from "esbuild";
 import type { Browser, Page } from "playwright-core";
 import { createElement, type FunctionComponent } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -595,9 +593,9 @@ for (const motion of ["", ` data-low-power="true"`, ` data-reduce-animations="tr
     const packageGroup = `<div style="position:relative;z-index:5"><button class="mobile-nav-more-sessions" data-hit="package">A package's group</button></div>`;
     await page.setContent(`<!doctype html><html dir="ltr"${motion}><head><style>${css}</style><style>html,body{margin:0}.mobile-navigator{position:fixed;inset:0;display:flex;flex-direction:column}</style></head><body>
       <nav class="mobile-navigator" style="animation:none"><div class="mobile-nav-scroll" data-pins="" style="animation:none">
-        <div class="mobile-nav-pin-shield"></div>
-        ${project("first", "polyth", "", packageGroup + rows).replace(`class="mobile-nav-project-head"`, `class="mobile-nav-project-head" style="--nav-pin-top:0px"`)}
-        ${project("second", "second", "", rows).replace(`class="mobile-nav-project-head"`, `class="mobile-nav-project-head" style="--nav-pin-top:56px"`)}
+        <div class="mobile-nav-stick" aria-hidden="true"><i></i></div>
+        ${project("first", "polyth", "", packageGroup + rows)}
+        ${project("second", "second", "", rows)}
       </div></nav></body></html>`);
     // Past the body's entrance, so the case with entrances on is the rest state.
     await page.waitForTimeout(400);
@@ -628,70 +626,3 @@ for (const motion of ["", ` data-low-power="true"`, ` data-reduce-animations="tr
     }
   });
 }
-
-// The pin driver (navigatorPins.ts) draws the cards and the list's mask from
-// scroll events, a frame or more after the native scroll moved the list. A
-// real header whose card stands for it is hidden, so in those late frames
-// the stale mask never shows a clipped second copy of the header beside its
-// card. Exactly the headers with a card shown are hidden, a hidden pinned
-// header still takes its taps, and detaching shows every header again.
-test("the pin driver hides exactly the headers its cards stand for", { skip: !CHROME }, async () => {
-  assert.ok(page);
-  await page.setViewportSize({ width: 390, height: 844 });
-  const driver = (await build({
-    stdin: {
-      contents: `export { attachNavigatorPins } from "./navigatorPins.ts";`,
-      resolveDir: fileURLToPath(new URL("../src/components/mobile/", import.meta.url)),
-      loader: "ts",
-    },
-    bundle: true, format: "iife", globalName: "NavigatorPins", write: false, logLevel: "silent",
-  })).outputFiles[0]!.text;
-  const shape: [string, number][] = [["polyth", 10], ["site", 0], ["notes", 0], ["home", 0], ["garden", 8], ["music", 0]];
-  const sections = shape.map(([name, chats], i) => project(`p${i}`, name, "", chats ? Array.from({ length: chats }, (_, n) => session(`${name} chat ${n + 1}`, "")).join("") : "")
-    .replace(`id="p${i}"`, `data-project-id="p${i}"`)).join("");
-  const cards = shape.map(([name], i) => `<div class="mobile-nav-pin" data-pin-id="p${i}"><div class="mobile-nav-project-head mobile-nav-pin-head">
-    <span class="project-glyph">${svg}</span><button class="mobile-nav-project-main" tabindex="-1"><span class="mobile-nav-project-name">${name}</span></button>
-    <span class="mobile-nav-pin-more ui-meta" hidden></span></div></div>`).join("");
-  await page.setContent(`<!doctype html><html dir="ltr"><head><style>${css}</style><style>html,body{margin:0}.mobile-navigator{position:fixed;inset:0;display:flex;flex-direction:column}</style></head><body>
-    <nav class="mobile-navigator" style="animation:none">
-      <div class="mobile-nav-scroll" data-pins="" style="animation:none"><div class="mobile-nav-pin-shield"><div class="mobile-nav-pin-shield-hits"></div></div>${sections}</div>
-      <div class="mobile-nav-pins" style="animation:none">${cards}</div>
-    </nav>
-    <script>${driver}
-      window.pins = NavigatorPins.attachNavigatorPins(document.querySelector(".mobile-nav-scroll"), document.querySelector(".mobile-nav-pins"), document.querySelector(".mobile-nav-pin-shield-hits"), { max: 2 });
-    </script></body></html>`);
-  const at = (scroll: number) => page!.evaluate((scroll) => new Promise<{ covered: string[]; carded: string[]; hidden: string[]; tap: string }>((done) => {
-    const scroller = document.querySelector<HTMLElement>(".mobile-nav-scroll")!;
-    scroller.scrollTop = scroll;
-    requestAnimationFrame(() => requestAnimationFrame(() => {
-      const heads = [...document.querySelectorAll<HTMLElement>(".mobile-nav-scroll > .mobile-nav-project > .mobile-nav-project-head")];
-      const idOf = (head: Element) => (head.parentElement as HTMLElement).dataset.projectId!;
-      const first = document.querySelector<HTMLElement>('[data-project-id="p0"] > .mobile-nav-project-head')!;
-      const name = first.querySelector(".mobile-nav-project-main")!.getBoundingClientRect();
-      const hit = document.elementFromPoint(name.left + 24, name.top + name.height / 2);
-      done({
-        covered: heads.filter((head) => head.hasAttribute("data-pin-covered")).map(idOf),
-        carded: [...document.querySelectorAll<HTMLElement>(".mobile-nav-pin.is-on")].map((card) => card.dataset.pinId!),
-        hidden: heads.filter((head) => getComputedStyle(head).opacity === "0").map(idOf),
-        tap: first.contains(hit) ? "p0 header" : String((hit as HTMLElement | null)?.className ?? "-"),
-      });
-    }));
-  }), scroll);
-  const sorted = (ids: string[]) => [...ids].sort();
-  const rest = await at(0);
-  assert.ok(rest.carded.length > 0, "the projects ahead wait in the bottom stack");
-  assert.deepEqual(sorted(rest.covered), sorted(rest.carded), "at rest, the headers in the bottom stack are hidden");
-  assert.ok(!rest.covered.includes("p0"), "the first project is the list's own and shows its header");
-  const pinned = await at(160);
-  assert.ok(pinned.carded.includes("p0"), "the first project is pinned under the toolbar");
-  assert.deepEqual(sorted(pinned.covered), sorted(pinned.carded), "pinned, exactly the carded headers are hidden");
-  assert.deepEqual(sorted(pinned.hidden), sorted(pinned.covered), "a hidden header is not drawn; every other header is");
-  assert.equal(pinned.tap, "p0 header", "the pinned header under its card still takes its taps");
-  const further = await at(900);
-  assert.deepEqual(sorted(further.covered), sorted(further.carded), "further on, the hidden headers follow the cards");
-  const detached = await page.evaluate(() => {
-    (window as unknown as { pins: { detach(): void } }).pins.detach();
-    return document.querySelectorAll("[data-pin-covered]").length;
-  });
-  assert.equal(detached, 0, "detaching shows every header again");
-});

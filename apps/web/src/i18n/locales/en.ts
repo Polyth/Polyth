@@ -2244,7 +2244,6 @@ export const en = {
   "sidebar.listOptions": "Sort and filter",
   "sidebar.manualOrder": "Custom order",
   "sidebar.pinnedProjects": "Pinned while scrolling",
-  "sidebar.pinnedProjectsOff": "Off",
   "sidebar.allProjects": "All projects",
   "sidebar.loadingProjects": "Loading projects…",
   "sidebar.localServer": "Local server",

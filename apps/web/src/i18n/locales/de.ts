@@ -2241,7 +2241,6 @@ export const de: AppMessages = {
   "sidebar.listOptions": "Sortieren und Filtern",
   "sidebar.manualOrder": "Benutzerdefinierte Reihenfolge",
   "sidebar.pinnedProjects": "Beim Scrollen angeheftet",
-  "sidebar.pinnedProjectsOff": "Aus",
   "sidebar.allProjects": "Alle Projekte",
   "sidebar.loadingProjects": "Projekte werden geladen…",
   "sidebar.localServer": "Lokaler Server",

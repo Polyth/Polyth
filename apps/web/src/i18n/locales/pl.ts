@@ -2241,7 +2241,6 @@ export const pl: AppMessages = {
   "sidebar.listOptions": "Sortowanie i filtrowanie",
   "sidebar.manualOrder": "Kolejność niestandardowa",
   "sidebar.pinnedProjects": "Przypięte podczas przewijania",
-  "sidebar.pinnedProjectsOff": "Wyłączone",
   "sidebar.allProjects": "Wszystkie projekty",
   "sidebar.loadingProjects": "Ładowanie projektów…",
   "sidebar.localServer": "Serwer lokalny",

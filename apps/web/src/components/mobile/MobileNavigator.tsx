@@ -6,7 +6,7 @@ import {
 } from "react";
 import { switchWorkbenchNavigation, useLaneSessions, useWorkbenchNavigation } from "../../workbench/profileNavigation.ts";
 import { projectIsolationLevel, type SessionProjection } from "@polyth/contracts";
-import { createPortal, flushSync } from "react-dom";
+import { flushSync } from "react-dom";
 import {
   getState,
   openArchivedSessions,
@@ -65,14 +65,17 @@ import {
   renameSessionTitle,
   toggleSessionPin,
 } from "../../sessionActions.ts";
-import { selectionFeedback, successFeedback, tapFeedback } from "../../haptics.ts";
+import { successFeedback, tapFeedback } from "../../haptics.ts";
 import { copyText } from "../../utils.ts";
 import { sessionCopyTarget } from "../../sessionLink.ts";
 import { canManageSession, sharingMarkerLabel } from "../../sessionSharing.ts";
 import { conversationUnread, hasMentionAttention, unreadBadgeText } from "../../sessionPeople.ts";
 import { archiveChatForMe, chatExitEntries, chatExitVerbs, chatMuteEntry, toggleChatMute } from "../../chatExits.ts";
 import { motionDurationMs, motionIsReduced, scheduleSurfaceExit } from "../../motionPresence.ts";
-import { attachNavigatorPins, rememberedDockLine, type NavigatorPins, type PinEdge } from "./navigatorPins.ts";
+import type { NavigatorEdge } from "./navigatorEdge.ts";
+import NavigatorFold from "./NavigatorFold.tsx";
+import NavigatorNextLine from "./NavigatorNextLine.tsx";
+import { createRowReorder } from "./navigatorReorder.ts";
 import NavigatorAllProjects, { type AllProjectsFrame, type AllProjectsRequest } from "./NavigatorAllProjects.tsx";
 import { swipeZoneInHost, useSwipePeek } from "../../shellSwipe.ts";
 import { animateSettle, attachSwipeSurface } from "../../swipeSurface.ts";
@@ -155,7 +158,6 @@ import {
   applyManualProjectOrder,
   arrangeSessions,
   permuteManualProjects,
-  PINNED_PROJECTS_CHOICES,
   sessionGroupsOf,
   setPinnedProjects,
   arrangeProjectOrder,
@@ -188,12 +190,8 @@ import { PackageGlyph } from "../settings/packageIcons.tsx";
 import "./MobileNavigator.css";
 
 const LONG_PRESS_MS = 550;
-/** Holding a pinned stack this long opens All projects under the finger
- *  (quicker than a row's menu: the finger goes on to choose). */
-const STACK_HOLD_MS = 350;
-/** Moving further first is a scroll of the list (on the bottom stack, a slide
- *  through the projects), not a hold. */
-const STACK_HOLD_SLOP = 8;
+/** How long a tapped row keeps its press while the drawer leaves over it. */
+const ROW_OPENING_HOLD_MS = 420;
 /** A drag this long keeps the tap that follows it from opening the chat. */
 const SWIPE_THRESHOLD = 38;
 /** Longest slide of an archived row off its side (a fast flick goes quicker). */
@@ -227,22 +225,28 @@ const NAVIGATOR_CLOCK_MS = 60_000;
  *  listed — is in view. Already in view, nothing moves; otherwise the
  *  project's row leads the list, pulled up further only when the chat would
  *  still sit below the fold. Instant: the drawer is arriving, not scrolling. */
-function revealProjectInList(scroller: HTMLElement, section: HTMLElement, row: HTMLElement | null, pins: NavigatorPins | null): void {
+function revealProjectInList(scroller: HTMLElement, section: HTMLElement, row: HTMLElement | null, sticky: boolean): void {
   const style = getComputedStyle(scroller);
-  // With pinned projects the section comes to rest on its dock line, under
-  // the folded cards of the projects before it.
-  const padTop = pins ? pins.dockFor(section) : Number.parseFloat(style.paddingTop) || 0;
-  const padBottom = Number.parseFloat(style.paddingBottom) || 0;
+  // A pinned header rests on the list's top line itself; the bottom line
+  // (NavigatorNextLine.tsx) covers the list's last tap of height.
+  const padTop = sticky ? 0 : Number.parseFloat(style.paddingTop) || 0;
+  const line = sticky ? scroller.parentElement?.querySelector<HTMLElement>(":scope > .mobile-nav-next") : null;
+  const padBottom = Math.max(Number.parseFloat(style.paddingBottom) || 0, line?.offsetHeight ?? 0);
   const box = scroller.getBoundingClientRect();
   const offset = (rect: DOMRect) => ({
     top: rect.top - box.top + scroller.scrollTop,
     bottom: rect.bottom - box.top + scroller.scrollTop,
   });
-  const head = offset((section.firstElementChild ?? section).getBoundingClientRect());
-  const target = row ? offset(row.getBoundingClientRect()) : head;
+  // The header may be pinned, away from where its section starts.
+  const headRect = (section.firstElementChild ?? section).getBoundingClientRect();
+  const head = { top: offset(section.getBoundingClientRect()).top, bottom: offset(headRect).bottom };
+  const target = row ? offset(row.getBoundingClientRect()) : { top: head.bottom, bottom: head.bottom };
   const viewTop = scroller.scrollTop + padTop;
   const viewBottom = scroller.scrollTop + scroller.clientHeight - padBottom;
-  if (head.top >= viewTop && target.bottom <= viewBottom) return;
+  // In view: the header on or below the top line (or pinned on it), and the
+  // chat's row between it and the bottom line.
+  const headShown = sticky ? offset(headRect).top >= viewTop - 1 && offset(headRect).top < viewBottom : head.top >= viewTop;
+  if (headShown && target.top >= offset(headRect).bottom - 1 && target.bottom <= viewBottom) return;
   let next = head.top - padTop;
   if (target.bottom - next > scroller.clientHeight - padBottom) next = target.bottom - scroller.clientHeight + padBottom;
   const max = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
@@ -354,6 +358,11 @@ function SessionRow({
   const childCount = childActivity?.total ?? 0;
   const [menuOpen, setMenuOpen] = useState(false);
   const [renaming, setRenaming] = useState(false);
+  // Lit from the tap until the drawer has left: the chat's own "current"
+  // wash arrives only once the session is open.
+  const [tapped, setTapped] = useState(false);
+  const openingTimer = useRef(0);
+  useEffect(() => () => window.clearTimeout(openingTimer.current), []);
   const [title, setTitle] = useState(session.title);
   const [swipeX, setSwipeX] = useState(0);
   // A finger is moving the row: it tracks 1:1 until the finger lets go.
@@ -480,6 +489,9 @@ function SessionRow({
   // The drawer closes at once; its close animation covers the session surface's
   // placeholder delay, after which a slow open shows the loading layer.
   const openCurrent = () => {
+    setTapped(true);
+    window.clearTimeout(openingTimer.current);
+    openingTimer.current = window.setTimeout(() => setTapped(false), ROW_OPENING_HOLD_MS);
     setSidebarOpen(false);
     void openSession(session.id).catch((error) => {
       setUiError(friendlyError(tr("common.error"), error));
@@ -829,7 +841,7 @@ function SessionRow({
         })}
       </div>
       <div
-        className={`mobile-nav-session-row${active ? " is-active" : ""}${draftMark ? " is-draft" : ""}${selecting ? " is-selecting" : ""}${selected ? " is-selected" : ""}${session.pinned ? " is-pinned" : ""}${unread ? " is-unread" : ""}${rowStatus.kind === "failed" ? " is-failed" : ""}${childCount > 0 ? " has-subagents" : ""}`}
+        className={`mobile-nav-session-row${active ? " is-active" : ""}${tapped || opening ? " is-opening" : ""}${draftMark ? " is-draft" : ""}${selecting ? " is-selecting" : ""}${selected ? " is-selected" : ""}${session.pinned ? " is-pinned" : ""}${unread ? " is-unread" : ""}${rowStatus.kind === "failed" ? " is-failed" : ""}${childCount > 0 ? " has-subagents" : ""}`}
         data-lead={sessionLeadState(rowLead, selecting)}
         data-draft-landing={session.id}
         style={{ transform: `translateX(${document.documentElement.dir === "rtl" ? -swipeX : swipeX}px)` }}
@@ -1237,7 +1249,9 @@ export default function MobileNavigator() {
     }
     if (!drawerMounted) return;
     // Covered by Settings, the drawer stays until Settings has fully arrived.
-    return scheduleSurfaceExit(() => setDrawerMounted(false), drawerExit === "covered" ? "--motion-stack" : "--motion-surface");
+    // One clock for the drawer, however it leaves (as every full-screen
+    // phone layer: --motion-stack).
+    return scheduleSurfaceExit(() => setDrawerMounted(false), "--motion-stack");
   }, [drawerMounted, drawerOpen, drawerExit]);
 
   // Swipe toward the inline start to close: the drawer follows the finger and
@@ -1254,7 +1268,7 @@ export default function MobileNavigator() {
         && navRef.current?.dataset.arrangeDragging !== "true"
         // A finger holding a stack scrubs All projects instead.
         && !allProjectsOpenRef.current,
-      motion: "--motion-surface",
+      motion: "--motion-stack",
       begin: ({ rtl }) => {
         const nav = navRef.current;
         if (!nav) return null;
@@ -1372,7 +1386,9 @@ export default function MobileNavigator() {
   const currentProjectId = rootProjectId(registry.projects, (activeSessionId
     ? sessions.find((session) => session.id === activeSessionId)?.projectId
     : undefined) ?? activeProjectId);
-  const revealRef = useRef<{ projectId: string; sessionId: string | null; until: number } | null>(null);
+  const revealRef = useRef<{ projectId: string; sessionId: string | null; until: number; placed: boolean } | null>(null);
+  /** Whether project headers are pinned (set where `pinsEnabled` is known). */
+  const stickyRef = useRef(false);
   useEffect(() => {
     if (!shown || !currentProjectId) {
       revealRef.current = null;
@@ -1381,7 +1397,7 @@ export default function MobileNavigator() {
     setExpandedProjects((current) => current.has(currentProjectId) ? current : new Set(current).add(currentProjectId));
     // Rows arrive with the session lists; keep placing the project while they
     // do, but only briefly, so late loads never yank a list being read.
-    revealRef.current = { projectId: currentProjectId, sessionId: activeSessionId, until: Date.now() + REVEAL_WINDOW_MS };
+    revealRef.current = { projectId: currentProjectId, sessionId: activeSessionId, until: Date.now() + REVEAL_WINDOW_MS, placed: false };
   }, [shown, currentProjectId, activeSessionId]);
   useLayoutEffect(() => {
     const reveal = revealRef.current;
@@ -1397,7 +1413,12 @@ export default function MobileNavigator() {
     const row = reveal.sessionId
       ? section.querySelector<HTMLElement>(".mobile-nav-session-row.is-active")
       : null;
-    revealProjectInList(scroller, section, row, pinsRef.current);
+    // The project is placed once, before the drawer moves. Only the chat's
+    // own row, arriving with a late session list, may place it once more.
+    if (reveal.placed && !row) return;
+    revealProjectInList(scroller, section, row, stickyRef.current);
+    reveal.placed = true;
+    if (row || !reveal.sessionId) revealRef.current = null;
   });
   // The user's own touch, wheel or key in the list ends the placement.
   const endReveal = () => { revealRef.current = null; };
@@ -1530,28 +1551,30 @@ export default function MobileNavigator() {
     const byId = new Map(visibleProjects.map((project) => [project.id, project]));
     return arrange.order.flatMap((id) => byId.get(id) ?? []);
   }, [arrange.draggingId, arrange.order, visibleProjects]);
-  // Pinned projects ("both edges", navigatorPins.ts): the passed projects
-  // stack under the toolbar, the ones ahead wait on the bottom edge. Off while
-  // a search lists everything open, while a project is being moved, and for
-  // the lone personal project, which has no header to pin.
+  // "One edge" (navigatorEdge.ts): the project being read keeps its header on
+  // the list's top line, and a line on the bottom edge names the next one.
+  // Off while a search lists everything open, while a project is being moved,
+  // and for the lone personal project, which has no header to pin.
   const pinMax = usePinnedProjects();
   const pinsEnabled = pinMax > 0 && !searchMode && !arrange.draggingId && soloPersonal === null && registry.status === "ready";
-  const [pinLayer, setPinLayer] = useState<HTMLDivElement | null>(null);
-  const [pinShield, setPinShield] = useState<HTMLDivElement | null>(null);
+  stickyRef.current = pinsEnabled;
   const [pinScroller, setPinScroller] = useState<HTMLDivElement | null>(null);
-  const pinsRef = useRef<NavigatorPins | null>(null);
+  const [stickPlate, setStickPlate] = useState<HTMLDivElement | null>(null);
+  const edgeRef = useRef<NavigatorEdge | null>(null);
   const jumpToProjectRef = useRef<(projectId: string) => void>(() => {});
-  useEffect(() => {
-    if (!pinsEnabled || !pinScroller || !pinLayer || !pinShield) return;
-    // Parked (off-screen, still laid out) the pins measure and dock too, so a
-    // prewarmed drawer opens with its headers already on their lines.
-    const pins = attachNavigatorPins(pinScroller, pinLayer, pinShield, { max: pinMax });
-    pinsRef.current = pins;
-    return () => {
-      pins.detach();
-      if (pinsRef.current === pins) pinsRef.current = null;
-    };
-  }, [pinsEnabled, pinScroller, pinLayer, pinShield, pinMax]);
+  /** Projects whose next fold or unfold is a placement, not a motion. */
+  const instantFoldRef = useRef<string | null>(null);
+  // Chats that change places in their project glide there (navigatorReorder.ts).
+  const reorderRef = useRef(createRowReorder());
+  const reorderShownRef = useRef(false);
+  useLayoutEffect(() => {
+    const scroller = navScrollRef.current;
+    // Coming up, the list is only recorded: what moved while the drawer was
+    // away is not played back.
+    if (shown && scroller) reorderRef.current.settle(scroller, reorderShownRef.current);
+    reorderShownRef.current = shown;
+    instantFoldRef.current = null;
+  });
   // Parked, the drawer is off-screen, transparent, aria-hidden and has no
   // dialog role, so taps, assistive technology and the open-surface checks
   // (shellSwipe.ts transientSurfaceOpen and friends) pass it by. Keyboard
@@ -1567,28 +1590,22 @@ export default function MobileNavigator() {
     nav.addEventListener("focusin", guard);
     return () => nav.removeEventListener("focusin", guard);
   }, [parked]);
-  // Back from parked, the pins measure the list as it is now.
+  // Back from parked, the edge reads the list as it is now.
   useLayoutEffect(() => {
-    if (!parked) pinsRef.current?.refresh();
+    if (!parked) edgeRef.current?.refresh();
   }, [parked]);
 
-  // All projects (NavigatorAllProjects.tsx), from a stack: a tap on its "+k",
-  // or a hold on it, whose finger then scrubs the rows.
+  // All projects (NavigatorAllProjects.tsx), from the bottom line: a tap on
+  // its "+k", or a hold on it, whose finger then scrubs the rows.
   const [allProjects, setAllProjects] = useState<{ request: AllProjectsRequest; frame: AllProjectsFrame; here: string | null } | null>(null);
   const allProjectsOpenRef = useRef(false);
   allProjectsOpenRef.current = allProjects !== null;
-  const stackHoldRef = useRef<{ pointerId: number; x: number; y: number; timer: number; engaged: boolean; edge: PinEdge } | null>(null);
-  // A finger sliding over the bottom stack turns it into a wheel of the
-  // projects (navigatorPins.ts); lifted on another one, the list goes there.
-  const stackSlideRef = useRef<{ pointerId: number; focus: string | null } | null>(null);
-  // The click that ends a hold, a slide (or a "+k" tap) is not a tap on a card.
-  const swallowStackClickRef = useRef(false);
-  const openAllProjects = (edge: PinEdge, pointerId: number | null) => {
+  const openAllProjects = (pointerId: number | null) => {
     const scroller = navScrollRef.current;
     if (!scroller) return;
     const style = getComputedStyle(scroller);
     setAllProjects({
-      request: { edge, pointerId },
+      request: { edge: "bottom", pointerId },
       frame: {
         top: scroller.offsetTop,
         left: scroller.offsetLeft,
@@ -1597,41 +1614,12 @@ export default function MobileNavigator() {
         padTop: Number.parseFloat(style.paddingTop) || 0,
         padBottom: Number.parseFloat(style.paddingBottom) || 0,
       },
-      here: pinsRef.current?.inView() ?? null,
+      here: edgeRef.current?.inView() ?? null,
     });
   };
-  const cancelStackHold = () => {
-    const hold = stackHoldRef.current;
-    if (hold) window.clearTimeout(hold.timer);
-    stackHoldRef.current = null;
-  };
-  /** Ends a slide: `commit` sends the list to the project the finger left in
-   *  focus, if it is another one than where it started. */
-  const endStackSlide = (commit: boolean) => {
-    const slide = stackSlideRef.current;
-    if (!slide) return;
-    stackSlideRef.current = null;
-    const target = pinsRef.current?.slideEnd(commit) ?? null;
-    if (target) jumpToProjectRef.current(target);
-  };
   useEffect(() => {
-    if (!pinsEnabled || !drawerOpen) {
-      cancelStackHold();
-      endStackSlide(false);
-      setAllProjects(null);
-    }
+    if (!pinsEnabled || !drawerOpen) setAllProjects(null);
   }, [pinsEnabled, drawerOpen]);
-  // Once a hold has opened the panel, or a slide has begun, the finger's
-  // moves are theirs: the list under the stack must not scroll. Registered up
-  // front, as iOS only lets a listener that existed at touchstart cancel a move.
-  useEffect(() => {
-    if (!pinShield) return;
-    const keep = (event: TouchEvent) => {
-      if ((stackHoldRef.current?.engaged || stackSlideRef.current) && event.cancelable) event.preventDefault();
-    };
-    pinShield.addEventListener("touchmove", keep, { passive: false });
-    return () => pinShield.removeEventListener("touchmove", keep);
-  }, [pinShield]);
 
   const moveProjectBy = (id: string, delta: -1 | 1) => {
     const shown = visibleProjects.map((project) => project.id);
@@ -1708,19 +1696,22 @@ export default function MobileNavigator() {
   // (filled while the sections render below).
   const allProjectPills = new Map<string, ReactNode>();
 
-  // A card sends the list to its project, opened, its header pinned
-  // in full with its chats right under it.
+  // The bottom line and All projects send the list to a project, opened,
+  // its header on the top line with its chats right under it. It opens
+  // whole at once: the list is already travelling there.
   jumpToProjectRef.current = (projectId: string) => {
     const scroller = navScrollRef.current;
-    const pins = pinsRef.current;
+    const edge = edgeRef.current;
     const section = scroller
       ? [...scroller.querySelectorAll<HTMLElement>(":scope > [data-project-id]")].find((element) => element.dataset.projectId === projectId)
       : undefined;
-    if (!scroller || !pins || !section) return;
+    if (!scroller || !edge || !section) return;
     endReveal();
-    const top = pins.targetFor(section);
-    if (!expandedProjects.has(projectId)) flushSync(() => toggleProject(projectId));
-    scroller.scrollTo({ top, behavior: motionIsReduced() ? "auto" : "smooth" });
+    if (!expandedProjects.has(projectId)) {
+      instantFoldRef.current = projectId;
+      flushSync(() => toggleProject(projectId));
+    }
+    scroller.scrollTo({ top: edge.targetFor(section), behavior: motionIsReduced() ? "auto" : "smooth" });
   };
 
   const refreshProject = (projectId: string) => {
@@ -1779,15 +1770,14 @@ export default function MobileNavigator() {
       onSelect: () => setSort("manual"),
     },
     "separator",
-    // How many projects stay pinned on each edge while the list scrolls.
-    { heading: tr("sidebar.pinnedProjects") },
-    ...PINNED_PROJECTS_CHOICES.map((count): MenuEntry => ({
-      id: `pinned-projects:${count}`,
-      label: count === 0 ? tr("sidebar.pinnedProjectsOff") : String(count),
-      kind: "radio",
-      checked: pinMax === count,
-      onSelect: () => setPinnedProjects(count),
-    })),
+    // Whether the project being read keeps its header while the list scrolls.
+    {
+      id: "pinned-projects",
+      label: tr("sidebar.pinnedProjects"),
+      kind: "checkbox",
+      checked: pinMax > 0,
+      onSelect: () => setPinnedProjects(pinMax > 0 ? 0 : 1),
+    },
     "separator",
     { heading: tr("sidebarprefs.sessions") },
     {
@@ -1967,8 +1957,9 @@ export default function MobileNavigator() {
         <div
           ref={scrollRef}
           className="mobile-nav-scroll"
-          // Pinned projects make the headers sticky (navigatorPins.ts). Part
-          // of the list's first render, so it costs no second style pass.
+          // Pinned project headers are the browser's own sticky (one edge,
+          // navigatorEdge.ts). Part of the list's first render, so it costs
+          // no second style pass.
           data-pins={pinsEnabled ? "" : undefined}
           data-arranging={arrange.draggingId ? "" : undefined}
           onPointerDownCapture={endReveal}
@@ -1976,98 +1967,6 @@ export default function MobileNavigator() {
           onWheelCapture={endReveal}
           onKeyDownCapture={endReveal}
         >
-          {pinsEnabled && (
-            // Over the pinned stacks a touch never presses a chat hidden under
-            // a card; a tap opens the card's project. On the top stack a drag
-            // scrolls the list; on the bottom one it slides through the
-            // projects, and the list goes to the one the finger lifts on.
-            <div className="mobile-nav-pin-shield" aria-hidden="true">
-              <div
-                ref={setPinShield}
-                className="mobile-nav-pin-shield-hits"
-                onPointerDown={(event) => {
-                  cancelStackHold();
-                  endStackSlide(false);
-                  swallowStackClickRef.current = false;
-                  if (event.pointerType === "mouse" && event.button !== 0) return;
-                  const edge = pinsRef.current?.edgeAt(event.clientY);
-                  if (!edge) return;
-                  const hold = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, timer: 0, engaged: false, edge };
-                  hold.timer = window.setTimeout(() => {
-                    hold.engaged = true;
-                    swallowStackClickRef.current = true;
-                    tapFeedback();
-                    openAllProjects(edge, hold.pointerId);
-                  }, STACK_HOLD_MS);
-                  stackHoldRef.current = hold;
-                }}
-                onPointerMove={(event) => {
-                  const slide = stackSlideRef.current;
-                  if (slide && slide.pointerId === event.pointerId) {
-                    const focus = pinsRef.current?.slideMove(event.clientY, event.timeStamp) ?? null;
-                    // A tick for each project the wheel brings into focus
-                    // (not for the one it starts on).
-                    if (focus && focus !== slide.focus) {
-                      if (slide.focus !== null) selectionFeedback();
-                      slide.focus = focus;
-                    }
-                    return;
-                  }
-                  const hold = stackHoldRef.current;
-                  if (!hold || hold.engaged || hold.pointerId !== event.pointerId) return;
-                  const dx = event.clientX - hold.x;
-                  const dy = event.clientY - hold.y;
-                  if (Math.hypot(dx, dy) <= STACK_HOLD_SLOP) return;
-                  // Moving first is no hold: on the top stack a scroll, on the
-                  // bottom one, upright, a slide through the projects (sideways
-                  // stays the drawer's own swipe).
-                  cancelStackHold();
-                  if (hold.edge !== "bottom" || Math.abs(dy) <= Math.abs(dx)) return;
-                  const pins = pinsRef.current;
-                  // From where the finger is now, so the wheel's first frame
-                  // shows the deck as it was.
-                  if (!pins?.slideStart(event.clientY, event.timeStamp)) return;
-                  // The wheel reaches above the stack: the finger stays its own.
-                  (event.target as Element).setPointerCapture?.(event.pointerId);
-                  swallowStackClickRef.current = true;
-                  stackSlideRef.current = { pointerId: event.pointerId, focus: null };
-                }}
-                onPointerUp={(event) => {
-                  if (stackSlideRef.current?.pointerId === event.pointerId) {
-                    endStackSlide(true);
-                    return;
-                  }
-                  const hold = stackHoldRef.current;
-                  if (!hold || hold.pointerId !== event.pointerId) return;
-                  if (hold.engaged) stackHoldRef.current = null;
-                  else cancelStackHold();
-                }}
-                onPointerCancel={(event) => {
-                  if (stackSlideRef.current?.pointerId === event.pointerId) endStackSlide(false);
-                  if (stackHoldRef.current?.pointerId === event.pointerId) cancelStackHold();
-                }}
-                onLostPointerCapture={(event) => {
-                  // Taken away mid-slide (the drawer's swipe, the system): no jump.
-                  if (stackSlideRef.current?.pointerId === event.pointerId) endStackSlide(false);
-                }}
-                onClick={(event) => {
-                  if (swallowStackClickRef.current) {
-                    swallowStackClickRef.current = false;
-                    return;
-                  }
-                  const pins = pinsRef.current;
-                  const more = pins?.moreAt(event.clientX, event.clientY);
-                  if (more) {
-                    openAllProjects(more, null);
-                    return;
-                  }
-                  const projectId = pins?.cardAt(event.clientY);
-                  if (projectId) jumpToProjectRef.current(projectId);
-                }}
-                onContextMenu={(event) => event.preventDefault()}
-              />
-            </div>
-          )}
           {!searchMode && registry.status === "ready" && (
             <NavigatorTopSections
               sections={topSections(navSections.sections, navSections.state)}
@@ -2176,6 +2075,14 @@ export default function MobileNavigator() {
                 ? normalRoots
                 : normalRoots.slice(0, Math.max(0, defaultVisibleSessionCount - pinned.length)),
             );
+            // The chats past "Show more" are a part of their own, so opening
+            // and closing them is one fold (NavigatorFold.tsx). A search or a
+            // narrowed list shows every match as one run instead: a parent
+            // kept as context could otherwise be drawn in both parts.
+            const foldsTail = !searchMode && !listNarrowed;
+            const headRoots = normalRoots.slice(0, Math.max(0, defaultVisibleSessionCount - pinned.length));
+            const tailRoots = foldsTail ? normalRoots.slice(headRoots.length) : [];
+            const headNormal = foldsTail ? includeSessionTreeContext(normalTreeItems, headRoots) : visibleNormal;
             const visibleNormalIds = new Set(visibleNormal.map((session) => session.id));
             const hiddenCount = normalRoots.filter((session) => !visibleNormalIds.has(session.id)).length;
             const pinnedTrees = buildSessionTree(includeSessionTreeContext(
@@ -2272,12 +2179,16 @@ export default function MobileNavigator() {
                 </div>
               );
             };
-            const renderTreeGroups = (items: readonly SessionProjection[]): ReactNode => {
+            const groupsOf = (items: readonly SessionProjection[]) =>
+              sessionGroupsOf(arrangeSessions(items, grouping, sessionSort), grouping, { relativeTime, locale: getLocale(), now });
+            // The group the first chats end in: the part past "Show more"
+            // carries on under it without repeating its heading.
+            const headLastGroup = foldsTail ? groupsOf(headRoots).at(-1)?.key : undefined;
+            const renderTreeGroups = (items: readonly SessionProjection[], continues?: string): ReactNode => {
               const roots = buildSessionTree(items);
               const rootById = new Map(roots.map((node) => [node.item.id, node]));
-              const arranged = arrangeSessions(roots.map((node) => node.item), grouping, sessionSort);
-              return sessionGroupsOf(arranged, grouping, { relativeTime, locale: getLocale(), now }).map((group) => {
-                const label = group.label;
+              return groupsOf(roots.map((node) => node.item)).map((group, groupIndex) => {
+                const label = groupIndex === 0 && group.key === continues ? "" : group.label;
                 return (
                   <div className="mobile-nav-date-group" key={group.key}>
                     {label && (
@@ -2418,31 +2329,13 @@ export default function MobileNavigator() {
               },
             ];
 
-            // The project's card in the pinned stacks: a picture of its
-            // header (taps land on the real header, pinned under it, or on
-            // the shield that sends the list to the project).
-            const pinCard = pinLayer && pinsEnabled ? createPortal(
-              <div className="mobile-nav-pin" data-pin-id={project.id}>
-                {/* The same elements as the header, so every glyph lands on
-                    the real one; the layer takes no touch and no focus. */}
-                <div className="mobile-nav-project-head mobile-nav-pin-head">
-                  <ProjectGlyph project={project} />
-                  <button type="button" className="mobile-nav-project-main" tabIndex={-1}>
-                    <span className="mobile-nav-project-name" dir="auto" data-private="">{project.name || project.path}</span>
-                    {statusPills}
-                  </button>
-                  <span className="mobile-nav-pin-more ui-meta" hidden />
-                  <div className="mobile-nav-project-actions">
-                    <button type="button" className="mobile-nav-project-action" tabIndex={-1}><UiIcon icon={NewChatIcon} size="lg" /></button>
-                    <button type="button" className="mobile-nav-project-action" aria-haspopup="menu" tabIndex={-1}><UiIcon icon={MoreIcon} size="lg" /></button>
-                  </div>
-                </div>
-              </div>,
-              pinLayer,
-            ) : null;
-
             return (
               <Fragment key={project.id}>
+              {/* The plate the chats pass behind under a pinned header: it
+                  rides the top line from the first project on. */}
+              {projectIndex === 0 && pinsEnabled && (
+                <div className="mobile-nav-stick" aria-hidden="true" ref={setStickPlate}><i /></div>
+              )}
               <section
                 className={`mobile-nav-project${projectIndex > 0 ? " is-after-first" : ""}${project.id === activeProjectId ? " is-current" : ""}${expanded ? " is-expanded" : ""}${reorderable ? " is-reorderable" : ""}${arrange.draggingId === project.id ? " is-arrange-held" : ""}`}
                 data-project-id={project.id}
@@ -2450,7 +2343,6 @@ export default function MobileNavigator() {
               >
                 {!soloPersonal && <div
                   className="mobile-nav-project-head"
-                  style={pinsEnabled ? { "--nav-pin-top": rememberedDockLine(projectIndex, pinMax) } as CSSProperties : undefined}
                   onPointerDown={reorderable ? arrange.engine.itemProps(project.id).onPointerDown : undefined}
                 >
                   {/* Same project mark as the desktop navigator: the chosen
@@ -2467,12 +2359,7 @@ export default function MobileNavigator() {
                       className="mobile-nav-project-main"
                       aria-expanded={expanded}
                       aria-keyshortcuts={reorderable ? "Alt+Shift+ArrowUp Alt+Shift+ArrowDown" : undefined}
-                      onClick={() => {
-                        // A pinned header folds or opens in place: its
-                        // project first comes to rest on the dock line.
-                        pinsRef.current?.alignIfPinned(project.id);
-                        toggleProject(project.id);
-                      }}
+                      onClick={() => toggleProject(project.id)}
                       onKeyDown={(event) => {
                         if (!reorderable || !event.altKey || !event.shiftKey) return;
                         if (event.key === "ArrowUp") {
@@ -2497,8 +2384,8 @@ export default function MobileNavigator() {
                       <UiIcon icon={NewChatIcon} size="lg" />
                     </button>
                     {/* A package's create action (New folder) is an entry at
-                        the top of ⋯, not a third button: the header and its
-                        pinned card keep the same two actions at every scroll. */}
+                        the top of ⋯, not a third button: the header keeps the
+                        same two actions at every scroll. */}
                     <Menu
                       label={tr("sidebar.actionsForValue", { value: project.name || project.path })}
                       align="end"
@@ -2528,8 +2415,15 @@ export default function MobileNavigator() {
                   </div>
                 </div>}
 
-                {expanded && (
-                  <div className="mobile-nav-project-body">
+                <NavigatorFold
+                  open={expanded}
+                  className="mobile-nav-project-body"
+                  // A search opens every project, and the drawer places the
+                  // current chat before it slides in: neither is a motion.
+                  instant={searchMode || !shown || instantFoldRef.current === project.id || revealRef.current?.projectId === project.id}
+                >
+                  {() => (
+                    <>
                     {!searchMode && (
                       <SlotHost
                         slot="sidebar.project.leading"
@@ -2565,11 +2459,18 @@ export default function MobileNavigator() {
                     {containerLayout && containerLayout.roots.length > 0 && (
                       <div className="mobile-nav-containers">{containerLayout.roots.map(containerSection)}</div>
                     )}
-                    {renderTreeGroups(visibleNormal)}
+                    {renderTreeGroups(headNormal)}
                     {pinned.length === 0 && visibleNormal.length === 0 && hiddenCount === 0 && !containerLayout?.roots.length && (
                       <p className="mobile-nav-project-empty">
                         {tr(soloPersonal ? "sidebar.sessionlist.noChatsYet" : "sidebar.sessionlist.noSessions")}
                       </p>
+                    )}
+                    {/* The chats past "Show more" fold as one part, right above
+                        the control that asked: it stays under the finger. */}
+                    {foldsTail && (
+                      <NavigatorFold open={showAll} anchorNext className="mobile-nav-more-fold" instant={!shown}>
+                        {() => renderTreeGroups(includeSessionTreeContext(normalTreeItems, tailRoots), headLastGroup)}
+                      </NavigatorFold>
                     )}
                     {(hiddenCount > 0 || !searchMode) && (
                       <div className="mobile-nav-pagination">
@@ -2617,10 +2518,10 @@ export default function MobileNavigator() {
                         {() => renderTreeGroups(roomSessions)}
                       </PrivateRoomGroup>
                     )}
-                  </div>
-                )}
+                    </>
+                  )}
+                </NavigatorFold>
               </section>
-              {pinCard}
               </Fragment>
             );
           })}
@@ -2657,7 +2558,17 @@ export default function MobileNavigator() {
           {!searchMode && !selectMode && registry.status === "ready" && <ServerZonesTree />}
         </div>
         </RowSelection.Provider>
-        {pinsEnabled && <div className="mobile-nav-pins" aria-hidden="true" ref={setPinLayer} />}
+        {pinsEnabled && (
+          <NavigatorNextLine
+            scroller={pinScroller}
+            plate={stickPlate}
+            projects={shownProjects}
+            pills={allProjectPills}
+            edgeRef={edgeRef}
+            onJump={(projectId) => jumpToProjectRef.current(projectId)}
+            onAll={openAllProjects}
+          />
+        )}
         {pinsEnabled && (
           <NavigatorAllProjects
             request={allProjects?.request ?? null}

@@ -856,6 +856,9 @@ body[data-shell-look]:not([data-shell-look="standard"]) .attachment-pill:not(.at
 body[data-shell-look]:not([data-shell-look="standard"]) .mobile-navigator {
   background: var(--look-phone-layer);
   backdrop-filter: var(--look-phone-layer-blur);
+  /* The pinned header's plate and the bottom line (MobileNavigator.css, one
+     edge) paint the layer itself: it is all but opaque in every look. */
+  --nav-stick-surface: var(--look-phone-layer);
 }
 
 /* The row's fill layer (::before) starts where MobileNavigator.css puts it:

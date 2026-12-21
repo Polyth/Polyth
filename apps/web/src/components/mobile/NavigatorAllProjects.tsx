@@ -1,11 +1,12 @@
-/* All projects, opened from the pinned stacks of the phone Navigator.
+/* All projects, opened from the bottom line of the phone Navigator
+ * (NavigatorNextLine.tsx).
  *
- * The stacks keep a few projects in sight; this panel reaches the rest in one
- * move. A tap on a stack's "+k" opens it on that stack's edge. Holding a
- * stack opens it under the finger, which then scrubs the rows without
+ * The line names one project ahead; this panel reaches all of them in one
+ * move. A tap on the line's "+k" opens it on the bottom edge. Holding the
+ * line opens it under the finger, which then scrubs the rows without
  * letting go: the row under the finger lights (a selection tick each time
  * it changes) and lifting the finger there opens that project. Each row is a
- * closed project's header, the same as the cards and the list, so nothing
+ * closed project's header, the same as the list draws it, so nothing
  * changes size on the way. The panel scrolls on its own; the list under it
  * stays where it was. A tap outside, Escape or Back closes it. */
 
@@ -17,11 +18,13 @@ import { selectionFeedback } from "../../haptics.ts";
 import { tr } from "../../i18n/index.ts";
 import { scheduleSurfaceExit } from "../../motionPresence.ts";
 import { useEscape } from "../../useEscape.ts";
-import type { PinEdge } from "./navigatorPins.ts";
+
+/** The list edge the panel grows from. */
+export type AllProjectsEdge = "top" | "bottom";
 
 export interface AllProjectsRequest {
-  edge: PinEdge;
-  /** The finger that opened the panel by holding a stack, still down: it
+  edge: AllProjectsEdge;
+  /** The finger that opened the panel by holding the line, still down: it
    *  scrubs the rows until it lifts. null = opened by a tap. */
   pointerId: number | null;
 }
@@ -89,7 +92,7 @@ export default function NavigatorAllProjects({ request, frame, projects, pills, 
   useEscape(open, onClose);
 
   // Opened on the bottom edge it shows the end of the list, next to the
-  // stack it grew from; on the top edge, its start. The project the list is
+  // line it grew from; on the top edge, its start. The project the list is
   // in stays in sight either way.
   const openedEdge = shown?.request.edge;
   useLayoutEffect(() => {

@@ -569,8 +569,9 @@ export function useProjectSortMode(): ProjectSortMode {
   );
 }
 
-/** Projects the phone Navigator keeps pinned on each edge while its list
- *  scrolls (navigatorPinLayout.ts); 0 turns pinning off. */
+/** Whether the phone Navigator keeps the project being read pinned while
+ *  its list scrolls (navigatorEdge.ts): 0 is off, any other count is on. The
+ *  counts are what earlier versions stored (how many stacked on each edge). */
 export const PINNED_PROJECTS_CHOICES = [0, 1, 2, 3, 4] as const;
 const DEFAULT_PINNED_PROJECTS = 2;
 

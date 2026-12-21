@@ -265,6 +265,9 @@ test("the phone navigator unfolds the current chat's project and scrolls to it",
     value(this: HTMLElement) {
       if (this.classList.contains("mobile-nav-scroll")) return at(0, 300);
       const scrolled = scrollerOf(this)?.scrollTop ?? 0;
+      // A header may be pinned, so the list is placed by where the project's
+      // section starts.
+      if (this.matches('[data-project-id="beta"]')) return at(600 - scrolled, 400);
       if (this.matches('[data-project-id="beta"] > .mobile-nav-project-head')) return at(600 - scrolled, 44);
       if (this.matches('[data-project-id="beta"] .mobile-nav-session-row.is-active')) return at(720 - scrolled, 44);
       return at(0, 0);

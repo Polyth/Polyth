@@ -2241,7 +2241,6 @@ export const bg: AppMessages = {
   "sidebar.listOptions": "Сортиране и филтриране",
   "sidebar.manualOrder": "Персонализиран ред",
   "sidebar.pinnedProjects": "Закачени при превъртане",
-  "sidebar.pinnedProjectsOff": "Изключено",
   "sidebar.allProjects": "Всички проекти",
   "sidebar.loadingProjects": "Зареждане на проекти…",
   "sidebar.localServer": "Локален сървър",

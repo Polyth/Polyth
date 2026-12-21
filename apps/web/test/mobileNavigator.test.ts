@@ -233,7 +233,7 @@ test("the pin lives in the status slot while package identity badges use the sha
   assert.match(source, /case "pin":\s*return <span className="mobile-nav-lead-pin"><Icon\.pin \/><\/span>;/);
   // The same slanted glyph as the Pinned divider, not the upright push-pin.
   assert.match(source, /mobile-nav-date-divider is-pinned"[^>]*>\s*<span><Icon\.pin \/>/);
-  assert.match(source, /const rowLead = sessionLeadMark\(\{ status: rowStatus, opening, conversation, pinned: session\.pinned !== undefined \}\);/);
+  assert.match(source, /const rowLead = sessionLeadMark\(\{ status: rowStatus, opening, conversation, pinned: session\.pinned !== undefined, kind: kind !== undefined \}\);/);
   assert.match(source, /data-lead=\{sessionLeadState\(rowLead, selecting\)\}/);
   assert.match(source, /: leadMark\(rowLead\)\}/);
   // Pinned-ness stays in the open button's accessible name.
@@ -293,7 +293,8 @@ test("phone chats are pinned-first, date-filtered, and grouped without row ages"
   // Group by / Sort by come from the shared entries; the shared arrangement
   // orders the rows and names the headings (none for today, none ungrouped).
   assert.match(source, /\.\.\.arrangementEntries/);
-  assert.match(source, /arrangeSessions\(roots\.map\(\(node\) => node\.item\), grouping, sessionSort\)/);
+  assert.match(source, /sessionGroupsOf\(arrangeSessions\(items, grouping, sessionSort\), grouping,/);
+  assert.match(source, /groupsOf\(roots\.map\(\(node\) => node\.item\)\)/);
   assert.match(source, /\{label && \(\s*<div className="mobile-nav-date-divider"/);
   assert.match(source, /className="mobile-nav-date-divider is-pinned"/);
   assert.match(source, /className="mobile-nav-lead-pin"/);
@@ -345,7 +346,7 @@ test("phone navigator shares project sorting and moves projects from the project
 test("tapping a session row in mobile navigator closes the drawer immediately and opens the session", async () => {
   const source = await read("../src/components/mobile/MobileNavigator.tsx");
 
-  assert.match(source, /const openCurrent = \(\) => \{\s*setSidebarOpen\(false\);\s*void openSession\(session\.id\)/);
+  assert.match(source, /const openCurrent = \(\) => \{\s*setTapped\(true\);[\s\S]*?setSidebarOpen\(false\);\s*void openSession\(session\.id\)/);
   // Reopening the drawer during a slow open shows which row is loading.
   assert.match(source, /aria-busy=\{opening \|\| undefined\}/);
   // Micro-jitter during pointerdown/pointermove must not swallow the click

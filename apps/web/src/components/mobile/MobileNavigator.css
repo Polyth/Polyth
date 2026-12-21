@@ -158,20 +158,20 @@ html[data-appearance="light"] .mobile-navigator {
    and back off the inline-start edge on the stack curve. A short fade on
    --motion-ease was over within a few frames and read as no animation. */
 .mobile-navigator:not(.is-closing) {
-  animation: mobile-navigator-in var(--motion-surface) var(--motion-stack-ease) both;
+  animation: mobile-navigator-in var(--motion-stack) var(--motion-stack-ease) both;
 }
 
 .mobile-navigator.is-closing {
   pointer-events: none;
-  animation: mobile-navigator-out var(--motion-surface) var(--motion-stack-ease) both;
+  animation: mobile-navigator-out var(--motion-stack) var(--motion-stack-ease) both;
 }
 
 .mobile-nav-backdrop:not(.is-closing) {
-  animation: mobile-nav-backdrop-in var(--motion-surface) var(--motion-ease) both;
+  animation: mobile-nav-backdrop-in var(--motion-stack) var(--motion-ease) both;
 }
 
 .mobile-nav-backdrop.is-closing {
-  animation: mobile-nav-backdrop-out var(--motion-surface) var(--motion-ease) both;
+  animation: mobile-nav-backdrop-out var(--motion-stack) var(--motion-ease) both;
 }
 
 /* --stack-dir mirrors both for RTL. */
@@ -201,7 +201,7 @@ html[data-appearance="light"] .mobile-navigator {
   animation: mobile-nav-toolbar-in var(--motion-normal) var(--motion-ease) 36ms both;
 }
 
-.mobile-navigator:not(.is-closing) > :is(.mobile-nav-scroll, .mobile-nav-pins) {
+.mobile-navigator:not(.is-closing) > .mobile-nav-scroll {
   animation: mobile-nav-scroll-in var(--motion-surface) var(--motion-ease) 68ms both;
 }
 
@@ -219,7 +219,7 @@ html[data-appearance="light"] .mobile-navigator {
   opacity: 0;
 }
 
-.mobile-navigator.is-parked > :is(.mobile-nav-toolbar, .mobile-nav-scroll, .mobile-nav-pins) {
+.mobile-navigator.is-parked > :is(.mobile-nav-toolbar, .mobile-nav-scroll) {
   animation: none;
 }
 
@@ -234,8 +234,8 @@ html[data-appearance="light"] .mobile-navigator {
 html[data-low-power="true"] :is(
   .mobile-navigator:not(.is-closing),
   .mobile-nav-backdrop:not(.is-closing),
-  .mobile-navigator:not(.is-closing) > :is(.mobile-nav-toolbar, .mobile-nav-scroll, .mobile-nav-pins),
-  .mobile-navigator:not(.is-closing) .mobile-nav-project-body
+  .mobile-navigator:not(.is-closing) > :is(.mobile-nav-toolbar, .mobile-nav-scroll),
+  .mobile-navigator:not(.is-closing) .mobile-nav-project-body:not(.mobile-nav-fold)
 ) {
   animation: none;
 }
@@ -281,7 +281,7 @@ html[data-low-power="true"] :is(
 }
 
 /* The content is already there while it is dragged; it never re-enters. */
-.mobile-navigator:is(.is-peeking, [data-swiping], [data-swipe-handoff]) > :is(.mobile-nav-toolbar, .mobile-nav-scroll, .mobile-nav-pins) {
+.mobile-navigator:is(.is-peeking, [data-swiping], [data-swipe-handoff]) > :is(.mobile-nav-toolbar, .mobile-nav-scroll) {
   animation: none;
 }
 
@@ -817,6 +817,9 @@ body[data-desktop-low-resource="true"] .mobile-nav-search {
 /* ---- list --------------------------------------------------------------- */
 
 .mobile-nav-scroll {
+  /* The air above the first row. A pinned header rests on the list's own
+     top edge, so it and its plate stick this far above the padding. */
+  --nav-scroll-lead: var(--space-2);
   flex: 1 1 auto;
   min-height: 0;
   overflow-x: hidden;
@@ -824,7 +827,7 @@ body[data-desktop-low-resource="true"] .mobile-nav-search {
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
   padding:
-    var(--space-2)
+    var(--nav-scroll-lead)
     max(var(--nav-edge), var(--safe-right))
     calc(var(--space-4) + var(--safe-bottom))
     max(var(--nav-edge), var(--safe-left));
@@ -1310,13 +1313,54 @@ body[data-desktop-low-resource="true"] .mobile-nav-search {
    The body is a stacking context of its own, so nothing in it (a chat row,
    ⋯, a package's Agents group, each `z-index: 1`) can rise over the header
    pinned above it: a tap on the pinned name, New chat or ⋯ opened whatever
-   row had scrolled under it. The entrance animation's fill made the body
-   one by accident; with entrances off (battery saving, reduced motion) the
-   rows took the header's taps. */
+   row had scrolled under it. Its opening and closing are the fold's
+   (NavigatorFold.tsx), the same motion mirrored. */
 .mobile-nav-project-body {
   isolation: isolate;
+}
+
+.mobile-nav-project-body > .mobile-nav-fold-in {
+  padding: 0 0 var(--space-2);
+}
+
+/* The sections that are not folds yet (Team, another Space's projects) keep
+   their own short entrance. */
+.mobile-nav-project-body:not(.mobile-nav-fold) {
   padding: 0 0 var(--space-2);
   animation: mobile-nav-section-in var(--motion-normal) var(--motion-ease) both;
+}
+
+@keyframes mobile-nav-section-in {
+  from { opacity: 0; transform: translate3d(0, calc(var(--space-2) * -1), 0); }
+  to { opacity: 1; transform: none; }
+}
+
+/* A folding part is clipped only while it moves: at rest a row's wash may
+   reach past its box. */
+.mobile-nav-fold[data-folding] {
+  overflow: hidden;
+}
+
+@supports (overflow: clip) {
+  .mobile-nav-fold[data-folding] {
+    overflow-x: visible;
+    overflow-y: clip;
+  }
+}
+
+/* While a part folds the list's position is the fold's to keep: the
+   browser's own scroll anchoring would correct it a second time. */
+.mobile-nav-scroll[data-folding] {
+  overflow-anchor: none;
+}
+
+/* Spare room a fold leaves at the list's end, so closing a long project near
+   the end never pulls the list down under the finger. The edge driver gives
+   it back as the list moves on (navigatorEdge.ts). */
+.mobile-nav-fold-room {
+  height: 0;
+  overflow-anchor: none;
+  pointer-events: none;
 }
 
 /* Repository chips (styles.css owns the chip): on the rows' lead column, one
@@ -1386,169 +1430,195 @@ body[data-desktop-low-resource="true"] .mobile-nav-search {
   line-height: var(--font-meta-lh);
 }
 
-/* ---- pinned projects -----------------------------------------------------
- * While the list scrolls, the projects passed stack under the toolbar and
- * the ones ahead wait in a stack on the bottom edge (navigatorPinLayout.ts,
- * drawn by navigatorPins.ts). One rhythm: a card is a picture of its
- * project's closed header, the size the list draws it, on the look's own
- * project material: plain looks draw it straight on the sheet (the list is
- * masked under the stacks, so translucent glass stays clean), island looks
- * set the values below. The top stack is a run of closed projects; the bottom
- * one is a deck whose cards behind the front one are drawn smaller and closer
- * (a transform from the card's top centre, never a new layout). A card behind
- * the front is quieter, and its header's actions give way to "+k". A finger
- * sliding over the bottom stack turns it into a wheel of copies of the cards
- * (`.mobile-nav-wheel`). */
+/* ---- one edge -------------------------------------------------------------
+ * While the list scrolls, the project being read keeps its header: every
+ * project header is the browser's own `position: sticky` on the list's top
+ * line, so nothing follows the scroll from a script and nothing can lag it.
+ * The chats under a pinned header pass behind one plate of the sheet's
+ * material. On the
+ * bottom edge one quiet line names the next project still below the screen
+ * (NavigatorNextLine.tsx, navigatorEdge.ts). */
 .mobile-navigator {
-  --nav-pin-surface: transparent;
-  --nav-pin-radius: var(--radius-control);
-  /* Soft edge where the list runs under a stack; islands cut clean. */
-  --nav-pin-fade: var(--space-2);
-  /* 1 where the sections are islands: one running on under the bottom stack
-     ends a gap above it in its own round corners (navigatorPins.ts). */
-  --nav-pin-islands: 0;
+  /* What hides the list under the pinned header and the bottom line: the
+     sheet's own opaque material. A blur cannot stand in for it (rows stayed
+     readable through a backdrop blur nested in the sheet's own), so on
+     glass the two read as quiet bars a shade denser than the sheet. A look
+     sets its phone layer (shellLooks.css). */
+  --nav-stick-surface: var(--material-glass-strong);
+  /* Soft edge where the list runs under either. */
+  --nav-stick-fade: var(--space-2);
 }
 
-/* Each header stops on its own dock line (set per section by the driver),
-   so the header a finger presses, and the menu it opens, sit exactly under
-   the pinned card. */
+/* Sticky offsets are measured from inside the list's padding, so the top
+   line is its lead above that: flush under the toolbar, with no strip of
+   the list showing over a pinned header. */
 .mobile-nav-scroll[data-pins] > .mobile-nav-project > .mobile-nav-project-head {
   position: sticky;
-  top: var(--nav-pin-top, 0px);
-  z-index: 1;
+  top: calc(-1 * var(--nav-scroll-lead));
+  z-index: 2;
 }
 
-/* A header whose card stands for it is not drawn (navigatorPins.ts): the
-   cards and the mask follow the native scroll a frame late, and the stale
-   mask showed a clipped second copy of the header beside its card. It still
-   takes the taps its card shows. */
-.mobile-nav-scroll[data-pins] > .mobile-nav-project > .mobile-nav-project-head[data-pin-covered] {
-  opacity: 0;
-}
-
-/* Invisible, over the two stacks, inside the list: a touch there scrolls the
-   list as anywhere else, but never presses a hidden chat. */
-.mobile-nav-pin-shield {
+/* The plate: one strip that rides the top line from the first project on,
+   under the headers and over their chats. It is as tall as a header and
+   fades out over the header's own bottom air. Before the first project is
+   pinned, and past the last one, nothing is pinned and the driver switches
+   it off (navigatorEdge.ts), so the sheet shows no bar at rest. */
+.mobile-nav-stick {
   position: sticky;
-  top: 0;
-  z-index: 3;
+  top: calc(-1 * var(--nav-scroll-lead));
+  z-index: 1;
   height: 0;
   pointer-events: none;
 }
 
-.mobile-nav-pin-shield-hits {
+.mobile-nav-stick > i {
   position: absolute;
-  inset-inline: 0;
   top: 0;
-  height: 0;
+  right: calc(-1 * max(var(--nav-edge), var(--safe-right)));
+  left: calc(-1 * max(var(--nav-edge), var(--safe-left)));
+  height: calc(var(--tap) + 4px);
+  background: var(--nav-stick-surface);
+  -webkit-mask-image: linear-gradient(#000 calc(100% - var(--nav-stick-fade)), transparent);
+  mask-image: linear-gradient(#000 calc(100% - var(--nav-stick-fade)), transparent);
+  transition: opacity var(--motion-fast) var(--motion-ease);
 }
 
-.mobile-nav-pin-shield-zone {
-  position: absolute;
-  inset-inline: 0;
-  top: 0;
-  height: 0;
-  pointer-events: auto;
-  -webkit-tap-highlight-color: transparent;
-  /* A hold opens All projects: no selection, callout or magnifier. */
-  -webkit-user-select: none;
-  user-select: none;
-  -webkit-touch-callout: none;
+.mobile-nav-stick[data-off] > i {
+  opacity: 0;
 }
 
-/* A finger on the bottom stack slides through the projects (the wheel), so
-   it never scrolls the list. Sideways stays open: `none` would read as content
-   owning the drawer's own swipe (swipeSurface.ts contentOwnsSwipe). */
-.mobile-nav-pin-shield-zone[data-edge="bottom"] {
-  touch-action: pan-x;
-}
-
-.mobile-nav-pins {
+/* The bottom line. It lies over the list's last tap of height, in the same
+   material as the plate, and steps aside when no project is left below. */
+.mobile-nav-next {
   position: absolute;
   z-index: 2;
-  overflow: hidden;
-  pointer-events: none;
-}
-
-/* The wheel's copies of the cards, over the stacks while a finger slides. */
-.mobile-nav-wheel {
-  position: absolute;
-  inset: 0;
-  z-index: 30;
-  pointer-events: none;
-}
-
-.mobile-nav-pin {
-  position: absolute;
-  top: 0;
-  display: none;
-  overflow: hidden;
-  background: var(--nav-pin-surface);
-  /* A deck card behind the front one is drawn smaller from its top start
-     corner, laid out wider by as much, so it still spans the row: the marks
-     stay in one column and nothing reads as nested. Its re-layout stays
-     inside it. */
-  transform-origin: 0 0;
-  contain: content;
-  /* An open project's card squares its bottom corners (set by the driver,
-     navigatorPins.ts `shade`, like the opacities below: per part, as a custom
-     property on the card restyled its whole subtree each frame). */
-  border-radius: var(--nav-pin-radius);
-  will-change: transform;
-}
-
-html[dir="rtl"] .mobile-nav-pin {
-  transform-origin: 100% 0;
-}
-
-.mobile-nav-pin.is-on {
-  display: block;
-}
-
-/* The header row where the section draws it; the driver makes deeper cards
-   quieter. */
-.mobile-nav-pin-head {
-  position: absolute;
   inset-inline: 0;
-  top: var(--nav-pin-pad, 0px);
-  height: var(--nav-pin-row, var(--tap));
+  bottom: 0;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  min-height: calc(var(--tap) + var(--nav-stick-fade) + var(--safe-bottom));
+  padding:
+    var(--nav-stick-fade)
+    max(var(--nav-edge), var(--safe-right))
+    var(--safe-bottom)
+    max(var(--nav-edge), var(--safe-left));
+  background: var(--nav-stick-surface);
+  -webkit-mask-image: linear-gradient(transparent, #000 var(--nav-stick-fade));
+  mask-image: linear-gradient(transparent, #000 var(--nav-stick-fade));
+  /* A hold opens All projects under the finger, which then scrubs it: the
+     line takes upright moves itself. Sideways stays the drawer's swipe
+     (`none` would read as content owning it, swipeSurface.ts). */
+  touch-action: pan-x;
+  transition:
+    opacity var(--motion-fast) var(--motion-ease),
+    transform var(--motion-surface) var(--motion-stack-ease);
 }
 
-/* Only a card over a live header shows its actions (taps land on them); the
-   driver fades them in with the scroll. */
-.mobile-nav-pin .mobile-nav-project-actions {
+.mobile-nav-next[data-off] {
   opacity: 0;
+  transform: translate3d(0, var(--space-2), 0);
+  pointer-events: none;
 }
 
-/* "+k": the projects beyond the card, where ⋯ stands on a header. A tap on
-   it opens All projects (MobileNavigator.tsx). */
-.mobile-nav-pin-more {
-  position: absolute;
-  inset-inline-end: calc(var(--nav-axis) - var(--nav-edge) - var(--space-3));
-  top: 50%;
-  translate: 0 -50%;
-  padding: 1px var(--space-2);
+.mobile-navigator .mobile-nav-next-main {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  gap: var(--nav-lead-gap);
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: var(--tap);
+  padding: 0;
+  padding-inline: var(--nav-row-inset) var(--space-2);
+  border: 0;
+  border-radius: var(--radius-control);
+  color: var(--muted);
+  background: transparent;
+  font-size: var(--nav-meta-size);
   font-weight: 600;
   line-height: var(--font-meta-lh);
-  font-variant-numeric: tabular-nums;
-  background: color-mix(in srgb, var(--text) 8%, transparent);
+  text-align: start;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* The arrow stands in the rows' lead column, the name on their title line. */
+.mobile-nav-next-main > .ui-icon:first-child {
+  flex: none;
+  width: var(--nav-lead-col);
+}
+
+.mobile-nav-next-name {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  animation: mobile-nav-next-in var(--motion-normal) var(--motion-ease) both;
+}
+
+@keyframes mobile-nav-next-in {
+  from { opacity: .2; }
+  to { opacity: 1; }
+}
+
+/* The press is the line's own plate, as on a project header. */
+.mobile-nav-next-main::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 2px 0;
+  border-radius: var(--radius-control);
+  transition: background-color var(--motion-normal) var(--motion-ease);
+}
+
+.mobile-nav-next-main:active:where(:not(:disabled))::before {
+  background-color: color-mix(in srgb, var(--text) 7%, transparent);
+  transition-duration: 0s;
+}
+
+.mobile-navigator .mobile-nav-next-main:active:where(:not(:disabled)) {
+  transform: none;
+  box-shadow: none;
+}
+
+/* "+k": the projects after the next one. A compact pill with a full tap
+   target; it opens All projects. */
+.mobile-navigator .mobile-nav-next-all {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  min-width: calc(var(--space-6) + var(--space-2));
+  height: calc(var(--font-meta-lh) + var(--space-2));
+  margin-inline-end: calc(var(--nav-axis) - var(--nav-edge) - var(--space-3));
+  padding: 0 var(--space-2);
+  border: 0;
   border-radius: 999px;
-  /* It gives way to the header's actions (driver), and on a smaller deck
-     card the driver scales it back to its own size, from the row's end. */
-  transform-origin: 100% 50%;
+  color: var(--muted);
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  -webkit-tap-highlight-color: transparent;
 }
 
-html[dir="rtl"] .mobile-nav-pin-more {
-  transform-origin: 0 50%;
+.mobile-nav-next-all::after {
+  content: "";
+  position: absolute;
+  inset: 50% calc(var(--space-2) * -1) auto;
+  height: var(--tap);
+  translate: 0 -50%;
 }
 
-.mobile-nav-pin-more[hidden] {
-  display: none;
+.mobile-nav-next-all:active:where(:not(:disabled)) {
+  background: color-mix(in srgb, var(--text) 14%, transparent);
 }
 
 /* ---- all projects ----------------------------------------------------------
- * Grows out of a pinned stack (NavigatorAllProjects.tsx) over the list's own
- * box: a glass sheet on that stack's edge, its rows the projects' closed
+ * Grows out of the bottom line (NavigatorAllProjects.tsx) over the list's own
+ * box: a glass sheet on that edge, its rows the projects' closed
  * headers. A scrim over the rest closes it. */
 .mobile-nav-all {
   position: absolute;
@@ -1636,6 +1706,11 @@ html[dir="rtl"] .mobile-nav-pin-more {
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: var(--space-1) 0;
+  scrollbar-width: none;
+}
+
+.mobile-nav-all-list::-webkit-scrollbar {
+  display: none;
 }
 
 /* Each row is a closed project's header: the same line, mark and name. */
@@ -1705,11 +1780,6 @@ html[dir="rtl"] .mobile-nav-pin-more {
   color: var(--text);
   background: var(--material-glass);
   box-shadow: var(--material-glass-highlight);
-}
-
-@keyframes mobile-nav-section-in {
-  from { opacity: 0; transform: translate3d(0, calc(var(--space-2) * -1), 0); }
-  to { opacity: 1; transform: none; }
 }
 
 /* ---- session rows ------------------------------------------------------- */
@@ -1885,6 +1955,28 @@ body[data-desktop-low-resource="true"] .mobile-nav-swipe-tray.is-committing > .m
    disappeared on dark canvases. */
 .mobile-nav-session-row.is-active {
   --mobile-nav-fill: var(--surface-overlay-strong);
+}
+
+/* A tapped row lights at once and stays lit while the drawer leaves over
+   it: the chat's own "current" wash arrives only once the session is open. */
+.mobile-nav-session-row.is-opening {
+  --mobile-nav-fill: var(--surface-overlay-strong);
+}
+
+.mobile-nav-session-row.is-opening::before {
+  transition-duration: 0s;
+}
+
+/* A chat gliding to a new place (navigatorReorder.ts) passes over the rows
+   that step aside for it, on a plate of the sheet's own material so the two
+   lines of text never cross. */
+.mobile-nav-session-swipe[data-reorder-lift] {
+  z-index: 2;
+}
+
+.mobile-nav-session-swipe[data-reorder-lift] > .mobile-nav-session-row:not(.is-active, .is-selected) {
+  --mobile-nav-fill: color-mix(in srgb, var(--text) 6%, var(--material-glass-strong));
+  --mobile-nav-fill-start: 0px;
 }
 
 /* Pinned rows carry no tint: their group's caption already says it, and a

@@ -40,7 +40,7 @@ test("phone navigation and session overview keep their closing frame mounted", a
 
   assert.match(navigator, /const \[drawerMounted, setDrawerMounted\] = useState\(drawerOpen\)/);
   // Covered by Settings (which takes its place), the drawer stays until Settings has arrived.
-  assert.match(navigator, /scheduleSurfaceExit\(\(\) => setDrawerMounted\(false\), drawerExit === "covered" \? "--motion-stack" : "--motion-surface"\)/);
+  assert.match(navigator, /scheduleSurfaceExit\(\(\) => setDrawerMounted\(false\), "--motion-stack"\)/);
   assert.match(navigator, /open:\s*drawerOpen \|\| drawerMounted/);
   // A swipe from Chat also mounts it, as an inert peek (shellSwipe.ts) that is
   // neither open nor closing. Closed after its first showing, it is parked:
@@ -105,8 +105,9 @@ test("mobile surface motion uses shared tokens, directional exits, and no privat
   for (const name of ["mobile-navigator-in", "mobile-navigator-out", "mobile-nav-toolbar-in", "mobile-nav-scroll-in"]) {
     assert.match(navigatorCss, new RegExp(`@keyframes ${name}`));
   }
-  assert.match(navigatorCss, /\.mobile-navigator:not\(\.is-closing\)[\s\S]*?var\(--motion-surface\)/);
-  assert.match(navigatorCss, /\.mobile-navigator\.is-closing[\s\S]*?var\(--motion-surface\)/);
+  assert.match(navigatorCss, /\.mobile-navigator:not\(\.is-closing\)[\s\S]*?var\(--motion-stack\)/);
+  assert.match(navigatorCss, /\.mobile-navigator\.is-closing[\s\S]*?var\(--motion-stack\)/);
+  assert.match(navigatorCss, /\.mobile-navigator:not\(\.is-closing\) > \.mobile-nav-scroll\s*\{\s*animation:\s*mobile-nav-scroll-in var\(--motion-surface\)/s);
   assert.match(headerCss, /@keyframes mobile-session-sheet-lift/);
   assert.match(headerCss, /\.mobile-island-sheet--full-screen\.sheet\.is-closing\s*\{[^}]*mobile-session-overview-out/s);
   assert.match(headerCss, /@keyframes mobile-session-overview-out/);
@@ -140,13 +141,16 @@ test("battery saving makes the phone Navigator appear at once and keeps its exit
   assert.ok(rule, "one data-low-power rule turns the entrance off");
   const selectors = rule[1] ?? "";
   // Every staggered part of the entrance: the drawer, its backdrop, the
-  // toolbar, the list and the open projects' bodies.
+  // toolbar and the list.
   for (const part of [
     /\.mobile-navigator:not\(\.is-closing\),/,
     /\.mobile-nav-backdrop:not\(\.is-closing\),/,
-    /\.mobile-navigator:not\(\.is-closing\) > :is\(\.mobile-nav-toolbar, \.mobile-nav-scroll, \.mobile-nav-pins\),/,
-    /\.mobile-navigator:not\(\.is-closing\) \.mobile-nav-project-body/,
+    /\.mobile-navigator:not\(\.is-closing\) > :is\(\.mobile-nav-toolbar, \.mobile-nav-scroll\),/,
+    // The sections that are not folds (Team, another Space's projects). A
+    // project's own body is a fold, skipped in script (NavigatorFold.tsx).
+    /\.mobile-navigator:not\(\.is-closing\) \.mobile-nav-project-body:not\(\.mobile-nav-fold\)/,
   ]) assert.match(selectors, part);
+  assert.doesNotMatch(selectors, /mobile-nav-pins/);
   // The exit timer (scheduleSurfaceExit) waits for the slide-out, so the
   // exit must keep playing.
   assert.doesNotMatch(selectors, /\.is-closing(?!\))/);

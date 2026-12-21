@@ -2241,7 +2241,6 @@ export const ptBR: AppMessages = {
   "sidebar.listOptions": "Ordenar e filtrar",
   "sidebar.manualOrder": "Ordem personalizada",
   "sidebar.pinnedProjects": "Fixados ao rolar",
-  "sidebar.pinnedProjectsOff": "Desativado",
   "sidebar.allProjects": "Todos os projetos",
   "sidebar.loadingProjects": "Carregando projetos…",
   "sidebar.localServer": "Servidor local",
