@@ -12,6 +12,8 @@ export const en = {
   "sessionfolders.newSubfolder": "New subfolder",
   "sessionfolders.description": "Description…",
   "sessionfolders.delete": "Delete",
+  "sessionfolders.copyLink": "Copy link",
+  "sessionfolders.linkCopied": "Folder link copied",
   "sessionfolders.moveTo": "Move to folder…",
   "sessionfolders.moveShort": "Folder…",
   "sessionfolders.noFolder": "No folder",

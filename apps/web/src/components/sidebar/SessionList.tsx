@@ -74,7 +74,7 @@ import { useShiftArmed } from "../../useShiftArmed.ts";
 import { useShellMode } from "../../responsiveShell.ts";
 import { companionSessionId, openSessionInSplit, useSessionSplit, useSessionSplitPresented } from "../../sessionSplit.ts";
 import { isSecondaryWindow, openChatWindow, useChatWindowSessions } from "../../secondWindow.ts";
-import { draggedFileProject, endDragSessionFile, getDragSessionFile, SESSION_FILE_MIME, setDragSession, setDragSessionFile } from "../../dnd.ts";
+import { draggedFileProject, endDragSessionFile, getDragSessionFile, SESSION_FILE_MIME, setDragPlace, setDragSession, setDragSessionFile } from "../../dnd.ts";
 import {
   arrangeContainers,
   containerHolds,
@@ -982,6 +982,8 @@ export default function SessionList({
   const containerDefinition = useSessionContainers();
   const containerOpen = useContainerOpen();
   const [containerDropOver, setContainerDropOver] = useState<string | null>(null);
+  // A right-click on a folder heading opens the package's menu for it.
+  const [containerMenuAsk, setContainerMenuAsk] = useState<{ key: string; count: number } | null>(null);
   // A drag that ends anywhere (dropped, cancelled with Escape) lets go of the
   // folder it lit up; dragleave alone misses a cancel.
   const folderDropLit = containerDropOver !== null;
@@ -1419,6 +1421,7 @@ export default function SessionList({
     const key = node.container.key;
     const open = containerOpen(projectId, key, containerHolds(node, (session) => session.id === activeRootId));
     const drop = containerDefinition?.drop;
+    const folderId = containerDefinition?.folderIdOf?.(projectId, key);
     return (
       <div
         className="session-worktree-group session-container"
@@ -1454,6 +1457,26 @@ export default function SessionList({
         <div
           className="session-worktree-head session-container-head"
           data-session-drop-over={containerDropOver === key ? "true" : undefined}
+          onContextMenu={(event) => {
+            event.preventDefault();
+            setContainerMenuAsk((ask) => ({ key, count: (ask?.count ?? 0) + 1 }));
+          }}
+          onKeyDown={(event) => {
+            if (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10")) return;
+            event.preventDefault();
+            setContainerMenuAsk((ask) => ({ key, count: (ask?.count ?? 0) + 1 }));
+          }}
+          // A folder dragged onto the composer is mentioned there (dnd.ts).
+          draggable={folderId ? true : undefined}
+          onDragStart={folderId ? (event) => {
+            // The folder's own buttons are not handles for it.
+            if ((event.target as Element).closest?.(".session-container-actions")) {
+              event.preventDefault();
+              return;
+            }
+            setDragPlace(event.dataTransfer, { place: "folder", projectId, folderId }, node.container.label);
+            event.dataTransfer.effectAllowed = "link";
+          } : undefined}
         >
           <button
             type="button"
@@ -1469,7 +1492,10 @@ export default function SessionList({
           <span className="session-worktree-actions session-container-actions">
             <SlotHost
               slot="sidebar.container.actions"
-              context={{ projectId, containerKey: key, surface: "desktop", expand: () => setContainerOpen(projectId, key, true) }}
+              context={{
+                projectId, containerKey: key, surface: "desktop", expand: () => setContainerOpen(projectId, key, true),
+                ...(containerMenuAsk?.key === key ? { menuRequest: containerMenuAsk.count } : {}),
+              }}
             />
           </span>
         </div>

@@ -13,7 +13,9 @@ import { findFileRefs, isLocalLinkHref, parseFileLinkHref, parseWholeFileRef, ty
 import { workspaceFileRoots } from "../resources/resolveFile.ts";
 import { openSession } from "../init.ts";
 import { chatRuns, useReferencedChat, type ChatRun, type ReferencedChat } from "../sessionRefs.ts";
-import { getState, useStore } from "../store.ts";
+import { activateProject, getState, useStore } from "../store.ts";
+import { revealContainer, useSessionContainers } from "../sessionContainers.ts";
+import { placeReferences, type PlaceReference } from "@polyth/contracts";
 import { getUiSettings } from "../uiPrefs.ts";
 import CopyButton from "../components/CopyButton.tsx";
 import Mermaid from "./Mermaid.tsx";
@@ -28,7 +30,9 @@ import {
   ChevronDownIcon,
   ChevronUpIcon,
   Icon,
+  FolderIcon,
   ImageIcon,
+  LayersIcon,
 } from "../components/ui/index.ts";
 import { highlight, escapeCodeHtml } from "../highlight.ts";
 import { codeBlockOverflow } from "./codeBlock.ts";
@@ -104,8 +108,11 @@ export function ChatRunChip({ run, asCode = false }: { run: ChatRun & { chat: No
 function textWithChatIds(text: string, key: string, asCode: boolean): ReactNode[] {
   const plain = (value: string, k: string) => asCode ? <code key={k}>{value}</code> : <span key={k}>{value}</span>;
   const runs = chatRuns(text);
-  if (runs.length === 1 && !runs[0]!.chat) return [plain(text, key)];
+  if (runs.length === 1 && !runs[0]!.chat && !runs[0]!.place) return [plain(text, key)];
   if (asCode) {
+    // A code span that is exactly one project or folder link is that chip.
+    const place = runs.length === 1 ? runs[0]!.place : undefined;
+    if (place) return [<PlaceChip key={key} place={place} />];
     // A code span is one thing: a chat only when it holds nothing but its id.
     const named = runs.filter((run) => run.chat);
     const only = named.length === 1 && named[0]!.chat!.kind !== "mention" && runs.every((run) => run.chat || !run.text.trim()) ? named[0]! : undefined;
@@ -113,7 +120,8 @@ function textWithChatIds(text: string, key: string, asCode: boolean): ReactNode[
   }
   return runs.map((run, n) => run.chat
     ? <ChatRunChip key={`${key}-c${n}`} run={{ text: run.text, chat: run.chat }} />
-    : <span key={`${key}-p${n}`}>{run.text}</span>);
+    : run.place ? <PlaceChip key={`${key}-l${n}`} place={run.place} />
+      : <span key={`${key}-p${n}`}>{run.text}</span>);
 }
 
 /** Text (and code-span) runs get conservative file-reference linkification,
@@ -225,6 +233,12 @@ function renderInline(nodes: Inline[], keyBase: string, linkify = true, fileCont
         if (chatId) {
           // A chat reference: the label in the text is never shown or trusted.
           out.push(<SessionChatChip key={k} sessionId={chatId} />);
+          break;
+        }
+        const place = placeReferences(n.href.trim(), 1)[0];
+        if (place && place.from === 0 && place.to === n.href.trim().length) {
+          // A project or folder: its live name, never the label in the text.
+          out.push(<PlaceChip key={k} place={place} />);
           break;
         }
         if (isLocalLinkHref(n.href)) {
@@ -543,6 +557,38 @@ export function SessionChatChip({ sessionId }: { sessionId: string }) {
   const chat = useReferencedChat(sessionId, true);
   if (!chat) return <span className="chat-mention chat-mention-plain">{tr("timeline.chatMention.unavailable")}</span>;
   return <ChatPill chat={chat} />;
+}
+
+/** A project or chat folder a message names (`polyth://project/<id>`,
+ *  `polyth://folder/<projectId>/<folderId>`): its live name, and a click that
+ *  opens the project, or opens it with the folder in view. Only what the
+ *  reader's own lists hold is shown: a project or folder they do not have is
+ *  a plain "a project" / "a folder", whatever label the text carries. */
+export function PlaceChip({ place }: { place: PlaceReference }) {
+  const project = useStore((state) => state.projectRegistry.projects.find((row) => row.id === place.projectId));
+  const containers = useSessionContainers();
+  const folderName = place.kind === "folder" && project
+    ? containers?.containersOf(place.projectId).find((row) => row.key === place.folderId)?.label
+    : undefined;
+  const name = place.kind === "project" ? (project ? project.name || project.path : undefined) : folderName;
+  if (!name) {
+    return <span className="chat-mention chat-mention-plain">{tr(place.kind === "project" ? "timeline.projectMention.unavailable" : "timeline.folderMention.unavailable")}</span>;
+  }
+  return (
+    <button
+      type="button"
+      className="chat-mention"
+      data-place={place.kind}
+      title={tr(place.kind === "project" ? "timeline.projectMention.open" : "timeline.folderMention.open", { name })}
+      onClick={() => {
+        if (getState().activeProjectId !== place.projectId) activateProject(place.projectId);
+        if (place.kind === "folder") revealContainer(place.projectId, place.folderId);
+      }}
+    >
+      <Icon icon={place.kind === "project" ? LayersIcon : FolderIcon} size="sm" className="chat-mention-icon" />
+      {name}
+    </button>
+  );
 }
 
 /** A chat id (or a bare `polyth://session/<id>` link) written out in running

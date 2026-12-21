@@ -10,6 +10,8 @@ export const zhCN: SessionFoldersMessages = {
   "sessionfolders.newSubfolder": "新建子文件夹",
   "sessionfolders.description": "说明…",
   "sessionfolders.delete": "删除",
+  "sessionfolders.copyLink": "复制链接",
+  "sessionfolders.linkCopied": "已复制文件夹链接",
   "sessionfolders.moveTo": "移动到文件夹…",
   "sessionfolders.moveShort": "文件夹…",
   "sessionfolders.noFolder": "不属于任何文件夹",

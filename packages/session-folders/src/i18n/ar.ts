@@ -10,6 +10,8 @@ export const ar: SessionFoldersMessages = {
   "sessionfolders.newSubfolder": "مجلد فرعي جديد",
   "sessionfolders.description": "الوصف…",
   "sessionfolders.delete": "حذف",
+  "sessionfolders.copyLink": "نسخ الرابط",
+  "sessionfolders.linkCopied": "تم نسخ رابط المجلد",
   "sessionfolders.moveTo": "نقل إلى مجلد…",
   "sessionfolders.moveShort": "مجلد…",
   "sessionfolders.noFolder": "بلا مجلد",

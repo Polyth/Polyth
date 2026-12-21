@@ -52,6 +52,7 @@ import type {
 import {
   isSessionAccessLevel,
   normalizeSessionPerson,
+  placeReferences,
   sessionReferenceIds,
   readErrorDiagnostics,
   runtimeBatchAdmitsTurnContent,
@@ -83,7 +84,7 @@ import {
   normalizeSessionSeed,
   type SessionSeedData,
 } from "@polyth/contracts";
-import { chatMentionCandidates, mentionedChatsBlock, sessionAccess, sessionManager, sessionMentionCandidates, sessionAudience, sessionOutsiders, sessionShareApprover, sharingRootId, steerPeopleLine, turnPeopleBlock } from "./sessionSharing.ts";
+import { chatMentionCandidates, mentionedChatsBlock, mentionedPlacesBlock, sessionAccess, sessionManager, sessionMentionCandidates, sessionAudience, sessionOutsiders, sessionShareApprover, sharingRootId, steerPeopleLine, turnPeopleBlock } from "./sessionSharing.ts";
 import { canonicalSecurity } from "./runtimeSecurity.ts";
 import { guardrailsForUser } from "./accountGuardrails.ts";
 import type { ProjectService } from "@polyth/contracts";
@@ -9784,9 +9785,12 @@ export function createSessionService(deps: {
       // link or by a bare id (a pasted chat id is a UUID). Each candidate is
       // looked up and re-checked here, on the admitted message only; an id
       // that is no chat the author and every reader can open leaves no trace.
-      const mentionIds = sessionReferenceIds(typeof (message?.data as { text?: unknown } | undefined)?.text === "string"
-        ? (message!.data as { text: string }).text : "");
-      if (deps.turnContext || mentionIds.length > 0) {
+      const messageText = typeof (message?.data as { text?: unknown } | undefined)?.text === "string"
+        ? (message!.data as { text: string }).text : "";
+      const mentionIds = sessionReferenceIds(messageText);
+      // Projects and chat folders the message names, by token or bare link.
+      const placeRefs = placeReferences(messageText);
+      if (deps.turnContext || mentionIds.length > 0 || placeRefs.length > 0) {
         const recordedContext = (await eventsOfTypeList(sessionId, ["context/turn-prepared"])).find((event) =>
           (event.data as { operationId?: unknown }).operationId === operation!.operationId,
         );
@@ -9809,7 +9813,18 @@ export function createSessionService(deps: {
                 projectName: async (id) => (await projects.get(id))?.name,
               }).catch(() => undefined)
             : undefined;
-          const combined = [collected, mentioned].filter((part): part is string => Boolean(part)).join("\n\n");
+          const places = spaceId && placeRefs.length > 0
+            ? await mentionedPlacesBlock({
+                spaceId, current: proj, refs: placeRefs, authorId: turnAuthor?.userId,
+                project: async (id) => {
+                  const row = await projects.get(id);
+                  return row ? { name: row.name || "project", ...(row.spaceId ? { spaceId: row.spaceId } : {}) } : undefined;
+                },
+                folders: async (id) => deps.org ? deps.org.folderList(id) : [],
+                chats: (id) => store.projections(id),
+              }).catch(() => undefined)
+            : undefined;
+          const combined = [collected, mentioned, places].filter((part): part is string => Boolean(part)).join("\n\n");
           if (combined) {
             await appendAndBroadcast(sessionId, "context/turn-prepared", {
               operationId: operation.operationId,

@@ -7,11 +7,22 @@
 // that the host has, ride the same list as `{ label, path }`: the field shows
 // `@Name`, drawn as a folder or file mark, and the message carries the
 // absolute path for the agent.
-import { sessionMentionToken } from "@polyth/contracts";
+//
+// A project or a chat folder dropped from the navigator (or its link pasted)
+// rides it too, as `{ label, place, projectId, folderId? }`: the field shows
+// `@Name` with a project or folder mark, the message carries its
+// `[@Name](polyth://project|folder/…)` token, and the server tells the agent
+// what it is (`mentionedPlacesBlock`).
+import { folderMentionToken, placeReferences, projectMentionToken, sessionMentionToken } from "@polyth/contracts";
 
 export type ChatMentionRef =
-  | { label: string; sessionId: string; path?: undefined; kind?: undefined }
-  | { label: string; path: string; sessionId?: undefined; kind?: "file" };
+  | { label: string; sessionId: string; path?: undefined; kind?: undefined; place?: undefined; projectId?: undefined; folderId?: undefined }
+  | { label: string; path: string; sessionId?: undefined; kind?: "file"; place?: undefined; projectId?: undefined; folderId?: undefined }
+  | { label: string; place: "project"; projectId: string; folderId?: undefined; sessionId?: undefined; path?: undefined; kind?: undefined }
+  | { label: string; place: "folder"; projectId: string; folderId: string; sessionId?: undefined; path?: undefined; kind?: undefined };
+
+/** A project or folder ref. */
+export type PlaceMentionRef = Extract<ChatMentionRef, { place: string }>;
 
 /** Longest folder path a draft keeps (PATH_MAX on Linux). */
 const MAX_FOLDER_PATH = 4096;
@@ -35,6 +46,27 @@ export function chatMentionInsert(sessionId: string, title: string): { text: str
 /** How a folder path reads in the sent text: quoted when it holds whitespace. */
 export function folderPathText(path: string): string {
   return /\s/.test(path) ? `"${path}"` : path;
+}
+
+/** The label a place token will carry for this name (the token's own sanitizing). */
+function placeMentionLabel(place: "project" | "folder", name: string): string {
+  const token = place === "project" ? projectMentionToken("x", name) : folderMentionToken("x", "x", name);
+  return LABEL_IN_TOKEN.exec(token)?.[1] ?? place;
+}
+
+/** What the composer inserts for a dropped project or chat folder, and the
+ *  ref to remember. */
+export function placeMentionInsert(
+  target: { place: "project"; projectId: string } | { place: "folder"; projectId: string; folderId: string },
+  name: string,
+): { text: string; ref: PlaceMentionRef } {
+  const label = placeMentionLabel(target.place, name);
+  return {
+    text: `@${label} `,
+    ref: target.place === "project"
+      ? { label, place: "project", projectId: target.projectId }
+      : { label, place: "folder", projectId: target.projectId, folderId: target.folderId },
+  };
 }
 
 /** What the composer inserts for a dropped folder (or a pasted file, with
@@ -161,7 +193,10 @@ export function expandChatMentions(text: string, refs: readonly ChatMentionRef[]
   for (let index = spans.length - 1; index >= 0; index -= 1) {
     const span = spans[index]!;
     const ref = span.ref;
-    const wire = ref.path !== undefined ? folderPathText(ref.path) : sessionMentionToken(ref.sessionId, ref.label);
+    const wire = ref.path !== undefined ? folderPathText(ref.path)
+      : ref.place === "project" ? projectMentionToken(ref.projectId, ref.label)
+        : ref.place === "folder" ? folderMentionToken(ref.projectId, ref.folderId, ref.label)
+          : sessionMentionToken(ref.sessionId, ref.label);
     out = out.slice(0, span.start) + wire + out.slice(span.end);
   }
   return out;
@@ -171,11 +206,21 @@ export function expandChatMentions(text: string, refs: readonly ChatMentionRef[]
  *  and come back as refs, so a resend produces the same tokens. */
 export function collapseChatMentions(text: string): { text: string; refs: ChatMentionRef[] } {
   const refs: ChatMentionRef[] = [];
-  const shown = text.replace(TOKEN, (_match, label: string, sessionId: string) => {
+  const chats = text.replace(TOKEN, (_match, label: string, sessionId: string) => {
     refs.push({ label, sessionId });
     return `@${label}`;
   });
-  return { text: shown, refs };
+  // Project and folder tokens, from the end so earlier ranges stay put.
+  let shown = chats;
+  const places: ChatMentionRef[] = [];
+  for (const ref of placeReferences(chats).filter((candidate) => candidate.token).reverse()) {
+    const label = LABEL_IN_TOKEN.exec(chats.slice(ref.from, ref.to))?.[1] ?? "";
+    places.unshift(ref.kind === "project"
+      ? { label, place: "project", projectId: ref.projectId }
+      : { label, place: "folder", projectId: ref.projectId, folderId: ref.folderId });
+    shown = `${shown.slice(0, ref.from)}@${label}${shown.slice(ref.to)}`;
+  }
+  return { text: shown, refs: [...refs, ...places] };
 }
 
 /** Refs still backed by an `@label` in the text (one occurrence each). */
@@ -194,9 +239,17 @@ export function mergeChatMentions(current: readonly ChatMentionRef[], added: rea
   return [...current, ...added].slice(-MAX_DRAFT_CHAT_MENTIONS);
 }
 
+const PLACE_ID = /^[A-Za-z0-9_-]{1,80}$/;
+
 export function isChatMentionRef(value: unknown): value is ChatMentionRef {
-  const ref = value as { label?: unknown; sessionId?: unknown; path?: unknown; kind?: unknown } | null;
+  const ref = value as { label?: unknown; sessionId?: unknown; path?: unknown; kind?: unknown; place?: unknown; projectId?: unknown; folderId?: unknown } | null;
   if (!ref || typeof ref.label !== "string" || ref.label.length > 120) return false;
+  if (ref.place !== undefined) {
+    if (ref.sessionId !== undefined || ref.path !== undefined || ref.kind !== undefined) return false;
+    if (typeof ref.projectId !== "string" || !PLACE_ID.test(ref.projectId)) return false;
+    if (ref.place === "project") return ref.folderId === undefined;
+    return ref.place === "folder" && typeof ref.folderId === "string" && PLACE_ID.test(ref.folderId);
+  }
   if (typeof ref.path === "string") {
     return ref.sessionId === undefined && (ref.kind === undefined || ref.kind === "file") && ref.path.length > 0 && ref.path.length <= MAX_FOLDER_PATH && !/[\n\r"]/.test(ref.path);
   }
@@ -206,5 +259,6 @@ export function isChatMentionRef(value: unknown): value is ChatMentionRef {
 
 /** Whether two refs name the same chat, file or folder under the same label. */
 export function sameChatMentionRef(a: ChatMentionRef, b: ChatMentionRef): boolean {
-  return a.label === b.label && a.sessionId === b.sessionId && a.path === b.path && a.kind === b.kind;
+  return a.label === b.label && a.sessionId === b.sessionId && a.path === b.path && a.kind === b.kind
+    && a.place === b.place && a.projectId === b.projectId && a.folderId === b.folderId;
 }

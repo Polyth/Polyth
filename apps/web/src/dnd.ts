@@ -9,6 +9,8 @@ import { beginExternalRailDrag, endExternalRailDrag } from "./railDrag.ts";
 import { getState } from "./store.ts";
 import { hunkDigest, splitHunks } from "./review/anchors.ts";
 import { tr } from "./i18n/index.ts";
+import type { DragPlace } from "./placeDrop.ts";
+import { folderMentionLink, projectMentionLink } from "@polyth/contracts";
 
 export const PATH_MIME = "application/x-polyth-path";
 export const RESOURCE_MIME = "application/x-polyth-resource";
@@ -24,6 +26,9 @@ export const SESSION_MOVE_MIME = "application/x-polyth-session-move";
  *  Its own type: any row of a project with folders carries it, the open chat
  *  and a project's only chat list included. */
 export const SESSION_FILE_MIME = "application/x-polyth-session-file";
+/** A navigator chat folder heading dropped on the composer is mentioned there
+ *  (placeDrop.ts has the project's way in). */
+export const PLACE_MIME = "application/x-polyth-place";
 
 interface DataLike {
   setData(type: string, value: string): void;
@@ -87,6 +92,31 @@ export function draggedFileProject(): string | null {
 export function getDragSessionFile(dt: Pick<DataLike, "getData">): string | null {
   const raw = dt.getData(SESSION_FILE_MIME).trim();
   return raw && raw.length <= 128 && /^[A-Za-z0-9_.:-]+$/.test(raw) ? raw : null;
+}
+
+export function setDragPlace(dt: DataLike, target: DragPlace, name: string): void {
+  dt.setData(PLACE_MIME, JSON.stringify({ ...target, name }));
+  // Anywhere else that takes text gets the link the folder's menu copies.
+  dt.setData("text/plain", target.place === "project" ? projectMentionLink(target.projectId) : folderMentionLink(target.projectId, target.folderId));
+}
+
+const PLACE_ID = /^[A-Za-z0-9_-]{1,80}$/;
+
+/** Drag data is untrusted: only id-shaped ids name a project or folder, and
+ *  the name is a fallback label the live one replaces. */
+export function getDragPlace(dt: Pick<DataLike, "getData">): (DragPlace & { name: string }) | null {
+  try {
+    const raw = dt.getData(PLACE_MIME);
+    if (!raw || raw.length > 1024) return null;
+    const value = JSON.parse(raw) as { place?: unknown; projectId?: unknown; folderId?: unknown; name?: unknown };
+    const name = typeof value.name === "string" ? value.name.slice(0, 200) : "";
+    if (typeof value.projectId !== "string" || !PLACE_ID.test(value.projectId)) return null;
+    if (value.place === "project") return { place: "project", projectId: value.projectId, name };
+    if (value.place === "folder" && typeof value.folderId === "string" && PLACE_ID.test(value.folderId)) {
+      return { place: "folder", projectId: value.projectId, folderId: value.folderId, name };
+    }
+    return null;
+  } catch { return null; }
 }
 
 type DragResource = ResourceRef & ResourceDragOptions;
@@ -207,11 +237,12 @@ export function installExternalCapabilityDrag(): () => void {
 }
 
 /** What a dragover carries: a tree path, desktop files, a navigator chat row
- *  (the composer mentions it), or nothing we accept. */
-export function dragKind(dt: { types: readonly string[] }): "path" | "files" | "chat" | null {
+ *  or chat folder (the composer mentions it), or nothing we accept. */
+export function dragKind(dt: { types: readonly string[] }): "path" | "files" | "chat" | "folder" | null {
   if (dt.types.includes(RESOURCE_MIME) || dt.types.includes(PATH_MIME)) return "path";
   if (dt.types.includes("Files")) return "files";
   if (hasDragSession(dt)) return "chat";
+  if (Array.from(dt.types).includes(PLACE_MIME)) return "folder";
   return null;
 }
 

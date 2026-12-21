@@ -195,6 +195,10 @@ export interface ContainerActionsSlotContext {
   surface: "desktop" | "phone";
   /** Expand the container (for example after starting a chat in it). */
   expand(): void;
+  /** Bumped each time the person asks for the heading's menu (a right-click,
+   *  the context-menu key): a contribution with a menu opens it. Absent on
+   *  older hosts. */
+  menuRequest?: number;
 }
 
 /** `meta.promptTab` on a `session.prompt.tabs` contribution: a tab beside the
@@ -2084,6 +2088,10 @@ export interface SessionContainerDefinition {
   pageQuery?(projectId: string, containerKey: string): Pick<SessionSummaryQuery, "folderId"> | undefined;
   /** Chats dragged onto a container heading; the package files them. */
   drop?(projectId: string, containerKey: string, sessionIds: readonly string[]): void;
+  /** The core chat folder (`SessionFolderDto.id`) a container is, when it is
+   *  one. With it, the heading drags onto the composer as a mention of that
+   *  folder, and the agent is told what the folder holds. */
+  folderIdOf?(projectId: string, containerKey: string): string | undefined;
   /** Called when the containers or the filing change, so the lists redraw. */
   subscribe?(listener: () => void): Unregister;
 }

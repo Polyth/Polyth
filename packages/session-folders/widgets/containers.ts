@@ -73,6 +73,10 @@ export function folderContainers(rows: SessionRows): SessionContainerDefinition 
     drop: (_projectId: string, containerKey: string, sessionIds: readonly string[]) => {
       void moveSessions(rows, sessionIds, containerKey);
     },
+    // A container is the folder of the same id: its heading drags onto the
+    // composer as a mention of the folder.
+    folderIdOf: (projectId: string, containerKey: string) =>
+      getFolders(projectId).some((folder) => folder.id === containerKey) ? containerKey : undefined,
     subscribe: subscribeFolders,
   };
 }

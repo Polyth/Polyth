@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import type { AgentRuntime, CanonicalTurnRequest, ProjectService, RuntimeCapabilities } from "@polyth/contracts";
 import {
-  MAX_SESSION_MENTIONS, MAX_SESSION_REFERENCE_CANDIDATES, sessionMentionIds, sessionMentionToken, sessionReferenceIds, sessionReferences,
+  MAX_SESSION_MENTIONS, MAX_SESSION_REFERENCE_CANDIDATES, projectMentionToken, sessionMentionIds, sessionMentionToken, sessionReferenceIds, sessionReferences,
 } from "@polyth/contracts";
 import type { PermissionService } from "@polyth/permissions";
 import { createStore } from "@polyth/session";
@@ -360,4 +360,19 @@ test("a replayed operation finds its recorded people block instead of assembling
   assert.equal((await people()).length, 1, "the first send records the block");
   await f.sessions.send(from, input, { author: OLIA }).catch(() => undefined);
   assert.equal((await people()).length, 1, "a replay of the same operation records no second block");
+});
+
+test("a project the message names joins the same recorded context, after the chats", async (t) => {
+  const f = await fixture(t);
+  const from = await f.chat("Here", "inherit");
+  const target = await f.chat("Other", "inherit", "usr_olia", "q");
+  await f.sessions.send(from, {
+    text: `compare ${sessionMentionToken(target, "x")} with ${projectMentionToken("q", "Old")} and ${projectMentionToken("mine", "Hidden")}`,
+    clientOperationId: "op-1",
+  }, { author: OLIA });
+  const block = await f.block(from);
+  assert.ok(block.indexOf(BLOCK) >= 0 && block.indexOf(BLOCK) < block.indexOf("<polyth-mentioned-projects>"));
+  assert.match(block, new RegExp(`- project "Shop b quoted /b" \\u2014 projectId q \\u2014 another project \\u2014 1 chat: "Other" \\(session ${target}\\)`));
+  assert.doesNotMatch(block, /Olia only|projectId mine/, "a project Taras cannot open is never named in a chat he reads");
+  assert.ok(f.requests[0]!.text.includes("<polyth-mentioned-projects>"), "delivered with the turn");
 });

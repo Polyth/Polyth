@@ -3,7 +3,7 @@ import { createPortal, flushSync } from "react-dom";
 import { createTimelineDerivation } from "../timelineDerivation.ts";
 import type { HarnessSelection, RewindFilesOutcome, RewindFilesPreview, SessionEvent, SessionPerson } from "@polyth/contracts";
 import { renderMarkdown } from "../markdown.tsx";
-import { ChatRunChip } from "../markdown/render.tsx";
+import { ChatRunChip, PlaceChip } from "../markdown/render.tsx";
 import { parseFileLinkHref } from "../markdown/fileReference.ts";
 import { workspaceFileRoots } from "../resources/resolveFile.ts";
 import ResourceLink from "./ResourceLink.tsx";
@@ -1184,7 +1184,8 @@ function PersonMessageView({ m, entering = false }: { m: PersonMessageMsg; enter
               )
               : part.chat
                 ? <ChatRunChip key={index} run={{ text: part.text, chat: part.chat }} />
-                : <Fragment key={index}>{part.text}</Fragment>)}
+                : part.place ? <PlaceChip key={index} place={part.place} />
+                  : <Fragment key={index}>{part.text}</Fragment>)}
           </div>}
           {m.attachments && m.attachments.length > 0 && (
             <AttachmentPills attachments={m.attachments} />

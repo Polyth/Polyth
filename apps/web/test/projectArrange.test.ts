@@ -101,6 +101,7 @@ const {
 } = await import("../src/sidebarPrefs.ts");
 const { default: MobileNavigator } = await import("../src/components/mobile/MobileNavigator.tsx");
 const { default: Sidebar } = await import("../src/components/Sidebar.tsx");
+const { registerPlaceDropTarget, usePlaceDropHover } = await import("../src/placeDrop.ts");
 
 const sleep = (ms: number) => act(async () => { await new Promise((resolve) => setTimeout(resolve, ms)); });
 const rect = (x: number, y: number, width: number, height: number) => new dom.DOMRect(x, y, width, height) as unknown as DOMRect;
@@ -458,6 +459,59 @@ test("wide: the tree and the rail move projects with the mouse; a session row ne
     await unmount();
     restore();
     setSidebarViewMode("tree");
+    shellWidth = 390;
+  }
+});
+
+test("wide: a project carried past the list onto the composer is mentioned there, and the list keeps its order", async () => {
+  reset();
+  shellWidth = 1400;
+  setSidebarViewMode("tree");
+  const restore = mockGeometry(wideRect);
+  // The composer stands right of the navigator: everything past x 600 is it.
+  const composer = document.createElement("div");
+  document.body.append(composer);
+  const dropped: unknown[] = [];
+  const unregister = registerPlaceDropTarget(composer, (target) => dropped.push(target));
+  const hover: boolean[] = [];
+  function Probe() {
+    hover.push(usePlaceDropHover(composer));
+    return null;
+  }
+  const doc = document as unknown as { elementFromPoint(x: number, y: number): Element | null };
+  const elementFromPoint = doc.elementFromPoint;
+  doc.elementFromPoint = (x: number) => (x > 600 ? composer : null);
+  const unmount = await mount(Sidebar);
+  const unprobe = await mount(Probe);
+  try {
+    const before = treeOrder();
+    const card = treeNode(before[1]!).querySelector<HTMLElement>(".project-card")!;
+    const id = before[1]!;
+    const top = card.closest<HTMLElement>(".project-card-shell")!.getBoundingClientRect().top + 20;
+    await pointer("pointerdown", card, 100, top, "mouse");
+    await pointer("pointermove", window, 100, top + 6, "mouse");
+    await sleep(20);
+    assert.ok(document.querySelector(".sidebar .workspace-arrange-ghost"), "the project is up");
+    // Down the list first (the hole moves), then off to the composer.
+    await pointer("pointermove", window, 100, top + 120, "mouse");
+    await sleep(20);
+    await pointer("pointermove", window, 700, top + 120, "mouse");
+    await sleep(20);
+    assert.equal(hover.at(-1), true, "the composer lights up");
+    assert.deepEqual(treeOrder(), before, "over the composer the list keeps its order");
+    await release(card, 700, top + 120, "mouse");
+    await sleep(40);
+    assert.deepEqual(dropped, [{ place: "project", projectId: id }]);
+    assert.equal(hover.at(-1), false, "the light goes out");
+    assert.deepEqual(treeOrder(), before);
+    assert.equal(ghost(), null);
+  } finally {
+    await unprobe();
+    await unmount();
+    doc.elementFromPoint = elementFromPoint;
+    unregister();
+    composer.remove();
+    restore();
     shellWidth = 390;
   }
 });

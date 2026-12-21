@@ -10,6 +10,8 @@ export const uk: SessionFoldersMessages = {
   "sessionfolders.newSubfolder": "Нова підтека",
   "sessionfolders.description": "Опис…",
   "sessionfolders.delete": "Видалити",
+  "sessionfolders.copyLink": "Копіювати посилання",
+  "sessionfolders.linkCopied": "Посилання на папку скопійовано",
   "sessionfolders.moveTo": "Перемістити в теку…",
   "sessionfolders.moveShort": "Тека…",
   "sessionfolders.noFolder": "Без теки",

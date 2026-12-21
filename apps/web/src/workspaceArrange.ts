@@ -285,6 +285,14 @@ interface UseArrangeOptions {
   activate?(id: string): boolean;
   /** How long a still press waits before `activate` (default `ARRANGE_ACTIVATE_MS`). */
   activateLiftMs?: number;
+  /**
+   * Somewhere past the list that takes the held item (the composer mentions a
+   * project dropped on it). `over`, on each move: true while the pointer is on
+   * such a place, and the list then keeps its order. `drop`, when it is let
+   * go: true when the item was taken there, and the list keeps its order.
+   * `end` closes every gesture, whatever became of it.
+   */
+  outside?(id: string, point: ArrangePoint, phase: "over" | "drop" | "end"): boolean;
 }
 
 /** Handlers with a stable identity for the life of the list, so memoized items keep skipping renders mid-drag. */
@@ -340,6 +348,8 @@ interface Session {
   lastX: number;
   tilt: number;
   landing: boolean;
+  /** The pointer is on a place past the list that takes the item (`outside`). */
+  outside: boolean;
   /** The scroller's own inline `padding-block-end` while the engine holds room there. */
   heldPadding: string | null;
   detach(): void;
@@ -446,7 +456,9 @@ function createArrangeEngine(
       live.moveFrame = 0;
       if (session !== live || live.landing) return;
       paint(live);
-      aim(live);
+      live.outside = latest.current.outside?.(live.id, live.pointer, "over") ?? false;
+      if (live.outside) moveHole(live, live.startIndex);
+      else aim(live);
     });
   };
 
@@ -454,7 +466,7 @@ function createArrangeEngine(
     const step = (): void => {
       if (session !== live || live.landing) return;
       const scroller = latest.current.scroller();
-      if (scroller) {
+      if (scroller && !live.outside) {
         const speed = arrangeAutoScrollSpeed(live.pointer.y, live.frame.top, live.frame.bottom);
         if (Math.abs(speed) >= 0.5) {
           const before = scroller.scrollTop;
@@ -485,11 +497,15 @@ function createArrangeEngine(
     if (scroller && live.heldPadding !== null) scroller.style.paddingBlockEnd = live.heldPadding;
   };
 
-  const finish = (drop: boolean): void => {
+  const finish = (dropped: boolean): void => {
     const live = session;
     if (!live || live.landing) return;
     stopFrames(live);
     live.detach();
+    // Let go on a place past the list that took it: the list keeps its order.
+    const taken = dropped && (latest.current.outside?.(live.id, live.pointer, "drop") ?? false);
+    latest.current.outside?.(live.id, live.pointer, "end");
+    const drop = dropped && !taken;
     if (drop) {
       // A move still waiting for its frame decides where the item lands.
       paint(live);
@@ -607,6 +623,7 @@ function createArrangeEngine(
       lastX: x,
       tilt: 0,
       landing: false,
+      outside: false,
       heldPadding: null,
       detach: () => {
         window.removeEventListener("pointermove", onMove);
@@ -743,6 +760,7 @@ function createArrangeEngine(
   const abandon = (live: Session): void => {
     stopFrames(live);
     live.detach();
+    if (live.outside) latest.current.outside?.(live.id, live.pointer, "end");
     release(live);
   };
 

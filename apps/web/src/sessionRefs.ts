@@ -5,7 +5,7 @@
 // the answer for the page's life. A chat the reader cannot open answers
 // nothing, exactly like an id nobody has.
 import { useEffect, useSyncExternalStore } from "react";
-import { SESSION_MENTION_SCHEME, sessionReferences, type SessionProjection, type SessionReferenceKind } from "@polyth/contracts";
+import { placeReferences, SESSION_MENTION_SCHEME, sessionReferences, type PlaceReference, type SessionProjection, type SessionReferenceKind } from "@polyth/contracts";
 import { api } from "@polyth/session/web-api";
 import { activeBrowserAccountId } from "./accountStorage.ts";
 import { useStore } from "./store.ts";
@@ -13,10 +13,11 @@ import { useStore } from "./store.ts";
 /** What a chip needs of a chat. */
 export type ReferencedChat = Pick<SessionProjection, "id" | "projectId" | "title" | "status">;
 
-/** A stretch of running text, or one chat reference in it. */
+/** A stretch of running text, or one chat, project or folder reference in it. */
 export interface ChatRun {
   text: string;
   chat?: { id: string; kind: SessionReferenceKind };
+  place?: PlaceReference;
 }
 
 /** Running text cut at the chats it names: a mention token, a bare
@@ -25,14 +26,22 @@ export interface ChatRun {
  *  all is the chip's question; this only finds where one could be. */
 export function chatRuns(text: string): ChatRun[] {
   // A UUID is 36 characters; most runs are ruled out before any scan.
-  if (text.length < 36 && !text.includes(SESSION_MENTION_SCHEME)) return [{ text }];
-  const refs = sessionReferences(text, 32).filter((ref) => ref.standalone);
+  if (text.length < 36 && !text.includes(SESSION_MENTION_SCHEME) && !text.includes("polyth://")) return [{ text }];
+  // Projects and folders first: the ids inside their links are no chats.
+  const places = placeReferences(text, 32);
+  const refs: Array<{ from: number; to: number; run: Omit<ChatRun, "text"> }> = places.map((place) => ({ from: place.from, to: place.to, run: { place } }));
+  for (const ref of sessionReferences(text, 32)) {
+    if (!ref.standalone || places.some((place) => ref.from < place.to && ref.to > place.from)) continue;
+    refs.push({ from: ref.from, to: ref.to, run: { chat: { id: ref.id, kind: ref.kind } } });
+  }
   if (refs.length === 0) return [{ text }];
+  refs.sort((a, b) => a.from - b.from);
   const runs: ChatRun[] = [];
   let at = 0;
   for (const ref of refs) {
+    if (ref.from < at) continue;
     if (ref.from > at) runs.push({ text: text.slice(at, ref.from) });
-    runs.push({ text: text.slice(ref.from, ref.to), chat: { id: ref.id, kind: ref.kind } });
+    runs.push({ text: text.slice(ref.from, ref.to), ...ref.run });
     at = ref.to;
   }
   if (at < text.length) runs.push({ text: text.slice(at) });

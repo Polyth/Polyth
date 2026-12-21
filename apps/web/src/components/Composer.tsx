@@ -87,7 +87,10 @@ import { deliverSpawnFollowUps, dropSpawnFollowUps, holdSpawnFollowUp, spawnFoll
 import { useHeroWidgetPrefs } from "./mobile/HeroWidgets.tsx";
 import { activeBrowserAccountId } from "../accountStorage.ts";
 import { assignPersonTones, personToneOf } from "../personIdentity.ts";
-import { dragKind, dropIntoSession, getDragSession } from "../dnd.ts";
+import { dragKind, dropIntoSession, getDragPlace, getDragSession } from "../dnd.ts";
+import { registerPlaceDropTarget, usePlaceDropHover, type DragPlace } from "../placeDrop.ts";
+import { activeSessionContainers } from "../sessionContainers.ts";
+
 import {
   addAttachment, attachNativeStagedUpload, attachText, attachUpload, clearAttachments, detachAttachment, insertAttachment, isLargeTextPaste, MAX_PENDING_ATTACHMENTS, PASTED_TEXT_NAME, pendingAttachments, recoverNativeStagedUploads, reloadPendingAttachments, seedAttachments, usePendingAttachments,
 } from "../attachments.ts";
@@ -261,7 +264,7 @@ import { composerRecoveryKind, recheckRuntimeCatalogs, retryUnavailableRuntimeCa
 import { resolveProjectModelDefault, useSessionDefaults } from "../sessionDefaults.ts";
 import { newChatPersonDefault, newChatRouteChosen, usePersonHarnessDefault } from "../personHarnessDefault.ts";
 import { contextTokensUsed } from "../reduce.ts";
-import { effectiveAttachmentSupport } from "@polyth/contracts";
+import { effectiveAttachmentSupport, folderMentionLink, placeReferences, projectMentionLink } from "@polyth/contracts";
 import { primaryPointerIsFine, useShellMode } from "../responsiveShell.ts";
 import { PENDING_STACK_CONTAINER, usePendingStackToken } from "@polyth/web-sdk/pending-stack";
 import PendingStackSpine, { PendingStackTab } from "./PendingStackSpine.tsx";
@@ -293,7 +296,7 @@ import { openProjectSettings } from "../projectSettings.ts";
 import { soloPersonalProject } from "../personalProject.ts";
 import { chatAmongOthers, rootProjects } from "../privateRoom.ts";
 import { ChatAudienceChip } from "./ChatAudience.tsx";
-import { AssistIcon, BotIcon, Button, ChatIcon, CheckIcon, ChevronDownIcon, CloseIcon, CommandIcon, FileIcon, FolderIcon, GlassDock, Icon as UiIcon, IconButton, Menu, Notice, QueueSendIcon, SendIcon, SettingsIcon, ShowIcon, StopIcon, Switch, UploadIcon, type MenuEntry } from "./ui/index.ts";
+import { AssistIcon, BotIcon, Button, ChatIcon, LayersIcon, CheckIcon, ChevronDownIcon, CloseIcon, CommandIcon, FileIcon, FolderIcon, GlassDock, Icon as UiIcon, IconButton, Menu, Notice, QueueSendIcon, SendIcon, SettingsIcon, ShowIcon, StopIcon, Switch, UploadIcon, type MenuEntry } from "./ui/index.ts";
 import { canCollaborateSession, ownerName } from "../sessionSharing.ts";
 import { getSendFailure, subscribeSendFailures } from "../sendFailure.ts";
 import { isNativeMobile } from "@polyth/mobile/runtime";
@@ -306,7 +309,7 @@ import { newSessionLaneDraftId } from "../workbench/lanes.ts";
 import { stripRecoveryContextBlocks } from "../recoveryDisplay.ts";
 import { forgetComposerSelection, loadChatMentions, rememberComposerSelection, saveChatMentions, takeComposerSelection, visibleComposerDraft } from "../drafts.ts";
 import { captureSentDraft, planDraftRestore } from "../composer/rejectedDraft.ts";
-import { chatMentionKeyEdit, chatMentionSpans, collapseChatMentions, expandChatMentions, folderMentionInsert, folderPathText, isChatMentionRef, liveChatMentions, mergeChatMentions, pastedHostPath, type ChatMentionRef } from "../composer/chatMentionDraft.ts";
+import { chatMentionKeyEdit, chatMentionSpans, collapseChatMentions, expandChatMentions, folderMentionInsert, folderPathText, isChatMentionRef, liveChatMentions, mergeChatMentions, pastedHostPath, placeMentionInsert, type ChatMentionRef } from "../composer/chatMentionDraft.ts";
 import { droppedChatInsert, linkChatReferences, pasteLandsInProse, pastedChatReferences, swappableChatReferences, type PasteChat } from "../composer/sessionPaste.ts";
 import { holdLaunchReveal } from "../launchReveal.ts";
 import {
@@ -322,6 +325,15 @@ import {
   peopleModeActive, peopleSendLabel, personMessageRecipients, showCarryToAgent, withoutGrantedAnswers, type ComposerPersonMention,
 } from "../composer/people.ts";
 import MentionAccessLine from "./MentionAccessLine.tsx";
+
+/** A project's or chat folder's name as this person's lists have it. */
+function placeLiveName(target: DragPlace): string | undefined {
+  if (target.place === "project") {
+    const project = getState().projectRegistry.projects.find((row) => row.id === target.projectId);
+    return project ? project.name || undefined : undefined;
+  }
+  return activeSessionContainers()?.containersOf(target.projectId).find((row) => row.key === target.folderId)?.label;
+}
 
 // Per-project command/snippet catalog cache: the composer remounts on every
 // session change (including a fresh spawn), and each mount refetched both
@@ -1639,8 +1651,10 @@ function ComposerBody({
     inputRef.current?.redraw();
   }, []);
   const draftMentionSpans = useCallback((value: string) => chatMentionSpans(value, chatMentionsRef.current)
-    .map(({ start, end, ref }) => ref.path === undefined ? { start, end }
-      : ref.kind === "file" ? { start, end, file: true } : { start, end, folder: true }), []);
+    .map(({ start, end, ref }) => ref.place === "project" ? { start, end, project: true }
+      : ref.place === "folder" ? { start, end, folder: true }
+        : ref.path === undefined ? { start, end }
+          : ref.kind === "file" ? { start, end, file: true } : { start, end, folder: true }), []);
   // A pasted chat id is linked by code that reads the `@` list declared below.
   const linkPastedChatsRef = useRef<(pasted: string) => boolean>(() => false);
   // A pasted host path is swapped for `@Name` by the host-path lookup below.
@@ -2094,7 +2108,11 @@ function ComposerBody({
 
   // Drag-and-drop: tree paths and desktop files become attachment pills; a
   // navigator chat row becomes a mention of that chat (`dropChat`).
-  const [dropHint, setDropHint] = useState<"path" | "files" | "chat" | null>(null);
+  const [dropHint, setDropHint] = useState<"path" | "files" | "chat" | "folder" | null>(null);
+  // A navigator project carried onto the card (placeDrop.ts) lights it too.
+  const [composerCard, setComposerCard] = useState<HTMLElement | null>(null);
+  const projectOver = usePlaceDropHover(composerCard);
+  const shownDropHint = dropHint ?? (projectOver ? "project" : null);
   // Files or a chat dragged anywhere over the window: the composer says it takes them
   // before the pointer reaches it. Enter/leave pair up per element, so a depth
   // count (not relatedTarget) tells when the drag has left the window.
@@ -2758,6 +2776,19 @@ function ComposerBody({
   linkPastedChatsRef.current = (pasted: string): boolean => {
     const input = inputRef.current;
     if (!input || activeModeRef.current) return false;
+    // A copied project or folder link, alone, becomes its `@Name` when this
+    // person has it; otherwise it pastes as written (and still names it).
+    const whole = pasted.trim();
+    const [place, extra] = placeReferences(whole, 2);
+    if (place && !extra && place.from === 0 && place.to === whole.length) {
+      const target: DragPlace = place.kind === "project"
+        ? { place: "project", projectId: place.projectId }
+        : { place: "folder", projectId: place.projectId, folderId: place.folderId };
+      const selection = input.getSelection();
+      if (!placeLiveName(target) || !pasteLandsInProse(input.getText(), selection.start, selection.end)) return false;
+      dropPlace(target);
+      return true;
+    }
     const refs = pastedChatReferences(pasted);
     if (!refs) return false;
     const draft = input.getText();
@@ -2790,6 +2821,29 @@ function ComposerBody({
     else if (dropped.prose && !inMode) confirmPastedChats([sessionId]);
     input.focus();
   };
+  // A navigator project or chat folder dropped here becomes `@Name`, sent as
+  // its token; the server tells the agent what it is. The live name wins over
+  // the drag's own; with neither (or in a composer mode) the link goes in.
+  const dropPlace = (target: DragPlace, fallbackName = "") => {
+    const input = inputRef.current;
+    if (!input) return;
+    if (promptHistoryNavRef.current.isBrowsing()) promoteHistoryDraft();
+    const label = (placeLiveName(target) || fallbackName).trim();
+    const draft = input.getText();
+    const { start } = input.getSelection();
+    const lead = start > 0 && !/\s/.test(draft[start - 1] ?? "") ? " " : "";
+    if (activeModeRef.current || !label) {
+      input.insertText(`${lead}${target.place === "project" ? projectMentionLink(target.projectId) : folderMentionLink(target.projectId, target.folderId)} `);
+    } else {
+      const insert = placeMentionInsert(target, label);
+      input.insertText(lead + insert.text);
+      rememberChatLinks([insert.ref]);
+    }
+    input.focus();
+  };
+  const dropPlaceRef = useRef(dropPlace);
+  dropPlaceRef.current = dropPlace;
+  useEffect(() => composerCard ? registerPlaceDropTarget(composerCard, (target) => dropPlaceRef.current(target)) : undefined, [composerCard]);
   const fileSearchSeq = useRef(0);
   const [fileSearch, setFileSearch] = useState<{ query: string; phase: "pending" | "done"; hits: Array<{ path: string; kind: "file" | "dir" }> }>(
     { query: "", phase: "done", hits: [] },
@@ -5697,14 +5751,15 @@ function ComposerBody({
       {/* The folded stack's one line, right on the card. */}
       {!widgetMode && <PendingStackSpine />}
       <GlassDock
-        className={`composer-card${selectingConversation ? " is-choosing-messages" : ""}${activeMode ? " is-composer-mode" : ""}${dropHint ? " is-drop-target" : windowDrag && activeProjectId ? " is-drop-ready" : ""}`}
+        ref={setComposerCard}
+        className={`composer-card${selectingConversation ? " is-choosing-messages" : ""}${activeMode ? " is-composer-mode" : ""}${shownDropHint ? " is-drop-target" : windowDrag && activeProjectId ? " is-drop-ready" : ""}`}
         {...(activeMode ? { "data-composer-mode": activeMode.id } : {})}
         onDragOver={(e) => {
           const k = dragKind(e.dataTransfer);
           if (!k) return;
           // Taken here, the split view around the chat leaves it alone.
           e.preventDefault();
-          if (k === "chat") e.dataTransfer.dropEffect = "link";
+          if (k === "chat" || k === "folder") e.dataTransfer.dropEffect = "link";
           setDropHint(k);
         }}
         onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setDropHint(null); }}
@@ -5715,6 +5770,12 @@ function ComposerBody({
             e.preventDefault();
             const dropped = getDragSession(e.dataTransfer);
             if (dropped) dropChat(dropped);
+            return;
+          }
+          if (k === "folder") {
+            e.preventDefault();
+            const place = getDragPlace(e.dataTransfer);
+            if (place) dropPlace(place.place === "project" ? { place: "project", projectId: place.projectId } : { place: "folder", projectId: place.projectId, folderId: place.folderId }, place.name);
             return;
           }
           const dropProjectId = attachmentProjectOf(sessionIdRef.current);
@@ -5729,10 +5790,13 @@ function ComposerBody({
       {!widgetMode && <PendingStackTab />}
       {/* Always mounted so it can fade out as well as in; it never takes the
           pointer, so the drag keeps landing on the card underneath. */}
-      <div className="composer-drop-overlay" data-active={dropHint ? "true" : "false"} aria-hidden={dropHint ? undefined : true}>
-        <span className="composer-drop-mark" aria-hidden="true">{dropHint === "chat" ? <ChatIcon /> : <UploadIcon />}</span>
+      <div className="composer-drop-overlay" data-active={shownDropHint ? "true" : "false"} aria-hidden={shownDropHint ? undefined : true}>
+        <span className="composer-drop-mark" aria-hidden="true">{shownDropHint === "chat" ? <ChatIcon /> : shownDropHint === "folder" ? <FolderIcon /> : shownDropHint === "project" ? <LayersIcon /> : <UploadIcon />}</span>
         <span className="composer-drop-copy" role="status">
-          {dropHint && <span className="composer-drop-title">{dropHint === "chat" ? tr("composer.dropToMentionChat") : dropHint === "path" ? tr("composer.attachToChat") : tr("composer.dropToAttach")}</span>}
+          {shownDropHint && <span className="composer-drop-title">{shownDropHint === "chat" ? tr("composer.dropToMentionChat")
+            : shownDropHint === "folder" ? tr("composer.dropToMentionFolder")
+              : shownDropHint === "project" ? tr("composer.dropToMentionProject")
+                : shownDropHint === "path" ? tr("composer.attachToChat") : tr("composer.dropToAttach")}</span>}
           {dropHint === "files" && <span className="composer-drop-meta ui-meta">{tr("composer.dropAnyFormat", { count: MAX_PENDING_ATTACHMENTS })}</span>}
         </span>
       </div>

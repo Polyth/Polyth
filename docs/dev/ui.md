@@ -1448,6 +1448,47 @@ Contract and server rules: [Spaces §14.8](../architecture/spaces-and-tenancy.md
   did: the `<polyth-mentioned-chats>` block
   ([multi-harness](../architecture/multi-harness.md), "Package turn context")
   names every chat a message refers to by token, link or bare id.
+- **Projects and chat folders are mentioned like chats**: the token is
+  `[@Name](polyth://project/<projectId>)` or
+  `[@Name](polyth://folder/<projectId>/<folderId>)` (`projectMentionToken`,
+  `folderMentionToken`, `placeReferences` in `@polyth/contracts`), and the
+  draft keeps `{ label, place, projectId, folderId? }` beside the chat refs
+  (`placeMentionInsert`, `composer/chatMentionDraft.ts`); the field marks the
+  `@` with a project (layers) or folder glyph (`.quote-mirror-project-glyph`).
+  - **A folder heading** in the navigator drags with `PLACE_MIME`
+    (`setDragPlace`/`getDragPlace`, `dnd.ts`; `dragKind` "folder") when the
+    active container definition says the container is a core folder
+    (`SessionContainerDefinition.folderIdOf`, implemented by
+    `session-folders`). Its own buttons are no handle. Elsewhere the drag's
+    text is the folder's link.
+  - **A project** cannot use the browser's drag: its row already moves under
+    the pointer to change the order (`useArrange`, which blocks native
+    `dragstart`). The same gesture carries on past the list: the engine's
+    `outside(id, point, phase)` option (`workspaceArrange.ts`) asks
+    `placeDrop.ts` on each move whether the pointer is over a registered
+    target (the composer card registers itself), keeps the list's order while
+    it is, and on release there hands the project over and restores the order.
+    The card shows "Drop to mention this project" meanwhile
+    (`usePlaceDropHover`).
+  - **Dropping** writes `@<live name>` (`placeLiveName`: the project from the
+    registry, the folder from the active container definition; the drag's own
+    name only as a fallback) with a space before when glued to a word; in a
+    composer mode, or with no name, the link goes in as text.
+  - **Pasting** a project or folder link alone, where the draft reads as prose,
+    becomes the same `@Name` when this person has it; otherwise it pastes as
+    written and the server still recognises the bare link.
+  - **Copy link** in a folder's ⋯ menu (also opened by a right-click or the
+    context-menu key on its heading: the host bumps
+    `ContainerActionsSlotContext.menuRequest`) copies
+    `polyth://folder/<projectId>/<folderId>`.
+  - **The timeline** draws tokens and bare links as chips (`PlaceChip`,
+    `markdown/render.tsx`; `chatRuns` cuts them out of running text, and the
+    UUIDs inside them are never read as chats) with the reader's live name;
+    a click opens the project, or opens it with the folder revealed
+    (`revealContainer`). A project or folder the reader's lists do not hold is
+    a plain "a project" / "a folder".
+  The agent gets a `<polyth-mentioned-projects>` block
+  ([multi-harness](../architecture/multi-harness.md), "Package turn context").
 - **A typed or pasted path is a path, not a command**: command names cannot
   hold a slash, so a `/` token with a second slash (`/Users/me/a.zip`), and a
   `~/…` token, is a `path` token anywhere in the draft (`parsePromptTokens`,

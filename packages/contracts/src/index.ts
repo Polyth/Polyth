@@ -2318,6 +2318,69 @@ export function sessionReferenceIds(text: string, limit: number = MAX_SESSION_RE
   return ids;
 }
 
+/** A project or a chat folder a message names, the way a chat is named:
+ *  `[@Name](polyth://project/<projectId>)`,
+ *  `[@Name](polyth://folder/<projectId>/<folderId>)`, or the same link bare (a
+ *  folder's copied link). The label is presentation only: the server and the
+ *  timeline use the live name and re-check access, never the label. */
+export const PROJECT_MENTION_SCHEME = "polyth://project/" as const;
+export const FOLDER_MENTION_SCHEME = "polyth://folder/" as const;
+/** Most projects and folders one message may reference; the rest are ignored. */
+export const MAX_PLACE_MENTIONS = 5;
+
+/** One project or folder reference in a text; `[from, to)` is all of it.
+ *  `token` is true for the `[@Name](…)` form, false for a bare link. */
+export type PlaceReference =
+  | { kind: "project"; projectId: string; from: number; to: number; token: boolean }
+  | { kind: "folder"; projectId: string; folderId: string; from: number; to: number; token: boolean };
+
+const PLACE_ID = "[A-Za-z0-9_-]{1,80}";
+const PLACE_LINK = new RegExp(`(\\[@[^\\]\\n]{0,80}\\]\\()?polyth:\\/\\/(?:project\\/(${PLACE_ID})|folder\\/(${PLACE_ID})\\/(${PLACE_ID}))(\\))?`, "g");
+
+/** The label a project or folder token carries: it cannot close or nest the link. */
+function placeLabel(name: string, fallback: string): string {
+  return name.replace(/[\][()<>\\\u0000-\u001f]/g, " ").replace(/\s+/g, " ").trim().slice(0, 80) || fallback;
+}
+
+/** A project's link: what a copy writes, and what a token points at. */
+export function projectMentionLink(projectId: string): string {
+  return `${PROJECT_MENTION_SCHEME}${projectId}`;
+}
+
+/** A chat folder's link. The project rides along: a folder is looked up in it. */
+export function folderMentionLink(projectId: string, folderId: string): string {
+  return `${FOLDER_MENTION_SCHEME}${projectId}/${folderId}`;
+}
+
+export function projectMentionToken(projectId: string, name: string): string {
+  return `[@${placeLabel(name, "project")}](${projectMentionLink(projectId)})`;
+}
+
+export function folderMentionToken(projectId: string, folderId: string, name: string): string {
+  return `[@${placeLabel(name, "folder")}](${folderMentionLink(projectId, folderId)})`;
+}
+
+/** Every project and folder reference in a text, in reading order: tokens
+ *  and bare links. A link glued into a longer id (`…/<id>x`) is none. At most
+ *  `limit`; linear in the text. */
+export function placeReferences(text: string, limit = 32): PlaceReference[] {
+  const found: PlaceReference[] = [];
+  if (!text || limit < 1 || !text.includes("polyth://")) return found;
+  for (const match of text.matchAll(PLACE_LINK)) {
+    const opened = match[1] !== undefined;
+    const closed = match[5] !== undefined;
+    // `[@Name](link` with no `)` is a bare link after some text.
+    const token = opened && closed;
+    const from = match.index + (opened && !token ? match[1]!.length : 0);
+    const to = match.index + match[0].length - (closed && !token ? 1 : 0);
+    if (idChar(text[to]) && !token) continue;
+    if (match[2] !== undefined) found.push({ kind: "project", projectId: match[2], from, to, token });
+    else found.push({ kind: "folder", projectId: match[3]!, folderId: match[4]!, from, to, token });
+    if (found.length >= limit) break;
+  }
+  return found;
+}
+
 /** `GET /api/sessions/:id/sharing/outsiders`: the Space members who cannot open
  *  the chat, and what the reader can do about that. Any reader of the chat may
  *  ask; the names are the ones `GET …/sharing` already gives them. */

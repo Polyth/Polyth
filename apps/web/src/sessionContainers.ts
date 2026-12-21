@@ -56,6 +56,11 @@ function subscribe(listener: () => void): () => void {
   return () => { listeners.delete(listener); };
 }
 
+/** The active definition, read once (outside a render). */
+export function activeSessionContainers(): SessionContainerDefinition | null {
+  return active;
+}
+
 /** The active definition; the component re-renders when it, its containers
  *  or its filing change. */
 export function useSessionContainers(): SessionContainerDefinition | null {

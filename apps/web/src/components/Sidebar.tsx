@@ -112,6 +112,7 @@ import { searchTerms } from "@polyth/session/search-text";
 import { metadataHitProjectIds, projectMatchesSearch, sessionMatchesSearch, useChatSearchHits } from "../chatSearchHits.ts";
 import { ChatSearchMessagesRow } from "./ChatSearchMessagesRow.tsx";
 import { ARRANGE_LIST_LIFT_MS, useArrange, type ArrangeItem } from "../workspaceArrange.ts";
+import { projectPlaceOutside } from "../placeDrop.ts";
 
 /** Grace period an untouched peek keeps after the pointer leaves the sidebar. */
 export const PEEK_LEAVE_MS = 5000;
@@ -1045,6 +1046,8 @@ export default function Sidebar() {
     // A tree project lifts its row; its sessions fold while it is up.
     ghostSource: (item) => item.querySelector<HTMLElement>(":scope > .project-card-shell"),
     onCommit: (next) => saveProjectMove(next),
+    // Carried on past the list onto the composer, a project is mentioned there.
+    outside: projectPlaceOutside,
   });
   useLayoutEffect(() => { arrange.engine.listRef(arrangeList()); });
   /** `list` as drawn: the held project at its hole while a drag is on. */

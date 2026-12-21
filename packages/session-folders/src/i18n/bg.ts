@@ -10,6 +10,8 @@ export const bg: SessionFoldersMessages = {
   "sessionfolders.newSubfolder": "Нова подпапка",
   "sessionfolders.description": "Описание…",
   "sessionfolders.delete": "Изтриване",
+  "sessionfolders.copyLink": "Копирай връзката",
+  "sessionfolders.linkCopied": "Връзката към папката е копирана",
   "sessionfolders.moveTo": "Преместване в папка…",
   "sessionfolders.moveShort": "Папка…",
   "sessionfolders.noFolder": "Без папка",

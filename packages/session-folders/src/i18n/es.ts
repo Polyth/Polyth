@@ -10,6 +10,8 @@ export const es: SessionFoldersMessages = {
   "sessionfolders.newSubfolder": "Nueva subcarpeta",
   "sessionfolders.description": "Descripción…",
   "sessionfolders.delete": "Eliminar",
+  "sessionfolders.copyLink": "Copiar enlace",
+  "sessionfolders.linkCopied": "Enlace de la carpeta copiado",
   "sessionfolders.moveTo": "Mover a carpeta…",
   "sessionfolders.moveShort": "Carpeta…",
   "sessionfolders.noFolder": "Sin carpeta",

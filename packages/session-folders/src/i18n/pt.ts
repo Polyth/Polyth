@@ -10,6 +10,8 @@ export const pt: SessionFoldersMessages = {
   "sessionfolders.newSubfolder": "Nova subpasta",
   "sessionfolders.description": "Descrição…",
   "sessionfolders.delete": "Eliminar",
+  "sessionfolders.copyLink": "Copiar ligação",
+  "sessionfolders.linkCopied": "Ligação da pasta copiada",
   "sessionfolders.moveTo": "Mover para pasta…",
   "sessionfolders.moveShort": "Pasta…",
   "sessionfolders.noFolder": "Sem pasta",

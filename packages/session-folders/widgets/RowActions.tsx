@@ -1,17 +1,28 @@
 // Folder actions where the person already is: the heading of a folder in the
 // session list (new chat, rename, subfolder, description, delete) and the row
 // menus (the Move to list's "Folder…", the selection bar's "Move to folder…").
-import { useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { folderMentionLink } from "@polyth/contracts";
 import { Icon, IconButton, Menu, type MenuEntry } from "../../../apps/web/src/components/ui/index.ts";
-import { AddIcon, FolderIcon, MoreIcon } from "../../../apps/web/src/components/ui/icons.ts";
+import { AddIcon, FolderIcon, LinkIcon, MoreIcon } from "../../../apps/web/src/components/ui/icons.ts";
+import { announce } from "../../../apps/web/src/components/a11y/announce.ts";
 import { tr } from "../../../apps/web/src/i18n/index.ts";
+import { copyText } from "../../../apps/web/src/utils.ts";
 import type { ContainerActionsSlotContext, WebPackageHost } from "@polyth/web-sdk";
 import { startFolderCreation } from "./creating.ts";
 import { openFolderDialog, type MoveReport } from "./dialogs.ts";
 import { useFolders } from "./client.ts";
 
-export function ContainerActions({ host, projectId, containerKey, expand }: ContainerActionsSlotContext & { host: WebPackageHost }) {
+export function ContainerActions({ host, projectId, containerKey, expand, menuRequest }: ContainerActionsSlotContext & { host: WebPackageHost }) {
   const folder = useFolders(projectId).find((candidate) => candidate.id === containerKey);
+  const [menuOpen, setMenuOpen] = useState(false);
+  // A right-click on the heading (the host bumps `menuRequest`) opens this menu.
+  const asked = useRef(menuRequest);
+  useEffect(() => {
+    if (menuRequest === undefined || menuRequest === asked.current) return;
+    asked.current = menuRequest;
+    setMenuOpen(true);
+  }, [menuRequest]);
   if (!folder) return null;
   const entries: MenuEntry[] = [
     {
@@ -33,6 +44,19 @@ export function ContainerActions({ host, projectId, containerKey, expand }: Cont
       label: tr("sessionfolders.description"),
       onSelect: () => openFolderDialog({ kind: "note", projectId, folderId: folder.id }),
     },
+    {
+      // The link names the folder wherever it is pasted: the composer draws it
+      // as the folder, and the agent is told what the folder holds.
+      id: "copy-link",
+      label: tr("sessionfolders.copyLink"),
+      icon: LinkIcon,
+      onSelect: () => {
+        void copyText(folderMentionLink(projectId, folder.id)).then((ok) => {
+          if (ok) announce(tr("sessionfolders.linkCopied"));
+        });
+      },
+    },
+    "separator",
     {
       id: "delete",
       label: tr("sessionfolders.delete"),
@@ -58,7 +82,7 @@ export function ContainerActions({ host, projectId, containerKey, expand }: Cont
           expand();
         }}
       />
-      <Menu label={tr("sessionfolders.menu")} title={folder.name} entries={entries} align="end">
+      <Menu label={tr("sessionfolders.menu")} title={folder.name} entries={entries} align="end" open={menuOpen} onOpenChange={setMenuOpen}>
         {(trigger) => (
           <IconButton {...trigger} icon={MoreIcon} size="sm" label={tr("sessionfolders.menu")} />
         )}
