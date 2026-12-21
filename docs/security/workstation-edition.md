@@ -128,6 +128,7 @@ is always present.
 - conversation-tools
 - custom-action
 - custom-titles
+- device-debug
 - editor
 - files
 - gallery

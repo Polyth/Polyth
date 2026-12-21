@@ -359,7 +359,7 @@ export function createKit(inputRoot) {
       const content = text(root, path);
       for (const m of content.matchAll(/\[[^\]]*\]\(([^\s)]+)(?:\s+['"][^)]*)?\)/g)) {
         const target = m[1].split('#')[0];
-        if (!target || /^(?:https?:|mailto:)/i.test(target)) continue;
+        if (!target || /^(?:https?:|mailto:|polyth:)/i.test(target)) continue;
         const decoded = decodeURIComponent(target);
         if (decoded.startsWith('/')) throw new Error('Use portable relative links, not absolute filesystem links');
         const normalized = posix.normalize(posix.join(posix.dirname(path), decoded));
