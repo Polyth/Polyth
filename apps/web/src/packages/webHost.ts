@@ -77,6 +77,7 @@ import { openPaneWindow, setWindowContentTitle, windowResource } from "../second
 import { listSlots, registerSlot } from "../slots.ts";
 import { notifications } from "../notify/store.ts";
 import { claimSessionListing } from "../sessionListing.ts";
+import { registerProjectStatusSource } from "../projectStatusSources.ts";
 import { registerSessionKind } from "../sessionKinds.ts";
 import { registerGrouping } from "../sidebarPrefs.ts";
 import { registerContainers, revealContainer } from "../sessionContainers.ts";
@@ -303,6 +304,7 @@ export const webPackageHost: WebPackageHost = {
     subscribe: subscribeStore,
     subscribeEvents: subscribeSessionEvents,
     claimListing: claimSessionListing,
+    contributeProjectStatus: registerProjectStatusSource,
     registerKind: registerSessionKind,
     registerGrouping: (grouping) => registerGrouping(grouping),
     registerContainers: (containers) => registerContainers(containers),

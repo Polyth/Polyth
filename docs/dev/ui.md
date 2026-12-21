@@ -3631,7 +3631,17 @@ accessible name, and folds under its own key.
 one `purpose` (and their delegated children) in its own UI instead of the
 ordinary lists — an agent's runs are read from its diary. Claims are
 reference-counted and released with the package; opening such a session is
-unchanged.
+unchanged. Claimed sessions are also left out of the project status marks
+(rail tile, tree row), so a package that claims work reports it there with
+`host.sessions.contributeProjectStatus({ read, subscribe })`: `read` returns
+per-project counts (`working`, `permissions`, `questions`, `failed`,
+`results`, each item counted once under the state it shows) and `subscribe`
+calls back when they change. The host sums every source per project and adds
+it to the project's chats (`apps/web/src/projectStatusSources.ts`, covered by
+`apps/web/test/projectStatusSources.test.ts`); a source is released with its
+package. Agents reports each agent under its navigator row's state
+(`packages/agents/widgets/agentProjectStatus.ts`): working, waiting on you,
+stopped or an unread alert, an unread report; a quiet check counts nothing.
 `host.sessions.registerKind({ purpose, label, icon, surface })` gives the chats
 a package starts with that `purpose` (`ConversationSeed.purpose` on
 `host.conversation.startNewSession`, carried in memory on the new-chat intent

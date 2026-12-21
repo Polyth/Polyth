@@ -200,6 +200,23 @@ export function projectRailStatus(
   return status;
 }
 
+/** A package's own counts for work it keeps out of the session lists
+ *  (`contributeProjectStatus`), added to a project's chats. */
+export function addProjectStatus(
+  status: Readonly<ProjectRailStatus>,
+  part: Partial<Pick<ProjectRailStatus, "working" | "permissions" | "questions" | "failed" | "results">>,
+): ProjectRailStatus {
+  const add = (value: number | undefined) => (typeof value === "number" && Number.isFinite(value) && value > 0 ? Math.floor(value) : 0);
+  return {
+    ...status,
+    working: status.working + add(part.working),
+    permissions: status.permissions + add(part.permissions),
+    questions: status.questions + add(part.questions),
+    failed: status.failed + add(part.failed),
+    results: status.results + add(part.results),
+  };
+}
+
 /** What needs a person, most urgent first: the seal takes this kind's colour. */
 export type ProjectSealKind = "permission" | "question" | "failed" | "runtime";
 

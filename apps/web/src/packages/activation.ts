@@ -284,6 +284,12 @@ export function createPackageActivation(
           return track(host.sessions.claimListing!(purpose));
         },
       } : {}),
+      ...(host.sessions?.contributeProjectStatus ? {
+        contributeProjectStatus: (source) => {
+          if (disposed) return reject("sessions.contributeProjectStatus");
+          return track(host.sessions.contributeProjectStatus!(source));
+        },
+      } : {}),
       ...(host.sessions?.registerKind ? {
         registerKind: (kind) => {
           if (disposed) return reject("sessions.registerKind");

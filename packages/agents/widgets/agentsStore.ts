@@ -82,6 +82,9 @@ function subscribe(listener: () => void): () => void {
   };
 }
 
+/** Listen outside React; listening keeps the list polled. */
+export const subscribeAgents = subscribe;
+
 export function useAgents(): AgentsSnapshot {
   return useSyncExternalStore(subscribe, () => snapshot, () => snapshot);
 }

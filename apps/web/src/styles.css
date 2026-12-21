@@ -713,8 +713,8 @@ pre code { background: none; border: none; padding: 0; display: block; white-spa
 .sidebar-project-rail-list { flex-direction: column; }
 .sidebar-project-rail-list {
   /* The list reaches over the rail's inline padding, so the gutter beside the
-     tiles is inside it and the unread pip on the rail's edge is not clipped
-     (overflow-x clips at the list's box). The tiles stay centred. */
+     tiles is inside it and nothing drawn there is clipped (overflow-x clips
+     at the list's box). The tiles stay centred. */
   width: calc(100% + 2 * var(--space-1) * var(--rail-scale-left, 1));
   margin-inline: calc(-1 * var(--space-1) * var(--rail-scale-left, 1));
   min-height: 0;
@@ -851,15 +851,14 @@ pre code { background: none; border: none; padding: 0; display: block; white-spa
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* A project's status on its rail tile (ProjectRailStatus.tsx), in three
-   channels that never cover one another: the seal in the top end corner
-   (chats that wait on a person), the halo on the tile's contour (chats that
-   run) and the pip on the rail's start edge (an unread reply). Everything
-   stays inside the list's box, which clips past it, and scales with the rail;
-   the seal snaps to whole pixels (the plain calc stays as the fallback), or two
-   tiles in one state wear marks a pixel apart at 90%. The glyph box sits in
-   the tile's padding box (the tile less its 1px border); the cut-out under the
-   seal is drawn in its coordinates. */
+/* A project's status on its rail tile (ProjectRailStatus.tsx), in two corner
+   marks that never cover one another: the seal in the top end corner (chats
+   that wait on a person) and the state chip in the bottom end corner (chats
+   that run, else a reply nobody has read, else a pause). Both stay inside the
+   tile and scale with the rail; they snap to whole pixels (the plain calc
+   stays as the fallback), or two tiles in one state wear marks a pixel apart
+   at 90%. The glyph box sits in the tile's padding box (the tile less its 1px
+   border); the cut-outs under the marks are drawn in its coordinates. */
 .sidebar-project-rail-item {
   --rail-seal: calc(15px * var(--rail-scale-left, 1));
   --rail-seal: round(calc(15px * var(--rail-scale-left, 1)), 1px);
@@ -888,94 +887,97 @@ pre code { background: none; border: none; padding: 0; display: block; white-spa
 }
 .sidebar-project-rail-seal[data-wide] { font-size: max(8px, calc(9.5px * var(--rail-scale-left, 1))); letter-spacing: -0.03em; }
 .sidebar-project-rail-seal.status-seal > .status-seal-glyph { width: var(--rail-seal-glyph); height: var(--rail-seal-glyph); }
-/* A real cut-out, not a ring in --panel: the icon (and the halo) lose the
-   seal's shape plus a gap, so the seal floats over the plain rail, the hover
-   wash, the active tile's glass or a wallpaper alike. The hole is the seal's
-   round end facing the icon plus, for a wide seal, the band behind it (the
-   conic quadrant); in a mirrored shell the seal sits at the left. */
-.sidebar-project-rail-item:has(> .sidebar-project-rail-seal) > :is(.project-glyph, .sidebar-project-rail-halo) {
+/* Real cut-outs, not rings in --panel: the icon loses each mark's shape plus
+   a gap, so the marks float over the plain rail, the hover wash, the active
+   tile's glass or a wallpaper alike. Up to three mask layers meet: the seal's
+   round end facing the icon, for a wide seal the band behind it (the conic
+   quadrant), and the state chip's disc in the bottom end corner; a layer a
+   tile does not need stays a full fill. In a mirrored shell the marks sit at
+   the left. */
+.sidebar-project-rail-item:has(> :is(.sidebar-project-rail-seal, .sidebar-project-rail-chip)) > .project-glyph {
   --rail-hole-r: calc(var(--rail-seal) / 2 + var(--rail-seal-gap));
   -webkit-mask:
-    radial-gradient(circle at var(--rail-hole-x) var(--rail-hole-y), transparent var(--rail-hole-r), #000 calc(var(--rail-hole-r) + 0.5px)),
-    conic-gradient(from var(--rail-hole-from) at var(--rail-hole-x) calc(var(--rail-hole-y) + var(--rail-hole-r)), transparent 0 25%, #000 0);
+    var(--rail-mask-seal, linear-gradient(#000 0 0)),
+    var(--rail-mask-band, linear-gradient(#000 0 0)),
+    var(--rail-mask-chip, linear-gradient(#000 0 0));
   -webkit-mask-composite: source-in;
   mask:
-    radial-gradient(circle at var(--rail-hole-x) var(--rail-hole-y), transparent var(--rail-hole-r), #000 calc(var(--rail-hole-r) + 0.5px)),
-    conic-gradient(from var(--rail-hole-from) at var(--rail-hole-x) calc(var(--rail-hole-y) + var(--rail-hole-r)), transparent 0 25%, #000 0);
+    var(--rail-mask-seal, linear-gradient(#000 0 0)),
+    var(--rail-mask-band, linear-gradient(#000 0 0)),
+    var(--rail-mask-chip, linear-gradient(#000 0 0));
   mask-composite: intersect;
 }
 .sidebar-project-rail-item:has(> .sidebar-project-rail-seal) > .project-glyph {
   --rail-hole-from: 0deg;
   --rail-hole-x: calc(var(--rail-tile-inner) - var(--rail-seal-w) + var(--rail-seal) / 2 - var(--rail-glyph-inset));
   --rail-hole-y: calc(var(--rail-seal) / 2 - var(--rail-glyph-inset));
-}
-.sidebar-project-rail-item:has(> .sidebar-project-rail-seal) > .sidebar-project-rail-halo {
-  --rail-hole-from: 0deg;
-  --rail-hole-x: calc(var(--rail-tile-inner) - var(--rail-seal-w) + var(--rail-seal) / 2 + 1px);
-  --rail-hole-y: calc(var(--rail-seal) / 2 + 1px);
+  --rail-mask-seal: radial-gradient(circle at var(--rail-hole-x) var(--rail-hole-y), transparent var(--rail-hole-r), #000 calc(var(--rail-hole-r) + 0.5px));
+  --rail-mask-band: conic-gradient(from var(--rail-hole-from) at var(--rail-hole-x) calc(var(--rail-hole-y) + var(--rail-hole-r)), transparent 0 25%, #000 0);
 }
 .sidebar-project-rail-item:dir(rtl):has(> .sidebar-project-rail-seal) > .project-glyph {
   --rail-hole-from: 270deg;
   --rail-hole-x: calc(var(--rail-seal-w) - var(--rail-seal) / 2 - var(--rail-glyph-inset));
 }
-.sidebar-project-rail-item:dir(rtl):has(> .sidebar-project-rail-seal) > .sidebar-project-rail-halo {
-  --rail-hole-from: 270deg;
-  --rail-hole-x: calc(var(--rail-seal-w) - var(--rail-seal) / 2 + 1px);
+.sidebar-project-rail-item:has(> .sidebar-project-rail-chip) > .project-glyph {
+  --rail-chip-x: calc(var(--rail-tile-inner) - var(--rail-seal) / 2 - var(--rail-glyph-inset));
+  --rail-chip-y: calc(var(--rail-tile-inner) - var(--rail-seal) / 2 - var(--rail-glyph-inset));
+  --rail-mask-chip: radial-gradient(circle at var(--rail-chip-x) var(--rail-chip-y), transparent var(--rail-hole-r), #000 calc(var(--rail-hole-r) + 0.5px));
 }
-/* The halo: light running round the tile's contour while a chat works. No
-   lit track under it: a whole lit contour would read as the selected tile.
-   Amber and slower while chats reconnect (as the rows' ring); held still and
-   quiet while they will continue by themselves. It turns by transform only;
-   reduced motion and low-resource mode stop it where it stands (the global
-   rules near the top), which leaves a still arc. Masks, not borders, so a
-   borderless look keeps it. */
-.sidebar-project-rail-halo {
+.sidebar-project-rail-item:dir(rtl):has(> .sidebar-project-rail-chip) > .project-glyph {
+  --rail-chip-x: calc(var(--rail-seal) / 2 - var(--rail-glyph-inset));
+}
+/* The state chip, bottom end corner, the seal's size: what the project's
+   agents do without you. Working: a ring turning on a tinted disc in the
+   accent (amber and slower while chats reconnect), drawn with a conic fill
+   and a mask rather than a border, so the borderless look keeps it; it turns
+   by transform only and reduced motion or low-resource mode leave a still
+   arc. A reply nobody has read: a solid accent disc with the count, drawn in
+   its own SVG box like the seal's. Everything continues by itself: the same
+   arc held still in quiet ink. */
+.sidebar-project-rail-chip {
+  --rail-chip-tone: var(--session-blue, var(--accent));
   position: absolute;
-  inset: -1px;
-  border-radius: inherit;
+  bottom: 0;
+  inset-inline-end: 0;
+  z-index: 2;
+  display: grid;
+  /* One cell the chip's own size, so the count's and the ring's 100% box is
+     the chip (an auto track grew to the SVG's default 150px). */
+  grid-template: 100% / 100%;
+  width: var(--rail-seal);
+  height: var(--rail-seal);
+  border-radius: var(--radius-circle);
+  font-size: max(8px, calc(10px * var(--rail-scale-left, 1)));
+  font-weight: 720;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
   pointer-events: none;
 }
-.sidebar-project-rail-halo-ring {
-  position: absolute;
-  inset: 0;
-  overflow: hidden;
-  padding: calc(1.5px * var(--rail-scale-left, 1));
+.sidebar-project-rail-chip[data-state="reconciling"] { --rail-chip-tone: var(--amber); }
+.sidebar-project-rail-chip[data-state="paused"] { --rail-chip-tone: var(--muted); }
+.sidebar-project-rail-chip-ring {
+  width: 100%;
+  height: 100%;
   border-radius: inherit;
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor;
-  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  background: conic-gradient(var(--rail-chip-tone) 0 34%, color-mix(in srgb, var(--rail-chip-tone) 34%, transparent) 0);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2.5px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2.5px));
+  animation: rail-chip-turn 0.9s linear infinite;
 }
-.sidebar-project-rail-halo-comet {
-  --rail-halo-tone: var(--accent);
-  position: absolute;
-  inset: -60%;
-  background: conic-gradient(from 0deg, transparent 0 64%, color-mix(in srgb, var(--rail-halo-tone) 35%, transparent) 86%, var(--rail-halo-tone) 100%);
-  animation: rail-halo-turn 2.8s linear infinite;
+.sidebar-project-rail-chip[data-state="reconciling"] > .sidebar-project-rail-chip-ring { animation-duration: 1.6s; }
+.sidebar-project-rail-chip[data-state="paused"] > .sidebar-project-rail-chip-ring { animation: none; transform: rotate(40deg); }
+@keyframes rail-chip-turn { to { transform: rotate(1turn); } }
+.sidebar-project-rail-chip[data-state="result"] {
+  background: linear-gradient(180deg, color-mix(in oklab, var(--rail-chip-tone) 91%, white), var(--rail-chip-tone) 65%);
+  color: var(--accent-ink);
+  box-shadow: var(--seal-sheen), var(--seal-drop);
 }
-.sidebar-project-rail-halo[data-activity="reconciling"] .sidebar-project-rail-halo-comet {
-  --rail-halo-tone: var(--amber);
-  animation-duration: 4.4s;
-}
-.sidebar-project-rail-halo[data-activity="paused"] .sidebar-project-rail-halo-comet {
-  --rail-halo-tone: var(--muted);
-  animation: none;
-  transform: rotate(40deg);
-}
-@keyframes rail-halo-turn { to { transform: rotate(1turn); } }
-/* The pip: a reply nobody has read, as a capsule on the rail's start edge (in
-   the gutter the tile leaves), in the unread dot's accent. It never touches
-   the icon. */
-.sidebar-project-rail-pip {
-  position: absolute;
-  inset-inline-start: calc(-1px - (var(--rail-project-track) - 1px - var(--rail-project-item)) / 2);
-  top: 50%;
-  width: calc(3px * var(--rail-scale-left, 1));
-  height: calc(8px * var(--rail-scale-left, 1));
-  translate: 0 -50%;
-  border-start-end-radius: var(--radius-circle);
-  border-end-end-radius: var(--radius-circle);
-  background: var(--session-blue, var(--accent));
-  pointer-events: none;
+.sidebar-project-rail-chip > .status-seal-count {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  fill: currentColor;
 }
 /* The seal itself (StatusSeal.tsx), shared by the rail tile, the tree row and
    the session row: a solid tone per kind with its own ink (`--seal-*`, derived
@@ -1061,8 +1063,8 @@ pre code { background: none; border: none; padding: 0; display: block; white-spa
   border-radius: var(--radius-circle);
   background: var(--rail-mark-tone);
 }
-/* Each line wears its channel's colour: a seal's tone, the halo's accent
-   (breathing while chats work), the pip's accent and shape for unread. */
+/* Each line wears its mark's colour: a seal's tone, the state chip's accent
+   (breathing while chats work) and its accent for unread. */
 .sidebar-project-rail-tooltip-swatch:is(.is-permission, .is-runtime) { --rail-mark-tone: var(--seal-permission); }
 .sidebar-project-rail-tooltip-swatch.is-question { --rail-mark-tone: var(--seal-question); }
 .sidebar-project-rail-tooltip-swatch.is-failed { --rail-mark-tone: var(--seal-failed); }
@@ -1934,7 +1936,7 @@ pre code { background: none; border: none; padding: 0; display: block; white-spa
   line-height: 1;
 }
 .project-status-running[data-activity="reconciling"] { color: var(--amber); }
-.project-status-running > .project-status-spinner { width: 12px; height: 12px; flex: none; }
+.project-status-running > .project-status-spinner { width: 14px; height: 14px; flex: none; }
 /* Everything continues by itself: a quiet timer, as on the chat row. */
 .project-status-paused { display: grid; place-items: center; color: var(--muted); }
 .project-status-paused svg { width: var(--icon-sm); height: var(--icon-sm); }
@@ -1960,19 +1962,25 @@ pre code { background: none; border: none; padding: 0; display: block; white-spa
 .project-status-seal[data-kind="question"] { --seal-glyph-side: 2.2px; }
 .project-status-seal[data-kind="failed"] { --seal-glyph-side: 4px; }
 .project-status-seal[data-kind="runtime"] { --seal-glyph-side: 0.4px; }
-/* An unread reply: the rail's pip, on the navigator's start edge. */
-.project-card-shell > .project-status-pip {
-  position: absolute;
-  inset-inline-start: calc(-1 * var(--nav-gutter));
-  top: 50%;
-  width: 3px;
-  height: 8px;
-  translate: 0 -50%;
-  border-start-end-radius: var(--radius-circle);
-  border-end-end-radius: var(--radius-circle);
-  background: var(--session-blue, var(--accent));
-  pointer-events: none;
+/* Replies nobody has read: the rail chip's solid accent disc as a capsule
+   with the count, the seal capsule's size and type. */
+.project-status-result {
+  display: inline-grid;
+  place-items: center;
+  box-sizing: border-box;
+  height: 18px;
+  min-width: 18px;
+  padding-inline: 5px;
+  border-radius: var(--radius-circle);
+  background: linear-gradient(180deg, color-mix(in oklab, var(--session-blue, var(--accent)) 91%, white), var(--session-blue, var(--accent)) 65%);
+  color: var(--accent-ink);
+  box-shadow: var(--seal-sheen), var(--seal-drop);
+  font-size: calc(var(--font-meta) - 0.5px);
+  font-weight: 720;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
 }
+.project-status-result > bdi { display: block; text-box: trim-both cap alphabetic; }
 .project-glyph {
   position: relative;
   width: 28px;

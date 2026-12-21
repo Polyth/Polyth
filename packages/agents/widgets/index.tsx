@@ -7,6 +7,7 @@ import MakeAgentAction from "./MakeAgentAction.tsx";
 import AgentSessionChip from "./AgentSessionChip.tsx";
 import AgentFutureApproval, { type PolicyEffect } from "./AgentFutureApproval.tsx";
 import { bindAgentsHost } from "./agentsStore.ts";
+import { agentProjectStatusSource } from "./agentProjectStatus.ts";
 import { AGENTS_PAGE_ID, openAgentsHome } from "./agentActions.ts";
 import { AGENT_SESSION_PURPOSE } from "../src/agentSession.ts";
 import { tr } from "../../../apps/web/src/i18n/index.ts";
@@ -108,6 +109,8 @@ export default defineWebPackage((host) => () => {
     }),
     // An agent's own sessions are read from its page, not the session list.
     ...(host.sessions.claimListing ? [host.sessions.claimListing(AGENT_SESSION_PURPOSE)] : []),
+    // ...and their work still shows on the project's icon, in agents' terms.
+    ...(host.sessions.contributeProjectStatus ? [host.sessions.contributeProjectStatus(agentProjectStatusSource)] : []),
     bindAgentsHost(host),
   ];
   return () => off.toReversed().forEach((dispose) => dispose());

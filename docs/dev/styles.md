@@ -336,54 +336,64 @@ both lists scroll and would clip an outside ring. Touch widens the gap to 8px
 (project tiles then sit on a `--tap` pitch) and a transparent `::after` reaches
 `--hit-min`.
 
-A project tile carries its status in three channels that never cover one
+A project tile carries its status in two corner marks that never cover one
 another (`ProjectRailStatus.tsx`, counted by `projectRailStatus` and read by
-`projectStatusSignal` in `sessionStatus.ts`, which the tree row reads too):
+`projectStatusSignal` in `sessionStatus.ts`, which the tree row reads too;
+work a package keeps out of the session lists, such as an agent's runs, adds
+its own counts through `contributeProjectStatus`, see `docs/dev/ui.md`).
+Each is 15px (times `--rail-scale-left`, snapped to whole pixels) and the icon
+under it gets a real cut-out of its shape plus a 2px gap: one CSS mask on the
+glyph with a layer per mark (`--rail-mask-seal`, `--rail-mask-band`,
+`--rail-mask-chip`; a layer a tile does not need is a full fill), mirrored by
+`:dir(rtl)`, so the marks float over the plain rail, the hover wash, the active
+tile's glass or a wallpaper alike.
 
 - **Seal**, top end corner: every chat that waits on a person (an approval, a
   reply, a failure, an unplanned runtime change), in the most urgent kind's
   `--seal-*` tone (approval, then reply, then failure, then runtime). One chat
   shows its drawn glyph (shield with a punched "!", "?", "!"), several the
-  count up to `9+`. The seal is 15px (times `--rail-scale-left`, snapped to
-  whole pixels) and the icon and halo under it get a real cut-out of its shape
-  plus a 2px gap (a CSS mask; `:dir(rtl)` mirrors it), so it floats over the
-  plain rail, the hover wash, the active tile's glass or a wallpaper alike.
-  Glyph and count centre on the disc as it is painted. The glyph box keeps a
-  whole-pixel margin of the seal's parity. The count is drawn in the seal's own
-  SVG box (`SealCount`), with its baseline half a cap height below the middle.
-  This matters because a rail scaled off 100% puts tiles between pixels: the
-  disc and an SVG snap together, but HTML text snaps on its own and fell up to
-  a pixel off.
-- **Halo**, the tile's contour: a comet of light turns round the tile while a
-  chat works (`rail-halo-turn`, transform only), amber and slower while chats
-  reconnect, held still in quiet ink while they will continue by themselves (a
-  provider-limit pause, an auto-retry, an armed wait). No lit track under it:
-  a whole lit contour reads as the selected tile. It is masks, not borders, so
-  the borderless look keeps it; reduced motion and low-resource mode leave a
-  still arc.
-- **Pip**, the rail's start edge: a reply nobody has read, as a 3×8px capsule
-  in the unread dot's accent. The rail list reaches over the rail's inline
-  padding so the gutter, and the pip in it, are inside the box it clips to.
+  count up to `9+`. Glyph and count centre on the disc as it is painted. The
+  glyph box keeps a whole-pixel margin of the seal's parity. The count is drawn
+  in the seal's own SVG box (`SealCount`), with its baseline half a cap height
+  below the middle. This matters because a rail scaled off 100% puts tiles
+  between pixels: the disc and an SVG snap together, but HTML text snaps on
+  its own and fell up to a pixel off.
+- **State chip**, bottom end corner (`projectRailChip`): what the project's
+  agents do without you, one state, most telling first. While a chat works, a
+  ring turns on it in the accent (`rail-chip-turn`, transform only; a conic
+  fill cut to a ring by a mask, not a border, so the borderless look keeps
+  it), amber and slower while chats reconnect. Otherwise a reply nobody has
+  read is a solid accent disc with the count (`SealCount`, up to `9+`). Otherwise
+  a pause (a provider-limit pause, an auto-retry, an armed wait) holds the
+  ring still in quiet ink. A reply that lands while other chats still work
+  shows once they stop; the tooltip counts it meanwhile. Reduced motion and
+  low-resource mode leave a still arc. The chip is one grid cell of its own
+  size (`grid-template: 100% / 100%`): an auto track grew to the count SVG's
+  default 150px and dropped the figure onto the next tile.
 
 Subagents' results and failures are their parent's to report and a muted chat
 does not call; a subagent's request still blocks and counts. The tooltip and
 the button's accessible name list every count, most urgent first; a tooltip
-swatch is a 7px dot (the pip's shape for unread) that hangs from the text
-baseline and centres on half the x-height (`0.5ex`), so it sits in the band
-of the word beside it in any interface font (centred on the line box or the
-cap height it hung above the word).
+swatch is a 7px dot that hangs from the text baseline and centres on half the
+x-height (`0.5ex`), so it sits in the band of the word beside it in any
+interface font (centred on the line box or the cap height it hung above the
+word).
 
 A project's tree row (`ProjectTreeStatus.tsx`) shows the same reading where
-there is room for numbers: at the row's end a quiet counter of running chats
-(the session row's ring, with the count when more than one), a timer when
-everything continues by itself, and the seal as a capsule with its glyph and
-count. The capsule gives back the glyph's empty sides and the figure's end
-side bearing, so the pair centres ink to ink. The pip sits on the navigator's
-start edge. The status shares the
-actions' grid slot: with a fine pointer the actions take its place on hover or
-focus, on touch it stands before them. The rail view's header does not repeat
-it beside the rail tile. Session rows wear the same seal as a solid disc in
-their state column.
+there is room for numbers: at the row's end a counter of running chats (the
+session row's ring at 14px, with the count when more than one), a timer when
+everything continues by itself, the replies nobody has read as a solid accent
+capsule with their count (`.project-status-result`), and the seal as a capsule
+with its glyph and count. The seal capsule gives back the glyph's empty sides
+and the figure's end side bearing, so the pair centres ink to ink. The status
+shares the actions' grid slot: with a fine pointer the actions take its place
+on hover or focus, on touch it stands before them. The rail view's header does
+not repeat it beside the rail tile. Session rows wear the same seal as a solid
+disc in their state column.
+
+Projects of a Space that is not open (`SpaceZones.tsx`) and of another server
+(`ServerZones.tsx`) show no status: the client holds only remembered rows for
+them, and a status read from those would be stale.
 
 | Token | Purpose |
 | --- | --- |

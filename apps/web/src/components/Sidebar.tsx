@@ -25,7 +25,8 @@ import SessionSelectionBar from "./sidebar/SessionSelectionBar.tsx";
 import { useSessionArrangementEntries } from "./sidebar/sessionArrangementEntries.ts";
 import { useShellMode } from "../responsiveShell.ts";
 import { useLaneSessions, useWorkbenchShellPresentation } from "../workbench/profileNavigation.ts";
-import { EMPTY_PROJECT_RAIL_STATUS, projectRailStatus, type ProjectRailStatus } from "../sessionStatus.ts";
+import { addProjectStatus, EMPTY_PROJECT_RAIL_STATUS, projectRailStatus, type ProjectRailStatus } from "../sessionStatus.ts";
+import { useProjectStatusContributions } from "../projectStatusSources.ts";
 import { ProjectRailMarks, ProjectRailStatusLines, projectRailStatusLabel } from "./sidebar/ProjectRailStatus.tsx";
 import { ProjectTreeStatus, ProjectTreeStatusLabel } from "./sidebar/ProjectTreeStatus.tsx";
 import { useModalSurface } from "./a11y/Dialog.tsx";
@@ -478,6 +479,9 @@ export default function Sidebar() {
     // The overlay derives attention from cached events only for the open session.
     [laneSessions, pendingSends, activeSessionId],
   );
+  // Work a package presents in its own UI (an agent's runs) and keeps out of
+  // these lists: it reports its own counts (projectStatusSources.ts).
+  const contributedStatuses = useProjectStatusContributions();
   // One status reading per root project (a private room's chats count for
   // its parent), shared by the rail tile and the tree row so they agree.
   const projectStatuses = useMemo(() => {
@@ -491,8 +495,13 @@ export default function Sidebar() {
     }
     const statuses = new Map<string, ProjectRailStatus>();
     for (const [projectId, list] of byProject) statuses.set(projectId, projectRailStatus(list));
+    for (const [projectId, part] of contributedStatuses) {
+      const root = rootProjectId(registry.projects, projectId);
+      if (!root) continue;
+      statuses.set(root, addProjectStatus(statuses.get(root) ?? EMPTY_PROJECT_RAIL_STATUS, part));
+    }
     return statuses;
-  }, [sessions, registry.projects]);
+  }, [sessions, registry.projects, contributedStatuses]);
   const drawerOpen = useStore((s) => s.sidebarOpen);
   // Honest presentation state for app.nav contributions: on desktop the
   // sidebar is always expanded regardless of the mobile drawer flag.

@@ -1,23 +1,35 @@
-// A project's status, in three channels that never cover one another:
+// A project's status, in two corner marks that never cover one another, each
+// with a real cut-out in the icon under it:
 // - the seal (top end corner): chats that wait on a person, in the most
-//   urgent kind's tone, with a real cut-out in the icon under it;
-// - the halo (the tile's contour): light running round it while chats work,
-//   amber and slower while they reconnect, still while they will continue by
-//   themselves;
-// - the pip (the rail's start edge): a reply nobody has read.
+//   urgent kind's tone;
+// - the state chip (bottom end corner): what the project's agents do without
+//   you — a turning ring while chats work (amber while they reconnect), else a
+//   solid accent disc with the count of replies nobody has read, else a still
+//   timer while everything will continue by itself.
 // The tree row (ProjectTreeStatus) reads the same projectStatusSignal.
 import type { ProjectRailStatus } from "../../sessionStatus.ts";
 import { projectStatusSignal } from "../../sessionStatus.ts";
 import { tr } from "../../i18n/index.ts";
-import { SEAL_MAX_COUNT, SealContent, sealCountText } from "../StatusSeal.tsx";
+import { SEAL_MAX_COUNT, SealContent, SealCount, sealCountText } from "../StatusSeal.tsx";
+
+/** The chip's one state, most telling first: motion, then a reply to read,
+ *  then a pause. A reply that lands while other chats still work shows once
+ *  they stop; the tooltip and the accessible name count it meanwhile. */
+export function projectRailChip(status: ProjectRailStatus): "working" | "reconciling" | "result" | "paused" | null {
+  const { activity, unread } = projectStatusSignal(status);
+  if (activity === "working" || activity === "reconciling") return activity;
+  if (unread > 0) return "result";
+  return activity;
+}
 
 export function ProjectRailMarks({ status }: { status: ProjectRailStatus }) {
-  const { seal, activity, unread } = projectStatusSignal(status);
+  const { seal, unread } = projectStatusSignal(status);
+  const chip = projectRailChip(status);
   return (
     <>
-      {activity && (
-        <span className="sidebar-project-rail-halo" data-activity={activity} aria-hidden="true">
-          <span className="sidebar-project-rail-halo-ring"><span className="sidebar-project-rail-halo-comet" /></span>
+      {chip && (
+        <span className="sidebar-project-rail-chip" data-state={chip} aria-hidden="true">
+          {chip === "result" ? <SealCount count={unread} /> : <span className="sidebar-project-rail-chip-ring" />}
         </span>
       )}
       {seal && (
@@ -30,7 +42,6 @@ export function ProjectRailMarks({ status }: { status: ProjectRailStatus }) {
           <SealContent kind={seal.kind} count={seal.count} />
         </span>
       )}
-      {unread > 0 && <span className="sidebar-project-rail-pip" aria-hidden="true" />}
     </>
   );
 }

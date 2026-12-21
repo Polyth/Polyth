@@ -1771,6 +1771,28 @@ export interface ConversationSeed {
   folderId?: string;
 }
 
+/** One project's share of a package's work, counted like chats: each item
+ *  once, under the state it shows. Zero or absent counts add nothing. */
+export interface ProjectStatusContribution {
+  /** Working now: the mark's turning ring. */
+  working?: number;
+  /** Waiting on a person's approval: the shield seal. */
+  permissions?: number;
+  /** Waiting on a person's reply: the "?" seal. */
+  questions?: number;
+  /** Stopped or raised an alert the person has not read: the "!" seal. */
+  failed?: number;
+  /** A result the person has not read: the counted accent disc. */
+  results?: number;
+}
+
+/** A live per-project reading, keyed by project id. `read` returns the
+ *  current map; `subscribe` calls back whenever it changes. */
+export interface ProjectStatusSource {
+  read(): ReadonlyMap<string, ProjectStatusContribution>;
+  subscribe(listener: () => void): Unregister;
+}
+
 /** A kind of chat a package starts (`sessions.registerKind`). Its chats list
  *  among ordinary chats with the kind's icon, and opening one presents the
  *  kind's workspace surface over the chat; closing the surface reveals the
@@ -2208,6 +2230,11 @@ export interface WebPackageHost {
      *  example an agent's runs, read from its diary. Opening such a session
      *  is unchanged. Optional for older hosts. */
     claimListing?(purpose: string): Unregister;
+    /** Add what the package's own work does to each project's status mark
+     *  (the rail tile and the tree row): the sessions it claims with
+     *  `claimListing` are left out of the counts, so it reports them here in
+     *  its own terms. Optional for older hosts. */
+    contributeProjectStatus?(source: ProjectStatusSource): Unregister;
     /** Give the chats this package starts with a `purpose` a kind of their
      *  own: an icon in the ordinary session lists and a surface they open in
      *  (see `SessionKindDefinition`). Optional for older hosts. */

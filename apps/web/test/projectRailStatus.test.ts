@@ -8,7 +8,7 @@ import type { SessionProjection } from "@polyth/contracts";
 import { EMPTY_PROJECT_RAIL_STATUS, projectRailStatus, projectStatusSignal, type ProjectRailStatus } from "../src/sessionStatus.ts";
 
 register("./tsxHooks.mjs", import.meta.url);
-const { ProjectRailMarks, projectRailStatusLabel } = await import("../src/components/sidebar/ProjectRailStatus.tsx");
+const { ProjectRailMarks, projectRailChip, projectRailStatusLabel } = await import("../src/components/sidebar/ProjectRailStatus.tsx");
 const { ProjectTreeStatus, ProjectTreeStatusLabel } = await import("../src/components/sidebar/ProjectTreeStatus.tsx");
 
 const session = (extra: Partial<SessionProjection> = {}) => ({
@@ -90,33 +90,37 @@ test("the project's motion: working outranks reconnecting, which outranks a paus
   assert.equal(projectStatusSignal(status({ working: 2, reconciling: 1 })).running, 3);
 });
 
-test("the rail tile: one seal, a halo while chats move, a pip for an unread reply", () => {
+test("the rail tile: one seal, and one state chip for motion, an unread reply or a pause", () => {
   assert.match(marks({ permissions: 1 }), /sidebar-project-rail-seal status-seal" data-kind="permission"[^>]*><svg/);
   assert.match(marks({ questions: 1 }), /data-kind="question"[^>]*><svg/);
   assert.match(marks({ failed: 1 }), /data-kind="failed"[^>]*><svg/);
   assert.match(marks({ permissions: 2, questions: 1 }), /data-kind="permission"[^>]*><svg class="status-seal-count"[^>]*><text [^>]*>3<\/text>/, "several show how many, drawn in the seal's box");
   assert.match(marks({ questions: 12 }), /data-kind="question" data-wide=""[^>]*><svg class="status-seal-count"[^>]*><text [^>]*>9\+</);
   assert.equal((marks({ permissions: 1, questions: 1, failed: 1 }).match(/ status-seal"/g) ?? []).length, 1, "never more than one seal");
-  assert.match(marks({ working: 1 }), /sidebar-project-rail-halo" data-activity="working"/);
-  assert.match(marks({ reconciling: 1 }), /data-activity="reconciling"/);
-  assert.match(marks({ limited: 1 }), /data-activity="paused"/);
-  assert.match(marks({ results: 1 }), /sidebar-project-rail-pip/);
-  assert.match(marks({ results: 1, working: 1 }), /halo[\s\S]*pip/, "a result no longer hides that chats work");
-  assert.doesNotMatch(marks({ results: 4 }), /4/, "the pip does not count");
+  assert.match(marks({ working: 1 }), /sidebar-project-rail-chip" data-state="working"[^>]*><span class="sidebar-project-rail-chip-ring">/);
+  assert.match(marks({ reconciling: 1 }), /data-state="reconciling"/);
+  assert.match(marks({ limited: 1 }), /data-state="paused"/);
+  assert.match(marks({ results: 1 }), /data-state="result"[^>]*><svg class="status-seal-count"[^>]*><text [^>]*>1<\/text>/, "a reply to read shows how many");
+  assert.match(marks({ results: 12 }), /<text [^>]*>9\+<\/text>/);
+  assert.equal((marks({ results: 1, working: 1, permissions: 1 }).match(/sidebar-project-rail-chip"/g) ?? []).length, 1, "one chip");
+  assert.equal(projectRailChip(status({ results: 1, working: 1 })), "working", "motion first: the reply shows once the chats stop");
+  assert.equal(projectRailChip(status({ results: 1, limited: 1 })), "result", "a reply to read outranks a pause");
+  assert.equal(projectRailChip(status({ awaiting: 1 })), "paused");
+  assert.equal(projectRailChip(status({})), null);
   assert.equal(marks({}), "");
 });
 
-test("the tree row: running count, seal capsule with its glyph and count, pip", () => {
+test("the tree row: running count, result capsule, seal capsule with its glyph and count", () => {
   const busy = tree({ working: 2, permissions: 3, results: 1 });
-  assert.match(busy, /project-status-pip/);
   assert.match(busy, /project-status-running" data-activity="working"><span class="session-lead-spinner project-status-spinner"><\/span>2</);
+  assert.match(busy, /project-status-result">1<\/span>/);
   assert.match(busy, /project-status-seal status-seal" data-kind="permission"><svg[\s\S]*<\/svg>3</);
   assert.match(tree({ working: 1 }), /project-status-spinner"><\/span><\/span>/, "one running chat shows the ring alone");
   assert.match(tree({ questions: 1 }), /data-kind="question" data-solo=""><svg/, "one waiting chat is a round seal");
   assert.match(tree({ reconciling: 1 }), /session-lead-spinner project-status-spinner reconciling/);
   assert.match(tree({ awaiting: 1 }), /project-status-paused/);
+  assert.match(tree({ results: 12 }), /^<span class="project-status" aria-hidden="true"><span class="project-status-result">9\+<\/span><\/span>$/, "an unread reply alone is a counted capsule");
   assert.equal(tree({}), "");
-  assert.doesNotMatch(tree({ results: 2 }), /project-status"/, "an unread reply alone is just the pip");
 });
 
 test("the button's name carries every count", () => {
@@ -132,36 +136,35 @@ test("the button's name carries every count", () => {
   assert.equal(renderToStaticMarkup(createElement(ProjectTreeStatusLabel, { status: status({}) })), "");
 });
 
-test("the seal snaps to whole pixels and its cut-out follows it, mirrored with the shell", () => {
+test("the marks snap to whole pixels and cut their shape out of the icon, mirrored with the shell", () => {
   // The rail scale is a percentage: at 0.9 a 15px seal is 13.5px, and the
   // browser rasterizes that by the tile's subpixel position, so two tiles in
   // one state wore seals a pixel apart. A rounded second declaration sits
   // over the plain calc, which stays as the fallback.
   assert.match(railBlock, /--rail-seal: calc\(15px \* var\(--rail-scale-left, 1\)\);\n {2}--rail-seal: round\(calc\(15px \* var\(--rail-scale-left, 1\)\), 1px\);/);
   assert.match(railBlock, /\.sidebar-project-rail-seal \{[^}]*top: 0;\n {2}inset-inline-end: 0;/);
-  // A real hole in the icon and the halo instead of a --panel ring, which
-  // mismatched the active tile's glass.
+  assert.match(railBlock, /\.sidebar-project-rail-chip \{[^}]*bottom: 0;\n {2}inset-inline-end: 0;[^}]*width: var\(--rail-seal\);\n {2}height: var\(--rail-seal\);/);
+  // A real hole in the icon instead of a --panel ring, which mismatched the
+  // active tile's glass; one mask with a layer per mark.
   assert.doesNotMatch(railBlock, /0 0 0 1px var\(--panel\)/);
   // `:is()` takes no relative selectors: `:is(> .a)` would drop the rule.
-  assert.match(railBlock, /:has\(> \.sidebar-project-rail-seal\) > :is\(\.project-glyph, \.sidebar-project-rail-halo\) \{[^}]*mask-composite: intersect;/);
+  assert.match(railBlock, /:has\(> :is\(\.sidebar-project-rail-seal, \.sidebar-project-rail-chip\)\) > \.project-glyph \{[^}]*var\(--rail-mask-seal, [^}]*var\(--rail-mask-chip, [^}]*mask-composite: intersect;/);
+  assert.match(railBlock, /:has\(> \.sidebar-project-rail-chip\) > \.project-glyph \{[^}]*--rail-mask-chip: radial-gradient/);
   assert.match(railBlock, /\.sidebar-project-rail-item:dir\(rtl\):has\(> \.sidebar-project-rail-seal\) > \.project-glyph \{[^}]*--rail-hole-from: 270deg;/);
+  assert.match(railBlock, /\.sidebar-project-rail-item:dir\(rtl\):has\(> \.sidebar-project-rail-chip\) > \.project-glyph \{[^}]*--rail-chip-x:/);
 });
 
-test("the halo turns by transform only and lights no full contour", () => {
-  const comet = /\.sidebar-project-rail-halo-comet \{([^}]*)\}/.exec(railBlock)?.[1] ?? "";
-  assert.match(comet, /animation: rail-halo-turn 2\.8s linear infinite;/);
-  assert.match(comet, /conic-gradient\(from 0deg, transparent 0 64%/, "most of the contour stays dark: a lit one reads as the selected tile");
-  const keyframes = /@keyframes rail-halo-turn \{([^}]*\}[^}]*)\}/.exec(railBlock)?.[1] ?? "";
+test("the working ring turns by transform only and survives the borderless look", () => {
+  const ring = /\.sidebar-project-rail-chip-ring \{([^}]*)\}/.exec(railBlock)?.[1] ?? "";
+  assert.match(ring, /animation: rail-chip-turn 0\.9s linear infinite;/);
+  // Masks, not borders: the borderless look blanks every border.
+  assert.doesNotMatch(ring, /border(?!-radius)/);
+  const keyframes = /@keyframes rail-chip-turn \{([^}]*\}[^}]*)\}/.exec(railBlock)?.[1] ?? "";
   assert.match(keyframes, /transform: rotate\(1turn\)/);
   assert.doesNotMatch(keyframes, /width|height|inset|box-shadow/);
-  // Masks, not borders: the borderless look blanks every border.
-  assert.doesNotMatch(/\.sidebar-project-rail-halo-ring \{([^}]*)\}/.exec(railBlock)?.[1] ?? "", /border(?!-radius)/);
-  assert.match(railBlock, /\[data-activity="paused"\] \.sidebar-project-rail-halo-comet \{[^}]*animation: none;/);
-});
-
-test("the pip sits on the rail's edge, inside the list that clips past it", () => {
-  assert.match(css, /\.sidebar-project-rail-list \{[^}]*width: calc\(100% \+ 2 \* var\(--space-1\) \* var\(--rail-scale-left, 1\)\);[^}]*margin-inline: calc\(-1 \* var\(--space-1\) \* var\(--rail-scale-left, 1\)\);/);
-  assert.match(railBlock, /\.sidebar-project-rail-pip \{[^}]*inset-inline-start: calc\(-1px - \(var\(--rail-project-track\) - 1px - var\(--rail-project-item\)\) \/ 2\);/);
+  assert.match(railBlock, /\[data-state="paused"\] > \.sidebar-project-rail-chip-ring \{[^}]*animation: none;/);
+  // The count's SVG fills one chip-sized cell: an auto track grew to 150px.
+  assert.match(railBlock, /\.sidebar-project-rail-chip \{[^}]*grid-template: 100% \/ 100%;/);
 });
 
 test("a tooltip swatch sits in the lowercase band of the text beside it", () => {
