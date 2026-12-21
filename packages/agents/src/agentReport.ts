@@ -76,7 +76,10 @@ export const RESOLVED_PER_RUN = 6;
 const NEXT_WAKE_LINE = new RegExp(`^${DECOR}next[ \\t]+wake${DECOR}:${DECOR}(.+)$`, "i");
 export const NEXT_WAKE_LINE_LIMIT = 500;
 export const NEXT_WAKE_PER_RUN = 3;
-const ARTIFACT_LINE = new RegExp(`^${DECOR}artifacts?${DECOR}:${DECOR}(.+)$`, "i");
+// Only spaces after the colon: decoration there may be the path's own first
+// character ("Artifact: _out/report.md"); `unwrapArtifactRef` takes off the
+// Markdown around the ref instead.
+const ARTIFACT_LINE = new RegExp(`^${DECOR}artifacts?${DECOR}:\\s*(.+)$`, "i");
 export const ARTIFACTS_PER_REPORT = 12;
 export const RUN_ARTIFACT_LIMIT = 24;
 export const ARTIFACT_FILE_REF_LIMIT = 512;
@@ -161,6 +164,23 @@ export function safeArtifactLink(raw: string): string | undefined {
     return undefined;
   }
   return value;
+}
+
+/** The ref an agent wrote without the Markdown around it:
+ *  "**`_out/r.md`**" → "_out/r.md". An underscore is emphasis only when it
+ *  wraps both ends ("_out/r.md_"); a lone leading or trailing one is the
+ *  path's own ("_out/r.md", "notes_"). */
+export function unwrapArtifactRef(raw: string): string {
+  let value = raw.trim();
+  for (;;) {
+    const before = value;
+    value = value.replace(/^[\s*`~]+|[\s*`~]+$/g, "");
+    const lead = /^_+/.exec(value)?.[0].length ?? 0;
+    const trail = /_+$/.exec(value)?.[0].length ?? 0;
+    const wrap = Math.min(lead, trail);
+    if (wrap && value.length > wrap * 2) value = value.slice(wrap, -wrap);
+    if (value === before) return value;
+  }
 }
 
 /** What an agent-written ref amounts to: a link when it is one, else a
@@ -251,7 +271,7 @@ export function parseAgentReport(text: string | undefined, options?: { projectRo
     if (listed) {
       protocolAt.add(index);
       const parts = listed[1]!.trim().split(/\s+[—–]\s+|\s+-\s+/);
-      const ref = safeArtifactRef((parts[0] ?? "").replace(/[*_`~]+$/, ""), projectRoot);
+      const ref = safeArtifactRef(unwrapArtifactRef(parts[0] ?? ""), projectRoot);
       if (!ref || artifacts.length >= ARTIFACTS_PER_REPORT || artifacts.some((known) => known.ref === ref.ref)) return;
       const title = clean(parts.slice(1).join(" — "), ARTIFACT_TITLE_LIMIT);
       artifacts.push({ kind: ref.kind, ref: ref.ref, ...(title ? { title } : {}), source: "agent" });

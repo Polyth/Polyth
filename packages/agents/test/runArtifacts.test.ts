@@ -30,6 +30,21 @@ test("an Artifact line carries a project file and an optional title", () => {
   assert.equal(report.body, "Done.");
 });
 
+test("an Artifact path keeps its own leading underscore; Markdown around it goes", () => {
+  const report = parseAgentReport([
+    "Artifact: _out/security-patch.md — report",
+    "**Artifact:** `_out/plain.md`",
+    "- **Artifact:** **_out/bold.md**",
+    "Artifact: _out/italic.md_ — wrapped",
+    "Artifact: notes_",
+    "> Artifact: *docs/star.md*",
+  ].join("\n"));
+  assert.deepEqual(report.artifacts.map((artifact) => artifact.ref), [
+    "_out/security-patch.md", "_out/plain.md", "_out/bold.md", "out/italic.md", "notes_", "docs/star.md",
+  ]);
+  assert.equal(report.artifacts[0]!.title, "report");
+});
+
 test("an Artifact line inside a code fence is content, not a listing", () => {
   const report = parseAgentReport("```\nArtifact: docs/draft.md\n```\nReport: quiet");
   assert.deepEqual(report.artifacts, []);
