@@ -147,6 +147,9 @@ export interface SessionSpawn {
    *  start shows it: an echo left behind by a start that New chat detached
    *  must not land on the fresh new chat, nor on a later start's surface. */
   echoId?: string;
+  /** Echoes of follow-ups sent while this start still has no chat to send
+   *  them to (composer/spawnFollowUps.ts): shown under the first prompt. */
+  followUpEchoIds?: string[];
   harnessId?: string;
   harnessName?: string;
   model?: ModelRef;
@@ -492,8 +495,10 @@ export interface NewSessionSendHold {
    *  unsent draft again. With `shelve` they move to the shelf of previous
    *  drafts, for a fresh new chat that is on screen and must keep its own
    *  input. With `outcomeUnknown` the reload mark stays, so a later load
-   *  still asks the server whether the chat was made after all. */
-  release(shelve?: boolean, outcomeUnknown?: boolean): void;
+   *  still asks the server whether the chat was made after all. `text` is
+   *  the message with what was written after it for the same chat
+   *  (follow-ups, words typed since): they stay together as that draft. */
+  release(shelve?: boolean, outcomeUnknown?: boolean, text?: string): void;
 }
 
 /** Called on Send in a new chat, before the create request: the message now
@@ -527,10 +532,11 @@ export function holdNewSessionSend(
       if (untouched) clearNewSessionDraft(projectId, targetScope);
       else if (operationId) forgetSendingMarker(targetScope, operationId);
     },
-    release(shelve = false, outcomeUnknown = false) {
+    release(shelve = false, outcomeUnknown = false, text) {
       if (!mine()) return;
       const sentStillStored = holdsSentNewSessionDraft(loadScopedDraftRecord(null, targetScope), targetScope);
       heldNewSessionSends.delete(key);
+      if (sentStillStored && text !== undefined && text !== held.text) updateScopedDraftRecord(null, { text }, targetScope);
       if (shelve && sentStillStored) shelveNewSessionDraft(projectId, targetScope);
       if (operationId && (shelve || !outcomeUnknown)) forgetSendingMarker(targetScope, operationId);
     },
@@ -2311,6 +2317,14 @@ export function bindSessionSpawn(requestId: number, sessionId: string): void {
   set({ sessionSpawn: { ...state.sessionSpawn, sessionId } });
 }
 
+/** A follow-up sent during this start: its echo shows wherever the start's
+ *  first prompt does. */
+export function adoptSpawnFollowUp(requestId: number, echoId: string): void {
+  const spawn = state.sessionSpawn;
+  if (spawn?.requestId !== requestId) return;
+  set({ sessionSpawn: { ...spawn, followUpEchoIds: [...spawn.followUpEchoIds ?? [], echoId] } });
+}
+
 export function finishSessionSpawn(requestId: number): void {
   if (state.sessionSpawn?.requestId === requestId) set({ sessionSpawn: null });
 }
@@ -2356,11 +2370,20 @@ export function applyEventWithPendingSend(
  *  anchors at 0, not at whatever is cached by now. The live socket can deliver
  *  the new chat's admission before the create reply; anchoring past it left
  *  the echo standing for good, below the turn's work. Retire it against that
- *  cache at once. */
-export function bindPendingSend(id: string, sessionId: string): void {
+ *  cache at once.
+ *
+ *  A follow-up held during the create is sent only now (`anchor: "tail"`):
+ *  its admission follows the chat's current tail, so the first prompt's rows
+ *  already there must not retire it. */
+export function bindPendingSend(id: string, sessionId: string, anchor: "start" | "tail" = "start"): void {
   const at = state.pendingSends.findIndex((p) => p.id === id);
   if (at < 0 || state.pendingSends[at]!.sessionId !== null) return;
   const next = state.pendingSends.slice();
+  if (anchor === "tail") {
+    next[at] = { ...next[at]!, sessionId, afterSeq: lastSeq(sessionId) };
+    set({ pendingSends: next });
+    return;
+  }
   next[at] = { ...next[at]!, sessionId, afterSeq: 0 };
   const cached = state.events[sessionId];
   const retired = cached && cached.length > 0
@@ -2518,13 +2541,13 @@ export function pendingSendsForSurface(
 ): PendingSend[] {
   if (current.pendingSends.length === 0) return NO_PENDING_SENDS;
   const spawn = current.sessionSpawn;
-  const adoptedEcho = spawn !== null
+  const adopted = spawn !== null
     && spawn.projectId === current.activeProjectId
     && spawn.sessionId === sessionId
-    ? spawn.echoId
-    : undefined;
+    ? spawn
+    : null;
   const mine = current.pendingSends.filter((p) => p.sessionId === null
-    ? adoptedEcho !== undefined && p.id === adoptedEcho
+    ? adopted !== null && (p.id === adopted.echoId || adopted.followUpEchoIds?.includes(p.id) === true)
     : p.sessionId === sessionId);
   return mine.length === 0 ? NO_PENDING_SENDS : mine;
 }

@@ -117,5 +117,6 @@ test("a repeated first send creates one chat, and a failed one gives the prompt 
   assert.match(composer, /\.\.\.\(echoId \? \{ echoId \} : \{\}\),\s*\}\);\s*const spawnSurface/);
   // Release on every outcome; a failed creation restores the text and pills.
   assert.match(composer, /finishSessionSpawn\(spawnRequestId\);\s*markSendPending\(spawnSurface, false\);/);
-  assert.match(composer, /startNewSession\(activeProjectId, \{\s*draft: t,/);
+  // The first prompt comes back with any follow-ups held for the chat.
+  assert.match(composer, /startNewSession\(activeProjectId, \{\s*draft: unsentDraft,/);
 });

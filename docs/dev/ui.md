@@ -3905,9 +3905,39 @@ new-chat draft and pills and reloads prompt history. A bare `{ id }` (an older
 server) runs the old chain below plus each extension's `legacy`; a 404 from
 `startWorktreeSession` falls back to the client worktree step. A lost reply is
 resolved by the create-operation probe and, for a start, one resend with the
-same key; anything else stays outcome-unknown. The input is never disabled
-while the chat starts; only Send is held until the new id is bound, then a
-follow-up is an ordinary send the server queues behind the first turn.
+same key; anything else stays outcome-unknown. Neither the input nor Send is
+disabled while the chat starts.
+
+**A follow-up during the create is taken at once:** until the create answers
+the chat has no id (an isolated chat waits for its worktree first), so there
+is nothing to send to. Send on typed words then holds them
+(`composer/spawnFollowUps.ts`, keyed by the start's `SessionSpawn.requestId`):
+the field empties and the words show under the first prompt as an echo the
+start adopts (`adoptSpawnFollowUp`, `SessionSpawn.followUpEchoIds`). The start
+that made the chat sends them, oldest first, as ordinary sends the moment it
+has the id, and stays open until they are out, so one sent meanwhile joins
+them instead of overtaking; the server queues them behind the first turn.
+Their echoes bind at the chat's tail (`bindPendingSend(…, "tail")`), so the
+first prompt's rows already in the log do not retire them. One that does not
+go stops the run and returns to the chat's draft with every later one, ahead
+of anything typed since.
+
+**Follow-ups belong to the chat they were written in**, sent or only typed.
+Leaving that chat while it is still being created (New chat, or another chat)
+never carries them into the composer opened instead: held ones are still sent
+to the created chat, a refused one returns to that chat's stored draft
+(`returnRejectedPrompt` reaches only a composer showing it), and words typed
+but not sent become its draft. A create that fails made no chat, so the first
+message, its follow-ups and the words typed since stay together as the unsent
+new chat they were written in: back in its input while that surface is on
+screen, on its shelf of previous drafts when a fresh new chat replaced it, and
+in its stored draft when another chat is open
+(`NewSessionSendHold.release(…, text)`). Only typed words are held: a repeated press on a starter or action
+(an `override`), a shell or native command, a waiting photo or paste, a held
+Send (draft chat) and a message to people wait for the chat as before, and
+the "one create per send" latch still refuses a second create. Guard:
+`apps/web/test/spawnFollowUps.test.ts`, and the leave-the-chat cases on the
+mounted Composer in `apps/web/test/composerSessionStart.test.ts`.
 
 **A first send owns its message:** from Send until the create settles, the
 stored new-chat record still holds the sent words as that send's recovery copy

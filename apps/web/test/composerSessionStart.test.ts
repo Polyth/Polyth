@@ -42,19 +42,29 @@ const { act, createElement } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { default: Composer } = await import("../src/components/Composer.tsx");
 const { api } = await import("@polyth/session/web-api");
-const { activateProject, applyProjectUpsert, endPendingSend, getState, setModels, startNewSession } = await import("../src/store.ts");
+const { activateProject, activateSession, applyProjectUpsert, endPendingSend, getState, setModels, startNewSession, upsertSession } = await import("../src/store.ts");
+const { loadDraft } = await import("../src/utils.ts");
+const { loadScopedDraftRecord } = await import("../src/draftRecord.ts");
 const { registerComposerSessionStartExtension } = await import("../src/composer/contributions.ts");
 import type { ProjectDefaults, StartSessionResult } from "@polyth/contracts";
 
 const settle = () => act(async () => { await new Promise<void>((resolve) => setImmediate(resolve)); });
 
-type Calls = { create: unknown[]; isolated: unknown[]; send: number; autoAccept: number; goal: number; legacy: unknown[]; inputAfter: string };
+type Calls = {
+  create: unknown[]; isolated: unknown[]; send: number; autoAccept: number; goal: number; legacy: unknown[]; inputAfter: string;
+  /** Every `api.sendMessage`: the chat it went to and its text. */
+  sent: { sessionId: string; text: string }[];
+};
 
 async function firstSend(name: string, options: {
   reply: StartSessionResult;
   defaults?: ProjectDefaults;
   /** Inspect the composer while the create request is still open. */
-  whileCreating?: (input: HTMLTextAreaElement, send: HTMLButtonElement) => void | Promise<void>;
+  whileCreating?: (input: HTMLTextAreaElement, send: HTMLButtonElement, shown: () => string) => void | Promise<void>;
+  /** The server refuses every message sent to the chat. */
+  sendFails?: boolean;
+  /** The create itself fails: no chat is made. */
+  createFails?: boolean;
 }): Promise<Calls> {
   const originals = {
     send: api.sendMessage, saveDraft: api.saveDraft, create: api.createSession, isolated: api.createIsolatedSession,
@@ -64,13 +74,22 @@ async function firstSend(name: string, options: {
   const originalError = console.error;
   const projectId = `session-start-${name}`;
   const sessionId = options.reply.id;
-  const calls: Calls = { create: [], isolated: [], send: 0, autoAccept: 0, goal: 0, legacy: [], inputAfter: "" };
+  const calls: Calls = { create: [], isolated: [], send: 0, autoAccept: 0, goal: 0, legacy: [], inputAfter: "", sent: [] };
   let release!: () => void;
   const released = new Promise<void>((resolve) => { release = resolve; });
-  const answer = async () => { await released; return options.reply; };
+  const answer = async () => {
+    await released;
+    if (options.createFails) throw Object.assign(new Error("no worktree"), { status: 500, code: "internal" });
+    return options.reply;
+  };
   api.createSession = (async (input: unknown) => { calls.create.push(input); return answer(); }) as typeof api.createSession;
   api.createIsolatedSession = (async (input: unknown) => { calls.isolated.push(input); return answer(); }) as typeof api.createIsolatedSession;
-  api.sendMessage = (async () => { calls.send += 1; return { turnId: "turn-1" }; }) as typeof api.sendMessage;
+  api.sendMessage = (async (id: string, body: { text: string }) => {
+    calls.send += 1;
+    calls.sent.push({ sessionId: id, text: body.text });
+    if (options.sendFails) throw Object.assign(new Error("refused"), { status: 409, code: "conflict" });
+    return { turnId: "turn-1" };
+  }) as typeof api.sendMessage;
   api.autoAcceptSet = (async () => { calls.autoAccept += 1; return {}; }) as unknown as typeof api.autoAcceptSet;
   api.goalAttach = (async () => { calls.goal += 1; return {}; }) as unknown as typeof api.goalAttach;
   api.saveDraft = (async () => ({ draftUpdatedAt: 3 })) as typeof api.saveDraft;
@@ -107,7 +126,8 @@ async function firstSend(name: string, options: {
     const liveInput = host.querySelector<HTMLTextAreaElement>("textarea[data-composer-input]");
     const liveSend = host.querySelector<HTMLButtonElement>("button.send");
     assert.ok(liveInput && liveSend);
-    await options.whileCreating?.(liveInput, liveSend);
+    await options.whileCreating?.(liveInput, liveSend,
+      () => host.querySelector<HTMLTextAreaElement>("textarea[data-composer-input]")?.value ?? "");
     release();
     for (let round = 0; round < 12; round++) await settle();
     calls.inputAfter = host.querySelector<HTMLTextAreaElement>("textarea[data-composer-input]")?.value ?? "";
@@ -136,7 +156,7 @@ test("the first send is one create that carries the first turn and the start ste
     reply: { id: "started-main", queueId: "q-1" },
     whileCreating: (input, send) => {
       assert.equal(input.disabled, false, "the input stays usable while the chat starts");
-      assert.equal(send.disabled, true, "the double-send latch holds until the new id is bound");
+      assert.equal(send.disabled, true, "an emptied field has nothing to send, and a repeat makes no second chat");
     },
   });
   assert.equal(calls.create.length, 1);
@@ -166,6 +186,156 @@ test("words typed while the chat starts are in its composer once it opens", asyn
   // The stored draft is hidden while the first prompt is in flight; the words
   // must reach the chat's composer as live input all the same.
   assert.equal(calls.inputAfter, "next thought");
+});
+
+// Follow-ups must not wait for the chat to exist (an isolated chat has no id
+// until its worktree does): Send takes them at once.
+const typeAndSend = async (input: HTMLTextAreaElement, send: HTMLButtonElement, words: string) => {
+  await act(async () => {
+    input.value = words;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  assert.equal(send.disabled, false, "Send is live for words typed while the chat is being created");
+  await act(async () => { send.click(); });
+  assert.equal(input.value, "", "the follow-up left the field on the press");
+};
+
+test("a follow-up sent while the chat is being created goes to it once it exists", async () => {
+  const calls = await firstSend("follow-up", {
+    reply: { id: "started-follow-up", queueId: "q-1" },
+    defaults: { isolation: "workspace", isolateByDefault: true },
+    whileCreating: async (input, send) => {
+      await typeAndSend(input, send, "next thought");
+      await typeAndSend(input, send, "and one more");
+      assert.deepEqual(getState().pendingSends.map((pending) => pending.text), ["hello", "next thought", "and one more"],
+        "each shows under the first prompt at once");
+    },
+  });
+  assert.equal(calls.isolated.length, 1, "a follow-up never makes a second chat");
+  assert.deepEqual(calls.sent, [
+    { sessionId: "started-follow-up", text: "next thought" },
+    { sessionId: "started-follow-up", text: "and one more" },
+  ]);
+  assert.equal(calls.inputAfter, "", "sent words do not return as the chat's draft");
+  assert.equal(getState().sessionSpawn, null);
+});
+
+test("a follow-up the chat refuses comes back to its composer with the later ones", async () => {
+  const calls = await firstSend("follow-up-refused", {
+    reply: { id: "started-follow-up-refused", queueId: "q-1" },
+    sendFails: true,
+    whileCreating: async (input, send) => {
+      await typeAndSend(input, send, "next thought");
+      await typeAndSend(input, send, "and one more");
+      await act(async () => {
+        input.value = "still typing";
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+    },
+  });
+  assert.deepEqual(calls.sent.map((sent) => sent.text), ["next thought"], "nothing overtakes a message that did not go");
+  assert.equal(calls.inputAfter, "next thought\n\nand one more\n\nstill typing");
+  assert.deepEqual(getState().pendingSends.filter((pending) => pending.text !== "hello"), [],
+    "a message that did not go leaves no echo");
+});
+
+// A follow-up belongs to the chat it was written in, sent or not: leaving
+// that chat while it is still being created must not carry the words into the
+// composer of the chat opened instead, and nothing brings them back there.
+const leaveWithFollowUps = (leave: (projectId: string) => void, name: string) =>
+  async (input: HTMLTextAreaElement, send: HTMLButtonElement, shown: () => string) => {
+    await typeAndSend(input, send, "next thought");
+    await act(async () => {
+      input.value = "still typing";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => { leave(`session-start-${name}`); });
+    await settle();
+    assert.equal(shown(), "", "the chat opened instead starts with its own, empty input");
+  };
+const openOtherChat = (id: string) => (projectId: string) => {
+  upsertSession({ id, projectId, title: "Other", status: "idle", createdAt: 1, updatedAt: 1 });
+  activateSession(id);
+};
+const newChatDraft = () => loadScopedDraftRecord(null);
+
+test("New chat during the create: sent and typed follow-ups stay with the chat being created", async () => {
+  const calls = await firstSend("leave-new", {
+    reply: { id: "started-leave-new", queueId: "q-1" },
+    defaults: { isolation: "workspace", isolateByDefault: true },
+    whileCreating: leaveWithFollowUps((projectId) => startNewSession(projectId), "leave-new"),
+  });
+  assert.deepEqual(calls.sent, [{ sessionId: "started-leave-new", text: "next thought" }]);
+  assert.equal(getState().activeSessionId, null, "the fresh new chat stays on screen");
+  assert.equal(calls.inputAfter, "", "nothing of the other chat lands in the fresh one");
+  assert.equal(newChatDraft().text, "", "nor in its stored draft");
+  assert.equal(loadDraft("started-leave-new"), "still typing", "typed words wait in their own chat");
+});
+
+test("another chat opened during the create: follow-ups stay with the chat being created", async () => {
+  const calls = await firstSend("leave-other", {
+    reply: { id: "started-leave-other", queueId: "q-1" },
+    whileCreating: leaveWithFollowUps(openOtherChat("other-leave-other"), "leave-other"),
+  });
+  assert.deepEqual(calls.sent, [{ sessionId: "started-leave-other", text: "next thought" }]);
+  assert.equal(getState().activeSessionId, "other-leave-other");
+  assert.equal(calls.inputAfter, "", "the other chat's composer never shows them");
+  assert.equal(loadDraft("other-leave-other"), "");
+  assert.equal(loadDraft("started-leave-other"), "still typing");
+});
+
+test("a refused follow-up returns to its own chat's draft, not to the chat on screen", async () => {
+  const calls = await firstSend("leave-refused", {
+    reply: { id: "started-leave-refused", queueId: "q-1" },
+    sendFails: true,
+    whileCreating: leaveWithFollowUps(openOtherChat("other-leave-refused"), "leave-refused"),
+  });
+  assert.deepEqual(calls.sent.map((sent) => sent.text), ["next thought"]);
+  assert.equal(calls.inputAfter, "", "the chat on screen keeps its own input");
+  assert.equal(loadDraft("other-leave-refused"), "");
+  assert.equal(loadDraft("started-leave-refused"), "next thought\n\nstill typing");
+  assert.deepEqual(getState().pendingSends.filter((pending) => pending.text !== "hello"), []);
+});
+
+// No chat was made, so the words have no chat to go to: they stay together
+// with the first message, as the unsent new chat they were typed in.
+test("a failed create gives the first message, its follow-ups and typed words back together", async () => {
+  const calls = await firstSend("failed-here", {
+    reply: { id: "started-failed-here", queueId: "q-1" },
+    createFails: true,
+    whileCreating: async (input, send) => {
+      await typeAndSend(input, send, "next thought");
+      await act(async () => {
+        input.value = "still typing";
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+    },
+  });
+  assert.equal(calls.send, 0);
+  assert.equal(calls.inputAfter, "hello\n\nnext thought\n\nstill typing");
+  assert.deepEqual(getState().pendingSends, []);
+});
+
+test("a create that fails after New chat shelves its words; the fresh chat keeps its own input", async () => {
+  const calls = await firstSend("failed-new", {
+    reply: { id: "started-failed-new", queueId: "q-1" },
+    createFails: true,
+    whileCreating: leaveWithFollowUps((projectId) => startNewSession(projectId), "failed-new"),
+  });
+  assert.equal(calls.inputAfter, "");
+  assert.equal(newChatDraft().text, "");
+  assert.deepEqual(newChatDraft().previousNewSessionDrafts?.map((draft) => draft.text), ["hello\n\nnext thought\n\nstill typing"]);
+});
+
+test("a create that fails while another chat is open keeps its words as the unsent new chat", async () => {
+  const calls = await firstSend("failed-other", {
+    reply: { id: "started-failed-other", queueId: "q-1" },
+    createFails: true,
+    whileCreating: leaveWithFollowUps(openOtherChat("other-failed-other"), "failed-other"),
+  });
+  assert.equal(calls.inputAfter, "", "the open chat's composer is untouched");
+  assert.equal(loadDraft("other-failed-other"), "");
+  assert.equal(newChatDraft().text, "hello\n\nnext thought\n\nstill typing");
 });
 
 test("an admitted first turn (turnId) also owes nothing more", async () => {

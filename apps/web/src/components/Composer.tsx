@@ -7,6 +7,7 @@ import {
   activateProject,
   moveNewSessionDraftToProject,
   beginPendingPersonMessage,
+  adoptSpawnFollowUp,
   confirmPendingPersonMessage,
   beginPendingSend,
   endPendingPersonMessage,
@@ -82,6 +83,7 @@ import CustomizeZoneButton from "./CustomizeZoneButton.tsx";
 import MobileComposerRail, { MobileComposerEditEntry } from "./mobile/MobileComposerRail.tsx";
 import { mobileRailKey, mobileRailSpaceId, subscribeMobileRailEditRequest, type MobileRailView } from "../composer/mobileRail.ts";
 import { setNewChatModel } from "../composer/newChatModel.ts";
+import { deliverSpawnFollowUps, dropSpawnFollowUps, holdSpawnFollowUp, spawnFollowUpDraft } from "../composer/spawnFollowUps.ts";
 import { useHeroWidgetPrefs } from "./mobile/HeroWidgets.tsx";
 import { activeBrowserAccountId } from "../accountStorage.ts";
 import { assignPersonTones, personToneOf } from "../personIdentity.ts";
@@ -428,7 +430,13 @@ function markSessionAdmitting(sessionId: string, value: boolean): void {
 
 // A rejected prompt goes back to the composer it came from. When that
 // instance is gone, the one now showing the session takes it instead.
-type ReturnedPrompt = { sessionId: string; scopeKey: string; text: string };
+type ReturnedPrompt = {
+  sessionId: string;
+  scopeKey: string;
+  text: string;
+  /** `text` already holds what the input shows: it takes the input's place. */
+  replace?: boolean;
+};
 const returnedPromptListeners = new Set<(prompt: ReturnedPrompt) => boolean>();
 const returnRejectedPrompt = (prompt: ReturnedPrompt): void => {
   for (const listener of [...returnedPromptListeners]) if (listener(prompt)) return;
@@ -1951,7 +1959,7 @@ function ComposerBody({
     const take = (prompt: ReturnedPrompt) => {
       if (sessionIdRef.current !== prompt.sessionId || sessionScopeKeyRef.current !== prompt.scopeKey) return false;
       const input = inputRef.current;
-      if (!input || input.getText() !== "") return false;
+      if (!input || (!prompt.replace && input.getText() !== "")) return false;
       setText(prompt.text);
       input.replaceText(prompt.text);
       return true;
@@ -3242,6 +3250,42 @@ function ComposerBody({
       if (!parkAsDraft) sendPeopleDraft(override);
       return;
     }
+    // A follow-up sent while the chat is still being created (an isolated
+    // chat has no id until its worktree exists): there is nothing to send to
+    // yet, so the words leave the field, show under the first prompt and are
+    // sent by that start once its chat exists (composer/spawnFollowUps.ts).
+    // Only words typed in the field: a repeated press on a starter or an
+    // action must not send its text twice, and a command is not a prompt.
+    const holdFollowUpForSpawn = (): boolean => {
+      const current = getState();
+      const spawn = current.sessionSpawn;
+      if (!spawn || !isActiveSessionSpawning(current)) return false;
+      if (override !== undefined || parkAsDraft || hiddenUserMessage || queueEdit || peopleModeRef.current) return false;
+      if (imageChoice.waiting() || pendingLargePasteRef.current) return false;
+      const input = inputRef.current;
+      const held = expandChatMentions((input?.getText() ?? text).trim(), draftChatLinks());
+      if (!held) return false;
+      if (guardedShellAllowed(getGuardrails()) && shellCommand(held) !== null) return false;
+      if (commandCatalog.state === "available"
+        && (nativeCommandInput(held, commandCatalog.items, selectedCommandRef.current)
+          || isCompactCommand(held, commandCatalog.items, selectedCommandRef.current))) return false;
+      const echoId = beginPendingSend({
+        sessionId: spawn.sessionId,
+        text: held,
+        attachments: [],
+        ...(spawn.model ? { model: spawn.model } : {}),
+      });
+      adoptSpawnFollowUp(spawn.requestId, echoId);
+      holdSpawnFollowUp(spawn.requestId, { text: held, echoId });
+      setText("");
+      input?.replaceText("");
+      // The words are sent, not carried into the chat as its draft.
+      const startKey = sessionIdRef.current ?? unboundSpawnKey();
+      if (startKey && carriedStartInput.has(startKey)) carriedStartInput.set(startKey, "");
+      promptHistoryNav.reset();
+      return true;
+    };
+    if (holdFollowUpForSpawn()) return;
     // The latch is the synchronous witness, not this render's values: a
     // repeat that reaches the same `send` before React re-renders must not
     // create a second chat (the cleared field alone does not stop pills).
@@ -3958,6 +4002,31 @@ function ComposerBody({
         admitting = id;
         markSendPending(id, true);
       };
+      // Follow-ups taken while this chat had no id go to it now, in order,
+      // as ordinary sends: the server queues them behind the first turn. The
+      // start stays open until they are out, so one sent meanwhile joins them
+      // instead of overtaking. One that does not go returns to the draft,
+      // ahead of anything typed since, with every later one.
+      const sendHeldFollowUps = async (id: string) => {
+        const scope = { ...reliabilityScopeAtSend, projectId: activeProjectId, sessionId: id };
+        const unsent = await deliverSpawnFollowUps(spawnRequestId, (followUp) => {
+          bindPendingSend(followUp.echoId, id, "tail");
+          return sendMessage(followUp.text, sentModel, cfgSent.agent, {
+            targetSessionId: id,
+            dismissPending: true,
+            reliabilityScope: scope,
+          });
+        });
+        if (unsent.length === 0) return;
+        for (const followUp of unsent) endPendingSend(followUp.echoId);
+        // Typed since: the live input while this start still carries it.
+        const typed = carriedStartInput.get(id) ?? loadScopedDraftRecord(id, scope).text;
+        const draft = spawnFollowUpDraft("", unsent, typed);
+        updateScopedDraftRecord(id, { text: draft, dirty: true, conflict: undefined }, scope);
+        syncDraftToServer(id, draft, scope);
+        if (carriedStartInput.has(id)) carriedStartInput.set(id, draft);
+        returnRejectedPrompt({ sessionId: id, scopeKey: scopedDraftCacheKey(id, scope), text: draft, replace: true });
+      };
       void (async () => {
         // Focus follows the send only while the user still watches its spawn;
         // otherwise the session keeps working in the background, listed but
@@ -4037,6 +4106,7 @@ function ComposerBody({
           if (sessionIdRef.current === target) setCfg(loadComposerConfig(target));
           setNewSessionAutoApprove("inherit");
           setNewSessionGoal(null);
+          await sendHeldFollowUps(created);
           return;
         }
         // ponytail: an older server ignored `start` (no queueId/turnId): run
@@ -4079,6 +4149,7 @@ function ComposerBody({
         carryDraft(created);
         setNewSessionAutoApprove("inherit");
         setNewSessionGoal(null);
+        await sendHeldFollowUps(created);
       })()
         .catch((error) => {
           // A dropped Polyth Link/network transport rejects the create request
@@ -4093,6 +4164,15 @@ function ComposerBody({
             ? `${tr("composer.newChatNotConfirmed")}: ${tr("composer.newChatOutcomeUnknown")}`
             : friendlyError(tr("common.error"), error), error);
           if (echoId) endPendingSend(echoId);
+          // No chat was made, so its follow-ups and the words typed since
+          // have no chat to go to. They stay with the first message, as the
+          // unsent new chat they were written in: back in its input while it
+          // is on screen, otherwise in its stored draft or on its shelf.
+          // Never in the chat the person opened meanwhile.
+          const unsentFollowUps = dropSpawnFollowUps(spawnRequestId);
+          for (const followUp of unsentFollowUps) endPendingSend(followUp.echoId);
+          const typedSince = carriedStartInput.get(spawnInputKey(spawnRequestId)) ?? "";
+          const unsentDraft = spawnFollowUpDraft(t, unsentFollowUps, typedSince === t ? "" : typedSince);
           // The draft was cleared optimistically below; a failed worktree or
           // session creation must never lose the typed prompt or its pills.
           // Restore only while still on the fresh-session surface — never into
@@ -4104,10 +4184,10 @@ function ComposerBody({
           const onSpawnSurface = onNewChat && current.sessionSpawn?.requestId === spawnRequestId;
           // A fresh new chat opened meanwhile keeps its own input; the failed
           // message waits on its shelf of previous drafts instead.
-          sentHold.release(onNewChat && !onSpawnSurface, transport || isMutationOutcomeUnknown(error));
+          sentHold.release(onNewChat && !onSpawnSurface, transport || isMutationOutcomeUnknown(error), unsentDraft);
           if (onSpawnSurface) {
             startNewSession(activeProjectId, {
-              draft: t,
+              draft: unsentDraft,
               ...(newSessionIntent?.title ? { title: newSessionIntent.title } : {}),
               ...(newSessionIntent?.worktreePath ? { worktreePath: newSessionIntent.worktreePath } : {}),
             });
@@ -5186,9 +5266,12 @@ function ComposerBody({
   const historyImporting = Boolean(session?.historyImport && session.historyImport.state !== "complete");
   const nothingToSend = queueEdit ? !liveText.trim() : (!liveText.trim() && attachments.length === 0 && imageChoice.pending.length === 0 && !pendingLargePaste);
   const modelBlocksSend = !queueEdit && !shellMode && (modelAbsenceBlocksSend || profileMissing) && !hostOnlyCommandReady;
-  const sendDisabled = creatingSession
+  // While the chat is being created Send still takes typed words: they are
+  // held and sent once the chat has an id (`holdFollowUpForSpawn`).
+  const spawnFollowUpReady = !queueEdit && !shellMode && !peopleMode
+    && liveText.trim() !== "" && !draftNativeCommand && !draftCompactCommand;
+  const sendDisabled = (creatingSession ? !spawnFollowUpReady : sendPending)
     || historyImporting
-    || sendPending
     || compactPending
     || queueEditSaving
     || borrowedEpochPending
@@ -5199,9 +5282,9 @@ function ComposerBody({
   sendBlockedByRef.current = () => {
     const since = session?.id ? admittingSince.get(session.id) : undefined;
     return [
-      creatingSession && "creating chat",
+      creatingSession && !spawnFollowUpReady && "creating chat",
       historyImporting && "importing history",
-      sendPending && `admitting${since === undefined ? "" : ` ${Math.round((Date.now() - since) / 1000)}s`}`,
+      !creatingSession && sendPending && `admitting${since === undefined ? "" : ` ${Math.round((Date.now() - since) / 1000)}s`}`,
       compactPending && "compacting",
       queueEditSaving && "saving queued",
       borrowedEpochPending && "runtime pending",
