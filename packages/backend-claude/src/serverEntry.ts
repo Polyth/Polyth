@@ -329,7 +329,7 @@ export function createClaudeProvider(host: ServerPackageHost, account?: Resolved
         },
         nativeTranscriptBookkeeping: isClaudeBookkeepingLine,
         // Private sessions run with the SDK's `persistSession: false`.
-        descriptor: { id: harnessId, name: "Claude Code", integration: "Agent SDK", priority: 0, setupUrl: "https://code.claude.com/docs/en/setup", installCommand: vendorScriptInstallCommand(CLAUDE_INSTALLER, process.platform), signInCommand: "claude auth login", updateCommand: ["claude", "update"], releaseSource: { kind: "npm", package: "@anthropic-ai/claude-code" }, remoteHost: { binary: CLAUDE_REMOTE_BINARY, installCommand: vendorScriptInstallCommand(CLAUDE_INSTALLER), signInCommand: "claude auth login", ...(account ? {} : { sessions: true, localPlacement: true }) }, privateSessions: true },
+        descriptor: { id: harnessId, name: "Claude Code", integration: "Agent SDK", priority: 0, setupUrl: "https://code.claude.com/docs/en/setup", installCommand: vendorScriptInstallCommand(CLAUDE_INSTALLER, process.platform), signInCommand: "claude auth login", updateCommand: ["claude", "update"], releaseSource: { kind: "npm", package: "@anthropic-ai/claude-code" }, remoteHost: { binary: CLAUDE_REMOTE_BINARY, installCommand: vendorScriptInstallCommand(CLAUDE_INSTALLER), signInCommand: "claude auth login", ...(account ? {} : { sessions: true, localPlacement: true }) }, privateSessions: true, personSandbox: true },
         // SDK-hosted sessions do not guarantee a semantic native title. The
         // canonical layer should therefore publish its fallback immediately;
         // an explicit customTitle event may still refine it later.
@@ -483,6 +483,7 @@ export function createClaudeProvider(host: ServerPackageHost, account?: Resolved
                     harnessId,
                     authFingerprint: fingerprint(),
                     launchPreferences: () => settings.launch(context),
+                    ...(account ? { accountDir: account.dir } : {}),
                     ...(here ? { remoteWorkspace: claudeRemoteWorkspace({
                         remote: here.remote,
                         root: context.cwd,

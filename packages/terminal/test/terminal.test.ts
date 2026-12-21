@@ -575,3 +575,55 @@ test("remote hosts reject Credential Vault injection", async () => {
     (cause: Error & { code?: string }) => cause.code === "unsupported",
   );
 });
+
+test("a run for a separated person starts inside their file sandbox, or not at all", { skip: process.platform !== "linux" }, async (t) => {
+  const { probePersonSandbox } = await import("@polyth/kernel/person-sandbox");
+  const { spawnSync } = await import("node:child_process");
+  const { mkdirSync, realpathSync, writeFileSync } = await import("node:fs");
+  const bwrap = ["/usr/bin/bwrap", "/bin/bwrap"].find((path) => spawnSync(path, ["--version"]).status === 0);
+  const root = realpathSync(await mkdtemp(join(tmpdir(), "polyth-term-sandbox-")));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const dir = (...parts: string[]) => { const path = join(root, ...parts); mkdirSync(path, { recursive: true }); return path; };
+  const hostHome = dir("host-home");
+  const home = dir("data", "people", "usr_bob", "home");
+  if (!bwrap || !probePersonSandbox(bwrap, dir("scratch"), hostHome).ok) { t.skip("this host cannot run bubblewrap"); return; }
+  writeFileSync(join(hostHome, "host-secret"), "host\n");
+  const asked: string[] = [];
+  const service = createTerminalService({
+    personSandbox: (personHome, projectId) => {
+      asked.push(personHome);
+      return {
+        policy: { enforcer: "bwrap", executable: bwrap, home, hostHome, protected: [dir("data")], launchRoots: [], readOnly: [], readWrite: [] },
+        projectRoots: projectId === "p" ? [dir("project"), hostHome] : [],
+      };
+    },
+  });
+  services.push(service);
+  const project = dir("project");
+  const saved = process.env.HOME;
+  process.env.HOME = hostHome;
+  try {
+    const probe = `test -e "$HOME/host-secret" && echo LEAK; echo made > out; cat /proc/1/comm`;
+    const person = await service.run({ projectId: "p", cwd: project, cmd: probe, personHome: home }, { timeoutMs: 5_000, maxOutputBytes: 1_024 });
+    assert.equal(person.output.trim(), "bwrap", "the host home is the person's, in a process namespace of its own");
+    assert.equal(person.exitCode, 0);
+    assert.deepEqual(asked, [home]);
+    // Without a person's home nothing asks for a sandbox.
+    const host = await service.run({ projectId: "p", cwd: project, cmd: `test -e "$HOME/host-secret" && echo HOST` }, { timeoutMs: 5_000, maxOutputBytes: 1_024 });
+    assert.equal(host.output.trim(), "HOST");
+    assert.equal(asked.length, 1);
+    // A project that would expose the host home is refused, not run unsandboxed.
+    await assert.rejects(
+      service.run({ projectId: "p", cwd: hostHome, cmd: "echo ran", personHome: home }, { timeoutMs: 5_000, maxOutputBytes: 1_024 }),
+      { code: "sandbox-refused" },
+    );
+    // So is a working directory outside the folders the registry names for the project.
+    await assert.rejects(
+      service.run({ projectId: "other", cwd: project, cmd: "echo ran", personHome: home }, { timeoutMs: 5_000, maxOutputBytes: 1_024 }),
+      { code: "sandbox-refused" },
+    );
+    assert.deepEqual(asked, [home, home, home]);
+  } finally {
+    if (saved === undefined) delete process.env.HOME; else process.env.HOME = saved;
+  }
+});

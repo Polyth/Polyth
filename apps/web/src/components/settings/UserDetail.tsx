@@ -100,6 +100,7 @@ import {
   type LimitsDraft,
 } from "./usersModel.ts";
 import { isReauthCancelled, type WithReauth } from "./ownerReauth.tsx";
+import { useSeparatedHint } from "./useSeparatedHint.ts";
 import { formatNumber, getLocale, tr } from "../../i18n/index.ts";
 
 type AccessChoice = SpaceRole | "none";
@@ -175,6 +176,7 @@ export default function UserDetail({ account, name, spaceAccess, withReauth, onB
       throw Object.assign(new Error(accountErrorText(cause)), { status: httpStatusOf(cause), code: errorCodeOf(cause) });
     }
   };
+  const separatedHint = useSeparatedHint();
   const limitsDoc = useSettingsDocument<LimitsDraft>({
     id: `core.account-limits.${account.id}`,
     load: async () => {
@@ -747,7 +749,7 @@ export default function UserDetail({ account, name, spaceAccess, withReauth, onB
                   </div>
                 )
               )}
-              <Row label={tr("settings.users.separated")} hint={tr("settings.users.separatedHint")}>
+              <Row label={tr("settings.users.separated")} hint={separatedHint}>
                 <Toggle
                   on={limitsDraft.separated}
                   disabled={busy}

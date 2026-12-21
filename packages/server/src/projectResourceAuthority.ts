@@ -14,10 +14,12 @@ import type { CanonicalResource } from "@polyth/control-plane/resources";
 import { resolveInside } from "@polyth/tenancy";
 import {
   discardManagedFolder,
+  insidePlacementRoot,
   managedOperationKey,
   managedProjectPath,
   parseManagedProjectInput,
   privateManagedProjectPath,
+  reserveManagedFolder,
   type ManagedProjectRequest,
 } from "./managedProjects.ts";
 import type { ProjectRegistry } from "./projects.ts";
@@ -95,6 +97,22 @@ const personalRefused = (): Error => Object.assign(
   { code: "conflict" },
 );
 
+/**
+ * The one folder a caller's new local projects go in, when the server keeps
+ * them to it: a person kept apart on a host that sandboxes them (Spaces
+ * §14.7) has `<their home>/Polyth`, because any other host folder they named
+ * would be opened to their processes. Undefined for everyone else. Set once by
+ * the composition root.
+ */
+let placementRootOf: (ctx: SpaceContext) => string | undefined = () => undefined;
+export function setProjectPlacementRoot(lookup: (ctx: SpaceContext) => string | undefined): void {
+  placementRootOf = lookup;
+}
+const outsidePlacementRoot = (): Error => Object.assign(
+  new Error("This account keeps its projects in its own folder on this server, so a folder from elsewhere can't be added. Create a new project instead."),
+  { code: "forbidden" },
+);
+
 /** One Polyth-folder create: a resend returns the first project, and a folder
  *  the provisioning step did not end up using is taken back. */
 async function createManagedProject(
@@ -120,7 +138,12 @@ async function createManagedProject(
   }
   // A private template's folder sits in the reserved personal storage, beside
   // (never inside) the person's Personal folder, on Desktop too.
-  const path = template?.visibility === "private"
+  // A person kept to their own folder gets every new project there, a private
+  // template's too: Space storage is closed to their processes.
+  const root = placementRootOf(ctx);
+  const path = root
+    ? reserveManagedFolder(root, request.name, (candidate) => registry.localPathRegistered(candidate))
+    : template?.visibility === "private"
     ? privateManagedProjectPath(ctx)
     : managedProjectPath(ctx, request.name, (candidate) => registry.localPathRegistered(candidate));
   try {
@@ -336,6 +359,13 @@ export function canonicalProjectService(
     people?: true;
   }): Promise<Project> => {
     requireMutation();
+    // A person kept to their own folder: before any lookup, so the answer says
+    // nothing about what exists elsewhere on the host. Their room and the
+    // people room are the server's folders in Space storage, never chosen.
+    const root = placementRootOf(ctx);
+    if (root && !input.roomOf && !input.people && (input.remote || !insidePlacementRoot(root, input.path))) {
+      throw outsidePlacementRoot();
+    }
     // Before any lookup: a personal folder answers the same whether or not
     // it exists, so its path can be neither probed nor squatted on.
     if (!input.personal && !input.roomOf && !input.private && !input.remote && registry.reservedForPersonal(input.path)) {
@@ -344,8 +374,10 @@ export function canonicalProjectService(
     // The same answer whether or not it exists. A parent of the data folder is
     // fine: the file views don't show what's inside it. A Polyth-folder project
     // (`managedOperation`) is exempt like personal projects and rooms: the
-    // server picked its folder, which on a server lies in Space storage.
-    if (!input.personal && !input.roomOf && !input.managedOperation && !input.people && !input.remote && registry.holdsServerData(input.path)) {
+    // server picked its folder, which on a server lies in Space storage. So is
+    // a folder inside the caller's own placement root, checked above: their
+    // home lies in the data folder, and only they can name it.
+    if (!root && !input.personal && !input.roomOf && !input.managedOperation && !input.people && !input.remote && registry.holdsServerData(input.path)) {
       throw Object.assign(new Error("this folder holds Polyth's own data"), { code: "invalid-path" });
     }
     const existing = input.people
@@ -438,11 +470,22 @@ export function canonicalProjectService(
 
   const update = async (id: string, patch: ProjectPatch): Promise<Project> => {
     requireMutation();
+    // A person kept to their own folder names no repository from elsewhere: a
+    // project's repositories are the folders their sandbox mounts. Refused
+    // before any lookup, and again for the root Git resolves the path to (a
+    // folder of theirs can lie in a repository above their folder).
+    const root = placementRootOf(ctx);
+    const repository = patch?.repository as { action?: unknown; path?: unknown } | undefined;
+    const names = root !== undefined && (repository?.action === "add" || repository?.action === "relocate");
+    if (root && names && (typeof repository!.path !== "string" || !insidePlacementRoot(root, repository!.path))) throw outsidePlacementRoot();
+    const store = (): Promise<Project> => root && names
+      ? registry.updateChecked(ctx, id, patch, (resolved) => { if (!insidePlacementRoot(root, resolved)) throw outsidePlacementRoot(); })
+      : base.update!(id, patch);
     const project = await base.get(id);
-    if (!project) return base.update!(id, patch);
+    if (!project) return store();
     ensureActive(project);
     if (project.people) throw peopleRoomFixed();
-    return base.update!(id, patch);
+    return store();
   };
 
   const list = async (): Promise<Project[]> => {
@@ -550,7 +593,18 @@ export function canonicalProjectService(
       // Another person's personal project is invisible here, so it never
       // counts; a project this person can open does.
       if ((await list()).length > 0) throw personalRefused();
-      return provision({ path: personalProjectPath(ctx), name: personalName(name), personal: true });
+      const root = placementRootOf(ctx);
+      if (!root) return provision({ path: personalProjectPath(ctx), name: personalName(name), personal: true });
+      // Kept to their own folder: Space storage is closed to their processes.
+      const path = reserveManagedFolder(root, personalName(name), (candidate) => registry.localPathRegistered(candidate));
+      try {
+        const project = await provision({ path, name: personalName(name), personal: true });
+        if (resolve(project.path) !== resolve(path)) discardManagedFolder(path);
+        return project;
+      } catch (cause) {
+        discardManagedFolder(path);
+        throw cause;
+      }
     },
     ...(base.getPresentationSettings ? {
       getPresentationSettings: async (id: string) => {
@@ -573,6 +627,7 @@ export function canonicalProjectService(
       requireMutation();
       return createManagedProject(ctx, registry, parseManagedProjectInput(input), provision, ensureActive);
     },
+    confinedRoot: async () => placementRootOf(ctx),
     remove,
     ...(base.addRemote ? {
       addRemote: (path: string, remote: ProjectRemote, name?: string) =>

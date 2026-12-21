@@ -7,10 +7,12 @@
 //   Any server      <space storage>/projects/<uuid>. A server's home directory
 //                   belongs to the host (in Docker it is not even on the data
 //                   volume), and Space storage goes with the Space.
+//   A person kept   <their home>/Polyth/<Name> where the host sandboxes them
+//   apart           (Spaces §14.7): the one place their processes can start.
 import { createHash, randomUUID } from "node:crypto";
-import { mkdirSync, rmdirSync } from "node:fs";
+import { mkdirSync, realpathSync, rmdirSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join, resolve, sep } from "node:path";
 import {
   allowsHostFilesystemBrowsing,
   type ManagedProjectInput,
@@ -125,6 +127,27 @@ export function privateManagedProjectPath(ctx: Pick<SpaceContext, "storageDir" |
   mkdirSync(dir, { recursive: true });
   // Re-check after creation: a symlink planted in between must not move it out.
   return resolveInside(ctx.storageDir, relative);
+}
+
+/** The deepest part of `path` that exists, as the filesystem resolves it,
+ *  with the rest appended: where a create or a read would really land. */
+function landingPath(path: string): string {
+  let existing = resolve(path);
+  const rest: string[] = [];
+  for (;;) {
+    try { return join(realpathSync(existing), ...rest); } catch { /* not there yet: try its parent */ }
+    const parent = dirname(existing);
+    if (parent === existing) return resolve(path);
+    rest.unshift(basename(existing));
+    existing = parent;
+  }
+}
+
+/** `path` names something strictly inside `root`, as written and as the
+ *  filesystem resolves it: a link that leads out of the root is outside. */
+export function insidePlacementRoot(root: string, path: string): boolean {
+  const below = (base: string, candidate: string): boolean => candidate.startsWith(base.endsWith(sep) ? base : base + sep);
+  return below(resolve(root), resolve(path)) && below(landingPath(root), landingPath(path));
 }
 
 /** What the new-project flow may offer in this deployment. */

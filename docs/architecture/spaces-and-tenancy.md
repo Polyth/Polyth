@@ -664,7 +664,7 @@ remembered sign-in login follows its own person's move (`changeCurrentLogin`).
 |---|---|---|
 | Canonical read policy | a project off the list is not readable, and neither is any resource under it (its sessions, including the account's own); every project/session/package route reads through it | `resourceAccess.ts` `projectAllowed`, wired in `canonicalSecurity.ts` |
 | Listings that bypass per-resource reads | navigator `summaries` filtered; WS `projection`, `worktrees/changed`, `project-presentation/changed` fan-out skips hidden projects | `accountLimits.ts`, `ws.ts` |
-| Projects | an account with a list cannot add/create/clone projects; `createProjects: false` refuses the same writes without narrowing reads (a private room inside a project the account can already use is not blocked) | `limitedProjectsForActor` |
+| Projects | an account with a list cannot add/create/clone projects; `createProjects: false` refuses the same writes without narrowing reads (a private room inside a project the account can already use is not blocked). A separated person on a host that sandboxes them creates projects only in their own folder (§14.7) | `limitedProjectsForActor`; `provision` in `projectResourceAuthority.ts` |
 | Harnesses | the list names shared harnesses; the account's own private logins (§13) are always allowed, other users' never. Create pins the first allowed harness when none is pinned; Auto or a disallowed pin is refused; a turn on a chat not pinned to an allowed harness is pinned first (to the harness it already runs on when allowed, so no switch); switch/resume checked; model catalogs drop models on other harnesses | `limitedSessionService`, `harnessAllowedFor`, `limitedCatalog` in `httpCore.ts` |
 | Harness listings | the gateway mints `allowedHarnesses` into the request context per resolution; `/api/harnesses`, `/roster`, `/snapshots`, maintenance routes and each family's `/api/<package>/accounts` rows show only allowed shared harnesses plus the account's own logins (`harnessUsableByUser`) | `canonicalSpaces.ts`, `harness-runtime` `serverEntry.ts`/`accounts.ts` |
 | New-chat route | the composer drops a remembered harness/model/agent pick or a pinned project default that is missing from the caller's `/roster` (nothing is rewritten) and quietly takes the harness of the first favorite, then recent, model the caller may use, else the first available one; the model falls back to a favorite, then a recent, then the first shown one. A pinned preview the server answers `harness not found` shows the first available harness instead of an error and drops the stored roster once. The chat is created on the harness the picker shows | `newChatDraftRoute`/`preferredVisibleHarness` (`executionDraft.ts`), `visibleFallbackModel` (`composer/discovery.ts`), `useVisibleHarnessIds` (`models` `runtimeCatalog.ts`) |
@@ -942,6 +942,7 @@ person's default harness in it, §13). The host gives every server package
 | `servicePolicy` / `setServicePolicy(spaceId, packageId, {agentsMayUseService})` | In `<space>/connected-accounts.json`; default off, unknown Space reads off. Admin-only write is the calling route's job |
 | `isMember(userId, spaceId)` | Active membership from the tenancy store |
 | `executionHome(userId, spaceId)` | The private home (`people/<userId>/home`) a local process started for this person takes its Git/GitHub/SSH identity from, or undefined to keep the host environment: a person the owner does not keep apart (`AccountLimits.separated`), the instance owner, or not a person (§14.7). The server decides; a package never derives it from a role |
+| `executionSandbox(personHome)` | The file sandbox policy for a home `executionHome` returned, when this host can enforce one. A package that starts its own process for the person wraps the launch with `personSandboxLaunch` and fails it if that throws; the Terminal service does so for every run that names `personHome` (§14.7) |
 | `resolveConnectionOwner(...)` (`@polyth/plugins`, browser-safe `@polyth/plugins/people`) | Non-member actor → `not-a-member`; the actor's enabled connection → `personal`; else the service account for `person-ui` when one exists, for `agent` only under policy; else `connect-your-account`. No actor (`system`, or an agent turn nobody started) → service only under policy, else `service-not-allowed`. Never another person |
 
 Removing someone from a Space deletes nothing: their enablement for it stays
@@ -1092,7 +1093,7 @@ What this promises, and what it doesn't:
 | A member or Space admin | UI, API, search | Closed |
 | The instance owner | UI, API | Closed; they see one size (§14.5) |
 | The instance owner | Sets the password and signs in | Possible, and the person is told |
-| Another person's agent, or a terminal | Shell reads of files and databases | **Not closed**: every agent runs as one OS user; people separation moves only Git/GitHub/SSH identity (§14.7) |
+| Another person's agent, or a terminal | Shell reads of files and databases | **Not closed** by default: every agent runs as one OS user. For a person the owner keeps apart, closed on a Linux host with bubblewrap (file sandbox), identity only elsewhere (§14.7) |
 | Root, disk, backups | Direct file access | **Not closed**: nothing is encrypted per person |
 | The model provider | The account a chat runs through | **Not closed**: a shared account stays its owner's |
 
@@ -1202,35 +1203,189 @@ instance owner, an unseparated person, system work and a remote (SSH) launch
 keep the host environment. A corrupt limits row reads as separated, like every
 other limit fails closed.
 
-What it is and is not:
+**File containment** rides on the same decision where the host can enforce it
+(source-inspected, unit-tested and exercised with real bubblewrap launches on
+one Linux host; not live-verified with a separated person's chat). Today that
+is Linux with bubblewrap: `PeopleSeparation.sandboxFor` returns one allowlist
+per person (`PersonSandboxPolicy`), and `personSandboxLaunch`
+(`packages/kernel/src/personSandbox.ts`) turns it into the launch. Inside, the
+process sees:
 
-- It is a default for well-behaved tools, not containment. `HOME`, `PATH` and
-  the user bus are kept so harness logins and host toolchains keep working, and
-  a process can still read host files by path, including `~/.ssh` (`ssh` run
-  directly takes its keys from the account database, not from the environment).
-- A harness runtime takes the environment of the chat's acting person when the
-  process is created; a later actor in a shared chat keeps it, like the tool
-  list (`HarnessContext.actorUserId`).
-- Not covered yet: the shared OpenCode runtime (one process per project
-  directory for every person), and launchers that build their own environment
-  without `withLaunchEnv`.
-- Model-provider logins are out of its scope: who may use which harness account
-  is the account allowlist's decision, and people who share one login share its
-  token and native transcripts.
+- the system directories read-only, a private `/tmp`, its own process
+  namespace and an empty runtime directory (no user bus, so no
+  `systemd-run --user` out of the sandbox);
+- the person's private home **mounted where the host account's home is**, so
+  `~`, the account database's home and every tool's dotfile are the person's
+  own and the host's `~/.ssh`, logins and other projects do not exist;
+- the project's registered folder that holds the chat's working directory
+  read-write (or the Polyth-managed checkout it works in), with that folder's
+  Git directory, and the checkout a linked worktree belongs to read-only;
+- host toolchains installed under the home read-only: a curated list
+  (`HOME_TOOLCHAINS`), the PATH entries under the home and the launched
+  executable's own folder, never the folders around them that hold logins;
+  `POLYTH_PEOPLE_SANDBOX_READ` (`:`-separated) adds more;
+- what Polyth's code names for the launch: the tools' launchers, this chat's
+  own grant folder (`runtime/agent-tools/grants/<digest>/`, never the other
+  chats'), and the folders a harness declares.
+
+Two launch points apply it, so no caller can leave it out. A harness launch
+carries the sandbox from `withLaunchEnv` to `authority.spawn`
+(`HarnessLaunchEnv.sandbox`), which wraps the command under the supervisor; the
+Terminal service asks `PeopleHost.executionSandbox` for every local run that
+names a `personHome` (terminal tabs, bounded shell runs, custom actions). It
+fails closed: a project that contains the host home or Polyth's data directory,
+or lies inside the data directory outside the person's home and the managed
+worktrees, is refused (`sandbox-refused`), never started on the host.
+
+**What is mounted for the working directory.** A mount follows links, and a
+separated person can replace anything inside a folder they can write, so the
+working directory itself is never a mount source. Both launch points hand the
+launch the project's folders as the registry names them
+(`PersonSandboxLaunch.projectRoots`, from `projectRepositories`; never the
+path the launch was given), and `placeWorkFolder` decides from those:
+
+- inside the person's home: nothing is mounted, it rides on the home mount,
+  and no Git directory outside the home is opened for it;
+- inside a registered folder: that folder is mounted and the process starts in
+  the working directory within it, so a nested worktree
+  (`.claude/worktrees/…`) replaced with a link resolves inside the sandbox, to
+  nothing;
+- outside them: only a checkout Polyth made, `<checkout>-polyth-isolate/<id>`
+  or `-polyth-integrate/<id>` next to the checkout or in the per-user managed
+  folder (`MANAGED_CHECKOUT_FOLDERS`, which `@polyth/git` names its folders
+  from), and only when its own `.git` leads to the project's repository;
+- anything else is refused, including a worktree someone made by hand outside
+  the project's folder: the launch cannot tell whether its parent is the
+  person's to write.
+
+The one Git directory opened outside the mounted folder is that folder's own
+repository. A registered folder inside the person's home names nothing
+outside it.
+
+**Where their projects live.** The checks above refuse the home and the data
+directory, not a folder under the home: `~/.ssh` added as a project would be
+opened to the person's own processes. So where the host sandboxes them, a
+separated person's new projects have one folder,
+`PeopleSeparation.projectRootFor` = `<home>/Polyth` (0700, made on first use;
+undefined while separation is the identity move, where the limit would protect
+nothing). `setProjectPlacementRoot` hands it to the canonical project service
+(`projectResourceAuthority.ts`), whose one registration gate (`provision`)
+enforces it before any lookup, so the answer says nothing about what exists
+elsewhere (source-inspected and unit-tested; not exercised with a separated
+person's live session):
+
+- `add` and `create` refuse any path that is not strictly inside that folder,
+  as written and as the filesystem resolves it (`insidePlacementRoot`: a link
+  out of the folder is outside, and the folder itself and the home around it
+  are not projects, so the person's logins never enter a file view). A remote
+  (SSH) path is refused too. Nobody else can register a folder in there: it
+  lies in the data directory.
+- A repository added to a project, or moved, is held to the same folder
+  (`update` with a `repository` patch): the path as asked, and the root Git
+  resolves it to (`ProjectRegistry.updateChecked`), since a project's
+  repositories are the folders their sandbox mounts.
+- The server's own choices land there instead of Space storage, which is
+  closed to their processes: a Polyth-folder project (`createManaged`, a
+  private template's included) and the first-run Personal project become
+  `<home>/Polyth/<Name>`.
+- A clone writes before it registers, so the route (`packages/git`) reads
+  `ProjectService.confinedRoot` first and clones into that folder wherever
+  the request pointed; a clone onto a remote host is refused.
+- The host folder picker does not exist for them: `/api/browse` and its
+  `mkdir` answer `forbidden`, `/api/browse/stat` answers "not there", and
+  `GET /api/projects/managed` reports `canChooseFolder: false`, the answer a
+  sandboxed deployment gives, so the new-project flow only names the project.
+
+Projects the owner assigns are not affected: an owner still registers any
+folder and puts the person on it.
+
+Two things the launch trusts are checked rather than taken on the person's
+word, because a working directory's files are theirs to write. A `.git` file
+names its Git directory only when that directory agrees
+(`pointedGitDirectory`: a linked worktree's entry is `<common>/worktrees/<id>`
+in a real Git directory and its `gitdir` file names the `.git` back; a
+submodule's directory names its work tree in `core.worktree`), and a `.git`
+that is a link is not followed; otherwise a forged pointer would mount any
+host folder read-write. And a path inside the person's home is never mounted
+on its own: it rides on the home mount, so a project folder they replaced
+with a link resolves inside the sandbox, to their own files. For the same
+reason a chat accepts a worktree only when the folder confirms it
+(`confirmedWorktrees` around the session service's worktree lister, for
+everyone): `git worktree list` repeats the repository's own
+`worktrees/<id>/gitdir` files, which anyone working in the project can write.
+
+A harness declares that its chat process can start in there with
+`HarnessDescriptor.personSandbox` and names its own folders with
+`withLaunchSandboxPaths` (ACP profiles: `AcpProfile.sandboxPaths`): this
+launch's login folder read-write, generated files read-only. Declared: Claude
+Code, Codex, Pi, Cursor, Copilot, Hermes, DeepSeek, Grok, OMP and Vibe (Claude
+Code, Codex and Cursor were checked to find their host login inside a real
+sandbox; none ran a model turn there). Not declared, and therefore **refused
+for a separated person** on a host that sandboxes: OpenCode (one process per
+project for every person), Command Code (its runtime folder holds every chat's
+binding files), Antigravity (its default login and utility launches are not
+covered) and fx (login folder unknown).
+
+The host proves the sandbox before the first use: `probePersonSandbox` starts
+one and checks from inside that a file outside the allowlist is absent and the
+home and working directory are writable. Where that fails, where bubblewrap is
+missing (a default Docker container refuses user namespaces) and on macOS and
+Windows, separation stays the identity move and `SystemInfoDto.peopleSeparation`
+answers `identity` instead of `files`; Settings → Users words the toggle's
+promise from that answer. `POLYTH_PEOPLE_SANDBOX=off` keeps identity only on a
+host that could sandbox; `required` refuses a separated person's launch on a
+host that cannot.
+
+What separation is and is not:
+
+- Without the sandbox it is a default for well-behaved tools, not containment:
+  `HOME`, `PATH` and the user bus are kept, and a process can still read host
+  files by path, including `~/.ssh` (`ssh` run directly takes its keys from the
+  account database, not from the environment).
+- The sandbox closes files, not the network: the namespace is shared, so a
+  process reaches loopback services of the host, Polyth's own port included.
+- A project is one trust domain. A separated person who works in a shared
+  project can change its files and its Git directory (hooks, config) for
+  everyone who works there.
+- A registered folder is trusted not to be replaceable by the person. That
+  fails when the owner puts a separated person on a project and on a folder
+  that contains it (`/srv/mono` and `/srv/mono/pkg`): from the outer project
+  they can replace the inner folder, or the managed checkouts next to it, with
+  a link. Not closed; do not assign nested folders to a separated person.
+- A chat can still be created in a worktree the launch then refuses (one made
+  by hand outside the project's folder): the worktree lister has no person to
+  filter for, so the refusal comes at start, as `sandbox-refused`.
+- A folder inside a project that is a linked worktree of a repository outside
+  it, and a project in the person's home that is a worktree of a repository
+  outside the home, start without their Git directory: Git reports no
+  repository there.
+- Space storage stays closed to a sandboxed process, so their private room in a
+  shared project and an owner-assigned project the server placed there
+  (`<space>/projects/<uuid>`) are refused at launch. A project in one person's
+  folder cannot be started by another sandboxed person either: it lies in a
+  home that is not theirs.
+- The new-project flow has no clone entry without the folder picker; the clone
+  route itself works and lands in their folder.
+- People who share a harness login share its folder: its token and native
+  transcripts. Give a separated person an account of their own to avoid that.
+- Utility runs that are not a chat's process (small-model completions such as
+  titles, model and skill listings, sign-in checks) start outside the sandbox
+  with the host's login; ACP harnesses skip their print-mode completion for a
+  sandboxed chat.
+- A harness runtime takes the environment and sandbox of the chat's acting
+  person when the process is created; a later actor in a shared chat keeps it,
+  like the tool list (`HarnessContext.actorUserId`).
+- A remote (SSH) launch has neither: the person's home does not exist on the
+  other host.
 - A fresh home has no Git name: `git commit` in a repository without its own
   identity asks for one, instead of committing as the host's owner.
 
-Containment is the next step on the same seam and is **not implemented**: one
-allowlist profile per launch (read: system directories, the chat's project;
-write: its worktree, the person's home, a private temp), enforced by the
-platform's own unprivileged sandbox: bubblewrap on Linux, Landlock applied by
-`polyth-supervisor` where user namespaces are unavailable (a default Docker
-container: probed on Docker 28, kernel 6.8, where Landlock ABI 4 works and
-bubblewrap is refused), `sandbox-exec` on macOS (unprobed). Windows has no
-planned native enforcer; strict separation there means running the server in
-WSL2 or a container. A separate OS user or container per person was rejected:
-it needs a privileged helper and ACLs on shared repositories, or a container
-runtime on every host.
+Not implemented: Landlock applied by `polyth-supervisor` where user namespaces
+are unavailable (probed on Docker 28, kernel 6.8: Landlock ABI 4 works there),
+and `sandbox-exec` on macOS (unprobed). Windows has no planned native enforcer;
+strict separation there means running the server in WSL2 or a container. A
+separate OS user or container per person was rejected: it needs a privileged
+helper and ACLs on shared repositories, or a container runtime on every host.
 
 So an agent that must push uses the git package's `polyth_git_publish` tool
 (`packages/git/src/agentPublish.ts`) instead of `git push`: it pushes the

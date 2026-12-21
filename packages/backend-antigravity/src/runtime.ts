@@ -16,6 +16,7 @@ import {
   resolveModelSelection,
   isFilesystemMutationPermission,
   withLaunchEnv,
+  withLaunchSandboxPaths,
 } from "@polyth/harness-runtime";
 import type { HarnessProcessAuthority } from "@polyth/harness-runtime/process-authority";
 import { stageAgyAttachments, type AgyInjectedStep, type AgyStagedAttachments } from "./attachments.ts";
@@ -49,6 +50,9 @@ interface AntigravityRuntimeOptions {
   permissionBridge(handle: AgyHookHandler): Promise<AntigravityPermissionBridge>;
   /** The CLI's MCP tool-schema cache under the private home; reads inside it need no approval. */
   mcpSchemaRoot?: string;
+  /** Folders a person's sandbox must show besides the bridge's own: the
+   *  private home and login folder (writable), the generated worker (read-only). */
+  sandboxPaths?: { readOnly?: readonly (string | undefined)[]; readWrite?: readonly (string | undefined)[] };
   timeoutMs?: number;
   /** `antigravity` or one of its account harnesses (`antigravity-<account>`). */
   harnessId?: string;
@@ -701,7 +705,12 @@ export function createAntigravityRuntime(options: AntigravityRuntimeOptions): Ag
         hookRoot: permissionBridge.root,
       });
       // The chat's shell gets `polyth-tools` (HarnessContext.launchEnv).
-      child = authority.spawn(process.execPath, [options.workerPath], { cwd: context.cwd, env: withLaunchEnv(options.env ?? process.env, context) });
+      child = authority.spawn(process.execPath, [options.workerPath], { cwd: context.cwd, env: withLaunchSandboxPaths(withLaunchEnv(options.env ?? process.env, context), {
+        // The hook client and its config are read from the bridge's root, and the
+        // client reaches Polyth through the bridge's socket, which a private /tmp hides.
+        readOnly: [...(options.sandboxPaths?.readOnly ?? []), permissionBridge.root, permissionBridge.endpoint],
+        readWrite: options.sandboxPaths?.readWrite ?? [],
+      }) });
       started = true;
       child.stdin?.on("error", () => fail(agyError("outcome-unknown", "Antigravity worker input pipe closed; the prompt was not replayed")));
       child.stdout?.on("data", (chunk: Buffer) => {

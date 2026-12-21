@@ -18,7 +18,7 @@ export {
 } from "./authority.ts";
 export { releaseHarnessProcessExecution } from "./processAuthority.ts";
 export { createStdioRpc, type RpcPeer } from "./rpc.ts";
-export { withLaunchEnv } from "./launchEnv.ts";
+export { withLaunchEnv, withLaunchSandboxPaths } from "./launchEnv.ts";
 export { recordedNativeContinuity } from "./nativeContinuity.ts";
 export {
   acknowledgeCapabilityApplication,

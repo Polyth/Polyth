@@ -434,7 +434,9 @@ export function createCapabilityProvisioningController(opts: {
   }
   let launchersWritten = false;
   const grantFileFor = (spaceId: string, sessionId: string, harnessId: string): string | undefined => grantDir
-    ? join(grantDir, `${createDigest("sha256").update(`${spaceId}\0${sessionId}\0${harnessId}`).digest("hex").slice(0, 32)}.json`)
+    // A folder of its own: a sandboxed chat (people separation) is shown this
+    // folder and nothing else of `grants`, and still sees each swap of the file.
+    ? join(grantDir, createDigest("sha256").update(`${spaceId}\0${sessionId}\0${harnessId}`).digest("hex").slice(0, 32), "grant.json")
     : undefined;
   const ensureLaunchers = (): boolean => {
     if (launchersWritten || !shellBin) return launchersWritten;
@@ -468,7 +470,7 @@ export function createCapabilityProvisioningController(opts: {
   };
   const removeGrantFile = (file: string): void => {
     grantFiles.delete(file);
-    try { rmSync(file, { force: true }); } catch { /* already gone */ }
+    try { rmSync(dirname(file), { recursive: true, force: true }); } catch { /* already gone */ }
   };
   function dropGrantFiles(token: string): void {
     for (const [file, written] of [...grantFiles]) if (written === token) removeGrantFile(file);

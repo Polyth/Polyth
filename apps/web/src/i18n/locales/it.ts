@@ -4275,6 +4275,7 @@ export const it: AppMessages = {
   "settings.users.unnamedAccount": "Account senza nome",
   "settings.users.separated": "Separa dagli accessi di questo computer",
   "settings.users.separatedHint": "I suoi agenti e terminali usano il proprio nome Git, il proprio accesso a GitHub e le proprie chiavi SSH invece di quelli di questo computer. Per ora non impedisce a un agente di leggere i file su questo computer.",
+  "settings.users.separatedHintFiles": "I suoi agenti e terminali usano il proprio nome Git, il proprio accesso a GitHub e le proprie chiavi SSH invece di quelli di questo computer, e non possono aprire i file di questo computer fuori dai progetti in cui lavorano.",
   "settings.users.separatedSummary": "separato",
   "settings.users.createdSeparateFailed": "{name} è stato creato ma non è stato possibile separarlo: {reason}. Non ha ancora accesso; attiva prima questa opzione dalla sua pagina.",
   "settings.users.you": "Tu",

@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, sep } from "node:path";
@@ -7,9 +8,9 @@ import type { SpaceContext } from "@polyth/contracts";
 import { createCanonicalSecurity } from "../src/canonicalSecurity.ts";
 import { bindCanonicalSecurity } from "../src/runtimeSecurity.ts";
 import { createProjectService } from "../src/projects.ts";
-import { canonicalProjectService } from "../src/projectResourceAuthority.ts";
+import { canonicalProjectService, setProjectPlacementRoot } from "../src/projectResourceAuthority.ts";
 import { limitedProjectsForActor } from "../src/accountLimits.ts";
-import { managedFolderName, managedProjectLocation, parseManagedProjectInput, reserveManagedFolder } from "../src/managedProjects.ts";
+import { insidePlacementRoot, managedFolderName, managedProjectLocation, parseManagedProjectInput, reserveManagedFolder } from "../src/managedProjects.ts";
 import { projectRoutes } from "../src/routes/projects.ts";
 import type { SpaceServicesFor } from "../src/spaceScope.ts";
 
@@ -278,6 +279,144 @@ test("a sandboxed deployment offers no folder picker, and only Desktop names a h
   assert.deepEqual(managedProjectLocation({ deployment: "server-trusted" }), { canChooseFolder: true });
   asDesktop(t);
   assert.deepEqual(managedProjectLocation({ deployment: "local-trusted" }), { canChooseFolder: true, rootLabel: "~/Polyth" });
+});
+
+// ---- a person kept to their own folder (Spaces §14.7) ---------------------------
+
+/** `usr_member` is kept to `<data>/people/usr_member/home/Polyth`, as on a host that sandboxes them. */
+function keptApart(t: test.TestContext, f: ReturnType<typeof fixture>): string {
+  const own = join(realpathSync(f.root), "people", "usr_member", "home", "Polyth");
+  mkdirSync(own, { recursive: true });
+  setProjectPlacementRoot((ctx) => (ctx.userId === "usr_member" ? own : undefined));
+  t.after(() => setProjectPlacementRoot(() => undefined));
+  return own;
+}
+const refusedAs = (code: string) => (error: { code?: string }) => error.code === code;
+
+test("a person kept to their own folder creates projects there and adds no folder from elsewhere", async t => {
+  const f = fixture(t);
+  const own = keptApart(t, f);
+  const member = canonicalProjectService(f.ctx("usr_member"), f.registry);
+  assert.equal(await member.confinedRoot!(), own);
+
+  const created = await member.createManaged!({ name: "Нотатки" });
+  assert.equal(created.path, join(own, "Нотатки"), "the server's own choice lands in their folder, not in Space storage");
+
+  // What the sandbox would otherwise open to them: a host folder named as a project.
+  const secrets = join(f.root, "host-home", ".ssh");
+  mkdirSync(secrets, { recursive: true });
+  await assert.rejects(member.add(secrets), refusedAs("forbidden"));
+  await assert.rejects(member.create(join(f.root, "elsewhere")), refusedAs("forbidden"));
+  assert.equal(existsSync(join(f.root, "elsewhere")), false, "refused before anything was made");
+  await assert.rejects(member.add(own), refusedAs("forbidden"), "the folder itself holds every project of theirs");
+  await assert.rejects(member.add(dirname(own)), refusedAs("forbidden"), "their home holds their logins");
+  await assert.rejects(member.add(join(own, "..", "..", "..", "..", "host-home", ".ssh")), refusedAs("forbidden"));
+  // A link inside their folder that leads out of it.
+  symlinkSync(secrets, join(own, "link"));
+  await assert.rejects(member.add(join(own, "link")), refusedAs("forbidden"));
+  await assert.rejects(member.create(join(own, "link", "inner")), refusedAs("forbidden"));
+  assert.equal(existsSync(join(secrets, "inner")), false);
+  // The same answer whether or not the folder exists.
+  await assert.rejects(member.add(join(f.root, "no-such-folder")), refusedAs("forbidden"));
+
+  const mine = await member.create(join(own, "mine"));
+  assert.equal(mine.path, join(own, "mine"));
+  assert.ok(existsSync(join(own, "mine")));
+
+  // Everyone else keeps choosing folders, and nobody else can name that one.
+  const owner = canonicalProjectService(f.ctx("usr_owner", "owner"), f.registry);
+  assert.equal(await owner.confinedRoot!(), undefined);
+  const outside = realpathSync(mkdtempSync(join(tmpdir(), "polyth-managed-outside-")));
+  t.after(() => rmSync(outside, { recursive: true, force: true }));
+  assert.equal((await owner.add(outside)).path, outside);
+  await assert.rejects(member.add(outside), refusedAs("forbidden"), "registered by someone else or not, it is not theirs to add");
+  await assert.rejects(owner.add(join(own, "mine-too")), refusedAs("invalid-path"));
+});
+
+test("a person kept to their own folder adds no repository from elsewhere to a project", async t => {
+  const f = fixture(t);
+  const own = keptApart(t, f);
+  const git = (...args: string[]) => execFileSync("git", args, { stdio: "ignore" });
+  const member = canonicalProjectService(f.ctx("usr_member"), f.registry);
+  const mine = await member.create(join(own, "mine"));
+  const add = (path: unknown) => member.update!(mine.id, { repository: { action: "add", path } } as never);
+  // A repository of the host: named as one of the project's folders, the sandbox would mount it.
+  const host = realpathSync(mkdtempSync(join(tmpdir(), "polyth-host-repo-")));
+  t.after(() => rmSync(host, { recursive: true, force: true }));
+  git("init", "-q", host);
+  await assert.rejects(add(host), refusedAs("forbidden"));
+  await assert.rejects(add(join(f.root, "no-such-folder")), refusedAs("forbidden"), "the same answer whether or not it exists");
+  await assert.rejects(add(undefined), refusedAs("forbidden"));
+  symlinkSync(host, join(own, "link"));
+  await assert.rejects(add(join(own, "link")), refusedAs("forbidden"));
+  // A folder of theirs that Git resolves to a repository above their folder.
+  git("init", "-q", dirname(own));
+  mkdirSync(join(own, "plain"));
+  await assert.rejects(add(join(own, "plain")), refusedAs("forbidden"));
+  assert.equal((await member.get(mine.id))?.repositories, undefined, "nothing was stored");
+  // Their own repository is added; so is the owner's choice of any folder.
+  git("init", "-q", join(own, "plain"));
+  const added = await add(join(own, "plain"));
+  assert.deepEqual(added.repositories?.map((repository) => repository.path), [join(own, "mine"), join(own, "plain")]);
+  const second = added.repositories![1]!;
+  await assert.rejects(
+    member.update!(mine.id, { repository: { action: "relocate", repositoryId: second.id, path: host } } as never),
+    refusedAs("forbidden"),
+  );
+  const owner = canonicalProjectService(f.ctx("usr_owner", "owner"), f.registry);
+  const theirs = await owner.add(host);
+  const other = realpathSync(mkdtempSync(join(tmpdir(), "polyth-host-repo-")));
+  t.after(() => rmSync(other, { recursive: true, force: true }));
+  git("init", "-q", other);
+  assert.equal((await owner.update!(theirs.id, { repository: { action: "add", path: other } } as never)).repositories?.length, 2);
+});
+
+test("their first-run project and a private template's project land in their folder too", async t => {
+  const f = fixture(t);
+  const own = keptApart(t, f);
+  f.registry.projectTemplates.register("coach", { id: "coach.private", visibility: "private" });
+  const member = canonicalProjectService(f.ctx("usr_member"), f.registry);
+  const personal = await member.ensurePersonal!("Моє");
+  assert.equal(personal.path, join(own, "Моє"));
+  assert.equal(personal.personal, true);
+  assert.equal((await member.ensurePersonal!("Інша назва")).id, personal.id, "asked again, the same project and no second folder");
+  assert.deepEqual(readdirSync(own), ["Моє"]);
+  const templatedProject = await member.createManaged!({ name: "Coach", composition: { version: 1, directions: [], packageOverrides: {}, template: "coach.private" } });
+  assert.equal(templatedProject.path, join(own, "Coach"));
+  assert.deepEqual((await canonicalProjectService(f.ctx("usr_owner", "owner"), f.registry).list()).map((p) => p.id), [], "both stay private to them");
+});
+
+test("the new-project flow offers them no folder picker", async t => {
+  const f = fixture(t);
+  keptApart(t, f);
+  const answer = async (userId: string, role: SpaceContext["role"]) => {
+    const ctx = f.ctx(userId, role);
+    const spaces = (() => ({ projects: canonicalProjectService(ctx, f.registry) })) as unknown as SpaceServicesFor;
+    let body: unknown;
+    await projectRoutes(spaces)({
+      path: "/api/projects/managed", method: "GET", space: ctx, body: async () => ({}),
+      json: (_status: number, sent: unknown) => { body = sent; },
+    } as never);
+    return body;
+  };
+  assert.deepEqual(await answer("usr_member", "member"), { canChooseFolder: false });
+  assert.deepEqual(await answer("usr_owner", "owner"), { canChooseFolder: true });
+});
+
+test("inside a placement root means strictly inside, as written and as resolved", t => {
+  const base = realpathSync(mkdtempSync(join(tmpdir(), "polyth-placement-")));
+  t.after(() => rmSync(base, { recursive: true, force: true }));
+  const root = join(base, "root");
+  mkdirSync(join(root, "a"), { recursive: true });
+  mkdirSync(join(base, "rootless"));
+  symlinkSync(base, join(root, "up"));
+  assert.equal(insidePlacementRoot(root, join(root, "a")), true);
+  assert.equal(insidePlacementRoot(root, join(root, "new", "deeper")), true);
+  assert.equal(insidePlacementRoot(root, root), false);
+  assert.equal(insidePlacementRoot(root, join(base, "rootless")), false, "a shared prefix is not containment");
+  assert.equal(insidePlacementRoot(root, join(root, "..", "rootless")), false);
+  assert.equal(insidePlacementRoot(root, join(root, "up", "rootless")), false);
+  assert.equal(insidePlacementRoot(root, join(root, "up", "not-yet")), false);
 });
 
 // ---- project templates -------------------------------------------------------

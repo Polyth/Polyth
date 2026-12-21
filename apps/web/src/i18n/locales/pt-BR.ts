@@ -4275,6 +4275,7 @@ export const ptBR: AppMessages = {
   "settings.users.unnamedAccount": "Conta sem nome",
   "settings.users.separated": "Separar dos acessos deste computador",
   "settings.users.separatedHint": "Os agentes e terminais dessa pessoa usam o próprio nome do Git, o próprio login do GitHub e as próprias chaves SSH em vez dos deste computador. Isso ainda não impede um agente de ler arquivos neste computador.",
+  "settings.users.separatedHintFiles": "Os agentes e terminais dessa pessoa usam o próprio nome do Git, o próprio login do GitHub e as próprias chaves SSH em vez dos deste computador, e não podem abrir arquivos deste computador fora dos projetos em que trabalham.",
   "settings.users.separatedSummary": "separado",
   "settings.users.createdSeparateFailed": "{name} foi criado, mas não foi possível separá-lo: {reason}. Ainda não tem acesso; ative isso primeiro na página da pessoa.",
   "settings.users.you": "Você",

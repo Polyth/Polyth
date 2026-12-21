@@ -162,10 +162,13 @@ export function createVibeProfile(account?: ResolvedHarnessAccount): RegisteredA
             ...(vibeInstallCommand(process.platform) ? { installCommand: vibeInstallCommand(process.platform)! } : {}),
             updateCommand: vibeUpdateCommand(process.platform),
             releaseSource: { kind: "page", url: `https://pypi.org/pypi/${PYPI_PACKAGE}/json`, pattern: "\"version\"\\s*:\\s*\"([0-9]+\\.[0-9]+\\.[0-9]+(?:[-.+]?[0-9A-Za-z]+(?:\\.[0-9A-Za-z]+)*)?)\"" },
+            personSandbox: true,
         },
         command: process.env.POLYTH_VIBE_BIN?.trim() || "vibe-acp",
         args: [],
         env: vibeChildEnv(process.env, account),
+        // The login's `.env`, config, skills and native sessions.
+        sandboxPaths: ({ env }) => ({ readWrite: [resolveVibeHome(env)] }),
         // Polyth's agent tools reach Vibe as the stdio bridge on session/new.
         // Vibe also accepts streamable-HTTP servers but does not advertise
         // `mcpCapabilities.http` (3.1.5), and the shared adapter never sends

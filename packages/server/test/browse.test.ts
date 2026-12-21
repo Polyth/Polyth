@@ -107,3 +107,30 @@ test("a pasted path is looked up as a file or folder; refused paths read as abse
   assert.equal(await lookup(join(root, "into-data", "secret.txt")), null);
   await assert.rejects(lookup(join(root, "Downloads", "bundle.zip"), "multi-tenant-sandboxed"), { code: "unsupported" });
 });
+
+test("a person kept to their own folder has no host picker: nothing is listed, made or confirmed", async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "polyth-server-browse-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(join(root, "project"));
+  const own = join(root, "polyth-data", "people", "usr_bob", "home", "Polyth");
+  mkdirSync(own, { recursive: true });
+  const route = browseRoutes(join(root, "polyth-data"), async (space) => (space.userId === "usr_bob" ? own : undefined));
+  const call = async (userId: string, path: string, method: string, target: string) => {
+    let payload: unknown = "unanswered";
+    await route({
+      req: { socket: { remoteAddress: "192.0.2.10" } }, res: {},
+      url: new URL(`${path}?path=${encodeURIComponent(target)}`, "http://polyth"),
+      path, method, space: { ...fakeSpaceContext(), userId },
+      body: async () => ({ path: target }),
+      json: (_code: number, body: unknown) => { payload = body; },
+    } as unknown as RouteRequest);
+    return payload;
+  };
+  const forbidden = (error: { code?: string }) => error.code === "forbidden";
+  await assert.rejects(call("usr_bob", "/api/browse", "GET", root), forbidden);
+  await assert.rejects(call("usr_bob", "/api/browse", "GET", own), forbidden);
+  await assert.rejects(call("usr_bob", "/api/browse/mkdir", "POST", join(root, "made")), forbidden);
+  assert.equal(await call("usr_bob", "/api/browse/stat", "GET", join(root, "project")), null);
+  assert.notEqual(await call("usr_carol", "/api/browse/stat", "GET", join(root, "project")), null);
+  assert.ok(await call("usr_carol", "/api/browse", "GET", root));
+});

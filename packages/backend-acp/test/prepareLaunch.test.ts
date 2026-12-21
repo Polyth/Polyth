@@ -125,3 +125,22 @@ test("a stale temporary launch directory is swept; a fresh one and other folders
     assert.equal(existsSync(fresh), true);
     assert.equal(existsSync(other), true);
 });
+
+test("a person's sandbox names the launch directory and the profile's own folders", async () => {
+    const log = join(root, "sandboxed.jsonl");
+    writeFileSync(log, "");
+    const sandbox = { policy: { enforcer: "bwrap", executable: "/usr/bin/bwrap" }, projectRoots: [], readOnly: [], readWrite: [] };
+    const sandboxed = { ...context, launchEnv: { env: {}, pathPrepend: [], sandbox } } as unknown as HarnessContext;
+    let seen: { readOnly: string[]; readWrite: string[] } | undefined;
+    let dir = "";
+    await assert.rejects(connectAcp(profile(log, {
+        sandboxPaths: () => ({ readOnly: ["/assets/patch.yml", undefined], readWrite: ["/home/x/.login"] }),
+        prepareLaunch: async (input) => {
+            dir = input.dir;
+            seen = JSON.parse(input.env.POLYTH_LAUNCH_SANDBOX ?? "null");
+            throw new Error("stop before the process starts");
+        },
+    }), sandboxed, join(root, "sandboxed.json")), /stop before/);
+    assert.deepEqual(seen?.readWrite, [dir, "/home/x/.login"]);
+    assert.deepEqual(seen?.readOnly, ["/assets/patch.yml"]);
+});

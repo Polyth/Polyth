@@ -5,18 +5,35 @@
 // It is a TRUSTED-DEPLOYMENT affordance: browsing the server's filesystem is
 // exactly what a hosted, multi-tenant deployment must not offer, so the
 // deployment profile — not a per-request flag — decides whether it exists.
-import { allowsHostFilesystemBrowsing } from "@polyth/contracts";
+import { allowsHostFilesystemBrowsing, type SpaceContext } from "@polyth/contracts";
 import { browseHost, discoverRepositories, mkdirHost, statHost } from "@polyth/files";
 import { AGENT_BETA_READ_ONLY_MESSAGE, agentBetaEnabled } from "@polyth/harness-runtime";
 import type { RouteHandler } from "../http.ts";
 
 /** `dataDir` holds everyone's private chats and notes, so the picker reads as if
- *  it weren't there (Spaces §14.5). */
-export function browseRoutes(dataDir: string): RouteHandler {
+ *  it weren't there (Spaces §14.5). A person kept to their own folder
+ *  (`ProjectService.confinedRoot`, Spaces §14.7) has no picker at all: the
+ *  host's folder names are not theirs to read, and nothing they could pick
+ *  outside that folder can become a project. */
+export function browseRoutes(
+  dataDir: string,
+  confinedRoot: (space: SpaceContext) => Promise<string | undefined> = async () => undefined,
+): RouteHandler {
   const sealedRoots = [dataDir];
   return async (rc) => {
     const { path, method } = rc;
     if (path !== "/api/browse" && path !== "/api/browse/mkdir" && path !== "/api/browse/stat") return false;
+
+    const root = await confinedRoot(rc.space);
+    if (root) {
+      // Absence is the stat route's answer for everything the picker refuses.
+      // Their own folder lies in the data directory, so it is sealed as well.
+      if (path === "/api/browse/stat" && method === "GET") {
+        rc.json(200, null);
+        return true;
+      }
+      throw Object.assign(new Error("host filesystem browsing is not available to this account"), { code: "forbidden" });
+    }
 
     if (!allowsHostFilesystemBrowsing(rc.space.deployment)) {
       throw Object.assign(

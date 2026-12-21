@@ -336,6 +336,9 @@ export function createAntigravityPackage(
           // every gated tool to the session's canonical permission policy and
           // fails closed, so it remains the enforcement point.
           nativePermissionBypass: async () => true,
+          // The CLI's private HOME and, for an extra account, the folder that
+          // holds its login (the HOME's `.gemini` entries link into it).
+          sandboxPaths: { readWrite: [paths.homeRoot, account?.dir], readOnly: [dirname(paths.worker)] },
           mcpSchemaRoot: join(paths.homeRoot, ".gemini", "antigravity-cli", "mcp"),
           permissionBridge: (handle) => createAntigravityPermissionBridge({
             root: paths.permissionRoot,

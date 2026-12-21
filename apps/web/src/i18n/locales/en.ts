@@ -4278,6 +4278,7 @@ export const en = {
   "settings.users.unnamedAccount": "Unnamed account",
   "settings.users.separated": "Keep apart from this computer’s logins",
   "settings.users.separatedHint": "Their agents and terminals use their own Git name, GitHub sign-in and SSH keys instead of this computer’s. It doesn’t yet stop an agent from reading files on this computer.",
+  "settings.users.separatedHintFiles": "Their agents and terminals use their own Git name, GitHub sign-in and SSH keys instead of this computer’s, and can’t open this computer’s files outside the projects they work in.",
   "settings.users.separatedSummary": "kept apart",
   "settings.users.createdSeparateFailed": "{name} was created but couldn’t be kept apart: {reason}. They have no access yet; turn it on from their page first.",
   "settings.users.you": "You",

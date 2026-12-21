@@ -5375,6 +5375,13 @@ export interface HarnessDescriptor {
    *  harness in Harness Settings; absent means every conversation is saved
    *  natively too. */
   privateSessions?: true;
+  /** The adapter's local process can start inside a separated person's file
+   *  sandbox (`HarnessLaunchEnv.sandbox`): its launch goes through
+   *  `withLaunchEnv` and the process authority, and it names the folders the
+   *  harness needs outside the project (its login, its generated files) with
+   *  `withLaunchSandboxPaths`. Absent: where the server sandboxes separated
+   *  people, their chats on this harness are refused (Spaces §14.7). */
+  personSandbox?: true;
 }
 /** Backend-declared support for one harness on an SSH host. */
 export interface HarnessRemoteHostSupport {
@@ -5692,6 +5699,39 @@ export interface HarnessLaunchEnv {
    *  takes its Git, GitHub, GnuPG and SSH identity from there instead of the
    *  host's (`personCredentialEnv`, Spaces §14.7). */
   personHome?: string;
+  /** Set with `personHome` when this host can also contain the person's
+   *  files: the process must then start inside the sandbox this describes.
+   *  `withLaunchEnv` carries it to the process authority, which wraps the
+   *  launch or fails it; a launcher never drops it to run on the host. */
+  sandbox?: PersonLaunchSandbox;
+}
+
+/**
+ * The filesystem sandbox of a process started for a person the owner keeps
+ * apart (Spaces §14.7): an allowlist, decided by the server per person and
+ * enforced by `personSandboxLaunch` (`@polyth/kernel/person-sandbox`, which
+ * documents each field).
+ */
+export interface PersonSandboxPolicy {
+  enforcer: "bwrap";
+  executable: string;
+  home: string;
+  hostHome: string;
+  protected: readonly string[];
+  launchRoots: readonly string[];
+  readOnly: readonly string[];
+  readWrite: readonly string[];
+}
+
+/** A person's sandbox policy with what one launch adds to it (the chat's own
+ *  grant folder, a harness's login folder): paths Polyth's code names.
+ *  `projectRoots` are the folders of the chat's project as the registry names
+ *  them; the working directory is mounted through one of them. */
+export interface PersonLaunchSandbox {
+  policy: PersonSandboxPolicy;
+  projectRoots: readonly string[];
+  readOnly: readonly string[];
+  readWrite: readonly string[];
 }
 
 /** What Polyth wants an agent to have. Distinct from RuntimeCapabilities, which
@@ -6898,7 +6938,8 @@ export interface ProjectCloneInput {
 /** What the new-project flow may offer in this deployment
  *  (`GET /api/projects/managed`). */
 export interface ManagedProjectLocationDto {
-  /** The host folder picker works here; a sandboxed deployment has none. */
+  /** The host folder picker works here; a sandboxed deployment has none, and
+   *  neither has a person kept to their own folder (Spaces §14.7). */
   canChooseFolder: boolean;
   /** Display form of the Polyth folder where the person can reach it directly
    *  (`~/Polyth` on Desktop). Absent when it lives in server storage. */
@@ -6942,6 +6983,13 @@ export interface ProjectService {
   /** `list()` plus the caller's own rooms, each with `sharedWith`: what the
    *  shell's project registry holds. */
   listForShell?(): Promise<Project[]>;
+  /** The one folder this caller's new local projects go in, when the server
+   *  keeps them to it (a person kept apart on a host that sandboxes them,
+   *  Spaces §14.7): `add`/`create` refuse a path outside it and any remote
+   *  path, and a caller that writes before registering (a clone) must target
+   *  it. Undefined when the caller may choose a folder. Optional so old fakes
+   *  remain valid. */
+  confinedRoot?(): Promise<string | undefined>;
 }
 
 // ---------------------------------------------------------------- packages
@@ -7978,6 +8026,11 @@ export interface SystemInfoDto {
   tunnelUrl: string | null;
   dataDirLabel: string;
   capabilities: string[];
+  /** What keeping a person apart (`AccountLimits.separated`) means on this
+   *  server: `files` when their agents and terminals run in a file sandbox,
+   *  `identity` when only their Git/GitHub/SSH identity moves (§14.7). Absent
+   *  from an older server: treat as `identity`. */
+  peopleSeparation?: "files" | "identity";
 }
 
 /** One downloadable installer asset of the latest published release. */

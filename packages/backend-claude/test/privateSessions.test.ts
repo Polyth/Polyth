@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { HarnessContext } from "@polyth/contracts";
 import type { createProcessAuthority } from "@polyth/harness-runtime";
-import { createClaudeRuntime } from "../src/index.ts";
+import { claudeSandboxedEnv, createClaudeRuntime } from "../src/index.ts";
 
 /** A fake Agent SDK that records each launch and every transcript lookup. */
 function fakeSdk() {
@@ -62,4 +62,23 @@ test("an ordinary session keeps Claude Code's own transcript", async () => {
     const runtime = await createClaudeRuntime(base, f.sdk, f.authority);
     await runtime.createSessionOperation!({ projectId: "p", sessionId: "canonical", title: "x", cwd: "/tmp" }, "create");
     assert.equal("persistSession" in f.launches[0]!, false);
+});
+
+test("a sandboxed launch names the account folder, the plugin and the MCP config files; none without a sandbox", () => {
+    const sandbox = { policy: { enforcer: "bwrap" }, projectRoots: [], readOnly: [], readWrite: [] };
+    const carried = { POLYTH_LAUNCH_SANDBOX: JSON.stringify(sandbox), CLAUDE_CONFIG_DIR: "/host/claude" };
+    const named = claudeSandboxedEnv(carried, "/data/claude-accounts/a", [{ path: "/data/plugin" }], ["/data/mcp/1.json"]);
+    const parsed = JSON.parse(named.POLYTH_LAUNCH_SANDBOX!);
+    assert.deepEqual(parsed.readWrite, ["/data/claude-accounts/a"]);
+    assert.deepEqual(parsed.readOnly, ["/data/plugin", "/data/mcp/1.json"]);
+    assert.equal(named.CLAUDE_CONFIG_DIR, "/host/claude");
+    // The default harness keeps the host's login: its folder is named, not dropped.
+    const defaults = claudeSandboxedEnv(carried, undefined, undefined, []);
+    assert.equal(defaults.CLAUDE_CONFIG_DIR, "/host/claude");
+    assert.deepEqual(JSON.parse(defaults.POLYTH_LAUNCH_SANDBOX!).readWrite, ["/host/claude"]);
+    const { CLAUDE_CONFIG_DIR: _unset, ...bare } = carried;
+    assert.match(JSON.parse(claudeSandboxedEnv(bare, undefined, undefined, []).POLYTH_LAUNCH_SANDBOX!).readWrite[0], /[\\/]\.claude$/);
+    const plain = { CLAUDE_CONFIG_DIR: "/host/claude" };
+    assert.equal(claudeSandboxedEnv(plain, "/x", [{ path: "/y" }], ["/z"]), plain);
+    assert.equal("POLYTH_LAUNCH_SANDBOX" in plain, false);
 });

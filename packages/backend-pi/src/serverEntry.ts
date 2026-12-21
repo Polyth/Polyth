@@ -6,7 +6,7 @@ import { existsSync } from "node:fs";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { HarnessContext, HarnessProvider, HarnessRegistry, RuntimeSessionBinding, SmallModelCompletionRequest } from "@polyth/contracts";
-import { agentBetaEnabled, captureCapabilityLaunch, provisioningTarget, releaseHarnessProcessExecution, withLaunchEnv, harnessRuntimeStateFile } from "@polyth/harness-runtime";
+import { agentBetaEnabled, captureCapabilityLaunch, provisioningTarget, releaseHarnessProcessExecution, withLaunchEnv, withLaunchSandboxPaths, harnessRuntimeStateFile } from "@polyth/harness-runtime";
 import { brokenInstallProbe, discoverHarnessExecutable, harnessBrokenInstallError, harnessExecutableChildEnv, harnessInstallBrokenOf } from "@polyth/harness-runtime/executable-discovery";
 import { npmCliInstallCommand } from "@polyth/harness-runtime/installers";
 import { probeRemoteHarness, readRemoteFileBytes, remoteHarnessConfigSource, remoteHarnessLaunch, resolveRemoteHarnessHost, type RemoteProcessHost } from "@polyth/harness-runtime/remote-host";
@@ -47,6 +47,24 @@ const accountEnv = (account?: ResolvedHarnessAccount): Record<string, string> =>
   account ? { PI_CODING_AGENT_DIR: account.dir } : {};
 const piEnv = async (command: string, account?: ResolvedHarnessAccount): Promise<NodeJS.ProcessEnv> =>
   ({ ...await harnessExecutableChildEnv(command), ...accountEnv(account) });
+
+/** The launch environment with a person's file sandbox applied. Inside it the
+ *  host home is the person's own, so this launch's `PI_CODING_AGENT_DIR` is
+ *  named: the extra account's, or for the default harness the host's (a
+ *  server-wide value, else `~/.pi/agent`). It is read and written (login,
+ *  settings, sessions); people who share a login share what is in it. The
+ *  generated worker, bootstrap and tool extension are only read. `env` comes
+ *  back unchanged without a sandbox. */
+export function piSandboxedEnv(
+  env: NodeJS.ProcessEnv,
+  account: ResolvedHarnessAccount | undefined,
+  generated: readonly (string | undefined)[],
+): NodeJS.ProcessEnv {
+  return withLaunchSandboxPaths(env, {
+    readWrite: [account?.dir ?? (env.PI_CODING_AGENT_DIR?.trim() || join(homedir(), ".pi", "agent"))],
+    readOnly: generated,
+  });
+}
 
 /** `pi --list-models` offline is a local catalog report; it runs no turn. */
 const piAccountStatus = async (account?: ResolvedHarnessAccount): Promise<HarnessAccountStatus> => {
@@ -136,7 +154,7 @@ const connectPi = async (
   }
   const command = await resolvePiBinary();
   // The chat's shell gets `polyth-tools` (HarnessContext.launchEnv).
-  const env = withLaunchEnv(await piEnv(command, options.account), context);
+  const launchEnv = withLaunchEnv(await piEnv(command, options.account), context);
   const staged = piOverlays.peek(context, harnessId);
   const toolProjection = staged
     && options.workerPath
@@ -147,13 +165,20 @@ const connectPi = async (
     : undefined;
   const addendum = options.systemPromptAddendum ? staged?.value.prompt : undefined;
   const launchedPrompt = addendum?.file && existsSync(addendum.file) ? addendum : undefined;
+  const cacheRoute = launchedPrompt && context.space ? options.cacheRouteExtension : undefined;
+  // Everything this launch reads from Polyth's own storage is named for the sandbox.
+  const env = piSandboxedEnv(launchEnv, options.account, [
+    ...(toolProjection ? [options.workerPath, options.bootstrapPath, toolProjection.value.extensionFile] : []),
+    launchedPrompt?.file,
+    cacheRoute,
+  ]);
   if (launchedPrompt) {
     args.push(...await appendSystemPromptArgs(launchedPrompt.file!, env, context.cwd));
-    if (options.cacheRouteExtension && context.space) {
-      args.push("--extension", options.cacheRouteExtension);
+    if (cacheRoute) {
+      args.push("--extension", cacheRoute);
       // Same Space, same instructions, same route; nothing else identifies the chat or person.
       env.POLYTH_PI_CACHE_ROUTE = `polyth-${createHash("sha256")
-        .update(`${context.space.spaceId}\0${launchedPrompt.text}`).digest("hex").slice(0, 32)}`;
+        .update(`${context.space!.spaceId}\0${launchedPrompt.text}`).digest("hex").slice(0, 32)}`;
     }
   }
   if (toolProjection) {
@@ -228,6 +253,7 @@ export function createPiProvider(host: ServerPackageHost, account?: ResolvedHarn
       remoteHost: { binary: PI_REMOTE_BINARY, installCommand: npmCliInstallCommand("@earendil-works/pi-coding-agent"), signInCommand: PI_REMOTE_BINARY, ...(account ? {} : { sessions: true, localConfig: true }) },
       // Private sessions run under `--no-session`.
       privateSessions: true,
+      personSandbox: true,
     },
     staticFeatures: PI_CAPABILITIES,
     // A remote leg's session file names a path on its host, which this check

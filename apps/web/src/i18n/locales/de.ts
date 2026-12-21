@@ -4275,6 +4275,7 @@ export const de: AppMessages = {
   "settings.users.unnamedAccount": "Unbenanntes Konto",
   "settings.users.separated": "Von den Anmeldungen dieses Computers trennen",
   "settings.users.separatedHint": "Ihre Agenten und Terminals verwenden ihren eigenen Git-Namen, ihre eigene GitHub-Anmeldung und eigene SSH-Schlüssel statt die dieses Computers. Das hindert einen Agenten noch nicht daran, Dateien auf diesem Computer zu lesen.",
+  "settings.users.separatedHintFiles": "Ihre Agenten und Terminals verwenden ihren eigenen Git-Namen, ihre eigene GitHub-Anmeldung und eigene SSH-Schlüssel statt die dieses Computers und können Dateien dieses Computers außerhalb der Projekte, in denen sie arbeiten, nicht öffnen.",
   "settings.users.separatedSummary": "getrennt",
   "settings.users.createdSeparateFailed": "{name} wurde angelegt, konnte aber nicht getrennt werden: {reason}. Noch kein Zugriff; aktivieren Sie das zuerst auf der Seite der Person.",
   "settings.users.you": "Sie",

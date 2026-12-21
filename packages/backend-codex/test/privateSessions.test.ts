@@ -62,3 +62,20 @@ test("an ordinary session keeps a persisted, verified Codex thread", async () =>
     assert.equal((await rt.endpoint!()).continuity, "verified");
     await rt.dispose();
 });
+
+test("a sandboxed Codex launch names the account's CODEX_HOME and the staged skills; none without a sandbox", async () => {
+    const { codexSandboxedEnv } = await import("../src/serverEntry.ts");
+    const carried = { POLYTH_LAUNCH_SANDBOX: JSON.stringify({ policy: { enforcer: "bwrap" }, readOnly: [], readWrite: [] }), CODEX_HOME: "/host/codex" };
+    const account = { dir: "/data/codex-accounts/a", harnessId: "codex-a" } as any;
+    const named = JSON.parse(codexSandboxedEnv(carried, account, "/data/skills").POLYTH_LAUNCH_SANDBOX!);
+    assert.deepEqual(named.readWrite, ["/data/codex-accounts/a"]);
+    assert.deepEqual(named.readOnly, ["/data/skills"]);
+    // The default harness keeps the host's login: its folder is named, not dropped.
+    const host = codexSandboxedEnv(carried, undefined, undefined);
+    assert.equal(host.CODEX_HOME, "/host/codex");
+    assert.deepEqual(JSON.parse(host.POLYTH_LAUNCH_SANDBOX!).readWrite, ["/host/codex"]);
+    const { CODEX_HOME: _unset, ...bare } = carried;
+    assert.match(JSON.parse(codexSandboxedEnv(bare, undefined, undefined).POLYTH_LAUNCH_SANDBOX!).readWrite[0], /[\\/]\.codex$/);
+    const plain = { CODEX_HOME: "/host/codex" };
+    assert.equal(codexSandboxedEnv(plain, account, "/data/skills"), plain);
+});

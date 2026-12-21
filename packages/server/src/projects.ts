@@ -82,6 +82,10 @@ export interface ProjectRegistry extends ProjectService {
   /** Project templates packages contributed on the server (`host.projectTemplates`). */
   projectTemplates: ProjectTemplateRegistry;
   forSpace(ctx: Pick<SpaceContext, "spaceId">): ProjectService;
+  /** `forSpace(ctx).update` for a caller kept to one folder: the root Git
+   *  resolves a repository patch's path to is shown to `accept`, which throws
+   *  to refuse it, before anything is stored. */
+  updateChecked(ctx: Pick<SpaceContext, "spaceId">, id: string, patch: ProjectPatch, accept: (repositoryRoot: string) => void): Promise<Project>;
   /** Canonical provisioning seam. The control plane reserves `id` before this
    * domain write; request-facing code must never accept the id from a client. */
   provision(input: ProjectProvisionInput): Promise<Project>;
@@ -755,7 +759,7 @@ export function createProjectService(
       // validate the path on the remote host before registering.
       addRemote: (path, remote, name) => addRemote(path, remote, name, spaceId),
 
-      async update(id, patch: ProjectPatch): Promise<Project> {
+      async update(id, patch: ProjectPatch, acceptRepositoryRoot?: (repositoryRoot: string) => void): Promise<Project> {
         const existing = requireUserProject(id);
         if (isRoom(existing)) {
           throw Object.assign(new Error("a private room follows its project; change the project instead"), { code: "conflict" });
@@ -777,6 +781,7 @@ export function createProjectService(
           if (repositoryPatch.action === "add") {
             const requestedPath = canonicalDirectory(repositoryPatch.path);
             const root = await gitRepositoryRoot(requestedPath);
+            acceptRepositoryRoot?.(root);
             if (insidePersonalStorage(root)) throw invalidRepository("this folder is reserved for a personal project");
             const identity = await repositoryIdentity(root);
             // Git validation is the only awaited part of this mutation. A
@@ -822,6 +827,7 @@ export function createProjectService(
             const target = rows.find((row) => row.id === repositoryPatch.repositoryId);
             if (!target) throw invalidRepository("repository not found", "not-found");
             const root = await gitRepositoryRoot(canonicalDirectory(repositoryPatch.path));
+            acceptRepositoryRoot?.(root);
             const [oldIdentity, nextIdentity] = await Promise.all([
               project.repositoryIdentities?.[target.id]?.length ? Promise.resolve(project.repositoryIdentities[target.id]!) : repositoryIdentity(target.path),
               repositoryIdentity(root),
@@ -986,6 +992,9 @@ export function createProjectService(
     ...view(undefined),
     projectTemplates,
     forSpace: (ctx) => view(ctx.spaceId),
+    updateChecked: (ctx, id, patch, accept) => (view(ctx.spaceId).update as (
+      id: string, patch: ProjectPatch, accept: (repositoryRoot: string) => void,
+    ) => Promise<Project>)(id, patch, accept),
     async provision(input) {
       if (!input.spaceId || !CANONICAL_PROJECT_ID.test(input.id)) {
         throw Object.assign(new Error("canonical project id and Space are required"), { code: "invalid-input" });

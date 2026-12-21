@@ -66,7 +66,10 @@ export function projectRoutes(
     // A project in the Polyth folder. The server picks the folder; any `path`
     // in the body is ignored, and input is validated by the project service.
     if (path === "/api/projects/managed" && method === "GET") {
-      json(200, managedProjectLocation(rc.space));
+      const location = managedProjectLocation(rc.space);
+      // A person kept to their own folder has no folder to choose: the server
+      // puts every project of theirs there.
+      json(200, await projects.confinedRoot?.() ? { ...location, canChooseFolder: false } : location);
       return true;
     }
     if (path === "/api/projects/managed" && method === "POST") {

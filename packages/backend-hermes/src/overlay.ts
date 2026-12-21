@@ -210,9 +210,13 @@ export interface HermesOverlay {
 
 const exists = async (path: string): Promise<boolean> => lstat(path).then(() => true, () => false);
 
+/** The login's own Hermes home: `HERMES_HOME`, else `~/.hermes`. */
+export const hermesRealHome = (env: NodeJS.ProcessEnv): string =>
+    env.HERMES_HOME?.trim() || join(env.HOME?.trim() || env.USERPROFILE?.trim() || tmpdir(), ".hermes");
+
 /** Create the launch home, links, managed config and environment. Throws only when the overlay itself cannot exist. */
 export async function createHermesOverlay(input: HermesOverlayInput): Promise<HermesOverlay> {
-    const realHome = input.env.HERMES_HOME?.trim() || join(input.env.HOME?.trim() || input.env.USERPROFILE?.trim() || tmpdir(), ".hermes");
+    const realHome = hermesRealHome(input.env);
     const home = join(input.dir, "home");
     const managed = join(input.dir, "managed");
     const locks = join(input.dir, "locks");

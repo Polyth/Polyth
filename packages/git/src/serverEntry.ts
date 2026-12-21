@@ -335,7 +335,7 @@ export function gitRoutes(deps: {
   accounts?: SourceControlAccountService;
   /** Space-scoped projects for request routes (clone registration, account
    *  routes); defaults to `projects`. */
-  scopedProjects?: (space: import("@polyth/contracts").SpaceContext) => Pick<ProjectService, "get" | "add" | "addRemote">;
+  scopedProjects?: (space: import("@polyth/contracts").SpaceContext) => Pick<ProjectService, "get" | "add" | "addRemote" | "confinedRoot">;
   /** The requester's scoped sessions, so a chat a person starts here is
    *  theirs; defaults to `sessions`. */
   scopedSessions?: (space: import("@polyth/contracts").SpaceContext) => Pick<SessionService, "create" | "start" | "snapshot">;
@@ -848,8 +848,16 @@ export function gitRoutes(deps: {
         // Identity keys live in this host's ~/.ssh: an installation account.
         if (!gitActor().ambient) throw gitAccountRequired("ssh");
       }
+      // A person kept to their own folder clones into it, wherever the request
+      // pointed: the clone writes before the project service is asked, and a
+      // remote host has no folder of theirs.
+      const scoped = deps.scopedProjects?.(rc.space) ?? deps.projects;
+      const confinedRoot = await scoped.confinedRoot?.();
+      if (confinedRoot && remote) {
+        throw Object.assign(new Error("This account keeps its projects in its own folder on this server"), { code: "forbidden" });
+      }
       // Resolve (and validate) the account or identity before anything touches the disk.
-      const { parentPath } = input;
+      const parentPath = confinedRoot ?? input.parentPath;
       let repository = input.repository;
       let sshKey: string | null = null;
       if (identityId) {

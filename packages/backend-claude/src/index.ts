@@ -1,12 +1,13 @@
 import { createHash, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
+import { homedir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import type { AgentRuntime, HarnessContext, JsonObject, ModelDescriptor, ModelRef, MutationOutcome, RateLimitRetryHint, RuntimeBackgroundTask, RuntimeCommandDescriptor, RuntimeEvent, RuntimeObservation, RuntimeSnapshot, TokenUsage, WorkspaceContext } from "@polyth/contracts";
 import { createToolProgressThrottle, runtimeEventHasTurnContent } from "@polyth/contracts";
 import { createTodoToolTracker } from "@polyth/todos";
 import { redactSecrets } from "@polyth/plugins";
 import { claudeForkPoint } from "./history.ts";
-import { agentBetaEnabled, attachmentModality, recordedNativeContinuity, composeTurnPrompt, contextWindowTelemetry, createProcessAuthority, deltaCost, deltaTokenUsage, isPlaceholderTitle, normalizeTokenUsage, resolveModelSelection, unsupportedAttachmentMessage, withLaunchEnv } from "@polyth/harness-runtime";
+import { agentBetaEnabled, attachmentModality, recordedNativeContinuity, composeTurnPrompt, contextWindowTelemetry, createProcessAuthority, deltaCost, deltaTokenUsage, isPlaceholderTitle, normalizeTokenUsage, resolveModelSelection, unsupportedAttachmentMessage, withLaunchEnv, withLaunchSandboxPaths } from "@polyth/harness-runtime";
 import type { EffortLevel, SDKUserMessage, Query, PermissionResult, Settings, SpawnedProcess } from "@anthropic-ai/claude-agent-sdk";
 import {
     acknowledgeCapabilityApplication,
@@ -49,6 +50,26 @@ export function claudeChildEnv(
             ? { ENABLE_CLAUDEAI_MCP_SERVERS: "false" }
             : {}),
     };
+}
+/** Inside a person's file sandbox the host home is the person's own, so the
+ *  folder with this launch's login has to be named: the extra account's
+ *  `CLAUDE_CONFIG_DIR`, or for the default harness the host's own (a
+ *  server-wide `CLAUDE_CONFIG_DIR`, else `~/.claude`). It is read and written
+ *  (login, settings, transcripts); people who share a login share what is in
+ *  it. The `~/.claude.json` beside the default folder is replaced by rename and
+ *  cannot be shared as a file: the person gets their own. The plugin Polyth
+ *  materialized and the MCP config files it wrote are only read. No-op without
+ *  a sandbox. */
+export function claudeSandboxedEnv(
+    env: NodeJS.ProcessEnv,
+    accountDir: string | undefined,
+    plugins: ReadonlyArray<{ path: string }> | undefined,
+    mcpConfigFiles: Iterable<string>,
+): NodeJS.ProcessEnv {
+    return withLaunchSandboxPaths(env, {
+        readWrite: [accountDir ?? (env.CLAUDE_CONFIG_DIR?.trim() || join(homedir(), ".claude"))],
+        readOnly: [...(plugins ?? []).map((plugin) => plugin.path), ...mcpConfigFiles],
+    });
 }
 /** A `/compact` reports its outcome in a status message; the CLI's closing
  *  `result` normally follows at once. Stop waiting for it after this long. */
@@ -316,6 +337,9 @@ export interface ClaudeRuntimeOptions {
      *  works in a local placeholder directory and reaches the project through
      *  Polyth's remote workspace tools (remoteHands.ts). */
     remoteWorkspace?: ClaudeRemoteWorkspace;
+    /** The extra account's `CLAUDE_CONFIG_DIR`: its login, settings and
+     *  transcripts. Absent for the default harness, which uses the host's. */
+    accountDir?: string;
 }
 export interface ClaudeRemoteWorkspace {
     /** Local, empty directory the CLI runs in; its transcripts key on it. */
@@ -367,6 +391,7 @@ export function claudeSkillLaunchOptions(
     };
 }
 export async function createClaudeRuntime(context: HarnessContext, sdk: Sdk, authority: Awaited<ReturnType<typeof createProcessAuthority>>, options: ClaudeRuntimeOptions = {}): Promise<AgentRuntime> {
+    const runtimeOptions = options;
     const harnessId = options.harnessId ?? "claude";
     const authFingerprint = options.authFingerprint ?? claudeAuthFingerprint();
     /** Where the CLI itself runs: the project, or its local placeholder when
@@ -812,7 +837,7 @@ export async function createClaudeRuntime(context: HarnessContext, sdk: Sdk, aut
                     promptSuggestions: preferences.promptSuggestions,
                     spawnClaudeCodeProcess(options) {
                         const args = protectClaudeMcpConfigArgs(context, options.args, protectedMcpConfigFiles);
-                        const child = authority.spawn(options.command, args, { cwd: options.cwd, env: withLaunchEnv(claudeChildEnv(options.env, preferences), context), signal: options.signal });
+                        const child = authority.spawn(options.command, args, { cwd: options.cwd, env: claudeSandboxedEnv(withLaunchEnv(claudeChildEnv(options.env, preferences), context), runtimeOptions.accountDir, overlay?.plugins, protectedMcpConfigFiles), signal: options.signal });
                         // Drained as before; only a bounded tail is kept.
                         child.stderr!.on("data", (chunk: Buffer | string) => {
                             stderrTail = (stderrTail + String(chunk)).slice(-STDERR_TAIL_CHARS);

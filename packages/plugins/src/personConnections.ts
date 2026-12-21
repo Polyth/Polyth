@@ -60,6 +60,14 @@ export interface PeopleHost {
    * server's; a package never derives it from a role itself.
    */
   executionHome?(userId: string, spaceId: string): string | undefined;
+  /**
+   * The file sandbox for a home `executionHome` returned, when this host can
+   * enforce one. A package that starts a process for the person itself wraps
+   * the launch with `personSandboxLaunch` (`@polyth/kernel/person-sandbox`)
+   * and fails the launch if that throws; the Terminal service does this for
+   * every run that names `personHome`. Undefined: identity separation only.
+   */
+  executionSandbox?(personHome: string): import("@polyth/contracts").PersonSandboxPolicy | undefined;
 }
 
 export type ConnectionOrigin = "person-ui" | "agent" | "system";

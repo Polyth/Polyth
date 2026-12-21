@@ -11,7 +11,7 @@ import { vendorScriptInstallCommand } from "@polyth/harness-runtime/installers";
 import { createFolderSkillManager, nativeSkillFolders } from "@polyth/harness-runtime/native-skills";
 import { localOnlyRemoteAccess, serverServiceKey, type ServerPackageHost } from "@polyth/plugins";
 import { environmentSignIn, readHermesSignIn, resolveHermesHome } from "./signIn.ts";
-import { createHermesOverlay } from "./overlay.ts";
+import { createHermesOverlay, hermesRealHome } from "./overlay.ts";
 const exec = promisify(execFile);
 
 /** Nous Research's own installers (`README.md:40`, `:52`): a source install
@@ -166,7 +166,13 @@ export function createHermesProfile(account?: ResolvedHarnessAccount): Registere
             updateCommand: ["hermes", "update"],
             releaseSource: HERMES_RELEASE_SOURCE,
             remoteHost: { binary: "hermes", installCommand: vendorScriptInstallCommand(HERMES_INSTALLER), signInCommand: "hermes setup" },
+            personSandbox: true,
         },
+        // The overlay home links into the login's real home (auth, config,
+        // skills, memories), so that home is shared read-write; the launch
+        // directory holding the overlay itself is named by the adapter. A
+        // policy folder an inherited override names is only read.
+        sandboxPaths: ({ env }) => ({ readWrite: [hermesRealHome(env)], readOnly: [env.HERMES_MANAGED_DIR?.trim()] }),
         command: process.env.POLYTH_HERMES_BIN?.trim() || "hermes",
         args: [...HERMES_ACP_ARGS],
         ...(account ? { env: accountChildEnv(process.env, account) } : {}),

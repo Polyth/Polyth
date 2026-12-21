@@ -4275,6 +4275,7 @@ export const ar: AppMessages = {
   "settings.users.unnamedAccount": "حساب بلا اسم",
   "settings.users.separated": "فصله عن عمليات تسجيل الدخول في هذا الكمبيوتر",
   "settings.users.separatedHint": "يستخدم وكلاؤه وطرفياته اسم Git الخاص به وتسجيل دخوله إلى GitHub ومفاتيح SSH الخاصة به بدلًا من تلك الخاصة بهذا الكمبيوتر. وهذا لا يمنع الوكيل بعدُ من قراءة الملفات على هذا الكمبيوتر.",
+  "settings.users.separatedHintFiles": "يستخدم وكلاؤه وطرفياته اسم Git الخاص به وتسجيل دخوله إلى GitHub ومفاتيح SSH الخاصة به بدلًا من تلك الخاصة بهذا الكمبيوتر، ولا يمكنهم فتح ملفات هذا الكمبيوتر خارج المشاريع التي يعملون فيها.",
   "settings.users.separatedSummary": "مفصول",
   "settings.users.createdSeparateFailed": "تم إنشاء {name} لكن تعذّر فصله: {reason}. ليس لديه وصول بعد؛ فعّل هذا الخيار أولًا من صفحته.",
   "settings.users.you": "أنت",

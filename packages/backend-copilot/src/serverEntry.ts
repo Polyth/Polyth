@@ -140,7 +140,10 @@ export function createCopilotProfile(account?: ResolvedHarnessAccount): Register
             updateCommand: ["copilot", "update"],
             releaseSource: { kind: "npm", package: NPM_PACKAGE },
             remoteHost: { binary: "copilot", installCommand: npmCliInstallCommand(NPM_PACKAGE), signInCommand: "copilot login --device-code" },
+            personSandbox: true,
         },
+        // The login, settings and native sessions of this launch's account.
+        sandboxPaths: ({ env }) => ({ readWrite: [resolveCopilotHome(env)] }),
         command: process.env.POLYTH_COPILOT_BIN?.trim() || "copilot",
         args: COPILOT_ACP_ARGS,
         ...(account ? { env: accountChildEnv(process.env, account) } : {}),

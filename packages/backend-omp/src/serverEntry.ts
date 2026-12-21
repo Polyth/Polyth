@@ -87,7 +87,14 @@ export function createOmpProfile(account?: ResolvedHarnessAccount): RegisteredAc
             // target; the stable version is shared (linux x86_64/arm64 agree).
             releaseSource: { kind: "page", url: "https://build.stencil.so/api/products/omp/latest/linux-x86_64?channel=stable", pattern: "\"version\"\\s*:\\s*\"([0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.-]+)?)\"" },
             remoteHost: { binary: "omp", installCommand: vendorScriptInstallCommand(OMP_INSTALLER), signInCommand: "omp" },
+            personSandbox: true,
         },
+        // The agent directory (credentials, settings, sessions) and the
+        // settings overlay OMP reads by absolute path.
+        sandboxPaths: ({ env }) => ({
+            readWrite: [env.PI_CODING_AGENT_DIR?.trim() || join(homedir(), ".omp", "agent")],
+            readOnly: [OMP_CONFIG_OVERLAY],
+        }),
         command: process.env.POLYTH_OMP_BIN?.trim() || "omp",
         args: ["acp"],
         env: withPolythOverlay({ ...process.env, ...accountEnv(account) }),

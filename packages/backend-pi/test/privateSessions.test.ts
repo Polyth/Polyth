@@ -60,3 +60,20 @@ test("an ordinary Pi session still requires a persistent session file", async ()
   const created = await runtime.createSessionOperation!({ projectId: "p", sessionId: "canonical", title: "x", cwd: "/tmp" }, "create");
   assert.equal(created.kind, "rejected");
 });
+
+test("a sandboxed Pi launch names the account folder and the generated files; none without a sandbox", async () => {
+  const { piSandboxedEnv } = await import("../src/serverEntry.ts");
+  const carried = { POLYTH_LAUNCH_SANDBOX: JSON.stringify({ policy: { enforcer: "bwrap" }, readOnly: [], readWrite: [] }), PI_CODING_AGENT_DIR: "/host/pi" };
+  const account = { dir: "/data/pi-accounts/a", harnessId: "pi-a" } as any;
+  const named = JSON.parse(piSandboxedEnv(carried, account, ["/data/worker.mjs", undefined, "/data/ext.ts"]).POLYTH_LAUNCH_SANDBOX!);
+  assert.deepEqual(named.readWrite, ["/data/pi-accounts/a"]);
+  assert.deepEqual(named.readOnly, ["/data/worker.mjs", "/data/ext.ts"]);
+  // The default harness keeps the host's login: its folder is named, not dropped.
+  const host = piSandboxedEnv(carried, undefined, []);
+  assert.equal(host.PI_CODING_AGENT_DIR, "/host/pi");
+  assert.deepEqual(JSON.parse(host.POLYTH_LAUNCH_SANDBOX!).readWrite, ["/host/pi"]);
+  const { PI_CODING_AGENT_DIR: _unset, ...bare } = carried;
+  assert.match(JSON.parse(piSandboxedEnv(bare, undefined, []).POLYTH_LAUNCH_SANDBOX!).readWrite[0], /[\\/]\.pi[\\/]agent$/);
+  const plain = { PI_CODING_AGENT_DIR: "/host/pi" };
+  assert.equal(piSandboxedEnv(plain, account, ["/x"]), plain);
+});

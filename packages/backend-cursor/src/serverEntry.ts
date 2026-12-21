@@ -214,11 +214,15 @@ export function createCursorProfile(account?: ResolvedHarnessAccount): Registere
             installCommand: vendorScriptInstallCommand(CURSOR_INSTALLER, process.platform),
             signInCommand: "agent login",
             remoteHost: { binary: "cursor-agent", installCommand: vendorScriptInstallCommand(CURSOR_INSTALLER), signInCommand: "cursor-agent login" },
+            personSandbox: true,
         },
         // `agent acp` has no --model flag (verified: it is accepted and
         // ignored). Model selection goes through the ACP session API only.
         command: process.env.POLYTH_CURSOR_BIN?.trim() || "agent", args: ["acp"],
         ...(account ? { env: { ...process.env, ...accountEnv(account) } } : {}),
+        // The login, CLI config and ACP transcripts: the account's private
+        // config root, or the real `cursor` folder under the config root.
+        sandboxPaths: () => ({ readWrite: [account ? accountConfigRoot(account) : join(realConfigRoot(), "cursor")] }),
         initializeClientMeta: { parameterizedModelPicker: true },
         clientRequest: cursorClientRequest,
         // Clock-seeded revisions stay ahead of snapshots from an earlier leg.

@@ -114,7 +114,10 @@ export function createGrokProfile(account?: ResolvedHarnessAccount): RegisteredA
             // The stable-channel file the installer reads; its whole body is the version.
             releaseSource: { kind: "page", url: "https://x.ai/cli/stable", pattern: "^\\s*([0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?)\\s*$" },
             remoteHost: { binary: "grok", installCommand: vendorScriptInstallCommand(GROK_INSTALLER), signInCommand: "grok login --device-auth" },
+            personSandbox: true,
         },
+        // The login's credentials, config and native sessions.
+        sandboxPaths: ({ env }) => ({ readWrite: [env.GROK_HOME?.trim() || join(homedir(), ".grok")] }),
         command: process.env.POLYTH_GROK_BIN?.trim() || "grok",
         args: ["agent", "stdio"],
         ...(account ? { env: accountChildEnv(process.env, account) } : {}),

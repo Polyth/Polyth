@@ -4275,6 +4275,7 @@ export const zhCN: AppMessages = {
   "settings.users.unnamedAccount": "未命名账户",
   "settings.users.separated": "与这台电脑的登录信息分开",
   "settings.users.separatedHint": "他们的智能体和终端会使用自己的 Git 名称、GitHub 登录和 SSH 密钥，而不是这台电脑的。目前这还不能阻止智能体读取这台电脑上的文件。",
+  "settings.users.separatedHintFiles": "他们的智能体和终端会使用自己的 Git 名称、GitHub 登录和 SSH 密钥，而不是这台电脑的，并且无法打开这台电脑上他们所用项目之外的文件。",
   "settings.users.separatedSummary": "已分开",
   "settings.users.createdSeparateFailed": "{name} 已创建，但无法分开：{reason}。他们暂时没有访问权限；请先在其页面中开启此选项。",
   "settings.users.you": "你",

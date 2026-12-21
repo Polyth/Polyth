@@ -4275,6 +4275,7 @@ export const bg: AppMessages = {
   "settings.users.unnamedAccount": "Профил без име",
   "settings.users.separated": "Отделяне от вписванията на този компютър",
   "settings.users.separatedHint": "Техните агенти и терминали използват собствено име в Git, собствен вход в GitHub и собствени SSH ключове вместо тези на този компютър. Това още не пречи на агент да чете файлове на този компютър.",
+  "settings.users.separatedHintFiles": "Техните агенти и терминали използват собствено име в Git, собствен вход в GitHub и собствени SSH ключове вместо тези на този компютър и не могат да отварят файлове на този компютър извън проектите, в които работят.",
   "settings.users.separatedSummary": "отделен",
   "settings.users.createdSeparateFailed": "{name} е създаден, но не може да бъде отделен: {reason}. Все още няма достъп; първо включете това от неговата страница.",
   "settings.users.you": "Вие",

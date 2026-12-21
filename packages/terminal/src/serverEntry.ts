@@ -15,7 +15,7 @@ import type {
   TerminalWorkspace,
 } from "@polyth/contracts";
 import { REMOTE_CAPABILITY } from "@polyth/contracts";
-import { resolveWorkspaceContext, workspaceRepository, workspaceExecutionPath } from "@polyth/contracts/workspace";
+import { projectRepositories, resolveWorkspaceContext, workspaceRepository, workspaceExecutionPath } from "@polyth/contracts/workspace";
 import {
   allowWsCapability,
   claimWsUpgrade,
@@ -419,6 +419,14 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
   // load time so it exists even while this package's routes are disabled.
   const terminals = createTerminalService({
     processBoundary: (input) => ledger.create(input),
+    personSandbox: async (personHome, projectId) => {
+      const policy = host.people?.executionSandbox?.(personHome);
+      if (!policy) return undefined;
+      // The registry's folders, never the launch's own path: an unknown
+      // project leaves only the person's home to work in.
+      const project = await host.projects.get(projectId);
+      return { policy, projectRoots: project && !project.remote ? projectRepositories(project).map((repository) => repository.path) : [] };
+    },
     recoverProcesses: { byCwd: (cwd) => ledger.releaseByCwd(cwd), all: () => ledger.releaseAll() },
     ...(Number(process.env.POLYTH_TERM_REPLAY_BYTES) > 0
       ? { replayBytes: Number(process.env.POLYTH_TERM_REPLAY_BYTES) }

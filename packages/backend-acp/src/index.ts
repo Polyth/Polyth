@@ -41,6 +41,7 @@ import {
     resolveModelSelection,
     unsupportedAttachmentMessage,
     withLaunchEnv,
+    withLaunchSandboxPaths,
     type RpcPeer,
     type SmallModelCliRunner,
 } from "@polyth/harness-runtime";
@@ -145,6 +146,30 @@ export interface AcpProfile {
      * Remote legs are never prepared.
      */
     prepareLaunch?(input: { dir: string; env: NodeJS.ProcessEnv; cwd: string; command: string }): Promise<AcpPreparedLaunch>;
+    /**
+     * Folders the agent needs beyond the chat's project when it runs inside a
+     * separated person's sandbox: its login and state folders, generated files
+     * and package assets. `env` is the launch environment (so an account's
+     * folder is the one named); `launchDir` is the private directory of
+     * {@link prepareLaunch}, which is always shared read-write. Applied once, to
+     * every local launch; without a sandbox it changes nothing.
+     */
+    sandboxPaths?(input: { env: NodeJS.ProcessEnv }): AcpSandboxPaths;
+}
+
+/** Folders {@link AcpProfile.sandboxPaths} names for a person's sandbox. */
+export interface AcpSandboxPaths {
+    readOnly?: readonly (string | undefined)[];
+    readWrite?: readonly (string | undefined)[];
+}
+
+/** `env` plus the profile's own folders and the launch directory, for the sandbox. */
+export function withAcpSandboxPaths(env: NodeJS.ProcessEnv, profile: AcpProfile, launchDir?: string): NodeJS.ProcessEnv {
+    const named = profile.sandboxPaths?.({ env });
+    return withLaunchSandboxPaths(env, {
+        readOnly: named?.readOnly,
+        readWrite: [launchDir, ...(named?.readWrite ?? [])],
+    });
 }
 
 /** What {@link AcpProfile.prepareLaunch} adds to one local launch. */
@@ -441,7 +466,7 @@ async function prepareLocalLaunch(profile: AcpProfile, context: HarnessContext, 
         await sweepStaleLaunchDirs();
         dir = await mkdtemp(join(tmpdir(), LAUNCH_DIR_PREFIX));
     }
-    const env = withLaunchEnv(profile.env ?? process.env, context);
+    const env = withAcpSandboxPaths(withLaunchEnv(profile.env ?? process.env, context), profile, dir);
     let added: AcpPreparedLaunch;
     try {
         added = await profile.prepareLaunch({ dir, env, cwd: context.cwd, command: profile.command });
@@ -486,7 +511,7 @@ export async function connectAcp(
                 // The chat's shell gets `polyth-tools` (HarnessContext.launchEnv).
                 ...(prepared
                     ? { env: prepared.env }
-                    : profile.env || context.launchEnv ? { env: withLaunchEnv(profile.env ?? process.env, context) } : {}),
+                    : profile.env || context.launchEnv ? { env: withAcpSandboxPaths(withLaunchEnv(profile.env ?? process.env, context), profile) } : {}),
             });
     } catch (error) {
         await prepared?.release();

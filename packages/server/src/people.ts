@@ -63,6 +63,8 @@ interface PeopleStoreOptions {
   isMember(userId: string, spaceId: string): boolean;
   /** People separation's decision (`PeopleSeparation.homeFor`); absent = off. */
   executionHome?(userId: string, spaceId: string): string | undefined;
+  /** People separation's sandbox for such a home (`PeopleSeparation.sandboxFor`). */
+  executionSandbox?(personHome: string): import("@polyth/contracts").PersonSandboxPolicy | undefined;
 }
 
 interface PeopleStore {
@@ -258,6 +260,7 @@ export function createPeopleStore(opts: PeopleStoreOptions): PeopleStore {
         setServicePolicy: (spaceId, id, policy, expectedRevision) => setServicePolicy(spaceId, own(id), policy, expectedRevision),
         isMember,
         executionHome: (userId, spaceId) => opts.executionHome?.(userId, spaceId),
+        executionSandbox: (personHome) => opts.executionSandbox?.(personHome),
       };
     },
     removePerson(userId) {

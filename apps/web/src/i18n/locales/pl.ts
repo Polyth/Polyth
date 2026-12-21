@@ -4275,6 +4275,7 @@ export const pl: AppMessages = {
   "settings.users.unnamedAccount": "Konto bez nazwy",
   "settings.users.separated": "Oddziel od logowań tego komputera",
   "settings.users.separatedHint": "Ich agenci i terminale używają własnej nazwy Git, własnego logowania do GitHuba i własnych kluczy SSH zamiast tych z tego komputera. Nie uniemożliwia to jeszcze agentowi czytania plików na tym komputerze.",
+  "settings.users.separatedHintFiles": "Ich agenci i terminale używają własnej nazwy Git, własnego logowania do GitHuba i własnych kluczy SSH zamiast tych z tego komputera i nie mogą otwierać plików tego komputera poza projektami, w których pracują.",
   "settings.users.separatedSummary": "oddzielone",
   "settings.users.createdSeparateFailed": "Konto {name} zostało utworzone, ale nie udało się go oddzielić: {reason}. Nie ma jeszcze dostępu; najpierw włącz to na jego stronie.",
   "settings.users.you": "Ty",

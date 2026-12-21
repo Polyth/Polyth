@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import type { HarnessContext, HarnessProvider, HarnessRegistry, SmallModelCompletionRequest } from "@polyth/contracts";
-import { createStdioRpc, releaseHarnessProcessExecution, withLaunchEnv, harnessRuntimeStateFile } from "@polyth/harness-runtime";
+import { createStdioRpc, releaseHarnessProcessExecution, withLaunchEnv, withLaunchSandboxPaths, harnessRuntimeStateFile } from "@polyth/harness-runtime";
 import { discoverHarnessExecutable, harnessExecutableChildEnv } from "@polyth/harness-runtime/executable-discovery";
 import { npmCliInstallCommand } from "@polyth/harness-runtime/installers";
 import { probeRemoteHarness, remoteHarnessLaunch, resolveRemoteHarnessHost, type RemoteProcessHost } from "@polyth/harness-runtime/remote-host";
@@ -16,7 +16,7 @@ import { createCodexRuntime, CODEX_CAPABILITIES, type Thread } from "./index.ts"
 import { readCodexAccountIdentity } from "./accountIdentity.ts";
 import { createFolderSkillManager, nativeSkillFolders } from "@polyth/harness-runtime/native-skills";
 import { createCodexNativePlugins } from "./nativePlugins.ts";
-import { createCodexProvisioner } from "./provisioner.ts";
+import { codexOverlays, createCodexProvisioner } from "./provisioner.ts";
 import { createCodexSmallModelRunner } from "./smallModel.ts";
 import { withCodexTitleGeneration } from "./title.ts";
 const exec = promisify(execFile);
@@ -91,6 +91,24 @@ export async function findCodexRollout(codexHome: string, threadId: string): Pro
 const codexEnv = async (command: string, account?: ResolvedHarnessAccount): Promise<NodeJS.ProcessEnv> =>
     ({ ...await harnessExecutableChildEnv(command), ...accountEnv(account) });
 
+/** The launch environment with a person's file sandbox applied. Inside it the
+ *  host home is the person's own, so this launch's `CODEX_HOME` is named: the
+ *  extra account's, or for the default harness the host's (a server-wide
+ *  `CODEX_HOME`, else `~/.codex`). It is read and written (login, config,
+ *  threads); people who share a login share what is in it. The native skills
+ *  Polyth staged for the chat are only read. `env` comes back unchanged
+ *  without a sandbox. */
+export function codexSandboxedEnv(
+    env: NodeJS.ProcessEnv,
+    account: ResolvedHarnessAccount | undefined,
+    skillsRoot: string | undefined,
+): NodeJS.ProcessEnv {
+    return withLaunchSandboxPaths(env, {
+        readWrite: [account?.dir ?? (env.CODEX_HOME?.trim() || join(homedir(), ".codex"))],
+        readOnly: [skillsRoot],
+    });
+}
+
 const CODEX_REMOTE_BINARY = "codex";
 
 /** With `remote`, the App Server runs on that SSH host with its own login. */
@@ -100,7 +118,7 @@ export async function connectCodex(context: HarnessContext, stateFile?: string, 
         : await (async () => {
             const command = await resolveCodexBinary();
             // The chat's shell gets `polyth-tools` (HarnessContext.launchEnv).
-            return { command, args: ["app-server"], cwd: context.cwd, env: withLaunchEnv(await codexEnv(command, account), context) };
+            return { command, args: ["app-server"], cwd: context.cwd, env: codexSandboxedEnv(withLaunchEnv(await codexEnv(command, account), context), account, codexOverlays.peek(context, account ? account.harnessId : "codex")?.value.nativeSkills?.root) };
         })();
     const rpc = await createStdioRpc({ ...launch, stateFile, stableAuthority: true });
     try {
@@ -183,7 +201,7 @@ export function createCodexProvider(host: ServerPackageHost, account?: ResolvedH
             else rollouts.delete(threadId);
             return found;
         },
-        descriptor: { id: harnessId, name: "Codex", integration: "App Server", priority: 50, setupUrl: "https://developers.openai.com/codex/cli/", installCommand: npmCliInstallCommand("@openai/codex", process.platform), signInCommand: "codex login", deviceSignInCommand: "codex login --device-auth", updateCommand: ["codex", "update"], releaseSource: { kind: "npm", package: "@openai/codex" }, externalApps: [{ pathIncludes: "\\OpenAI\\Codex\\", name: "Codex" }], remoteHost: { binary: CODEX_REMOTE_BINARY, installCommand: npmCliInstallCommand("@openai/codex"), signInCommand: "codex login --device-auth", ...(account ? {} : { sessions: true }) }, privateSessions: true },
+        descriptor: { id: harnessId, name: "Codex", integration: "App Server", priority: 50, setupUrl: "https://developers.openai.com/codex/cli/", installCommand: npmCliInstallCommand("@openai/codex", process.platform), signInCommand: "codex login", deviceSignInCommand: "codex login --device-auth", updateCommand: ["codex", "update"], releaseSource: { kind: "npm", package: "@openai/codex" }, externalApps: [{ pathIncludes: "\\OpenAI\\Codex\\", name: "Codex" }], remoteHost: { binary: CODEX_REMOTE_BINARY, installCommand: npmCliInstallCommand("@openai/codex"), signInCommand: "codex login --device-auth", ...(account ? {} : { sessions: true }) }, privateSessions: true, personSandbox: true },
         // Polyth now reproduces the Codex client's semantic metadata turn, so
         // canonical sessions can wait briefly for the native thread name event.
         staticFeatures: { ...CODEX_CAPABILITIES, title: "native" },

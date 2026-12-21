@@ -25,6 +25,9 @@ export type AgyHookHandler = (payload: unknown, event: AgyHookEvent) => Promise<
 
 export interface AntigravityPermissionBridge {
   readonly root: string;
+  /** The unix socket the hook client connects to (absent for a Windows pipe). A
+   *  sandboxed launch names it, because its private `/tmp` does not hold the file. */
+  readonly endpoint?: string;
   /** Re-materialize the exact hook and optional MCP plugin before every native launch. */
   prepare(mcpServers?: Record<string, JsonObject>, disabledMcpNames?: string[]): Promise<void>;
   close(): Promise<void>;
@@ -534,6 +537,7 @@ export async function createAntigravityPermissionBridge(options: {
   }
   return {
     root: options.root,
+    ...(process.platform === "win32" ? {} : { endpoint }),
     prepare,
     async close() {
       if (closed) return;

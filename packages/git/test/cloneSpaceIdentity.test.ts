@@ -52,6 +52,7 @@ function harness(f: ReturnType<typeof fixture>, options: {
   role?: SpaceContext["role"];
   profiles?: SourceControlProfile[];
   add?: (path: string, name?: string) => Promise<unknown>;
+  confinedRoot?: string;
 } = {}) {
   const added: Array<{ spaceId: string; path: string; name?: string }> = [];
   const state: SourceControlProfileState = {
@@ -69,6 +70,7 @@ function harness(f: ReturnType<typeof fixture>, options: {
         added.push({ spaceId: ctx.spaceId, path, ...(name ? { name } : {}) });
         return { id: "cloned", name: name ?? "repo", path };
       },
+      ...(options.confinedRoot ? { confinedRoot: async () => options.confinedRoot } : {}),
     }) as unknown as ProjectService,
     sessions: {} as SessionService,
     git: {} as GitService,
@@ -163,6 +165,25 @@ test("an identity is refused for members, accounts, keyless or foreign-host prof
     });
     assert.deepEqual(readdirSync(f.parent), []);
     assert.equal(existsSync(f.log), false, "git never ran");
+  } finally {
+    rmSync(f.root, { recursive: true, force: true });
+  }
+});
+
+test("a person kept to their own folder clones into it, wherever the request pointed, and never onto a remote host", async () => {
+  const f = fixture();
+  try {
+    const own = join(f.root, "people", "usr_bob", "home", "Polyth");
+    mkdirSync(own, { recursive: true });
+    const h = harness(f, { confinedRoot: own });
+    const project = await withFakeGit(f, () => h.clone({ repository: "https://github.com/o/repo.git", parentPath: join(f.home, ".ssh") }));
+    assert.equal(project.path, join(own, "repo"));
+    assert.deepEqual(readdirSync(f.parent), [], "nothing was written where the request pointed");
+    assert.deepEqual(readdirSync(join(f.home, ".ssh")).sort(), ["id_alice", "id_alice.pub"]);
+    await assert.rejects(
+      withFakeGit(f, () => h.clone({ repository: "https://github.com/o/repo.git", remote: { kind: "ssh", connectionId: "c1" } })),
+      (error: { code?: string }) => error.code === "forbidden" || error.code === "unavailable",
+    );
   } finally {
     rmSync(f.root, { recursive: true, force: true });
   }

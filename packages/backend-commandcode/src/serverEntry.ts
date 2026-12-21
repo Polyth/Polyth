@@ -3,7 +3,7 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join, posix } from "node:path";
 import type { HarnessContext, HarnessProvider, HarnessRegistry, RuntimeSessionBinding, SmallModelCompletionRequest } from "@polyth/contracts";
-import { releaseHarnessProcessExecution, withLaunchEnv } from "@polyth/harness-runtime";
+import { releaseHarnessProcessExecution, withLaunchEnv, withLaunchSandboxPaths } from "@polyth/harness-runtime";
 import { brokenInstallProbe, harnessExecutableChildEnv, harnessInstallBrokenOf } from "@polyth/harness-runtime/executable-discovery";
 import { npmCliInstallCommand } from "@polyth/harness-runtime/installers";
 import {
@@ -104,6 +104,20 @@ const commandCodeAccountStatus = async (account?: ResolvedHarnessAccount): Promi
     ...(status.authenticated === true && status.accountLabel ? { email: status.accountLabel } : {}),
   };
 };
+
+/** A person's sandbox shows the generated worker and bridge Mod, the runtime
+ *  folder (the binding file the bridge replaces by rename sits in it) and, for
+ *  an extra account, its private home with the login. No-op without a sandbox. */
+export function commandCodeSandboxEnv(
+  env: NodeJS.ProcessEnv,
+  paths: { worker: string; binding: string },
+  account?: { dir: string },
+): NodeJS.ProcessEnv {
+  return withLaunchSandboxPaths(env, {
+    readOnly: [dirname(paths.worker)],
+    readWrite: [dirname(paths.binding), account?.dir],
+  });
+}
 
 export function createCommandCodeProvider(host: ServerPackageHost, account?: ResolvedHarnessAccount): HarnessProvider {
   const harnessId = account ? account.harnessId : "commandcode";
@@ -367,7 +381,7 @@ export function createCommandCodeProvider(host: ServerPackageHost, account?: Res
           command: local,
           bridgePath: p.bridge,
           cwd: context.cwd,
-          env: childEnv,
+          env: commandCodeSandboxEnv(childEnv, p, account),
           stateFile: p.authority,
           stableAuthority: true,
         });

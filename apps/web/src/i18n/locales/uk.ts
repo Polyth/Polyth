@@ -4275,6 +4275,7 @@ export const uk: AppMessages = {
   "settings.users.unnamedAccount": "Обліковий запис без імені",
   "settings.users.separated": "Відмежувати від входів цього комп’ютера",
   "settings.users.separatedHint": "Їхні агенти й термінали користуються власним іменем Git, входом у GitHub і ключами SSH, а не цього комп’ютера. Читати файли на цьому комп’ютері агентам це поки не забороняє.",
+  "settings.users.separatedHintFiles": "Їхні агенти й термінали користуються власним іменем Git, входом у GitHub і ключами SSH, а не цього комп’ютера, і не можуть відкривати файли цього комп’ютера поза проєктами, у яких працюють.",
   "settings.users.separatedSummary": "відмежовано",
   "settings.users.createdSeparateFailed": "{name} створено, але відмежувати не вдалося: {reason}. Доступу поки немає; спершу ввімкніть це на їхній сторінці.",
   "settings.users.you": "Ви",

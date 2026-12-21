@@ -223,6 +223,12 @@ export function createAcpProvider(host: ServerPackageHost, profile: RegisteredAc
             const launchProfile = launchMcpFile
                 ? {
                     ...profile,
+                    // The agent reads the generated MCP file; the file is not
+                    // inside the chat's project.
+                    sandboxPaths: (input: { env: NodeJS.ProcessEnv }) => {
+                        const own = profile.sandboxPaths?.(input);
+                        return { readOnly: [...(own?.readOnly ?? []), launchMcpFile], readWrite: own?.readWrite };
+                    },
                     args: [...profile.args, ...await profile.launchStdioMcp!({
                         servers: (acpOverlays.peek(context, profile.descriptor.id)?.value.mcpServers ?? []).filter(isAcpStdioMcpServer),
                         file: launchMcpFile,
@@ -268,8 +274,10 @@ export function createAcpProvider(host: ServerPackageHost, profile: RegisteredAc
                 );
                 // Stateless utility inference (commit messages, auditors)
                 // uses the agent's own print mode when it has one.
-                // Print mode is a local CLI run; a remote leg has none.
-                const utility = launch ? undefined : profile.utilityCompletion?.({
+                // Print mode is a local CLI run; a remote leg has none, and a
+                // separated person's chat does not get one either: it would run
+                // outside that person's sandbox.
+                const utility = launch || context.launchEnv?.sandbox ? undefined : profile.utilityCompletion?.({
                     command: profile.command,
                     cwd: context.cwd,
                     ...(profile.env ? { env: profile.env } : {}),

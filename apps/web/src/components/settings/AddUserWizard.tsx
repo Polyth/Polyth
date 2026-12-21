@@ -68,6 +68,7 @@ import {
   suggestLogin,
   type UserPreset,
 } from "./usersModel.ts";
+import { useSeparatedHint } from "./useSeparatedHint.ts";
 import { tr } from "../../i18n/index.ts";
 
 type Step = "who" | "access" | "connect" | "done";
@@ -126,6 +127,7 @@ export default function AddUserWizard({ spaceAccess, withReauth, onClose, onCrea
   const [copied, setCopied] = useState(false);
   const [preset, setPreset] = useState<UserPreset>(() => defaultPreset(canManageMembers));
   const [separated, setSeparated] = useState(false);
+  const separatedHint = useSeparatedHint();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [created, setCreated] = useState<Created | null>(null);
@@ -420,7 +422,7 @@ export default function AddUserWizard({ spaceAccess, withReauth, onClose, onCrea
                 );
               })}
             </div>
-            <Row label={tr("settings.users.separated")} hint={tr("settings.users.separatedHint")}>
+            <Row label={tr("settings.users.separated")} hint={separatedHint}>
               <Toggle on={separated} disabled={busy} label={tr("settings.users.separated")} onChange={setSeparated} />
             </Row>
             {error && <Notice tone="error" role="alert">{error}</Notice>}

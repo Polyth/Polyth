@@ -7,12 +7,15 @@ import { createHash, randomUUID } from "node:crypto";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import type { JsonObject } from "@polyth/contracts";
+import { MANAGED_CHECKOUT_FOLDERS } from "@polyth/kernel/person-sandbox";
 import type { GitService } from "./index.ts";
 import { inheritCheckoutEnvironment } from "./worktreeInheritance.ts";
 
 export const MANAGED_BRANCH_PREFIX = "polyth/isolate/";
-const INTEGRATE_DIR_SUFFIX = "-polyth-integrate";
-const ISOLATE_DIR_SUFFIX = "-polyth-isolate";
+// Named in the kernel, where a separated person's sandbox accepts exactly
+// these folders as a project's managed checkouts.
+const INTEGRATE_DIR_SUFFIX = MANAGED_CHECKOUT_FOLDERS.integrate;
+const ISOLATE_DIR_SUFFIX = MANAGED_CHECKOUT_FOLDERS.isolate;
 const MARKER = "polyth-managed.json";
 const RECEIPTS = "polyth/creation-receipts";
 const CREATION_TOKEN = "polyth-creation-token";

@@ -105,7 +105,11 @@ export function createDeepSeekProfile(account?: ResolvedHarnessAccount): Registe
             updateCommand: ["npm", "install", "-g", `${NPM_PACKAGE}@latest`],
             releaseSource: { kind: "npm", package: NPM_PACKAGE, bin: process.env.POLYTH_DEEPSEEK_BIN?.trim() || "dsh" },
             remoteHost: { binary: "dsh", installCommand: npmCliInstallCommand(NPM_PACKAGE) },
+            personSandbox: true,
         },
+        // The login's credential store and sessions, and the `--patch` file
+        // dsh reads by absolute path (it may sit in a home-owned checkout).
+        sandboxPaths: ({ env }) => ({ readWrite: [resolveDshHome(env)], readOnly: [ACP_PATCH] }),
         command: process.env.POLYTH_DEEPSEEK_BIN?.trim() || "dsh",
         args: ["--profile", "acp", "--patch", ACP_PATCH],
         // The overlay file is on this machine only; an SSH host runs its own

@@ -46,6 +46,7 @@ import {
   type SessionProjection,
   type SessionService,
 } from "@polyth/contracts";
+import { projectRepositories } from "@polyth/contracts/workspace";
 import {
   createConfigApplier,
   createOpenCodeRuntime,
@@ -166,7 +167,7 @@ import { registerBundledPackages, registerDiscoveredPackages } from "./packageDi
 import { queueRoutes } from "./routes/queue.ts";
 import { behaviorSectionTitle, createBehaviorSectionRegistry, createBehaviorService, type BehaviorSection } from "./behavior.ts";
 import { BEHAVIOR_UPDATE_TOOL_ID, behaviorUpdateApprovalMetadata, createBehaviorAgentTools } from "./behaviorTools.ts";
-import { createPeopleSeparation } from "./peopleSeparation.ts";
+import { confirmedWorktrees, createPeopleSeparation } from "./peopleSeparation.ts";
 import { alwaysAsksPerson } from "./sessions/personApprovedTools.ts";
 import { createContextSourceStates } from "./contextSources.ts";
 import { createSessionStartStepRegistry } from "./sessionStartSteps.ts";
@@ -195,6 +196,7 @@ import { createSessionSharingService, privateSessionOwner, rowForReader, session
 import { erasePrivateChats, privateDataBytes, privateDataRoutes } from "./routes/privateData.ts";
 import { accountDeletionRoutes } from "./routes/accountDeletion.ts";
 import { limitsForUser, projectVisibleToUser, setPeopleRoomLookup, setPrivateRoomParentLookup } from "./accountLimits.ts";
+import { setProjectPlacementRoot } from "./projectResourceAuthority.ts";
 import { createPersonalMcpReprovisioner, type PersonalMcpReprovisioner } from "./personalMcpReprovision.ts";
 import { assertRemoteOpenCodeUsable, type RemoteOpenCodeAccessDeps } from "./remoteOpenCodeAccess.ts";
 import { canonicalSecurity, isSourceEntrypoint } from "./runtimeSecurity.ts";
@@ -867,6 +869,8 @@ export async function boot(opts: BootOptions = {}) {
   root.provide(CAP.projects, projects);
   setPrivateRoomParentLookup((projectId) => projects.parentOfRoom(projectId));
   setPeopleRoomLookup((projectId) => projects.isPeopleRoom(projectId));
+  // Read per call: people separation is composed further down.
+  setProjectPlacementRoot((ctx) => peopleSeparation.projectRootFor(ctx.userId, ctx.spaceId));
 
   // --- tenancy boundary. Built as early as possible so that package hosts,
   // route wiring, and the WS gateway can only ever be handed SCOPED services.
@@ -2026,7 +2030,33 @@ export async function boot(opts: BootOptions = {}) {
       // its Git/GitHub/SSH identity from their own home, not from the host.
       const personHome = context.remote ? undefined : peopleSeparation.homeFor(context.actorUserId, context.spaceId);
       if (!tools && !personHome) return undefined;
-      return { launchEnv: { env: tools?.env ?? {}, pathPrepend: tools?.pathPrepend ?? [], ...(personHome ? { personHome } : {}) } };
+      // Where the host can contain files too, the process starts in the
+      // person's sandbox. It sees the tools' launchers and this chat's own
+      // grant folder, never the other chats' grants.
+      const policy = personHome ? peopleSeparation.sandboxFor(personHome) : undefined;
+      if (policy && !provider.descriptor.personSandbox) {
+        // A harness that has not named its folders cannot start in there, and
+        // "their files are closed" must hold for every chat of the person:
+        // refuse, rather than run this one on the host.
+        throw Object.assign(new Error(`${provider.descriptor.name} cannot run for a person who is kept apart on this server yet. Choose another assistant, or ask the owner.`), { code: "forbidden" });
+      }
+      const grantFile = tools?.env.POLYTH_TOOLS_GRANT_FILE;
+      // The project's folders as the registry names them: the launch mounts
+      // one of those, never the working directory it was handed.
+      const launchProject = policy ? await projects.get(context.projectId) : undefined;
+      const sandbox = policy
+        ? {
+          policy,
+          projectRoots: launchProject ? projectRepositories(launchProject).map((repository) => repository.path) : [],
+          readOnly: [...(tools?.pathPrepend ?? []), ...(grantFile ? [dirname(grantFile)] : [])], readWrite: [],
+        }
+        : undefined;
+      return {
+        launchEnv: {
+          env: tools?.env ?? {}, pathPrepend: tools?.pathPrepend ?? [],
+          ...(personHome ? { personHome } : {}), ...(sandbox ? { sandbox } : {}),
+        },
+      };
     },
     allowProviderUnregistration: isShuttingDown,
   });
@@ -3055,6 +3085,7 @@ export async function boot(opts: BootOptions = {}) {
       }
     },
     executionHome: (userId, spaceId) => peopleSeparation.homeFor(userId, spaceId),
+    executionSandbox: (personHome) => peopleSeparation.sandboxFor(personHome),
   });
   personalMcpPeople = people.forPackage(PERSONAL_MCP_PACKAGE);
 
@@ -3369,7 +3400,8 @@ export async function boot(opts: BootOptions = {}) {
         remote: Boolean(project?.remote),
       }, harnessId);
     },
-    ...(gitService ? { worktrees: gitService.worktrees } : {}),
+    // A worktree the repository merely claims is no workspace (see `confirmedWorktrees`).
+    ...(gitService ? { worktrees: confirmedWorktrees(gitService.worktrees) } : {}),
     ...(terminalService ? { shell: terminalService } : {}),
     personHome: (userId, spaceId) => peopleSeparation.homeFor(userId, spaceId),
     // Legacy JSON is supplied only for one-way migration. New explicit
@@ -3753,6 +3785,7 @@ export async function boot(opts: BootOptions = {}) {
       tunnelUrl: process.env.POLYTH_TUNNEL_URL ?? null,
       dataDirLabel: local ? dataDir : "Polyth data directory",
       capabilities: allCapabilities(),
+      peopleSeparation: peopleSeparation.containment().level,
     }),
   });
 
@@ -3996,7 +4029,7 @@ export async function boot(opts: BootOptions = {}) {
       member: notificationAccess,
       broadcast: (record, recipient) => broadcast.notification?.(record, recipient),
     }),
-    browseRoutes(dataDir),
+    browseRoutes(dataDir, async (space) => spaceServices(space).projects.confinedRoot?.()),
     iconifyRoutes(),
     releasesRoutes({ serverVersion: version, updateCommand: updateCommand(opts.updateCommand) }),
     serverAutoUpdateRoutes(serverAutoUpdate),

@@ -5,6 +5,8 @@ import { delimiter, dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import type { Duplex } from "node:stream";
 import type { ExecutionReleaseProof, MutationOutcome, RuntimeSessionBinding } from "@polyth/contracts";
+import { personSandboxLaunch } from "@polyth/kernel/person-sandbox";
+import { takeLaunchSandbox } from "./launchEnv.ts";
 export type ProcessAuthorityProof = {
     authorityId: string;
     generation: number;
@@ -707,12 +709,24 @@ export async function createProcessAuthority(
             const proof = JSON.stringify({ authorityId: state.authorityId, generation: state.generation });
             // SDK cancellation may kill the native process, but must not SIGKILL the
             // supervisor before it has proved descendants stopped. close() owns it.
-            const { signal: _signal, shell: _shell, ...spawnOptions } = options;
-            const supervisorArgs = [state.receiptFile!, proof, command, ...args];
+            const { signal: _signal, shell: _shell, env: launchEnv, ...spawnOptions } = options;
+            // People separation: a launch for a person the owner keeps apart
+            // starts inside their sandbox, under the supervisor, so lifecycle
+            // ownership is unchanged. It throws instead of starting on the host.
+            const { env, sandbox } = takeLaunchSandbox(launchEnv);
+            const target = sandbox
+                ? personSandboxLaunch(sandbox.policy, {
+                    command, args, env,
+                    cwd: typeof options.cwd === "string" ? options.cwd : process.cwd(),
+                    projectRoots: sandbox.projectRoots,
+                    readOnly: sandbox.readOnly, readWrite: sandbox.readWrite,
+                })
+                : { command, args };
+            const supervisorArgs = [state.receiptFile!, proof, target.command, ...target.args];
             const launch = state.containment && controller
                 ? controller.launch(state.containment, binary, supervisorArgs)
                 : { command: binary, args: supervisorArgs };
-            child = spawn(launch.command, launch.args, { ...spawnOptions, shell: false, detached: true, stdio: ["pipe", "pipe", "pipe", "pipe"] });
+            child = spawn(launch.command, launch.args, { ...spawnOptions, ...(env ? { env } : {}), shell: false, detached: true, stdio: ["pipe", "pipe", "pipe", "pipe"] });
             const gate = child.stdio[3] as Duplex;
             const failGate = (): void => {
                 // The proof gate is part of ownership publication. If it

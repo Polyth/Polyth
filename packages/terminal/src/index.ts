@@ -18,6 +18,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { AGENT_BETA_READ_ONLY_MESSAGE, agentBetaEnabled } from "@polyth/harness-runtime";
 import { personCredentialEnv } from "@polyth/kernel/person-env";
+import { personSandboxLaunch } from "@polyth/kernel/person-sandbox";
 import { randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
 import { userInfo } from "node:os";
@@ -390,6 +391,13 @@ const toInfo = (s: TermSession): TerminalInfo => ({
   ...(s.purpose ? { purpose: s.purpose } : {}),
 });
 
+/** A person's file sandbox for one terminal launch: the server's policy and
+ *  the registered folders of the launch's project (`PersonSandboxLaunch`). */
+export interface PersonTerminalSandbox {
+  policy: import("@polyth/contracts").PersonSandboxPolicy;
+  projectRoots: readonly string[];
+}
+
 export function createTerminalService(opts: {
   replayBytes?: number;
   forcePipe?: boolean;
@@ -400,6 +408,11 @@ export function createTerminalService(opts: {
    * destruction remains blocked after terminal use even if the shell exits. */
   processBoundary?: (input: { id: string; projectId: string; cwd: string; workspaceRoots?: readonly string[] }) => ProcessContainmentBoundary | undefined | Promise<ProcessContainmentBoundary | undefined>;
   recoverProcesses?: { byCwd(cwd: string): Promise<void>; all(): Promise<void> };
+  /** People separation: the file sandbox for a `personHome`, when this host
+   *  can enforce one (`PeopleHost.executionSandbox`), with the registered
+   *  folders of the project the launch works in. Asked for every local launch
+   *  that names a person's home, so no caller can leave it out. */
+  personSandbox?: (personHome: string, projectId: string) => PersonTerminalSandbox | undefined | Promise<PersonTerminalSandbox | undefined>;
 } = {}): TerminalService {
   const sessions = new Map<string, TermSession>();
   let pendingCreations = 0;
@@ -560,13 +573,22 @@ export function createTerminalService(opts: {
         });
         remote.onExit((exitCode) => emitExit(s, exitCode));
       } else {
-        s.boundary = await opts.processBoundary?.(s);
         const shell = input.systemShell && input.cmd
           ? systemShellCommand(input.cmd)
           : localShellCommand(input.cmd, process.platform, process.env, undefined, input.shell);
         // Tools that consult $SHELL (editors, `script`, tmux) follow the choice.
         if (input.shell && !input.systemShell && process.platform !== "win32") env.SHELL = shell.file;
-        const launch = s.boundary?.launch(shell.file, shell.args) ?? { command: shell.file, args: shell.args };
+        // People separation: the shell starts inside the person's sandbox.
+        // Decided before the containment boundary exists, so a refused launch
+        // leaves nothing to release; it is never run on the host instead.
+        const sandbox = input.personHome ? await opts.personSandbox?.(input.personHome, input.projectId) : undefined;
+        const target = sandbox
+          ? personSandboxLaunch(sandbox.policy, {
+            command: shell.file, args: shell.args, cwd, env, projectRoots: sandbox.projectRoots, writableRoots: input.workspaceRoots,
+          })
+          : { command: shell.file, args: shell.args };
+        s.boundary = await opts.processBoundary?.(s);
+        const launch = s.boundary?.launch(target.command, target.args) ?? target;
         // Containment wraps the launch only on Linux; elsewhere `cmd.exe`
         // gets its verbatim command line (see LocalShellLaunch).
         const verbatim = !s.boundary && process.platform === "win32" ? shell.commandLine : undefined;
