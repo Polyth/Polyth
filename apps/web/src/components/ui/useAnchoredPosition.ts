@@ -8,7 +8,7 @@
 //   * returns a maxHeight so long surfaces scroll internally instead of
 //     overflowing the screen.
 import { useLayoutEffect, useState, type RefObject } from "react";
-import { getViewportMetrics, subscribeViewport } from "../../mobileViewport.ts";
+import { getViewportMetrics, keyboardTopEdge, subscribeViewport } from "../../mobileViewport.ts";
 
 export type AnchoredAlign = "start" | "center" | "end";
 export type AnchoredSide = "down" | "up" | "left" | "right";
@@ -73,21 +73,26 @@ function visualViewportHeight(): number {
   return window.visualViewport?.height ?? window.innerHeight;
 }
 
-/** The band the user can actually see: honors the software keyboard. */
+/** The band the user can actually see: honors the software keyboard. The
+ *  visual viewport does not describe every keyboard (the app's lies over an
+ *  unresized page), so the band also ends where the viewport metrics say the
+ *  keyboard begins. */
 function visibleBand(): { top: number; bottom: number; left: number; right: number } {
   const safe = safeInsets();
   const vv = typeof window !== "undefined" ? window.visualViewport : null;
+  const keyboardTop = keyboardTopEdge();
+  const endsAt = (bottom: number) => (keyboardTop === null ? bottom : Math.min(bottom, keyboardTop)) - safe.bottom;
   if (vv) {
     return {
       top: vv.offsetTop + safe.top,
-      bottom: vv.offsetTop + vv.height - safe.bottom,
+      bottom: endsAt(vv.offsetTop + vv.height),
       left: vv.offsetLeft + safe.left,
       right: vv.offsetLeft + vv.width - safe.right,
     };
   }
   return {
     top: safe.top,
-    bottom: window.innerHeight - safe.bottom,
+    bottom: endsAt(window.innerHeight),
     left: safe.left,
     right: window.innerWidth - safe.right,
   };
@@ -299,7 +304,9 @@ export function useAnchoredPosition(
     window.addEventListener("pointercancel", onPointerUp, true);
     window.visualViewport?.addEventListener("resize", onSizeChange);
     window.visualViewport?.addEventListener("scroll", onVisualScroll);
-    const unsubscribeViewport = compact ? subscribeViewport(onViewportSubscription) : undefined;
+    // Every surface, not only compact ones: the app's keyboard reaches the
+    // page through the metrics alone, with no visualViewport event beside it.
+    const unsubscribeViewport = subscribeViewport(onViewportSubscription);
     const observer = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(onObservedResize);
     if (anchorRef.current) observer?.observe(anchorRef.current);
     if (surfaceRef.current) observer?.observe(surfaceRef.current);
@@ -312,7 +319,7 @@ export function useAnchoredPosition(
       window.removeEventListener("pointercancel", onPointerUp, true);
       window.visualViewport?.removeEventListener("resize", onSizeChange);
       window.visualViewport?.removeEventListener("scroll", onVisualScroll);
-      unsubscribeViewport?.();
+      unsubscribeViewport();
       observer?.disconnect();
       originProbe?.remove();
     };

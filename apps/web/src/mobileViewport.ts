@@ -244,6 +244,19 @@ export function getViewportMetrics(): ViewportMetrics {
   return metrics;
 }
 
+/** Where the keyboard begins, in layout px from the top, or null while
+ *  `visualViewport` alone describes what is visible. The keyboard the app lays
+ *  over its full-height WebView is known only from the shell's report: there
+ *  the visual viewport is the whole screen, or is cut late, so a surface placed
+ *  by it (a menu anchored to the composer) opened under the keyboard. */
+export function keyboardTopEdge(): number | null {
+  if (typeof window === "undefined") return null;
+  if (nativeOverlay && nativeKeyboardInset >= KEYBOARD_MIN_INSET) {
+    return layoutViewportHeight(window.innerHeight) - nativeKeyboardInset;
+  }
+  return metrics.covering && metrics.height > 0 ? metrics.offsetTop + metrics.height : null;
+}
+
 /** Subscribe to viewport geometry changes without requiring a React render. */
 export function subscribeViewport(listener: () => void): () => void {
   listeners.add(listener);

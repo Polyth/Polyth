@@ -290,6 +290,54 @@ test("anchored surfaces convert client rects into fixed coordinates under a pann
   }
 });
 
+// The phone app keeps its WebView full height under the keyboard
+// (`setNativeKeyboardOverlay`), so `visualViewport` still describes the whole
+// screen there, or is cut late. The menu beside the running Send sits right
+// above the keyboard; measured against the whole screen it had room below and
+// opened under the keyboard, where a tap on the chevron looked like nothing
+// happened and the next tap closed a menu nobody saw.
+test("anchored surfaces open above a trigger that rests on the app's overlaid keyboard", async () => {
+  const { act, createElement, useRef } = await import("react");
+  const { createRoot } = await import("react-dom/client");
+  const { useAnchoredPosition } = await import("../src/components/ui/useAnchoredPosition.ts");
+  const { setNativeKeyboardInset, setNativeKeyboardOverlay } = await import("../src/mobileViewport.ts");
+  // The chevron on an 844px screen with a 336px keyboard: the keyboard starts at 508.
+  const anchor = { getBoundingClientRect: () => ({ left: 316, right: 360, top: 454, bottom: 498, width: 44, height: 44 }) } as HTMLElement;
+  const surface = { getBoundingClientRect: () => ({ width: 135, height: 110 }) } as HTMLElement;
+  let position: { top: number; maxHeight: number; side: string } | undefined;
+  function Harness() {
+    position = useAnchoredPosition(true, useRef(anchor), useRef(surface), { align: "end" });
+    return null;
+  }
+  const container = document.createElement("div");
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  const originalWidth = window.innerWidth;
+  const originalHeight = window.innerHeight;
+  try {
+    Object.defineProperty(window, "innerWidth", { value: 390, configurable: true });
+    Object.defineProperty(window, "innerHeight", { value: 844, configurable: true });
+    setNativeKeyboardOverlay(true);
+    setNativeKeyboardInset(336);
+    await act(async () => { root.render(createElement(Harness)); });
+    assert.equal(position?.side, "up", "there is no room between the trigger and the keyboard");
+    assert.equal(position?.top, 454 - 6 - 110, "the menu sits just above its trigger");
+    assert.ok((position?.top ?? 0) + 110 <= 844 - 336, "nothing of it is under the keyboard");
+
+    // The keyboard leaves while the menu is open: the screen below is free again.
+    await act(async () => { setNativeKeyboardInset(0); });
+    assert.equal(position?.side, "down");
+    assert.equal(position?.top, 498 + 6);
+  } finally {
+    setNativeKeyboardInset(0);
+    setNativeKeyboardOverlay(false);
+    Object.defineProperty(window, "innerWidth", { value: originalWidth, configurable: true });
+    Object.defineProperty(window, "innerHeight", { value: originalHeight, configurable: true });
+    await act(async () => { root.unmount(); });
+    container.remove();
+  }
+});
+
 test("anchored surfaces stay in the visible band when both sides are short", async () => {
   const { act, createElement, useRef } = await import("react");
   const { createRoot } = await import("react-dom/client");

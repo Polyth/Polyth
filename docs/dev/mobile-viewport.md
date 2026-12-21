@@ -799,6 +799,21 @@ in Chromium the probe sits at `0,0` and nothing changes. Pinned in
 `modelPickerStabilize.test.ts` with a stubbed −250px origin; the WebKit
 coordinate behavior is inferred from the screenshot, not device-measured.
 
+**The band ends at the keyboard, whoever reports it.** `useAnchoredPosition`
+takes the visible band from `visualViewport`, and ends it at
+`keyboardTopEdge()` (`mobileViewport.ts`) when that is higher. The iOS app's
+overlaid keyboard is the case that needs it: the WebView keeps its full
+height, the page deliberately does not read `visualViewport` there, and the
+keyboard is known only from the shell's report. Measured against the whole
+screen, the menu beside the running Send (the chevron with *Send now* and
+*Stop*) had room below its trigger and opened under the keyboard: the tap
+looked like it did nothing, and the next tap closed a menu nobody saw.
+Every anchored surface listens to the viewport metrics for this, not only
+compact ones, because the shell's report arrives with no `visualViewport`
+event beside it. Pinned in `modelPickerStabilize.test.ts`; measured on the
+real Composer in headless Chromium (menu at 504–614px under a keyboard that
+starts at 508px, 338–448px after), not on a device.
+
 ## Full-height layers
 
 Settings, the phone navigator, the module/rail/panel layers and the narrow
