@@ -15,7 +15,7 @@ Repository-relative paths below. Read root `AGENTS.md` once. Locate the current 
 - `docs/agents/verification.md`
 
 ## Workflow and constraints
-Read the export actually consumed, the defining type and its relevant producers/consumers. Enumerate use sites before changing shared DTOs, service keys, events or package exports. Do not assume every package root maps to the same index or is browser-safe. The commands catalog subpath illustrates a deliberate browser/Node split; preserve it.
+Read the export actually consumed, the defining type and its relevant producers/consumers. Enumerate use sites before changing shared DTOs, service keys, events or package exports. Verify actual manifest exports; do not assume every package root maps to the same index or is browser-safe. The commands catalog subpath illustrates a deliberate browser/Node split; preserve it.
 
 Keep boundary data serializable and validate untrusted input at the boundary. Prefer additive optional fields with defined absent behavior; do not silently change units, ID meanings, event semantics or error codes. Old clients and persisted events must degrade predictably. Unknown event types must not crash reducers. Distinguish TypeScript compile-time declarations from runtime validation and runtime exports.
 

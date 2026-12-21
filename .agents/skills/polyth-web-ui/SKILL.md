@@ -16,7 +16,7 @@ Repository-relative paths below. Read root `AGENTS.md` once. Locate the current 
 - `docs/dev/package-ui-kit.md`
 
 ## Workflow and constraints
-Choose the existing extension seam by behavior: feature content/surface, widget, slot, settings page, resource view or command. Verify its current web-sdk signature and a live registration. Do not invent a new surface API from historical screenshots or old architecture prose. Packages provide content and metadata; the host owns layout, focus, global geometry and window modes.
+Choose the existing extension seam by behavior: feature content/surface, widget, slot, settings page, resource view or command. Verify its current web-sdk signature and a live registration. Do not invent a new surface API from historical screenshots or old architecture prose. Packages provide content and metadata; the host owns shared primitives, tokens, layout, focus, global geometry and window modes.
 
 Read `GENERIC_SHELL_IMPORTS` and `GENERIC_PACKAGE_IMPORTERS` at their source only when a boundary import is needed. They are controlled exceptions, not instructions to couple every feature to the shell. Never expand an allowlist to conceal feature leakage. Keep CodeMirror behind the editor package's lazy boundary. Avoid pulling Node modules through a package root barrel into browser code; type-only imports do not justify unsafe runtime imports.
 

@@ -15,7 +15,9 @@ Repository-relative paths below. Read root `AGENTS.md` once. Locate the current 
 - `docs/architecture/multi-harness.md`
 
 ## Workflow and constraints
-Trace one action from admission through durable mutation, adapter observation, persisted event, broadcast and UI projection. The canonical Polyth session ID is not a native thread ID. Persist model-visible facts before display or runtime delivery; use the existing persist-then-broadcast seam after ownership validation. Pure layout and presentation preferences do not belong in model history.
+Polyth owns canonical sessions, event history, queue, project/worktree and Space identity; native provider threads are subordinate runtime legs. Trace one action from admission through durable mutation, adapter observation, persisted event, broadcast and UI projection. The canonical Polyth session ID is not a native thread ID. Persist model-visible facts before display or runtime delivery; use the existing persist-then-broadcast seam after ownership validation. Pure layout and presentation preferences do not belong in model history.
+
+A native leg's output is canonical history only for a turn Polyth admitted. Adapters must not report turn content — the shared `RUNTIME_TURN_CONTENT_EVENT_TYPES` set, `turn/stopped` included — without one, and the legacy live ingress must refuse it, so a leg looping outside a turn can neither rewrite a session's history nor leave a session that looks idle while it is worked on. Never gate a request on admission: dropping one strands the call waiting for a reply.
 
 The journal records progress at a bounded cadence, not one row per provider token: consecutive streamed deltas of one part are merged into a checkpoint event at ingress (`packages/server/src/streamCoalesce.ts`). The transcript still replays identically because the turn's `assistant/message` carries the complete text and reasoning. Do not reintroduce per-token persistence, and read that module before changing stream granularity.
 

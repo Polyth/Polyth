@@ -9,11 +9,11 @@ A healthy knowledge system optimizes two different things at once:
 1. **Freshness:** active documentation reflects current behavior, contracts and workflows.
 2. **Context economy:** an agent loads only the slices needed for the current task.
 
-Never solve freshness by adding more always-loaded prose. Keep `AGENTS.md` compact, route to canonical domain docs, and retrieve those docs on demand.
+Never solve freshness by adding more always-loaded prose. Keep `AGENTS.md` compact, route to canonical domain docs, and retrieve those docs on demand. For a change spanning several domains, update only the affected owners and navigation pointers: one canonical statement, linked from the relevant routers/adapters, never duplicated rule bodies.
 
 ## When code changes
 
-For a moved entry point, changed export, new package or altered verification owner, update `task-map.json` and the affected prose in the same change. Changes to architecture, public behavior, configuration, operational workflows, verification commands or UX contracts likewise require an owning documentation-impact check before completion. If an active document is known to be wrong, correct it, explicitly supersede it, or move the claim into historical/drift context; do not knowingly leave contradictory active guidance.
+For a moved entry point, changed export, new package or altered verification owner, update `task-map.json` and the affected prose in the same change. Changes to architecture, public behavior, configuration, operational workflows, verification commands or UX contracts likewise require an owning documentation-impact check before completion. If an active document is known to be wrong, correct it, explicitly supersede it, or move the claim into historical/drift context; do not knowingly leave contradictory active guidance. If a durable statement cannot yet be verified, mark its scope/uncertainty explicitly or record it as historical/drift context rather than presenting it as current truth.
 
 Use `inventory` to discover current manifests and declared dependencies without scanning implementation bodies. Inspect actual consumers for contract changes; the mechanical manifest graph is not complete.
 
@@ -34,6 +34,10 @@ At task/session close, consider whether the work revealed knowledge worth keepin
 Discard raw progress logs, conversational summaries, speculative interpretations and information already represented canonically. Keep provenance or source pointers for non-obvious claims. A later contradiction should supersede the old active guidance rather than creating two competing rules.
 
 Harvest is not permission to rewrite broad documentation opportunistically. Update only affected owners, and keep historical evidence append-only where chronology matters.
+
+## Scratch work and committed content
+
+All temporary agent-created files belong under `/.scratch/<task-slug>/` (gitignored). Before completion, delete disposable scratch material, keeping screenshots the reply shows the user. Never commit task plans, phase/wave handoffs, agent work reports, audit transcripts, branch-specific validation summaries, screenshot evidence, investigation notes, intermediate summaries, extracted data, throwaway fixtures or one-off helper outputs as durable repository content. Promote only stable rules, architecture, operator procedures and user-facing behavior into the single canonical owning document or ADR.
 
 ## Validation gates
 

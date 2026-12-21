@@ -36,9 +36,14 @@ or retry an uncertain mutation. The server automatically performs this cleanup
 for proven-empty terminal children and leaves a deletion tombstone; the agent
 still performs the explicit delete when its own create call fails or hangs.
 
-If the parent is still running/unknown or the child has assistant, tool,
-permission, question, or secret evidence, preserve the session and report the
-canonical ID and uncertainty instead of guessing that it is a false child.
+A terminal child with no assistant/tool/request evidence and no delivered prompt
+may be cleaned up through the canonical session service only when the owning
+account's *Delete failed startup sessions* setting allows it. If the parent is
+still running/unknown or the child has assistant, tool, permission, question or
+secret evidence, preserve the session and report the canonical ID and
+uncertainty instead of guessing that it is a false child. A child whose
+delivered prompt ended in a recorded provider/turn error, and any uncertain or
+evidenced child, is preserved and reported.
 
 ## Verification and handoff
 Suggested test locations (confirm current files first): Use the owning area and risk matrix; do not invent a test filename.

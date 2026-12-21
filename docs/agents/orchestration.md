@@ -56,7 +56,7 @@ The packet's exact fields (located facts, what to read, when to stop, report siz
 
 ## Ownership and integration
 
-No two workers edit the same boundary concurrently without explicit coordination. A shared DTO/export/schema has one owner; dependents consume the reviewed change. Do not use hidden stashes or destructive git cleanup. After merging work, inspect the combined diff and re-run checks affected by integration. Branch-local success is not integrated success.
+The parent is the architecture and integration owner: it owns shared contracts, host seams, renames/migrations and final diff, consumer, build and live-visual verification, while UI workers may own package content and scoped CSS. No two workers edit the same boundary concurrently without explicit coordination. A shared DTO/export/schema has one owner; dependents consume the reviewed change. Do not use hidden stashes or destructive git cleanup. After merging work, inspect the combined diff and re-run checks affected by integration. Branch-local success is not integrated success.
 
 ## Efficient reporting
 

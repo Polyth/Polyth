@@ -88,7 +88,7 @@ End every packet with these standing lines:
 
 - Bound every command's output (`rg -n --max-count`, `sed -n 'a,bp'`, `| head -n 60`, `git diff --stat` before a full diff) and read line ranges, not whole files. One call in eight produced about two thirds of all tool output in the measured sessions, and all of it is read again on every later call.
 - Read the named section of a large guide, never the whole file: `docs/dev/ui.md` alone is over 100k tokens.
-- Do not spawn subagents. Run heavy checks one at a time through the shared lock and memory cap ([bounded verification](../../../docs/agents/verification.md#bounded-local-verification)); no single command may run over 10 minutes.
+- Do not spawn subagents. Run tests, `tsc` and builds one at a time through the shared lock and enforced memory cap ([bounded verification](../../../docs/agents/verification.md#bounded-local-verification)); no single command may run over 10 minutes.
 - Parallel isolated children never write a shared document: return the text in the report and the parent adds it after merging.
 
 Over half of every worker's shell calls were search and file reads, at any model tier. `Facts` and `Read` are what remove them. When you have not located the code yourself, do not pay an implementer to find it: send a T0 scout first, have it write `.scratch/<task>/map.md` (at most 60 lines of `path:line — fact`), and give the implementer that path in `Read`. The map goes from worker to worker without passing through your context; you read only the lines your decision needs.
@@ -129,7 +129,7 @@ Rounds:
 
 - A small model must never guess an unknown contract: one strong turn beats a weak model looping on an interface it cannot see. Route ambiguity upward; route mechanics downward.
 - Reuse verified context: hand over facts you already established instead of making the child rediscover them. Never paste the repo, full logs or chat history into a child.
-- Fan-out width: ≤3 concurrent children by default, ≤6 only for an explicitly max-effort task. When two children disagree, consolidate instead of adding a third.
+- Before spawning and at every child wake-up, check free memory, load and workers already running (`free -m`, `uptime`, `ps`, `agent.models` quotas). Keep at most 3 concurrent children (6 only for an explicitly max-effort task); stop spawning while available memory is under a quarter of RAM or load exceeds the CPU count. When two children disagree, consolidate instead of adding a third.
 - Make long work resumable: one output file per chunk, so a quota stop loses nothing.
 - Raise the parent's own effort only for the decisions that matter; delegate the rest.
 - When you finish, report the spend signals: children created, their harness/model/variant, cancellations, rounds, which results were merged, and what each verification actually covered.
