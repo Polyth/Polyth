@@ -725,6 +725,69 @@ export interface AgentEventSources {
 export const AGENT_EVENT_SOURCES =
   serverServiceKey<AgentEventSources>("agents.event-sources");
 
+/** Text in English plus any translations, keyed by locale (`uk`, `pt-BR`…).
+ *  Readers fall back to `en`. */
+export type GuideText = string | ({ en: string } & Record<string, string>);
+
+/** One step of a visual guide over the live interface: a spotlight on the
+ *  first visible match of `anchors` with an arrow and a caption. No visible
+ *  match centres the caption. */
+export interface GuideSpotlightStep {
+  /** CSS selectors tried in order. Prefer `[data-guide="…"]` hooks. */
+  anchors: string[];
+  title: GuideText;
+  body: GuideText;
+  prefer?: "right" | "left" | "bottom" | "top";
+}
+
+/** One "what's new" item a package announces. */
+export interface GuideNewsItem {
+  /** Unique within the package, e.g. `hold-to-talk`. */
+  id: string;
+  /** Release day, `YYYY-MM-DD`; newest items are shown first. */
+  date: string;
+  title: GuideText;
+  /** A sentence or two. */
+  body: GuideText;
+  /** Picture for the modal: a URL the browser can load or a pattern name
+   *  the shell draws (`waveform`, `orbit`, `rays`, `tiles`, `branches`). */
+  media?: { kind: "image"; src: string } | { kind: "pattern"; pattern: string };
+  /** Where a "New" mark sits until the person has seen the item. */
+  badge?: string[];
+  /** "Show me": arrows and captions over the real controls. */
+  spotlight?: GuideSpotlightStep[];
+}
+
+/** A package's part of the handbook. Pages are reference text an assistant
+ *  reads on demand, never all at once: keep each under ~6 000 characters. */
+export interface PackageGuideContribution {
+  packageId: string;
+  title: GuideText;
+  /** One line: what the feature is for. Goes into the handbook's index. */
+  summary: GuideText;
+  /** Words people use when they ask about it (any language). */
+  keywords?: string[];
+  /** Markdown reference page. */
+  page: GuideText;
+  news?: GuideNewsItem[];
+}
+
+/** Provided by the Start package. Any package may register its handbook page
+ *  and announcements; nothing breaks when Start is absent. */
+export interface PackageGuideRegistry {
+  register(contribution: PackageGuideContribution): Disposable;
+  list(): readonly PackageGuideContribution[];
+}
+
+export const PACKAGE_GUIDES =
+  serverServiceKey<PackageGuideRegistry>("guide.contributions");
+
+/** `text` in `locale`, its language without the region, then English. */
+export function guideText(text: GuideText, locale: string): string {
+  if (typeof text === "string") return text;
+  return text[locale] ?? text[locale.split("-")[0]!] ?? text.en;
+}
+
 /** Lets a package say an idle session's last answer waits on its person
  *  (e.g. a Judgment assessment). The host re-sends that session's turn
  *  notification as a question with the same key, so the OS notification is

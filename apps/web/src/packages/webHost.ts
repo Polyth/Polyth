@@ -51,6 +51,8 @@ import SlotHost from "../components/slots/SlotHost.ts";
 import { friendlyError } from "../settings.ts";
 import { registerUiPreference } from "../settingsSync.ts";
 import { registerPackageOnboarding } from "./onboarding/registry.ts";
+import { getPackageTourState, openPackageTour } from "./onboarding/controller.ts";
+import { getGuideSpotlight, openGuideSpotlight, registerGuideBadge, registerGuideLink } from "../guideSpotlight.ts";
 import { registerShellIntroStep } from "../shellIntro.ts";
 import {
   closePackageWindow,
@@ -262,6 +264,19 @@ export const webPackageHost: WebPackageHost = {
   onboarding: {
     registerTour: (tour) => registerPackageOnboarding(tour),
     registerShellIntroStep,
+    openTour: (packageId, options) => {
+      // Never over another modal (the interface tour, a dialog); Settings is
+      // fine, the announcement stacks over it like a package tour does.
+      const overlay = getState().overlay;
+      if (getPackageTourState() || getGuideSpotlight() || (overlay !== null && overlay !== "settings")) return false;
+      return openPackageTour(packageId, "news", options?.onClose);
+    },
+    spotlight: (steps, options) => {
+      if (getPackageTourState() || getState().overlay !== null) return false;
+      return openGuideSpotlight(steps, options?.onClose);
+    },
+    badge: (badge) => registerGuideBadge(badge),
+    guideLink: (id, open) => registerGuideLink(id, open),
   },
   markdown: {
     registerFence: registerMarkdownFence,

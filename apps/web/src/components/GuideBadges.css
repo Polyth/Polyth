@@ -1,0 +1,44 @@
+/* "New" marks over the shell (GuideBadges.tsx). Above the shell chrome and
+ * its floating rails, below
+ * every overlay and popover, and never in the way of a click. */
+.guide-badges {
+  position: fixed;
+  inset: 0;
+  z-index: calc(var(--z-overlay) - 1);
+  pointer-events: none;
+}
+
+.guide-badge {
+  position: absolute;
+  translate: -50% -50%;
+  pointer-events: none;
+  background: var(--accent);
+  color: var(--accent-ink);
+  box-shadow: 0 0 0 2px var(--panel);
+}
+
+.guide-badge--dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.guide-badge--tag {
+  translate: -100% -50%;
+  padding: 2px 6px;
+  border-radius: var(--radius-control);
+  font: 650 10px/1.2 var(--ui-font-family);
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+[dir="rtl"] .guide-badge--tag { translate: 0 -50%; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .guide-badge--dot { animation: guide-badge-in var(--motion-normal, 200ms) ease-out both; }
+}
+
+@keyframes guide-badge-in {
+  from { opacity: 0; scale: 0.4; }
+  to { opacity: 1; scale: 1; }
+}

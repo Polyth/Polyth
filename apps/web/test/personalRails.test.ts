@@ -89,6 +89,22 @@ test("a capability arriving later follows the same Personal rule", async () => {
   assert.equal(general["vendor.tool"], null, "elsewhere it keeps its standard tier");
 });
 
+test("a launcher switched off the rails arrives only when it is switched back on", async () => {
+  const { capabilityArrivalsFor, capabilitySeedInputs } = await import("../src/capabilityArrivals.ts");
+  const compass = (rail: boolean) => ({
+    id: "start", ownerPackageId: "start", standardTier: "primary" as const, standardRank: 0, rail,
+    label: "Start", plainDescription: "", keywords: [], open: () => {}, available: () => true,
+  });
+  // Hidden: no "technical" pin is seeded or recorded, and it is not seen yet.
+  assert.deepEqual(capabilityArrivalsFor(undefined, [compass(false)], () => undefined), []);
+  assert.deepEqual(capabilitySeedInputs([compass(false)], new Set()), []);
+  // Back on: it arrives like a new launcher, by the project's own rules.
+  assert.deepEqual(capabilityArrivalsFor(undefined, [compass(true)], () => undefined).map((a) => a.placement), [null],
+    "a General project shows it on its standard tier");
+  assert.equal(capabilityArrivalsFor(undefined, [compass(true)], () => undefined, { personal: true })[0]?.placement?.tier, "technical",
+    "a Personal project still keeps it off its rails");
+});
+
 test("the rail plan knows the Personal project, except while every project shares one interface", () => {
   try {
     replaceProjectPackageCatalog([]);

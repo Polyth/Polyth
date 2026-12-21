@@ -11,7 +11,7 @@ import type {
 } from "../packages/onboarding/types.ts";
 import {
   closePackageTour, getPackageTourState, nextPackageTourStep,
-  previousPackageTourStep, setPackageTourStep, subscribePackageTour,
+  previousPackageTourStep, setPackageTourStep, showPackageTourSpotlight, subscribePackageTour,
 } from "../packages/onboarding/controller.ts";
 import type { PackageOnboardingStepLink } from "../packages/onboarding/types.ts";
 import { openSettingsPage } from "../store.ts";
@@ -248,7 +248,7 @@ export default function PackageTourOverlay() {
         </div>
         <div className="package-tour-body" key={current.id}>
           <span className="package-tour-kicker">
-            {mode === "preview" ? tr("packagetouroverlay.packageTour") : tr("packagetouroverlay.meetThisPackage")} · {tour.title}
+            {mode === "news" ? tr("packagetouroverlay.whatsNew") : mode === "preview" ? tr("packagetouroverlay.packageTour") : tr("packagetouroverlay.meetThisPackage")} · {tour.title}
           </span>
           <h2 id="package-tour-title">{current.title}</h2>
           <p className="package-tour-copy" id="package-tour-copy">{current.body}</p>
@@ -261,6 +261,13 @@ export default function PackageTourOverlay() {
               </div>
             </div>
           )}
+          {current.spotlight?.length ? (
+            <div>
+              <Button size="sm" className="package-tour-show" onClick={showPackageTourSpotlight}>
+                {tr("packagetouroverlay.showMe")}
+              </Button>
+            </div>
+          ) : null}
           {current.link && (
             <div>
               <Button size="sm" onClick={() => followPackageTourLink(current.link!)}>
@@ -292,13 +299,13 @@ export default function PackageTourOverlay() {
             </Button>
           </div>
         </div>
-        <div className="package-tour-skips">
+        {mode !== "news" && <div className="package-tour-skips">
           <Button type="button" variant="ghost" size="sm" className="package-tour-skip" onClick={() => closePackageTour("skip")}>
             {tr("packagetouroverlay.skipThisTour")}</Button>
           <span aria-hidden="true">·</span>
           <Button type="button" variant="ghost" size="sm" className="package-tour-skip" onClick={() => closePackageTour("skip-all")}>
             {tr("packagetouroverlay.skipAllOnboardings")}</Button>
-        </div>
+        </div>}
       </div>
     </div>
   );

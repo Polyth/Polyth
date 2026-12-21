@@ -16,6 +16,7 @@ import {
 } from "@polyth/contracts";
 import { sessionCacheFacts } from "@polyth/usage/session-cache";
 import { AGENTS_PACKAGE_ID, agentsSkill, createAgentsTool } from "./agentTool.ts";
+import { agentsGuide } from "./agentGuide.ts";
 import {
   adoptLegacyPackageData,
   localOnlyRemoteAccess,
@@ -24,6 +25,7 @@ import {
   SERVER_TURN_STOPPED_BUS,
   SESSION_ATTENTION_SERVICE,
   AGENT_EVENT_SOURCES,
+  PACKAGE_GUIDES,
   type AgentEventSourceDescriptor,
   systemAppendSessionEvent,
   systemSessionsForProject,
@@ -1687,6 +1689,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
     sources: () => [...sources.values()],
   });
   let capabilities: Disposable[] = [];
+  let guideRegistration: Disposable | null = null;
   let routes: RouteHandler | null = null;
   let stopSubscription: { dispose(): void } | null = null;
   let notificationClaim: { dispose(): void } | null = null;
@@ -1785,10 +1788,15 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
       if (registry && capabilities.length === 0) {
         capabilities = [registry.register(AGENTS_PACKAGE_ID, agentsSkill), registry.register(AGENTS_PACKAGE_ID, agentsTool)];
       }
+      // The handbook page Start's agent reads on demand (absent Start: no-op).
+      const guides = host.services.get(PACKAGE_GUIDES);
+      if (guides && !guideRegistration) guideRegistration = guides.register(agentsGuide);
     },
     async onDisable() {
       for (const capability of capabilities.toReversed()) await capability.dispose();
       capabilities = [];
+      await guideRegistration?.dispose();
+      guideRegistration = null;
       if (warmTimer) clearInterval(warmTimer);
       warmTimer = null;
       stopSubscription?.dispose();

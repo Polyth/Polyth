@@ -163,6 +163,7 @@ export function CapabilityNav({ orientation = "horizontal" }: { orientation?: Sh
             <button
               key={c.descriptor.id}
               className={`view-icon ${isActive(c) ? "active" : ""}`}
+              data-guide={`capability:${c.descriptor.id}`}
               title={label}
               aria-label={label}
               aria-pressed={c.descriptor.kind === "command" ? undefined : isActive(c)}

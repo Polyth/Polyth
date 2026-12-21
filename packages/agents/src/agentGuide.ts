@@ -1,0 +1,34 @@
+// The Agents page of the handbook (PACKAGE_GUIDES): reference text the Start
+// agent reads on demand when someone asks how Polyth Agents work.
+import type { PackageGuideContribution } from "@polyth/plugins";
+
+export const agentsGuide: PackageGuideContribution = {
+  packageId: "agents",
+  title: { en: "Agents", uk: "Агенти" },
+  summary: {
+    en: "Named agents that wake on a schedule, a heartbeat, events or on demand, and keep a notebook.",
+    uk: "Іменовані агенти, що прокидаються за розкладом, серцебиттям, подіями або на вимогу і ведуть блокнот.",
+  },
+  keywords: ["agent", "schedule", "heartbeat", "automation", "notebook", "агент", "розклад", "автоматизація", "блокнот"],
+  page: `A Polyth Agent is a named, long-lived assistant of a project. It has a charter (standing instructions), a notebook (what it knows) and a diary of runs.
+
+Make one
+- Agents row in the navigator or the Agents launcher → New agent. Describe what it should do; Polyth drafts the charter.
+- Or ask in any chat: "create an agent in Polyth that…".
+- Or keep it in the repository: .agents/agents/<id>.md (format agent/v1). A file agent runs only after you trust its current version.
+
+When it wakes
+- Schedule: a clock (cron, at most hourly) in your time zone.
+- Heartbeat: light, frequent checks inside one rolling conversation, during active hours.
+- Events: a chat finishing, another agent's run, a webhook, or an integration (GitHub, Monitoring, Start…). An optional wake script decides run or skip before any model runs.
+- On demand: Run now, or write to it on its page.
+
+Keep it cheap
+- Fresh memory starts every run clean; rolling memory continues one conversation and rotates when it fills.
+- Budget: runs, tokens or cost per day. Pause after repeated failures.
+- Pick a smaller model for routine agents; add backups for when the main route is down.
+
+Reading it
+- Its page shows the latest report, what it needs from you ("Needs you") and its runs. Thumbs on a report teach it what helps.
+- Notify: alerts only (default), every update, or off.`,
+};

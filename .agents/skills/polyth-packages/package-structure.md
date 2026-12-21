@@ -84,6 +84,20 @@ folder rules below them.
    window as `CalendarEventSummary`) and disposes it when disabled; a consumer
    resolves the registry lazily, passes the person it already authenticated,
    and works with no source at all.
+   **Handbook pages and What's new go through `PACKAGE_GUIDES`**
+   (`@polyth/plugins`, `guide.contributions`, provided by Start at
+   registration): in `onEnable` a package calls
+   `host.services.get(PACKAGE_GUIDES)?.register({ packageId, title, summary,
+   keywords, page, news })` and disposes it on disable. `page` is reference
+   markdown under ~6 000 characters (the Start agent reads it on demand);
+   `news` items carry a `YYYY-MM-DD` date, a pattern or https/same-origin
+   picture, `badge` anchors and `spotlight` steps. An item with steps opens
+   its guide by itself when it is the only unseen one (a centred opener card,
+   then the arrows), and the Start agent links it in chat as
+   `[Show me](polyth://guide/<packageId>/<itemId>)`. Text is `GuideText`
+   (English plus translations by locale). Anchor on `[data-guide="…"]` hooks
+   (`capability:<id>` exists on every launcher). Nothing breaks when Start is
+   absent. Example: `packages/start/src/ownGuide.ts`.
 4. **Its tests, strings, styles and docs travel with it**: `packages/<id>/test`,
    `packages/<id>/src/i18n`, scoped CSS in the package. Host tests do not
    import package internals. A catalog has all 12 locales, exports `./i18n`

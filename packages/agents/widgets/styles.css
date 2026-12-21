@@ -1433,17 +1433,9 @@
 .agent-nav .agent-nav-lead .agent-mark .ui-icon { width: calc(var(--agent-nav-mark) * .7); height: calc(var(--agent-nav-mark) * .7); }
 
 /* ---- The run at work, at the end of its conversation ------------------------ */
-/* Its glyph on the column's start edge, the words beside it. */
-.agents-page .agent-live {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: start;
-  column-gap: var(--space-3);
-  min-height: 28px;
-}
-.agents-page .agent-live-mark { --live-mark: 24px; display: grid; padding-block-start: 1px; }
-.agents-page .agent-live-mark .agent-mark { --mark: var(--live-mark); }
-.agents-page .agent-live-body { display: grid; gap: 2px; min-width: 0; padding-block-start: 1px; }
+/* A message being written: the agent's byline says it works and for how
+   long, the step it is on reads under it, and the stop sits at the head's end. */
+.agents-page .agent-live { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
 .agents-page .agent-live-line {
   min-width: 0;
   min-height: var(--font-response-lh);
@@ -1459,10 +1451,10 @@
   min-width: 0;
   white-space: nowrap;
 }
-.agents-page .agent-live-step strong { flex: none; max-width: 60%; overflow: hidden; font-weight: 600; text-overflow: ellipsis; }
+.agents-page .agent-live-step strong { flex: 0 1 auto; min-width: 0; overflow: hidden; font-weight: 600; text-overflow: ellipsis; }
 .agents-page .agent-live-glyph { display: inline-grid; flex: none; place-items: center; align-self: center; color: var(--muted); }
 .agents-page .agent-live-glyph svg { width: 15px; height: 15px; }
-.agents-page .agent-live-preview { min-width: 0; overflow: hidden; color: var(--muted); text-overflow: ellipsis; }
+.agents-page .agent-live-preview { flex: 1 1 0; min-width: 0; overflow: hidden; color: var(--muted); text-overflow: ellipsis; }
 /* Waiting for background work: what it waits on takes the line; the agent's
    last words say what comes next. */
 .agents-page .agent-live-step .agent-live-wait { max-width: 100%; }
@@ -1481,14 +1473,14 @@
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  column-gap: var(--space-2);
+  column-gap: var(--space-3);
   color: var(--faint);
   font-size: var(--font-meta);
   font-variant-numeric: tabular-nums;
   line-height: var(--font-meta-lh);
 }
-.agents-page .agent-live-state { color: color-mix(in srgb, var(--agent-tint) 80%, var(--text-dim)); font-weight: 600; }
-.agents-page .agent-live-steps::before { content: "·"; margin-inline-end: var(--space-2); }
+.agents-page .agent-live-state { color: color-mix(in srgb, var(--agent-tint) 80%, var(--text-dim)); font-weight: 600; white-space: nowrap; }
+.agents-page .agent-live-time { color: var(--faint); font-variant-numeric: tabular-nums; }
 .agents-page .agent-conversation[data-color="neutral"] .agent-live-state { color: var(--accent-text); }
 /* Waiting is calm: no agent colour, which a red agent would make read as trouble. */
 .agents-page .agent-live[data-waiting] .agent-live-state { color: var(--text-dim); }
@@ -1507,43 +1499,81 @@
   .agents-page .agent-live-open:hover:where(:not(:disabled)) { color: var(--text); }
 }
 .agents-page .agent-live-open:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: calc(2px * var(--corner-radius-scale)); }
-/* After the rules above: a container query adds no specificity. */
-@container agents-page (max-width: 520px) {
-  /* What a run cost stays in Memory on a phone; the report keeps its feedback. */
-  .agents-page .agent-report-facts { display: none; }
-  .agents-page .agent-live-mark { --live-mark: 20px; }
+/* The stop: quiet until it is meant, so the page keeps one accent. */
+.agents-page .agent-live-stop {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: max(24px, var(--hit-min));
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: var(--surface-overlay);
+  color: var(--text-dim);
+  font: inherit;
+  font-size: var(--font-meta);
+  cursor: pointer;
+}
+.agents-page .agent-live-stop .ui-icon { width: 11px; height: 11px; fill: currentColor; }
+.agents-page .agent-live-stop:disabled { opacity: .6; cursor: default; }
+.agents-page .agent-live-stop:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+@media (hover: hover) {
+  .agents-page .agent-live-stop:hover:where(:not(:disabled)) { background: var(--red-wash); color: color-mix(in oklab, var(--red) 85%, var(--text)); }
 }
 
-/* A report: one ledger entry. No surface and no rail. The headline leads
-   with its time at the column's end; the opening paragraph reads on in the
-   same ink; a status word comes first only when one is due. Three sizes
-   (meta, prose, headline) and three inks (text, dim, faint). */
+/* What the agent said: a message. No surface and no rail. Who speaks and
+   when on one quiet line, the headline under it, then the words in the
+   page's ink at the column's full width. A status word stands beside the
+   name only when one is due. Three sizes (meta, prose, headline) and three
+   inks (text, dim, faint). */
 .agents-page .agent-report {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
   min-width: 0;
 }
-.agents-page .agent-report-meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0 var(--space-2);
-  margin: 0;
-  color: var(--faint);
+/* The head of a message: the byline, then its time at the column's end. */
+.agents-page .agent-run-head { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
+.agents-page .agent-byline {
+  display: inline-flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  color: var(--muted);
   font-size: var(--font-meta);
   line-height: var(--font-meta-lh);
 }
-.agents-page .agent-report-meta > * + *::before { content: "·"; margin-inline-end: var(--space-2); color: var(--faint); font-weight: 400; }
-.agents-page .agent-report-meta time { font-variant-numeric: tabular-nums; }
+.agents-page .agent-byline-name {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-dim);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.agents-page .agent-byline > :is(.agent-report-signal, .agent-live-state, .agent-live-time)::before {
+  content: "·";
+  margin-inline-end: var(--space-2);
+  color: var(--faint);
+  font-weight: 400;
+}
 /* What the run says about itself: the one coloured word, softened toward the
    muted ink so a bright palette's yellow never shouts. */
-.agents-page .agent-report-signal { font-weight: 600; }
+.agents-page .agent-report-signal { flex: none; font-weight: 600; white-space: nowrap; }
 .agents-page .agent-report-signal[data-signal="alert"] { color: color-mix(in oklab, var(--amber) 72%, var(--muted)); }
 .agents-page .agent-report-signal[data-signal="failed"] { color: color-mix(in oklab, var(--red) 72%, var(--muted)); }
-/* A run that did not finish: its mark carries the colour, its words read in
-   the page's ink. A column of red headlines says "broken" louder than any of
-   them means. */
+/* The headline of an open message, a report's or an answer's. */
+.agents-page :is(.agent-reply-headline, .agent-run-row[aria-expanded="true"] .agent-run-headline) {
+  margin: 0;
+  color: var(--text);
+  font-size: var(--font-response-heading);
+  font-weight: 650;
+  letter-spacing: -0.005em;
+  line-height: var(--font-response-heading-lh);
+  overflow-wrap: anywhere;
+}
 /* Every time: the column's end, in quiet figures. */
 .agents-page .agent-quiet-list time {
   flex: none;
@@ -1576,7 +1606,7 @@
 .agents-page .agent-report-body .bubble > :first-child { margin-block-start: 0; }
 .agents-page .agent-report-body .bubble > :last-child { margin-block-end: 0; }
 .agents-page .agent-report-full { margin-block-start: var(--space-2); }
-.agents-page :is(.agent-report-full .bubble :is(h1, h2, h3, h4, h5, h6), .agent-report-notes-label) {
+.agents-page .agent-report-full .bubble :is(h1, h2, h3, h4, h5, h6) {
   margin: calc(var(--prose-gap) * 1.6) 0 calc(var(--prose-gap) * .4);
   color: var(--text);
   font-size: var(--font-response);
@@ -1645,8 +1675,6 @@
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
 }
-.agents-page .agent-report-reached-steps { flex: none; color: var(--faint); font-variant-numeric: tabular-nums; }
-.agents-page .agent-report-reached-steps::before { content: "·"; margin-inline-end: var(--space-2); }
 .agents-page .agent-report-next {
   margin: 0;
   color: var(--muted);
@@ -1655,21 +1683,42 @@
 }
 .agents-page .agent-report[data-signal="failed"] .agent-report-error { color: var(--text-dim); font-size: var(--font-response); line-height: 1.45; }
 
-/* The footer: one quiet link, then (on hover) feedback and what the run
-   cost at the end. */
+/* Under a message: one quiet line that opens how the run went; at its end
+   (on hover) the verdict and the way into the run's session. */
 .agents-page .agent-report-foot {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-1) var(--space-4);
+  gap: var(--space-3);
   min-width: 0;
+  min-height: 28px;
 }
+.agents-page .agent-run-work-toggle {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--faint);
+  font: inherit;
+  font-size: var(--font-meta);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--font-meta-lh);
+  cursor: pointer;
+  transition: color var(--motion-fast) var(--motion-ease);
+}
+.agents-page .agent-run-work-toggle .ui-icon { width: 12px; height: 12px; }
+.agents-page .agent-run-work-toggle .ui-icon:dir(rtl) { scale: -1 1; }
+.agents-page .agent-run-work-toggle[aria-expanded="true"] { color: var(--text-dim); }
 .agents-page .agent-report-more {
   position: relative;
   padding: 0;
   border: 0;
   background: none;
-  color: var(--faint);
+  color: var(--muted);
   font: inherit;
   font-size: var(--font-meta);
   font-weight: 500;
@@ -1677,15 +1726,14 @@
   cursor: pointer;
   transition: color var(--motion-fast) var(--motion-ease);
 }
-/* On touch the link keeps its size; its target reaches the tap height. */
-.agents-page .agent-report-more::after {
+/* On touch the links keep their size; their targets reach the tap height. */
+.agents-page :is(.agent-report-more, .agent-run-work-toggle)::after {
   content: "";
   position: absolute;
   inset: min(0px, calc((24px - var(--hit-min)) / 2)) calc(var(--space-1) * -1);
 }
-.agents-page .agent-report-more[aria-expanded="true"] { color: var(--text-dim); }
 /* "Open session": the whole run, every step and the whole message. */
-.agents-page .agent-report-session { display: inline-flex; align-items: center; gap: 2px; }
+.agents-page .agent-run-session { display: inline-flex; align-items: center; align-self: flex-start; gap: 2px; }
 .agents-page .agent-report-session-arrow {
   width: 14px;
   height: 14px;
@@ -1694,11 +1742,9 @@
 }
 .agents-page .agent-report-session-arrow:dir(rtl) { scale: -1 1; }
 @media (hover: hover) {
-  .agents-page .agent-report-session:hover:where(:not(:disabled)) .agent-report-session-arrow { translate: 2px 0; }
-  .agents-page .agent-report-session:dir(rtl):hover:where(:not(:disabled)) .agent-report-session-arrow { translate: -2px 0; }
-}
-@media (hover: hover) {
-  .agents-page .agent-report-more:hover:where(:not(:disabled)) { color: var(--text); }
+  .agents-page .agent-run-session:hover:where(:not(:disabled)) .agent-report-session-arrow { translate: 2px 0; }
+  .agents-page .agent-run-session:dir(rtl):hover:where(:not(:disabled)) .agent-report-session-arrow { translate: -2px 0; }
+  .agents-page :is(.agent-report-more, .agent-run-work-toggle):hover:where(:not(:disabled)) { color: var(--text); }
 }
 .agents-page :is(.agent-report-more, .agent-run-row, .agent-quiet-toggle, .agent-run-work-toggle, .agent-seg-toggle):focus-visible {
   outline: 2px solid var(--focus-ring);
@@ -1708,7 +1754,7 @@
 .agents-page .agent-report-tools {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--space-1);
   min-width: 0;
   margin-inline-start: auto;
 }
@@ -1719,29 +1765,61 @@
   font-size: var(--font-meta);
   white-space: nowrap;
 }
-.agents-page .agent-report-facts {
-  color: var(--faint);
-  font-size: var(--font-meta);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
 @media (hover: hover) and (pointer: fine) {
-  /* With no link to sit beside, they take no room: they show in the gap
-     under the report. */
-  .agents-page .agent-report-foot:not([data-link]) {
-    align-items: flex-start;
-    height: 0;
-    margin-block-start: calc(var(--space-1) * -1);
-  }
-  .agents-page :is(.agent-report-actions, .agent-report-facts) { opacity: 0; transition: opacity var(--motion-fast) var(--motion-ease); }
-  .agents-page .agent-report:hover :is(.agent-report-actions, .agent-report-facts),
-  .agents-page .agent-report:focus-within :is(.agent-report-actions, .agent-report-facts),
-  .agents-page .agent-report-actions[data-verdict] { opacity: 1; }
+  /* They wait for the pointer (or the keyboard); a given verdict stays. */
+  .agents-page .agent-report-tools { opacity: 0; transition: opacity var(--motion-fast) var(--motion-ease); }
+  .agents-page .agent-report:hover .agent-report-tools,
+  .agents-page .agent-report:focus-within .agent-report-tools,
+  .agents-page .agent-report-tools:has([data-verdict]) { opacity: 1; }
 }
 /* Touch has no hover to wait for: only the newest report offers feedback,
    besides any report that was given some. */
 @media (hover: none), (pointer: coarse) {
   .agents-page .agent-report:not([data-latest]) .agent-report-actions:not([data-verdict]) { display: none; }
+}
+
+/* How the run went, for whoever wants it: what started it, its steps, what
+   it cost, the error as the system said it, its passing words, its notes and
+   the way into its session. It hangs on a hairline from the line that
+   opened it; the message above stays flush with the column. */
+.agents-page .agent-report-rest {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+  margin-inline-start: 5px;
+  padding-block: var(--space-1) var(--space-2);
+  padding-inline-start: calc(var(--space-3) + 1px);
+  border-inline-start: 1px solid var(--border-soft);
+}
+.agents-page .agent-run-facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--space-1) var(--space-4);
+  margin: 0;
+  font-size: var(--font-meta);
+  line-height: var(--font-meta-lh);
+}
+.agents-page .agent-run-facts:empty { display: none; }
+.agents-page .agent-run-facts > div { display: contents; }
+.agents-page .agent-run-facts dt { color: var(--faint); }
+.agents-page .agent-run-facts dd { min-width: 0; margin: 0; color: var(--text-dim); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.agents-page .agent-run-origin > * + *::before { content: "·"; margin-inline: var(--space-2); color: var(--faint); }
+.agents-page .agent-report-notes-label {
+  margin: 0 0 var(--space-1);
+  color: var(--faint);
+  font-size: var(--font-meta);
+  font-weight: 500;
+  line-height: var(--font-meta-lh);
+}
+.agents-page .agent-run-raw pre {
+  margin: 0;
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: var(--font-meta);
+  line-height: var(--font-meta-lh);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
 }
 .agents-page .agent-report-note {
   display: flex;
@@ -1788,7 +1866,6 @@
 }
 .agents-page .agent-quiet-label { color: var(--muted); }
 .agents-page .agent-run-headline { color: var(--text); font-weight: 550; }
-.agents-page .agent-run-row[aria-expanded="true"] .agent-run-text { white-space: normal; overflow-wrap: anywhere; }
 .agents-page :is(.agent-run-when, .agent-run-clip) {
   color: var(--faint);
   font-size: var(--font-meta);
@@ -1803,15 +1880,29 @@
   .agents-page :is(.agent-run-row, .agent-quiet-toggle:not([data-static])):hover .agent-run-chev { color: var(--text-dim); }
   .agents-page .agent-run-row:hover .agent-run-gist { color: var(--text-dim); }
 }
-.agents-page .agent-run-card {
-  gap: var(--space-2);
-  margin-inline-start: 7px;
-  padding-inline-start: calc(var(--space-3) + 8px);
-  border-inline-start: 1px solid var(--border-soft);
+/* An open message's words: flush with the column, under its head. */
+.agents-page .agent-run-card { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; padding-block-start: var(--space-1); }
+.agents-page .agent-quiet > .agent-fold::after { content: ""; display: block; block-size: var(--space-2); }
+/* Open, the row is the message's head: who and when on its first line, the
+   headline on the second. The whole head folds it again. */
+.agents-page .agent-run-row[aria-expanded="true"] {
+  grid-template-columns: minmax(0, 1fr) auto;
+  row-gap: var(--space-1);
+  min-height: 0;
 }
-.agents-page :is(.agent-run-card, .agent-quiet > .agent-fold)::after { content: ""; flex: none; block-size: var(--space-2); }
-/* Rows sit together like a list; an opened one's air rides in its fold. */
-.agents-page :is(.agent-run, .agent-quiet) + :is(.agent-run, .agent-quiet) { margin-block-start: calc(var(--conversation-message-gap) * -1); }
+.agents-page .agent-run-row[aria-expanded="true"] > .agent-byline { grid-area: 1 / 1; }
+.agents-page .agent-run-row[aria-expanded="true"] > .agent-run-when { grid-area: 1 / 2; }
+.agents-page .agent-run-row[aria-expanded="true"] > .agent-run-text {
+  grid-area: 2 / 1;
+  overflow: visible;
+  color: var(--text);
+  white-space: normal;
+}
+/* The fold mark rides beside the headline, so the time ends at the column's
+   edge as an answer's does. */
+.agents-page .agent-run-row[aria-expanded="true"] > .agent-run-chev { grid-area: 2 / 2; align-self: center; justify-self: end; }
+/* Folded rows sit together like a list; a message keeps the stream's air. */
+.agents-page :is(.agent-run:not([data-open]), .agent-quiet) + :is(.agent-run:not([data-open]), .agent-quiet) { margin-block-start: calc(var(--conversation-message-gap) * -1); }
 /* A jump lands here: a short glow says where. */
 .agents-page .agent-turn[data-flash] { animation: agent-flash 1.6s var(--motion-ease); border-radius: var(--radius-control); }
 @keyframes agent-flash {
@@ -1822,30 +1913,8 @@
   .agents-page .agent-turn[data-flash] { animation: none; outline: 2px solid var(--focus-ring); outline-offset: 4px; }
 }
 
-/* How the run went: one quiet line that opens its steps and notes. */
-.agents-page .agent-run-work { display: grid; gap: var(--space-1); }
-.agents-page .agent-run-work-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  justify-self: start;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-control);
-  background: none;
-  color: var(--faint);
-  font: inherit;
-  font-size: var(--font-meta);
-  line-height: var(--font-meta-lh);
-  cursor: pointer;
-}
-.agents-page .agent-run-work-toggle .ui-icon { width: 12px; height: 12px; }
-.agents-page .agent-run-work-toggle[aria-expanded="true"] { color: var(--text-dim); }
-@media (hover: hover) {
-  .agents-page .agent-run-work-toggle:hover { color: var(--text-dim); }
-}
 /* An answer to the person: under their words, as a chat reads. */
-.agents-page .agent-reply { display: flex; flex-direction: column; gap: var(--space-2); }
+.agents-page .agent-reply { gap: var(--space-2); }
 
 /* What a run produced, as quiet links under its report. */
 .agents-page .agent-artifact-chips {
@@ -2626,10 +2695,6 @@
   align-items: center;
   gap: var(--space-1);
 }
-@media (hover: none), (pointer: coarse) {
-  .agents-page .agent-seg-head:has(.agent-seg-actions > *) .agent-seg-toggle { padding-inline-end: calc(var(--hit-min) + var(--space-2)); }
-  .agents-page .agent-seg-continue { display: none; }
-}
 .agents-page .agent-seg-continue {
   display: inline-flex;
   align-items: center;
@@ -2649,6 +2714,12 @@
   .agents-page .agent-seg-continue:hover { background: var(--surface-overlay-hover); color: var(--text); }
 }
 .agents-page .agent-seg-continue:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; opacity: 1; }
+/* Touch keeps the header for its title: continuing is in the composer. After
+   the base rule, which would otherwise win at equal weight. */
+@media (hover: none), (pointer: coarse) {
+  .agents-page .agent-seg-head:has(.agent-seg-actions > *) .agent-seg-toggle { padding-inline-end: calc(var(--hit-min) + var(--space-2)); }
+  .agents-page .agent-seg-continue { display: none; }
+}
 .agents-page .agent-seg-body { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; padding-block-start: var(--space-2); }
 .agents-page .agent-seg[data-headless] > .agent-seg-body { padding-block-start: 0; }
 .agents-page .agent-seg-earlier {
@@ -2668,34 +2739,19 @@
 @media (hover: hover) {
   .agents-page .agent-seg-earlier:hover { color: var(--text-dim); }
 }
+/* A day: its name, then a hairline to the column's end. */
 .agents-page .agent-day-label {
-  margin: 0 0 calc(var(--space-2) - var(--conversation-message-gap));
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin: 0 0 calc(var(--space-3) - var(--conversation-message-gap));
   color: var(--muted);
   font-size: var(--font-meta);
-  font-weight: 500;
+  font-weight: 550;
   line-height: var(--font-meta-lh);
 }
+.agents-page .agent-day-label::after { content: ""; flex: 1 1 auto; block-size: 1px; background: var(--border-soft); }
 
-/* The run working now: a stop right on its line. */
-.agents-page .agent-live-stop {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  min-height: 24px;
-  padding-inline: var(--space-2);
-  border: 1px solid color-mix(in oklab, var(--red) 45%, transparent);
-  border-radius: var(--radius-round);
-  background: none;
-  color: color-mix(in oklab, var(--red) 85%, var(--text));
-  font: inherit;
-  font-size: var(--font-meta);
-  cursor: pointer;
-}
-.agents-page .agent-live-stop .ui-icon { width: 11px; height: 11px; fill: currentColor; }
-.agents-page .agent-live-stop:disabled { opacity: .6; cursor: default; }
-@media (hover: hover) {
-  .agents-page .agent-live-stop:hover:where(:not(:disabled)) { background: var(--red-wash); }
-}
 
 /* What the agent produced: by day, newest first, with a light filter when
    it listed some and Polyth found others. */
@@ -2848,7 +2904,6 @@
   .agent-calendar-event:hover { background: var(--surface-overlay-hover); color: var(--text); }
 }
 .agent-calendar-event:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 0; }
-.agents-page .agent-reply-headline { margin: 0; color: var(--text); font-size: var(--font-response); font-weight: 600; line-height: 1.4; }
 
 /* Container rules last: they win over the base rules above at equal weight. */
 @container agent-screen (max-width: 979px) {

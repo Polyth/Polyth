@@ -3,7 +3,7 @@ import ResourceLink from "../components/ResourceLink.tsx";
 // Shared sanitized Markdown renderer. One code path for chat bubbles,
 // multirun/fusion output and file preview: parse (pure AST) → sanitize URLs →
 // render. Rich leaves (mermaid/math/json tree/galleries) mount lazily.
-import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 import { parseMarkdown, collectImages, holdBackStreamingTail, splitFrontmatter, type Block, type Inline, type TableAlign } from "./parse.ts";
 import { sanitizeLinkHref, isVideoSource } from "./sanitize.ts";
 import { workspaceImageSrc } from "./imageSource.ts";
@@ -12,6 +12,7 @@ import { forgetMentionedImage, useLoadedImages, type LoadedImage } from "./menti
 import { findFileRefs, isLocalLinkHref, parseFileLinkHref, parseWholeFileRef, type FileReferenceContext, type FileReferenceLocation } from "./fileReference.ts";
 import { workspaceFileRoots } from "../resources/resolveFile.ts";
 import { openSession } from "../init.ts";
+import { GUIDE_LINK_RE, getGuideLinkVersion, hasGuideLink, openGuideLink, subscribeGuideLinks } from "../guideSpotlight.ts";
 import { chatRuns, useReferencedChat, type ChatRun, type ReferencedChat } from "../sessionRefs.ts";
 import { activateProject, getState, useStore } from "../store.ts";
 import { revealContainer, useSessionContainers } from "../sessionContainers.ts";
@@ -33,6 +34,7 @@ import {
   FolderIcon,
   ImageIcon,
   LayersIcon,
+  PointerIcon,
 } from "../components/ui/index.ts";
 import { highlight, escapeCodeHtml } from "../highlight.ts";
 import { codeBlockOverflow } from "./codeBlock.ts";
@@ -239,6 +241,11 @@ function renderInline(nodes: Inline[], keyBase: string, linkify = true, fileCont
         if (place && place.from === 0 && place.to === n.href.trim().length) {
           // A project or folder: its live name, never the label in the text.
           out.push(<PlaceChip key={k} place={place} />);
+          break;
+        }
+        const guideId = GUIDE_LINK_RE.exec(n.href.trim())?.[1];
+        if (guideId) {
+          out.push(<GuideLinkChip key={k} id={guideId}>{renderInline(n.children, k, false, fileContext)}</GuideLinkChip>);
           break;
         }
         if (isLocalLinkHref(n.href)) {
@@ -544,6 +551,25 @@ function ChatPill({ chat }: { chat: ReferencedChat }) {
     >
       <Icon icon={ChatIcon} size="sm" className="chat-mention-icon" />
       {title}
+    </button>
+  );
+}
+
+/** `[Show me](polyth://guide/<id>)`: a pill that opens the visual guide a
+ *  package registered under that id (arrows and captions over the live
+ *  interface). An id nobody registered keeps only its label. */
+function GuideLinkChip({ id, children }: { id: string; children: ReactNode }) {
+  useSyncExternalStore(subscribeGuideLinks, getGuideLinkVersion);
+  if (!hasGuideLink(id)) return <span>{children}</span>;
+  return (
+    <button
+      type="button"
+      className="chat-mention guide-link"
+      title={tr("guide.link.open")}
+      onClick={() => { openGuideLink(id); }}
+    >
+      <Icon icon={PointerIcon} size="sm" className="chat-mention-icon" />
+      {children}
     </button>
   );
 }

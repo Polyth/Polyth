@@ -2,6 +2,8 @@ import type {
   ComposerMode,
   ComposerSessionCreatedHook,
   ComposerSessionStartExtension,
+  OnboardingBadge,
+  PackageOnboardingSpotlightStep,
   ShellIntroStepContribution,
   Unregister,
   WebNotificationHandle,
@@ -245,6 +247,36 @@ export function createPackageActivation(
                   registerShellIntroStep: (step: ShellIntroStepContribution) => {
                     if (disposed) return reject("onboarding.registerShellIntroStep");
                     return track(host.onboarding!.registerShellIntroStep!(step));
+                  },
+                }
+              : {}),
+            // Opening is a one-shot (nothing to dispose); a disabled package opens nothing.
+            ...(host.onboarding.openTour
+              ? { openTour: (packageId: string, options?: Parameters<NonNullable<NonNullable<WebPackageHost["onboarding"]>["openTour"]>>[1]) => !disposed && host.onboarding!.openTour!(packageId, options) }
+              : {}),
+            ...(host.onboarding.spotlight
+              ? {
+                  spotlight: (
+                    steps: readonly PackageOnboardingSpotlightStep[],
+                    options?: Parameters<NonNullable<NonNullable<WebPackageHost["onboarding"]>["spotlight"]>>[1],
+                  ) => !disposed && host.onboarding!.spotlight!(steps, options),
+                }
+              : {}),
+            // A package's guide links stop opening anything when it leaves.
+            ...(host.onboarding.guideLink
+              ? {
+                  guideLink: (id: string, open: () => boolean) => {
+                    if (disposed) return reject("onboarding.guideLink");
+                    return track(host.onboarding!.guideLink!(id, () => !disposed && open()));
+                  },
+                }
+              : {}),
+            // A package's "New" marks leave with it.
+            ...(host.onboarding.badge
+              ? {
+                  badge: (badge: OnboardingBadge) => {
+                    if (disposed) return reject("onboarding.badge");
+                    return track(host.onboarding!.badge!(badge));
                   },
                 }
               : {}),

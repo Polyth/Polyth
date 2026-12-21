@@ -415,6 +415,10 @@ test("feature-named source files do not return to the web app", () => {
     "packages/onboarding/tours/git.ts",
     // A shared run-status primitive ("agent status"), not the Agents package.
     "components/ui/AgentStatusDock.tsx",
+    // The shell's first-run starter kits, not the Start package.
+    "starters.ts",
+    "starterPackages.ts",
+    "components/mobile/StarterPicker.tsx",
   ]);
   const leaks = filesUnder(webSrcDir)
     .map((file) => relative(webSrcDir, file))

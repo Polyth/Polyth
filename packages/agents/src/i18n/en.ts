@@ -710,7 +710,6 @@ export const en = {
   "agents.jumpToDay": "Go to a day",
   "agents.previousMonth": "Previous month",
   "agents.nextMonth": "Next month",
-  "agents.workedValue": "Worked {duration}",
   "agents.streamQuietSpan": "Quiet checks",
   "agents.streamSinceValue": "since {day}",
   "agents.streamEventsValue": "Events: {count}",
@@ -757,11 +756,17 @@ export const en = {
   "agents.fail.cutDetail": "A restart or an overlong tool call ended its turn. Nobody stopped it.",
   "agents.fail.approvalDetail": "The run stopped when the wait ran out. Settings decide what happens to requests that wait.",
   "agents.fail.reached": "Where it was",
-  "agents.fail.stepsValue": "{count} steps",
   "agents.fail.nextWakeValue": "It starts from what this run left at its next wake, {when}.",
   "agents.run.resumedValue": "Continued itself {count}×",
   "agents.run.steered": "Redirected by you",
   "agents.steps.resumed": "Continued after being cut off",
+  "agents.chat.details": "Details",
+  "agents.chat.startedBy": "Started by",
+  "agents.chat.bySchedule": "Schedule",
+  "agents.chat.byMessage": "Your message",
+  "agents.chat.steps": "Steps",
+  "agents.chat.usage": "Usage",
+  "agents.chat.rawError": "Error as reported",
 } as const;
 
 export type AgentsMessageKey = keyof typeof en;

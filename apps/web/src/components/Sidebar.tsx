@@ -313,6 +313,7 @@ function NavigatorSectionItem({ descriptor, attached, onOpen }: {
         type="button"
         className="sidebar-nav-row sidebar-nav-action"
         data-capability={descriptor.id}
+        data-guide={`capability:${descriptor.id}`}
         onClick={hasContent ? toggle : onOpen}
         {...foldable}
       >
@@ -363,6 +364,7 @@ function NavigatorActions({ model, onOpened, attached }: {
             type="button"
             className="sidebar-nav-row sidebar-nav-action"
             data-capability={descriptor.id}
+            data-guide={`capability:${descriptor.id}`}
             onClick={() => open(descriptor)}
           >
             <span className="sidebar-nav-glyph" aria-hidden="true"><Mark /></span>

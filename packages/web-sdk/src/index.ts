@@ -5,6 +5,7 @@ import type {
   SessionEvent,
   SessionProjection,
   SessionSummaryQuery,
+  PackageOnboardingSpotlightStep,
   PackageOnboardingTour,
   UiSlot,
   WidgetKind,
@@ -415,9 +416,25 @@ export type { PanelItemSize } from "@polyth/contracts";
 export type {
   PackageOnboardingHighlightWhere,
   PackageOnboardingMedia,
+  PackageOnboardingSpotlightStep,
   PackageOnboardingStep,
   PackageOnboardingTour,
 } from "@polyth/contracts";
+
+/** A "New" mark the shell pins to the first visible match of `anchors`. It
+ *  follows the element while it is on screen and hides while none is. */
+export interface OnboardingBadge {
+  /** Unique and package-qualified, e.g. `start.news.agents/notebook`. */
+  id: string;
+  anchors: readonly string[];
+  /** Short visible label; defaults to the shell's "New". */
+  label?: string;
+  /** Read aloud and shown on hover: what is new there. */
+  title?: string;
+  /** The person activated the marked control or the mark itself. The mark
+   *  is removed before this runs. */
+  onSeen?(): void;
+}
 
 /** The interface tour's own steps a package step can follow. */
 export type ShellIntroHostStep =
@@ -946,7 +963,10 @@ export interface CapabilityDefinition {
   legacyStandardTier?: CapabilityTier;
   standardRank: number;
   /** False keeps an internal destination searchable without a rail launcher,
-   * even when a saved placement assigns it to a visible tier. Defaults true. */
+   * even when a saved placement assigns it to a visible tier. Defaults true.
+   * A package may flip it at runtime by registering the same id again; while
+   * false the capability gets no recorded rail placement, so turning it back
+   * on places it by the project's defaults like a new launcher. */
   rail?: boolean;
   /** False when the owning package registers its own placeable widget, so the
    * host does not generate a second `capability:<id>` launcher. Defaults true. */
@@ -2190,6 +2210,31 @@ export interface WebPackageHost {
     /** Adds a step to the first-open interface tour. Optional for older
      *  hosts; feature-detect it. */
     registerShellIntroStep?(step: ShellIntroStepContribution): Unregister;
+    /** Open a registered tour now, whatever its skip flags (the person asked
+     *  for it, or it carries news). False when none is registered or another
+     *  tour or spotlight is open. Optional; feature-detect it. */
+    openTour?(packageId: string, options?: {
+      /** How it closed: `dismiss` (Esc, outside click: show it again next
+       *  time), `skip`/`skip-all`/`done`, or `show` (the person left for a
+       *  step's spotlight). `step` is the step on screen when it closed. */
+      onClose?(reason: "dismiss" | "skip" | "skip-all" | "done" | "show", step: number): void;
+    }): boolean;
+    /** Point at real controls with arrows and captions, one step at a time.
+     *  False when there are no steps or another guide is open. Optional;
+     *  feature-detect it. */
+    spotlight?(steps: readonly PackageOnboardingSpotlightStep[], options?: {
+      /** `done` after the last step, `skip` for Skip, Esc or another overlay
+       *  taking over. `step` is the step on screen when it ended. */
+      onClose?(reason: "done" | "skip", step: number): void;
+    }): boolean;
+    /** Pin a "New" mark on the interface until the returned function runs.
+     *  Optional; feature-detect it. */
+    badge?(badge: OnboardingBadge): Unregister;
+    /** What a `[label](polyth://guide/<id>)` link in any message opens (an
+     *  agent offering "Show me"). `id` is `name` or `scope/name`, lowercase
+     *  `[a-z0-9._-]`; the same id replaces the earlier handler. An id nobody
+     *  registered renders as plain text. Optional; feature-detect it. */
+    guideLink?(id: string, open: () => boolean): Unregister;
   };
   projectSettings: {
     register(contribution: ProjectSettingsContribution): Unregister;

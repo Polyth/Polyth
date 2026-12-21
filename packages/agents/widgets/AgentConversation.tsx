@@ -302,12 +302,33 @@ function shownSummary(summary: string | undefined): string {
   return whole ? `${whole}\n\n…` : "";
 }
 
-/** What a run said. A report is one row (what woke it, its headline, its
- *  time) that opens in place into the whole message, the quiet line of how
- *  the run went, what it produced, what only the person can do and the
- *  verdict buttons. A report read before, with newer ones after it, starts
- *  folded. An answer to the person's words is no row: it reads on under
- *  them as a conversation does. `focus` opens it (a jump to this run). */
+/** Who speaks: the agent's mark and name, and the one word a run with news
+ *  says about itself. `spoken`: the word is read out here (a row says it in
+ *  its own hidden words instead). */
+function Byline({ task, signal, word, spoken }: {
+  task: ScheduleTaskDto;
+  signal: Signal;
+  word?: string | null;
+  spoken?: boolean;
+}) {
+  return (
+    <span className="agent-byline">
+      <AgentMark icon={task.icon} color={task.color} working={false} size="sm" />
+      <span className="agent-byline-name">{agentName(task)}</span>
+      {word && (
+        <span className="agent-report-signal" data-signal={signal} {...(spoken ? {} : { "aria-hidden": true })}>{word}</span>
+      )}
+    </span>
+  );
+}
+
+/** What a run said, as a message from the agent: who speaks and when, its
+ *  headline, then its words, what it produced and what only the person can
+ *  do. Everything about how the run went (what started it, its steps, what
+ *  it cost, the error as the system said it, its passing words, its notes
+ *  and its session) waits behind one quiet "Details" line. A report read
+ *  before, with newer ones after it, folds into one row; an answer to the
+ *  person's words never folds. `focus` opens it (a jump to this run). */
 function Report({ host, task, run, compact, focus, latest, dated, onFeedback, onOpenSession }: {
   host?: WebPackageHost;
   task: ScheduleTaskDto;
@@ -333,12 +354,16 @@ function Report({ host, task, run, compact, focus, latest, dated, onFeedback, on
   const feedback = useFeedback(run, onFeedback);
   const signal = signalOf(run);
   const tone = toneOf(run);
+  const failed = run.status === "failed";
   const headline = headlineOf(run);
+  // An answer has a headline only when the agent gave one (or it did not finish).
+  const titled = !reply || !!run.headline || failed;
   const body = shownSummary(run.summary);
   // A headline taken from the body's first line is never said twice.
   const firstLine = body.split("\n")[0] ?? "";
   const said = plainWords(headline).replace(/…$/, "");
-  const repeats = !!said && (plainWords(firstLine) === said || (headline.endsWith("…") && plainWords(firstLine).startsWith(said)));
+  const repeats = titled && !!said
+    && (plainWords(firstLine) === said || (headline.endsWith("…") && plainWords(firstLine).startsWith(said)));
   const shownBody = repeats ? body.split("\n").slice(1).join("\n").trim() : body;
   const { lead } = reportLead(shownBody);
   const facts = runFacts(run);
@@ -359,11 +384,11 @@ function Report({ host, task, run, compact, focus, latest, dated, onFeedback, on
     </div>
   );
 
-  // The news only when it is news.
-  const status = [
-    signal === "alert" ? <span key="signal" className="agent-report-signal" data-signal="alert">{tr("agents.signalAlert")}</span> : null,
-    signal === "failed" && run.headline ? <span key="signal" className="agent-report-signal" data-signal="failed">{tr("agents.runFailed")}</span> : null,
-    wake ? <span key="wake" className="agent-report-wake">{wake}</span> : null,
+  // What started the run and how it got here: a detail, never the message.
+  const origin = [
+    wake ? <span key="wake" className="agent-report-wake">{wake}</span>
+      : run.trigger === "schedule" ? <span key="wake">{tr("agents.chat.bySchedule")}</span>
+        : run.trigger === "manual" ? <span key="wake">{tr("agents.chat.byMessage")}</span> : null,
     run.late ? <span key="late" className="agent-report-wake">{tr("agents.lateRun")}</span> : null,
     run.backup ? <span key="backup" className="agent-report-wake">{tr("agents.ranOnBackupValue", { count: run.backup })}</span> : null,
     // It got here on its own after a cut, or by the person's word in its session.
@@ -372,7 +397,6 @@ function Report({ host, task, run, compact, focus, latest, dated, onFeedback, on
   ].filter(Boolean);
   // A run that did not finish has no report: its last words are where it
   // was, said as that; why it ended comes first, and what happens next last.
-  const failed = run.status === "failed";
   const why = failed ? failureDetail(run) : "";
   const reached = failed ? plainWords(lead || shownBody.split("\n").find((line) => line.trim()) || "") : "";
   const cause = runCause(run);
@@ -380,70 +404,84 @@ function Report({ host, task, run, compact, focus, latest, dated, onFeedback, on
     && !task.tripped && task.enabled && !task.manualOnly && typeof task.nextRunAt === "number"
     ? tr("agents.fail.nextWakeValue", { when: formatWake(task.nextRunAt) })
     : "";
+  // The error as the system said it, when the plain sentence above reworded it.
+  const rawError = failed && run.error && run.error.trim() !== why.trim() ? run.error.trim() : "";
   // The whole run (every step, the whole message) is in its session.
   const session = run.sessionId && onOpenSession ? run.sessionId : undefined;
-  const tools = run.status === "ok" || !!facts;
   const needs = run.status === "ok" ? run.needs ?? [] : [];
   // The raw event lines are the agent's prompt, not its report: a run with a
   // session keeps them there (Open session). Only a run that never got one
   // (a dropped or skipped wake) shows them, as the one trace of what came in.
   const events = session ? [] : run.events ?? [];
-  // The run's own story (its passing words, waits and the notes it kept)
-  // folds under one quiet line that says how much work it was.
   const eventsList = run.note || events.length || run.carried?.length || run.setAside?.length;
-  const hasMore = moments.length > 0 || notes.length > 0 || !!eventsList;
-  const workLabel = [
-    reply && duration ? tr("agents.workedValue", { duration }) : null,
-    run.steps ? tr("agents.stepsValue", { count: run.steps }) : null,
-    !reply ? duration : null,
-  ].filter(Boolean).join(" · ") || tr("agents.howItWent");
   const restId = `${id}-rest`;
   const artifacts = runArtifacts(run).length;
-  const work = hasMore ? (
-    <div className="agent-run-work">
-      <button
-        ref={moreLink}
-        type="button"
-        className="agent-run-work-toggle"
-        aria-expanded={more.open}
-        {...(more.present ? { "aria-controls": restId } : {})}
-        onClick={() => more.toggle(!more.open, more.open ? moreLink.current : null)}
-      >
-        <Icon icon={more.open ? ChevronDownIcon : ChevronRightIcon} size="sm" />
-        <span>{workLabel}</span>
-      </button>
-      {more.present && (
-        <div ref={more.region} id={restId} className="agent-fold agent-report-rest">
-          {eventsList ? (
-            <ul className="agent-report-events">
-              {/* What this wake was asked for, and what a conversation kept for the next one. */}
-              {run.carried?.map((note) => (
-                <li key={note.id} className="agent-report-wake-note" title={note.text}>{tr("agents.carriedValue", { text: note.text })}</li>
-              ))}
-              {run.setAside?.map((text) => (
-                <li key={text} className="agent-report-wake-note" title={text}>{tr("agents.setAsideValue", { text })}</li>
-              ))}
-              {/* The wake script's words, which may quote event data: what woke
-                  the agent, never the person speaking. */}
-              {run.note && <li className="agent-report-wake-note" title={run.note}>{tr("agents.wakeNoteValue", { note: run.note })}</li>}
-              {events.slice(0, 3).map((line, index) => <li key={index}>{line}</li>)}
-              {events.length > 3 && <li>{tr("agents.moreEventsValue", { count: events.length - 3 })}</li>}
-            </ul>
-          ) : null}
-          {moments.length > 0 && <Timeline moments={moments} />}
-          {notes.length > 0 && (
-            <section className="agent-report-notes" aria-label={tr("agents.remembered")}>
-              <h4 className="agent-report-notes-label">{tr("agents.remembered")}</h4>
-              <ul>{notes.map((note) => <li key={note}>{note}</li>)}</ul>
-            </section>
-          )}
-        </div>
+  // Alerts and failures say so in words too, for a reader who cannot see the mark.
+  const word = signal === "alert" ? tr("agents.signalAlert") : signal === "failed" ? tr("agents.runFailed") : null;
+  // Beside the name the word is news: a failure's own headline already says it.
+  const bylineWord = signal === "failed" && !run.headline ? null : word;
+
+  const details = more.present && (
+    <div ref={more.region} id={restId} className="agent-fold agent-report-rest">
+      <dl className="agent-run-facts">
+        {origin.length > 0 && (
+          <div>
+            <dt>{tr("agents.chat.startedBy")}</dt>
+            <dd className="agent-run-origin">{origin}</dd>
+          </div>
+        )}
+        {run.steps ? (
+          <div>
+            <dt>{tr("agents.chat.steps")}</dt>
+            <dd>{run.steps.toLocaleString(getLocale())}</dd>
+          </div>
+        ) : null}
+        {facts && (
+          <div>
+            <dt>{tr("agents.chat.usage")}</dt>
+            <dd className="agent-report-facts">{facts}</dd>
+          </div>
+        )}
+      </dl>
+      {rawError && (
+        <section className="agent-run-raw" aria-label={tr("agents.chat.rawError")}>
+          <h4 className="agent-report-notes-label">{tr("agents.chat.rawError")}</h4>
+          <pre>{rawError}</pre>
+        </section>
+      )}
+      {eventsList ? (
+        <ul className="agent-report-events">
+          {/* What this wake was asked for, and what a conversation kept for the next one. */}
+          {run.carried?.map((note) => (
+            <li key={note.id} className="agent-report-wake-note" title={note.text}>{tr("agents.carriedValue", { text: note.text })}</li>
+          ))}
+          {run.setAside?.map((text) => (
+            <li key={text} className="agent-report-wake-note" title={text}>{tr("agents.setAsideValue", { text })}</li>
+          ))}
+          {/* The wake script's words, which may quote event data: what woke
+              the agent, never the person speaking. */}
+          {run.note && <li className="agent-report-wake-note" title={run.note}>{tr("agents.wakeNoteValue", { note: run.note })}</li>}
+          {events.slice(0, 3).map((line, index) => <li key={index}>{line}</li>)}
+          {events.length > 3 && <li>{tr("agents.moreEventsValue", { count: events.length - 3 })}</li>}
+        </ul>
+      ) : null}
+      {moments.length > 0 && <Timeline moments={moments} />}
+      {notes.length > 0 && (
+        <section className="agent-report-notes" aria-label={tr("agents.remembered")}>
+          <h4 className="agent-report-notes-label">{tr("agents.remembered")}</h4>
+          <ul>{notes.map((note) => <li key={note}>{note}</li>)}</ul>
+        </section>
+      )}
+      {session && (
+        <button type="button" className="agent-report-more agent-run-session" onClick={() => onOpenSession!(session)}>
+          {tr("agents.openSession")}
+          <Icon icon={ChevronRightIcon} size="sm" className="agent-report-session-arrow" />
+        </button>
       )}
     </div>
-  ) : null;
-  const details = (
+  );
+  const content = (
     <>
-      {reply && work}
       {failed ? (
         <>
           {why && <p className="agent-report-error">{why}</p>}
@@ -451,31 +489,41 @@ function Report({ host, task, run, compact, focus, latest, dated, onFeedback, on
             <p className="agent-report-reached">
               <span className="agent-report-reached-label">{tr("agents.fail.reached")}</span>
               <span className="agent-report-reached-words">{reached}</span>
-              {run.steps ? <span className="agent-report-reached-steps">{tr("agents.fail.stepsValue", { count: run.steps })}</span> : null}
             </p>
           )}
           {retries && <p className="agent-report-next">{retries}</p>}
         </>
       ) : shownBody && markdown(shownBody, "full")}
-      {!reply && work}
       {run.error && !failed && signal !== "stopped" && <p className="agent-report-error">{run.error}</p>}
       <ArtifactChips {...(host ? { host } : {})} task={task} run={run} />
       {needs.length > 0 && <Needs needs={needs} />}
-      {(session || tools) && (
-        <footer className="agent-report-foot" data-link={session ? "" : undefined}>
-          {session && (
-            <button type="button" className="agent-report-more agent-report-session" onClick={() => onOpenSession!(session)}>
-              {tr("agents.openSession")}
-            </button>
-          )}
-          {tools && (
-            <span className="agent-report-tools">
-              {run.status === "ok" && <FeedbackButtons feedback={feedback} />}
-              {facts && <span className="agent-report-facts">{facts}</span>}
-            </span>
-          )}
-        </footer>
-      )}
+      <footer className="agent-report-foot">
+        <button
+          ref={moreLink}
+          type="button"
+          className="agent-run-work-toggle"
+          aria-expanded={more.open}
+          {...(more.present ? { "aria-controls": restId } : {})}
+          onClick={() => more.toggle(!more.open, more.open ? moreLink.current : null)}
+        >
+          <Icon icon={more.open ? ChevronDownIcon : ChevronRightIcon} size="sm" />
+          <span>{[tr("agents.chat.details"), duration].filter(Boolean).join(" · ")}</span>
+        </button>
+        {(run.status === "ok" || session) && (
+          <span className="agent-report-tools">
+            {run.status === "ok" && <FeedbackButtons feedback={feedback} />}
+            {session && (
+              <ChatActionButton
+                icon={SessionIcon}
+                className="agent-report-session"
+                label={tr("agents.openSession")}
+                onClick={() => onOpenSession!(session)}
+              />
+            )}
+          </span>
+        )}
+      </footer>
+      {details}
       {feedback.noteOpen && <FeedbackNote feedback={feedback} />}
     </>
   );
@@ -484,16 +532,19 @@ function Report({ host, task, run, compact, focus, latest, dated, onFeedback, on
   if (reply) {
     return (
       <li className="agent-turn agent-report agent-reply" data-signal={signal} data-run={run.runId} data-latest={latest || undefined}>
-        {status.length > 0 && <p className="agent-report-meta">{status}</p>}
+        <div className="agent-run-head">
+          <Byline task={task} signal={signal} word={bylineWord} spoken />
+          <time className="agent-run-when" dateTime={new Date(run.finishedAt ?? run.startedAt).toISOString()}>
+            {timeOf(run.finishedAt ?? run.startedAt)}
+          </time>
+        </div>
         {/* The report's headline stands above its words (the agent is told so). */}
-        {(run.headline || failed) && <p className="agent-reply-headline">{headline}</p>}
-        {details}
+        {titled && <p className="agent-reply-headline">{headline}</p>}
+        {content}
       </li>
     );
   }
 
-  // Alerts and failures say so in words too, for a reader who cannot see the mark.
-  const word = signal === "alert" ? tr("agents.signalAlert") : signal === "failed" ? tr("agents.runFailed") : null;
   const cardId = `${id}-card`;
   const gist = !card.open ? plainWords((failed ? reached : shownBody).split("\n").find((line) => line.trim()) ?? "").slice(0, 160) : "";
   return (
@@ -505,6 +556,8 @@ function Report({ host, task, run, compact, focus, latest, dated, onFeedback, on
       data-run={run.runId}
       data-latest={latest || undefined}
     >
+      {/* Folded: one line of the ledger. Open: the message's head, and the
+          way to fold it again. */}
       <button
         type="button"
         className="agent-run-row"
@@ -512,7 +565,9 @@ function Report({ host, task, run, compact, focus, latest, dated, onFeedback, on
         {...(card.present ? { "aria-controls": cardId } : {})}
         onClick={() => card.toggle(!card.open)}
       >
-        <Icon icon={runIcon(run)} size="sm" className="agent-run-icon" />
+        {card.open
+          ? <Byline task={task} signal={signal} word={bylineWord} />
+          : <Icon icon={runIcon(run)} size="sm" className="agent-run-icon" />}
         <span className="agent-run-text">
           {word && <span className="agent-sr">{word}: </span>}
           <span className="agent-run-headline">{headline}</span>
@@ -528,8 +583,7 @@ function Report({ host, task, run, compact, focus, latest, dated, onFeedback, on
       </button>
       {card.present && (
         <div ref={card.region} id={cardId} className="agent-fold agent-run-card">
-          {status.length > 0 && <p className="agent-report-meta">{status}</p>}
-          {details}
+          {content}
         </div>
       )}
     </li>
@@ -703,44 +757,50 @@ function LiveTurn({ agent, run, onOpenSession, onStop }: {
       data-waiting={wait ? "" : undefined}
       aria-label={tr("agents.workingForValue", { duration: shortDuration(elapsed, UNITS()) })}
     >
-      <span className="agent-live-mark"><AgentMark icon={agent.icon} color={agent.color} working /></span>
-      <div className="agent-live-body">
-        <div className="agent-live-line">
-          <ActivityTicker
-            ticker={ticker}
-            render={(key) => <StepWords run={lines.current.get(key) ?? run} projectRoot={projectRoot} />}
-          />
-        </div>
-        {said && <p className="agent-live-said">{said}</p>}
-        <div className="agent-live-meta">
+      {/* Who works and for how long, as a message's head; the stop at its end. */}
+      <div className="agent-run-head">
+        <span className="agent-byline">
+          <AgentMark icon={agent.icon} color={agent.color} working size="sm" />
+          <span className="agent-byline-name">{agentName(agent)}</span>
           <span className="agent-live-state">
             {wait
               ? tr("agents.waitingSoFarValue", { duration: shortDuration(Math.max(0, (now || Date.now()) - wait.since), UNITS()) })
               : tr("agents.workingNow")}
           </span>
           <span className="agent-live-time">{fmtSessionElapsed(elapsed)}</span>
+        </span>
+        {onStop && (
+          <button
+            type="button"
+            className="agent-live-stop"
+            disabled={stopping}
+            onClick={() => {
+              setStopping(true);
+              void onStop().finally(() => setStopping(false));
+            }}
+          >
+            <Icon icon={StopIcon} size="sm" />
+            {tr("agents.stop")}
+          </button>
+        )}
+      </div>
+      <div className="agent-live-line">
+        <ActivityTicker
+          ticker={ticker}
+          render={(key) => <StepWords run={lines.current.get(key) ?? run} projectRoot={projectRoot} />}
+        />
+      </div>
+      {said && <p className="agent-live-said">{said}</p>}
+      {(run.steps || (run.sessionId && onOpenSession)) && (
+        <div className="agent-live-meta">
           {run.steps ? <span className="agent-live-steps">{tr("agents.stepsValue", { count: run.steps })}</span> : null}
           {run.sessionId && onOpenSession && (
             <button type="button" className="agent-live-open" onClick={() => onOpenSession(run.sessionId!)}>
               {tr("agents.watchInSession")}
             </button>
           )}
-          {onStop && (
-            <button
-              type="button"
-              className="agent-live-stop"
-              disabled={stopping}
-              onClick={() => {
-                setStopping(true);
-                void onStop().finally(() => setStopping(false));
-              }}
-            >
-              <Icon icon={StopIcon} size="sm" />
-              {tr("agents.stop")}
-            </button>
-          )}
         </div>
-      </div>
+      )}
     </li>
   );
 }
@@ -1017,7 +1077,7 @@ function SegmentView({ segment, open, headless, ongoing, onToggle, onContinue, .
         <div className="agent-seg-body">
           {segment.days.map((day) => (
             <section key={day.key} className="agent-day" data-day={day.at} aria-label={dayHeading(day.at)}>
-              <h3 className="agent-day-label">{dayHeading(day.at)}</h3>
+              <h3 className="agent-day-label"><span>{dayHeading(day.at)}</span></h3>
               <DayItems items={day.items} {...props} />
             </section>
           ))}

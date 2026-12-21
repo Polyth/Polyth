@@ -11,6 +11,9 @@ import MoveSessionDialog from "./components/MoveSessionDialog.tsx";
 import SettingsModal from "./components/SettingsModal.tsx";
 import ProjectSetupFlowDialog from "./components/ProjectSetupFlowDialog.tsx";
 import ShellIntroTour from "./components/ShellIntroTour.tsx";
+import GuideSpotlight from "./components/GuideSpotlight.tsx";
+import GuideBadges from "./components/GuideBadges.tsx";
+import PackageTourOverlay from "./components/PackageTourOverlay.tsx";
 import ViewErrorBoundary from "./components/ViewErrorBoundary.ts";
 import { getState, setOverlay, useStore } from "./store.ts";
 import { useWorkbenchLayout } from "./workbench/store.ts";
@@ -211,6 +214,11 @@ export default function App() {
       {overlay === "worktree-session" && <WorktreeSessionDialog />}
       <SettingsModal open={overlay === "settings"} onClose={() => setOverlay(null)} />
       {role === "main" && <ShellIntroTour />}
+      {/* Package guides: announcements open over the shell (Settings mounts
+          its own overlay for previews), spotlights and "New" marks. */}
+      {role === "main" && overlay !== "settings" && <PackageTourOverlay />}
+      {role === "main" && <GuideSpotlight />}
+      {role === "main" && <GuideBadges />}
       <LiveRegion />
     </div>
   );

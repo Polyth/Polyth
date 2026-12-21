@@ -4,20 +4,26 @@
 import type { PackageOnboardingTour } from "./types.ts";
 import { getPackageOnboarding } from "./registry.ts";
 import { isPackageTourAutoShow, markPackageTourSeen, skipAllPackageTours } from "./prefs.ts";
+import { openGuideSpotlight } from "../../guideSpotlight.ts";
 
 /** "first-run" = auto-shown on first visit; "preview" = explicit replay from
- * Settings → Packages, shown regardless of skip flags. */
-type PackageTourMode = "first-run" | "preview";
+ * Settings → Packages, shown regardless of skip flags; "news" = a package
+ * announcing what is new (`host.onboarding.openTour`), which keeps its own
+ * record of what the person saw. */
+type PackageTourMode = "first-run" | "preview" | "news";
 
 /** How a tour closed: "dismiss" (Esc / scrim click) persists nothing so the
  * tour returns on the next app session; "skip" and "done" mark the package
- * seen; "skip-all" turns auto-show off for every package. */
-type PackageTourCloseReason = "dismiss" | "skip" | "skip-all" | "done";
+ * seen; "skip-all" turns auto-show off for every package; "show" left for a
+ * step's spotlight over the real controls. */
+export type PackageTourCloseReason = "dismiss" | "skip" | "skip-all" | "done" | "show";
 
 interface PackageTourState {
   tour: PackageOnboardingTour;
   mode: PackageTourMode;
   step: number;
+  /** The opener's own record keeping (news tours). */
+  onClose?: (reason: PackageTourCloseReason, step: number) => void;
 }
 
 let state: PackageTourState | null = null;
@@ -42,11 +48,15 @@ export function subscribePackageTour(callback: () => void): () => void {
 
 /** Open a package's tour. Preview ignores skip flags entirely. Returns false
  * when no tour is registered for the package. */
-export function openPackageTour(packageId: string, mode: PackageTourMode): boolean {
+export function openPackageTour(
+  packageId: string,
+  mode: PackageTourMode,
+  onClose?: (reason: PackageTourCloseReason, step: number) => void,
+): boolean {
   const tour = getPackageOnboarding(packageId);
   if (!tour) return false;
   shownThisSession.add(packageId);
-  setState({ tour, mode, step: 0 });
+  setState({ tour, mode, step: 0, ...(onClose ? { onClose } : {}) });
   return true;
 }
 
@@ -63,9 +73,19 @@ export function maybeAutoShowPackageTour(packageId: string): boolean {
 export function closePackageTour(reason: PackageTourCloseReason): void {
   const current = state;
   if (!current) return;
-  if (reason === "skip" || reason === "done") markPackageTourSeen(current.tour.packageId);
+  // A news tour returns with the next announcement, not with the package.
+  if (current.mode !== "news" && (reason === "skip" || reason === "done")) markPackageTourSeen(current.tour.packageId);
   if (reason === "skip-all") skipAllPackageTours();
   setState(null);
+  try { current.onClose?.(reason, current.step); } catch { /* the opener's bookkeeping never keeps a tour open */ }
+}
+
+/** "Show me": leave the tour for the current step's spotlight. */
+export function showPackageTourSpotlight(): void {
+  const steps = state?.tour.steps[state.step]?.spotlight;
+  if (!steps?.length) return;
+  closePackageTour("show");
+  openGuideSpotlight(steps);
 }
 
 export function setPackageTourStep(step: number): void {

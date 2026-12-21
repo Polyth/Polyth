@@ -1580,6 +1580,7 @@ export default function ContextRail() {
                   <button
                     key={s.id}
                     className={`rail-icon strip-btn ${s.active ? "active" : ""}`}
+                    data-guide={`capability:${s.id}`}
                     title={s.title}
                     aria-label={s.title}
                     aria-pressed={s.kind === "command" ? undefined : s.active}

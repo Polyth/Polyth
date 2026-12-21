@@ -224,3 +224,24 @@ test("malformed or unknown-scheme links still render as before", async () => {
   assert.ok(!box.innerHTML.includes("chat-mention"));
   assert.match(box.innerHTML, /href="https:\/\/example.com"/);
 });
+
+test("a guide link is a button only while a package registers that guide", async () => {
+  const { registerGuideLink, resetGuideForTest } = await import("../src/guideSpotlight.ts");
+  resetGuideForTest();
+  let opened = 0;
+  const off = registerGuideLink("start/meet-start", () => { opened += 1; return true; });
+  const box = await mount(createElement("div", null, renderMarkdown(
+    "[Show me](polyth://guide/start/meet-start) or [Gone](polyth://guide/old/thing)", "m-guide", {},
+  )));
+  const button = box.querySelector("button.guide-link");
+  assert.ok(button, "the registered guide is a button");
+  assert.match(button!.textContent ?? "", /Show me/);
+  assert.equal(box.querySelectorAll("button.guide-link").length, 1, "an unregistered guide is plain text");
+  assert.match(box.textContent ?? "", /Gone/);
+  assert.equal(box.querySelector("a[href^='polyth://guide']"), null, "never a raw link");
+  await act(async () => { (button as unknown as { click(): void }).click(); });
+  assert.equal(opened, 1);
+  await act(async () => { off(); });
+  assert.equal(box.querySelector("button.guide-link"), null, "the button leaves with its package");
+  assert.match(box.textContent ?? "", /Show me/);
+});

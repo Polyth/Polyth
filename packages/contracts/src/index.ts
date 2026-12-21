@@ -7130,6 +7130,22 @@ export interface PackageOnboardingStep {
   /** Location of the highlighted control. Defaults to "settings". */
   highlightWhere?: PackageOnboardingHighlightWhere;
   media?: PackageOnboardingMedia;
+  /** "Show me": closes the tour and points at the real controls with arrows
+   * and captions (see {@link PackageOnboardingSpotlightStep}). */
+  spotlight?: PackageOnboardingSpotlightStep[];
+}
+
+/** One caption of a spotlight guide over the live interface: the first
+ * visible match of `anchors` is framed and an arrow runs from the caption to
+ * it; with no visible match the caption is centred. Copy is already
+ * translated. */
+export interface PackageOnboardingSpotlightStep {
+  /** CSS selectors tried in order; prefer `[data-guide="…"]` hooks. */
+  anchors: string[];
+  title: string;
+  body: string;
+  /** Side of the target the caption prefers. Defaults to `bottom`. */
+  prefer?: "right" | "left" | "bottom" | "top";
 }
 
 /** A package's multi-step introduction overlay. Tours are registered

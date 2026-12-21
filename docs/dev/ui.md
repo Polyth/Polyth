@@ -6914,7 +6914,12 @@ reorders inside the right rail but never leaves it.
 
 Use `rail: false` for searchable internal destinations that must never become
 rail icons, even through an older placement override. Their surfaces, search
-commands and package-internal navigation remain available. A package home stays
+commands and package-internal navigation remain available. A package may flip
+`rail` at runtime by registering the same id again (Start's compass leaves the
+rail after two weeks). While `rail` is false the capability is left out of the
+project's seeded and recorded placements and is not marked seen
+(`capabilityArrivals.ts`), so switching it back on places it by the project's
+own defaults like a newly arrived launcher. A package home stays
 active while any of its owned pages is open, and its launcher uses the registered
 capability's `open` command so the package can restore its last page.
 
@@ -7267,6 +7272,36 @@ web-local `link: { settingsPage, label }` (`apps/web/src/packages/onboarding/typ
 the overlay renders it as a button that completes the tour and calls
 `openSettingsPage`. The Providers & Models tour opens on such a step, pointing
 new accounts at Harnesses (installing more harnesses is optional).
+
+**Package guides over the shell** (`apps/web/src/guideSpotlight.ts`,
+`GuideSpotlight.tsx`, `GuideBadges.tsx`, all mounted by `App.tsx`). Three
+optional `host.onboarding` primitives a package feature-detects:
+`openTour(packageId, { onClose })` opens a registered tour as an
+announcement (mode `news`: kicker *What's new*, no skip-all row, no
+package-seen flag; `onClose(reason, step)` lets the package keep its own
+record — `dismiss` means show it again later). It refuses while another tour,
+spotlight or any overlay other than Settings is open; outside Settings the
+overlay is mounted by `App.tsx`, inside by `SettingsView`. A tour step with
+`spotlight` steps (`PackageOnboardingSpotlightStep`) gets a **Show me** button
+that closes the tour (`show`) and runs `spotlight(steps)`: the interface tour's
+spotlight, hand-drawn arrow and caption card (shared `ShellIntroTour.css`
+classes), owning the store overlay `"onboarding"` like the tour does. A
+package may also call `spotlight(steps, { onClose })` itself (`onClose(reason,
+step)`: `done` after the last step, `skip` for Skip, Esc or another overlay
+taking over); a step with no visible anchor is a centred card, which serves as
+an opener like the interface tour's first card. `guideLink(id, open)` makes
+`[label](polyth://guide/<id>)` in any rendered Markdown (an agent's message, a
+report) a pill button that calls `open` (`GuideLinkChip` in
+`markdown/render.tsx`, ids `name` or `scope/name`, `[a-z0-9._-]`); an id no
+enabled package registered stays plain text, never a raw link.
+`badge({ id, anchors, title, onSeen })` pins a "New" mark to the first visible
+anchor: a dot on a narrow control, a *New* tag on a wide one (≥ 96 px); it is
+decorative (`aria-hidden`, What's new carries the same news) and a click inside
+the anchor counts as meeting it. Anchors should be `[data-guide="…"]` hooks:
+the shell's launchers carry `data-guide="capability:<id>"` on the top rail,
+the right strip and navigator rows; keep them when restyling. Start
+(`packages/start`) is the first user: it announces package news from
+`PACKAGE_GUIDES`.
 
 **Chat settings** (`settings/ChatSettingsPage.tsx`, model in
 `chatSettingsModel.ts`) read as a summary beside a live preview. *Level of

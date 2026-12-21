@@ -772,6 +772,15 @@ test("nights read as one row each; the newest report says when and how long, and
   const steps = latest.querySelector(".agent-steps")!;
   assert.match(steps.textContent ?? "", /CI on devel is red\./);
   assert.match(steps.querySelector('li[data-kind="wait"]')!.textContent ?? "", /Waited 21 min · CI on devel/);
+  // The message reads as the agent's own: its name heads it. How the run
+  // went (what started it, the way into its session) waits behind "Details".
+  assert.equal(latest.querySelector(".agent-byline-name")!.textContent, "Watcher");
+  const rest = latest.querySelector(".agent-report-rest")!;
+  assert.match(rest.querySelector(".agent-run-facts")!.textContent ?? "", /Started by/);
+  assert.equal(rest.querySelector(".agent-run-session")!.textContent, "Open session");
+  assert.equal(latest.querySelector(".agent-report-body .agent-run-facts") === null, true, "no run facts among the agent's words");
+  await act(async () => { latest.querySelector<HTMLButtonElement>(".agent-run-work-toggle")!.click(); await delay(450); });
+  assert.equal(latest.querySelector(".agent-report-rest") === null, true, "closed, the details leave the page");
   await view.unmount();
 });
 

@@ -42,12 +42,20 @@ interface CapabilityArrivalDeps {
   subscribePackages: (listener: () => void) => () => void;
 }
 
+/** A capability without a rail launcher right now (`rail: false`) has not
+ * arrived on the rails: it gets no seeded or recorded placement and is not
+ * marked seen. A package may flip `rail` at runtime by re-registering (Start's
+ * temporary compass), and the launcher then arrives like a new one, with the
+ * project's own default instead of a "technical" pin from its hidden days. */
+const arrivesOnRails = (capability: CapabilityDescriptor): boolean =>
+  capability.rail !== false && isRailLauncherId(capability.id);
+
 /** Pure: the default-plan inputs for the capabilities that can be launchers. */
 export function capabilitySeedInputs(
   capabilities: readonly CapabilityDescriptor[],
   destinations: ReadonlySet<string>,
 ): ProjectCapabilitySeedInput[] {
-  return capabilities.filter((capability) => isRailLauncherId(capability.id)).map((capability) => ({
+  return capabilities.filter(arrivesOnRails).map((capability) => ({
     id: capability.id,
     ownerPackageId: capability.ownerPackageId,
     projectAffinity: capability.projectAffinity,
@@ -60,7 +68,8 @@ export function capabilitySeedInputs(
   }));
 }
 
-/** Pure: the arrivals record for one project. A capability declaring
+/** Pure: the arrivals record for one project (rail-less capabilities are left
+ * out until they get a launcher, see `arrivesOnRails`). A capability declaring
  * `defaultRails` always gets an explicit placement; one without keeps its
  * standard tier unless the project's directions send it to More. */
 export function capabilityArrivalsFor(
@@ -69,7 +78,7 @@ export function capabilityArrivalsFor(
   packageAffinity: PackageAffinityResolver = projectPackageAffinity,
   options: RailPlanOptions = {},
 ): CapabilityArrival[] {
-  return capabilities.map((capability): CapabilityArrival => {
+  return capabilities.filter((capability) => capability.rail !== false).map((capability): CapabilityArrival => {
     const legacy = capability.legacyStandardTier !== undefined
       ? { legacyTier: capability.legacyStandardTier, standardTier: capability.standardTier, standardRank: capability.standardRank }
       : {};
