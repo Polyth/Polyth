@@ -13,17 +13,62 @@ in `src/collect.ts`).
 
 ## Host diagnostics
 
-The picker lists machines, not projects: projects sharing a machine show the same
+Every list of machines shows machines, not projects: projects sharing a machine show the same
 numbers, so `machinesOf` keeps one row per `machineId` (`local`, or an opaque hash
-of the SSH connection id). It contains only projects in the request's validated
-Space, and the chosen project's policy applies. Readings are host totals shared by
+of the SSH connection id). In the panel and the widget the list contains the open
+project's own host and the SSH servers that project watches
+(`GET /api/monitoring/hosts?projectId=`); the Settings page lists every machine of
+the request's validated Space. The chosen machine's policy applies. Readings are host totals shared by
 projects, not project consumption: memory, CPU count, load average, uptime, real
 filesystems and Linux pressure stalls. Disks are block devices (`/dev/*`, without
 loop devices, boot, snap or container layers), one row per device, at most six,
 falling back to `/` on a container's overlay. Pressure is `some avg60` from
 `/proc/pressure`, absent on a kernel without it. SSH projects use their canonical project's existing SSH connection through
-`@polyth/ssh`. Monitoring never accepts a connection id from a browser or agent,
-enumerates the shared SSH inventory, or collects authentication material.
+`@polyth/ssh`; a watched server uses the connection it was added with (below).
+Monitoring never accepts a connection id from an agent, enumerates the shared SSH
+inventory, or collects authentication material.
+
+## Servers a project watches
+
+Any SSH host can be monitored without making a project on it: a Space
+administrator adds it to a project from the panel (**Add a server** on the
+all-servers overview, or **Add a server…** in the ⋯ menu while the project has
+only its own host). The form offers the SSH Remotes connections the person may use
+(`GET /api/ssh/connections`), or saves a new one as the person's own through the
+SSH package's own `POST /api/ssh/connections` (its rules decide who may add one;
+`authMode: agent` — the Polyth server's SSH agent or default keys, or a
+`~/.ssh/config` Host alias; no passwords or key material in the form). Then
+`POST /api/monitoring/servers?projectId=` stores `{ id: "srv-<16 hex>", name,
+connectionId, projectId }` in the Space's `packages/monitoring/servers.json`
+(`src/servers.ts`, at most 64 per Space, one per connection per project).
+
+- **Who may add.** The route is a person's request (`requireLocalTunnelAdmin`
+  with no internal services), the caller must be a Space administrator, and
+  `ssh.usable(connectionId, person)` must admit them; an unusable or unknown
+  connection reads as not found. Removing (`DELETE /api/monitoring/servers?id=`)
+  drops only the watch, never the SSH connection.
+- **Reading it.** A server id goes wherever a project id went (`snapshot`,
+  `policy`, `history`, `logs`, `processes`, `incident`, `ask`); it has its own
+  policy, all off until granted. Every read checks that its project is still in
+  the Space and that `ssh.usable(connectionId, { kind: "binding" })` still
+  holds (a personal connection only while its owner is a member), otherwise
+  `unavailable` and nothing is dialled. Project-file tails do not apply.
+- **Agents.** Chats of the watching project read its servers through
+  `monitoring_read` with `machine: "srv-…"` under the server's own grants, and
+  `action: machines` lists them; other projects' agents cannot, apart from the
+  Space's Monitoring agent for a server that hands it incidents.
+- **Alerts.** The loop watches servers like projects; an incident chat, ping or
+  Monitoring agent for a server lives in the watching project, and its prompt
+  names the machine to read.
+
+**Hiding Monitoring in a project.** A Space administrator can hide Monitoring in
+one project (the panel's ⋯ menu **Hide Monitoring in this project**, or the **Show in this
+project** switch on the Settings page): `PUT /api/monitoring/project?projectId=`
+`{ hidden }`, kept in the same file. The capability's `available()` then turns
+false for that project, so the rail entry disappears; an open panel says it is
+hidden and offers to show it again. It is presentation only: policies, alerts
+and agent reads are unchanged. `GET /api/monitoring/project` returns
+`{ hidden, servers, canEdit }`.
 
 Host diagnostics are unavailable in `multi-tenant-sandboxed` deployments.
 SSH resource probes require Linux with `/proc` and common POSIX utilities; disks
@@ -100,11 +145,30 @@ policy through the same admin-only `PUT`) or from Settings.
 
 ## The screen
 
-The Overview answers whether the machine is OK before showing any number: a headline
+**All servers.** A panel whose project has more than one machine opens on every
+machine at once (`widgets/FleetOverview.tsx`): one row each with its state dot,
+name, what is wrong in numbers (or `SSH · up 12 d`), load per core, memory and
+fullest disk as figures over thin meters, and the last hour of load as a
+sparkline. Problems come first (`fleetOf`, then `sortFleet`). Each machine is read
+with its own snapshot request (`usePerMachine` in `widgets/useFleet.ts`: every 5 s,
+15 s when any is over SSH; sparkline history once a minute); a machine that stops
+answering keeps its last sample time ("last seen 3 min ago"). The overview reads no
+policy, so its warnings are the snapshot's own. Narrower than 560 px a row folds
+into the name over three labelled meters and the sparkline is left out. A row opens
+that machine's page, which has **← All servers** above its name; a project with one
+machine opens straight on it. How the overview sorts and whether it shows the
+sparkline and the summary line are a per-device view preference
+(`widgets/overviewPrefs.ts`, `localStorage`, set in Settings → Monitoring → All
+servers), never stored with a policy.
+
+**One machine.** The Overview answers whether the machine is OK before showing any number: a headline
 naming what is over its limit, one primary action, then one row per reading with its
-limit marked, worst first. Below are the chart, what is using the machine and the
-services. Permissions and limits live on the Settings page, reached from a row here,
-so the surface has only Overview and Logs tabs. `widgets/model.ts` holds this logic
+limit marked, worst first, side by side when there is room. Below are the chart,
+then what is using the machine and the services in two columns, then one footer
+line with what agents may read and whether an agent starts by itself. Permissions
+and limits live on the Settings page, reached from that line (it opens the page
+with the *What agents can read* group expanded), so the surface has only Overview
+and Logs tabs. `widgets/model.ts` holds this logic
 without a DOM.
 
 Readings are live whenever the surface is on screen: every 5 seconds locally and 15
@@ -126,12 +190,19 @@ Prometheus integration.
 The Settings page (`presentation="settings"` of `MonitoringView.tsx`) starts
 with the Space's **Monitoring agent** (`AgentSection.tsx`: its name, project and
 the machines that hand it incidents, *Open agent*, or *Create agent* / *Create
-again*), then one project's policy: *What to watch* (a switch and limit per
+again*), then *All servers* (the overview's per-device view preferences), then
+*Rules for each machine*: a list of every machine of the Space (projects, then
+the servers projects watch, with a search field from nine machines on; side by
+side with the rules from 720 px, above them when narrower) and the chosen one's
+policy (`SettingsParts.tsx`). The policy is a stack of closed groups, each one
+line naming the group and what it is set to ("Memory 85% · Load 1× · Disk 90% ·
+Services"); opening one shows its rules: *What to watch* (a switch and limit per
 signal), *Timing*, *Addresses* (`AddressesSection.tsx`: name, HTTP/TCP, target,
 on/off and, under *More*, expected status, page text, slow limit and
 certificate days), and *When something is wrong*, whose switch reads "Hand
 incidents to the Monitoring agent", or "Open a chat for each incident" when
-the agent is removed or the Agents package is off. Saves carry the page
+the agent is removed or the Agents package is off, then *What agents can read*
+and *Services and logs*. Saves carry the page
 `locale` (the agent is created in that language) and never send `network`.
 
 ## What is watched, and how
@@ -357,7 +428,9 @@ Run the package's behavior and security tests with Node type stripping:
 `node scripts/run-tests.mjs packages/monitoring/test/*.test.ts`.
 `test/monitoringAgent.test.ts` covers the Monitoring agent (creation, states,
 routed events, the chat fallback and cross-machine reads) and the episode
-timing; `test/endpoints.test.ts` the address checks and their network rule.
+timing; `test/endpoints.test.ts` the address checks and their network rule;
+`test/servers.test.ts` watched servers (who may add, Space isolation, unusable
+connections, agent reads) and hiding per project.
 Use the repository's bounded-check wrapper on shared Linux hosts. Package entry
 changes also require server discovery, plugin lifecycle, web containment and
 `npm run build:web`. Inspect the Monitoring surface and the widget in an isolated

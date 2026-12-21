@@ -203,8 +203,8 @@ export interface FleetRow {
   tone: Exclude<WidgetTone, "watch">;
   /** The vital nearest its limit; absent while the machine cannot be read. */
   worst?: Vital;
-  /** Load, memory and fullest disk as 0 to 100 bar heights, and whether each is over its limit. */
-  bars?: Array<{ kind: VitalKind; fill: number; over: boolean }>;
+  /** Load, memory and fullest disk as 0 to 100 bar heights, their readings, and whether each is over its limit. */
+  bars?: Array<{ kind: VitalKind; fill: number; value: number; over: boolean }>;
   sampledAt?: number;
 }
 const FLEET_ORDER: Record<FleetRow["tone"], number> = { warn: 0, lost: 1, ok: 2 };
@@ -217,10 +217,14 @@ export function fleetOf(machines: readonly Machine[], readings: ReadonlyMap<stri
     if (!snapshot || tone === "lost") return { machine, tone: "lost", ...(snapshot ? { sampledAt: snapshot.sampledAt } : {}) };
     const vitals = vitalsOf(snapshot, undefined);
     const pick = (kind: VitalKind) => vitals.filter((vital) => vital.kind === kind).sort((a, b) => b.fill - a.fill)[0];
-    const bars = (["load", "memory", "disk"] as const).flatMap((kind) => { const vital = pick(kind); return vital ? [{ kind, fill: Math.min(100, Math.max(0, vital.fill)), over: vital.over }] : []; });
+    const bars = (["load", "memory", "disk"] as const).flatMap((kind) => { const vital = pick(kind); return vital ? [{ kind, fill: Math.min(100, Math.max(0, vital.fill)), value: vital.value, over: vital.over }] : []; });
     return { machine, tone: tone === "warn" ? "warn" : "ok", worst: vitals[0], bars, sampledAt: snapshot.sampledAt };
   }).sort((a, b) => FLEET_ORDER[a.tone] - FLEET_ORDER[b.tone] || a.machine.name.localeCompare(b.machine.name));
 }
+
+/** The overview's own order: problems first (as `fleetOf` gives them), or by name. */
+export const sortFleet = (rows: readonly FleetRow[], by: "problems" | "name"): FleetRow[] =>
+  by === "name" ? [...rows].sort((a, b) => a.machine.name.localeCompare(b.machine.name)) : [...rows];
 
 export type WidgetSize = "s" | "m" | "l";
 /** The phone panel names its size; everywhere else the box decides. */

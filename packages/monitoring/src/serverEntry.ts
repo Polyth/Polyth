@@ -32,11 +32,11 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
         if (registry) {
           registrations.push(registry.register("monitoring", {
             descriptor: {
-              id: "monitoring.monitoring_read", kind: "tool", owner: "monitoring", scope: "project", revision: "2",
-              name: "monitoring_read", description: "Read a machine's Monitoring policy, host metrics (memory, load, disk, pressure), their recent history, process names with CPU and memory, approved service health, approved log tails (project/host files, system or kernel journal, service journals) or its address checks (sites, APIs, ports). Read-only; each diagnostic operation requires that machine's own policy grant; history and address checks need the metrics grant. Without `machine` it reads the current project; the Space's Monitoring agent may pass the id of any machine that hands it its incidents (action `machines` lists them).",
+              id: "monitoring.monitoring_read", kind: "tool", owner: "monitoring", scope: "project", revision: "3",
+              name: "monitoring_read", description: "Read a machine's Monitoring policy, host metrics (memory, load, disk, pressure), their recent history, process names with CPU and memory, approved service health, approved log tails (project/host files, system or kernel journal, service journals) or its address checks (sites, APIs, ports). Read-only; each diagnostic operation requires that machine's own policy grant; history and address checks need the metrics grant. Without `machine` it reads the current project; pass the id of an SSH server this project watches (`srv-…`) to read that server, and the Space's Monitoring agent may pass the id of any machine that hands it its incidents (action `machines` lists them).",
               inputSchema: { type: "object", additionalProperties: false, required: ["action"], properties: {
                 action: { type: "string", enum: ["policy", "machines", "metrics", "history", "processes", "services", "logs", "endpoints"] },
-                machine: { type: "string", maxLength: 200, description: "A machine id from action machines. Only the Space's Monitoring agent reads other machines." },
+                machine: { type: "string", maxLength: 200, description: "A machine id from action machines: a server this project watches, or (the Space's Monitoring agent only) another machine that hands it incidents." },
                 range: { type: "string", enum: ["1h", "24h", "7d"], description: "Time range for history. Defaults to 1h." },
                 source: { type: "string", maxLength: 240, description: "An approved log source for logs: project .log path, absolute host file, journal, kernel or journal:<unit>.service. See policy.logPaths/serviceUnits." },
               } }, trust: "workspace", mutating: false,

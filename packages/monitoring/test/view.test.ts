@@ -17,7 +17,9 @@ const metrics = { hostname: "watcher", platform: "linux", cpuCount: 4, load: [6.
   disks: [{ mount: "/", size: 45 * GiB, used: 41 * GiB, available: 4.3 * GiB }], pressure: { cpu: 59.33, io: 0.99, memory: 0.04 } };
 const snapshot = (warnings: string[]) => ({ host: local, sampledAt: Date.now(), warnings, services: [], servicesAvailable: true, metrics });
 
-interface Answers { policy?: unknown; snapshot?: unknown; incident?: unknown; hosts?: unknown[]; asks?: string[]; logs?: string; puts?: unknown[]; agent?: unknown; agentPosts?: unknown[] }
+interface Answers { policy?: unknown; snapshot?: unknown; incident?: unknown; hosts?: unknown[]; asks?: string[]; logs?: string; puts?: unknown[]; agent?: unknown; agentPosts?: unknown[];
+  /** `GET /api/monitoring/project`; every request is logged in `requests`. */
+  project?: { hidden: boolean; servers: unknown[]; canEdit: boolean }; requests?: string[] }
 
 // The view's transport keeps the fetch it finds when it loads, so one stub
 // answers from whichever test is running.
@@ -26,6 +28,14 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   const answers = current;
   const url = new URL(String(input), "http://monitoring.test");
   const path = url.pathname;
+  const sent = init?.body ? String(init.body) : "";
+  answers.requests?.push(`${init?.method ?? "GET"} ${path}${url.search}${sent ? ` ${sent}` : ""}`);
+  if (path === "/api/ssh/connections") return Response.json(init?.method === "POST" ? { id: "c-new" } : { items: [{ id: "c1", name: "wf", host: "wf.example", user: "ops" }] });
+  if (path.endsWith("/servers")) return Response.json(init?.method === "POST" ? { id: "srv-0123456789abcdef", name: "wf", connectionId: "c1", addedAt: 1 } : { ok: true });
+  if (path.endsWith("/project")) {
+    if (init?.method === "PUT" && answers.project) answers.project = { ...answers.project, ...JSON.parse(sent) as object };
+    return Response.json(answers.project ?? { hidden: false, servers: [], canEdit: false });
+  }
   if (path.endsWith("/policy") && init?.method === "PUT") {
     const body = JSON.parse(String(init.body)) as { expectedRevision: number; policy: object };
     answers.puts?.push(body);
@@ -55,6 +65,7 @@ async function mount(t: test.TestContext, answers: Answers, locale = "en", prese
   keys.forEach((key) => Object.defineProperty(globalThis, key, { value: key === "window" ? window : (window as never)[key], configurable: true }));
   Object.defineProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT", { value: true, configurable: true, writable: true });
   current = answers;
+  (await import("../widgets/projectScope.ts")).resetProjectScopeForTest();
   const opened: string[] = []; const settings: string[] = []; const pages: unknown[][] = [];
   const Button = ({ children, onClick, variant, disabled, busy, iconStart: _icon, ...rest }: Record<string, unknown>) => createElement("button", { ...rest, "data-variant": variant ?? "quiet", disabled: disabled || busy, onClick }, children as ReactNode);
   const Tabs = ({ tabs, value, onChange, idBase }: { tabs: Array<{ id: string; label: string }>; value: string; onChange: (id: string) => void; idBase?: string }) =>
@@ -64,7 +75,8 @@ async function mount(t: test.TestContext, answers: Answers, locale = "en", prese
   const Select = ({ value, options, onChange, label }: { value: string; options: Array<{ value: string; label: string }>; onChange: (value: string) => void; label?: string }) =>
     createElement("select", { value, "aria-label": label, onChange: (event: { target: { value: string } }) => onChange(event.target.value) }, options.map((option) => createElement("option", { key: option.value, value: option.value }, option.label)));
   const TextInput = ({ uiSize: _size, ...rest }: Record<string, unknown>) => createElement("input", rest);
-  const EmptyState = ({ title }: { title: string }) => createElement("p", null, title);
+  const EmptyState = ({ title, actionLabel, onAction }: { title: string; actionLabel?: string; onAction?: () => void }) =>
+    createElement("div", null, createElement("p", null, title), actionLabel ? createElement("button", { onClick: onAction }, actionLabel) : null);
   const storeSnapshot = { activeProjectId: (answers.hosts?.[0] as { projectId?: string } | undefined)?.projectId ?? "p1" };
   const host = {
     store: { subscribe: () => () => {}, getSnapshot: () => storeSnapshot },
@@ -115,7 +127,8 @@ test("the numbers are live by default: no checkbox, Refresh or Rules tab to find
   assert.equal(view.buttons().some((item) => item.textContent === "Refresh"), false);
   assert.deepEqual([...view.container.querySelectorAll("[role=tablist]")][0]!.textContent, "OverviewLogs");
   assert.equal(view.buttons().some((item) => item.getAttribute("data-variant") === "primary"), false, "nothing to do, nothing loud");
-  await view.click("What agents can readMetrics, Services, Logs");
+  assert.match(view.text(), /Agents read: Metrics, Services, Logs/, "what agents may read is one line under the page");
+  await view.click("What agents can read");
   assert.deepEqual(view.settings, ["monitoring"]);
 });
 
@@ -201,16 +214,93 @@ test("an unreachable host says so instead of showing nothing", async (t) => {
   assert.match(view.text(), /Offline/);
 });
 
-test("the picker lists machines, and logs can show just the problems", async (t) => {
-  const view = await mount(t, { hosts: [local, other, ssh], snapshot: snapshot([]), logs: "2026-11-04T21:00:07+0000 watcher kernel: oom-kill: task=chrome\n2026-11-04T21:00:08+0000 watcher cron[1]: finished\n" });
-  assert.deepEqual([...view.container.querySelectorAll("[data-entry]")].map((item) => item.getAttribute("data-entry")), ["local", "ssh-1"], "two machines, not three projects");
+test("several machines open on one overview; a row opens that machine, and logs can show just the problems", async (t) => {
+  const requests: string[] = [];
+  const view = await mount(t, { hosts: [local, other, ssh], snapshot: snapshot(["disk"]), requests,
+    logs: "2026-11-04T21:00:07+0000 watcher kernel: oom-kill: task=chrome\n2026-11-04T21:00:08+0000 watcher cron[1]: finished\n" });
+  const rows = [...view.container.querySelectorAll(".pkg-monitoring-fleet-row")];
+  assert.equal(rows.length, 2, "two machines, not three projects");
+  assert.match(view.text(), /2 need a look/);
+  assert.match(view.text(), /Disk 91%/, "a row says what is wrong, in numbers");
+  assert.ok(requests.includes("GET /api/monitoring/snapshot?projectId=p1") && requests.includes("GET /api/monitoring/snapshot?projectId=p2"), "every machine is read");
+  assert.equal(view.container.querySelector("[role=tablist]"), null, "no machine page yet");
+  const { act } = await import("react");
+  await act(async () => { (rows.find((row) => /hunter/.test(row.textContent ?? "")) as unknown as HTMLElement).click(); });
+  await view.settle();
+  assert.match(view.text(), /All servers/);
+  assert.match(view.text(), /Disk is almost full/);
   await view.click("Logs");
+  assert.ok(requests.some((line) => line.startsWith("GET /api/monitoring/logs?projectId=p2")), "the logs of the machine that was opened");
   assert.match(view.text(), /kernel: oom-kill/);
   assert.match(view.text(), /cron\[1\]: finished/);
   await view.click("Problems · 1");
   assert.match(view.text(), /kernel: oom-kill/);
   assert.doesNotMatch(view.text(), /cron\[1\]/);
   assert.doesNotMatch(view.text(), /2026-11-04T/, "the timestamp moved to its own column");
+  await view.click("All servers");
+  assert.equal(view.container.querySelectorAll(".pkg-monitoring-fleet-row").length, 2, "back on every server");
+});
+
+test("the overview follows this device's view: by name, without the chart or the summary", async (t) => {
+  const { setOverviewPrefs } = await import("../widgets/overviewPrefs.ts");
+  setOverviewPrefs({ sort: "name", sparkline: false, summary: false });
+  t.after(() => setOverviewPrefs({ sort: "problems", sparkline: true, summary: true }));
+  const requests: string[] = [];
+  const view = await mount(t, { hosts: [ssh, local], snapshot: snapshot([]), requests });
+  const names = [...view.container.querySelectorAll(".pkg-monitoring-fleet-row strong")].map((item) => item.textContent);
+  assert.deepEqual(names, ["hunter", "watcher"]);
+  assert.equal(view.container.querySelector(".pkg-monitoring-spark"), null);
+  assert.equal(view.container.querySelector(".pkg-monitoring-fleet-summary"), null);
+  assert.ok(!requests.some((line) => line.includes("/history")), "no chart, no history requests");
+});
+
+test("the panel lists this project's machines only; an administrator adds an SSH server from the picker", async (t) => {
+  const requests: string[] = [];
+  const view = await mount(t, { hosts: [local], snapshot: snapshot([]), project: { hidden: false, servers: [], canEdit: true }, requests });
+  assert.ok(requests.includes("GET /api/monitoring/hosts?projectId=p1"), "the hosts of the open project, not of the whole Space");
+  await view.click("Add a server…");
+  assert.match(view.text(), /Add a server to this project/);
+  assert.match(view.text(), /passwords are not used/);
+  await view.click("Add server");
+  assert.ok(requests.includes('POST /api/monitoring/servers?projectId=p1 {"connectionId":"c1"}'), requests.join("\n"));
+  assert.ok(!requests.some((line) => line.startsWith("POST /api/ssh/connections")), "an existing connection is reused, not created again");
+  assert.doesNotMatch(view.text(), /Add a server to this project/, "the form closes once the server is added");
+});
+
+test("a new connection is saved as the person's own first, then watched", async (t) => {
+  const requests: string[] = [];
+  const view = await mount(t, { hosts: [local], snapshot: snapshot([]), project: { hidden: false, servers: [], canEdit: true }, requests });
+  await view.click("Add a server…");
+  const { act } = await import("react");
+  const select = view.container.querySelector('select[aria-label="Connection"]') as unknown as HTMLSelectElement;
+  await act(async () => { select.value = "new"; select.dispatchEvent(new (globalThis.window as unknown as { Event: typeof Event }).Event("change", { bubbles: true })); });
+  await view.settle();
+  const hostField = view.container.querySelector('input[placeholder="wf"]') as unknown as HTMLInputElement;
+  assert.ok(hostField, "the host field shows for a new connection");
+  const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(hostField), "value")!.set!;
+  await act(async () => { setter.call(hostField, "glam"); hostField.dispatchEvent(new (globalThis.window as unknown as { Event: typeof Event }).Event("input", { bubbles: true })); });
+  await view.settle();
+  await view.click("Add server");
+  const posts = requests.filter((line) => line.startsWith("POST"));
+  assert.deepEqual(posts, [
+    'POST /api/ssh/connections {"owner":"person","name":"glam","host":"glam","authMode":"agent"}',
+    'POST /api/monitoring/servers?projectId=p1 {"connectionId":"c-new","name":"glam"}',
+  ]);
+});
+
+test("a person who is not an administrator sees no server or hide actions", async (t) => {
+  const view = await mount(t, { hosts: [local], snapshot: snapshot([]), project: { hidden: false, servers: [], canEdit: false } });
+  assert.ok(!view.buttons().some((item) => /Add a server|Hide Monitoring/.test(item.textContent ?? "")));
+});
+
+test("hidden in this project: the panel says so and an administrator brings it back", async (t) => {
+  const requests: string[] = [];
+  const view = await mount(t, { hosts: [local], snapshot: snapshot([]), project: { hidden: true, servers: [], canEdit: true }, requests });
+  assert.match(view.text(), /Monitoring is hidden in this project/);
+  assert.doesNotMatch(view.text(), /Overview/, "no readings while hidden");
+  await view.click("Show in this project");
+  assert.ok(requests.includes('PUT /api/monitoring/project?projectId=p1 {"hidden":false}'));
+  assert.match(view.text(), /Overview/);
 });
 
 test("Ukrainian reads from the inline text, including the new phrases", async (t) => {
@@ -232,6 +322,26 @@ test("the settings page offers the incident agent and autosaves the whole policy
   assert.equal(puts.length, 1);
   assert.equal((puts[0] as { locale: string }).locale, "en", "the save carries the page language");
   assert.deepEqual({ ...puts[0] as object, locale: undefined }, { expectedRevision: 1, locale: undefined, policy: { ...policy(), onIncident: { agent: true } } });
+});
+
+test("settings list the machines instead of a dropdown, and each rule group says what it is set to while closed", async (t) => {
+  const requests: string[] = [];
+  const server = { ...ssh, projectId: "srv-1", name: "wf", server: true, homeProjectId: "p1" };
+  const view = await mount(t, { hosts: [local, server], requests }, "en", "settings");
+  assert.equal(view.container.querySelector('select[aria-label="Machine"]'), null, "no dropdown");
+  const machines = [...view.container.querySelectorAll(".pkg-monitoring-machine")];
+  assert.deepEqual(machines.map((item) => item.textContent), ["PolythThis machine", "wfSSH · Polyth"]);
+  assert.equal(machines[0]!.getAttribute("aria-pressed"), "true");
+  const groups = [...view.container.querySelectorAll("details.pkg-monitoring-group")];
+  assert.ok(groups.length >= 6 && groups.every((item) => !item.hasAttribute("open")), "every rule group starts closed");
+  assert.match(view.text(), /What to watchMemory 85% · Load 1× · Disk 90% · Services/);
+  assert.match(view.text(), /What agents can readMetrics, Services, Logs/);
+  assert.match(view.text(), /Services and logsServices: 0 · Log sources: 1/);
+  const { act } = await import("react");
+  await act(async () => { (machines[1] as unknown as HTMLElement).click(); });
+  await view.settle();
+  assert.ok(requests.includes("GET /api/monitoring/policy?projectId=srv-1"), "the chosen server's rules load");
+  assert.match(view.text(), /This server is watched by Polyth/);
 });
 
 test("the editor refuses exactly what the server would refuse", () => {

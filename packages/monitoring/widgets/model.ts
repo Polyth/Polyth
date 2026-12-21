@@ -7,6 +7,8 @@ export interface Machine {
   projectId: string;
   kind: MonitoringHost["kind"];
   name: string;
+  /** An SSH server the project watches (not a project of its own). */
+  server?: boolean;
 }
 
 /** Projects on one machine show identical numbers, so the picker lists machines. */
@@ -14,7 +16,7 @@ export function machinesOf(hosts: readonly MonitoringHost[], preferredProjectId:
   const machines = new Map<string, Machine>();
   for (const host of hosts) {
     const id = host.machineId ?? host.projectId;
-    if (!machines.has(id) || host.projectId === preferredProjectId) machines.set(id, { id, projectId: host.projectId, kind: host.kind, name: host.name });
+    if (!machines.has(id) || host.projectId === preferredProjectId) machines.set(id, { id, projectId: host.projectId, kind: host.kind, name: host.name, ...(host.server ? { server: true } : {}) });
   }
   return [...machines.values()];
 }

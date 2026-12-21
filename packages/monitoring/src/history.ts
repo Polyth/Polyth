@@ -5,7 +5,7 @@
 import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { atomicWriteSync, type ServerPackageHost } from "@polyth/plugins";
-import type { Project, SpaceStorage } from "@polyth/contracts";
+import type { SpaceStorage } from "@polyth/contracts";
 import { HISTORY_RANGES, loadRatio, memoryPercent, diskPercent, worstDisk, type HistoryPoint, type HistoryRange, type HostMetrics, type MetricHistory } from "./contracts.ts";
 
 /** A write at most this often; a restart loses no more than this much. */
@@ -15,7 +15,7 @@ const RANGES = Object.keys(HISTORY_RANGES) as HistoryRange[];
 const MACHINE_ID = /^(local|ssh-[0-9a-f]{16})$/;
 
 /** Projects on one machine share its readings. Never reveals the connection id. */
-export const machineIdOf = (project: Pick<Project, "remote">): string => project.remote
+export const machineIdOf = (project: { remote?: { connectionId: string } }): string => project.remote
   ? `ssh-${createHash("sha256").update(project.remote.connectionId).digest("hex").slice(0, 16)}`
   : "local";
 

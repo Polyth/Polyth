@@ -115,6 +115,8 @@ test("the dispatch decision: denial, agent ping, duplicate, handled incident, no
 interface HarnessOptions {
   subscribed?: Array<{ spaceId: string; projectId: string }>;
   projects: Array<{ id: string; spaceId: string; hostname: string }>;
+  /** SSH servers a project watches (`home`). */
+  servers?: Array<{ id: string; home: string; name: string; hostname: string }>;
   limit?: number;
   /** Shared across two instances to model a restart. */
   dir?: string;
@@ -164,9 +166,16 @@ function harness(opts: HarnessOptions) {
   const service = {
     policy: async (_space: unknown, projectId: string) => ({ agentAccess: access.get(projectId) ?? { metrics: true, services: true, logs: false } }) as MonitoringPolicy,
     snapshot: async (_space: unknown, projectId: string) => {
-      const project = opts.projects.find((item) => item.id === projectId)!;
+      const project = [...opts.projects, ...opts.servers ?? []].find((item) => item.id === projectId)!;
       return snapshot(warnings.get(projectId) ?? [], { metrics: { ...snapshot([]).metrics, hostname: project.hostname } });
     },
+    ...(opts.servers ? {
+      machines: async () => opts.servers!.map((item) => ({ id: item.id, name: item.name, home: item.home, server: true })),
+      locate: async (_space: unknown, id: string) => {
+        const server = opts.servers!.find((item) => item.id === id);
+        return server ? { name: server.name, home: server.home, server: true } : { name: id, home: id, server: false };
+      },
+    } : {}),
   };
   const alerts = createMonitoringAlerts(host as never, service as never, 60_000, opts.limit, () => clock.time);
   return {
@@ -208,6 +217,17 @@ test("a flapping warning is one episode on both the agent and the chat path", as
   await chat.alerts.tick();
   assert.equal(chat.created.length, 1);
   assert.equal(chat.notified.length, 1);
+});
+
+test("a server's incident chat opens in the project that watches it and names the machine", async (t) => {
+  const h = harness({ projects: [{ id: "p", spaceId: "s", hostname: "devops" }], servers: [{ id: "srv-0123456789abcdef", home: "p", name: "wf", hostname: "wf-1" }] });
+  t.after(h.cleanup);
+  await h.alerts.tick();
+  h.warnings.set("srv-0123456789abcdef", ["service"]);
+  await h.alerts.tick();
+  assert.deepEqual(h.created.map((item) => [item.projectId, item.purpose]), [["p", "sysadmin"]]);
+  assert.match(h.sent[0]!.text, /machine: "srv-0123456789abcdef"/, "the chat's agent is told which machine to read");
+  assert.equal(h.notified[0]!.key, "monitoring:srv-0123456789abcdef:service-down");
 });
 
 test("an unwatched project opens one sysadmin chat per incident and notifies once per warning episode", async (t) => {

@@ -346,19 +346,31 @@ export function createMonitoringAlerts(
 
   /** Every project with an agent waking on Monitoring, then every other project; those with their own agent on the job first, so it claims a shared host. */
   const watched = async (events: AgentEventSources | undefined, own: Set<string>) => {
-    const items = new Map<string, { spaceId: string; projectId: string; name: string }>();
-    for (const item of events?.subscribed(MONITORING_SOURCE.id) ?? []) items.set(`${item.spaceId}:${item.projectId}`, { ...item, name: item.projectId });
+    const items = new Map<string, { spaceId: string; projectId: string; name: string; home: string }>();
+    for (const item of events?.subscribed(MONITORING_SOURCE.id) ?? []) items.set(`${item.spaceId}:${item.projectId}`, { ...item, name: item.projectId, home: item.projectId });
+    const spaces = new Set<string>();
     for (const project of await host.projects.list().catch(() => [])) {
-      if (project.spaceId) items.set(`${project.spaceId}:${project.id}`, { spaceId: project.spaceId, projectId: project.id, name: project.name });
+      if (!project.spaceId) continue;
+      spaces.add(project.spaceId);
+      items.set(`${project.spaceId}:${project.id}`, { spaceId: project.spaceId, projectId: project.id, name: project.name, home: project.id });
     }
-    return [...items.values()].sort((a, b) => Number(own.has(`${b.spaceId}:${b.projectId}`)) - Number(own.has(`${a.spaceId}:${a.projectId}`)));
+    // Servers a project watches, after the projects: a project's own agent is woken through its project.
+    for (const spaceId of spaces) {
+      const machines = await service.machines?.(host.systemSpaceContext(spaceId)).catch(() => []) ?? [];
+      for (const machine of machines) {
+        if (machine.server) items.set(`${spaceId}:${machine.id}`, { spaceId, projectId: machine.id, name: machine.name, home: machine.home });
+      }
+    }
+    return [...items.values()].sort((a, b) => Number(own.has(`${b.spaceId}:${b.home}`)) - Number(own.has(`${a.spaceId}:${a.home}`)));
   };
 
-  const openIncident = async (spaceId: string, projectId: string, alert: MonitoringAlert): Promise<string> => {
+  /** A server's chat opens in the project that watches it, told which machine to read. */
+  const openIncident = async (spaceId: string, target: { projectId: string; home: string; name: string }, alert: MonitoringAlert): Promise<string> => {
     const sessions = host.forSpace(host.systemSpaceContext(spaceId)).sessions;
-    const { id } = await sessions.create({ projectId, purpose: "sysadmin", title: chatTitle(alert.title), origin: MONITORING_ORIGIN });
+    const { id } = await sessions.create({ projectId: target.home, purpose: "sysadmin", title: chatTitle(alert.title), origin: MONITORING_ORIGIN });
+    const machine = target.home === target.projectId ? undefined : { id: target.projectId, name: target.name };
     // The chat exists from here on; a failed first message is reported, never resent.
-    await sessions.send(id, { text: incidentPrompt(alert) }).catch((error: unknown) => {
+    await sessions.send(id, { text: incidentPrompt(alert, machine) }).catch((error: unknown) => {
       console.warn("[monitoring] incident message not confirmed", id, error instanceof Error ? error.message : error);
     });
     return id;
@@ -387,10 +399,10 @@ export function createMonitoringAlerts(
   };
 
   /** The Space's Monitoring agent, made by the loop for a machine that hands it incidents (acting for whoever turned that on). */
-  const responderFor = (spaceId: string, projectId: string, policy: MonitoringPolicy): Responder => {
+  const responderFor = (spaceId: string, home: string, policy: MonitoringPolicy): Responder => {
     const current = responders.of(spaceId);
     if (current.state !== "none" || !incidentAgent(policy)) return current;
-    try { return responders.ensure(spaceId, projectId, policy.onIncident?.notifyUserId, { fromLoop: true }); }
+    try { return responders.ensure(spaceId, home, policy.onIncident?.notifyUserId, { fromLoop: true }); }
     catch (error) {
       console.warn("[monitoring] Monitoring agent not created; incidents open chats", error instanceof Error ? error.message : error);
       return current;
@@ -407,7 +419,8 @@ export function createMonitoringAlerts(
       const keys = new Set(targets.map(({ spaceId, projectId }) => `${spaceId}:${projectId}`));
       for (const key of [...states.keys()]) if (!keys.has(key)) { states.delete(key); forget(key); }
       const at = now();
-      for (const { spaceId, projectId, name } of targets) {
+      for (const target of targets) {
+        const { spaceId, projectId, name, home } = target;
         const key = `${spaceId}:${projectId}`;
         try {
           const space = host.systemSpaceContext(spaceId);
@@ -434,9 +447,9 @@ export function createMonitoringAlerts(
           // Every problem is recorded on the project's incident, with or without an agent.
           try { store.sync(projectId, problems, at); }
           catch (error) { console.warn("[monitoring] incident state not saved", error instanceof Error ? error.message : error); }
-          const responder = responderFor(spaceId, projectId, policy);
+          const responder = responderFor(spaceId, home, policy);
           const autostart = incidentAgent(policy);
-          const subscribed = own.has(key);
+          const subscribed = own.has(`${spaceId}:${home}`);
           for (const alert of alertsFor(reading, step.due, checks)) {
             const claim = alert.type === "endpoint-down" ? `${spaceId}:project:${projectId}:${alert.type}` : `${spaceId}:${hostname}:${alert.type}`;
             const owner = claims.get(claim);
@@ -456,7 +469,8 @@ export function createMonitoringAlerts(
             claims.set(claim, key);
             const told = problems.filter((item) => item.kind === WARNING_OF[alert.type]).map((item) => item.key);
             if (decision.action === "ping" || (decision.action !== "session" && decision.ping)) {
-              events?.publish({ source: MONITORING_SOURCE.id, type: alert.type, spaceId, projectId, title: alert.title, fields: { text: alert.text } });
+              events?.publish({ source: MONITORING_SOURCE.id, type: alert.type, spaceId, projectId: home, title: alert.title,
+                fields: { text: home === projectId ? alert.text : `Machine: ${name.slice(0, 120)} (pass machine: "${projectId}" to monitoring_read).\n${alert.text}`, ...(home === projectId ? {} : { machine: projectId }) } });
             }
             if (decision.action === "agent") {
               if (!wakeAgent(events, spaceId, responder.agent!, { id: projectId, name }, alert)) continue;
@@ -466,7 +480,7 @@ export function createMonitoringAlerts(
               notify(decision.sessionId, projectId, alert, incident?.askedBy ?? policy.onIncident?.notifyUserId);
             } else if (decision.action === "session") {
               // The claim stays even if this fails: an uncertain create is never repeated.
-              const sessionId = await openIncident(spaceId, projectId, alert).catch((error: unknown) => {
+              const sessionId = await openIncident(spaceId, target, alert).catch((error: unknown) => {
                 console.warn("[monitoring] incident chat not created", projectId, error instanceof Error ? error.message : error);
                 return undefined;
               });
@@ -505,8 +519,12 @@ export function createMonitoringAlerts(
     return undefined;
   };
 
-  const projectName = async (space: SpaceContext, projectId: string): Promise<string> => {
-    try { return (await host.forSpace(space).projects?.get?.(projectId))?.name || projectId; } catch { return projectId; }
+  const projectName = async (space: SpaceContext, projectId: string): Promise<string> => (await locate(space, projectId)).name;
+  /** A machine's name and the project it belongs to: a server's chats and agent live in the project that watches it. */
+  const locate = async (space: SpaceContext, projectId: string): Promise<{ name: string; home: string; server: boolean }> => {
+    if (service.locate) return service.locate(space, projectId);
+    try { return { name: (await host.forSpace(space).projects?.get?.(projectId))?.name || projectId, home: projectId, server: false }; }
+    catch { return { name: projectId, home: projectId, server: false }; }
   };
 
   const problemList = (problems: Record<string, StoredProblem>): IncidentProblem[] =>
@@ -518,12 +536,13 @@ export function createMonitoringAlerts(
    * it is active and may read the machine (the machine hands it incidents, or
    * it lives in the machine's project); else a chat.
    */
-  const agentFor = (space: SpaceContext, projectId: string, policy: MonitoringPolicy): Responder => {
+  const agentFor = (space: SpaceContext, home: string, policy: MonitoringPolicy): Responder => {
     const responder = responders.of(space.spaceId);
-    return responder.state === "active" && (incidentAgent(policy) || responder.agent!.projectId === projectId) ? responder : { state: "none" };
+    return responder.state === "active" && (incidentAgent(policy) || responder.agent!.projectId === home) ? responder : { state: "none" };
   };
 
   /** The incident's agent: the Monitoring agent's current conversation, or the incident's own chat. */
+  /** `projectId` and `name`: the project the incident's chat lives in. */
   const incidentAgentCard = async (space: SpaceContext, projectId: string, name: string, active: NonNullable<ReturnType<IncidentStore["active"]>>): Promise<IncidentAgent | null> => {
     const told = active.told ?? { at: 0, keys: [] };
     if (active.agentId) {
@@ -553,9 +572,9 @@ export function createMonitoringAlerts(
     const active = incidentStoreFor(space.spaceId).active(now(), projectId);
     if (!active) return null;
     const policy = await service.policy(space, projectId);
-    const name = await projectName(space, projectId);
-    const agent = await incidentAgentCard(space, projectId, name, active);
-    const responder = agentFor(space, projectId, policy);
+    const { name, home } = await locate(space, projectId);
+    const agent = await incidentAgentCard(space, home, home === projectId ? name : await projectName(space, home), active);
+    const responder = agentFor(space, home, policy);
     return {
       openedAt: active.openedAt,
       ...(agent?.sessionId && !agent.agentId ? { sessionId: agent.sessionId } : {}),
@@ -603,12 +622,12 @@ export function createMonitoringAlerts(
       store.sync(projectId, current, at);
       const keys = current.map((item) => item.key);
       const checks = activeEndpoints(policy);
-      const name = await projectName(space, projectId);
+      const { name, home, server } = await locate(space, projectId);
       if (incidentAgent(policy) && responders.of(space.spaceId).state === "none") {
-        try { responders.ensure(space.spaceId, projectId, space.userId, { locale: opts.locale }); }
+        try { responders.ensure(space.spaceId, home, space.userId, { locale: opts.locale }); }
         catch (error) { console.warn("[monitoring] Monitoring agent not created; a chat takes the request", error instanceof Error ? error.message : error); }
       }
-      const responder = agentFor(space, projectId, policy);
+      const responder = agentFor(space, home, policy);
       const active = store.active(at, projectId);
       if (responder.agent) {
         const agent = responder.agent;
@@ -633,15 +652,15 @@ export function createMonitoringAlerts(
       const chat = active?.sessionId && await incidentOpen(space.spaceId, active.sessionId) ? active : undefined;
       if (!chat) {
         const hostName = snapshot.host.name || snapshot.metrics.hostname;
-        const { id } = await sessions.create({ projectId, purpose: "sysadmin", title: chatTitle(`Check ${hostName}`) });
+        const { id } = await sessions.create({ projectId: home, purpose: "sysadmin", title: chatTitle(`Check ${hostName}`) });
         // Later alerts notify this chat instead of opening another.
         store.open(projectId, id, at, { askedBy: space.userId, told: { at, keys } });
         // The chat exists from here on; a failed first message is reported, never resent.
-        await sessions.send(id, { text: askPrompt(snapshot, undefined, checks) }).catch((error: unknown) => {
+        await sessions.send(id, { text: askPrompt(snapshot, server ? { id: projectId, name } : undefined, checks) }).catch((error: unknown) => {
           console.warn("[monitoring] ask message not confirmed", id, error instanceof Error ? error.message : error);
         });
       } else if (await chatStatus(space.spaceId, chat.sessionId!) === "idle") {
-        const text = followUp(chat, current, at);
+        const text = followUp(chat, current, at, server ? { id: projectId, name } : undefined);
         if (text) {
           // Recorded before the send: an uncertain send is never repeated by itself.
           store.setTold(projectId, { at, keys: [...new Set([...(chat.told?.keys ?? []), ...keys])] }, at);

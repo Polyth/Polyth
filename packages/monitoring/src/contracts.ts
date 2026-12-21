@@ -98,6 +98,20 @@ export interface MonitoringHost {
   machineName?: string;
   /** A project Monitoring made for this machine's incidents. */
   machineProject?: boolean;
+  /** An SSH server a project watches (`projectId` is then the server's id, `srv-…`). */
+  server?: boolean;
+  /** The project that watches this server. */
+  homeProjectId?: string;
+}
+/** An SSH server a project watches, as the screen lists it. */
+export interface MonitoredServerView { id: string; name: string; connectionId: string; addedAt: number }
+/** How Monitoring sits in one project (`GET /api/monitoring/project`). */
+export interface MonitoringProjectState {
+  /** Hidden here: no rail entry; the panel offers to show it again. */
+  hidden: boolean;
+  servers: MonitoredServerView[];
+  /** The caller may add or remove servers and hide Monitoring (a Space administrator). */
+  canEdit: boolean;
 }
 /** One real filesystem, in bytes. `used + available` is what `df` takes its percentage from. */
 export interface DiskUsage {

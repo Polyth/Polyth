@@ -239,61 +239,44 @@ export function OverviewPanel({ host, project, name, policy, snapshot, active, o
   const readable = agents ? [agents.metrics && t("Metrics", "Показники"), agents.processes && t("Process names", "Назви процесів"), agents.services && t("Services", "Служби"), agents.logs && t("Logs", "Логи")].filter(Boolean).join(", ") : "";
   const limits = { load: policy?.loadWarningRatio, memory: policy?.memoryWarningPercent, disk: policy?.diskWarningPercent };
   const words = STATE_WORDS(t);
+  const automatic = policy?.onIncident?.agent && agents?.metrics;
   return <div className="pkg-monitoring-grid" {...(lost ? { "data-stale": "" } : {})}>
-    <div className="pkg-monitoring-block">
-      <div className="pkg-monitoring-status" {...(lost ? { role: "alert" } : {})}>
-        <h2><i className="pkg-monitoring-dot" data-tone={lost ? "bad" : warnings.length ? "warn" : "ok"} />{headline}</h2>
-        {lost ? <p>{fill(t("Last reading was {ago}, so the numbers below may be out of date.", "Останній показник отримано {ago}, тому числа нижче можуть бути застарілими."), { ago: agoText(reading.sampledAt, now, locale) })} {snapshot.error}</p>
-          : <p>{warnings.length ? sentences.join(" ") : t("Nothing is over its limit.", "Ніщо не перевищує межу.")}</p>}
-        {lost && <Button busy={snapshot.busy} onClick={snapshot.refresh}>{t("Try again", "Спробувати ще раз")}</Button>}
-        {!lost && (open || (canAsk && agents?.metrics)) && <IncidentCard host={host} incident={open} current={canAsk ? currentProblems(reading, policy) : []}
-          locale={locale} t={t} now={now} busy={asking} onAsk={() => void ask()} />}
-        {!open && canAsk && !agents?.metrics && agents && project.canEditPolicy && <Button onClick={onOpenRules}>{t("Let agents read this host", "Дозволити агентам читати цей хост")}</Button>}
-        {askError && <p className="pkg-monitoring-error" role="alert">{askError}</p>}
-      </div>
-      <div className="pkg-monitoring-vitals">
-        {vitalsOf(reading, policy).map((row) => <VitalRow key={`${row.kind}:${row.disk?.mount ?? ""}`} row={row} reading={reading} stale={lost} locale={locale} t={t} />)}
-      </div>
+    <div className="pkg-monitoring-status" {...(lost ? { role: "alert" } : {})}>
+      <h2><i className="pkg-monitoring-dot" data-tone={lost ? "bad" : warnings.length ? "warn" : "ok"} />{headline}</h2>
+      {lost ? <p>{fill(t("Last reading was {ago}, so the numbers below may be out of date.", "Останній показник отримано {ago}, тому числа нижче можуть бути застарілими."), { ago: agoText(reading.sampledAt, now, locale) })} {snapshot.error}</p>
+        : warnings.length > 0 && <p>{sentences.join(" ")}</p>}
+      {lost && <Button busy={snapshot.busy} onClick={snapshot.refresh}>{t("Try again", "Спробувати ще раз")}</Button>}
+      {!lost && (open || (canAsk && agents?.metrics)) && <IncidentCard host={host} incident={open} current={canAsk ? currentProblems(reading, policy) : []}
+        locale={locale} t={t} now={now} busy={asking} onAsk={() => void ask()} />}
+      {!open && canAsk && !agents?.metrics && agents && project.canEditPolicy && <Button onClick={onOpenRules}>{t("Let agents read this host", "Дозволити агентам читати цей хост")}</Button>}
+      {askError && <p className="pkg-monitoring-error" role="alert">{askError}</p>}
     </div>
-    <div className="pkg-monitoring-block">
-      <HistoryChart host={host} projectId={project.projectId} limits={limits} active={active} t={t} locale={locale} metric={metric} setMetric={setMetric} range={range} setRange={setRange} history={history.value} />
+    <div className="pkg-monitoring-vitals">
+      {vitalsOf(reading, policy).map((row) => <VitalRow key={`${row.kind}:${row.disk?.mount ?? ""}`} row={row} reading={reading} stale={lost} locale={locale} t={t} />)}
     </div>
-    <div className="pkg-monitoring-block">
+    <HistoryChart host={host} projectId={project.projectId} limits={limits} active={active} t={t} locale={locale} metric={metric} setMetric={setMetric} range={range} setRange={setRange} history={history.value} />
+    <div className="pkg-monitoring-pair">
       <ProcessSection snapshot={reading} project={project} active={active && !lost} locale={locale} t={t} />
+      <div className="pkg-monitoring-block">
+        <section className="pkg-monitoring-section">
+          <div className="pkg-monitoring-heading"><h3>{t("Services", "Служби")}</h3>{services.length > 0 && <span>{fill(t("{count} running", "працює: {count}"), { count: services.length - down.length })}</span>}</div>
+          {!reading.servicesAvailable ? <p className="pkg-monitoring-note">{t("Service probes and journals need a Linux host with systemd.", "Стан служб і журнали потребують Linux-хоста із systemd.")}</p>
+            : !services.length ? <div className="pkg-monitoring-list"><div className="pkg-monitoring-item"><span className="pkg-monitoring-grow" data-dim="">{t("None watched yet", "Поки жодної не відстежуємо")}</span>
+              {project.canEditPolicy && <Button size="sm" onClick={onOpenRules}>{t("Choose", "Вибрати")}</Button>}</div></div>
+              : <div className="pkg-monitoring-list">{services.map((service) => <div className="pkg-monitoring-item" key={service.unit}>
+                <i className="pkg-monitoring-dot" data-tone={service.state === "active" ? "ok" : service.state === "failed" ? "bad" : "warn"} />
+                <span className="pkg-monitoring-grow">{service.unit}</span><span className="pkg-monitoring-value">{words[service.state]}</span>
+              </div>)}</div>}
+        </section>
+        {reading.endpoints && reading.endpoints.length > 0 && <EndpointSection results={reading.endpoints} now={now} locale={locale} t={t} />}
+      </div>
     </div>
-    <div className="pkg-monitoring-block">
-      <section className="pkg-monitoring-section">
-        <div className="pkg-monitoring-heading"><h3>{t("Services", "Служби")}</h3>{services.length > 0 && <span>{fill(t("{count} running", "працює: {count}"), { count: services.length - down.length })}</span>}</div>
-        {!reading.servicesAvailable ? <p className="pkg-monitoring-note">{t("Service probes and journals need a Linux host with systemd.", "Стан служб і журнали потребують Linux-хоста із systemd.")}</p>
-          : !services.length ? <div className="pkg-monitoring-list"><div className="pkg-monitoring-item"><span className="pkg-monitoring-grow" data-dim="">{t("None watched yet", "Поки жодної не відстежуємо")}</span>
-            {project.canEditPolicy && <Button size="sm" onClick={onOpenRules}>{t("Choose", "Вибрати")}</Button>}</div></div>
-            : <div className="pkg-monitoring-list">{services.map((service) => <div className="pkg-monitoring-item" key={service.unit}>
-              <i className="pkg-monitoring-dot" data-tone={service.state === "active" ? "ok" : service.state === "failed" ? "bad" : "warn"} />
-              <span className="pkg-monitoring-grow">{service.unit}</span><span className="pkg-monitoring-value">{words[service.state]}</span>
-            </div>)}</div>}
-      </section>
-      {reading.endpoints && reading.endpoints.length > 0 && <EndpointSection results={reading.endpoints} now={now} locale={locale} t={t} />}
-      <section className="pkg-monitoring-section">
-        <div className="pkg-monitoring-list">
-          <button type="button" className="pkg-monitoring-item" onClick={onOpenRules}>
-            <span className="pkg-monitoring-grow pkg-monitoring-two-lines">
-              <span>{t("What agents can read", "Що можуть читати агенти")}</span>
-              {agents && <span className="pkg-monitoring-value">{readable || t("Nothing yet", "Поки нічого")}</span>}
-            </span>
-            <span className="pkg-monitoring-chevron" aria-hidden="true">{host.ui.icons.chevronRight?.()}</span>
-          </button>
-          {policy?.onIncident && <button type="button" className="pkg-monitoring-item" onClick={onOpenRules}>
-            <span className="pkg-monitoring-grow pkg-monitoring-two-lines">
-              <span>{t("When something is wrong", "Коли щось не так")}</span>
-              <span className="pkg-monitoring-value">{policy.onIncident.agent && agents?.metrics
-                ? t("An agent starts by itself", "Агент запускається сам")
-                : t("No agent starts by itself", "Агент сам не запускається")}</span>
-            </span>
-            <span className="pkg-monitoring-chevron" aria-hidden="true">{host.ui.icons.chevronRight?.()}</span>
-          </button>}
-        </div>
-        <p className="pkg-monitoring-note">{t("Totals for the whole machine, shared by every project on it.", "Підсумки для всього комп’ютера, спільні для всіх його проєктів.")}</p>
-      </section>
+    {/* What agents may do here, in one line; the rules themselves live in Settings. */}
+    <div className="pkg-monitoring-foot">
+      {agents && <span>{fill(t("Agents read: {what}", "Агенти читають: {what}"), { what: readable || t("nothing yet", "поки нічого") })}</span>}
+      {policy?.onIncident && <span>{automatic ? t("An agent starts by itself", "Агент запускається сам") : t("No agent starts by itself", "Агент сам не запускається")}</span>}
+      <span title={t("Totals for the whole machine, shared by every project on it.", "Підсумки для всього комп’ютера, спільні для всіх його проєктів.")}>{t("Whole machine", "Увесь комп’ютер")}</span>
+      <button type="button" className="pkg-monitoring-link" onClick={onOpenRules}>{t("What agents can read", "Що можуть читати агенти")}<span aria-hidden="true">{host.ui.icons.chevronRight?.()}</span></button>
     </div>
   </div>;
 }

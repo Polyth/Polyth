@@ -1,10 +1,25 @@
-import { defineWebPackage } from "@polyth/web-sdk";
+import { defineWebPackage, type WebPackageHost } from "@polyth/web-sdk";
 import { MonitoringView } from "./MonitoringView.tsx";
 import { monitoringWords } from "./strings.ts";
 import "./styles.css";
 import "./widget.css";
 import { MonitoringWidget } from "./MonitoringWidget.tsx";
 import { MonitoringWidgetSettings } from "./WidgetSettings.tsx";
+import { hiddenIn, loadProjectScope, subscribeProjectScope } from "./projectScope.ts";
+
+/** Read how Monitoring sits in each project the person opens. */
+function followActiveProject(host: WebPackageHost): () => void {
+  let seen: string | null = null;
+  const check = () => {
+    const projectId = host.store.getSnapshot().activeProjectId;
+    if (projectId === seen) return;
+    seen = projectId;
+    // Unreadable (an older server, no access): Monitoring stays as it was.
+    if (projectId) loadProjectScope(projectId).catch(() => undefined);
+  };
+  check();
+  return host.store.subscribe(check);
+}
 
 export default defineWebPackage((host) => () => {
   const t = monitoringWords(host.ui.locale.get());
@@ -61,8 +76,12 @@ export default defineWebPackage((host) => () => {
       id: "monitoring", label: title, plainDescription: t("Inspect host resources, services and logs", "Перевіряйте ресурси хостів, служби й журнали"),
       keywords: ["monitoring", "sysadmin", "hosts", "ssh", "logs", "tail", "моніторинг"], standardTier: "technical", standardRank: 35,
       defaultRails: { operations: "right" },
-      open: () => host.navigation.openWorkspacePane("monitoring"), available: () => true,
+      open: () => host.navigation.openWorkspacePane("monitoring"),
+      // Hidden in a project where the person turned it off; everywhere else as before.
+      available: () => !hiddenIn(host.store.getSnapshot().activeProjectId),
     }),
+    subscribeProjectScope(() => host.capabilities.notify()),
+    followActiveProject(host),
   ];
   return () => off.toReversed().forEach((dispose) => dispose());
 });

@@ -65,7 +65,7 @@ export function MonitoringWidgetSettings({ host, ...context }: MonitoringSetting
   const Toggle = host.ui.components.Switch ?? LocalToggle;
   const group = useRef<HTMLDivElement | null>(null);
 
-  const hostsState = useMonitoredHosts(true);
+  const hostsState = useMonitoredHosts(true, context.projectId);
   const hosts = hostsState.hosts;
   const supported = (hosts ?? []).filter((item) => item.supported);
   const machine = hosts ? machineOf(config, hosts, context.projectId) : undefined;

@@ -3,9 +3,10 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import type { WebPackageHost, WidgetRenderContext } from "@polyth/web-sdk";
 import { diskPercent, worstDisk, type MetricHistory, type MonitoringHost, type MonitoringIncident, type MonitoringPolicy, type MonitoringSnapshot } from "../src/contracts.ts";
 import { agoText, api, endpoint } from "./format.ts";
-import { fill, machinesOf, type Machine } from "./model.ts";
+import { fill, machinesOf } from "./model.ts";
 import { monitoringWords } from "./strings.ts";
 import { usePolling } from "./usePolling.ts";
+import { useFleetReadings } from "./useFleet.ts";
 import { ChartsLook, FleetLook, Head, RhythmLook, ScalesLook, SummaryLook, type MachineLookProps } from "./widgetLooks.tsx";
 import {
   diskForecastOf, isQuiet, machineOf, WIDGET_HISTORY_POLL_MS, WIDGET_POLL_MS, widgetConfigOf, widgetSizeOf, widgetToneOf,
@@ -16,64 +17,37 @@ type MonitoringWidgetProps = WidgetRenderContext & { host: WebPackageHost };
 
 interface HostsState { hosts?: MonitoringHost[]; error?: string }
 const HOSTS_TTL_MS = 60_000;
-let hostsCache: { at: number; promise: Promise<MonitoringHost[]> } | null = null;
+const hostsCache = new Map<string, { at: number; promise: Promise<MonitoringHost[]> }>();
 
-/** One hosts request shared by every widget instance and the settings sheet. */
-function loadHosts(): Promise<MonitoringHost[]> {
-  if (hostsCache && Date.now() - hostsCache.at < HOSTS_TTL_MS) return hostsCache.promise;
-  const promise = api.get<{ items: MonitoringHost[] }>("/api/monitoring/hosts", { signal: AbortSignal.timeout(20_000) })
+/**
+ * One hosts request per project, shared by every widget instance and the
+ * settings sheet: a project's own host and the servers it watches. Without a
+ * project (a widget outside any), every machine of the Space.
+ */
+function loadHosts(projectId: string): Promise<MonitoringHost[]> {
+  const cached = hostsCache.get(projectId);
+  if (cached && Date.now() - cached.at < HOSTS_TTL_MS) return cached.promise;
+  const promise = api.get<{ items: MonitoringHost[] }>(projectId ? endpoint("hosts", projectId) : "/api/monitoring/hosts", { signal: AbortSignal.timeout(20_000) })
     .then(({ items }) => Array.isArray(items) ? items : []);
-  hostsCache = { at: Date.now(), promise };
-  promise.catch(() => { if (hostsCache?.promise === promise) hostsCache = null; });
+  hostsCache.set(projectId, { at: Date.now(), promise });
+  promise.catch(() => { if (hostsCache.get(projectId)?.promise === promise) hostsCache.delete(projectId); });
   return promise;
 }
+/** A server added or removed: every widget reads its project's machines again. */
+export function forgetMonitoredHosts(): void { hostsCache.clear(); }
 
-export function useMonitoredHosts(active: boolean): HostsState {
+export function useMonitoredHosts(active: boolean, projectId: string | null | undefined): HostsState {
   const [state, setState] = useState<HostsState>({});
+  const scope = projectId ?? "";
   useEffect(() => {
     if (!active) return;
     let disposed = false;
-    loadHosts()
+    loadHosts(scope)
       .then((hosts) => { if (!disposed) setState({ hosts }); })
       .catch((cause) => { if (!disposed) setState({ error: cause instanceof Error ? cause.message : String(cause) }); });
     return () => { disposed = true; };
-  }, [active]);
+  }, [active, scope]);
   return state;
-}
-
-/** A fleet reads each machine directly: one snapshot per machine, at the calmest useful pace. */
-function useFleetReadings(machines: readonly Machine[], active: boolean) {
-  const [readings, setReadings] = useState<Map<string, { value?: MonitoringSnapshot; error?: string }>>(new Map());
-  const ids = machines.map((machine) => machine.id).join("|");
-  useEffect(() => {
-    if (!active || !machines.length) return;
-    let disposed = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    let boundary: AbortController | undefined;
-    const delay = Math.max(...machines.map((machine) => WIDGET_POLL_MS[machine.kind]));
-    const run = async () => {
-      if (document.visibilityState === "hidden") { timer = setTimeout(() => void run(), delay); return; }
-      const controller = new AbortController();
-      boundary = controller;
-      const next = new Map<string, { value?: MonitoringSnapshot; error?: string }>();
-      await Promise.all(machines.map(async (machine) => {
-        try {
-          const value = await api.get<MonitoringSnapshot>(endpoint("snapshot", machine.projectId),
-            { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(25_000)]) });
-          next.set(machine.id, { value });
-        } catch (cause) {
-          if (!controller.signal.aborted) next.set(machine.id, { error: cause instanceof Error ? cause.message : String(cause) });
-        }
-      }));
-      if (disposed) return;
-      setReadings(next);
-      timer = setTimeout(() => void run(), delay);
-    };
-    void run();
-    return () => { disposed = true; boundary?.abort(); clearTimeout(timer); };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- the machine set is identified by its ids
-  }, [ids, active]);
-  return readings;
 }
 
 export function MonitoringWidget({ host, ...context }: MonitoringWidgetProps) {
@@ -99,7 +73,7 @@ export function MonitoringWidget({ host, ...context }: MonitoringWidgetProps) {
   const panel = !!context.panelSize;
   const size = widgetSizeOf(box.width, box.height, context.panelSize);
 
-  const hostsState = useMonitoredHosts(true);
+  const hostsState = useMonitoredHosts(true, projectId);
   const hosts = hostsState.hosts;
   const supported = (hosts ?? []).filter((item) => item.supported);
   const machine = hosts ? machineOf(config, hosts, projectId) : undefined;
@@ -154,7 +128,7 @@ export function MonitoringWidget({ host, ...context }: MonitoringWidgetProps) {
   };
 
   const fleetMachines = machines.slice(0, 12);
-  const fleetReadings = useFleetReadings(fleetMachines, machine === "all");
+  const fleetReadings = useFleetReadings(fleetMachines, machine === "all", Math.max(...fleetMachines.map((item) => WIDGET_POLL_MS[item.kind]), WIDGET_POLL_MS.local));
   const ssh = machine && machine !== "all" && machine.kind === "ssh" ? t("SSH", "SSH") : undefined;
 
   let body: ReactNode;
