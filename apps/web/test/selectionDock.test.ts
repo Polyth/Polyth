@@ -77,13 +77,15 @@ function pointer(type: string, target: EventTarget, init: { pointerType: string;
   target.dispatchEvent(event);
 }
 
-function Harness() {
+type SelectionCommands = import("../src/selectionCommands.ts").SelectionCommands;
+
+function Harness({ commands }: { commands?: SelectionCommands }) {
   const ref = useRef<HTMLDivElement>(null);
   return createElement("div", null,
     createElement("div", { ref, className: "timeline" },
       createElement("div", { className: "msg assistant", "data-message-seq": 7 },
         createElement("p", { id: "line" }, "Polyth keeps one canonical history for every session."))),
-    createElement(SelectionMenu, { container: ref }));
+    createElement(SelectionMenu, { container: ref, ...(commands ? { commands } : {}) }));
 }
 
 function select(start: number, end: number) {
@@ -113,14 +115,14 @@ const dock = () => document.querySelector<HTMLElement>(".selection-dock");
 const action = (label: string) => [...document.querySelectorAll<HTMLButtonElement>(".selection-dock-action")]
   .find((b) => b.textContent === label);
 
-async function mount() {
+async function mount(commands?: SelectionCommands) {
   const ticket = store.beginProjectListRequest();
   store.publishProjectList(ticket, [{ id: "alpha", path: "/work/alpha", name: "alpha", createdAt: 1 } satisfies Project]);
   store.activateProject("alpha");
   const host = document.createElement("div");
   document.body.appendChild(host);
   const root = createRoot(host);
-  await act(async () => { root.render(createElement(Harness)); });
+  await act(async () => { root.render(createElement(Harness, commands ? { commands } : {})); });
   return {
     async unmount() {
       await act(async () => { collapse(); });
@@ -288,6 +290,73 @@ test("a mouse selection keeps the desktop floating toolbar", async () => {
     await sleep(PAST_SETTLE_MS);
     assert.equal(dock(), null);
     assert.ok(document.querySelector(".selection-menu"));
+  } finally {
+    await view.unmount();
+  }
+});
+
+test("a surface with its own commands gets the same dock and toolbar, aimed at its composer", async () => {
+  const calls: string[] = [];
+  const inserts: string[] = [];
+  const onInsert = (e: Event) => { inserts.push(String((e as CustomEvent).detail)); };
+  window.addEventListener(COMPOSER_QUOTE, onInsert);
+  // A package action is about a chat's transcript, which this surface is not.
+  const off = registerSlot("session.selection.actions", "test.remember", () => null, 10, {
+    selectionAction: { label: "Remember", run: () => { calls.push("package"); } },
+  });
+  const view = await mount({
+    quote: (text) => { calls.push(`quote:${text}`); },
+    startNew: { label: "New conversation", title: "Start a new conversation", run: (text) => { calls.push(`new:${text}`); } },
+  });
+  try {
+    await act(async () => { pointer("pointerdown", document.getElementById("line")!, { pointerType: "touch" }); });
+    await act(async () => { select(0, 6); });
+    await sleep(PAST_SETTLE_MS);
+    assert.deepEqual(
+      [...dock()!.querySelectorAll(".selection-dock-action-label")].map((n) => n.textContent),
+      ["Quote", "New conversation", "Copy"],
+    );
+    await act(async () => { action("New conversation")!.click(); });
+    assert.equal(document.getSelection()!.isCollapsed, true, "selection cleared");
+    await sleep(PAST_EXIT_MS);
+
+    await act(async () => { pointer("pointerdown", document.getElementById("line")!, { pointerType: "touch" }); });
+    await act(async () => { select(7, 12); });
+    await sleep(PAST_SETTLE_MS);
+    await act(async () => { action("Quote")!.click(); });
+    await sleep(PAST_EXIT_MS);
+    // The surface gets the selection as it is and quotes it its own way;
+    // Chat's composer hears nothing.
+    assert.deepEqual(calls, ["new:Polyth", "quote:keeps"]);
+    assert.deepEqual(inserts, []);
+
+    await act(async () => { pointer("pointerdown", document.getElementById("line")!, { pointerType: "mouse" }); });
+    await act(async () => { select(0, 6); });
+    await act(async () => {
+      document.dispatchEvent(new MouseEventCtor("mouseup", { bubbles: true }));
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+    assert.deepEqual(
+      [...document.querySelectorAll(".selection-menu button")].map((n) => n.textContent),
+      ["Quote in reply", "New conversation", "Copy"],
+    );
+  } finally {
+    window.removeEventListener(COMPOSER_QUOTE, onInsert);
+    off();
+    await view.unmount();
+  }
+});
+
+test("a surface with nothing new to start offers Quote and Copy only", async () => {
+  const view = await mount({ quote: () => {}, startNew: null });
+  try {
+    await act(async () => { pointer("pointerdown", document.getElementById("line")!, { pointerType: "touch" }); });
+    await act(async () => { select(0, 6); });
+    await sleep(PAST_SETTLE_MS);
+    assert.deepEqual(
+      [...dock()!.querySelectorAll(".selection-dock-action-label")].map((n) => n.textContent),
+      ["Quote", "Copy"],
+    );
   } finally {
     await view.unmount();
   }

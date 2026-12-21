@@ -40,6 +40,7 @@ const { default: AgentsPage } = await import("../widgets/AgentsPage.tsx");
 const { default: AgentSessionChip } = await import("../widgets/AgentSessionChip.tsx");
 const { conversationDays, agentConversations } = await import("../widgets/agentThreads.ts");
 const { threadChoice } = await import("../widgets/AgentComposer.tsx");
+const { leadingQuote } = await import("../widgets/agentQuote.ts");
 
 const buttonNamed = (root: ParentNode, name: string) =>
   [...root.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent?.trim() === name);
@@ -366,6 +367,89 @@ test("the composer says the message goes on in the conversation, and sends a new
   await act(async () => { view.container.querySelector<HTMLFormElement>(".agent-composer")!.requestSubmit(); await delay(30); });
   assert.deepEqual(writes.find((write) => write.url.endsWith("/run"))!.body, { input: "Something else", continuation: "new" });
   assert.equal(chip().dataset.target, "continue", "the next message is the agent's call again");
+  await view.unmount();
+});
+
+test("a message that opens with a quote reads as the quote and the words under it", () => {
+  assert.deepEqual(leadingQuote("> Disk 91%\n> and rising\n\nSince when?"), { quote: "Disk 91%\nand rising", rest: "Since when?" });
+  assert.deepEqual(leadingQuote("> Disk 91%\n>\n> Second paragraph\n\n"), { quote: "Disk 91%\n\nSecond paragraph", rest: "" });
+  // Only an opening quote counts; a later `>` is the person's own text.
+  assert.equal(leadingQuote("Compare:\n> Disk 91%"), null);
+  assert.equal(leadingQuote("a > b"), null);
+  assert.equal(leadingQuote(">\n>"), null);
+});
+
+/** Select a run of text inside one element of the stream, as a mouse drag does. */
+async function selectIn(element: Element, start: number, end: number): Promise<void> {
+  const text = [...element.childNodes].find((node) => node.nodeType === 3 && (node.textContent ?? "").length >= end)
+    ?? element.querySelector("p")?.firstChild ?? element.firstChild!;
+  const range = document.createRange();
+  range.setStart(text, start);
+  range.setEnd(text, end);
+  const selection = document.getSelection()!;
+  selection.removeAllRanges();
+  selection.addRange(range);
+  await act(async () => {
+    const pointerDown = new window.MouseEvent("pointerdown", { bubbles: true }) as unknown as Event;
+    Object.defineProperty(pointerDown, "pointerType", { value: "mouse" });
+    element.dispatchEvent(pointerDown);
+    document.dispatchEvent(new window.Event("selectionchange") as unknown as Event);
+    document.dispatchEvent(new window.MouseEvent("mouseup", { bubbles: true }) as unknown as Event);
+    await delay(20);
+  });
+}
+
+test("text selected in the conversation is quoted in the reply, or opens a new conversation with the quote", async () => {
+  resetRegistry();
+  localStorage.clear();
+  const writes = fakeServer([answered()]);
+  const { host } = fakeHost();
+  const view = await mounted(createElement(AgentsPage, { host, resource: "agent-w" }));
+  await act(async () => { await delay(30); });
+  const chip = () => view.container.querySelector<HTMLButtonElement>(".agent-thread-chip")!;
+  const box = () => view.container.querySelector<HTMLTextAreaElement>(".agent-composer textarea")!;
+  const toolbar = () => [...document.querySelectorAll<HTMLButtonElement>(".selection-menu button")];
+  const said = view.container.querySelector(".agent-you .bubble")!;
+  assert.equal(said.textContent, "Is the disk fine?");
+
+  // The same three actions as in Chat, with the agent's own word for "new".
+  await selectIn(said, 7, 11);
+  assert.deepEqual(toolbar().map((button) => button.textContent), ["Quote in reply", "New conversation", "Copy"]);
+  await act(async () => { toolbar()[0]!.click(); await delay(10); });
+  assert.equal(box().value, "> disk\n\n");
+  assert.equal(chip().dataset.target, "continue", "a reply stays in the conversation");
+  assert.equal(document.querySelector(".selection-menu"), null, "the toolbar leaves with the selection");
+
+  // "New conversation": the quote looks the same; the chip says where it goes.
+  await act(async () => { typeInto(box(), ""); await delay(0); });
+  await selectIn(said, 0, 6);
+  await act(async () => { toolbar()[1]!.click(); await delay(10); });
+  assert.equal(box().value, "> Is the\n\n");
+  assert.equal(chip().dataset.target, "new");
+  await act(async () => { typeInto(box(), `${box().value}What about memory?`); await delay(0); });
+  await act(async () => { view.container.querySelector<HTMLFormElement>(".agent-composer")!.requestSubmit(); await delay(30); });
+  assert.deepEqual(writes.find((write) => write.url.endsWith("/run"))!.body, { input: "> Is the\n\nWhat about memory?", continuation: "new" });
+  // What was sent shows its quote as a quote, not as raw markers.
+  const sent = [...view.container.querySelectorAll(".agent-you .bubble")].at(-1)!;
+  assert.equal(sent.querySelector(".agent-you-quote")?.textContent, "Is the");
+  assert.ok(sent.textContent!.endsWith("What about memory?"));
+  assert.equal(sent.textContent!.includes(">"), false);
+  await view.unmount();
+});
+
+test("an agent with one fixed place to talk gets Quote and Copy, no new conversation", async () => {
+  resetRegistry();
+  localStorage.clear();
+  fakeServer([{ ...answered(), conversations: "auto" }]);
+  const { host } = fakeHost();
+  const view = await mounted(createElement(AgentsPage, { host, resource: "agent-w" }));
+  await act(async () => { await delay(30); });
+  await selectIn(view.container.querySelector(".agent-you .bubble")!, 7, 11);
+  assert.deepEqual(
+    [...document.querySelectorAll<HTMLButtonElement>(".selection-menu button")].map((button) => button.textContent),
+    ["Quote in reply", "Copy"],
+  );
+  await act(async () => { document.getSelection()!.removeAllRanges(); document.dispatchEvent(new window.Event("selectionchange") as unknown as Event); });
   await view.unmount();
 });
 

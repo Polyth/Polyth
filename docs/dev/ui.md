@@ -3624,6 +3624,15 @@ not inherited by forks or delegated children. The Agents runner sets it on an
 agent's own sessions (label = agent name) and Monitoring on its incident chats
 (`monitoring`/`alert`/"Monitoring"). Lists use it to leave automation out on
 request and to draw it as automation rather than as a person's chat.
+A notification about such a session copies `source` and `label` into
+`NotificationRecord.origin` when its inbox row is made (the push notifier's
+`send` in `indexCore.ts`; the store keeps only a well-formed one), so the
+notification centre marks it apart from a chat's without loading the session:
+the row's glyph is the agent mark in the kind's tone (`.ntc-agent`: a failed
+run stays red) and its meta line opens with "Agent" (`notificationOriginLabel`;
+"Agent · <label>" when the row's title does not already name it), ahead of
+the kind in words. The host draws every
+`origin` the same way and never names the package.
 
 **Repository chips (multi-repository Projects).** A Project with two or more
 registered repositories shows one chip row at the top of its open session

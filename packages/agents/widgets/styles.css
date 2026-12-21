@@ -2080,6 +2080,14 @@
    bubble is the one soft shape on the page. */
 .agents-page .agent-you { gap: var(--space-1); }
 .agents-page .agent-you .bubble { border-color: transparent; white-space: pre-wrap; }
+/* Words quoted from the conversation, above what the person said. */
+.agents-page .agent-you-quote {
+  margin: 0;
+  padding-inline-start: var(--space-3);
+  border-inline-start: 2px solid var(--hair-strong);
+  color: var(--text-dim);
+}
+.agents-page .agent-you-quote:not(:last-child) { margin-block-end: var(--space-2); }
 .agents-page .agent-you[data-pending] .bubble { opacity: .72; }
 .agents-page .agent-you[data-pending="queued"] .bubble { border-style: dashed; border-color: var(--hair-strong); }
 .agents-page .agent-you-files { display: flex; justify-content: flex-end; max-inline-size: 100%; }

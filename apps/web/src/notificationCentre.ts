@@ -248,6 +248,16 @@ export function notificationKindLabel(record: Pick<NotificationRecord, "kind" | 
   return isLimitNotice(record) ? tr("notificationcentre.limitReached") : NOTIFICATION_KIND_LABELS[record.kind];
 }
 
+/** The marker of a notice about an automation's session: "Agent", then the
+ *  name people know it by, unless the package gave none of its own or the
+ *  row's title already says it (an agent's session is usually named after it). */
+export function notificationOriginLabel(origin: NonNullable<NotificationRecord["origin"]>, title = ""): string {
+  const agent = tr("notificationcentre.agent");
+  const name = origin.label.trim();
+  const said = !name || name.toLowerCase() === "agent" || name === agent || title.toLowerCase().includes(name.toLowerCase());
+  return said ? agent : `${agent} · ${name}`;
+}
+
 /** Same-day rows show the time; older ones add the date. Both use the locale's
  *  own clock. */
 export function notificationWhen(ts: number, locale: string = getLocale(), now = Date.now()): string {

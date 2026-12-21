@@ -10,7 +10,8 @@ import { join } from "node:path";
 
 import type { NotificationRecord } from "@polyth/contracts";
 import {
-  createNotificationStore, NOTIFICATION_CAP, notificationRoomProjects, shownNotificationProjects, type NotificationStore,
+  createNotificationStore, createRecipientDelivery, NOTIFICATION_CAP, notificationRoomProjects, sessionNoticeOrigin,
+  shownNotificationProjects, type NotificationStore,
 } from "../src/notifications.ts";
 import { notificationRoutes } from "../src/routes/notifications.ts";
 import type { RouteRequest } from "../src/http.ts";
@@ -127,6 +128,56 @@ test("a people row keeps its author and chat through a reload; malformed ones ar
   assert.deepEqual(reloaded[0]!.author, { userId: "usr_ann", name: "Ann" });
   assert.equal(reloaded[0]!.chat, "Weekend");
   assert.equal("author" in reloaded[1]!, false);
+});
+
+test("an agent's row keeps the automation it is about through a reload; a malformed one is dropped", async () => {
+  const file = tmpFile();
+  const store = createNotificationStore({ file });
+  const row = await store.add(input(1, { origin: { source: "watcher", label: "  Night\nwatch  " } }));
+  // Single-line and trimmed, like the session's own origin label.
+  assert.deepEqual(row.origin, { source: "watcher", label: "Night watch" });
+  for (const origin of [{ source: "Not An Id", label: "x" }, { source: "watcher", label: "   " }, "watcher"]) {
+    assert.equal("origin" in await store.add(input(2, { origin: origin as never })), false);
+  }
+  assert.equal("origin" in await store.add(input(3)), false, "a person's chat carries none");
+
+  const reloaded = (await createNotificationStore({ file }).list()).items;
+  assert.deepEqual(reloaded.map((item) => item.origin), [{ source: "watcher", label: "Night watch" }, undefined, undefined, undefined, undefined]);
+});
+
+test("a notice about an automation's session reaches the inbox, the socket and nothing else with its origin", async () => {
+  // A person's chat says nothing; an agent's session says whose it is, without its wake.
+  assert.equal(sessionNoticeOrigin({}), undefined);
+  assert.deepEqual(
+    sessionNoticeOrigin({ origin: { source: "watcher", wake: "schedule", label: "Night watch" } }),
+    { origin: { source: "watcher", label: "Night watch" } },
+  );
+
+  const store = createNotificationStore({ file: tmpFile() });
+  const account = { userId: "usr_ann", spaceId: "spc_1" };
+  const broadcast: NotificationRecord[] = [];
+  const pushed: Array<Record<string, unknown>> = [];
+  const delivery = createRecipientDelivery({
+    store,
+    broadcast: (record) => { broadcast.push(record); },
+    push: { send: async (_account, payload) => { pushed.push(payload); } } as never,
+    nativePush: { send: async () => {} } as never,
+    presence: { activeUse: () => undefined, subscribe: () => () => {} } as never,
+  });
+  try {
+    const sent = await delivery.deliver(account, {
+      kind: "completed", sessionId: "ses_a", title: "Polyth — Night watch", body: "Night watch — Disk 91%",
+      tag: "polyth-ses_a:report:run-1", key: "ses_a:report:run-1", projectId: "p1",
+    }, sessionNoticeOrigin({ origin: { source: "watcher", wake: "alert", label: "Night watch" } }));
+    await sent?.sent;
+    assert.deepEqual(broadcast.map((record) => record.origin), [{ source: "watcher", label: "Night watch" }]);
+    assert.deepEqual((await store.list(account)).items.map((record) => record.origin), [{ source: "watcher", label: "Night watch" }]);
+    // The push text is unchanged: the mark is the inbox row's.
+    assert.equal(pushed.length, 1);
+    assert.equal("origin" in pushed[0]!, false);
+  } finally {
+    delivery.close();
+  }
 });
 
 test("add validates its input with typed errors", async () => {

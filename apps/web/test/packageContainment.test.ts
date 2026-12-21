@@ -90,6 +90,10 @@ const GENERIC_SHELL_IMPORTS = new Set([
   "components/composer/AttachmentTray.tsx",
   "composer/attachmentTray.ts",
   "composerAutoGrow.ts",
+  // Text selected in a package's conversation (an agent's page) gets Chat's
+  // selection toolbar and touch dock, with the page's own quote and "new".
+  "components/SelectionMenu.tsx",
+  "selectionCommands.ts",
   // An agent's live turn reads its steps like the chat's activity block: the
   // same line swap, the same step presentation and the same step glyph.
   "components/ActivityTicker.tsx",

@@ -620,7 +620,15 @@ same `data-overflow-*` marks, a bottom/top fade).
   its quote preview as the handles move, stays put while the timeline scrolls,
   swipes down to clear the selection, and shares the selection-menu glass
   rules. Both surfaces run the same commands (`selectionCommands.ts`) and list
-  the same package actions (`session.selection.actions`).
+  the same package actions (`session.selection.actions`). A conversation other
+  than the chat timeline mounts the same `SelectionMenu` with its own
+  `SelectionCommands` (`commands`): its quote and its optional second action
+  take the place of Chat's, and the package actions, which are about a chat's
+  transcript, are not listed. An agent's page does: Quote in reply goes into
+  the agent's composer, and New conversation puts the same quote there with
+  the thread chip set to a new conversation (left out for an agent with one
+  fixed place to talk); a sent message that opens with a quote draws it as a
+  quote (`agentQuote.ts`).
 - Quote in reply (`requestComposerQuote`) adds the quote as its own Markdown
   block after the draft, followed by a blank line, and focuses the composer
   inside the same tap/click (a phone raises its keyboard) with the caret at the

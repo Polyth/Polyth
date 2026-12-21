@@ -9381,6 +9381,11 @@ export type NotificationRecord = {
   author?: { userId: string; name: string };
   /** People kinds: the chat's title when the row was made. */
   chat?: string;
+  /** The notice is about a session an automation started (an agent's own
+   *  conversation, a monitoring chat): the package and the name people know
+   *  it by, copied from the session's `origin` when the row was made, so a
+   *  client marks it apart from a person's chat without loading the session. */
+  origin?: Pick<SessionOrigin, "source" | "label">;
   /** Someone asks the recipient to open this chat to these people. */
   accessRequest?: { messageSeq: number; people: Array<{ userId: string; name: string }> };
   /** Set when the notice came from a Space of another Polyth server the

@@ -854,6 +854,7 @@ export const en = {
   "modelpicker.valueKContext": "{value}K context",
   "modelpicker.valueValueValueFavorites": "{value} {name} {value2} favorites",
   "multirunview.starting": "Starting…",
+  "notificationcentre.agent": "Agent",
   "notificationcentre.clearNotifications": "Clear notifications",
   "notificationcentre.completed": "Completed",
   "notificationcentre.confirmClear": "Confirm clear",

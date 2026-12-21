@@ -220,6 +220,35 @@ test("panel rows: newest first, semantic time, textual kind, dead-session row di
   }
 });
 
+test("an agent's notice wears the agent mark and says whose it is; a chat's does not", async () => {
+  setSessions("p1", [{ id: "s-live", projectId: "p1", title: "Live", status: "idle", createdAt: 1, updatedAt: 2 }]);
+  const { centre } = await seededCentre([
+    rec({ id: "chat", ts: 1000, sessionId: "s-live" }),
+    rec({ id: "agent", ts: 2000, sessionId: "s-live", kind: "failed", origin: { source: "watcher", label: "Night watch" } }),
+    rec({ id: "unnamed", ts: 3000, sessionId: "s-live", origin: { source: "watcher", label: "Agent" } }),
+    rec({ id: "titled", ts: 4000, sessionId: "s-live", title: "Polyth — Night watch", origin: { source: "watcher", label: "Night watch" } }),
+  ]);
+  const { container, unmount } = await mount(createElement(NotificationCentrePanel, { centre, open: async () => {} }));
+  try {
+    const [titled, unnamed, agent, chat] = [...container.querySelectorAll<HTMLButtonElement>(".ntc-row")];
+    // The mark replaces the kind's icon and keeps its tone: a failed run of
+    // an agent is still red.
+    assert.equal(agent!.querySelector(".ntc-agent")?.getAttribute("data-kind"), "error");
+    assert.equal(agent!.querySelector(".ntc-origin")?.textContent, "Agent · Night watch");
+    assert.ok(agent!.textContent!.includes("Failed"), "what happened is still said in words");
+    // An agent nobody named is not called "Agent · Agent", and a title that
+    // already names the agent is not repeated beside it.
+    assert.equal(unnamed!.querySelector(".ntc-origin")?.textContent, "Agent");
+    assert.equal(titled!.querySelector(".ntc-origin")?.textContent, "Agent");
+    assert.ok(titled!.querySelector(".ntc-agent"));
+    assert.equal(chat!.querySelector(".ntc-agent"), null);
+    assert.equal(chat!.querySelector(".ntc-origin"), null);
+  } finally {
+    await unmount();
+    setSessions("p1", []);
+  }
+});
+
 test("project-mismatched session is disabled even though the session id exists", async () => {
   setSessions("p2", [{ id: "s-live", projectId: "p2", title: "Other project", status: "idle", createdAt: 1, updatedAt: 2 }]);
   const { centre } = await seededCentre([rec({ id: "a", ts: 1, sessionId: "s-live", projectId: "p1" })]);

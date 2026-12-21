@@ -851,6 +851,7 @@ export const uk: AppMessages = {
   "modelpicker.valueKContext": "Контекст: {value}K",
   "modelpicker.valueValueValueFavorites": "{value} {name} {value2} у вибраному",
   "multirunview.starting": "Запуск…",
+  "notificationcentre.agent": "Агент",
   "notificationcentre.clearNotifications": "Очистити сповіщення",
   "notificationcentre.completed": "Виконано",
   "notificationcentre.confirmClear": "Підтвердити очищення",

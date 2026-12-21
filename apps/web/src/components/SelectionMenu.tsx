@@ -8,7 +8,7 @@
 // that does not collide with the OS selection callout.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { clampMenuPosition, isCopyShortcut, isEditableTarget, selectionSurface } from "../selectionActions.ts";
-import { quoteSelectionInComposer, startSessionFromSelection } from "../selectionCommands.ts";
+import { quoteSelectionInComposer, startSessionFromSelection, type SelectionCommands } from "../selectionCommands.ts";
 import { useShellMode } from "../responsiveShell.ts";
 import { copyText } from "../utils.ts";
 import { useTimelineProjectId, useTimelineSessionId } from "../timelineSession.ts";
@@ -55,18 +55,21 @@ function subscribePointerType(listener: () => void): () => void {
   };
 }
 
-export default function SelectionMenu({ container }: {
+export default function SelectionMenu({ container, commands }: {
   container: React.RefObject<HTMLDivElement | null>;
+  /** A conversation other than the chat timeline: its own quote and "new". */
+  commands?: SelectionCommands;
 }) {
   const shellMode = useShellMode();
   const pointerType = useSyncExternalStore(subscribePointerType, () => lastPointerType, () => null);
   return selectionSurface(shellMode, pointerType) === "dock"
-    ? <SelectionDock container={container} />
-    : <FloatingSelectionMenu container={container} />;
+    ? <SelectionDock container={container} {...(commands ? { commands } : {})} />
+    : <FloatingSelectionMenu container={container} {...(commands ? { commands } : {})} />;
 }
 
-function FloatingSelectionMenu({ container }: {
+function FloatingSelectionMenu({ container, commands }: {
   container: React.RefObject<HTMLDivElement | null>;
+  commands?: SelectionCommands;
 }) {
   const projectId = useTimelineProjectId();
   const sessionId = useTimelineSessionId();
@@ -156,18 +159,31 @@ function FloatingSelectionMenu({ container }: {
   const quote = () => {
     const { text } = menu;
     dismiss();
-    quoteSelectionInComposer(text);
+    if (commands) commands.quote(text);
+    else quoteSelectionInComposer(text);
   };
 
-  const newSession = () => {
-    if (!projectId) return;
+  // The surface's own "new" (a new conversation with an agent), or Chat's
+  // new session with the quote as its draft.
+  const startNew = commands
+    ? commands.startNew && { label: commands.startNew.label, title: commands.startNew.title, disabled: false, run: commands.startNew.run }
+    : {
+        label: tr("selectionmenu.newSession"),
+        title: tr("selectionmenu.startANewSessionWithThisSelection"),
+        disabled: !projectId,
+        run: (text: string) => { if (projectId) startSessionFromSelection(projectId, text); },
+      };
+  const runNew = () => {
+    if (!startNew || startNew.disabled) return;
     const { text } = menu;
     dismiss();
-    startSessionFromSelection(projectId, text);
+    startNew.run(text);
   };
 
   const actionContext = { ...menu.snapshot, sessionId: sessionId ?? null, projectId: projectId ?? null };
-  const shownContributions = contributions.filter((entry) => entry.available(actionContext));
+  // Package actions are about a chat's transcript (`session.selection.actions`):
+  // a surface with its own commands is not one, and gets none of them.
+  const shownContributions = commands ? [] : contributions.filter((entry) => entry.available(actionContext));
   const runContribution = (entry: (typeof contributions)[number]) => {
     void entry.run(actionContext);
     dismiss();
@@ -187,7 +203,7 @@ function FloatingSelectionMenu({ container }: {
         : (
           <>
             <Button size="sm" variant="ghost" title={tr("selectionmenu.quoteTheSelectionInTheComposer")} onClick={quote}>{tr("selectionmenu.quoteInReply")}</Button>
-            <Button size="sm" variant="ghost" title={tr("selectionmenu.startANewSessionWithThisSelection")} onClick={newSession} disabled={!projectId}>{tr("selectionmenu.newSession")}</Button>
+            {startNew && <Button size="sm" variant="ghost" title={startNew.title} onClick={runNew} disabled={startNew.disabled}>{startNew.label}</Button>}
             <Button size="sm" variant="ghost" title={tr("selectionmenu.copyTheSelection")} onClick={() => void copySelection(menu.text)}>{tr("common.copy")}</Button>
             {shownContributions.map((entry) => (
               <Button key={entry.id} size="sm" variant="ghost" title={entry.title} onClick={() => runContribution(entry)}>{entry.label}</Button>

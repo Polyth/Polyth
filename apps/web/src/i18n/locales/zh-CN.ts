@@ -851,6 +851,7 @@ export const zhCN: AppMessages = {
   "modelpicker.valueKContext": "{value}K 上下文",
   "modelpicker.valueValueValueFavorites": "{value} {name} {value2} 收藏",
   "multirunview.starting": "开始…",
+  "notificationcentre.agent": "代理",
   "notificationcentre.clearNotifications": "清除通知",
   "notificationcentre.completed": "已完成",
   "notificationcentre.confirmClear": "确认清除",

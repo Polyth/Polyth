@@ -851,6 +851,7 @@ export const de: AppMessages = {
   "modelpicker.valueKContext": "{value}K Kontext",
   "modelpicker.valueValueValueFavorites": "{value} {name} {value2} Favoriten",
   "multirunview.starting": "Wird gestartet…",
+  "notificationcentre.agent": "Agent",
   "notificationcentre.clearNotifications": "Benachrichtigungen löschen",
   "notificationcentre.completed": "Abgeschlossen",
   "notificationcentre.confirmClear": "Löschen bestätigen",

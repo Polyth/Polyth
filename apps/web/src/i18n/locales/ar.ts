@@ -851,6 +851,7 @@ export const ar: AppMessages = {
   "modelpicker.valueKContext": "سياق {value}K",
   "modelpicker.valueValueValueFavorites": "{value} {name} {value2} المفضلة",
   "multirunview.starting": "بدء…",
+  "notificationcentre.agent": "وكيل",
   "notificationcentre.clearNotifications": "مسح الإشعارات",
   "notificationcentre.completed": "مكتمل",
   "notificationcentre.confirmClear": "تأكيد المسح",

@@ -851,6 +851,7 @@ export const bg: AppMessages = {
   "modelpicker.valueKContext": "{value}K контекст",
   "modelpicker.valueValueValueFavorites": "{value} {name} {value2} любими",
   "multirunview.starting": "Стартиране…",
+  "notificationcentre.agent": "Агент",
   "notificationcentre.clearNotifications": "Изчистване на известията",
   "notificationcentre.completed": "Завършено",
   "notificationcentre.confirmClear": "Потвърждаване на изчистване",

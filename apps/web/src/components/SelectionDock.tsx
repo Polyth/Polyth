@@ -14,7 +14,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
 import { dockDragDismisses, dockDragOffset } from "../selectionActions.ts";
-import { quoteSelectionInComposer, startSessionFromSelection } from "../selectionCommands.ts";
+import { quoteSelectionInComposer, startSessionFromSelection, type SelectionCommands } from "../selectionCommands.ts";
 import { scheduleSurfaceExit } from "../motionPresence.ts";
 import { errorFeedback, selectionFeedback, successFeedback, tapFeedback } from "../haptics.ts";
 import { copyText } from "../utils.ts";
@@ -94,8 +94,10 @@ function clearSelection(): void {
   document.getSelection()?.removeAllRanges();
 }
 
-export default function SelectionDock({ container }: {
+export default function SelectionDock({ container, commands }: {
   container: React.RefObject<HTMLDivElement | null>;
+  /** A conversation other than the chat timeline: its own quote and "new". */
+  commands?: SelectionCommands;
 }) {
   const projectId = useStore((s) => s.activeProjectId);
   const sessionId = useTimelineSessionId();
@@ -210,15 +212,26 @@ export default function SelectionDock({ container }: {
     tapFeedback();
     const text = textRef.current;
     finish();
-    quoteSelectionInComposer(text);
+    if (commands) commands.quote(text);
+    else quoteSelectionInComposer(text);
   };
 
-  const newSession = () => {
-    if (!projectId) return;
+  // The surface's own "new" (a new conversation with an agent), or Chat's
+  // new session with the quote as its draft.
+  const startNew = commands
+    ? commands.startNew && { label: commands.startNew.label, title: commands.startNew.title, disabled: false, run: commands.startNew.run }
+    : {
+        label: tr("selectionmenu.newSession"),
+        title: tr("selectionmenu.startANewSessionWithThisSelection"),
+        disabled: !projectId,
+        run: (text: string) => { if (projectId) startSessionFromSelection(projectId, text); },
+      };
+  const runNew = () => {
+    if (!startNew || startNew.disabled) return;
     tapFeedback();
     const text = textRef.current;
     finish();
-    startSessionFromSelection(projectId, text);
+    startNew.run(text);
   };
 
   const copy = async () => {
@@ -311,14 +324,14 @@ export default function SelectionDock({ container }: {
       run: quote,
       primary: true,
     },
-    {
+    ...(startNew ? [{
       key: "session",
       icon: NewChatIcon,
-      label: tr("selectionmenu.newSession"),
-      title: tr("selectionmenu.startANewSessionWithThisSelection"),
-      run: newSession,
-      disabled: !projectId,
-    },
+      label: startNew.label,
+      title: startNew.title,
+      run: runNew,
+      disabled: startNew.disabled,
+    } satisfies DockAction] : []),
     {
       key: "copy",
       icon: copied === "ok" ? CheckIcon : CopyIcon,
@@ -339,7 +352,8 @@ export default function SelectionDock({ container }: {
     sessionId: sessionId ?? null,
     projectId: projectId ?? null,
   };
-  actions.splice(1, 0, ...contributions.filter((entry) => entry.available(actionContext)).map((entry): DockAction => ({
+  // They are about a chat's transcript: a surface with its own commands gets none.
+  actions.splice(1, 0, ...(commands ? [] : contributions.filter((entry) => entry.available(actionContext))).map((entry): DockAction => ({
     key: `pkg:${entry.id}`,
     icon: entry.icon,
     label: entry.label,

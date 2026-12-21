@@ -6,7 +6,7 @@
 // kept draft and recall of the last message behave as in Chat.
 import {
   useEffect, useLayoutEffect, useRef, useState,
-  type ClipboardEvent, type KeyboardEvent,
+  type ClipboardEvent, type KeyboardEvent, type RefObject,
 } from "react";
 import type { AttachmentRef } from "@polyth/contracts";
 import type { AgentContinuationDto, ScheduleTaskDto } from "@polyth/session/web-api";
@@ -16,6 +16,7 @@ import { useShellMode } from "../../../apps/web/src/responsiveShell.ts";
 import { matchesSendShortcut } from "../../../apps/web/src/settings.ts";
 import { getUiSettings } from "../../../apps/web/src/uiPrefs.ts";
 import { isLargeTextPaste, MAX_PENDING_ATTACHMENTS, PASTED_TEXT_NAME, uploadInboxFile } from "../../../apps/web/src/attachments.ts";
+import { joinComposerInsert } from "../../../apps/web/src/composerInsert.ts";
 import ImageSizePrompt, { useImageSizeChoice } from "../../../apps/web/src/components/ImageSizePrompt.tsx";
 import type { WebPackageHost } from "@polyth/web-sdk";
 import AgentModelChip from "./AgentModelChip.tsx";
@@ -293,12 +294,21 @@ export interface AgentMessage {
   later?: boolean;
 }
 
+/** What the conversation asks of its composer from outside the box. */
+export interface AgentComposerControl {
+  /** Text selected in the conversation goes into the draft as a Markdown
+   *  quote of its own and the box takes focus, as "Quote in reply" does in
+   *  Chat. `fresh` also sends the message to a new conversation: the quote
+   *  looks the same, and the chip under it says where it goes. */
+  quote(quote: string, fresh: boolean): void;
+}
+
 /** Files dropped on the conversation, for the agent they were dropped on. */
 export interface DroppedFiles { batch: number; agentId: string; files: File[] }
 
 /** One agent's composer. The page keys it by agent, so nothing typed,
  *  attached or in flight carries over to another agent. */
-export default function AgentComposer({ host, agent, name, placeholder, disabled, running, onSend, onStop, files, pick }: {
+export default function AgentComposer({ host, agent, name, placeholder, disabled, running, onSend, onStop, files, pick, control }: {
   /** The package host, for the picker's harness header when it can offer one. */
   host?: WebPackageHost;
   agent: ScheduleTaskDto;
@@ -314,6 +324,9 @@ export default function AgentComposer({ host, agent, name, placeholder, disabled
   files?: DroppedFiles | null;
   /** "Continue here" on a conversation in the stream: the next message goes there. */
   pick?: ChosenConversation & { nonce: number };
+  /** Filled while the composer is mounted, so a tap in the conversation
+   *  reaches the box inside the same gesture (a phone raises its keyboard). */
+  control?: RefObject<AgentComposerControl | null>;
 }) {
   const phone = useShellMode() === "phone";
   const settings = useStore((state) => state.settings);
@@ -410,6 +423,32 @@ export default function AgentComposer({ host, agent, name, placeholder, disabled
     setChosen({ sessionId: pick.sessionId, label: pick.label });
     field.current?.focus();
   }, [pick]);
+
+  // A quote from the conversation. The box holds no more than the agent
+  // keeps, so a quote that does not fit after the draft is cut at the end.
+  const quote = (quoted: string, fresh: boolean): void => {
+    if (!quoted) return;
+    if (field.current?.isComposing()) field.current.finishComposition();
+    put(joinComposerInsert(field.current?.getText() ?? text, quoted).slice(0, AGENT_INPUT_LIMIT));
+    if (fresh) {
+      setLater(false);
+      setChosen(null);
+      setContinuation("new");
+    }
+    // An agent that cannot take messages now keeps the quote in its draft.
+    const element = field.current?.element();
+    if (disabled || !element || element.getClientRects().length === 0) return;
+    field.current?.focus();
+    element.scrollTop = element.scrollHeight;
+  };
+  const quoteNow = useRef(quote);
+  quoteNow.current = quote;
+  useEffect(() => {
+    if (!control) return;
+    const api: AgentComposerControl = { quote: (quoted, fresh) => quoteNow.current(quoted, fresh) };
+    control.current = api;
+    return () => { if (control.current === api) control.current = null; };
+  }, [control]);
 
   const shown = composing ?? text;
   // What waits for the next wake is words only: files go with a message now.
@@ -644,6 +683,7 @@ export default function AgentComposer({ host, agent, name, placeholder, disabled
             onComposingText={setComposing}
             onKeyIntercept={onKeyIntercept}
             onPaste={onPaste}
+            quoteMirror
           />
         </div>
         <input

@@ -11,7 +11,10 @@ import { fmtSessionElapsed } from "../../../apps/web/src/format.ts";
 import { useShellMode } from "../../../apps/web/src/responsiveShell.ts";
 import { useSessionModel, useStore } from "../../../apps/web/src/store.ts";
 import { executionPathParts, executionPresentation } from "../../../apps/web/src/execution.ts";
+import { quoteForReply } from "../../../apps/web/src/selectionActions.ts";
+import type { SelectionCommands } from "../../../apps/web/src/selectionCommands.ts";
 import ChatActionButton from "../../../apps/web/src/components/ChatActionButton.tsx";
+import SelectionMenu from "../../../apps/web/src/components/SelectionMenu.tsx";
 import ActivityTicker, { useTickerKey } from "../../../apps/web/src/components/ActivityTicker.tsx";
 import AttachmentPills from "../../../apps/web/src/components/AttachmentPills.tsx";
 import { ExecutionIcon } from "../../../apps/web/src/components/ExecutionIcon.tsx";
@@ -28,7 +31,8 @@ import { newestReportAt, shortDuration, type AgentLive } from "./agentLive.ts";
 import { agentName, dropWakeNote, setAsideForNextWake } from "./agentActions.ts";
 import { useNow } from "./agentClock.ts";
 import { optimistic } from "./agentsStore.ts";
-import AgentComposer, { type AgentMessage, type DroppedFiles } from "./AgentComposer.tsx";
+import AgentComposer, { type AgentComposerControl, type AgentMessage, type DroppedFiles } from "./AgentComposer.tsx";
+import { leadingQuote } from "./agentQuote.ts";
 import AgentAttention from "./AgentAttention.tsx";
 import { failureDetail, failureTitle, runCause } from "./agentFailure.ts";
 import { formatWake } from "./agentTime.ts";
@@ -543,9 +547,20 @@ function YouBubble({ id, text, at, pending, attachments, attachmentCount }: {
   const meta = pending === "sending" ? tr("agents.sending")
     : pending === "queued" ? tr("agents.queuedAfterRun")
       : timeOf(at);
+  // Words quoted from the conversation read as a quote, as they did in the box.
+  const quoted = leadingQuote(text);
   return (
     <li className="agent-turn msg user agent-you" data-pending={pending}>
-      {text && <div className="bubble">{text}</div>}
+      {text && (
+        <div className="bubble" dir="auto">
+          {quoted ? (
+            <>
+              <blockquote className="agent-you-quote" dir="auto">{quoted.quote}</blockquote>
+              {quoted.rest}
+            </>
+          ) : text}
+        </div>
+      )}
       {attachments?.length ? (
         <div className="agent-you-files"><AttachmentPills attachments={pillsOf(attachments, id)} /></div>
       ) : attachmentCount ? (
@@ -1102,6 +1117,21 @@ export default function AgentConversation({ host, agent, live, jump, onShownDay,
   const into = continuesInto(agent.followUp);
   // "Continue here" hands the composer a conversation to go on in.
   const [pick, setPick] = useState<{ sessionId: string; label: string; nonce: number }>();
+  // Text selected in the stream gets Chat's selection actions, aimed at this
+  // agent's composer: a quote in the reply, or the same quote as the opening
+  // of a new conversation (not offered where the agent has one fixed place
+  // to talk).
+  const composer = useRef<AgentComposerControl | null>(null);
+  const newLabel = tr("agents.threadNew");
+  const newTitle = tr("agents.threadNewAction");
+  const selection = useMemo<SelectionCommands>(() => ({
+    quote: (text) => composer.current?.quote(quoteForReply(text), false),
+    startNew: fixed ? null : {
+      label: newLabel,
+      title: newTitle,
+      run: (text) => composer.current?.quote(quoteForReply(text), true),
+    },
+  }), [fixed, newLabel, newTitle]);
 
   // A jump opens the run's part and the run, then brings it into view.
   const [focus, setFocus] = useState<{ runId: string; nonce: number }>();
@@ -1345,9 +1375,11 @@ export default function AgentConversation({ host, agent, live, jump, onShownDay,
             onStop={onStop}
             files={dropped}
             {...(pick ? { pick } : {})}
+            control={composer}
           />
         </div>
       </div>
+      <SelectionMenu container={scroller} commands={selection} />
       {dragging && (
         <div className="agent-drop" aria-hidden="true">
           <span>{tr("agents.dropFiles")}</span>

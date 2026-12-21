@@ -139,6 +139,7 @@ function validateRecord(raw: unknown): NotificationRecord | null {
     sessionId: r.sessionId, projectId: r.projectId,
     title: r.title, body: r.body, ts: r.ts, read: r.read,
     ...peopleFields(r),
+    ...originField(r.origin),
     ...(settings ? { settings } : {}),
     ...soundField(r.sound),
     ...actionFields(r),
@@ -219,6 +220,21 @@ function peopleFields(r: Record<string, unknown>): Pick<NotificationRecord, "aut
   };
 }
 
+/** The automation a notice is about, kept only when well formed. */
+function originField(raw: unknown): Pick<NotificationRecord, "origin"> {
+  const value = raw as { source?: unknown; label?: unknown } | null | undefined;
+  if (!value || typeof value !== "object" || typeof value.source !== "string" || !/^[a-z][a-z0-9-]{0,39}$/.test(value.source)) return {};
+  const label = typeof value.label === "string" ? value.label.replace(/\s+/g, " ").trim().slice(0, 80) : "";
+  return label ? { origin: { source: value.source, label } } : {};
+}
+
+/** What a notice about this session says of the automation that started it:
+ *  nothing for a person's chat. */
+export function sessionNoticeOrigin(session: { origin?: unknown }): Pick<NotificationRecord, "origin"> | undefined {
+  const { origin } = originField(session.origin);
+  return origin ? { origin } : undefined;
+}
+
 const bounded = (value: unknown, max: number): string => typeof value === "string" ? value.slice(0, max) : "";
 
 function joinedSpaceOf(raw: unknown): JoinedNotice["joinedSpace"] | null {
@@ -252,6 +268,7 @@ function joinedInput(raw: JoinedNotice): Omit<JoinedNotice, "id" | "ts" | "read"
     title: bounded(raw.title, 200), body: bounded(raw.body, 1000),
     ...(author ? { author: { userId: bounded(author.userId, 128), name: bounded(author.name, 200) } } : {}),
     ...(chat !== undefined ? { chat: bounded(chat, 200) } : {}),
+    ...originField((raw as { origin?: unknown }).origin),
     joinedSpace,
   };
 }
@@ -386,6 +403,8 @@ export function createNotificationStore(opts: {
         sessionId: settings ? "" : input.sessionId, projectId: settings ? "" : input.projectId,
         title: String(input.title ?? ""), body: String(input.body ?? ""), ts, read: false,
         ...peopleFields(input as unknown as Record<string, unknown>),
+        // A notice about this server has no session, so no automation either.
+        ...(settings ? {} : originField(input.origin)),
         ...(settings ? { settings } : {}),
         ...soundField(input.sound),
         ...actionFields(input as unknown as Record<string, unknown>),
@@ -555,7 +574,7 @@ export function createNotificationStore(opts: {
 export type RecipientDelivery = (
   recipient: NotificationAccount,
   payload: PushPayload,
-  extra?: Pick<NotificationRecord, "author" | "chat" | "accessRequest" | "settings" | "sound" | "actions" | "actionsExpireAt">,
+  extra?: Pick<NotificationRecord, "author" | "chat" | "accessRequest" | "origin" | "settings" | "sound" | "actions" | "actionsExpireAt">,
 ) => Promise<{ sent: Promise<unknown> } | undefined>;
 
 /** One recipient's delivery leg: durable inbox row -> recipient-filtered WS

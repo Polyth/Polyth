@@ -151,7 +151,7 @@ import { authRoutes } from "./routes/auth.ts";
 import { createLimitAnnouncements, createPushNotifier, createPushService, plainTextExcerpt, type PushPayload } from "./push.ts";
 import { pushRoutes } from "./routes/push.ts";
 import {
-  createNotificationStore, createRecipientDelivery, notificationRoomProjects, shownNotificationProjects,
+  createNotificationStore, createRecipientDelivery, notificationRoomProjects, sessionNoticeOrigin, shownNotificationProjects,
   type RecipientDelivery,
 } from "./notifications.ts";
 import { createPersonNotices } from "./notificationsPersonNotices.ts";
@@ -2768,7 +2768,9 @@ export async function boot(opts: BootOptions = {}) {
         }
         return;
       }
-      await deliverToRecipient(recipient, payload);
+      // A session an automation started (an agent's own conversation) says so
+      // on its row, so the inbox marks it apart from a person's chat.
+      await deliverToRecipient(recipient, payload, sessionNoticeOrigin(target));
     },
     projection: (sessionId) => store.projection(sessionId),
     attention: async (sessionId) => (await store.attentionFor([sessionId]))[sessionId],

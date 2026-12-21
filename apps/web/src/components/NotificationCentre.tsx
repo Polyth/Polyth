@@ -14,13 +14,13 @@ import { openSession } from "../init.ts";
 import { useUiSettings } from "../uiPrefs.ts";
 import {
   bellBadge, bellName, canOpenNotification, centreRows, notificationBody, notificationCentre,
-  notificationKindLabel, notificationWhen, useNotificationCentre, type NotificationCentre,
+  notificationKindLabel, notificationOriginLabel, notificationWhen, useNotificationCentre, type NotificationCentre,
 } from "../notificationCentre.ts";
 import { notificationSource, openNotificationRecord } from "../notificationTarget.ts";
 import { defineWidgetPlugin, registerWidgetPlugin } from "../widgets/catalog.ts";
 import { tr } from "../i18n/index.ts";
 import { RAIL_ICONS } from "../railIcons.ts";
-import { Button, BellIcon, IconButton } from "./ui/index.ts";
+import { Button, BellIcon, BotIcon, Icon, IconButton } from "./ui/index.ts";
 import NotificationGlyph from "../notify/NotificationGlyph.tsx";
 import { personInitials, personToneInSession } from "../sessionPeople.ts";
 import type { NotificationKind as NoticeKind } from "../notify/store.ts";
@@ -99,13 +99,22 @@ function NotificationRow({
               {personInitials(record.author.name || record.author.userId)}
             </span>
           )
-          : <NotificationGlyph kind={CENTRE_NOTICE_KIND[record.kind]} className="ntc-glyph" />}
+          // An agent's notice wears the agent mark in the kind's tone, so it
+          // never reads as a person's chat finishing.
+          : record.origin
+            ? (
+              <NotificationGlyph kind={CENTRE_NOTICE_KIND[record.kind]} className="ntc-glyph ntc-agent">
+                <Icon icon={BotIcon} size="md" />
+              </NotificationGlyph>
+            )
+            : <NotificationGlyph kind={CENTRE_NOTICE_KIND[record.kind]} className="ntc-glyph" />}
         {/* The date rides the meta line, not a column of its own: a trailing
             no-wrap date takes ~100px and leaves the title a sliver of a narrow rail panel. */}
         <span className="ntc-main">
           <span className="ntc-title">{record.title}</span>
           {record.body !== "" && <span className="ntc-body">{notificationBody(record)}</span>}
           <span className="ntc-meta">
+            {record.origin && <span className="ntc-kind ntc-origin">{notificationOriginLabel(record.origin, record.title)}</span>}
             <span className={`ntc-kind kind-${record.kind}`}>{notificationKindLabel(record)}</span>
             {record.joinedSpace && <span className="ntc-kind ntc-source">{notificationSource(record.joinedSpace)}</span>}
             {!record.read && <span className="sr-only">{tr("notificationcentre.unread")}</span>}

@@ -11972,6 +11972,8 @@ min-height: var(--tap);
 .ntc-body { color: var(--muted); overflow-wrap: anywhere; }
 .ntc-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2); margin-block-start: 2px; }
 .ntc-kind { color: var(--muted); }
+/* An agent's notice: whose it is, ahead of what happened. */
+.ntc-origin { color: var(--text-dim); font-weight: 550; }
 .ntc-time { margin-inline-start: auto; font-size: var(--font-meta); color: var(--faint); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .ntc-gone { font-style: italic; color: var(--faint); }
 /* A package notice's buttons (≤ 2) are siblings of the row button, laid over
