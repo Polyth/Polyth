@@ -30,6 +30,7 @@ export function registerCoachTemplate(
       identityNote: () => t("coach.template.identityNote"),
       composition: { directions: ["wellbeing"], packageOverrides: { "personal-coach": "include" } },
       homePageId: COACH_HOME_PAGE_ID,
+      navigator: "home",
     }),
   ];
   return off.filter((dispose): dispose is Unregister => dispose !== undefined);

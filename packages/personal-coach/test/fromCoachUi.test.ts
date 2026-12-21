@@ -309,3 +309,99 @@ test("a person who never started a plan sees the rhythm Start the plan will set 
   try { assert.equal(pressed(view.container), "Active"); } finally { await view.unmount(); }
   assert.equal(rhythmTexts("off").length, 2);
 });
+
+// The page resource the navigator menu opens the Coach with: a one-shot intent, carried out once and cleared.
+async function mountResource(resource: string | null, options: { settleFirst?: boolean } = {}) {
+  const server = fakeServer({});
+  let release: () => void = () => {};
+  const gate = options.settleFirst === false ? new Promise<void>((resolve) => { release = resolve; }) : null;
+  const stubs: Record<string, unknown> = { goals: { goals: [] }, routines: { routines: [] }, weeks: { weeks: [] } };
+  const transport = {
+    ...server.transport,
+    get: async (path: string) => {
+      const bare = path.split("?")[0]!.replace("/api/personal-coach/", "");
+      if (bare === "home" && gate) await gate;
+      return bare in stubs ? stubs[bare] : server.transport.get(path);
+    },
+  };
+  const api = createCoachJourneyApi(createCoachApi("p1", transport as never), "p1", transport as never);
+  const client = createCoachClient({ api, openSession: async () => {}, friendlyError: (a, c) => `${a}: ${(c as Error).message}` });
+  const sheets: string[] = [];
+  let done = 0;
+  const container = document.createElement("div");
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  const render = (value: string | null) => act(async () => {
+    root.render(h(CoachWorkspace as never, {
+      api, client, ui, friendlyError: (a: string) => a, openSettings: () => {}, subscribeIntent: () => () => {},
+      resource: value, onResourceDone: () => { done++; }, openSheet: (which: string) => { sheets.push(which); },
+    } as never));
+  });
+  await render(resource);
+  if (options.settleFirst !== false) await settle();
+  return { container, sheets, release: () => release(), done: () => done, render, unmount: () => act(async () => { root.unmount(); container.remove(); }) };
+}
+const current = (c: ParentNode) => text(c.querySelector(".coach-words [aria-current]"));
+
+test("resource path and week show that tab once, clear the intent, and keep the tab after the clear", async () => {
+  for (const [resource, tab] of [["path", "Path"], ["week", "Week"]] as const) {
+    const view = await mountResource(resource);
+    try {
+      assert.equal(current(view.container), tab);
+      assert.equal(view.done(), 1, "cleared once");
+      await view.render(null);
+      await settle();
+      assert.equal(current(view.container), tab, "clearing the resource does not reset the tab");
+      assert.equal(view.done(), 1, "null replays nothing");
+      await click([...view.container.querySelectorAll(".coach-word")].find((a) => text(a) === "Today"));
+      assert.equal(current(view.container), "Today");
+      await view.render(resource);
+      await settle();
+      assert.equal(current(view.container), tab, "the same row can be pressed again");
+      assert.equal(view.done(), 2);
+    } finally { await view.unmount(); }
+  }
+});
+
+test("resource compose shows Today and focuses the day composer; chats opens the Earlier chats sheet", async () => {
+  const view = await mountResource("path");
+  try {
+    assert.equal(current(view.container), "Path");
+    await view.render("compose");
+    await settle();
+    assert.equal(current(view.container), "Today");
+    const field = view.container.querySelector(".coach-dock textarea");
+    assert.ok(field, "the composer is on Today");
+    assert.equal(document.activeElement, field, "the composer has focus");
+    assert.equal(view.done(), 2);
+    await view.render("chats");
+    await settle();
+    assert.deepEqual(view.sheets, ["chats"]);
+    assert.equal(view.done(), 3);
+    await view.render("unknown");
+    await settle();
+    assert.deepEqual(view.sheets, ["chats"], "an unknown resource changes nothing");
+    assert.equal(view.done(), 3);
+  } finally { await view.unmount(); }
+});
+
+test("a resource intent that arrives before the day is loaded waits and is carried out once", async () => {
+  const view = await mountResource("week", { settleFirst: false });
+  try {
+    await settle();
+    assert.equal(view.done(), 0, "still loading: not carried out yet");
+    assert.equal(current(view.container), "Today");
+    view.release();
+    await settle();
+    assert.equal(current(view.container), "Week");
+    assert.equal(view.done(), 1);
+  } finally { await view.unmount(); }
+});
+
+test("parseCoachResource maps the menu resources and nothing else", async () => {
+  const { parseCoachResource } = await import("../widgets/packageIntent.ts");
+  assert.deepEqual(["today", "compose", "path", "week", "chats"].map((r) => parseCoachResource(r)?.kind), ["today", "compose", "path", "week", "chats"]);
+  assert.equal(parseCoachResource(null), undefined);
+  assert.equal(parseCoachResource("goals"), undefined);
+  assert.equal(parseCoachResource("run:r1:full"), undefined);
+});

@@ -624,6 +624,15 @@ export interface ProjectTemplateDefinition {
   /** A page registered with `host.pages` by the same package: the project
    * opens on it instead of the new-chat screen. */
   homePageId?: string;
+  /** How the navigator lists a project made from this template. `"home"`
+   * (needs `homePageId`): the project is an entry into that page, not a list
+   * of chats. Its row opens the page; under it the navigator draws only this
+   * package's `sidebar.project.leading` contributions (other packages'
+   * sections and the chat list are left out, while a search still finds the
+   * project's chats); and New chat opens the page with resource `"compose"`
+   * in place of the new-chat screen, so the page decides where the person
+   * writes. The package keeps every chat reachable from its page. */
+  navigator?: "home";
 }
 
 /** The page shown in place of Chat, if any. */

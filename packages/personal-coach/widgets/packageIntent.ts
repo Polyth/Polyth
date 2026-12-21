@@ -22,7 +22,25 @@ export function subscribePackageIntent(
 export type CoachIntent =
   | { kind: "run"; routineId: string; mode: "full" | "easy" }
   | { kind: "today" }
-  | { kind: "week"; weekId?: string };
+  | { kind: "week"; weekId?: string }
+  | { kind: "compose" }
+  | { kind: "path" }
+  | { kind: "chats" };
+
+/**
+ * The page `resource` the navigator menu opens the Coach with: `today`, `compose` (Today, the day composer focused),
+ * `path`, `week`, `chats` (the Earlier chats sheet). `null` or anything else changes nothing.
+ */
+export function parseCoachResource(resource: string | null | undefined): CoachIntent | undefined {
+  switch (resource) {
+    case "today": return { kind: "today" };
+    case "compose": return { kind: "compose" };
+    case "path": return { kind: "path" };
+    case "week": return { kind: "week" };
+    case "chats": return { kind: "chats" };
+    default: return undefined;
+  }
+}
 
 /** `run:<routineId>:<full|easy>`, `today`, `week` or `week:<weekId>`; anything else is ignored. */
 export function parseCoachIntent(intent: string): CoachIntent | undefined {

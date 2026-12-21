@@ -20,7 +20,7 @@ import { CoachError, type CoachUiProps } from "./parts.tsx";
 import { useCoach } from "./store.ts";
 import { useCelebrations } from "./celebrate.ts";
 import { primaryMeasured, goalFacts } from "./GoalLine.tsx";
-import { parseCoachIntent, subscribePackageIntent, type CoachIntent } from "./packageIntent.ts";
+import { parseCoachIntent, parseCoachResource, subscribePackageIntent, type CoachIntent } from "./packageIntent.ts";
 import { currentLocale, t } from "./strings.ts";
 
 export type CoachView = "today" | "path" | "goals" | "week";
@@ -73,7 +73,11 @@ export default function CoachWorkspace(props: CoachUiProps & {
   /** Bumped when the chosen calendars change: the day's events are read again. */
   calendarsRevision?: number;
   /** Opens the reminders or calendars sheet (the first-run line). */
-  openSheet?(which: "reminders" | "calendars"): void;
+  openSheet?(which: "reminders" | "calendars" | "chats"): void;
+  /** The page's `resource` (the navigator menu's one-shot intent); see `parseCoachResource`. */
+  resource?: string | null;
+  /** Called once a resource intent has been carried out, so the page can clear it. */
+  onResourceDone?(): void;
   /** Where intents from notification buttons come from; the host's `onPackageIntent` by default. */
   subscribeIntent?: typeof subscribePackageIntent;
 }) {
@@ -99,12 +103,26 @@ export default function CoachWorkspace(props: CoachUiProps & {
   const pendingIntent = useRef<CoachIntent | null>(null);
   const carry = useRef<(intent: CoachIntent) => void>(() => undefined);
   const [intentTick, setIntentTick] = useState(0);
+  // Whether the pending intent came from the page resource (and so must be cleared once carried out).
+  const fromResource = useRef(false);
+  const resourceDone = useRef(props.onResourceDone);
+  resourceDone.current = props.onResourceDone;
+  useEffect(() => {
+    if (variant !== "page") return;
+    const parsed = parseCoachResource(props.resource);
+    if (!parsed) return;
+    if (pendingIntent.current && fromResource.current) resourceDone.current?.();
+    pendingIntent.current = parsed;
+    fromResource.current = true;
+    setIntentTick((n) => n + 1);
+  }, [props.resource, variant]);
   useEffect(() => {
     if (variant !== "page") return;
     return (props.subscribeIntent ?? subscribePackageIntent)("personal-coach", (event) => {
       if (event.projectId !== api.projectId) return;
       const parsed = parseCoachIntent(event.intent);
       if (!parsed) return;
+      if (fromResource.current) { fromResource.current = false; resourceDone.current?.(); }
       pendingIntent.current = parsed;
       setIntentTick((n) => n + 1);
     });
@@ -161,6 +179,7 @@ export default function CoachWorkspace(props: CoachUiProps & {
     if (!intent || !feed || !page) return;
     pendingIntent.current = null;
     carry.current(intent);
+    if (fromResource.current) { fromResource.current = false; resourceDone.current?.(); }
   }, [intentTick, feed, page]);
 
   if (!home) {
@@ -224,7 +243,10 @@ export default function CoachWorkspace(props: CoachUiProps & {
   };
   /** `run:<id>:<mode>` starts the same run as Next-up Start / Easy; `today` shows the Today page. */
   const carryOut = (intent: CoachIntent): void => {
+    if (intent.kind === "path") { setRunSession(null); setView("path"); return; }
+    if (intent.kind === "chats") { props.openSheet?.("chats"); return; }
     setView("today");
+    if (intent.kind === "compose") { setRunSession(null); setFocusTick((n) => n + 1); return; }
     if (intent.kind === "week") { setRunSession(null); setView("week"); if (intent.weekId) setStoryId(intent.weekId); return; }
     if (intent.kind === "today") { setRunSession(null); return; }
     const row = feed ? [...feed.earlier, ...feed.timed, ...feed.anytime].find((candidate) => candidate.kind === "routine" && candidate.id === intent.routineId && !candidate.done) : undefined;

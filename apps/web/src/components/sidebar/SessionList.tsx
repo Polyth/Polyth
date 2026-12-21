@@ -101,6 +101,7 @@ import {
   filterRepositoriesOf, sessionMatchesRepositoryFilter, sessionRepositoryMark, useRepositoryFilter,
   type FilterRepository,
 } from "../../repositoryFilter.ts";
+import { foreignLeadingSections, projectHomeNavigator, useProjectNavigatorVersion } from "../../projectNavigator.ts";
 
 const INLINE_LABEL_LIMIT = 6;
 const isManagedIsolationBranch = (branch: string | null | undefined): boolean =>
@@ -967,6 +968,10 @@ export default function SessionList({
     [sessionsRaw, pendingSends, activeSessionId],
   );
   const project = useStore((st) => st.projectRegistry.projects.find((candidate) => candidate.id === projectId));
+  // A project whose template keeps its own menu (projectNavigator.ts) lists no
+  // chats here: only its package's rows. A search lists them as usual.
+  useProjectNavigatorVersion();
+  const homeNav = searchMode ? undefined : projectHomeNavigator(project);
   // Repository chips: a multi-repository project's list can be narrowed to the
   // chats scoped to one repository (repositoryFilter.ts).
   const filterRepositories = useMemo(() => filterRepositoriesOf(project), [project]);
@@ -1589,6 +1594,25 @@ export default function SessionList({
         {datedRows(datedResults, searchRow)}
         {results.length === 0 && <div className="empty session-list-empty">{tr("sidebar.sessionlist.noMatchingSessions")}</div>}
         {pages.hasMore && <button className="show-more-sessions ui-meta ui-ellipsis" disabled={pages.busy} onClick={() => void pages.more()}>{tr("sidebar.sessionlist.showMoreSessions")}</button>}
+      </div>
+    );
+  }
+
+  if (homeNav) {
+    return (
+      <div className="session-org">
+        <SlotHost
+          slot="sidebar.project.leading"
+          exclude={foreignLeadingSections(homeNav)}
+          context={{
+            projectId,
+            activeSessionId: currentSessionId,
+            query: "",
+            attentionOnly,
+            placement: "project",
+            onNavigate: () => { if (getState().sidebarOpen) setSidebarOpen(false); },
+          }}
+        />
       </div>
     );
   }

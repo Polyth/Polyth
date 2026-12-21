@@ -22,7 +22,7 @@ import { t } from "./strings.ts";
  * view. It keeps clear of the launcher strip through the page lane. The name
  * comes with the Coach home, and the navigator label from the host's locale
  * (`navigatorLabel`), so only the navigator button itself reaches into the shell. */
-export default function CoachPage({ entry, ui, friendlyError, openSettings, openProvider, navigatorLabel, projectHome, ConversationView }: {
+export default function CoachPage({ entry, ui, friendlyError, openSettings, openProvider, navigatorLabel, projectHome, ConversationView, resource, onResourceDone }: {
   entry: CoachEntry;
   ui: CoachUi;
   friendlyError(action: string, cause: unknown): string;
@@ -34,6 +34,9 @@ export default function CoachPage({ entry, ui, friendlyError, openSettings, open
   projectHome: boolean;
   /** `host.conversation.View`; an older host has none and the thread opens as a host chat. */
   ConversationView?: ComponentType<ConversationViewProps>;
+  /** The page resource (the navigator menu's one-shot intent) and how to clear it once carried out. */
+  resource?: string | null;
+  onResourceDone?(): void;
 }) {
   const phone = useShellMode() === "phone";
   const snapshot = useCoach(entry.client);
@@ -148,7 +151,7 @@ export default function CoachPage({ entry, ui, friendlyError, openSettings, open
       </div>
     </header>
     <div className="coach-page-body">
-      <CoachWorkspace api={entry.api} client={entry.client} ui={ui} friendlyError={friendlyError} openSettings={openSettings} calendarsRevision={calendarsRevision} openSheet={(which) => { setSheet(which); if (which === "reminders") reminders.reload(); }} {...(onWordRow ? { wordRowTrailing: trailing } : {})} />
+      <CoachWorkspace api={entry.api} client={entry.client} ui={ui} friendlyError={friendlyError} openSettings={openSettings} calendarsRevision={calendarsRevision} resource={resource ?? null} {...(onResourceDone ? { onResourceDone } : {})} openSheet={(which) => { setSheet(which); if (which === "reminders") reminders.reload(); }} {...(onWordRow ? { wordRowTrailing: trailing } : {})} />
     </div>
     {ConversationView && sheetSession && <ConversationSheet
       View={ConversationView}

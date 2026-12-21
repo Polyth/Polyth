@@ -184,10 +184,18 @@ composer pinned at the bottom.
   writes `PUT /calendars {selected}`: one block per source, accounts as
   checkboxes, `Connect` opens the provider's settings page (assumed to share the
   source id), and an account that is gone offers `Remove`. Loads when opened.
-- **Links into the day** (`widgets/CoachLinks.tsx`): a navigator row under a
-  Coach project (`sidebar.project.leading`) and one quiet line `Today · X of Y` above the
-  composer of that project's chats (`session.composer.before`; the whole line opens the day). Both read the
-  per-project client's `home.today.count`; neither polls.
+- **Links into the day** (`widgets/CoachLinks.tsx`): the template is registered with
+  `navigator: "home"`, so a Coach project has its own menu in the navigator instead of the chat list:
+  pressing the project opens the Coach page, New chat writes to the coach, and under the row
+  (`sidebar.project.leading`) a `nav` of four rows, `Today · X of Y`, `Path`, `Week`, `Chats`,
+  each calls `openPage(personal-coach.home, resource, { projectId })` with the resource
+  `today`, `path`, `week`, `chats` (`today`, not the bare page, because the page may still stand on another tab). New chat sends `compose` (Today, composer focused). The resource
+  is a one-shot intent (`parseCoachResource`, carried out through the same pending-intent path as notification buttons,
+  so one that arrives before the day is loaded waits for it): `today` / `path` / `week` show that tab, `chats` opens
+  `Earlier chats`, `compose` shows Today and focuses the composer; then the page clears it with
+  `openPage(…, null)` (the tab stays), so the same row can be pressed again and a reload does not replay it.
+  One quiet line `Today · X of Y` above the composer of that project's chats
+  (`session.composer.before`; the whole line opens the day). Both read the per-project client's `home.today.count`; neither polls.
 - Path, a goal's detail and Review use the day's family: no panel boxes, a
   hairline-free list, one default button per screen, `+ Add a …` rows in place
   of forms. Host limits: the SDK has no rename-project call, so `Rename project`

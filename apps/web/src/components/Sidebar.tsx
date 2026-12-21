@@ -19,6 +19,7 @@ import PinnedSessions from "./sidebar/PinnedSessions.tsx";
 import TeamSection from "./team/TeamSection.tsx";
 import { homeProjectFor, useShowDisabledPeopleEntry, watchTeam } from "../team.ts";
 import { filterRepositoriesOf, newChatOptions } from "../repositoryFilter.ts";
+import { openProjectHome, projectHomeNavigator, startProjectChat, useProjectNavigatorVersion } from "../projectNavigator.ts";
 import SessionDateFilterControls from "./sidebar/SessionDateFilterControls.tsx";
 import NavigatorListOptions, { type ListOptionToggle } from "./sidebar/NavigatorListOptions.tsx";
 import SessionSelectionBar from "./sidebar/SessionSelectionBar.tsx";
@@ -549,6 +550,7 @@ export default function Sidebar() {
   const pinnedAbove = usePinnedPlacement() === "top";
   const navActions = useNavigatorActions();
   const navSections = useNavigatorSections();
+  useProjectNavigatorVersion();
   const disabledPeopleEntry = useShowDisabledPeopleEntry();
   const [dateFilter, setDateFilter] = useState<SessionDateFilter>(EMPTY_SESSION_DATE_FILTER);
   // Newest session activity per project, for the shared "recent" ordering.
@@ -773,9 +775,12 @@ export default function Sidebar() {
    *  no chats yet still opens with its files and panes. Inside the project
    *  already, it does nothing; it never collapses the navigator. */
   const enterProject = (projectId: string) => {
-    if (projectId === activeProjectId) return;
     const target = projects.find((candidate) => candidate.id === projectId);
     if (!target) return;
+    // A project that is an entry into its own page opens on that page, also
+    // when it is already the active project (its New chat screen or a chat).
+    if (openProjectHome(target)) return;
+    if (projectId === activeProjectId) return;
     const latest = activeSessionId === null ? null : latestProjectSession(sessions, registry.projects, projectId);
     if (latest) {
       void openSession(latest.id);
@@ -1505,7 +1510,7 @@ export default function Sidebar() {
         className="sidebar-rail-new-chat"
         label={tr("sidebar.newChat")}
         onClick={() => {
-          startFreshSession(project.id, newChatOptions(project));
+          startProjectChat(project);
           closeDrawer();
         }}
       />
@@ -1525,7 +1530,10 @@ export default function Sidebar() {
         </div>
       );
     }
-    const listOpen = effectiveViewMode === "tree" ? expandedTrees.has(p.id) : !railCollapsed || peek !== null;
+    // A project with its own menu (projectNavigator.ts): the row opens its
+    // page and the menu under it never folds.
+    const homeNav = effectiveViewMode === "tree" ? projectHomeNavigator(p) : undefined;
+    const listOpen = effectiveViewMode === "tree" ? homeNav !== undefined || expandedTrees.has(p.id) : !railCollapsed || peek !== null;
     // The rail view's header sits beside the rail tile, which already shows it.
     const treeStatus = effectiveViewMode === "tree" ? projectStatuses.get(p.id) ?? EMPTY_PROJECT_RAIL_STATUS : null;
     return (
@@ -1536,11 +1544,14 @@ export default function Sidebar() {
         <button
           className={`project-card ${p.id === activeProjectId ? "active" : ""}`}
           aria-current={p.id === activeProjectId ? "true" : undefined}
-          aria-expanded={listOpen}
+          aria-expanded={homeNav ? undefined : listOpen}
           aria-keyshortcuts={reorderable ? "Alt+Shift+ArrowUp Alt+Shift+ArrowDown" : undefined}
           onContextMenu={(event) => onProjectContextMenu(event, p.id, "card")}
           onClick={(event) => {
-            if (effectiveViewMode === "tree") clickTreeProject(p.id, event.detail);
+            if (homeNav) {
+              // A double-click's second click (the rename gesture) does not act again.
+              if (event.detail <= 1 && openProjectHome(p)) closeDrawer();
+            } else if (effectiveViewMode === "tree") clickTreeProject(p.id, event.detail);
             else if (railCollapsed) closePeek();
             else toggleRailProject(p.id, event.detail);
           }}
@@ -1580,7 +1591,7 @@ export default function Sidebar() {
             aria-label={tr("sidebar.newChatInValue", { value: p.name || p.path })}
             onClick={(event) => {
               event.stopPropagation();
-              startFreshSession(p.id, newChatOptions(p));
+              startProjectChat(p);
               closeDrawer();
             }}
           ><Icon.plus /></button>
@@ -1894,7 +1905,7 @@ export default function Sidebar() {
                     icon={ComposeIcon}
                     label={soloPersonal ? tr("sidebar.newChat") : tr("sidebar.newChatInValue", { value: project.name || project.path })}
                     className="sidebar-drawer-tool sidebar-drawer-tool-compose"
-                    onClick={() => { startFreshSession(project.id, newChatOptions(project)); closeDrawer(); }}
+                    onClick={() => { startProjectChat(project); closeDrawer(); }}
                   />
                 )}
                 <Menu
@@ -2019,7 +2030,7 @@ export default function Sidebar() {
               label={soloPersonal ? tr("sidebar.newChat") : tr("sidebar.newChatInValue", { value: project.name || project.path })}
               className="sidebar-new-session"
               onClick={() => {
-                startFreshSession(project.id, newChatOptions(project));
+                startProjectChat(project);
                 closeDrawer();
               }}
             />
@@ -2047,7 +2058,7 @@ export default function Sidebar() {
             <NavigatorNewChat
               label={soloPersonal ? tr("sidebar.newChat") : tr("sidebar.newChatInValue", { value: project.name || project.path })}
               onStart={() => {
-                startFreshSession(project.id, newChatOptions(project));
+                startProjectChat(project);
                 closeDrawer();
               }}
             />
@@ -2220,7 +2231,7 @@ export default function Sidebar() {
                 {...(reorderable ? arrange.engine.itemProps(p.id) : {})}
               >
                 {card}
-                {expandedTrees.has(p.id) && (
+                {(expandedTrees.has(p.id) || projectHomeNavigator(p) !== undefined) && (
                   <div className="project-tree-sessions" data-arrange-control="">
                     <SessionList
                       projectId={p.id}

@@ -37,7 +37,8 @@ import {
   prefetchSessionTail,
   refreshSessions,
 } from "../../init.ts";
-import { openSessionSharing, setUiError, startFreshSession, useActiveModel, useStore, workspaceProjectId } from "../../store.ts";
+import { openSessionSharing, setUiError, useActiveModel, useStore, workspaceProjectId } from "../../store.ts";
+import { startChatInProject } from "../../projectNavigator.ts";
 import { canManageSession, ownerName } from "../../sessionSharing.ts";
 import { SessionSharingLine } from "../ShareSessionDialog.tsx";
 import { useResolvedCapabilities } from "../../capabilities.ts";
@@ -936,7 +937,7 @@ export default function MobileSessionHeader() {
       </GlassIsland> : <GlassIsland ref={actionsIslandRef} className="mobile-float-actions">
         <IconButton icon={ComposeIcon} label={tr("mobile.island.newSession")} size="lg" variant="ghost" disabled={!projectId} onClick={() => {
           hideMobileWorkspaceHome();
-          if (projectId) startFreshSession(projectId);
+          if (projectId) startChatInProject(projectId);
         }} />
         {!(session && sessionStatus) && <IconButton icon={LayersIcon} label={tr("mobile.island.openTools")} size="lg" variant="ghost" data-workspace-trigger="" aria-expanded={workspaceNav.homeOpen} onClick={openWorkspaceNavigation} />}
         {/* The open chat's menu (last, with the tools launcher inside); a new chat has

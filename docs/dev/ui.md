@@ -2517,6 +2517,26 @@ draft), a first send in flight, a chat being opened, or stored unsent words or
 attachments (read asynchronously, so until it is known the hero shows). An explicitly opened page still wins, and an open chat shows Chat.
 Pinned by `apps/web/test/packagePages.test.ts` and `projectSetupFlow.test.ts`.
 
+**Navigator entry.** A template with `navigator: "home"` (and a registered
+`homePageId` of its own package; `apps/web/src/projectNavigator.ts`) makes its
+project an entry into that page rather than a list of chats, in the phone
+navigator and the desktop tree alike. The project row opens the page (it does
+not fold), under it the navigator draws only the owner package's
+`sidebar.project.leading` contributions (other packages' sections such as
+Agents, the repository chips, pinned rows, folders and chats are left out),
+and every New chat button of that project (the navigators' `startProjectChat`
+and the phone header's `startChatInProject`) opens the page with resource
+`"compose"` (`PROJECT_HOME_COMPOSE`) in place of the new-chat screen, so the
+page decides where the person writes. The `cmd.new` command and its hotkey
+still start a plain chat in the project. Entering the
+project from the wide rail opens the page too. A search lists the project's
+chats as any other project's, the status pills on the row still count them,
+and the package must keep every chat reachable from its page. A template
+whose page is missing or belongs to another package stays an ordinary
+project, so chats are never stranded. The desktop rail view keeps the project
+card's own click (focus) and shows the same menu in place of the chat list.
+Pinned by `apps/web/test/projectNavigator.test.ts`.
+
 **The window** is `ProjectIdentityStep`: name, colour (`ProjectColorPresets`) and
 icon, all with defaults from `projectIdentity.ts`, so one press is enough: a name
 from the single chosen direction or "New project" (numbered if taken), a colour

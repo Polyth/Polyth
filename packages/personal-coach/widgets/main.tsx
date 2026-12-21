@@ -33,7 +33,7 @@ import { ChatToday, NavigatorToday } from "./CoachLinks.tsx";
 import InsightCard from "./InsightCard.tsx";
 import ProposalCard from "./ProposalCard.tsx";
 import { setCoachTranslator, t } from "./strings.ts";
-import { COACH_TEMPLATE_ID } from "../src/template.ts";
+import { COACH_HOME_PAGE_ID, COACH_TEMPLATE_ID } from "../src/template.ts";
 import { registerCoachTemplate } from "./templateRegistration.ts";
 
 export default defineWebPackage((host) => () => {
@@ -111,6 +111,8 @@ export default defineWebPackage((host) => () => {
         openProvider: (sourceId: string) => host.navigation.openSettingsPage(sourceId),
         navigatorLabel: host.ui.locale.translate("mobile.island.openNavigation"),
         projectHome: props.projectHome === true,
+        resource: props.resource,
+        onResourceDone: () => { if (props.projectId) host.navigation.openPage?.(COACH_HOME_PAGE_ID, null, { projectId: props.projectId }); },
         ...(host.conversation.View ? { ConversationView: host.conversation.View } : {}),
       }),
     })),

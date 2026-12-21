@@ -316,7 +316,36 @@
   text-align: start;
   cursor: pointer;
 }
-.personal-coach-root.coach-link[data-variant="nav"] { inline-size: 100%; padding-inline: var(--space-3); }
+/* The navigator menu: its rows are peers of the chat rows around them, so they take the list's own
+   measures (row height, title size, leading column), and on a phone the navigator's grid: the glyph
+   centred under the project mark and the label on the chat-title edge, at every density. */
+.personal-coach-root.coach-links {
+  --coach-nav-indent: var(--nav-indent-session, 2px);
+  --coach-nav-lead: var(--session-lead-size, 15px);
+  --coach-nav-gap: var(--session-lead-gap, 6px);
+  --coach-nav-row: var(--nav-row-session, 34px);
+  container-type: normal;
+  display: flex;
+  flex-direction: column;
+}
+.personal-coach-root.coach-links[data-surface="phone"] {
+  --coach-nav-indent: var(--nav-row-inset, var(--space-2));
+  --coach-nav-lead: var(--nav-lead-col, 32px);
+  --coach-nav-gap: var(--nav-lead-gap, var(--space-3));
+  --coach-nav-row: var(--nav-row-session, var(--tap));
+}
+.personal-coach-root.coach-link[data-variant="nav"] {
+  inline-size: 100%;
+  min-block-size: var(--coach-nav-row);
+  padding-inline: var(--coach-nav-indent) var(--space-2);
+  gap: var(--coach-nav-gap);
+  font-size: var(--nav-session-size, var(--font-label));
+}
+.personal-coach-root.coach-link[data-variant="nav"] > .coach-link-glyph {
+  flex: none;
+  inline-size: var(--coach-nav-lead);
+  block-size: var(--coach-nav-lead);
+}
 /* One quiet line above the composer, on the chat frame and the composer's mark column. */
 .personal-coach-root.coach-link[data-variant="chat"] {
   display: flex;

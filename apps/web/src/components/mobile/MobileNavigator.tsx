@@ -89,6 +89,7 @@ import SlotHost from "../slots/SlotHost.ts";
 import { useSessionMoveEntry } from "../sessionMoveEntry.ts";
 import { excludedSections, navigatorSectionEntries, topSections, useNavigatorSections } from "../sidebar/navigatorSections.ts";
 import { NavigatorTopSections } from "../sidebar/NavigatorTopSections.tsx";
+import { foreignLeadingSections, openProjectHome, projectHomeNavigator, startProjectChat, useProjectNavigatorVersion } from "../../projectNavigator.ts";
 import { RepositoryFilterChips, RepositoryMark, repositoryMarkLabel } from "../sidebar/RepositoryFilter.tsx";
 import {
   filterRepositoriesOf, newChatOptions, sessionMatchesRepositoryFilter, sessionRepositoryMark, useRepositoryFilters,
@@ -1214,6 +1215,7 @@ export default function MobileNavigator() {
   // Package sections (agents) the list options can hide. The phone has no
   // action rows, so nothing moves under one.
   const navSections = useNavigatorSections();
+  useProjectNavigatorVersion();
   const disabledPeopleEntry = useShowDisabledPeopleEntry();
   const hiddenSections = excludedSections(navSections.sections, navSections.state, []);
   // Shared with the desktop tree and other Spaces' groups (expandedProjects.ts).
@@ -2049,7 +2051,11 @@ export default function MobileNavigator() {
             const pinned = filedIn ? allPinned.filter((session) => filedIn(session) === undefined) : allPinned;
             const pinnedFiled = filedIn ? allPinned.filter((session) => filedIn(session) !== undefined) : [];
             const normal = matching.filter((session) => session.pinned === undefined);
-            const expanded = searchMode || soloPersonal !== null || expandedProjects.has(project.id);
+            // A project whose template keeps its own menu (projectNavigator.ts)
+            // is an entry into its page: the menu always shows and no chat is
+            // listed. A search lists its chats as any other project's.
+            const homeNav = searchMode ? undefined : projectHomeNavigator(project);
+            const expanded = searchMode || soloPersonal !== null || homeNav !== undefined || expandedProjects.has(project.id);
             const showAll = searchMode || showAllProjects.has(project.id);
             // Search/filter context can omit a parent while retaining its
             // child. Build the tree from the dated project set, then seed it
@@ -2357,9 +2363,18 @@ export default function MobileNavigator() {
                   ) : (
                     <button
                       className="mobile-nav-project-main"
-                      aria-expanded={expanded}
+                      aria-expanded={homeNav ? undefined : expanded}
                       aria-keyshortcuts={reorderable ? "Alt+Shift+ArrowUp Alt+Shift+ArrowDown" : undefined}
-                      onClick={() => toggleProject(project.id)}
+                      onClick={() => {
+                        // A home-navigator project (Coach) opens its package
+                        // page instead of folding a chat list.
+                        if (homeNav) {
+                          openProjectHome(project);
+                          setSidebarOpen(false);
+                          return;
+                        }
+                        toggleProject(project.id);
+                      }}
                       onKeyDown={(event) => {
                         if (!reorderable || !event.altKey || !event.shiftKey) return;
                         if (event.key === "ArrowUp") {
@@ -2379,7 +2394,7 @@ export default function MobileNavigator() {
                     <button
                       className="mobile-nav-project-action"
                       aria-label={tr("sidebar.newChatInValue", { value: project.name || project.path })}
-                      onClick={() => { startFreshSession(project.id, newChatOptions(project)); setSidebarOpen(false); }}
+                      onClick={() => { startProjectChat(project); setSidebarOpen(false); }}
                     >
                       <UiIcon icon={NewChatIcon} size="lg" />
                     </button>
@@ -2422,7 +2437,15 @@ export default function MobileNavigator() {
                   // current chat before it slides in: neither is a motion.
                   instant={searchMode || !shown || instantFoldRef.current === project.id || revealRef.current?.projectId === project.id}
                 >
-                  {() => (
+                  {() => homeNav ? (
+                    // A home-navigator project lists only its owning
+                    // package's rows (Coach: Today, Path, Week, Chats).
+                    <SlotHost
+                      slot="sidebar.project.leading"
+                      exclude={foreignLeadingSections(homeNav)}
+                      context={{ projectId: project.id, activeSessionId, surface: "phone", placement: "project", onNavigate: () => setSidebarOpen(false) }}
+                    />
+                  ) : (
                     <>
                     {!searchMode && (
                       <SlotHost

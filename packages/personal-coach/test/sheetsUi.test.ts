@@ -182,13 +182,17 @@ test("the navigator row appears only under a Coach project and opens its day", a
     const searching = await mountNode(h(NavigatorToday as never, { scope, navigation, context: { projectId: "life", query: "x" } } as never));
     assert.equal(searching.container.querySelector(".coach-link"), null, "not while the navigator is filtering");
     await searching.unmount();
-    const mine = await mountNode(h(NavigatorToday as never, { scope, navigation, context: { projectId: "life" } } as never));
+    const navigated: number[] = [];
+    const mine = await mountNode(h(NavigatorToday as never, { scope, navigation, context: { projectId: "life", onNavigate: () => navigated.push(opened.length) } } as never));
     try {
-      const link = mine.container.querySelector<HTMLElement>(".coach-link")!;
-      assert.equal(text(link), "Today · 2 of 6");
-      await click(link);
-      assert.equal(opened.length, 1);
-      assert.equal(opened[0]![2] && (opened[0]![2] as { projectId: string }).projectId, "life");
+      const rows = [...mine.container.querySelectorAll<HTMLElement>("nav > button.coach-link")];
+      assert.deepEqual(rows.map(text), ["Today · 2 of 6", "Path", "Week", "Chats"]);
+      assert.equal(mine.container.querySelector("nav")!.getAttribute("aria-label"), "Coach");
+      for (const row of rows) await click(row);
+      assert.deepEqual(opened.map((args) => args[0]), Array(4).fill("personal-coach.home"));
+      assert.deepEqual(opened.map((args) => args[1]), ["today", "path", "week", "chats"]);
+      assert.ok(opened.every((args) => (args[2] as { projectId: string }).projectId === "life"));
+      assert.deepEqual(navigated, [1, 2, 3, 4], "onNavigate runs after each openPage");
     } finally { await mine.unmount(); }
   } finally { scope.dispose(); }
 });
