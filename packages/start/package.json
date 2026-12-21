@@ -15,7 +15,6 @@
       "description": "Your starting point: a guide agent with the handbook, what's new with visual guides, and a weekly digest.",
       "core": false,
       "enabled": true,
-      "maturity": "beta",
       "settingsGroup": "Workspace",
       "icon": "compass",
       "hasSettings": false,
