@@ -973,6 +973,11 @@ test("claudeChildEnv opts into native todo tools but keeps an operator's explici
     assert.equal(claudeChildEnv({ CLAUDE_CODE_ENABLE_TODO_TOOLS: "0" }).CLAUDE_CODE_ENABLE_TODO_TOOLS, "0");
 });
 
+test("claudeChildEnv turns Claude Code's own auto-memory off unless the operator set it", () => {
+    assert.equal(claudeChildEnv({ PATH: "/bin" }).CLAUDE_CODE_DISABLE_AUTO_MEMORY, "1");
+    assert.equal(claudeChildEnv({ CLAUDE_CODE_DISABLE_AUTO_MEMORY: "0" }).CLAUDE_CODE_DISABLE_AUTO_MEMORY, "0");
+});
+
 test("claudeChildEnv keeps claude.ai connectors out only when the Space turned them off", () => {
     assert.equal(claudeChildEnv({ PATH: "/bin" }).ENABLE_CLAUDEAI_MCP_SERVERS, undefined);
     assert.equal(claudeChildEnv({ PATH: "/bin" }, { claudeAiConnectors: true }).ENABLE_CLAUDEAI_MCP_SERVERS, undefined);

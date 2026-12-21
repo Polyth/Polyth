@@ -99,7 +99,12 @@ const firstSentence = (text: string): string => {
 /** The tool the model sees in place of `lazy`. Its description carries every
  *  lazy tool's name, so the model knows what exists without their schemas. */
 export function moreToolsDescriptor(lazy: readonly ToolDescriptor[]): ToolDescriptor {
-  const names = lazy.map((tool) => tool.name).toSorted().join(", ");
+  // Grouped by the package that owns them: the package says what a terse
+  // tool name is for (home-assistant: polyth_home) at a few words' cost.
+  const byOwner = new Map<string, string[]>();
+  for (const tool of lazy) byOwner.set(tool.owner, [...byOwner.get(tool.owner) ?? [], tool.name]);
+  const names = [...byOwner].toSorted(([a], [b]) => a.localeCompare(b))
+    .map(([owner, list]) => `${owner}: ${list.toSorted().join(", ")}`).join("; ");
   return {
     id: MORE_TOOLS_ID,
     kind: "tool",
@@ -107,9 +112,10 @@ export function moreToolsDescriptor(lazy: readonly ToolDescriptor[]): ToolDescri
     scope: "deployment",
     revision: "",
     name: MORE_TOOLS_NAME,
-    description: `More Polyth tools, kept out of your tool list to keep the prompt small: ${names}. `
-      + `Use action "describe" with a tool name for its description and input schema, then action "call" `
-      + `with the tool name and its arguments to run it. Action "list" returns every name with a one-line summary.`,
+    description: `More Polyth tools, by package. They are not in your tool list (to keep the prompt small) `
+      + `and run only through this tool, including when instructions name one: ${names}. `
+      + `Action "describe" with a tool name returns its description and input schema; then action "call" `
+      + `with the tool name and its arguments runs it. Action "list" gives every name with a one-line summary.`,
     inputSchema: {
       type: "object",
       additionalProperties: false,

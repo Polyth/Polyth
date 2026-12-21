@@ -227,6 +227,11 @@ test("default policy: OpenCode and Pi load Polyth's tools on demand and keep eve
   for (const owner of ["memory", "wait", "web-search", "files", "todos", "harness-runtime", "session-folders", "secure-safe"]) {
     assert.equal(ruleFor(profile, tool(owner)), "on", owner);
   }
+  assert.equal(ruleFor(profile, { id: "harness-runtime.peer-observations", kind: "tool", owner: "harness-runtime" }), "lazy",
+    "a rarely needed tool of an everyday owner waits");
+  assert.equal(ruleFor(profile, { id: "memory.memory_feedback", kind: "tool", owner: "memory" }), "lazy");
+  assert.equal(ruleFor(profile, { id: "secure-safe.credential-vault-request", kind: "tool", owner: "secure-safe" }), "on",
+    "the credential boundary names the request tool");
   assert.equal(ruleFor(profile, { id: "commands.skills-manage", kind: "tool", owner: "commands" }), "lazy");
   assert.equal(ruleFor(profile, { id: "behavior:creative-studio", kind: "behavior", owner: "creative-studio" }), undefined, "instructions stay");
   assert.equal(profileFor(DEFAULT_POLICY, { harnessId: "claude" }), undefined, "Claude Code defers tools itself");

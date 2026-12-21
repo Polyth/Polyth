@@ -145,6 +145,16 @@ export const DEFAULT_POLICY: ContextPolicyDoc = {
       "owner:harness-runtime": "on",
       "owner:session-folders": "on",
       "owner:secure-safe": "on",
+      // Rarely needed members of the owners above: reachable through
+      // `polyth_more_tools`, but they do not ride on every request. The
+      // vault keeps its request tool on: the credential boundary names it.
+      "harness-runtime.peer-observations": "lazy",
+      "harness-runtime.project-mcp": "lazy",
+      "memory.memory_feedback": "lazy",
+      "memory.memory_search_projects": "lazy",
+      "memory.memory_get_project": "lazy",
+      "secure-safe.credential-vault-list": "lazy",
+      "secure-safe.credential-vault-run": "lazy",
     },
   }],
   assignments: {

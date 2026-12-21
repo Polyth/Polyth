@@ -43,6 +43,12 @@ export function claudeChildEnv(
     return {
         ...env,
         ...(env.CLAUDE_CODE_ENABLE_TODO_TOOLS === undefined ? { CLAUDE_CODE_ENABLE_TODO_TOOLS: "true" } : {}),
+        // Claude Code's own auto-memory (a MEMORY.md index loaded into every
+        // first request, plus its "# Memory" instructions) duplicates Polyth
+        // project memory, which every harness shares; with it on, a long
+        // index cost ~4k tokens per Claude start. An operator's explicit
+        // value wins.
+        ...(env.CLAUDE_CODE_DISABLE_AUTO_MEMORY === undefined ? { CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1" } : {}),
         // Claude Code fetches the account's claude.ai connectors itself and
         // lists every one of their tools; this is its documented per-session
         // opt-out. An operator's explicit value wins.

@@ -43,7 +43,10 @@ fall-through.
 A Space that has not saved a policy reads `DEFAULT_POLICY`: one ordinary
 profile, **Tools on demand** (`tools-on-demand`: `kind:tool` lazy, with the
 everyday owners `memory`, `wait`, `web-search`, `files`, `todos`,
-`harness-runtime`, `session-folders` and `secure-safe` on), assigned to the
+`harness-runtime`, `session-folders` and `secure-safe` on, except their rarely
+needed members `polyth_peer`, `polyth_mcp`, `memory_feedback`,
+`memory_search_projects`, `memory_get_project` and the vault's list and run
+tools, which stay lazy by source id), assigned to the
 harnesses that send every tool schema with every request and defer none
 (`NON_DEFERRING_HARNESS_IDS`: `opencode`, `pi`, `omp`, `grok`, `deepseek`,
 `vibe`, `copilot`, `commandcode`, `hermes`, `cursor`, `antigravity`). Their

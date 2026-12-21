@@ -278,7 +278,8 @@ const readerItem = (mode: string) => ({
 test("a prompt-delivered skill without files points at polyth_read_skill only when the plan grants it", () => {
   const base = skillPlan({}) as { items: unknown[] };
   const granted = renderCapabilityText({ ...base, items: [readerItem("mcp"), ...base.items] } as never)!;
-  assert.match(granted, /## Skill: pdf\n\nWork with PDFs\.\n\nBefore using this skill, load its instructions with the `polyth_read_skill` tool \(name `pdf`\)/);
+  assert.match(granted, /## Skills\n\nBefore using a skill, load a listed skill's instructions with the `polyth_read_skill` tool/);
+  assert.match(granted, /^- `pdf`: Work with PDFs\.$/m, "one line per skill");
   assert.doesNotMatch(granted, /SECRET FULL TEXT/);
   for (const mode of ["unsupported"]) {
     assert.match(renderCapabilityText({ ...base, items: [readerItem(mode), ...base.items] } as never)!, /SECRET FULL TEXT/);
