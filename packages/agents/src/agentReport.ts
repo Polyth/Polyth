@@ -155,7 +155,8 @@ export function safeArtifactPath(raw: string, projectRoot?: string): string | un
 /** An http(s) link, or undefined for anything else (another scheme, garbage,
  *  longer than `ARTIFACT_LINK_REF_LIMIT`). */
 export function safeArtifactLink(raw: string): string | undefined {
-  const value = raw.trim().replace(/^<|>$/g, "").replace(/[.,;:]+$/, "");
+  let value = raw.trim().replace(/^<|>$/g, "");
+  value = value.slice(0, value.length - edgeRun(value, /[.,;:]/, true));
   if (!value || value.length > ARTIFACT_LINK_REF_LIMIT) return undefined;
   try {
     const url = new URL(value);
@@ -166,6 +167,14 @@ export function safeArtifactLink(raw: string): string | undefined {
   return value;
 }
 
+/** How many characters matching `one` the value starts (or ends) with. Counted
+ *  by hand: a `[…]+$` regex is quadratic on a long inner run. */
+function edgeRun(value: string, one: RegExp, fromEnd = false): number {
+  let count = 0;
+  while (count < value.length && one.test(value[fromEnd ? value.length - 1 - count : count]!)) count++;
+  return count;
+}
+
 /** The ref an agent wrote without the Markdown around it:
  *  "**`_out/r.md`**" → "_out/r.md". An underscore is emphasis only when it
  *  wraps both ends ("_out/r.md_"); a lone leading or trailing one is the
@@ -174,9 +183,10 @@ export function unwrapArtifactRef(raw: string): string {
   let value = raw.trim();
   for (;;) {
     const before = value;
-    value = value.replace(/^[\s*`~]+|[\s*`~]+$/g, "");
-    const lead = /^_+/.exec(value)?.[0].length ?? 0;
-    const trail = /_+$/.exec(value)?.[0].length ?? 0;
+    value = value.slice(edgeRun(value, /[\s*`~]/));
+    value = value.slice(0, value.length - edgeRun(value, /[\s*`~]/, true));
+    const lead = edgeRun(value, /_/);
+    const trail = edgeRun(value, /_/, true);
     const wrap = Math.min(lead, trail);
     if (wrap && value.length > wrap * 2) value = value.slice(wrap, -wrap);
     if (value === before) return value;
