@@ -725,6 +725,48 @@ export function startMobileViewport(options: MobileViewportOptions = {}): void {
   const prime = (event: Event) => { if (coarse?.matches) primeKeyboardRide(event.target); };
   document.addEventListener("pointerdown", prime, true);
   document.addEventListener("focusin", prime, true);
+  // Off the keyboard's path the card itself moves the field (the attachment
+  // tray opening or closing, a strip above it): re-place the caret then too.
+  const watchMoves = () => { if (coarse?.matches) watchFocusedFieldMoves(); };
+  document.addEventListener("focusin", watchMoves);
+  document.addEventListener("focusout", () => { requestFrame(watchMoves); });
+  watchMoves();
+}
+
+/** The focused field's moves that no viewport event reports. */
+let fieldMoveWatch: { entry: Element; observer: ResizeObserver; top: number; left: number } | null = null;
+
+/** Follow the focused text field while it keeps focus: when an ancestor
+ *  changes size (the composer card growing an attachment row, a strip opening
+ *  above it, a send emptying the tray) and that moved the field, iOS WebKit
+ *  leaves the caret where the field was, sometimes above the card, until the
+ *  next keystroke (scheduleCaretRefresh). A field that only resized in place
+ *  keeps its caret. Without ResizeObserver it does nothing. */
+export function watchFocusedFieldMoves(): void {
+  const active = typeof document === "undefined" ? null : document.activeElement;
+  const entry = active?.matches?.(TEXT_ENTRY) ? active : null;
+  if (fieldMoveWatch?.entry === entry) return;
+  fieldMoveWatch?.observer.disconnect();
+  fieldMoveWatch = null;
+  if (!entry || typeof ResizeObserver !== "function" || typeof entry.getBoundingClientRect !== "function") return;
+  const start = entry.getBoundingClientRect();
+  const watch = {
+    entry,
+    top: start.top,
+    left: start.left,
+    observer: new ResizeObserver(() => {
+      if (fieldMoveWatch !== watch || document.activeElement !== entry) return;
+      const rect = entry.getBoundingClientRect();
+      if (Math.abs(rect.top - watch.top) < 0.5 && Math.abs(rect.left - watch.left) < 0.5) return;
+      watch.top = rect.top;
+      watch.left = rect.left;
+      scheduleCaretRefresh();
+    }),
+  };
+  fieldMoveWatch = watch;
+  for (let node: Element | null = entry; node && node !== document.documentElement; node = node.parentElement) {
+    watch.observer.observe(node);
+  }
 }
 
 // Writing surfaces opt in with `data-keep-keyboard` (the composer). A touch or
