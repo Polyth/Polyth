@@ -33,6 +33,7 @@ export const CAPABILITY_GROUPS: ReadonlyArray<{ title: TunnelMessageKey; items: 
   ] },
   { title: "tunnel.permissions.group.browser", items: [[C.browserUse, "tunnel.permissions.item.browserUse"]] },
   { title: "tunnel.permissions.group.voice", items: [[C.dictationUse, "tunnel.permissions.item.dictationUse"]] },
+  { title: "tunnel.permissions.group.diagnostics", items: [[C.clientDiagnosticsShare, "tunnel.permissions.item.clientDiagnosticsShare"]] },
   { title: "tunnel.permissions.group.linkAdmin", items: [
     [C.tunnelStatusRead, "tunnel.permissions.item.tunnelStatusRead"],
     [C.tunnelDevicesManage, "tunnel.permissions.item.tunnelDevicesManage"],

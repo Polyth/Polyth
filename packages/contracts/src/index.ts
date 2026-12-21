@@ -9563,6 +9563,11 @@ export const REMOTE_CAPABILITY = {
   gitWrite: "git.write",
   browserUse: "browser.use",
   dictationUse: "dictation.use",
+  /** Lets the person stream this device's own redacted diagnostics (state,
+   *  events, errors) to agents in their own chats while they switch it on
+   *  on the device. Host-owned so removing the forwarding package leaves no
+   *  dead switch; in no default grant set. */
+  clientDiagnosticsShare: "client.diagnostics.share",
   tunnelStatusRead: "tunnel.status.read",
   tunnelDevicesManage: "tunnel.devices.manage",
   tunnelPairingManage: "tunnel.pairing.manage",

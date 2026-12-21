@@ -1,0 +1,34 @@
+{
+  "name": "@polyth/device-debug",
+  "version": "0.1.0",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "polyth": {
+    "editions": [
+      "workstation"
+    ],
+    "serverEntry": "./src/serverEntry.ts",
+    "descriptor": {
+      "name": "Device debug",
+      "description": "Lets a device share its live diagnostics with agents for a limited time.",
+      "core": false,
+      "enabled": true,
+      "category": "engineering",
+      "settingsGroup": "System",
+      "hasSettings": true
+    },
+    "webEntry": "./widgets/index.tsx"
+  },
+  "dependencies": {
+    "@polyth/contracts": "1.2.0",
+    "@polyth/plugins": "0.1.0",
+    "@polyth/web-sdk": "0.1.0",
+    "ws": "^8.23.2"
+  },
+  "peerDependencies": {
+    "react": "^19.0.0"
+  }
+}

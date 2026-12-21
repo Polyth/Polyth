@@ -2170,6 +2170,48 @@ export interface SessionContainerDefinition {
   subscribe?(listener: () => void): Unregister;
 }
 
+/** What a client diagnostic event is about. */
+export type ClientDiagnosticKind = "sync" | "route" | "send" | "lifecycle" | "viewport" | "console" | "error" | "http";
+export type ClientDiagnosticValue = string | number | boolean | null;
+
+/** One entry of the host's local client diagnostics ring. The host redacts
+ *  it when it is recorded: no message or draft text, request bodies or
+ *  headers, query strings, home-directory names or token-like strings. */
+export interface ClientDiagnosticEvent {
+  /** Monotonic within this page. */
+  seq: number;
+  /** `Date.now()` when recorded. */
+  at: number;
+  kind: ClientDiagnosticKind;
+  /** What happened within the kind, e.g. `close`, `keyboard`, `warn`. */
+  name: string;
+  data?: Readonly<Record<string, ClientDiagnosticValue>>;
+}
+
+/** A point-in-time summary of this client, assembled on demand. Carries ids
+ *  and states only, never message or draft text. */
+export interface ClientDiagnosticSnapshot {
+  at: number;
+  build: string;
+  platform: "ios" | "android" | "desktop" | "browser";
+  userAgent: string;
+  route: { page: string | null; path: string };
+  activeSession: { id: string; status: string; lastSeq: number | null } | null;
+  sync: {
+    status: string;
+    reconnects: number;
+    lastClose: { code: number; reason: string; at: number } | null;
+    lastFrameAt: number | null;
+  };
+  sends: Array<{ id: string; state: string }>;
+  visibility: "visible" | "hidden";
+  viewport: { height: number; keyboardInset: number; keyboardOpen: boolean; offsetTop: number };
+  appearance: { density: string; motion: string; fontSize: string };
+  memory: { usedJSHeapSize: number; jsHeapSizeLimit: number } | null;
+  /** Errors seen on this page, with the newest few (at most 5). */
+  errors: { count: number; recent: ClientDiagnosticEvent[] };
+}
+
 export interface WebPackageHost {
   /** Markdown extension seams. Optional for older hosts. */
   markdown?: {
@@ -2285,6 +2327,16 @@ export interface WebPackageHost {
     getSnapshot(): WebStoreSnapshot;
     subscribe(listener: () => void): Unregister;
     select<T>(selector: (snapshot: WebStoreSnapshot) => T): T;
+  };
+  /** This client's own diagnostics: a local ring of redacted events and an
+   *  on-demand snapshot. The host keeps them in page memory and sends them
+   *  nowhere; a package that forwards them owns the person's consent for it.
+   *  Optional for older hosts; feature-detect it. */
+  diagnostics?: {
+    /** The listener first receives the ring's current events, oldest first,
+     *  then every new one. */
+    subscribe(listener: (event: ClientDiagnosticEvent) => void): Unregister;
+    snapshot(): ClientDiagnosticSnapshot;
   };
   executionDraft: {
     get(projectId: string): DraftExecutionConfig;

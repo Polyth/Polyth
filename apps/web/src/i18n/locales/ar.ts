@@ -4393,6 +4393,8 @@ export const ar: AppMessages = {
   "settings.guardrails.changeGitDetail": "الإيداع وتبديل الفروع والدفع.",
   "settings.guardrails.useBrowser": "استخدام المتصفح المدمج",
   "settings.guardrails.useBrowserDetail": "فتح صفحات الويب والتحكم فيها.",
+  "settings.guardrails.shareDiagnostics": "مشاركة تشخيص الجهاز",
+  "settings.guardrails.shareDiagnosticsDetail": "ما دام الشخص يفعّلها على جهاز، يرى الوكلاء في محادثاته الخاصة حالة ذلك الجهاز وأحداثه وأخطاءه.",
   "settings.account.accountId": "معرّف الحساب",
   "settings.account.accountIdHint": "يبقى كما هو عند إعادة التسمية؛ وترتبط به مشاريعك وإعداداتك.",
   "settings.account.activeNow": "نشط الآن",

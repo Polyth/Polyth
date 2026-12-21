@@ -158,6 +158,8 @@ import {
   getWorkbenchNavigationProfileId,
   sendToConversation,
 } from "../workbench/profileNavigation.ts";
+import { subscribeClientDiagnostics } from "../clientDiagnostics/ring.ts";
+import { buildClientSnapshot } from "../clientDiagnostics/snapshot.ts";
 
 installDefaultHandoffTargets();
 let previousStoreState: ReturnType<typeof getState> | null = null;
@@ -305,6 +307,10 @@ export const webPackageHost: WebPackageHost = {
       return () => { offStore(); offWorkbench(); };
     },
     select: (selector) => selector(snapshot()),
+  },
+  diagnostics: {
+    subscribe: subscribeClientDiagnostics,
+    snapshot: buildClientSnapshot,
   },
   executionDraft: {
     get: readDraftExecutionConfig,

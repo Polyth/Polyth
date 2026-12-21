@@ -4393,6 +4393,8 @@ export const ptBR: AppMessages = {
   "settings.guardrails.changeGitDetail": "Fazer commit, trocar de branch e fazer push.",
   "settings.guardrails.useBrowser": "Usar o navegador integrado",
   "settings.guardrails.useBrowserDetail": "Abrir e controlar páginas da web.",
+  "settings.guardrails.shareDiagnostics": "Compartilhar o diagnóstico do dispositivo",
+  "settings.guardrails.shareDiagnosticsDetail": "Enquanto a pessoa mantiver isso ativo em um dispositivo, os agentes dos chats dela veem o estado, os eventos e os erros desse dispositivo.",
   "settings.account.accountId": "ID da conta",
   "settings.account.accountIdHint": "Continua igual quando você muda o nome; seus projetos e configurações pertencem a ele.",
   "settings.account.activeNow": "Ativo agora",

@@ -99,6 +99,7 @@ const GRANT_KEYS: Record<string, readonly [TranslationKey, TranslationKey]> = {
   "git.read": ["settings.guardrails.readGit", "settings.guardrails.readGitDetail"],
   "git.write": ["settings.guardrails.changeGit", "settings.guardrails.changeGitDetail"],
   "browser.use": ["settings.guardrails.useBrowser", "settings.guardrails.useBrowserDetail"],
+  "client.diagnostics.share": ["settings.guardrails.shareDiagnostics", "settings.guardrails.shareDiagnosticsDetail"],
 };
 
 export const grantLabel = (capability: string): { label: string; detail: string } => {

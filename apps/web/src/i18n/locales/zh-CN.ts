@@ -4393,6 +4393,8 @@ export const zhCN: AppMessages = {
   "settings.guardrails.changeGitDetail": "提交、切换分支和推送。",
   "settings.guardrails.useBrowser": "使用内置浏览器",
   "settings.guardrails.useBrowserDetail": "打开并控制网页。",
+  "settings.guardrails.shareDiagnostics": "共享设备诊断",
+  "settings.guardrails.shareDiagnosticsDetail": "对方在设备上开启后，其本人聊天中的智能体可以看到该设备的状态、事件和错误。",
   "settings.account.accountId": "账户 ID",
   "settings.account.accountIdHint": "重命名后保持不变；你的项目和设置都归属于它。",
   "settings.account.activeNow": "当前活跃",

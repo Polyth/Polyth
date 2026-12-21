@@ -4393,6 +4393,8 @@ export const es: AppMessages = {
   "settings.guardrails.changeGitDetail": "Hacer commit, cambiar de rama y hacer push.",
   "settings.guardrails.useBrowser": "Usar el navegador integrado",
   "settings.guardrails.useBrowserDetail": "Abrir y controlar páginas web.",
+  "settings.guardrails.shareDiagnostics": "Compartir el diagnóstico del dispositivo",
+  "settings.guardrails.shareDiagnosticsDetail": "Mientras la persona lo tenga activado en un dispositivo, los agentes de sus propios chats ven el estado, los eventos y los errores de ese dispositivo.",
   "settings.account.accountId": "ID de la cuenta",
   "settings.account.accountIdHint": "No cambia aunque cambies el nombre; tus proyectos y ajustes dependen de él.",
   "settings.account.activeNow": "Activo ahora",

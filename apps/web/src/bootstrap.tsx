@@ -82,6 +82,7 @@ import { startAppIcon } from "./appIcon.ts";
 import { installLiveActivity } from "./nativeLiveActivity.ts";
 import { isClientSettingsSettled, restoreRememberedLook, subscribeClientSettingsSettled } from "./settingsSync.ts";
 import { launchVeil, reloadBehindVeil } from "./launchVeil.ts";
+import { installClientDiagnostics } from "./clientDiagnostics/sources.ts";
 import {
   noteLaunchHydrated,
   noteLaunchLookRestored,
@@ -116,6 +117,8 @@ applyBackgroundToDom();
 // The native app's WebView ends at the keyboard, so its frame can be the
 // WebView's own dynamic viewport (docs/dev/mobile-viewport.md).
 startMobileViewport({ nativeFrame: isNativeMobile() });
+// Local, redacted diagnostics ring behind `host.diagnostics`; sends nothing.
+installClientDiagnostics();
 // TEMPORARY: three-finger tap shows the layer geometry (viewportProbe.ts).
 if (isNativeMobile()) startViewportProbe();
 exposeSlots();

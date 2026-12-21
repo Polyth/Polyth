@@ -2,6 +2,7 @@
 import { api, errorCodeOf, sessionFetch } from "@polyth/session/web-api";
 import { deliverPackageIntent } from "@polyth/web-sdk/package-intents";
 import { SyncClient, type SyncFreshness, type SyncStatus } from "./sync.ts";
+import { setSyncDiagnosticsSource } from "./clientDiagnostics/snapshot.ts";
 import { installDevicePresence } from "./devicePresence.ts";
 import { adoptPreconnectedSync, adoptedSocketOpenBefore, syncSocketUrl } from "./syncPreconnect.ts";
 import { sessionIdsToRefresh } from "./sessionStatus.ts";
@@ -1538,6 +1539,7 @@ function startSync(): void {
   });
   sync.onStatus(publishSyncStatus);
   sync.onFreshness(publishSyncFreshness);
+  setSyncDiagnosticsSource(() => sync?.diagnostics() ?? null);
   // Which of the person's devices is in use: only that one is alerted.
   const presenceSync = sync;
   installDevicePresence({

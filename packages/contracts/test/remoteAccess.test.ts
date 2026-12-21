@@ -68,3 +68,19 @@ test("unknown capabilities are rejected, the owner may grant privileged ones to 
     [REMOTE_CAPABILITY.coreHealthRead, REMOTE_CAPABILITY.coreSessionsRead],
   );
 });
+
+test("sharing client diagnostics is opt-in: in no default grant set, grantable to a guarded account, never to a token", async () => {
+  const contracts = await import("@polyth/contracts");
+  const id = contracts.REMOTE_CAPABILITY.clientDiagnosticsShare;
+  assert.equal(id, "client.diagnostics.share");
+  assert.equal(contracts.isRemoteCapability(id), true);
+  for (const [profile, grants] of Object.entries(contracts.GRANT_PROFILE_PRESETS)) {
+    assert.equal(grants.includes(id), false, profile);
+  }
+  assert.equal(contracts.GUARDRAIL_DEFAULT_GRANTS.includes(id), false);
+  assert.equal(contracts.WATCH_COMPANION_GRANTS.includes(id), false);
+  assert.equal((contracts.CLI_TOKEN_GRANTABLE as readonly string[]).includes(id), false);
+  assert.equal((contracts.JOINED_SERVER_TOKEN_GRANTABLE as readonly string[]).includes(id), false);
+  assert.equal(contracts.PRIVILEGED_REMOTE_CAPABILITIES.includes(id), false);
+  assert.equal(contracts.GUARDRAIL_GRANTABLE.includes(id), true);
+});

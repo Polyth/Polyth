@@ -8195,6 +8195,23 @@ was shown.
 - `host.store` exposes the shell's render state: `getSnapshot()`,
   `subscribe(listener)`, `select(selector)`. Prefer `select` for reactive
   reads; the snapshot shape is `WebStoreSnapshot` in the web-sdk.
+- `host.diagnostics` (optional; feature-detect) is this client's own
+  diagnostics. The host always keeps a local ring of the last 500
+  `ClientDiagnosticEvent`s: sync connect, close, reconnect and freshness;
+  route and active-chat changes; Send presses; page lifecycle; viewport and
+  keyboard; `console.warn`/`error`; uncaught errors and rejections; failed
+  `fetch`es. `subscribe(listener)` first delivers the ring, then each new
+  event, and the package activation disposes it. `snapshot()` assembles a
+  `ClientDiagnosticSnapshot` (build, platform, route, active chat, sync, pending
+  sends, viewport, appearance, memory, recent errors). Events are redacted
+  when recorded (`apps/web/src/clientDiagnostics/redact.ts`). That removes
+  query strings, home-directory names and token-like strings, caps sizes
+  and hides long quoted text in console and error messages. Message and
+  draft text, request bodies and headers are never collected. The host keeps
+  everything in page memory and sends nothing. A package that forwards it
+  owns the person's explicit, visible consent for that. Sources live in
+  `apps/web/src/clientDiagnostics/` (`sources.ts`); `sync.ts` and
+  `composer/sendPress.ts` record their own events.
 - `host.locale.get()` returns the resolved interface locale (also on
   `<html lang>`). Settings → General → Language defaults to **System**: with
   no stored `polyth.locale`, `apps/web/src/i18n/index.ts` matches

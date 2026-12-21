@@ -4393,6 +4393,8 @@ export const uk: AppMessages = {
   "settings.guardrails.changeGitDetail": "Комітити, перемикати гілки й відправляти зміни.",
   "settings.guardrails.useBrowser": "Користуватися вбудованим браузером",
   "settings.guardrails.useBrowserDetail": "Відкривати вебсторінки й керувати ними.",
+  "settings.guardrails.shareDiagnostics": "Ділитися діагностикою пристрою",
+  "settings.guardrails.shareDiagnosticsDetail": "Поки людина вмикає це на пристрої, агенти в її власних чатах бачать стан, події та помилки цього пристрою.",
   "settings.account.accountId": "Ідентифікатор облікового запису",
   "settings.account.accountIdHint": "Не змінюється після перейменування; до нього прив’язані ваші проєкти й налаштування.",
   "settings.account.activeNow": "Активний зараз",

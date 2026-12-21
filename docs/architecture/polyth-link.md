@@ -368,7 +368,15 @@ remote-safe is listed in `CORE_REMOTE_ACCESS`. Packages without `remoteAccess`
 are local-only. Privileged capabilities (full access, pairing, grants, identity
 rotate, password, package install, secure-safe export, shutdown) are never
 grantable to guarded accounts or CLI tokens; the owner may grant them to a
-paired device. From the `/api/auth/*` tree, Link ingress answers
+paired device. `client.diagnostics.share` (`REMOTE_CAPABILITY.clientDiagnosticsShare`)
+lets a device stream its own redacted client diagnostics (`host.diagnostics`,
+[ui §4.8](../dev/ui.md)) to agents in its person's own chats while the person
+switches sharing on, on that device. It is host-owned and in no default set:
+not in any `GRANT_PROFILE_PRESETS`, `GUARDRAIL_DEFAULT_GRANTS` or
+`WATCH_COMPANION_GRANTS`, never grantable to a token, and grantable to a guarded
+account. A full-access device holds it. The forwarding package checks it on its
+own WebSocket upgrade, because the host only validates a package's
+`remoteAccess.websocket` and does not enforce it. From the `/api/auth/*` tree, Link ingress answers
 `GET /api/auth/status`, and for a full-access device (an unguarded account)
 `handlePaired` in `@polyth/identity` (gated in `packages/server/src/http.ts`)
 also answers that device's own `GET /api/auth/accounts`, `/me` and `/cli`, plus

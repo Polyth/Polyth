@@ -4393,6 +4393,8 @@ export const de: AppMessages = {
   "settings.guardrails.changeGitDetail": "Committen, Branches wechseln und pushen.",
   "settings.guardrails.useBrowser": "Integrierten Browser verwenden",
   "settings.guardrails.useBrowserDetail": "Webseiten öffnen und steuern.",
+  "settings.guardrails.shareDiagnostics": "Gerätediagnose teilen",
+  "settings.guardrails.shareDiagnosticsDetail": "Solange die Person es auf einem Gerät einschaltet, sehen Agenten in ihren eigenen Chats Zustand, Ereignisse und Fehler dieses Geräts.",
   "settings.account.accountId": "Konto-ID",
   "settings.account.accountIdHint": "Bleibt beim Umbenennen gleich; ihm gehören Ihre Projekte und Einstellungen.",
   "settings.account.activeNow": "Gerade aktiv",

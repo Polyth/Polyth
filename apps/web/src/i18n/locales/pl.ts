@@ -4393,6 +4393,8 @@ export const pl: AppMessages = {
   "settings.guardrails.changeGitDetail": "Tworzenie commitów, przełączanie gałęzi i wypychanie.",
   "settings.guardrails.useBrowser": "Korzystanie z wbudowanej przeglądarki",
   "settings.guardrails.useBrowserDetail": "Otwieranie stron internetowych i sterowanie nimi.",
+  "settings.guardrails.shareDiagnostics": "Udostępnianie diagnostyki urządzenia",
+  "settings.guardrails.shareDiagnosticsDetail": "Gdy ta osoba włączy to na urządzeniu, agenci w jej własnych czatach widzą stan, zdarzenia i błędy tego urządzenia.",
   "settings.account.accountId": "Identyfikator konta",
   "settings.account.accountIdHint": "Nie zmienia się po zmianie nazwy; są do niego przypisane Twoje projekty i ustawienia.",
   "settings.account.activeNow": "Aktywne teraz",

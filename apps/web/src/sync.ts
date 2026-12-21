@@ -3,6 +3,7 @@
 // sessions, rather than to the lifetime of the browser tab.
 import type { ClientSettingsDto, NotificationKind, NotificationRecord, PackageDescriptorDto, ProjectPresentationSettingsDto, SessionEvent, SessionProjection } from "@polyth/contracts";
 import { markLaunch } from "./launchTimeline.ts";
+import { recordClientDiagnostic } from "./clientDiagnostics/ring.ts";
 import { clearToolProgress, clearToolProgressCall, clearToolProgressSession, noteToolProgress } from "./toolProgress.ts";
 import { syncNotificationSounds } from "./notificationSoundSync.ts";
 
@@ -59,6 +60,13 @@ export type SyncStatus = "connecting" | "connected" | "reconnecting" | "suspende
 export interface SyncFreshness {
   session: boolean;
   sessions: boolean;
+}
+
+export interface SyncClientDiagnostics {
+  status: SyncStatus;
+  reconnects: number;
+  lastClose: { code: number; reason: string; at: number } | null;
+  lastFrameAt: number | null;
 }
 
 export interface WebSocketLike {
@@ -228,6 +236,9 @@ export class SyncClient {
   private onlineHint = true;
   private foregroundHint = true;
   private openedAt: number | null = null;
+  private diagReconnects = 0;
+  private diagLastClose: SyncClientDiagnostics["lastClose"] = null;
+  private diagLastFrameAt: number | null = null;
   private readonly syncReceipts: boolean;
   private readonly receiptFallbackMs: number;
   /** Sticky once any receipt arrives: from then on only receipts mark fresh. */
@@ -296,6 +307,16 @@ export class SyncClient {
 
   getStatus(): SyncStatus { return this.status; }
 
+  /** Connection facts for the client diagnostics snapshot. */
+  diagnostics(): SyncClientDiagnostics {
+    return {
+      status: this.status,
+      reconnects: this.diagReconnects,
+      lastClose: this.diagLastClose,
+      lastFrameAt: this.diagLastFrameAt,
+    };
+  }
+
   onFreshness(cb: (freshness: SyncFreshness) => void): () => void {
     this.freshnessListeners.add(cb);
     cb(this.freshness);
@@ -358,6 +379,7 @@ export class SyncClient {
     const hiddenAt = this.hiddenAt;
     this.hiddenAt = null;
     this.clearGrace();
+    recordClientDiagnostic("sync", "resume", { hiddenMs: hiddenAt === null ? null : this.now() - hiddenAt });
     const ws = this.ws;
     if (hiddenAt === null || ws === null || ws.readyState !== WS_OPEN) return false;
     // A frozen page may never have run the grace timer: the clock decides.
@@ -561,6 +583,8 @@ export class SyncClient {
     // Whatever the client holds is unconfirmed until the new socket replays.
     this.markStale();
     this.publishStatus(retry ? "reconnecting" : "connecting", retry);
+    if (retry) this.diagReconnects += 1;
+    recordClientDiagnostic("sync", retry ? "reconnect" : "connect", { attempt: this.diagReconnects });
     let ws: WebSocketLike;
     try {
       ws = this.webSocket(url);
@@ -578,6 +602,7 @@ export class SyncClient {
         this.connectTimer = null;
         if (!this.isCurrent(ws, generation) || ws.readyState === WS_OPEN) return;
         // Stalled handshake: a fresh attempt beats waiting out the OS timeout.
+        recordClientDiagnostic("sync", "connect-timeout", { ms: this.connectTimeoutMs });
         ws.onopen = null;
         ws.onmessage = null;
         ws.onerror = null;
@@ -590,6 +615,7 @@ export class SyncClient {
       this.clearConnectTimeout();
       markLaunch("ws-open");
       this.openedAt = this.now();
+      recordClientDiagnostic("sync", "open");
       this.publishStatus("connected");
       if (!this.sub) this.setFreshness({ session: true, sessions: true });
       else this.armReceiptFallback(ws, generation);
@@ -603,10 +629,12 @@ export class SyncClient {
       if (!this.isCurrent(ws, generation)) return;
       // Any frame proves a kept socket still carries traffic.
       this.clearProbe();
+      this.diagLastFrameAt = this.now();
       this.handle(String(event.data), ws, generation);
     };
     ws.onerror = () => {
       if (!this.isCurrent(ws, generation)) return;
+      recordClientDiagnostic("sync", "error");
       try { ws.close(); } catch {
         if (!this.isCurrent(ws, generation)) return;
         this.ws = null;
@@ -617,6 +645,8 @@ export class SyncClient {
     ws.onclose = (event) => {
       if (!this.isCurrent(ws, generation)) return;
       this.ws = null;
+      this.diagLastClose = { code: event.code, reason: event.reason ?? "", at: this.now() };
+      recordClientDiagnostic("sync", "close", { code: event.code, reason: event.reason ?? "", clean: event.wasClean ?? null });
       this.clearConnectTimeout();
       this.clearProbe();
       this.clearGrace();
@@ -645,6 +675,7 @@ export class SyncClient {
   private setFreshness(next: SyncFreshness): void {
     if (next.session === this.freshness.session && next.sessions === this.freshness.sessions) return;
     this.freshness = next;
+    recordClientDiagnostic("sync", "freshness", { session: next.session, sessions: next.sessions });
     for (const listener of [...this.freshnessListeners]) listener(next);
   }
 
@@ -676,6 +707,7 @@ export class SyncClient {
 
   private publishStatus(status: SyncStatus, repeat = false): void {
     if (status === this.status && !repeat) return;
+    if (status !== this.status) recordClientDiagnostic("sync", "status", { from: this.status, to: status });
     this.status = status;
     for (const listener of [...this.statusListeners]) listener(status);
   }

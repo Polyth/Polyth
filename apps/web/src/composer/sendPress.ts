@@ -48,6 +48,7 @@
 
 import { inputTime, sendPressOutcome } from "../sendHold.ts";
 import { releaseSends } from "./sendRelease.ts";
+import { recordClientDiagnostic } from "../clientDiagnostics/ring.ts";
 
 /** How long a released ring fades before its attribute is dropped: the
  *  slowest theme's `--motion-surface`, plus a frame. */
@@ -128,6 +129,13 @@ interface TraceEntry {
 const trace: TraceEntry[] = [];
 
 function remember(entry: TraceEntry): void {
+  recordClientDiagnostic("send", "press", {
+    kind: entry.kind,
+    hold: entry.hold,
+    focus: entry.focus,
+    events: entry.events.join(" "),
+    outcome: entry.outcome,
+  });
   trace.push(entry);
   if (trace.length > TRACE_PRESSES) trace.splice(0, trace.length - TRACE_PRESSES);
 }

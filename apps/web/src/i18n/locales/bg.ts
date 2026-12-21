@@ -4393,6 +4393,8 @@ export const bg: AppMessages = {
   "settings.guardrails.changeGitDetail": "Комитване, превключване на клонове и изпращане.",
   "settings.guardrails.useBrowser": "Използване на вградения браузър",
   "settings.guardrails.useBrowserDetail": "Отваряне и управление на уеб страници.",
+  "settings.guardrails.shareDiagnostics": "Споделяне на диагностиката на устройството",
+  "settings.guardrails.shareDiagnosticsDetail": "Докато човекът го държи включено на устройство, агентите в собствените му чатове виждат състоянието, събитията и грешките на това устройство.",
   "settings.account.accountId": "Идентификатор на профила",
   "settings.account.accountIdHint": "Остава същият при преименуване; към него са свързани вашите проекти и настройки.",
   "settings.account.activeNow": "Активно сега",

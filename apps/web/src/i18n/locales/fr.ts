@@ -4393,6 +4393,8 @@ export const fr: AppMessages = {
   "settings.guardrails.changeGitDetail": "Commiter, changer de branche et pousser.",
   "settings.guardrails.useBrowser": "Utiliser le navigateur intégré",
   "settings.guardrails.useBrowserDetail": "Ouvrir et contrôler des pages web.",
+  "settings.guardrails.shareDiagnostics": "Partager le diagnostic de l'appareil",
+  "settings.guardrails.shareDiagnosticsDetail": "Tant que la personne l'active sur un appareil, les agents de ses propres discussions voient l'état, les événements et les erreurs de cet appareil.",
   "settings.account.accountId": "Identifiant du compte",
   "settings.account.accountIdHint": "Reste le même si vous changez de nom ; vos projets et paramètres y sont rattachés.",
   "settings.account.activeNow": "Actif maintenant",

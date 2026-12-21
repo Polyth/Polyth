@@ -4396,6 +4396,8 @@ export const en = {
   "settings.guardrails.changeGitDetail": "Commit, switch branches and push.",
   "settings.guardrails.useBrowser": "Use the built-in browser",
   "settings.guardrails.useBrowserDetail": "Open and control web pages.",
+  "settings.guardrails.shareDiagnostics": "Share device diagnostics",
+  "settings.guardrails.shareDiagnosticsDetail": "While they switch it on on a device, agents in their own chats see that device's state, events and errors.",
   "settings.account.accountId": "Account ID",
   "settings.account.accountIdHint": "Stays the same when you rename; it owns your projects and settings.",
   "settings.account.activeNow": "Active now",

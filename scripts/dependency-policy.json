@@ -62,7 +62,7 @@
     "sharp": { "exposure": "release", "users": ["tools/release"], "why": "regenerates the committed app icons and splash images (SVG rasterising, resize); release-only tree" },
     "three": { "exposure": "shipped", "users": ["packages/creative-studio"], "why": "3D renderer source handed to Creative Studio scenes" },
     "typescript": { "exposure": "shipped", "users": [".", "apps/desktop", "packages/editor"], "why": "tsc for checks; the editor ships its language service" },
-    "ws": { "exposure": "shipped", "users": [".", "packages/dictation", "packages/joined-servers", "packages/terminal", "packages/tunnel"], "why": "WebSocket server; Node has a built-in client but no server. No transitive dependencies" },
+    "ws": { "exposure": "shipped", "users": [".", "packages/device-debug", "packages/dictation", "packages/joined-servers", "packages/terminal", "packages/tunnel"], "why": "WebSocket server; Node has a built-in client but no server. No transitive dependencies" },
     "yauzl": { "exposure": "shipped", "users": ["packages/plugins"], "why": "ZIP reader for untrusted package archives; untrusted-format parsers stay a maintained dependency" }
   },
   "installScripts": {

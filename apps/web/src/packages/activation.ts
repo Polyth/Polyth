@@ -304,6 +304,15 @@ export function createPackageActivation(
         return track(host.reducers.register(eventType, reducer));
       },
     },
+    ...(host.diagnostics ? {
+      diagnostics: {
+        snapshot: host.diagnostics.snapshot,
+        subscribe: (listener: Parameters<NonNullable<WebPackageHost["diagnostics"]>["subscribe"]>[0]) => {
+          if (disposed) return reject("diagnostics.subscribe");
+          return track(host.diagnostics!.subscribe(listener));
+        },
+      },
+    } : {}),
     sessions: {
       ...host.sessions,
       subscribeEvents: (listener) => {
