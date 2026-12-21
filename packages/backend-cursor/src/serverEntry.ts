@@ -218,7 +218,11 @@ export function createCursorProfile(account?: ResolvedHarnessAccount): Registere
         },
         // `agent acp` has no --model flag (verified: it is accepted and
         // ignored). Model selection goes through the ACP session API only.
-        command: process.env.POLYTH_CURSOR_BIN?.trim() || "agent", args: ["acp"],
+        // `--trust`: since 2026.12 the ACP server refuses `session/new` in a
+        // folder nobody trusted interactively ("Workspace Trust Required");
+        // Polyth already chose to run the agent in this project's folder.
+        // Only `--force`/`--yolo` would also skip tool approvals, so not those.
+        command: process.env.POLYTH_CURSOR_BIN?.trim() || "agent", args: ["acp", "--trust"],
         ...(account ? { env: { ...process.env, ...accountEnv(account) } } : {}),
         // The login, CLI config and ACP transcripts: the account's private
         // config root, or the real `cursor` folder under the config root.

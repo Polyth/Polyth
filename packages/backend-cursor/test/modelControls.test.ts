@@ -383,7 +383,7 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", li
     const before = (await readFile(log, "utf8")).trim().split("\n").filter(Boolean).map((line) => JSON.parse(line));
     // The probe asks for the sign-in before discovery starts the agent.
     assert.deepEqual(before.filter((entry) => entry.startup).slice(0, 4).map((entry) => entry.startup), [
-        ["--version"], ["--version"], ["status", "--format", "json"], ["acp"],
+        ["--version"], ["--version"], ["status", "--format", "json"], ["acp", "--trust"],
     ]);
     await provider.discover!(discoveryContext);
     const after = (await readFile(log, "utf8")).trim().split("\n").filter(Boolean).map((line) => JSON.parse(line));
