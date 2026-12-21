@@ -245,6 +245,50 @@ function packageStore(host: ServerPackageHost): ServerPackageHost["store"] {
         const method = value as (...args: unknown[]) => unknown;
         return (...args: unknown[]) => Reflect.apply(method, target, args);
       }
+      if (property === "folderList" || property === "folderCreate") {
+        // Folder rows are keyed by project only: admit the project through its
+        // canonical system Space (local-trusted only) before touching them.
+        const value = Reflect.get(target, property, receiver);
+        if (typeof value !== "function") return value;
+        const method = value as (...args: unknown[]) => unknown;
+        return async (projectId: string, ...rest: unknown[]) => {
+          await systemSessionsForProject(host, projectId);
+          return Reflect.apply(method, target, [projectId, ...rest]);
+        };
+      }
+      if (property === "folderUpdate") {
+        // A folder id carries no Space: resolve its project first, then admit it.
+        const value = Reflect.get(target, property, receiver);
+        const lookup = Reflect.get(target, "folderProject", receiver);
+        if (typeof value !== "function" || typeof lookup !== "function") {
+          return () => { throw unavailable("raw package persistence method is unavailable: folderUpdate"); };
+        }
+        const method = value as (...args: unknown[]) => unknown;
+        return async (folderId: string, ...rest: unknown[]) => {
+          const projectId = Reflect.apply(lookup as (...args: unknown[]) => unknown, target, [folderId]);
+          if (typeof projectId !== "string" || !projectId) {
+            throw Object.assign(new Error("folder not found"), { code: "not-found" });
+          }
+          await systemSessionsForProject(host, projectId);
+          return Reflect.apply(method, target, [folderId, ...rest]);
+        };
+      }
+      if (property === "searchMessages") {
+        // Full-text search is fenced to one admitted project and its own Space.
+        const value = Reflect.get(target, property, receiver);
+        if (typeof value !== "function") return value;
+        const method = value as (...args: unknown[]) => unknown;
+        return async (opts: { spaceId?: string; projectId?: string }) => {
+          if (typeof opts?.projectId !== "string" || !opts.projectId) {
+            throw unavailable("package message search requires an explicit project");
+          }
+          await systemSessionsForProject(host, opts.projectId);
+          const project = await host.projects.get(opts.projectId);
+          if (!project?.spaceId) throw Object.assign(new Error("project not found"), { code: "not-found" });
+          if (opts.spaceId !== project.spaceId) throw unavailable("message search Space does not match its project");
+          return Reflect.apply(method, target, [opts]);
+        };
+      }
       if (BLOCKED_STORE_MUTATIONS.has(property)) {
         const value = Reflect.get(target, property, receiver);
         return typeof value === "function"

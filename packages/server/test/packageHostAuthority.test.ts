@@ -380,3 +380,70 @@ test("package store reads session tails only for a named Space", async () => {
   assert.throws(() => governed.store.latestSeqs!({ spaceId: "" }), /Space is required/);
   assert.equal(calls.length, 2);
 });
+
+function folderHost(deployment: ServerPackageHost["deployment"] = "local-trusted") {
+  const rawCalls: string[] = [];
+  const scopes: string[] = [];
+  const spaces: Record<string, string> = { prj_one: "spc_home", prj_foreign: "spc_foreign" };
+  const store = {
+    async projection() { return undefined; },
+    async folderList(projectId: string) { rawCalls.push(`folderList:${projectId}`); return [{ id: "fld_1", projectId }]; },
+    async folderCreate(projectId: string, name: string) { rawCalls.push(`folderCreate:${projectId}:${name}`); return { id: "fld_new", projectId, name }; },
+    folderProject(id: string) { return id === "fld_1" ? "prj_one" : id === "fld_foreign" ? "prj_foreign" : undefined; },
+    async folderUpdate(id: string) { rawCalls.push(`folderUpdate:${id}`); return { id }; },
+    async searchMessages(opts: { q: string }) { rawCalls.push(`searchMessages:${opts.q}`); return []; },
+    rawEscape() { rawCalls.push("rawEscape"); },
+  };
+  const host = {
+    pluginId: "session-folders", deployment, store, sessions: {},
+    projects: { async get(id: string) { return spaces[id] ? { id, spaceId: spaces[id] } : undefined; } },
+    systemSpaceContext(spaceId: string) {
+      return { spaceId, userId: RUNTIME_SYSTEM_PRINCIPAL_ID, deployment, storageDir: `/tmp/spaces/${spaceId}` };
+    },
+    forSpace(ctx: SpaceContext) {
+      if (ctx.spaceId === "spc_foreign") throw Object.assign(new Error("project not found"), { code: "not-found" });
+      scopes.push(ctx.spaceId);
+      return { sessions: {} };
+    },
+  } as unknown as ServerPackageHost;
+  return { host, rawCalls, scopes, store: governPackageHost(host).store as unknown as Record<string, (...a: unknown[]) => Promise<unknown>> };
+}
+
+test("governed store serves folder and message search methods through admitted projects", async () => {
+  const { rawCalls, scopes, store } = folderHost();
+  assert.deepEqual(await store.folderList!("prj_one"), [{ id: "fld_1", projectId: "prj_one" }]);
+  assert.deepEqual(await store.folderCreate!("prj_one", "Docs"), { id: "fld_new", projectId: "prj_one", name: "Docs" });
+  assert.deepEqual(await store.folderUpdate!("fld_1", { name: "x" }, 1), { id: "fld_1" });
+  assert.deepEqual(await store.searchMessages!({ q: "hello", spaceId: "spc_home", projectId: "prj_one" }), []);
+  assert.deepEqual(rawCalls, [
+    "folderList:prj_one", "folderCreate:prj_one:Docs", "folderUpdate:fld_1", "searchMessages:hello",
+  ]);
+  assert.ok(scopes.length >= 4 && scopes.every((s) => s === "spc_home"));
+});
+
+test("governed folder methods reject foreign, missing and mismatched scopes before the raw store", async () => {
+  const { rawCalls, store } = folderHost();
+  await assert.rejects(store.folderList!("prj_foreign"), { code: "not-found" });
+  await assert.rejects(store.folderList!("prj_missing"), { code: "not-found" });
+  await assert.rejects(store.folderCreate!("prj_foreign", "x"), { code: "not-found" });
+  await assert.rejects(store.folderUpdate!("fld_foreign", {}, 1), { code: "not-found" });
+  await assert.rejects(store.folderUpdate!("fld_missing", {}, 1), { code: "not-found" });
+  await assert.rejects(store.searchMessages!({ q: "x", spaceId: "spc_home", projectId: "prj_foreign" }), { code: "not-found" });
+  await assert.rejects(store.searchMessages!({ q: "x", spaceId: "spc_foreign", projectId: "prj_one" }), { code: "unavailable" });
+  await assert.rejects(store.searchMessages!({ q: "x", projectId: "prj_one" }), { code: "unavailable" });
+  await assert.rejects(store.searchMessages!({ q: "x", spaceId: "spc_home" }), { code: "unavailable" });
+  assert.deepEqual(rawCalls, []);
+});
+
+test("governed store still fails closed on unknown raw methods and shared deployments", async () => {
+  const local = folderHost();
+  assert.throws(() => local.store.rawEscape!(), /raw package persistence method is unavailable: rawEscape/);
+  assert.deepEqual(local.rawCalls, []);
+
+  const shared = folderHost("server-trusted");
+  await assert.rejects(shared.store.folderList!("prj_one"), { code: "unavailable" });
+  await assert.rejects(shared.store.folderCreate!("prj_one", "x"), { code: "unavailable" });
+  await assert.rejects(shared.store.folderUpdate!("fld_1", {}, 1), { code: "unavailable" });
+  await assert.rejects(shared.store.searchMessages!({ q: "x", spaceId: "spc_home", projectId: "prj_one" }), { code: "unavailable" });
+  assert.deepEqual(shared.rawCalls, []);
+});
