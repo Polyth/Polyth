@@ -145,6 +145,10 @@ jobs:
         run: npm run build:mobile
 
       - name: Build native Polyth Link framework
+        # As in scripts/ci/remote-build.mjs: a simulator build would also build
+        # the watch target, which needs a watchOS simulator runtime.
+        env:
+          POLYTH_IOS_WATCH: "0"
         run: npm --workspace @polyth/mobile run native:ios
 
       - name: Build unsigned simulator app
