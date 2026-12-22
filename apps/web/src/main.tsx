@@ -19,6 +19,7 @@ import {
   returnToMobileConnectionHub,
 } from "@polyth/mobile/runtime";
 import { releaseLaunchCurtain, setLaunchLeaveCover } from "@polyth/mobile/launch";
+import { askForPrestartedLaunch, openLastServerEarly } from "@polyth/mobile/early-open";
 import { launchVeil, reloadBehindVeil } from "./launchVeil.ts";
 import {
   UNRENDERED_LAUNCH_MS,
@@ -107,8 +108,19 @@ function recoverUnrenderedLaunch(): void {
 // Auth and locale start in parallel. The app graph itself waits for auth
 // prefetch so a remembered multi-user session restores its browser-local
 // account namespace before account-scoped modules evaluate.
+// The native app opened the last server's session with its process. On a
+// plain launch its page is loaded straight away, before this bundled page
+// renders anything and while the native launch screen still covers the
+// WebView. Every other launch, and one whose navigation did not happen, goes
+// on to the connection screen below.
+const prestartedLaunch = askForPrestartedLaunch(location.origin);
 const mobileLaunch = await prepareMobileLaunch();
 markLaunch("native-ready");
+await openLastServerEarly(mobileLaunch, {
+  prestarted: prestartedLaunch,
+  navigate: (url) => location.replace(url),
+  wait: (ms) => new Promise((resolve) => window.setTimeout(resolve, ms)),
+});
 // This page's own launch veil is already painted and identical to
 // the native launch screen, so the native one hands over to it invisibly. From
 // here on the page decides when the veil lifts (the Connection Hub while it

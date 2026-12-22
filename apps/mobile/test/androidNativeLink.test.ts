@@ -22,3 +22,30 @@ test("Android packages the Polyth Link cdylib with a resolvable SONAME", async (
   assert.match(rust, /catch \(Throwable error\)/);
   assert.match(rust, /static boolean isAvailable\(\)/);
 });
+
+// The link's handshake runs beside the WebView and the connection screen
+// loading, not after them. `prestart` in the native client is what lets the
+// screen's own `connect` wait for that attempt; a plain `connect` here would be
+// cancelled and dialed again by the screen's.
+test("Android starts the last server's link when the plugin loads", async () => {
+  const plugin = await read("../android/app/src/main/java/com/polyth/mobile/PolythLinkPlugin.java");
+  const load = plugin.slice(plugin.indexOf("public void load()"), plugin.indexOf("private void prestartLastConnection()"));
+  assert.match(load, /prestartLastConnection\(\);/);
+  const prestart = plugin.slice(plugin.indexOf("private void prestartLastConnection()"), plugin.indexOf("protected void handleOnResume()"));
+  assert.match(prestart, /invoke\("prestart", new JSObject\(\)\.put\("connectionId", connectionId\), secret\)/);
+  // Neither executor: a handshake that hangs must not hold the plugin's calls
+  // or the foreground status reads behind it.
+  assert.doesNotMatch(prestart, /executor\.execute|controlExecutor\.execute/);
+});
+
+// The bundled page asks for the launch session before it renders anything. It
+// must get one that already exists and never start a connect of its own: that
+// stays the connection screen's, with its errors and its cancel.
+test("Android hands the launch session to the bundled page only", async () => {
+  const plugin = await read("../android/app/src/main/java/com/polyth/mobile/PolythLinkPlugin.java");
+  const method = plugin.slice(plugin.indexOf("public void openPrestarted(PluginCall call)"), plugin.indexOf("public void recoverConnection(PluginCall call)"));
+  assert.match(method, /if \(!trusted\(call\)\) return;/);
+  assert.match(method, /invokeObject\("launch", new JSObject\(\)\.put\("connectionId", connectionId\), null\)/);
+  assert.match(method, /rememberTransport\(connectionId, result\);/);
+  assert.doesNotMatch(method, /secureStore|"connect"/);
+});

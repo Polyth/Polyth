@@ -91,8 +91,23 @@ const LIVENESS_BUSY_LIMIT: Duration = Duration::from_secs(30);
 /// while the app was suspended then comes back after this plus one handshake
 /// instead of `LIVENESS_TIMEOUT` plus one handshake. A host keeps two
 /// connections per device, so the spare never displaces the old link, and a
-/// late Pong or arriving data drops the spare instead.
-const LIVENESS_HEDGE_AFTER: Duration = Duration::from_millis(1_500);
+/// late Pong or arriving data drops the spare instead. A Pong takes one round
+/// trip, a few hundred milliseconds even over a relay, so a link silent for
+/// this long is far more often dead than slow.
+const LIVENESS_HEDGE_AFTER: Duration = Duration::from_millis(700);
+/// How long a `connect` waits for the first link of a session the launch
+/// connect opened ahead of it. Shorter than the native bound on the whole
+/// operation, so the caller gets "unreachable" and not a bare timeout.
+const FIRST_LINK_WAIT: Duration = Duration::from_secs(12);
+/// How long a dial goes through the relay alone before the direct addresses
+/// saved at pairing join it. A healthy relay answers in a fraction of this
+/// (0.16-0.27 s on a phone), and the link then moves to a direct path by
+/// itself, over addresses the two ends exchange live.
+const DIRECT_DIAL_AFTER: Duration = Duration::from_millis(600);
+/// How old a reconnect handshake must be before a return to the foreground
+/// starts it over. One begun before the phone slept still waits on paths that
+/// are gone, up to `RECONNECT_ATTEMPT_TIMEOUT`; a younger one is left to finish.
+const STALE_DIAL_AFTER: Duration = Duration::from_secs(2);
 /// How long this process may have stood still before its link counts as lost
 /// without waiting for proof. Both ends close a QUIC connection that stays
 /// idle this long, and the host's clock kept running while the phone was
@@ -523,6 +538,7 @@ async fn dispatch(
             Ok(json!({ "ok": true }))
         }
         "http" => native_http(state, params).await,
+        "launch" => open_prestarted(state, params).await,
         "status" => {
             let id = params
                 .get("connectionId")
@@ -623,7 +639,7 @@ async fn begin_pairing(
         .map_err(|_| LinkError::TransportUnavailable.code())?;
     let connection = tokio::time::timeout(
         Duration::from_secs(20),
-        endpoint.connect(host_addr, POLYTH_LINK_ALPN.as_bytes()),
+        dial_host(&endpoint, host_addr),
     )
     .await
     .map_err(|_| LinkError::TransportUnavailable.code())?
@@ -890,16 +906,32 @@ async fn connect_existing(
                 session.proxy.origin.clone(),
                 session.proxy.boot.clone(),
                 session.proxy.probe(),
+                session.proxy.launch.clone(),
+                session.link.subscribe(),
             )
         })
     };
     // A session whose loopback origin died is replaced below, not reused:
     // handing out its bootstrap would send the WebView to a port nobody serves.
     let live = match live {
-        Some((origin, boot, probe)) if ensure_loopback(&probe).await => Some((origin, boot)),
+        Some((origin, boot, probe, trace, link)) if ensure_loopback(&probe).await => {
+            Some((origin, boot, trace, link))
+        }
         _ => None,
     };
-    if let Some((origin, boot)) = live {
+    if let Some((origin, boot, trace, link)) = live {
+        // The launch connect opens the origin before its link (`open_before_link`).
+        // `connect` still means "the server answered": while that first link
+        // has not come up it waits for it, so an unreachable server is said
+        // here, on the connection screen, and not found out by a page.
+        if !launch_marked(&trace, "helloAt") && !prestart_asked(&params) {
+            current_link(link, FIRST_LINK_WAIT)
+                .await
+                .map_err(|error| error.code())?;
+        }
+        // The screen asked to open a link that was already up (the launch
+        // connect got there first): the timeline shows how long it stood ready.
+        mark_launch(&trace, "openAskedAt");
         let bootstrap = {
             let mut boot = boot.lock().await;
             boot.mint_fresh_nonce();
@@ -927,10 +959,13 @@ async fn connect_existing(
     };
     let launch = new_launch(runtime_started_at);
     mark_launch_value(&launch, "connectStartedAt", json!(connect_started_at));
+    if prestart_asked(&params) {
+        mark_launch_value(&launch, "prestart", json!(true));
+    }
     let identity_path = data_dir.join("hosts").join(id).join("identity");
     let identity = identity::load_existing(&identity_path).map_err(identity_error_code)?;
     mark_launch(&launch, "identityLoadedAt");
-    let (policy, saved_direct, saved_relays) = {
+    let (policy, saved_direct, saved_relays, saved_label) = {
         let _metadata = metadata_lock.lock().await;
         let saved = read_metadata(&metadata_path(&data_dir)).map_err(|error| error.code())?;
         let item = saved
@@ -974,6 +1009,7 @@ async fn connect_existing(
             policy,
             strings("directAddresses")?,
             strings("relayUrls")?,
+            display_label(item),
         )
     };
     let identity_endpoint_id = identity.endpoint_id();
@@ -997,8 +1033,24 @@ async fn connect_existing(
             .map_err(|_| LinkError::PairingStorageFailed.code())?;
         addr = addr.with_relay_url(url);
     }
-    let connection = endpoint
-        .connect(addr.clone(), POLYTH_LINK_ALPN.as_bytes())
+    if prestart_asked(&params) && mode == ExistingConnectionMode::Active {
+        return open_before_link(
+            state,
+            OriginFirst {
+                id: id.to_string(),
+                endpoint,
+                addr,
+                launch,
+                web_dist,
+                data_dir,
+                metadata_lock,
+                preferred_port: preferred_port(&params),
+                host_label: saved_label,
+            },
+        )
+        .await;
+    }
+    let connection = dial_host(&endpoint, addr.clone())
         .await
         .map_err(|_| LinkError::TransportUnavailable.code())?;
     mark_launch(&launch, "linkConnectedAt");
@@ -1115,6 +1167,252 @@ async fn connect_existing(
         result["state"] = Value::String("connected".into());
     }
     Ok(result)
+}
+
+fn prestart_asked(params: &Value) -> bool {
+    params.get("prestart").and_then(Value::as_bool) == Some(true)
+}
+
+fn launch_marked(launch: &LaunchPhases, phase: &str) -> bool {
+    launch
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .contains_key(phase)
+}
+
+/// What the launch connect has in hand once its endpoint is bound.
+struct OriginFirst {
+    id: String,
+    endpoint: iroh::Endpoint,
+    addr: iroh::EndpointAddr,
+    launch: LaunchPhases,
+    web_dist: Option<PathBuf>,
+    data_dir: PathBuf,
+    metadata_lock: Arc<Mutex<()>>,
+    preferred_port: Option<u16>,
+    host_label: String,
+}
+
+/// The launch connect: the page's origin first, its link behind it.
+///
+/// A session without a link is the state every lost link already passes
+/// through: the proxy serves the shell from disk and parks `/api` and `/ws`
+/// until a link is published. Starting there lets the page load and boot while
+/// the handshake runs, instead of after it. The identity, the pairing record
+/// and the revocation list were checked before this point, exactly as for a
+/// `connect`; what is still open is whether the host answers, and a host that
+/// refuses ends the session the same way a refused reconnect does.
+async fn open_before_link(
+    state: Arc<Mutex<ClientState>>,
+    origin: OriginFirst,
+) -> Result<Value, &'static str> {
+    let OriginFirst {
+        id,
+        endpoint,
+        addr,
+        launch,
+        web_dist,
+        data_dir,
+        metadata_lock,
+        preferred_port,
+        host_label,
+    } = origin;
+    let (link, link_rx) = watch::channel(None);
+    let probe = Arc::new(Notify::new());
+    let proxy = match start_proxy(
+        link_rx,
+        web_dist,
+        data_dir.clone(),
+        id.clone(),
+        preferred_port,
+        launch.clone(),
+    )
+    .await
+    {
+        Ok(proxy) => proxy,
+        Err(_) => {
+            endpoint.close().await;
+            return Err(LinkError::ProxyBootstrapInvalid.code());
+        }
+    };
+    mark_launch(&launch, "proxyBoundAt");
+    let proxy_listener = proxy.listener.clone();
+    let trace = proxy.launch.clone();
+    let generation;
+    let previous;
+    {
+        let mut guard = state.lock().await;
+        if guard.revoked_hosts.contains(&id) {
+            proxy.listener.close();
+            drop(guard);
+            endpoint.close().await;
+            return Err(LinkError::DeviceRevoked.code());
+        }
+        generation = next_generation(&mut guard);
+        previous = guard.sessions.insert(
+            id.clone(),
+            LiveSession {
+                generation,
+                connection_id: id.clone(),
+                host_endpoint_id: id.clone(),
+                host_label,
+                endpoint: endpoint.clone(),
+                link,
+                probe: probe.clone(),
+                proxy,
+            },
+        );
+    }
+    if let Some(previous) = previous {
+        close_session(previous, b"replaced").await;
+    }
+    tokio::spawn(dial_first_link(
+        state,
+        id.clone(),
+        generation,
+        proxy_listener,
+        endpoint,
+        addr,
+        probe,
+        trace,
+        data_dir,
+        metadata_lock,
+    ));
+    Ok(json!({ "connectionId": id }))
+}
+
+/// Brings up the first link of a session opened origin-first, then hands it to
+/// the control loop. Until then it retries like a lost link does, and a
+/// return to the foreground cuts its backoff the same way.
+#[allow(clippy::too_many_arguments)]
+async fn dial_first_link(
+    state: Arc<Mutex<ClientState>>,
+    connection_id: String,
+    generation: u64,
+    proxy_listener: OwnedLoopback,
+    endpoint: iroh::Endpoint,
+    addr: iroh::EndpointAddr,
+    probe: Arc<Notify>,
+    trace: LaunchPhases,
+    data_dir: PathBuf,
+    metadata_lock: Arc<Mutex<()>>,
+) {
+    let mut attempt = 0usize;
+    let (connection, send, recv, server_label) = loop {
+        if returned_during(&probe, tokio::time::sleep(reconnect_backoff(attempt)))
+            .await
+            .is_none()
+        {
+            attempt = 0;
+        }
+        attempt += 1;
+        // Disconnected, forgotten or replaced while this was waiting.
+        if !publish_link(&state, &connection_id, generation, None).await {
+            return;
+        }
+        let dialed = tokio::time::timeout(
+            RECONNECT_ATTEMPT_TIMEOUT,
+            handshake_link(&endpoint, addr.clone(), &connection_id),
+        )
+        .await
+        .unwrap_or(Err(ReconnectFailure::Transient));
+        match dialed {
+            Ok(link) => break link,
+            Err(ReconnectFailure::Transient) => {}
+            Err(ReconnectFailure::Rejected { revoked }) => {
+                proxy_listener.close();
+                finish_session(state, &connection_id, generation, revoked).await;
+                return;
+            }
+        }
+    };
+    mark_launch(&trace, "linkConnectedAt");
+    let transport = path_transport(&connection);
+    mark_launch(&trace, "helloAt");
+    mark_launch_value(&trace, "path", json!(transport));
+    let host_label = {
+        let _metadata = metadata_lock.lock().await;
+        mark_metadata_connected(&data_dir, &connection_id, transport, server_label.as_deref()).ok()
+    };
+    if !publish_link(&state, &connection_id, generation, Some(connection.clone())).await {
+        connection.close(0u32.into(), b"closed");
+        return;
+    }
+    if let Some(host_label) = host_label {
+        let mut guard = state.lock().await;
+        if let Some(session) = guard
+            .sessions
+            .get_mut(&connection_id)
+            .filter(|session| session.generation == generation)
+        {
+            session.host_label = host_label;
+        }
+    }
+    spawn_control_loop(
+        state,
+        connection_id,
+        generation,
+        send,
+        recv,
+        connection,
+        proxy_listener,
+        endpoint,
+        addr,
+        probe,
+        trace,
+    );
+}
+
+/// The page's address for a session that is already open, whether or not its
+/// link is up yet: what lets a launch go to the page without the connection
+/// screen. It opens nothing itself; without such a session the caller connects
+/// the ordinary way.
+async fn open_prestarted(
+    state: Arc<Mutex<ClientState>>,
+    params: Value,
+) -> Result<Value, &'static str> {
+    let id = params
+        .get("connectionId")
+        .and_then(Value::as_str)
+        .filter(|value| !value.is_empty())
+        .ok_or(LinkError::DeviceUnknown.code())?;
+    let live = {
+        let guard = state.lock().await;
+        if guard.revoked_hosts.contains(id) {
+            return Err(LinkError::DeviceRevoked.code());
+        }
+        guard
+            .sessions
+            .get(id)
+            .filter(|session| !session.proxy.listener.is_closed())
+            .map(|session| {
+                (
+                    session.proxy.origin.clone(),
+                    session.proxy.boot.clone(),
+                    session.proxy.probe(),
+                    session.proxy.launch.clone(),
+                )
+            })
+    };
+    let Some((origin, boot, probe, trace)) = live else {
+        return Err(LinkError::TransportUnavailable.code());
+    };
+    if !ensure_loopback(&probe).await {
+        return Err(LinkError::TransportUnavailable.code());
+    }
+    mark_launch(&trace, "openAskedAt");
+    mark_launch_value(&trace, "earlyOpen", json!(true));
+    let bootstrap = {
+        let mut boot = boot.lock().await;
+        boot.mint_fresh_nonce();
+        boot.bootstrap_url()
+    };
+    Ok(json!({
+        "origin": origin,
+        "bootstrap": bootstrap,
+        "bootstrapUrl": bootstrap,
+        "connectionId": id,
+    }))
 }
 
 /// The server's current name on success, when the host sends one.
@@ -2135,6 +2433,15 @@ fn classify_reconnect_rejection(code: &str) -> ReconnectFailure {
     }
 }
 
+/// Runs `work` until it ends or a return to the foreground is announced on
+/// `probe`, whichever is first. `None`: the return came first.
+async fn returned_during<F: std::future::Future>(probe: &Notify, work: F) -> Option<F::Output> {
+    tokio::select! {
+        output = work => Some(output),
+        _ = probe.notified() => None,
+    }
+}
+
 fn reconnect_backoff(attempt: usize) -> Duration {
     let index = attempt.min(RECONNECT_BACKOFF_MS.len() - 1);
     Duration::from_millis(RECONNECT_BACKOFF_MS[index])
@@ -2167,8 +2474,91 @@ async fn reconnect_link(
     addr: iroh::EndpointAddr,
     host_id: &str,
 ) -> Result<(Connection, SendStream, RecvStream), ReconnectFailure> {
-    let connection = endpoint
-        .connect(addr, POLYTH_LINK_ALPN.as_bytes())
+    handshake_link(endpoint, addr, host_id)
+        .await
+        .map(|(connection, send, recv, _)| (connection, send, recv))
+}
+
+/// The address a dial starts with: the relay alone, when `addr` names both a
+/// relay and direct addresses. `None` when there is nothing to hold back (no
+/// relay to go through, or no direct address).
+fn relay_first_addr(addr: &iroh::EndpointAddr) -> Option<iroh::EndpointAddr> {
+    addr.ip_addrs().next()?;
+    let mut relays = addr.relay_urls().peekable();
+    relays.peek()?;
+    Some(relays.fold(iroh::EndpointAddr::new(addr.id), |only, relay| {
+        only.with_relay_url(relay.clone())
+    }))
+}
+
+/// Runs `first`, and `second` beside it once `first` has run for `after`
+/// without an answer or has failed. The first success wins and the other is
+/// dropped; when both fail the error is that of the one that failed last.
+async fn first_then_both<T, E, A, B>(
+    first: A,
+    second: impl FnOnce() -> B,
+    after: Duration,
+) -> Result<T, E>
+where
+    A: std::future::Future<Output = Result<T, E>>,
+    B: std::future::Future<Output = Result<T, E>>,
+{
+    tokio::pin!(first);
+    match tokio::time::timeout(after, &mut first).await {
+        Ok(Ok(value)) => return Ok(value),
+        Ok(Err(_)) => return second().await,
+        Err(_) => {}
+    }
+    let second = second();
+    tokio::pin!(second);
+    tokio::select! {
+        outcome = &mut first => match outcome {
+            Ok(value) => Ok(value),
+            Err(_) => second.await,
+        },
+        outcome = &mut second => match outcome {
+            Ok(value) => Ok(value),
+            Err(_) => first.await,
+        },
+    }
+}
+
+/// Connects to the host: through its relay first, and over the direct
+/// addresses saved at pairing only when the relay has not answered in
+/// `DIRECT_DIAL_AFTER`.
+///
+/// A connect sends its first packet to every address it was given, and the
+/// host answers the copy that reaches it first, on that path alone. The saved
+/// direct addresses are whatever interfaces the host had when it was paired
+/// (private, container and VPN addresses among them). One of them that carries
+/// the device's packets to the host while the answers are lost, or come back
+/// from another address, therefore wins that race and holds the handshake:
+/// measured, 1.6 s where the relay alone takes 0.2 s, and with the answers
+/// lost for good the connect never completes although the relay is healthy.
+async fn dial_host(
+    endpoint: &iroh::Endpoint,
+    addr: iroh::EndpointAddr,
+) -> Result<Connection, iroh::endpoint::ConnectError> {
+    let alpn = POLYTH_LINK_ALPN.as_bytes();
+    let Some(relay_first) = relay_first_addr(&addr) else {
+        return endpoint.connect(addr, alpn).await;
+    };
+    first_then_both(
+        endpoint.connect(relay_first, alpn),
+        || endpoint.connect(addr, alpn),
+        DIRECT_DIAL_AFTER,
+    )
+    .await
+}
+
+/// One connect and hello on an existing endpoint; on success also the server's
+/// current name, when the host sends one.
+async fn handshake_link(
+    endpoint: &iroh::Endpoint,
+    addr: iroh::EndpointAddr,
+    host_id: &str,
+) -> Result<(Connection, SendStream, RecvStream, Option<String>), ReconnectFailure> {
+    let connection = dial_host(endpoint, addr)
         .await
         .map_err(|_| ReconnectFailure::Transient)?;
     if connection.remote_id().to_string() != host_id {
@@ -2198,11 +2588,11 @@ async fn reconnect_link(
         let response = read_control(&mut recv)
             .await
             .map_err(|_| broken_handshake(&connection))?;
-        validate_connection_response(response).map_err(classify_reconnect_rejection)?;
-        Ok((send, recv))
+        let label = validate_connection_response(response).map_err(classify_reconnect_rejection)?;
+        Ok((send, recv, label))
     };
     match handshake.await {
-        Ok((send, recv)) => Ok((connection, send, recv)),
+        Ok((send, recv, label)) => Ok((connection, send, recv, label)),
         Err(failure) => {
             connection.close(0u32.into(), b"reconnect-failed");
             Err(failure)
@@ -2307,18 +2697,35 @@ fn spawn_control_loop(
             }
             let mut attempt = 0usize;
             loop {
-                tokio::time::sleep(reconnect_backoff(attempt)).await;
+                // A status read says the app is on screen again (`status`).
+                // The backoff grew while nobody was looking, through attempts
+                // made without a network: the person does not wait it out.
+                if returned_during(&probe, tokio::time::sleep(reconnect_backoff(attempt))).await.is_none() {
+                    attempt = 0;
+                }
                 attempt += 1;
                 if !publish_link(&state, &connection_id, generation, None).await {
                     return;
                 }
                 endpoint.network_change().await;
-                let result = tokio::time::timeout(
+                let dial = tokio::time::timeout(
                     RECONNECT_ATTEMPT_TIMEOUT,
                     reconnect_link(&endpoint, addr.clone(), &connection_id),
-                )
-                .await
-                .unwrap_or(Err(ReconnectFailure::Transient));
+                );
+                tokio::pin!(dial);
+                let dialing_since = tokio::time::Instant::now();
+                let result = loop {
+                    match returned_during(&probe, &mut dial).await {
+                        Some(result) => break Some(result.unwrap_or(Err(ReconnectFailure::Transient))),
+                        // The same return ends a handshake begun before it.
+                        None if dialing_since.elapsed() >= STALE_DIAL_AFTER => break None,
+                        None => {}
+                    }
+                };
+                let Some(result) = result else {
+                    attempt = 0;
+                    continue;
+                };
                 match result {
                     Ok((next, next_send, next_recv)) => {
                         if !publish_link(&state, &connection_id, generation, Some(next.clone()))
@@ -4284,6 +4691,101 @@ mod tests {
         assert!(response.starts_with("HTTP/1.1 200"), "{response}");
     }
 
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn the_launch_connect_serves_its_origin_before_the_link_is_up() {
+        let dir = tempdir().unwrap();
+        let host_identity = identity::load_or_create(dir.path().join("host")).unwrap();
+        let device_identity = identity::load_or_create(dir.path().join("device")).unwrap();
+        let host = bind_link_endpoint(host_identity.secret_key(), TransportPolicy::AirGapped)
+            .await
+            .unwrap();
+        let device = bind_link_endpoint(device_identity.secret_key(), TransportPolicy::AirGapped)
+            .await
+            .unwrap();
+        let host_id = host.id().to_string();
+        let state = Arc::new(Mutex::new(new_state(dir.path().to_path_buf(), None)));
+        let launch = new_launch(1_700_000_000_000);
+        // Nothing to hand out before the launch connect ran.
+        assert_eq!(
+            open_prestarted(state.clone(), json!({ "connectionId": host_id })).await.err(),
+            Some(LinkError::TransportUnavailable.code())
+        );
+        // The host is bound but accepts nothing yet: the link cannot come up.
+        open_before_link(
+            state.clone(),
+            OriginFirst {
+                id: host_id.clone(),
+                endpoint: device,
+                addr: host.addr(),
+                launch: launch.clone(),
+                web_dist: None,
+                data_dir: dir.path().to_path_buf(),
+                metadata_lock: Arc::new(Mutex::new(())),
+                preferred_port: None,
+                host_label: "Desk".into(),
+            },
+        )
+        .await
+        .unwrap();
+        assert!(launch_marked(&launch, "proxyBoundAt"));
+        assert!(!launch_marked(&launch, "helloAt"));
+
+        // The page's address is there at once, and the origin is served.
+        let opened = open_prestarted(state.clone(), json!({ "connectionId": host_id }))
+            .await
+            .unwrap();
+        let port = state.lock().await.sessions[&host_id].proxy.listener.port;
+        assert_eq!(opened["origin"], format!("http://127.0.0.1:{port}"));
+        assert!(opened["bootstrapUrl"].as_str().unwrap().starts_with(&format!("http://127.0.0.1:{port}/")));
+        assert!(launch_marked(&launch, "openAskedAt"));
+        let probe = state.lock().await.sessions[&host_id].proxy.probe();
+        assert!(loopback_answers(&probe).await);
+        // The shells read it as a session whose link is on its way.
+        let status = dispatch(state.clone(), "status", json!({ "connectionId": host_id }))
+            .await
+            .unwrap();
+        assert_eq!(status["state"], "connected");
+        assert_eq!(status["reconnecting"], true);
+
+        // A `connect` still means "the server answered": it waits for the link.
+        let asking = tokio::spawn(connect_existing(
+            state.clone(),
+            json!({ "connectionId": host_id }),
+            ExistingConnectionMode::Active,
+        ));
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert!(!asking.is_finished());
+
+        let mut connections = spawn_fake_host(host, vec![FakeHostAnswer::Accept]);
+        connections.recv().await.unwrap();
+        let connected = asking.await.unwrap().unwrap();
+        assert_eq!(connected["origin"], opened["origin"]);
+        assert!(launch_marked(&launch, "helloAt"));
+        let link = state.lock().await.sessions[&host_id].link.subscribe();
+        current_link(link, Duration::from_secs(5)).await.unwrap();
+        let status = dispatch(state.clone(), "status", json!({ "connectionId": host_id }))
+            .await
+            .unwrap();
+        assert_eq!(status["reconnecting"], false);
+    }
+
+    #[tokio::test]
+    async fn a_return_to_the_foreground_ends_a_reconnect_wait() {
+        let probe = Notify::new();
+        // Nothing announced: the wait runs its course.
+        assert_eq!(returned_during(&probe, async { 7 }).await, Some(7));
+        // A status read while the loop sleeps out its backoff ends the sleep.
+        probe.notify_one();
+        let started = tokio::time::Instant::now();
+        assert_eq!(
+            returned_during(&probe, tokio::time::sleep(reconnect_backoff(RECONNECT_BACKOFF_MS.len()))).await,
+            None
+        );
+        assert!(started.elapsed() < Duration::from_secs(1));
+        // The announcement is spent: the next wait is not cut short by it.
+        assert_eq!(returned_during(&probe, async { 9 }).await, Some(9));
+    }
+
     #[test]
     fn reconnect_backoff_is_immediate_then_bounded() {
         assert_eq!(reconnect_backoff(0), Duration::ZERO);
@@ -4535,5 +5037,79 @@ mod launch_cache_tests {
         assert_ne!(fallback.port, owned.port);
         assert_eq!(read_loopback_port(&loopback_port_path(dir.path(), "a")), Some(owned.port));
         drop(taken);
+    }
+}
+
+#[cfg(test)]
+mod dial_tests {
+    use super::*;
+
+    fn host_id() -> iroh::EndpointId {
+        iroh::SecretKey::from_bytes(&[7u8; 32]).public()
+    }
+
+    #[test]
+    fn a_dial_starts_with_the_relay_when_it_has_one_and_direct_addresses() {
+        let relay: iroh::RelayUrl = "https://relay.example./".parse().unwrap();
+        let bare = iroh::EndpointAddr::new(host_id());
+        let relayed = bare.clone().with_relay_url(relay.clone());
+        let direct = bare.clone().with_ip_addr("10.0.0.7:4433".parse().unwrap());
+        let both = relayed
+            .clone()
+            .with_ip_addr("10.0.0.7:4433".parse().unwrap())
+            .with_ip_addr("192.168.1.200:4433".parse().unwrap());
+        // Nothing to hold back: no direct address, or no relay to go through
+        // (a connection that never leaves the local network).
+        assert!(relay_first_addr(&bare).is_none());
+        assert!(relay_first_addr(&relayed).is_none());
+        assert!(relay_first_addr(&direct).is_none());
+        let first = relay_first_addr(&both).unwrap();
+        assert_eq!(first.id, host_id());
+        assert_eq!(first.relay_urls().collect::<Vec<_>>(), vec![&relay]);
+        assert_eq!(first.ip_addrs().count(), 0);
+    }
+
+    async fn answer(after_ms: u64, outcome: Result<&'static str, &'static str>) -> Result<&'static str, &'static str> {
+        tokio::time::sleep(Duration::from_millis(after_ms)).await;
+        outcome
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_second_dial_joins_only_a_first_that_is_slow_or_failed() {
+        let after = Duration::from_millis(600);
+        let started = std::cell::Cell::new(None);
+        let second = |after_ms, outcome| {
+            let started = &started;
+            let asked = tokio::time::Instant::now();
+            move || {
+                started.set(Some(asked.elapsed()));
+                answer(after_ms, outcome)
+            }
+        };
+
+        // An answer in time: the second is never started.
+        let asked = tokio::time::Instant::now();
+        assert_eq!(first_then_both(answer(200, Ok("relay")), second(0, Ok("direct")), after).await, Ok("relay"));
+        assert_eq!((asked.elapsed(), started.take()), (Duration::from_millis(200), None));
+
+        // A slow first: the second starts at the mark and the earlier answer wins.
+        let asked = tokio::time::Instant::now();
+        assert_eq!(first_then_both(answer(5_000, Ok("relay")), second(50, Ok("direct")), after).await, Ok("direct"));
+        assert_eq!((asked.elapsed(), started.take()), (Duration::from_millis(650), Some(after)));
+        let asked = tokio::time::Instant::now();
+        assert_eq!(first_then_both(answer(700, Ok("relay")), second(5_000, Ok("direct")), after).await, Ok("relay"));
+        assert_eq!((asked.elapsed(), started.take()), (Duration::from_millis(700), Some(after)));
+
+        // A first that fails at once does not wait for the mark.
+        let asked = tokio::time::Instant::now();
+        assert_eq!(first_then_both(answer(10, Err("no relay")), second(40, Ok("direct")), after).await, Ok("direct"));
+        assert_eq!((asked.elapsed(), started.take()), (Duration::from_millis(50), Some(Duration::from_millis(10))));
+
+        // One failing late leaves the other to finish.
+        assert_eq!(first_then_both(answer(900, Err("no relay")), second(1_000, Ok("direct")), after).await, Ok("direct"));
+        assert_eq!(first_then_both(answer(2_000, Ok("relay")), second(100, Err("no route")), after).await, Ok("relay"));
+        // Both fail: the error of the one that failed last.
+        assert_eq!(first_then_both(answer(2_000, Err("no relay")), second(100, Err("no route")), after).await, Err("no relay"));
+        assert_eq!(first_then_both(answer(10, Err("no relay")), second(100, Err("no route")), after).await, Err("no route"));
     }
 }

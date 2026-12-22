@@ -12,6 +12,12 @@ const VEIL_CLEAR = "rgba(7, 9, 28, 0)";
 /** A mark that is not decoded by then is not worth holding a launch for. */
 const MARK_DECODE_BUDGET_MS = 400;
 const EASE_OUT = "cubic-bezier(0.2, 0.8, 0.2, 1)";
+// The workspace reveal. It is time the person waits with the finished screen
+// already behind the veil, so it is a quick dissolve and not a scene: the mark
+// is gone at 62% of its own run, before the workspace is half visible.
+const WORKSPACE_MARK_MS = 240;
+const WORKSPACE_NIGHT_MS = 280;
+const WORKSPACE_NIGHT_DELAY_MS = 20;
 const EASE_IN_OUT = "cubic-bezier(0.4, 0, 0.2, 1)";
 
 function veilElement(): HTMLElement | null {
@@ -150,12 +156,12 @@ export const launchVeil: LaunchVeil = {
             { opacity: 0, offset: 0.62 },
             { transform: "scale(1.1)", opacity: 0 },
           ],
-          { duration: 360, easing: EASE_OUT, fill: "forwards" },
+          { duration: WORKSPACE_MARK_MS, easing: EASE_OUT, fill: "forwards" },
         ));
       }
       animations.push(veil.animate(
         [{ backgroundColor: VEIL_NIGHT }, { backgroundColor: VEIL_CLEAR }],
-        { duration: 440, delay: 50, easing: EASE_IN_OUT, fill: "forwards" },
+        { duration: WORKSPACE_NIGHT_MS, delay: WORKSPACE_NIGHT_DELAY_MS, easing: EASE_IN_OUT, fill: "forwards" },
       ));
     }
     lifting = finished(animations).then(() => {

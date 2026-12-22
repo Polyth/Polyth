@@ -351,9 +351,12 @@ test("a tapped notification's chat is looked up before the launch restores anyth
   // The launch's two entries read the row through that gate and nowhere else.
   assert.equal(web.match(/inboxRecord\(/g)?.length, 3, "its definition, the gated launch read and the opened tap's own");
   assert.match(bootstrap, /startNativePushOpen\(\);\s*const hydrated = init\(\);/);
-  // Claimed ahead of the reconcile's round trips, and both settled before
-  // the launch starts: the tapped chat's reads then go out first.
-  assert.match(bootstrap, /const tapClaimed = claimNativePushOpenAtBoot\(\)[\s\S]*?const pushReconciled = reconcileNativePushForeground\(true\)[\s\S]*?await pushReconciled;\s*await tapClaimed;[\s\S]*?await headStartNativePushOpen\(\)[\s\S]*?setPhase\(nextPhase\)/);
+  // Claimed ahead of the reconcile's round trips. A launch that landed with
+  // a tap settles both before it starts: the tapped chat's reads then go out
+  // first, with the registration confirmed. A launch without a tap has no row
+  // to look up and does not hold its first screen for the reconcile.
+  assert.match(bootstrap, /const tapClaimed = claimNativePushOpenAtBoot\(\)[\s\S]*?const pushReconciled = reconcileNativePushForeground\(true\)[\s\S]*?await tapClaimed;\s*if \(nativePushOpenLanded\(\)\) await pushReconciled;[\s\S]*?await headStartNativePushOpen\(\)[\s\S]*?setPhase\(nextPhase\)/);
+  assert.match(web, /export function nativePushOpenLanded\(\): boolean \{\n  return landedOpen !== undefined;\n\}/);
   assert.match(init, /const tappedSessionId = fromUrl\.sessionId \? undefined : await takeNativePushBootTarget\(\);/);
 });
 

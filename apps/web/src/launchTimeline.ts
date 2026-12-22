@@ -35,8 +35,49 @@ export interface LaunchTimelineInput {
   marks: readonly { name: string; startTime: number }[];
   link: Record<string, unknown>;
   navigation?: Record<string, unknown>;
-  resources: readonly { transferSize?: number; decodedBodySize?: number }[];
+  resources: readonly LaunchResource[];
+  /** This document's origin: only its own requests are told apart by path. */
+  origin?: string;
   info: Record<string, Scalar>;
+}
+
+/** The fields of a resource timing entry the record reads. */
+export interface LaunchResource {
+  name?: string;
+  transferSize?: number;
+  encodedBodySize?: number;
+  decodedBodySize?: number;
+  responseStatus?: number;
+}
+
+/** Requests answered live every time, by the server or the Link proxy itself:
+ *  the HTTP cache is never asked about them. */
+const LIVE_PATH = /^\/(?:api\/|ws(?:[/?]|$)|__polyth\/)/;
+
+/** What WebKit adds to a body's size to make `transferSize`, as the Resource
+ *  Timing specification says to. It has no zero for a cache answer. */
+const WEBKIT_HEADER_ALLOWANCE = 300;
+
+type ResourceKind = "live" | "cached" | "revalidated" | "fetched";
+
+/** Where a launch request was answered from.
+ *
+ *  Chromium reports a cache answer as `transferSize` 0 with the body's sizes
+ *  kept. WebKit (the phone app) never does: its cache answers carry either no
+ *  sizes at all, or the fixed header allowance with an empty encoded body. The
+ *  first rule alone counted none of a phone's launches as cached. A `304` is
+ *  told apart only where the browser reports the status; where it does not, a
+ *  revalidated file counts as cached, which is what it cost: no body. */
+function resourceKind(resource: LaunchResource, origin: string | undefined): ResourceKind {
+  const name = typeof resource.name === "string" ? resource.name : "";
+  const path = origin && name.startsWith(`${origin}/`) ? name.slice(origin.length) : null;
+  if (path !== null && LIVE_PATH.test(path)) return "live";
+  if (whole(resource.responseStatus) === 304) return "revalidated";
+  const transferred = whole(resource.transferSize) ?? 0;
+  const encoded = whole(resource.encodedBodySize) ?? 0;
+  const decoded = whole(resource.decodedBodySize) ?? 0;
+  if (transferred === 0) return decoded > 0 || path !== null ? "cached" : "fetched";
+  return transferred === WEBKIT_HEADER_ALLOWANCE && encoded === 0 ? "cached" : "fetched";
 }
 
 const seen = new Set<string>();
@@ -126,11 +167,14 @@ export function buildLaunchTimeline(input: LaunchTimelineInput): LaunchTimelineR
     }
   }
   let transferBytes = 0;
-  let cached = 0;
+  let liveBytes = 0;
+  const kinds: Record<ResourceKind, number> = { live: 0, cached: 0, revalidated: 0, fetched: 0 };
   for (const resource of input.resources) {
     const transferred = whole(resource.transferSize) ?? 0;
+    const kind = resourceKind(resource, input.origin);
+    kinds[kind] += 1;
     transferBytes += transferred;
-    if (transferred === 0 && (whole(resource.decodedBodySize) ?? 0) > 0) cached += 1;
+    if (kind === "live") liveBytes += transferred;
   }
   const navigationType = typeof navigation.type === "string" ? navigation.type.slice(0, 16) : "";
   return {
@@ -142,8 +186,12 @@ export function buildLaunchTimeline(input: LaunchTimelineInput): LaunchTimelineR
       ...input.info,
       ...(navigationType ? { navigation: navigationType } : {}),
       resources: input.resources.length,
-      resourcesCached: cached,
+      resourcesCached: kinds.cached,
+      resourcesRevalidated: kinds.revalidated,
+      resourcesFetched: kinds.fetched,
+      resourcesLive: kinds.live,
       transferBytes,
+      liveBytes,
     },
   };
 }
@@ -181,6 +229,7 @@ export function reportLaunchTimelineOnce(
             }
             : undefined,
           resources: perf.getEntriesByType("resource") as PerformanceResourceTiming[],
+          origin: typeof location === "undefined" ? undefined : location.origin,
           info: {
             // How the previous document ended and why this one replaced it
             // (pageLife.ts); the fixed fields below win over a same-named one.

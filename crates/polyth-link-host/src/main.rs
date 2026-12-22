@@ -475,7 +475,7 @@ async fn dispatch(
             let direct = state
                 .endpoint
                 .as_ref()
-                .map(polyth_link_core::net::current_direct_addresses);
+                .map(polyth_link_core::net::advertised_direct_addresses);
             let host_endpoint = state.identity.endpoint_id();
             let invitation_kind = params
                 .get("invitation")

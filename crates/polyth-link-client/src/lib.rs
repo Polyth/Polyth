@@ -6,6 +6,9 @@ include!("runtime.rs");
 const NATIVE_CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 const NATIVE_PAIRING_TIMEOUT: Duration = Duration::from_secs(120);
 const NATIVE_CANCEL_TIMEOUT: Duration = Duration::from_secs(5);
+/// How long the page's request for the launch session waits for a launch
+/// connect that has not opened it yet.
+const LAUNCH_SESSION_WAIT: Duration = Duration::from_millis(1_500);
 
 struct NativeInflightOperation {
     generation: u64,
@@ -30,6 +33,10 @@ struct NativeOperationSpec {
     cancelled: &'static str,
     target_connection_id: Option<String>,
     kind: NativeOperationKind,
+    /// Gives way to an operation already running under its key instead of
+    /// cancelling it: the launch connect never takes a `connect` the screen
+    /// asked for off its feet.
+    yields: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -45,19 +52,99 @@ enum NativeOperationKind {
 pub struct NativeClient {
     state: Arc<Mutex<ClientState>>,
     inflight: Mutex<HashMap<String, NativeInflightOperation>>,
+    /// The launch connects still on their way, by connection id (`prestart`).
+    prestarts: Mutex<HashMap<String, PrestartOutcome>>,
     next_operation_generation: std::sync::atomic::AtomicU64,
 }
+
+/// How a launch connect ended; `None` while it is still on its way.
+type PrestartOutcome = tokio::sync::watch::Receiver<Option<Result<(), String>>>;
 
 impl NativeClient {
     pub fn new(data_dir: PathBuf, web_dist: Option<PathBuf>) -> Self {
         Self {
             state: Arc::new(Mutex::new(new_state(data_dir, web_dist))),
             inflight: Mutex::new(HashMap::new()),
+            prestarts: Mutex::new(HashMap::new()),
             next_operation_generation: std::sync::atomic::AtomicU64::new(0),
         }
     }
 
     pub async fn invoke(
+        &self,
+        method: &str,
+        params: Value,
+        identity_secret: Option<&[u8]>,
+    ) -> Result<Value, String> {
+        if method == "prestart" {
+            return self.prestart(params, identity_secret).await;
+        }
+        // A second `connect` for one connection cancels the first and dials
+        // again. The launch connect is the same attempt the screen is about to
+        // ask for, so the screen's request waits for it instead: it then finds
+        // the live session, or gets the failure that attempt already met.
+        if method == "connect" {
+            if let Some(Err(error)) = self.joined_prestart(&params).await {
+                return Err(error);
+            }
+        }
+        // The page can ask for the launch session a moment before the launch
+        // connect has opened it. That takes a socket and a listener, not a
+        // handshake, so a short wait is enough; past it the caller connects
+        // the ordinary way.
+        if method == "launch" {
+            let _ = tokio::time::timeout(LAUNCH_SESSION_WAIT, self.joined_prestart(&params)).await;
+        }
+        self.invoke_operation(method, params, identity_secret).await
+    }
+
+    /// The connect a native shell starts when its process starts, before any
+    /// screen exists to ask for it: the handshake then runs beside the WebView
+    /// and the connection screen loading instead of after them. It answers
+    /// without the bootstrap address, which only a `connect` hands out.
+    async fn prestart(
+        &self,
+        mut params: Value,
+        identity_secret: Option<&[u8]>,
+    ) -> Result<Value, String> {
+        let id = connection_id(&params)?;
+        let (settle, settled) = tokio::sync::watch::channel(None);
+        self.prestarts.lock().await.insert(id.clone(), settled);
+        if let Some(fields) = params.as_object_mut() {
+            fields.insert("prestart".into(), Value::Bool(true));
+        }
+        let result = self
+            .invoke_operation("connect", params, identity_secret)
+            .await;
+        // Out of the map first: a `connect` that comes from here on finds the
+        // session (or dials), one that already waits reads the outcome below.
+        self.prestarts.lock().await.remove(&id);
+        let _ = settle.send(Some(result.as_ref().map(|_| ()).map_err(String::clone)));
+        result.map(|_| json!({ "ok": true }))
+    }
+
+    /// Waits for this connection's launch connect, when one is on its way.
+    /// `None`: there is none, or it was cancelled, and the caller connects as
+    /// if it had never been started.
+    async fn joined_prestart(&self, params: &Value) -> Option<Result<(), String>> {
+        let id = connection_id(params).ok()?;
+        let mut settled = self.prestarts.lock().await.get(&id)?.clone();
+        loop {
+            let outcome = settled.borrow().clone();
+            match outcome {
+                Some(Err(error)) if error == LinkError::TransportCancelled.code() => return None,
+                Some(outcome) => return Some(outcome),
+                None => {}
+            }
+            // The launch connect is bounded by `NATIVE_CONNECT_TIMEOUT`; a
+            // dropped sender means it ended without an outcome to share.
+            if settled.changed().await.is_err() {
+                return None;
+            }
+        }
+    }
+
+    async fn invoke_operation(
         &self,
         method: &str,
         params: Value,
@@ -82,6 +169,7 @@ impl NativeClient {
                 cancelled: LinkError::PairingCancelled.code(),
                 target_connection_id: Some(host),
                 kind: NativeOperationKind::Pairing,
+                yields: false,
             };
             let lease = self.begin_operation(&spec).await?;
             let result = self
@@ -198,6 +286,7 @@ impl NativeClient {
                     cancelled: LinkError::PairingCancelled.code(),
                     target_connection_id: Some(host),
                     kind: NativeOperationKind::Pairing,
+                    yields: false,
                 }))
             }
             "pairing.confirm" => {
@@ -220,6 +309,7 @@ impl NativeClient {
                     cancelled: LinkError::PairingCancelled.code(),
                     target_connection_id: Some(connection_id),
                     kind: NativeOperationKind::Pairing,
+                    yields: false,
                 }))
             }
             "connect" => {
@@ -230,6 +320,7 @@ impl NativeClient {
                     cancelled: LinkError::TransportCancelled.code(),
                     target_connection_id: Some(id),
                     kind: NativeOperationKind::Other,
+                    yields: params.get("prestart").and_then(Value::as_bool) == Some(true),
                 }))
             }
             "connection.recover" => {
@@ -250,6 +341,7 @@ impl NativeClient {
                     cancelled: LinkError::TransportCancelled.code(),
                     target_connection_id: Some(id),
                     kind: NativeOperationKind::Recovery,
+                    yields: false,
                 }))
             }
             _ => Ok(None),
@@ -267,6 +359,9 @@ impl NativeClient {
         let (cancel_tx, cancel_rx) = tokio::sync::watch::channel(false);
         let (done_tx, done_rx) = tokio::sync::watch::channel(false);
         let mut inflight = self.inflight.lock().await;
+        if spec.yields && inflight.contains_key(&spec.key) {
+            return Err(spec.cancelled.to_string());
+        }
         if spec.target_connection_id.as_ref().is_some_and(|target| {
             inflight.values().any(|operation| {
                 operation.target_connection_id.as_ref() == Some(target)
@@ -662,6 +757,7 @@ mod native_tests {
             cancelled,
             target_connection_id: None,
             kind: NativeOperationKind::Other,
+            yields: false,
         }
     }
 
@@ -749,6 +845,153 @@ mod native_tests {
             Err(LinkError::PairingCancelled.code().to_string())
         );
         assert!(client.inflight.lock().await.is_empty());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_page_waits_briefly_for_a_launch_session_still_being_opened() {
+        let dir = tempdir().unwrap();
+        let client = Arc::new(NativeClient::new(dir.path().to_path_buf(), None));
+        let params = json!({ "connectionId": "host-a" });
+        let unavailable = Err(LinkError::TransportUnavailable.code().to_string());
+        // No launch connect on its way: the answer is immediate.
+        let asked = tokio::time::Instant::now();
+        assert_eq!(
+            client.invoke("launch", params.clone(), None).await,
+            unavailable
+        );
+        assert_eq!(asked.elapsed(), Duration::ZERO);
+
+        // One on its way: the request waits for it to open the session.
+        let (settle, settled) = tokio::sync::watch::channel(None);
+        client
+            .prestarts
+            .lock()
+            .await
+            .insert("host-a".into(), settled);
+        let waiter = client.clone();
+        let waiting = params.clone();
+        let task = tokio::spawn(async move { waiter.invoke("launch", waiting, None).await });
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert!(!task.is_finished());
+        settle.send(Some(Ok(()))).unwrap();
+        // This client has no session to hand out; the wait is what is pinned.
+        assert_eq!(task.await.unwrap(), unavailable);
+
+        // One that hangs does not hold the page: the screen takes the launch.
+        let (_stuck, settled) = tokio::sync::watch::channel(None);
+        client
+            .prestarts
+            .lock()
+            .await
+            .insert("host-a".into(), settled);
+        let asked = tokio::time::Instant::now();
+        assert_eq!(client.invoke("launch", params, None).await, unavailable);
+        assert_eq!(asked.elapsed(), LAUNCH_SESSION_WAIT);
+    }
+
+    #[tokio::test]
+    async fn connect_waits_for_the_launch_connect_and_shares_its_outcome() {
+        let dir = tempdir().unwrap();
+        let client = Arc::new(NativeClient::new(dir.path().to_path_buf(), None));
+        let params = json!({ "connectionId": "host-a" });
+        // No launch connect on its way: nothing to wait for.
+        assert_eq!(client.joined_prestart(&params).await, None);
+
+        for (outcome, expected) in [
+            (Ok(()), Some(Ok(()))),
+            (
+                Err(LinkError::TransportTimeout.code().to_string()),
+                Some(Err(LinkError::TransportTimeout.code().to_string())),
+            ),
+            // A cancelled launch connect never happened as far as a later
+            // `connect` is concerned: that one dials for itself.
+            (Err(LinkError::TransportCancelled.code().to_string()), None),
+        ] {
+            let (settle, settled) = tokio::sync::watch::channel(None);
+            client
+                .prestarts
+                .lock()
+                .await
+                .insert("host-a".into(), settled);
+            let waiter = client.clone();
+            let waiting = params.clone();
+            let task = tokio::spawn(async move { waiter.joined_prestart(&waiting).await });
+            tokio::task::yield_now().await;
+            assert!(!task.is_finished());
+            // Another connection's request does not wait for this one.
+            assert_eq!(
+                client
+                    .joined_prestart(&json!({ "connectionId": "host-b" }))
+                    .await,
+                None
+            );
+            client.prestarts.lock().await.remove("host-a");
+            settle.send(Some(outcome)).unwrap();
+            assert_eq!(task.await.unwrap(), expected);
+        }
+
+        // A launch connect that ended without an outcome frees its waiter.
+        let (settle, settled) = tokio::sync::watch::channel(None);
+        client
+            .prestarts
+            .lock()
+            .await
+            .insert("host-a".into(), settled);
+        let waiter = client.clone();
+        let task = tokio::spawn(async move { waiter.joined_prestart(&params).await });
+        tokio::task::yield_now().await;
+        drop(settle);
+        assert_eq!(task.await.unwrap(), None);
+    }
+
+    #[tokio::test]
+    async fn launch_connect_gives_way_to_a_connect_already_running() {
+        let dir = tempdir().unwrap();
+        let client = NativeClient::new(dir.path().to_path_buf(), None);
+        let key = connect_operation_key("host-a");
+        let asked = spec(&key, LinkError::TransportCancelled.code());
+        let lease = client.begin_operation(&asked).await.unwrap();
+        let launch = NativeOperationSpec {
+            yields: true,
+            ..spec(&key, LinkError::TransportCancelled.code())
+        };
+        assert_eq!(
+            client.begin_operation(&launch).await.err(),
+            Some(LinkError::TransportCancelled.code().to_string())
+        );
+        // The running connect was neither cancelled nor replaced.
+        assert!(!*lease.cancel.borrow());
+        assert_eq!(
+            client.inflight.lock().await[&key].generation,
+            lease.generation
+        );
+        client.finish_operation(lease).await;
+        // With nothing running under the key the launch connect starts.
+        let lease = client.begin_operation(&launch).await.unwrap();
+        client.finish_operation(lease).await;
+        assert!(client.inflight.lock().await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn failed_launch_connect_leaves_nothing_to_wait_for() {
+        let dir = tempdir().unwrap();
+        let client = NativeClient::new(dir.path().to_path_buf(), None);
+        let secret = generate_identity_secret();
+        // An unknown connection: the launch connect fails like `connect` would.
+        let result = client
+            .invoke(
+                "prestart",
+                json!({ "connectionId": "host-a" }),
+                Some(&secret),
+            )
+            .await;
+        assert!(result.is_err());
+        assert!(client.prestarts.lock().await.is_empty());
+        assert!(client.inflight.lock().await.is_empty());
+        assert_eq!(
+            client.invoke("prestart", json!({}), Some(&secret)).await,
+            Err(LinkError::DeviceUnknown.code().to_string())
+        );
     }
 
     #[tokio::test]
@@ -889,6 +1132,7 @@ mod native_tests {
             cancelled: LinkError::PairingCancelled.code(),
             target_connection_id: Some("host-a".into()),
             kind: NativeOperationKind::Pairing,
+            yields: false,
         };
         let recovery = NativeOperationSpec {
             key: "recover:host-a".into(),
@@ -896,6 +1140,7 @@ mod native_tests {
             cancelled: LinkError::TransportCancelled.code(),
             target_connection_id: Some("host-a".into()),
             kind: NativeOperationKind::Recovery,
+            yields: false,
         };
         let pairing_lease = client.begin_operation(&pairing).await.unwrap();
         assert_eq!(

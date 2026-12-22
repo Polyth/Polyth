@@ -325,6 +325,13 @@ export async function claimNativePushOpenAtBoot(): Promise<void> {
   landedAction = tap?.actionId;
 }
 
+/** This launch landed with a tapped notification (in its address, or claimed
+ *  at boot): its first screen is that notice's chat, which only a confirmed
+ *  registration may look up. A launch without one has nothing to wait for. */
+export function nativePushOpenLanded(): boolean {
+  return landedOpen !== undefined;
+}
+
 /** The inbox row of the tap this launch landed with, read once. Only with this
  *  device's registration already confirmed: the inbox is never read on the
  *  word of a landing address alone. The launch lands on the row's chat

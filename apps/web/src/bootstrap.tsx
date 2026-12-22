@@ -73,6 +73,7 @@ import { restoreCustomWallpaper } from "./customWallpaperMemory.ts";
 import {
   autoEnableNativePush,
   claimNativePushOpenAtBoot,
+  nativePushOpenLanded,
   openPendingNativePushAfterHydration,
   headStartNativePushOpen,
   reconcileNativePushForeground,
@@ -267,8 +268,14 @@ function Root() {
           await hydrateNavigatorState(clientAccountPersistenceScope());
           markLaunch("navigator-state");
           if (await lookRestored) noteLaunchLookRestored();
-          await pushReconciled;
+          // The claim is a call into the native app; the reconcile is round
+          // trips to the server. Only a launch that landed with a tap needs
+          // them before its first screen (the tapped chat is looked up with a
+          // confirmed registration, never without). Every other launch renders
+          // now and lets the reconcile finish beside it: on a link that is
+          // still coming back it held the whole first screen.
           await tapClaimed;
+          if (nativePushOpenLanded()) await pushReconciled;
           markLaunch("push-ready");
           if (cancelled || invalidated) return;
           // A tapped chat's reads go out ahead of the launch's own.

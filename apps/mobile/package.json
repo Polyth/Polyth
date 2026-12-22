@@ -10,6 +10,7 @@
     "./connection": "./src/ConnectionScreen.tsx",
     "./connection-controller": "./src/connectionController.ts",
     "./connection-ui": "./src/connectionUi.ts",
+    "./early-open": "./src/earlyOpen.ts",
     "./link": "./src/polythLink.ts",
     "./launch": "./src/launch.ts",
     "./native": "./src/nativeBridge.ts",

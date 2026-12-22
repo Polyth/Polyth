@@ -740,6 +740,25 @@ final class PolythLinkRuntime {
         return envelope["result"] ?? NSNull()
     }
 
+    private let prestartQueue = DispatchQueue(label: "com.polyth.mobile.polyth-link.prestart", qos: .userInitiated)
+
+    /// Opens the last server's link while the WebView and the connection
+    /// screen are still loading, instead of after them. The native client makes
+    /// the screen's own `connect` wait for this attempt rather than start a
+    /// second one, so the link is usually up by the time the screen asks.
+    func prestart() {
+        guard let connectionID = currentConnectionID else { return }
+        prestartQueue.async {
+            do {
+                guard var secret = try self.keychain.load(connectionID) else { return }
+                defer { secret.resetBytes(in: 0..<secret.count) }
+                _ = try self.invoke("prestart", ["connectionId": connectionID], secret: secret)
+            } catch {
+                // The connection screen connects for itself and says why it cannot.
+            }
+        }
+    }
+
     /// The server this phone opened last, which is the one the watch shows.
     var currentConnectionID: String? {
         guard let id = UserDefaults.standard.string(forKey: Self.lastConnectionKey), !id.isEmpty else { return nil }
@@ -792,6 +811,7 @@ final class PolythLinkPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "cancelPairing", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "listConnections", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "connect", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "openPrestarted", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "recoverConnection", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "disconnect", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "forgetConnection", returnType: CAPPluginReturnPromise),
@@ -1227,6 +1247,26 @@ final class PolythLinkPlugin: CAPPlugin, CAPBridgedPlugin {
         }
     }
 
+    /// The page's address of the session the launch connect opened when the
+    /// process started (`PolythLinkRuntime.prestart`), whether or not its link
+    /// is up yet: a plain launch goes to the page without the connection
+    /// screen. It opens nothing itself. Without such a session it rejects, and
+    /// the connection screen connects the ordinary way.
+    @objc func openPrestarted(_ call: CAPPluginCall) {
+        guard trusted(call) else { return }
+        guard let connectionID = UserDefaults.standard.string(forKey: lastConnectionKey), !connectionID.isEmpty else {
+            reject(call, PolythLinkFailure(code: "transport-unavailable"))
+            return
+        }
+        queue.async {
+            do {
+                let result = try self.object(self.invoke("launch", ["connectionId": connectionID]))
+                try self.rememberTransport(connectionID, launch: result)
+                call.resolve(result)
+            } catch { self.reject(call, error) }
+        }
+    }
+
     @objc func recoverConnection(_ call: CAPPluginCall) {
         guard trusted(call), let connectionID = require(call, "connectionId", code: "device-unknown") else { return }
         queue.async {
@@ -1567,6 +1607,12 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
             if (relay as AnyObject).responds(to: start) {
                 _ = (relay as AnyObject).perform(start)
             }
+        }
+        // A launch onto the screen is about to open the last server: start its
+        // link now, next to the WebView. A background launch (the watch woke the
+        // app) opens the link only when it has a request to send.
+        if application.applicationState != .background {
+            PolythLinkRuntime.shared.prestart()
         }
         if let payload = launchOptions?[.remoteNotification] as? [AnyHashable: Any] {
             // This launch option is supplied for a user notification action;

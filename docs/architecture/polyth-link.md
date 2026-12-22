@@ -147,7 +147,13 @@ or unauthenticated share link.
   hand-off, host restart or `Shutdown`), the client keeps the loopback
   listener, port, bootstrap cookie and origin, and re-opens a trusted
   connection on the session's existing endpoint (immediately, then 0.25 s →
-  10 s backoff; `network_change()` before each attempt). Proxied `/api` and
+  10 s backoff; `network_change()` before each attempt). The backoff grows
+  through attempts made while nobody is looking and there may be no network, so
+  the person does not wait it out: a `status` read, which is how the shells
+  announce a return to the foreground, ends the wait and starts the series
+  over, and it also starts over a handshake that has been in flight for 2 s or
+  more (`STALE_DIAL_AFTER`), since that one began before the return and waits
+  on paths that are gone. Proxied `/api` and
   `/ws` requests park up to 15 s for the new link instead of failing; requests
   already in flight on the dead link fail as before (a mutation stays
   outcome-unknown). Only an authoritative host answer — revoked, unknown
@@ -168,17 +174,17 @@ or unauthenticated share link.
   behind everything already on its way to the phone, and replacing a link that
   is delivering would cut those very transfers. ACKs do not count, because a
   host whose application has stopped still sends them.
-  The client does not wait out those 5 s on a silent link. If 1.5 s pass
+  The client does not wait out those 5 s on a silent link. If 0.7 s pass
   (`LIVENESS_HEDGE_AFTER`) with neither a `Pong` nor any stream data, it dials
   a spare connection next to the old one. A host keeps two connections per
   device, so the spare does not displace the old link. If the spare
   completes while the old link is still silent, the client moves to it at
   once. If a `Pong` or data arrives first, the client drops the spare. If the
   deadline passes first, the reconnect uses the spare instead of dialing again.
-  A link that died during suspension is therefore back after about 1.5 s plus
+  A link that died during suspension is therefore back after about 0.7 s plus
   one handshake, not 5 s plus one handshake. A rejection the spare receives
   (for example, a revoked device) ends the session as usual.
-  After a long freeze even those 1.5 s are not waited. The control loop notes
+  After a long freeze even those 0.7 s are not waited. The control loop notes
   once a second (`AWAKE_TICK`) that it is running, on the wall clock: a gap
   between two notes is a freeze, which a monotonic clock does not show because
   it keeps counting while another app is on screen. When the gap reaches
@@ -262,6 +268,81 @@ last one.
   holds no identifiers, addresses or ports, a reconnect does not rewrite it,
   and the page folds it into its
   [launch timeline](../agents/performance.md#launch-timeline).
+  `prestart: true` marks a connect the shell started with its process (below),
+  and `openAskedAt` is when a `connect` or the bundled page's `launch` asked
+  for a session that already existed. After a launch connect `proxyBoundAt`
+  comes before `linkConnectedAt` and `helloAt`, which may be later than the
+  page's own start.
+- The shells start the connect with the process, not with the connection
+  screen. iOS (`AppDelegate`, a launch onto the screen only) and Android (the
+  plugin's `load`) call `prestart` for the server opened last, with its
+  identity from the secure store, on a thread of their own; the handshake then
+  runs beside the WebView and the connection screen loading instead of after
+  them. `prestart` is a native-only method of `NativeClient`: it is the same
+  operation as `connect` but answers without the bootstrap address. A second
+  `connect` for one connection cancels the first and dials again, so the two
+  are tied together in the client: a `connect` that arrives while the launch
+  connect is on its way waits for it and then finds the live session (or
+  returns the failure that attempt met; a cancelled one counts as never
+  started), and a launch connect that finds a `connect` already running gives
+  way to it. The connection screen is unchanged: it lists, reads the status and
+  asks to connect as before, and the answer is there sooner.
+- A dial goes through the relay first. Every dial of the client (pairing,
+  connect, reconnect, the spare dial of a liveness check) uses `dial_host`:
+  when the address has both a relay and direct addresses, it connects with the
+  relay alone, and starts a second connect with the full address beside it only
+  if the first has failed or has run `DIRECT_DIAL_AFTER` (0.6 s) without an
+  answer; the first to succeed is the link. A connect sends its first packet to
+  every address it was given and the host answers the copy that arrives first,
+  on that path only. The direct addresses saved at pairing are the interfaces
+  the host had then (private and VPN addresses included), so one
+  that delivers the device's packets while the answers are lost or come back
+  from another address captures the handshake: on a bench against the public
+  relay the connect then never completed, or completed into a link that carried
+  nothing, where the relay alone took 0.1 s. A link made through the relay
+  moves to a direct path by itself within a round trip, over addresses the two
+  ends exchange live. A connection with no relay (air-gapped) dials its direct
+  addresses at once, as before.
+- An invitation carries the host's direct addresses without those no other
+  device can reach it by (`advertised_direct_addresses`): loopback and
+  link-local ones, and on Linux the addresses of container and VM bridges
+  (Docker's `docker0` and `br-<network id>`, Podman and CNI, libvirt, LXC, LXD,
+  Incus), found as the directly attached networks of those interfaces in
+  `/proc/net/route`. They are the same on every machine running the same
+  runtime, so on the device they name nothing or an unrelated host, and they
+  only add to the QR code. A bridge the machine is on the network through
+  (`br0`, `vmbr0`) and VPN interfaces stay: a VPN address is reachable from a
+  device on that VPN and can be the only route of a connection without a relay.
+  Other systems hold nothing back. The host's `status` still lists every
+  address of the endpoint, and a device paired earlier keeps the list it saved.
+- The launch connect serves its origin before it has a link. For a saved,
+  active connection it binds the endpoint, starts the local proxy on the
+  remembered port and registers the session with an empty link slot
+  (`open_before_link`), then dials in the background (`dial_first_link`: the
+  reconnect's backoff and attempt limit, cut short by a foreground `status`).
+  The proxy needs no link for the shell's files; `/api` and `/ws` requests park
+  for the link as they do across a reconnect. A dial the server refuses
+  (revoked device, mismatched identity) closes the listener and ends the
+  session; while the server is merely unreachable the dial keeps trying and the
+  page's own unrendered-launch failsafe returns to the connection screen.
+  `connect` keeps its meaning for the screen: on a session that has never had a
+  link it waits up to `FIRST_LINK_WAIT` (12 s) for the first one before it
+  answers.
+- A plain cold launch skips the connection screen's document. The bundled
+  page's entry asks the plugin for `openPrestarted` while it reads the launch,
+  and when the launch asks for nothing (no pairing link, push tap, deep link,
+  server choice, resume, error, or server known by address: `earlyOpen.ts`,
+  using the screen's own `shouldAutoReconnect`) it replaces itself with the
+  returned bootstrap address before rendering anything, under the native launch
+  screen. `openPrestarted` is answered by the client's `launch` operation: the
+  bootstrap address of the session that already exists for the server opened
+  last, or `transport-unavailable`. It takes no identity, never dials, is served
+  to the bundled page only, and waits at most 1.5 s for a launch connect that
+  has not opened its session yet. The page accepts only an address on the
+  loopback origin the answer names. With no session, an older app build, or a
+  navigation that has not replaced the page after 3 s, the launch continues to
+  the connection screen as before. `earlyOpen: true` in `launch` marks a page
+  opened this way.
   The same object carries the last return to the foreground, as `resume*`
   keys that each return rewrites: `resumeStatusAt` (the shell's `status` read),
   `resumeLoopback` (`ok`, `rebound` or `closed`) with `resumeLoopbackAt`,

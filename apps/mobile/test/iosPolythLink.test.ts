@@ -23,3 +23,34 @@ test("iOS App target links libresolv for the Polyth Link static library", async 
   assert.ok(reference.includes("path = usr/lib/libresolv.tbd;"), "libresolv.tbd must point at the SDK library");
   assert.ok(reference.includes("sourceTree = SDKROOT;"), "libresolv.tbd must resolve from the SDK");
 });
+
+// The link's handshake runs beside the WebView and the connection screen
+// loading, not after them: a launch onto the screen starts it from the app
+// delegate. `prestart` in the native client is what lets the screen's own
+// `connect` wait for that attempt; a plain `connect` here would be cancelled
+// and dialed again by the screen's.
+test("iOS starts the last server's link when the app launches onto the screen", async () => {
+  const delegate = await readFile(fileURLToPath(new URL("../ios/App/App/AppDelegate.swift", import.meta.url)), "utf8");
+  const launch = delegate.slice(delegate.indexOf("didFinishLaunchingWithOptions"));
+  assert.match(launch.slice(0, launch.indexOf("return true")),
+    /applicationState != \.background \{\s*PolythLinkRuntime\.shared\.prestart\(\)/);
+  const prestart = delegate.slice(delegate.indexOf("func prestart()"), delegate.indexOf("var currentConnectionID"));
+  assert.match(prestart, /invoke\("prestart", \["connectionId": connectionID\], secret: secret\)/);
+  assert.doesNotMatch(prestart, /invoke\("connect"/);
+  // Never on the plugin's serial queue: a handshake that hangs would hold the
+  // connection list behind it.
+  assert.match(prestart, /prestartQueue\.async/);
+});
+
+// The bundled page asks for the launch session before it renders anything. It
+// must get one that already exists and never start a connect of its own: that
+// stays the connection screen's, with its errors and its cancel.
+test("iOS hands the launch session to the bundled page only", async () => {
+  const delegate = await readFile(fileURLToPath(new URL("../ios/App/App/AppDelegate.swift", import.meta.url)), "utf8");
+  assert.match(delegate, /CAPPluginMethod\(name: "openPrestarted", returnType: CAPPluginReturnPromise\)/);
+  const method = delegate.slice(delegate.indexOf("@objc func openPrestarted(_ call: CAPPluginCall)"), delegate.indexOf("@objc func recoverConnection(_ call: CAPPluginCall)"));
+  assert.match(method, /guard trusted\(call\)/);
+  assert.match(method, /self\.invoke\("launch", \["connectionId": connectionID\]\)/);
+  assert.match(method, /rememberTransport\(connectionID, launch: result\)/);
+  assert.doesNotMatch(method, /keychain|"connect"/);
+});

@@ -35,8 +35,9 @@ export interface LaunchProgress {
 }
 
 export const LAUNCH_REVEAL_TIMING = {
-  /** The screen must stop changing for this long before it is shown. */
-  quietMs: 160,
+  /** The screen must stop changing for this long before it is shown: six
+   *  frames, enough to tell a finished screen from a pause between renders. */
+  quietMs: 100,
   /** Sign-in, setup and error screens show at the latest this long after they commit. */
   phaseCapMs: 600,
   /** Packages may add composer buttons and hero widgets this long after the
@@ -45,7 +46,7 @@ export const LAUNCH_REVEAL_TIMING = {
    *  beats waiting for its last launcher. Counted from hydration it was spent
    *  a second time by a launch whose first screen took long to restore (the
    *  chat of a tapped notification): the chat sat finished behind the veil. */
-  packagesGraceMs: 600,
+  packagesGraceMs: 450,
   /** With a remembered look on screen, how long after hydration the settings
    *  answer may still hold the veil. Without one the hold runs to settledCapMs. */
   settingsGraceMs: 600,

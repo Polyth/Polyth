@@ -211,6 +211,28 @@ public final class PolythLinkPlugin extends Plugin {
     public void load() {
         secureStore = new SecureStore();
         statePrefs = getContext().getSharedPreferences(STATE_PREFS, Context.MODE_PRIVATE);
+        prestartLastConnection();
+    }
+
+    /** Opens the last server's link while the WebView and the connection screen
+     * are still loading, instead of after them. The native client makes the
+     * screen's own `connect` wait for this attempt rather than start a second
+     * one. It runs on a thread of its own: a handshake that hangs must hold up
+     * neither the plugin's calls nor the foreground status reads. */
+    private void prestartLastConnection() {
+        String connectionId = statePrefs.getString(LAST_CONNECTION, null);
+        if (connectionId == null || connectionId.isEmpty()) return;
+        Thread thread = new Thread(() -> {
+            try {
+                byte[] secret = secureStore.load(connectionId);
+                if (secret == null) return;
+                invoke("prestart", new JSObject().put("connectionId", connectionId), secret);
+            } catch (Exception | LinkageError ignored) {
+                // The connection screen connects for itself and says why it cannot.
+            }
+        }, "polyth-link-prestart");
+        thread.setDaemon(true);
+        thread.start();
     }
 
     @Override
@@ -962,6 +984,28 @@ public final class PolythLinkPlugin extends Plugin {
                 byte[] secret = secureStore.load(connectionId);
                 if (secret == null) throw new LinkFailure("host-identity-unavailable");
                 JSONObject result = invokeObject("connect", new JSObject().put("connectionId", connectionId), secret);
+                rememberTransport(connectionId, result);
+                call.resolve(JSObject.fromJSONObject(result));
+            } catch (Exception error) { reject(call, error); }
+        });
+    }
+
+    /** The page's address of the session the launch connect opened when the
+     * plugin loaded (`prestartLastConnection`), whether or not its link is up
+     * yet: a plain launch goes to the page without the connection screen. It
+     * opens nothing itself. Without such a session it rejects, and the
+     * connection screen connects the ordinary way. */
+    @PluginMethod
+    public void openPrestarted(PluginCall call) {
+        if (!trusted(call)) return;
+        String connectionId = statePrefs.getString(LAST_CONNECTION, null);
+        if (connectionId == null || connectionId.isEmpty()) {
+            reject(call, new LinkFailure("transport-unavailable"));
+            return;
+        }
+        executor.execute(() -> {
+            try {
+                JSONObject result = invokeObject("launch", new JSObject().put("connectionId", connectionId), null);
                 rememberTransport(connectionId, result);
                 call.resolve(JSObject.fromJSONObject(result));
             } catch (Exception error) { reject(call, error); }

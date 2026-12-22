@@ -18,6 +18,9 @@ interface PolythLinkCapacitorPlugin {
   cancelPairing(options: { attemptId: string }): Promise<{ ok: boolean }>;
   listConnections(): Promise<{ connections: ConnectionMetadata[] }>;
   connect(options: { connectionId: string }): Promise<ProxyLaunch>;
+  /** The page of the server the app opened last, from the session the native
+   *  app started with its process. Rejects when there is none. */
+  openPrestarted(): Promise<ProxyLaunch>;
   recoverConnection(options: { connectionId: string }): Promise<ConnectionRecovery>;
   disconnect(options: { connectionId: string }): Promise<{ ok: boolean }>;
   forgetConnection(options: { connectionId: string }): Promise<{ ok: boolean }>;
@@ -97,6 +100,20 @@ type ServerMenuAction = "switch" | "add" | "current" | "cancel";
 const NativePolythLink = registerPlugin<PolythLinkCapacitorPlugin>("PolythLink");
 
 let installed = false;
+
+/** The page of the server opened last, when the native app already holds a
+ *  session for it (it starts one with its process, before any page exists).
+ *  `undefined` in every other case, an app build without the method included:
+ *  the connection screen then connects the ordinary way. It never dials. */
+export async function prestartedLaunch(): Promise<ProxyLaunch | undefined> {
+  if (!Capacitor.isNativePlatform()) return undefined;
+  try {
+    const launch = await NativePolythLink.openPrestarted();
+    return typeof launch?.bootstrapUrl === "string" && typeof launch.origin === "string" ? launch : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 export function nativePairingScannerAvailable(): boolean {
   return Capacitor.isNativePlatform() && Capacitor.isPluginAvailable("PolythLink");

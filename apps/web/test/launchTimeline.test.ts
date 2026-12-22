@@ -73,6 +73,50 @@ test("navigation and resource timing say what the cache saved", () => {
     navigation: "navigate",
     resources: 4,
     resourcesCached: 1,
+    resourcesRevalidated: 0,
+    resourcesFetched: 3,
+    resourcesLive: 0,
     transferBytes: 4_000,
+    liveBytes: 0,
+  });
+});
+
+// The phone app is WebKit, which has no zero `transferSize` for a cache
+// answer: every launch of a real iPhone said `resourcesCached: 0` of ~600
+// while its transfer fell from 13 MB to about 1 MB after a build's first run.
+test("a phone's cache answers are counted, and live requests are kept apart from files", () => {
+  const origin = "http://127.0.0.1:41873";
+  const record = buildLaunchTimeline({
+    timeOrigin: ORIGIN,
+    marks: [],
+    link: {},
+    origin,
+    resources: [
+      // WebKit cache answers: the header allowance alone, or no sizes at all.
+      { name: `${origin}/chunks/g-1/app-ABCDEFGH.js`, transferSize: 300, encodedBodySize: 0, decodedBodySize: 52_000 },
+      { name: `${origin}/main.css?b=b1`, transferSize: 0, encodedBodySize: 0, decodedBodySize: 0 },
+      // A file read from the proxy again: its body was transferred.
+      { name: `${origin}/index.html`, transferSize: 37_300, encodedBodySize: 37_000, decodedBodySize: 37_000 },
+      // A 304, where the browser says so.
+      { name: `${origin}/manifest.json`, transferSize: 300, encodedBodySize: 0, decodedBodySize: 0, responseStatus: 304 },
+      // Answered live through the tunnel or by the proxy itself: never the
+      // cache's business, even when the answer has no body.
+      { name: `${origin}/api/projects`, transferSize: 18_300, encodedBodySize: 18_000, decodedBodySize: 18_000 },
+      { name: `${origin}/api/notifications/read`, transferSize: 300, encodedBodySize: 0, decodedBodySize: 0 },
+      { name: `${origin}/__polyth/client-context`, transferSize: 900, encodedBodySize: 600, decodedBodySize: 600 },
+      { name: `${origin}/ws`, transferSize: 0 },
+      // Another origin tells nothing by its sizes: not counted as cached.
+      { name: "https://elsewhere.example/a.js", transferSize: 0, decodedBodySize: 0 },
+    ],
+    info: {},
+  });
+  assert.deepEqual(record.info, {
+    resources: 9,
+    resourcesCached: 2,
+    resourcesRevalidated: 1,
+    resourcesFetched: 2,
+    resourcesLive: 4,
+    transferBytes: 300 + 37_300 + 300 + 18_300 + 300 + 900,
+    liveBytes: 18_300 + 300 + 900,
   });
 });

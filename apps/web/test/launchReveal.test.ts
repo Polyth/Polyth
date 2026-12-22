@@ -40,7 +40,7 @@ const ready = (patch: Partial<LaunchProgress> = {}): LaunchProgress => ({
 });
 
 test("a settled workspace is revealed once it has stopped changing", () => {
-  assert.deepEqual(decideLaunchReveal(ready(), 1_100), { reveal: false, wakeAt: 1_000 + T.quietMs });
+  assert.deepEqual(decideLaunchReveal(ready(), 1_000 + T.quietMs - 1), { reveal: false, wakeAt: 1_000 + T.quietMs });
   assert.deepEqual(decideLaunchReveal(ready(), 1_000 + T.quietMs), { reveal: true, reason: "settled" });
   // A late label or button restarts the quiet window.
   assert.equal(decideLaunchReveal(ready({ lastChangeAt: 1_150 }), 1_200).reveal, false);
@@ -50,7 +50,7 @@ test("a settled workspace is revealed once it has stopped changing", () => {
 test("the veil waits for the session, the synced theme, packages and critical reads", () => {
   assert.equal(decideLaunchReveal(ready({ hydratedAt: null }), 2_000).reveal, false);
   assert.equal(decideLaunchReveal(ready({ settingsSettled: false }), 2_000).reveal, false);
-  const packages = decideLaunchReveal(ready({ packagesSettled: false, committedAt: 1_000 }), 1_500);
+  const packages = decideLaunchReveal(ready({ packagesSettled: false, committedAt: 1_000 }), 1_000 + T.packagesGraceMs - 1);
   assert.deepEqual(packages, { reveal: false, wakeAt: 1_000 + T.packagesGraceMs });
   const held = decideLaunchReveal(ready({ holds: 1 }), 1_500);
   assert.deepEqual(held, { reveal: false, wakeAt: 1_000 + T.holdsGraceMs });

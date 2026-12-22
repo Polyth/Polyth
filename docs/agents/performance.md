@@ -199,6 +199,8 @@ connection hub was on screen).
 | `link.runtimeStartedAt` | The Link client started in this process: the earliest instant the record knows |
 | `link.connectStartedAt` → `identityLoadedAt` → `endpointBoundAt` → `linkConnectedAt` → `helloAt` → `proxyBoundAt` | The connect, phase by phase |
 | `link.portReused`, `link.path` | The page kept its origin from the last launch; `direct` or `relay` |
+| `link.prestart`, `link.openAskedAt` | The shell started the connect with its process, so `runtimeStartedAt` is within a few ms of process start and the span to `at` is the whole native launch; when the connection screen asked for a link that was already up. `openAskedAt` well after `proxyBoundAt` is a link that stood ready (the screen was the slower one); within a few ms of it, the screen was waiting for the handshake; no `openAskedAt`, the screen dialed for itself (no server remembered, or the launch connect failed) |
+| `link.earlyOpen` | The bundled page went straight to this page without rendering the connection screen (a plain cold launch with a launch session). The origin is then served before the link exists: `proxyBoundAt` precedes `linkConnectedAt` and `helloAt`, and those two are positive offsets when the page started before the handshake finished. `helloAt` minus `marks.script` is how long the page waited for the link; without `earlyOpen` on a cold launch the connection screen was loaded first (not a plain launch, no session yet, or an older app build) |
 | `marks.script` | The entry chunk ran |
 | `marks.native-ready`, `auth`, `app-graph` | Native launch state read; auth status answered; the app graph evaluated |
 | `marks.client-context`, `navigator-state`, `push-ready` | The serial reads before the first render (`bootstrap.tsx`) |
@@ -206,6 +208,8 @@ connection hub was on screen).
 | `marks.hydrated`, `settings`, `look`, `packages`, `reveal:<reason>` | The reveal's conditions (`launchReveal.ts`) |
 | `marks.revealed`, `veil-gone` | The veil started to lift; its exit finished |
 | `info.resources`, `resourcesCached`, `transferBytes` | Requests of the launch, how many the HTTP cache answered, bytes that crossed the wire |
+| `info.resourcesLive`, `liveBytes` | Requests to `/api/`, `/ws` and `/__polyth/`, which are answered live every time, and their bytes: on the phone this is what crossed the tunnel (the proxy's own `/__polyth/` answers aside) |
+| `info.resourcesFetched`, `resourcesRevalidated` | Files whose body was read again, and `304` answers where the browser reports the status (WebKit does not: there a revalidated file counts as cached) |
 | `info.hidden` | The page was in the background during the launch: its timers were throttled, do not compare it |
 | `info.cause` | Why the previous document left, when it said so: `proxy-down`, `proxy-silent` (linkProxyWatch.ts; `proxy-probe` in records before 2026-12-19), `link-session`, `unrendered-hub`, `unrendered-reload`, `reload`, `build`, `hub-resume`, `server-menu`, `deep-link`, `hub` |
 | `info.prevEnded` | `unload`: the previous document was navigated away. `none`: nothing ran at its end, so the system ended its process (or the whole app: then `link.runtimeStartedAt` is recent) |
@@ -218,6 +222,43 @@ connection hub was on screen).
 `resourcesCached` against `resources` is the direct measure of the remembered
 loopback port and the static cache policy: on a second launch of the same app
 build nearly every static request should be a cache answer.
+Records written before 2026-12-21 under-report it on iOS: every launch of one
+iPhone (2026-12-14 to 12-21) says `resourcesCached: 0` of about 600 requests,
+while `transferBytes` falls from about 13 MB on a build's first launch to
+0.5–1.5 MB on the following ones, less than the 1.3 MB stylesheet alone. The
+counter took a cache answer to be `transferSize` 0 with a decoded size, which is
+Chromium's report; WebKit has no such zero (`resourceKind` in
+`launchTimeline.ts`). The cache itself was working: the shell's unhashed
+modules (146 under `/shell-api/`, 75 package entries, `main.js`, `main.css`,
+the React bundles) are all requested with `?b=<build>` through `index.html` and
+its import map, and the Link client answers a current `?b=` as `immutable`.
+What a launch of the phone app reads again by design is `index.html`,
+`build-id.json` and `packages-manifest.json` (`no-store`, about 45 KB together,
+from the local proxy), and what it revalidates with a local `304` is the
+handful of files asked for without a version: `manifest.json`, `icon-192.png`,
+`sw.js` and each project icon on screen.
+
+That iPhone's 55 launches on screen, before the launch connect moved to process
+start ([Polyth Link](../architecture/polyth-link.md#the-loopback-origin)), are
+the baseline to compare a new build against:
+
+| Launch | Link runtime start → navigation | Navigation → `veil-gone` |
+| --- | --- | --- |
+| Cold, `relay` path (29) | 0.54–0.78 s in 25, 1.2–7.2 s in 4 (QUIC connect: median 0.22 s) | 1.4–3.0 s, median 1.8 s |
+| Cold, `direct` path (2, newest build) | 2.4–2.6 s (QUIC connect: 1.6 s) | 1.8 s |
+| New document on a runtime minutes to hours old (23) | no connect | 1.2–2.8 s in 17; 6.0–8.3 s in 6, whose first tunnel answer (`auth`) came after 1.3–6.8 s |
+
+The two `direct` launches are the only ones in which the host answered a
+copy of the first packet that had come over an address saved at pairing, and
+their connect took 1579 ms both times. The dial now goes through the relay
+first ([Polyth Link](../architecture/polyth-link.md)), so a `direct` label on a
+cold launch with a connect longer than about 0.6 s means the relay did not
+answer in that time, not that the direct path was the faster one.
+
+Process start to the Link runtime's start is in none of them: the runtime
+started only when the connection screen first called the plugin. The veil's
+exit took 0.50–0.73 s (median 0.52 s) of every launch, and the push reconcile
+held the first render for a median of 47 ms, up to 0.95 s.
 
 ## Notification tap to chat
 
