@@ -790,16 +790,14 @@ jobs:
           gh release upload "$TAG" release-assets/* --clobber --repo "$GITHUB_REPOSITORY"
 
       # Trusted publishing (this job's id-token, trusted publisher `release.yml`)
-      # needs npm >= 11.5.1; Node 22 ships npm 10. NPM_TOKEN is only a fallback:
-      # npm is retiring tokens that publish without 2FA.
+      # needs npm >= 11.5.1; Node 22 ships npm 10. All published packages
+      # disallow token publishing, so no repository secret is used here.
       - name: npm for trusted publishing
         if: inputs.publish_npm
         run: npm install --global npm@11.21.2
 
       - name: Publish public npm SDK packages
         if: inputs.publish_npm
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: node scripts/ci/publish-sdk-npm.mjs release-assets "$VERSION"
 
       - name: Publish GitHub Release

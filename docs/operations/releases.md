@@ -467,7 +467,7 @@ own runners; no deploy key or second repository is involved.
   is a warning. After the release is public, `scripts/ci/publish-server-npm.mjs` publishes the npm
   packages (`@polyth/server-<target>` first, then `polyth`) only as a complete set, with provenance,
   under the channel's dist-tag (`latest` for stable), through
-  [npm trusted publishing](#npm-trusted-publishing) (no secret; `NPM_TOKEN` is only a fallback), and
+  [npm trusted publishing](#npm-trusted-publishing) (OIDC, no repository secret), and
   publishes the channels in the `POLYTH_SERVER_NPM_CHANNELS` variable (default `stable`; add
   `nightly` to put nightlies under `polyth@nightly`). A stable release then rewrites `Formula/polyth.rb` in the
   Homebrew tap (`POLYTH_HOMEBREW_TAP`, default `Polyth/homebrew-tap`) from
@@ -495,9 +495,9 @@ that builds them:
 | `@polyth/contracts`, `@polyth/package-sdk` | `release.yml` → `publish`, with `publish_npm=true` | `publish-sdk-npm.mjs` |
 
 Both jobs have `id-token: write` and install npm 11.21.2 (trusted publishing needs 11.5.1 or
-newer; Node 22 ships npm 10). `scripts/ci/npm-publish.mjs` uses the job's identity before any
-`NPM_TOKEN`, publishes in order with provenance and skips versions already on npm, so a rerun is
-safe. npm checks provenance against a package's `repository` field: every published
+newer; Node 22 ships npm 10). `scripts/ci/npm-publish.mjs` uses the job's identity (OIDC); the CI workflows set no npm
+token secret. It publishes in order with provenance and skips versions already on npm, so a
+rerun is safe. npm checks provenance against a package's `repository` field: every published
 `package.json` must name `github.com/Polyth/Polyth`, or npm rejects the publish.
 
 Trusted publishing cannot create a package. While a package of the set is not on npm, the server
@@ -507,7 +507,7 @@ are not affected); the SDK step fails, because someone asked for that publicatio
 Since 2026-11-17 all seven packages have a deprecated `0.0.0` placeholder (`latest` until their
 first real release), a trusted publisher for `Polyth/Polyth` and their workflow file
 (`npm trust list <pkg>`), and *Require two-factor authentication and disallow tokens*
-(`npm access set mfa=publish`): no token can publish them, `NPM_TOKEN` included. For a new
+(`npm access set mfa=publish`): no token can publish them. For a new
 package, such as a new platform, a maintainer with 2FA in the `polyth` npm organization:
 
 1. Publishes it once by hand (`npm publish <tgz> --access public`, 2FA prompt), for example the

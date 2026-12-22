@@ -427,13 +427,12 @@ jobs:
       # After the release that carries the server archives: the npm packages of
       # the same build, only as a complete set (scripts/ci/publish-server-npm.mjs).
       # Trusted publishing (this job's id-token) needs npm >= 11.5.1; Node 22
-      # ships npm 10. NPM_TOKEN is only a fallback: npm is retiring tokens
-      # that publish without 2FA.
+      # ships npm 10. All published packages disallow token publishing, so no
+      # repository secret is used here.
       - name: npm for trusted publishing
         run: npm install --global npm@11.21.2
       - name: Publish the server to npm
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
           VERSION: ${{ steps.feed.outputs.version }}
           POLYTH_SERVER_NPM_CHANNELS: ${{ vars.POLYTH_SERVER_NPM_CHANNELS || 'stable' }}
         run: node scripts/ci/publish-server-npm.mjs "$RUNNER_TEMP/products" "$VERSION"
