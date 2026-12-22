@@ -512,6 +512,10 @@ async function prepareLocalLaunch(profile: AcpProfile, context: HarnessContext, 
     };
 }
 
+/** How long a launched agent may take to answer `initialize`. A cold start on a
+ * busy machine passes the RPC default of 20 s. */
+const INITIALIZE_TIMEOUT_MS = 60_000;
+
 /** ACP v1 is deliberately version-pinned. V2 changes prompt admission and
  * session lifecycle; it must not be guessed from a superficially similar API. */
 export async function connectAcp(
@@ -572,7 +576,7 @@ export async function connectAcp(
                 ...(profile.initializeClientMeta ? { _meta: profile.initializeClientMeta } : {}),
             },
             clientInfo: { name: "polyth", version: "0.1.0" },
-        }, observer?.initializeTimeoutMs);
+        }, observer?.initializeTimeoutMs ?? INITIALIZE_TIMEOUT_MS);
         if (result.protocolVersion !== 1)
             throw new Error("unsupported ACP version");
         const authMethods = parseAuthMethods(result.authMethods);
