@@ -111,3 +111,26 @@ test("the app names its shell in sign-in user agents", async () => {
   assert.match(config, /^\s{2}appendUserAgent:\s*"PolythMobile",$/m);
   assert.match(web, /PolythMobile/, "the web bundle parses the token the app appends");
 });
+
+test("iOS embedded frames cannot reach the native bridge, app cookies or silent media capture", async () => {
+  const [scene, app] = await Promise.all([
+    readFile(new URL("../ios/App/App/SceneDelegate.swift", import.meta.url), "utf8"),
+    readFile(new URL("../ios/App/App/AppDelegate.swift", import.meta.url), "utf8"),
+  ]);
+  const start = scene.indexOf("final class PolythFrameGate");
+  assert.ok(start >= 0, "the gate exists");
+  const gate = scene.slice(start, scene.indexOf("\n}\n", start));
+
+  assert.match(gate, /guard message\.frameInfo\.isMainFrame else \{ return \}\s+capacitor\.userContentController\(/);
+  assert.match(gate, /decisionHandler\(frame\.isMainFrame \? \.grant : \.prompt\)/);
+  assert.match(gate, /guard frame\.isMainFrame else \{\s+completionHandler\(nil\)\s+return\s+\}\s+capacitor\.webView\(/);
+  // Capacitor's own handler has to go, or it still answers every frame.
+  assert.match(gate, /removeScriptMessageHandler\(forName: handlerName\)\s+capacitor\.contentController\.add\(gate, name: handlerName\)/);
+
+  // Every Capacitor view controller installs it, before anything else.
+  const native = scene + app;
+  const controllers = native.match(/: CAPBridgeViewController \{/g) ?? [];
+  const installs = native.match(/super\.capacitorDidLoad\(\)\s+PolythFrameGate\.install\(on: webView\)/g) ?? [];
+  assert.equal(controllers.length, 2);
+  assert.equal(installs.length, controllers.length);
+});

@@ -1588,6 +1588,7 @@ final class PolythLinkPlugin: CAPPlugin, CAPBridgedPlugin {
 final class PolythBridgeViewController: CAPBridgeViewController {
     override func capacitorDidLoad() {
         super.capacitorDidLoad()
+        PolythFrameGate.install(on: webView)
         bridge?.registerPluginInstance(PolythLinkPlugin())
     }
 }

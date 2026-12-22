@@ -363,6 +363,77 @@ final class PolythPageRecovery: NSObject, WKNavigationDelegate {
     }
 }
 
+/// Keeps embedded frames away from the native side (GHSA-7h4g-wwcm-g79w).
+/// WebKit exposes the "bridge" handler to every frame, sandboxed iframes
+/// included, and Capacitor 8.6.3 answers all of them. Only the main frame is
+/// the shell; Capacitor injects its JavaScript there alone, so nothing
+/// legitimate is lost. Capacitor 8.7 has its own check, but trusts allowed
+/// hosts only over https, which locks out the http Link loopback shell.
+/// UI requests this class does not implement go to Capacitor unchanged.
+final class PolythFrameGate: NSObject, WKScriptMessageHandler, WKUIDelegate {
+    private static let handlerName = "bridge"
+    private let capacitor: WebViewDelegationHandler
+
+    private init(_ capacitor: WebViewDelegationHandler) {
+        self.capacitor = capacitor
+        super.init()
+    }
+
+    /// Call from capacitorDidLoad, before the first page loads. The content
+    /// controller keeps the gate alive (uiDelegate is weak) until Capacitor's
+    /// own cleanUp removes the handler by name.
+    static func install(on webView: WKWebView?) {
+        guard let webView, let capacitor = webView.uiDelegate as? WebViewDelegationHandler else {
+            // No gate means an open bridge: stop here, not on someone's phone.
+            fatalError("Capacitor's WebView delegate changed; PolythFrameGate cannot protect the bridge")
+        }
+        let gate = PolythFrameGate(capacitor)
+        capacitor.contentController.removeScriptMessageHandler(forName: handlerName)
+        capacitor.contentController.add(gate, name: handlerName)
+        webView.uiDelegate = gate
+    }
+
+    override func responds(to aSelector: Selector!) -> Bool {
+        super.responds(to: aSelector) || capacitor.responds(to: aSelector)
+    }
+
+    override func forwardingTarget(for aSelector: Selector!) -> Any? {
+        capacitor.responds(to: aSelector) ? capacitor : super.forwardingTarget(for: aSelector)
+    }
+
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard message.frameInfo.isMainFrame else { return }
+        capacitor.userContentController(userContentController, didReceive: message)
+    }
+
+    /// iOS asks the person before an embedded frame gets the camera or microphone.
+    func webView(
+        _ webView: WKWebView,
+        requestMediaCapturePermissionFor origin: WKSecurityOrigin,
+        initiatedByFrame frame: WKFrameInfo,
+        type: WKMediaCaptureType,
+        decisionHandler: @escaping @MainActor (WKPermissionDecision) -> Void
+    ) {
+        decisionHandler(frame.isMainFrame ? .grant : .prompt)
+    }
+
+    /// Capacitor answers cookie reads and writes through window.prompt.
+    func webView(
+        _ webView: WKWebView,
+        runJavaScriptTextInputPanelWithPrompt prompt: String,
+        defaultText: String?,
+        initiatedByFrame frame: WKFrameInfo,
+        completionHandler: @escaping @MainActor (String?) -> Void
+    ) {
+        guard frame.isMainFrame else {
+            completionHandler(nil)
+            return
+        }
+        capacitor.webView(webView, runJavaScriptTextInputPanelWithPrompt: prompt, defaultText: defaultText,
+                          initiatedByFrame: frame, completionHandler: completionHandler)
+    }
+}
+
 final class PolythRootBridgeViewController: CAPBridgeViewController {
     private var pageCanvasObservation: NSKeyValueObservation?
     private var pageLoadingObservation: NSKeyValueObservation?
@@ -441,6 +512,7 @@ final class PolythRootBridgeViewController: CAPBridgeViewController {
 
     override func capacitorDidLoad() {
         super.capacitorDidLoad()
+        PolythFrameGate.install(on: webView)
         // Before the first page loads: WebKit reads which messages its
         // navigation delegate answers when the delegate is assigned.
         if let webView, let capacitor = webView.navigationDelegate {
