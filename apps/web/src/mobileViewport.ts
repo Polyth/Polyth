@@ -257,6 +257,29 @@ export function keyboardTopEdge(): number | null {
   return metrics.covering && metrics.height > 0 ? metrics.offsetTop + metrics.height : null;
 }
 
+/** The part of the layout viewport the person can see, in layout px: the
+ *  visual viewport, ended where the keyboard begins. Over the app's overlaid
+ *  keyboard `visualViewport` is not read, as in measure(): WebKit cuts and
+ *  offsets it as the keyboard sets off while the WebView neither resizes nor
+ *  pans, so a band starting at its `offsetTop` began low on the screen and a
+ *  menu clamped into it landed under the keyboard. The layout viewport and
+ *  the shell's keyboard report describe that screen alone. */
+export function visibleViewportRect(): { top: number; bottom: number; left: number; right: number } {
+  if (typeof window === "undefined") return { top: 0, bottom: 0, left: 0, right: 0 };
+  const keyboardTop = keyboardTopEdge();
+  const endsAt = (bottom: number) => (keyboardTop === null ? bottom : Math.min(bottom, keyboardTop));
+  const visual = nativeOverlay ? null : window.visualViewport;
+  if (visual) {
+    return {
+      top: visual.offsetTop,
+      bottom: endsAt(visual.offsetTop + visual.height),
+      left: visual.offsetLeft,
+      right: visual.offsetLeft + visual.width,
+    };
+  }
+  return { top: 0, bottom: endsAt(layoutViewportHeight(window.innerHeight)), left: 0, right: window.innerWidth };
+}
+
 /** Subscribe to viewport geometry changes without requiring a React render. */
 export function subscribeViewport(listener: () => void): () => void {
   listeners.add(listener);

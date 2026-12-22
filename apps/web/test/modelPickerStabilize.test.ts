@@ -338,6 +338,97 @@ test("anchored surfaces open above a trigger that rests on the app's overlaid ke
   }
 });
 
+// iPhone report 2026-12-21: over the app's overlaid keyboard the composer's
+// route menu still opened under the keyboard, its heading peeking out. WebKit
+// cuts and offsets `visualViewport` as the keyboard sets off although the
+// WebView neither resizes nor pans; a band starting at that `offsetTop` began
+// at the keyboard's edge, and the clamp into it put the menu below that edge.
+test("anchored surfaces ignore WebKit's offset visual viewport over the app's overlaid keyboard", async () => {
+  const { act, createElement, useRef } = await import("react");
+  const { createRoot } = await import("react-dom/client");
+  const { useAnchoredPosition } = await import("../src/components/ui/useAnchoredPosition.ts");
+  const { setNativeKeyboardInset, setNativeKeyboardOverlay } = await import("../src/mobileViewport.ts");
+  // 844px screen, 336px keyboard from 508; WebKit's band claims 500–844.
+  const anchor = { getBoundingClientRect: () => ({ left: 70, right: 300, top: 454, bottom: 498, width: 230, height: 44 }) } as HTMLElement;
+  const surface = { getBoundingClientRect: () => ({ width: 260, height: 220 }) } as HTMLElement;
+  let position: { top: number; maxHeight: number; side: string } | undefined;
+  function Harness() {
+    position = useAnchoredPosition(true, useRef(anchor), useRef(surface), { align: "start", compact: true });
+    return null;
+  }
+  const container = document.createElement("div");
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  const originalWidth = window.innerWidth;
+  const originalHeight = window.innerHeight;
+  const originalVisual = Object.getOwnPropertyDescriptor(window, "visualViewport");
+  try {
+    Object.defineProperty(window, "innerWidth", { value: 390, configurable: true });
+    Object.defineProperty(window, "innerHeight", { value: 844, configurable: true });
+    Object.defineProperty(window, "visualViewport", {
+      value: { offsetTop: 500, offsetLeft: 0, width: 390, height: 344, addEventListener() {}, removeEventListener() {} },
+      configurable: true,
+    });
+    setNativeKeyboardOverlay(true);
+    setNativeKeyboardInset(336);
+    await act(async () => { root.render(createElement(Harness)); });
+    assert.equal(position?.side, "up", "the room is above the route chip, not below it");
+    assert.ok((position?.maxHeight ?? 0) >= 220, "the whole menu fits: no cap from the cut visual viewport");
+    assert.equal(position?.top, 454 - 6 - 220, "the menu sits just above its chip");
+    assert.ok((position?.top ?? 0) + 220 <= 844 - 336, "nothing of it is under the keyboard");
+  } finally {
+    setNativeKeyboardInset(0);
+    setNativeKeyboardOverlay(false);
+    if (originalVisual) Object.defineProperty(window, "visualViewport", originalVisual);
+    else delete (window as { visualViewport?: unknown }).visualViewport;
+    Object.defineProperty(window, "innerWidth", { value: originalWidth, configurable: true });
+    Object.defineProperty(window, "innerHeight", { value: originalHeight, configurable: true });
+    await act(async () => { root.unmount(); });
+    container.remove();
+  }
+});
+
+// A band shorter than the surface and its margins (a keyboard edge reported
+// above the visual viewport's top) keeps the surface off the keyboard: the
+// far edge wins the clamp.
+test("a band too short for its margins never places a surface below its bottom edge", async () => {
+  const { act, createElement, useRef } = await import("react");
+  const { createRoot } = await import("react-dom/client");
+  const { useAnchoredPosition } = await import("../src/components/ui/useAnchoredPosition.ts");
+  const anchor = { getBoundingClientRect: () => ({ left: 70, right: 300, top: 454, bottom: 498, width: 230, height: 44 }) } as HTMLElement;
+  const surface = { getBoundingClientRect: () => ({ width: 260, height: 220 }) } as HTMLElement;
+  let position: { top: number; maxHeight: number } | undefined;
+  function Harness() {
+    position = useAnchoredPosition(true, useRef(anchor), useRef(surface), { compact: true });
+    return null;
+  }
+  const container = document.createElement("div");
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  const originalWidth = window.innerWidth;
+  const originalHeight = window.innerHeight;
+  const originalVisual = Object.getOwnPropertyDescriptor(window, "visualViewport");
+  try {
+    Object.defineProperty(window, "innerWidth", { value: 390, configurable: true });
+    Object.defineProperty(window, "innerHeight", { value: 844, configurable: true });
+    // A visual viewport 10px tall at 500: less than the two 8px margins.
+    Object.defineProperty(window, "visualViewport", {
+      value: { offsetTop: 500, offsetLeft: 0, width: 390, height: 10, addEventListener() {}, removeEventListener() {} },
+      configurable: true,
+    });
+    await act(async () => { root.render(createElement(Harness)); });
+    assert.equal(position?.maxHeight, 0);
+    assert.ok((position?.top ?? Infinity) <= 510 - 8, "the surface starts no lower than the band's bottom margin");
+  } finally {
+    if (originalVisual) Object.defineProperty(window, "visualViewport", originalVisual);
+    else delete (window as { visualViewport?: unknown }).visualViewport;
+    Object.defineProperty(window, "innerWidth", { value: originalWidth, configurable: true });
+    Object.defineProperty(window, "innerHeight", { value: originalHeight, configurable: true });
+    await act(async () => { root.unmount(); });
+    container.remove();
+  }
+});
+
 test("anchored surfaces stay in the visible band when both sides are short", async () => {
   const { act, createElement, useRef } = await import("react");
   const { createRoot } = await import("react-dom/client");

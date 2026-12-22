@@ -8,7 +8,7 @@
 //   * returns a maxHeight so long surfaces scroll internally instead of
 //     overflowing the screen.
 import { useLayoutEffect, useState, type RefObject } from "react";
-import { getViewportMetrics, keyboardTopEdge, subscribeViewport } from "../../mobileViewport.ts";
+import { getViewportMetrics, subscribeViewport, visibleViewportRect } from "../../mobileViewport.ts";
 
 export type AnchoredAlign = "start" | "center" | "end";
 export type AnchoredSide = "down" | "up" | "left" | "right";
@@ -68,34 +68,32 @@ function screenGutter(): number {
   return readPx(styles.getPropertyValue("--screen-gutter")) || 8;
 }
 
+/** The height compact caps are a share of: the visible part of the screen
+ *  (visibleViewportRect), so WebKit's cut viewport over the app's overlaid
+ *  keyboard never shrinks a picker twice. */
 function visualViewportHeight(): number {
-  if (typeof window === "undefined") return 0;
-  return window.visualViewport?.height ?? window.innerHeight;
+  const visible = visibleViewportRect();
+  return Math.max(0, visible.bottom - visible.top);
 }
 
-/** The band the user can actually see: honors the software keyboard. The
- *  visual viewport does not describe every keyboard (the app's lies over an
- *  unresized page), so the band also ends where the viewport metrics say the
- *  keyboard begins. */
+/** The band the user can actually see: honors the software keyboard, whoever
+ *  reports it (visibleViewportRect, mobileViewport.ts), and the safe area. */
 function visibleBand(): { top: number; bottom: number; left: number; right: number } {
   const safe = safeInsets();
-  const vv = typeof window !== "undefined" ? window.visualViewport : null;
-  const keyboardTop = keyboardTopEdge();
-  const endsAt = (bottom: number) => (keyboardTop === null ? bottom : Math.min(bottom, keyboardTop)) - safe.bottom;
-  if (vv) {
-    return {
-      top: vv.offsetTop + safe.top,
-      bottom: endsAt(vv.offsetTop + vv.height),
-      left: vv.offsetLeft + safe.left,
-      right: vv.offsetLeft + vv.width - safe.right,
-    };
-  }
+  const visible = visibleViewportRect();
   return {
-    top: safe.top,
-    bottom: endsAt(window.innerHeight),
-    left: safe.left,
-    right: window.innerWidth - safe.right,
+    top: visible.top + safe.top,
+    bottom: visible.bottom - safe.bottom,
+    left: visible.left + safe.left,
+    right: visible.right - safe.right,
   };
+}
+
+/** Clamp a surface's start into the band. The far edge is applied last, so a
+ *  band too short for the surface (or for its margins) never pushes it past
+ *  the bottom, where the keyboard is: off the top is the lesser failure. */
+function clampStart(preferred: number, size: number, start: number, end: number): number {
+  return Math.min(Math.max(preferred, start), end - size);
 }
 
 interface AnchorRect { top: number; bottom: number; left: number; right: number; width: number; height: number }
@@ -225,7 +223,7 @@ export function useAnchoredPosition(
           align === "start" ? anchorRect.top
           : align === "end" ? anchorRect.bottom - height
           : anchorRect.top + (anchorRect.height - height) / 2;
-        top = Math.max(band.top + edgeMargin, Math.min(preferredTop, band.bottom - edgeMargin - height));
+        top = clampStart(preferredTop, height, band.top + edgeMargin, band.bottom - edgeMargin);
       } else {
         const below = band.bottom - anchorRect.bottom - gap - edgeMargin;
         const above = anchorRect.top - band.top - gap - edgeMargin;
@@ -242,7 +240,7 @@ export function useAnchoredPosition(
         const preferredTop = resolvedSide === "down"
           ? anchorRect.bottom + gap
           : anchorRect.top - gap - height;
-        top = Math.max(band.top + edgeMargin, Math.min(preferredTop, band.bottom - edgeMargin - height));
+        top = clampStart(preferredTop, height, band.top + edgeMargin, band.bottom - edgeMargin);
 
         const bandWidth = band.right - band.left - 2 * edgeMargin;
         maxWidth = Math.max(0, compact

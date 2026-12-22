@@ -800,8 +800,8 @@ in Chromium the probe sits at `0,0` and nothing changes. Pinned in
 coordinate behavior is inferred from the screenshot, not device-measured.
 
 **The band ends at the keyboard, whoever reports it.** `useAnchoredPosition`
-takes the visible band from `visualViewport`, and ends it at
-`keyboardTopEdge()` (`mobileViewport.ts`) when that is higher. The iOS app's
+takes the visible band from `visibleViewportRect()` (`mobileViewport.ts`):
+`visualViewport`, ended at `keyboardTopEdge()` when that is higher. The iOS app's
 overlaid keyboard is the case that needs it: the WebView keeps its full
 height, the page deliberately does not read `visualViewport` there, and the
 keyboard is known only from the shell's report. Measured against the whole
@@ -813,6 +813,18 @@ compact ones, because the shell's report arrives with no `visualViewport`
 event beside it. Pinned in `modelPickerStabilize.test.ts`; measured on the
 real Composer in headless Chromium (menu at 504–614px under a keyboard that
 starts at 508px, 338–448px after), not on a device.
+
+That was not enough on the device (report 2026-12-21: the agent composer's
+route menu still opened under the keyboard, its heading peeking out above
+it). Over the overlaid keyboard `visibleViewportRect()` does not read
+`visualViewport` at all, as `measure()` does not: WebKit cuts and offsets it
+as the keyboard sets off while the WebView neither resizes nor pans, so a band
+starting at its `offsetTop` began at the keyboard's edge, and the compact 52%
+cap was taken of the cut height. The vertical clamp also applies the band's
+bottom last, so a band too short for a surface leaves it off the top rather
+than under the keyboard. Pinned in `modelPickerStabilize.test.ts` with a
+stubbed WebKit viewport; the WebKit values are inferred from the screenshot,
+not device-measured.
 
 ## Full-height layers
 
