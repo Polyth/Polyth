@@ -6,8 +6,10 @@ import {
   RUN_ARTIFACT_LIMIT,
   mergeArtifacts,
   parseAgentReport,
+  safeArtifactLink,
   safeArtifactPath,
   settleScheduledRun,
+  unwrapArtifactRef,
   type AgentRunArtifact,
 } from "../src/index.ts";
 
@@ -157,4 +159,17 @@ test("the report's own entries win over auto ones, and the total is bounded", ()
     kind: "file" as const, ref: `docs/f${index}.md`, source: "auto" as const,
   }));
   assert.equal(mergeArtifacts(many).length, RUN_ARTIFACT_LIMIT);
+});
+
+test("cleaning a ref stays linear on long runs of edge characters", () => {
+  assert.equal(unwrapArtifactRef("**`_out/r.md`**"), "_out/r.md");
+  assert.equal(unwrapArtifactRef("__a b__"), "a b");
+  assert.equal(safeArtifactLink("https://example.com/a.,;"), "https://example.com/a");
+  const started = performance.now();
+  for (const run of ["\t", "_", "*"]) {
+    const inner = `a${run.repeat(200_000)}b`;
+    assert.equal(unwrapArtifactRef(inner), inner);
+  }
+  assert.equal(safeArtifactLink(`a${".".repeat(200_000)}b`), undefined);
+  assert.ok(performance.now() - started < 2_000);
 });

@@ -166,6 +166,11 @@ test('a broken local documentation link fails structural check', t => {
   write(root, 'docs/agents/guide.md', '[broken](missing.md)\n');
   assert.equal(createKit(root).check({ kitOnly: true }).ok, false);
 });
+test('an in-app polyth:// link is not a repository path', t => {
+  const root = fixture(t);
+  write(root, 'docs/agents/guide.md', '[Show me](polyth://guide/<packageId>/<itemId>)\n');
+  assert.equal(createKit(root).check({ kitOnly: true }).ok, true);
+});
 test('an escaping Markdown link is rejected', t => {
   const root = fixture(t);
   write(root, 'AGENTS.md', '[outside](../outside.md)');
