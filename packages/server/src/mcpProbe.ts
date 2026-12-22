@@ -12,7 +12,8 @@ const PROTOCOL_VERSION = "2025-11-25";
 const SUPPORTED_VERSIONS = new Set([PROTOCOL_VERSION, "2025-06-18", "2025-03-26", "2024-11-05"]);
 const OUTBOUND_METHODS = new Set(["server/discover", "initialize", "notifications/initialized", "notifications/cancelled", "tools/list", "tools/call"]);
 const DEFAULT_TIMEOUT_MS = 8_000;
-const MAX_FRAME_BYTES = 65_536;
+// The only size bound on server output: per connection over stdio, per response
+// over HTTP. One frame may use all of it, since a valid tools/list is one frame.
 const MAX_OUTPUT_BYTES = 512 * 1024;
 const MAX_TOOLS = 128;
 const MAX_PAGES = 8;
@@ -401,7 +402,7 @@ const createStdioRpc = (child: ChildProcess, deadline: number): McpRpc & { stop(
     const method = value && typeof value === "object" ? (value as { method?: unknown }).method : undefined;
     if (typeof method === "string") assertOutbound(method);
     const line = `${JSON.stringify(value)}\n`;
-    if (Buffer.byteLength(line) > MAX_FRAME_BYTES) throw new Error("MCP frame exceeds bounds");
+    if (Buffer.byteLength(line) > MAX_OUTPUT_BYTES) throw new Error("MCP frame exceeds bounds");
     child.stdin?.write(line);
   };
 
@@ -429,30 +430,20 @@ const createStdioRpc = (child: ChildProcess, deadline: number): McpRpc & { stop(
 
   const onData = (chunk: Buffer): void => {
     if (failed) return;
+    // Counts every byte, so it also bounds the buffer and an unterminated frame.
     received += chunk.length;
     if (received > MAX_OUTPUT_BYTES) {
       fail(new Error("MCP output exceeds bounds"));
       return;
     }
     buffer = Buffer.concat([buffer, chunk]);
-    if (buffer.length > MAX_OUTPUT_BYTES) {
-      fail(new Error("MCP output exceeds bounds"));
-      return;
-    }
     while (!failed) {
       const end = buffer.indexOf(10);
-      if (end < 0) {
-        if (buffer.length > MAX_FRAME_BYTES) fail(new Error("MCP frame exceeds bounds"));
-        return;
-      }
+      if (end < 0) return;
       let line = buffer.subarray(0, end);
       buffer = buffer.subarray(end + 1);
       if (line.length && line[line.length - 1] === 13) line = line.subarray(0, line.length - 1);
       if (!line.length) continue;
-      if (line.length > MAX_FRAME_BYTES) {
-        fail(new Error("MCP frame exceeds bounds"));
-        return;
-      }
       try {
         onMessage(parseRpcText(line.toString("utf8")));
       } catch (error) {
@@ -543,7 +534,6 @@ const parseSse = (body: string): RpcMessage[] => {
     if (!data.length) continue;
     const text = data.join("\n");
     if (text === "[DONE]") continue;
-    if (Buffer.byteLength(text) > MAX_FRAME_BYTES) throw new Error("MCP frame exceeds bounds");
     messages.push(parseRpcText(text));
   }
   return messages;

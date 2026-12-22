@@ -61,7 +61,17 @@ const tool = (name, description) => ({
 });
 createInterface({ input: process.stdin }).on("line", (line) => {
   if (mode === "huge") {
-    process.stdout.write("x".repeat(80000) + "\\n");
+    process.stdout.write("x".repeat(600000) + "\\n");
+    return;
+  }
+  if (mode === "huge-unterminated") {
+    process.stdout.write("x".repeat(600000));
+    return;
+  }
+  if (mode === "huge-total") {
+    // Every frame is small and valid; only their sum passes the output bound.
+    const frame = JSON.stringify({ jsonrpc: "2.0", method: "notifications/message", params: { data: "n".repeat(30000) } }) + "\\n";
+    process.stdout.write(frame.repeat(20));
     return;
   }
   if (mode === "malformed") {
@@ -152,6 +162,16 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   }
   if (mode === "long-description") {
     send({ jsonrpc: "2.0", id: msg.id, result: { tools: [tool("alpha", "d".repeat(5497))] } });
+    return;
+  }
+  if (mode === "large-frame") {
+    // Atlassian shape: 24 tools, long descriptions, one 86,266-byte frame.
+    const tools = Array.from({ length: 24 }, (_, index) => tool("large-" + index, "d".repeat(index < 12 ? 5000 + index * 250 : 100)));
+    const response = { jsonrpc: "2.0", id: msg.id, result: { tools } };
+    tools[23].description += "p".repeat(86266 - Buffer.byteLength(JSON.stringify(response)));
+    methods.push("frame:" + Buffer.byteLength(JSON.stringify(response)));
+    report();
+    send(response);
     return;
   }
   if (mode === "too-many-tools") {
@@ -384,10 +404,13 @@ test("stdio protocol errors, malformed frames, and oversized schemas fail closed
     assert.match(malformed.result.message, /malformed/i);
     assert.equal(released(malformed.authorityFile).released, true);
 
-    const huge = await probeStdio("huge");
-    assert.equal(huge.result.ok, false);
-    assert.match(huge.result.message, /frame|bounds/i);
-    assert.equal(released(huge.authorityFile).released, true);
+    for (const mode of ["huge", "huge-unterminated", "huge-total"]) {
+      const huge = await probeStdio(mode);
+      assert.equal(huge.result.ok, false, mode);
+      assert.equal(huge.result.tools.length, 0, mode);
+      assert.match(huge.result.message, /output exceeds bounds/i, mode);
+      assert.equal(released(huge.authorityFile).released, true, mode);
+    }
 
     const schema = await probeStdio("huge-schema");
     assert.equal(schema.result.ok, false);
@@ -435,6 +458,49 @@ test("oversized tool descriptions and over-deep schemas degrade instead of faili
     assert.equal(released(many.authorityFile).released, true);
     await waitDead(readReport(many.report).pid);
   });
+});
+
+test("a tools/list frame above 64 KB is inventoried over stdio", { timeout: 15_000 }, async () => {
+  await withAmbient(async () => {
+    const large = await probeStdio("large-frame");
+    assert.equal(large.result.ok, true, large.result.message);
+    assert.ok(readReport(large.report).methods.includes("frame:86266"));
+    assert.deepEqual(large.result.tools.map((tool) => tool.name), Array.from({ length: 24 }, (_, index) => `large-${index}`));
+    assert.match(large.result.tools[0]?.description ?? "", /\[truncated\]$/);
+    assert.ok(large.result.tools.every((tool) => (tool.description?.length ?? 0) <= 4_000));
+    noSecret(large.result);
+    assert.equal(released(large.authorityFile).released, true);
+    await waitDead(readReport(large.report).pid);
+  });
+});
+
+test("HTTP JSON and SSE accept large tools/list responses and reject output above the total bound", { timeout: 20_000 }, async () => {
+  for (const type of ["application/json", "text/event-stream"]) {
+    for (const oversized of [false, true]) {
+      const server = await listen(async (request, response) => {
+        const body = JSON.parse(await readBody(request)) as { id?: number; method?: string };
+        const result = body.method === "server/discover"
+          ? { supportedVersions: ["2026-07-28"], capabilities: { tools: {} } }
+          : { tools: Array.from({ length: 24 }, (_, index) => ({
+            name: `large-${index}`,
+            description: "d".repeat(oversized ? 25_000 : 5_000 + index * 125),
+            inputSchema: { type: "object" },
+          })) };
+        const payload = JSON.stringify({ jsonrpc: "2.0", id: body.id, result });
+        response.writeHead(200, { "content-type": type });
+        response.end(type === "text/event-stream" ? `data: ${payload}\n\n` : payload);
+      });
+      try {
+        const result = await inspectMcpServer({
+          transport: { kind: "http", url: server.url, headersSecretRefs: [] },
+          secrets: {}, authorityFile: join(workspace(), "unused.json"), timeoutMs: 4_000,
+        });
+        assert.equal(result.ok, !oversized, `${type}: ${result.message}`);
+        assert.equal(result.tools.length, oversized ? 0 : 24);
+        if (oversized) assert.match(result.message, /response exceeds bounds/i);
+      } finally { await server.close(); }
+    }
+  }
 });
 
 test("stdio answers server requests as unsupported and never calls tools", { timeout: 20_000 }, async () => {
