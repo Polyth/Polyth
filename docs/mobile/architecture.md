@@ -70,16 +70,16 @@ address-server list, which only the bundled connection screen can change
 (`allowServer` / `forgetServer` reject any other page). Inside the app the
 runtime bridge enforces application behavior:
 
+- same-origin Polyth links stay in the WebView;
+- `polyth:` project/session links route through canonical app history;
+- other HTTP(S) links open in the platform browser;
+- credentials embedded in connection URLs are rejected.
+
 On iOS, `PolythFrameGate` (`SceneDelegate.swift`) sits in front of Capacitor's
 bridge handler in both bridge view controllers: messages and cookie prompts from
 embedded frames are dropped, and camera or microphone requests from them go to
 the system prompt (GHSA-7h4g-wwcm-g79w). Keep it until Capacitor's own check
 accepts the `http://127.0.0.1` shell.
-
-- same-origin Polyth links stay in the WebView;
-- `polyth:` project/session links route through canonical app history;
-- other HTTP(S) links open in the platform browser;
-- credentials embedded in connection URLs are rejected.
 
 The secure production path uses Polyth Link host identity, paired-device grants
 and the native loopback proxy rather than treating a raw URL as device trust.
