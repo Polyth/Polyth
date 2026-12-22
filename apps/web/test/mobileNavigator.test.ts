@@ -73,7 +73,11 @@ test("the session swipe action (Pin to top) stays hidden until actually swiped",
 test("phone navigator uses the canonical viewport, safe-area, and semantic color seams", async () => {
   const css = await read("../src/components/mobile/MobileNavigator.css");
 
-  assert.match(css, /\.mobile-navigator\s*\{[^}]*height:\s*var\(--visual-vh, 100dvh\);/s);
+  // Closed keyboard: the drawer fills `inset: 0` to the physical screen edge.
+  // A `--visual-vh` height kept the keyboard-open band after the search
+  // field's keyboard closed; the open keyboard is mobileViewport.css's band.
+  assert.match(css, /\.mobile-navigator\s*\{\s*position:\s*fixed;\s*inset:\s*0;\s*\}/);
+  assert.doesNotMatch(css, /\.mobile-navigator\s*\{[^}]*(?:^|[\s;])height:/m);
   assert.match(css, /var\(--safe-top\)/);
   assert.match(css, /var\(--safe-bottom\)/);
   assert.doesNotMatch(css, /env\(safe-area-inset-/);

@@ -137,8 +137,14 @@
   z-index: var(--z-mobile-nav);
   display: flex;
   flex-direction: column;
+  /* No height of its own: with the keyboard closed the drawer fills its
+     `inset: 0` box, which reaches the physical screen edge on every engine.
+     A `--visual-vh` height (the visible band) could stop short: after a
+     keyboard opened from the search field closed again, the drawer kept the
+     keyboard-open height and the screen below it showed through (iPhone,
+     2026-12-21), as Settings once did. With the keyboard open the band
+     contract in mobileViewport.css places it. */
   width: 100vw;
-  height: var(--visual-vh, 100dvh);
   max-width: none;
   overflow: hidden;
   color: var(--text);
