@@ -176,7 +176,7 @@ test("a foreign-server foreground notification retains the intent for the bundle
   assert.match(screen, /bootstrapUrlWithNext\(next\.bootstrapUrl, nextPath\)/);
   assert.doesNotMatch(web, /consumeNativePushOpen/);
   assert.match(web, /fetch\(`\/api\/notifications\/\$\{encodeURIComponent\(id\)\}`/);
-  assert.match(web, /open: \(sessionId\) => focusSession\(sessionId\)[\s\S]*\/api\/notifications\/read/);
+  assert.match(web, /openNotificationRecord\(row, \(sessionId\) => focusSession\(sessionId\)\)[\s\S]*\/api\/notifications\/read/);
   assert.match(activity, /recordTap[\s\S]*https:\/\/localhost/);
   assert.match(swift, /recordTapped[\s\S]*returnToConnectionHub/);
   assert.match(android, /consumePendingOpen\(PluginCall call\) \{[\s\S]*?requireBundled\(call\)/);
@@ -241,7 +241,7 @@ test("the claim bridge validates the content key, drops an invalid one, and keep
   assert.match(source, /0x04/);
   assert.match(source, /dropped, not fatal/);
   assert.doesNotMatch(source, /privateKey|private_key|pkcs8/i);
-  assert.match(web, /claim: \(claim\) => request<\{ subscriptionId: string \}>\("\/api\/native-push", json\("POST", \{ \.\.\.claim \}\)\)/);
+  assert.match(web, /claim: async \(claim\) => \{\s+const result = await request<\{ subscriptionId: string \}>\("\/api\/native-push", json\("POST", \{ \.\.\.claim \}\)\);[\s\S]*?return result;/);
 });
 
 test("both platforms return the content key's public half in getStatus, so a re-send keeps it", async () => {
