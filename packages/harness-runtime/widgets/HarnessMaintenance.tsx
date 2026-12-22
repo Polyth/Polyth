@@ -13,7 +13,6 @@ import { dismissHarnessUpdateRun, loadHarnessUpdates, reinstallOffer, runHarness
 const api = createApiTransport();
 
 type RestartResult = { restarted: number; failed: number };
-type Action = "restart" | "refresh-models";
 
 /** "4 minutes ago" for a release lookup time. */
 function checkedAgo(at: number): string {
@@ -93,8 +92,8 @@ function AutoUpdateRow({ harnessId, name, state, t }: {
   </>;
 }
 
-/** Version and runtime maintenance for one harness: its CLI's own updater,
- *  a restart of its live runtimes, and a fresh model list. */
+/** Version and runtime maintenance for one harness: its CLI's own updater
+ *  and a restart of its live runtimes. */
 export default function HarnessMaintenance({ host, harnessId, snapshot, projectId, canManage = true }: {
   host: WebPackageHost;
   harnessId: string;
@@ -106,7 +105,7 @@ export default function HarnessMaintenance({ host, harnessId, snapshot, projectI
   const updates = useHarnessUpdates(projectId);
   const status = updates.statuses.get(harnessId);
   const run = updates.runs.get(harnessId);
-  const [busy, setBusy] = useState<Action | undefined>();
+  const [restarting, setRestarting] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -145,29 +144,22 @@ export default function HarnessMaintenance({ host, harnessId, snapshot, projectI
     }
   };
 
-  const act = async (action: Action) => {
-    setBusy(action);
+  const restart = async () => {
+    setRestarting(true);
     setConfirm(false);
     setError("");
     setNotice("");
     try {
-      if (action === "restart") {
-        const result = await api.post<RestartResult>(`${path}/restart`, {});
-        if (result.failed) setError(t("restartPartial", { failed: result.failed, restarted: result.restarted }));
-        else setNotice(result.restarted ? t("restarted", { count: result.restarted }) : t("noneRunning"));
-      } else {
-        const query = projectId ? `?projectId=${encodeURIComponent(projectId)}` : "";
-        const result = await api.post<HarnessSnapshot | null>(`${path}/refresh-models${query}`, {});
-        const count = result?.catalog?.models?.length;
-        setNotice(count === undefined ? t("modelsRefreshed") : t("modelsRefreshedCount", { count }));
-      }
+      const result = await api.post<RestartResult>(`${path}/restart`, {});
+      if (result.failed) setError(t("restartPartial", { failed: result.failed, restarted: result.restarted }));
+      else setNotice(result.restarted ? t("restarted", { count: result.restarted }) : t("noneRunning"));
       // The server dropped its snapshot and model caches; drop the page's too
       // so this page's version and every model picker re-read.
       invalidateRuntimeCatalogs();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : t(action === "restart" ? "restartFailed" : "refreshFailed", { name }));
+      setError(cause instanceof Error ? cause.message : t("restartFailed", { name }));
     } finally {
-      setBusy(undefined);
+      setRestarting(false);
     }
   };
 
@@ -222,12 +214,9 @@ export default function HarnessMaintenance({ host, harnessId, snapshot, projectI
         {confirm
           ? <span className="pkg-harnesses-confirm" role="group" aria-label={t("restartLabel")}>
             <Button size="sm" variant="ghost" onClick={() => setConfirm(false)}>{t("cancel")}</Button>
-            <Button size="sm" variant="danger" busy={busy === "restart"} onClick={() => void act("restart")}>{t("restartNow")}</Button>
+            <Button size="sm" variant="danger" busy={restarting} onClick={() => void restart()}>{t("restartNow")}</Button>
           </span>
-          : <Button size="sm" disabled={Boolean(busy) || !canManage} onClick={() => setConfirm(true)}>{t("restart")}</Button>}
-      </Row>
-      <Row label={t("refreshModels")} hint={t("refreshModelsHint")}>
-        <Button size="sm" iconStart={RefreshIcon} busy={busy === "refresh-models"} disabled={Boolean(busy)} onClick={() => void act("refresh-models")}>{t("refresh")}</Button>
+          : <Button size="sm" disabled={restarting || !canManage} onClick={() => setConfirm(true)}>{t("restart")}</Button>}
       </Row>
       {error ? <Notice tone="error" role="alert">{error}</Notice> : null}
       {notice ? <Notice tone="success" role="status">{notice}</Notice> : null}

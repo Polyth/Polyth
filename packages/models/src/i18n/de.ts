@@ -185,6 +185,10 @@ export const de: ModelsMessages = {
   "harnessmodels.noMatches": "Keine Modelle passen zu „{query}“.",
   "harnessmodels.emptyTitle": "Noch keine Modelle",
   "harnessmodels.emptyBody": "Modelle erscheinen hier, sobald Polyth diesen Harness geprüft hat. Ein Harness, der sein Modell selbst wählt, hat nichts auszublenden.",
+  "harnessmodels.refreshed": "Modelle aktualisiert.",
+  "harnessmodels.refreshedCount": "Modelle aktualisiert, verfügbar: {count}.",
+  "harnessmodels.refreshFailed": "{name} konnte nicht aktualisiert werden.",
+  "harnessmodels.refresh": "Modelle aktualisieren",
   "modelpicker.allHidden": "Alle Modelle dieses Harness sind in Ihrer Auswahl ausgeblendet. Blenden Sie sie unter Einstellungen → Harnesses wieder ein.",
   "modelpicker.hiddenMatches": "Einige ausgeblendete Modelle passen. Blenden Sie sie unter Einstellungen → Harnesses ein.",
 };

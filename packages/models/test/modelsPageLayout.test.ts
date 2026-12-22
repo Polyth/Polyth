@@ -17,8 +17,10 @@ Object.defineProperty(globalThis, "navigator", { value: dom.navigator, configura
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 let catalog: ProviderCatalogDto[] = [];
-(globalThis as { fetch?: unknown }).fetch = async (input: string | URL | Request) => {
+const requests: string[] = [];
+(globalThis as { fetch?: unknown }).fetch = async (input: string | URL | Request, init?: RequestInit) => {
   const url = String(input);
+  requests.push(`${init?.method ?? "GET"} ${url}`);
   const body = url.startsWith("/api/opencode/providers")
     ? catalog
     : url.startsWith("/api/providers/available")
@@ -84,6 +86,24 @@ const mounted = async () => {
     },
   };
 };
+
+test("top refresh refreshes the harness models and the provider catalog", async () => {
+  catalog = [google];
+  const page = await mounted();
+  try {
+    requests.length = 0;
+    const refresh = page.container.querySelector<HTMLButtonElement>(".models-refresh");
+    assert.ok(refresh);
+    assert.equal(refresh.getAttribute("aria-label"), "Refresh models");
+    await act(async () => { refresh.click(); });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    assert.ok(requests.includes("POST /api/harnesses/opencode/refresh-models"));
+    assert.ok(requests.includes("GET /api/opencode/providers?refresh=1"));
+    assert.match(page.container.textContent ?? "", /Models refreshed/);
+  } finally {
+    await page.unmount();
+  }
+});
 
 test("empty OpenCode catalog shows a compact notice under Add provider, not a backend-down card", async () => {
   catalog = [];

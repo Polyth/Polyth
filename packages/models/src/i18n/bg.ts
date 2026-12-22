@@ -185,6 +185,10 @@ export const bg: ModelsMessages = {
   "harnessmodels.noMatches": "Няма модели, отговарящи на „{query}“.",
   "harnessmodels.emptyTitle": "Все още няма модели",
   "harnessmodels.emptyBody": "Моделите се появяват тук, след като Polyth провери този харнес. Харнес, който сам избира модела си, няма какво да скрива.",
+  "harnessmodels.refreshed": "Моделите са обновени.",
+  "harnessmodels.refreshedCount": "Моделите са обновени, налични: {count}.",
+  "harnessmodels.refreshFailed": "{name} не можа да се обнови.",
+  "harnessmodels.refresh": "Обновяване на моделите",
   "modelpicker.allHidden": "Всички модели на този харнес са скрити от вашия избор. Покажете ги отново в Настройки → Харнеси.",
   "modelpicker.hiddenMatches": "Някои скрити модели съвпадат. Покажете ги в Настройки → Харнеси.",
 };

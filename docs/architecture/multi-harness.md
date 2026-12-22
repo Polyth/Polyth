@@ -486,10 +486,11 @@ its own (Claude's background auto-update) are not pruned.
 Restart and update both drop the harness's registry snapshots and the server model
 catalog. `POST /api/harnesses/:id/refresh-models[?projectId=]` does the same and
 then force-probes that harness (dropping adapter discovery caches), returning the
-fresh snapshot; it is not owner-gated because it only re-reads. OpenCode's
-in-process models.dev cache is only re-pulled by a runtime restart. After every
-action the widget calls `invalidateRuntimeCatalogs()`, so the page's version and
-all model pickers re-read. The Claude adapter's cold catalog cache is keyed by
+fresh snapshot; it is not owner-gated because it only re-reads. The Models tab's
+Refresh models control at the top of the page calls it. OpenCode's in-process
+models.dev cache is only re-pulled by a runtime restart. After every maintenance
+action and model refresh the widget calls `invalidateRuntimeCatalogs()`, so the
+page's version and all model pickers re-read. The Claude adapter's cold catalog cache is keyed by
 the resolved binary (real path, size, modification time) rather than the
 configured spec, so a bare `claude`, its launcher symlink and the versioned file
 share one entry and the CLI's own auto-update starts a fresh one; its warm read

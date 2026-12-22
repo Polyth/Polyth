@@ -187,6 +187,10 @@ export const en = {
   "harnessmodels.noMatches": "No models match “{query}”.",
   "harnessmodels.emptyTitle": "No models listed yet",
   "harnessmodels.emptyBody": "Models appear here after Polyth checks this harness. A harness that chooses its own model has nothing to hide.",
+  "harnessmodels.refreshed": "Models refreshed.",
+  "harnessmodels.refreshedCount": "Models refreshed: {count} available.",
+  "harnessmodels.refreshFailed": "Could not refresh {name}.",
+  "harnessmodels.refresh": "Refresh models",
   "modelpicker.allHidden": "All of this harness’s models are hidden from your picker. Show them again in Settings → Harnesses.",
   "modelpicker.hiddenMatches": "Some hidden models match. Show them in Settings → Harnesses.",
 } as const;

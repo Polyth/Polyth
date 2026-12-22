@@ -185,6 +185,10 @@ export const pl: ModelsMessages = {
   "harnessmodels.noMatches": "Brak modeli pasujących do „{query}”.",
   "harnessmodels.emptyTitle": "Brak modeli",
   "harnessmodels.emptyBody": "Modele pojawią się tu, gdy Polyth sprawdzi ten harness. Harness, który sam wybiera model, nie ma czego ukrywać.",
+  "harnessmodels.refreshed": "Modele odświeżone.",
+  "harnessmodels.refreshedCount": "Modele odświeżone, dostępnych: {count}.",
+  "harnessmodels.refreshFailed": "Nie udało się odświeżyć {name}.",
+  "harnessmodels.refresh": "Odśwież modele",
   "modelpicker.allHidden": "Wszystkie modele tego harnessu są ukryte w Twoim wyborze. Przywróć je w Ustawienia → Harnesses.",
   "modelpicker.hiddenMatches": "Pasują niektóre ukryte modele. Pokaż je w Ustawienia → Harnesses.",
 };

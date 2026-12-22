@@ -87,7 +87,9 @@ export default defineWebPackage((host) => () => {
       slot: "settings.harness.detail",
       order: 2,
       meta: { harnessId: "opencode", sectionId: "providers-models", label: tr("packages.models.providersModels"), replaces: ["models"] },
-      render: (context) => context.harnessId === "opencode" && context.sectionId === "providers-models" ? <ModelsPage /> : null,
+      render: (context) => context.harnessId === "opencode" && context.sectionId === "providers-models"
+        ? <ModelsPage projectId={context.projectId as string | null | undefined} />
+        : null,
     }),
     host.slots.register({
       id: "models.harness-models",
@@ -95,7 +97,7 @@ export default defineWebPackage((host) => () => {
       order: 2,
       meta: { harnessId: "*", sectionId: "models", label: tr("harnessmodels.tab") },
       render: (context) => context.sectionId === "models" && typeof context.harnessId === "string"
-        ? <HarnessModels key={context.harnessId} harnessId={context.harnessId} snapshot={context.snapshot as HarnessSnapshot | undefined} />
+        ? <HarnessModels key={context.harnessId} harnessId={context.harnessId} snapshot={context.snapshot as HarnessSnapshot | undefined} projectId={context.projectId as string | null | undefined} />
         : null,
     }),
     host.capabilities.register({

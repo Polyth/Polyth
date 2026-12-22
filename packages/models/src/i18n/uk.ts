@@ -185,6 +185,10 @@ export const uk: ModelsMessages = {
   "harnessmodels.noMatches": "Немає моделей за запитом «{query}».",
   "harnessmodels.emptyTitle": "Моделей ще немає",
   "harnessmodels.emptyBody": "Моделі з’являться тут після того, як Polyth перевірить цей харнес. Харнесу, який сам вибирає модель, нічого приховувати.",
+  "harnessmodels.refreshed": "Моделі оновлено.",
+  "harnessmodels.refreshedCount": "Моделі оновлено, доступно: {count}.",
+  "harnessmodels.refreshFailed": "Не вдалося оновити {name}.",
+  "harnessmodels.refresh": "Оновити моделі",
   "modelpicker.allHidden": "Усі моделі цього харнесу приховано з вашого вибору. Поверніть їх у «Налаштування → Харнеси».",
   "modelpicker.hiddenMatches": "Деякі приховані моделі відповідають запиту. Покажіть їх у «Налаштування → Харнеси».",
 };

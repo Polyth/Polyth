@@ -4,16 +4,18 @@
 // and a search can bring back just the few that are needed. Presentation only
 // — a hidden model keeps working for conversations, presets and agents that
 // already use it.
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { HarnessSnapshot, ModelDescriptor } from "@polyth/contracts";
 import { hiddenModelMatcher, modelKey, orderProviders, providerPreferenceKey } from "@polyth/models";
 import { tr } from "@polyth/web/i18n";
-import { Button, ChevronRightIcon, Icon, SearchIcon, Switch, TextInput } from "../../../apps/web/src/components/ui/index.ts";
+import { Button, ChevronRightIcon, Icon, Notice, RefreshIcon, SearchIcon, Switch, TextInput } from "../../../apps/web/src/components/ui/index.ts";
 import { EmptyState, Section } from "../../../apps/web/src/components/settings/parts.tsx";
 import ProviderLogo from "./ProviderLogo.tsx";
 import { modelContextLabel, providerLabel } from "./modelPresentation.ts";
 import { pickerCatalogModels } from "./modelPickerState.ts";
 import { setModelProviderExpanded, setModelProviderHidden, setPickerModelsHidden, showAllHarnessModels, useModelPrefs } from "./modelPrefs.ts";
+import { refreshHarnessModels } from "./refreshHarnessModels.ts";
+import { invalidateRuntimeCatalogs } from "./runtimeCatalog.ts";
 
 /** Rows rendered per provider before "Show more": a 400-model provider stays
  *  one calm screen until someone asks for the rest or searches. */
@@ -24,11 +26,17 @@ const SEARCH_FROM = 9;
 
 type ProviderGroup = { id: string; name: string; models: ModelDescriptor[] };
 
-export default function HarnessModels({ harnessId, snapshot }: { harnessId: string; snapshot?: HarnessSnapshot }) {
+export default function HarnessModels({ harnessId, snapshot, projectId }: { harnessId: string; snapshot?: HarnessSnapshot; projectId?: string | null }) {
   const prefs = useModelPrefs();
   const [query, setQuery] = useState("");
   const [pages, setPages] = useState<Readonly<Record<string, number>>>({});
-  const models = useMemo(() => pickerCatalogModels(snapshot?.catalog?.models ?? [], harnessId), [snapshot?.catalog?.models, harnessId]);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [refreshedSnapshot, setRefreshedSnapshot] = useState<HarnessSnapshot>();
+  useEffect(() => setRefreshedSnapshot(undefined), [harnessId, snapshot]);
+  const source = refreshedSnapshot ?? snapshot;
+  const models = useMemo(() => pickerCatalogModels(source?.catalog?.models ?? [], harnessId), [source?.catalog?.models, harnessId]);
   const catalog = useMemo(() => models.map((model) => modelKey({ ...model, harnessId })), [models, harnessId]);
   const isHidden = useMemo(() => hiddenModelMatcher(prefs), [prefs]);
   const hiddenProviders = useMemo(() => new Set(prefs.hiddenProviders), [prefs.hiddenProviders]);
@@ -50,9 +58,40 @@ export default function HarnessModels({ harnessId, snapshot }: { harnessId: stri
   const shownCount = models.filter((model) => !isHidden(model, harnessId)).length;
   const anyHidden = shownCount < models.length;
 
+  const handleRefresh = async () => {
+    if (refreshing) return;
+    setRefreshing(true);
+    setError("");
+    setNotice("");
+    try {
+      const result = await refreshHarnessModels(harnessId, projectId);
+      if (result) setRefreshedSnapshot(result);
+      const count = result?.catalog?.models?.length;
+      setNotice(count === undefined ? tr("harnessmodels.refreshed") : tr("harnessmodels.refreshedCount", { count }));
+      invalidateRuntimeCatalogs();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : tr("harnessmodels.refreshFailed", { name: snapshot?.identity.name ?? harnessId }));
+    } finally {
+      setRefreshing(false);
+    }
+  };
+  const refreshAction = <Button
+    className="models-visibility-refresh"
+    size="sm"
+    variant="ghost"
+    iconStart={RefreshIcon}
+    busy={refreshing}
+    onClick={() => void handleRefresh()}
+  >{tr("harnessmodels.refresh")}</Button>;
+  const feedback = <>
+    {error ? <Notice tone="error" role="alert">{error}</Notice> : null}
+    {notice ? <Notice tone="success" role="status">{notice}</Notice> : null}
+  </>;
+
   if (models.length === 0) {
     return <div className="models-visibility">
-      <Section title={tr("harnessmodels.title")} hint={tr("harnessmodels.hint")}>
+      <Section title={tr("harnessmodels.title")} hint={tr("harnessmodels.hint")} action={refreshAction}>
+        {feedback}
         <EmptyState compact icon="database" title={tr("harnessmodels.emptyTitle")} body={tr("harnessmodels.emptyBody")} />
       </Section>
     </div>;
@@ -85,7 +124,8 @@ export default function HarnessModels({ harnessId, snapshot }: { harnessId: stri
   const visibleGroups = providers.map((group) => ({ group, rows: group.models.filter(matches) })).filter((entry) => !q || entry.rows.length > 0);
   return <div className="models-visibility">
     <Section title={tr("harnessmodels.title")} hint={tr("harnessmodels.hint")}
-      {...(anyHidden ? { action: <Button size="sm" variant="ghost" onClick={() => showAllHarnessModels(harnessId)}>{tr("harnessmodels.showAll")}</Button> } : {})}>
+      action={<>{anyHidden && <Button size="sm" variant="ghost" onClick={() => showAllHarnessModels(harnessId)}>{tr("harnessmodels.showAll")}</Button>}{refreshAction}</>}>
+      {feedback}
       <div className="models-visibility-toolbar">
         {models.length >= SEARCH_FROM && <label className="models-visibility-search">
           <Icon icon={SearchIcon} size="sm" />

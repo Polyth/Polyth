@@ -185,6 +185,10 @@ export const ar: ModelsMessages = {
   "harnessmodels.noMatches": "لا توجد نماذج تطابق «{query}».",
   "harnessmodels.emptyTitle": "لا توجد نماذج بعد",
   "harnessmodels.emptyBody": "تظهر النماذج هنا بعد أن يتحقق Polyth من بيئة التشغيل هذه. وبيئة التشغيل التي تختار نموذجها بنفسها ليس لديها ما يخفيه.",
+  "harnessmodels.refreshed": "تم تحديث النماذج.",
+  "harnessmodels.refreshedCount": "تم تحديث النماذج، المتاح: {count}.",
+  "harnessmodels.refreshFailed": "تعذّر تحديث {name}.",
+  "harnessmodels.refresh": "تحديث النماذج",
   "modelpicker.allHidden": "كل نماذج بيئة التشغيل هذه مخفية من أداة الاختيار. يمكنك إظهارها مجددًا من الإعدادات ← بيئات التشغيل.",
   "modelpicker.hiddenMatches": "تتطابق بعض النماذج المخفية. يمكنك إظهارها من الإعدادات ← بيئات التشغيل.",
 };

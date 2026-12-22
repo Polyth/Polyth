@@ -17,6 +17,7 @@ import {
 } from "./modelVisibilityPrefs.ts";
 import { setModels, useStore } from "../../../apps/web/src/store.ts";
 import { invalidateRuntimeCatalogs } from "./runtimeCatalog.ts";
+import { refreshHarnessModels } from "./refreshHarnessModels.ts";
 import {
   api,
   type AvailableProviderDto,
@@ -77,7 +78,7 @@ function overlayStatus(provider: ProviderCatalogDto, enabled: boolean): NonNulla
   });
 }
 
-export default function ModelsPage() {
+export default function ModelsPage({ projectId }: { projectId?: string | null } = {}) {
   const prefs = useModelPrefs();
   // Account-scoped visibility cache. The server already filtered this page's
   // catalogue for the requesting user; this store keeps the toggles responsive
@@ -96,6 +97,7 @@ export default function ModelsPage() {
     error: string;
   }>({ available: [], authCapabilities: null, loaded: false, loading: false, error: "" });
   const [refreshing, setRefreshing] = useState(false);
+  const [refreshNotice, setRefreshNotice] = useState("");
   const [reconfiguring, setReconfiguring] = useState<ReadonlySet<string>>(new Set());
   const [customOpen, setCustomOpen] = useState<null | { id?: string }>(null);
   const [modelQuery, setModelQuery] = useState<Record<string, string>>({});
@@ -327,9 +329,13 @@ export default function ModelsPage() {
     if (refreshing) return;
     setRefreshing(true);
     setError("");
+    setRefreshNotice("");
     try {
+      const snapshot = await refreshHarnessModels("opencode", projectId);
       publish(await loadOpenCodeProviders(true));
       await loadProviderOptions({ force: true });
+      const count = snapshot?.catalog?.models?.length;
+      setRefreshNotice(count === undefined ? tr("harnessmodels.refreshed") : tr("harnessmodels.refreshedCount", { count }));
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -387,7 +393,7 @@ export default function ModelsPage() {
           className="models-refresh"
           icon={RefreshIcon}
           size="sm"
-          label={tr("common.refresh")}
+          label={tr("harnessmodels.refresh")}
           busy={refreshing}
           disabled={refreshing}
           onClick={() => void handleRefresh()}
@@ -427,6 +433,7 @@ export default function ModelsPage() {
       </div>
 
       {error && <div className="form-error" role="alert">{error}</div>}
+      {refreshNotice && <Notice tone="success" role="status">{refreshNotice}</Notice>}
 
       <div className="provider-list">
         {shown.map((p, index) => {

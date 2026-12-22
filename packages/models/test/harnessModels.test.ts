@@ -43,11 +43,11 @@ const models: ModelDescriptor[] = [
 ];
 const snapshot = { catalog: { models } } as unknown as HarnessSnapshot;
 
-async function mount() {
+async function mount(props: { projectId?: string | null } = {}) {
   const container = document.createElement("div");
   document.body.appendChild(container);
   const root = createRoot(container);
-  await act(async () => { root.render(createElement(HarnessModels, { harnessId: "pi", snapshot })); });
+  await act(async () => { root.render(createElement(HarnessModels, { harnessId: "pi", snapshot, ...props })); });
   const group = (name: string) => container.querySelector<HTMLElement>(`section[aria-label="${name}"]`)!;
   const providerSwitch = (name: string) => group(name).querySelector<HTMLButtonElement>(".models-visibility-provider [role=switch]")!;
   const rows = (name: string) => [...group(name).querySelectorAll<HTMLElement>(".models-visibility-model")].map((row) => ({
@@ -65,7 +65,7 @@ async function mount() {
     });
   };
   return {
-    group, providerSwitch, rows, row, count, click, search,
+    container, group, providerSwitch, rows, row, count, click, search,
     close: async () => { await act(async () => { root.unmount(); }); container.remove(); },
   };
 }
@@ -100,6 +100,30 @@ test("turning a provider off turns its models off, and a search can bring single
     assert.ok(page.rows("OpenRouter").every(({ toggle }) => toggle.getAttribute("aria-checked") === "true"), "on again turns every model on");
     assert.deepEqual([getModelPrefs().hiddenProviders, getModelPrefs().shownModels], [[], []]);
   } finally {
+    await page.close();
+  }
+});
+
+test("refreshing models asks the harness for its list from the top of the page", async () => {
+  replaceModelPrefs(defaultModelPrefs());
+  const originalFetch = globalThis.fetch;
+  let requested = "";
+  globalThis.fetch = async (input: string | URL | Request, init?: RequestInit) => {
+    requested = `${init?.method ?? "GET"} ${String(input)}`;
+    const refreshed = [{ harnessId: "pi", providerID: "openrouter", providerName: "OpenRouter", modelID: "fresh", name: "Fresh" }];
+    return new Response(JSON.stringify({ catalog: { models: refreshed } }), { status: 200, headers: { "content-type": "application/json" } });
+  };
+  const page = await mount({ projectId: "p1" });
+  try {
+    const button = page.container.querySelector<HTMLButtonElement>(".models-visibility-refresh");
+    assert.ok(button);
+    assert.equal(button.textContent, "Refresh models");
+    await page.click(button);
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    assert.equal(requested, "POST /api/harnesses/pi/refresh-models?projectId=p1");
+    assert.match(page.container.textContent ?? "", /Models refreshed: 1 available\./);
+  } finally {
+    globalThis.fetch = originalFetch;
     await page.close();
   }
 });

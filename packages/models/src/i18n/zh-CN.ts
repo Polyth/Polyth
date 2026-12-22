@@ -185,6 +185,10 @@ export const zhCN: ModelsMessages = {
   "harnessmodels.noMatches": "没有与“{query}”匹配的模型。",
   "harnessmodels.emptyTitle": "暂无模型",
   "harnessmodels.emptyBody": "Polyth 检查此运行框架后，模型会显示在这里。自行选择模型的运行框架没有可隐藏的内容。",
+  "harnessmodels.refreshed": "模型已刷新。",
+  "harnessmodels.refreshedCount": "模型已刷新，{count} 个可用。",
+  "harnessmodels.refreshFailed": "无法刷新 {name}。",
+  "harnessmodels.refresh": "刷新模型",
   "modelpicker.allHidden": "此运行框架的所有模型都已从你的选择器中隐藏。可在 设置 → 运行框架 中重新显示。",
   "modelpicker.hiddenMatches": "有隐藏的模型匹配。可在 设置 → 运行框架 中显示它们。",
 };
