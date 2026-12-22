@@ -61,8 +61,21 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(PolythAppIconPlugin.class);
         registerPlugin(PolythPushPlugin.class);
         super.onCreate(savedInstanceState);
+        gateEmbeddedFrames();
         installRenderProcessRecovery();
         if (!renderRecovery) routeNativePushOpen(getIntent());
+    }
+
+    /** Keeps embedded frames from the native side (GHSA-7h4g-wwcm-g79w).
+     * WebView shows a JavaScript interface to every frame, and Capacitor's
+     * cookie one writes cookies for any domain even though CapacitorCookies is
+     * off here. Removal counts from the next page load; the page loading now is
+     * the bundled one. Bridge calls are already main-frame only on Android. */
+    private void gateEmbeddedFrames() {
+        if (getBridge() == null || getBridge().getWebView() == null) return;
+        WebView webView = getBridge().getWebView();
+        webView.removeJavascriptInterface("CapacitorCookiesAndroidInterface");
+        webView.setWebChromeClient(new PolythWebChromeClient(getBridge()));
     }
 
     /**

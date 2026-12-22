@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { createRequire } from "node:module";
+import { dirname, join } from "node:path";
 
 const read = (relative: string) => readFile(new URL(relative, import.meta.url), "utf8");
 
@@ -48,4 +50,21 @@ test("Android hands the launch session to the bundled page only", async () => {
   assert.match(method, /invokeObject\("launch", new JSObject\(\)\.put\("connectionId", connectionId\), null\)/);
   assert.match(method, /rememberTransport\(connectionId, result\);/);
   assert.doesNotMatch(method, /secureStore|"connect"/);
+});
+
+test("Android embedded frames cannot write app cookies or use the camera and microphone", async () => {
+  const [activity, chrome, cookies, config] = await Promise.all([
+    read("../android/app/src/main/java/com/polyth/mobile/MainActivity.java"),
+    read("../android/app/src/main/java/com/polyth/mobile/PolythWebChromeClient.java"),
+    readFile(join(dirname(createRequire(import.meta.url).resolve("@capacitor/android/package.json")),
+      "capacitor/src/main/java/com/getcapacitor/plugin/CapacitorCookies.java"), "utf8"),
+    read("../capacitor.config.ts"),
+  ]);
+  const name = /addJavascriptInterface\(this, "(\w+)"\)/.exec(cookies)?.[1];
+  assert.ok(name, "Capacitor still registers its cookie interface");
+  assert.ok(activity.includes(`removeJavascriptInterface("${name}")`));
+  assert.doesNotMatch(config, /CapacitorCookies/, "enabling the cookie patch needs the interface back");
+  assert.match(activity, /super\.onCreate\(savedInstanceState\);\s+gateEmbeddedFrames\(\);/);
+  assert.match(activity, /setWebChromeClient\(new PolythWebChromeClient\(getBridge\(\)\)\)/);
+  assert.match(chrome, /!asking\.equals\(PolythNavigationPlugin\.origin\(Uri\.parse\(page\)\)\)\) \{\s+request\.deny\(\);\s+return;\s+\}\s+super\.onPermissionRequest\(request\);/);
 });

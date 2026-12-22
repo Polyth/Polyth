@@ -1012,6 +1012,11 @@ add `VIBRATE` (haptics) and `WAKE_LOCK`, `RECEIVE_BOOT_COMPLETED` and
 photo-library, location or contacts permission: files come through the scoped
 system document picker.
 
+On Android, embedded frames get no camera or microphone
+(`PolythWebChromeClient`: only the page's own origin may ask), and
+`MainActivity` removes Capacitor's cookie interface, which every frame could
+reach (GHSA-7h4g-wwcm-g79w).
+
 ## Old and weak Android phones
 
 The app runs on Android 7 and newer (`minSdkVersion` 24), drawn by the system
