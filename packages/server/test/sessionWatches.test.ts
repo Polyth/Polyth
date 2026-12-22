@@ -16,7 +16,7 @@ import type {
 import { createStore } from "@polyth/session";
 import type { PermissionService } from "@polyth/permissions";
 import { createSessionWatchCoordinator } from "../src/sessionWatches.ts";
-import { createSessionService } from "../src/sessions.ts";
+import { createSessionService, runArchivesTogether, runAsArchiveCleanup, runWithSessionArchiveActor } from "../src/sessions.ts";
 
 const space: SpaceContext = {
   spaceId: "space-watch",
@@ -1015,4 +1015,181 @@ test("a read cannot withdraw wakes across Spaces", async (t) => {
     sourceSessionId: "child", targetSessionId: "target", throughSeq: 99,
   }), { code: "not-found" });
   assert.equal((await h.store.queueList("target")).length, 1);
+});
+
+/** The real `archive` behind a coordinator it tells, as the server wires them. */
+function archiveRig(t: { after(fn: () => Promise<void>): void }) {
+  const h = harness();
+  const told: Array<Promise<void>> = [];
+  let coordinator: ReturnType<typeof createSessionWatchCoordinator>;
+  const real = createSessionService({
+    store: h.store,
+    queue: h.store,
+    projects: {
+      get: async () => ({ id: "project-watch", name: "Watch", path: h.dir, spaceId: space.spaceId, createdAt: 1 }),
+    } as ProjectService,
+    permissions: { evaluate: () => "ask", addRule() {}, rules: () => [] } as unknown as PermissionService,
+    broadcast: { event() {}, projection() {} },
+    runtimes: { forProject: async () => { throw new Error("archive test must not launch a runtime"); } },
+    notify: { attention() {}, turnStopped() {}, archived(sessionId) { told.push(coordinator.kick(sessionId)); } },
+  });
+  const boot = () => createSessionWatchCoordinator({
+    store: h.store,
+    sessions: () => ({ recordWait: real.recordWait, send: h.sessions.send }) as unknown as SessionService,
+    broadcast: { event() {} },
+  });
+  coordinator = boot();
+  t.after(async () => {
+    await coordinator.close();
+    await h.coordinator.close();
+    real.dispose();
+    await h.store.close();
+  });
+  const patch = (id: string, change: Partial<SessionProjection>) => h.store.patchProjection!(id, (current) => ({ ...current, ...change }));
+  return {
+    ...h,
+    real,
+    patch,
+    working: (id: string) => patch(id, { status: "working" }),
+    watch: (sourceSessionId: string, targetSessionId: string, more: { once?: boolean; delivery?: "wake" | "observe" } = {}) =>
+      coordinator.create(space, { sourceSessionId, targetSessionId, ...more }),
+    kickTarget: (id: string) => coordinator.kickTarget(id),
+    restart: async () => { await coordinator.close(); coordinator = boot(); await coordinator.recover(); },
+    settled: async () => { await Promise.all(told); },
+    armed: async (sourceSessionId: string) => (await h.store.sessionWatches({ sourceSessionId })).length,
+    woken: () => h.sends.map((send) => send.sessionId),
+  };
+}
+
+const ARCHIVED = /was archived and will not report/;
+
+test("archiving a watched chat ends every watch on it and wakes those still waiting, once", async (t) => {
+  const h = archiveRig(t);
+  await seed(h.store, "source", "target", "repeating", "observed");
+  await h.working("source");
+  await h.watch("source", "target");
+  await h.watch("source", "repeating", { once: false });
+  await h.watch("source", "observed", { delivery: "observe" });
+  assert.equal((await h.store.projection("target"))?.waits?.length, 1);
+
+  await h.real.archive("source");
+  await h.settled();
+  assert.deepEqual(h.woken().sort(), ["repeating", "target"]);
+  for (const { input } of h.sends) {
+    assert.match(input.text, ARCHIVED);
+    assert.match(input.text, /Session: source/);
+    assert.equal(input.hiddenUserMessage, true);
+  }
+  assert.equal(await h.armed("source"), 0);
+  assert.equal((await h.store.projection("target"))?.waits, undefined);
+
+  await h.real.restore("source");
+  assert.equal(await h.armed("source"), 0, "a restored chat does not bring its watches back");
+});
+
+test("an archive and a stop give one wake between them, whichever came first", async (t) => {
+  const h = archiveRig(t);
+  await seed(h.store, "stopped", "one", "many", "midturn", "late");
+  await h.watch("stopped", "one");
+  await h.watch("stopped", "many", { once: false });
+  await h.store.append("stopped", "turn/stopped", { reason: "completed", turnId: "t1" });
+  await h.real.archive("stopped");
+  await h.settled();
+  assert.deepEqual(h.woken().sort(), ["many", "one"]);
+  for (const { input } of h.sends) assert.match(input.text, /completed successfully/);
+  assert.equal(await h.armed("stopped"), 0);
+
+  await h.working("midturn");
+  await h.watch("midturn", "late");
+  await h.real.archive("midturn");
+  await h.store.append("midturn", "turn/stopped", { reason: "completed", turnId: "t2" });
+  await h.settled();
+  assert.equal(h.sends.length, 3);
+  assert.match(h.sends[2]!.input.text, ARCHIVED);
+});
+
+test("a repeating watch that heard the end is not woken again by the archive", async (t) => {
+  const h = archiveRig(t);
+  await seed(h.store, "source", "target");
+  await h.watch("source", "target", { once: false });
+  await h.real.archive("source");
+  await h.settled();
+  assert.deepEqual(h.woken(), []);
+  assert.equal(await h.armed("source"), 0);
+});
+
+test("a pause is not the end: an archive after it is still told", async (t) => {
+  const h = archiveRig(t);
+  await seed(h.store, "source", "target");
+  await h.watch("source", "target");
+  await h.store.append("source", "turn/stopped", { reason: "paused", turnId: "t1" });
+  await h.patch("source", { paused: { at: 1, stopSeq: 1 } });
+  await h.real.archive("source");
+  await h.settled();
+  assert.match(h.sends.at(-1)!.input.text, ARCHIVED);
+  assert.equal(await h.armed("source"), 0);
+});
+
+test("neither the chat that archived it, nor a cleanup, nor a parent going with it wakes anyone", async (t) => {
+  const h = archiveRig(t);
+  await seed(h.store, "child", "parent", "sibling", "old", "old-watcher", "kid", "grown");
+  await h.watch("child", "parent");
+  await h.watch("child", "sibling");
+  await runWithSessionArchiveActor("parent", () => h.real.archive("child"));
+  await h.settled();
+  assert.deepEqual(h.woken(), ["sibling"], "the chat that archived it knows");
+
+  await h.watch("old", "old-watcher");
+  await runAsArchiveCleanup(() => h.real.archive("old"));
+  await h.working("kid");
+  await h.watch("kid", "grown");
+  await runArchivesTogether(async () => { for (const id of ["kid", "grown"]) await h.real.archive(id); });
+  await h.settled();
+  assert.deepEqual(h.woken(), ["sibling"]);
+  for (const id of ["child", "old", "kid"]) assert.equal(await h.armed(id), 0, id);
+});
+
+test("a paused watcher hears of the archive when its pause ends, also after a restart", async (t) => {
+  const h = archiveRig(t);
+  await seed(h.store, "source", "target");
+  await h.patch("target", { paused: { at: 1, stopSeq: 1 } });
+  await h.watch("source", "target");
+  await h.real.archive("source");
+  await h.settled();
+  await h.restart();
+  assert.deepEqual(h.woken(), [], "the wake would continue a paused chat");
+  assert.equal(await h.armed("source"), 1);
+  await h.store.patchProjection!("target", ({ paused: _paused, ...rest }) => rest);
+  await h.kickTarget("target");
+  await h.kickTarget("target");
+  assert.deepEqual(h.woken(), ["target"]);
+  assert.match(h.sends[0]!.input.text, ARCHIVED);
+  assert.equal(await h.armed("source"), 0);
+});
+
+test("the archive is found behind long output written after it", async (t) => {
+  const h = archiveRig(t);
+  await seed(h.store, "source", "target");
+  await h.patch("target", { paused: { at: 1, stopSeq: 1 } });
+  await h.watch("source", "target");
+  await h.real.archive("source");
+  await h.settled();
+  for (let i = 0; i < 4; i += 1) await h.store.append("source", "assistant/message", { text: "x".repeat(300_000) });
+  await h.store.patchProjection!("target", ({ paused: _paused, ...rest }) => rest);
+  await h.kickTarget("target");
+  assert.deepEqual(h.woken(), ["target"]);
+});
+
+test("an archived chat cannot be watched, and boot drops watches left by older archives silently", async (t) => {
+  const h = archiveRig(t);
+  await seed(h.store, "source", "target");
+  await h.watch("source", "target");
+  // Before the log named who archived a chat, and before an archive ended its watches.
+  await h.store.append("source", "session/archived", {});
+  await h.patch("source", { status: "archived" });
+  await h.restart();
+  assert.deepEqual(h.woken(), []);
+  assert.equal(await h.armed("source"), 0);
+  assert.equal((await h.store.projection("target"))?.waits, undefined);
+  await assert.rejects(h.watch("source", "target"), { code: "invalid-input", message: /archived/ });
 });

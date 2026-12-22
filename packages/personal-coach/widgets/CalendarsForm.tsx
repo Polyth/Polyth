@@ -1,12 +1,11 @@
 // Which calendars the day is planned around. One block per source the server
-// lists, with its accounts as checkable rows; each change saves at once and
+// lists, with a switch for each account; each change saves at once and
 // rolls back with a plain-words message. Calendars are read-only: nothing here
 // writes to them. Account names are shown only to this person, as plain text.
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { CoachCalendarOfferDto, CoachCalendarsDto, CoachCalendarDayDto } from "./api.ts";
 import type { CoachJourneyApi } from "./journeyApi.ts";
 import type { CoachUi } from "./parts.tsx";
-import { CheckGlyph } from "./glyphs.tsx";
 import { t } from "./strings.ts";
 
 type Chosen = { sourceId: string; accountId: string };
@@ -92,14 +91,15 @@ function Source({ source, state, ui, first, openProvider }: {
   first: boolean;
   openProvider?: ((sourceId: string) => void) | undefined;
 }) {
-  const { Button } = ui;
+  const { Button, Switch } = ui;
+  const uid = useId();
   const chosen = state.data?.selected ?? [];
   const expired = state.lost.some((pick) => pick.sourceId === source.sourceId);
   const connected = source.accounts.length > 0;
   const status = source.unavailable ? t("coach.calendars.unreachable")
     : !connected ? t("coach.calendars.notConnected")
     : expired ? t("coach.calendars.signInAgain")
-    : t("coach.calendars.connected");
+    : "";
   const warn = source.unavailable || expired;
   const gone = chosen.filter((pick) => pick.sourceId === source.sourceId && pick.missing);
   const action = source.unavailable
@@ -113,25 +113,19 @@ function Source({ source, state, ui, first, openProvider }: {
     <div className="coach-cal-head">
       <div className="coach-cal-names">
         <span className="coach-cal-name">{source.label}</span>
-        <span className="coach-cal-status" data-warn={warn || undefined}>{status}</span>
+        {status && <span className="coach-cal-status" data-warn={warn || undefined}>{status}</span>}
       </div>
       {action}
     </div>
     {!source.unavailable && source.accounts.map((account) => {
       const on = chosen.some((pick) => same(pick, { sourceId: source.sourceId, accountId: account.id }));
-      return <button
-        key={account.id}
-        type="button"
-        role="checkbox"
-        aria-checked={on}
-        className="coach-cal-account"
-        onClick={() => state.toggle({ sourceId: source.sourceId, accountId: account.id })}
-      >
-        <span className="coach-cal-account-name">{account.label}</span>
-        <span className="coach-cal-check" aria-hidden="true">{on && <CheckGlyph size={16} />}</span>
-      </button>;
+      const name = `${uid}-${account.id}`;
+      return <div key={account.id} className="coach-cal-account">
+        <span id={name} className="coach-cal-account-name">{account.label}</span>
+        {Switch && <Switch checked={on} labelledBy={name} onChange={() => state.toggle({ sourceId: source.sourceId, accountId: account.id })} />}
+      </div>;
     })}
-    {gone.map((pick) => <div key={pick.accountId} className="coach-cal-account coach-cal-gone">
+    {gone.map((pick) => <div key={pick.accountId} className="coach-cal-account">
       <span className="coach-cal-account-name">{t("coach.calendars.gone")}</span>
       <button type="button" className="coach-day-inlinebtn" onClick={() => state.toggle(pick)}>{t("coach.calendars.remove")}</button>
     </div>)}
@@ -158,19 +152,17 @@ export function CalendarsForm({ state, ui, openProvider }: {
   const noneConnected = (source: CoachCalendarOfferDto) => !source.unavailable && source.accounts.length === 0;
   const firstEmpty = data.available.find(noneConnected)?.sourceId;
   const on = data.selected.length > 0;
-  const hasAccounts = data.available.some((source) => source.accounts.length > 0);
+  const accounts = data.available.reduce((sum, source) => sum + source.accounts.length, 0);
   return <div className="coach-cal">
     {data.available.length === 0 && <p className="coach-rem-line">{t("coach.calendars.none")}</p>}
     {data.available.map((source) => (
       <Source key={source.sourceId} source={source} state={state} ui={ui} first={source.sourceId === firstEmpty} openProvider={openProvider} />
     ))}
-    {hasAccounts && <div className="coach-rem-master coach-cal-show">
-      <div className="coach-rem-master-text">
-        <span id="coach-cal-show" className="coach-rem-title">{t("coach.calendars.show")}</span>
-        <span className="coach-rem-hint">{t("coach.calendars.showHint")}</span>
-      </div>
+    {accounts > 1 && <div className="coach-cal-account">
+      <span id="coach-cal-show" className="coach-cal-name">{t("coach.calendars.show")}</span>
       {Switch && <Switch checked={on} labelledBy="coach-cal-show" onChange={(next: boolean) => state.setAll(next)} />}
     </div>}
+    {accounts > 0 && <p className="coach-rem-note">{t("coach.calendars.showHint")}</p>}
     {state.problem && <p className="coach-rem-line" role="alert">{state.problem}</p>}
   </div>;
 }

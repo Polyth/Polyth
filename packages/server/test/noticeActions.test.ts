@@ -358,3 +358,73 @@ test("resolve stamps only that recipient's unacted rows with the key, saves and 
     await t.notices.resolve!({ userId: "usr_eve", spaceId: home }, "coach:r1", { actionId: "done" });
   } finally { t.done(); }
 });
+
+test("deliver keeps a tap only when valid and handled; a tap alone carries expiry and travels the push legs", async () => {
+  const t = rig();
+  try {
+    const base = { key: "coach:tp", title: "T", body: "B", projectId: "p-open" };
+    await t.notices.deliver(alice, { ...base, tap: "peek" });
+    assert.equal((await t.filed()).noticeTap, undefined, "no handler yet: no tap");
+    const off = t.notices.onAction("coach", ok);
+    await t.notices.deliver(alice, { ...base, key: "coach:tp2", tap: "Bad Id" });
+    assert.equal((await t.filed()).noticeTap, undefined, "an invalid id is dropped");
+    await t.notices.deliver(alice, { ...base, key: "coach:tp3", tap: "peek" });
+    const row = await t.filed();
+    assert.equal(row.noticeTap, "peek");
+    assert.equal(row.actions, undefined);
+    assert.equal(row.actionsExpireAt, t.clock.now + 24 * 3_600_000, "tap alone still has the button expiry");
+    assert.equal(t.pushes.at(-1)!.noticeTap, "peek");
+    assert.equal(t.natives.at(-1)!.noticeTap, "peek");
+    off();
+    await t.notices.deliver(alice, { ...base, key: "coach:tp4", tap: "peek" });
+    assert.equal((await t.filed()).noticeTap, undefined, "a removed handler leaves no tap");
+  } finally { t.done(); }
+});
+
+test("a body tap performs the stored noticeTap without stamping, keeps buttons, marks read and falls back after expiry, answer or refusal", async () => {
+  const t = rig();
+  try {
+    let calls = 0;
+    t.notices.onAction("coach", async ({ actionId }) => {
+      calls++;
+      if (actionId === "peek") return { status: "done", open: { projectId: "p-open", intent: "peek" } };
+      return { status: "done", message: "Logged" };
+    });
+    await t.notices.deliver(alice, { key: "coach:tap1", title: "T", body: "B", projectId: "p-open", actions: buttons, tap: "peek" });
+    const row = await t.filed();
+    assert.deepEqual(row.actions, buttons);
+    assert.equal(row.noticeTap, "peek");
+    assert.deepEqual([t.pushes[0]!.noticeTap, t.natives[0]!.noticeTap], ["peek", "peek"]);
+    t.frames.length = 0;
+    const tapped = await t.press(alice, row.id, "peek");
+    assert.deepEqual(tapped, { status: 200, payload: { status: "done", actionId: "peek", open: { projectId: "p-open", packageId: "coach", intent: "peek" } } });
+    let after = (await t.store.get(alice, row.id))!;
+    assert.equal(after.acted, undefined, "a tap is no answer");
+    assert.deepEqual(after.actions, buttons, "the buttons stay");
+    assert.equal(after.read, true, "the row is read as opening is");
+    assert.equal(t.frames.length, 0, "a tap broadcasts no press");
+    // A button still works after a tap and stamps the row.
+    const pressed = await t.press(alice, row.id, "done");
+    assert.deepEqual(pressed.payload, { status: "done", actionId: "done", message: "Logged" });
+    after = (await t.store.get(alice, row.id))!;
+    assert.equal(after.acted?.actionId, "done");
+    // An answered tap falls back to its chat/project, without the earlier message.
+    const answered = await t.press(alice, row.id, "peek");
+    assert.deepEqual(answered.payload, { status: "answered", actionId: "done", open: { projectId: "p-open" } });
+    // Another person, another Space and a foreign id are refused.
+    const before = calls;
+    assert.equal((await t.press(bob, row.id, "peek")).status, 404);
+    assert.equal((await t.press(aliceWork, row.id, "peek")).status, 404);
+    assert.equal((await t.press(alice, row.id, "nope")).status, 404);
+    assert.equal(calls, before);
+    // Expired: the route answers expired and the client falls back.
+    await t.notices.deliver(alice, { key: "coach:tap2", title: "T", body: "B", projectId: "p-open", actions: buttons, tap: "peek" });
+    const oldId = (await t.filed()).id;
+    t.clock.now += 24 * 3_600_000;
+    assert.deepEqual((await t.press(alice, oldId, "peek")).payload, { status: "expired", actionId: "peek" });
+    // Remote principals need full access for a tap as for a button.
+    t.clock.now += 1;
+    await t.notices.deliver(alice, { key: "coach:tap3", title: "T", body: "B", projectId: "p-open", actions: buttons, tap: "peek" });
+    assert.equal((await t.press(alice, (await t.filed()).id, "peek", paired([REMOTE_CAPABILITY.coreRequestsRespond]))).status, 403);
+  } finally { t.done(); }
+});

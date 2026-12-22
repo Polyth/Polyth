@@ -1,27 +1,15 @@
 import { createCoachTransport, type CoachTransport } from "./scopedTransport.ts";
+import { createCoachAboutApi, type CoachAboutApi } from "./aboutApi.ts";
+import { createCoachTalkApi, type CoachTalkApi } from "./talkApi.ts";
 import type {
-  CoachApi, CoachCalendarDayDto, CoachGoalMeasureDto, CoachIntakeDto, CoachMeasureEntryDto, CoachPlanStartDto, CoachCommitmentDto, CoachConversationsDto, CoachGoalDto, CoachProfileDto,
+  CoachApi, CoachCalendarDayDto, CoachGoalMeasureDto, CoachMeasureEntryDto, CoachPlanStartDto, CoachCommitmentDto, CoachConversationsDto, CoachGoalDto,
   CoachProposalDto, CoachRoutineDto,
 } from "./api.ts";
 
 export type { CoachSessionOptions, CoachSessionReply } from "./api.ts";
 
-export interface CoachSetupPreferences {
-  confirm: true;
-  timeZone: string;
-  tone: CoachProfileDto["tone"];
-  initiative: CoachProfileDto["initiative"];
-  challengeAssumptions: boolean;
-  dailyCheckIn: boolean;
-  dailyMinuteOfDay: number;
-  weeklyReview: boolean;
-  weeklyDay: number;
-  weeklyMinuteOfDay: number;
-}
-
 /** Extends the existing transport; no duplicate state, polling or chat engine. */
 export interface CoachJourneyApi extends CoachApi {
-  finishSetup(input: CoachSetupPreferences): Promise<CoachProfileDto>;
   goals(status?: CoachGoalDto["status"]): Promise<CoachGoalDto[]>;
   createGoal(input: { title: string; desiredOutcome?: string }): Promise<CoachGoalDto>;
   updateGoal(
@@ -31,11 +19,6 @@ export interface CoachJourneyApi extends CoachApi {
       measure?: Pick<CoachGoalMeasureDto, "label" | "unit" | "baseline" | "target"> | null;
     },
   ): Promise<CoachGoalDto>;
-  intake(): Promise<CoachIntakeDto | null>;
-  /** Merge; the server validates and returns the stored intake. */
-  saveIntake(intake: CoachIntakeDto): Promise<CoachIntakeDto>;
-  /** Starts the plan turn. Rejects with `intake-incomplete` (409) when the goal is empty. */
-  buildPlan(input: { timeZone: string; displayText?: string }): Promise<{ sessionId: string }>;
   startPlan(proposalIds: string[]): Promise<CoachPlanStartDto>;
   logMeasure(goalId: string, value: number, note?: string): Promise<{ goal: CoachGoalDto; entry: CoachMeasureEntryDto }>;
   measureEntries(goalId: string, limit?: number): Promise<CoachMeasureEntryDto[]>;
@@ -59,6 +42,10 @@ export interface CoachJourneyApi extends CoachApi {
   calendarEvents(day?: string): Promise<CoachCalendarDayDto>;
   routines(): Promise<CoachRoutineDto[]>;
   proposals(): Promise<CoachProposalDto[]>;
+  /** What the coach knows about the person. */
+  about: CoachAboutApi;
+  /** What the coach says in set words. */
+  talk: CoachTalkApi;
 }
 
 export function createCoachJourneyApi(
@@ -69,15 +56,11 @@ export function createCoachJourneyApi(
   const goalPath = (id: string) => `/api/personal-coach/goals/${encodeURIComponent(id)}`;
   return {
     ...base,
-    finishSetup: (input) => api.post<CoachProfileDto>("/api/personal-coach/setup", input),
     goals: async (status) => (await api.get<{ goals: CoachGoalDto[] }>(
       `/api/personal-coach/goals${status ? `?status=${encodeURIComponent(status)}` : ""}`,
     )).goals,
     createGoal: (input) => api.post<CoachGoalDto>("/api/personal-coach/goals", input),
     updateGoal: (id, patch) => api.patch<CoachGoalDto>(goalPath(id), patch),
-    intake: async () => (await api.get<{ intake: CoachIntakeDto | null }>("/api/personal-coach/intake")).intake,
-    saveIntake: async (intake) => (await api.put<{ intake: CoachIntakeDto }>("/api/personal-coach/intake", { intake })).intake,
-    buildPlan: (input) => api.post<{ sessionId: string }>("/api/personal-coach/intake/plan", input),
     startPlan: (proposalIds) => api.post<CoachPlanStartDto>("/api/personal-coach/plan/start", { proposalIds }),
     logMeasure: (goalId, value, note) => api.post<{ goal: CoachGoalDto; entry: CoachMeasureEntryDto }>(
       `${goalPath(goalId)}/measure`, note ? { value, note } : { value },
@@ -113,5 +96,7 @@ export function createCoachJourneyApi(
       "/api/personal-coach/routines?status=active",
     )).routines,
     proposals: async () => (await api.get<{ proposals: CoachProposalDto[] }>("/api/personal-coach/proposals?status=pending")).proposals,
+    about: createCoachAboutApi(api),
+    talk: createCoachTalkApi(api),
   };
 }

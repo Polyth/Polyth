@@ -6,7 +6,7 @@
  * one history outreach already has. Pure rules over the store.
  */
 import type { JsonObject } from "@polyth/contracts";
-import type { CoachMoment, CoachMomentKind, CoachOutreach, CoachStore } from "./index.ts";
+import type { CoachMoment, CoachMomentKind, CoachOutreach, CoachReminderPrefs, CoachStore } from "./index.ts";
 import {
   isCoachTimeZone, localDateAt, localDayWindow, localInstant, localMinuteOfDay, routineDueOn, shiftLocalDate, startOfLocalDay,
 } from "./home.ts";
@@ -15,6 +15,8 @@ import type { OutreachDue } from "./outreach.ts";
 import { message } from "./outreachCopy.ts";
 import type { NoticeAction, NoticeContent } from "./outreachNotice.ts";
 import { resultMeasure } from "./results.ts";
+import { activeHoldFor } from "./holds.ts";
+import { openReview } from "./lines/health.ts";
 
 const HOUR = 3_600_000;
 
@@ -59,6 +61,17 @@ export function readMomentSettings(store: CoachStore): CoachReminderSettings {
 }
 
 const invalid = (text: string): Error => Object.assign(new Error(text), { code: "invalid-input" });
+
+/** Quiet hours never swallow the hour the person has just chosen. */
+export function quietAround(quiet: CoachReminderPrefs["quietHours"], at: number): CoachReminderPrefs["quietHours"] {
+  if (!quiet) return null;
+  const { startMinute: start, endMinute: end } = quiet;
+  const inside = start > end ? at >= start || at < end : at >= start && at < end;
+  if (!inside) return quiet;
+  // A morning hour ends the quiet, a late one puts off its beginning.
+  const next = at < 12 * 60 ? { startMinute: start, endMinute: at } : { startMinute: (at + 30) % 1440, endMinute: end };
+  return next.startMinute === next.endMinute ? null : next;
+}
 
 /** Save the settings given (an absent evening leaves the evening as it is). */
 export function configureMoments(store: CoachStore, settings: CoachReminderSettings): void {
@@ -109,6 +122,20 @@ export function reservedMoments(store: CoachStore, nowMs: number): number {
     && !store.findOutreachByKey(`${moment.kind}:${today.key}`)).length;
 }
 
+/**
+ * Until the morning message of today has gone out, or is known not to, no other
+ * notice tells what waited: it takes that along. Only a message that comes before
+ * midday is worth the wait.
+ */
+export function morningTakesAlong(store: CoachStore, nowMs: number): boolean {
+  const { enabled, minuteOfDay } = momentOf(store, "morning");
+  if (!enabled || minuteOfDay >= 12 * 60 || !store.reminderPrefs().enabled) return false;
+  const zone = zoneOf(store);
+  const today = localDateAt(nowMs, zone);
+  const row = store.findOutreachByKey(`morning:${today.key}`);
+  return row ? row.status === "pending" : nowMs <= localInstant(today, minuteOfDay, zone) + MOMENT_LATE_MS;
+}
+
 // ---- evening --------------------------------------------------------------------
 
 interface DoneItem { title: string; minutes?: number; feel?: string; measure?: { value: number; unit?: string } }
@@ -147,11 +174,14 @@ export function eveningDigest(store: CoachStore, nowMs: number): EveningDigest |
     if (title) { seen.add(`routine:${occurrence.routineId}`); done.push({ title }); }
   }
   const left: LeftItem[] = [];
+  const holds = store.listPracticeHolds({ activeOnly: true });
   for (const item of store.listBucket("today", window, LEFT_MAX)) {
+    if (activeHoldFor(holds, item.id, today.key)) continue;
     left.push({ type: "commitment", id: item.id, title: item.title, ...(item.dueAt !== undefined ? { minuteOfDay: localMinuteOfDay(item.dueAt, zone) } : {}) });
   }
   for (const routine of store.listRoutines("active")) {
     if (!routineDueOn(routine, today, zone) || seen.has(`routine:${routine.id}`)) continue;
+    if (activeHoldFor(holds, routine.id, today.key)) continue;
     if (store.getRoutineOccurrence(routine.id, today.key) || store.findPracticeResult("routine", routine.id, today.key)) continue;
     left.push({ type: "routine", id: routine.id, title: routine.title, ...(routine.preferredMinuteOfDay !== undefined ? { minuteOfDay: routine.preferredMinuteOfDay } : {}) });
   }
@@ -202,6 +232,21 @@ export function weekIntent(row: CoachOutreach): string {
   return typeof id === "string" && id !== "" ? `week:${id}` : "week";
 }
 
+/** After strong pain the morning message asks "How is it now?": the line that asks it in the conversation. */
+export const questionOf = (row: CoachOutreach): string | undefined =>
+  row.kind === "morning" && typeof row.payload.line === "string" ? row.payload.line : undefined;
+
+/** The intent that leads to what the coach wrote, on the day it stands in. */
+export function momentIntent(store: CoachStore, row: CoachOutreach, nowMs: number): string {
+  const question = questionOf(row);
+  if (question) {
+    // The notice of an earlier morning leads to the question as it stands today.
+    const line = openReview(store, nowMs) ?? store.getLine(question);
+    return line && line.data.replaced !== true ? `line:${localDateAt(line.createdAt, zoneOf(store)).key}:${line.id}` : "today";
+  }
+  return `moment:${localDateAt(row.sentAt ?? row.dueAt, zoneOf(store)).key}:${row.id}`;
+}
+
 /** The evening row as items for the card: every number comes from the row's recorded payload. */
 export function eveningItems(row: CoachOutreach, locale: string): EveningItems | undefined {
   if (row.kind !== "evening") return undefined;
@@ -233,6 +278,11 @@ const clip = (text: string, max: number): string => text.trim().slice(0, max);
 
 /** The text and buttons of a moment row, from its record only. */
 export function momentContent(row: CoachOutreach, locale: string): NoticeContent {
+  if (row.kind === "morning" && questionOf(row)) {
+    // Answered where it is asked: one tap on a locked screen must not lift the hold.
+    const open: NoticeAction = { id: "open", title: message(locale, "coach.moment.evening.open"), mode: "open" };
+    return { title: message(locale, "coach.moment.morning.title"), body: message(locale, "coach.line.release.q"), actions: [open], noticeActions: [open] };
+  }
   if (row.kind === "morning") {
     const mood = (n: number): NoticeAction => ({ id: `mood-${n}`, title: message(locale, `coach.card.mood.${n}` as "coach.card.mood.1"), mode: "background" });
     return {
@@ -257,7 +307,7 @@ export function momentContent(row: CoachOutreach, locale: string): NoticeContent
       item.minutes ? message(locale, "coach.reminders.shortMinutes", { count: item.minutes }) : "",
       item.feel ? message(locale, `coach.run.feel.${item.feel}` as "coach.run.feel.ok").toLowerCase() : "",
     ].filter(Boolean).join(", ");
-    return detail ? `${item.title} — ${detail}` : item.title;
+    return detail ? `${item.title} (${detail})` : item.title;
   });
   const body = [
     doneCount > 0 ? message(locale, "coach.moment.evening.done", { list: listOf(doneNames, doneCount) }) : "",
@@ -287,15 +337,14 @@ export interface MomentAnswer { message: string; open?: string }
 export function answerMoment(store: CoachStore, row: CoachOutreach, actionId: string, nowMs: number): MomentAnswer | undefined {
   const locale = store.locale() ?? "en";
   if (row.kind === "morning") {
+    if (questionOf(row)) return undefined;
     const match = /^mood-([1-4])$/.exec(actionId);
     if (!match) return undefined;
     store.recordCheckIn({ mood: Number(match[1]) });
     return { message: message(locale, match[1] === "1" ? "coach.moment.morning.answerHard" : "coach.moment.morning.answerGood") };
   }
-  if (row.kind === "weekly") return actionId === "open" ? { message: "", open: weekIntent(row) } : undefined;
   if (row.kind !== "evening") return undefined;
   if (actionId === "dismiss") return { message: message(locale, "coach.moment.evening.dismissed") };
-  if (actionId === "open") return { message: "", open: "today" };
   const left = leftOf(row.payload);
   if (actionId === "open-run") {
     const only = left.length === 1 && left[0]!.type === "routine" ? left[0]! : undefined;

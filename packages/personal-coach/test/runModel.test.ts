@@ -2,8 +2,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  activeElapsedMs, addThirty, buildPlan, createRun, easyPlan, expire, formatNumber, isTrivial, loadRun, markAllDone, nudge, outcomeOf,
-  parseDecimal, pause, planFor, play, previous, remainingMs, resultInput, runKey, saveRun, skip, stepElapsedMs, stepsDone, switchToEasy,
+  activeElapsedMs, addThirty, begin, buildPlan, createRun, easyPlan, elapse, expire, fewer, formatNumber, isTrivial, leadLeftMs, loadRun, longer, markAllDone, move, nudge, outcomeOf,
+  parseDecimal, pause, planFor, play, press, previous, putAside, remainingMs, repsOf, resultInput, runKey, saveRun, skip, stepElapsedMs, stepsDone, switchToEasy,
   tickPrimary, type RunPlan, type RunStorage,
 } from "../widgets/runModel.ts";
 
@@ -209,4 +209,46 @@ test("numbers: decimals with either separator, the stepper keeps decimals clean 
   assert.equal(formatNumber(7.5, "uk"), "7,5");
   assert.equal(formatNumber(7.5, "en"), "7.5");
   assert.equal(formatNumber(85.123456, "en"), "85.12");
+});
+
+test("time to get ready: ten seconds, then five; skipped by a press, never active time, none before an action", () => {
+  const run = begin(morning, createRun(morning, "2026-12-15", T0), T0);
+  assert.equal(leadLeftMs(run, T0), 10 * SEC);
+  assert.equal(activeElapsedMs(run, T0 + 8 * SEC), 0);
+  assert.equal(remainingMs(morning, run, T0 + 8 * SEC), 240 * SEC);
+  const now = press(morning, run, T0 + 3 * SEC);
+  assert.equal(leadLeftMs(now, T0 + 3 * SEC), 0);
+  assert.equal(activeElapsedMs(now, T0 + 5 * SEC), 2 * SEC);
+  const next = move(morning, now, 1, T0 + 5 * SEC);
+  assert.equal(leadLeftMs(next, T0 + 5 * SEC), 5 * SEC);
+  assert.equal(leadLeftMs(begin(jobs, createRun(jobs, "2026-12-15", T0), T0), T0), 0);
+});
+
+test("a phone in a pocket: ended steps follow from their real ends; long away, the next one waits", () => {
+  const two = buildPlan({ kind: "routine", id: "r9", title: "Two", steps: [{ title: "A", minutes: 1 }, { title: "B", minutes: 2 }, { title: "C", minutes: 1 }] });
+  const run = begin(two, createRun(two, "2026-12-15", T0), T0);
+  const soon = elapse(two, run, T0 + 85 * SEC).state;
+  assert.equal(soon.index, 1);
+  assert.equal(remainingMs(two, soon, T0 + 85 * SEC), 110 * SEC, "10 s ready, 60 s, 5 s ready, 10 s of the second");
+  const late = elapse(two, run, T0 + 3600 * SEC).state;
+  assert.equal(late.index, 1);
+  assert.equal(late.runningSince, null);
+});
+
+test("+30 s also lengthens the time to get ready; fewer is a fifth, at least one, never none", () => {
+  const run = begin(morning, createRun(morning, "2026-12-15", T0), T0);
+  assert.equal(leadLeftMs(longer(run, T0), T0), 40 * SEC);
+  const counted = { ...run, index: 1 };
+  assert.equal(repsOf(morning, fewer(morning, counted)), 10);
+  assert.equal(repsOf(morning, fewer(morning, fewer(morning, counted))), 8);
+  assert.equal(repsOf(morning, fewer(morning, { ...counted, reps: { 1: 1 } })), 1);
+});
+
+test("put aside and taken up again: the same place, with a short time to get ready", () => {
+  const run = press(morning, begin(morning, createRun(morning, "2026-12-15", T0), T0), T0);
+  const aside = putAside(run, T0 + 50 * SEC);
+  assert.equal(aside.runningSince, null);
+  const again = begin(morning, aside, T0 + 9000 * SEC);
+  assert.equal(leadLeftMs(again, T0 + 9000 * SEC), 5 * SEC);
+  assert.equal(remainingMs(morning, again, T0 + 9000 * SEC), 190 * SEC);
 });

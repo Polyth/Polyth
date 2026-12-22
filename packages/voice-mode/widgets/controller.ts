@@ -911,9 +911,11 @@ export function createVoiceModeController(deps: VoiceModeDeps): VoiceModeControl
     deps.haptic?.();
     const strings = deps.strings();
     const currentEpoch = epoch;
-    void deps.replyPermission!(current.sessionId, current.requestId, reply).then(() => {
+    void deps.replyPermission!(current.sessionId, current.requestId, reply).then((answer) => {
       if (currentEpoch !== epoch || silent()) return;
-      speak([reply === "once" ? strings.approvalAllowed : strings.approvalDenied]);
+      // Let out is not done: it still stands here for the ten seconds.
+      const held = (answer as { state?: unknown } | null | undefined)?.state === "held";
+      speak([reply !== "once" ? strings.approvalDenied : held ? strings.approvalHeld : strings.approvalAllowed]);
       // One at a time: the next one is read after this answer.
       if (requests.length) readRequests();
     }, () => {

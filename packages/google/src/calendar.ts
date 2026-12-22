@@ -62,6 +62,8 @@ interface CalendarEvent {
   recurringEventId?: string;
   organizer?: { email?: string; name?: string; self?: boolean };
   attendees: CalendarAttendee[];
+  /** Google left some guests out of the list. */
+  attendeesOmitted?: true;
   selfResponse?: string;
   htmlLink?: string;
   meetLink?: string;
@@ -380,6 +382,7 @@ function normalizeEvent(raw: RawEvent, calendarId: string): CalendarEvent {
       },
     } : {}),
     attendees,
+    ...(raw.attendeesOmitted ? { attendeesOmitted: true as const } : {}),
     ...(self ? { selfResponse: self.responseStatus } : {}),
     ...(raw.htmlLink ? { htmlLink: raw.htmlLink } : {}),
     ...(meetLink ? { meetLink } : {}),

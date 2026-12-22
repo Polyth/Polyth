@@ -34,7 +34,7 @@ test("every glyph the SDK promises comes from the shell's icon set", () => {
   assert.equal(hostIconSet.FitIcon, icons.ScanIcon, "fit frames the image");
   assert.equal(hostIconSet.ZoomOutIcon, icons.ZoomOutIcon);
   assert.equal(hostIconSet.BackIcon, icons.BackIcon);
-  for (const name of ["Dialog", "Switch", "Spinner", "Badge", "MediaViewer", "Notice", "Picker", "SettingsRow", "SettingsSection", "TabPanel"] as const) {
+  for (const name of ["Composer", "Dialog", "Switch", "Spinner", "Badge", "MediaViewer", "Notice", "Picker", "SettingsRow", "SettingsSection", "TabPanel"] as const) {
     assert.ok(hostUiComponents[name], name);
   }
   assert.equal(hostTabIds.panel("tt", "board"), "tt-panel-board");

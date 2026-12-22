@@ -29,6 +29,7 @@ const AtSign = createIcon("at-sign", nodes.AtSign);
 const AudioLines = createIcon("audio-lines", nodes.AudioLines);
 const Ban = createIcon("ban", nodes.Ban);
 const Bell = createIcon("bell", nodes.Bell);
+const BellOff = createIcon("bell-off", nodes.BellOff);
 const Bookmark = createIcon("bookmark", nodes.Bookmark);
 const BookOpen = createIcon("book-open", nodes.BookOpen);
 const Bot = createIcon("bot", nodes.Bot);
@@ -74,6 +75,8 @@ const Download = createIcon("download", nodes.Download);
 const Ellipsis = createIcon("ellipsis", nodes.Ellipsis, ["more-horizontal"]);
 const EllipsisVertical = createIcon("ellipsis-vertical", nodes.EllipsisVertical, ["more-vertical"]);
 const Eraser = createIcon("eraser", nodes.Eraser);
+const MapPin = createIcon("map-pin", nodes.MapPin);
+const Phone = createIcon("phone", nodes.Phone);
 const ExternalLink = createIcon("external-link", nodes.ExternalLink);
 const Eye = createIcon("eye", nodes.Eye);
 const EyeOff = createIcon("eye-off", nodes.EyeOff);
@@ -298,6 +301,8 @@ export {
   SkipForward as SkipForwardIcon,
   ArrowLeft as BackIcon,
   ExternalLink as ExternalLinkIcon,
+  MapPin as MapPinIcon,
+  Phone as PhoneIcon,
   // common actions
   Plus as AddIcon,
   Plus as PlusIcon,
@@ -423,6 +428,7 @@ export {
   // Interface language picker (the globe already means the Browser).
   Languages as LanguageIcon,
   Bell as BellIcon,
+  BellOff as BellOffIcon,
   AtSign as MentionIcon,
   Clock as ClockIcon,
   CalendarClock as ScheduleIcon,

@@ -13,12 +13,6 @@ const profileDraft = (profile: CoachProfileDto): CoachSettingsPatch => ({
   challengeAssumptions: profile.challengeAssumptions,
 });
 
-const setupStatus = (state: CoachProfileDto["onboardingState"]): string => {
-  if (state === "complete") return t("coach.settings.setupStatus.complete");
-  if (state === "started") return t("coach.settings.setupStatus.started");
-  return t("coach.settings.setupStatus.new");
-};
-
 export default function CoachSettingsPage({
   api,
   client,
@@ -178,24 +172,14 @@ export default function CoachSettingsPage({
           </div>
 
           {profile.onboardingState === "complete" && (
-            <div className="set-row coach-settings-reminders" data-settings-item="personal-coach-reminders">
-              <div className="set-row-text">
-                <div className="set-row-label">{t("coach.settings.scheduled")}</div>
-                <div className="set-row-hint">{t("coach.reminders.settingsHint")}</div>
-                <RemindersForm state={reminders} ui={ui} />
-              </div>
+            <div className="coach-settings-reminders" data-settings-item="personal-coach-reminders">
+              <h3>{t("coach.menu.reminders")}</h3>
+              <p className="set-row-hint">{t("coach.reminders.settingsHint")}</p>
+              <RemindersForm state={reminders} ui={ui} />
             </div>
           )}
 
-          <div className="set-row">
-            <div className="set-row-text">
-              <div className="set-row-label">{t("coach.settings.setup")}</div>
-              <div className="set-row-hint">
-                {profile.onboardingState === "complete" ? t("coach.settings.setupComplete") : t("coach.settings.setupPending")}
-              </div>
-            </div>
-            <div className="set-row-control"><span className="coach-settings-value">{setupStatus(profile.onboardingState)}</span></div>
-          </div>
+          {profile.onboardingState !== "complete" && <p className="set-row-hint">{t("coach.settings.setupPending")}</p>}
 
           <div className="set-row" data-settings-item="personal-coach-data">
             <div className="set-row-text">

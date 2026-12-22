@@ -1,0 +1,554 @@
+/* A standing conversation: one counterpart, one stream, time as its only axis.
+   The base of every variant; a variant's own file adds its kinds and its mark,
+   never another margin, card or accent.
+   - A line that must stay visible is a background of --borderless-edge, not a
+     border: the borderless look blanks borders.
+   - Every distance inside the stream comes from data-gap (src/rhythm.ts).
+   - Layout follows the container, except History, which is the shell's own
+     sheet on a phone. */
+@import "./matters/matters.css";
+
+/* ==== frame =============================================================== */
+/* Nothing that must be read goes below 12px, whatever the text size is set to. */
+:is(.standing, .standing-main, .standing-history) { --standing-small: max(12px, var(--font-meta)); }
+:is(.standing, .standing-history) {
+  --standing-hair: linear-gradient(var(--borderless-edge) 0 0) no-repeat;
+  /* The outline of a control: 3:1 against the page in every theme. */
+  --standing-ring: color-mix(in srgb, var(--text) 52%, transparent);
+  /* A row that can be pressed. */
+  --standing-row: max(var(--control-h-sm), var(--hit-min));
+  overflow-wrap: anywhere;
+}
+.standing {
+  --standing-measure: min(var(--chat-measure), 42rem);
+  --standing-prose: 60ch;
+  --standing-inset: var(--conversation-inset);
+  --standing-surface: var(--bg);
+  --standing-tint: var(--text-dim);
+  /* Between the parts of one turn; between turns it is --conversation-message-gap. */
+  --standing-part: var(--space-4);
+  container: standing / inline-size;
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+  block-size: 100%;
+  min-block-size: 0;
+  overflow: hidden;
+  /* Hidden can still be scrolled by the browser itself, and nothing would bring the head back. */
+  overflow: clip;
+  background: var(--standing-surface);
+  color: var(--text);
+}
+.standing-head { flex: none; padding-block-start: max(var(--space-3), var(--safe-top, 0px)); }
+.standing-head-inner {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: var(--space-3);
+  padding-inline: calc(var(--standing-inset) + var(--page-lane-inline-start, 0px)) calc(var(--standing-inset) + var(--page-lane-inline-end, 0px));
+}
+.standing-id {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-inline-size: 0;
+  /* As tall as the shell's islands beside it, so what follows begins below them. */
+  min-block-size: calc(var(--hit-min) + var(--space-2));
+  /* What floats over the first row only. */
+  padding-inline:
+    calc(var(--page-head-lane-inline-start, 0px) - var(--page-lane-inline-start, 0px))
+    calc(var(--page-head-lane-inline-end, 0px) - var(--page-lane-inline-end, 0px));
+}
+[data-views] > .standing-id { grid-column: 1 / -1; }
+.standing-titles { display: grid; min-inline-size: 0; }
+.standing-name {
+  display: -webkit-box;
+  overflow: hidden;
+  margin: 0;
+  font-size: var(--font-heading);
+  font-weight: 650;
+  letter-spacing: -0.015em;
+  line-height: 1.2;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+/* Where the islands leave little room it takes as many lines as it needs: the hour in it is its point. */
+.standing-status { margin: 0; color: var(--muted); font-size: var(--standing-small); line-height: 1.25; text-wrap: balance; }
+/* It waits for the person: said in ink, not in colour. */
+.standing-status[data-waits] { color: var(--text); font-weight: 600; }
+.standing-views { display: flex; flex-wrap: wrap; gap: 0 var(--space-4); min-inline-size: 0; }
+.standing-view {
+  flex: none;
+  min-inline-size: var(--hit-min);
+  min-block-size: max(var(--control-h), var(--hit-min));
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font-size: var(--font-label);
+}
+.standing-view[aria-current="page"] { color: var(--text); font-weight: 600; }
+.standing-actions { display: flex; flex: none; align-items: center; margin-inline-end: calc(var(--space-2) * -1); }
+
+/* The counterpart's mark: ink at rest, its tint while it works. */
+.standing-mark { display: grid; flex: none; place-items: center; inline-size: var(--icon-xl); block-size: var(--icon-xl); color: var(--text-dim); }
+.standing-mark[data-small] { inline-size: var(--icon-md); block-size: var(--icon-md); }
+.standing-mark > svg { inline-size: 100%; block-size: 100%; }
+
+.standing-body { position: relative; display: flex; flex: 1 1 auto; min-block-size: 0; }
+.standing-main { position: relative; display: flex; flex: 1 1 auto; flex-direction: column; min-inline-size: 0; }
+.standing-scroll {
+  flex: 1 1 auto;
+  container: standing-scroll / size;
+  min-block-size: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  /* scroll.ts keeps the reader's place in every browser; two would fight. */
+  overflow-anchor: none;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+.standing-column {
+  --standing-side-space: calc((100% - var(--standing-measure)) / 2);
+  box-sizing: border-box;
+  inline-size: 100%;
+  padding-inline:
+    max(var(--standing-inset) + var(--page-lane-inline-start, 0px), var(--standing-side-space))
+    max(var(--standing-inset) + var(--page-lane-inline-end, 0px), var(--standing-side-space));
+}
+.standing-stream { isolation: isolate; padding-block-end: var(--space-6); }
+.standing-stream > * + * { margin-block-start: var(--space-6); }
+.standing-stream > .standing-folds + .standing-day { margin-block-start: var(--space-5); }
+/* Another page of the same counterpart: a path, what is known about the person. */
+.standing-page { display: flex; flex-direction: column; gap: var(--space-6); padding-block: var(--space-4) var(--space-6); }
+.standing-topic { display: flex; flex-direction: column; gap: var(--space-3); min-inline-size: 0; }
+.standing-topic-name { display: flex; align-items: center; gap: var(--space-3); margin: 0; color: var(--text-dim); font-size: var(--standing-small); font-weight: 600; line-height: var(--font-meta-lh); }
+.standing-topic-name::after { content: ""; flex: 1; min-inline-size: var(--space-4); block-size: 1px; background: var(--borderless-edge); }
+
+/* ==== time ================================================================ */
+/* Today can stand at the top of the view however little it holds, alone or under
+   the last line of the past: the page opens there, and its first words move nothing. */
+* + .standing-day[data-today]:not([data-empty]) { min-block-size: calc(100cqb - var(--space-6)); }
+/* A date heads its day and stays at the top while any of the day is in view. */
+:is(.standing-date, .standing-fold[data-standing-date]) {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+  background: var(--standing-surface);
+  color: var(--text-dim);
+  font-size: var(--standing-small);
+  font-weight: 600;
+  line-height: var(--font-meta-lh);
+}
+.standing-date { display: flex; align-items: center; gap: var(--space-3); min-block-size: calc(var(--control-h-sm) + var(--space-1)); margin: 0; }
+.standing-date::after { content: ""; order: 1; flex: 1 100 var(--space-4); min-inline-size: var(--space-4); block-size: 1px; background: var(--borderless-edge); }
+.standing-date > span { flex: none; max-inline-size: calc(100% - var(--space-6)); }
+.standing-date > span:has(+ .standing-now) { max-inline-size: 60%; }
+/* What today still waits for, once its entry has left the view. */
+.standing-now {
+  position: relative;
+  order: 2;
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: var(--space-1);
+  min-inline-size: 0;
+  min-block-size: inherit;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.standing-now > span { text-align: end; text-wrap: balance; }
+.standing-now::after { content: ""; position: absolute; inset: calc((100% - var(--hit-min)) / 2) 0; }
+.standing-now > svg { flex: none; }
+.standing-time { margin: 0; color: var(--muted); font-size: var(--standing-small); font-variant-numeric: tabular-nums; line-height: var(--font-meta-lh); }
+.standing-new { display: flex; align-items: center; gap: var(--space-3); color: var(--accent-text); font-size: var(--standing-small); font-weight: 600; line-height: var(--font-meta-lh); }
+.standing-new::after { content: ""; flex: 1; block-size: 1px; background: currentColor; opacity: .4; }
+
+/* A folded day, week or month: when it was, and what made it different. */
+.standing-folds { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.standing-folds > li + li { background: var(--standing-hair) 0 0 / 100% 1px; }
+.standing-fold {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--icon-sm);
+  align-items: center;
+  gap: var(--space-3);
+  inline-size: 100%;
+  min-block-size: var(--standing-row);
+  padding: var(--space-2) 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--text-dim);
+  font-size: var(--font-response);
+  line-height: 1.4;
+  text-align: start;
+}
+.standing-fold > span { display: grid; gap: 0 var(--space-5); min-inline-size: 0; }
+.standing-fold b { color: var(--text); font-weight: 600; }
+.standing-fold span > span { text-wrap: pretty; }
+/* A stretch of silence is a fact, not an entry: quieter than the days around it. */
+.standing-fold[data-quiet] b { color: var(--text-dim); font-weight: 400; }
+.standing-fold > svg { color: var(--muted); }
+.standing-fold[data-standing-date] { padding-block: 0; }
+.standing-fold[data-standing-date] > span { display: flex; align-items: center; gap: var(--space-3); }
+.standing-fold[data-standing-date] > span::after { content: ""; flex: 1; block-size: 1px; background: var(--borderless-edge); }
+.standing-fold[data-standing-date] b { color: inherit; }
+.standing-open { display: flex; flex-direction: column; padding-block-end: var(--space-5); }
+
+/* ==== rhythm: the only distances in the stream ============================ */
+.standing-day, .standing-open { --standing-gap: 0px; }
+.standing-day > *, .standing-open > * { margin-block-start: var(--standing-gap); }
+[data-gap="close"] { --standing-gap: var(--space-1); }
+[data-gap="next"] { --standing-gap: var(--space-2); }
+[data-gap="part"] { --standing-gap: var(--standing-part); }
+[data-gap="turn"] { --standing-gap: var(--conversation-message-gap); }
+[data-gap="first"] { --standing-gap: var(--space-2); }
+.standing-row { min-inline-size: 0; }
+.standing-row > * + * { margin-block-start: var(--space-2); }
+.standing-row[data-apart] { padding-block: var(--space-4); }
+/* Focus is put on it only so that reading goes on from here. */
+.standing-row:focus, .standing-day:focus, .standing-folds > li:focus { outline: none; box-shadow: none; }
+
+/* ==== words =============================================================== */
+/* The person's words are the chat's own bubble, the counterpart's its own prose
+   (.msg in styles.css). */
+.standing-said { position: relative; max-inline-size: var(--standing-prose); }
+.standing-lead { margin: 0; font-size: var(--font-heading); font-weight: 500; letter-spacing: -0.01em; line-height: 1.35; text-wrap: pretty; }
+.standing-lead + .bubble { margin-block-start: var(--space-2); }
+.standing-bubble { display: flex; align-items: center; justify-content: flex-end; inline-size: 100%; }
+
+/* What can be done with them: for a mouse and the keyboard one quiet button
+   beside the words, for a finger a tap on them (actions.tsx). */
+.standing-more-of {
+  display: grid;
+  flex: none;
+  place-items: center;
+  inline-size: var(--control-h-sm);
+  block-size: var(--control-h-sm);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  opacity: 0;
+  pointer-events: none;
+}
+.standing-said > .standing-more-of { position: absolute; inset-block-start: calc((1lh - var(--control-h-sm)) / 2); inset-inline-start: calc(100% + var(--space-1)); }
+.standing-bubble > .standing-more-of { margin-inline: var(--space-1); }
+.standing-more-of:is(:focus-visible, [aria-expanded="true"]) { opacity: 1; }
+@media (hover: hover) and (pointer: fine) {
+  .standing-more-of { pointer-events: auto; }
+  .msg:hover > .standing-more-of, .msg:hover > .standing-bubble > .standing-more-of { opacity: 1; }
+}
+@media (pointer: coarse) { .standing-bubble > .standing-more-of { position: absolute; } }
+.standing-said[data-picked] { border-radius: calc(var(--radius-control) / 2); background: var(--surface-overlay-strong); box-shadow: 0 0 0 var(--space-2) var(--surface-overlay-strong); }
+.standing-you[data-picked] .bubble { box-shadow: 0 0 0 2px var(--text-dim); }
+.standing-bar {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  border-radius: var(--radius-composer);
+  background: var(--overlay-bg);
+  box-shadow: var(--overlay-shadow);
+}
+.standing-bar > button {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: var(--space-1);
+  min-inline-size: 0;
+  padding: 0;
+  border: 0;
+  border-radius: inherit;
+  background: none;
+  font-size: var(--standing-small);
+  line-height: 1.2;
+}
+.standing-bar svg { color: var(--text-dim); }
+
+/* The person's unsaid words: on their side, where the answer will stand. An
+   outline until they are said; the fill is a message's own. */
+.standing-replies { display: flex; flex-direction: column; align-items: flex-end; gap: var(--space-2); }
+.standing-replies[data-short] { flex-flow: row wrap; justify-content: flex-end; }
+.standing-reply {
+  min-inline-size: max(var(--control-h-lg), var(--hit-min));
+  max-inline-size: 85%;
+  min-block-size: var(--standing-row);
+  padding: var(--space-2) var(--space-3);
+  border: 0;
+  border-radius: var(--radius-card);
+  background: none;
+  box-shadow: inset 0 0 0 1px var(--standing-ring);
+  font-size: var(--font-response);
+  line-height: 1.4;
+}
+.standing-reply[data-skip] { min-inline-size: var(--hit-min); box-shadow: none; color: var(--muted); font-size: var(--standing-small); }
+
+/* The live line holds the place of the answer's first line. */
+.standing-live { display: flex; align-items: flex-start; gap: var(--space-2); min-inline-size: 0; min-block-size: var(--font-response-lh); }
+.standing-live-text { display: -webkit-box; overflow: hidden; color: var(--text-dim); font-size: var(--font-response); line-height: var(--font-response-lh); -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
+.standing-live > :is(.standing-mark, time, .standing-act) { flex: none; block-size: var(--font-response-lh); line-height: var(--font-response-lh); }
+.standing-live > time { color: var(--muted); font-size: var(--standing-small); font-variant-numeric: tabular-nums; }
+.standing-live > .standing-act { margin-inline-start: auto; }
+.standing-live > .standing-act > svg { inline-size: .8em; block-size: .8em; fill: currentColor; }
+
+/* ==== parts of entries ==================================================== */
+/* A quiet action in words; its target grows for a finger, its line does not. */
+.standing-act {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-dim);
+  font-size: var(--standing-small);
+  font-weight: 600;
+  line-height: var(--font-meta-lh);
+  text-align: start;
+}
+:is(.standing-act, .standing-record-words)::after { content: ""; position: absolute; inset: min(0px, calc((100% - var(--hit-min)) / 2)) calc(var(--space-2) * -1); }
+.standing-act > svg { flex: none; }
+.standing-link { color: var(--muted); font-weight: 400; text-align: start; }
+.standing-link > span { text-decoration: underline var(--standing-ring); text-underline-offset: .25em; }
+
+/* Something that was set down: a reminder, a fact, a result. */
+.standing-record { display: grid; grid-template-columns: var(--icon-sm) minmax(0, 1fr); column-gap: var(--space-3); max-inline-size: var(--standing-prose); font-size: var(--font-response); line-height: var(--font-response-lh); }
+.standing-record > svg { block-size: var(--font-response-lh); color: var(--muted); }
+.standing-record :is(p, .standing-record-words) { margin: 0; color: var(--text-dim); text-wrap: pretty; }
+.standing-record b { color: var(--text); font-weight: 600; }
+.standing-record-words { position: relative; display: block; padding: 0; border: 0; background: none; line-height: inherit; text-align: start; }
+/* The day is over: a fact of the past, no longer a matter. */
+.standing-record[data-past] :is(p, .standing-record-words, b) { color: var(--muted); font-weight: 400; }
+.standing-acts { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-5); margin-block-start: var(--space-2); }
+/* The one sentence of an entry that is read first: a week in words, a goal. */
+.standing-big { margin: 0; font-size: var(--font-title); font-weight: 600; letter-spacing: -0.02em; line-height: 1.25; text-wrap: balance; }
+/* What or when, and what about it. */
+.standing-lines { margin: 0; padding: 0; list-style: none; font-size: var(--font-response); line-height: 1.45; }
+.standing-line { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: var(--space-3); padding-block: var(--space-2); }
+.standing-line + .standing-line { background: var(--standing-hair) 0 0 / 100% 1px; }
+.standing-line > div { display: grid; gap: 0 var(--space-5); min-inline-size: 0; }
+.standing-line b { font-weight: 600; }
+.standing-line span { color: var(--text-dim); text-wrap: pretty; }
+/* Words changed in place: the field is as wide as they were, with its frame outside. */
+.standing-edit > textarea {
+  display: block;
+  box-sizing: border-box;
+  inline-size: calc(100% + 2 * var(--space-3));
+  margin-inline: calc(var(--space-3) * -1);
+  padding: var(--space-2) var(--space-3);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: var(--surface-overlay);
+  box-shadow: inset 0 0 0 1px var(--standing-ring);
+  font-size: max(16px, var(--font-response));
+  line-height: 1.45;
+  resize: none;
+  field-sizing: content;
+}
+.standing-edit > .standing-mishap { margin-block-start: var(--space-2); }
+/* A line of a list: the action at its end. */
+.standing-record[data-row-line] { grid-template-columns: var(--icon-sm) minmax(0, 1fr) auto; align-items: center; max-inline-size: none; min-block-size: var(--standing-row); }
+.standing-record[data-row-line] > div { display: contents; }
+.standing-record[data-row-line] .standing-acts { margin: 0; }
+
+/* One thing to decide or to start, under a hairline. */
+.standing-offer { display: flex; flex-direction: column; gap: var(--space-1); padding-block-start: var(--space-3); background: var(--standing-hair) 0 0 / 100% 1px; }
+.standing-kicker { margin: 0; color: var(--muted); font-size: var(--standing-small); line-height: var(--font-meta-lh); }
+.standing-title { margin: 0; font-size: var(--font-heading); font-weight: 650; letter-spacing: -0.01em; line-height: 1.3; }
+.standing-title > svg { margin-inline-end: var(--space-2); vertical-align: -.125em; }
+.standing-note { max-inline-size: var(--standing-prose); margin: 0; color: var(--text-dim); font-size: var(--font-response); line-height: var(--font-response-lh); text-wrap: pretty; }
+/* Decided: its words stay in their place, its buttons do not. */
+.standing-offer[data-state] > .standing-title { color: var(--text-dim); font-weight: 600; }
+.standing-offer-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); margin-block-start: var(--space-2); }
+.standing-offer-actions > .ui-btn { max-inline-size: 100%; min-block-size: max(var(--control-h), var(--hit-min)); }
+.standing-offer-actions > .ui-btn > .ui-btn-label { white-space: normal; }
+
+/* What went wrong, said where it did. */
+.standing-mishap { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-4); margin: 0; color: var(--text-dim); font-size: var(--font-response); line-height: var(--font-response-lh); }
+.standing-mishap > svg { flex: none; margin-inline-end: calc(var(--space-2) * -1); }
+.standing-mishap[data-side="you"] { justify-content: flex-end; font-size: var(--standing-small); }
+.standing-row > .standing-mishap[data-side="you"] { margin-block-start: var(--space-1); }
+
+/* Words on their way: lines of the length and height of real ones. */
+.standing-wait { display: grid; gap: var(--space-3); padding-block: var(--space-2); }
+.standing-wait > i { inline-size: 92%; block-size: .8em; border-radius: calc(var(--radius-control) / 2); background: var(--surface-overlay-strong); }
+.standing-wait > i:nth-child(3n + 2) { inline-size: 78%; }
+.standing-wait > i:nth-child(3n) { inline-size: 46%; }
+
+/* ==== dock ================================================================ */
+.standing-dock { position: relative; flex: none; padding-block: var(--space-2) max(var(--space-4), var(--safe-bottom, 0px)); }
+.standing-dock > .standing-column > * + * { margin-block-start: var(--space-2); }
+.standing-dock .ui-dock-card { --dock-card-width: 100%; }
+.standing-compose { position: relative; }
+/* While one reads up: the name of the field and the microphone, nothing else. */
+.standing-compose[data-folded] .lean-composer { inline-size: fit-content; margin-inline: auto; }
+.standing-compose[data-folded] .lean-composer-line > textarea { flex: none; inline-size: 8.5rem; field-sizing: content; min-inline-size: 5rem; max-inline-size: 14rem; padding-inline: var(--space-5) var(--space-3); }
+.standing-compose[data-folded] .lean-composer-line > :is(.lean-composer-add, .send) { display: none; }
+/* The product's round way to the end, over the last lines at their end side. */
+.standing-latest {
+  position: absolute;
+  inset-block-end: 100%;
+  inset-inline-end: max(var(--standing-inset) + var(--page-lane-inline-end, 0px), calc((100% - var(--standing-measure)) / 2));
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.standing-latest > span { padding: var(--space-1) var(--space-3); border-radius: var(--radius-round); background: var(--overlay-bg); box-shadow: var(--overlay-shadow); font-size: var(--font-label); font-weight: 600; }
+/* After a jump: the way back, and the place among what was found. */
+.standing-return { display: flex; align-items: center; min-inline-size: 0; border-radius: var(--radius-round); background: var(--overlay-bg); box-shadow: var(--overlay-shadow); font-size: var(--font-label); }
+.standing-return button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-inline-size: max(var(--control-h), var(--hit-min));
+  min-block-size: max(var(--control-h), var(--hit-min));
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: inherit;
+  background: none;
+  font-weight: 600;
+}
+/* The date steps out of the only line when it has no room: the heading of the day names it too. */
+.standing-return > button:first-child { padding-inline-end: var(--space-1); }
+.standing-return-place { display: flex; flex: 1 1 0; flex-wrap: wrap; justify-content: flex-end; gap: 0 var(--space-3); overflow: hidden; min-inline-size: 0; block-size: 1lh; color: var(--text-dim); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.standing-return-place:last-child { padding-inline-end: var(--space-4); }
+.standing-return-place > span { overflow: hidden; text-overflow: ellipsis; }
+.standing-return-place > b { flex: none; color: var(--text); font-weight: 600; }
+
+/* ==== found words and landing ============================================= */
+.standing-hit mark { border-radius: calc(var(--radius-control) / 3); background: var(--accent-wash); color: inherit; font-weight: 600; text-decoration: underline 2px var(--accent-text); text-underline-offset: .2em; box-decoration-break: clone; }
+::highlight(standing-found) { background-color: var(--accent-wash); text-decoration: underline 2px var(--accent-text); }
+.standing-landed { position: relative; }
+.standing-landed::before { content: ""; position: absolute; inset: calc(var(--space-1) * -1) calc(var(--space-2) * -1); z-index: -1; border-radius: var(--radius-card); background: var(--accent-wash); animation: standing-landed 1.6s var(--motion-ease) both; }
+@keyframes standing-landed { 0%, 50% { opacity: 1; } 100% { opacity: 0; } }
+
+/* ==== History: a sheet on a phone, a column where there is room =========== */
+.standing-side {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  box-sizing: border-box;
+  inline-size: min(23rem + var(--page-lane-inline-end, 0px), 40%);
+  min-block-size: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0 calc(var(--space-5) + var(--page-lane-inline-end, 0px)) var(--space-5) var(--space-5);
+  background: var(--standing-hair) 0 0 / 1px 100%, var(--standing-surface);
+}
+.standing-side:dir(rtl) { background-position: 100% 0, 0 0; }
+.standing-side-head { display: flex; flex: none; align-items: center; justify-content: space-between; min-block-size: calc(max(var(--control-h), var(--hit-min)) + var(--space-2)); }
+.standing-side-head > .ui-icon-btn { margin-inline-end: calc(var(--space-3) * -1); }
+.standing-side-title { margin: 0; font-size: var(--font-window-title); font-weight: 650; }
+.standing-history { display: flex; flex-direction: column; gap: var(--space-4); min-inline-size: 0; }
+.sheet-body > .standing-history { padding: 0 var(--space-2) var(--space-4); }
+/* As tall with two results as with twenty: it does not jump while one types. */
+.standing-sheet { block-size: 100dvh; }
+/* The picker's own well, on a plate of the surface it slides over; a sheet has a field of its own. */
+.standing-query { position: sticky; inset-block-start: 0; z-index: 1; padding-block-end: var(--space-1); background: var(--standing-surface); }
+.standing-query > .picker-search { margin: 0; }
+.standing-clear { display: grid; flex: none; place-items: center; inline-size: max(var(--icon-xl), var(--hit-min)); block-size: max(var(--icon-xl), var(--hit-min)); margin-inline-end: calc(var(--space-3) * -1); padding: 0; border: 0; background: none; color: inherit; }
+.standing-chips { display: flex; flex-wrap: wrap; gap: var(--space-1); margin-inline: calc(var(--space-2) * -1); }
+.standing-chip { min-inline-size: var(--hit-min); min-block-size: var(--standing-row); padding: 0 var(--space-2); border: 0; background: none; color: var(--text-dim); font-size: var(--font-label); text-align: start; }
+.standing-chip > span { margin-inline-start: var(--space-1); color: var(--muted); font-variant-numeric: tabular-nums; }
+.standing-chip[aria-pressed="true"] { background: var(--surface-overlay-strong); color: var(--text); font-weight: 600; }
+.standing-chip[aria-pressed="true"] > span { color: inherit; }
+.standing-found { display: flex; flex-direction: column; gap: var(--space-5); min-inline-size: 0; }
+.standing-found > .standing-act { align-self: flex-start; }
+.standing-block { display: flex; flex-direction: column; min-inline-size: 0; }
+.standing-cap { display: flex; align-items: center; justify-content: space-between; min-block-size: var(--control-h-sm); margin: 0; font-size: var(--font-label); font-weight: 600; line-height: 1.4; }
+.standing-cap > button { display: inline-flex; align-items: center; gap: var(--space-1); min-block-size: max(var(--control-h), var(--hit-min)); padding: 0; border: 0; background: none; font-weight: inherit; }
+.standing-cap > button > svg { color: var(--muted); }
+.standing-turns { display: flex; margin-inline-end: calc(var(--space-2) * -1); }
+
+.standing-month { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.standing-month > span { color: var(--muted); font-size: var(--standing-small); line-height: var(--font-meta-lh); text-align: center; }
+.standing-year { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-1); }
+:is(.standing-month, .standing-year) > button { position: relative; min-block-size: var(--standing-row); padding: 0; border: 0; background: none; font-size: var(--font-label); font-variant-numeric: tabular-nums; }
+.standing-year > button { min-block-size: calc(var(--standing-row) + var(--space-2)); }
+:is(.standing-month, .standing-year) > button:disabled { opacity: 1; filter: none; color: var(--muted); }
+:is(.standing-month, .standing-year) > button[data-coming] { opacity: .5; }
+:is(.standing-month, .standing-year) > button[aria-current="date"] { background: var(--surface-overlay-strong); font-weight: 650; }
+.standing-month > button[data-held] { font-weight: 600; }
+.standing-month > button[data-held]::after { content: ""; position: absolute; inset-block-start: calc(50% + .7em); inset-inline-start: calc(50% - 2px); inline-size: 4px; block-size: 4px; border-radius: var(--radius-circle); background: var(--text-dim); }
+
+.standing-hits { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.standing-hits > li + li { background: var(--standing-hair) 0 0 / 100% 1px; }
+.standing-hit { display: grid; gap: var(--space-1); inline-size: 100%; min-block-size: var(--hit-min); padding: var(--space-3) 0; border: 0; border-radius: 0; background: none; font-size: var(--font-response); line-height: 1.4; text-align: start; }
+.standing-hit > small { color: var(--muted); font-size: var(--standing-small); line-height: var(--font-meta-lh); }
+.standing-hit-words { display: -webkit-box; overflow: hidden; text-wrap: pretty; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.standing-hit[aria-current="true"] { box-shadow: calc(var(--space-3) * -1) 0 0 calc(2px - var(--space-3)) transparent, inset 2px 0 0 var(--text); padding-inline-start: var(--space-3); }
+.standing-hit[aria-current="true"]:dir(rtl) { box-shadow: inset -2px 0 0 var(--text); }
+.standing-empty { margin: 0; color: var(--text-dim); font-size: var(--font-response); line-height: var(--font-response-lh); text-wrap: pretty; }
+
+/* Files are held over the page. */
+.standing[data-drop]::after {
+  content: attr(data-drop);
+  position: absolute;
+  inset: var(--space-3);
+  z-index: 5;
+  display: grid;
+  place-items: center;
+  border: 2px dashed var(--accent-line);
+  border-radius: var(--radius-surface);
+  background: color-mix(in srgb, var(--accent) 6%, var(--standing-surface));
+  color: var(--text);
+  font-size: var(--font-response);
+  font-weight: 600;
+  pointer-events: none;
+}
+
+/* ==== states ============================================================== */
+@media (hover: hover) {
+  :is(.standing-view, .standing-act, .standing-now, .standing-hit, .standing-clear, .standing-record-words):hover:where(:not(:disabled)) { background: none; color: var(--text); }
+  .standing-fold:hover:where(:not(:disabled)) { background: none; }
+  .standing-fold[data-standing-date]:hover:where(:not(:disabled)) { background: var(--standing-surface); color: var(--text); }
+  :is(.standing-reply, .standing-bar > button):hover:where(:not(:disabled)) { background: var(--surface-overlay-hover); }
+  :is(.standing-chip, .standing-more-of, .standing-return button, .standing-cap > button, .standing-month > button, .standing-year > button):hover:where(:not(:disabled)) { background: var(--surface-overlay-strong); }
+}
+:is(.standing-fold, .standing-hit):focus-visible { outline-offset: 0; border-radius: var(--radius-control); }
+
+/* Something that came while the page is open. */
+.standing-entering { animation: standing-enter var(--motion-normal) var(--motion-ease) backwards; }
+/* A wait is shown only once it is one; its place is kept from the start. */
+.standing-later { animation: standing-enter var(--motion-normal) var(--motion-ease) 400ms backwards; }
+@keyframes standing-enter { from { opacity: 0; } }
+
+:is(.standing-fold > svg, .standing-return > button:first-child > svg, .standing-turns svg):dir(rtl) { scale: -1 1; }
+
+/* ==== narrow and wide ===================================================== */
+@container standing (max-width: 25.99rem) {
+  .standing-id { gap: var(--space-2); }
+  .standing-views { column-gap: var(--space-3); }
+}
+/* No room beside the column: the button stands on the end of the first line. */
+@container standing-scroll (max-width: 47rem) { .standing-said > .standing-more-of { inset-inline: auto 0; background: var(--standing-surface); } }
+/* No room for two columns on a wide screen: History lies over the stream. */
+@container standing (max-width: 44.99rem) {
+  .standing-side { position: absolute; inset: 0; z-index: 4; inline-size: 100%; }
+}
+/* The owner's own column is there only beside a stream of full measure. */
+@container standing (max-width: 59.99rem) { .standing-side[data-own] { display: none; } }
+@container standing (min-width: 45rem) {
+  /* A column in the middle stays there with a scrollbar beside it. */
+  .standing-scroll { scrollbar-gutter: stable both-edges; }
+  .standing-head { padding-block-end: var(--space-2); }
+  .standing-head-inner { column-gap: var(--space-5); padding-inline: calc(var(--space-5) + var(--page-lane-inline-start, 0px)) calc(var(--space-5) + var(--page-lane-inline-end, 0px)); }
+  .standing-head-inner[data-views] { grid-template-columns: minmax(0, 1fr) auto auto; }
+  .standing-id { min-block-size: var(--control-h-lg); }
+  [data-views] > .standing-id { grid-column: 1; }
+  .standing-main:has(+ .standing-side) { --page-lane-inline-end: 0px; }
+  /* Dates in one column, what happened in the other. */
+  .standing-main .standing-fold:not([data-standing-date]) > span { grid-template-columns: 14rem minmax(0, 1fr); }
+  .standing-line > div { grid-template-columns: 14rem minmax(0, 1fr); }
+}

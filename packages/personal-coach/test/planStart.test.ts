@@ -43,8 +43,12 @@ test("prefs defaults fill only unset values", () => {
   const fresh = setup();
   run(fresh, []);
   assert.deepEqual(fresh.store.reminderPrefs(), {
-    enabled: true, taskLeadMinutes: 10, practiceLeadMinutes: 10, quietHours: { startMinute: 1320, endMinute: 420 },
+    enabled: true, taskLeadMinutes: 10, practiceLeadMinutes: 10, quietHours: { startMinute: 1320, endMinute: 480 },
   });
+  const loud = setup();
+  loud.store.setReminderPrefs({ quietHours: null });
+  run(loud, []);
+  assert.equal(loud.store.reminderPrefs().quietHours, null, "switched off by the person, they stay off");
 });
 
 test("a double tap duplicates nothing and keeps the consent instant", async () => {

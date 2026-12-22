@@ -1,3 +1,15 @@
+/** Zones an engine still reports under their old name; the field shows the current IANA name. */
+const ZONE_RENAMES: Record<string, string> = {
+  "Europe/Kiev": "Europe/Kyiv", "Asia/Calcutta": "Asia/Kolkata", "Asia/Saigon": "Asia/Ho_Chi_Minh",
+  "Asia/Katmandu": "Asia/Kathmandu", "Asia/Rangoon": "Asia/Yangon", "Atlantic/Faeroe": "Atlantic/Faroe",
+};
+export const localTimeZone = (): string => {
+  try {
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+    return ZONE_RENAMES[zone] ?? zone;
+  } catch { return "UTC"; }
+};
+
 const dateFormatters = new Map<string, Intl.DateTimeFormat>();
 const offsetFormatters = new Map<string, Intl.DateTimeFormat>();
 

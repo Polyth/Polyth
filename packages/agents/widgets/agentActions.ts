@@ -4,6 +4,7 @@
 import type { AttachmentRef } from "@polyth/contracts";
 import { api, type AgentContinuationDto, type ScheduleTaskDto } from "@polyth/session/web-api";
 import type { WebPackageHost } from "@polyth/web-sdk";
+import type { PackageIntent } from "@polyth/web-sdk/package-intents";
 import { getLocale, tr } from "../../../apps/web/src/i18n/index.ts";
 import { setUiError } from "../../../apps/web/src/store.ts";
 import { deletePlannerTask } from "./plannerTaskActions.ts";
@@ -28,6 +29,15 @@ const fail = (cause: unknown): false => {
 export function openAgent(host: WebPackageHost, agent: Pick<ScheduleTaskDto, "id" | "projectId">, tab?: AgentTab): boolean {
   if (tab) requestAgentPage(agent.id, tab);
   return host.navigation.openPage?.(AGENTS_PAGE_ID, agent.id, { projectId: agent.projectId }) ?? false;
+}
+
+/** «Відкрити» on a reminder (`AgentMatters.pressed`): the page of the matter it is about, or the list when it is about several. */
+export function openAgentIntent(host: WebPackageHost, { projectId, intent }: PackageIntent): boolean {
+  const [, one, matter, several] = /^(?:matter:(.+):([^:]+)|matters:(.+))$/.exec(intent) ?? [];
+  const id = one ?? several;
+  if (!id) return false;
+  requestAgentPage(id, "conversation", matter ? { id: matter } : "list");
+  return host.navigation.openPage?.(AGENTS_PAGE_ID, id, { projectId }) ?? false;
 }
 
 /** The agents' home: what waits for the person, across projects. */
@@ -66,7 +76,7 @@ function runRefusal(cause: unknown): unknown {
 export async function runAgent(
   agent: ScheduleTaskDto,
   input?: string,
-  options?: { continuation?: AgentContinuationDto; sessionId?: string; attachments?: AttachmentRef[] },
+  options?: { continuation?: AgentContinuationDto; sessionId?: string; attachments?: AttachmentRef[]; clientId?: string },
 ): Promise<boolean> {
   try {
     putAgent(await api.scheduleRun(agent.id, input, options));
@@ -74,6 +84,26 @@ export async function runAgent(
     return true;
   } catch (cause) {
     return fail(runRefusal(cause));
+  }
+}
+
+/** Deliver the person's words from the standing stream: throw on refusal so
+ *  the stream keeps the words with their way to try again, and report that
+ *  the server queued them behind the run at work. */
+export async function deliverAgentMessage(
+  agent: ScheduleTaskDto,
+  input: string | undefined,
+  options: { continuation?: AgentContinuationDto; sessionId?: string; attachments?: AttachmentRef[]; clientId?: string },
+): Promise<{ queued: boolean }> {
+  try {
+    const task = await api.scheduleRun(agent.id, input, options);
+    putAgent(task);
+    void refreshAgents();
+    const queued = (task.queued ?? []).some((message) => !!options.clientId && message.id === options.clientId);
+    return { queued };
+  } catch (cause) {
+    fail(runRefusal(cause));
+    throw cause;
   }
 }
 

@@ -1,6 +1,5 @@
 .personal-coach-settings {
   display: grid;
-  gap: var(--space-5);
   min-inline-size: 0;
 }
 
@@ -44,6 +43,7 @@
   flex-wrap: wrap;
 }
 
-.personal-coach-settings :where(.coach-settings-value) { color: var(--muted); font-size: var(--font-meta); }
 .personal-coach-settings :where(.coach-settings-reset) { color: var(--red); }
-.personal-coach-settings :where(.coach-settings-reminders) .coach-rem { inline-size: 100%; }
+.personal-coach-settings :where(.coach-settings-reminders) { display: grid; gap: var(--space-2); padding-block: var(--space-5); border-block-end: 1px solid var(--border); }
+.personal-coach-settings :where(.coach-settings-reminders h3) { margin: 0; font-size: var(--font-label); font-weight: 600; }
+.personal-coach-settings :where(.coach-settings-reminders .set-row-hint) { margin: 0; }

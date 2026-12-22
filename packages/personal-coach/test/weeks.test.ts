@@ -11,7 +11,7 @@ import { createCoachProposalReviewStore } from "../src/proposals.ts";
 import { outreachCards } from "../src/outreachRoutes.ts";
 import { personalCoachRoutes } from "../src/routes.ts";
 import { personalCoachWeekRoutes } from "../src/weekRoutes.ts";
-import { WEEK_OBS, buildWeek, ensureWeeks, nextWeekBuild, observationOf, weekRangeOf, type WeekCard } from "../src/weeks.ts";
+import { WEEK_OBS, buildWeek, ensureWeeks, nextWeekBuild, observationOf, weekDaysPhrase, weekRangeOf, type WeekCard } from "../src/weeks.ts";
 import { COACH_PROJECT, notFoundShape, scoped } from "./projectHarness.ts";
 import { HOUR, OWNER, schedulerKit } from "./outreachKit.ts";
 import { tempDir } from "./tempDir.ts";
@@ -88,7 +88,7 @@ test("a full week: numbers come from records, the goal decreases, the best day a
   assert.equal(days.practiceDays, 6);
   assert.equal(days.plannedDays, 7 - 1, "today is still open, so it is neither planned-and-missed nor done");
   assert.deepEqual(days.days.map((d) => d.state), ["done", "done", "done", "done", "done", "done", "open"]);
-  assert.match(days.phrase, /^6 of 6 days with practice/);
+  assert.match(days.phrase, /^You practiced on most days this week\./);
   const g = card(payload.cards, "goal")!;
   assert.deepEqual([g.start, g.end, g.delta], [90, 89, -1], "start is the last value before the week, delta is negative for a falling goal");
   assert.equal(g.series.length, 2);
@@ -98,6 +98,15 @@ test("a full week: numbers come from records, the goal decreases, the best day a
   assert.deepEqual(best.practice, { routineId: run.id, title: "Run", doneDays: 6 });
   assert.equal(card(payload.cards, "observation"), undefined, "one routine at one time of day supports no observation");
   r.store.close();
+});
+
+test("the week is said in one plain sentence; a language without them keeps its own line", () => {
+  assert.equal(weekDaysPhrase("en", 0, 0), "Nothing was planned this week.");
+  assert.equal(weekDaysPhrase("uk", 0, 5), "Тихий тиждень. Наступний можна почати з малого.");
+  assert.equal(weekDaysPhrase("uk", 1, 1), "Цього тижня знайшлося місце для практики.", "one day is not a rhythm");
+  assert.equal(weekDaysPhrase("uk", 3, 7), "Цього тижня знайшлося місце для практики.");
+  assert.equal(weekDaysPhrase("uk", 5, 7), "Цього тижня практика була більшість днів. Це вже ритм.");
+  assert.match(weekDaysPhrase("de", 5, 7), /^5 von 7 Tagen/);
 });
 
 test("a partial week keeps its own counts, and a week without a measure has no goal card", () => {
@@ -185,7 +194,7 @@ test("the focus raises a step by the progression rule and offers the easy versio
   const focus = card(buildWeek(r.store, range(), r.clock.t).payload.cards, "focus")!;
   assert.deepEqual(focus.proposals.map((p) => [p.kind, p.routineId]).sort(), [["easy", walk.id], ["raise", run.id]]);
   assert.ok(focus.proposals.length <= 2);
-  assert.match(focus.proposals.find((p) => p.kind === "raise")!.summary, /Raise “Run”: 3 min → \d+ min/);
+  assert.match(focus.proposals.find((p) => p.kind === "raise")!.summary, /Raise “Run” from 3 min to \d+ min/);
   r.store.close();
 });
 
@@ -402,7 +411,7 @@ test("the day flow passes displayText to the session with the hidden text unchan
     }) as never,
   });
   await flow(space, "p", { day: true, text: "HIDDEN summary", displayText: "Let's talk", clientId: "c1" });
-  assert.deepEqual(sent, [{ text: "HIDDEN summary", displayText: "Let's talk" }]);
+  assert.deepEqual(sent, [{ text: "HIDDEN summary", displayText: "Let's talk", clientOperationId: "c1" }]);
   r.store.close();
 });
 
@@ -418,7 +427,7 @@ test("schema v11 → v12 adds coach_weeks and keeps every row", () => {
   raw.close();
   const again = createCoachStore(r.file, { now: () => r.clock.t });
   const check = new DatabaseSync(r.file);
-  assert.equal(Number((check.prepare("PRAGMA user_version").get() as unknown as { user_version: number }).user_version), 12);
+  assert.equal(Number((check.prepare("PRAGMA user_version").get() as unknown as { user_version: number }).user_version), 14);
   assert.ok(check.prepare("SELECT 1 FROM sqlite_master WHERE name = 'coach_weeks'").get());
   assert.throws(() => check.exec("INSERT INTO coach_weeks (id, week_key, payload, created_at) VALUES ('a','k','{}',1), ('b','k','{}',1)"), /UNIQUE/);
   check.close();

@@ -30,13 +30,13 @@ Object.defineProperty(globalThis, "cancelAnimationFrame", { configurable: true, 
 register("./tsxHooks.mjs", import.meta.url);
 
 const { act, createElement } = await import("react");
+const { answerStanding } = await import("./fakeStanding.ts");
+const { resetAgentStreams } = await import("../widgets/agentStanding.ts");
 const { createRoot } = await import("react-dom/client");
 const { activateProject, applyProjectUpsert, beginProjectListRequest, publishProjectList } = await import("../../../apps/web/src/store.ts");
 const { default: AgentsPage } = await import("../widgets/AgentsPage.tsx");
 const { default: AgentNavSection } = await import("../widgets/AgentNavSection.tsx");
 const { agentLive } = await import("../widgets/agentLive.ts");
-const { conversationDays, reportLead } = await import("../widgets/AgentConversation.tsx");
-const { dayItems } = await import("../widgets/agentThreads.ts");
 const { BotIcon, AssistIcon } = await import("../../../apps/web/src/components/ui/icons.ts");
 
 /** The one lucide glyph inside a container, by its first path's data. */
@@ -111,6 +111,8 @@ function fakeServer(tasks: ScheduleTaskDto[], answers: { run?: () => Promise<Res
     const url = String(input);
     const method = init?.method ?? "GET";
     const body = init?.body ? JSON.parse(String(init.body)) as Record<string, unknown> : {};
+    const standing = await answerStanding(tasks, input, now);
+    if (standing) return standing;
     if (url === "/api/schedule" || url.startsWith("/api/schedule?")) return response({ tasks, loopErrors: [] });
     if (url === "/api/schedule/sources") return response([]);
     if (url.includes("/api/schedule/preview")) return response({ runs: [now + HOUR], description: "" });
@@ -128,6 +130,7 @@ function fakeServer(tasks: ScheduleTaskDto[], answers: { run?: () => Promise<Res
 }
 
 function resetRegistry(): void {
+  resetAgentStreams();
   publishProjectList(beginProjectListRequest(), []);
   activateProject(null);
   applyProjectUpsert({ id: "pr-home", name: "Home", path: "/tmp/pr-home", createdAt: 1 });
@@ -178,107 +181,69 @@ test("live state: what needs the person first, then work, then news", () => {
     "a stopped agent run by hand is working, never Stopped beside its Stop button");
 });
 
-test("the conversation reads oldest first: your words before their run, quiet checks folded, New before the first unread", () => {
-  const asked = run({ runId: "r5", ago: 30 * 60_000, trigger: "manual", input: "Check PR #412 again", signal: "update", headline: "Rechecked" });
-  const days = conversationDays(digest({ history: [asked, ...digest().history!] }), now - 5 * HOUR);
-  const kinds = days.flatMap((day) => dayItems(day).map((item) =>
-    item.kind === "quiet" ? `quiet×${item.runs.length}` : item.kind === "report" ? item.run.runId : item.kind === "you" ? `you:${item.text}` : item.kind));
-  assert.deepEqual(kinds.filter((kind) => kind !== "new").slice(-5), ["r1", "quiet×2", "r4", "you:Check PR #412 again", "r5"]);
-  assert.equal(kinds[kinds.indexOf("r4") - 1], "new", "New sits right before the first report the person has not read");
-  const compact = Object.fromEntries(days.flatMap(dayItems).flatMap((item) => item.kind === "report" ? [[item.run.runId, !!item.compact]] : []));
-  assert.deepEqual(compact, { r1: true, r4: false, r5: false },
-    "only a report already read, with a newer one after it, folds to its line; unread reports and answers to the person stay open");
-  const pending = conversationDays(digest(), now, [{ text: "And the docs?", at: now }]);
-  const last = dayItems(pending.at(-1)!).at(-1)!;
-  assert.equal(last.kind === "you" && last.pending, "sending", "a message on its way shows at the end");
-});
-
-test("a report opens on its first paragraph; the rest waits behind Full report", () => {
-  assert.deepEqual(reportLead("**The source is ready.** Master is 46 behind.\n\n### Sessions\n\n| a | b |\n| - | - |"),
-    { lead: "The source is ready. Master is 46 behind.", rest: "### Sessions\n\n| a | b |\n| - | - |" },
-    "a bold opening sentence reads as prose, not a second headline");
-  assert.deepEqual(reportLead("Done in one line."), { lead: "Done in one line.", rest: "" });
-  assert.equal(reportLead("**1. Verdict:** All clear.\n\n**2. What I touched**").lead, "Verdict: All clear.",
-    "a bold numbered label opens the lead, never a one-item list");
-  assert.deepEqual(reportLead("| a | b |\n| - | - |\n\nAfter."), { lead: "", rest: "| a | b |\n| - | - |\n\nAfter." },
-    "a body that opens with a table has no lead");
-  assert.equal(reportLead("```\ncode\n\nmore\n```").lead, "", "a code block is never cut in two");
-});
-
-test("the conversation shows reports, folds quiet checks, marks what is new and learns from feedback", async () => {
+test("the standing stream shows reports, folds quiet checks, marks what is new and opens details", async () => {
   resetRegistry();
+  localStorage.clear();
   const writes = fakeServer([digest()]);
   const { host, sessions } = fakeHost();
   const view = await mounted(createElement(AgentsPage, { host, resource: "agent-1" }));
-  await act(async () => { await delay(30); });
+  await act(async () => { await delay(60); });
 
-  assert.equal(view.container.querySelector(".agent-head-name")!.textContent, "Morning digest");
-  assert.match(view.container.querySelector(".agent-head-status")!.textContent ?? "", /Next .* · Checks every 30 min 08:00–22:00|Checks every 30 min 08:00–22:00/i);
-  const feed = view.container.querySelector(".agent-feed")!;
-  const alert = feed.querySelector('.agent-report[data-signal="alert"]')!;
-  assert.match(alert.querySelector(".agent-run-headline")!.textContent ?? "", /Build broken by PR #412/);
-  assert.match(alert.textContent ?? "", /Needs attention/);
-  assert.ok(alert.previousElementSibling?.classList.contains("agent-new"), "New sits right before the unread report");
-  assert.equal(alert.querySelector(".agent-report-wake"), null, "a scheduled wake goes without saying");
-  assert.equal(alert.querySelector(".agent-report-notes"), null, "the notes wait behind the report's one line");
-  assert.equal(alert.querySelectorAll(".agent-run-work-toggle").length, 1, "one line for the rest, never a second one for the notes");
-  await act(async () => { buttonNamed(alert, "Open session")!.click(); });
+  assert.equal(view.container.querySelector(".standing-name")!.textContent, "Morning digest");
+  assert.match(view.container.querySelector(".standing-status")!.textContent ?? "", /Next check/);
+  const feed = view.container.querySelector(".standing-scroll")!;
+  const report = [...feed.querySelectorAll(".standing-report")].find((entry) => /Build broken by PR #412/.test(entry.textContent ?? ""))!;
+  assert.ok(report, "the newest report is in the stream");
+  assert.match(report.textContent ?? "", /Needs attention/);
+  assert.ok(view.container.querySelector(".standing-new"), "New sits before the unread report");
+  const quiet = feed.querySelector(".standing-fold")!;
+  assert.match(quiet.textContent ?? "", /Checks: 2/);
+  // Details are closed; opening them shows the remembered note, never usage or tokens.
+  const toggle = report.querySelector<HTMLButtonElement>(".standing-details-toggle")!;
+  assert.equal(toggle.getAttribute("aria-expanded"), "false");
+  await act(async () => { toggle.click(); await delay(10); });
+  assert.equal(toggle.getAttribute("aria-expanded"), "true");
+  assert.match(report.querySelector(".standing-work")?.textContent ?? "", /the user owns PR #412/);
+  assert.doesNotMatch(report.textContent ?? "", /tokens|\$|Usage/);
+  const open = [...report.querySelectorAll<HTMLButtonElement>(".standing-work .standing-act")].find((button) => /Open full chat/.test(button.textContent ?? ""))!;
+  await act(async () => { open.click(); await delay(10); });
   assert.deepEqual(sessions, ["ses-1"], "the whole run opens from the report, in its session");
-  const notes = alert.querySelector<HTMLButtonElement>(".agent-run-work-toggle")!;
-  assert.equal(notes.getAttribute("aria-expanded"), "false");
-  await act(async () => { notes.click(); });
-  const kept = alert.querySelector(".agent-report-notes")!;
-  assert.equal(kept.querySelector(".agent-report-notes-label")!.textContent, "Noted", "the notes are a labelled section");
-  assert.equal(kept.querySelector("li")!.textContent, "the user owns PR #412");
-  const when = alert.querySelector(".agent-run-when")!.textContent ?? "";
-  assert.doesNotMatch(when, /(^|\s)0\d:/, "no zero-padded hour");
-  assert.match(alert.querySelector(".agent-run-work-toggle")!.textContent ?? "", /2 min$/, "how long the run took ends its line");
-  assert.equal(alert.getAttribute("data-tone"), "alert", "its mark leads the row");
-  assert.match(feed.querySelector(".agent-quiet-toggle")!.textContent ?? "", /Quiet checks: 2/);
-  const update = [...feed.querySelectorAll(".agent-report")].find((entry) => /3 commits landed/.test(entry.textContent ?? ""))!;
-  assert.equal(update.querySelector(".agent-run-row")!.getAttribute("aria-expanded"), "false",
-    "a report read before, with a newer one after it, is one line");
-  assert.equal(update.querySelector(".agent-run-card"), null, "the folded row keeps no card");
-  await act(async () => { update.querySelector<HTMLButtonElement>(".agent-run-row")!.click(); });
-  const opened = update.querySelector(".agent-run-card")!;
-  assert.ok(opened, "it opens in place");
-  assert.match(opened.textContent ?? "", /Rail drag fix/, "with the whole report");
-  assert.match(update.textContent ?? "", /Heard/, "delivered feedback says so");
-  assert.ok(update.compareDocumentPosition(alert) & 4, "older reports come first");
 
-  await act(async () => { buttonNamed(alert, "Useful")!.click(); await delay(30); });
-  const feedback = writes.find((write) => write.url.endsWith("/runs/r4/feedback"))!;
+  const update = [...feed.querySelectorAll(".standing-report")].find((entry) => /3 commits landed/.test(entry.textContent ?? ""))!;
+  assert.match(update.textContent ?? "", /Not useful\..*skip docs/, "an earlier note is a record");
+  await act(async () => { [...update.querySelectorAll<HTMLButtonElement>(".standing-verdict .standing-act")].find((button) => button.getAttribute("aria-label") === "Useful")!.click(); await delay(30); });
+  const feedback = writes.find((write) => write.url.endsWith("/runs/r1/feedback"))!;
   assert.deepEqual(feedback.body, { verdict: "up" });
+  // Useful only fills, no question is asked after it.
+  assert.equal(view.container.querySelector(".standing-feedback-ask"), null);
 
   await act(async () => { await delay(1_300); });
   const seen = writes.find((write) => write.url.endsWith("/seen"))!;
   assert.equal(seen.body.at, now - HOUR + 120_000, "the read mark moves to the newest report");
-  assert.ok(view.container.querySelector(".agent-new"), "New stays while the page is open");
+  assert.ok(view.container.querySelector(".standing-new"), "New stays while the page is open");
   await view.unmount();
 });
-
-test("writing to the agent starts a run with the words; its memory is editable", async () => {
+test("writing to the agent starts a run with the words; its memory is editable in its own view", async () => {
   resetRegistry();
+  localStorage.clear();
   const writes = fakeServer([digest()]);
   const { host } = fakeHost();
   const view = await mounted(createElement(AgentsPage, { host, resource: "agent-1" }));
-  await act(async () => { await delay(30); });
+  await act(async () => { await delay(60); });
 
-  const box = view.container.querySelector<HTMLTextAreaElement>(".agent-composer textarea")!;
-  assert.match(box.placeholder, /Morning digest/);
+  const box = view.container.querySelector<HTMLTextAreaElement>(".lean-composer textarea")!;
+  assert.match(box.placeholder, /Write to the agent|Message the agent/);
   assert.equal(document.activeElement === box, false, "the box does not grab focus on open");
   await act(async () => { typeInto(box, "Check PR #412 again"); await delay(0); });
-  await act(async () => { view.container.querySelector<HTMLFormElement>(".agent-composer")!.requestSubmit(); await delay(30); });
+  await act(async () => { view.container.querySelector<HTMLFormElement>(".lean-composer")!.requestSubmit(); await delay(30); });
   const sent = writes.find((write) => write.url.endsWith("/run"))!;
-  assert.deepEqual(sent.body, { input: "Check PR #412 again" });
-  assert.match(view.container.querySelector(".agent-you[data-pending]")?.textContent ?? "", /Check PR #412 again/,
+  assert.equal(sent.body.input, "Check PR #412 again");
+  assert.match(String(sent.body.clientId), /\S+/, "the submission id goes with it");
+  assert.match(view.container.querySelector(".standing-you")?.textContent ?? "", /Check PR #412 again/,
     "the words show at once, until their run carries them");
 
-  const nameMenu = view.container.querySelector<HTMLButtonElement>(".agent-head-name-button")!;
-  await act(async () => { nameMenu.click(); await delay(10); });
-  const memoryTab = [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')]
-    .find((item) => item.textContent?.trim() === "Memory")!;
-  await act(async () => { memoryTab.click(); await delay(20); });
+  const memoryTab = [...view.container.querySelectorAll<HTMLButtonElement>(".standing-view")].find((button) => button.textContent === "Memory")!;
+  await act(async () => { memoryTab.click(); await delay(30); });
   const text = view.container.querySelector<HTMLTextAreaElement>(".agent-memory-text")!;
   assert.equal(text.value, "- prefers short reports");
   assert.equal(buttonNamed(view.container, "Save"), undefined, "nothing to save yet");
@@ -289,7 +254,6 @@ test("writing to the agent starts a run with the words; its memory is editable",
   assert.match(view.container.querySelector(".agent-memory")!.textContent ?? "", /skip docs/, "past feedback is listed");
   await view.unmount();
 });
-
 /** A run request the server answers only when the test says so: admission of a
  *  run (a harness starting) can take seconds, and the feed already shows the
  *  person's words from the first poll of the running record. */
@@ -301,88 +265,92 @@ function heldRun() {
 
 test("the words leave the box the moment they are sent, not when the server admits the run", async () => {
   resetRegistry();
+  localStorage.clear();
   const admission = heldRun();
   const tasks = [digest()];
   const writes = fakeServer(tasks, { run: admission.held });
   const { host } = fakeHost();
   const view = await mounted(createElement(AgentsPage, { host, resource: "agent-1" }));
   try {
-    await act(async () => { await delay(30); });
-    const box = () => view.container.querySelector<HTMLTextAreaElement>(".agent-composer textarea")!;
-    const submitButton = () => view.container.querySelector<HTMLButtonElement>(".agent-composer-send")!;
+    await act(async () => { await delay(60); });
+    const box = () => view.container.querySelector<HTMLTextAreaElement>(".lean-composer textarea")!;
+    const submitButton = () => view.container.querySelector<HTMLButtonElement>(".lean-composer-send")!;
     await act(async () => { typeInto(box(), "Check PR #412 again"); await delay(0); });
     assert.equal(submitButton().disabled, false);
-    await act(async () => { view.container.querySelector<HTMLFormElement>(".agent-composer")!.requestSubmit(); await delay(30); });
-    assert.equal(writes.filter((write) => write.url.endsWith("/run")).length, 1, "the request is on its way");
-    assert.match(view.container.querySelector(".agent-you[data-pending]")?.textContent ?? "", /Check PR #412 again/,
-      "the feed already carries the words");
+    await act(async () => { view.container.querySelector<HTMLFormElement>(".lean-composer")!.requestSubmit(); await delay(30); });
+    const sent = writes.find((write) => write.url.endsWith("/run"))!;
+    const clientId = String(sent.body.clientId);
+    assert.match(view.container.querySelector(".standing-you")?.textContent ?? "", /Check PR #412 again/,
+      "the stream already carries the words");
     assert.equal(box().value, "", "so the box does not keep a second copy while the run is admitted");
     assert.equal(submitButton().disabled, true, "nothing is left to send");
 
-    const asked: ScheduleRunDto = { runId: "r5", startedAt: Date.now(), status: "running", trigger: "manual", input: "Check PR #412 again", sessionId: "ses-1" };
+    const asked: ScheduleRunDto = { runId: "r5", startedAt: Date.now(), status: "running", trigger: "manual", input: "Check PR #412 again", sessionId: "ses-1", messages: [{ id: clientId, text: "Check PR #412 again", at: Date.now() }] };
     tasks[0] = digest({ history: [asked, ...digest().history!] });
-    await act(async () => { admission.answer(response(tasks[0])); await delay(30); });
+    await act(async () => { admission.answer(response(tasks[0])); await delay(100); });
     assert.equal(box().value, "", "admission changes nothing in the box");
-    const copies = [...view.container.querySelectorAll(".agent-you")].filter((bubble) => /Check PR #412 again/.test(bubble.textContent ?? ""));
-    assert.equal(copies.length, 1, "and the words appear once in the feed, as the run's own message");
-    assert.equal(copies[0]!.hasAttribute("data-pending"), false);
+    let copies = [...view.container.querySelectorAll(".standing-you")].filter((bubble) => /Check PR #412 again/.test(bubble.textContent ?? ""));
+    for (let i = 0; i < 15 && copies.length !== 1; i += 1) {
+      await act(async () => { await delay(100); });
+      copies = [...view.container.querySelectorAll(".standing-you")].filter((bubble) => /Check PR #412 again/.test(bubble.textContent ?? ""));
+    }
+    assert.equal(copies.length, 1, "and the words appear once in the stream, as the run's own message");
   } finally {
     admission.answer(response(digest()));
     await view.unmount();
   }
 });
-
-test("a refused message returns to the box, ahead of anything typed since", async () => {
+test("a refused message stays in the stream with its way to try again", async () => {
   resetRegistry();
+  localStorage.clear();
   const refusal = () => response({ error: "unavailable", message: "The agent could not start" }, 503);
-  for (const typedSince of ["", "and the docs"]) {
-    const admission = heldRun();
-    fakeServer([digest()], { run: admission.held });
-    const { host } = fakeHost();
-    const view = await mounted(createElement(AgentsPage, { host, resource: "agent-1" }));
-    try {
-      await act(async () => { await delay(30); });
-      const box = () => view.container.querySelector<HTMLTextAreaElement>(".agent-composer textarea")!;
-      await act(async () => { typeInto(box(), "Check PR #412 again"); await delay(0); });
-      await act(async () => { view.container.querySelector<HTMLFormElement>(".agent-composer")!.requestSubmit(); await delay(30); });
-      assert.equal(box().value, "");
-      if (typedSince) await act(async () => { typeInto(box(), typedSince); await delay(0); });
-      await act(async () => { admission.answer(refusal()); await delay(30); });
-      assert.equal(box().value, typedSince ? `Check PR #412 again\n\n${typedSince}` : "Check PR #412 again",
-        "no word is lost, and newer typing is never overwritten");
-      assert.equal(view.container.querySelector(".agent-you[data-pending]"), null, "the words that were not sent leave the feed");
-    } finally {
-      admission.answer(refusal());
-      await view.unmount();
-    }
+  const admission = heldRun();
+  const writes = fakeServer([digest()], { run: admission.held });
+  const { host } = fakeHost();
+  const view = await mounted(createElement(AgentsPage, { host, resource: "agent-1" }));
+  try {
+    await act(async () => { await delay(60); });
+    const box = () => view.container.querySelector<HTMLTextAreaElement>(".lean-composer textarea")!;
+    await act(async () => { typeInto(box(), "Check PR #412 again"); await delay(0); });
+    await act(async () => { view.container.querySelector<HTMLFormElement>(".lean-composer")!.requestSubmit(); await delay(30); });
+    assert.equal(box().value, "");
+    await act(async () => { admission.answer(refusal()); await delay(50); });
+    const failed = view.container.querySelector(".standing-mishap")!;
+    assert.match(failed.textContent ?? "", /Not sent\./);
+    assert.equal(view.container.querySelector(".standing-you")?.textContent?.includes("Check PR #412 again"), true, "no word is lost");
+    assert.ok(writes.find((write) => write.url.endsWith("/run")));
+  } finally {
+    admission.answer(refusal());
+    await view.unmount();
   }
 });
-
 test("a message refused after the person moved to another agent does not land in that agent's box", async () => {
   resetRegistry();
+  localStorage.clear();
   const admission = heldRun();
-  fakeServer([digest(), digest({ id: "agent-2", title: "CI keeper", createdAt: 2 })], { run: admission.held });
+  fakeServer([digest(), digest({ id: "agent-2", title: "CI keeper", createdAt: 2, history: [] })], { run: admission.held });
   const { host } = fakeHost();
   const container = document.createElement("div");
   document.body.appendChild(container);
   const root = createRoot(container);
   const refusal = () => response({ error: "unavailable", message: "The agent could not start" }, 503);
   try {
-    await act(async () => { root.render(createElement(AgentsPage, { host, resource: "agent-1" })); await delay(30); });
-    const box = () => container.querySelector<HTMLTextAreaElement>(".agent-composer textarea")!;
+    await act(async () => { root.render(createElement(AgentsPage, { host, resource: "agent-1" })); await delay(60); });
+    const box = () => container.querySelector<HTMLTextAreaElement>(".lean-composer textarea")!;
     await act(async () => { typeInto(box(), "Check PR #412 again"); await delay(0); });
-    await act(async () => { container.querySelector<HTMLFormElement>(".agent-composer")!.requestSubmit(); await delay(30); });
-    await act(async () => { root.render(createElement(AgentsPage, { host, resource: "agent-2" })); await delay(30); });
-    assert.equal(container.querySelector(".agent-head-name")!.textContent, "CI keeper");
-    await act(async () => { admission.answer(refusal()); await delay(30); });
+    await act(async () => { container.querySelector<HTMLFormElement>(".lean-composer")!.requestSubmit(); await delay(30); });
+    await act(async () => { root.render(createElement(AgentsPage, { host, resource: "agent-2" })); await delay(60); });
+    assert.equal(container.querySelector(".standing-name")!.textContent, "CI keeper");
+    await act(async () => { admission.answer(refusal()); await delay(50); });
     assert.equal(box().value, "", "the other agent's box is not a place for this agent's words");
+    await act(async () => { root.render(createElement(AgentsPage, { host, resource: "agent-1" })); await delay(60); });
+    assert.match(container.querySelector(".standing-you")?.textContent ?? "", /Check PR #412 again/, "its own page still holds the unsent words");
   } finally {
     admission.answer(refusal());
     await act(async () => { root.unmount(); });
     container.remove();
   }
 });
-
 test("agents sit above a project's chats: state marks, news, and a click opens the agent in place of Chat", async () => {
   resetRegistry();
   const working = digest({
@@ -453,30 +421,22 @@ test("the phone navigator has no row ⋯: a long press on the row opens the agen
   await nav.unmount();
 });
 
-test("a working agent's clocks agree: its row, its status line and its live turn read the same second", async () => {
+test("a working agent says it works now and its live line says what it does", async () => {
   resetRegistry();
+  localStorage.clear();
   const startedAt = Date.now() - (2 * 60 + 42) * 1_000;
-  fakeServer([digest({ seenAt: now, history: [{ runId: "w1", startedAt, status: "running", sessionId: "ses-2" }] })]);
+  fakeServer([digest({ seenAt: now, history: [{ runId: "w1", startedAt, status: "running", sessionId: "ses-2", activity: { kind: "text", text: "Reading the build log", at: startedAt + 1000 } }] })]);
   const { host } = fakeHost({ activePage: { pageId: "agents", resource: null } });
   const page = await mounted(createElement(AgentsPage, { host, resource: "agent-1" }));
   const nav = await mounted(createElement(AgentNavSection, { host, context: { projectId: "pr-home" } }));
-  await act(async () => { await delay(30); });
-  const clocks = () => [
-    nav.container.querySelector(".agent-nav-meta")!.textContent,
-    page.container.querySelector(".agent-live-time")!.textContent,
-    /\d+:\d\d/.exec(page.container.querySelector(".agent-head-status")!.textContent ?? "")?.[0],
-  ];
-  assert.equal(new Set(clocks()).size, 1, `one clock: ${clocks().join(" / ")}`);
-  assert.match(clocks()[0]!, /^02:4\d$/);
-  await act(async () => { await delay(1_100); });
-  assert.equal(new Set(clocks()).size, 1, "and they move together");
-  assert.match(page.container.querySelector('.agent-head-status span[aria-hidden="true"]')?.textContent ?? "", /^Working · \d\d:\d\d$/,
-    "the visible line ticks; the live region only hears that the agent works");
-  assert.equal(page.container.querySelector(".agent-head-status .sr-only")?.textContent, "Working now");
+  await act(async () => { await delay(80); });
+  assert.match(nav.container.querySelector(".agent-nav-meta")!.textContent ?? "", /\d/);
+  assert.match(page.container.querySelector(".standing-status")!.textContent ?? "", /Working now/);
+  assert.match(page.container.querySelector(".standing-live")!.textContent ?? "", /Reading the build log/);
+  assert.ok(page.container.querySelector(".standing-mark[data-working]"), "the mark carries the orbiting arc");
   await nav.unmount();
   await page.unmount();
 });
-
 test("the agents group folds away, still says who waits or works, and Alt folds every project", async () => {
   resetRegistry();
   localStorage.clear();

@@ -2,6 +2,12 @@ import type { PermissionsMessages } from "./en.ts";
 
 export const zhCN: PermissionsMessages = {
   "permissionbanner.denyShort": "拒绝",
+  "permissionbanner.held": "十秒内发出，在此之前可以取消。",
+  "permissionbanner.heldStill": "倒计时已停止，什么都没有发出。",
+  "permissionbanner.heldFirst": "允许之后仍有十秒可以取消。",
+  "permissionbanner.heldGone": "太晚了：已经发出。",
+  "permissionbanner.heldBack": "已经取消，什么都没有发出。",
+  "permissionbanner.heldFailed": "无法取消，可以再试一次。",
   "permissionbanner.once": "允许",
   "permissionbanner.param.action": "操作",
   "permissionbanner.param.branch": "分支",

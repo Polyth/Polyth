@@ -21,6 +21,9 @@ Object.defineProperty(globalThis, "navigator", { value: dom.navigator, configura
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 register("../../../apps/web/test/tsxHooks.mjs", import.meta.url);
 
+// As in the app, where the host names the page's language: weekdays are short in it.
+dom.document.documentElement.lang = "en";
+
 const { act, createElement: h } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { RemindersForm, useReminders } = await import("../widgets/RemindersForm.tsx");
@@ -81,35 +84,39 @@ function remindersApi(options: { failSave?: boolean } = {}) {
   return { api, calls };
 }
 
-test("reminders: switching off dims the rows but keeps their values, and says so to assistive tech", async () => {
+/** The button under the question: nothing at all, or again. */
+const stop = (view: { container: HTMLElement }) => view.container.querySelector<HTMLElement>(".coach-rem-often > button")!;
+
+test("reminders: writing nothing at all dims the rows, keeps their values, says so, and one press writes again", async () => {
   const { api, calls } = remindersApi();
   const view = await mountNode(h(RemindersHarness as never, { api } as never));
   try {
-    const master = view.container.querySelector<HTMLElement>('[role="switch"]')!;
-    assert.equal(master.getAttribute("aria-checked"), "true");
     const lead = () => [...view.container.querySelectorAll<HTMLElement>(".coach-rem-head")].find((b) => text(b).startsWith("Before a task"))!;
-    assert.match(text(lead()), /10 min/);
+    assert.equal(text(stop(view)), "Don't write at all");
     assert.equal(lead().getAttribute("aria-describedby"), null);
-    await click(master);
+    await click(stop(view));
     await flush();
     assert.deepEqual(calls, [{ enabled: false }]);
     assert.equal(view.container.querySelector(".coach-rem")!.getAttribute("data-on"), "false");
     assert.match(text(lead()), /10 min/, "the value is remembered while off");
-    const hint = document.getElementById(lead().getAttribute("aria-describedby")!)!;
-    assert.match(text(hint), /Off\./, "the row points at the line that says reminders are off");
-    for (const head of view.container.querySelectorAll(".coach-rem-head")) assert.equal(head.getAttribute("aria-describedby"), hint.id);
+    const says = document.getElementById(lead().getAttribute("aria-describedby")!)!;
+    assert.equal(text(says), "The coach sends nothing right now.");
+    for (const head of view.container.querySelectorAll(".coach-rem-head")) assert.equal(head.getAttribute("aria-describedby"), says.id);
+    assert.equal(text(stop(view)), "Write again");
+    await click(stop(view));
+    await flush();
+    assert.deepEqual(calls.at(-1), { enabled: true });
   } finally { await view.unmount(); }
 });
 
-test("reminders: a failed save rolls the switch back and says why", async () => {
+test("reminders: a failed save puts everything back and says why", async () => {
   const { api, calls } = remindersApi({ failSave: true });
   const view = await mountNode(h(RemindersHarness as never, { api } as never));
   try {
-    const master = () => view.container.querySelector<HTMLElement>('[role="switch"]')!;
-    await click(master());
+    await click(stop(view));
     await flush();
     assert.equal(calls.length, 1);
-    assert.equal(master().getAttribute("aria-checked"), "true", "back where it was");
+    assert.equal(text(stop(view)), "Don't write at all", "back where it was");
     assert.match(text(view.container.querySelector('[role="alert"]')!), /Save reminder settings: offline/);
   } finally { await view.unmount(); }
 });
@@ -122,7 +129,7 @@ const OFFER: CoachCalendarsDto = {
   selected: [{ sourceId: "google", accountId: "a1" }],
 };
 
-test("calendars: ticking an account sends the whole selection, a failed save rolls back, Connect opens the provider", async () => {
+test("calendars: switching an account on sends the whole selection, a failed save rolls back, Connect opens the provider", async () => {
   let fail = false;
   const puts: unknown[] = [];
   const opened: string[] = [];
@@ -140,7 +147,8 @@ test("calendars: ticking an account sends the whole selection, a failed save rol
     api, ui, day: "2026-12-12", friendlyError: (a: string) => a, onSaved: () => { saved++; }, openProvider: (id: string) => opened.push(id),
   } as never));
   try {
-    const box = (name: string) => [...view.container.querySelectorAll<HTMLElement>('[role="checkbox"]')].find((b) => text(b) === name)!;
+    const box = (name: string) => [...view.container.querySelectorAll<HTMLElement>('[role="switch"]')]
+      .find((b) => text(document.getElementById(b.getAttribute("aria-labelledby")!)!) === name)!;
     assert.equal(box("Work").getAttribute("aria-checked"), "true");
     assert.equal(box("Home").getAttribute("aria-checked"), "false");
     await click(box("Home"));
@@ -156,6 +164,13 @@ test("calendars: ticking an account sends the whole selection, a failed save rol
     assert.ok(view.container.querySelector('[role="alert"]'));
     await click([...view.container.querySelectorAll("button")].find((b) => text(b) === "Connect"));
     assert.deepEqual(opened, ["other"]);
+    fail = false;
+    await click(box("Show today’s events"));
+    await flush();
+    assert.deepEqual(puts.at(-1), [], "all of them at once");
+    await click(box("Show today’s events"));
+    await flush();
+    assert.equal((puts.at(-1) as unknown[]).length, 2, "and the same ones back");
   } finally { await view.unmount(); }
 });
 
@@ -171,7 +186,7 @@ function fakeScope(coach: string[]) {
   return { scope, calls };
 }
 
-test("the navigator row appears only under a Coach project and opens its day", async () => {
+test("the navigator menu appears only under a Coach project and opens each place", async () => {
   const { scope } = fakeScope(["life"]);
   const opened: unknown[][] = [];
   const navigation = { openPage: (...args: unknown[]) => { opened.push(args); }, setActiveView: () => {} };
@@ -186,11 +201,11 @@ test("the navigator row appears only under a Coach project and opens its day", a
     const mine = await mountNode(h(NavigatorToday as never, { scope, navigation, context: { projectId: "life", onNavigate: () => navigated.push(opened.length) } } as never));
     try {
       const rows = [...mine.container.querySelectorAll<HTMLElement>("nav > button.coach-link")];
-      assert.deepEqual(rows.map(text), ["Today · 2 of 6", "Path", "Week", "Chats"]);
+      assert.deepEqual(rows.map(text), ["Conversation", "Path", "About me", "Chats"]);
       assert.equal(mine.container.querySelector("nav")!.getAttribute("aria-label"), "Coach");
       for (const row of rows) await click(row);
       assert.deepEqual(opened.map((args) => args[0]), Array(4).fill("personal-coach.home"));
-      assert.deepEqual(opened.map((args) => args[1]), ["today", "path", "week", "chats"]);
+      assert.deepEqual(opened.map((args) => args[1]), ["today", "path", "about", "chats"]);
       assert.ok(opened.every((args) => (args[2] as { projectId: string }).projectId === "life"));
       assert.deepEqual(navigated, [1, 2, 3, 4], "onNavigate runs after each openPage");
     } finally { await mine.unmount(); }
@@ -227,16 +242,6 @@ test("the link carries the root class, so it must not inherit the root's size co
   assert.match(css, /\.personal-coach-root\.coach-link \{ container-type: normal;/);
 });
 
-test("the master Send reminders switch is named by its visible text", async () => {
-  const view = await mountNode(h(RemindersForm as never, { state: { data: REMINDERS, failed: false, problem: "", reload() {}, saveSchedule() {}, savePrefs() {} }, ui } as never));
-  try {
-    const master = view.container.querySelector<HTMLElement>('[role="switch"]')!;
-    const id = master.getAttribute("aria-labelledby");
-    assert.ok(id, "labelled by an element");
-    assert.equal(text(view.container.ownerDocument.getElementById(id!)!), "Send reminders");
-  } finally { await view.unmount(); }
-});
-
 const typeInto = (input: HTMLInputElement, value: string) => {
   const proto = Object.getPrototypeOf(input) as object;
   Object.getOwnPropertyDescriptor(proto, "value")!.set!.call(input, value);
@@ -248,19 +253,19 @@ const headOf = (view: { container: HTMLElement }, label: string) => heads(view).
 const switchOf = (view: { container: HTMLElement }, label: string) => headOf(view, label).closest(".coach-rem-row")!.querySelector<HTMLElement>('[role="switch"]')!;
 const chipTexts = (view: { container: HTMLElement }) => [...view.container.querySelectorAll('[role="radio"]')].map(text);
 
-test("reminders: the rows come grouped, notices before conversations, with the intro first", async () => {
+test("reminders: first how often, then the hours, the quiet ones last; plain rows without icons or explanations", async () => {
   const { api } = remindersApi();
   const view = await mountNode(h(RemindersHarness as never, { api } as never));
   try {
-    assert.match(text(view.container.querySelector(".coach-rem-intro")!), /What the coach sends you on its own\./);
-    const groups = [...view.container.querySelectorAll<HTMLElement>(".coach-rem-group")];
-    assert.match(text(groups[0]!.querySelector(".coach-rem-group-label")!), /^Notices · fixed text/);
-    assert.deepEqual([...groups[0]!.querySelectorAll(".coach-rem-label")].map(text), ["Before a task", "Before a practice"]);
-    assert.match(text(groups[1]!.querySelector(".coach-rem-group-label")!), /^Coach moments/);
-    assert.match(text(groups[1]!), /Fixed text from your records\. No chat, no model\./);
-    assert.deepEqual([...groups[1]!.querySelectorAll(".coach-rem-label")].map(text), ["Morning plan", "Evening wrap-up", "Weekly review"]);
-    assert.deepEqual([...groups[2]!.querySelectorAll(".coach-rem-label")].map(text), ["Quiet hours"]);
-    assert.match(text(headOf(view, "Quiet hours")), /Task notices wait until it ends; practices still come on time/);
+    const form = view.container.querySelector(".coach-rem")!;
+    assert.ok(form.firstElementChild!.classList.contains("coach-rem-often"));
+    assert.deepEqual([...form.querySelectorAll(".coach-rem-row .coach-rem-label")].map(text),
+      ["Morning plan", "Evening wrap-up", "Weekly review", "Before a practice", "Before a task", "Quiet hours"]);
+    assert.deepEqual(heads(view).map((head) => head.childElementCount), [2, 2, 2, 2, 2, 2], "the name and its hour, nothing else");
+    assert.equal(form.querySelector("svg"), null);
+    assert.doesNotMatch(text(form), /model|fixed text/i);
+    await click(headOf(view, "Quiet hours"));
+    assert.match(text(form), /I remind you of tasks when they end, of practices on time/);
   } finally { await view.unmount(); }
 });
 
@@ -289,7 +294,8 @@ test("reminders: a lead row's switch saves null and brings back the last value; 
     await click(switchOf(view, "Before a task"));
     await flush();
     assert.deepEqual(calls.at(-1), { taskLeadMinutes: null });
-    assert.match(text(headOf(view, "Before a task")), /Off/);
+    assert.equal(switchOf(view, "Before a task").getAttribute("aria-checked"), "false");
+    assert.match(text(headOf(view, "Before a task")), /10 min/, "what the switch brings back stays in sight");
     await click(switchOf(view, "Before a task"));
     await flush();
     assert.deepEqual(calls.at(-1), { taskLeadMinutes: 10 }, "the value the form last saw");
@@ -311,8 +317,7 @@ test("reminders: Practices chips are one radio line without an Off chip; a pick 
   const { api, calls } = remindersApi();
   const view = await mountNode(h(RemindersHarness as never, { api } as never));
   try {
-    assert.match(text(headOf(view, "Before a practice")), /The practice and its first step/);
-    assert.match(text(headOf(view, "Before a practice")), /Off/);
+    assert.equal(switchOf(view, "Before a practice").getAttribute("aria-checked"), "false");
     await click(headOf(view, "Before a practice"));
     assert.deepEqual(chipTexts(view), ["At the time", "5 min", "10 min", "15 min", "30 min", "1 h"]);
     assert.equal(view.container.querySelectorAll(".coach-rem-chips").length, 1, "one line");
@@ -328,7 +333,7 @@ test("reminders: Practices chips are one radio line without an Off chip; a pick 
     await click(headOf(second, "Before a practice"));
     await click([...second.container.querySelectorAll('[role="radio"]')].find((b) => text(b) === "At the time"));
     await flush();
-    assert.match(text(headOf(second, "Before a practice")), /Off/, "rolled back");
+    assert.equal(switchOf(second, "Before a practice").getAttribute("aria-checked"), "false", "rolled back");
     assert.match(text(second.container.querySelector('[role="alert"]')!), /Save reminder settings: offline/);
   } finally { await second.unmount(); }
 });
@@ -357,20 +362,20 @@ test("reminders: the previews follow what the server builds, and a moment previe
   const view = await mountNode(h(RemindersHarness as never, { api, projectName: "Life" } as never));
   try {
     await click(headOf(view, "Before a task"));
-    let notice = view.container.querySelector(".coach-rem-notice")!;
-    assert.equal(text(notice.querySelector(".coach-rem-notice-title")!), "Call the dentist");
-    assert.equal(text(notice.querySelector(".coach-rem-notice-body")!), "Coach · Life");
-    assert.match(text(view.container.querySelector(".coach-rem-preview-caption")!), /^Example$/);
+    let notice = view.container.querySelector(".coach-rem-example")!;
+    assert.equal(text(notice.querySelector("b")!), "Call the dentist");
+    assert.equal(text(notice.lastElementChild!), "Coach · Life");
+    assert.match(text(notice), /^Example: /);
     await click(headOf(view, "Before a task"));
     await click(headOf(view, "Before a practice"));
-    notice = view.container.querySelector(".coach-rem-notice")!;
-    assert.equal(text(notice.querySelector(".coach-rem-notice-title")!), "Neck stretch");
-    assert.equal(text(notice.querySelector(".coach-rem-notice-body")!), real.body, "same parts, same order as practiceNoticeText");
+    notice = view.container.querySelector(".coach-rem-example")!;
+    assert.equal(text(notice.querySelector("b")!), "Neck stretch");
+    assert.equal(text(notice.lastElementChild!), real.body, "same parts, same order as practiceNoticeText");
     await click(headOf(view, "Before a practice"));
     await click(headOf(view, "Morning plan"));
-    notice = view.container.querySelector(".coach-rem-notice")!;
-    assert.equal(text(notice.querySelector(".coach-rem-notice-title")!), "Good morning");
-    assert.equal(text(notice.querySelector(".coach-rem-notice-body")!), "How are you today?", "the morning moment's own question, as the server sends it");
+    notice = view.container.querySelector(".coach-rem-example")!;
+    assert.equal(text(notice.querySelector("b")!), "Good morning");
+    assert.equal(text(notice.lastElementChild!), "How are you today?", "the morning moment's own question, as the server sends it");
   } finally { await view.unmount(); }
 });
 
@@ -391,6 +396,10 @@ test("reminders: morning and evening switches flip enabled and keep the minute; 
       typeInto(input!, "09:15");
     });
     assert.deepEqual(saved.pop(), { dailyCheckIn: true, dailyMinuteOfDay: 555 });
+    await click(headOf(view, "Morning plan"));
+    await click(headOf(view, "Evening wrap-up"));
+    await act(async () => { typeInto(view.container.querySelector<HTMLInputElement>(".coach-rem-time input")!, "19:45"); });
+    assert.deepEqual(saved.pop(), { eveningWrapUp: true, eveningMinuteOfDay: 1185 }, "an hour set on a row that is off switches it on");
   } finally { await view.unmount(); }
 });
 
@@ -404,45 +413,34 @@ test("reminders: the weekly row has a switch, seven day chips and a time line", 
     await click(headOf(view, "Weekly review"));
     assert.equal(chipTexts(view).length, 7);
     assert.equal(view.container.querySelectorAll(".coach-rem-chips").length, 1);
-    await click([...view.container.querySelectorAll('[role="radio"]')].find((b) => text(b) === "Friday"));
-    assert.deepEqual(saved.pop(), { weeklyDay: 5 });
+    await click([...view.container.querySelectorAll('[role="radio"]')].find((b) => text(b) === "Fri"));
+    assert.deepEqual(saved.pop(), { weeklyReview: true, weeklyDay: 5 }, "who picks a day wants it: the row goes on");
     assert.ok(view.container.querySelector(".coach-rem-time"), "the time line");
   } finally { await view.unmount(); }
 });
 
-test("reminders: the quiet switch saves null, then brings back the hours it last saw (22:00-07:00 when none)", async () => {
+test("reminders: the quiet switch saves null, then brings back the hours it last saw (22:00 to 8:00 when none)", async () => {
   const { api, calls } = remindersApi();
   const view = await mountNode(h(RemindersHarness as never, { api } as never));
   try {
-    assert.match(text(headOf(view, "Quiet hours")), /Off/);
+    assert.equal(switchOf(view, "Quiet hours").getAttribute("aria-checked"), "false");
     await click(switchOf(view, "Quiet hours"));
     await flush();
-    assert.deepEqual(calls.at(-1), { quietHours: { startMinute: 1320, endMinute: 420 } });
+    assert.deepEqual(calls.at(-1), { quietHours: { startMinute: 1320, endMinute: 480 } });
     await click(headOf(view, "Quiet hours"));
     const inputs = [...view.container.querySelectorAll<HTMLInputElement>(".coach-rem-time input")];
-    assert.deepEqual(inputs.map((i) => i.value), ["22:00", "07:00"]);
+    assert.deepEqual(inputs.map((i) => i.value), ["22:00", "08:00"]);
     await act(async () => {
       typeInto(inputs[0]!, "23:00");
     });
     await flush();
-    assert.deepEqual(calls.at(-1), { quietHours: { startMinute: 1380, endMinute: 420 } });
+    assert.deepEqual(calls.at(-1), { quietHours: { startMinute: 1380, endMinute: 480 } });
     await click(switchOf(view, "Quiet hours"));
     await flush();
     assert.deepEqual(calls.at(-1), { quietHours: null });
     await click(switchOf(view, "Quiet hours"));
     await flush();
-    assert.deepEqual(calls.at(-1), { quietHours: { startMinute: 1380, endMinute: 420 } }, "the last value seen");
-  } finally { await view.unmount(); }
-});
-
-test("reminders: the head button carries the icon, text and value; the master card has no chevron", async () => {
-  const { api } = remindersApi();
-  const view = await mountNode(h(RemindersHarness as never, { api } as never));
-  try {
-    const head = headOf(view, "Before a task");
-    assert.ok(head.querySelector(".coach-rem-tile svg"));
-    assert.ok(head.querySelector(".coach-rem-value"));
-    assert.equal(view.container.querySelector(".coach-rem-chevron"), null);
+    assert.deepEqual(calls.at(-1), { quietHours: { startMinute: 1380, endMinute: 480 } }, "the last value seen");
   } finally { await view.unmount(); }
 });
 
@@ -451,17 +449,7 @@ test("reminders: a project named Coach (or none) previews the task body as \"Coa
   const view = await mountNode(h(RemindersHarness as never, { api, projectName: "Coach" } as never));
   try {
     await click(headOf(view, "Before a task"));
-    assert.equal(text(view.container.querySelector(".coach-rem-notice-body")!), "Coach");
-  } finally { await view.unmount(); }
-});
-
-test("reminders: the two lead rows are titled by what they come before, with the task line saying which tasks", async () => {
-  const { api } = remindersApi();
-  const view = await mountNode(h(RemindersHarness as never, { api } as never));
-  try {
-    assert.match(text(headOf(view, "Before a task")), /For tasks with a time: a short notice with its name/);
-    assert.ok(headOf(view, "Before a practice"));
-    assert.equal(heads(view).some((b) => text(b.querySelector(".coach-rem-label")!) === "Tasks with a time"), false);
+    assert.equal(text(view.container.querySelector(".coach-rem-example")!.lastElementChild!), "Coach");
   } finally { await view.unmount(); }
 });
 
@@ -521,27 +509,26 @@ test("reminders: the weekly day chips bring the checked day into view", async ()
   try {
     await click(headOf(view, "Weekly review"));
     const line = view.container.querySelector<HTMLElement>(".coach-rem-chips")!;
-    assert.equal(text(line.querySelector('[aria-checked="true"]')!), "Sunday");
+    assert.equal(text(line.querySelector('[aria-checked="true"]')!), "Sun");
     assert.equal(line.scrollLeft, 600 + 90 - 200 + 8, "Sunday is the seventh chip");
     assert.ok(line.hasAttribute("data-fade-start"));
   } finally { rig.restore(); await view.unmount(); }
 });
 
-test("reminders css: the fade is an alpha mask, the master-off switches are dimmed, the settings cap is gone, the preview is capped", async () => {
+test("reminders css: the fade is an alpha mask, the master-off switches are dimmed, the settings cap is gone", async () => {
   const { readFileSync } = await import("node:fs");
   const sheets = readFileSync(new URL("../widgets/sheets.css", import.meta.url), "utf8");
   const settings = readFileSync(new URL("../widgets/settings.css", import.meta.url), "utf8");
   assert.match(sheets, /mask-image: linear-gradient\(to right, transparent 0, #000 var\(--coach-fade-s\)/);
   assert.match(sheets, /\.coach-rem-row\[data-off\]\) > \.coach-rem-top > \[role="switch"\] \{ opacity: \.55; \}/);
-  assert.match(sheets, /\.coach-rem-notice\) \{\n  display: flex;\n  max-inline-size: 24rem;/);
   assert.equal(/coach-settings-reminders[^\n]*max-inline-size/.test(settings), false);
 });
 
-test("reminders: with the master switch off every row keeps its switch operable and marked as dimmed", async () => {
+test("reminders: with nothing sent at all every row keeps its switch operable and marked as dimmed", async () => {
   const { api, calls } = remindersApi();
   const view = await mountNode(h(RemindersHarness as never, { api } as never));
   try {
-    await click(view.container.querySelector<HTMLElement>('.coach-rem-master [role="switch"]'));
+    await click(stop(view));
     await flush();
     const rows = [...view.container.querySelectorAll<HTMLElement>(".coach-rem-row")];
     assert.ok(rows.length >= 5);

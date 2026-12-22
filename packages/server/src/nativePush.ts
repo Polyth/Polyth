@@ -272,13 +272,15 @@ export const validNativeActions = (value: unknown): NativePushAction[] => {
   return out;
 };
 
-/** base64url RFC 8291 body of `{v,title,body,actions?}`, the body shortened on a word boundary until it fits, then the actions dropped. */
-export const sealNativeContent = (key: NativeContentKey, title: string, body: string, actions?: readonly NativePushAction[]): string => {
-  const seal = (text: string, withActions: boolean) => b64u(encryptWebPush(key.p256dh, key.auth, Buffer.from(JSON.stringify({
-    v: 1, title, body: text, ...(withActions && actions?.length ? { actions } : {}),
+/** base64url RFC 8291 body of `{v,title,body,actions?,noticeTap?}`, the body shortened on a word boundary until it fits, then the actions dropped, then the tap. */
+export const sealNativeContent = (key: NativeContentKey, title: string, body: string, actions?: readonly NativePushAction[], noticeTap?: string): string => {
+  const seal = (text: string, withActions: boolean, withTap: boolean) => b64u(encryptWebPush(key.p256dh, key.auth, Buffer.from(JSON.stringify({
+    v: 1, title, body: text,
+    ...(withActions && actions?.length ? { actions } : {}),
+    ...(withTap && noticeTap ? { noticeTap } : {}),
   }))));
   let text = Array.from(body);
-  let sealed = seal(text.join(""), true);
+  let sealed = seal(text.join(""), true, true);
   while (sealed.length > MAX_SEALED_CHARS && text.length > 0) {
     // Cut by the estimated overshoot (4 base64 chars per 3 bytes), then to a word boundary.
     const over = Math.max(1, Math.ceil(((sealed.length - MAX_SEALED_CHARS) * 3) / 4));
@@ -287,10 +289,11 @@ export const sealNativeContent = (key: NativeContentKey, title: string, body: st
     if (space > 0) next = next.slice(0, space);
     if (next.length >= text.length) next = text.slice(0, -1);
     text = next;
-    sealed = seal(text.join(""), true);
+    sealed = seal(text.join(""), true, true);
   }
-  // The text is already as short as it gets and still does not fit: buttons go.
-  if (sealed.length > MAX_SEALED_CHARS) sealed = seal(text.join(""), false);
+  // The text is already as short as it gets and still does not fit: buttons go first, the tap last.
+  if (sealed.length > MAX_SEALED_CHARS) sealed = seal(text.join(""), false, true);
+  if (sealed.length > MAX_SEALED_CHARS) sealed = seal(text.join(""), false, false);
   return sealed;
 };
 
@@ -465,8 +468,8 @@ export interface NativePushService {
    *  `sound` (`NOTIFICATION_SOUND_NAME`) is this notice's own clip, played
    *  instead of the person's cue for the kind. */
   send(input: { userId: string; spaceId: string; notificationId: string; kind: NotificationKind; transitionKey: string; title?: string; body?: string; sound?: string; exceptDevice?: string;
-    /** The record's buttons, expiry and answer; read defensively, sealed only. */
-    actions?: unknown; actionsExpireAt?: number; acted?: unknown }): Promise<{ sent: number }>;
+    /** The record's buttons, tap, expiry and answer; read defensively, sealed only. */
+    actions?: unknown; noticeTap?: unknown; actionsExpireAt?: number; acted?: unknown }): Promise<{ sent: number }>;
   /** Live Activity push (docs/mobile/platform-behavior.md): the activity's
    *  push token, the chat it shows, and pushes of state changes while the app
    *  is suspended. */
@@ -898,12 +901,13 @@ export function createNativePushService(opts: {
       const sound = !devices.length ? undefined
         : input.sound && NOTIFICATION_SOUND_NAME.test(input.sound) ? input.sound
         : opts.soundFor?.({ userId: input.userId, spaceId: input.spaceId }, input.kind);
-      const actions = input.acted || (typeof input.actionsExpireAt === "number" && input.actionsExpireAt <= firstAt)
-        ? [] : validNativeActions(input.actions);
+      const live = !(input.acted || (typeof input.actionsExpireAt === "number" && input.actionsExpireAt <= firstAt));
+      const actions = live ? validNativeActions(input.actions) : [];
+      const noticeTap = live && typeof input.noticeTap === "string" && ACTION_ID.test(input.noticeTap) ? input.noticeTap : undefined;
       await Promise.all(devices.map(async (entry) => {
         let sealed: string | undefined;
         if (entry.contentKey && typeof input.title === "string" && typeof input.body === "string") {
-          try { sealed = sealNativeContent(entry.contentKey, input.title, input.body, actions); } catch { /* generic text */ }
+          try { sealed = sealNativeContent(entry.contentKey, input.title, input.body, actions, noticeTap); } catch { /* generic text */ }
         }
         const alert: DeliveryInput = {
           version: 1, subscriptionId: entry.subscriptionId, notificationId: input.notificationId, kind: input.kind, tag: nativePushTag(input.transitionKey),

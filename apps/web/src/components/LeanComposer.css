@@ -1,0 +1,99 @@
+/* One field and Send on the chat composer's card (.composer-card in styles.css
+   and every theme recipe). The field rests at the phone composer's one-line
+   height and grows to six lines; Send is the composer's disc on the last line.
+   Tokens only. */
+.lean-composer { min-width: 0; }
+.lean-composer-card { display: block; min-width: 0; }
+.lean-composer-line {
+  display: flex;
+  align-items: flex-end;
+  min-width: 0;
+}
+.lean-composer-line > textarea {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: var(--composer-height);
+  max-height: none;
+  padding-block: max(0px, calc((var(--composer-height) - var(--font-response-lh)) / 2));
+  padding-inline: var(--space-4) var(--space-2);
+  font-size: max(var(--font-input), var(--font-response));
+  line-height: var(--font-response-lh);
+}
+.lean-composer-send {
+  position: relative;
+  flex: 0 0 var(--composer-action-size);
+  width: var(--composer-action-size);
+  height: var(--composer-action-size);
+  margin: calc((var(--composer-height) - var(--composer-action-size)) / 2);
+  margin-inline-start: 0;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: var(--radius-round);
+  background: var(--composer-green, var(--accent));
+  color: var(--accent-ink);
+  cursor: pointer;
+}
+/* How these words will go, when it is not the usual way. */
+.lean-composer-chip {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  padding-inline: var(--space-4) var(--space-1);
+  border-block-end: 1px solid var(--borderless-edge);
+  color: var(--text-dim);
+  font-size: var(--font-label);
+  line-height: var(--font-label-lh, 1.4);
+}
+.lean-composer-chip > svg { flex: none; }
+.lean-composer-chip > button { flex: none; width: max(var(--control-h-lg), var(--hit-min)); height: max(var(--control-h-lg), var(--hit-min)); }
+.lean-composer-chip > span { flex: 1; min-width: 0; padding-block: var(--space-2); text-wrap: pretty; }
+/* Everything beside the field stands on its last line. */
+.lean-composer-line > :is(.lean-composer-add, .lean-composer-busy, .mic-control) {
+  --lean-side: max(var(--control-h-lg), var(--hit-min));
+  flex: none;
+  margin-block: calc((var(--composer-height) - var(--lean-side)) / 2);
+}
+.lean-composer-line > :is(.lean-composer-add, .lean-composer-busy) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--lean-side);
+  height: var(--lean-side);
+  margin-inline-start: var(--space-1);
+  color: var(--text-dim);
+}
+.lean-composer-line > :is(.lean-composer-add, .lean-composer-busy) ~ textarea { padding-inline-start: var(--space-1); }
+.lean-composer-line > .mic-control .mic-btn { width: var(--lean-side); height: var(--lean-side); }
+.lean-composer-line > .mic-control:not(.mic-capturing) .mic-btn { color: var(--text-dim); }
+.lean-composer-line > .mic-control { margin-inline-end: var(--space-1); }
+/* The touch target grows past the disc's edge. */
+.lean-composer-send::after {
+  content: "";
+  position: absolute;
+  inset: calc((var(--composer-action-size) - max(var(--composer-action-size), var(--hit-min))) / 2);
+  border-radius: inherit;
+}
+.lean-composer-send:disabled { background: transparent; color: var(--control-disabled-ink); cursor: default; }
+.lean-composer-send[aria-busy="true"] { opacity: 0.6; }
+.lean-composer-send:focus-visible { outline: 2px solid var(--focus-ring, var(--accent)); outline-offset: 2px; }
+/* The field has no edge of its own, so the card shows where the keys go. A
+   phone tells it by its keyboard. */
+@media (hover: hover) and (pointer: fine) {
+  .lean-composer-card:has(> .lean-composer-line > textarea:focus-visible) { outline: 2px solid var(--focus-ring, var(--accent)); outline-offset: -1px; }
+}
+@media (hover: hover) {
+  .lean-composer-send:hover:not(:disabled) { background: var(--accent-hi); }
+}
+
+/* Phones: the chat's phone composer — no floating shadow, Send a text-ink
+   disc that keeps its plate while empty so a finger sees the target. */
+@media (max-width: 960px), (max-height: 480px) and (pointer: coarse) {
+  .lean-composer { --composer-shadow: 0 0 #0000; }
+  .lean-composer-send { background: var(--text); color: var(--bg); }
+  .lean-composer-send svg { width: 18px; height: 18px; }
+  .lean-composer-send:disabled { background: var(--control-disabled-bg); color: var(--control-disabled-ink); }
+}

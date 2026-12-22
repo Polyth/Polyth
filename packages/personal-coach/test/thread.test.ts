@@ -8,6 +8,7 @@ import { COACH_PROJECT, coachRow } from "./projectHarness.ts";
 import { createCoachStore } from "../src/index.ts";
 import type { PersonalCoachService } from "../src/service.ts";
 import { personalCoachSessionRoute } from "../src/sessionRoute.ts";
+import { createCoachSessionFlow } from "../src/sessionFlow.ts";
 import { COACH_STATE_MAX_CHARS, buildCoachStateBlock, sendToCoachThread } from "../src/thread.ts";
 import { BEHAVIOR } from "../src/capabilities.ts";
 
@@ -20,7 +21,7 @@ function rig() {
   const root = mkdtempSync(join(tmpdir(), "polyth-coach-thread-"));
   const store = createCoachStore(join(root, "coach.db"));
   const rows: SessionProjection[] = [];
-  const sent: Array<{ id: string; text: string; displayText?: string }> = [];
+  const sent: Array<{ id: string; text: string; displayText?: string; attachments?: unknown[] }> = [];
   const sessions = {
     list: async () => rows,
     create: async (input: { projectId: string; title?: string }) => {
@@ -60,7 +61,7 @@ function rig() {
     });
     return value as Record<string, unknown>;
   };
-  return { store, rows, sent, call };
+  return { store, rows, sent, sessions, call };
 }
 
 test("thread: create on first send, resume afterwards, GET reports the id", async () => {
@@ -113,6 +114,21 @@ test("thread: person's words are displayText, the hidden text carries a bounded 
   r.store.createGoal({ title: "x".repeat(110), priority: 2 });
   assert.ok(buildCoachStateBlock(r.store, Date.now()).length <= COACH_STATE_MAX_CHARS);
   r.store.close();
+});
+
+test("thread: files go to the coach with or without words, and only uploads", async () => {
+  const { store, sent, sessions } = rig();
+  const flow = createCoachSessionFlow({ store: async () => store, sessions: () => sessions, prepare: () => undefined, context: async () => undefined });
+  const file = { id: "f1", name: "analysis.pdf", mime: "application/pdf", size: 10, kind: "file", path: "_inbox/f1-analysis.pdf" };
+  await flow(ctx, COACH_PROJECT, { thread: true, clientId: "c1", attachments: [file] });
+  assert.equal(sent.length, 1, "a file alone is a message");
+  assert.deepEqual(sent[0]!.attachments, [file]);
+  assert.equal(sent[0]!.displayText, "");
+  assert.match(sent[0]!.text, /<coach-state /, "health limits still ride along");
+  for (const path of ["src/secret.txt", "/etc/passwd", undefined]) {
+    await assert.rejects(flow(ctx, COACH_PROJECT, { thread: true, text: "х", attachments: [{ ...file, path }] }), /uploads/);
+  }
+  assert.equal(sent.length, 1);
 });
 
 test("thread: a foreign project is not-found and creates nothing", async () => {

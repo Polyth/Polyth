@@ -1,131 +1,59 @@
-/* The step-by-step run and «How did it go?». Tokens only; fills and inset
-   shadows instead of borders (borderless mode makes borders transparent). */
-.personal-coach-root :where(.coach-scroll--run) { display: flex; flex-direction: column; }
-.personal-coach-root :where(.coach-run) {
+/* The practice under way covers the page: read from two metres, worked with one thumb. */
+:where(.standing[data-kind="coach"]) .coach-run { position: absolute; inset: 0; z-index: 5; container: coach-run / size; background: var(--standing-surface); color: var(--text); }
+:where(.standing[data-kind="coach"] .coach-run) p, :where(.standing[data-kind="coach"] .coach-run) h2 { margin: 0; }
+:where(.standing[data-kind="coach"]) .coach-run-in {
+  box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
-  inline-size: 100%;
-  max-inline-size: 30rem;
-  min-block-size: 100%;
+  max-inline-size: 34rem;
+  block-size: 100%;
   margin-inline: auto;
-  padding-block: var(--space-2) var(--space-4);
-  box-sizing: border-box;
+  /* Below the shell's islands, where there are any. */
+  padding: calc(max(var(--space-3), var(--safe-top, 0px)) + min(var(--page-head-lane-inline-start, 0px), var(--hit-min) + var(--space-3))) var(--standing-inset) max(var(--space-5), var(--safe-bottom, 0px));
 }
-.personal-coach-root :where(.coach-run-top) { display: flex; align-items: center; gap: var(--space-1); min-inline-size: 0; }
-.personal-coach-root :where(.coach-run-name) { flex: 1 1 auto; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--font-label); font-weight: 600; }
-.personal-coach-root :where(.coach-run-elapsed) { flex: none; min-inline-size: 3.5ch; text-align: end; color: var(--muted); font-size: var(--font-label); font-variant-numeric: tabular-nums; }
-.personal-coach-root :where(.coach-run-segs) { display: flex; gap: var(--space-1); margin: 0; padding: 0; list-style: none; }
-.personal-coach-root :where(.coach-run-segs li) { flex: 1 1 0; block-size: 4px; border-radius: var(--radius-circle); background: var(--borderless-edge); overflow: hidden; }
-.personal-coach-root :where(.coach-run-segs li[data-state="done"]) { background: var(--text-dim); }
-/* The current segment fills with the share of the step that has passed (`--seg`, 0..100%). */
-.personal-coach-root :where(.coach-run-segs li[data-state="current"]) { background: linear-gradient(to right, var(--text) var(--seg, 100%), var(--borderless-edge) var(--seg, 100%)); }
-.personal-coach-root :where(.coach-run-segs li[data-state="current"]):dir(rtl) { background: linear-gradient(to left, var(--text) var(--seg, 100%), var(--borderless-edge) var(--seg, 100%)); }
-.personal-coach-root :where(.coach-run-stage) { display: flex; flex: 1 1 auto; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-3); text-align: center; min-block-size: 0; }
-.personal-coach-root :where(.coach-run-kicker, .coach-run-caption, .coach-run-quiet) { color: var(--muted); font-size: var(--font-meta); }
-.personal-coach-root :where(.coach-run-step-title) { margin: 0; color: var(--text); font-size: var(--font-title); font-weight: 650; line-height: 1.3; overflow-wrap: anywhere; }
-.personal-coach-root :where(.coach-run-dial) { position: relative; inline-size: min(100%, 14rem); aspect-ratio: 1; }
-.personal-coach-root :where(.coach-run-dial svg) { inline-size: 100%; block-size: 100%; }
-.personal-coach-root :where(.coach-run-ring-track, .coach-run-ring) { fill: none; stroke-width: 6; }
-.personal-coach-root :where(.coach-run-ring-track) { stroke: var(--borderless-edge); }
-.personal-coach-root :where(.coach-run-ring) { stroke: var(--text); stroke-linecap: round; transition: stroke-dashoffset .25s linear; }
-.personal-coach-root :where(.coach-run-dial[data-paused] .coach-run-ring) { stroke: var(--text-dim); }
-.personal-coach-root :where(.coach-run-dial-text, .coach-run-count) { display: flex; flex-direction: column; align-items: center; gap: var(--space-1); }
-.personal-coach-root :where(.coach-run-dial-text) { position: absolute; inset: 0; justify-content: center; }
-.personal-coach-root :where(.coach-run-big) { color: var(--text); font-size: 3rem; font-weight: 650; line-height: 1; font-variant-numeric: tabular-nums; }
-.personal-coach-root :where(.coach-run-rounds) { display: flex; flex-direction: column; align-items: center; gap: var(--space-1); }
-.personal-coach-root :where(.coach-run-pips) { display: flex; gap: var(--space-1); }
-.personal-coach-root :where(.coach-run-pips i) { inline-size: 8px; block-size: 8px; border-radius: var(--radius-circle); background: var(--borderless-edge); }
-.personal-coach-root :where(.coach-run-pips i[data-state="done"]) { background: var(--text-dim); }
-.personal-coach-root :where(.coach-run-pips i[data-state="current"]) { background: var(--text); }
-.personal-coach-root :where(.coach-run-cue) { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; margin: 0; color: var(--muted); font-size: var(--font-label); line-height: 1.4; }
-.personal-coach-root :where(.coach-run-next) { margin: 0; color: var(--text-dim); font-size: var(--font-meta); }
-.personal-coach-root :where(.coach-run-controls) { display: flex; align-items: center; justify-content: center; gap: var(--space-4); }
-/* The run's one filled control. */
-.personal-coach-root :where(.coach-run-primary) {
-  display: grid;
-  place-items: center;
-  inline-size: 4.5rem;
-  block-size: 4.5rem;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-circle);
-  background: var(--text);
-  color: var(--bg);
-  cursor: pointer;
+:where(.standing[data-kind="coach"]) .coach-run-top { display: grid; grid-template-columns: max(2.75rem, var(--hit-min)) minmax(0, 1fr) max(2.75rem, var(--hit-min)); align-items: center; justify-items: center; gap: var(--space-2); }
+:where(.standing[data-kind="coach"] .coach-run-top) button { min-inline-size: max(2.75rem, var(--hit-min)); min-block-size: max(2.75rem, var(--hit-min)); }
+:where(.standing[data-kind="coach"] .coach-run-top) p { color: var(--text-dim); font-size: var(--font-label); font-variant-numeric: tabular-nums; line-height: 1.3; text-align: center; text-wrap: balance; overflow-wrap: anywhere; }
+:where(.standing[data-kind="coach"]) .coach-run-steps { display: flex; gap: var(--space-1); margin: var(--space-3) 0 0; padding: 0; list-style: none; }
+:where(.standing[data-kind="coach"] .coach-run-steps) li { flex: 1; block-size: .25rem; border-radius: var(--radius-round); background: linear-gradient(90deg, var(--text) var(--seg, 0%), var(--surface-overlay-strong) var(--seg, 0%)); }
+:where(.standing[data-kind="coach"] .coach-run-steps:dir(rtl)) li { background: linear-gradient(270deg, var(--text) var(--seg, 0%), var(--surface-overlay-strong) var(--seg, 0%)); }
+:where(.standing[data-kind="coach"]) .coach-run-stage { position: relative; container: coach-run-stage / size; display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-2); min-block-size: 0; overflow-y: auto; text-align: center; }
+/* The number is as large as the words around it leave room for. The tap lies over the words, so all of the stage answers. */
+:where(.standing[data-kind="coach"]) .coach-run-tap { position: absolute; inset: 0; z-index: 1; padding: 0; border: 0; background: none; cursor: pointer; }
+:where(.standing[data-kind="coach"]) .coach-run-kicker { min-block-size: 1.4em; color: var(--text-dim); font-size: var(--font-title); line-height: 1.4; }
+:where(.standing[data-kind="coach"] .coach-run-stage) h2 { font-size: calc(var(--font-title) * 1.25); font-weight: 600; letter-spacing: -0.02em; line-height: 1.2; text-wrap: balance; overflow-wrap: anywhere; }
+:where(.standing[data-kind="coach"] .coach-run-stage[data-kind="action"]) h2 { font-size: calc(var(--font-title) * 1.75); }
+:where(.standing[data-kind="coach"]) .coach-run-number { --coach-run-room: max(3.5rem, 100cqb - 11 * var(--font-title)); font-size: min(34cqi, var(--coach-run-room), 13rem); font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: -0.05em; line-height: 1.05; }
+:where(.standing[data-kind="coach"]) .coach-run-number[data-long] { font-size: min(27cqi, var(--coach-run-room), 11rem); }
+:where(.standing[data-kind="coach"] .coach-run-stage:is([data-paused], [data-lead])) .coach-run-number { color: var(--muted); }
+:where(.standing[data-kind="coach"]) .coach-run-under { font-size: var(--font-title); font-weight: 600; line-height: 1.35; text-wrap: balance; }
+:where(.standing[data-kind="coach"]) .coach-run-cue { max-inline-size: 26rem; font-size: var(--font-title); line-height: 1.35; text-wrap: balance; overflow-wrap: anywhere; }
+:where(.standing[data-kind="coach"]) .coach-run-next { padding-block-end: var(--space-4); color: var(--text-dim); font-size: var(--font-label); text-align: center; overflow-wrap: anywhere; }
+:where(.standing[data-kind="coach"]) .coach-run-keys { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; justify-items: center; }
+:where(.standing[data-kind="coach"] .coach-run-keys) button { display: grid; place-items: center; inline-size: 3.5rem; block-size: 3.5rem; padding: 0; border: 0; border-radius: var(--radius-circle); background: none; color: var(--text); cursor: pointer; }
+:where(.standing[data-kind="coach"] .coach-run-keys) button:disabled { color: var(--control-disabled-ink); cursor: default; }
+:where(.standing[data-kind="coach"] .coach-run-keys) button[data-main] { inline-size: 5rem; block-size: 5rem; background: var(--text); color: var(--standing-surface); }
+:where(.standing[data-kind="coach"] .coach-run-keys:dir(rtl)) svg { transform: scaleX(-1); }
+:where(.standing[data-kind="coach"] .coach-run-keys:dir(rtl) [data-main]) svg { transform: none; }
+:where(.standing[data-kind="coach"]) .coach-run-foot { display: grid; grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; gap: var(--space-2); padding-block-start: var(--space-5); }
+:where(.standing[data-kind="coach"] .coach-run-foot) button { min-block-size: 3.25rem; padding: 0 var(--space-2); border: 0; border-radius: var(--radius-card); background: none; box-shadow: inset 0 0 0 1px var(--standing-ring); color: var(--text); font: inherit; font-size: var(--font-label); font-weight: 600; cursor: pointer; }
+:where(.standing[data-kind="coach"] .coach-run-foot) button:disabled { color: var(--control-disabled-ink); cursor: default; }
+:where(.standing[data-kind="coach"]) .coach-run-said { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
+@media (hover: hover) {
+  :where(.standing[data-kind="coach"] .coach-run-foot, .standing[data-kind="coach"] .coach-run-keys) button:not(:disabled, [data-main]):hover { background: var(--surface-overlay); }
+  :where(.standing[data-kind="coach"]) .coach-run-tap:hover { background: none; }
+  :where(.standing[data-kind="coach"] .coach-run-keys) button[data-main]:hover { background: var(--text); color: var(--standing-surface); }
 }
-.personal-coach-root :where(.coach-run-primary):focus-visible, .personal-coach-root :where(.coach-run-text):focus-visible, .personal-coach-root :where(.coach-run-chip, .coach-run-step, .coach-run-sheet-row):focus-visible { outline: var(--focus-ring); }
-.personal-coach-root :where(.coach-run-foot) { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-2) var(--space-4); }
-.personal-coach-root :where(.coach-run-text) {
-  min-block-size: var(--tap);
-  padding: 0 var(--space-2);
-  border: 0;
-  background: none;
-  color: var(--text-dim);
-  font: inherit;
-  font-size: var(--font-label);
-  cursor: pointer;
+/* A phone on its side: the stage beside the keys. */
+/* The smallest phones, and there large text: the cue needs the room more than what comes next. */
+@container coach-run (max-width: 24rem) and (max-height: 44rem) {
+  :where(.standing[data-kind="coach"]) .coach-run-next { display: none; }
 }
-.personal-coach-root :where(.coach-run-text:disabled) { opacity: .5; cursor: default; }
-.personal-coach-root :where(.coach-run-sr) { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.personal-coach-root :where(.coach-run-sheet) { display: flex; flex-direction: column; gap: var(--space-1); }
-/* Rows pull out by their own padding so their text starts where the sheet title does. */
-.personal-coach-root :where(.coach-run-sheet .coach-run-sheet-row) { margin-inline: calc(-1 * var(--space-3)); }
-.personal-coach-root :where(.coach-run-sheet-row) {
-  display: flex; flex-direction: column; align-items: flex-start; gap: 2px;
-  min-block-size: var(--tap); padding: var(--space-2) var(--space-3);
-  border: 0; border-radius: var(--radius-control); background: none; color: var(--text); font: inherit; text-align: start; cursor: pointer;
-}
-.personal-coach-root :where(.coach-run-sheet-row span) { color: var(--muted); font-size: var(--font-meta); }
-
-/* finish */
-.personal-coach-root :where(.coach-run-finish) { display: flex; flex-direction: column; align-items: stretch; gap: var(--space-3); padding-block-start: var(--space-4); }
-.personal-coach-root :where(.coach-run-pill) {
-  display: inline-flex; align-self: flex-start; align-items: center; gap: var(--space-1);
-  padding: var(--space-1) var(--space-3); border-radius: var(--radius-circle);
-  background: none; box-shadow: inset 0 0 0 1.5px var(--borderless-edge); color: var(--text-dim); font-size: var(--font-meta);
-}
-.personal-coach-root :where(.coach-run-finish-title) { margin: 0; font-size: var(--font-title); font-weight: 650; }
-.personal-coach-root :where(.coach-run-headline) { margin: 0; color: var(--text); font-size: var(--font-label); line-height: 1.45; }
-.personal-coach-root :where(.coach-run-feels) { display: flex; gap: var(--space-2); }
-.personal-coach-root :where(.coach-run-chip) {
-  flex: 1 1 0; min-block-size: var(--tap); padding: 0 var(--space-3); border: 0; border-radius: var(--radius-control);
-  background: none; box-shadow: inset 0 0 0 1.5px var(--borderless-edge); color: var(--text-dim); font: inherit; font-size: var(--font-label); cursor: pointer;
-}
-.personal-coach-root :where(.coach-run-chip[aria-pressed="true"]) { box-shadow: inset 0 0 0 2px var(--text); color: var(--text); }
-.personal-coach-root :where(.coach-run-measure) { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); }
-.personal-coach-root :where(.coach-run-measure-label) { color: var(--text); font-size: var(--font-label); font-weight: 600; }
-.personal-coach-root :where(.coach-run-stepper) { display: flex; align-items: center; gap: var(--space-2); }
-.personal-coach-root :where(.coach-run-step) {
-  display: grid; place-items: center; inline-size: var(--tap); block-size: var(--tap); padding: 0; border: 0; border-radius: var(--radius-circle);
-  background: none; box-shadow: inset 0 0 0 1.5px var(--borderless-edge); color: var(--text); font: inherit; font-size: 1.25rem; cursor: pointer;
-}
-.personal-coach-root :where(.coach-run-input) {
-  inline-size: 6rem; min-block-size: var(--tap); padding: 0 var(--space-2); border: 0; border-radius: var(--radius-control);
-  background: none; box-shadow: inset 0 0 0 1.5px var(--borderless-edge); color: var(--text); font: inherit; font-size: 1.5rem; font-variant-numeric: tabular-nums; text-align: center;
-}
-.personal-coach-root :where(.coach-run-input):focus-visible { outline: var(--focus-ring); }
-.personal-coach-root :where(.coach-run-record) { align-self: flex-start; padding-inline: 0; }
-.personal-coach-root :where(.coach-run-coach) { display: flex; gap: var(--space-3); padding: var(--space-3); border-radius: var(--radius-card); background: var(--material-glass-medium); box-shadow: inset 0 0 0 1px var(--borderless-edge); }
-.personal-coach-root :where(.coach-run-avatar) { display: grid; flex: none; place-items: center; inline-size: 2rem; block-size: 2rem; border-radius: var(--radius-circle); background: var(--text); color: var(--bg); font-size: var(--font-meta); font-weight: 650; }
-.personal-coach-root :where(.coach-run-coach-body) { display: flex; flex: 1 1 auto; flex-direction: column; gap: var(--space-1); min-inline-size: 0; font-size: var(--font-label); }
-.personal-coach-root :where(.coach-run-coach-body p) { margin: 0; color: var(--text); line-height: 1.4; }
-.personal-coach-root :where(.coach-run-offer) { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
-/* The accepting answer: the soft accent of the signal toggle, never a filled button. */
-.personal-coach-root :where(.coach-run-soft) { border: 0; background: var(--accent-wash); color: var(--accent-text); }
-.personal-coach-root :where(.coach-run-finish-actions) { display: flex; flex-direction: column; align-items: stretch; gap: var(--space-1); margin-block-start: var(--space-2); }
-.personal-coach-root :where(.coach-run-undo) { color: var(--muted); font-size: var(--font-meta); }
-.personal-coach-root :where(.coach-run-failed) { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); }
-.personal-coach-root :where(.coach-run-failed p) { margin: 0; color: var(--text); font-size: var(--font-label); }
-/* A host `button:hover` wash outranks the `:where()` rules above, so hover is
-   restated here with real specificity: the look stays, only slightly changed. */
-@media (hover: hover) and (pointer: fine) {
-  .personal-coach-root .coach-run-primary:hover:not(:disabled) { background: var(--text); color: var(--bg); opacity: .88; }
-  .personal-coach-root .coach-run-chip:hover:not(:disabled), .personal-coach-root .coach-run-step:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 6%, transparent); color: var(--text); }
-  .personal-coach-root .coach-run-text:hover:not(:disabled) { background: none; color: var(--text); }
-  .personal-coach-root .coach-run-sheet-row:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 6%, transparent); color: var(--text); }
-  .personal-coach-root .coach-run-soft:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 20%, transparent); color: var(--accent-text); }
-}
-@media (prefers-reduced-motion: reduce) {
-  .personal-coach-root :where(.coach-run-ring) { transition: none; }
+@container coach-run (max-height: 30rem) and (min-width: 34rem) {
+  :where(.standing[data-kind="coach"]) .coach-run-in { display: grid; grid-template: auto auto minmax(0, 1fr) / minmax(0, 1.35fr) minmax(0, 1fr); column-gap: var(--space-6); max-inline-size: 60rem; padding-block-end: max(var(--space-3), var(--safe-bottom, 0px)); }
+  :where(.standing[data-kind="coach"]) .coach-run-top, :where(.standing[data-kind="coach"]) .coach-run-steps { grid-column: 1 / -1; }
+  :where(.standing[data-kind="coach"]) .coach-run-stage { grid-area: 3 / 1; gap: var(--space-1); }
+  :where(.standing[data-kind="coach"]) .coach-run-hand { grid-area: 3 / 2; align-self: center; }
+  :where(.standing[data-kind="coach"]) .coach-run-next { display: none; }
+  :where(.standing[data-kind="coach"]) .coach-run-number { --coach-run-room: max(3.5rem, 100cqb - 7.5 * var(--font-title)); }
 }

@@ -216,7 +216,7 @@ test("the package registers the skill and tool on enable and removes them on dis
   };
   const pkg = registerPackage(host as never);
   await pkg.onEnable!();
-  assert.deepEqual([...registered.keys()].sort(), [AGENTS_SKILL_ID, AGENTS_TOOL_ID]);
+  assert.deepEqual([...registered.keys()].sort(), ["agents.matter-result", "agents.matter-say", "agents.matter-start", "agents.matter-tell", AGENTS_SKILL_ID, AGENTS_TOOL_ID]);
   await pkg.onDisable!();
   assert.equal(registered.size, 0);
 });

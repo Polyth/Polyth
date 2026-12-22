@@ -29,113 +29,59 @@
   letter-spacing: -0.01em;
 }
 .personal-coach-root :where(.coach-rem, .coach-cal) { display: flex; flex-direction: column; min-inline-size: 0; }
-.personal-coach-root :where(.coach-rem) { gap: var(--space-3); }
-.personal-coach-root :where(.coach-rem-hint, .coach-rem-note, .coach-rem-line, .coach-rem-intro, .coach-rem-group-hint, .coach-rem-desc) {
+.personal-coach-root :where(.coach-rem) { gap: var(--space-5); }
+.personal-coach-root :where(.coach-rem-note, .coach-rem-line, .coach-rem-example) {
   margin: 0;
-  color: var(--muted);
+  color: var(--text-dim);
   font-size: var(--font-meta);
   line-height: var(--font-meta-lh);
 }
 .personal-coach-root :where(.coach-rem-line) { padding-block: var(--space-2); }
-.personal-coach-root :where(.coach-rem-note) { padding-block-start: var(--space-1); }
+.personal-coach-root :where(.coach-rem-example) { overflow-wrap: anywhere; }
+.personal-coach-root :where(.coach-rem-example b) { color: var(--text); font-weight: 550; }
 
-/* master card */
-.personal-coach-root :where(.coach-rem-master) {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  min-block-size: var(--tap);
-  padding: var(--space-3);
-  border-radius: var(--radius-card);
-  background: var(--material-glass-medium);
-  box-shadow: inset 0 0 0 1px var(--borderless-edge);
-}
-.personal-coach-root :where(.coach-rem-master-text) { display: flex; flex: 1 1 auto; flex-direction: column; min-inline-size: 0; }
-.personal-coach-root :where(.coach-rem-title) { font-size: var(--font-label); font-weight: 600; }
-
-/* the glyph tile */
-.personal-coach-root :where(.coach-rem-tile) {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  inline-size: 2rem;
-  block-size: 2rem;
-  border-radius: var(--radius-control);
-  background: color-mix(in oklab, var(--accent) 14%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--accent) 22%, var(--borderless-edge));
-  color: var(--accent);
-}
-.personal-coach-root :where(.coach-rem-tile[data-tone="accent"]) { background: color-mix(in oklab, var(--accent) 20%, transparent); }
-
-/* groups */
-.personal-coach-root :where(.coach-rem-group) { display: flex; flex-direction: column; min-inline-size: 0; }
-.personal-coach-root :where(.coach-rem-group-label) {
-  margin: 0;
-  padding-block: var(--space-1);
-  color: var(--text-dim);
-  font-size: var(--font-meta);
-  font-weight: 600;
-  letter-spacing: 0.02em;
-}
-.personal-coach-root :where(.coach-rem-group-hint) { padding-block-end: var(--space-1); }
-/* the rhythm choice: one segmented control, edges as inset rings (borderless-safe), no text-ink fills */
-.personal-coach-root .coach-rem-segment {
-  display: flex;
-  gap: 2px;
-  padding: 2px;
-  border-radius: var(--radius-round);
-  box-shadow: inset 0 0 0 1px var(--borderless-edge);
-}
-.personal-coach-root .coach-rem-segment button {
-  flex: 1 1 0;
-  min-inline-size: 0;
+/* how often: the question, three words, one sentence for the chosen one */
+.personal-coach-root :where(.coach-rem-often) { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); }
+.personal-coach-root :where(.coach-rem-often > p) { margin: 0; }
+.personal-coach-root :where(.coach-rem-says) { font-size: var(--font-label); }
+.personal-coach-root :where(.coach-rem-segment) { display: flex; flex-wrap: wrap; inline-size: 100%; }
+.personal-coach-root :where(.coach-rem-segment button) {
+  flex: 1 1 auto;
   min-block-size: max(var(--hit-min), 2rem);
   padding: 0 var(--space-2);
   border: 0;
   border-radius: var(--radius-round);
   background: none;
-  box-shadow: none;
   color: var(--text-dim);
   font: inherit;
   font-size: var(--font-label);
   cursor: pointer;
 }
-.personal-coach-root .coach-rem-segment button[aria-pressed="true"] {
-  background: color-mix(in oklab, var(--accent) 16%, transparent);
-  box-shadow: inset 0 0 0 1.5px var(--accent);
+.personal-coach-root :where(.coach-rem-segment button[aria-pressed="true"]) {
+  background: color-mix(in oklab, var(--text) 9%, transparent);
   color: var(--text);
   font-weight: 600;
 }
+.personal-coach-root :where(.coach-rem-often[data-off]) :where(.coach-rem-segment button) { color: var(--muted); }
 @media (hover: hover) and (pointer: fine) {
-  .personal-coach-root .coach-rem-segment button[aria-pressed="false"]:hover { background: color-mix(in oklab, var(--text) 6%, transparent); color: var(--text); }
-}
-.personal-coach-root .coach-rem-segment button:focus-visible { outline: var(--focus-ring); }
-/* the rhythm choice and the lines of the chosen rhythm */
-.personal-coach-root :where(.coach-rem-rhythm) { gap: var(--space-2); padding-block: var(--space-2); }
-.personal-coach-root :where(.coach-rem-rhythm-lines) {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  color: var(--text-dim);
-  font-size: var(--font-label);
+  .personal-coach-root :where(.coach-rem-segment button[aria-pressed="false"]):hover { color: var(--text); }
 }
 
-/* rows: [tile] [title + line] [value] [switch] */
+/* rows: the name, its hour, a switch */
+.personal-coach-root :where(.coach-rem-group) { display: flex; flex-direction: column; min-inline-size: 0; }
 .personal-coach-root :where(.coach-rem-row) { min-inline-size: 0; }
-.personal-coach-root :where(.coach-rem-row + .coach-rem-row) { box-shadow: inset 0 1px 0 var(--borderless-edge); }
 .personal-coach-root :where(.coach-rem-top) { display: flex; align-items: center; gap: var(--space-3); min-block-size: var(--tap); }
 .personal-coach-root :where(.coach-rem-head) {
   display: flex;
   flex: 1 1 auto;
-  align-items: center;
-  gap: var(--space-3);
+  flex-wrap: wrap;
+  align-items: baseline;
+  align-content: center;
+  justify-content: space-between;
+  column-gap: var(--space-3);
   min-inline-size: 0;
   min-block-size: var(--tap);
-  padding: var(--space-2) 0;
+  padding: 0;
   border: 0;
   background: none;
   color: var(--text);
@@ -144,22 +90,26 @@
   text-align: start;
   cursor: pointer;
 }
-.personal-coach-root :where(.coach-rem-text) { display: flex; flex: 1 1 auto; flex-direction: column; min-inline-size: 0; }
 .personal-coach-root :where(.coach-rem-label) { font-weight: 550; }
-.personal-coach-root :where(.coach-rem-value) { flex: none; color: var(--accent); font-size: var(--font-meta); font-variant-numeric: tabular-nums; text-align: end; white-space: nowrap; }
-/* A switched-off row and a switched-off list keep their values, quieter: nothing fades below --muted. */
-.personal-coach-root :where(.coach-rem-row[data-row-off]) :where(.coach-rem-value) { color: var(--muted); }
-.personal-coach-root :where(.coach-rem-row[data-off]) :where(.coach-rem-label, .coach-rem-value) { color: var(--muted); }
-.personal-coach-root :where(.coach-rem-row[data-off]) :where(.coach-rem-tile) { opacity: .6; }
-/* The switches of a list the master switch turned off look as quiet as its tiles; they stay operable. */
-.personal-coach-root :where(.coach-rem-row[data-off]) > .coach-rem-top > [role="switch"] { opacity: .55; }
-.personal-coach-root :where(.coach-rem-body) {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  padding-block: 0 var(--space-3);
-  padding-inline-start: calc(2rem + var(--space-3));
+/* The hour stands on a ground of its own, on or off: it can be pressed and changed. */
+.personal-coach-root :where(.coach-rem-value) {
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-control);
+  background: color-mix(in oklab, var(--text) 7%, transparent);
+  color: var(--accent-text);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
+.personal-coach-root :where(.coach-rem-head[aria-expanded="true"]) :where(.coach-rem-value) { background: color-mix(in oklab, var(--text) 14%, transparent); }
+@media (hover: hover) and (pointer: fine) {
+  .personal-coach-root :where(.coach-rem-head):hover :where(.coach-rem-value) { background: color-mix(in oklab, var(--text) 14%, transparent); }
+}
+/* What is off keeps its hour, quieter: nothing fades below --text-dim. */
+.personal-coach-root :where(.coach-rem-row[data-row-off], .coach-rem-row[data-off]) :where(.coach-rem-value) { color: var(--text-dim); }
+.personal-coach-root :where(.coach-rem-row[data-off]) :where(.coach-rem-label) { color: var(--muted); }
+/* The switches of rows that send nothing look as quiet as the rows; they stay operable. */
+.personal-coach-root :where(.coach-rem-row[data-off]) > .coach-rem-top > [role="switch"] { opacity: .55; }
+.personal-coach-root :where(.coach-rem-body) { display: flex; flex-direction: column; gap: var(--space-2); padding-block: 0 var(--space-3); }
 
 /* one line of chips; it scrolls sideways when it does not fit and never wraps */
 .personal-coach-root :where(.coach-rem-chips) {
@@ -189,7 +139,6 @@
   border: 0;
   border-radius: var(--radius-round);
   background: none;
-  box-shadow: inset 0 0 0 1px var(--borderless-edge);
   color: var(--text-dim);
   font: inherit;
   font-size: var(--font-label);
@@ -197,12 +146,10 @@
   cursor: pointer;
 }
 .personal-coach-root :where(.coach-rem-choice[aria-checked="true"]) {
-  background: color-mix(in oklab, var(--accent) 16%, transparent);
-  box-shadow: inset 0 0 0 1.5px var(--accent);
+  background: color-mix(in oklab, var(--text) 9%, transparent);
   color: var(--text);
   font-weight: 600;
 }
-.personal-coach-root :where(.coach-rem-pair) { display: flex; flex-direction: column; gap: 0; }
 .personal-coach-root :where(.coach-rem-time) {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 9.5rem;
@@ -228,36 +175,8 @@
   text-align: start;
 }
 
-/* a notification as the phone shows it */
-.personal-coach-root :where(.coach-rem-preview) { display: flex; flex-direction: column; gap: var(--space-1); }
-.personal-coach-root :where(.coach-rem-preview-caption) { color: var(--muted); font-size: var(--font-meta); }
-.personal-coach-root :where(.coach-rem-notice) {
-  display: flex;
-  max-inline-size: 24rem;
-  flex-direction: column;
-  gap: 2px;
-  padding: var(--space-2) var(--space-3);
-  border-radius: var(--radius-card);
-  background: var(--material-glass-medium);
-  box-shadow: inset 0 0 0 1px var(--borderless-edge);
-  font-size: var(--font-meta);
-  line-height: var(--font-meta-lh);
-}
-.personal-coach-root :where(.coach-rem-notice-app) { display: inline-flex; align-items: center; gap: var(--space-1); color: var(--muted); }
-.personal-coach-root :where(.coach-rem-notice-mark) {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  inline-size: 1rem;
-  block-size: 1rem;
-  border-radius: var(--radius-control);
-  background: color-mix(in oklab, var(--accent) 20%, transparent);
-  color: var(--accent);
-}
-.personal-coach-root :where(.coach-rem-notice-title) { color: var(--text); font-size: var(--font-label); font-weight: 650; overflow-wrap: anywhere; }
-.personal-coach-root :where(.coach-rem-notice-body) { color: var(--text-dim); overflow-wrap: anywhere; }
-.personal-coach-root :where(.coach-rem-top, .coach-rem-head, .coach-rem-choice):focus-visible { outline: 0; }
-.personal-coach-root :where(.coach-rem-head, .coach-rem-choice):focus-visible { box-shadow: 0 0 0 2px var(--focus-ring); border-radius: var(--radius-control); }
+.personal-coach-root :where(.coach-rem-head, .coach-rem-choice, .coach-rem-segment button):focus-visible { outline: 0; }
+.personal-coach-root :where(.coach-rem-head, .coach-rem-choice, .coach-rem-segment button):focus-visible { box-shadow: 0 0 0 2px var(--focus-ring); border-radius: var(--radius-control); }
 
 /* calendars */
 .personal-coach-root :where(.coach-cal-source) { display: flex; flex-direction: column; padding-block: var(--space-2); }
@@ -272,34 +191,10 @@
   justify-content: space-between;
   gap: var(--space-3);
   inline-size: 100%;
-  min-block-size: var(--hit-min);
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--text-dim);
-  font: inherit;
+  min-block-size: var(--tap);
   font-size: var(--font-label);
-  text-align: start;
 }
-.personal-coach-root :where(.coach-cal-account):is(button) { cursor: pointer; }
-.personal-coach-root :where(.coach-cal-account[aria-checked="true"]) { color: var(--text); }
 .personal-coach-root :where(.coach-cal-account-name) { min-inline-size: 0; overflow-wrap: anywhere; }
-.personal-coach-root :where(.coach-cal-check) { display: inline-flex; flex: none; inline-size: 1.25rem; color: var(--text); }
-.personal-coach-root :where(.coach-cal-account):focus-visible { outline: 0; box-shadow: 0 0 0 2px var(--focus-ring); border-radius: var(--radius-control); }
-.personal-coach-root :where(.coach-cal-show) { padding-block-start: var(--space-3); }
-
-/* first-run optional line */
-.personal-coach-root :where(.coach-day-optional) {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  column-gap: var(--space-2);
-  margin: var(--space-2) 0 0 var(--coach-axis);
-  color: var(--muted);
-  font-size: var(--font-meta);
-  line-height: var(--font-meta-lh);
-}
-.personal-coach-root :where(.coach-day-optional) :where(.coach-day-inlinebtn) { min-block-size: var(--hit-min); }
 
 /* the way back to the day: navigator row and chat header phrase */
 .personal-coach-root.coach-link { container-type: normal;
@@ -366,4 +261,14 @@
 .personal-coach-root :where(.coach-link-glyph) { flex: none; }
 
 /* Hit areas: the host switch reaches 44 px by itself (its ::after); inline links in the sheets are lifted here. */
-.personal-coach-root :where(.coach-cal-head, .coach-rem-line) :where(.coach-day-inlinebtn) { min-block-size: var(--hit-min); }
+.personal-coach-root :where(.coach-day-inlinebtn) {
+  min-block-size: var(--hit-min);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent-text);
+  font: inherit;
+  font-size: var(--font-label);
+  cursor: pointer;
+}
+.personal-coach-root :where(.coach-day-inlinebtn):focus-visible { outline: 0; box-shadow: 0 0 0 2px var(--focus-ring); border-radius: var(--radius-control); }

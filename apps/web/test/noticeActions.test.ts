@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { NotificationActionOutcome } from "@polyth/contracts";
-import { installNoticeActions, liveNoticeActions, noticeBootParams, openNoticeTarget, performNoticeAction, type NoticeActionHost } from "../src/noticeActions.ts";
+import { installNoticeActions, liveNoticeActions, liveNoticeTap, noticeBootParams, openNoticeTarget, performNoticeAction, type NoticeActionHost } from "../src/noticeActions.ts";
 import { canOpenNotification } from "../src/notificationCentre.ts";
 
 function rig(answer: NotificationActionOutcome | Error, row: { sessionId: string; projectId: string } | null = { sessionId: "", projectId: "p1" }) {
@@ -101,4 +101,19 @@ test("a row naming a project and no chat opens only a project the person can ope
   assert.equal(canOpenNotification(row, []), false);
   assert.equal(canOpenNotification({ sessionId: "s1", projectId: "p1" }, [{ id: "s1", projectId: "p1" }]), true);
   assert.equal(canOpenNotification({ sessionId: "", projectId: "" }, []), false);
+});
+
+test("liveNoticeTap is the tap while unexpired and undecided; acted, expired or missing -> undefined", () => {
+  assert.equal(liveNoticeTap({ noticeTap: "peek", actionsExpireAt: 2_000 }, 1_000), "peek");
+  assert.equal(liveNoticeTap({ noticeTap: "peek", actionsExpireAt: 1_000 }, 1_000), undefined);
+  assert.equal(liveNoticeTap({ noticeTap: "peek", actionsExpireAt: 2_000, acted: { actionId: "done", at: 1 } }, 1_000), undefined);
+  assert.equal(liveNoticeTap({ actionsExpireAt: 2_000 }, 1_000), undefined);
+  assert.equal(liveNoticeTap({ noticeTap: "peek" }, 1_000), undefined);
+});
+
+test("an answered tap with its fallback target opens it without a toast", async () => {
+  const t = rig({ status: "answered", actionId: "done", open: { projectId: "p1" } });
+  assert.equal((await performNoticeAction("n1", "peek"))?.status, "answered");
+  assert.deepEqual(t.log, ["post n1 peek", "project p1"]);
+  t.off();
 });

@@ -256,6 +256,19 @@ const scenarios = (): Record<string, SessionEvent[]> => {
     ev("person/left", { person: alice }),
     ev("person/left", { person: { nope: 1 } }),
   ];
+  const leaves = { permission: "mail", tool: "mail", manual: true, outgoing: { undo: "none" } };
+  out.permissionHold = [
+    ev("permission/requested", { requestId: "h1", ...leaves }),
+    ev("permission/held", { requestId: "h1", until: 1_700_000_020_000 }),
+    ev("permission/held", { requestId: "h1", until: null }),
+    ev("permission/hold-cancelled", { requestId: "h1" }),
+    ev("permission/held", { requestId: "h1", until: 1_700_000_030_000 }),
+    ev("permission/hold-cancelled", { requestId: "h1", reason: "server-restarted" }),
+    ev("permission/held", { requestId: "h1", until: 1_700_000_040_000 }),
+    ev("permission/resolved", { requestId: "h1", reply: "once" }),
+    ev("permission/hold-cancelled", { requestId: "h1" }),
+    ev("permission/held", { requestId: "nobody", until: 1 }),
+  ];
   return out;
 };
 

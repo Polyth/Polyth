@@ -29,15 +29,12 @@ test("Personal Coach web entry stays browser-safe and excludes the SQLite store"
   );
 });
 
-test("the Coach workspace resolves shared primitives through host.ui only", async () => {
-  // The workspace, its panels, the rows, the proposal/insight cards and the
-  // sidebar entry take every primitive from `host.ui.components`. The settings
-  // page is the one deliberate exception: `PageHead`, `Switch` and
-  // `confirmAlert` have no package-facing equivalent yet and every other
-  // package's settings page imports them the same way.
+test("the sheets and forms resolve shared primitives through host.ui only", async () => {
+  // The page itself stands on the shared conversation, which brings the shell's
+  // own composer and history; what the coach adds beside it does not.
   const root = resolve(import.meta.dirname, "../../..");
   const result = await build({
-    entryPoints: [resolve(import.meta.dirname, "../widgets/CoachWorkspace.tsx")],
+    entryPoints: ["RemindersForm", "CalendarsForm", "ProposalCard"].map((name) => resolve(import.meta.dirname, `../widgets/${name}.tsx`)),
     bundle: true,
     platform: "browser",
     format: "esm",

@@ -65,6 +65,14 @@ test("web package discovery rejects invalid and escaping entries", async () => {
   await assert.rejects(() => discoverWebPackages(symlinkRoot), /escapes its package directory/);
 });
 
+test("infrastructure packages reject a web entry, including the shared standing base", async () => {
+  const root = await fixture();
+  await writePackage(root, "standing-chat", {
+    polyth: { webEntry: "./widgets/index.mjs" },
+  });
+  await assert.rejects(discoverWebPackages(root), /infrastructure package "standing-chat"/);
+});
+
 test("missing web package roots discover as empty", async () => {
   assert.deepEqual(await discoverWebPackages("/definitely/missing/polyth-packages"), []);
 });

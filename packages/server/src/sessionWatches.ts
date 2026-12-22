@@ -175,6 +175,25 @@ const messageFor = (
   ].join("\n");
 };
 
+const archivedMessageFor = (source: SessionProjection): string => [
+  "A watched Polyth session was archived and will not report.",
+  `Session: ${source.id}`,
+  `Project: ${source.projectId}`,
+  "",
+  "Continue without waiting for it; inspect its transcript if you need its partial result.",
+].join("\n");
+
+/** Whether an archive is news for the chat that watched: not when that chat did
+ *  it, when a cleanup did, or when a repeating watch had already heard the end.
+ *  An archive from before the log named who did it wakes nobody. */
+const archiveIsNews = (data: JsonObject, watch: DurableSessionWatch): boolean => {
+  const bySessionId = typeof data.bySessionId === "string" ? data.bySessionId : undefined;
+  if (!bySessionId && data.by !== "person") return false;
+  return watch.delivery === "wake"
+    && bySessionId !== watch.targetSessionId
+    && (watch.once || data.unfinished === true);
+};
+
 export function createSessionWatchCoordinator(deps: {
   store: Store;
   sessions(): SessionService;
@@ -251,6 +270,42 @@ export function createSessionWatchCoordinator(deps: {
     });
   };
 
+  const wakeArchived = async (
+    watch: DurableSessionWatch,
+    source: SessionProjection,
+    archiveSeq: number,
+  ): Promise<void> => {
+    let operationId = watch.pendingSeq === archiveSeq ? watch.pendingOperationId : undefined;
+    if (!operationId) {
+      operationId = randomUUID();
+      const updated = await deps.store.updateSessionWatch(watch.id, {
+        cursorSeq: watch.cursorSeq,
+        pendingSeq: archiveSeq,
+        pendingOperationId: operationId,
+      });
+      if (!updated) return fail("not-found", "session watch disappeared before delivery");
+    }
+    await deps.sessions().send(watch.targetSessionId, {
+      text: archivedMessageFor(source),
+      delivery: "normal",
+      hiddenUserMessage: true,
+      clientOperationId: operationId,
+    });
+  };
+
+  /** The newest archive after `afterSeq`. A page may be cut by its size, so
+   *  only an empty one is the end. */
+  const archiveAfter = async (sessionId: string, afterSeq: number): Promise<{ seq: number; data: JsonObject } | undefined> => {
+    let beforeSeq: number | undefined;
+    for (;;) {
+      const events = await deps.store.events(sessionId, afterSeq, { limit: 500, ...(beforeSeq !== undefined ? { beforeSeq } : {}) });
+      const event = events.findLast(({ type }) => type === "session/archived");
+      if (event) return { seq: event.seq, data: event.data as JsonObject };
+      if (events.length === 0) return undefined;
+      beforeSeq = events[0]!.seq;
+    }
+  };
+
   // The target's projection lists the wake watches armed on it (`waits`, kind
   // "session"), so the navigator and the chat can show that it waits. One
   // diff against the durable rows covers every way a watch ends — fired once,
@@ -317,6 +372,11 @@ export function createSessionWatchCoordinator(deps: {
     });
   };
 
+  const endWatch = async (watchId: string, targetSessionId: string): Promise<void> => {
+    await deps.store.deleteSessionWatch(watchId);
+    await reconcileTarget(targetSessionId);
+  };
+
   const drainWatch = async (watchId: string): Promise<void> => {
     while (!closing) {
       const watch = await deps.store.sessionWatch(watchId);
@@ -336,50 +396,71 @@ export function createSessionWatchCoordinator(deps: {
         return;
       }
 
-      const stops = await deps.store.sessionWatchStopsAfter(watch.sourceSessionId, watch.cursorSeq, 128);
-      if (stops.length === 0) return;
+      const archive = source.status === "archived" ? await archiveAfter(source.id, watch.cursorSeq) : undefined;
+      if (source.status === "archived" && !archive) {
+        await endWatch(watch.id, watch.targetSessionId);
+        return;
+      }
 
-      const wanted = new Set(canonicalEvents(watch.events as ServerSessionWatchReason[]));
-      for (const stop of stops) {
-        const current = await deps.store.sessionWatch(watch.id);
-        if (!current) return;
-        if (stop.seq <= current.cursorSeq) continue;
-        const terminal = parseStop(stop);
-        if (terminal.retrying || !terminal.reason || !wants(wanted, terminal.reason)) {
-          await advance(current, stop.seq);
-          continue;
-        }
-        const reason = terminal.reason;
-        // The watcher stopped this chat itself: waking it to say so starts a
-        // turn with no news. Its interrupt is not the end either (the message
-        // it sent runs next), so the watch stays armed for that turn's stop;
-        // its cancel ends the watch as if it had fired.
-        if (reason === "aborted" && current.delivery === "wake" && terminal.bySessionId === current.targetSessionId) {
-          if (terminal.interrupted) {
+      const stops = await deps.store.sessionWatchStopsAfter(watch.sourceSessionId, watch.cursorSeq, 128);
+      if (stops.length === 0 && !archive) return;
+
+      if (stops.length > 0) {
+        const wanted = new Set(canonicalEvents(watch.events as ServerSessionWatchReason[]));
+        for (const stop of stops) {
+          if (archive && stop.seq >= archive.seq) break;
+          const current = await deps.store.sessionWatch(watch.id);
+          if (!current) return;
+          if (stop.seq <= current.cursorSeq) continue;
+          const terminal = parseStop(stop);
+          if (terminal.retrying || !terminal.reason || !wants(wanted, terminal.reason)) {
+            await advance(current, stop.seq);
+            continue;
+          }
+          const reason = terminal.reason;
+          // The watcher stopped this chat itself: waking it to say so starts a
+          // turn with no news. Its interrupt is not the end either (the message
+          // it sent runs next), so the watch stays armed for that turn's stop;
+          // its cancel ends the watch as if it had fired.
+          if (reason === "aborted" && current.delivery === "wake" && terminal.bySessionId === current.targetSessionId) {
+            if (terminal.interrupted) {
+              await advance(current, stop.seq);
+              continue;
+            }
+            await settle(current, stop.seq);
+            if (current.once) return;
+            continue;
+          }
+          // A wake into a session a person paused would continue it: it waits
+          // for the pause to end (kickTarget), in order.
+          if (current.delivery === "wake" && target.paused) return;
+          if (current.delivery === "observe") {
+            await appendObservation(current, source, reason, stop.seq);
+          } else {
+            await wake(current, source, reason, stop.seq, storedBackground(stop.data));
+          }
+          // A pause is not the end: even a one-shot watch stays armed for it.
+          if (reason === "paused") {
             await advance(current, stop.seq);
             continue;
           }
           await settle(current, stop.seq);
           if (current.once) return;
-          continue;
         }
-        // A wake into a session a person paused would continue it: it waits
-        // for the pause to end (kickTarget), in order.
-        if (current.delivery === "wake" && target.paused) return;
-        if (current.delivery === "observe") {
-          await appendObservation(current, source, reason, stop.seq);
-        } else {
-          await wake(current, source, reason, stop.seq, storedBackground(stop.data));
-        }
-        // A pause is not the end: even a one-shot watch stays armed for it.
-        if (reason === "paused") {
-          await advance(current, stop.seq);
-          continue;
-        }
-        await settle(current, stop.seq);
-        if (current.once) return;
+        const lastStop = stops[stops.length - 1]!;
+        const hasMore = stops.length === 128 && !(archive && lastStop.seq >= archive.seq);
+        if (hasMore) continue;
       }
-      if (stops.length < 128) return;
+
+      if (!archive) return;
+      const current = await deps.store.sessionWatch(watch.id);
+      if (!current) return;
+      if (target.status !== "archived" && archiveIsNews(archive.data, current)) {
+        if (target.paused) return;
+        await wakeArchived(current, source, archive.seq);
+      }
+      await endWatch(current.id, current.targetSessionId);
+      return;
     }
   };
 
@@ -408,10 +489,13 @@ export function createSessionWatchCoordinator(deps: {
       if (!DELIVERIES.includes(delivery)) return fail("invalid-input", `unsupported watch delivery: ${String(delivery)}`);
       const events = canonicalEvents(input.events);
       const once = input.once !== false;
-      await Promise.all([
+      const [source] = await Promise.all([
         assertSpaceSession(space, input.sourceSessionId, "source"),
         assertSpaceSession(space, input.targetSessionId, "target"),
       ]);
+      if (source.status === "archived") {
+        return fail("invalid-input", "cannot watch an archived chat; restore it first");
+      }
 
       // Snapshot the current durable tail before insertion: watches never fire
       // retroactively. createSessionWatch performs the final duplicate/cycle

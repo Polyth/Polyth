@@ -7,6 +7,7 @@
  */
 import type { LocalDate } from "./home.ts";
 import { resolveCoachLocale } from "./outreachCopy.ts";
+import { oneStop } from "./sentence.ts";
 import { phraseCatalogs, type PhraseId } from "./phrasesCopy.ts";
 
 export type { PhraseId };
@@ -17,7 +18,7 @@ export const PHRASE_KV_PREFIX = "phrase:last:";
 
 /** Highest first. The order is the whole selection rule. */
 export const PHRASE_PRIORITY: readonly PhraseId[] = [
-  "milestone", "record", "firstDay", "comeback", "weeksInRow", "nth", "easyDone",
+  "milestone", "record", "monthAgo", "firstDay", "comeback", "weeksInRow", "nth", "easyDone",
   "allDone", "strongWeek", "easyOffer", "nothingPlanned", "progress",
 ];
 
@@ -31,6 +32,8 @@ export interface PhraseContext {
   milestone?: { pct: number; goal: string };
   /** The newest measure entry is the best yet, from at least three entries, within three days. */
   record?: { label: string; value: string };
+  /** Today's ordinary measure is beyond the best value 25 to 35 days ago. */
+  monthAgo?: { value: string };
   /** Something was done today and the last planned day before it was missed. */
   comeback: boolean;
   /** Consecutive 7-day windows ending today with four or more practice days, and this week's counts. */
@@ -54,6 +57,7 @@ export function phraseCandidates(ctx: PhraseContext): PhraseCandidate[] {
   const out = new Map<PhraseId, PhraseCandidate["values"]>();
   if (ctx.milestone) out.set("milestone", { pct: ctx.milestone.pct, goal: ctx.milestone.goal });
   if (ctx.record) out.set("record", { label: ctx.record.label, value: ctx.record.value });
+  if (ctx.monthAgo) out.set("monthAgo", { value: ctx.monthAgo.value });
   if (ctx.firstDay) out.set("firstDay", {});
   if (ctx.comeback && ring.done > 0) out.set("comeback", {});
   if (ctx.week.weeks >= 2) out.set("weeksInRow", { n: ctx.week.weeks });
@@ -80,20 +84,21 @@ export function phraseAllowed(lastShown: string | undefined, today: LocalDate): 
   return gap >= PHRASE_REPEAT_DAYS || gap < 0;
 }
 
+/** A candidate's words with its own values in them. */
+export function phraseText({ id, values }: PhraseCandidate, locale: string | undefined): string {
+  const catalog = phraseCatalogs[resolveCoachLocale(locale)] ?? phraseCatalogs.en!;
+  return oneStop(catalog[id].replace(/\{(\w+)\}/g, (whole, key: string) => String(values[key] ?? whole)));
+}
+
 /** The highest-priority candidate that is not resting; null when none applies. */
 export function pickPhrase(
   ctx: PhraseContext,
   locale: string | undefined,
   lastShown: (id: PhraseId) => string | undefined,
 ): Phrase | null {
-  const catalog = phraseCatalogs[resolveCoachLocale(locale)] ?? phraseCatalogs.en!;
   for (const candidate of phraseCandidates(ctx)) {
     if (!phraseAllowed(lastShown(candidate.id), ctx.today)) continue;
-    const text = catalog[candidate.id].replace(/\{(\w+)\}/g, (whole, key: string) => {
-      const value = candidate.values[key];
-      return value === undefined ? whole : String(value);
-    });
-    return { id: candidate.id, text };
+    return { id: candidate.id, text: phraseText(candidate, locale) };
   }
   return null;
 }

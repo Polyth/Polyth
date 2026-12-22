@@ -1,12 +1,15 @@
-import type { SessionProjection, SessionService, SpaceContext } from "@polyth/contracts";
+import type { AttachmentRef, SessionProjection, SessionService, SpaceContext } from "@polyth/contracts";
+import { noLoad } from "./holds.ts";
 import { buildCoachHome } from "./home.ts";
 import type { CoachStore } from "./index.ts";
 import { resultItem, resultMeasure } from "./results.ts";
+import { isAboutGuardTopic } from "./about.ts";
+import { leaveOpenLine } from "./lines.ts";
 
 /** Title of the one conversation with the coach (a Polyth chat, in the Coach project). */
 export const COACH_THREAD_TITLE = "Coach";
 export const COACH_STATE_MAX_CHARS = 2000;
-const THREAD_KEY_PREFIX = "thread:";
+export const THREAD_KEY_PREFIX = "thread:";
 
 export const threadKey = (userId: string): string => `${THREAD_KEY_PREFIX}${userId}`;
 
@@ -14,6 +17,18 @@ const clip = (value: string | undefined, max: number): string | undefined => {
   if (!value) return undefined;
   return value.length <= max ? value : `${value.slice(0, max - 1)}…`;
 };
+
+const SAID_MS = 24 * 3_600_000;
+const SAID_MAX = 6;
+
+/** What was said without the model, by either side: it could not have heard it. Newest last. */
+function saidInSetWords(store: CoachStore, nowMs: number): Array<{ by: "coach" | "person"; text: string; about?: string }> {
+  return store.listLinesBetween(nowMs - SAID_MS, nowMs + 60_000).slice(-SAID_MAX).map((line) => ({
+    by: line.side === "you" ? "person" as const : "coach" as const,
+    text: clip(line.text, 160)!,
+    ...(typeof line.data.about === "string" ? { about: clip(line.data.about, 60)! } : {}),
+  }));
+}
 
 /**
  * The fresh compact state that rides on every thread message as hidden text:
@@ -38,26 +53,37 @@ export function buildCoachStateBlock(store: CoachStore, nowMs: number): string {
     at: row.sentAt ?? row.dueAt,
     ...(row.action ? { answer: row.action } : {}),
   }));
+  const limits = store.listAbout()
+    .filter((fact) => (fact.state === "now" || fact.state === "asked") && isAboutGuardTopic(fact.topic))
+    .slice(0, 6)
+    .map((fact) => clip(fact.avoid ? `${fact.text}; ${fact.avoid}` : fact.text, 110)!);
+  const said = saidInSetWords(store, nowMs);
+  // Named before anything else, and never dropped.
+  const stop = noLoad(home.held);
   const full = {
     day: home.date,
     ring: home.today.count,
     goal: goal ? { title: clip(goal.title, 120), ...(goal.measure ? { measure: goal.measure } : {}) } : undefined,
     results,
     outreach,
+    ...(said.length ? { said } : {}),
+    // Health limits never leave: results, outreach and the set words are dropped first.
+    limits,
   };
   const attempts: Array<Record<string, unknown>> = [
     full,
     { ...full, results: results.slice(0, 1), outreach: outreach.slice(0, 1) },
-    { day: full.day, ring: full.ring, goal: goal ? { title: clip(goal.title, 120) } : undefined },
-    { day: full.day, ring: full.ring },
+    { day: full.day, ring: full.ring, goal: goal ? { title: clip(goal.title, 120) } : undefined, ...(said.length ? { said } : {}), limits },
+    { day: full.day, ring: full.ring, goal: goal ? { title: clip(goal.title, 120) } : undefined, limits },
+    { day: full.day, ring: full.ring, limits },
   ];
   const wrap = (body: Record<string, unknown>) =>
-    `<coach-state as-of="${new Date(nowMs).toISOString()}">${JSON.stringify(body)}</coach-state>`;
+    `<coach-state as-of="${new Date(nowMs).toISOString()}">${JSON.stringify({ ...stop, ...body })}</coach-state>`;
   for (const body of attempts) {
     const block = wrap(body);
     if (block.length <= COACH_STATE_MAX_CHARS) return block;
   }
-  return wrap({ day: full.day });
+  return wrap({ day: full.day, limits });
 }
 
 export interface CoachThreadSendInput {
@@ -103,9 +129,11 @@ export async function sendToCoachThread(
     space: SpaceContext;
     projectId: string;
     text?: string;
-    /** What the timeline shows for `text` (the hidden message); defaults to `text`. */
+    /** What the timeline shows for `text`; `text` itself when absent, nothing at all when it is empty. */
     displayText?: string;
     clientId?: string;
+    /** From the caller; `sessions.send` checks each one against the project. */
+    attachments?: AttachmentRef[];
     now?: number;
     /** Per-flow clientId memory; a repeat of the same id is not sent again. */
     seen?: Map<string, string>;
@@ -123,14 +151,23 @@ export async function sendToCoachThread(
   }
   if (created) await input.context?.(sessionId);
   const text = input.text?.trim();
-  if (!text) return { sessionId, created };
+  if (!text && !input.attachments?.length) return { sessionId, created };
   const lastClientId = input.seen ?? defaultSeen;
   const key = `${input.space.spaceId}\0${input.space.userId}\0${input.projectId}`;
   if (input.clientId !== undefined && lastClientId.get(key) === input.clientId) return { sessionId, created };
   // Recorded BEFORE the send: an uncertain admission may already hold the message.
   if (input.clientId !== undefined) lastClientId.set(key, input.clientId);
+  // The person's next message answers an open question even when they did not tap an answer.
+  const openAsk = store.openAsk();
+  if (openAsk) store.closeAsk(openAsk.id, "passed");
+  leaveOpenLine(store, now);
   try {
-    await sessions.send(sessionId, { text: `${buildCoachStateBlock(store, now)}\n\n${text}`, displayText: input.displayText?.trim() || text });
+    await sessions.send(sessionId, {
+      text: `${buildCoachStateBlock(store, now)}\n\n${text ?? ""}`.trimEnd(),
+      displayText: input.displayText === undefined ? text ?? "" : input.displayText.trim(),
+      ...(input.attachments?.length ? { attachments: input.attachments } : {}),
+      ...(input.clientId !== undefined ? { clientOperationId: input.clientId } : {}),
+    });
   } catch {
     return {
       sessionId,

@@ -132,6 +132,19 @@ export function guardedSessionService(base: SessionService, guardrails: AccountG
     }
     return base.replyPermission(sessionId, requestId, reply, scope, person);
   };
+  if (base.holdPermission) {
+    const holdPermission = base.holdPermission.bind(base);
+    // Letting a call out needs approval rights; stopping it, like Deny, does not.
+    guarded.holdPermission = (sessionId, requestId, action, person) => action === "start" && guardrails.approvals !== "once"
+      ? Promise.reject(forbidden("Someone else in this Space must approve this action"))
+      : holdPermission(sessionId, requestId, action, person);
+  }
+  if (base.permissionInput) {
+    const permissionInput = base.permissionInput.bind(base);
+    guarded.permissionInput = (sessionId, requestId, person, options) => guardrails.approvals === "once"
+      ? permissionInput(sessionId, requestId, person, options)
+      : Promise.reject(forbidden("Someone else in this Space must approve this action"));
+  }
   if (base.delegatePermission) {
     const delegatePermission = base.delegatePermission.bind(base);
     // Delegating hands an approval to an agent, so it needs approval rights.

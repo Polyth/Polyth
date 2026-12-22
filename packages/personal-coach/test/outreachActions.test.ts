@@ -8,6 +8,7 @@ import { SERVER_VOICE_NOTICES, serverServiceKey } from "@polyth/plugins";
 import registerPackage from "../src/serverEntry.ts";
 import type { CoachStore } from "../src/index.ts";
 import { createCoachActionHandler, parseNoticeKey, type CoachActionOutcome } from "../src/outreachActions.ts";
+import { buildPlan, createRun, resultInput } from "../widgets/runModel.ts";
 import { silenceCandidate } from "../src/outreach.ts";
 import type { PersonalCoachService } from "../src/service.ts";
 import { fakePeople } from "./fakePeople.ts";
@@ -57,6 +58,64 @@ test("practice reminder: Start and Easy open the run; a practiced, archived or e
   store.deletePracticeResult(store.findPracticeResult("routine", routine.id, "2030-01-02")!.id);
   store.updateRoutine(routine.id, { status: "archived" });
   assert.equal((await press(target, "start")).status, "stale");
+});
+
+const DAY_KEY = "2030-01-02";
+const results = (store: CoachStore) => store.listPracticeResults().filter(({ date }) => date === DAY_KEY);
+
+test("Already done, from either card and from a notice: the record the ring writes, once", async () => {
+  for (const from of ["after-skip", "easy-later", "practice"] as const) {
+    const { store, clock, routine, press, sent } = setup();
+    const row = from === "practice" ? undefined : sent(from);
+    const target = row ? { type: "outreach" as const, outreachId: row.id } : { type: "practice" as const, routineId: routine.id, dateKey: DAY_KEY };
+    assert.deepEqual(await press(target, "done"), { status: "done", message: "Marked done" }, from);
+    const [saved, ...more] = results(store);
+    assert.equal(more.length, 0);
+    // What the page sends when the ring is pressed.
+    const plan = buildPlan({ kind: "routine", id: routine.id, title: routine.title, steps: routine.steps!, ...(routine.minutes ? { minutes: routine.minutes } : {}) });
+    const ring = resultInput(plan, { ...createRun(plan, DAY_KEY, clock.t), runningSince: null, done: plan.steps.map(() => true) }, clock.t, "done");
+    assert.deepEqual([saved!.kind, saved!.itemId, saved!.date, saved!.outcome, saved!.stepsDone, saved!.stepsTotal, saved!.activeSeconds],
+      [ring.kind, ring.id, ring.date, ring.outcome, ring.stepsDone, ring.stepsTotal, ring.activeSeconds]);
+    assert.equal(store.getRoutineOccurrence(routine.id, DAY_KEY)!.status, "done");
+    const revision = store.revision();
+    assert.equal((await press(target, "done")).status, "answered");
+    assert.equal(store.revision(), revision, "a second press writes nothing");
+    if (row) assert.equal(store.getOutreach(row.id)!.action, "done");
+  }
+});
+
+test("Already done after the practice was done, put off or declined elsewhere", async () => {
+  const done = setup(); const row = done.sent("after-skip");
+  const own = done.store.savePracticeResult({ kind: "routine", itemId: done.routine.id, date: DAY_KEY, outcome: "easy", activeSeconds: 300 });
+  assert.deepEqual(await done.press({ type: "outreach", outreachId: row.id }, "done"), { status: "answered", actionId: "done", message: "Already done ✓" });
+  assert.deepEqual(results(done.store), [own], "what was recorded stays as it was");
+
+  const later = setup(); const asked = later.sent("after-skip");
+  await later.press({ type: "outreach", outreachId: asked.id }, "later");
+  assert.equal((await later.press({ type: "outreach", outreachId: asked.id }, "done")).actionId, "later", "a card is answered once");
+  assert.equal(results(later.store).length, 0);
+  const put = later.sent("easy-later");
+  assert.equal((await later.press({ type: "outreach", outreachId: put.id }, "done")).status, "done", "the later reminder can still say it");
+  assert.equal(results(later.store).length, 1);
+
+  const declined = setup(); const card = declined.sent("easy-later");
+  declined.store.setRoutineOccurrence({ routineId: declined.routine.id, dateKey: DAY_KEY, status: "skipped" });
+  assert.equal((await declined.press({ type: "outreach", outreachId: card.id }, "done")).status, "done", "what was done after all counts");
+  assert.equal(declined.store.getRoutineOccurrence(declined.routine.id, DAY_KEY)!.status, "done");
+  assert.equal(results(declined.store).length, 1);
+});
+
+test("Already done is not taken for what rests for health, nor for another day", async () => {
+  const { store, routine, press, sent } = setup(); const row = sent("easy-later");
+  const practice = { type: "practice" as const, routineId: routine.id, dateKey: DAY_KEY };
+  assert.equal((await press({ ...practice, dateKey: "2029-12-30" }, "done")).status, "stale");
+  store.holdPractices({ itemIds: [routine.id], scope: "today", reason: "the knee hurts", dateKey: DAY_KEY });
+  assert.equal((await press(practice, "done")).message, "It waits. The knee hurts.");
+  store.holdPractices({ itemIds: [routine.id], scope: "until_better", reason: "waiting for a doctor’s word", dateKey: DAY_KEY, doctor: true });
+  for (const target of [practice, { type: "outreach" as const, outreachId: row.id }]) assert.equal((await press(target, "done")).status, "stale");
+  assert.equal(results(store).length, 0);
+  assert.equal(store.getRoutineOccurrence(routine.id, DAY_KEY), undefined);
+  assert.equal(store.getOutreach(row.id)!.action, undefined, "the card is not answered by it");
 });
 
 test("after-skip: Later makes one easy-later row at the slot, the second press is answered with the same line", async () => {
@@ -297,6 +356,8 @@ test("first answer wins across the notification and the Today card, in either or
   assert.equal(viaNotice.status, "done");
   assert.deepEqual(await h.call("alice", `/api/personal-coach/outreach/${second.id}/action`, "POST", { projectId: "coach-alice", actionId: "start" }), {
     actionId: "start", status: "answered", message: "Okay. I won't write for at least a week",
+    // A press that wanted to open something is led to the message that holds the answer.
+    open: { projectId: "coach-alice", intent: `moment:2030-01-02:${second.id}` },
   });
   await h.pkg.onDisable?.();
 });

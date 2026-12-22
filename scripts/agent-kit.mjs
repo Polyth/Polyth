@@ -166,7 +166,7 @@ export function createKit(inputRoot) {
   for (const area of map.areas) {
     if (typeof area.id !== 'string' || !ID.test(area.id) || area.id.length > 55 || ids.has(area.id)
         || typeof area.title !== 'string' || !['normal', 'high', 'critical'].includes(area.risk)
-        || area.skill !== `.agents/skills/polyth-${area.id}/SKILL.md`) {
+        || typeof area.skill !== 'string' || !/^\.agents\/skills\/polyth-[a-z0-9-]+\/SKILL\.md$/.test(area.skill)) {
       throw new Error('Invalid or duplicate area identity');
     }
     ids.add(area.id);
@@ -345,7 +345,12 @@ export function createKit(inputRoot) {
     }
     for (const a of map.areas) {
       capture(a.skill, () => {
-        if (frontmatter(text(root, a.skill)).name !== `polyth-${a.id}`) throw new Error('Mapped skill identity mismatch');
+        // An area may borrow another area's skill, but never when it has its own.
+        const own = `.agents/skills/polyth-${a.id}/SKILL.md`;
+        if (a.skill !== own && (existsSync(resolve(root, own)) || !map.areas.some(o => a.skill === `.agents/skills/polyth-${o.id}/SKILL.md`))) {
+          throw new Error('Mapped skill identity mismatch');
+        }
+        if (frontmatter(text(root, a.skill)).name !== a.skill.split('/').at(-2)) throw new Error('Mapped skill identity mismatch');
       });
       for (const p of [...a.entrypoints, ...a.references]) capture(p, () => {
         if (kitOnly && !inKit(p)) { externalReferencesSkipped++; return; }

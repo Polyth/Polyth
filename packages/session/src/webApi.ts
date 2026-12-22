@@ -28,6 +28,8 @@ import type {
   MultirunDto,
   NotificationRecord,
   NotificationKind,
+  PermissionHoldResult,
+  PermissionInputDto,
   NotificationSoundCue,
   NotificationSoundUpload,
   NotificationSoundOneShot,
@@ -652,6 +654,9 @@ export interface ScheduleRunDto {
   trigger?: "schedule" | "manual" | "event" | "heartbeat";
   /** The person's words (only theirs). */
   input?: string;
+  /** Their messages one by one, when that tells more than `input`: `at` is
+   *  when each was said, `files` how many of `attachments` came with it. */
+  messages?: Array<{ id?: string; text: string; at: number; files?: number }>;
   /** Event wakes: the wake script's note. It may quote event data, so it is
    *  never shown or treated as the person's words. */
   note?: string;
@@ -796,6 +801,8 @@ export interface AgentFollowUpDto {
 }
 /** A message from the person waiting for the run in progress. */
 export interface AgentQueuedMessageDto {
+  /** The page's own id of this submission. */
+  id?: string;
   text: string;
   at: number;
   attachments?: number;
@@ -1507,6 +1514,14 @@ export const api = {
 
   replyPermission: (id: string, requestId: string, reply: "once" | "always" | "reject", scope?: "session" | "project") =>
     jfetch<void>(`/api/sessions/${id}/permission/${encodeURIComponent(requestId)}`, json("POST", { reply, ...(scope ? { scope } : {}) })),
+  /** Freeze or take back an outgoing call that was let out. Too late answers
+   *  409 with `already-released` or `already-cancelled`. */
+  holdPermission: (id: string, requestId: string, action: "stop" | "cancel") =>
+    jfetch<PermissionHoldResult>(`/api/sessions/${id}/permissions/${encodeURIComponent(requestId)}/hold`, json("POST", { action })),
+  /** The whole input of an open outgoing request. */
+  /** `again`: ask once more what it is about, after that could not be read. */
+  permissionInput: (id: string, requestId: string, again = false) =>
+    jfetch<PermissionInputDto>(`/api/sessions/${id}/permissions/${encodeURIComponent(requestId)}/input${again ? "?again=1" : ""}`),
   /** Hand a subagent's open request to its parent session's agent. */
   delegatePermission: (id: string, requestId: string) =>
     jfetch<void>(`/api/sessions/${id}/permission/${encodeURIComponent(requestId)}/delegate`, json("POST", {})),
@@ -2103,14 +2118,17 @@ export const api = {
   /** Run the agent now. With `input`, the person's message: `continuation`
    *  says whether it goes on in the agent's current conversation (`auto`
    *  lets the agent judge, as `followUp` previews) or starts a new one;
-   *  `attachments` are files already uploaded into the project's `_inbox/`. */
-  scheduleRun: (id: string, input?: string, options?: { continuation?: AgentContinuationDto; sessionId?: string; attachments?: AttachmentRef[] }) =>
+   *  `attachments` are files already uploaded into the project's `_inbox/`.
+   *  `clientId` is the page's id of the message: it comes back with the
+   *  waiting message and the run, and sending it again says nothing twice. */
+  scheduleRun: (id: string, input?: string, options?: { continuation?: AgentContinuationDto; sessionId?: string; attachments?: AttachmentRef[]; clientId?: string }) =>
     jfetch<ScheduleTaskDto>(`/api/schedule/${encodeURIComponent(id)}/run`, input || options?.attachments?.length
       ? json("POST", {
         ...(input ? { input } : {}),
         ...(options?.continuation ? { continuation: options.continuation } : {}),
         ...(options?.continuation === "continue" && options.sessionId ? { sessionId: options.sessionId } : {}),
         ...(options?.attachments?.length ? { attachments: options.attachments } : {}),
+        ...(options?.clientId ? { clientId: options.clientId } : {}),
       })
       : { method: "POST" }),
   /** Set something aside for the agent's next wake; no run starts now. */

@@ -2,6 +2,12 @@ import type { PermissionsMessages } from "./en.ts";
 
 export const de: PermissionsMessages = {
   "permissionbanner.denyShort": "Ablehnen",
+  "permissionbanner.held": "Geht in zehn Sekunden raus. Bis dahin kann man es abbrechen.",
+  "permissionbanner.heldStill": "Der Countdown steht. Nichts ist rausgegangen.",
+  "permissionbanner.heldFirst": "Nach dem Erlauben bleiben noch zehn Sekunden zum Abbrechen.",
+  "permissionbanner.heldGone": "Zu spät: Es ist schon rausgegangen.",
+  "permissionbanner.heldBack": "Schon abgebrochen, nichts ist rausgegangen.",
+  "permissionbanner.heldFailed": "Konnte nicht abgebrochen werden, bitte noch einmal versuchen.",
   "permissionbanner.once": "Erlauben",
   "permissionbanner.param.action": "Aktion",
   "permissionbanner.param.branch": "Branch",

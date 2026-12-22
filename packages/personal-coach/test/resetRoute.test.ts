@@ -3,10 +3,12 @@ import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { RouteHandler, SpaceContext } from "@polyth/contracts";
+import type { RouteHandler, SessionProjection, SpaceContext } from "@polyth/contracts";
+import { createCoachConversations } from "../src/conversations.ts";
 import { configureMoments } from "../src/moments.ts";
 import { personalCoachResetRoute } from "../src/resetRoute.ts";
 import { createPersonalCoachService } from "../src/service.ts";
+import { sendToCoachThread, threadKey } from "../src/thread.ts";
 import { fakePeople } from "./fakePeople.ts";
 import { COACH_PROJECT, coachRow, fakeProjects } from "./projectHarness.ts";
 
@@ -82,6 +84,38 @@ test("reset clears this project's Coach moments and state, and no other project'
   assert.deepEqual(store.moments(), [], "the moments are off again after a reset");
   assert.equal(sibling.moments().length, 3, "another Coach project keeps its moments");
   assert.equal(sibling.listGoals().length, 1, "another Coach project is untouched");
+  coach.close();
+});
+
+test("after a reset the next words start a new conversation, and the old chat stays in the list", async () => {
+  const root = mkdtempSync(join(tmpdir(), "polyth-coach-reset-route-"));
+  const { ctx, coach } = setup(root);
+  const rows: SessionProjection[] = [];
+  const sent: string[] = [];
+  const sessions = {
+    list: async () => rows,
+    create: async ({ title }: { title: string }) => {
+      const id = `chat-${rows.length + 1}`;
+      rows.push({ id, title, projectId: COACH_PROJECT, spaceId: ctx.spaceId, status: "idle", createdAt: 1, updatedAt: rows.length } as SessionProjection);
+      return { id };
+    },
+    send: async (id: string) => { sent.push(id); return {}; },
+    events: async () => [],
+  } as never;
+  const say = async (text: string) => sendToCoachThread(await coach.forProject(ctx, COACH_PROJECT), sessions, { space: ctx, projectId: COACH_PROJECT, text, seen: new Map() });
+  const listed = async () => (await createCoachConversations({ store: (space, id) => coach.forProject(space, id), sessions: () => sessions })(ctx, COACH_PROJECT)).conversations.map(({ sessionId }) => sessionId);
+  await say("Привіт");
+  await say("Як справи?");
+  const other = await coach.forProject(ctx, "coach-2");
+  other.kvSet(threadKey(ctx.userId), "other-chat");
+  assert.deepEqual([sent, await listed()], [["chat-1", "chat-1"], []], "the conversation itself is not among the earlier chats");
+
+  await invoke(personalCoachResetRoute({ coach }), ctx);
+  assert.equal((await coach.forProject(ctx, COACH_PROJECT)).kvGet(threadKey(ctx.userId)), undefined);
+  assert.deepEqual([await listed(), rows[0]!.status], [["chat-1"], "idle"], "kept, and now an earlier one");
+  await say("Почнімо знову");
+  assert.deepEqual([sent.at(-1), await listed()], ["chat-2", ["chat-1"]]);
+  assert.equal(other.kvGet(threadKey(ctx.userId)), "other-chat", "another coach keeps its own");
   coach.close();
 });
 

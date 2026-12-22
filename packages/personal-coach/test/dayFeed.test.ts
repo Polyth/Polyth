@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { CoachHomeDto } from "../widgets/api.ts";
-import { buildDayFeed, conversationTitle, currentReminderChoice, reminderChoiceAt, rowLabel } from "../widgets/dayFeed.ts";
+import { buildDayFeed, conversationTitle, currentReminderChoice, reminderChoiceAt } from "../widgets/dayFeed.ts";
 import { coachLocalEpoch, coachMove } from "../widgets/coachTime.ts";
 
 const TZ = "Europe/Kyiv";
@@ -87,8 +87,6 @@ test("narrow meta puts the start time first; routines carry the repeat mark's la
   const walk = feed.timed.find((r) => r.id === "walk")!;
   assert.equal(walk.repeat, true);
   assert.equal(walk.meta[0], "Every day");
-  assert.equal(rowLabel(check, "options", "no time"), `Write the checklist, ${check.time}, options`);
-  assert.equal(rowLabel(feed.anytime[0]!, "options", "no time"), "Read 20 pages, no time, options");
 });
 
 test("first run, empty day and all done are told apart", () => {

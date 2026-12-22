@@ -11,7 +11,8 @@ import {
   classifyDay, localDateAt, routineDueOn, shiftLocalDate, startOfLocalDay,
   type LocalDate,
 } from "./home.ts";
-import type { CoachRoutine } from "./index.ts";
+import type { CoachPracticeHold, CoachRoutine } from "./index.ts";
+import { holdAppliesOn } from "./holds.ts";
 
 const DAY_MS = 86_400_000;
 
@@ -45,6 +46,8 @@ export interface FactsSnapshot {
   completedByDay: ReadonlyMap<string, number>;
   /** Routine occurrences resolved on a day. */
   occurrences: readonly { routineId: string; dateKey: string; status: "done" | "skipped" }[];
+  /** Active holds: a held due practice is neither skipped nor missed. */
+  holds?: readonly CoachPracticeHold[];
 }
 
 export interface DayFacts {
@@ -67,7 +70,8 @@ const doneByDay = (snapshot: FactsSnapshot): Map<string, number> => {
  * occurrences plus completed commitments. After today the day is `future`.
  */
 export function dayFacts(snapshot: FactsSnapshot, day: LocalDate, practiceDone: Map<string, number> = doneByDay(snapshot)): DayFacts {
-  const due = snapshot.routines.filter((r) => routineDueOn(r, day, snapshot.timeZone)).length + (snapshot.plannedByDay.get(day.key) ?? 0);
+  const held = new Set((snapshot.holds ?? []).filter((hold) => holdAppliesOn(hold, day.key)).map((hold) => hold.itemId));
+  const due = snapshot.routines.filter((r) => !held.has(r.id) && routineDueOn(r, day, snapshot.timeZone)).length + (snapshot.plannedByDay.get(day.key) ?? 0);
   const done = (practiceDone.get(day.key) ?? 0) + (snapshot.completedByDay.get(day.key) ?? 0);
   const state: HeatState = day.ordinal > snapshot.today.ordinal ? "future" : classifyDay(due, done, day.ordinal === snapshot.today.ordinal);
   return { dateKey: day.key, weekday: day.weekDay, due, done, state };

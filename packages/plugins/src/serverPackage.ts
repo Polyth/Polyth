@@ -574,6 +574,10 @@ export interface ServerVoiceNotices {
      *  before the first `:`); otherwise the notice goes out without buttons.
      *  Never throws because of them. */
     actions?: Array<{ id: string; title: string; mode: "background" | "open" }>;
+    /** What a tap on the notice itself does: an action id for `onAction`, always in mode `open`. It need not be among
+     *  `actions` and is never drawn as a button. Kept under the same rules as `actions` (valid id, a handler for the
+     *  namespace); otherwise a tap opens the chat or the project as before. */
+    tap?: string;
     /** Epoch ms after which the buttons are gone. Default now + 24 h, clamped
      *  to [now + 60 s, now + 7 d]. */
     expiresAt?: number;
@@ -797,8 +801,15 @@ export interface ServerSessionAttention {
   /** Take over the routine "finished"/"failed" turn notifications of the
    *  sessions `owns` accepts (for example an agent's own sessions, whose
    *  package decides which results deserve the person's attention). Requests
-   *  for approvals and answers still notify as usual. Optional for older hosts. */
-  claimTurnNotifications?(owns: (sessionId: string) => boolean): Disposable;
+   *  for approvals and answers still notify as usual, unless `attention`
+   *  takes them too: `"held"` when the package tells of the request itself,
+   *  now or later, and says so with `told`; `"done"` when nobody is to be told;
+   *  `false` leaves it to the host, as does an error. When the claim is
+   *  disposed the host tells what is still held and unanswered. Only the notice
+   *  is taken: the card and the counters stay. Optional for older hosts. */
+  claimTurnNotifications?(owns: (sessionId: string) => boolean, options?: {
+    attention?(request: { sessionId: string; kind: "question" | "permission"; requestId?: string }): "held" | "done" | false;
+  }): Disposable & { told?(sessionId: string): void };
   /** One notification about a session the caller owns. A later call with the
    *  same `key` replaces it. Delivery only: it changes no session state.
    *  `recipient` names the person a session started by server work (an
@@ -1582,6 +1593,9 @@ export interface ServerPackageHost extends TrustedServerPluginHost {
   people?: PeopleHost;
   /** Resolve tenant-scoped core services inside request handlers. */
   forSpace(ctx: SpaceContext): { projects: ProjectService; sessions: SessionService };
+  /** The archives of `action` are this agent chat's own, so it is not woken to
+   *  hear of them. Absent on older hosts. */
+  runWithArchiveActor?<T>(bySessionId: string, action: () => T): T;
   /** Deployment/security profile. Branch on this instead of ad-hoc
    *  `if (cloud)` checks — see `allowsHostFilesystemBrowsing`,
    *  `allowsTenantPackagesInControlPlane`, and `allowsInteractiveProviderAuth`
@@ -1685,6 +1699,7 @@ export const INFRASTRUCTURE_PACKAGE_DIRS: ReadonlySet<string> = new Set([
   "server",
   "web-sdk",
   "package-sdk",
+  "standing-chat",
 ]);
 
 export interface DiscoveredServerPackage {

@@ -77,6 +77,14 @@ test("referencedSessionMediaPaths keeps the from= data file a block renders", ()
   );
 });
 
+test("referencedSessionMediaPaths keeps the pictures a matter brought as its result", () => {
+  const call = (tool: string, input: unknown, seq: number) => event("tool/call", { callId: `c${seq}`, tool, input, status: "running" }, seq);
+  assert.deepEqual(referencedSessionMediaPaths([
+    call("agent_matter_result", { kind: "picture", value: { images: [{ path: "art/sign one.png" }, { path: "./art/sign.png", alt: "" }, { path: "../out.png" }, { url: "https://example.test/a.png" }] } }, 1),
+    call("read_file", { value: { images: [{ path: "art/other.png" }] } }, 2),
+  ]), ["art/sign one.png", "art/sign.png"]);
+});
+
 test("mediaPathsInDataFile reads bounded top-level image fields", () => {
   assert.deepEqual(mediaPathsInDataFile(JSON.stringify([
     { image: "img/a.png", title: "A" },

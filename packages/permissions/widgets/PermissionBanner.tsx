@@ -452,7 +452,8 @@ function PermissionRow({ requests, Slot, onLater }: {
   // WebSocket delivery may lag the reply. Retain confirmed replies locally so
   // a partial failure or a newly arriving request cannot replay a decision.
   const [answered, setAnswered] = useState<Set<string>>(() => new Set());
-  const pending = requests.filter((request) => !answered.has(request.requestId));
+  // Let out is not gone: a held call stays on the card until it leaves.
+  const pending = requests.filter((request) => request.outgoing || !answered.has(request.requestId));
   // Delegations sent from this card, shown before the server marks them.
   const [handedOver, setHandedOver] = useState<Set<string>>(() => new Set());
   const p = pending[0] ?? requests[0]!;
@@ -465,6 +466,7 @@ function PermissionRow({ requests, Slot, onLater }: {
   // not resolve this card. The person allows or denies it, or opts into Full
   // access ("Allow all"), which asks for confirmation first.
   const highRisk = p.preview?.risk === "high";
+  const held = p.held ?? null;
   const riskReasons = highRisk ? riskReasonLabels(p.preview?.reasons, translate) : [];
   // The Judgment second opinion left a routine request for the person.
   const outsideTask = !highRisk ? outsideTaskLabel(p.preview, translate) : undefined;
@@ -559,6 +561,19 @@ function PermissionRow({ requests, Slot, onLater }: {
       }
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : tr("common.error"));
+    }
+  };
+
+  const takeBack = async () => {
+    setBusy("reject");
+    setError(null);
+    try {
+      await api.holdPermission(p.sessionId, p.requestId, "cancel");
+    } catch (reason) {
+      const code = (reason as { code?: unknown } | null)?.code;
+      setError(tr(code === "already-released" ? "permissionbanner.heldGone" : code === "already-cancelled" ? "permissionbanner.heldBack" : "permissionbanner.heldFailed"));
+    } finally {
+      setBusy(null);
     }
   };
 
@@ -661,11 +676,14 @@ function PermissionRow({ requests, Slot, onLater }: {
         policyLevel: mayAutoApprove && policyAction ? (policyAction === "all" ? "all" : "routine") : null,
         addPolicyEffect,
       }} />}
+      {held && <p className="permission-waiting" role="status">{tr(held.until === null ? "permissionbanner.heldStill" : "permissionbanner.held")}</p>}
+      {p.outgoing && !held && mayAllow && <p className="permission-waiting">{tr("permissionbanner.heldFirst")}</p>}
       <div className="perm-actions" aria-label={tr("permissionbanner.permissionRequested")}>
-        <Button size="sm" variant="danger" className="permission-deny" aria-label={tr("permissionbanner.deny")} busy={busy === "reject"} disabled={busy !== null} onClick={() => void reply("reject")}>
+        {held && <Button size="sm" variant={held.until === null ? "quiet" : "primary"} busy={busy === "reject"} disabled={busy !== null} onClick={() => void takeBack()}>{tr("common.cancel")}</Button>}
+        {!held && <Button size="sm" variant="danger" className="permission-deny" aria-label={tr("permissionbanner.deny")} busy={busy === "reject"} disabled={busy !== null} onClick={() => void reply("reject")}>
           <ResponsiveLabel full={tr("permissionbanner.deny")} short={tr("permissionbanner.denyShort")} />
-        </Button>
-        {mayAllow && <Button size="sm" variant="primary" className="permission-allow" aria-label={tr("permissionbanner.allowOnce")} busy={busy === "once"} disabled={busy !== null} onClick={() => void reply("once")}>
+        </Button>}
+        {mayAllow && (!held || held.until === null) && <Button size="sm" variant="primary" className="permission-allow" aria-label={tr("permissionbanner.allowOnce")} busy={busy === "once"} disabled={busy !== null} onClick={() => void reply("once")}>
           <ResponsiveLabel full={tr("permissionbanner.allowOnce")} short={tr("permissionbanner.once")} />
         </Button>}
         {mayDelegate && (!delegated || error !== null) && (

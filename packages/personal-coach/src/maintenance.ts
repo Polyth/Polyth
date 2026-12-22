@@ -1,4 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
+import { THREAD_KEY_PREFIX } from "./thread.ts";
 
 interface CoachResetResult {
   revision: number;
@@ -47,6 +48,12 @@ export function resetCoachData(file: string, opts: { now?: () => number } = {}):
     clear("coach_events");
     clear("coach_day_sessions");
     clear("coach_intake");
+    clear("coach_about");
+    clear("coach_about_topics");
+    clear("coach_asks");
+    clear("coach_cheers");
+    clear("coach_holds");
+    clear("coach_lines");
     clear("coach_outreach");
     clear("coach_weeks");
     // The moments are reminder settings of what the plan was: off again after a reset.
@@ -60,6 +67,8 @@ export function resetCoachData(file: string, opts: { now?: () => number } = {}):
     // The next "Ask Coach" starts a fresh conversation: a reset must not resume
     // a chat whose context describes state that no longer exists.
     db.prepare("UPDATE coach_meta SET revision = revision + 1, canonical_session_id = NULL WHERE id = 1").run();
+    // The conversation of the page too: its chat stays, among the earlier ones, and the next words start another.
+    if (tableExists("coach_kv")) db.prepare("DELETE FROM coach_kv WHERE substr(key, 1, ?) = ?").run(THREAD_KEY_PREFIX.length, THREAD_KEY_PREFIX);
     db.prepare("INSERT INTO coach_events (event_type, entity_type, entity_id, payload, created_at) VALUES ('coach.reset', 'coach', 'state', ?, ?)")
       .run(JSON.stringify({ preservedPreferences: true }), at);
     const revision = Number(

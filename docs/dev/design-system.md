@@ -155,15 +155,11 @@ measured voice level; reduced motion, Reduce animations and Low resource mode
 keep the same strip but step it one bar at a time instead of gliding), the launch veil's breathing mark (only while a boot or connect
 is still running after its status delay) and the one-shot puff of smoke that
 confirms a rail icon dragged away from every rail is gone (`railDrag.ts`, about
-480ms, none under reduced motion), the Personal Coach's breathing mark (the
-core of its mark on Today and in its thread, looping slowly, still under
-reduced motion, Reduce animations and Low resource mode) and its two
-celebrations, each a single play of about 700ms that marks a state change the
-person caused: the day ring closing (a short swell of the ring with one coach
-line in the whisper slot) and a goal milestone being crossed (a pulse on that
-milestone). Under reduced motion, Reduce animations and Low resource mode
-neither moves; the closed ring, the highlighted milestone and the phrase stay
-(`packages/personal-coach/widgets/today.css`). These are activity semantics. A
+480ms, none under reduced motion), the Personal Coach's breathing mark (the core of
+its mark while it works, looping slowly, still under reduced motion, Reduce
+animations and Low resource mode; `packages/personal-coach/widgets/coach.css`).
+Under reduced motion, Reduce animations and Low resource mode it stays still.
+These are activity semantics. A
 phone or native boot is revealed once, from the launch veil, onto a settled
 workspace — see "Launch and reveal" in `docs/mobile/platform-behavior.md`. Phone navigation destinations,
 session overviews, and full-screen Workspace panels keep a short
@@ -624,11 +620,10 @@ same `data-overflow-*` marks, a bottom/top fade).
   than the chat timeline mounts the same `SelectionMenu` with its own
   `SelectionCommands` (`commands`): its quote and its optional second action
   take the place of Chat's, and the package actions, which are about a chat's
-  transcript, are not listed. An agent's page does: Quote in reply goes into
-  the agent's composer, and New conversation puts the same quote there with
-  the thread chip set to a new conversation (left out for an agent with one
-  fixed place to talk); a sent message that opens with a quote draws it as a
-  quote (`agentQuote.ts`).
+  transcript, are not listed. An agent's page does through the shared standing
+  canvas: Quote goes into the agent's composer, and New chat opens a chat with
+  the same quote as a draft (`packages/standing-chat/widgets/actions.tsx`,
+  `Stream.tsx`).
 - Quote in reply (`requestComposerQuote`) adds the quote as its own Markdown
   block after the draft, followed by a blank line, and focuses the composer
   inside the same tap/click (a phone raises its keyboard) with the caret at the

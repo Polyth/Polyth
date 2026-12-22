@@ -81,7 +81,9 @@ test("every bundle has complete non-empty catalogs for all required locales", ()
     const englishKeys = Object.keys(bundle.en).sort();
     assert.ok(englishKeys.length > 0, owner);
     for (const locale of bundleLocales[owner] ?? LOCALES) {
-      assert.deepEqual(Object.keys(bundle[locale]).sort(), englishKeys, `${owner}:${locale}`);
+      // Arabic also has a zero and a two form of a counted message, which English has no key for.
+      const own = (key: string): boolean => !(key in bundle.en) && /\.(?:zero|two)$/.test(key) && key.replace(/\.\w+$/, ".other") in bundle.en;
+      assert.deepEqual(Object.keys(bundle[locale]).filter((key) => !own(key)).sort(), englishKeys, `${owner}:${locale}`);
       for (const [key, value] of Object.entries(bundle[locale])) {
         assert.ok(value.trim(), `${owner}:${locale}:${key} is empty`);
         assert.equal(

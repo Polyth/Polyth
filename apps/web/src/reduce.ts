@@ -351,7 +351,7 @@ const FAMILY_REDUCERS: ReadonlyMap<string, FamilyReducer> = new Map([
   ...on(["tool/call", "tool/started", "tool/result", "tool/keep-running", "tool/error"], reduceTools),
   ...on(["session/rewound", "session/rewind-cleared", "session/forked"], reduceRewind),
   ...on(["task/snapshot", "subagent/snapshot"], reduceTasks),
-  ...on(["permission/requested", "permission/delegated", "permission/resolved", "permission/expired", "question/asked", "question/answered", "question/expired", "secret/requested", "secret/resolved", "secret/expired", "session/compacted", "runtime/epoch-replaced"], reduceInteraction),
+  ...on(["permission/requested", "permission/delegated", "permission/held", "permission/hold-cancelled", "permission/resolved", "permission/expired", "question/asked", "question/answered", "question/expired", "secret/requested", "secret/resolved", "secret/expired", "session/compacted", "runtime/epoch-replaced"], reduceInteraction),
   ...on(["turn/started", "turn/stopped", "turn/resume-cancelled", "usage/recorded"], reduceTurn),
   ...on(["goal/attached", "goal/audit", "goal/stopped", "goal/completed", "goal/stuck", "goal/paused", "goal/resumed"], reduceGoal),
   ...on(["multirun/started", "multirun/run-progress", "multirun/completed", "multirun/picked", "workflow/run-started", "workflow/node-progress", "workflow/run-completed", "workflow/run-outcome", "fusion/started", "fusion/completed"], reduceRuns),

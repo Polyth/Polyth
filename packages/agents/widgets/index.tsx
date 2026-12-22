@@ -1,6 +1,10 @@
+// The base's own first: what this package says about it comes after.
+import "@polyth/standing-chat/widgets/standing.css";
 import "./styles.css";
+import "./standing-agent.css";
 import { createElement } from "react";
 import { defineWebPackage, type NavigatorSectionSlotMeta } from "@polyth/web-sdk";
+import { onPackageIntent } from "@polyth/web-sdk/package-intents";
 import AgentsPage from "./AgentsPage.tsx";
 import AgentNavSection, { type AgentNavContext } from "./AgentNavSection.tsx";
 import MakeAgentAction from "./MakeAgentAction.tsx";
@@ -8,8 +12,8 @@ import AgentSessionChip from "./AgentSessionChip.tsx";
 import AgentFutureApproval, { type PolicyEffect } from "./AgentFutureApproval.tsx";
 import { bindAgentsHost } from "./agentsStore.ts";
 import { agentProjectStatusSource } from "./agentProjectStatus.ts";
-import { AGENTS_PAGE_ID, openAgentsHome } from "./agentActions.ts";
-import { AGENT_SESSION_PURPOSE } from "../src/agentSession.ts";
+import { AGENTS_PAGE_ID, openAgentIntent, openAgentsHome } from "./agentActions.ts";
+import { AGENT_MATTER_PURPOSE, AGENT_SESSION_PURPOSE } from "../src/agentSession.ts";
 import { tr } from "../../../apps/web/src/i18n/index.ts";
 
 export default defineWebPackage((host) => () => {
@@ -108,10 +112,12 @@ export default defineWebPackage((host) => () => {
         : null,
     }),
     // An agent's own sessions are read from its page, not the session list.
-    ...(host.sessions.claimListing ? [host.sessions.claimListing(AGENT_SESSION_PURPOSE)] : []),
+    ...(host.sessions.claimListing ? [host.sessions.claimListing(AGENT_SESSION_PURPOSE), host.sessions.claimListing(AGENT_MATTER_PURPOSE)] : []),
     // ...and their work still shows on the project's icon, in agents' terms.
     ...(host.sessions.contributeProjectStatus ? [host.sessions.contributeProjectStatus(agentProjectStatusSource)] : []),
     bindAgentsHost(host),
+    // One pressed while Polyth was closed waits for this.
+    onPackageIntent("agents", (intent) => { openAgentIntent(host, intent); }),
   ];
   return () => off.toReversed().forEach((dispose) => dispose());
 });

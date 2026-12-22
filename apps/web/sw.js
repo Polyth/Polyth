@@ -91,6 +91,7 @@ self.addEventListener("push", (event) => {
         projectId: typeof payload.projectId === "string" ? payload.projectId : "",
         notificationId: typeof payload.notificationId === "string" ? payload.notificationId : "",
         noticeActions: noticeButtons(payload).map((a) => ({ id: a.id, mode: a.mode })),
+        noticeTap: typeof payload.noticeTap === "string" && NOTICE_ACTION_ID.test(payload.noticeTap) ? payload.noticeTap : "",
         ...(people ? { lines: people.lines, count: people.count } : {}),
       },
     });
@@ -246,6 +247,11 @@ self.addEventListener("notificationclick", (event) => {
       // Expired auth, a stale request, or a network failure must never be
       // reported as success. Open the owning session so the user can retry or
       // authenticate; the server has not rerouted the request.
+    }
+    // A body tap on a notice with a tap action opens what that action names.
+    if (!event.action && typeof data.noticeTap === "string" && data.noticeTap
+      && typeof data.notificationId === "string" && data.notificationId && NOTICE_ACTION_ID.test(data.noticeTap)) {
+      return openNoticeAction(data.notificationId, data.noticeTap);
     }
     await openNotice({ ...data, sessionId });
   })());

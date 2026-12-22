@@ -42,6 +42,7 @@ import type { SecureSafeMessageKey } from "@polyth/credential-vault/i18n";
 import type { SessionFoldersMessageKey } from "@polyth/session-folders/i18n";
 import type { SessionMarkersMessageKey } from "@polyth/session-markers/i18n";
 import type { SshMessageKey } from "@polyth/ssh/i18n";
+import type { StandingChatMessageKey } from "@polyth/standing-chat/i18n";
 import type { TaskTrackersMessageKey } from "@polyth/task-trackers/i18n";
 import type { TeamTasksMessageKey } from "@polyth/team-tasks/i18n";
 import type { TerminalMessageKey } from "@polyth/terminal/i18n";
@@ -92,6 +93,7 @@ import { en as p_secure_safe } from "@polyth/credential-vault/i18n/en";
 import { en as p_session_folders } from "@polyth/session-folders/i18n/en";
 import { en as p_session_markers } from "@polyth/session-markers/i18n/en";
 import { en as p_ssh } from "@polyth/ssh/i18n/en";
+import { en as p_standing_chat } from "@polyth/standing-chat/i18n/en";
 import { en as p_task_trackers } from "@polyth/task-trackers/i18n/en";
 import { en as p_team_tasks } from "@polyth/team-tasks/i18n/en";
 import { en as p_terminal } from "@polyth/terminal/i18n/en";
@@ -143,6 +145,7 @@ export type PackageMessageKey =
   | SessionFoldersMessageKey
   | SessionMarkersMessageKey
   | SshMessageKey
+  | StandingChatMessageKey
   | TaskTrackersMessageKey
   | TeamTasksMessageKey
   | TerminalMessageKey
@@ -194,6 +197,7 @@ export const packageEnCatalogs: ReadonlyArray<Record<string, string>> = [
   p_session_folders,
   p_session_markers,
   p_ssh,
+  p_standing_chat,
   p_task_trackers,
   p_team_tasks,
   p_terminal,

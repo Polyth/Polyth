@@ -89,26 +89,43 @@ export function notificationRoutes(notifications: NotificationStore, visibleProj
       catch { rc.json(404, notFound); return true; }
       const record = noticeActions.member(account) ? await notifications.get(account, id) : undefined;
       const shown = record ? await visible() : null;
-      if (!record || (shown && !shown(record)) || !record.actions?.some((a) => a.id === actionId)) { rc.json(404, notFound); return true; }
+      const offered = record?.actions?.some((a) => a.id === actionId) ?? false;
+      // A tap on the body: the id is the server-stored `noticeTap`, never a button press.
+      const isTap = record !== undefined && record.noticeTap === actionId;
+      if (!record || (shown && !shown(record)) || (!offered && !isTap)) { rc.json(404, notFound); return true; }
       const now = (noticeActions.now ?? Date.now)();
       if (record.actionsExpireAt !== undefined && record.actionsExpireAt <= now) {
         rc.json(200, { status: "expired", actionId } satisfies NotificationActionOutcome);
         return true;
       }
+      // A tap is no answer, but opening the notice marks the row read.
+      if (isTap && !record.read) await notifications.read(account, [record.id]);
+      const fallbackOpen = record.projectId
+        ? { projectId: record.projectId, ...(record.sessionId ? { sessionId: record.sessionId } : {}) }
+        : undefined;
       if (record.acted) {
-        rc.json(200, { status: "answered", actionId: record.acted.actionId, ...(record.acted.message ? { message: record.acted.message } : {}) } satisfies NotificationActionOutcome);
+        rc.json(200, {
+          status: "answered", actionId: record.acted.actionId,
+          ...(isTap ? {} : record.acted.message ? { message: record.acted.message } : {}),
+          ...(isTap && fallbackOpen ? { open: fallbackOpen } : {}),
+        } satisfies NotificationActionOutcome);
         return true;
       }
       if (!noticeActions.handlers.has(record.key)) {
         rc.json(200, { status: "unavailable", actionId } satisfies NotificationActionOutcome);
         return true;
       }
-      const flightKey = `${account.spaceId}\0${account.userId}\0${record.id}`;
+      const flightKey = `${account.spaceId}\0${account.userId}\0${record.id}${isTap ? "\0tap" : ""}`;
       let flight = inFlight.get(flightKey);
       if (!flight) {
         flight = (async (): Promise<NotificationActionOutcome> => {
           const result = await noticeActions.handlers.run(account, record, actionId);
           if (!result) return { status: "unavailable", actionId };
+          if (isTap) {
+            // A tap never stamps the row or takes its buttons away; it always opens something.
+            const open = result.open ?? fallbackOpen;
+            return { status: result.status, actionId, ...(result.message ? { message: result.message } : {}), ...(open ? { open } : {}) };
+          }
           // An `answered` result names the action that decided it earlier.
           const decided = result.status === "answered" && result.actionId ? result.actionId : actionId;
           const stamped = await notifications.act(account, record.id, {

@@ -130,8 +130,10 @@ export function createVoiceNotices(opts: {
       const recipient = { userId: account.userId, spaceId: account.spaceId };
       const { sessionId, projectId } = await origin(recipient, notice);
       const sound = notice.sound && NOTIFICATION_SOUND_NAME.test(notice.sound) ? notice.sound : undefined;
-      // Buttons only when valid and something will answer them; never an error.
-      const actions = opts.actions?.has(notice.key) ? validNoticeActions(notice.actions) : undefined;
+      // Buttons and the body tap only when valid and something will answer them; never an error.
+      const handled = opts.actions?.has(notice.key);
+      const actions = handled ? validNoticeActions(notice.actions) : undefined;
+      const noticeTap = handled && typeof notice.tap === "string" && ACTION_ID.test(notice.tap) ? notice.tap : undefined;
       const at = now();
       const wanted = Number.isFinite(notice.expiresAt) ? notice.expiresAt! : at + EXPIRY_DEFAULT;
       const actionsExpireAt = Math.floor(Math.min(at + EXPIRY_MAX, Math.max(at + EXPIRY_MIN, wanted)));
@@ -139,7 +141,12 @@ export function createVoiceNotices(opts: {
       await opts.deliver(recipient, {
         kind: "reminder", sessionId, projectId, key: notice.key,
         title: notice.title, body: notice.body, tag: `polyth-reminder-${notice.key}`,
-      }, { ...(sound ? { sound } : {}), ...(actions ? { actions, actionsExpireAt } : {}) });
+      }, {
+        ...(sound ? { sound } : {}),
+        ...(actions ? { actions } : {}),
+        ...(noticeTap ? { noticeTap } : {}),
+        ...(actions || noticeTap ? { actionsExpireAt } : {}),
+      });
     },
     async resolve(account, key, acted) {
       if (!opts.inbox || !opts.member(account) || typeof key !== "string" || !key) return;

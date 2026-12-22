@@ -11,6 +11,8 @@ import {
 } from "./home.ts";
 import { momentCandidates } from "./moments.ts";
 import { nextWeekBuild } from "./weeks.ts";
+import { activeHoldFor, holdAppliesOn } from "./holds.ts";
+import { nextReview } from "./lines.ts";
 
 const MIN = 60_000;
 export const NOON_ANCHOR = 13 * 60;
@@ -57,6 +59,8 @@ export interface OutreachDue {
   payload: JsonObject;
   /** Not a message: the timer builds this week's summary at the weekly moment, even with the notice off (`weeks.ts`). */
   build?: { weekKey: string };
+  /** Not a notice either: the day has come to look at a held practice again, asked in the conversation (`lines.ts`). */
+  review?: true;
 }
 
 const easyMinutesOf = (routine: CoachRoutine): number | undefined => routine.easy?.minutes;
@@ -103,12 +107,14 @@ export function afterSkipCandidates(store: CoachStore, nowMs: number): OutreachD
   if (profile.rhythm !== "active") return [];
   const zone = zoneOf(store);
   const today = localDateAt(nowMs, zone);
+  const holds = store.listPracticeHolds({ activeOnly: true });
   const out: OutreachDue[] = [];
   for (const routine of timedDueOn(store, today, zone)) {
     const easyMinutes = easyMinutesOf(routine);
     if (easyMinutes === undefined) continue;
     const key = `after-skip:${routine.id}:${today.key}`;
     if (store.findOutreachByKey(key)) continue;
+    if (activeHoldFor(holds, routine.id, today.key)) continue;
     if (resolvedOn(store, routine.id, today.key)) continue;
     const startMs = localInstant(today, routine.preferredMinuteOfDay!, zone);
     const detectionMs = startMs + Math.max(60, (routine.minutes ?? 0) + 30) * MIN;
@@ -181,6 +187,7 @@ export function silenceCandidate(store: CoachStore, nowMs: number, chatMessageAt
   if (last === 0) return undefined;
   const lastDate = localDateAt(last, zone);
   const today = localDateAt(nowMs, zone);
+  if (store.listPracticeHolds({ activeOnly: true }).some((hold) => holdAppliesOn(hold, today.key))) return undefined;
 
   const rows = store.listOutreach({ kind: "silence", limit: 30 });
   const sent = rows.filter((row) => row.status === "sent" && (row.sentAt ?? 0) > last);
@@ -225,6 +232,8 @@ export function nextOutreach(store: CoachStore, nowMs: number, chatMessageAt?: n
   if (silence) all.push(silence);
   const build = nextWeekBuild(store, nowMs);
   if (build) all.push({ kind: "weekly", key: build.key, dateKey: build.dateKey, atMs: build.atMs, payload: {}, build: { weekKey: build.weekKey } });
+  const review = nextReview(store, nowMs);
+  if (review) all.push({ kind: "morning", key: review.key, dateKey: review.dateKey, atMs: review.atMs, payload: {}, review: true });
   return all.reduce<OutreachDue | undefined>((best, item) => !best || item.atMs < best.atMs ? item : best, undefined);
 }
 
@@ -257,13 +266,25 @@ export function outreachGate(input: OutreachGateInput): "ok" | OutreachHoldReaso
   return "ok";
 }
 
+const MATTER_NOTICES = "matters:told";
+/** Notices that something in the coach's matters waits: how many went out on that local day. */
+const matterNotices = (store: CoachStore, dayKey: string): number => {
+  const [day, count] = (store.kvGet(MATTER_NOTICES) ?? "").split(" ");
+  return day === dayKey ? Number(count) || 0 : 0;
+};
+export function countMatterNotice(store: CoachStore, nowMs: number): void {
+  const { key } = localDateAt(nowMs, zoneOf(store));
+  store.kvSet(MATTER_NOTICES, `${key} ${matterNotices(store, key) + 1}`);
+}
+
 /** Coach messages delivered today by the store's own records. */
 export function deliveredToday(store: CoachStore, nowMs: number): number {
   const zone = zoneOf(store);
-  const window = localDayWindow(localDateAt(nowMs, zone), zone);
+  const today = localDateAt(nowMs, zone);
+  const window = localDayWindow(today, zone);
   const outreach = store.listOutreach({ status: "sent", sinceMs: window.start - 24 * 60 * MIN, limit: 100 })
     .filter((row) => (row.sentAt ?? 0) >= window.start && (row.sentAt ?? 0) < window.end).length;
-  return store.countPracticeNoticesDelivered(window) + store.countRemindersDelivered(window) + outreach;
+  return store.countPracticeNoticesDelivered(window) + store.countRemindersDelivered(window) + outreach + matterNotices(store, today.key);
 }
 
 /** The end of the local day containing `nowMs`. */

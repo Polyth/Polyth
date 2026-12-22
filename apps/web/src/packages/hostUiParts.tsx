@@ -21,6 +21,7 @@ import * as icons from "../components/ui/icons.ts";
 import Picker from "../components/Picker.tsx";
 import { Row, Section } from "../components/settings/parts.tsx";
 import AttachmentPreview from "../components/AttachmentPreview.tsx";
+import LeanComposer from "../components/LeanComposer.tsx";
 
 type HostUi = WebPackageHost["ui"];
 type Components = HostUi["components"];
@@ -84,6 +85,7 @@ export const hostUiComponents = {
   SettingsRow: cast<"SettingsRow">(Row),
   SettingsSection: cast<"SettingsSection">(Section),
   MediaViewer: cast<"MediaViewer">(PackageMediaViewer),
+  Composer: cast<"Composer">(LeanComposer),
 } satisfies Partial<Components>;
 
 export const hostIconSet: WebIconSet = buildIconSet();

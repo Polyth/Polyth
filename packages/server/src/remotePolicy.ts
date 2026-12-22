@@ -177,6 +177,9 @@ export const CORE_REMOTE_ACCESS: RemoteAccessPolicy = {
     { methods: ["POST"], path: "/api/sessions/:id/shell", capability: REMOTE_CAPABILITY.coreSessionsControl, mutation: true },
     { methods: ["POST"], path: "/api/sessions/:id/permission/:requestId", capability: REMOTE_CAPABILITY.coreRequestsRespond, mutation: true },
     { methods: ["POST"], path: "/api/sessions/:id/permission/:requestId/delegate", capability: REMOTE_CAPABILITY.coreRequestsRespond, mutation: true },
+    // Whoever may let a call out from a phone may see it whole and take it back there.
+    { methods: ["POST"], path: "/api/sessions/:id/permissions/:requestId/hold", capability: REMOTE_CAPABILITY.coreRequestsRespond, mutation: true },
+    { methods: ["GET"], path: "/api/sessions/:id/permissions/:requestId/input", capability: REMOTE_CAPABILITY.coreRequestsRespond, mutation: false },
     { methods: ["POST"], path: "/api/sessions/:id/question/:requestId", capability: REMOTE_CAPABILITY.coreRequestsRespond, mutation: true },
     { methods: ["POST"], path: "/api/sessions/:id/question/:requestId/reject", capability: REMOTE_CAPABILITY.coreRequestsRespond, mutation: true },
     // Sharing one chat is a chat action; the Space's sharing policy is tenancy

@@ -3,12 +3,14 @@ import type {
   CoachCommitment,
   CoachDayWindow,
   CoachGoal,
+  CoachHeld,
   CoachInsight,
   CoachOccurrenceStatus,
   CoachProfile,
   CoachRoutine,
   CoachStore,
 } from "./index.ts";
+import { activeHoldFor, heldToday, heldView, type CoachHeldEntry } from "./holds.ts";
 
 /** Visible caps. Counts travel beside every list so the UI can say "+N" and
  *  never has to render an endless column to be honest about the total. */
@@ -19,12 +21,17 @@ const GOALS_VISIBLE = 3;
 const ROUTINES_VISIBLE = 5;
 const DONE_VISIBLE = 50;
 
+/** A due item with what the coach is holding back, when it is held. */
+export type CoachHeldItem<T> = T & { held?: CoachHeld };
+export type CoachHeldCommitment = CoachHeldItem<CoachCommitment>;
+
 /** A routine that falls due on the projected day, with the user's decision for
  *  that day when one exists. Undefined status means "still open". */
-interface CoachDueRoutine {
+export interface CoachDueRoutine {
   routine: CoachRoutine;
   dateKey: string;
   status?: CoachOccurrenceStatus;
+  held?: CoachHeld;
 }
 
 /**
@@ -33,8 +40,8 @@ interface CoachDueRoutine {
  * today, attention and upcoming apart.
  */
 interface CoachToday {
-  focus?: CoachCommitment;
-  actions: CoachCommitment[];
+  focus?: CoachHeldCommitment;
+  actions: CoachHeldCommitment[];
   total: number;
   /** Today's due routines, each with its status once resolved (done ones stay here). */
   routines: CoachDueRoutine[];
@@ -82,6 +89,8 @@ interface CoachHomeProjection {
   date: string;
   profile: CoachProfile;
   today: CoachToday;
+  /** What waits because of health, whichever day it falls on. */
+  held: CoachHeldEntry[];
   attention: CoachAttention;
   upcoming: CoachUpcoming;
   activeGoals: CoachGoal[];
@@ -286,10 +295,12 @@ function buildDays(store: CoachStore, today: LocalDate, timeZone: string, deltas
   // Epoch 0 is the earliest instant a store accepts.
   const span = { start: Math.max(0, windows[0]!.start), end: windows[windows.length - 1]!.end };
   const keyOf = (epochMs: number): string => localDateAt(epochMs, timeZone).key;
+  const holds = store.listPracticeHolds({ activeOnly: true });
   const planned = new Map<string, number>();
   for (const item of store.listCommitments({ from: span.start, to: span.end, limit: 500 })) {
     if (item.status === "cancelled" || item.plannedFor === undefined) continue;
     const key = keyOf(item.plannedFor);
+    if (activeHoldFor(holds, item.id, key)) continue;
     planned.set(key, (planned.get(key) ?? 0) + 1);
   }
   const completed = new Map<string, number>();
@@ -304,7 +315,7 @@ function buildDays(store: CoachStore, today: LocalDate, timeZone: string, deltas
   }
   const routines = store.listRoutines("active");
   return days.map((day) => {
-    const due = routines.filter((routine) => routineDueOn(routine, day, timeZone)).length + (planned.get(day.key) ?? 0);
+    const due = routines.filter((routine) => routineDueOn(routine, day, timeZone) && !activeHoldFor(holds, routine.id, day.key)).length + (planned.get(day.key) ?? 0);
     const done = (practiceDone.get(day.key) ?? 0) + (completed.get(day.key) ?? 0);
     const status: CoachWeekAheadDay["status"] = day.ordinal > today.ordinal ? "future" : classifyDay(due, done, day.key === today.key);
     return { dateKey: day.key, weekday: day.weekDay, due, done, status };
@@ -323,8 +334,15 @@ export function buildCoachHome(
 
   // Each bucket is one bounded, indexed query plus one count. Home never pulls
   // the open working set into memory to decide what the first few rows are.
-  const actions = store.listBucket("today", day, TODAY_VISIBLE);
-  const todayTotal = store.countBucket("today", day);
+  const holds = store.listPracticeHolds({ activeOnly: true });
+  const withHeld = <T extends { id: string }>(item: T, dateKey: string): CoachHeldItem<T> => {
+    const hold = activeHoldFor(holds, item.id, dateKey);
+    return { ...item, ...(hold ? { held: heldView(hold) } : {}) };
+  };
+  const actions = store.listBucket("today", day, TODAY_VISIBLE).map((item) => withHeld(item, todayDate.key));
+  const heldTodayCommitments = store.listBucket("today", day, 500)
+    .filter((item) => activeHoldFor(holds, item.id, todayDate.key)).length;
+  const todayTotal = Math.max(0, store.countBucket("today", day) - heldTodayCommitments);
   const overdue = store.listBucket("overdue", day, OVERDUE_VISIBLE);
   const overdueTotal = store.countBucket("overdue", day);
   const upcomingItems = store.listBucket("upcoming", day, UPCOMING_VISIBLE + 1);
@@ -340,7 +358,7 @@ export function buildCoachHome(
   );
   const done = store.listDoneBetween(day, DONE_VISIBLE);
   const routinesDone = allDueRoutines.filter((routine) => resolved.get(routine.id) === "done").length;
-  const routinesOpen = allDueRoutines.filter((routine) => !resolved.has(routine.id)).length;
+  const routinesOpen = allDueRoutines.filter((routine) => !activeHoldFor(holds, routine.id, todayDate.key) && !resolved.has(routine.id)).length;
   const doneCount = store.countDoneBetween(day) + routinesDone;
   const countTotal = doneCount + todayTotal + routinesOpen;
 
@@ -387,15 +405,20 @@ export function buildCoachHome(
       ...(actions[0] ? { focus: actions[0] } : {}),
       actions,
       total: todayTotal,
-      routines: dueRoutines.map((routine) => ({
-        routine,
-        dateKey: todayDate.key,
-        ...(resolved.has(routine.id) ? { status: resolved.get(routine.id)! } : {}),
-      })),
+      routines: dueRoutines.map((routine) => {
+        const hold = activeHoldFor(holds, routine.id, todayDate.key);
+        return {
+          routine,
+          dateKey: todayDate.key,
+          ...(resolved.has(routine.id) ? { status: resolved.get(routine.id)! } : {}),
+          ...(hold ? { held: heldView(hold) } : {}),
+        };
+      }),
       done,
       count: { done: doneCount, total: countTotal },
       ...(reflection ? { reflection: { text: reflection.text, at: reflection.createdAt } } : {}),
     },
+    held: heldToday(store, holds, todayDate.key),
     attention: {
       overdue,
       overdueTotal,

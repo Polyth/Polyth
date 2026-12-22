@@ -1,8 +1,3 @@
-/* Agents (package `schedule`). Every rule stays under `.agents-page` (the
- * agents' page, shown in place of Chat) or `.agent-nav` (agents in the
- * navigator). The page owns its whole canvas: header, scroll and dock. Layout
- * follows the page's container, never the viewport. */
-
 .agents-page {
   /* Explanations and secondary lines: one quiet step under the label, never
      at metadata size. Metadata (times, counts) keeps --font-meta. */
@@ -26,8 +21,6 @@
   overflow: hidden;
   isolation: isolate;
 }
-
-/* One reading column, the width of a chat. */
 .agents-page .agents-column {
   display: flex;
   flex-direction: column;
@@ -37,7 +30,6 @@
   margin-inline: var(--agents-frame-start) var(--agents-frame-end);
   padding-block: var(--space-4) var(--space-6);
 }
-
 .agents-page .agents-scroll {
   flex: 1 1 auto;
   min-height: 0;
@@ -46,7 +38,6 @@
   overscroll-behavior: contain;
   scrollbar-gutter: stable both-edges;
 }
-
 .agents-page .agents-loading {
   display: grid;
   gap: var(--space-3);
@@ -54,8 +45,6 @@
   margin-block: var(--space-6);
   margin-inline: var(--agents-frame-start) var(--agents-frame-end);
 }
-
-/* The top of a simple page (home, a new agent). */
 .agents-page .agents-bar {
   flex: none;
   padding-block-start: max(var(--space-4), var(--safe-top, 0px));
@@ -83,20 +72,12 @@
 }
 .agents-page .agents-bar-actions { display: flex; flex: none; align-items: center; gap: var(--space-1); }
 .agents-page .agents-nav-button { flex: none; margin-inline-start: calc(var(--space-2) * -1); }
-
 .agents-page .agents-hint {
   margin: 0;
   color: var(--muted);
   font-size: var(--agents-hint);
   line-height: var(--font-meta-lh);
 }
-/* Explanations never end on a lone word. */
-.agents-page :is(.agents-hint, .agent-field-hint, .agent-prose, .agent-memory-hint, .agents-welcome-body, .agent-feed-empty, .agent-editor-note) {
-  text-wrap: pretty;
-}
-
-/* ---- Glyph -------------------------------------------------------------- */
-
 .agents-page .agent-glyph {
   flex: none;
   display: grid;
@@ -114,17 +95,8 @@
 .agents-page .agent-glyph[data-color="amber"] { background: var(--amber-wash); color: var(--amber); }
 .agents-page .agent-glyph[data-color="purple"] { background: var(--purple-wash); color: var(--purple); }
 .agents-page .agent-glyph[data-color="red"] { background: var(--red-wash); color: var(--red); }
-
-/* ---- Card --------------------------------------------------------------- */
-
-/* State: a dot plus words; colour never carries the meaning alone. */
-
-/* ---- Start: describe the job, or begin from a template ----------------------- */
-
 .agents-page .agents-start { display: flex; flex-direction: column; min-width: 0; }
 .agents-page .agents-start-body { display: flex; flex-direction: column; gap: var(--space-3); width: 100%; }
-/* The question leads the page, as the hero does on a new chat; the bar
-   above only says where you are. */
 .agents-page .agents-start-title {
   margin: 0;
   color: var(--text);
@@ -134,7 +106,6 @@
   line-height: var(--font-title-lh);
 }
 .agents-page .agents-start-lead { margin: 0; color: var(--text-dim); font-size: var(--font-body); }
-/* The description: written on the composer's material. */
 .agents-page .agents-start-body .agents-start-input {
   width: 100%;
   padding: var(--space-3) var(--space-4);
@@ -154,9 +125,7 @@
   outline: 0;
   box-shadow: var(--material-glass-highlight), var(--shadow-md), 0 0 0 3px var(--focus-wash);
 }
-/* Examples: sentences to borrow, not buttons that shout. */
 .agents-page .agents-examples { display: grid; gap: 0; margin-inline: calc(var(--space-2) * -1); }
-/* Ideas to start from: one tap puts the words in the box. */
 .agents-page .agents-example {
   display: flex;
   align-items: center;
@@ -186,12 +155,6 @@
   gap: var(--space-2);
 }
 .agents-page .agents-start-actions { display: inline-flex; flex-wrap: wrap; gap: var(--space-2); margin-inline-start: auto; }
-
-/* ---- Settings: one page of open sections --------------------------------- */
-/* Nothing folds: each section is a heading, a sentence on what it decides and
-   its fields, read top to bottom like a form on paper. Labels read at the
-   label caliber; explanations one quiet step below, never at metadata size. */
-
 .agents-page .agent-editor {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -200,7 +163,6 @@
   min-width: 0;
 }
 .agents-page .agent-form-column { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
-
 .agents-page .agent-form { display: flex; flex-direction: column; min-width: 0; margin: 0; padding: 0; border: 0; }
 .agents-page .agent-file { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
 .agents-page .agent-file-text { width: 100%; font: var(--font-code)/1.6 var(--mono); }
@@ -231,7 +193,6 @@
   text-wrap: pretty;
 }
 .agents-page .agent-section-body { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
-
 .agents-page .agent-field { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
 .agents-page .agent-field-label { margin: 0; color: var(--text); font-size: var(--font-label); font-weight: 550; }
 .agents-page .agent-field-hint,
@@ -260,7 +221,6 @@
 .agents-page .agent-backup-picker { flex: 1 1 auto; }
 .agents-page .agent-backup-actions { display: inline-flex; flex: none; gap: 2px; }
 .agents-page .agent-charter { width: 100%; font-family: inherit; line-height: 1.55; }
-
 .agents-page .agent-look { display: flex; flex-direction: column; gap: var(--space-2); }
 .agents-page .agent-icon-grid { display: flex; flex-wrap: wrap; gap: 4px; }
 .agents-page .agent-icon-choice,
@@ -278,7 +238,6 @@
 .agents-page .agent-icon-choice[aria-pressed="true"] { border-color: var(--accent-line); background: var(--surface-overlay); }
 .agents-page :is(.agent-icon-choice, .agent-color-choice):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .agents-page .agent-color-row { display: flex; flex-wrap: wrap; gap: var(--space-2); }
-/* 26px swatch; on touch the transparent padding (not the swatch) grows to the 44px target. */
 .agents-page .agent-color-choice {
   box-sizing: content-box;
   width: 26px;
@@ -297,8 +256,6 @@
 .agents-page .agent-color-choice[data-color="purple"] { background: var(--purple); }
 .agents-page .agent-color-choice[data-color="red"] { background: var(--red); }
 .agents-page .agent-color-choice[aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--bg); outline: 2px solid var(--accent-line); outline-offset: calc(-1 * max(0px, var(--hit-min) - 26px) / 2 + 2px); }
-
-/* Wakes: one row each, a hairline between; a row's fields sit under its title. */
 .agents-page .agent-wakes { display: flex; flex-direction: column; min-width: 0; }
 .agents-page .agent-wake { display: flex; flex-direction: column; gap: var(--space-2); padding-block: var(--space-4); }
 .agents-page .agent-wake:first-child { padding-block-start: 0; }
@@ -316,15 +273,11 @@
 .agents-page .agent-wake-body { display: flex; flex-direction: column; gap: var(--space-4); padding-block-start: var(--space-1); }
 .agents-page .agent-wake-body:empty { display: none; }
 .agents-page .agent-wake-legacy { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); color: var(--text); }
-
 .agents-page .agent-range { display: flex; align-items: center; gap: var(--space-3); max-width: 24rem; }
 .agents-page .agent-range input { flex: 1; min-height: var(--hit-min); accent-color: var(--accent); }
 .agents-page .agent-range output { min-width: 3ch; color: var(--text); font-size: var(--font-label); font-variant-numeric: tabular-nums; }
 .agents-page .agent-budget-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: var(--space-3); }
 .agents-page .agent-budget-grid .ui-input { font-variant-numeric: tabular-nums; }
-
-/* Settings: one quiet line on when changes apply, the advanced switch and,
-   with it, the file view. */
 .agents-page .agent-editor-bar {
   display: flex;
   flex-wrap: wrap;
@@ -349,7 +302,6 @@
   font-size: var(--font-label);
   font-weight: 500;
 }
-/* Simple settings end on what more there is. */
 .agents-page .agent-more {
   display: flex;
   flex-wrap: wrap;
@@ -397,8 +349,6 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-
-/* Saving: a dock at the foot of the page, only while there is something to save. */
 .agents-page .agent-footer {
   position: sticky;
   z-index: 2;
@@ -417,9 +367,6 @@
 }
 .agents-page .agent-footer:empty { display: none; }
 .agents-page .agent-footer-reason { margin-inline-end: auto; color: var(--muted); font-size: var(--agents-hint); }
-
-/* ---- Schedule fields (shared by the wake section) ------------------------ */
-
 .agents-page .planner-when { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); min-width: 0; }
 .agents-page .planner-when-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-width: 0; }
 .agents-page .ui-input:is(.planner-date-input, .planner-time-input) {
@@ -430,7 +377,6 @@
   cursor: pointer;
 }
 .agents-page .ui-input.planner-date-input { min-width: 9.5rem; }
-.agents-page .ui-input::-webkit-calendar-picker-indicator { margin-inline-start: var(--space-1); opacity: 0.55; cursor: pointer; }
 .agents-page .planner-weekdays {
   display: inline-flex;
   gap: 2px;
@@ -460,9 +406,6 @@
 .agents-page .planner-day-field { display: inline-flex; align-items: center; gap: var(--space-2); color: var(--text-dim); font-size: var(--agents-hint); font-weight: 500; }
 .agents-page .ui-input.planner-day-input { width: 5rem; font-variant-numeric: tabular-nums; }
 .agents-page .planner-hint { margin: 0; color: var(--muted); font-size: var(--agents-hint); }
-
-/* ---- Event wakes -------------------------------------------------------- */
-
 .agents-page .agent-wake-preview {
   margin: 0;
   color: var(--text-dim);
@@ -512,7 +455,6 @@
 .agents-page .agent-event-log li { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .agents-page .agent-event-log time { color: var(--faint); }
 .agents-page .agent-event-log li:not([data-outcome="fired"]) span { color: var(--amber-on-wash); }
-
 .agents-page .agent-hook { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
 .agents-page .agent-hook-url {
   display: flex;
@@ -533,17 +475,12 @@
   user-select: all;
 }
 .agents-page .agent-hook-example code { white-space: pre-wrap; user-select: text; color: var(--text-dim); }
-
 .agents-page .agent-script-text { width: 100%; font: var(--font-code)/1.55 var(--mono); }
 .agents-page .agent-script-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .agents-page .agent-script-outcome { min-width: 0; color: var(--text-dim); font-size: var(--agents-hint); overflow-wrap: anywhere; }
-
-/* ---- Context and cache ---------------------------------------------------- */
-
 .agents-page .agent-context { display: flex; flex-direction: column; gap: var(--space-4); padding-top: var(--space-2); }
 .agents-page .agent-context-block { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
 .agents-page .agent-context-block + .agent-context-block { padding-top: var(--space-4); border-top: 1px solid var(--surface-divider); }
-/* Row titles under the section's label, not headings of their own. */
 .agents-page .agent-context-block h3 {
   display: flex;
   flex-wrap: wrap;
@@ -623,17 +560,10 @@
   font-variant-numeric: tabular-nums;
 }
 .agents-page .agent-cache-runs b { color: var(--text); font-weight: 600; text-align: end; }
-
-/* ---- Overview ----------------------------------------------------------- */
-
-/* Status: a dot plus words; colour never carries the meaning alone. */
-
 @keyframes agents-breathe {
   0%, 100% { opacity: 1; }
   50% { opacity: 0.35; }
 }
-
-/* Templates: rows like the home's, a glyph and two lines each. */
 .agents-page .agents-templates {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr));
@@ -684,13 +614,7 @@
 .agents-page .agents-templates-more > summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; border-radius: var(--radius-control); }
 .agents-page .agents-templates-more > summary svg { transition: transform var(--motion-fast) var(--motion-ease); }
 .agents-page .agents-templates-more[open] > summary svg { transform: rotate(90deg); }
-
 .agents-page .agents-new { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
-
-/* ---- Agent page --------------------------------------------------------- */
-
-/* ---- Notebook ----------------------------------------------------------- */
-
 .agents-page .agent-feedback-list { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
 .agents-page .agent-feedback-list li {
   display: grid;
@@ -706,13 +630,7 @@
 .agents-page .agent-feedback-what { display: flex; flex-direction: column; gap: 2px; min-width: 0; color: var(--text-dim); }
 .agents-page .agent-feedback-what strong { color: var(--text); font-weight: 600; overflow-wrap: anywhere; }
 .agents-page .agent-feedback-when { color: var(--faint); font-variant-numeric: tabular-nums; white-space: nowrap; }
-
-/* Context and cost, folded under the settings. */
-
 .agents-page .agent-wake-title { display: inline-flex; align-items: center; gap: 6px; }
-
-/* ---- Narrow containers (phone) ------------------------------------------ */
-
 @container agents-page (max-width: 520px) {
   .agents-page .agents-start-body { margin-top: var(--space-2); }
   .agents-page .agents-start-title { font-size: var(--font-heading); }
@@ -727,12 +645,6 @@
   .agents-page .agent-filter-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; }
   .agents-page .agent-filter-row > .ui-input { grid-column: 1 / 3; grid-row: 2; }
 }
-
-/* ---- Navigator: a project's agents, above its pinned chats ------------------- */
-/* Rendered inside the host's session list. An agent row is a peer of a chat
- * row: the same geometry, hover and current-row highlight, the same state
- * marks, the same menu. Nothing is highlighted at rest. */
-
 .agent-nav {
   --agent-nav-indent: var(--nav-indent-session, 2px);
   --agent-nav-lead: var(--session-lead-size, 15px);
@@ -752,11 +664,6 @@
   z-index: 1;
   margin-block-end: calc(var(--space-2) * var(--density-scale, 1));
 }
-/* Phone navigator: the chat rows' grid (MobileNavigator.css). The chevron and
-   every agent's mark sit in the leading column centred under the project
-   mark, the label and names start on the session-title edge, ⋯ shares the
-   chat rows' trailing column, and a row is a chat row's height at every
-   density, so the group reads as part of the list, not a box beside it. */
 .agent-nav[data-surface="phone"] {
   --agent-nav-indent: var(--nav-row-inset, var(--space-2));
   --agent-nav-lead: var(--nav-lead-col, 32px);
@@ -773,24 +680,10 @@
   --agent-nav-inset: var(--nav-dots-inset, 0px);
   margin-block-end: 0;
 }
-/* Open, the group is a section of its own: one rhythm step before the
-   project's chats keeps them from reading as more agents. Folded, the
-   header is just one more line of the list. */
 .agent-nav[data-surface="phone"]:not([data-collapsed]) {
   margin-block-end: var(--space-2);
 }
-
-/* Under the navigator's Agents row (placement "action"): the row is the
-   header, so the group is only its rows, and folded only the summary that
-   rides the row's trailing edge. */
 .agent-nav[data-placement="action"] { margin-block-end: 0; }
-/* Unfolded, the agents are the Agents row's children, not more rows of its
-   level: one column in (each mark under the row's label, the name a column
-   later, the hover pill following), names in the row's own size one weight
-   quieter, and a hairline thread dropping from the row's glyph to the last
-   agent, as a subagent hangs under its chat. The thread is a background in
-   --borderless-edge: the borderless appearance clears border colours and
-   the soft border tokens. */
 .agent-nav[data-placement="action"]:not([data-summary]) {
   --agent-nav-indent: calc(var(--nav-indent-session, 8px) + var(--nav-text-inset, 32px) - var(--nav-glyph-inset, 8px));
   --agent-nav-size: calc(var(--ui-font-size, 14px) * .93);
@@ -811,9 +704,6 @@
   align-items: center;
   z-index: auto;
 }
-
-/* Group header: folds the agents away. Quiet: it labels, it does not compete
-   with the rows. */
 .agent-nav .agent-nav-head {
   position: relative;
   display: flex;
@@ -871,7 +761,6 @@
   font-weight: 450;
   font-variant-numeric: tabular-nums;
 }
-/* Folded, the header still says who waits, who works and who has news. */
 .agent-nav .agent-nav-summary {
   display: inline-flex;
   align-items: center;
@@ -882,9 +771,6 @@
   width: calc(var(--agent-nav-mark) * .86);
   height: calc(var(--agent-nav-mark) * .86);
 }
-/* Phone: the header is a caption in the navigator's own caption style (its
-   date dividers): small caps rhythm on the title edge, a small chevron in
-   the leading column, and a folded summary whose marks share one size. */
 .agent-nav[data-surface="phone"] .agent-nav-toggle {
   color: var(--faint);
   font-size: max(10px, calc(var(--font-meta) * .9));
@@ -942,8 +828,6 @@
   .agent-nav .agent-nav-head-actions { opacity: 1; pointer-events: auto; }
 }
 .agent-nav .agent-nav-toggle:focus-visible { outline: 0; box-shadow: inset 0 0 0 2px var(--focus-ring); }
-
-/* One agent. */
 .agent-nav .agent-nav-row {
   position: relative;
   min-height: var(--agent-nav-row);
@@ -987,19 +871,14 @@
     opacity: 1;
   }
 }
-/* The current row: its page is the one in place of Chat. */
-/* Same extent as the hover pill; only the paint differs. */
 .agent-nav .agent-nav-row.active .agent-nav-btn::before {
   background: var(--material-glass);
   opacity: 1;
 }
 .agent-nav .agent-nav-btn:active:where(:not(:disabled))::before { background: color-mix(in srgb, var(--session-blue, var(--accent)) 9%, transparent); opacity: 1; }
-/* The ::before plate is the press; the shared inset press wash would fill
-   the whole row box round it. */
 .agent-nav .agent-nav-btn:active:where(:not(:disabled)) { box-shadow: none; }
 .agent-nav .agent-nav-btn:focus-visible { outline: 0; }
 .agent-nav .agent-nav-btn:focus-visible::before { opacity: 1; box-shadow: inset 0 0 0 2px var(--focus-ring); }
-
 .agent-nav .agent-nav-lead {
   display: grid;
   place-items: center;
@@ -1010,14 +889,11 @@
 }
 .agent-nav .agent-nav-glyph { display: grid; place-items: center; width: 100%; height: 100%; }
 .agent-nav .agent-nav-glyph .ui-icon { width: 100%; height: 100%; }
-/* Identity tints are softened toward the ink, so a state mark always wins. */
 .agent-nav .agent-nav-glyph[data-color="blue"] { color: color-mix(in srgb, var(--blue) 72%, var(--muted)); }
 .agent-nav .agent-nav-glyph[data-color="green"] { color: color-mix(in srgb, var(--green) 72%, var(--muted)); }
 .agent-nav .agent-nav-glyph[data-color="amber"] { color: color-mix(in srgb, var(--amber) 66%, var(--muted)); }
 .agent-nav .agent-nav-glyph[data-color="purple"] { color: color-mix(in srgb, var(--purple) 72%, var(--muted)); }
 .agent-nav .agent-nav-glyph[data-color="red"] { color: color-mix(in srgb, var(--red) 66%, var(--muted)); }
-
-/* State marks: the same as a chat row's. */
 .agent-nav .agent-nav-mark { display: grid; place-items: center; width: 100%; height: 100%; }
 .agent-nav .agent-nav-mark .ui-icon { width: 100%; height: 100%; }
 .agent-nav .agent-nav-mark[data-mark="attention"] { color: var(--amber); }
@@ -1038,7 +914,6 @@
   background: var(--session-blue, var(--accent));
 }
 .agent-nav .agent-nav-dot[data-tone="alert"] { background: var(--amber); }
-
 .agent-nav .agent-nav-title {
   min-width: 0;
   overflow: hidden;
@@ -1055,15 +930,12 @@
 .agent-nav .agent-nav-row[data-paused] :is(.agent-nav-title, .agent-nav-glyph),
 .agent-nav .agent-nav-row[data-phase="draft"] :is(.agent-nav-title, .agent-nav-glyph) { color: var(--muted); }
 .agent-nav .agent-nav-row.active[data-phase] .agent-nav-title { color: var(--text); }
-
 .agent-nav .agent-nav-meta {
   color: var(--muted);
   font-size: calc(var(--agent-nav-size) * .86);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-/* A cadence glyph before the next wake, or a state glyph alone: sized to
-   the meta text, one shade quieter than its numbers. */
 .agent-nav .agent-nav-meta:is([data-meta="wake"], [data-meta="state"]) {
   display: inline-flex;
   align-items: center;
@@ -1080,8 +952,6 @@
   font-weight: 600;
   letter-spacing: -0.01em;
 }
-
-/* ⋯: the same trigger and slot as a chat row's. */
 .agent-nav .agent-nav-more {
   position: absolute;
   z-index: 2;
@@ -1113,23 +983,11 @@
   .agent-nav .agent-nav-row:is(:hover, .menu-open) .agent-nav-meta,
   .agent-nav .agent-nav-row:has(:focus-visible) .agent-nav-meta { visibility: hidden; }
 }
-/* Touch: no row shows ⋯, not even the open one; a long press opens the
-   menu. The trigger stays laid out (invisible) as the menu's anchor, and the
-   row keeps its measure. */
-/* Phone navigator: rows have no ⋯ (a long press opens the menu), so the body
-   runs to the row's end. Its name and measure end where the group's ⋯ dots
-   do: half the ⋯ wash in from the edge, less half the filled dots' ink
-   (16 of Lucide's 24 units). */
 .agent-nav[data-surface="phone"] .agent-nav-btn {
   padding-inline-end: calc(var(--agent-nav-inset) + var(--agent-nav-wash) / 2 - var(--icon-md) / 3);
 }
 .agent-nav[data-surface="phone"] .agent-nav-more { inset-inline-end: var(--agent-nav-inset); opacity: 1; pointer-events: auto; }
 .agent-nav[data-surface="phone"] .agent-nav-head-actions { inset-inline-end: var(--agent-nav-inset); }
-/* Like a chat row: no column gap (an empty meta column would keep one), so
-   a name with no meta runs to the marks' edge. The gap after the lead is a
-   track of its own (the name carries dir="auto", so its own logical
-   padding would flip with a name in the other script); the meta brings its
-   own lead-in. */
 .agent-nav[data-surface="phone"] .agent-nav-btn {
   grid-template-columns: var(--agent-nav-lead) var(--agent-nav-gap) minmax(0, 1fr) max-content;
   column-gap: 0;
@@ -1137,9 +995,6 @@
 .agent-nav[data-surface="phone"] .agent-nav-lead { grid-column: 1; }
 .agent-nav[data-surface="phone"] .agent-nav-title { grid-column: 3; }
 .agent-nav[data-surface="phone"] .agent-nav-meta { grid-column: 4; margin-inline-start: var(--space-2); }
-/* The navigator's edge column, like a chat row's ⋯: the visible control is
-   a circle centred on --nav-axis, and a transparent ::after keeps the 44px
-   target running from inside the circle out to the row's end. */
 .agent-nav[data-surface="phone"] :is(.agent-nav-more, .agent-nav-head-action) {
   width: var(--agent-nav-wash);
   min-width: var(--agent-nav-wash);
@@ -1153,8 +1008,6 @@
   inset-block: calc((var(--agent-nav-wash) - var(--agent-nav-menu)) / 2);
   inset-inline: calc(var(--agent-nav-wash) + var(--agent-nav-inset) - var(--agent-nav-menu)) calc(var(--agent-nav-inset) * -1);
 }
-/* The navigator's quiet ink for what repeats on every row; the current
-   row's menu is one step firmer, as on a chat row. */
 .agent-nav[data-surface="phone"] :is(.agent-nav-more, .agent-nav-head-action) {
   color: var(--nav-quiet-ink, var(--muted));
 }
@@ -1163,18 +1016,14 @@
   width: var(--icon-md);
   height: var(--icon-md);
 }
-/* The chat rows' ⋯ is three solid 2-unit dots; a stroked Lucide ellipsis
-   reads a size heavier beside it. Fill the dots instead of stroking them. */
 .agent-nav[data-surface="phone"] :is(.agent-nav-more, .agent-nav-head-action) .ui-icon circle {
   fill: currentColor;
   stroke: none;
 }
 .agent-nav[data-surface="phone"] .agent-nav-btn { line-height: var(--nav-session-lh, 1.32); }
 .agent-nav[data-surface="phone"] .agent-nav-meta { font-size: var(--font-meta); }
-/* A next wake or a paused state is quiet; a running clock keeps its accent. */
 .agent-nav[data-surface="phone"] .agent-nav-row:not([data-phase="working"]) .agent-nav-meta { color: var(--faint); }
 .agent-nav[data-surface="phone"] .agent-nav-row .agent-nav-meta { visibility: visible; }
-
 .agent-nav .agent-nav-rename {
   box-sizing: border-box;
   width: calc(100% - var(--agent-nav-indent) - var(--agent-nav-lead) - var(--agent-nav-gap) + 7px - 8px);
@@ -1190,95 +1039,12 @@
   font-size: var(--agent-nav-size);
 }
 .agent-nav .agent-nav-rename:focus { outline: 0; box-shadow: 0 0 0 3px var(--focus-wash); }
-
-/* The talk placeholder stays one line; the hint under it says the rest. */
-
-/* ==== The agent's page, in place of Chat =============================== */
-
 .agents-page .agent-screen {
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-}
-
-/* Header: who it is and what it does now; then its three views. */
-.agents-page .agent-head {
-  position: relative;
-  z-index: 2;
-  flex: none;
-  padding-block-start: max(var(--space-4), var(--safe-top, 0px));
-}
-.agents-page .agent-head-inner {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  width: var(--agents-column);
-  min-width: 0;
-  margin-inline: var(--agents-frame-start) var(--agents-frame-end);
-}
-.agents-page .agent-head-glyph { display: grid; flex: none; place-items: center; }
-.agents-page .agent-head-glyph .agent-mark { --mark: 32px; --mark-ring: 2px; }
-.agents-page .agent-head-glyph .agent-mark .ui-icon { width: var(--icon-md); height: var(--icon-md); }
-.agents-page :is(.agent-head-glyph, .agents-home-glyph)[data-color="blue"] { color: color-mix(in srgb, var(--blue) 78%, var(--text-dim)); }
-.agents-page :is(.agent-head-glyph, .agents-home-glyph)[data-color="green"] { color: color-mix(in srgb, var(--green) 78%, var(--text-dim)); }
-.agents-page :is(.agent-head-glyph, .agents-home-glyph)[data-color="amber"] { color: color-mix(in srgb, var(--amber) 72%, var(--text-dim)); }
-.agents-page :is(.agent-head-glyph, .agents-home-glyph)[data-color="purple"] { color: color-mix(in srgb, var(--purple) 78%, var(--text-dim)); }
-.agents-page :is(.agent-head-glyph, .agents-home-glyph)[data-color="red"] { color: color-mix(in srgb, var(--red) 72%, var(--text-dim)); }
-.agents-page .agent-head-titles {
-  display: grid;
-  flex: 1 1 auto;
-  gap: 2px;
-  min-width: 0;
-}
-.agents-page .agent-head-name {
-  margin: 0;
-  overflow: hidden;
-  color: var(--text);
-  font-size: var(--font-heading);
-  font-weight: 650;
-  letter-spacing: -0.015em;
-  line-height: 1.25;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.agents-page .agent-head-status {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-width: 0;
-  margin: 0;
-  color: var(--muted);
-  font-size: var(--agents-hint);
-  line-height: var(--font-meta-lh);
-}
-.agents-page .agent-head-status > span:first-of-type {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.agents-page .agent-head-status > i {
-  flex: none;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: currentColor;
-}
-.agents-page .agent-head-status[data-tone="attention"] { color: var(--amber); }
-.agents-page .agent-head-status[data-tone="danger"] { color: var(--red); }
-.agents-page .agent-head-status[data-tone="working"] { color: var(--accent-text); }
-.agents-page .agent-head-tag {
-  flex: none;
-  color: var(--faint);
-}
-.agents-page .agent-head-tag::before { content: "·"; margin-inline-end: var(--space-2); }
-.agents-page .agent-head-actions {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: var(--space-1);
 }
 .agents-page .agent-notices {
   display: grid;
@@ -1287,98 +1053,6 @@
   margin-block: var(--space-3) 0;
   margin-inline: var(--agents-frame-start) var(--agents-frame-end);
 }
-
-/* ---- Conversation --------------------------------------------------------- */
-
-.agents-page .agent-conversation {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  min-height: 0;
-}
-.agents-page .agent-feed {
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow-x: hidden;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  scrollbar-gutter: stable both-edges;
-  /* Lines leave under the header through a soft edge, well clear of its
-     tabs, and meet the dock under another, as in a chat. */
-  mask-image: linear-gradient(to bottom, transparent 0, black var(--space-6), black calc(100% - var(--space-4)), transparent 100%);
-}
-.agents-page .agent-feed-column {
-  display: flex;
-  flex-direction: column;
-  gap: var(--conversation-message-gap);
-  width: var(--agents-column);
-  min-height: 100%;
-  margin-inline: var(--agents-frame-start) var(--agents-frame-end);
-  padding-block: var(--space-5);
-  /* A short history rests on the composer, as a chat does. */
-  justify-content: flex-end;
-}
-.agents-page .agent-feed-error {
-  margin: 0;
-  color: var(--red);
-  font-size: var(--font-meta);
-}
-.agents-page .agent-feed-empty {
-  display: grid;
-  gap: var(--space-2);
-  max-inline-size: 46ch;
-  margin: auto;
-  color: var(--muted);
-  font-size: var(--agents-hint);
-  line-height: var(--font-meta-lh);
-  text-align: center;
-}
-.agents-page .agent-feed-empty p { margin: 0; }
-.agents-page .agent-feed-empty .agent-feed-empty-title {
-  color: var(--text-dim);
-  font-size: var(--font-label);
-  font-weight: 600;
-}
-
-.agents-page .agent-day {
-  display: flex;
-  flex-direction: column;
-  gap: var(--conversation-message-gap);
-}
-/* More air above a day than below it, so its words belong to what follows. */
-.agents-page .agent-day + .agent-day { margin-block-start: var(--space-4); }
-
-@media (hover: hover) and (pointer: fine) {
-  .agents-page .agent-seg-actions { opacity: 0; transition: opacity var(--motion-fast) var(--motion-ease); }
-  .agents-page .agent-seg-head:is(:hover, :focus-within) .agent-seg-actions { opacity: 1; }
-}
-
-/* ---- Conversations: a ledger ------------------------------------------------
-
-   Each session the agent talked in is a conversation; where it begins (or
-   comes back) is said on a divider above it. No rail, no nodes: every line
-   starts on the edge the tabs and the composer share, and every time sits at
-   the column's end. The person answers from the other side, as in Chat. */
-.agents-page :is(.agent-conversation, .agent-mark) { --agent-tint: var(--muted); }
-.agents-page :is(.agent-conversation, .agent-mark)[data-color="blue"] { --agent-tint: var(--blue); }
-.agents-page :is(.agent-conversation, .agent-mark)[data-color="green"] { --agent-tint: var(--green); }
-.agents-page :is(.agent-conversation, .agent-mark)[data-color="amber"] { --agent-tint: var(--amber); }
-.agents-page :is(.agent-conversation, .agent-mark)[data-color="purple"] { --agent-tint: var(--purple); }
-.agents-page :is(.agent-conversation, .agent-mark)[data-color="red"] { --agent-tint: var(--red); }
-.agents-page .agent-thread-items {
-  display: flex;
-  flex-direction: column;
-  gap: var(--conversation-message-gap);
-  min-width: 0;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.agents-page .agent-turn { position: relative; min-width: 0; }
-/* Where the page opens: no rule and no word on screen, and no gap of its own. */
-.agents-page .agent-new { height: 0; margin-block-end: calc(var(--conversation-message-gap) * -1); }
-
-/* ---- The agent's mark: its glyph on a round tile; an arc while it works ---- */
 .agents-page .agent-mark,
 .agent-nav .agent-mark,
 .agent-chip .agent-mark {
@@ -1400,9 +1074,6 @@
 .agents-page .agent-mark[data-size="sm"] .ui-icon,
 .agent-nav .agent-mark[data-size="sm"] .ui-icon,
 .agent-chip .agent-mark[data-size="sm"] .ui-icon { width: 12px; height: 12px; }
-/* The arc: a conic sweep masked to a thin ring, turning while the agent
-   works (activity semantics, like a spinner). Reduced motion and the
-   low-resource mode stop it; the still arc keeps saying "at work". */
 .agents-page .agent-mark[data-working]::before,
 .agent-nav .agent-mark[data-working]::before,
 .agent-chip .agent-mark[data-working]::before {
@@ -1414,7 +1085,9 @@
   mask-image: radial-gradient(farthest-side, transparent calc(100% - var(--mark-ring)), black calc(100% - var(--mark-ring)));
   animation: agent-orbit 1.3s linear infinite;
 }
-@keyframes agent-orbit { to { transform: rotate(1turn); } }
+@keyframes agent-orbit {
+  to { transform: rotate(1turn); }
+}
 .agent-nav .agent-mark { --agent-tint: var(--session-blue, var(--accent)); }
 .agent-nav .agent-mark[data-color="blue"],
 .agent-chip .agent-mark[data-color="blue"] { --agent-tint: var(--blue); }
@@ -1426,497 +1099,13 @@
 .agent-chip .agent-mark[data-color="purple"] { --agent-tint: var(--purple); }
 .agent-nav .agent-mark[data-color="red"],
 .agent-chip .agent-mark[data-color="red"] { --agent-tint: var(--red); }
-/* In a row the mark fits the leading column a chat row's state uses; the
-   arc rides just outside it. */
 .agent-nav .agent-nav-lead .agent-mark { --mark: var(--agent-nav-mark); --mark-ring: 1.5px; }
 .agent-nav .agent-nav-lead .agent-mark[data-working]::before { inset: -1.5px; }
 .agent-nav .agent-nav-lead .agent-mark .ui-icon { width: calc(var(--agent-nav-mark) * .7); height: calc(var(--agent-nav-mark) * .7); }
-
-/* ---- The run at work, at the end of its conversation ------------------------ */
-/* A message being written: the agent's byline says it works and for how
-   long, the step it is on reads under it, and the stop sits at the head's end. */
-.agents-page .agent-live { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
-.agents-page .agent-live-line {
-  min-width: 0;
-  min-height: var(--font-response-lh);
-  overflow: hidden;
-  color: var(--text);
-  font-size: var(--font-response);
-  line-height: var(--font-response-lh);
-}
-.agents-page .agent-live-step {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-2);
-  min-width: 0;
-  white-space: nowrap;
-}
-.agents-page .agent-live-step strong { flex: 0 1 auto; min-width: 0; overflow: hidden; font-weight: 600; text-overflow: ellipsis; }
-.agents-page .agent-live-glyph { display: inline-grid; flex: none; place-items: center; align-self: center; color: var(--muted); }
-.agents-page .agent-live-glyph svg { width: 15px; height: 15px; }
-.agents-page .agent-live-preview { flex: 1 1 0; min-width: 0; overflow: hidden; color: var(--muted); text-overflow: ellipsis; }
-/* Waiting for background work: what it waits on takes the line; the agent's
-   last words say what comes next. */
-.agents-page .agent-live-step .agent-live-wait { max-width: 100%; }
-.agents-page .agent-live-said {
-  display: -webkit-box;
-  margin: 0;
-  overflow: hidden;
-  color: var(--muted);
-  font-size: var(--font-response);
-  line-height: var(--font-response-lh);
-  overflow-wrap: anywhere;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-}
-.agents-page .agent-live-meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  column-gap: var(--space-3);
-  color: var(--faint);
-  font-size: var(--font-meta);
-  font-variant-numeric: tabular-nums;
-  line-height: var(--font-meta-lh);
-}
-.agents-page .agent-live-state { color: color-mix(in srgb, var(--agent-tint) 80%, var(--text-dim)); font-weight: 600; white-space: nowrap; }
-.agents-page .agent-live-time { color: var(--faint); font-variant-numeric: tabular-nums; }
-.agents-page .agent-conversation[data-color="neutral"] .agent-live-state { color: var(--accent-text); }
-/* Waiting is calm: no agent colour, which a red agent would make read as trouble. */
-.agents-page .agent-live[data-waiting] .agent-live-state { color: var(--text-dim); }
-.agents-page .agent-live-open {
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--muted);
-  font: inherit;
-  text-decoration: underline;
-  text-decoration-color: var(--hair-strong);
-  text-underline-offset: 2px;
-  cursor: pointer;
-}
-@media (hover: hover) {
-  .agents-page .agent-live-open:hover:where(:not(:disabled)) { color: var(--text); }
-}
-.agents-page .agent-live-open:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: calc(2px * var(--corner-radius-scale)); }
-/* The stop: quiet until it is meant, so the page keeps one accent. */
-.agents-page .agent-live-stop {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: var(--space-1);
-  min-height: max(24px, var(--hit-min));
-  padding: 0 var(--space-2);
-  border: 0;
-  border-radius: var(--radius-control);
-  background: var(--surface-overlay);
-  color: var(--text-dim);
-  font: inherit;
-  font-size: var(--font-meta);
-  cursor: pointer;
-}
-.agents-page .agent-live-stop .ui-icon { width: 11px; height: 11px; fill: currentColor; }
-.agents-page .agent-live-stop:disabled { opacity: .6; cursor: default; }
-.agents-page .agent-live-stop:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-@media (hover: hover) {
-  .agents-page .agent-live-stop:hover:where(:not(:disabled)) { background: var(--red-wash); color: color-mix(in oklab, var(--red) 85%, var(--text)); }
-}
-
-/* What the agent said: a message. No surface and no rail. Who speaks and
-   when on one quiet line, the headline under it, then the words in the
-   page's ink at the column's full width. A status word stands beside the
-   name only when one is due. Three sizes (meta, prose, headline) and three
-   inks (text, dim, faint). */
-.agents-page .agent-report {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  min-width: 0;
-}
-/* The head of a message: the byline, then its time at the column's end. */
-.agents-page .agent-run-head { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
-.agents-page .agent-byline {
-  display: inline-flex;
-  flex: 1 1 auto;
-  align-items: center;
-  gap: var(--space-2);
-  min-width: 0;
-  color: var(--muted);
-  font-size: var(--font-meta);
-  line-height: var(--font-meta-lh);
-}
-.agents-page .agent-byline-name {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--text-dim);
-  font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.agents-page .agent-byline > :is(.agent-report-signal, .agent-live-state, .agent-live-time)::before {
-  content: "·";
-  margin-inline-end: var(--space-2);
-  color: var(--faint);
-  font-weight: 400;
-}
-/* What the run says about itself: the one coloured word, softened toward the
-   muted ink so a bright palette's yellow never shouts. */
-.agents-page .agent-report-signal { flex: none; font-weight: 600; white-space: nowrap; }
-.agents-page .agent-report-signal[data-signal="alert"] { color: color-mix(in oklab, var(--amber) 72%, var(--muted)); }
-.agents-page .agent-report-signal[data-signal="failed"] { color: color-mix(in oklab, var(--red) 72%, var(--muted)); }
-/* The headline of an open message, a report's or an answer's. */
-.agents-page :is(.agent-reply-headline, .agent-run-row[aria-expanded="true"] .agent-run-headline) {
-  margin: 0;
-  color: var(--text);
-  font-size: var(--font-response-heading);
-  font-weight: 650;
-  letter-spacing: -0.005em;
-  line-height: var(--font-response-heading-lh);
-  overflow-wrap: anywhere;
-}
-/* Every time: the column's end, in quiet figures. */
-.agents-page .agent-quiet-list time {
-  flex: none;
-  color: var(--faint);
-  font-size: var(--font-meta);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-.agents-page .agent-report-events {
-  display: grid;
-  gap: 2px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  color: var(--faint);
-  font-size: var(--font-meta);
-  line-height: var(--font-meta-lh);
-}
-.agents-page .agent-report-wake-note {
-  display: -webkit-box;
-  overflow: hidden;
-  overflow-wrap: anywhere;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
-}
-
-/* The lead and the full report: prose in the headline's ink, one size all
-   the way down. The report's own sections are headings in that size. */
-.agents-page .agent-report-body .bubble { color: var(--text); }
-.agents-page .agent-report-body .bubble > :first-child { margin-block-start: 0; }
-.agents-page .agent-report-body .bubble > :last-child { margin-block-end: 0; }
-.agents-page .agent-report-full { margin-block-start: var(--space-2); }
-.agents-page .agent-report-full .bubble :is(h1, h2, h3, h4, h5, h6) {
-  margin: calc(var(--prose-gap) * 1.6) 0 calc(var(--prose-gap) * .4);
-  color: var(--text);
-  font-size: var(--font-response);
-  font-weight: 600;
-  line-height: 1.35;
-}
-.agents-page .agent-report-full .bubble > :is(h1, h2, h3, h4, h5, h6):first-child { margin-block-start: 0; }
-.agents-page .agent-report-full .md-table { font-size: var(--font-response); line-height: var(--font-meta-lh); }
-.agents-page .agent-report-full .md-table :is(th, td) { padding-block: calc(var(--space-1) * 1.5 * var(--density-scale)); }
-.agents-page .agent-report-full .md-table th {
-  color: var(--faint);
-  font-size: var(--font-meta);
-  font-weight: 500;
-  white-space: nowrap;
-}
-/* A wide table scrolls under a soft end, so a cut-off column reads as more. */
-.agents-page .agent-report-full .md-table-scroll { mask-image: linear-gradient(to left, transparent 0, black var(--space-6)); }
-.agents-page .agent-report-full .md-table-scroll:dir(rtl) { mask-image: linear-gradient(to right, transparent 0, black var(--space-6)); }
-.agents-page .agent-report-full .md-table-scroll:is(:hover, :focus-visible) { mask-image: none; }
-
-/* The notes a run kept: the full report's last section. */
-.agents-page .agent-report-notes ul {
-  display: grid;
-  gap: var(--space-1);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  color: var(--text-dim);
-  font-size: var(--font-response);
-  line-height: var(--font-response-lh);
-  overflow-wrap: anywhere;
-}
-.agents-page .agent-report-notes li { display: flex; gap: var(--space-2); }
-.agents-page .agent-report-notes li::before { content: "–"; flex: none; color: var(--faint); }
-
-/* What went wrong, as the system said it: a quiet detail under plain words. */
-.agents-page .agent-report-error {
-  margin: 0;
-  color: var(--faint);
-  overflow-wrap: anywhere;
-  font-size: var(--font-meta);
-  line-height: var(--font-meta-lh);
-  white-space: pre-wrap;
-}
-
-/* Where a run that did not finish was: its last words, said as that and not
-   as a report, then what happens next. */
-.agents-page .agent-report-reached {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 2px var(--space-2);
-  margin: 0;
-  color: var(--muted);
-  font-size: var(--font-meta);
-  line-height: var(--font-meta-lh);
-}
-.agents-page .agent-report-reached-label { flex: none; color: var(--faint); }
-.agents-page .agent-report-reached-label::after { content: ":"; }
-.agents-page .agent-report-reached-words {
-  display: -webkit-box;
-  flex: 1 1 24ch;
-  min-width: 0;
-  overflow: hidden;
-  overflow-wrap: anywhere;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-}
-.agents-page .agent-report-next {
-  margin: 0;
-  color: var(--muted);
-  font-size: var(--font-meta);
-  line-height: var(--font-meta-lh);
-}
-.agents-page .agent-report[data-signal="failed"] .agent-report-error { color: var(--text-dim); font-size: var(--font-response); line-height: 1.45; }
-
-/* Under a message: one quiet line that opens how the run went; at its end
-   (on hover) the verdict and the way into the run's session. */
-.agents-page .agent-report-foot {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  min-width: 0;
-  min-height: 28px;
-}
-.agents-page .agent-run-work-toggle {
-  position: relative;
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: var(--space-1);
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-control);
-  background: none;
-  color: var(--faint);
-  font: inherit;
-  font-size: var(--font-meta);
-  font-variant-numeric: tabular-nums;
-  line-height: var(--font-meta-lh);
-  cursor: pointer;
-  transition: color var(--motion-fast) var(--motion-ease);
-}
-.agents-page .agent-run-work-toggle .ui-icon { width: 12px; height: 12px; }
-.agents-page .agent-run-work-toggle .ui-icon:dir(rtl) { scale: -1 1; }
-.agents-page .agent-run-work-toggle[aria-expanded="true"] { color: var(--text-dim); }
-.agents-page .agent-report-more {
-  position: relative;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--muted);
-  font: inherit;
-  font-size: var(--font-meta);
-  font-weight: 500;
-  line-height: var(--font-meta-lh);
-  cursor: pointer;
-  transition: color var(--motion-fast) var(--motion-ease);
-}
-/* On touch the links keep their size; their targets reach the tap height. */
-.agents-page :is(.agent-report-more, .agent-run-work-toggle)::after {
-  content: "";
-  position: absolute;
-  inset: min(0px, calc((24px - var(--hit-min)) / 2)) calc(var(--space-1) * -1);
-}
-/* "Open session": the whole run, every step and the whole message. */
-.agents-page .agent-run-session { display: inline-flex; align-items: center; align-self: flex-start; gap: 2px; }
-.agents-page .agent-report-session-arrow {
-  width: 14px;
-  height: 14px;
-  margin-inline-end: -2px;
-  transition: translate var(--motion-fast) var(--motion-ease);
-}
-.agents-page .agent-report-session-arrow:dir(rtl) { scale: -1 1; }
-@media (hover: hover) {
-  .agents-page .agent-run-session:hover:where(:not(:disabled)) .agent-report-session-arrow { translate: 2px 0; }
-  .agents-page .agent-run-session:dir(rtl):hover:where(:not(:disabled)) .agent-report-session-arrow { translate: -2px 0; }
-  .agents-page :is(.agent-report-more, .agent-run-work-toggle):hover:where(:not(:disabled)) { color: var(--text); }
-}
-.agents-page :is(.agent-report-more, .agent-run-row, .agent-quiet-toggle, .agent-run-work-toggle, .agent-seg-toggle):focus-visible {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: 2px;
-  border-radius: var(--radius-control);
-}
-.agents-page .agent-report-tools {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  min-width: 0;
-  margin-inline-start: auto;
-}
-.agents-page .agent-report-actions { display: inline-flex; align-items: center; gap: 0; }
-.agents-page .agent-report-heard {
-  padding-inline: var(--space-1);
-  color: var(--faint);
-  font-size: var(--font-meta);
-  white-space: nowrap;
-}
-@media (hover: hover) and (pointer: fine) {
-  /* They wait for the pointer (or the keyboard); a given verdict stays. */
-  .agents-page .agent-report-tools { opacity: 0; transition: opacity var(--motion-fast) var(--motion-ease); }
-  .agents-page .agent-report:hover .agent-report-tools,
-  .agents-page .agent-report:focus-within .agent-report-tools,
-  .agents-page .agent-report-tools:has([data-verdict]) { opacity: 1; }
-}
-/* Touch has no hover to wait for: only the newest report offers feedback,
-   besides any report that was given some. */
-@media (hover: none), (pointer: coarse) {
-  .agents-page .agent-report:not([data-latest]) .agent-report-actions:not([data-verdict]) { display: none; }
-}
-
-/* How the run went, for whoever wants it: what started it, its steps, what
-   it cost, the error as the system said it, its passing words, its notes and
-   the way into its session. It hangs on a hairline from the line that
-   opened it; the message above stays flush with the column. */
-.agents-page .agent-report-rest {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  min-width: 0;
-  margin-inline-start: 5px;
-  padding-block: var(--space-1) var(--space-2);
-  padding-inline-start: calc(var(--space-3) + 1px);
-  border-inline-start: 1px solid var(--border-soft);
-}
-.agents-page .agent-run-facts {
-  display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
-  gap: var(--space-1) var(--space-4);
-  margin: 0;
-  font-size: var(--font-meta);
-  line-height: var(--font-meta-lh);
-}
-.agents-page .agent-run-facts:empty { display: none; }
-.agents-page .agent-run-facts > div { display: contents; }
-.agents-page .agent-run-facts dt { color: var(--faint); }
-.agents-page .agent-run-facts dd { min-width: 0; margin: 0; color: var(--text-dim); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.agents-page .agent-run-origin > * + *::before { content: "·"; margin-inline: var(--space-2); color: var(--faint); }
-.agents-page .agent-report-notes-label {
-  margin: 0 0 var(--space-1);
-  color: var(--faint);
-  font-size: var(--font-meta);
-  font-weight: 500;
-  line-height: var(--font-meta-lh);
-}
-.agents-page .agent-run-raw pre {
-  margin: 0;
-  color: var(--muted);
-  font-family: var(--mono);
-  font-size: var(--font-meta);
-  line-height: var(--font-meta-lh);
-  overflow-wrap: anywhere;
-  white-space: pre-wrap;
-}
-.agents-page .agent-report-note {
-  display: flex;
-  gap: var(--space-2);
-  margin-block-start: var(--space-2);
-}
-.agents-page .agent-report-note .ui-input { flex: 1 1 auto; }
-
-/* Rows: a run that brought news, and quiet checks. One grid down the page:
-   what woke it, its words on one line, its time and a chevron at the end.
-   The whole row is the target; an opened run reads on under a quiet rule
-   that hangs from its mark. */
-.agents-page :is(.agent-run-row, .agent-quiet-toggle) {
-  display: grid;
-  grid-template-columns: 16px minmax(0, 1fr) auto auto;
-  align-items: center;
-  column-gap: var(--space-3);
-  width: 100%;
-  min-width: 0;
-  min-height: max(32px, var(--hit-min));
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-control);
-  background: none;
-  color: inherit;
-  font: inherit;
-  text-align: start;
-  cursor: pointer;
-}
-.agents-page .agent-run-row:has(.agent-run-clip) { grid-template-columns: 16px minmax(0, 1fr) auto auto auto; }
-.agents-page .agent-quiet-toggle[data-static] { cursor: default; grid-template-columns: 16px minmax(0, 1fr) auto; }
-.agents-page .agent-run-icon { width: 15px; height: 15px; color: var(--faint); }
-.agents-page .agent-report[data-signal="alert"] > .agent-run-row .agent-run-icon { color: color-mix(in oklab, var(--amber) 80%, var(--muted)); }
-.agents-page .agent-report[data-signal="failed"] > .agent-run-row .agent-run-icon { color: color-mix(in oklab, var(--red) 80%, var(--muted)); }
-.agents-page .agent-run-text,
-.agents-page .agent-quiet-label {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--muted);
-  font-size: var(--font-response);
-  line-height: 1.4;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.agents-page .agent-quiet-label { color: var(--muted); }
-.agents-page .agent-run-headline { color: var(--text); font-weight: 550; }
-.agents-page :is(.agent-run-when, .agent-run-clip) {
-  color: var(--faint);
-  font-size: var(--font-meta);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-.agents-page .agent-run-clip { display: inline-flex; align-items: center; gap: 2px; }
-.agents-page .agent-run-clip .ui-icon { width: 12px; height: 12px; }
-.agents-page .agent-run-chev { width: 14px; height: 14px; color: var(--faint); }
-.agents-page .agent-run-chev:dir(rtl) { scale: -1 1; }
-@media (hover: hover) {
-  .agents-page :is(.agent-run-row, .agent-quiet-toggle:not([data-static])):hover .agent-run-chev { color: var(--text-dim); }
-  .agents-page .agent-run-row:hover .agent-run-gist { color: var(--text-dim); }
-}
-/* An open message's words: flush with the column, under its head. */
-.agents-page .agent-run-card { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; padding-block-start: var(--space-1); }
-.agents-page .agent-quiet > .agent-fold::after { content: ""; display: block; block-size: var(--space-2); }
-/* Open, the row is the message's head: who and when on its first line, the
-   headline on the second. The whole head folds it again. */
-.agents-page .agent-run-row[aria-expanded="true"] {
-  grid-template-columns: minmax(0, 1fr) auto;
-  row-gap: var(--space-1);
-  min-height: 0;
-}
-.agents-page .agent-run-row[aria-expanded="true"] > .agent-byline { grid-area: 1 / 1; }
-.agents-page .agent-run-row[aria-expanded="true"] > .agent-run-when { grid-area: 1 / 2; }
-.agents-page .agent-run-row[aria-expanded="true"] > .agent-run-text {
-  grid-area: 2 / 1;
-  overflow: visible;
-  color: var(--text);
-  white-space: normal;
-}
-/* The fold mark rides beside the headline, so the time ends at the column's
-   edge as an answer's does. */
-.agents-page .agent-run-row[aria-expanded="true"] > .agent-run-chev { grid-area: 2 / 2; align-self: center; justify-self: end; }
-/* Folded rows sit together like a list; a message keeps the stream's air. */
-.agents-page :is(.agent-run:not([data-open]), .agent-quiet) + :is(.agent-run:not([data-open]), .agent-quiet) { margin-block-start: calc(var(--conversation-message-gap) * -1); }
-/* A jump lands here: a short glow says where. */
-.agents-page .agent-turn[data-flash] { animation: agent-flash 1.6s var(--motion-ease); border-radius: var(--radius-control); }
 @keyframes agent-flash {
   from { background: var(--accent-wash); }
   to { background: transparent; }
 }
-@media (prefers-reduced-motion: reduce) {
-  .agents-page .agent-turn[data-flash] { animation: none; outline: 2px solid var(--focus-ring); outline-offset: 4px; }
-}
-
-/* An answer to the person: under their words, as a chat reads. */
-.agents-page .agent-reply { gap: var(--space-2); }
-
-/* What a run produced, as quiet links under its report. */
 .agents-page .agent-artifact-chips {
   display: flex;
   flex-wrap: wrap;
@@ -1952,260 +1141,6 @@
 @media (hover: hover) {
   .agents-page .agent-artifact-chip:hover { color: var(--text); }
 }
-
-.agents-page .agent-sr {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-
-/* What only the person can do: the entry's last words, each with its way to
-   do it at the row's end. No surface: the label's colour marks it. */
-.agents-page .agent-needs { display: grid; gap: var(--space-2); margin-block-start: var(--space-3); }
-.agents-page .agent-needs-label {
-  margin: 0;
-  color: color-mix(in oklab, var(--amber) 72%, var(--muted));
-  font-size: var(--font-meta);
-  font-weight: 600;
-  line-height: var(--font-meta-lh);
-}
-.agents-page .agent-needs-list { display: grid; gap: var(--space-3); margin: 0; padding: 0; list-style: none; }
-.agents-page .agent-need { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
-.agents-page .agent-need-words { display: grid; flex: 1 1 auto; gap: 2px; min-width: 0; }
-.agents-page .agent-need-text {
-  color: var(--text);
-  font-size: var(--font-response);
-  font-weight: 600;
-  line-height: 1.35;
-  overflow-wrap: anywhere;
-}
-.agents-page .agent-need-detail {
-  color: var(--muted);
-  font-size: var(--font-meta);
-  line-height: var(--font-meta-lh);
-  overflow-wrap: anywhere;
-}
-.agents-page .agent-need-open { flex: none; text-decoration: none; }
-/* Under a report the requests are its record: what still waits is listed
-   once, above the conversation. */
-.agents-page .agent-report .agent-needs { gap: var(--space-1); }
-.agents-page .agent-report .agent-needs-label { color: var(--faint); font-weight: 500; }
-.agents-page .agent-report .agent-needs-list { gap: var(--space-1); }
-.agents-page .agent-report .agent-need-words { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px var(--space-2); }
-.agents-page .agent-report .agent-need-text { color: var(--text-dim); font-size: var(--font-meta); font-weight: 500; line-height: var(--font-meta-lh); }
-.agents-page .agent-report .agent-need-text a { color: inherit; text-decoration: underline; text-decoration-color: var(--hair); text-underline-offset: 3px; }
-.agents-page .agent-report .agent-need[data-done] .agent-need-text { color: var(--faint); text-decoration: line-through; text-decoration-color: var(--hair); }
-.agents-page .agent-need-state { color: var(--faint); font-size: var(--font-meta); line-height: var(--font-meta-lh); }
-
-/* ---- What waits for the person ---------------------------------------------
-   One place above the conversation, whatever report asked: why the agent no
-   longer wakes, what stopped its newest run, what its reports asked for.
-   Type on the page, no card: a label, then one line per thing with its way
-   to do it at the end. */
-.agents-page .agent-attention { flex: none; padding-block-start: var(--space-3); }
-.agents-page .agent-attention-column {
-  display: grid;
-  gap: var(--space-2);
-  width: var(--agents-column);
-  margin-inline: var(--agents-frame-start) var(--agents-frame-end);
-  padding-block-end: var(--space-3);
-  border-bottom: 1px solid var(--surface-divider);
-}
-.agents-page .agent-attention-label {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-2);
-  margin: 0;
-  color: color-mix(in oklab, var(--amber) 72%, var(--muted));
-  font-size: var(--font-meta);
-  font-weight: 600;
-  line-height: var(--font-meta-lh);
-}
-.agents-page .agent-attention-count { color: var(--faint); font-weight: 500; font-variant-numeric: tabular-nums; }
-/* One grid for every line, so the dates and the actions each keep a column
-   whatever a line carries. */
-.agents-page .agent-attention-list {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
-  gap: var(--space-3) var(--space-3);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.agents-page .agent-attention-item {
-  display: grid;
-  grid-column: 1 / -1;
-  grid-template-columns: subgrid;
-  align-items: center;
-  row-gap: var(--space-1);
-  min-width: 0;
-}
-.agents-page .agent-attention-words { display: grid; gap: 2px; min-width: 0; }
-.agents-page .agent-attention-title {
-  color: var(--text);
-  font-size: var(--font-response);
-  font-weight: 600;
-  line-height: 1.35;
-  overflow-wrap: anywhere;
-}
-.agents-page .agent-attention-item[data-tone="stopped"] .agent-attention-title::before {
-  content: "";
-  display: inline-block;
-  width: 7px;
-  height: 7px;
-  margin-inline-end: var(--space-2);
-  border-radius: 50%;
-  background: var(--red);
-  vertical-align: 0.12em;
-}
-.agents-page .agent-attention-detail {
-  display: -webkit-box;
-  overflow: hidden;
-  color: var(--muted);
-  font-size: var(--font-meta);
-  line-height: var(--font-meta-lh);
-  overflow-wrap: anywhere;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
-}
-.agents-page .agent-attention-since {
-  grid-column: 2;
-  justify-self: end;
-  color: var(--faint);
-  font-size: var(--font-meta);
-  line-height: var(--font-meta-lh);
-  white-space: nowrap;
-}
-.agents-page .agent-attention-actions {
-  display: flex;
-  flex: none;
-  align-items: center;
-  justify-content: flex-end;
-  gap: var(--space-1);
-  grid-column: 3;
-}
-.agents-page .agent-attention-item:not(:has(.agent-attention-since)) .agent-attention-actions { grid-column: 2 / 4; }
-.agents-page .agent-attention-more {
-  justify-self: start;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--muted);
-  font: inherit;
-  font-size: var(--font-meta);
-  line-height: var(--font-meta-lh);
-  cursor: pointer;
-}
-.agents-page .agent-attention-more:focus-visible { outline: var(--focus-ring-width, 2px) solid var(--focus-ring); outline-offset: 2px; border-radius: var(--radius-sm, 4px); }
-@media (hover: hover) {
-  .agents-page .agent-attention-more:hover { color: var(--text); }
-}
-/* A narrow page: the way to do it goes under the words it belongs to. */
-@container agents-page (max-width: 560px) {
-  /* Words and the way to do it side by side; the date goes under the words. */
-  .agents-page .agent-attention-list { grid-template-columns: minmax(0, 1fr) auto; }
-  .agents-page .agent-attention-item { row-gap: 2px; }
-  .agents-page .agent-attention-since { grid-column: 1; grid-row: 2; justify-self: start; }
-  .agents-page .agent-attention-actions,
-  .agents-page .agent-attention-item:not(:has(.agent-attention-since)) .agent-attention-actions { grid-column: 2; grid-row: 1 / span 2; }
-  .agents-page .agent-attention-detail { -webkit-line-clamp: 1; }
-  /* A request carries three answers: they go under its words, in reading order. */
-  .agents-page .agent-attention-item[data-kind="need"] .agent-attention-actions {
-    grid-column: 1 / -1;
-    grid-row: auto;
-    justify-content: flex-start;
-    margin-block-start: var(--space-1);
-  }
-}
-
-/* How the run went: the full report's account, time by time. */
-.agents-page .agent-steps { margin-block-start: var(--space-1); }
-.agents-page .agent-steps-list { display: grid; gap: var(--space-1); margin: 0; padding: 0; list-style: none; }
-.agents-page .agent-steps-list li {
-  display: grid;
-  grid-template-columns: calc(var(--font-meta) * 5.2) minmax(0, 1fr);
-  align-items: baseline;
-  column-gap: var(--space-3);
-}
-.agents-page .agent-steps-list time {
-  color: var(--faint);
-  font-size: var(--font-meta);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-.agents-page .agent-steps-text {
-  color: var(--text-dim);
-  font-size: var(--font-response);
-  line-height: var(--font-response-lh);
-  overflow-wrap: anywhere;
-}
-.agents-page .agent-steps-list li[data-kind="wait"] .agent-steps-text { color: var(--muted); }
-.agents-page .agent-steps-wait { color: var(--text-dim); font-weight: 600; }
-
-/* The person's words, as in Chat, from the other side; no outline, so the
-   bubble is the one soft shape on the page. */
-.agents-page .agent-you { gap: var(--space-1); }
-.agents-page .agent-you .bubble { border-color: transparent; white-space: pre-wrap; }
-/* Words quoted from the conversation, above what the person said. */
-.agents-page .agent-you-quote {
-  margin: 0;
-  padding-inline-start: var(--space-3);
-  border-inline-start: 2px solid var(--hair-strong);
-  color: var(--text-dim);
-}
-.agents-page .agent-you-quote:not(:last-child) { margin-block-end: var(--space-2); }
-.agents-page .agent-you[data-pending] .bubble { opacity: .72; }
-.agents-page .agent-you[data-pending="queued"] .bubble { border-style: dashed; border-color: var(--hair-strong); }
-.agents-page .agent-you-files { display: flex; justify-content: flex-end; max-inline-size: 100%; }
-.agents-page .agent-you-meta {
-  padding-inline: var(--space-1);
-  color: var(--faint);
-  font-size: var(--font-meta);
-  font-variant-numeric: tabular-nums;
-}
-
-/* Quiet checks: a row like a read report's, in the quietest ink. */
-.agents-page .agent-quiet { display: grid; gap: var(--space-1); }
-@media (hover: hover) {
-  .agents-page .agent-quiet-toggle:not([data-static]):hover:where(:not(:disabled)) .agent-quiet-label { color: var(--text-dim); }
-}
-.agents-page .agent-quiet-toggle[aria-expanded="true"] .agent-quiet-label { color: var(--text-dim); }
-.agents-page .agent-quiet-list {
-  display: grid;
-  gap: var(--space-1);
-  margin: 0;
-  /* Under the row's words, past its mark. */
-  padding: 0;
-  padding-inline-start: calc(16px + var(--space-3));
-  list-style: none;
-  color: var(--faint);
-  font-size: var(--font-meta);
-  line-height: var(--font-meta-lh);
-}
-.agents-page .agent-quiet-list li { display: flex; align-items: baseline; gap: var(--space-4); min-width: 0; }
-.agents-page .agent-quiet-list span { flex: 1 1 auto; min-width: 0; }
-
-/* ---- Dock: what is happening now, what waits, and your message ------------ */
-
-.agents-page .agent-dock {
-  position: relative;
-  z-index: 1;
-  flex: none;
-  padding-block: var(--space-2) max(var(--space-4), var(--safe-bottom, 0px));
-}
-.agents-page .agent-dock-column {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  width: var(--agents-column);
-  margin-inline: var(--agents-frame-start) var(--agents-frame-end);
-}
-
-/* A permission request is the chat's own card; this line above it holds what
-   only the agent's page knows. */
 .agents-page .agent-permission {
   display: flex;
   flex-direction: column;
@@ -2222,24 +1157,6 @@
   font-size: var(--font-meta);
   line-height: var(--font-meta-lh);
 }
-
-/* Sits right above the card's policy action, the decision it extends.
-   Inside the host permission card: `:is(.perm-banner *)` matches what
-   `.perm-banner .agent-future-approval` did, with the same specificity. */
-.agent-future-approval:is(.perm-banner *) {
-  display: flex;
-  justify-content: flex-end;
-  min-width: 0;
-}
-.agent-future-approval:is(.perm-banner *) .ui-checkbox { align-items: center; }
-.agent-future-approval:is(.perm-banner *) .ui-checkbox-box { margin-block-start: 0; }
-.agent-future-approval:is(.perm-banner *) .ui-checkbox-label {
-  color: var(--muted);
-  font-size: var(--font-meta);
-  line-height: var(--font-meta-lh);
-}
-
-/* A question or a review: laid out on the chat's card. */
 .agents-page .agent-request {
   display: grid;
   gap: var(--space-2);
@@ -2288,80 +1205,6 @@
   justify-content: flex-end;
   gap: var(--space-2);
 }
-
-/* What waits for the next wake: the request card's head over quiet rows,
-   each one the person may take back. */
-.agents-page .agent-next-wake { gap: var(--space-1); padding-block: var(--space-2); }
-.agents-page .agent-next-wake-list {
-  display: grid;
-  gap: var(--space-1);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.agents-page .agent-next-wake-item {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-2);
-  min-width: 0;
-  padding-inline-start: calc(var(--icon-md) + var(--space-1) + var(--space-2));
-}
-.agents-page .agent-next-wake-text {
-  display: -webkit-box;
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  padding-block-start: 2px;
-  color: var(--text);
-  font-size: var(--font-response);
-  line-height: var(--font-response-lh);
-  overflow-wrap: anywhere;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 4;
-}
-.agents-page .agent-next-wake-by {
-  margin-inline-start: var(--space-2);
-  color: var(--muted);
-  font-size: var(--font-meta);
-}
-.agents-page .agent-next-wake-drop { flex: none; margin-inline-end: calc(var(--space-1) * -1); }
-
-/* The message box is Chat's composer (.composer-simple / .composer-card from
-   the host): only the frame differs, since the dock column already sets the
-   width Chat's composer pads itself to, and the rail's middle holds where
-   the message goes. */
-.agents-page .agent-composer.composer { padding: 0; }
-.agents-page .agent-composer-uploading {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-}
-.agents-page .agent-thread-chip { flex: 0 1 auto; max-width: min(100%, 22rem); }
-/* A touch box like its neighbours' on a coarse pointer. */
-@media (pointer: coarse) {
-  .agents-page .agent-thread-chip { min-block-size: max(var(--control-h-sm), var(--hit-min)); }
-}
-.agents-page .agent-thread-chip[data-target="continue"] .config-chip-icon { color: color-mix(in srgb, var(--agent-tint, var(--accent-text)) 80%, var(--muted)); }
-
-/* Files dragged over the conversation: one calm sheet says where they go. */
-.agents-page .agent-conversation { position: relative; }
-.agents-page .agent-drop {
-  position: absolute;
-  inset: var(--space-3);
-  z-index: 2;
-  display: grid;
-  place-items: center;
-  border: 2px dashed var(--accent-line);
-  border-radius: var(--radius-surface);
-  background: color-mix(in srgb, var(--accent) 6%, transparent);
-  color: var(--text-dim);
-  font-size: var(--font-label);
-  font-weight: 600;
-  pointer-events: none;
-}
-
-/* ---- Home: what waits, then every agent by project ------------------------ */
-
 .agents-page .agents-section { display: grid; gap: var(--space-2); }
 .agents-page .agents-section-title {
   display: flex;
@@ -2465,23 +1308,12 @@
 }
 .agents-page .agents-welcome-body { max-inline-size: 60ch; margin: 0; color: var(--text-dim); font-size: var(--font-body); line-height: 1.55; }
 .agents-page .agents-welcome-actions { display: flex; gap: var(--space-2); padding-block: var(--space-2) var(--space-4); }
-
-/* ---- Narrow page (phone) ---------------------------------------------------- */
-
 @container agents-page (max-width: 560px) {
-  .agents-page .agent-head-inner { gap: var(--space-2); }
-  .agents-page .agent-head-glyph { display: none; }
-  .agents-page .agent-head-name { font-size: calc(var(--font-heading) - 1px); }
-  .agents-page .agent-head-tabs .ui-tabs { width: 100%; }
-  .agents-page .agent-head-tabs .ui-tab { flex: 1 1 0; justify-content: center; }
   .agents-page .agents-home-state { display: none; }
   .agents-page .agents-home-request { grid-template-columns: var(--icon-lg) minmax(0, 1fr); }
   .agents-page .agents-home-request-actions { grid-column: 2; }
   .agents-page .agent-request-actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); }
 }
-
-/* ---- Memory: what the agent keeps between conversations ------------------- */
-
 .agents-page .agent-memory { display: flex; flex-direction: column; gap: var(--space-3); }
 .agents-page .agent-memory-hint {
   max-inline-size: 64ch;
@@ -2492,7 +1324,6 @@
 }
 .agents-page .agent-memory-updated { color: var(--faint); }
 .agents-page .agent-memory-updated::before { content: "·"; margin-inline: var(--space-2); }
-/* A page to write on, in the conversation's material. */
 .agents-page .agent-memory .agent-memory-text {
   width: 100%;
   padding: var(--space-3) var(--space-4);
@@ -2527,237 +1358,11 @@
 }
 .agents-page .agent-memory-feedback,
 .agents-page .agent-memory-context { margin-block-start: var(--space-4); }
-
-.agents-page .agent-feed-empty .agent-mark { --mark: 36px; justify-self: center; margin-block-end: var(--space-1); }
 .agents-page .agents-home-glyph .agent-mark { --mark: var(--icon-lg); }
-
-/* ---- One stream ------------------------------------------------------------
-
-   The agent's page is one stream: its conversations (and spans of lone
-   wakes) fold to one line each once they are over; the newest stays open.
-   What it produced sits beside the stream on a wide page and behind a
-   header button on a narrow one; the calendar jumps to a day. */
 .agents-page .agent-screen { container: agent-screen / inline-size; }
-.agents-page .agent-body { display: flex; flex: 1 1 auto; min-width: 0; min-height: 0; }
-.agents-page .agent-body > .agent-conversation { flex: 1 1 auto; min-width: 0; }
-.agents-page .agent-artifacts-aside {
-  flex: none;
-  inline-size: 17rem;
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  padding-block: var(--space-5);
-  padding-inline: var(--space-2) calc(var(--space-5) + var(--page-lane-inline-end, 0px));
-}
-/* The name is the menu: what it remembers, its settings, its actions. */
-.agents-page .agent-head-name { display: flex; min-width: 0; }
-.agents-page .agent-head-name-button {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  min-width: 0;
-  max-width: 100%;
-  margin-inline: calc(var(--space-2) * -1);
-  padding: 2px var(--space-2);
-  border: 0;
-  border-radius: var(--radius-control);
-  background: none;
-  color: inherit;
-  font: inherit;
-  letter-spacing: inherit;
-  cursor: pointer;
-}
-.agents-page .agent-head-name-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.agents-page .agent-head-name-caret { flex: none; width: 16px; height: 16px; color: var(--faint); }
-.agents-page .agent-head-dirty { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
-@media (hover: hover) {
-  .agents-page .agent-head-name-button:hover { background: var(--surface-overlay-hover); }
-  .agents-page .agent-head-name-button:hover .agent-head-name-caret { color: var(--text-dim); }
-}
-.agents-page :is(.agent-head-name-button, .agent-calendar-trigger, .agent-head-artifacts, .agent-section-back):focus-visible {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: 2px;
-}
-/* Quiet header buttons: the calendar and, on a narrow page, the artifacts. */
-.agents-page :is(.agent-calendar-trigger, .agent-head-artifacts) {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-height: max(var(--control-h-sm), var(--hit-min));
-  padding-inline: var(--space-2);
-  border: 0;
-  border-radius: var(--radius-control);
-  background: none;
-  color: var(--text-dim);
-  font: inherit;
-  font-size: var(--font-label);
-  white-space: nowrap;
-  cursor: pointer;
-}
-.agents-page :is(.agent-calendar-trigger, .agent-head-artifacts) .ui-icon { width: 16px; height: 16px; color: var(--muted); }
-.agents-page .agent-calendar-trigger:disabled { cursor: default; opacity: .5; }
-.agents-page .agent-head-artifacts-count { color: var(--faint); font-variant-numeric: tabular-nums; }
-@media (hover: hover) {
-  .agents-page :is(.agent-calendar-trigger, .agent-head-artifacts):hover:where(:not(:disabled)) { background: var(--surface-overlay-hover); color: var(--text); }
-}
-
-/* Memory and settings: a back link to the stream and the section's name. */
-.agents-page .agent-section-bar {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  width: var(--agents-column);
-  margin-block: var(--space-3) 0;
-  margin-inline: var(--agents-frame-start) var(--agents-frame-end);
-}
-.agents-page .agent-section-back {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  min-height: max(28px, var(--hit-min));
-  margin-inline-start: calc(var(--space-1) * -1);
-  padding-inline: var(--space-1) var(--space-2);
-  border: 0;
-  border-radius: var(--radius-control);
-  background: none;
-  color: var(--muted);
-  font: inherit;
-  font-size: var(--font-meta);
-  cursor: pointer;
-}
-.agents-page .agent-section-back .ui-icon { width: 14px; height: 14px; }
-.agents-page .agent-section-back .ui-icon:dir(rtl) { scale: -1 1; }
-@media (hover: hover) {
-  .agents-page .agent-section-back:hover { color: var(--text); }
-}
 .agents-page .agent-section-title { margin: 0; color: var(--text); font-size: var(--font-label); font-weight: 600; }
-
-/* A part of the stream: one line folded (chevron, what it was, its days and
-   counts, its newest news under it), its days under it open. */
-.agents-page .agent-seg { display: flex; flex-direction: column; min-width: 0; }
-.agents-page .agent-seg:not([data-open]) + .agent-seg:not([data-open]) { margin-block-start: calc(var(--conversation-message-gap) * -1 + 2px); }
-.agents-page .agent-seg-earlier + .agent-seg { margin-block-start: calc(var(--conversation-message-gap) * -1 + var(--space-1)); }
-.agents-page .agent-seg + .agent-seg[data-open] { margin-block-start: 0; }
-.agents-page .agent-seg[data-open] + .agent-seg { margin-block-start: var(--space-4); }
-.agents-page .agent-seg-head { position: relative; display: flex; align-items: flex-start; min-width: 0; }
-.agents-page .agent-seg-toggle {
-  display: grid;
-  flex: 1 1 auto;
-  grid-template-columns: 16px minmax(0, 1fr);
-  align-items: baseline;
-  column-gap: var(--space-3);
-  row-gap: 2px;
-  min-width: 0;
-  margin-inline: calc(var(--space-2) * -1);
-  padding: var(--space-2);
-  border: 0;
-  border-radius: var(--radius-control);
-  background: none;
-  color: inherit;
-  font: inherit;
-  text-align: start;
-  cursor: pointer;
-}
-.agents-page .agent-seg-chev { align-self: center; width: 14px; height: 14px; color: var(--faint); }
-.agents-page .agent-seg-chev:dir(rtl) { scale: -1 1; }
-.agents-page .agent-seg-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-2); min-width: 0; }
-.agents-page .agent-seg-title {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--text);
-  font-size: var(--font-response);
-  font-weight: 600;
-  letter-spacing: -0.005em;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.agents-page .agent-seg-meta { color: var(--faint); font-size: var(--font-meta); font-variant-numeric: tabular-nums; }
-.agents-page .agent-seg-ongoing { color: var(--accent-text); }
-.agents-page .agent-seg-gist {
-  grid-column: 2;
-  min-width: 0;
-  overflow: hidden;
-  color: var(--muted);
-  font-size: var(--font-response);
-  line-height: 1.4;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-@media (hover: hover) {
-  .agents-page .agent-seg-toggle:hover { background: var(--surface-overlay-hover); }
-  .agents-page .agent-seg-toggle:hover .agent-seg-chev { color: var(--text-dim); }
-}
-.agents-page .agent-seg-actions {
-  position: absolute;
-  inset-block-start: var(--space-1);
-  inset-inline-end: 0;
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-}
-.agents-page .agent-seg-continue {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  min-height: 28px;
-  padding-inline: var(--space-2);
-  border: 0;
-  border-radius: var(--radius-control);
-  background: var(--surface-overlay);
-  color: var(--text-dim);
-  font: inherit;
-  font-size: var(--font-meta);
-  cursor: pointer;
-}
-.agents-page .agent-seg-continue .ui-icon { width: 14px; height: 14px; }
-@media (hover: hover) {
-  .agents-page .agent-seg-continue:hover { background: var(--surface-overlay-hover); color: var(--text); }
-}
-.agents-page .agent-seg-continue:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; opacity: 1; }
-/* Touch keeps the header for its title: continuing is in the composer. After
-   the base rule, which would otherwise win at equal weight. */
-@media (hover: none), (pointer: coarse) {
-  .agents-page .agent-seg-head:has(.agent-seg-actions > *) .agent-seg-toggle { padding-inline-end: calc(var(--hit-min) + var(--space-2)); }
-  .agents-page .agent-seg-continue { display: none; }
-}
-.agents-page .agent-seg-body { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; padding-block-start: var(--space-2); }
-.agents-page .agent-seg[data-headless] > .agent-seg-body { padding-block-start: 0; }
-.agents-page .agent-seg-earlier {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  align-self: flex-start;
-  padding: var(--space-1) 0;
-  border: 0;
-  background: none;
-  color: var(--faint);
-  font: inherit;
-  font-size: var(--font-meta);
-  cursor: pointer;
-}
-.agents-page .agent-seg-earlier .ui-icon { width: 14px; height: 14px; }
-@media (hover: hover) {
-  .agents-page .agent-seg-earlier:hover { color: var(--text-dim); }
-}
-/* A day: its name, then a hairline to the column's end. */
-.agents-page .agent-day-label {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  margin: 0 0 calc(var(--space-3) - var(--conversation-message-gap));
-  color: var(--muted);
-  font-size: var(--font-meta);
-  font-weight: 550;
-  line-height: var(--font-meta-lh);
-}
-.agents-page .agent-day-label::after { content: ""; flex: 1 1 auto; block-size: 1px; background: var(--border-soft); }
-
-
-/* What the agent produced: by day, newest first, with a light filter when
-   it listed some and Polyth found others. */
 .agent-artifacts { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
 .agent-artifacts-head { display: flex; align-items: center; gap: var(--space-2); }
-.agent-artifacts-hide { margin-inline-start: auto; color: var(--faint); }
 .agent-artifacts-title { margin: 0; color: var(--text); font-size: var(--font-response); font-weight: 600; }
 .agent-artifacts-count { color: var(--faint); font-size: var(--font-meta); font-variant-numeric: tabular-nums; }
 .agent-artifacts-filter { display: flex; flex-wrap: wrap; gap: var(--space-1); }
@@ -2801,7 +1406,7 @@
 .agent-artifact-icon { width: 16px; height: 16px; color: var(--muted); }
 .agent-artifact-text { display: grid; min-width: 0; }
 .agent-artifact-name,
-.agent-artifact-origin { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agent-artifact-origin { min-width: 0; overflow-wrap: anywhere; }
 .agent-artifact-name { color: var(--text); font-size: var(--font-label); }
 .agent-artifact-origin { color: var(--faint); font-size: var(--font-meta); }
 .agent-artifact-time { color: var(--faint); font-size: var(--font-meta); font-variant-numeric: tabular-nums; }
@@ -2826,108 +1431,4 @@
   font: inherit;
   font-size: var(--font-meta);
   cursor: pointer;
-}
-.agent-artifacts-popover { inline-size: min(22rem, calc(100vw - 2 * var(--space-3))); max-block-size: min(32rem, 70vh); padding: var(--space-3) var(--space-4); }
-
-/* The calendar: a month with the days that had events marked, the chosen
-   day's events under it. */
-.agent-calendar { inline-size: 18.5rem; padding: var(--space-3); }
-.agent-calendar-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); margin-block-end: var(--space-2); }
-.agent-calendar-month { color: var(--text); font-size: var(--font-label); font-weight: 600; text-transform: capitalize; }
-.agent-calendar-grid { width: 100%; border-collapse: collapse; table-layout: fixed; }
-.agent-calendar-grid th { padding-block-end: var(--space-1); color: var(--faint); font-size: var(--font-meta); font-weight: 500; text-align: center; }
-.agent-calendar-grid td { padding: 1px; text-align: center; }
-.agent-calendar-day {
-  position: relative;
-  inline-size: 100%;
-  block-size: 34px;
-  border: 0;
-  border-radius: var(--radius-control);
-  background: none;
-  color: var(--text-dim);
-  font: inherit;
-  font-size: var(--font-meta);
-  font-variant-numeric: tabular-nums;
-  cursor: pointer;
-}
-.agent-calendar-day:disabled { color: var(--faint); opacity: .55; cursor: default; }
-.agent-calendar-day[data-today] { box-shadow: inset 0 0 0 1px var(--border-soft); color: var(--text); }
-.agent-calendar-day[aria-pressed="true"] { background: var(--accent-wash); color: var(--accent-text); font-weight: 600; }
-.agent-calendar-day[data-mark]::after {
-  content: "";
-  position: absolute;
-  inset-block-end: 4px;
-  inset-inline-start: 50%;
-  width: 4px;
-  height: 4px;
-  margin-inline-start: -2px;
-  border-radius: 50%;
-  background: var(--accent);
-}
-.agent-calendar-day[data-mark="quiet"]::after { background: var(--faint); }
-.agent-calendar-day[data-mark="alert"]::after { background: color-mix(in oklab, var(--amber) 85%, var(--muted)); }
-@media (hover: hover) {
-  .agent-calendar-day:hover:where(:not(:disabled, [aria-pressed="true"])) { background: var(--surface-overlay-hover); color: var(--text); }
-}
-.agent-calendar-day:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 0; }
-.agent-calendar-events {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  margin: var(--space-2) 0 0;
-  padding: var(--space-2) 0 0;
-  border-block-start: 1px solid var(--border-soft);
-  list-style: none;
-}
-.agent-calendar-event {
-  display: grid;
-  grid-template-columns: auto 16px minmax(0, 1fr);
-  align-items: center;
-  column-gap: var(--space-2);
-  inline-size: 100%;
-  min-height: max(30px, var(--hit-min));
-  padding-inline: var(--space-2);
-  border: 0;
-  border-radius: var(--radius-control);
-  background: none;
-  color: var(--text-dim);
-  font: inherit;
-  font-size: var(--font-meta);
-  text-align: start;
-  cursor: pointer;
-}
-.agent-calendar-event time { color: var(--faint); font-variant-numeric: tabular-nums; }
-.agent-calendar-event .ui-icon { width: 14px; height: 14px; color: var(--faint); }
-.agent-calendar-event-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.agent-calendar-event[data-quiet] { color: var(--muted); }
-@media (hover: hover) {
-  .agent-calendar-event:hover { background: var(--surface-overlay-hover); color: var(--text); }
-}
-.agent-calendar-event:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 0; }
-
-/* Container rules last: they win over the base rules above at equal weight. */
-@container agent-screen (max-width: 979px) {
-  .agents-page .agent-artifacts-aside { display: none; }
-}
-@container agent-screen (min-width: 980px) {
-  .agents-page .agent-head-artifacts:not([data-aside-hidden]) { display: none; }
-  /* Beside the artifacts the header spans the page, as the stream and its
-     side do together. */
-  .agents-page .agent-screen:has(> .agent-body[data-aside]) :is(.agent-head-inner, .agent-section-bar) {
-    width: auto;
-    margin-inline:
-      calc(var(--space-5) + var(--page-lane-inline-start, 0px))
-      calc(var(--space-5) + var(--page-lane-inline-end, 0px));
-  }
-  /* The aside clears the launcher strip's lane, so the stream beside it keeps
-     only its inset. Re-declared here: the page resolved its frame with the
-     lane in it. */
-  .agents-page .agent-body[data-aside] > .agent-conversation {
-    --agents-frame-end: max(var(--conversation-inset), calc((100% - var(--chat-measure)) / 2));
-    --agents-column: calc(100% - var(--agents-frame-start) - var(--agents-frame-end));
-  }
-}
-
-@container agent-screen (max-width: 520px) {
-  .agents-page :is(.agent-calendar-trigger, .agent-head-artifacts) > span:not(.agent-head-artifacts-count) { display: none; }
 }

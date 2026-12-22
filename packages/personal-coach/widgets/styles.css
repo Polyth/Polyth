@@ -36,7 +36,6 @@
 
 /* ---- shared vocabulary ---------------------------------------------------- */
 
-.personal-coach-root .coach-kicker,
 .personal-coach-root .coach-widget-label {
   color: var(--muted);
   font-size: var(--font-meta);
@@ -51,70 +50,7 @@
   overflow-wrap: anywhere;
 }
 
-.personal-coach-root .coach-quiet {
-  color: var(--muted);
-  font-size: var(--font-meta);
-  line-height: 1.6;
-}
-
-.personal-coach-root .coach-lead {
-  color: var(--text);
-  line-height: 1.55;
-  max-inline-size: 62ch;
-}
-
-/* A status is a word in the line, not a pill. */
-.personal-coach-root .coach-badge {
-  align-self: baseline;
-  margin-inline-start: var(--space-2);
-  color: var(--muted);
-  font-size: var(--font-meta);
-  font-weight: 400;
-  white-space: nowrap;
-}
-.personal-coach-root .coach-badge--quiet { text-transform: capitalize; }
-
-.personal-coach-root .coach-stack {
-  display: grid;
-  gap: var(--space-5);
-  align-content: start;
-  min-inline-size: 0;
-}
-
-/* ---- panels --------------------------------------------------------------- */
-
-/* Type on the thread, not a plated card. */
-.personal-coach-root .coach-panel {
-  display: grid;
-  gap: var(--space-1);
-  align-content: start;
-  min-inline-size: 0;
-}
-/* The panel is a grid, so a lone button would stretch the full width and read
-   as a banner rather than an action. */
-.personal-coach-root .coach-panel > .ui-btn { justify-self: start; }
-.personal-coach-root .coach-panel-head {
-  display: flex;
-  align-items: center;
-  justify-content: flex-start;
-  gap: var(--space-1);
-  min-inline-size: 0;
-}
-.personal-coach-root .coach-panel-head { padding-inline-start: var(--coach-axis, 28px); }
-.personal-coach-root .coach-panel-head h3 {
-  color: var(--muted);
-  font-size: var(--font-meta);
-  font-weight: 550;
-  overflow-wrap: anywhere;
-}
-
 /* ---- rows ----------------------------------------------------------------- */
-
-.personal-coach-root .coach-list {
-  display: grid;
-  gap: var(--space-1);
-  min-inline-size: 0;
-}
 
 .personal-coach-root .coach-row {
   display: flex;
@@ -126,11 +62,6 @@
   min-inline-size: 0;
   box-sizing: border-box;
 }
-.personal-coach-root .coach-panel > .coach-list > .coach-row:not(.coach-row--button) { padding-inline-start: var(--coach-axis, 28px); }
-.personal-coach-root .coach-row--quiet .coach-row-title { font-weight: 400; }
-.personal-coach-root .coach-row--pending { opacity: 0.7; }
-.personal-coach-root .coach-row--failed .coach-meta { color: var(--red); }
-
 .personal-coach-root .coach-row-copy {
   display: grid;
   gap: 2px;
@@ -148,13 +79,6 @@
   overflow-wrap: anywhere;
 }
 
-.personal-coach-root .coach-row-tags {
-  display: flex;
-  align-items: center;
-  gap: var(--space-1);
-  flex-shrink: 0;
-}
-
 .personal-coach-root .coach-row-actions {
   display: flex;
   align-items: center;
@@ -164,22 +88,6 @@
   justify-content: flex-end;
 }
 
-/* The first action's text starts on the title's column: the button's own inline padding is pulled back, its 44 px target stays. */
-.personal-coach-root .coach-panel > .coach-list > .coach-row:not(.coach-row--button) .coach-row-actions > .ui-btn:first-child { margin-inline-start: calc(-1 * var(--control-pad-x-sm)); }
-
-/* A whole goal row is one control; it must still read and focus like a row. */
-.personal-coach-root .coach-row--button {
-  inline-size: 100%;
-  border: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-  cursor: pointer;
-}
-@media (hover: hover) {
-  .personal-coach-root .coach-row--button:hover:where(:not(:disabled)) { background: var(--elevated); }
-}
-.personal-coach-root .coach-row--button:focus-visible,
 .personal-coach-root .coach-scale-option:focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
@@ -219,75 +127,6 @@
   font-weight: 650;
 }
 
-/* ---- goal detail ---------------------------------------------------------- */
-
-.personal-coach-root .coach-detail-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-  flex-wrap: wrap;
-}
-.personal-coach-root .coach-detail-actions { display: flex; gap: var(--space-2); flex-wrap: wrap; }
-.personal-coach-root .coach-goal-head { display: grid; gap: var(--space-2); }
-.personal-coach-root .coach-goal-title {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-2);
-  flex-wrap: wrap;
-}
-.personal-coach-root .coach-goal-title h2 {
-  font-size: clamp(var(--subheader-font-size), 4cqi, var(--font-title));
-  line-height: 1.25;
-  overflow-wrap: anywhere;
-}
-
-.personal-coach-root .coach-review-empty { display: grid; gap: var(--space-1); }
-
-/* ---- goals and review on the day's thread --------------------------------- */
-
-.personal-coach-root :where(.coach-sr) {
-  position: absolute;
-  inline-size: 1px;
-  block-size: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-.personal-coach-root :where(.coach-goalrow) {
-  display: grid;
-  grid-template-columns: var(--coach-axis, 28px) minmax(0, 1fr);
-  align-items: start;
-  justify-content: stretch;
-  gap: 0;
-  padding-block: var(--space-2);
-}
-.personal-coach-root :where(.coach-goalrow-mark) { margin-block-start: 2px; color: var(--muted); }
-.personal-coach-root :where(.coach-goalrow) :where(.coach-meta) { color: var(--muted); }
-.personal-coach-root :where(.coach-detail-head) { flex-wrap: nowrap; margin-inline-start: calc(var(--space-2) * -1); }
-.personal-coach-root :where(.coach-back) { gap: var(--space-1); color: var(--muted); }
-.personal-coach-root :where(.coach-goal-detail) { gap: var(--space-4); padding-inline-start: 0; }
-.personal-coach-root :where(.coach-goal-head) { padding-inline-start: var(--coach-axis, 28px); gap: var(--space-3); }
-.personal-coach-root :where(.coach-goal-title h2) { font-weight: 650; }
-.personal-coach-root :where(.coach-goal-detail .coach-form) { padding-inline-start: var(--coach-axis, 28px); }
-.personal-coach-root :where(.coach-panel .coach-quiet, .coach-review-empty) { padding-inline-start: var(--coach-axis, 28px); }
-.personal-coach-root :where(.coach-panel > .coach-lead, .coach-panel > .coach-meta, .coach-panel > .coach-row-actions) { padding-inline-start: var(--coach-axis, 28px); }
-.personal-coach-root :where(.coach-panel .ui-btn) { min-block-size: var(--hit-min); }
-.personal-coach-root :where(.coach-panel > .ui-btn) { margin-inline-start: var(--coach-axis, 28px); }
-.personal-coach-root :where(.coach-filter) { margin-inline-start: calc(var(--space-2) * -1); }
-.personal-coach-root .coach-filter .picker-chip {
-  min-block-size: var(--hit-min);
-  padding-inline: var(--space-2);
-  border: 0;
-  background: transparent;
-  box-shadow: none;
-  color: var(--muted);
-  font-size: var(--font-meta);
-  font-weight: 550;
-}
-.personal-coach-root :where(.coach-filter-count) { color: var(--muted); font-size: var(--font-meta); }
-.personal-coach-root .coach-filter .picker-chip .chip-k { display: none; }
-
 /* ---- dashboard widgets ---------------------------------------------------- */
 
 .personal-coach-root.coach-widget {
@@ -316,20 +155,9 @@
     align-self: stretch;
     justify-content: flex-start;
   }
-  .personal-coach-root .coach-row--button { flex-direction: row; align-items: center; }
   .personal-coach-root .coach-checkin { gap: var(--space-3); }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .personal-coach-root * { transition: none !important; scroll-behavior: auto; }
-}
-.personal-coach-root :where(.coach-detail-head) :where(button) { min-inline-size: var(--hit-min); min-block-size: var(--hit-min); }
-
-/* The day's quiet add row, used inside Goals: the day's own axis and sizes, without its hairline. */
-.personal-coach-root :where(.coach-quietadd) {
-  --coach-axis: 28px;
-  --coach-bead: 22px;
-  position: relative;
-  inline-size: 100%;
-  min-inline-size: 0;
 }

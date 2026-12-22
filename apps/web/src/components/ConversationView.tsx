@@ -6,11 +6,12 @@
 // active-session change. Reading follows exactly what openSession allows: a
 // session that is absent or not the reader's never loads and shows one neutral
 // empty state. The full Composer is a singleton bound to the active chat, so
-// this view sends through `send` (the package's path) or the host's
-// sendToConversation; docs/architecture/adr-conversation-view.md.
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
+// this view writes in the lean one (the same card, LeanComposer.tsx) and sends
+// through `send` (the package's path) or the host's sendToConversation;
+// docs/architecture/adr-conversation-view.md.
+import { useCallback, useEffect, useRef, useState } from "react";
 import Timeline from "./Timeline.tsx";
-import { IconButton, SendIcon, Textarea } from "./ui/index.ts";
+import LeanComposer from "./LeanComposer.tsx";
 import { setUiError, useSessionModel, useStore } from "../store.ts";
 import { useBackgroundSessionFeed } from "../backgroundSessionFeed.ts";
 import { TimelineSessionProvider } from "../timelineSession.ts";
@@ -38,32 +39,22 @@ export default function ConversationView({ sessionId, placeholder, send, classNa
   const feed = useBackgroundSessionFeed(sessionId, session);
   const model = useSessionModel(sessionId);
   const [draft, setDraft] = useState("");
-  const [busy, setBusy] = useState(false);
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   // A new session starts with an empty draft.
   useEffect(() => { setDraft(""); }, [sessionId]);
 
   const canWrite = feed === "ready" && session?.status !== "archived" && (!session || canCollaborateSession(session));
-  const submit = useCallback(async () => {
-    const text = draft.trim();
-    if (!text || busy) return;
-    setBusy(true);
+  // LeanComposer holds Send while this runs; the field stays focused.
+  const submit = useCallback(async (text: string) => {
     try {
       if (send) await send({ text, clientId: newClientId() });
       else if (!(await sendToConversation(sessionId, text))) throw new Error(tr("common.error"));
       if (mounted.current) setDraft("");
     } catch (error) {
       setUiError(friendlyError(tr("common.error"), error));
-    } finally {
-      if (mounted.current) setBusy(false);
     }
-  }, [draft, busy, send, sessionId]);
-  const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
-    event.preventDefault();
-    void submit();
-  };
+  }, [send, sessionId]);
 
   return (
     <div className={["conversation-view", className].filter(Boolean).join(" ")} data-feed={feed}>
@@ -86,26 +77,13 @@ export default function ConversationView({ sessionId, placeholder, send, classNa
         </div>
       </TimelineSessionProvider>
       {canWrite && (
-        <form className="conversation-view-composer" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
-          <Textarea
-            autoGrow
-            minRows={1}
-            maxRows={6}
-            value={draft}
-            placeholder={placeholder ?? ""}
-            aria-label={placeholder || tr("composer.sendMessage")}
-            onChange={(event) => setDraft(event.target.value)}
-            onKeyDown={onKeyDown}
-            disabled={busy}
-          />
-          <IconButton
-            icon={SendIcon}
-            type="submit"
-            variant="quiet"
-            label={tr("composer.sendMessage")}
-            disabled={busy || draft.trim() === ""}
-          />
-        </form>
+        <LeanComposer
+          className="conversation-view-composer"
+          value={draft}
+          onChange={setDraft}
+          onSend={submit}
+          placeholder={placeholder}
+        />
       )}
     </div>
   );

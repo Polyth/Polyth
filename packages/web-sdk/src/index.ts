@@ -1516,6 +1516,25 @@ export interface WebSwitchProps {
   className?: string;
 }
 
+/** Props of `ui.components.Composer`: the chat composer's card with one
+ *  message field and Send, for a package that writes to its own agent or
+ *  thread. Controlled: the package owns `value` and clears it after a send. */
+export interface WebComposerProps {
+  value: string;
+  onChange(value: string): void;
+  /** Enter, or Send, with a non-empty draft. Send shows its working state
+   *  until the returned promise settles; a second send waits for it. */
+  onSend(text: string): void | Promise<unknown>;
+  placeholder?: string;
+  /** Accessible name of the field; the placeholder when absent. */
+  label?: string;
+  maxLength?: number;
+  disabled?: boolean;
+  /** The message field, for focus. */
+  inputRef?: Ref<HTMLTextAreaElement>;
+  className?: string;
+}
+
 export interface WebSpinnerProps {
   size?: "sm" | "md" | "lg";
   /** Accessible status text (e.g. "Loading boards"). */
@@ -2550,6 +2569,9 @@ export interface WebPackageHost {
        *  popping the composer; it keeps its last content while it closes.
        *  Optional for older hosts. */
       ComposerNoticeRow?: WebUiComponent<{ open: boolean; children?: ReactNode }>;
+      /** The chat composer's card with one field and Send, in every theme the
+       *  chat's composer has. Optional for older hosts. */
+      Composer?: WebUiComponent<WebComposerProps>;
       /** The framed dialog with a footer row. Optional for older hosts. */
       Dialog?: WebUiComponent<WebFramedDialogProps>;
       Switch?: WebUiComponent<WebSwitchProps>;

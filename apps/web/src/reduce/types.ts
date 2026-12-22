@@ -5,11 +5,14 @@ import type {
   JsonObject,
   ModelRef,
   MultirunDto,
+  OutgoingEffect,
+  PermissionHoldCancelledData,
   RateLimitScope,
   SessionPerson,
   TokenUsage,
   WorkflowRunDto,
 } from "@polyth/contracts";
+import type { PermissionHold } from "@polyth/session/permission-hold";
 
 export interface UserMsg {
   kind: "user";
@@ -298,6 +301,14 @@ export interface PendingPermission {
     scopeCheck?: { probability: number };
   };
   allowedScopes?: Array<"once" | "session" | "project">;
+  /** It reaches somebody outside: `once` holds it for ten seconds first. */
+  outgoing?: OutgoingEffect;
+  /** Let out and still here: leaves at `until` (server clock), or stands still. */
+  held?: PermissionHold;
+  /** Held before and open again: a person took it back, or the server says why. */
+  back?: "person" | NonNullable<PermissionHoldCancelledData["reason"]>;
+  /** When an outgoing one was resolved, by the server's clock. */
+  closedAt?: number;
   /** Set on a parent's mirror of a subagent's request: the child that asked. */
   sourceSessionId?: string;
   /** A person handed this request to the parent session's agent. */

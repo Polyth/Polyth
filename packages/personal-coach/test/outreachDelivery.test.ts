@@ -1,3 +1,5 @@
+import { coachLocales } from "../src/i18n/index.ts";
+import { outreachContent, practiceActions } from "../src/outreachNotice.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { addRoutine, at, plannedStore, reserveMoments, schedulerKit, HOUR } from "./outreachKit.ts";
@@ -24,12 +26,13 @@ test("after-skip: sent at detection with its buttons and an end-of-day expiry, r
   const notice = kit.delivered[0]!;
   const row = store.listOutreach()[0]!;
   assert.equal(notice.key, `personal-coach:outreach:p1:${row.id}`);
-  assert.equal(notice.title, "Morning run didn't happen — that's okay");
+  assert.equal(notice.title, "Morning run: it can be easier");
   assert.equal(notice.body, "The easy version is 5 min. Do it at lunch?");
   assert.deepEqual(notice.actions, [
     { id: "later", title: "At 13:00", mode: "background" },
-    { id: "skip", title: "Not today", mode: "background" },
+    { id: "done", title: "Already done", mode: "background" },
   ]);
+  assert.equal(notice.tap, "show");
   assert.equal(notice.expiresAt, at(2, "00:00"));
   assert.equal(row.status, "sent");
   assert.equal(row.sentAt, at(1, "10:00"));
@@ -43,15 +46,16 @@ test("a host without notice actions gets the same notice with no buttons", async
   await kit.runAt(at(1, "10:00"));
   assert.equal(kit.delivered.length, 1);
   assert.equal("actions" in kit.delivered[0]!, false);
+  assert.equal("tap" in kit.delivered[0]!, false);
   assert.equal("expiresAt" in kit.delivered[0]!, false);
 });
 
 test("outreach is written in the language the widgets reported", async () => {
   const { kit } = await afterSkipDay({ locale: "uk" });
   await kit.runAt(at(1, "10:00"));
-  assert.equal(kit.delivered[0]!.title, "Morning run: не вийшло — буває");
-  assert.equal(kit.delivered[0]!.body, "Легка версія — 5 хв. Зробимо в обід?");
-  assert.deepEqual((kit.delivered[0]!.actions as Array<{ title: string }>).map((a) => a.title), ["О 13:00", "Сьогодні ні"]);
+  assert.equal(kit.delivered[0]!.title, "Morning run: можна легше");
+  assert.equal(kit.delivered[0]!.body, "Легка версія займе 5 хв. Зробимо в обід?");
+  assert.deepEqual((kit.delivered[0]!.actions as Array<{ title: string }>).map((a) => a.title), ["О 13:00", "Уже зроблено"]);
 });
 
 test("a held initiative is recorded once with its reason and never retried the same day", async () => {
@@ -109,8 +113,8 @@ test("easy-later is the person's request: sent at its slot even past the cap and
   await kit.runAt(at(1, "13:00"));
   assert.equal(kit.delivered.length, 1);
   assert.equal(kit.delivered[0]!.title, "Easy version: Morning run");
-  assert.equal(kit.delivered[0]!.body, "5 min and the day counts");
-  assert.deepEqual((kit.delivered[0]!.actions as Array<{ id: string }>).map((a) => a.id), ["start", "skip"]);
+  assert.equal(kit.delivered[0]!.body, "5 min is enough today");
+  assert.deepEqual((kit.delivered[0]!.actions as Array<{ id: string }>).map((a) => a.id), ["start", "done"]);
   assert.equal(store.listOutreach()[0]!.status, "sent");
 });
 
@@ -144,7 +148,7 @@ test("silence: sent at 10:00 after the quiet days, with the shortest easy versio
   await kit.scheduler.refresh("p1");
   await kit.runAt(at(4, "10:00"));
   assert.equal(kit.delivered.length, 1);
-  assert.equal(kit.delivered[0]!.title, "3 quiet days — it happens");
+  assert.equal(kit.delivered[0]!.title, "I'm here whenever you want to come back");
   assert.equal(kit.delivered[0]!.body, "Start with 5 minutes today?");
   assert.deepEqual(kit.delivered[0]!.actions, [
     { id: "start", title: "Start · 5 min", mode: "open" },
@@ -186,7 +190,7 @@ test("silence without any easy version names one small step and opens Today", as
   assert.equal((kit.delivered[0]!.actions as Array<{ title: string }>)[0]!.title, "Open");
 });
 
-test("practice reminders carry Start and Easy, expire three hours after the start, and say 'not twice' after a miss", async () => {
+test("practice reminders carry Start and Easy, expire three hours after the start, and ask for less after a miss", async () => {
   const { store, clock } = plannedStore({ startMs: at(0, "06:00") });
   addRoutine(store, { minute: 9 * 60 });
   store.setReminderPrefs({ practiceLeadMinutes: 10 });
@@ -197,12 +201,35 @@ test("practice reminders carry Start and Easy, expire three hours after the star
   const notice = kit.delivered[0]!;
   assert.match(String(notice.key), /^personal-coach:practice:p1:/);
   assert.equal(notice.title, "Morning run");
-  assert.equal(notice.body, "09:00 · 20′ · Last time didn't happen — today the easy version is enough: 5 min", "yesterday had nothing recorded");
+  assert.equal(notice.body, "09:00 · 20′ · The easy version is enough today: 5 min", "yesterday had nothing recorded");
   assert.deepEqual(notice.actions, [
     { id: "start", title: "Start", mode: "open" },
     { id: "easy", title: "Easy · 5 min", mode: "open" },
   ]);
+  assert.equal(notice.tap, "show");
   assert.equal(notice.expiresAt, at(1, "12:00"));
+});
+
+test("a practice with no easy version is reminded of with Start and Already done; what rests for health offers neither done", async () => {
+  const { store, clock } = plannedStore({ startMs: at(0, "06:00") });
+  const routine = addRoutine(store, { minute: 9 * 60, easy: null });
+  assert.deepEqual(practiceActions(routine, "en"), [
+    { id: "start", title: "Start", mode: "open" }, { id: "done", title: "Already done", mode: "background" },
+  ]);
+  for (const locale of Object.keys(coachLocales)) assert.doesNotMatch(practiceActions(routine, locale)[1]!.title, /✓|[a-z]\.[a-z]/, locale);
+  clock.t = at(1, "10:30");
+  for (const kind of ["after-skip", "easy-later"] as const) {
+    const { row } = store.createOutreach({ kind, key: kind, routineId: routine.id, dateKey: "2030-01-02", dueAt: clock.t, status: "sent", sentAt: clock.t, payload: { minutes: 5, slotMinute: 780 } });
+    const first = kind === "after-skip" ? "later" : "start";
+    const ids = () => { const { actions, noticeActions } = outreachContent(store, row, "en"); return [actions, noticeActions!].map((list) => list.map(({ id }) => id)); };
+    assert.deepEqual(ids(), [[first, "done", "skip"], [first, "done"]], "the card has all three, a notice two");
+    const [hold] = store.holdPractices({ itemIds: [routine.id], scope: "until_better", reason: "the knee", dateKey: "2030-01-02" });
+    assert.deepEqual(ids(), [[first, "skip"], [first, "skip"]], "not for what rests");
+    store.releasePracticeHold({ itemId: hold!.itemId });
+    store.savePracticeResult({ kind: "routine", itemId: routine.id, date: "2030-01-02", outcome: "done" });
+    assert.deepEqual(ids(), [[first, "skip"], [first, "skip"]], "nor for what is written down");
+    store.deletePracticeResult(store.findPracticeResult("routine", routine.id, "2030-01-02")!.id);
+  }
 });
 
 test("a practice reminder keeps the first step when yesterday was practiced or the rhythm is off", async () => {
@@ -232,6 +259,7 @@ test("task reminders carry Done and In an hour and expire 12 hours after deliver
     { id: "done", title: "Done", mode: "background" },
     { id: "in-hour", title: "In an hour", mode: "background" },
   ]);
+  assert.equal(kit.delivered[0]!.tap, "show");
   assert.equal(kit.delivered[0]!.expiresAt, at(1, "22:00"));
 });
 
@@ -278,5 +306,5 @@ test("a practice reminder after a miss with no easy version still says the plain
   const kit = schedulerKit({ store, clock });
   await kit.scheduler.refresh("p1");
   await kit.runAt(at(1, "08:50"));
-  assert.equal(kit.delivered[0]!.body, "09:00 · 20′ · Last time didn't happen — today, just don't miss it twice");
+  assert.equal(kit.delivered[0]!.body, "09:00 · 20′ · One small step is enough today");
 });

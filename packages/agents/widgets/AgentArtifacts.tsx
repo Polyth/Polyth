@@ -3,7 +3,7 @@ import type { AgentRunArtifactDto, ScheduleRunDto, ScheduleTaskDto } from "@poly
 import type { WebPackageHost } from "@polyth/web-sdk";
 import { tr } from "../../../apps/web/src/i18n/index.ts";
 import {
-  ChevronRightIcon, FileDiffIcon, FileIcon, Icon, IconButton, ImageIcon, LinkIcon, TargetIcon,
+  FileDiffIcon, FileIcon, Icon, IconButton, ImageIcon, LinkIcon, TargetIcon,
 } from "../../../apps/web/src/components/ui/index.ts";
 import { dayLabel, timeOf } from "./agentDates.ts";
 import {
@@ -91,13 +91,12 @@ const SHOWN = 24;
 
 /** The agent's artifacts, newest first by day, with a light filter when the
  *  agent listed some and Polyth found others. Renders nothing without any.
- *  `onHide`: the list sits beside the stream and folds away into the
- *  header's Artifacts button. */
-export default function AgentArtifacts({ host, agent, onJump, onHide, className }: {
+ *  `embedded`: its title is the page's own (the side column or History). */
+export default function AgentArtifacts({ host, agent, onJump, embedded, className }: {
   host?: WebPackageHost;
   agent: ScheduleTaskDto;
   onJump: (runId: string) => void;
-  onHide?: () => void;
+  embedded?: boolean;
   className?: string;
 }) {
   const runs = agent.history ?? [];
@@ -128,19 +127,12 @@ export default function AgentArtifacts({ host, agent, onJump, onHide, className 
   ];
   return (
     <section className={`agent-artifacts${className ? ` ${className}` : ""}`} aria-label={tr("agents.artifacts")}>
-      <header className="agent-artifacts-head">
-        <h2 className="agent-artifacts-title">{tr("agents.artifacts")}</h2>
-        <span className="agent-artifacts-count">{items.length}</span>
-        {onHide && (
-          <IconButton
-            icon={ChevronRightIcon}
-            size="sm"
-            className="agent-artifacts-hide"
-            label={tr("agents.artifactsHide")}
-            onClick={onHide}
-          />
-        )}
-      </header>
+      {!embedded && (
+        <header className="agent-artifacts-head">
+          <h2 className="agent-artifacts-title">{tr("agents.artifacts")}</h2>
+          <span className="agent-artifacts-count">{items.length}</span>
+        </header>
+      )}
       {both && (
         <div className="agent-artifacts-filter" role="radiogroup" aria-label={tr("agents.artifactsFilter")}>
           {options.map((option) => (
@@ -173,7 +165,7 @@ export default function AgentArtifacts({ host, agent, onJump, onHide, className 
                   <Icon icon={artifactIcon(item.artifact)} size="sm" className="agent-artifact-icon" />
                   <span className="agent-artifact-text">
                     <span className="agent-artifact-name">{artifactName(item.artifact)}</span>
-                    <span className="agent-artifact-origin">{originOf(item)}</span>
+                    {originOf(item) !== artifactName(item.artifact) && <span className="agent-artifact-origin">{originOf(item)}</span>}
                   </span>
                   <time className="agent-artifact-time" dateTime={new Date(item.at).toISOString()}>{timeOf(item.at)}</time>
                 </ArtifactOpen>

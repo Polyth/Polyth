@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import { register } from "node:module";
 import { Window } from "happy-dom";
 import type { PageDefinition, ProjectTemplateDefinition } from "@polyth/web-sdk";
-import { createCoachScope } from "../widgets/coachScope.ts";
 import type { CoachJourneyApi } from "../widgets/journeyApi.ts";
 import { createCoachTransport } from "../widgets/scopedTransport.ts";
 import { registerCoachTemplate } from "../widgets/templateRegistration.ts";
@@ -15,6 +14,7 @@ const dom = new Window({ url: "http://127.0.0.1:4400/" });
 Object.assign(globalThis, { window: dom, document: dom.document, HTMLElement: dom.HTMLElement, Element: dom.Element, Node: dom.Node, Event: dom.Event });
 register("../../../apps/web/test/tsxHooks.mjs", import.meta.url);
 const { createElement: h } = await import("react");
+const { createCoachScope } = await import("../widgets/coachScope.ts");
 const { renderToStaticMarkup } = await import("react-dom/server");
 const { CoachProjectGate, ActiveCoachGate } = await import("../widgets/ProjectGate.tsx");
 

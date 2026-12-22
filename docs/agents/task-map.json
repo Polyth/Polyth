@@ -59,6 +59,30 @@
       "risk": "high"
     },
     {
+      "id": "standing-chat",
+      "title": "Standing conversations and their shared base",
+      "skill": ".agents/skills/polyth-packages/SKILL.md",
+      "match": [
+        "packages/standing-chat/**",
+        "packages/contracts/src/standing.ts"
+      ],
+      "entrypoints": [
+        "packages/standing-chat/README.md",
+        "packages/standing-chat/src/server.ts",
+        "packages/standing-chat/src/matters.ts",
+        "packages/standing-chat/widgets/Standing.tsx"
+      ],
+      "references": [
+        "docs/architecture/adr-conversation-view.md",
+        "packages/standing-chat/README.md",
+        ".agents/skills/polyth-web-ui/SKILL.md"
+      ],
+      "testHints": [
+        "packages/standing-chat/test"
+      ],
+      "risk": "high"
+    },
+    {
       "id": "design",
       "title": "Design, styling and accessibility",
       "skill": ".agents/skills/polyth-design/SKILL.md",

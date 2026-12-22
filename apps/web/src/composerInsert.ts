@@ -21,6 +21,9 @@ export interface ComposerDictationUpdate {
   final: boolean;
   /** Remove the run's words from the draft (a spoken command, not a message). */
   discard?: boolean;
+  /** The mic that heard it. A composer that carries a mic of its own takes
+   *  only its words (composer/useComposerDictation.ts). */
+  origin?: Element | null;
 }
 
 /** Queue an insert for the next Composer mount. Exported for tests. */

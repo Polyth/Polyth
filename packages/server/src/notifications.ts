@@ -171,12 +171,15 @@ export function validNoticeActions(raw: unknown): NotificationAction[] | undefin
   return out;
 }
 
-/** Buttons, their expiry and the press that decided the row, when well formed. */
-function actionFields(r: Record<string, unknown>): Pick<NotificationRecord, "actions" | "actionsExpireAt" | "acted"> {
+/** Buttons, the body tap, their expiry and the press that decided the row, when well formed. */
+function actionFields(r: Record<string, unknown>): Pick<NotificationRecord, "actions" | "noticeTap" | "actionsExpireAt" | "acted"> {
   const actions = validNoticeActions(r.actions);
+  const noticeTap = typeof r.noticeTap === "string" && ACTION_ID.test(r.noticeTap) ? r.noticeTap : undefined;
   const acted = r.acted as { actionId?: unknown; at?: unknown; message?: unknown } | null | undefined;
   return {
-    ...(actions && Number.isSafeInteger(r.actionsExpireAt) ? { actions, actionsExpireAt: r.actionsExpireAt as number } : {}),
+    // Without an end neither is kept: it would be live for ever.
+    ...((actions || noticeTap) && Number.isSafeInteger(r.actionsExpireAt)
+      ? { ...(actions ? { actions } : {}), ...(noticeTap ? { noticeTap } : {}), actionsExpireAt: r.actionsExpireAt as number } : {}),
     ...(acted && typeof acted === "object" && typeof acted.actionId === "string" && ACTION_ID.test(acted.actionId) && Number.isSafeInteger(acted.at)
       ? { acted: {
           actionId: acted.actionId, at: acted.at as number,
@@ -574,7 +577,7 @@ export function createNotificationStore(opts: {
 export type RecipientDelivery = (
   recipient: NotificationAccount,
   payload: PushPayload,
-  extra?: Pick<NotificationRecord, "author" | "chat" | "accessRequest" | "origin" | "settings" | "sound" | "actions" | "actionsExpireAt">,
+  extra?: Pick<NotificationRecord, "author" | "chat" | "accessRequest" | "origin" | "settings" | "sound" | "actions" | "noticeTap" | "actionsExpireAt">,
 ) => Promise<{ sent: Promise<unknown> } | undefined>;
 
 /** One recipient's delivery leg: durable inbox row -> recipient-filtered WS
@@ -603,6 +606,7 @@ export function createRecipientDelivery(opts: {
         title: record.title, body: record.body,
         ...(record.sound ? { sound: record.sound } : {}),
         ...(record.actions ? { actions: record.actions } : {}),
+        ...(record.noticeTap ? { noticeTap: record.noticeTap } : {}),
         ...(record.actionsExpireAt === undefined ? {} : { actionsExpireAt: record.actionsExpireAt }),
         ...(record.acted ? { acted: record.acted } : {}),
         ...except,
@@ -650,6 +654,7 @@ export function createRecipientDelivery(opts: {
     const pushed: PushPayload = {
       ...outgoing, notificationId: record.id,
       ...(record.actions && record.actionsExpireAt !== undefined && record.actionsExpireAt > now() ? { actions: record.actions.map(({ id, title, mode }) => ({ id, title, mode })) } : {}),
+      ...(record.noticeTap && record.actionsExpireAt !== undefined && record.actionsExpireAt > now() ? { noticeTap: record.noticeTap } : {}),
     };
     // Held before the sends, so a device going quiet meanwhile is not missed.
     const inUse = opts.presence.activeUse(recipient);

@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { standingRoutes } from "@polyth/standing-chat/server";
 import { lstatSync, mkdirSync, readdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { agentIdFrom, serializeAgentFile } from "./agentFile.ts";
@@ -23,17 +24,23 @@ import {
   packageDataDir,
   serverServiceKey,
   SERVER_TURN_STOPPED_BUS,
+  SERVER_VOICE_NOTICES,
   SESSION_ATTENTION_SERVICE,
   AGENT_EVENT_SOURCES,
   PACKAGE_GUIDES,
+  TURN_CONTEXT,
   type AgentEventSourceDescriptor,
   systemAppendSessionEvent,
   systemSessionsForProject,
   systemSessionsForSession,
   type ServerPackage,
   type ServerPackageHost,
+  type ServerSessionAttention,
 } from "@polyth/plugins";
 import { checkWakeScript, runWakeScript, scriptEvents } from "./agentScript.ts";
+import { RunArchive, archiveFileFor } from "./runArchive.ts";
+import { createAgentBook } from "./book.ts";
+import { createAgentMatters } from "./agentMatters.ts";
 import { lastReportOf } from "./agentHold.ts";
 import { openNeeds } from "./agentReport.ts";
 import { cacheTelemetry, KEEP_ALIVE_PROMPT, planWarm, runCacheStats } from "./agentCache.ts";
@@ -41,6 +48,7 @@ import { promptLayers } from "./agentPrompt.ts";
 import { DRAFT_SYSTEM_PROMPT, draftPrompt, parseAgentDraft, type AgentDraft } from "./agentDraft.ts";
 import {
   AGENT_SESSION_PURPOSE,
+  AGENT_MATTER_PURPOSE,
   agentSpecOf,
   assertLoopExecutionTrusted,
   budgetExceeded,
@@ -86,6 +94,7 @@ import {
   type ScheduleService,
   type ScheduleTarget,
   type ScheduleTaskInput,
+  validateClientId,
   validateRunAttachments,
 } from "./index.ts";
 import {
@@ -953,8 +962,10 @@ export function scheduleRoutes(deps: {
       const input = await body().catch(() => ({} as Record<string, unknown>));
       const text = typeof input.input === "string" ? input.input : undefined;
       let attachments: ReturnType<typeof validateRunAttachments>;
+      let clientId: string | undefined;
       try {
         attachments = validateRunAttachments(input.attachments);
+        clientId = validateClientId(input.clientId);
       } catch (error) {
         json(400, { error: "invalid-input", message: error instanceof Error ? error.message : String(error) });
         return true;
@@ -989,6 +1000,11 @@ export function scheduleRoutes(deps: {
           return true;
         }
       }
+      const message = {
+        ...(text ? { input: text } : {}),
+        ...(attachments.length ? { attachments } : {}),
+        ...(clientId ? { clientId } : {}),
+      };
       let updated: ScheduleTask;
       try {
         if (continuation === "close") {
@@ -996,20 +1012,11 @@ export function scheduleRoutes(deps: {
           // new conversation (nothing to hand over).
           const current = await agentFollowUp(task, sessionOf).catch((): AgentFollowUp => ({ reason: "unavailable" }));
           updated = current.sessionId
-            ? await deps.schedule.closeConversation(id, {
-              sessionId: current.sessionId,
-              ...(text ? { input: text } : {}),
-              ...(attachments.length ? { attachments } : {}),
-            })
-            : await deps.schedule.runNow(id, {
-              ...(text ? { input: text } : {}),
-              ...(attachments.length ? { attachments } : {}),
-              continuation: "new",
-            });
+            ? await deps.schedule.closeConversation(id, { sessionId: current.sessionId, ...message })
+            : await deps.schedule.runNow(id, { ...message, continuation: "new" });
         } else {
           updated = await deps.schedule.runNow(id, {
-            ...(text ? { input: text } : {}),
-            ...(attachments.length ? { attachments } : {}),
+            ...message,
             ...(continuation ? { continuation } : {}),
             ...(chosen ? { sessionId: chosen } : {}),
           });
@@ -1101,6 +1108,16 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
   // Adopt the legacy shared file first; the Space split below then runs on the
   // adopted path exactly as it did before the package owned a directory.
   adoptLegacyPackageData(host, ["schedule.json"]);
+  // One archive beside each Space's document, for the service that fills it and the page that reads it.
+  const runArchives = new Map<string, RunArchive>();
+  const archiveAt = (file: string): RunArchive => {
+    let archive = runArchives.get(file);
+    if (!archive) {
+      archive = new RunArchive(file);
+      runArchives.set(file, archive);
+    }
+    return archive;
+  };
 
   /** The session service a task's runs create and send through: its owner's
    *  own context when it has an owner, so it can use only what that person
@@ -1116,6 +1133,46 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
     }
     return host.forSpace(person).sessions;
   };
+
+  /** An agent kept in a file runs only as the version the person trusted. */
+  const assertTrusted = async (task: ScheduleTask): Promise<void> => {
+    if (task.source !== "loop-file") return;
+    const project = await host.projects.get(task.projectId);
+    if (!project || !task.sourcePath || !task.loopId) {
+      throw Object.assign(new Error("managed loop project/source is unavailable"), { code: "content-trust-changed" });
+    }
+    const current = scanLoopsDir(project.path).find((file) => file.path === task.sourcePath && file.loop?.id === task.loopId);
+    const owningSpaceId = project.spaceId ?? task.trustReceipt?.spaceId ?? "";
+    assertLoopExecutionTrusted(task, current, owningSpaceId);
+  };
+
+  const documentOf = (task: ScheduleTask): string => (task.spaceId ? spaceFile(task.spaceId) : join(dataDir, "schedule.json"));
+  /** What branched off the agents' conversations. */
+  const matters = createAgentMatters({
+    documentOf,
+    task: (id) => schedule?.get(id),
+    tasks: () => schedule?.list() ?? [],
+    ownerOf: (sessionId) => schedule?.agentForSession(sessionId),
+    sessionsOf: async (task, sessionId) => {
+      const own = await ownerSessions(task);
+      return {
+        sessions: own ?? await (sessionId ? systemSessionsForSession(host, sessionId) : systemSessionsForProject(host, task.projectId)),
+        owned: !!own,
+      };
+    },
+    assertMayRun: assertTrusted,
+    routes: scheduleExecutionRoutes,
+    onRoute: async (task, routes, attempt) => (await withRouteFailover(routes, 0, async (execution) => {
+      await assertRouteSignedIn(task, execution);
+      return attempt(execution);
+    })).value,
+    applyPermissions: (sessions, sessionId, level, owned) => applyPermissions(sessions, sessionId, level, { ownSession: true, owned }),
+    admission: scheduleTurnAdmission,
+    log: host.store,
+    readThrough: (sessionId, userId) => host.store.personStates?.([sessionId], userId)[sessionId]?.readSeq,
+    notices: () => host.services.get(SERVER_VOICE_NOTICES),
+    told: (sessionId) => { notificationClaim?.told?.(sessionId); },
+  });
 
   /** A session an agent's run may continue: one of its own, so it must still
    *  be in the agent's project and Space. */
@@ -1182,15 +1239,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
   const runner: ScheduleRunner = {
     thread: (task, continuation, at) => messageThread(task, continuation, threadSessionOf, at),
     run: async (task, runId, wake) => {
-      if (task.source === "loop-file") {
-        const project = await host.projects.get(task.projectId);
-        if (!project || !task.sourcePath || !task.loopId) {
-          throw Object.assign(new Error("managed loop project/source is unavailable"), { code: "content-trust-changed" });
-        }
-        const current = scanLoopsDir(project.path).find((file) => file.path === task.sourcePath && file.loop?.id === task.loopId);
-        const owningSpaceId = project.spaceId ?? task.trustReceipt?.spaceId ?? "";
-        assertLoopExecutionTrusted(task, current, owningSpaceId);
-      }
+      await assertTrusted(task);
       // Resolved before anything runs, so a refused owner leaves no trace.
       const asOwner = await ownerSessions(task);
       const mode = contextModeOf(task);
@@ -1275,7 +1324,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
       const ownSession = !sessionId || mode !== "existing-session";
       if (!sessionId) {
         const creator = sessions;
-        const created = await withRouteFailover(routes, route, async (execution) => {
+        const created = await matters.makingRun(task.projectId, () => withRouteFailover(routes, route, async (execution) => {
           await assertRouteSignedIn(task, execution);
           return creator.create({
             projectId: task.projectId,
@@ -1287,9 +1336,10 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
             ...execution,
             ...profileOf(task),
           });
-        });
+        }));
         route = created.route;
         sessionId = created.value.id;
+        matters.runMade(sessionId, task.id);
         sessions = asOwner ?? await systemSessionsForSession(host, sessionId);
       }
       await applyPermissions(sessions, sessionId, task.permissions, { ownSession, owned: !!asOwner });
@@ -1690,18 +1740,24 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
   });
   let capabilities: Disposable[] = [];
   let guideRegistration: Disposable | null = null;
+  let openMattersContext: Disposable | null = null;
   let routes: RouteHandler | null = null;
+  let standing: RouteHandler | null = null;
   let stopSubscription: { dispose(): void } | null = null;
-  let notificationClaim: { dispose(): void } | null = null;
+  let notificationClaim: ReturnType<NonNullable<ServerSessionAttention["claimTurnNotifications"]>> | null = null;
+  let stopPresses: (() => void) | null = null;
   const OUTCOME = { completed: "completed", error: "failed", aborted: "stopped" } as const;
   /** A session's turn stopped: offer it to agents as a session event. */
   const onTurnStopped = async ({ sessionId, reason }: { sessionId: string; reason: keyof typeof OUTCOME }) => {
     if (pinging.delete(sessionId)) return;
     if (!schedule) return;
+    matters.turnEnded(sessionId);
     const projection = await host.store.projection(sessionId);
     // Delegated children report to their parent; a pending provider-limit
     // resume is not a real stop.
     if (!projection || projection.parentId || projection.resume) return;
+    // A matter's stop is the agent's own work going on, never news that wakes agents.
+    if (projection.purpose === AGENT_MATTER_PURPOSE) return;
     let error: string | undefined;
     if (reason === "error") {
       const latest = await host.store.latestSeq(sessionId);
@@ -1743,8 +1799,11 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
     }
   };
   return {
-    remoteAccess: localOnlyRemoteAccess(["schedule"]),
-    routes: async (request) => routes ? routes(request) : false,
+    remoteAccess: localOnlyRemoteAccess(["schedule", "agent-standing"]),
+    routes: async (request) => {
+      if (standing && await standing(request)) return true;
+      return routes ? routes(request) : false;
+    },
     async onEnable() {
       if (!schedule) {
         rememberProjects(await host.projects.list().catch(() => []));
@@ -1752,12 +1811,15 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
           runScript: async (task, script, events) => runWakeScript(script, scriptInput(task, events)),
           file: join(dataDir, "schedule.json"),
           spaceFile,
+          archiveFor: archiveAt,
+          onRemoved: matters.removed,
           spaceIds: [...new Set(projectSpaces.values())],
           spaceOf: (projectId) => projectSpaces.get(projectId),
           runner,
           notify: notifyRun,
         });
       }
+      matters.load();
       routes ??= scheduleRoutes({
         schedule: facade, forSpace: host.forSpace, draft, conversationOf, recentSessionEvents,
         recentIntegrationEvents, sources: () => [...sources.values()], context, compact,
@@ -1765,6 +1827,24 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
         checkScript: checkWakeScript,
         stop: stopRuns,
         threadSession: threadSessionOf,
+      });
+      standing ??= standingRoutes({
+        prefix: "/api/agent-standing",
+        open: async (request) => {
+          if (!schedule) return null;
+          const agentId = request.url.searchParams.get("agent") ?? "";
+          const task = schedule.get(agentId);
+          if (!task) return null;
+          if (task.spaceId && task.spaceId !== request.space.spaceId) return null;
+          if (!(await host.forSpace(request.space).projects.get(task.projectId).catch(() => undefined))) return null;
+          if (scheduleTaskAccess(request.space, task) !== "own") return null;
+          return createAgentBook(task, {
+            archive: archiveAt(archiveFileFor(documentOf(task))),
+            markSeen: (at) => { schedule?.markSeen(task.id, at); },
+            matters: matters.mattersOf(task),
+          });
+        },
+        sessions: (request) => host.forSpace(request.space).sessions,
       });
       if (warmTimer) clearInterval(warmTimer);
       warmTimer = setInterval(() => { void keepWarm().catch((error) => console.error("[schedule] keep-alive failed", error)); }, 30_000);
@@ -1777,17 +1857,21 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
       // a quiet heartbeat never becomes a "finished" notification.
       notificationClaim?.dispose();
       notificationClaim = host.services.get(SESSION_ATTENTION_SERVICE)?.claimTurnNotifications?.((sessionId) => {
+        // Without reminders a matter tells as any chat does.
+        if (matters.agentOfMatter(sessionId)) return matters.tellsItself(sessionId);
         const owner = schedule?.agentForSession(sessionId);
         return !!owner && !owner.scheduledMessage;
-      }) ?? null;
+      }, { attention: ({ sessionId }) => matters.asks(sessionId) }) ?? null;
+      stopPresses ??= host.services.get(SERVER_VOICE_NOTICES)?.onAction?.(AGENTS_PACKAGE_ID, matters.pressed) ?? null;
       void loopSync();
       if (loopTimer) { clearInterval(loopTimer); loopTimer = null; }
-      loopTimer = setInterval(() => void loopSync(), 60_000);
+      loopTimer = setInterval(() => { void loopSync(); void matters.remind(); }, 60_000);
       loopTimer.unref?.();
       const registry = host.services.get(serverServiceKey<AgentCapabilityContributionRegistry>("harness.capabilities"));
       if (registry && capabilities.length === 0) {
-        capabilities = [registry.register(AGENTS_PACKAGE_ID, agentsSkill), registry.register(AGENTS_PACKAGE_ID, agentsTool)];
+        capabilities = [registry.register(AGENTS_PACKAGE_ID, agentsSkill), registry.register(AGENTS_PACKAGE_ID, agentsTool), ...matters.tools.map((tool) => registry.register(AGENTS_PACKAGE_ID, tool))];
       }
+      openMattersContext ??= host.services.get(TURN_CONTEXT)?.register(matters.context) ?? null;
       // The handbook page Start's agent reads on demand (absent Start: no-op).
       const guides = host.services.get(PACKAGE_GUIDES);
       if (guides && !guideRegistration) guideRegistration = guides.register(agentsGuide);
@@ -1795,6 +1879,8 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
     async onDisable() {
       for (const capability of capabilities.toReversed()) await capability.dispose();
       capabilities = [];
+      await openMattersContext?.dispose();
+      openMattersContext = null;
       await guideRegistration?.dispose();
       guideRegistration = null;
       if (warmTimer) clearInterval(warmTimer);
@@ -1803,7 +1889,11 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
       stopSubscription = null;
       notificationClaim?.dispose();
       notificationClaim = null;
+      stopPresses?.();
+      stopPresses = null;
       schedule?.stop();
+      for (const archive of runArchives.values()) archive.close();
+      runArchives.clear();
       if (loopTimer) clearInterval(loopTimer);
       loopTimer = null;
     },

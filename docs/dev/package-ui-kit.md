@@ -42,7 +42,7 @@ const Panel = ({ children }: { children: ReactNode }) => (
   `TextInput`, `Textarea`, `Checkbox`, `Select`, `EmptyState`, `MarkdownDoc`.
 - **Optional parts** exist on newer hosts only: `TabPanel`, `Dialog`, `Switch`,
   `Spinner`, `Badge`, `Notice`, `Skeleton`, `Icon`, `Picker`, `SettingsRow`,
-  `SettingsSection`, `MediaViewer`, `ComposerNoticeRow`, `FolderPicker`,
+  `SettingsSection`, `MediaViewer`, `Composer`, `ComposerNoticeRow`, `FolderPicker`,
   `ResourceLink`, `WorkspaceSurfaceHeader`, and `ui.tabIds` / `ui.confirm`
   alongside them.
 - Feature-detect an optional part by reading the raw
@@ -89,6 +89,7 @@ same change.
 | Status on a row | `Badge` (text carries meaning) | colour alone |
 | A settings page body | `SettingsSection` + `SettingsRow` | hand-rolled label/control grid |
 | Show files or attachments | `MediaViewer`, `ResourceLink` | an `<img>` lightbox |
+| Write to the package's own agent or thread | `Composer` | a Textarea and Send in a card of your own |
 
 ## Components
 
@@ -380,6 +381,18 @@ Markdown implementation. Set `conversation` only for agent output in a chat.
 [package content](package-content.md) (workspace toolbars and file links).
 `ComposerNoticeRow` exists for a row above the composer: wrap the content so it
 grows in and folds away with the composer's other notices.
+
+`Composer` (`WebComposerProps`) is the chat composer's card with one field and
+Send, for a package that writes to its own agent or thread: every theme that
+shapes the chat's composer shapes it too, so draw no card, glass, shadow or fade
+around it. It is controlled (`value`, `onChange`; clear `value` after a send),
+`onSend(text)` gets the trimmed draft on Enter or Send and Send waits for a
+returned promise; Shift+Enter breaks the line and composing text never sends.
+It has no model picker, attachments or slash commands; the chat's own composer
+stays bound to the open chat. `conversation.View` writes in the same one.
+`composer.voice` is the slot for a microphone control beside Send in a one-field
+composer (the chat's lean composer and `Composer`); the host mounts it and a
+package contributes its button there.
 
 ## Theme, preferences and tokens
 

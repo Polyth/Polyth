@@ -844,7 +844,12 @@ export function registerPolythSessionControl(
           ...(typeof parameters.once === "boolean" ? { once: parameters.once } : {}),
         });
         return {
-          output: JSON.stringify({ watch }),
+          output: JSON.stringify({
+            watch,
+            ...(source.status === "idle"
+              ? { note: "This chat is idle now: the watch does not fire for the turn that already ended; it fires only after that chat's NEXT turn ends." }
+              : {}),
+          }),
           metadata: { action, projectId: source.projectId, targetSessionId: target.id },
         };
       }
@@ -1144,7 +1149,10 @@ export function registerPolythSessionControl(
         return { output: JSON.stringify({ ok: true, sessionId: session.id }), metadata: { action, projectId: targetProjectId } };
       }
       if (action === "session.archive") {
-        await scoped.sessions.archive(session.id);
+        const archive = () => scoped.sessions.archive(session.id);
+        await (ctx.sessionId && host.runWithArchiveActor
+          ? host.runWithArchiveActor(ctx.sessionId, archive)
+          : archive());
         return { output: JSON.stringify({ session: publicSession(await scoped.sessions.snapshot(session.id)) }), metadata: { action, projectId: targetProjectId } };
       }
       if (action === "session.restore") {

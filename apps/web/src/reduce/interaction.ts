@@ -3,6 +3,7 @@ import type {
   JsonObject,
   SessionEvent,
 } from "@polyth/contracts";
+import { foldPermissionHold } from "@polyth/session/permission-hold";
 import type { ReduceContext } from "./context.ts";
 import { str, obj, strArr, touch } from "./helpers.ts";
 import type {
@@ -50,6 +51,7 @@ export function reduceInteraction(model: RenderModel, ev: SessionEvent, { d }: R
           ...(ev.producerPlugin === "composer-shell" || d.manual === true ? { manual: true } : {}),
           ...(preview ? { preview } : {}),
           ...(scopes.length > 0 ? { allowedScopes: scopes } : {}),
+          ...(obj(d, "outgoing") ? { outgoing: { undo: str(obj(d, "outgoing")!, "undo") === "later" ? "later" as const : "none" as const } } : {}),
           ...(str(d, "sourceSessionId") ? { sourceSessionId: str(d, "sourceSessionId") } : {}),
         });
       }
@@ -60,11 +62,25 @@ export function reduceInteraction(model: RenderModel, ev: SessionEvent, { d }: R
       if (p) p.delegated = true;
       break;
     }
+    case "permission/held":
+    case "permission/hold-cancelled": {
+      const p = model.permissions.find((x) => x.requestId === str(d, "requestId"));
+      if (p?.status !== "pending") break;
+      const held = foldPermissionHold(p.held, ev);
+      if (held) { p.held = held; delete p.back; } else {
+        delete p.held;
+        const reason = str(d, "reason");
+        p.back = reason === "late" || reason === "release-failed" || reason === "server-restarted" || reason === "changed" ? reason : "person";
+      }
+      break;
+    }
     case "permission/resolved": {
       const requestId = str(d, "requestId") ?? "";
       const p = model.permissions.find((x) => x.requestId === requestId);
       if (p) {
         p.status = "resolved";
+        if (p.outgoing) p.closedAt = ev.time;
+        delete p.held;
         const reply = str(d, "reply");
         if (reply === "once" || reply === "always" || reply === "reject") p.reply = reply;
         if (d.auto === true) p.auto = true; // policy-approved, no human click
@@ -74,7 +90,7 @@ export function reduceInteraction(model: RenderModel, ev: SessionEvent, { d }: R
     // The runtime no longer holds it: nothing can answer it now.
     case "permission/expired": {
       const p = model.permissions.find((x) => x.requestId === str(d, "requestId"));
-      if (p) p.status = "resolved";
+      if (p) { p.status = "resolved"; if (p.outgoing) p.closedAt = ev.time; delete p.held; }
       break;
     }
     case "question/asked": {

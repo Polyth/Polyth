@@ -15,7 +15,8 @@ const typeLabel = (type: string): string =>
         : type === "plan" ? t("coach.proposal.type.plan")
           : t("coach.proposal.type.change");
 
-function proposalStatusLabel(status: CoachProposalDto["status"]): string {
+function proposalStatusLabel(status: CoachProposalDto["status"], replaced = false): string {
+  if (replaced) return t("coach.proposal.status.replaced");
   if (status === "accepted") return t("coach.proposal.status.accepted");
   if (status === "rejected") return t("coach.proposal.status.rejected");
   if (status === "expired") return t("coach.proposal.status.expired");
@@ -115,7 +116,7 @@ export default function ProposalCard({ event, proposalId: suppliedId, api, clien
   return <article className="coach-proposal-card" {...(quiet ? { "data-quiet": "" } : {})} aria-label={t("coach.proposal.aria", { type: typeLabel(type) })}>
     <div className="coach-proposal-head">
       <span className="coach-proposal-kind ui-meta">{typeLabel(type)}</span>
-      <span className={`coach-proposal-status ui-meta is-${status}`} role="status">{proposalStatusLabel(status)}</span>
+      <span className={`coach-proposal-status ui-meta is-${status}`} role="status">{proposalStatusLabel(status, !!proposal?.replacedBy)}</span>
     </div>
     <strong className="coach-proposal-title">{summary}</strong>
     {proposal?.reason && <p className="coach-proposal-detail">{proposal.reason}</p>}

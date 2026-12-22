@@ -220,6 +220,36 @@
       "gitBlob": "042ecb08c4ae63402e3add01b04e8ed973c8bb02",
       "reviewCoverage": "full",
       "observation": "Manifest-derived desktop factory inventory and static bundle generation; source-inspected."
+    },
+    {
+      "path": "packages/standing-chat/README.md",
+      "gitBlob": "7ce3d069a33def34f5ef5892eb7dc2da605ab81b",
+      "reviewCoverage": "full",
+      "observation": "Standing conversation base: server and browser contracts, matters, results and the variant guide; source-inspected."
+    },
+    {
+      "path": "packages/standing-chat/src/server.ts",
+      "gitBlob": "224d2cbd3eb146ce47ee23ad611a6e2d408666f6",
+      "reviewCoverage": "partial: book contract, search and routes",
+      "observation": "StandingBook owner contract and owner routes over scoped sessions; source-inspected."
+    },
+    {
+      "path": "packages/standing-chat/src/matters.ts",
+      "gitBlob": "3f6ec44d93be488b426e5651464e8f51e88ee8bd",
+      "reviewCoverage": "partial: matter store and records",
+      "observation": "Standing matters records and result store seam; source-inspected."
+    },
+    {
+      "path": "packages/standing-chat/widgets/Standing.tsx",
+      "gitBlob": "910f181253c05f3f6fd478467cfb90adaa9a9369",
+      "reviewCoverage": "partial: props and frame",
+      "observation": "Standing canvas props, views, matters and kind views; source-inspected."
+    },
+    {
+      "path": "packages/contracts/src/standing.ts",
+      "gitBlob": "058a6f36e4e78b9ad72f1fcc0602d42a1251c122",
+      "reviewCoverage": "full",
+      "observation": "Standing conversation DTOs and matter purpose; source-inspected."
     }
   ]
 }

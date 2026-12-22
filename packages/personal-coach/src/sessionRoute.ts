@@ -47,16 +47,6 @@ export function personalCoachSessionRoute(
       return true;
     }
     if (request.method !== "POST") return false;
-    if (request.path === "/api/personal-coach/intake/plan") {
-      const projectId = await coachProjectIdOf(request, deps.coach);
-      try {
-        request.json(200, await launch.plan(request.space, projectId, await request.body()));
-      } catch (cause) {
-        if ((cause as { code?: string }).code !== "intake-incomplete") throw cause;
-        request.json(409, { error: "intake-incomplete" });
-      }
-      return true;
-    }
     if (request.path !== "/api/personal-coach/session") return false;
     const projectId = await coachProjectIdOf(request, deps.coach);
     request.json(200, await launch(request.space, projectId, await request.body()));

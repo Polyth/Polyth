@@ -236,3 +236,22 @@ test("complex questions offer open/reject and failed responses reopen the owning
   assert.equal(worker.fetches[0]!.url, "/api/sessions/s1/question/q1/reject");
   assert.deepEqual(worker.opened, ["/?session=s1"]);
 });
+
+test("a body tap on a notice with noticeTap opens the tap action through the window or the landing URL", async () => {
+  const payload = {
+    kind: "reminder", sessionId: "", projectId: "p1", title: "T", body: "B", tag: "polyth-reminder-k",
+    notificationId: "n-tap", noticeTap: "peek",
+  };
+  const live = workerHarness({ visible: false });
+  await live.dispatch("push", { data: { json: () => payload } });
+  const data = live.notifications[0]!.options.data as Record<string, unknown>;
+  assert.equal(data.noticeTap, "peek");
+  await live.dispatch("notificationclick", { notification: { data, close: () => undefined } });
+  assert.deepEqual(plain(live.posted), [{ type: "polyth:notice-action", notificationId: "n-tap", actionId: "peek" }]);
+  assert.deepEqual(plain(live.fetches), []);
+  const cold = workerHarness();
+  await cold.dispatch("push", { data: { json: () => payload } });
+  await cold.dispatch("notificationclick", { notification: { data: cold.notifications[0]!.options.data as Record<string, unknown>, close: () => undefined } });
+  assert.deepEqual(plain(cold.opened), ["/?notice=n-tap&noticeAction=peek"]);
+  assert.deepEqual(plain(cold.fetches), []);
+});

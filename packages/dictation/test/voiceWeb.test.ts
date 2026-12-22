@@ -31,9 +31,10 @@ test("voice installs per-reply read-aloud and a renderable microphone control", 
   const dispose = installVoice(host);
   assert.deepEqual(widgets.map((plugin) => plugin.id), ["voice"]);
   assert.deepEqual(slots.map(({ slot, id }) => [slot, id]), [
+    ["composer.voice", "dictation.mic"],
     ["session.message.actions", "dictation.read-reply"],
   ]);
-  assert.ok(isValidElement(slots[0]!.render({
+  assert.ok(isValidElement(slots[1]!.render({
     sessionId: "session-1",
     kind: "assistant",
     messageId: "message-1",
@@ -115,7 +116,7 @@ test("voice installs per-reply read-aloud and a renderable microphone control", 
     const errored = FakeRecognition.latest;
     await act(async () => { errored?.onerror?.({ error: "not-allowed" }); });
     assert.equal(errored?.aborted, 1, "recognition errors abort and release the active recognizer");
-    assert.deepEqual(updates.at(-1), { runId: updates.at(-1)!.runId, text: "", final: true },
+    assert.deepEqual(seen().at(-1), ["", true],
       "a failure releases the span without rewriting what is already in the draft");
     assert.notEqual(updates.at(-1)!.runId, runId, "the failed attempt is its own run");
     FakeRecognition.throwOnStart = true;
@@ -129,5 +130,5 @@ test("voice installs per-reply read-aloud and a renderable microphone control", 
   }
 
   dispose();
-  assert.deepEqual(disposed, ["slot:dictation.read-reply", "widgets:voice"]);
+  assert.deepEqual(disposed, ["slot:dictation.read-reply", "slot:dictation.mic", "widgets:voice"]);
 });

@@ -60,16 +60,16 @@ export const isCoachScheduleTitle = (title: string | undefined): boolean =>
 
 /** What the coach does after the intake: one plan, built from the person's own answers. */
 export const PLAN_BUILDING = `Plan-building instruction (intake done, onboarding not complete):
-1) Read coach_read_context: the intake answers, the starting point, preferences and any existing goals.
+1) Read coach_read_context: read about first - about.guards bound every goal, practice, step and easy version; do not ask again about what is already recorded in about, and neverAsk is closed for good. Then read the intake answers, the starting point, preferences and any existing goals.
 intake.area is the domain the person picked (health, fitness, learning, career, interest, habit): design the goal, measure and steps typical for it; when absent, infer the domain from the goal text.
 2) Propose exactly one goal with coach_propose_goal: a concrete title, the why taken from their motivation, targetAt 6 to 12 weeks ahead, and a measure (label, unit, baseline from their starting point, a realistic target) whenever a sensible number exists.
 3) Propose 1 to 3 practices with coach_propose_routine that fit minutesPerDay, preferredTimes and days. Give each a preferredMinuteOfDay, minutes, 2 to 8 steps that fit the domain: timed (minutes), counted (reps plus a unit in the person's language that fits the planned number, e.g. "pages"; sets only for repeated rounds) or a plain action; a habit with nothing to time or count may have no steps. A step may carry a cue of at most 12 words. Give each practice an easy version no longer than a third of the time.
-4) Design around the obstacles they named: time means short and early; forget means anchoring the practice to something they already do, in the cue; pain means gentle, and suggest checking with a professional; unsure means a tiny concrete first step whose cue names exactly where to start.
-5) Reply in at most 3 short sentences, in the person's language, and say that one button starts the plan. Ask exactly one question only if no plan is possible without it.
+4) Design around the obstacles they named and the limits in about.guards: time means short and early; forget means anchoring the practice to something they already do, in the cue; pain means gentle, respect the guard, and suggest checking with a professional; unsure means a tiny concrete first step whose cue names exactly where to start.
+5) Reply in at most 3 short sentences, in the person's language, and say that one button starts the plan. Ask exactly one question only if no plan is possible without it and it is not already answered in about.
 6) Never call coach_finish_onboarding or coach_set_reminder in this step; the "Start the plan" button gives the consent.`;
 
 const ONBOARDING = `Personal Coach onboarding is intentionally short. When coach_read_context reports onboardingState "new" or "started":
-1. Start with one open question: what would the user like help making progress on?
+1. Start with one open question: what would the user like help making progress on? Read about first: respect its guards and do not ask again about what is already recorded there.
 2. Ask only follow-up questions that materially change the plan, usually no more than 3-5 total.
 3. Summarize what you understood: primary outcome, secondary concerns, and real constraints.
 4. Use proposal tools for the first strategic goals/commitments/plan changes; do not silently create them.
@@ -133,7 +133,7 @@ export function registerCoachOnboardingCapabilities(input: {
       scope: "project",
       spaceId: input.space.spaceId,
       projectId: input.projectId,
-      revision: "3",
+      revision: "4",
       title: "Personal Coach onboarding",
       text: ONBOARDING,
     },

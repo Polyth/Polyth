@@ -120,9 +120,26 @@ function mediaPathsInText(text: string): string[] {
   return out;
 }
 
+/** Pictures a matter of a standing conversation brought as its result
+ *  (`<owner>_matter_result`): its page shows these files by path, though no
+ *  message names them. */
+function picturesOfResult(data: unknown): string[] {
+  const { tool, input } = (data ?? {}) as { tool?: unknown; input?: { images?: unknown; value?: { images?: unknown } } };
+  if (typeof tool !== "string" || !tool.endsWith("_matter_result")) return [];
+  return [input?.images, input?.value?.images].flatMap((images) => (Array.isArray(images) ? images : []))
+    .flatMap((image: { path?: unknown } | null) => {
+      if (typeof image?.path !== "string" || isUrl(image.path)) return [];
+      // A whole value, not a word of a text: its name may hold spaces.
+      const path = image.path.trim().replace(/^\.\//, "");
+      if (!IMAGE_EXT_RE.test(path)) return [];
+      try { assertRelative(path); } catch { return []; }
+      return [path];
+    });
+}
+
 /** The project-relative media paths a session's canonical history references.
- *  Reads `attachments[].path` plus the message text of user/assistant
- *  messages; ignores every other event kind. Order-stable and de-duplicated. */
+ *  Reads `attachments[].path`, the message text of user/assistant messages and
+ *  the pictures of a matter's result; ignores every other event. Order-stable and de-duplicated. */
 export function referencedSessionMediaPaths(events: readonly SessionEvent[]): string[] {
   const seen = new Set<string>();
   const out: string[] = [];
@@ -132,6 +149,10 @@ export function referencedSessionMediaPaths(events: readonly SessionEvent[]): st
     out.push(candidate);
   };
   for (const event of events) {
+    if (event.type === "tool/call" || event.type === "tool/started") {
+      for (const path of picturesOfResult(event.data)) add(path);
+      continue;
+    }
     if (event.type !== "user/message" && event.type !== "assistant/message") continue;
     const data = event.data as { text?: unknown; attachments?: unknown };
     if (Array.isArray(data.attachments)) {

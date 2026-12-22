@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { PHRASE_PRIORITY, phraseAllowed, phraseCandidates, pickPhrase, type PhraseContext, type PhraseId } from "../src/phrases.ts";
 import { PHRASE_IDS, phraseCatalogs } from "../src/phrasesCopy.ts";
+import { weekCopyCatalogs } from "../src/weeksCopy.ts";
 import { coachLocales } from "../src/i18n/index.ts";
 import { localDateAt } from "../src/home.ts";
 
@@ -23,7 +24,7 @@ test("no phrase when no condition applies", () => {
 test("a nothing-planned day, a finished day and a half-done day each get their line", () => {
   assert.equal(pickPhrase(base({ ring: { done: 0, due: 0 } }), "en", never)!.id, "nothingPlanned");
   assert.equal(pickPhrase(base({ ring: { done: 2, due: 2 } }), "en", never)!.id, "allDone");
-  assert.equal(pickPhrase(base({ ring: { done: 1, due: 3 } }), "en", never)!.text, "1 of 3 done today.");
+  assert.equal(pickPhrase(base({ ring: { done: 1, due: 3 } }), "en", never)!.text, "Some of today is already done.");
 });
 
 test("selection is by priority: milestone beats record beats everything else", () => {
@@ -38,14 +39,16 @@ test("selection is by priority: milestone beats record beats everything else", (
   assert.deepEqual(phraseCandidates(ctx).map((c) => c.id), PHRASE_PRIORITY.filter((id) => ["milestone", "record", "firstDay", "comeback", "weeksInRow", "nth", "allDone"].includes(id)));
 });
 
-test("every number in a phrase comes from the context", () => {
+test("a phrase names the thing from the context and never counts it", () => {
   const ctx = base({ ring: { done: 1, due: 2 }, nth: { n: 12, title: "Book" } });
-  assert.equal(pickPhrase(ctx, "uk", never)!.text, "12-й раз: «Book». Так це й стає частиною тебе.");
+  assert.equal(pickPhrase(ctx, "uk", never)!.text, "«Book» знову зроблено. Так це й стає частиною тебе.");
   const weeks = pickPhrase(base({ week: { weeks: 3, practiceDays: 5, plannedDays: 6 } }), "uk", never)!;
   assert.equal(weeks.id, "weeksInRow");
-  assert.match(weeks.text, /^3-й тиждень поспіль — не менше чотирьох днів/);
+  assert.match(weeks.text, /^Ще один тиждень, у якому практика була більшість днів\./);
   const strong = pickPhrase(base({ week: { weeks: 1, practiceDays: 4, plannedDays: 5 } }), "en", never)!;
-  assert.equal(strong.text, "4 of 5 days this week — that's already a rhythm.");
+  assert.equal(strong.text, "You practiced on most days this week. That's already a rhythm.");
+  const best = pickPhrase(base({ record: { label: "Сторінки", value: "41 стор." } }), "uk", never)!;
+  assert.equal(best.text, "Новий найкращий результат. Сторінки: 41 стор.", "a unit's own stop ends the sentence");
 });
 
 test("comeback needs something done today; easy-version lines need low energy and an easy version", () => {
@@ -83,13 +86,22 @@ test("when the top phrase rests, the next one in priority is used", () => {
   assert.equal(pickPhrase(ctx, "en", (id) => (id === "nth" || id === "allDone" ? "2026-12-16" : undefined)), null);
 });
 
-test("catalogs cover every phrase in every package locale, with matching placeholders", () => {
+test("catalogs cover every phrase in every package locale, with only the placeholders it is given", () => {
   assert.deepEqual(Object.keys(phraseCatalogs).sort(), Object.keys(coachLocales).sort());
   const holes = (text: string) => [...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1]!).sort();
+  // What `phraseCandidates` hands over. English and Ukrainian use the names and
+  // the person's own values only; the other ten also still use the counts.
+  const given: Partial<Record<PhraseId, { names: string[]; counts: string[] }>> = {
+    milestone: { names: ["goal"], counts: ["pct"] }, record: { names: ["label", "value"], counts: [] }, monthAgo: { names: ["value"], counts: [] },
+    weeksInRow: { names: [], counts: ["n"] }, strongWeek: { names: [], counts: ["days", "planned"] }, nth: { names: ["title"], counts: ["n"] },
+    progress: { names: [], counts: ["done", "due"] },
+  };
   for (const [locale, catalog] of Object.entries(phraseCatalogs)) {
     for (const id of PHRASE_IDS) {
       assert.ok(catalog[id], `${locale}.${id}`);
-      assert.deepEqual(holes(catalog[id]), holes(phraseCatalogs.en![id]), `${locale}.${id} placeholders`);
+      const { names, counts } = given[id] ?? { names: [], counts: [] };
+      const plain = locale === "en" || locale === "uk";
+      assert.deepEqual(holes(catalog[id]), (plain ? names : [...names, ...counts]).sort(), `${locale}.${id} placeholders`);
     }
   }
   assert.deepEqual([...PHRASE_PRIORITY].sort(), [...PHRASE_IDS].sort());
@@ -99,4 +111,22 @@ test("the locale falls back to English and the text never keeps a hole", () => {
   const p = pickPhrase(base({ ring: { done: 0, due: 0 } }), "xx-YY", never)!;
   assert.match(p.text, /Nothing planned/);
   for (const catalog of Object.values(phraseCatalogs)) for (const text of Object.values(catalog)) assert.doesNotMatch(text.replace(/\{\w+\}/g, ""), /[{}]/);
+});
+
+test("what the server says in English and Ukrainian is plain: no dash between clauses, no share, no days counted at the person", () => {
+  const said: [string, string][] = [];
+  for (const locale of ["en", "uk"] as const) {
+    for (const [id, text] of Object.entries({ ...phraseCatalogs[locale], ...weekCopyCatalogs[locale] })) if (id !== "daysPhrase") said.push([`${locale}.${id}`, text]);
+    for (const [id, text] of Object.entries(coachLocales[locale])) {
+      if (/^coach\.(notice|outreach|moment|rhythm|reminders|calendars|line)\./.test(id)) said.push([`${locale}.${id}`, text]);
+    }
+  }
+  assert.ok(said.length > 200);
+  for (const [id, text] of said) {
+    assert.doesNotMatch(text, /\s[—–]\s|%/, id);
+    if (!id.includes("rhythm.silence")) assert.doesNotMatch(text, /\{(count|days)\} (of|з|із|day|days|quiet|день|дні|днів)(?![\p{L}])/u, id);
+  }
+  for (const [id, text] of said.filter(([key]) => key.startsWith("uk."))) {
+    assert.doesNotMatch(text, /(?<!\p{L})(ви|вас|вам|вами|ваш\p{L}*)(?!\p{L})/iu, `${id} speaks as «ти»`);
+  }
 });

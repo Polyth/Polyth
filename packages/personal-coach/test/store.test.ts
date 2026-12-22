@@ -17,6 +17,7 @@ test("profile defaults are lightweight and updates persist with revision/event",
     challengeAssumptions: false,
     onboardingState: "new",
     updatedAt: 0,
+    keepSensitive: "ask",
   });
   assert.equal(store.revision(), 0);
 

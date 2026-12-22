@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { register } from "node:module";
 register("../../../apps/web/test/tsxHooks.mjs", import.meta.url);
-const { editedDueAt } = await import("../widgets/ThreadRow.tsx");
+const { editedDueAt } = await import("../widgets/stream/rowActions.tsx");
 const { coachLocalEpoch } = await import("../widgets/coachTime.ts");
 
 test("editedDueAt resolves the field on the task's own day in the person's zone", () => {

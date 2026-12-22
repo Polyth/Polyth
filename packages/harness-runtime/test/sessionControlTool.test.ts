@@ -1796,3 +1796,103 @@ test("oversized agent.list and session.debug results are paged row by row", asyn
   assert.deepEqual(rowOf(lineOf(inspected.uri, 9)), debug.recentErrors[0]);
   await registration.dispose();
 });
+
+test("session.watch says plainly when the source is idle and only its next turn fires", async () => {
+  const projects: Project[] = [{ id: "p1", name: "Current", path: "/projects/p1", spaceId: space.spaceId, createdAt: 1 }];
+  const projectService = {
+    async list() { return projects; },
+    async get(id: string) { return projects.find((project) => project.id === id); },
+  } as unknown as ProjectService;
+  const rows = new Map<string, SessionProjection>([
+    ["caller", projection("caller", "p1", "Parent")],
+    ["idle-child", { ...projection("idle-child", "p1", "Idle child"), parentId: "caller", status: "idle" }],
+    ["busy-child", { ...projection("busy-child", "p1", "Busy child"), parentId: "caller", status: "working" }],
+  ]);
+  const sessions = {
+    async snapshot(id: string) {
+      const row = rows.get(id);
+      if (!row) throw Object.assign(new Error("not found"), { code: "not-found" });
+      return row;
+    },
+  } as unknown as SessionService;
+  const registry = createCapabilityContributionRegistry();
+  const services = createServerServiceRegistry();
+  services.provide(serverServiceKey("harness.capabilities"), registry);
+  services.provide(SERVER_SESSION_WATCHES, {
+    async create(_space, input) {
+      return {
+        id: "watch-idle",
+        sourceSessionId: input.sourceSessionId,
+        targetSessionId: input.targetSessionId,
+        events: input.events ?? ["completed", "error", "aborted"],
+        delivery: input.delivery ?? "wake",
+        once: input.once !== false,
+        createdAt: 1,
+      } as ServerSessionWatchDto;
+    },
+    async list() { return []; },
+    async remove() { return false; },
+  });
+  const host = {
+    services,
+    forSpace: () => ({ projects: projectService, sessions }),
+  } as unknown as ServerPackageHost;
+  const registration = registerPolythSessionControl(host);
+  registry.resolve(context);
+  const execute = registry.executor("harness-runtime.polyth-control")!;
+  const idle = await execute({
+    action: "session.watch",
+    parameters: { sessionId: "idle-child" },
+  }, toolContext);
+  const idleResult = JSON.parse(idle.output) as { note?: string; watch: ServerSessionWatchDto };
+  assert.match(idleResult.note ?? "", /idle/i);
+  assert.match(idleResult.note ?? "", /NEXT turn/i);
+  const busy = await execute({
+    action: "session.watch",
+    parameters: { sessionId: "busy-child" },
+  }, toolContext);
+  const busyResult = JSON.parse(busy.output) as { note?: string; watch: ServerSessionWatchDto };
+  assert.equal(busyResult.note, undefined, "a running chat needs no idle warning");
+  await registration.dispose();
+});
+
+test("session.archive stamps the archiving agent session through the host actor seam", async () => {
+  const projects: Project[] = [{ id: "p1", name: "Current", path: "/projects/p1", spaceId: space.spaceId, createdAt: 1 }];
+  const projectService = {
+    async list() { return projects; },
+    async get(id: string) { return projects.find((project) => project.id === id); },
+  } as unknown as ProjectService;
+  const calls: Array<[string, string]> = [];
+  const rows = new Map<string, SessionProjection>([
+    ["caller", projection("caller", "p1", "Parent")],
+    ["child", { ...projection("child", "p1", "Child"), parentId: "caller" }],
+  ]);
+  const sessions = {
+    async snapshot(id: string) {
+      const row = rows.get(id);
+      if (!row) throw Object.assign(new Error("not found"), { code: "not-found" });
+      return row;
+    },
+    async archive(id: string) { calls.push(["archive", id]); },
+  } as unknown as SessionService;
+  const registry = createCapabilityContributionRegistry();
+  const services = createServerServiceRegistry();
+  services.provide(serverServiceKey("harness.capabilities"), registry);
+  const host = {
+    services,
+    forSpace: () => ({ projects: projectService, sessions }),
+    runWithArchiveActor: <T,>(bySessionId: string, action: () => T): T => {
+      calls.push(["actor", bySessionId]);
+      return action();
+    },
+  } as unknown as ServerPackageHost;
+  const registration = registerPolythSessionControl(host);
+  registry.resolve(context);
+  const execute = registry.executor("harness-runtime.polyth-control")!;
+  await execute({
+    action: "session.archive",
+    parameters: { sessionId: "child" },
+  }, toolContext);
+  assert.deepEqual(calls, [["actor", "caller"], ["archive", "child"]]);
+  await registration.dispose();
+});

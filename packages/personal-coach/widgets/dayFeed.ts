@@ -1,7 +1,7 @@
 // The day as one ordered thread. Pure: no DOM, no React, no network. The page
 // hands it the Coach home, the day's calendar events and "now"; it answers with
 // the sections in reading order (CONTRACT §1, SPEC "Day order").
-import type { CoachCalendarEventDto, CoachCommitmentDto, CoachDueRoutineDto, CoachEasyVersionDto, CoachHomeDto, CoachStepDto } from "./api.ts";
+import type { CoachCalendarEventDto, CoachCommitmentDto, CoachDueRoutineDto, CoachEasyVersionDto, CoachHeldDto, CoachHomeDto, CoachStepDto } from "./api.ts";
 import { cadenceLabel } from "./planModel.ts";
 import { coachLocalDateKey, coachLocalEpoch } from "./coachTime.ts";
 import { t } from "./strings.ts";
@@ -42,6 +42,10 @@ export interface FeedRow {
   /** The day the task is planned for (epoch), when it has one. */
   plannedFor?: number;
   duration: string;
+  /** It waits for the sake of health: the reason, in the person's own words. */
+  health?: CoachHeldDto;
+  /** Put off for today; it can still be brought back. */
+  declined?: boolean;
   /** A practice's (or task's) steps, easy version and length, when the server sent them. */
   steps?: CoachStepDto[];
   easy?: CoachEasyVersionDto;
@@ -52,7 +56,7 @@ export interface FeedHold {
   id: string;
   kind: "task" | "routine";
   /** Where the row sat, so it stays put until the hold ends. */
-  section: "timed" | "anytime";
+  section: "earlier" | "timed" | "anytime";
   index: number;
 }
 
@@ -61,6 +65,8 @@ export interface DayFeed {
   timed: FeedRow[];
   anytime: FeedRow[];
   done: FeedRow[];
+  /** Practices the person said "not today" to: they can still be brought back. */
+  declined: FeedRow[];
   upcoming: FeedRow[];
   count: { done: number; total: number };
   focalKey: string | null;
@@ -78,7 +84,6 @@ const NB = " ";
 export function nb(text: string): string {
   return text.replace(/(\d) (h|min|AM|PM|am|pm)\b/g, `$1${NB}$2`).replace(/ (h|min)\b/g, `${NB}$1`);
 }
-export const joinMeta = (parts: readonly string[]): string => parts.filter(Boolean).map(nb).join(`${NB}·${NB}`);
 
 const timeFormatters = new Map<string, Intl.DateTimeFormat>();
 export function formatClockTime(epoch: number, timeZone: string): string {
@@ -158,6 +163,7 @@ export function buildDayFeed({ home, events, now, holds }: BuildInput): DayFeed 
       ...(c.easy ? { easy: c.easy } : {}),
       ...(c.estimateMinutes ? { minutes: c.estimateMinutes } : {}),
       bell: reminderAt !== null, reminderAt,
+      ...(c.held ? { health: c.held } : {}),
       done: c.status === "done",
       ...extra,
     }));
@@ -176,6 +182,7 @@ export function buildDayFeed({ home, events, now, holds }: BuildInput): DayFeed 
       ...(r.steps?.length ? { steps: r.steps } : {}),
       ...(r.easy ? { easy: r.easy } : {}),
       ...(r.minutes ? { minutes: r.minutes } : {}),
+      ...(due.held ? { health: due.held } : {}),
       meta: [cadence, goalTitle(r.goalId)].filter(Boolean),
       done: due.status === "done",
       ...extra,
@@ -208,14 +215,17 @@ export function buildDayFeed({ home, events, now, holds }: BuildInput): DayFeed 
   for (const c of openTasks) place(taskRow(c));
   for (const d of routines) if (!d.status) place(routineRow(d));
   const heldDone = new Set<string>();
+  const heldEarlier: Array<{ item: CoachCommitmentDto; index: number }> = [];
   if (holds) {
-    for (const [id, hold] of holds) {
+    // From the first place to the last: each finds the ones before it already standing.
+    for (const [id, hold] of [...holds].sort(([, a], [, b]) => a.index - b.index)) {
       const isTask = hold.kind === "task";
       const c = isTask ? doneTasks.find((x) => x.id === id) : undefined;
       const d = isTask ? undefined : doneRoutines.find((x) => x.routine.id === id);
       if (!c && !d) continue;
       const row = c ? taskRow(c, { held: true, done: true }) : routineRow(d!, { held: true, done: true });
       heldDone.add(row.key);
+      if (c && hold.section === "earlier") { heldEarlier.push({ item: c, index: hold.index }); continue; }
       if (row.startMs !== undefined) timed.push(row);
       else anytime.splice(Math.min(hold.index, anytime.length), 0, row);
     }
@@ -239,15 +249,17 @@ export function buildDayFeed({ home, events, now, holds }: BuildInput): DayFeed 
 
   // ---- earlier days and upcoming
   const yesterdayKey = coachShiftDay(today, -1);
-  const earlier = home.attention.overdue.filter((c) => c.status === "open").map((c) => {
+  const earlierRow = (c: CoachCommitmentDto, extra: Partial<FeedRow> = {}): FeedRow => {
     const at = effective(c);
     const key = at ? coachLocalDateKey(at, timeZone) : "";
     const label = !key ? "" : key === yesterdayKey ? t("coach.day.yesterday") : shortDay(at!, timeZone, today);
     // The row's own label (`Yesterday`) stands in for its time.
-    const row = taskRow(c, { attention: label, time: "" });
+    const row = taskRow(c, { attention: label, time: "", ...extra });
     row.metaNarrow = row.meta;
     return row;
-  });
+  };
+  const earlier = home.attention.overdue.filter((c) => c.status === "open").map((c) => earlierRow(c));
+  for (const { item, index } of heldEarlier) earlier.splice(Math.min(index, earlier.length), 0, earlierRow(item, { held: true, done: true }));
   const upcomingItems = [...(home.upcoming.next ? [home.upcoming.next] : []), ...home.upcoming.items];
   const upcoming = upcomingItems.map((c) => {
     const at = effective(c);
@@ -268,7 +280,9 @@ export function buildDayFeed({ home, events, now, holds }: BuildInput): DayFeed 
   const allDone = !firstRun && todayOpen === 0 && doneRows.length + heldDone.size > 0;
 
   return {
-    earlier, timed: timedAll, anytime, done: doneRows, upcoming, count,
+    earlier, timed: timedAll, anytime, done: doneRows,
+    declined: routines.filter((due) => due.status === "skipped").map((due) => routineRow(due, { declined: true })),
+    upcoming, count,
     focalKey: focal?.key ?? null,
     overloaded: home.attention.overloaded,
     firstRun, emptyDay, allDone,
@@ -279,11 +293,6 @@ function coachShiftDay(key: string, days: number): string {
   const [y, m, d] = key.split("-").map(Number);
   const v = new Date(Date.UTC(y ?? 0, (m ?? 1) - 1, (d ?? 1) + days));
   return `${String(v.getUTCFullYear()).padStart(4, "0")}-${String(v.getUTCMonth() + 1).padStart(2, "0")}-${String(v.getUTCDate()).padStart(2, "0")}`;
-}
-
-/** The row body's accessible name: `title, time, options`. */
-export function rowLabel(row: FeedRow, options: string, none: string): string {
-  return `${row.title}, ${row.time || row.dayLabel || none}, ${options}`;
 }
 
 /** The title of a day conversation: Today / Yesterday for those days. */
@@ -318,59 +327,4 @@ export function currentReminderChoice(reminderAt: string | null, dueAt?: number)
     if (diff === 60 * MINUTE) return "hour-before";
   }
   return "custom";
-}
-
-/** `Saturday, December 12`: the projection's own day, in the host locale, never shifted by a zone. */
-/** `Sat, Dec 12`: for a lane too narrow for the long form. */
-export function briefDay(key: string): string {
-  const [year, month, day] = key.split("-").map(Number);
-  if (!year || !month || !day) return key;
-  try {
-    return new Intl.DateTimeFormat(undefined, { weekday: "short", month: "short", day: "numeric" }).format(new Date(year, month - 1, day));
-  } catch { return key; }
-}
-
-export function longDay(key: string): string {
-  const [year, month, day] = key.split("-").map(Number);
-  if (!year || !month || !day) return key;
-  try {
-    return new Intl.DateTimeFormat(undefined, { weekday: "long", month: "long", day: "numeric" }).format(new Date(year, month - 1, day));
-  } catch { return key; }
-}
-
-/** The first open (or just-ticked) task or practice of the day: the Next-up card's subject. */
-export function focalOf(feed: DayFeed): { row: FeedRow; section: "timed" | "anytime"; index: number } | null {
-  const timed = feed.timed.findIndex((r) => r.focal);
-  if (timed >= 0) return { row: feed.timed[timed]!, section: "timed", index: timed };
-  const anytime = feed.anytime.findIndex((r) => r.focal);
-  return anytime >= 0 ? { row: feed.anytime[anytime]!, section: "anytime", index: anytime } : null;
-}
-
-/** `low | okay | good | great` today, from the latest mood check-in (energy = [1,3,4,5][mood-1]). */
-export function moodOfToday(home: CoachHomeDto, timeZone: string): 1 | 2 | 3 | 4 | null {
-  const c = home.checkIn;
-  if (!c || c.kind !== "mood" || coachLocalDateKey(c.createdAt, timeZone) !== home.date) return null;
-  return ({ 1: 1, 3: 2, 4: 3, 5: 4 } as const)[c.energy as 1] ?? null;
-}
-
-/**
- * The coach's one line for the top of Today (SPEC W4). Low energy replaces the
- * focus with the easy version (or the smallest step); yesterday's miss is
- * acknowledged without blame.
- */
-export function coachLine(feed: DayFeed, home: CoachHomeDto, mood: number | null): { text: string; easy: boolean } {
-  const focal = [...feed.timed, ...feed.anytime].find((r) => r.kind !== "event" && !r.done) ?? null;
-  const slipped = home.week?.length ? home.week[home.week.length - 2]?.status === "missed" : false;
-  if (mood === 1 && focal && !focal.done) {
-    return focal.easy
-      ? { text: t("coach.card.lowEasy", { minutes: focal.easy.minutes }), easy: true }
-      : { text: t("coach.card.lowSmall"), easy: false };
-  }
-  if (feed.allDone) return { text: t("coach.card.allDone"), easy: false };
-  const base = focal && !focal.done
-    ? (focal.time && focal.kind !== "event"
-      ? t("coach.card.focusTimed", { title: focal.title, time: focal.time })
-      : t("coach.card.focus", { title: focal.title }))
-    : t("coach.card.nothing");
-  return { text: slipped ? `${base} ${t("coach.card.slipped")}` : base, easy: false };
 }

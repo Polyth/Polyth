@@ -1,6 +1,7 @@
 import { archivedSessionRetentionSummary, sessionOwnsIsolatedCheckout, sessionRetentionSummary, sessionStillInUse } from "@polyth/session";
 import type { RouteHandler } from "../http.ts";
 import type { SpaceServicesFor } from "../spaceScope.ts";
+import { runAsArchiveCleanup } from "../sessions.ts";
 
 /** `releaseCheckouts` is the host's unscoped removal: only ever called with a
  *  session this person just archived through their Space-scoped service, which
@@ -95,7 +96,7 @@ export function sessionRetentionRoutes(
           if (!sessions.delete) throw Object.assign(new Error("session deletion unavailable"), { code: "unsupported" });
           await sessions.delete(session.id);
         } else {
-          await sessions.archive(session.id);
+          await runAsArchiveCleanup(() => sessions.archive(session.id));
           if (holdingCheckouts.has(session.id)) await releaseCheckouts?.(session.id);
         }
         succeeded.push(session.id);

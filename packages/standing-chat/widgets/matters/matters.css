@@ -1,0 +1,355 @@
+/* Matters: what branches off a standing conversation. Part of standing.css:
+   tokens only, and the one accent belongs to the first need. Everything that
+   moves goes through motion.ts, except the ring of a matter at work. */
+
+/* ==== the name opens the list ============================================= */
+.standing-stage { position: relative; display: flex; flex: 1 1 auto; flex-direction: column; min-block-size: 0; }
+.standing-under { display: flex; flex: 1 1 auto; flex-direction: column; min-block-size: 0; }
+.standing-who { position: relative; display: flex; align-items: center; gap: var(--space-3); min-inline-size: 0; }
+.standing-who[data-door] { min-block-size: max(var(--control-h), var(--hit-min)); }
+.standing-door { position: absolute; z-index: 1; inset: 0 calc(var(--space-2) * -1); padding: 0; border: 0; border-radius: var(--radius-control); background: none; cursor: pointer; }
+.standing-ringed { position: relative; display: grid; flex: none; place-items: center; }
+.standing-ringed:has(> .matter-ring) { margin-inline: var(--space-1); }
+.standing-status > svg { display: inline-block; margin-inline-start: 2px; vertical-align: -.2em; transition: transform var(--motion-normal) var(--motion-ease); }
+.standing[data-list="open"] .standing-status > svg { transform: rotate(180deg); }
+.matter-ring { position: absolute; inset: -7px; inline-size: calc(100% + 14px); max-inline-size: none; block-size: calc(100% + 14px); overflow: visible; rotate: -90deg; fill: none; stroke-width: 2.5; stroke-linecap: round; pointer-events: none; }
+.matter-ring > circle { stroke: var(--muted); }
+.matter-ring > circle[data-turn="you"] { stroke: var(--accent-text); }
+.matter-ring > circle[data-turn="it"] { animation: matter-breathe 1.8s ease-in-out infinite; }
+@keyframes matter-breathe { 50% { opacity: .35; } }
+
+/* On a phone only who waits; narrower still, only how many. */
+@container standing (max-width: 31rem) { .standing-status-more { display: none; } }
+@container standing (max-width: 27rem) {
+  .standing-ringed:has(> .matter-ring) { margin-inline: 0; }
+  .standing-status > [data-short] > span { display: none; }
+  .standing-status > [data-short]::before { content: attr(data-short); }
+}
+
+@container standing (max-width: 22rem) { .standing-status > svg { display: none; } }
+/* Between the shell's islands the name needs all there is; the words below it say what the ring says. */
+@container standing (max-width: 22rem) { .standing-who[data-door] > .standing-ringed { display: none; } }
+
+/* ==== the sign: solid when it is the person's move ======================== */
+.matter { --matter-sign: 20px; --matter-col: calc(var(--matter-sign) + var(--space-3)); }
+.matter-sign { display: block; flex: none; inline-size: var(--matter-sign); block-size: var(--matter-sign); margin-block-start: calc((var(--font-response-lh) - var(--matter-sign)) / 2); color: var(--text-dim); }
+.matter-sign > svg { display: block; inline-size: 100%; block-size: 100%; stroke: currentColor; stroke-width: 1.6; }
+.matter-sign[data-turn="you"] { color: var(--text); }
+.matter-sign[data-turn="you"] .matter-sign-ring { fill: currentColor; }
+.matter-sign[data-turn="you"] path { stroke: var(--standing-surface); }
+.matter-sign[data-turn="it"] .matter-sign-ring { opacity: .35; }
+.matter-sign[data-turn="over"] { color: var(--muted); }
+.matter-sign-arc { stroke-dasharray: 28 72; transform-origin: 50% 50%; animation: matter-turn 1.4s linear infinite; }
+@keyframes matter-turn { to { transform: rotate(1turn); } }
+
+/* ==== the living line ===================================================== */
+.matter { position: relative; min-inline-size: 0; max-inline-size: var(--standing-prose); }
+.matter-open { display: grid; grid-template-columns: var(--matter-sign) minmax(0, 1fr) auto; column-gap: var(--space-3); inline-size: 100%; min-block-size: max(var(--control-h), var(--hit-min)); padding: 2px 0; border: 0; border-radius: var(--radius-control); background: none; color: var(--text); font: inherit; text-align: start; cursor: pointer; }
+.matter-words { display: grid; align-content: start; min-inline-size: 0; }
+.matter-name { font-size: var(--font-response); font-weight: 600; line-height: var(--font-response-lh); text-wrap: pretty; }
+.matter-say { color: var(--text-dim); font-size: var(--standing-small); line-height: var(--font-meta-lh); text-wrap: pretty; }
+.matter[data-turn="you"] .matter-say { color: var(--text); }
+.matter[data-turn="over"] .matter-name { color: var(--text-dim); }
+.matter-end { display: flex; align-items: center; gap: var(--space-1); block-size: var(--font-response-lh); color: var(--muted); }
+.matter-stamp { font-size: var(--standing-small); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.matter-end > svg { flex: none; }
+.matter:not([data-turn="you"]) .matter-end > svg:dir(rtl) { scale: -1 1; }
+.matter-slot { --slot: max(var(--hit-min), 1.75rem); position: absolute; inset-block-start: calc(2px + (var(--font-response-lh) - var(--slot)) / 2); inset-inline-end: calc((1rem - var(--slot)) / 2); display: grid; place-items: center; inline-size: var(--slot); block-size: var(--slot); padding: 0; border: 0; border-radius: var(--radius-control); background: none; color: var(--text-dim); cursor: pointer; }
+.matter[data-slot] .matter-end > svg { visibility: hidden; }
+.matter-quiet { position: relative; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-control); background: none; color: var(--text-dim); cursor: pointer; }
+/* The bell stays beside its words, however many lines they take. */
+.matter-head p:has(> .matter-quiet) { flex-wrap: nowrap; }
+.matter-quiet { flex: none; }
+.matter-quiet::after { content: ""; position: absolute; inset: calc((100% - max(var(--hit-min), 1.75rem)) / 2); }
+@media (hover: hover) { :is(.matter-slot, .matter-quiet):hover { color: var(--text); } }
+/* The stem: it grew out of the words right above it. */
+.standing-row:not([data-kind="matter"]) + .standing-row[data-kind="matter"][data-gap="part"] > .matter::before { content: ""; position: absolute; inset-block-start: calc(var(--space-3) * -1); inset-inline-start: calc(var(--matter-sign) / 2 - .75px); inline-size: 1.5px; block-size: var(--space-3); background: var(--standing-ring); }
+
+/* ==== what the person can do ============================================== */
+.matter-need { padding-block-start: var(--space-2); padding-inline-start: var(--matter-col); }
+/* Its question stands where its words stood. */
+.matter[data-asks] > .matter-need { margin-block-start: calc(var(--space-2) * -1); padding-block-start: 0; }
+.matter-need-in { display: grid; gap: var(--space-2); min-inline-size: 0; }
+.matter-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); }
+.matter-acts > .ui-btn { min-block-size: max(var(--control-h), var(--hit-min)); }
+.matter-acts > .standing-act { min-block-size: max(var(--control-h), var(--hit-min)); font-size: var(--font-label); }
+.matter-note { margin: 0; color: var(--text); font-size: var(--font-label); line-height: 1.4; }
+.matter-refused { padding-block-start: var(--space-2); padding-inline-start: var(--matter-col); }
+/* Every need is as ready; only one is in colour. */
+.matter[data-quiet] .ui-btn--primary { border-color: transparent; background: var(--surface-overlay-strong); box-shadow: none; color: var(--text); }
+/* The question stands in its matter: no card in a card, no second title. */
+.matter .question-open { margin: 0; padding: 0; }
+.matter .question-card { padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
+.matter .question-head { display: none; }
+.matter .question-actions { position: static; margin: 0; padding: 0; border: 0; background: none; }
+
+/* ==== where a matter once stood =========================================== */
+.matter-trace { position: relative; display: grid; grid-template-columns: 20px minmax(0, 1fr); align-items: center; column-gap: var(--space-3); max-inline-size: 100%; min-block-size: 1.5rem; padding: 0; border: 0; background: none; color: var(--muted); font-size: var(--standing-small); line-height: var(--font-meta-lh); text-align: start; cursor: pointer; }
+.matter-trace::after { content: ""; position: absolute; inset: min(0px, calc((100% - var(--hit-min)) / 2)) 0; }
+.matter-trace > i { justify-self: center; inline-size: 8px; block-size: 8px; border: 1.5px solid currentColor; border-radius: 50%; }
+.matter-trace b { color: var(--text-dim); font-weight: 600; }
+
+/* ==== the list ============================================================ */
+.matters { position: absolute; z-index: 3; inset: 0; overflow: hidden auto; overscroll-behavior: contain; background: var(--standing-surface); outline: none; }
+.matters[data-leaving] { opacity: 0; transition: opacity var(--motion-normal) var(--motion-ease); }
+.matters > .standing-column { display: flex; flex-direction: column; gap: var(--space-5); padding-block: var(--space-3) var(--space-6); }
+.matters-title { margin: 0; font-size: var(--font-heading); font-weight: 650; letter-spacing: -.01em; line-height: 1.3; }
+.matters h3 { margin: 0 0 var(--space-1); color: var(--muted); font-size: var(--standing-small); font-weight: 600; line-height: var(--font-meta-lh); }
+.matters ul { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.matters li { position: relative; box-sizing: border-box; padding-block: var(--space-2); background: var(--standing-surface); }
+.matters li + li { background: linear-gradient(var(--borderless-edge) 0 0) 0 0 / 100% 1px no-repeat var(--standing-surface); }
+.matters .matter { max-inline-size: none; }
+.matters[data-moving] li { pointer-events: none; }
+.matters-older { margin-block-start: var(--space-2); min-block-size: max(var(--control-h), var(--hit-min)); }
+@media (hover: hover) { .matter-open:hover:where(:not(:disabled)) { background: none; } .matter-open:hover .matter-end, .matter-trace:hover { color: var(--text); } .standing-door:hover { background: var(--surface-overlay-hover); } }
+
+/* ==== a few short answers are buttons ===================================== */
+.matter-ask { margin: 0; color: var(--text); font-size: var(--font-response); line-height: var(--font-response-lh); text-wrap: pretty; overflow-wrap: anywhere; }
+.matter-answers { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.matter-answers > .ui-btn { min-block-size: max(var(--control-h), var(--hit-min)); max-inline-size: 100%; padding-block: var(--space-2); border: 1px solid var(--muted); background: none; box-shadow: none; color: var(--text); white-space: normal; text-align: start; }
+.matter-answers .ui-btn-label { display: grid; overflow: visible; white-space: normal; overflow-wrap: anywhere; }
+.matter-answers small { color: var(--text-dim); font-size: var(--standing-small); font-weight: 400; line-height: var(--font-meta-lh); }
+.matter-answers[data-rows] { flex-direction: column; }
+.matter-answers[data-rows] > .ui-btn { inline-size: 100%; justify-content: flex-start; }
+.matter-need-in > .matter-own { justify-self: start; min-block-size: max(var(--control-h), var(--hit-min)); font-size: var(--font-label); }
+/* What it wants to do: for whom, how much, from what. */
+.matter-facts { display: grid; grid-template-columns: fit-content(40%) minmax(0, 1fr); gap: var(--space-1) var(--space-4); margin: 0; font-size: var(--font-label); line-height: 1.45; }
+.matter-facts > div { display: grid; grid-template-columns: subgrid; grid-column: 1 / -1; }
+.matter-facts > [data-whole] > dd { grid-column: 1 / -1; }
+.matter-facts dt { color: var(--text-dim); }
+.matter-facts dd { min-inline-size: 0; margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.matter-peek { display: -webkit-box; overflow: hidden; margin: 0; padding-inline-start: var(--space-3); border-inline-start: 2px solid var(--borderless-edge); color: var(--text-dim); font-size: var(--font-label); line-height: 1.45; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
+.matter-draft { color: var(--text-dim); font-size: var(--standing-small); font-style: italic; line-height: var(--font-meta-lh); overflow-wrap: anywhere; }
+/* Its page is open next to the stream: the line says which one. */
+.matter[data-paged] { border-radius: 1px; background: var(--surface-overlay-strong); box-shadow: 0 0 0 var(--space-1) var(--surface-overlay-strong); }
+.matter :is(.matter-sign, .matter-say, .matter-stamp), .matter-head > .matter-sign, .matter-page :is(button, dt, .matter-bar, .matter-hint) { user-select: none; }
+
+/* ==== the page of a matter ================================================ */
+.matter-page { --matter-sign: 20px; --matter-edge: calc(var(--standing-inset) + var(--page-lane-inline-start, 0px)); position: absolute; z-index: 5; inset: 0; container: matter-page / inline-size; display: flex; flex-direction: column; min-block-size: 0; color: var(--text); }
+.matter-ground { position: absolute; z-index: -1; inset: 0; background: var(--standing-surface); }
+.matter-page:not([data-beside]) { isolation: isolate; }
+.matter-page[data-beside] { background: var(--standing-surface); }
+.matter-page[data-beside] > .matter-ground { display: none; }
+.matter-page[data-beside] { --matter-edge: var(--space-4); position: relative; inset: auto; z-index: auto; flex: none; box-sizing: border-box; inline-size: min(30rem, 42%); border-inline-start: 1px solid var(--borderless-edge); }
+.matter-bar { display: flex; flex: none; align-items: center; justify-content: space-between; gap: var(--space-2); min-block-size: calc(var(--hit-min) + var(--space-2)); padding-block-start: max(var(--space-1), var(--safe-top, 0px)); padding-inline: max(var(--matter-edge), var(--page-head-lane-inline-start, 0px)) max(var(--matter-edge), var(--page-head-lane-inline-end, 0px)); }
+.matter-page[data-beside] > .matter-bar { padding-block-start: 0; padding-inline: var(--matter-edge); }
+.matter-bar > :last-child { flex: none; margin-inline-end: calc(var(--space-2) * -1); }
+.matter-bar > nav { display: flex; flex: none; align-items: center; gap: var(--space-1); color: var(--text-dim); font-size: var(--standing-small); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.matter-back { display: flex; flex: none; align-items: center; gap: var(--space-1); min-inline-size: max(var(--control-h), var(--hit-min)); min-block-size: max(var(--control-h), var(--hit-min)); margin-inline-start: calc(var(--space-1) * -1); padding: 0; border: 0; background: none; color: var(--text); font-size: var(--font-label); font-weight: 600; cursor: pointer; }
+.matter-back > span { white-space: nowrap; }
+/* Between the shell's own islands there is room for the arrow only. */
+@container matter-page (max-width: 27rem) { .matter-bar:has(> nav) > .matter-back > span { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); } }
+.matter-back > svg { flex: none; }
+.matter-page :is(.matter-back, .matter-versions) > svg:dir(rtl), .matter-versions svg:dir(rtl) { scale: -1 1; }
+.matter-scroll { display: flex; flex: 1 1 auto; flex-direction: column; gap: var(--space-4); min-block-size: 0; overflow: hidden auto; overscroll-behavior: contain; padding: var(--space-1) max(var(--matter-edge), calc((100% - var(--standing-measure)) / 2)) var(--space-5); }
+.matter-scroll > * { flex: none; }
+.matter-head { display: grid; grid-template-columns: var(--matter-sign) minmax(0, 1fr); column-gap: var(--space-3); }
+.matter-head > .matter-sign { margin-block-start: calc((var(--font-heading) * 1.3 - var(--matter-sign)) / 2); }
+.matter-head h2 { margin: 0; font-size: var(--font-heading); font-weight: 650; letter-spacing: -.01em; line-height: 1.3; text-wrap: pretty; overflow-wrap: anywhere; outline: none; }
+.matter-head h2:focus-visible { outline: none; text-decoration: underline 1px var(--muted); text-underline-offset: 4px; }
+/* As tall with a button in it as without one. */
+.matter-head p { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-3); min-block-size: 1.75rem; margin: 0; color: var(--text-dim); font-size: var(--font-label); line-height: 1.4; }
+.matter-page[data-turn="you"] .matter-head p { color: var(--text); }
+.matter-head .standing-act > svg { inline-size: .8em; block-size: .8em; fill: currentColor; }
+
+/* A short word of another script stands where its line begins. */
+.matter-page :is(h2, h3, dt, dd, dd > b, .matter-ask, .matter-options p, .matter-looked b, .matter-looked span)[dir="auto"] { text-align: match-parent; }
+
+/* what it brought */
+.matter-card { display: grid; gap: var(--space-3); min-inline-size: 0; padding: var(--space-4); border-radius: var(--radius-card, var(--radius-control)); background: var(--surface-overlay-hover); }
+.matter-card-title { margin: 0; font-size: var(--font-response); font-weight: 650; line-height: 1.35; overflow-wrap: anywhere; }
+.matter-card .matter-facts { grid-template-columns: auto minmax(0, 1fr); padding-block-end: var(--space-3); border-block-end: 1px solid var(--borderless-edge); font-size: var(--font-response); }
+.matter-card .matter-facts dd { display: grid; justify-items: start; gap: var(--space-1); }
+.matter-card .matter-facts b { font-weight: 600; }
+.matter-card .matter-facts dd > .ui-input { inline-size: 100%; min-block-size: max(var(--control-h), var(--hit-min)); font-size: max(16px, var(--font-response)); }
+.matter-address { overflow-wrap: anywhere; color: var(--text-dim); }
+.matter-problem { color: var(--red); font-size: var(--font-label); }
+.matter-text { font-size: var(--font-response); line-height: var(--font-response-lh); white-space: pre-wrap; overflow-wrap: anywhere; }
+/* The same words with a pen on them: the field is as tall as what it holds. */
+.matter-grow { display: grid; margin: calc(var(--space-2) * -1); border-radius: var(--radius-control); }
+.matter-grow::after { content: attr(data-text); visibility: hidden; }
+.matter-grow::after, .matter-grow > textarea { grid-area: 1 / 1; box-sizing: border-box; min-inline-size: 0; inline-size: 100%; padding: var(--space-2); font: inherit; letter-spacing: inherit; white-space: pre-wrap; overflow-wrap: anywhere; }
+.matter-grow > textarea { overflow: hidden; margin: 0; border: 0; border-radius: inherit; background: none; color: inherit; resize: none; outline: none; }
+.matter-grow:focus-within { box-shadow: 0 0 0 2px var(--accent-text); }
+.matter-hint { display: flex; align-items: center; gap: var(--space-2); margin: 0; color: var(--text-dim); font-size: var(--standing-small); line-height: var(--font-meta-lh); }
+.matter-fix { justify-self: start; min-block-size: max(var(--control-h), var(--hit-min)); margin-block: calc(var(--space-2) * -1); }
+.matter-doc { min-inline-size: 0; font-size: var(--font-response); line-height: var(--font-response-lh); overflow-wrap: anywhere; }
+.matter-doc > :first-child, .matter-said > :first-child { margin-block-start: 0; }
+.matter-doc > :last-child, .matter-said > :last-child { margin-block-end: 0; }
+.matter-result [data-older] { opacity: 1; }
+.matter-result [data-older] .matter-card { background: none; box-shadow: inset 0 0 0 1px var(--borderless-edge); }
+
+.matter-options { display: grid; margin: 0; padding: 0; list-style: none; }
+.matter-options > li { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-2) var(--space-3); padding-block: var(--space-3); }
+/* Large letters on a small phone: the button goes under the words. */
+.matter-options > li > :first-child { flex: 1 1 11em; min-inline-size: 0; }
+.matter-options > li:first-child { padding-block-start: 0; }
+.matter-options > li + li { border-block-start: 1px solid var(--borderless-edge); }
+.matter-options h3 { margin: 0; font-size: var(--font-response); font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
+.matter-options p { margin: 0; color: var(--text-dim); font-size: var(--font-label); line-height: 1.45; overflow-wrap: anywhere; }
+.matter-options .matter-option-facts { display: flex; flex-wrap: wrap; gap: 0 var(--space-3); padding-block-start: 2px; color: var(--text); font-size: var(--standing-small); }
+.matter-options .ui-btn { min-inline-size: 5.5rem; min-block-size: max(var(--control-h), var(--hit-min)); }
+.matter-chosen { display: flex; align-items: center; gap: var(--space-1); min-block-size: max(var(--control-h), var(--hit-min)); font-size: var(--font-label); font-weight: 600; }
+.matter-options[data-chosen] > li:not([data-chosen]) :is(h3, p) { color: var(--muted); }
+/* What one must know before taking it. */
+.matter-condition { display: block; margin: 0; padding-inline-start: var(--space-3); border-inline-start: 2px solid var(--amber); color: var(--text); font-size: var(--font-label); line-height: 1.45; }
+.matter-options .matter-condition { margin-block-start: var(--space-1); color: var(--text); }
+
+.matter-table { overflow-x: auto; margin-inline: calc(var(--space-1) * -1); border-radius: var(--radius-control); }
+.matter-table table { inline-size: 100%; border-collapse: collapse; font-size: var(--font-label); line-height: 1.4; }
+.matter-table :is(th, td) { padding: var(--space-2) var(--space-1); text-align: start; vertical-align: baseline; }
+.matter-table th { color: var(--text-dim); font-size: var(--standing-small); font-weight: 600; }
+.matter-table [data-type="number"] { text-align: end; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.matter-table tbody tr { border-block-start: 1px solid var(--borderless-edge); }
+.matter-table small { display: block; color: var(--text-dim); font-size: var(--standing-small); }
+.matter-total { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); margin: 0; padding-block-start: var(--space-3); border-block-start: 1px solid var(--borderless-edge); font-size: var(--font-response); font-weight: 600; }
+.matter-total > output { font-size: var(--font-window-title); font-weight: 700; font-variant-numeric: tabular-nums; }
+.matter-rows { display: grid; margin: 0; padding: 0; list-style: none; }
+.matter-rows > li + li { border-block-start: 1px solid var(--borderless-edge); }
+.matter-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); box-sizing: border-box; inline-size: 100%; min-block-size: max(var(--control-h), var(--hit-min)); padding: var(--space-1) 0; border: 0; background: none; color: inherit; font: inherit; font-size: var(--font-response); line-height: 1.35; text-align: start; }
+button.matter-row { cursor: pointer; }
+.matter-row-name { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-2); min-inline-size: 0; overflow-wrap: anywhere; }
+.matter-row-name > b { min-inline-size: 0; font-weight: 600; }
+.matter-row-count { color: var(--text-dim); font-size: var(--font-label); }
+.matter-row-count, .matter-row-sum, .matter-total bdi { white-space: nowrap; }
+.matter-row-count::before { content: "×\00a0"; }
+.matter-row-sum { flex: none; font-variant-numeric: tabular-nums; }
+.matter-row-about { display: flex; flex-wrap: wrap; gap: 0 var(--space-3); margin: 0; color: var(--text-dim); font-size: var(--standing-small); line-height: var(--font-meta-lh); }
+.matter-row-acts { display: flex; align-items: center; justify-content: space-between; padding-block: var(--space-1) var(--space-2); }
+.matter-row-acts > .ui-icon-btn { margin-inline-end: calc(var(--space-2) * -1); }
+.matter-rows > [data-off] .matter-row { color: var(--muted); }
+.matter-rows > [data-off] b { text-decoration: line-through; }
+.matter-rows > [data-off] .standing-act { min-block-size: max(var(--control-h), var(--hit-min)); }
+.matter-stepper { display: flex; align-items: center; gap: var(--space-1); }
+.matter-stepper > .ui-icon-btn { background: var(--surface-overlay-strong); }
+.matter-stepper > input { box-sizing: border-box; inline-size: 5rem; min-block-size: max(var(--control-h), var(--hit-min)); padding: 0; border: 0; border-radius: var(--radius-control); background: none; color: inherit; font: inherit; font-size: max(16px, var(--font-response)); font-weight: 650; font-variant-numeric: tabular-nums; text-align: center; }
+
+.matter-pictures { display: grid; gap: var(--space-4); }
+.matter-pictures > figure { margin: 0; }
+.matter-pictures a { display: block; }
+.matter-pictures button { display: block; inline-size: 100%; padding: 0; border: 0; border-radius: var(--radius-card, var(--radius-control)); background: none; cursor: zoom-in; }
+.matter-pictures img { display: block; max-inline-size: 100%; max-block-size: 70vh; border-radius: var(--radius-card, var(--radius-control)); background: var(--surface-overlay-hover); }
+.matter-pictures figcaption { padding-block-start: var(--space-2); color: var(--text-dim); font-size: var(--font-label); line-height: 1.4; }
+.matter-looked { display: grid; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
+.matter-looked > li { display: grid; font-size: var(--font-response); line-height: 1.4; overflow-wrap: anywhere; }
+.matter-looked b { font-weight: 600; }
+.matter-looked span { color: var(--text-dim); font-size: var(--font-label); }
+.matter-widen { margin: 0; padding-block-start: var(--space-3); border-block-start: 1px solid var(--borderless-edge); font-size: var(--font-label); line-height: 1.45; }
+
+/* its versions, where it comes from, the talk, the way */
+.matter-versions { display: flex; align-items: center; justify-content: space-between; margin: 0 calc(var(--space-2) * -1); }
+.matter-versions > p { display: grid; justify-items: center; min-inline-size: 0; margin: 0; font-size: var(--standing-small); line-height: var(--font-meta-lh); text-align: center; }
+.matter-versions b { font-weight: 600; }
+.matter-versions span { display: -webkit-box; overflow: hidden; color: var(--text-dim); overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.matter-sources { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-4); margin: 0; color: var(--text); font-size: var(--standing-small); line-height: var(--font-meta-lh); }
+.matter-sources > span:first-child { color: var(--text-dim); }
+.matter-page :is(.matter-sources, .matter-options h3, .matter-looked b) > a { position: relative; color: inherit; text-decoration: underline; text-underline-offset: 3px; }
+.matter-page :is(.matter-sources, .matter-options h3, .matter-looked b) > a::after { content: ""; position: absolute; inset: min(0px, calc((100% - var(--hit-min)) / 2)) calc(var(--space-2) * -1); }
+.matter-page a:not(.matter-doc a, .matter-said a) { color: inherit; text-underline-offset: 3px; }
+.matter-page-need > .matter-need-in { gap: var(--space-3); }
+.matter-talk { display: flex; flex-direction: column; gap: var(--space-3); padding-block-start: var(--space-4); border-block-start: 1px solid var(--borderless-edge); }
+.matter-bubble { box-sizing: border-box; align-self: flex-end; max-inline-size: 88%; margin: 0; padding: var(--space-2) var(--space-3); border-radius: var(--radius-card, var(--radius-control)); background: var(--accent-wash); font-size: var(--font-response); line-height: var(--font-response-lh); white-space: pre-wrap; overflow-wrap: anywhere; }
+.matter-said { min-inline-size: 0; font-size: var(--font-response); line-height: var(--font-response-lh); overflow-wrap: anywhere; }
+.matter-earlier { align-self: center; }
+.matter-way { display: grid; justify-items: start; }
+.matter-way > .standing-fold { inline-size: 100%; }
+.matter-way > .standing-act { min-block-size: max(var(--control-h), var(--hit-min)); }
+.matter-way > ol { display: grid; gap: var(--space-1); margin: 0 0 var(--space-2); padding-inline-start: 1.6em; color: var(--text-dim); font-size: var(--font-label); line-height: 1.45; overflow-wrap: anywhere; }
+.matter-way small { padding-inline-start: var(--space-2); color: var(--muted); font-size: var(--standing-small); }
+
+/* the decision at the thumb, the field below it */
+.matter-dock { position: relative; display: grid; flex: none; gap: var(--space-2); padding: var(--space-2) max(var(--matter-edge), calc((100% - var(--standing-measure)) / 2)) max(var(--space-3), var(--safe-bottom, 0px)); }
+.matter-dock::before { content: ""; position: absolute; inset: auto 0 100%; block-size: var(--space-4); background: linear-gradient(transparent, var(--standing-surface)); pointer-events: none; }
+.matter-decide { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); }
+.matter-decide:empty { display: none; }
+.matter-decide > .ui-btn { flex: 1 1 10rem; min-block-size: max(var(--control-h), var(--hit-min)); }
+.matter-decide > .standing-act { min-block-size: max(var(--control-h), var(--hit-min)); font-size: var(--font-label); }
+
+/* ==== the ten seconds ===================================================== */
+.matter-seconds { font-variant-numeric: tabular-nums; }
+/* In the place of the button that let it out; its ground runs out with the time. */
+.matter-cancel { position: relative; overflow: hidden; isolation: isolate; min-block-size: max(var(--control-h), var(--hit-min)); background: var(--surface-overlay-hover); color: var(--text); }
+.matter-cancel:where(:hover, :active) { background: var(--surface-overlay-hover); }
+.matter-runs { position: absolute; z-index: -1; inset-inline: 0; inset-block-end: 0; block-size: 3px; background: var(--accent); transform-origin: 0 50%; animation: matter-runs 10s linear both; }
+.matter-runs:dir(rtl) { transform-origin: 100% 50%; }
+@keyframes matter-runs { to { transform: scaleX(0); } }
+@media (prefers-reduced-motion: reduce) { .matter-runs { display: none; } }
+:is(html[data-reduce-animations="true"], body[data-desktop-low-resource="true"]) .matter-runs { display: none; }
+.matter .matter-cancel { min-inline-size: 9rem; }
+.matter-page[data-grows] .matter-scroll > :not(.matter-head) { animation: matter-comes 240ms linear both; }
+.matter-outgoing { animation: matter-comes 240ms linear both; }
+@keyframes matter-comes { 0%, 35% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .matter-outgoing { animation: none; } }
+:is(html[data-reduce-animations="true"], body[data-desktop-low-resource="true"]) .matter-outgoing { animation: none; }
+.matter-outgoing > .matter-note { margin: 0; }
+/* On its way: the words come into this very line. */
+.matter-comes, .matter-was { color: var(--text-dim); }
+.matter-outgoing .matter-facts small { margin-inline-start: var(--space-2); color: var(--text-dim); font-size: var(--standing-small); }
+.matter-outgoing .matter-facts + .matter-facts { padding-block-start: 0; }
+.matter-outgoing > .matter-text + .matter-facts { padding-block-start: var(--space-3); border-block-start: 1px solid var(--borderless-edge); }
+.matter-card-part { margin: 0; color: var(--text-dim); font-size: var(--font-label); font-weight: 600; }
+.matter-text[data-folded] { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 12; }
+/* What was shown is not what would go any more. */
+.matter-outgoing[data-old] > :not(h3) { opacity: .5; }
+.matter-outgoing .matter-text[data-new], .matter-outgoing [data-new] > dd > span:not(.matter-was, .sr-only) { padding-inline-start: var(--space-2); border-inline-start: 2px solid var(--accent); }
+.matter-outgoing .matter-facts:last-child { padding-block-end: 0; border: 0; }
+/* At the name, for what leaves out of sight. Over the page: nothing below it moves. */
+.standing-holds { position: absolute; z-index: 6; inset-inline: 0; display: grid; gap: var(--space-1); padding: var(--space-1) max(var(--standing-inset), var(--space-3)) var(--space-2); background: var(--standing-surface); border-block-end: 1px solid var(--borderless-edge); }
+/* The outline of the name is drawn over what hangs under it. */
+.standing-head:has(> * .standing-door:focus-visible) { position: relative; z-index: 7; }
+.standing-holds > div { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); box-sizing: border-box; inline-size: 100%; max-inline-size: var(--standing-measure); margin-inline: auto; }
+.standing-hold-of { display: grid; flex: 1 1 auto; min-inline-size: 0; min-block-size: max(var(--control-h), var(--hit-min)); align-content: center; padding: 0; border: 0; background: none; color: var(--text); font-size: var(--standing-small); line-height: var(--font-meta-lh); text-align: start; overflow-wrap: anywhere; cursor: pointer; }
+.standing-hold-of > b { font-size: var(--font-label); font-weight: 600; }
+.standing-holds .matter-cancel { flex: none; }
+
+/* ==== the mark: one look, five ways to be ================================= */
+/* It rests, listens, reads, writes, waits for the person. An eye does it with
+   its pupil and the ring stays; any other mark does it whole. */
+.standing-ringed > .standing-mark > svg, .standing-ringed .coach-core { transition: transform var(--motion-surface) var(--motion-ease); }
+.standing[data-life="rest"] .standing-ringed > .standing-mark > svg { transform: scale(.9); }
+.standing[data-life="listen"] .standing-ringed > .standing-mark > svg { transform: scale(1.14); }
+.standing[data-life="wait"] .standing-ringed > .standing-mark > svg { transform: rotate(-9deg); }
+.standing[data-life="read"] .standing-ringed > .standing-mark > svg { transform: translateX(2.5px); animation: mark-reads 2.4s var(--motion-ease) infinite; }
+.standing[data-life="write"] .standing-ringed > .standing-mark > svg { transform: translateY(1.5px); animation: mark-writes .9s var(--motion-ease) infinite; }
+.standing[data-life] .standing-ringed > .standing-mark > svg:has(.coach-core) { transform: none; animation: none; }
+.standing[data-life] .standing-ringed .coach-core { transform-box: fill-box; transform-origin: center; animation: none; }
+.standing[data-life="rest"] .standing-ringed .coach-core { transform: scale(.62); }
+.standing[data-life="listen"] .standing-ringed .coach-core { transform: scale(1.4); }
+.standing[data-life="wait"] .standing-ringed .coach-core { transform: translateY(2.6px); }
+.standing[data-life="read"] .standing-ringed .coach-core { transform: translateX(2.5px); animation: mark-reads 2.4s var(--motion-ease) infinite; }
+.standing[data-life="write"] .standing-ringed .coach-core { transform: translateY(1.5px); animation: mark-writes .9s var(--motion-ease) infinite; }
+@keyframes mark-reads { 0%, 12%, 100% { transform: translateX(-2.5px); } 32%, 44% { transform: none; } 64%, 84% { transform: translateX(2.5px); } }
+@keyframes mark-writes { 0%, 100% { transform: none; } 30% { transform: translateY(1.5px); } 60% { transform: translateY(-.5px); } }
+/* While somebody reads further up, or wants nothing to move, its posture alone tells it. */
+.standing[data-still] .standing-ringed :is(svg, .coach-core, circle) { animation-play-state: paused; }
+@media (prefers-reduced-motion: reduce) { .standing .standing-ringed :is(svg, .coach-core, circle) { animation: none; } }
+:is(html[data-reduce-animations="true"], body[data-desktop-low-resource="true"]) .standing .standing-ringed :is(svg, .coach-core, circle) { animation: none; }
+
+/* ---- a visit: its day is large, and only a booked one stands solid ---- */
+.matter-visit-when { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: var(--space-4); }
+.matter-visit-when > time { display: grid; justify-items: center; min-inline-size: 3.5rem; padding: var(--space-2); border: 1px solid transparent; border-radius: var(--radius-control); background: var(--surface-overlay-strong); }
+.matter-visit-when > time > b { font-size: calc(var(--font-heading) * 1.4); font-weight: 650; font-variant-numeric: tabular-nums; line-height: 1.1; }
+.matter-visit-when > time > span { font-size: var(--standing-small); line-height: 1.3; }
+.matter-visit[data-free] .matter-visit-when > time { border: 1px dashed var(--muted); background: none; }
+.matter-visit[data-free] .matter-visit-when > time > b { font-weight: 400; }
+.matter-visit-when p { margin: 0; font-size: var(--font-response); line-height: 1.45; }
+.matter-visit-day { display: inline-block; }
+.matter-visit > .matter-facts + .matter-visit-ways { margin-block-start: calc(var(--space-2) * -1); }
+.matter-visit-day::first-letter { text-transform: uppercase; }
+.matter-visit-when .matter-visit-quiet { color: var(--text-dim); font-size: var(--font-label); text-wrap: pretty; }
+.matter-visit > .matter-facts:last-child { padding-block-end: 0; border: 0; }
+.matter-visit-ways { margin-block-end: calc(var(--space-2) * -1); display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-5); }
+.matter-visit-ways > .standing-act { min-block-size: max(var(--control-h), var(--hit-min)); color: var(--text); font-size: var(--font-response); text-decoration: none; }
+.matter-visit + .matter-bring { margin-block-start: var(--space-4); }
+.matter-bring > ul { margin: 0; padding: 0; list-style: none; }
+.matter-bring > ul > li { font-size: var(--font-response); line-height: 1.45; overflow-wrap: anywhere; }
+.matter-bring .ui-checkbox { display: flex; align-items: center; min-block-size: var(--hit-min); }
+
+/* ---- "I am running late" ---- */
+.matter-late { display: grid; gap: var(--space-3); }
+.matter-late > fieldset { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-2); margin: 0; padding: 0; border: 0; }
+.matter-late legend { margin-block-end: var(--space-2); padding: 0; color: var(--text-dim); font-size: var(--font-label); }
+.matter-late label { position: relative; display: grid; place-items: center; min-block-size: max(var(--control-h), var(--hit-min)); border-radius: var(--radius-control); background: var(--surface-overlay-hover); font-variant-numeric: tabular-nums; cursor: pointer; }
+.matter-late label:has(:checked) { background: var(--surface-overlay-strong); box-shadow: inset 0 0 0 2px var(--text); font-weight: 600; }
+.matter-late label:has(:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.matter-late > .matter-bubble { justify-self: end; }

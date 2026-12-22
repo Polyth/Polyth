@@ -60,3 +60,35 @@ test("invalid measure / steps / easy / minutes are refused when the proposal is 
   refused("routine", { title: "x", cadence, easy: { minutes: 0, summary: "s" } });
   refused("commitment", { title: "x", steps: "nope" });
 });
+
+test("a suggestion that takes another's place says so on the older one, and only a waiting one can be replaced", () => {
+  const { coach, review } = open();
+  coach.updateProfile({ onboardingState: "complete" });
+  const one = (id: string) => coach.listProposals().find((item) => item.id === id)!;
+  const first = coach.createProposal({ type: "commitment", payload: { title: "Call the clinic" } });
+  const second = coach.createProposal({ type: "commitment", payload: { title: "Write to the clinic" }, replaces: first.id });
+  assert.deepEqual([one(first.id).status, one(first.id).replacedBy], ["expired", second.id]);
+  assert.deepEqual([one(second.id).status, one(second.id).replacedBy], ["pending", undefined]);
+  assert.equal(review.listProposals().find((item) => item.id === first.id)!.replacedBy, second.id, "the review store reads the same");
+  assert.throws(() => review.accept(first.id), { code: "conflict" });
+  assert.throws(() => coach.createProposal({ type: "goal", payload: { title: "X" }, replaces: first.id }), { code: "conflict" });
+  assert.throws(() => coach.createProposal({ type: "goal", payload: { title: "X" }, replaces: "nobody" }), { code: "not-found" });
+  assert.equal(coach.listProposals("pending").length, 1, "a refused one leaves nothing behind");
+});
+
+test("the same goal or practice suggested again replaces the waiting one by itself; tasks and the first plan do not", () => {
+  const { coach } = open();
+  const waiting = (type: string) => coach.listProposals("pending").filter((item) => item.type === type).length;
+  const walk = { title: "Walk", cadence: { kind: "daily" } };
+  coach.createProposal({ type: "routine", payload: walk });
+  coach.createProposal({ type: "routine", payload: walk });
+  assert.equal(waiting("routine"), 2, "the first plan is put together from its parts");
+  coach.updateProfile({ onboardingState: "complete" });
+  const last = coach.createProposal({ type: "routine", payload: { ...walk, title: " walk " } });
+  assert.deepEqual(coach.listProposals("pending").map((item) => item.id), [last.id]);
+  coach.createProposal({ type: "routine", payload: { ...walk, title: "Stretch" } });
+  assert.equal(waiting("routine"), 2, "another name is another practice");
+  coach.createProposal({ type: "commitment", payload: { title: "Buy shoes" } });
+  coach.createProposal({ type: "commitment", payload: { title: "Buy shoes" } });
+  assert.equal(waiting("commitment"), 2);
+});

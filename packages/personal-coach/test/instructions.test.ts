@@ -46,6 +46,8 @@ test("propose tools accept the new fields and reject invalid ones", async () => 
   };
   const goal = await run("coach_propose_goal", { title: "Run", measure: { label: "Distance", unit: "km", baseline: 1, target: 5 } });
   assert.deepEqual(JSON.parse(goal.output).payload.measure, { label: "Distance", unit: "km", baseline: 1, target: 5 });
+  const again = await run("coach_propose_goal", { title: "Run further", replaces: JSON.parse(goal.output).id });
+  assert.equal(store.listProposals().find((one) => one.id === JSON.parse(goal.output).id)!.replacedBy, JSON.parse(again.output).id);
   await assert.rejects(() => run("coach_propose_goal", { title: "Run", measure: { label: "Distance", baseline: 5, target: 5 } }), (e: { code?: string }) => e.code === "invalid-input");
 
   const routine = await run("coach_propose_routine", {

@@ -95,7 +95,7 @@ test("GET /reminders satisfies the web type after JSON, from the coach moments",
     return wire(value as CoachRemindersDto);
   };
   const read = await get(personalCoachReminderRoutes({ coach, ensureCapabilities: async () => {} }));
-  assert.deepEqual(read.prefs, { enabled: true, taskLeadMinutes: null, practiceLeadMinutes: null, quietHours: null });
+  assert.deepEqual(read.prefs, { enabled: true, taskLeadMinutes: null, practiceLeadMinutes: null, quietHours: { startMinute: 1320, endMinute: 480 } });
   assert.deepEqual(read.settings, {
     timeZone: "Europe/Kyiv",
     dailyCheckIn: { enabled: false, minuteOfDay: 480 },

@@ -158,16 +158,18 @@ export function bindAgentsHost(next: WebPackageHost): () => void {
 /** The agent's page shows its conversation, its memory or its settings. */
 export type AgentTab = "conversation" | "memory" | "settings";
 
-let pendingPage: { agentId: string; tab?: AgentTab } | null = null;
+/** `matter`: the one of its matters to go to, or the list of them. */
+export interface AgentPageRequest { agentId: string; tab?: AgentTab; matter?: { id: string } | "list" }
+let pendingPage: AgentPageRequest | null = null;
 const pageListeners = new Set<() => void>();
 
 /** Ask the agent's page to show one tab; it takes this when it shows the agent. */
-export function requestAgentPage(agentId: string, tab?: AgentTab): void {
-  pendingPage = { agentId, ...(tab ? { tab } : {}) };
+export function requestAgentPage(agentId: string, tab?: AgentTab, matter?: AgentPageRequest["matter"]): void {
+  pendingPage = { agentId, ...(tab ? { tab } : {}), ...(matter ? { matter } : {}) };
   for (const listener of [...pageListeners]) listener();
 }
 
-export function takeAgentPageRequest(agentId?: string): { agentId: string; tab?: AgentTab } | null {
+export function takeAgentPageRequest(agentId?: string): AgentPageRequest | null {
   const request = pendingPage;
   if (!request || (agentId !== undefined && request.agentId !== agentId)) return null;
   pendingPage = null;

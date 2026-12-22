@@ -239,3 +239,31 @@ test("the size fallback shortens the body first, then drops the actions", () => 
   const huge = sealNativeContent(device.key, "T".repeat(4000), "body", buttons as never);
   assert.equal(JSON.stringify(openJson(device, huge)).includes("background"), false, "actions dropped when text alone is too big");
 });
+
+test("noticeTap travels inside the seal, is dropped when answered or expired, and goes last when cut", async () => {
+  const device = newKey();
+  const { service, delivered } = harness();
+  await register(service, device.key);
+  await service.send({ ...sendInput, noticeTap: "peek", actionsExpireAt: Date.now() + 60_000 });
+  assert.deepEqual(openJson(device, delivered[0]!.sealed), { v: 1, title: "Done", body: "It worked", noticeTap: "peek" });
+  for (const extra of [{ acted: { actionId: "done", at: 1 } }, { actionsExpireAt: Date.now() - 1 }]) {
+    const one = harness();
+    await register(one.service, device.key);
+    await one.service.send({ ...sendInput, actions: buttons, noticeTap: "peek", ...extra });
+    const opened = openJson(device, one.delivered[0]!.sealed);
+    assert.equal(opened.actions, undefined);
+    assert.equal(opened.noticeTap, undefined);
+  }
+  // Find a fixed title that fits with the tap alone but not with buttons too:
+  // the buttons go, the tap stays.
+  let kept: Record<string, unknown> | undefined;
+  for (let length = 2100; length < 2300 && !kept; length++) {
+    const sealed = sealNativeContent(device.key, "T".repeat(length), "body", buttons as never, "peek");
+    if (sealed.length > 3072) continue;
+    const opened = openJson(device, sealed);
+    if (opened.actions === undefined && opened.noticeTap === "peek") kept = opened;
+  }
+  assert.ok(kept, "a title where buttons were dropped and the tap was kept");
+  const huge = sealNativeContent(device.key, "T".repeat(4000), "body", buttons as never, "peek");
+  assert.equal(openJson(device, huge).noticeTap, undefined, "the tap is dropped when even it cannot fit");
+});

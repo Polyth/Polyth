@@ -23,7 +23,7 @@ const userVersion = (path: string): number => {
 test("schema v9: a fresh database has the outreach table and a v8 one gains it without touching its rows", () => {
   const path = freshPath();
   const store = createCoachStore(path);
-  assert.equal(userVersion(path), 12);
+  assert.equal(userVersion(path), 14);
   const goal = store.createGoal({ title: "Keep" });
   store.close();
   // Take it back to v8: no outreach table, no kv table.
@@ -31,7 +31,7 @@ test("schema v9: a fresh database has the outreach table and a v8 one gains it w
   raw.exec("DROP TABLE coach_outreach; DROP TABLE coach_kv; PRAGMA user_version = 8;");
   raw.close();
   const again = createCoachStore(path);
-  assert.equal(userVersion(path), 12);
+  assert.equal(userVersion(path), 14);
   assert.equal(again.getGoal(goal.id)!.title, "Keep");
   assert.deepEqual(again.listOutreach(), []);
   assert.equal(again.locale(), undefined);
@@ -112,8 +112,7 @@ const KEYS = [
   "coach.outreach.skip.title", "coach.outreach.skip.bodyNoon", "coach.outreach.skip.bodyEvening", "coach.outreach.at", "coach.outreach.notToday",
   "coach.outreach.laterSet", "coach.outreach.skipped", "coach.outreach.skippedPlain", "coach.outreach.tomorrowAt", "coach.outreach.later.title", "coach.outreach.later.body",
   "coach.outreach.silence.bodyStep", "coach.outreach.startMinutes", "coach.outreach.open", "coach.outreach.notNow", "coach.outreach.silenceSnoozed",
-  "coach.outreach.stale", "coach.outreach.alreadyDone", "coach.today.fromCoach", "coach.rhythm.label", "coach.rhythm.active", "coach.rhythm.moderate", "coach.rhythm.off",
-  "coach.rhythm.lead", "coach.rhythm.leadOff", "coach.rhythm.skip", "coach.rhythm.notTwice", "coach.rhythm.silent", "coach.rhythm.meta",
+  "coach.outreach.stale", "coach.outreach.alreadyDone", "coach.today.fromCoach", "coach.rhythm.active", "coach.rhythm.moderate", "coach.rhythm.off",
 ] as const;
 const COUNTED = ["coach.outreach.silence.title", "coach.outreach.silence.body", "coach.rhythm.silence"] as const;
 const placeholders = (text: string): string[] => [...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1]!).sort();
@@ -129,7 +128,9 @@ test("all 12 locales carry every outreach message with the same placeholders as 
     }
     for (const base of COUNTED) for (const form of ["one", "few", "many", "other"]) {
       assert.ok(messages[`${base}.${form}`], `${locale} ${base}.${form}`);
-      assert.deepEqual(placeholders(messages[`${base}.${form}`]!), ["count"], `${locale} ${base}.${form}`);
+      // The quiet days are not counted at the person.
+      const plain = base === "coach.outreach.silence.title";
+      assert.deepEqual(placeholders(messages[`${base}.${form}`]!), plain ? [] : ["count"], `${locale} ${base}.${form}`);
     }
   }
 });
@@ -148,14 +149,15 @@ test("button titles fit the host's 24-character limit in every locale, in the lo
 });
 
 test("the server's counted message follows the plural category of the locale and falls back to other", () => {
-  assert.equal(messageN("en", "coach.outreach.silence.title", 1), "1 quiet day — it happens");
-  assert.equal(messageN("en", "coach.outreach.silence.title", 3), "3 quiet days — it happens");
-  assert.deepEqual([1, 2, 5, 21].map((n) => messageN("uk", "coach.outreach.silence.title", n)), [
-    "1 день тиші — так буває", "2 дні тиші — так буває", "5 днів тиші — так буває", "21 день тиші — так буває",
+  assert.equal(messageN("en", "coach.rhythm.silence", 1), "After 1 quiet day I write once.");
+  assert.equal(messageN("en", "coach.rhythm.silence", 3), "After 3 quiet days I write once.");
+  assert.equal(messageN("en", "coach.outreach.silence.title", 3), "I'm here whenever you want to come back", "the days are not counted at the person");
+  assert.deepEqual([1, 2, 5, 21].map((n) => messageN("uk", "coach.rhythm.silence", n)), [
+    "Після 1 дня тиші напишу один раз.", "Після 2 днів тиші напишу один раз.", "Після 5 днів тиші напишу один раз.", "Після 21 дня тиші напишу один раз.",
   ]);
   assert.deepEqual([1, 2, 5].map((n) => messageN("uk", "coach.outreach.silence.body", n)), ["Почнемо з 1 хвилини сьогодні?", "Почнемо з 2 хвилин сьогодні?", "Почнемо з 5 хвилин сьогодні?"].map((s, i) => i === 1 ? "Почнемо з 2 хвилин сьогодні?" : s));
   assert.equal(messageN("ar", "coach.rhythm.silence", 3), (coachLocales.ar as Record<string, string>)["coach.rhythm.silence.few"]!.replace("{count}", "3"));
-  assert.equal(messageN("xx-unknown", "coach.rhythm.silence", 3), "After 3 quiet days — one message", "unknown language: English");
+  assert.equal(messageN("xx-unknown", "coach.rhythm.silence", 3), "After 3 quiet days I write once.", "unknown language: English");
 });
 
 test("language tags resolve to a catalog: exact, then language, else English", () => {
@@ -250,7 +252,7 @@ test("the notice with no easy version has its own not-twice line in every langua
     const plain = (catalog as Record<string, string>)["coach.notice.notTwicePlain"];
     assert.ok(plain && !plain.includes("{minutes}"), `${id} has the plain line`);
   }
-  assert.equal(coachLocales.en["coach.notice.notTwicePlain" as never], "Last time didn't happen — today, just don't miss it twice");
+  assert.equal(coachLocales.en["coach.notice.notTwicePlain" as never], "One small step is enough today");
 });
 
 test("Arabic has the zero and two forms of the silence texts and the plural helper picks them", () => {

@@ -1555,6 +1555,8 @@ const showContextMenu = (window: BrowserWindow, params: ContextMenuParams, targe
 };
 
 const safeExternalUrl = (raw: string): boolean => {
+  // A phone number and nothing else: it opens the system's dialler, which asks before it calls.
+  if (/^tel:/i.test(raw)) return /^tel:\+?\d{2,15}$/i.test(raw);
   try { return ["https:", "http:", "mailto:"].includes(new URL(raw).protocol); }
   catch { return false; }
 };

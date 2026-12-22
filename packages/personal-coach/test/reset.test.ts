@@ -57,6 +57,7 @@ test("reset clears durable Coach state while preserving user preferences", () =>
     challengeAssumptions: true,
     onboardingState: "new",
     updatedAt: 10_000,
+    keepSensitive: "ask",
   });
   const events = store.listEvents();
   assert.equal(events.length, 1);

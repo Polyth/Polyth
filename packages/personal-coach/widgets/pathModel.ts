@@ -1,9 +1,10 @@
-import type { CoachMilestoneDto, CoachMonthDayDto, CoachPathDto } from "./api.ts";
+import { daysBetween, shiftDay } from "@polyth/standing-chat";
+import type { CoachAboutDto } from "./aboutApi.ts";
+import type { CoachCommitmentDto, CoachGoalDto, CoachHeldDto, CoachHomeDto, CoachMilestoneDto, CoachPathDto, CoachRoutineDto } from "./api.ts";
+import { coachLocalDateKey, coachMinuteOfDay } from "./coachTime.ts";
 import { currentLocale } from "./strings.ts";
 
 type Goal = NonNullable<CoachPathDto["goal"]>;
-
-const DAY = 86_400_000;
 
 /** A `YYYY-MM-DD` key as a UTC timestamp (a calendar date has no zone; it is formatted back in UTC). */
 export function keyToUtc(key: string): number {
@@ -19,98 +20,8 @@ function format(utc: number, options: Intl.DateTimeFormatOptions): string {
 export const dayMonth = (key: string, month: "long" | "short" = "long"): string => format(keyToUtc(key), { day: "numeric", month });
 /** "вівторок" for a weekday number (0 = Sunday); 2021-01-03 was a Sunday. */
 export const weekdayName = (weekday: number, width: "long" | "short" = "long"): string => format(Date.UTC(2021, 0, 3 + weekday), { weekday: width });
-/** "грудень" for `2026-12`. */
-export const monthName = (month: string): string => format(keyToUtc(`${month}-01`), { month: "long" });
-/** "14–20 грудня", "30 листопада – 6 грудня": a week from its two keys. */
-export function weekRange(from: string, to: string): string {
-  const a = keyToUtc(from);
-  const b = keyToUtc(to);
-  try {
-    const f = new Intl.DateTimeFormat(currentLocale(), { timeZone: "UTC", day: "numeric", month: "long" });
-    const parts = (f as unknown as { formatRange?: (x: number, y: number) => string }).formatRange;
-    if (parts) return parts.call(f, a, b);
-  } catch { /* fall through */ }
-  return `${dayMonth(from)} – ${dayMonth(to)}`;
-}
-
-// --- the month heatmap ------------------------------------------------------------------------
-
-export type HeatCell = { kind: "blank" } | { kind: "day"; day: number; state: CoachMonthDayDto["state"]; today: boolean; dateKey: string };
-
-/** Monday-first grid: blanks before the first day, then every day. */
-export function heatCells(days: readonly CoachMonthDayDto[], today: string): HeatCell[] {
-  if (days.length === 0) return [];
-  const lead = (days[0]!.weekday + 6) % 7;
-  const cells: HeatCell[] = Array.from({ length: lead }, () => ({ kind: "blank" as const }));
-  for (const day of days) cells.push({ kind: "day", day: Number(day.dateKey.slice(8)), state: day.state, today: day.dateKey === today, dateKey: day.dateKey });
-  return cells;
-}
-
-/** Monday-first weekday numbers (0 = Sunday) for the heatmap header. */
+/** Monday-first weekday numbers (0 = Sunday). */
 export const WEEK_ORDER = [1, 2, 3, 4, 5, 6, 0] as const;
-
-// --- the goal chart ---------------------------------------------------------------------------
-
-export const CHART = { w: 350, h: 176, l: 6, r: 30, t: 10, b: 22 } as const;
-
-export interface ChartModel {
-  area: string;
-  line: string;
-  projection: string | null;
-  now: { x: number; y: number } | null;
-  end: { x: number; y: number } | null;
-  targetY: number;
-  targetX: number | null;
-  baselineY: number;
-  guides: { pct: 25 | 50 | 75; y: number }[];
-  /** x of the labels under the chart (start, today, target date); null when not drawn. */
-  startX: number;
-  todayX: number | null;
-}
-
-/**
- * Plots the series (area + line), the target line, the quarter guides and, when the server
- * has one, the projection as a straight segment from the last value to the target.
- * The x axis is time from the first entry to the later of the target date and the projection.
- */
-export function chartModel(goal: Goal, targetAt: number | undefined): ChartModel | null {
-  const series = goal.series;
-  if (series.length === 0) return null;
-  const { w, h, l, r, t, b } = CHART;
-  const m = goal.measure;
-  const first = series[0]!;
-  const last = series[series.length - 1]!;
-  const projAt = goal.projection.at ?? undefined;
-  const t0 = first.at;
-  const t1 = Math.max(last.at + 7 * DAY, targetAt ?? 0, projAt ?? 0);
-  const values = [m.baseline, m.target, ...series.map((p) => p.value)];
-  let lo = Math.min(...values);
-  let hi = Math.max(...values);
-  const pad = (hi - lo || 1) * 0.08;
-  lo -= pad; hi += pad;
-  // The target sits at the top of the chart whichever way the goal runs.
-  const desc = m.target < m.baseline;
-  const x = (at: number) => l + ((at - t0) / (t1 - t0 || 1)) * (w - l - r);
-  const y = (v: number) => t + (desc ? (v - lo) / (hi - lo) : (hi - v) / (hi - lo)) * (h - t - b);
-  const pts = series.map((p) => [x(p.at), y(p.value)] as const);
-  const line = pts.map(([px, py], i) => `${i ? "L" : "M"}${px.toFixed(1)},${py.toFixed(1)}`).join("");
-  const area = `${line}L${pts[pts.length - 1]![0].toFixed(1)},${(h - b).toFixed(1)}L${pts[0]![0].toFixed(1)},${(h - b).toFixed(1)}Z`;
-  const span = m.target - m.baseline;
-  const lastPt = pts[pts.length - 1]!;
-  const end = projAt !== undefined ? { x: x(projAt), y: y(m.target) } : null;
-  return {
-    area, line,
-    projection: end ? `M${lastPt[0].toFixed(1)},${lastPt[1].toFixed(1)}L${end.x.toFixed(1)},${end.y.toFixed(1)}` : null,
-    now: { x: lastPt[0], y: lastPt[1] },
-    end,
-    targetY: y(m.target),
-    targetX: targetAt !== undefined ? x(targetAt) : null,
-    baselineY: y(m.baseline),
-    guides: ([25, 50, 75] as const).map((pct) => ({ pct, y: y(m.baseline + (span * pct) / 100) })),
-    startX: x(t0),
-    todayX: lastPt[0],
-  };
-}
 
 // --- milestones -------------------------------------------------------------------------------
 
@@ -134,7 +45,79 @@ export function milestoneRows(goal: Goal): MilestoneRow[] {
   });
 }
 
-/** How the practice's seven days read: `on` done, `open` due and not done, `off` not due. */
-export function tickStates(days: CoachPathDto["practices"][number]["days"]): Array<"on" | "open" | "off"> {
-  return days.map((d) => (d.done ? "on" : d.due && !d.skipped ? "open" : "off"));
+// --- the page of the way ----------------------------------------------------------------------
+
+/** The goal the page opens with: the one chosen as main, else one that can be drawn, else the first. */
+export function mainGoal(goals: readonly CoachGoalDto[]): CoachGoalDto | undefined {
+  const active = goals.filter(({ status }) => status === "active");
+  return active.find(({ priority }) => priority === 3) ?? active.find(({ measure }) => measure) ?? active[0] ?? goals.find(({ status }) => status === "paused");
+}
+
+/** Practices and tasks that wait for the sake of health, by id. */
+export const heldItems = (home: CoachHomeDto | undefined): Map<string, CoachHeldDto> =>
+  new Map((home?.held ?? []).map(({ id, title: _, ...held }) => [id, held]));
+
+/** Fewer results than this lead nowhere yet. */
+export const RESULTS_FOR_A_DATE = 4;
+
+export type Leads =
+  | { kind: "reached" | "few" | "unclear" | "far" }
+  /** Health first: no date is promised. */
+  | { kind: "held"; reason: string; reviewOn?: string }
+  | { kind: "date"; day: string }
+  /** Something is being looked after that may touch this goal: nothing is said. */
+  | { kind: "quiet" };
+
+export function leadsTo(goal: Goal, goalId: string, held: ReadonlyMap<string, CoachHeldDto>, items: ReadonlyArray<{ id: string; goalId?: string }>, about: CoachAboutDto | null): Leads {
+  if (goal.projection.reason === "reached") return { kind: "reached" };
+  const waiting = items.find((item) => item.goalId === goalId && held.has(item.id));
+  if (waiting) { const { reason, reviewOn } = held.get(waiting.id)!; return { kind: "held", reason, ...(reviewOn ? { reviewOn } : {}) }; }
+  if (new Set(goal.series.map(({ dateKey }) => dateKey)).size < RESULTS_FOR_A_DATE) return { kind: "few" };
+  const guarded = !about || about.topics.some(({ topic, facts }) => (topic === "injuries" || topic === "limits") && facts.some(({ state }) => state !== "past"));
+  if (guarded) return { kind: "quiet" };
+  if (goal.projection.dateKey) return { kind: "date", day: goal.projection.dateKey };
+  return { kind: goal.projection.reason === "too-far" ? "far" : "unclear" };
+}
+
+export interface NextLine {
+  key: string;
+  /** Without one it waits for a day of its own. */
+  day: string | null;
+  minute?: number;
+  title: string;
+  task?: CoachCommitmentDto;
+}
+
+/** The next day a rhythm falls on, from tomorrow on; an interval's start is known to the server alone. */
+export function nextDayOf(cadence: CoachRoutineDto["cadence"], today: string): string | null {
+  if (cadence.kind === "daily") return shiftDay(today, 1);
+  if (cadence.kind !== "weekly") return null;
+  for (let ahead = 1; ahead <= 7; ahead += 1) {
+    const day = shiftDay(today, ahead);
+    if (cadence.days.includes(new Date(`${day}T00:00:00Z`).getUTCDay())) return day;
+  }
+  return null;
+}
+
+/** What comes next, by day: tasks, and the practices that are not simply every day. */
+export function nextLines(input: { tasks: readonly CoachCommitmentDto[]; routines: readonly CoachRoutineDto[]; home: CoachHomeDto | undefined; held: ReadonlyMap<string, CoachHeldDto>; today: string; timeZone: string }): NextLine[] {
+  const { today, timeZone, held } = input;
+  const lines: NextLine[] = input.tasks.filter(({ status }) => status === "open").map((task) => {
+    const at = task.dueAt ?? task.plannedFor;
+    const day = at === undefined ? null : coachLocalDateKey(at, timeZone);
+    return {
+      // A day that has gone by is not held against anyone: the task simply has none now.
+      key: task.id, day: day && daysBetween(today, day) >= 0 ? day : null, title: task.title, task,
+      ...(task.dueAt !== undefined && day && daysBetween(today, day) >= 0 ? { minute: coachMinuteOfDay(task.dueAt, timeZone) } : {}),
+    };
+  });
+  const practices = input.routines.filter(({ id }) => held.get(id)?.scope !== "until_better").flatMap((routine): Array<NextLine & { daily: boolean }> => {
+    const now = input.home?.today.routines.some((due) => due.routine.id === routine.id && !due.status && !due.held);
+    const day = now ? today : nextDayOf(routine.cadence, today);
+    return day ? [{ key: routine.id, day, title: routine.title, daily: routine.cadence.kind === "daily", ...(routine.preferredMinuteOfDay === undefined ? {} : { minute: routine.preferredMinuteOfDay }) }] : [];
+  });
+  const apart = practices.filter(({ daily }) => !daily);
+  const shown = apart.length || lines.length ? apart : practices.slice(0, 1);
+  lines.push(...shown.map(({ daily: _, ...line }) => line));
+  return lines.sort((a, b) => (a.day ?? "9999").localeCompare(b.day ?? "9999") || (a.minute ?? 1440) - (b.minute ?? 1440));
 }

@@ -11,18 +11,18 @@
  *
  * A package participates when its manifest declares both "./i18n" and
  * "./i18n/*" and its English catalog uses the shell's namespaced (dotted)
- * key contract. Self-hosted catalogs that keep bare identifier keys and their
+ * key contract, whether or not it has a web entry of its own (a framework
+ * package's interface is drawn by the shell and by other packages). Self-hosted catalogs that keep bare identifier keys and their
  * own text lookup (for example @polyth/gitlab) are deliberately not merged, so
  * the shared tr() namespace stays exactly the set the shell had by hand.
  *
  * Package order is the sorted package directory id, so output is deterministic
  * and a removed package simply disappears on the next run.
  */
-import { readFile, rename, stat, writeFile } from "node:fs/promises";
+import { readdir, readFile, rename, stat, writeFile } from "node:fs/promises";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { LOCALES, type Locale } from "@polyth/contracts";
-import { discoverWebPackages } from "./webPackages.ts";
 
 const here = import.meta.dirname;
 const repositoryRoot = resolve(here, "../..");
@@ -92,19 +92,22 @@ const sourceExportsConst = async (path: string, name: string): Promise<boolean> 
   return new RegExp(`export const ${name}\\b`).test(source);
 };
 
-/** Discover every web package the shell should merge, sorted by package id. */
+interface CatalogManifest { name?: unknown; exports?: Record<string, unknown> }
+
+/** Discover every package whose catalog the shell should merge, sorted by package id. */
 export async function discoverShellI18nPackages(
   packagesDir: string = defaultPackagesDir,
 ): Promise<ShellI18nPackage[]> {
   const discovered: ShellI18nPackage[] = [];
-  for (const pkg of await discoverWebPackages(packagesDir)) {
-    const manifest = JSON.parse(await readFile(join(pkg.dir, "package.json"), "utf8")) as {
-      exports?: Record<string, unknown>;
-    };
-    const exportsMap = manifest.exports ?? {};
+  for (const item of await readdir(packagesDir, { withFileTypes: true }).catch(() => [])) {
+    if (!item.isDirectory()) continue;
+    const dir = join(packagesDir, item.name);
+    const manifest = await readFile(join(dir, "package.json"), "utf8")
+      .then((text) => JSON.parse(text) as CatalogManifest | null).catch(() => null);
+    const exportsMap = manifest?.exports ?? {};
     const indexExport = exportsMap["./i18n"];
     if (typeof indexExport !== "string" || typeof exportsMap["./i18n/*"] !== "string") continue;
-    const i18nDir = dirname(resolve(pkg.dir, indexExport));
+    const i18nDir = dirname(resolve(dir, indexExport));
     const englishFile = join(i18nDir, "en.ts");
     if (!(await isFile(englishFile))) continue;
     const englishKeys = catalogKeys(await readFile(englishFile, "utf8"));
@@ -117,7 +120,7 @@ export async function discoverShellI18nPackages(
       locales.push(locale);
     }
     if (!locales.includes("en")) continue;
-    discovered.push({ id: pkg.id, packageName: pkg.packageName, locales });
+    discovered.push({ id: item.name, packageName: typeof manifest?.name === "string" ? manifest.name : `@polyth/${item.name}`, locales });
   }
   return discovered.sort((left, right) => left.id.localeCompare(right.id));
 }

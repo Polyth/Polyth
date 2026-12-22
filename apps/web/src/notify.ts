@@ -17,7 +17,7 @@ import { notificationCentre } from "./notificationCentre.ts";
 import { activeElsewhere } from "./devicePresence.ts";
 import { notificationSource, openNotificationRecord, openNotifiedSession } from "./notificationTarget.ts";
 import { eventHaptic } from "./haptics.ts";
-import { liveNoticeActions, performNoticeAction } from "./noticeActions.ts";
+import { liveNoticeActions, liveNoticeTap, performNoticeAction } from "./noticeActions.ts";
 import {
   nativePushLocalProjectionEnabled,
   requestNativeNotificationPermission,
@@ -318,6 +318,7 @@ function alertReminder(record: NotificationRecord, clipPlays: boolean): void {
   if (!ui.notifyKinds.includes("reminder") || activeElsewhere()) return;
   if (pageVisible()) {
     const noticeButtons = liveNoticeActions(record);
+    const noticeTap = liveNoticeTap(record);
     showBanner({
       id: `reminder:${record.key}`,
       kind: "reminder",
@@ -328,6 +329,8 @@ function alertReminder(record: NotificationRecord, clipPlays: boolean): void {
           label: button.title, primary: index === 0,
           run: () => { void performNoticeAction(record.id, button.id).catch(() => undefined); },
         })),
+      } : noticeTap ? {
+        actions: [{ label: tr("notify.openChat"), primary: true, run: () => { void performNoticeAction(record.id, noticeTap).catch(() => undefined); } }],
       } : record.sessionId ? {
         actions: [{ label: tr("notify.openChat"), primary: true, run: () => openNotificationRecord(record, openSession).catch(() => undefined) }],
       } : {}),

@@ -104,6 +104,13 @@ export const Bell: IconNode = [
   ["path", { d: "M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326", key: "11g9vi" }],
 ];
 
+export const BellOff: IconNode = [
+  ["path", { d: "M10.268 21a2 2 0 0 0 3.464 0", key: "path-0" }],
+  ["path", { d: "M17 17H4a1 1 0 0 1-.74-1.673C4.59 13.956 6 12.499 6 8a6 6 0 0 1 .258-1.742", key: "path-1" }],
+  ["path", { d: "m2 2 20 20", key: "path-2" }],
+  ["path", { d: "M8.668 3.01A6 6 0 0 1 18 8c0 2.687.77 4.653 1.707 6.05", key: "path-3" }],
+];
+
 export const BookOpen: IconNode = [
   ["path", { d: "M12 5v16", key: "1f6ucr" }],
   ["path", { d: "M20.001 19A2 2 0 0022 17V5a2 2 0 00-1.999-2L16 3.002A5 5 0 0012 5a5 5 0 00-4-2H4a2 2 0 00-2 2v12a2 2 0 001.999 2H8a5 5 0 014 2 5 5 0 014-2z", key: "1fyvmf" }],
@@ -758,6 +765,11 @@ export const Map: IconNode = [
   ["path", { d: "M9 3.236v15", key: "path-2" }],
 ];
 
+export const MapPin: IconNode = [
+  ["path", { d: "M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0", key: "path-0" }],
+  ["circle", { cx: "12", cy: "10", r: "3", key: "circle-1" }],
+];
+
 export const Maximize2: IconNode = [
   ["path", { d: "M15 3h6v6", key: "1q9fwt" }],
   ["path", { d: "m21 3-7 7", key: "1l2asr" }],
@@ -910,6 +922,10 @@ export const Pause: IconNode = [
 export const Pencil: IconNode = [
   ["path", { d: "M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z", key: "1a8usu" }],
   ["path", { d: "m15 5 4 4", key: "1mk7zo" }],
+];
+
+export const Phone: IconNode = [
+  ["path", { d: "M13.832 16.568a1 1 0 0 0 1.213-.303l.355-.465A2 2 0 0 1 17 15h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2A18 18 0 0 1 2 4a2 2 0 0 1 2-2h3a2 2 0 0 1 2 2v3a2 2 0 0 1-.8 1.6l-.468.351a1 1 0 0 0-.292 1.233 14 14 0 0 0 6.392 6.384", key: "path-0" }],
 ];
 
 export const PictureInPicture2: IconNode = [

@@ -4,7 +4,7 @@ import { activeBrowserAccountId } from "./accountStorage.ts";
 import { hydrateClientRecord, writeClientPreference } from "./clientPersistence.ts";
 import { focusSession, preloadSessionOpen } from "./init.ts";
 import { openNotificationRecord } from "./notificationTarget.ts";
-import { performNoticeAction } from "./noticeActions.ts";
+import { liveNoticeTap, performNoticeAction } from "./noticeActions.ts";
 import { formatAppUrl } from "./router.ts";
 import { getSpacesState, switchSpace } from "./spaces.ts";
 import { clientAccountPersistenceScope } from "./reliabilityContext.ts";
@@ -208,7 +208,7 @@ function clearNativePushOpen(): void {
   if (clean !== undefined) history.replaceState(history.state, "", clean);
 }
 
-type InboxRow = Pick<NotificationRecord, "sessionId" | "projectId" | "joinedSpace" | "settings"> & {
+type InboxRow = Pick<NotificationRecord, "sessionId" | "projectId" | "joinedSpace" | "settings" | "noticeTap" | "actionsExpireAt" | "acted"> & {
   /** The Space of this server whose inbox holds the row, when it is not the
    *  Space open on this page. */
   spaceId?: string;
@@ -237,6 +237,9 @@ async function inboxRecordIn(id: string, spaceId?: string): Promise<InboxRecord>
     projectId: record.projectId,
     ...(record.joinedSpace ? { joinedSpace: record.joinedSpace } : {}),
     ...(record.settings ? { settings: record.settings } : {}),
+    ...(typeof record.noticeTap === "string" ? { noticeTap: record.noticeTap } : {}),
+    ...(typeof record.actionsExpireAt === "number" ? { actionsExpireAt: record.actionsExpireAt } : {}),
+    ...(record.acted ? { acted: record.acted } : {}),
     ...(spaceId ? { spaceId } : {}),
   };
 }
@@ -302,9 +305,14 @@ const taps = nativePushTaps({
       // and onto the chat; a notice from a Space joined on another server or
       // about this server goes where the inbox would take it. The chat
       // already on screen is not opened a second time.
-      open: (row) => row.spaceId && row.spaceId !== getSpacesState().activeSpaceId
-        ? switchSpace(row.spaceId, formatAppUrl(row.projectId, row.sessionId))
-        : openNotificationRecord(row, (sessionId) => focusSession(sessionId)),
+      open: async (row) => {
+        const tap = liveNoticeTap(row);
+        // First into its own Space: another one does not know this notice.
+        const elsewhere = row.spaceId && row.spaceId !== getSpacesState().activeSpaceId ? row.spaceId : undefined;
+        if (elsewhere) await switchSpace(elsewhere, formatAppUrl(row.projectId, row.sessionId));
+        if (tap && (!elsewhere || getSpacesState().activeSpaceId === elsewhere)) await performNoticeAction(notificationId, tap);
+        else if (!elsewhere) await openNotificationRecord(row, (sessionId) => focusSession(sessionId));
+      },
       markRead: async (id, row) => { await request("/api/notifications/read", inSpace(row.spaceId, json("POST", { ids: [id] }))); },
       wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     });

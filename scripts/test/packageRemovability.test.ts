@@ -37,6 +37,7 @@ const FRAMEWORK_PACKAGES: Readonly<Record<string, string>> = {
   git: "repository state, diffs and review anchors",
   hotkeys: "shell keymap",
   todos: "todo normalizer shared by every harness adapter",
+  "standing-chat": "the endless conversation with one counterpart: routes and canvas shared by the coach and agents",
   commands: "composer command catalog",
   "code-hosting": "forge DTOs shared by the session API and forge packages",
   tunnel: "Polyth Link host",

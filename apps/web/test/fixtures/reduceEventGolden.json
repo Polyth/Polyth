@@ -1749,5 +1749,64 @@
    "version": 7,
    "queueVersion": 0
   }
+ },
+ "permissionHold": {
+  "digests": [
+   "6a1367f1afec602d",
+   "8249592d427ec263",
+   "aed4907c976fc772",
+   "a1169099e1efd3d9",
+   "615a72c63ae766e7",
+   "5f3d4767ab533d5c",
+   "64ea185339acf91e",
+   "87bb7973e1926fda",
+   "5785a589e00e2a27",
+   "2e1703059e35694f"
+  ],
+  "final": {
+   "messages": [],
+   "permissions": [
+    {
+     "sessionId": "s1",
+     "requestId": "h1",
+     "permission": "mail",
+     "patterns": [],
+     "tool": "mail",
+     "status": "resolved",
+     "time": 1700000201000,
+     "manual": true,
+     "outgoing": {
+      "undo": "none"
+     },
+     "closedAt": 1700000208000,
+     "reply": "once"
+    }
+   ],
+   "questions": [],
+   "secrets": [],
+   "totals": {
+    "input": 0,
+    "output": 0,
+    "reasoning": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "cost": 0
+   },
+   "contextUsage": null,
+   "turn": null,
+   "goal": null,
+   "multirun": null,
+   "workflowRun": null,
+   "fusion": null,
+   "fusionPrompt": "",
+   "tasks": null,
+   "subagents": null,
+   "changedFiles": [],
+   "lastUserMessageHidden": false,
+   "rewind": null,
+   "fork": null,
+   "version": 10,
+   "queueVersion": 0
+  }
  }
 }

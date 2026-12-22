@@ -1,6 +1,7 @@
 import { basename, dirname, resolve } from "node:path";
 import type {
   AgentCapabilityContributionRegistry,
+  AgentToolAuthorizationGrant,
   Project,
   RouteHandler,
   SpaceContext,
@@ -9,12 +10,16 @@ import type {
 import {
   localOnlyRemoteAccess,
   SERVER_CALENDAR_SOURCES,
+  SERVER_TURN_STOPPED_BUS,
   SERVER_VOICE_NOTICES,
   serverServiceKey,
+  SESSION_ATTENTION_SERVICE,
+  TURN_CONTEXT,
   type ServerPackage,
   type ServerPackageHost,
+  type ServerSessionAttention,
 } from "@polyth/plugins";
-import { registerCoachCapabilities, type CoachCapabilitySet } from "./capabilities.ts";
+import { coachToolSuffix, registerCoachCapabilities, type CoachCapabilitySet } from "./capabilities.ts";
 import { createCoachCalendars, personalCoachCalendarRoutes } from "./calendars.ts";
 import { createCoachStore, type CoachProposal, type CoachStore } from "./index.ts";
 import {
@@ -30,8 +35,14 @@ import {
 } from "./onboarding.ts";
 import { listScheduledTasks, migrateCoachSchedule, type CoachScheduleCleanup } from "./scheduleMigration.ts";
 import { coachProjectIdOf } from "./projectScope.ts";
-import { personalCoachIntakeRoutes } from "./intakeRoutes.ts";
+import { createCoachMatterReminders } from "./matterReminders.ts";
+import { createCoachMatters } from "./matters.ts";
+import { ownTools } from "./ownTools.ts";
+import { personalCoachAboutRoutes } from "./aboutRoutes.ts";
+import { personalCoachStandingRoutes } from "./book.ts";
+import { personalCoachHoldRoutes } from "./holdRoutes.ts";
 import { personalCoachPlanStartRoute } from "./planStart.ts";
+import { personalCoachTalkRoutes } from "./talkRoutes.ts";
 import { personalCoachProposalRoutes } from "./proposalRoutes.ts";
 import { personalCoachReminderRoutes } from "./reminderRoutes.ts";
 import { personalCoachResetRoute } from "./resetRoute.ts";
@@ -42,7 +53,6 @@ import { personalCoachRoutes } from "./routes.ts";
 import { createPersonalCoachService, type PersonalCoachService } from "./service.ts";
 import { createCoachLaunch, personalCoachSessionRoute } from "./sessionRoute.ts";
 import { personalCoachWeekRoutes } from "./weekRoutes.ts";
-import { personalCoachSetupRoute } from "./setupRoute.ts";
 import { personalCoachConversationRoutes } from "./conversations.ts";
 import { personalCoachTaskReminderRoutes } from "./taskReminderRoutes.ts";
 import { createTaskReminderScheduler, type ReminderNotices, type TaskReminderScheduler } from "./taskReminders.ts";
@@ -146,6 +156,7 @@ export default function registerPackage(host: ServerPackageHost, seams: Personal
         if (!parsed || (notification.projectId !== undefined && notification.projectId !== parsed.projectId)) {
           return { status: "stale" };
         }
+        if (parsed.target.type === "matters") return matterReminders.pressed(account, parsed.projectId, parsed.target.at, actionId);
         const outcome = await actionHandler.handle({ account, projectId: parsed.projectId, target: parsed.target, actionId });
         if (outcome.status !== "stale") {
           // A new easy-later row or a moved reminder changes what the timer waits for.
@@ -190,6 +201,7 @@ export default function registerPackage(host: ServerPackageHost, seams: Personal
       return person ? (await service.coachProject(person, projectId)).name : undefined;
     },
     listProjects: () => host.projectTemplates?.projects?.(COACH_TEMPLATE_ID),
+    waitedForMorning: (owner, projectId) => matterReminders.withMorning(owner, projectId),
     log: (message) => console.warn(message),
   });
 
@@ -200,6 +212,25 @@ export default function registerPackage(host: ServerPackageHost, seams: Personal
     ...(seams.calendarTimeoutMs?.accounts !== undefined ? { accountsTimeoutMs: seams.calendarTimeoutMs.accounts } : {}),
     ...(seams.calendarTimeoutMs?.events !== undefined ? { eventsTimeoutMs: seams.calendarTimeoutMs.events } : {}),
   });
+
+  let notificationClaim: ReturnType<NonNullable<ServerSessionAttention["claimTurnNotifications"]>> | null = null;
+  let turnsStopped: { dispose(): void | Promise<void> } | null = null;
+  let looks: ReturnType<typeof setInterval> | null = null;
+  const matterReminders = createCoachMatterReminders({
+    coach: service,
+    personOf: (owner) => host.personSpaceContext?.(owner.userId, owner.spaceId),
+    sessions: (space) => host.forSpace(space).sessions,
+    log: host.store,
+    readThrough: (sessionId, userId) => host.store.personStates?.([sessionId], userId)[sessionId]?.readSeq,
+    notices: () => host.services.get(SERVER_VOICE_NOTICES) as ReminderNotices | undefined,
+    told: (sessionId) => { notificationClaim?.told?.(sessionId); },
+    now: seams.now ?? Date.now,
+  });
+  const matters = createCoachMatters({
+    coach: service, sessions: (space) => host.forSpace(space).sessions, log: host.store, ...(seams.now ? { now: seams.now } : {}),
+    began: ({ userId, spaceId }, projectId, sessionId) => matterReminders.began({ userId, spaceId }, projectId, sessionId),
+  });
+  let openMatters: { dispose(): void | Promise<void> } | null = null;
 
   let routes: RouteHandler | null = null;
   let templateRegistration: (() => void) | undefined;
@@ -224,11 +255,19 @@ export default function registerPackage(host: ServerPackageHost, seams: Personal
   };
   const storeFor = async (ctx: ToolExecutionContext): Promise<CoachStore> =>
     service.forProject(personOf(ctx), ctx.projectId);
+  /** A call from the acting person's own conversation with this coach. */
+  const inOwnTalk = async ({ spaceId, projectId, sessionId }: AgentToolAuthorizationGrant): Promise<boolean> => {
+    const chat = sessionId ? await host.store.projection(sessionId) : undefined;
+    const actor = chat?.actor?.userId;
+    if (!chat || !actor || chat.projectId !== projectId || chat.spaceId !== spaceId) return false;
+    const person = host.personSpaceContext?.(actor, spaceId);
+    return !!person && await matters.isTalk(person, projectId, chat.id);
+  };
   const registerFor = (spaceId: string, projectId: string): void => {
     const space = { spaceId };
-    const registry = host.services.require(
+    const registry = ownTools(host.services.require(
       serverServiceKey<AgentCapabilityContributionRegistry>("harness.capabilities"),
-    );
+    ), inOwnTalk);
     const publishProposal = async (proposal: CoachProposal, ctx: ToolExecutionContext): Promise<void> => {
       if (!ctx.sessionId) return;
       await host.events.append(
@@ -257,6 +296,7 @@ export default function registerPackage(host: ServerPackageHost, seams: Personal
         reminders.learn(projectId, { userId: ctx.actorUserId, spaceId: ctx.spaceId });
         await reminders.refresh(projectId);
       },
+      now: seams.now ?? Date.now,
     });
     const onboarding: CoachOnboardingCapabilitySet = registerCoachOnboardingCapabilities({
       registry,
@@ -289,9 +329,12 @@ export default function registerPackage(host: ServerPackageHost, seams: Personal
         );
       },
     });
+    const ofMatters = matters.tools({ spaceId, projectId, suffix: coachToolSuffix(projectId), personOf });
+    const matterTools = ofMatters.map((tool) => registry.register("personal-coach", tool));
     capabilities.set(projectId, {
-      ids: [...main.ids, ...onboarding.ids, ...insights.ids],
+      ids: [...main.ids, ...onboarding.ids, ...insights.ids, ...ofMatters.map(({ descriptor }) => descriptor.id)],
       async dispose() {
+        for (const tool of matterTools) await tool.dispose();
         await insights.dispose();
         await onboarding.dispose();
         await main.dispose();
@@ -314,6 +357,7 @@ export default function registerPackage(host: ServerPackageHost, seams: Personal
     const bundle = capabilities.get(projectId);
     capabilities.delete(projectId);
     reminders.drop(projectId);
+    matterReminders.drop(projectId);
     calendars.drop(projectId);
     await bundle?.dispose();
     await sweepSchedule();
@@ -368,12 +412,18 @@ export default function registerPackage(host: ServerPackageHost, seams: Personal
       const handlers = [
         personalCoachSessionRoute(host, { coach: service, ensureCapabilities }, launch),
         personalCoachWeekRoutes(service, launch, seams.now ?? Date.now),
-        personalCoachIntakeRoutes(service),
-        personalCoachPlanStartRoute({ coach: service, ensureCapabilities }),
-        personalCoachSetupRoute({ coach: service, ensureCapabilities }),
+        personalCoachAboutRoutes(service),
+        personalCoachStandingRoutes({ coach: service, sessions: (space) => host.forSpace(space).sessions, matters: matters.mattersOf, ...(seams.now ? { now: seams.now } : {}) }),
+        personalCoachHoldRoutes(service),
+        personalCoachPlanStartRoute({ coach: service, ensureCapabilities, now: seams.now ?? Date.now }),
+        personalCoachTalkRoutes(service, launch, seams.now ?? Date.now),
         personalCoachOutreachRoutes(service, seams.now ?? Date.now, () => host.services.get(SERVER_VOICE_NOTICES) as ReminderNotices | undefined),
         personalCoachReminderRoutes({ coach: service, ensureCapabilities, migrate: (space, projectId) => migrateSchedule(space, projectId) }),
-        personalCoachResetRoute({ coach: service }),
+        personalCoachResetRoute({
+          coach: service,
+          matterChats: matters.chatsOf,
+          archive: (space, sessionId) => host.forSpace(space).sessions.archive(sessionId),
+        }),
         personalCoachProposalRoutes(service),
         personalCoachInsightRoutes(service),
         personalCoachResultRoutes(service),
@@ -425,13 +475,35 @@ export default function registerPackage(host: ServerPackageHost, seams: Personal
           if (!capabilities.has(id)) registerFor(spaceId, id);
         },
       });
+      openMatters ??= host.services.get(TURN_CONTEXT)?.register(async (turn) => {
+        // Every chat of the server asks: a project that is no coach's, or a turn nobody wrote, ends here.
+        if (!turn.userId || !capabilities.has(turn.projectId)) return "";
+        const person = host.personSpaceContext?.(turn.userId, turn.space.spaceId);
+        return person ? matters.context(turn, person) : "";
+      }) ?? null;
       await restoreCapabilities();
       // Off the registration path: opens each store once to read its reminder.
       ensureActionHandler(host.services.get(SERVER_VOICE_NOTICES) as ReminderNotices | undefined);
       void reminders.start().catch(() => undefined);
+      // A matter's title may speak of health: its chat is known as the coach's before the host tells of any turn.
+      await matterReminders.load((host.projectTemplates?.projects?.(COACH_TEMPLATE_ID) ?? [])
+        .flatMap(({ id, spaceId, ownerUserId }) => (ownerUserId ? [{ projectId: id, spaceId, userId: ownerUserId }] : [])));
+      notificationClaim ??= host.services.get(SESSION_ATTENTION_SERVICE)
+        ?.claimTurnNotifications?.(matterReminders.tellsItself, { attention: ({ sessionId }) => matterReminders.asks(sessionId) }) ?? null;
+      turnsStopped ??= host.services.get(SERVER_TURN_STOPPED_BUS)?.subscribe(({ sessionId }) => matterReminders.turnEnded(sessionId)) ?? null;
+      looks ??= setInterval(() => { void matterReminders.remind(); }, 60_000);
+      looks.unref?.();
     },
     async onDisable() {
       routes = null;
+      if (looks) clearInterval(looks);
+      looks = null;
+      await turnsStopped?.dispose();
+      turnsStopped = null;
+      notificationClaim?.dispose();
+      notificationClaim = null;
+      await openMatters?.dispose();
+      openMatters = null;
       actionDisposer?.();
       actionDisposer = undefined;
       reminders.dispose();

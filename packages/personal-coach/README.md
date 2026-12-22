@@ -33,173 +33,168 @@ that id; nothing else is ever treated as one.
   task, no session, no model turn. Earlier versions kept them as Schedule tasks
   (`Coach · Daily check-in …`); they are moved once and removed (see *Task reminders*).
 
-## The day page
+## The page
 
-The Coach page is one thread, not a dashboard: the project name, the date, a
-`⋯` menu (`Earlier chats`, `Calendars`, `Reminders` when the page is narrower than
-360 px, `Coach settings`), a bell, a word row (`Today  Path  Week`, a `nav` with
-`aria-current`) and, under Today, the coach's last words (the whisper) with the
-composer pinned at the bottom.
+The Coach page (`widgets/CoachPage.tsx`) is one standing conversation over
+`@polyth/standing-chat`: the coach's mark, name and one sentence of status, the
+views `Conversation`, `Path` and `About me`, search and a `⋯` menu, and the
+composer. `Path` is a view, not a tab of a dashboard; there is no separate day,
+week or chats screen.
 
-- **Path** (`widgets/PathScreen.tsx`, model in `pathModel.ts`, styles `path.css`) reads `GET /path[?goalId]`: the goal head («Goal · by <date>», the
-  title, the big current number «of N unit» with the change since the first entry), an SVG chart (area and line, the dashed target, ¼ ½ ¾ guides,
-  start/today/target-date labels, the projection as a dotted line to «≈ <date>») with a caption («At this pace — …», or «Not enough data for a
-  forecast» and the other `projection.reason`s), `Log a result` (the existing `LogResult`), «Regularity · <month>» with the % and a 36 px Monday-first
-  month heatmap (done filled, partial half, missed a faint ring with a dash, rest faint, future dimmed, today ringed, plus a legend and the best day),
-  «Practices · this week» with seven ticks each (cadence, time and length come from `GET /routines`), and «Milestones» on a hairline thread with the
-  next one emphasised. With more than one active goal that has a measure a switcher of goal chips appears (each asks the server for its own `goalId`);
-  with none, only regularity, practices and the Plan show. Below it all comes the Plan as before (`PlanPage` tab variant: pending proposals first,
-  goals, practices, editing; `All goals` opens the goals panel). Status is always a shape (fill, half, ring, dash), never colour or a border alone, so
-  borderless mode keeps it (`borderlessShapes.test.ts` covers `path.css` and `week.css`).
-  **Week** (`WeekTab.tsx`, `weekParts.tsx`, `week.css`) lists `GET /weeks`: the newest summary is the headline («Week 14–20 December · ready at HH:MM»,
-  «4 of 5 days, +2 pages», one sentence) with `View`; earlier weeks are rows (title, `x of y · Δ`, seven dots, the first focus proposal as the focus
-  line; each row reads `GET /weeks/:id` for the dots and the focus). With no summary yet it is the quiet empty line («The first summary arrives on
-  Sunday at HH:MM», the weekly moment's own time from `GET /reminders`).
-  **The story** (`WeekStory.tsx`) is a full-screen dialog over the Coach opened by `View` and by the `week:<weekId>` package intent (a plain `week`
-  intent only shows the Week tab; `today` shows Today). One card per server card with segments on top: tap the right side or press →/the left side or
-  ←, Esc, the X or a swipe down closes; slide transitions stop under reduced motion and low-resource. The last card lists the focus proposals with
-  `Accept` (once: `POST /weeks/:id/accept`, then a line «Accepted: n»), `Change` (closes the story and opens Path, where the pending proposals are
-  on top) and `Discuss with the coach` (`POST /weeks/:id/discuss`, then the conversation opens through `client.openChat`, as the other chat links do).
-  There is no Review or Chats tab: pending suggestions stay on Today and Path, and
-  `Earlier chats` (a `⋯` sheet, `ChatsList.tsx`) lists `GET /conversations`
-  without the coach thread (`withoutThread`); `New conversation` opens today's.
-- **Today** (`widgets/TodayFeed.tsx`, ordered by `widgets/dayFeed.ts`, which is
-  pure) reads top to bottom: the **hero** (`CoachCard.tsx`: the day ring from
-  `home.ring` with `done / due` and «today»; the coach mark, whose core breathes
-  — off under reduced motion, Reduce animations and low resource — plus «Coach»;
-  `home.phrase.text`, or the existing coach line when there is no phrase), the
-  **goal line** (`GoalLine.tsx`: the first active goal with a measure, baseline →
-  current / target, a bar with ¼ ½ ¾ ticks, a meta line «+change since the start ·
-  distance to the next mark» computed from the measure; a tap opens Path), the
-  **7-day strip** (`WeekStrip`: done fill, half fill, dashed outline for a miss,
-  never red), the **thread** (`.coach-thread`, a hairline column: the coach's
-  moments and outreach cards from `home.fromCoach` — the morning question with
-  four options, the evening summary with its actions, the weekly note, after-skip
-  and silence cards, all through `POST /outreach/:id/action` — then the
-  **Next item**, `NextUpCard.tsx`: kicker, a title, steps as a dotted line, a local
-  step checklist, `Start` when the item has steps or minutes (`Continue · step N
-  of M` while a run of it is kept for today), `Easy · N min` (starts the easy
-  run), `Done` (records the result and opens the finish screen), `Later` and a
-  quiet `⋯` with the same menu the item's thread row gives, shared through
-  `useRowActions` in `ThreadRow.tsx`; without steps or minutes `Done` is the
-  filled button), pending suggestions as compact cards, then `From earlier days`,
-  `Today · X of Y` (`X of Y` is `home.today.count`, never recomputed), timed
-  tasks, routines and one-line calendar events together (ended events hidden),
-  `Anytime`, `Add a task`, collapsed `Done` and `Upcoming`. The Next item is not
-  repeated in the list. A container ≥ 720 px wide moves the goal line and the
-  week strip into an aside (`TodayAside`: the goal as a figure with a small chart
-  from `GET /path`, regularity % with the week strip, the next milestone; style in
-  `today.css`). A failing or slow `GET /calendar-events` or `GET /path` never
-  blocks or blanks the tasks.
-  - The coach line (`coachLine`): `Today's focus: <title> at <time>.` (no time
-    when untimed); yesterday `missed` in `home.week` appends `Yesterday slipped —
-    let's not miss twice.`; all done and nothing planned have their own lines; a
-    Low mood replaces the focus with the easy version (`Easy version` ticks it
-    with `variant: "easy"` / routine `reason: "easy"`) or "the smallest step".
-    No streak or guilt copy; a missed day is a dashed outline, never red, and
-    status shapes never rely on `border` (borderless mode hides borders).
-  - A person without the new fields (no week, steps, easy, measure) sees none of
-    their shells.
-- **Run view** (`RunView.tsx`, `FinishView.tsx`, pure state in `runModel.ts`,
-  `run.css`). `Start` replaces the views and the composer dock inside the
-  workspace with one step at a time: a timed step counts down (▶/❚❚, +30 s, a short
-  signal and vibration at zero, the next timed step waits for ▶), a counted step
-  shows its number and unit with rounds, an action step is one ✓. Space, ←/→ and
-  Esc work on a keyboard. Timing comes from timestamps, so pause, a hidden tab and
-  a reload stay exact (a timer keeps its start; any other clock is folded up to the
-  last save). The run is kept in `localStorage`
-  (`polyth.personal-coach.run.v1:<projectId>`) until the server has recorded it,
-  and dropped when the day, the item or its steps change. ✕ asks whether to record
-  a partial practice or continue later. Finishing sends `POST /results`; the finish
-  screen («How did it go?») sends feel, note and the goal's number one by one with
-  `PATCH` (`DELETE` undoes the mark) and shows the server's reply and offer, never
-  a model call.
-- **Intake and plan** (`IntakeFlow.tsx`, `PlanGate.tsx`, `PlanPage.tsx`,
-  `planModel.ts`). `onboardingState: "new"` opens five questions (goal, starting
-  point, time and days, obstacles, style). The goal step starts with six use-case
-  tiles (health, fitness, learning, career, interests, a habit or a project): a
-  pick saves `intake.area`, offers three example goals, and the starting-point
-  examples and the pain chip follow it. Each Next saves with `PUT /intake` and
-  a reload resumes at `intake.stage`; `Build my plan` calls `POST /intake/plan`.
-  While `started` the page polls proposals and conversations: it shows the plan
-  once pending proposals exist and the coach has stopped, or the coach's latest
-  message with a reply box and `Open the conversation` when the chat is idle with
-  none (or after 3 minutes). The onboarding plan lists the goal (measure `8 → 20`),
-  practices (cadence days, time, minutes, expandable steps and easy version) and
-  the rhythm that `Start the plan` sets; the button posts the displayed proposal
-  ids once (`POST /plan/start`). A quiet `Set it up myself` keeps the older manual
-  setup reachable. After onboarding the `Plan` tab shows pending suggestions,
-  active goals with direction-aware progress and `Log a result`
-  (`POST /goals/:id/measure`), practices, and `All goals` (the earlier list and
-  detail, whose editor now edits a goal's measure).
-- **Tick and undo.** The bead toggles in place and the count follows at once; the
-  whisper slot says `Done: <title>  Undo` for 6 s, then the row moves to `Done`.
-  Undo calls `POST /commitments/:id/reopen` with the task's previous pending
-  reminder; a refused call restores the row and says so in the slot.
-- **Task menu** (tap the row; a hover `⋯` on a pointer device): move (a task with a
-  time keeps its local clock time on the new day: `plannedFor` and `dueAt`), remind
-  (`PUT /commitments/:id/reminder`), edit, ask the coach, not doing it, open goal.
-  The composer and every «ask the coach» action send to the one coach thread
-  (`POST /session {thread:true, text, timeZone, clientId}`, one `clientId` per
-  composed message, reused on a retry) and open the conversation sheet
-  (`ConversationSheet.tsx`, below); there is no attach button. Setup (before the
-  plan is made) keeps its own `resume` flow.
-- **Conversation sheet.** A layer over the Coach page: grab handle, header (coach
-  mark, `Coach`, «one conversation, since <day>», close chevron) and the host's
-  `conversation.View` on the thread session, with `send` set to the package route so
-  the hidden state is attached. A phone gets it full height (swipe down or the
-  chevron closes; so does Escape); a container ≥ 720 px gets a side sheet. The
-  composer's floating-pill look comes from styling the View's wrapper
-  (`className`) and its last child only. A host without `conversation.View` has no
-  sheet: the thread opens with `conversation.openSession` instead.
-- **Side pane.** The registered `personal-coach` surface renders the same Today
-  list (`variant="side"`): no word row, whisper or composer. Layout follows the
-  container width: below 320 px of container (about a 360 px phone) the start
-  time becomes the first meta item.
-- **Reminders sheet** (`widgets/RemindersForm.tsx`, one form shared by the sheet
-  and the Coach settings item; bell in the header, or at the end of the word row
-  on a phone). An intro line, a master card (switch), then two labelled groups:
-  *Notices · fixed text* (`Before a task`, `Before a practice` with `practiceLeadMinutes`)
-  and *Coach moments* (`Morning plan`, `Evening wrap-up`, `Weekly review`: each a time, the
-  weekday for the weekly one, a switch and a preview of the notice it sends; fixed text from
-  the person's records, no chat, no model, no Schedule), then `Quiet hours` (it delays task notices only; practices ignore it).
-  A row is `[icon] [title + line] [value] [switch]`: the first three are one button
-  (`aria-expanded`) that opens one line of chips or time inputs plus a notification
-  preview; the switch is its sibling. Chips never wrap: the line scrolls sideways,
+- **The stream.** `src/book.ts` hands over the records, `widgets/stream/kinds.tsx`
+  says how each kind looks and `widgets/stream/records.tsx`, `special.tsx` and
+  `said.tsx` draw them. The day stands in it once (`stream/day.tsx`, ordered by the
+  pure `dayFeed.ts`): one offer, the rest up to lunch, the later part folded.
+  Nothing of it is shown before the day is read.
+- **Status** (`stream/status.ts`): the first that applies of "it waits for an
+  answer", the nearest reminder and the next hour it writes by itself. Until the
+  hours are read a sentence of blank letters keeps its place, so the header does
+  not grow. With large text on a phone the way back to the practice in the date
+  line shows only its arrow (the name stays for a screen reader), for the same reason.
+- **Practice** (`PracticeRun.tsx`, pure state in `runModel.ts`, `run.css`) is the
+  one thing that covers the page. Timing comes from timestamps, so pause, a hidden
+  tab and a reload stay exact. The run is kept in `localStorage` until the server
+  has recorded it. Finishing sends `POST /results`; how it was and the goal's
+  number are then asked in the stream. No model turn.
+- **What rests for health** is not started from anywhere: the day, the main button,
+  a reminder and a link all go through one gate (`mayStart` in `stream/today.ts`).
+  One check, `allowsEasier` in `src/holds.ts`, decides about the easier version,
+  on the page and in every notice: a hold until it is better allows it; one for
+  today, one that waits for a doctor (`held.doctor`) and one after strong pain
+  (`held.whole`) do not. No day ends the last two: on `reviewOn` "How is it now?"
+  stands first in the day, and only its answer lets the hold go; unanswered,
+  everything stays held. After strong pain it is asked again each morning until
+  it is answered, and the copy of an earlier day is taken back (`replaced`). The
+  morning message of such a day carries this question in place of the mood
+  (`payload.line`), with «Open» alone: a tap on a locked screen lifts nothing. It
+  stands in the conversation once, as the question; with the morning message off
+  it is asked there without a notice. A milder hold never replaces a stricter one. "Strong pain" and a warning
+  sign hold every practice and every task with steps or an easier version, and
+  the reminder of such a task keeps silent. A plain task stays as it was and its
+  reminder comes, with nothing to start; whether it is load the coach cannot
+  know, so its set words ask to put off anything else physical that day.
+- **The call for help** stands right under the words of a warning sign: a `tel:`
+  link with the number of `src/emergency.ts`, the first thing after the words for
+  the keyboard and a screen reader. It only opens the dialler.
+- **The model reads the hold first.** While strong pain or a warning sign stands,
+  `noLoadUntil` and its rule stand at the head of everything it is given: the
+  state before each message, `coach_read_context` in every size, a matter's facts.
+- **Path** (`PathPage.tsx`, parts in `widgets/path/`, model in `pathModel.ts`,
+  `path.css`): the goal and its measure, what comes next, the practices, the marks
+  on the way, all goals. Status is always a shape, never colour or a border alone,
+  so borderless mode keeps it (`borderlessShapes.test.ts`).
+- **About me** (`AboutPage.tsx`, parts in `widgets/about/`): see *About the person*.
+- **The beginning** (`beginning.tsx`, `beginning/PlanEntry.tsx`): with
+  `onboardingState` not complete there is only the conversation. The set words of
+  `src/lines/` ask for the goal, minutes, time of day and health; the plan the
+  coach then makes stands in the stream and is started there
+  (`POST /plan/start` with the displayed proposal ids).
+- **Suggestions.** Accepted, refused or discussed where they stand. One that
+  another took the place of carries `replacedBy`, reads "Replaced by a newer one."
+  and has no buttons (see *Plan, intake and rhythm*).
+- **Sheets** (`CoachSheets.tsx`): reminders, calendars, something to do by hand,
+  a page for a doctor, `Earlier chats` (`ChatsList.tsx`, `GET /conversations`
+  without the coach thread and without matters).
+- **Side pane.** The registered `personal-coach` surface renders the same page.
+
+## Matters
+
+A matter is a longer piece of work with an end that is neither a practice, a
+check-in nor the plan: "find a physiotherapist nearby", "write the letter to the
+clinic". It runs in a chat of its own and stands in the conversation as one line.
+The base (`@polyth/standing-chat`) owns the records, prompt, tools and list;
+`src/matters.ts` is what is the coach's own.
+
+- **Where.** Purpose `matterPurpose("personal-coach")`. The records are
+  `matters.json` and `matters.results/` beside this person's `coach.db`
+  (`service.mattersForProject`), so they are never shared; the person and project
+  check is the one of every other coach tool.
+- **Tools** (per Coach project): `coach_matter_start`, `coach_matter_say`,
+  `coach_matter_result`, `coach_matter_tell`. The behaviour instruction says when to begin one and that a
+  practice, a check-in or the plan never is one.
+- **No card for its own records.** In the person's own conversation the coach's
+  tools need no approval (`src/ownTools.ts`, `answersHarness` on the capability),
+  also while Auto-Approve is off. Any other tool asks as usual, a coach tool in
+  another chat too, except the four of the matters. Deny rules and guarded
+  Spaces win.
+- **Words said in the conversation** reach a matter with `coach_matter_tell`: the
+  model names the matter, the server takes the person's own message of that turn
+  from the log (`wordsOfTurn`). Refused when nobody said anything in it: another
+  person's message, a plan request, "Let's talk about my week", a wake.
+- **Before a turn** of the conversation its open matters are listed for the model
+  (`TURN_CONTEXT`, `openMattersBlock`), for its own person only. Titles and lines
+  may speak of health, so no other chat, project or package gets them.
+- **The chat** starts with the coach's short context, on the model, harness and
+  approval setting of the conversation. A start that fails leaves no record and
+  archives the chat.
+- **Health.** `MATTER_HEALTH_RULE` in the prompt: nothing about health goes into a
+  search, a form or a letter unless the person said so in that matter.
+- **The page** lists them under «Що в роботі» / "In progress". Opening one opens
+  the base's page of it.
+- **Kept apart.** Their chats are not the coach's earlier conversations.
+  `coachStatus.ts` counts them for the project's mark; the host gives no list of
+  chats, so the ids come from one read per project and the session events.
+- **Reminders** (`src/matterReminders.ts`). The base decides when a matter speaks
+  (`takeReminder`: a question, a permission, a result, a failure, no answer; at
+  most twice). The coach's own: its quiet hours, its three messages a day (these
+  count too), and the master switch. While today's morning message is still to
+  come and stands before midday, nothing is told apart: that message ends with
+  "3 matters are waiting for you". «Пізніше» (`matters.later`) is the person's own
+  hour and passes the day's limit; «Відкрити» marks it looked at and opens its
+  page (`matter:<id>`), or the list (`matters`) when there are several.
+- **A notice names nothing.** It stands on a locked screen and a title may speak
+  of health: "A matter is waiting for you", or how many. The coach claims the
+  turns, questions and permissions of these chats, so the host does not tell them
+  with their title either, also when the coach is not to write at all.
+- **Reset** deletes the records and results and archives their chats
+  (`src/resetRoute.ts`), as it does with the coach's other data. The conversation
+  itself is let go of: its chat stays, among the earlier ones, and the next words
+  start a new one.
+
+## Forms and links
+
+- **«Коли писати»** (`widgets/RemindersForm.tsx`, one form shared by the sheet and
+  the Coach settings page). First the one question, how often the coach may write by
+  itself (Actively, Moderately, On schedule), with one sentence for the chosen answer
+  (On schedule with every hour off says that nothing will come) and a
+  button that stops every message (`prefs.enabled`). Then the hours: `Morning plan`,
+  `Evening wrap-up`, `Weekly review`, `Before a practice`, `Before a task`. `Quiet
+  hours` come last (task notices wait for their end, practices ignore them).
+  A row is the name, its hour and a switch: name and hour are one button
+  (`aria-expanded`) that opens one line of chips or time inputs and an example of the
+  words the notice carries; the switch is its sibling. An off row keeps its hour in
+  sight, quieter. Chips never wrap: the line scrolls sideways,
   opens with its checked chip in view (the line's own `scrollLeft`, never
   `scrollIntoView`, which would move the sheet) and fades, alpha mask only, at an
-  end that hides more chips. With the master switch off, rows and their switches
-  dim but stay operable.
+  end that hides more chips.
   A lead row's switch saves `null` and, on, restores the last value the form saw
-  (else 10 min); quiet hours restores the last hours (else 22:00-07:00). The preview
+  (else 10 min); quiet hours restore the last hours (else 22:00 to 8:00). The example
   mirrors the server's text (`taskPreviewBody` follows `taskNoticeBody` in
-  `src/taskReminders.ts`: `Coach · <project>`, or `Coach` alone when the name is
-  missing or is itself "Coach"; `practicePreviewBody` is pinned against
-  `src/practiceNotices.ts` by `sheetsUi.test.ts`); a moment's preview is its own server text
+  `src/taskReminders.ts`; `practicePreviewBody` is pinned against
+  `src/practiceNotices.ts` by `sheetsUi.test.ts`); a moment's is its own server text
   (`coach.moment.*`) with sample items.
-  Switched off (master), the rows stay readable and point at the "off" line
-  (`aria-describedby`). Saves are optimistic and roll back with a plain message.
+  With every message stopped, rows and switches dim, stay operable and point at the
+  sentence that says so (`aria-describedby`). Saves are optimistic and roll back with
+  a plain message.
   The SDK has no notification-permission API, so the sheet cannot ask for it.
 - **Calendars sheet** (`widgets/CalendarsForm.tsx`) reads `GET /calendars` and
-  writes `PUT /calendars {selected}`: one block per source, accounts as
-  checkboxes, `Connect` opens the provider's settings page (assumed to share the
-  source id), and an account that is gone offers `Remove`. Loads when opened.
+  writes `PUT /calendars {selected}`: each source with a switch per account, one for
+  all of them when there are several, `Connect` opens the provider's settings page
+  (assumed to share the source id), and an account that is gone offers `Remove`. A
+  source says how it is only when something is wrong. Loads when opened.
 - **Links into the day** (`widgets/CoachLinks.tsx`): the template is registered with
   `navigator: "home"`, so a Coach project has its own menu in the navigator instead of the chat list:
   pressing the project opens the Coach page, New chat writes to the coach, and under the row
-  (`sidebar.project.leading`) a `nav` of four rows, `Today · X of Y`, `Path`, `Week`, `Chats`,
+  (`sidebar.project.leading`) a `nav` of four rows (the conversation, Path, About me, earlier chats),
   each calls `openPage(personal-coach.home, resource, { projectId })` with the resource
-  `today`, `path`, `week`, `chats` (`today`, not the bare page, because the page may still stand on another tab). New chat sends `compose` (Today, composer focused). The resource
-  is a one-shot intent (`parseCoachResource`, carried out through the same pending-intent path as notification buttons,
-  so one that arrives before the day is loaded waits for it): `today` / `path` / `week` show that tab, `chats` opens
-  `Earlier chats`, `compose` shows Today and focuses the composer; then the page clears it with
-  `openPage(…, null)` (the tab stays), so the same row can be pressed again and a reload does not replay it.
+  `today`, `path`, `about`, `chats`. New chat sends `compose` (the composer focused). The resource
+  is a one-shot intent (`parseCoachIntent`, the same path as notification buttons, so one that
+  arrives before the day is loaded waits for it); `week` and `week:<weekId>` bring the reader to that
+  week's summary in the conversation. Then the page clears it with `openPage(…, null)`, so the same
+  row can be pressed again and a reload does not replay it.
   One quiet line `Today · X of Y` above the composer of that project's chats
   (`session.composer.before`; the whole line opens the day). Both read the per-project client's `home.today.count`; neither polls.
-- Path, a goal's detail and Review use the day's family: no panel boxes, a
-  hairline-free list, one default button per screen, `+ Add a …` rows in place
-  of forms. Host limits: the SDK has no rename-project call, so `Rename project`
-  is not offered.
+- Host limit: the SDK has no rename-project call, so `Rename project` is not offered.
 - `widgets/glyphs.tsx` holds the few marks the SDK icon set lacks.
 
 ## Data ownership (Spaces §14.6)
@@ -286,7 +281,8 @@ request) sets it.
   result carries `reminderCleared: true`. Resetting Coach data removes it.
 - **Delivery:** one package-owned timer serves every Coach project, armed for
   the earliest pending reminder (a single timeout is capped at 6 h and
-  re-armed). When it fires the store is re-read and the notice is filed through
+  re-armed) and for the end of the local day, when the messages of the new day
+  are read. When it fires the store is re-read and the notice is filed through
   `SERVER_VOICE_NOTICES.deliver` only if the reminder is still pending, its
   task still open and `at` has passed. The notice key is stable
   (`personal-coach:reminder:<project>:<task>:<at>`), so a repeat replaces
@@ -302,15 +298,16 @@ request) sets it.
   `{ enabled (master switch, default true), taskLeadMinutes (null | 0, 5, 10,
   15, 30, 60, 120; default null), practiceLeadMinutes (null | 0, 5, 10, 15,
   30, 60; default null; schema v7), quietHours ({ startMinute, endMinute } |
-  null, may wrap midnight) }` and `settings` adds `eveningWrapUp { enabled,
+  null, may wrap midnight; 22:00 to 8:00 for a new coach, and `null` is the person's own choice) }` and `settings` adds `eveningWrapUp { enabled,
   minuteOfDay }` (default off, 21:00). `PUT /reminders` keeps its five required
   fields and takes optional `eveningWrapUp` / `eveningMinuteOfDay` (absent =
-  the evening choice is left as is). `PUT /reminders/prefs` changes only the
+  the evening choice is left as is). An hour newly chosen inside the quiet hours moves
+  their edge (`quietAround`): a moment is held there without a word. `PUT /reminders/prefs` changes only the
   fields given (invalid → `invalid-input`).
   - *Coach moments* (schema v11, table `coach_moments(kind, enabled, minute_of_day, weekday)`,
     one row per kind of the project's store): `settings` is read from it
     (`dailyCheckIn` = morning, `eveningWrapUp`, `weeklyReview` with its weekday), and `PUT
-    /reminders`, `POST /setup`, `coach_finish_onboarding` and `POST /reset` (which clears it) write it.
+    /reminders`, the beginning, `coach_finish_onboarding` and `POST /reset` (which clears it) write it.
     A kind never saved reads as off at its default time (08:00, 21:00, Sunday 18:00).
     The moments themselves are described in *Coach writes first*.
   - *The move off Schedule* (`src/scheduleMigration.ts`, the only code that still reads the
@@ -377,23 +374,15 @@ project-scoped like the rest.
   a check-in has `kind` (`full` | `mood`; a mood 1-4 stores energy = focus =
   `[1,3,4,5][mood-1]`). JSON columns are validated on read: a bad value reads as
   absent, never as an error. Validators live in `src/practice.ts`.
-- **Intake:** `GET /intake` → `{ intake | null }`; `PUT /intake` `{ intake }`
-  merges and validates (`area` is the domain picked on the first step: `health`,
-  `fitness`, `learning`, `career`, `interest` or `habit`, `null` clears; the
-  context carries it and the plan-building instruction designs for it; a bad enum or over-long text is `invalid-input`, `null`
-  clears a field, `completedAt` / `updatedAt` are server-owned).
-  `POST /intake/plan` `{ timeZone, displayText? }` answers 409
-  `{ error: "intake-incomplete" }` without a goal; otherwise it stamps
-  `intake.completedAt` once, sets the profile to `started` (a profile that is
-  already `complete` keeps that state), takes the time zone and `tone` = the
-  intake style, resumes or creates the canonical Coach chat with the current
-  context and sends the plan prompt. While that chat is still running, a repeat
-  returns the same `sessionId` and sends nothing.
+- **Intake:** the answers of the beginning (`src/intake.ts`), written only by
+  `src/lines/beginning.ts`. The coach reads them in `coach_read_context`;
+  `completedAt` is stamped once, when the plan is asked for. The plan-building
+  instruction designs for the `area` of the goal.
 - **Start the plan:** `POST /plan/start` `{ proposalIds }` accepts each listed
   proposal that is still pending (the rest are `skipped`), sets `rhythm:
   "active"`, `rhythmConsentAt` (first time) and onboarding `complete`, fills
-  only unset reminder defaults (`taskLeadMinutes` 10, `practiceLeadMinutes` 10,
-  quiet hours 22:00-07:00; `enabled` untouched) and switches on the evening
+  only unset reminder defaults (`taskLeadMinutes` 10, `practiceLeadMinutes` 10;
+  `enabled` and the quiet hours untouched) and switches on the evening
   (21:00) and weekly (Sunday 18:00) coach moments in `coach_moments`, keeping any
   time the person already chose and never switching the morning on or off. The answer's
   `reminders` is `{ evening, weekly }`. A second call duplicates nothing. A data reset clears the intake and the rhythm.
@@ -418,6 +407,144 @@ project-scoped like the rest.
   after the intake, the plan-building instruction makes the coach propose one
   goal and 1-3 practices and never call `coach_finish_onboarding` (the button
   gives the consent).
+
+**A suggestion that replaces another** (schema v14, `coach_proposals.replaced_by`).
+The propose tools take `replaces`, the id of a waiting suggestion (`not-found` for
+an unknown one, `conflict` for a decided one). Once the plan has begun, a goal or
+practice suggested again under the same title replaces the waiting one by itself;
+tasks and plan changes do not. The older one becomes `expired` with `replacedBy`,
+and accepting it answers `conflict`.
+
+## About the person (schema v13)
+
+What the coach learns about the person over time: health conditions, injuries,
+limits, medicines, allergies, sleep, food, energy, routine, mind, experience
+and resources. The person stays in control of every word. Model and validation
+live in `src/about.ts`; the tables are `coach_about`, `coach_about_topics` and
+`coach_asks`.
+
+- **Facts:** `{ id, topic, text (1-300), avoid? (..200), since? (..60), state:
+  "now" | "past" | "asked", source: "talk" | "start" | "person", sessionId?, createdAt,
+  updatedAt }` (`asked` is the pending sensitive mention, see schema v14 below). Texts are trimmed, inner whitespace is collapsed and control
+  characters are removed. At most 200 facts in all and 60 per topic. The same
+  words (case and spacing ignored) in the same topic update the existing fact.
+  A new fact makes its topic `known`; `nothing`/`never` keep the facts, and
+  `never` (or the route) closes an open ask of that topic. Topic views are
+  `{ topic, guard, state: "open" | "known" | "nothing" | "never", facts, askedAt? }`
+  in fixed order. Guard topics (`conditions`, `injuries`, `limits`,
+  `medicines`, `allergies`) bound every plan and suggestion.
+- **Asks:** `{ id, topic, question, answers, state: "open" | "answered" |
+  "passed" | "never", sessionId?, createdAt, closedAt? }`; at most one is open.
+  When the person's next message reaches `sendToCoachThread`, an open ask
+  becomes `passed` unless it was already marked `answered`.
+- **Forgetting really forgets:** the row is deleted; `coach_events` payloads
+  for about entities carry only the id and the topic, never the words. Reset
+  clears the three tables. The words are never copied to outreach, moments,
+  notifications, planner tasks, logs or session titles.
+- **Routes** (project-scoped like every Coach route; unknown/foreign ids are
+  `not-found`, bad input is `invalid-input`, an existing POST id is `conflict`):
+
+| Method | Path | Body / answer |
+|---|---|---|
+| `GET` | `/api/personal-coach/about` | `{ topics, ask, keepSensitive }` |
+| `POST` | `/api/personal-coach/about` | `{ topic, text, avoid?, since?, state?, source?:"start"|"person", id? }` → 201 fact; `id` restores a forgotten fact |
+| `PATCH` | `/api/personal-coach/about/:id` | `{ text?, avoid?, since?, state?, topic? }` (`null` clears `avoid`/`since`) → fact |
+| `DELETE` | `/api/personal-coach/about/:id` | 204 |
+| `PUT` | `/api/personal-coach/about/topics/:topic` | `{ state: "nothing"|"never"|"open" }` → topic view |
+| `POST` | `/api/personal-coach/about/asks/:id` | `{ state: "answered"|"passed"|"never" }` → ask |
+| `POST` | `/api/personal-coach/about/:id/answer` | `{ keep: boolean, always?: true }` → fact or `{ forgotten: id }` |
+| `PUT` | `/api/personal-coach/about/choice` | `{ keepSensitive: "ask"|"always" }` → `{ keepSensitive }` |
+
+- **Agent tools:** `coach_remember_about` (`replaces` corrects a fact),
+  `coach_forget_about`, and `coach_ask_about`. The ask tool refuses with a
+  model-actionable message while another ask is open, when any ask was created
+  in the last 20 hours, when the topic is `nothing`/`never`, and when the same
+  topic was asked in the last 14 days; its topic parameter lists the allowed
+  ids with a few words each, and on success it tells the model to end the reply
+  without repeating the question.
+- **What the model sees:** `buildCoachContext` adds `about: { guards, known (at
+  most 25 newest first), notTalkedAbout, nothing, neverAsk, askedInLast20h }`.
+  Guards survive every reduction step, and the smallest snapshot clips their
+  texts to 120 characters. `buildCoachStateBlock` carries `limits` (active
+  guards, at most 6 items of 110 characters, `text; avoid`) in every attempt;
+  results and outreach are dropped first, limits never. `BEHAVIOR` (revision
+  5) and `PLAN_BUILDING`/onboarding require reading `about` first, respecting
+  guards, asking at most once a day when the answer changes the suggestion, and
+  the not-a-doctor/red-flag rules.
+
+## The coach's book and session behaviours (schema v14)
+
+`src/book.ts` turns the coach's store records into one standing conversation over
+`@polyth/standing-chat` (`standingRoutes({ prefix: "/api/personal-coach/standing", open, sessions })`),
+mounted in `serverEntry.ts` with the same project scoping, person check and
+local-only remote policy as every other Coach route. `open` returns null outside
+the person's Coach project (404).
+
+- **Book fields:** `timeZone` = the profile's; `sessions` = the thread and every
+  older Coach chat of this person and project (top-level, owned, newest 400);
+  `recordsSince` = oldest record time; `seen` = `coach_kv['standing:seen:<userId>']`.
+- **Records** (`bookRecords`, one indexed range read per table; schema v14 adds
+  time indexes on practice results, measure entries, check-ins, weeks, proposals,
+  about, outreach `sent_at`, cheers and holds): `moment` (sent outreach only:
+  `outreachId, moment, title?, body, actions, action?, actedAt?, outcome?,
+  itemId?, expiresAt?`), `practice` (result fields and `offer`),
+  `task` (completed commitment), `measure` (`goalId, goal, label, unit?, value,
+  previous?, baseline?, target?, best, turn, series?`), `milestone` (25/50/75/100%
+  reached or goal completed), `week` (stored summary headline, next, days, done,
+  planned), `proposal`, `fact` (within 90s in one chat folded into one record,
+  `pending` when asked, a forgotten fact is an empty record with
+  `forgotten: true`), `ask`, `cheer`, `checkin` (mood check-in with its note).
+  Every record has stable `id = <kind>:<row id>`, `at`, `data` with only the
+  listed fields and `words` = all human text for search; hidden/model-only text is
+  never included.
+- **Facts of the folds** (`bookFacts`, one query per table for the whole range):
+  day `{ gist?, practice? }` where gist is the first of milestone/best measure
+  (formatted in the person's locale, e.g. `6,5 км`), a remembered guard fact
+  (its text), the practice title, the completed task title; `practice` is
+  `done`/`easy`/`partial`. `week:<Monday>` gets the stored summary headline (with
+  `weekId`, `done`, `planned`) or else the most telling day gist;
+  `month:YYYY-MM` gets a milestone, else the best measure of the month, else the
+  best week's headline. A day with nothing to say has no gist.
+- **Sending:** every `sessions.send` carries the browser `clientId` as
+  `clientOperationId`, so retrying the same submission id never makes a second
+  message. A health reason that holds the load back is carried beside the due
+  practice itself (home `held` and the agent context's today items).
+- **Cheers** (`coach_cheers(id, date_key, phrase_id, text, about_day, created_at)`;
+  `src/cheers.ts`): made right after a result, completed task or measure from
+  `milestone`, `record`, `monthAgo`, `comeback`, `nth`, `easyDone`; text kept as
+  said in the person's language (`resolveCoachLocale`). The ring shows the stored
+  cheer of the day when there is one. Rules: at most two in seven days, one a
+  day, never on a day with a new pain/injury/illness guard fact, never on a day
+  after a miss unless it is `comeback`, the same phrase not within 30 days.
+  `monthAgo` is in all 12 phrase catalogs (`Місяць тому {value} було межею.
+  Сьогодні це звичайний день.` etc.).
+- **Holds** (`coach_holds`, `src/holds.ts`, `src/holdRoutes.ts`):
+  `coach_hold_practice { scope: "today" | "until_better", reason }` (reason ≤ 80
+  characters, in the person's language) holds the due practices of today. Held
+  items are not skipped and not missed: home's due items carry
+  `held: { reason, since, scope }`, week/Path day states exclude them from due,
+  no after-skip or silence message (nor practice notice) is sent for them, and
+  `POST /api/personal-coach/hold/release { itemId? }` lifts one item's hold or
+  every hold (`{ released }`), except what waits for the person's answer
+  (`whole`, `doctor`: 409 for one item, passed over among all). `BEHAVIOR` revision 6 requires calling the tool in
+  the same turn as advice to rest, naming warning signs first and never
+  proposing more load in that conversation.
+  The set words also write `doctor` (a warning sign) and `whole` (strong pain,
+  until it is answered); the strictest hold of a day is the one that speaks.
+- **Sensitive facts:** topics `conditions`, `medicines`, `mind` mentioned in
+  passing (`source: "talk"`) are saved as `state: "asked"` while the profile's
+  `keepSensitive` is `ask` (default). They are respected now: context carries
+  them in `guards`/`known` with `pending: true`, state-block `limits` include
+  them. They become `now` at once when they answer the coach's open or just
+  answered ask on that topic, when typed in About (`source: "person" | "start"`),
+  or when the person chose `always`. `POST /about/:id/answer { keep, always? }`
+  keeps (`now`) or deletes the fact; `PUT /about/choice { keepSensitive }` sets
+  the profile choice; `GET /about` returns it. Unanswered `asked` facts are
+  deleted silently after 14 days. Tool descriptions tell the model to write in
+  the person's voice with the examples «болить праве коліно», «засинаєш після
+  опівночі», «приймаєш метформін».
+- Reset clears the new `coach_cheers` and `coach_holds` tables and keeps the
+  person's `keepSensitive` choice.
 
 ## Calendars
 
@@ -551,8 +678,9 @@ whose condition holds and that is not resting wins: `milestone` (reached in the 
 `comeback` (something done today, the last planned day before it missed) > `weeksInRow` (≥2) >
 `nth` (a routine done today, ≥3 times in all) > `easyDone` (low energy check-in, an easy version
 exists, something done) > `allDone` > `strongWeek` (1 week of ≥4 days) > `easyOffer` >
-`nothingPlanned` > `progress`. None applies: `phrase` is `null`. Every number is filled from a
-record; there is no streak or reproach wording. A phrase is recorded as `coach_kv['phrase:last:<id>']`
+`nothingPlanned` > `progress`. None applies: `phrase` is `null`. Every name and value is filled from
+a record; there is no streak or reproach wording. `uk` and `en` are plain sentences without shares, counts
+of days or dashes between clauses (`phrases.test.ts`); the other ten still carry the numbers. A phrase is recorded as `coach_kv['phrase:last:<id>']`
 = the local day it was first shown; it is shown again only on that same day (a refresh keeps its
 line) or ≥7 days later. Text follows the stored widget locale (see Language); `uk` and `en` are
 authored, the other ten (`src/phrasesCopy.ts`) are machine-translated and need a native review.
@@ -565,20 +693,20 @@ model only learns what was sent and answered (`recentOutreach` in the context, l
 `src/outreach.ts` (pure rules), `src/outreachNotice.ts` (text and buttons), `src/outreachActions.ts`
 (one handler), `src/taskReminders.ts` (the one timer).
 
-**Rhythm** (Settings → Reminders → «Coach rhythm», `PUT /settings { rhythm }`; `start the plan` sets
+**Rhythm** («Коли писати», the first question, `PUT /settings { rhythm }`; `off` is shown as «За розкладом», On schedule; `start the plan` sets
 Active). Switching to Active or Moderate stamps `rhythmConsentAt` once; Off keeps it.
 
 | | Active | Moderate | Off |
 |---|---|---|---|
 | after a skip: an easy version the same day | yes | no | no |
-| "not twice" line in the practice reminder | yes | yes | no |
+| a gentler line in the practice reminder after a miss | yes | yes | no |
 | after silence: one message | 3 quiet days | 7 quiet days | no |
 
 **After a skip** (Active): a timed practice with an easy version, due today, with no practice result
 (done, partial, easy) and no resolved occurrence, is detected at its start + max(60, minutes + 30)
 minutes. The message offers the first anchor of 13:00 or 19:00 local that is ≥ 60 min after detection,
 ≥ 60 min from every other practice of the day, outside quiet hours and ≤ 21:30. No slot, no message
-(the next reminder's "not twice" line covers it). Buttons: «О 13:00» (`later`: creates an
+(the next reminder's gentler line covers it). Buttons: «О 13:00» (`later`: creates an
 *easy-later* reminder at the slot) and «Сьогодні ні» (`skip`: resolves today's occurrence as skipped
 and names the next time). The *easy-later* reminder is the person's request: only the master switch
 stops it, never the cap.
@@ -605,21 +733,38 @@ candidate, and a chat that cannot be read holds the message back instead of gues
 **Gates at fire time.** Master switch off → nothing is delivered. Initiatives (after a skip, after
 silence) go out 07:00–21:30 local, outside quiet hours, with rhythm Active (silence: Active or
 Moderate), and only while delivered + reserved < 3: the cap counts today's delivered practice and task
-reminders, easy-later and outreach, plus the coach moments still to come today (read from
+reminders, notices of matters, easy-later and outreach, plus the coach moments still to come today (read from
 `coach_moments`: enabled, later than now, weekly only on its weekday, no row yet). A held or dropped initiative is recorded once with its
 reason (`cap`, `quiet`, `rhythm`, `disabled`, or `late`/`stale`) and never retried that day. Reminders
 and easy-later are never dropped by the cap.
 
+**Already done.** The after-skip and easy-later cards also offer «Already done». It writes what the ring in the
+day writes (`recordPracticeDone`: a `done` result without active time, so the question how it was and Undo
+follow), once; a practice recorded meanwhile stays as it was, an earlier "not today" gives way, and what rests
+for health is neither offered nor written down. A notice has room for two buttons: after-skip carries the slot
+and «Already done», easy-later Start and «Already done» (leaving it alone says "not today"); with a hold «Not
+today» takes the free place.
+
 **Buttons.** A practice reminder carries Start and, with an easy version, «Easy · N min» (open, expire
-at the start + 3 h); a task reminder «Done» / «In an hour» (background, 12 h); outreach buttons expire at
+at the start + 3 h), else «Already done»; a task reminder «Done» / «In an hour» (background, 12 h); outreach buttons expire at
 the end of the local day. The practice `Start` and `Easy` buttons only open the run, so pressing them again always opens it. Keys: `personal-coach:outreach:<projectId>:<rowId>`; practice and task keys
 are unchanged. The package registers one handler with `onAction("personal-coach", …)` when the host
-offers it (a host without it delivers the same notices without buttons). The handler and the Today card
+offers it (a host without it delivers the same notices without buttons). The handler and the line in the conversation
 share the code (`POST /api/personal-coach/outreach/:id/action { projectId, actionId }`); the first
 answer wins and a later press on either surface answers `answered` with the stored line. A project
 that is not a Coach project of the caller's Space, a missing row or an expired offer is `stale`.
-`start`/`easy` hand `run:<routineId>:<full|easy>` (or `today`) to the app, which `CoachWorkspace`
-consumes through `onPackageIntent("personal-coach", …)` behind `widgets/packageIntent.ts`.
+`start`/`easy` hand `run:<routineId>:<full|easy>` (or `today`) to the app, an evening's `open`
+`moment:<day>:<outreachId>`, a morning's "How is it now?" `line:<day>:<lineId>`, a week's `week:<weekId>`, a matter's `matter:<id>` or `matters`. `open` is
+not an answer: it opens as often as it is pressed. `widgets/main.tsx` listens with
+`onPackageIntent("personal-coach", …)` and `openCoachIntent` opens the page there; one pressed while
+Polyth was closed waits for it.
+
+**A tap on the notice itself** (`tap` in `deliver`, never drawn, only with `onAction`) shows and answers nothing.
+A practice, a task and the coach's messages carry `show`, a matter's notice `open`. A practice or a task hands
+`item:<id>`: the page goes to it as the offer, as its row (its part of the day opens) or, when done today, as its
+record; the practice is not begun. A message hands its `moment:`/`week:`. What is gone (archived, cancelled, no
+matter left) hands `today`, and an item the day does not hold lands there too.
+The base cannot go to a day nobody has spoken in; on such a day `widgets/landOn.ts` brings the reader to the line.
 
 **Today.** «Від коуча» above the day plan: today's open rows with the same buttons, collapsing to the
 outcome line after an answer until the day ends.
@@ -657,7 +802,7 @@ record of the day, a week with no activity. A skipped, disabled, late or silent 
   routines get a skipped occurrence with reason `evening`), `open-run` only when exactly one routine
   is left, `dismiss`. Notice: «Tomorrow» (`move-tomorrow`) and «Open» (`open`, hands `today` to the app).
 - *Weekly* (default Sunday 18:00): the notice «Your week's summary is ready» [View] hands the `week:<weekId>` intent
-  (the week named in the row's payload; plain `week` when it names none) to the app, so a tap opens the story; the summary itself comes with the week tab. Until then the app shows Today.
+  (the week named in the row's payload; plain `week` when it names none) to the app, so a tap brings the reader to that week's summary in the conversation. Until then the app shows Today.
 The row's payload keeps what the text and buttons need, so a card never reads other records. Every
 answer is recorded like any outreach `action`. Defaults: "Start the plan" turns the evening and the
 weekly moment on; a reset clears the settings.
@@ -689,7 +834,7 @@ regularity over streaks).
   outreach item with `build`, it creates no message), or lazily by `GET /weeks` and `GET /home` for the week that ended and for the current week once
   its moment has passed. Idempotent per `week_key` (the unique key; proposals are created only with the row). A week without records builds nothing
   and is remembered in `coach_kv['weeks:skip:<week>']` (`ended`; `partial` for an unfinished week, re-read once it ends). Quiet hours delay only
-  the notice; the weekly notice row carries `payload.weekId` and the Today card `weekId`.
+  the notice; the weekly notice row carries `payload.weekId` and the `moment` record `weekId`.
 - **Routes** (`src/weekRoutes.ts`, scoped by `projectId`; a foreign project or week is `not-found`): `GET /weeks?limit` (newest first, short form
   `{ id, weekKey, from, to, headline, pendingProposals, createdAt, acceptedAt? }`), `GET /weeks/:id` (the cards, each focus proposal with its current
   `status`), `POST /weeks/:id/accept` (accepts the still-pending proposals; `{ accepted, skipped: [{ id, status }] }`; sets `accepted_at` once, counted as
@@ -698,30 +843,6 @@ regularity over streaks).
   `startError` when the send was not confirmed).
 - `home.latestWeek` and `home.reviewDue` read the newest `coach_weeks` row and fall back to the weekly reflection for data from before v12.
   `coach_read_context` carries `latestWeek` headline numbers (practice days, goal delta, best day and practice, pending proposals).
+- The `days` phrase is one plain sentence (`weekDaysPhrase`: a quiet week, some practice, or most days: at least four and more than half of the
+  planned ones). A stored week keeps the words it was made with.
 - Copy (`weeksCopy.ts`): `uk` and `en` are authored; the other ten locales are machine-translated and need a native review.
-
-## Today, Path and Week, finished (stage 6b)
-
-- **Today.** The evening card draws `evening.items` as a list (done: check-circle and detail; left: clock and «left over» or the planned time), the
-  offer line when something is left, and under it «One line about the day»: an underlined field (`FromCoachCard.tsx` `DayLine`) that saves through
-  `POST /reflections/day` (`api.saveDayLine`), shows the saved text from `home.today.reflection` and says «Saved». A card without `evening`
-  (older server) keeps its `body`. The Next card's row is `[▶ Start]` filled, `[Easy · N min]` quiet and `⋯`; Done and Later (tasks) live in the menu
-  when a run can start, while an item with nothing to run keeps Done as the one filled action. The minutes are in the kicker («Next · 08:30 · 20 min»).
-  The strip is `home.weekAhead` (Monday to Sunday, today marked, later days a hairline ring, status `future`), falling back to `home.week`. The wide aside
-  reuses the Path chart (`PathChart.tsx`: date axis, «≈ <date>» point) with «At this pace — ≈ <date>». The composer sits in the package's own `.coach-float`
-  wrapper: opaque `--elevated` fallback, glass and blur only under `@supports`.
-- **Path.** The change reads «+N pages in K weeks» (`tn`, plural-aware); the forecast caption adds «N weeks ahead of / behind plan» once the gap to
-  `targetAt` is a week or more; units follow the language's plural rule (`units.ts`: forms written as `one/few/many`, plus a few known words; any other
-  unit stays as typed). The Plan below has no plates (rows on hairlines); a proposal's Apply is its one filled button there (`ProposalCard quiet`).
-- **Week.** The newest week shows its seven dots. The weekly notice (and its card's `open` action) hands `week:<weekId>` (`weekIntent` in `moments.ts`).
-  The story is `position: absolute` inside the Coach page, so on desktop it covers the page or package window and not the host sidebar.
-- **Celebrations** (`celebrate.ts`, `today.css`; allowed in `docs/dev/design-system.md` §5). When `done` rises to `due` (> 0) the ring plays a short
-  completion (`data-celebrate`) and the whisper slot says one coach line (`coach.celebrate.ring.*`, one per day); when a logged measure crosses a quarter
-  mark that mark pulses (Today's goal bar, Path's milestone) with its phrase (`coach.celebrate.milestone.*`). Opening an already closed day celebrates
-  nothing. Under reduced motion, Reduce animations and Low resource mode nothing moves; the attribute and the phrase remain.
-- **Accessibility.** The ring, chart (title, current, target, %) and heatmap (done of due days) have text alternatives; the morning mood is a
-  `radiogroup` (roving tab stop, arrows); the story traps Tab, keeps its card index («Card 2 of 5») in a polite live region and its tap zones are
-  focusable; controls are 44 px on coarse pointers.
-- **Not in this package.** The conversation sheet's day dividers and activity rows come from the host timeline (`conversation.View`); they are not
-  restyled here (host follow-up).
-- Copy: `uk` and `en` are authored for the new keys; the other locales carry the English text until reviewed.

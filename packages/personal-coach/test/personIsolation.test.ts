@@ -178,7 +178,7 @@ test("PUT /reminders/prefs: a valid foreign project id is refused like an unknow
     await assert.rejects(() => put(userId, projectId), (cause) => { shapes.push(notFoundShape(cause)); return true; });
   }
   for (const shape of shapes) assert.deepEqual(shape, { code: "not-found", message: "Coach project not found" });
-  assert.deepEqual((await coach.forProject(person(root, "alice"), "coach-a1")).reminderPrefs(), { enabled: true, taskLeadMinutes: null, practiceLeadMinutes: null, quietHours: null });
-  assert.deepEqual((await coach.forProject(person(root, "bob"), "coach-b1")).reminderPrefs(), { enabled: true, taskLeadMinutes: null, practiceLeadMinutes: null, quietHours: null });
+  assert.deepEqual((await coach.forProject(person(root, "alice"), "coach-a1")).reminderPrefs(), { enabled: true, taskLeadMinutes: null, practiceLeadMinutes: null, quietHours: { startMinute: 1320, endMinute: 480 } });
+  assert.deepEqual((await coach.forProject(person(root, "bob"), "coach-b1")).reminderPrefs(), { enabled: true, taskLeadMinutes: null, practiceLeadMinutes: null, quietHours: { startMinute: 1320, endMinute: 480 } });
   coach.close();
 });

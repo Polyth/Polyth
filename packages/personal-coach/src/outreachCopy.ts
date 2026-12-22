@@ -28,6 +28,10 @@ export function messageN(locale: string, base: CoachCountedBase, n: number, valu
   return found === specific ? coachMessage(id, `${base}.other` as CoachMessageKey, all) : found;
 }
 
+/** That matters wait, in words anyone may read over a shoulder: a title may speak of health. */
+export const waitingWords = (locale: string, count: number): string =>
+  (count === 1 ? message(locale, "coach.matters.waits") : messageN(locale, "coach.matters.waiting", count));
+
 /** `HH:MM` for a minute of the day. */
 export const clock = (minute: number): string =>
   `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;

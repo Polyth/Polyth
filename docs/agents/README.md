@@ -12,6 +12,7 @@ node scripts/agent-kit.mjs doctor harnesses
 | --- | --- | --- |
 | `orientation` | [Task routing and evidence](../../.agents/skills/polyth-orientation/SKILL.md) | normal |
 | `packages` | [Feature package development](../../.agents/skills/polyth-packages/SKILL.md) | high |
+| `standing-chat` | [Feature package development](../../.agents/skills/polyth-packages/SKILL.md), [Web UI, widgets and workbench](../../.agents/skills/polyth-web-ui/SKILL.md) | high |
 | `design` | [Design, styling and accessibility](../../.agents/skills/polyth-design/SKILL.md) | normal |
 | `web-ui` | [Web UI, widgets and workbench](../../.agents/skills/polyth-web-ui/SKILL.md) | normal |
 | `architecture` | [Core architecture and system evolution](../../.agents/skills/polyth-architecture/SKILL.md) | critical |

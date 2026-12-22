@@ -5,7 +5,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { RouteHandler, SpaceContext } from "@polyth/contracts";
 import { personalCoachReminderRoutes } from "../src/reminderRoutes.ts";
-import { personalCoachSetupRoute } from "../src/setupRoute.ts";
 import { createPersonalCoachService } from "../src/service.ts";
 import { fakePeople } from "./fakePeople.ts";
 import { COACH_PROJECT, coachRow, fakeProjects, scoped } from "./projectHarness.ts";
@@ -67,7 +66,7 @@ const PREFS_PATH = "/api/personal-coach/reminders/prefs";
 const putPrefs = (h: ReturnType<typeof harness>, input: Record<string, unknown>, projectId: string | null = COACH_PROJECT) =>
   invoke(h.route, h.ctx, "PUT", input, projectId, PREFS_PATH);
 const FULL = { dailyCheckIn: true, dailyMinuteOfDay: 480, weeklyReview: true, weeklyDay: 0, weeklyMinuteOfDay: 1080 };
-const NO_PREFS = { enabled: true, taskLeadMinutes: null, practiceLeadMinutes: null, quietHours: null };
+const NO_PREFS = { enabled: true, taskLeadMinutes: null, practiceLeadMinutes: null, quietHours: { startMinute: 1320, endMinute: 480 } };
 
 test("reminder settings round-trip through the coach moments, with no Schedule", async () => {
   const h = harness();
@@ -99,6 +98,22 @@ test("reminder settings round-trip through the coach moments, with no Schedule",
     eveningWrapUp: { enabled: false, minuteOfDay: 1260 },
     timeZone: "Europe/Kyiv",
   });
+  h.coach.close();
+});
+
+test("an hour chosen inside the quiet ones moves them; the others and switched-off ones do not", async () => {
+  const h = harness();
+  const store = await h.coach.forProject(h.ctx, COACH_PROJECT);
+  store.updateProfile({ onboardingState: "complete", timeZone: "Europe/Kyiv" });
+  const put = async (patch: Record<string, unknown>) => ((await invoke(h.route, h.ctx, "PUT", { ...FULL, ...patch })).value as { prefs: { quietHours: unknown } }).prefs.quietHours;
+  assert.deepEqual(await put({}), { startMinute: 1320, endMinute: 480 }, "8:00 is not quiet any more");
+  assert.deepEqual(await put({ dailyMinuteOfDay: 390 }), { startMinute: 1320, endMinute: 390 }, "a morning at 6:30 ends them");
+  assert.deepEqual(await put({ dailyMinuteOfDay: 390, eveningWrapUp: true, eveningMinuteOfDay: 1350 }), { startMinute: 1380, endMinute: 390 }, "an evening at 22:30 puts them off");
+  assert.deepEqual(await put({ dailyMinuteOfDay: 390, weeklyReview: false, weeklyMinuteOfDay: 120 }), { startMinute: 1380, endMinute: 390 }, "what is off is sent at no hour");
+  store.setReminderPrefs({ quietHours: { startMinute: 1320, endMinute: 600 } });
+  assert.deepEqual(await put({ dailyMinuteOfDay: 390 }), { startMinute: 1320, endMinute: 600 }, "quiet hours set over an hour of before are the person's word");
+  store.setReminderPrefs({ quietHours: null });
+  assert.equal(await put({ dailyMinuteOfDay: 60 }), null);
   h.coach.close();
 });
 
@@ -216,23 +231,5 @@ test("prefs route: another project's id is the same not-found as an unknown one"
     );
   }
   for (const shape of shapes) assert.deepEqual(shape, { code: "not-found", message: "Coach project not found" });
-  h.coach.close();
-});
-
-test("the setup route saves the chosen moments in the project's store and needs no Schedule", async () => {
-  const h = harness();
-  const route = personalCoachSetupRoute({ coach: h.coach, ensureCapabilities: async () => {} });
-  const input = {
-    confirm: true, timeZone: "Europe/Kyiv", tone: "balanced", initiative: "balanced", challengeAssumptions: false,
-    dailyCheckIn: true, dailyMinuteOfDay: 7 * 60 + 45, weeklyReview: true, weeklyDay: 6, weeklyMinuteOfDay: 17 * 60,
-  };
-  const done = await invoke(route, h.ctx, "POST", input, COACH_PROJECT, "/api/personal-coach/setup");
-  assert.equal(done.status, 200);
-  const store = await h.coach.forProject(h.ctx, COACH_PROJECT);
-  assert.equal(store.profile().onboardingState, "complete");
-  assert.deepEqual(store.moments(), [
-    { kind: "morning", enabled: true, minuteOfDay: 465 },
-    { kind: "weekly", enabled: true, minuteOfDay: 1020, weekday: 6 },
-  ]);
   h.coach.close();
 });

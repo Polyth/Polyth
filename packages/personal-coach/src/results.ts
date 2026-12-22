@@ -207,3 +207,12 @@ export function applyOffer(store: CoachStore, routine: CoachRoutine, offer: Coac
 }
 
 export { sameAmount };
+
+/** A practice done without opening it: what the page's ring sends to `POST /results`. No time is known, so none is told. */
+export function recordPracticeDone(store: CoachStore, routine: CoachRoutine, dateKey: string): CoachPracticeResult {
+  const steps = routine.steps?.length || (routine.minutes ? 1 : 0);
+  store.setRoutineOccurrence({ routineId: routine.id, dateKey, status: "done" });
+  return store.savePracticeResult({
+    kind: "routine", itemId: routine.id, date: dateKey, outcome: "done", ...(steps ? { stepsDone: steps, stepsTotal: steps } : {}), activeSeconds: 0,
+  });
+}

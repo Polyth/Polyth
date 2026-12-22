@@ -43,6 +43,52 @@ the package owns height and any sheet. Nothing in it is package-specific.
 The chat `Composer` is a singleton bound to the active session (draft, attachment
 and insert/focus/dictation buses). Scoping it to a second session would be a
 rewrite of the central chat component, so the view's composer is deliberately
-lean: text and send only, no model picker, slash commands or attachments. Moving
+lean: text and send only, no model picker, slash commands or attachments. It is
+the chat composer's card all the same (`LeanComposer.tsx`, also handed to
+packages as `ui.components.Composer`), so it looks like the chat's in every theme. Moving
 those into a session-scoped composer is a separate change; this seam's contract
 does not need to change for it.
+
+## Standing conversations
+
+A standing conversation is one counterpart that does not end: a coach, an agent,
+a diary. The person comes back to what was said for months. An ordinary chat
+begins with a task and holds one session; many sit side by side. A standing
+conversation is read along time (days, weeks, months, years), across any number
+of chats and the owner's own records, and found by day, words or kind of entry.
+
+`@polyth/standing-chat` is the shared base. It owns:
+
+- the stream over days and the folded past, today and the reader's place;
+- reading and searching words, records and matters together;
+- `StandingBook` reads, `standingRoutes` owner routes, and the `Standing` canvas
+  with its pieces and kinds;
+- the record, search and result wire shapes (`@polyth/contracts/standing`).
+
+The owner owns the counterpart: who it is, its mark and words, and its kinds of
+entries and results; where its chats, records, matter records and seen mark
+live (the base stores nothing); sending words, creating a matter's chat, its
+tools and its rights. A variant chooses kinds and views, not margins or a second
+transcript.
+
+Three ways to a counterpart of one's own:
+
+1. Without code: an agent in the package Agents. Each has its own standing
+   conversation, matters, results, reminders and search.
+2. In this repository: a package on `@polyth/standing-chat` (server
+   `standingRoutes` with a `StandingBook`; browser `createStandingStream` +
+   `Standing`), with its own entries, pieces and kinds of results.
+   `personal-coach` and `agents` do this.
+3. A package that a person installs themselves cannot use the base. Its
+   interface is kept apart from the app on purpose: no `@polyth/*` at run time
+   and server entries imported as they are
+   (`.agents/skills/polyth-packages/package-structure.md`). Its browser half is
+   RemoteUI or modules confined to its install directory. We do not weaken
+   that boundary.
+
+What was refused: letting installed packages import `@polyth/standing-chat` or
+any workspace package, or bundling the base into them. That would widen the
+package boundary and its build and resolver rules for one feature. If an
+installed package ever needs a standing conversation, the way is a host part
+`host.conversation.Standing`, with the host owning the render and a server
+service where one is needed, not an allowed import.

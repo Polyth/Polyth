@@ -134,6 +134,32 @@ test("without a package send, the host's normal send path carries the text to th
   } finally { api.sendMessage = real; }
 });
 
+test("the composer is the chat composer's card: Enter sends, Shift+Enter and an empty draft do not", async () => {
+  const calls: string[] = [];
+  const view = await mount({ sessionId: "s-ok", send: async ({ text }) => { calls.push(text); } });
+  const card = view.container.querySelector(".conversation-view-composer .composer-card");
+  assert.ok(card, "the lean composer draws the chat's .composer-card");
+  const area = view.container.querySelector("textarea")!;
+  const sendButton = card!.querySelector<HTMLButtonElement>("button.send")!;
+  assert.equal(sendButton.disabled, true, "nothing to send yet");
+  const key = (init: Record<string, unknown>) => act(async () => {
+    area.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, ...init }));
+  });
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, "value")!.set!.call(area, "two lines");
+    area.dispatchEvent(new window.Event("input", { bubbles: true }));
+  });
+  assert.equal(sendButton.disabled, false);
+  await key({ shiftKey: true });
+  await settle();
+  assert.deepEqual(calls, [], "Shift+Enter breaks the line");
+  await key({});
+  await settle();
+  assert.deepEqual(calls, ["two lines"]);
+  assert.equal(area.value, "");
+  await view.unmount();
+});
+
 test("a failing package send keeps the draft", async () => {
   const view = await mount({ sessionId: "s-ok", send: async () => { throw new Error("nope"); } });
   await typeAndSubmit(view.container, "keep me");

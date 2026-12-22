@@ -1,6 +1,7 @@
 import type { CoachRoutine, CoachStore } from "./index.ts";
 import { message } from "./outreachCopy.ts";
 import { isCoachTimeZone, localDateAt, localInstant, routineDueOn, shiftLocalDate } from "./home.ts";
+import { activeHoldFor } from "./holds.ts";
 
 /** One practice notice that has not been delivered or recorded as missed yet. */
 export interface PracticeNotice {
@@ -28,12 +29,14 @@ export function nextPracticeNotice(store: CoachStore, nowMs: number): PracticeNo
   const zone = store.profile().timeZone;
   const timeZone = isCoachTimeZone(zone) ? zone : "UTC";
   const today = localDateAt(nowMs, timeZone);
+  const holds = store.listPracticeHolds({ activeOnly: true });
   let best: PracticeNotice | undefined;
   for (const routine of store.listRoutines("active")) {
     const minute = routine.preferredMinuteOfDay;
     if (minute === undefined) continue;
     for (const date of [today, shiftLocalDate(today, 1, timeZone)]) {
       if (!routineDueOn(routine, date, timeZone)) continue;
+      if (activeHoldFor(holds, routine.id, date.key)) continue;
       if (store.getRoutineOccurrence(routine.id, date.key)) continue;
       if (store.getPracticeNotice(routine.id, date.key)) continue;
       const startMs = localInstant(date, minute, timeZone);

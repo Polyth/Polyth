@@ -11,6 +11,7 @@ import {
   isCoachTimeZone, localDateAt, localDayWindow, shiftLocalDate,
 } from "./home.ts";
 import type { CoachGoal, CoachStore } from "./index.ts";
+import { holdAppliesOn } from "./holds.ts";
 import { PHRASE_KV_PREFIX, pickPhrase, type Phrase, type PhraseContext, type PhraseId } from "./phrases.ts";
 
 const LIMIT = 500;
@@ -23,10 +24,12 @@ export function snapshotOf(store: CoachStore, now: number): FactsSnapshot {
   const first = shiftLocalDate(today, -(FACTS.historyDays - 1), timeZone);
   const span = { start: Math.max(0, localDayWindow(first, timeZone).start), end: localDayWindow(today, timeZone).end };
   const keyOf = (epochMs: number): string => localDateAt(epochMs, timeZone).key;
+  const holds = store.listPracticeHolds({ activeOnly: true });
   const plannedByDay = new Map<string, number>();
   for (const item of store.listCommitments({ from: span.start, to: span.end, limit: LIMIT })) {
     if (item.status === "cancelled" || item.plannedFor === undefined) continue;
     const key = keyOf(item.plannedFor);
+    if (holds.some((hold) => hold.itemId === item.id && holdAppliesOn(hold, key))) continue;
     plannedByDay.set(key, (plannedByDay.get(key) ?? 0) + 1);
   }
   const completedByDay = new Map<string, number>();
@@ -39,7 +42,7 @@ export function snapshotOf(store: CoachStore, now: number): FactsSnapshot {
   for (let delta = -(FACTS.historyDays - 1); delta <= 0; delta++) dateKeys.push(shiftLocalDate(today, delta, timeZone).key);
   const occurrences = store.listRoutineOccurrences({ dateKeys, limit: LIMIT })
     .map((o) => ({ routineId: o.routineId, dateKey: o.dateKey, status: o.status }));
-  return { timeZone, today, routines: store.listRoutines("active"), plannedByDay, completedByDay, occurrences };
+  return { timeZone, today, routines: store.listRoutines("active"), plannedByDay, completedByDay, occurrences, holds };
 }
 
 /** The goal the Path screen is about: the one asked for, else the first active goal with a measure. */
@@ -114,6 +117,7 @@ export function phraseContextOf(store: CoachStore, now: number, ring: { done: nu
 
   let milestone: PhraseContext["milestone"];
   let record: PhraseContext["record"];
+  let monthAgo: PhraseContext["monthAgo"];
   const goal = pathGoal(store, undefined);
   if (goal?.measure) {
     const m = goal.measure;
@@ -126,6 +130,21 @@ export function phraseContextOf(store: CoachStore, now: number, ring: { done: nu
     if (latest && entries.length >= 3 && direction !== 0 && localDateAt(latest.at, timeZone).key >= recentFrom
       && entries.slice(0, -1).every((e) => (latest.value - e.value) * direction > 0)) {
       record = { label: m.label, value: numberText(latest.value, m.unit) };
+    }
+    const todayEntries = entries.filter((e) => localDateAt(e.at, timeZone).key === today.key);
+    const todayValue = todayEntries[todayEntries.length - 1];
+    const ago = entries.filter((e) => {
+      const age = now - e.at;
+      return age >= 25 * 86_400_000 && age <= 35 * 86_400_000;
+    });
+    if (todayValue && ago.length > 0 && direction !== 0) {
+      const better = (a: { value: number }, b: { value: number }): boolean =>
+        direction > 0 ? a.value > b.value : a.value < b.value;
+      const oldBest = ago.reduce((best, entry) => better(entry, best) ? entry : best);
+      const oldA = { value: oldBest.value };
+      if (todayValue.value !== oldA.value && (direction > 0 ? todayValue.value > oldA.value : todayValue.value < oldA.value)) {
+        monthAgo = { value: numberText(todayValue.value, m.unit) };
+      }
     }
   }
 
@@ -148,7 +167,7 @@ export function phraseContextOf(store: CoachStore, now: number, ring: { done: nu
 
   return {
     today, ring, firstDay,
-    ...(milestone ? { milestone } : {}), ...(record ? { record } : {}),
+    ...(milestone ? { milestone } : {}), ...(record ? { record } : {}), ...(monthAgo ? { monthAgo } : {}),
     comeback, week: weeksInRow(snapshot),
     ...(nth ? { nth } : {}), lowEnergy, easyAvailable,
   };
@@ -161,6 +180,10 @@ export function phraseContextOf(store: CoachStore, now: number, ring: { done: nu
  * page: a store that refuses the note still shows the line.
  */
 export function homePhrase(store: CoachStore, now: number, count: { done: number; total: number }): { id: PhraseId; text: string } | null {
+  const profile = store.profile();
+  const timeZone = isCoachTimeZone(profile.timeZone) ? profile.timeZone : "UTC";
+  const stored = store.cheerForDay(localDateAt(now, timeZone).key);
+  if (stored) return { id: stored.phraseId as PhraseId, text: stored.text };
   const ctx = phraseContextOf(store, now, ringOf(count));
   const phrase: Phrase | null = pickPhrase(ctx, store.locale(), (id) => store.kvGet(PHRASE_KV_PREFIX + id));
   if (!phrase) return null;

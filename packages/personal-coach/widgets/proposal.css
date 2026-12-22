@@ -57,17 +57,4 @@
   }
 }
 
-/* In Review a suggestion is a row on the thread, not a card. */
-.personal-coach-root .coach-list .coach-proposal-card {
-  margin-inline: 0;
-  padding: var(--space-2) 0 var(--space-2) var(--coach-axis, 28px);
-  border: 0;
-  border-radius: 0;
-  background: none;
-  box-shadow: none;
-}
-.personal-coach-root .coach-list .coach-proposal-head { justify-content: flex-start; }
-.personal-coach-root .coach-list .coach-proposal-actions { gap: var(--space-3); padding-block-start: 0; }
-.personal-coach-root .coach-list .coach-proposal-actions .ui-btn { min-block-size: var(--hit-min); }
-
 .personal-coach-root .coach-proposal-changes { margin: 0; padding: 0; list-style: none; }

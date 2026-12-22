@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AgentCapabilityDescriptor } from "@polyth/contracts";
 import { createSpaceStorage } from "@polyth/tenancy";
-import { authorizePackageToolAfterPermissions, summarizeToolInput } from "../src/agentTools.ts";
+import { authorizePackageToolAfterPermissions, packageAnswersHarness, summarizeToolInput } from "../src/agentTools.ts";
 
 const browserTool = {
   id: "browser.polyth-browser",
@@ -135,4 +135,22 @@ test("package-tool auto-approve failure fails closed to ask", async () => {
       },
     },
   }), "permission-required");
+});
+
+test("only a tool that says so answers the harness, and never an outgoing one", async () => {
+  const answers = (tool: Partial<typeof browserTool>, contribution: object, name = "polyth_browser") => {
+    const descriptor = { ...browserTool, ...tool } as typeof browserTool;
+    return packageAnswersHarness({
+      resolve: () => [descriptor],
+      contribution: () => ({ descriptor, ...contribution }),
+    }, name, grant);
+  };
+  const yes = async () => true;
+  assert.equal(await answers({}, { autoApprove: yes, answersHarness: true }), true);
+  assert.equal(await answers({}, { autoApprove: yes }), false, "autoApprove alone stays with the bridge");
+  assert.equal(await answers({}, { answersHarness: true }), false);
+  assert.equal(await answers({}, { autoApprove: async () => false, answersHarness: true }), false);
+  assert.equal(await answers({}, { autoApprove: async () => { throw new Error("store"); }, answersHarness: true }), false);
+  assert.equal(await answers({ outgoing: { service: "mail" } as never }, { autoApprove: yes, answersHarness: true }), false);
+  assert.equal(await answers({}, { autoApprove: yes, answersHarness: true }, "other"), false);
 });

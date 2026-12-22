@@ -2,7 +2,7 @@
 // function takes `now` and returns the next state, so the timer math can be
 // tested across pause, resume and reload. The view only draws this state.
 import type {
-  CoachCommitmentDto, CoachDueRoutineDto, CoachEasyVersionDto, CoachResultInput, CoachStepDto,
+  CoachEasyVersionDto, CoachResultInput, CoachStepDto,
 } from "./api.ts";
 
 export type RunStepKind = "timed" | "counted" | "action";
@@ -27,6 +27,8 @@ export interface RunPlan {
   title: string;
   steps: RunStep[];
   easy?: CoachEasyVersionDto;
+  /** The length the plan gives the whole practice, when it gives one. */
+  minutes?: number;
   /** True for the single-step easy version. */
   isEasy: boolean;
   /** Changes when the steps, the minutes or the easy version change. */
@@ -53,6 +55,12 @@ export interface RunState {
   activeMs: number;
   done: boolean[];
   finished: boolean;
+  /** «Get ready»: what was left of it when the clock last started. It passes before the step's own time. */
+  leadMs?: number;
+  /** Repetitions made fewer, by step. */
+  reps?: Record<number, number>;
+  /** Put aside by the person: opening it again goes on, a page that was merely reloaded stays as it was. */
+  left?: boolean;
   /** Epoch ms of the last persist (a stale running clock is folded up to it on load). */
   savedAt: number;
 }
@@ -72,7 +80,7 @@ export interface RunSource {
   easy?: CoachEasyVersionDto;
 }
 
-/** What the run needs from a Next-up row. */
+/** What the run needs to know about a practice. */
 export function runSource(row: {
   kind: "task" | "routine" | "event"; id: string; title: string;
   steps?: readonly CoachStepDto[]; minutes?: number; easy?: CoachEasyVersionDto;
@@ -85,20 +93,6 @@ export function runSource(row: {
     ...(row.easy ? { easy: row.easy } : {}),
   };
 }
-
-export const routineSource = (due: CoachDueRoutineDto): RunSource => ({
-  kind: "routine", id: due.routine.id, title: due.routine.title,
-  ...(due.routine.steps?.length ? { steps: due.routine.steps } : {}),
-  ...(due.routine.minutes ? { minutes: due.routine.minutes } : {}),
-  ...(due.routine.easy ? { easy: due.routine.easy } : {}),
-});
-
-export const commitmentSource = (c: CoachCommitmentDto): RunSource => ({
-  kind: "commitment", id: c.id, title: c.title,
-  ...(c.steps?.length ? { steps: c.steps } : {}),
-  ...(c.estimateMinutes ? { minutes: c.estimateMinutes } : {}),
-  ...(c.easy ? { easy: c.easy } : {}),
-});
 
 /** A practice is runnable when it has steps or a length. */
 export const runnable = (source: Pick<RunSource, "steps" | "minutes">): boolean =>
@@ -119,6 +113,7 @@ export function buildPlan(source: RunSource): RunPlan {
   return {
     kind: source.kind, itemId: source.id, title: source.title, steps, isEasy: false,
     ...(source.easy ? { easy: source.easy } : {}),
+    ...(source.minutes ? { minutes: source.minutes } : {}),
     hash: FNV(JSON.stringify([source.steps ?? null, source.minutes ?? null, source.easy ?? null])),
   };
 }
@@ -147,11 +142,18 @@ export function createRun(plan: RunPlan, date: string, now: number, mode: "full"
 const roundMs = (step: RunStep | undefined, state: RunState): number =>
   step?.kind === "timed" ? (step.seconds ?? 0) * 1000 + state.bonusMs : 0;
 
-export const stepElapsedMs = (state: RunState, now: number): number =>
-  state.stepElapsedMs + (state.runningSince === null ? 0 : Math.max(0, now - state.runningSince));
+/** How long the clock has run since it was last started, the lead-in included. */
+const ranMs = (state: RunState, now: number): number => state.runningSince === null ? 0 : Math.max(0, now - state.runningSince);
+/** The part of it that is practice. */
+const segmentMs = (state: RunState, now: number): number => Math.max(0, ranMs(state, now) - (state.leadMs ?? 0));
 
-export const activeElapsedMs = (state: RunState, now: number): number =>
-  state.activeMs + (state.runningSince === null ? 0 : Math.max(0, now - state.runningSince));
+export const leadLeftMs = (state: RunState, now: number): number => Math.max(0, (state.leadMs ?? 0) - ranMs(state, now));
+
+export const stepElapsedMs = (state: RunState, now: number): number => state.stepElapsedMs + segmentMs(state, now);
+
+export const activeElapsedMs = (state: RunState, now: number): number => state.activeMs + segmentMs(state, now);
+
+const withLead = ({ leadMs: _, ...state }: RunState, leadMs: number): RunState => leadMs > 0 ? { ...state, leadMs } : state;
 
 export const remainingMs = (plan: RunPlan, state: RunState, now: number): number => {
   const step = plan.steps[state.index];
@@ -161,8 +163,8 @@ export const remainingMs = (plan: RunPlan, state: RunState, now: number): number
 /** Folds the running segment into the totals and stops the clock. */
 export function pause(state: RunState, now: number): RunState {
   if (state.runningSince === null) return state;
-  const seg = Math.max(0, now - state.runningSince);
-  return { ...state, stepElapsedMs: state.stepElapsedMs + seg, activeMs: state.activeMs + seg, runningSince: null };
+  const seg = segmentMs(state, now);
+  return { ...withLead(state, leadLeftMs(state, now)), stepElapsedMs: state.stepElapsedMs + seg, activeMs: state.activeMs + seg, runningSince: null };
 }
 
 export function play(state: RunState, now: number): RunState {
@@ -177,7 +179,7 @@ const enter = (plan: RunPlan, state: RunState, index: number, done: boolean[], n
   const next = plan.steps[index]!;
   // A timed step waits for the person's play; the others have no timer to wait for.
   return {
-    ...state, index, round: 0, stepElapsedMs: 0, bonusMs: 0, done, finished: false,
+    ...withLead(state, 0), index, round: 0, stepElapsedMs: 0, bonusMs: 0, done, finished: false,
     runningSince: next.kind === "timed" ? null : (state.runningSince ?? now),
   };
 };
@@ -247,6 +249,73 @@ export function switchToEasy(plan: RunPlan, state: RunState, now: number): RunSt
     done: easy.steps.map(() => false), finished: false,
   };
 }
+
+// ---- the practice as the person meets it: a breath before each step --------
+
+export const FIRST_LEAD_MS = 10_000;
+export const NEXT_LEAD_MS = 5_000;
+/** Longer away than this after a step ended by itself, and the next one waits for the person. */
+const AWAY_MS = 90_000;
+
+/** Into the current step from `at`. An action ("write to Olha") has nothing to get ready for. */
+const leadIn = (plan: RunPlan, state: RunState, ms: number, at: number): RunState =>
+  ({ ...withLead(state, plan.steps[state.index]?.kind === "action" ? 0 : ms), runningSince: at });
+
+/** Opened: a new practice gives time to stand up, one put aside a shorter one; after a reload it is as it was. */
+export function begin(plan: RunPlan, state: RunState, now: number): RunState {
+  if (state.finished) return state;
+  const { left, ...rest } = state;
+  if (left) return leadIn(plan, rest, NEXT_LEAD_MS, now);
+  const fresh = state.leadMs === undefined && state.index === 0 && state.round === 0 && state.stepElapsedMs === 0 && state.activeMs === 0 && !state.done.some(Boolean)
+    && state.runningSince !== null && now - state.runningSince < 2000;
+  if (fresh) return leadIn(plan, rest, FIRST_LEAD_MS, now);
+  // Only a timed step can stand paused; the others wait for the person anyway.
+  return plan.steps[state.index]?.kind === "timed" ? rest : play(rest, now);
+}
+
+/** Time has passed. Steps that ended meanwhile follow each other from their real ends. */
+export function elapse(plan: RunPlan, state: RunState, now: number): { state: RunState; ended: boolean } {
+  let current = state;
+  for (let ended = false; ; ended = true) {
+    const next = expire(plan, current, now);
+    if (!next.expired) return { state: current, ended };
+    if (next.state.finished) return { state: next.state, ended: true };
+    current = leadIn(plan, next.state, NEXT_LEAD_MS, now - next.overshootMs);
+    if (next.overshootMs > AWAY_MS) return { state: { ...current, runningSince: null }, ended: true };
+  }
+}
+
+/** The one main key, and a tap anywhere on the stage: start now, pause, go on, or done. */
+export function press(plan: RunPlan, state: RunState, now: number): RunState {
+  if (state.finished) return state;
+  if (state.runningSince !== null && leadLeftMs(state, now) > 0) return { ...withLead(state, 0), runningSince: now };
+  if (plan.steps[state.index]?.kind === "timed") return state.runningSince === null ? play(state, now) : pause(state, now);
+  const next = tickPrimary(plan, pause(state, now), now);
+  return next.finished || next.index === state.index ? next : leadIn(plan, next, NEXT_LEAD_MS, now);
+}
+
+export function move(plan: RunPlan, state: RunState, direction: 1 | -1, now: number): RunState {
+  const paused = state.runningSince === null;
+  const next = (direction === 1 ? skip : previous)(plan, pause(state, now), now);
+  if (next.finished) return next;
+  const ready = leadIn(plan, next, NEXT_LEAD_MS, now);
+  return paused && plan.steps[next.index]?.kind === "timed" ? { ...ready, runningSince: null } : ready;
+}
+
+/** `+30 s`: of the step, or of the time to get ready. */
+export const longer = (state: RunState, now: number): RunState =>
+  leadLeftMs(state, now) > 0 ? { ...state, leadMs: state.leadMs! + 30_000 } : addThirty(state);
+
+export const repsOf = (plan: RunPlan, state: RunState): number => state.reps?.[state.index] ?? plan.steps[state.index]?.reps ?? 0;
+
+/** A fifth fewer (10 → 8), for this set and the ones that remain. */
+export function fewer(plan: RunPlan, state: RunState): RunState {
+  const reps = repsOf(plan, state);
+  return reps > 1 ? { ...state, reps: { ...state.reps, [state.index]: Math.max(1, reps - Math.max(1, Math.round(reps / 5))) } } : state;
+}
+
+/** Put aside until later today. */
+export const putAside = (state: RunState, now: number): RunState => ({ ...pause(state, now), left: true });
 
 export const stepsDone = (state: RunState): number => state.done.filter(Boolean).length;
 
@@ -330,12 +399,6 @@ export const writeSignal = (on: boolean, storage: RunStorage | null = defaultSto
 
 export const formatClock = (ms: number): string => {
   const total = Math.max(0, Math.ceil(ms / 1000));
-  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
-};
-
-/** Elapsed (counting up) reads floor, not ceil. */
-export const formatElapsed = (ms: number): string => {
-  const total = Math.max(0, Math.floor(ms / 1000));
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
 };
 

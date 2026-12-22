@@ -31,6 +31,7 @@ export function createPersonNotices(opts: {
       tag: `polyth-joined-${record.key}`,
       // Where the alert leads, for a client that reads it.
       ...(record.joinedSpace ? { joinedSpace: record.joinedSpace } : {}),
+      ...(record.noticeTap ? { noticeTap: record.noticeTap } : {}),
     };
     // Push subscriptions are kept per Space, so each Space's are asked once; a
     // phone registered in several collapses them by the transition key.
@@ -41,6 +42,7 @@ export function createPersonNotices(opts: {
         notificationId: record.id, kind: record.kind, transitionKey: record.key,
         title: payload.title, body: payload.body,
         ...(record.actions ? { actions: record.actions } : {}),
+        ...(record.noticeTap ? { noticeTap: record.noticeTap } : {}),
         ...(record.actionsExpireAt === undefined ? {} : { actionsExpireAt: record.actionsExpireAt }),
         ...(record.acted ? { acted: record.acted } : {}),
         ...(exceptDevice === undefined ? {} : { exceptDevice }),

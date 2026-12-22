@@ -16,6 +16,7 @@ import { dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { Project, ProjectService, SpaceContext } from "@polyth/contracts";
 import type { PeopleHost } from "@polyth/plugins";
+import { openMatters, type MatterStore } from "@polyth/standing-chat/server";
 import type { CoachProfile, CoachStore } from "./index.ts";
 import { createCoachStore } from "./index.ts";
 import { resetCoachData } from "./maintenance.ts";
@@ -42,6 +43,8 @@ export interface PersonalCoachService {
   coachProject(person: SpaceContext, projectId: unknown): Promise<Project>;
   forProject(person: SpaceContext, projectId: unknown): Promise<CoachStore>;
   reviewForProject(person: SpaceContext, projectId: unknown): Promise<CoachProposalReviewStore>;
+  /** What branched off this conversation: `matters.json` beside the store, the person's own like it. */
+  mattersForProject(person: SpaceContext, projectId: unknown): Promise<MatterStore>;
   resetForProject(
     person: SpaceContext,
     projectId: unknown,
@@ -84,6 +87,8 @@ function writeJsonAtomic(file: string, value: unknown): void {
   renameSync(tmp, file);
   fsyncDir(dirname(file));
 }
+
+const mattersFile = (file: string): string => join(dirname(file), "matters.json");
 
 const readJson = (file: string): Record<string, unknown> | undefined => {
   try {
@@ -329,12 +334,18 @@ export function createPersonalCoachService(input: PersonalCoachServiceInput): Pe
     async reviewForProject(person, projectId) {
       return reviewHandle(await open(person, projectId));
     },
+    async mattersForProject(person, projectId) {
+      return openMatters(mattersFile(await open(person, projectId)));
+    },
     async resetForProject(person, projectId) {
       const file = await open(person, projectId);
       const store = storeHandle(file);
       reviewOf(file); // ensure optional plan tables exist before the reset walk.
       const result = resetCoachData(file);
       rmSync(file + ".adopting", { force: true });
+      const matters = mattersFile(file);
+      rmSync(matters, { force: true });
+      rmSync(matters.replace(/\.json$/, ".results"), { recursive: true, force: true });
       return { ...result, profile: store.profile() };
     },
     close() {

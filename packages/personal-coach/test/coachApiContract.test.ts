@@ -13,20 +13,6 @@ function rig(reply: unknown) {
   return { calls, api };
 }
 
-test("intake routes carry the Contract bodies and unwrap the envelope", async () => {
-  const r = rig({ intake: { goal: "Run", stage: 2, futureField: 1 } });
-  assert.equal((await r.api.intake())?.goal, "Run");
-  await r.api.saveIntake({ goal: "Run", stage: 2 });
-  await r.api.buildPlan({ timeZone: "Europe/Kyiv", displayText: "Build" });
-  assert.deepEqual(r.calls.map((c) => `${c.method} ${c.path}`), [
-    "GET /api/personal-coach/intake?projectId=p1",
-    "PUT /api/personal-coach/intake",
-    "POST /api/personal-coach/intake/plan",
-  ]);
-  assert.deepEqual(r.calls[1]!.body, { intake: { goal: "Run", stage: 2 }, projectId: "p1" });
-  assert.deepEqual(r.calls[2]!.body, { timeZone: "Europe/Kyiv", displayText: "Build", projectId: "p1" });
-});
-
 test("plan start, measure log/list, mood and easy completion use the Contract routes", async () => {
   const r = rig({ entries: [], profile: {}, accepted: [], skipped: [], reminders: {} });
   await r.api.startPlan(["a", "b"]);

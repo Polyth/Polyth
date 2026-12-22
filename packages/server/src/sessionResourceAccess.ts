@@ -31,7 +31,7 @@ const METHOD_ACCESS: Readonly<Record<string, SessionAccessLevel>> = {
   startSessionFromConversation: "collaborate",
 
   send: "collaborate", abort: "collaborate", pause: "collaborate", continuePaused: "collaborate", keepToolRunning: "collaborate", replyPermission: "collaborate", replyQuestion: "collaborate",
-  replySecret: "collaborate", delegatePermission: "collaborate", cancelResume: "collaborate",
+  replySecret: "collaborate", delegatePermission: "collaborate", holdPermission: "collaborate", permissionInput: "collaborate", cancelResume: "collaborate",
   setResumeCompact: "collaborate", setCompactionPreference: "collaborate", resumeNow: "collaborate", rewind: "collaborate", clearRewind: "collaborate",
   // Previews name the chat's changed files and snapshot the checkout: only
   // someone who may roll the chat back asks for one.
@@ -55,7 +55,7 @@ const METHOD_ACCESS: Readonly<Record<string, SessionAccessLevel>> = {
  */
 const TURN_METHODS = new Set<PropertyKey>([
   "send", "queueSendNow", "queueEditStart", "queueEdit", "resumeNow", "continuePaused", "compact",
-  "replyPermission", "replyQuestion", "replySecret", "delegatePermission",
+  "replyPermission", "replyQuestion", "replySecret", "delegatePermission", "holdPermission", "permissionInput",
 ]);
 const RECOVERY_METHODS = new Set<PropertyKey>(["archive", "restore", "delete"]);
 /** A person's own way out of a chat works while they can still read it, its

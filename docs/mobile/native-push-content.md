@@ -63,10 +63,11 @@ App's own copy. See [Live Activity](platform-behavior.md#live-activity-dynamic-i
   (`encryptWebPush` in `packages/server/src/push.ts`).
 - At most 3072 base64url characters; a longer body is shortened before
   sealing, never dropped.
-- A notification with unexpired, unanswered buttons seals `{"v":1,"title":T,
-  "body":B,"actions":[{"id","title","mode"}]}` ([buttons](#notification-buttons-ios)).
-  If the text still does not fit after the body is shortened, the actions are
-  dropped, not the text.
+- A notification with unexpired, unanswered buttons and/or a body tap seals
+  `{"v":1,"title":T,"body":B,"actions":[{"id","title","mode"}],"noticeTap":id}`
+  ([buttons](#notification-buttons-ios)); there is no `actions` key for a tap
+  alone. If the text still does not fit after the body is shortened, the
+  actions are dropped, not the text; `noticeTap` is cut last.
 
 ## Push service
 
@@ -196,10 +197,16 @@ mode}`; id `/^[a-z0-9][a-z0-9-]{0,31}$/`, title 1–24 characters, mode
 `background` or `open`) and an `expiresAt` (default 24 h, clamped to 60 s–7 d
 ahead). They are kept only when valid and when a package registered
 `onAction(namespace, handler)` for the key's prefix before its first `:`;
-otherwise the notice goes out without buttons. The row stores `actions`,
-`actionsExpireAt` and, once decided, `acted`. Every inbox-backed Web Push
-payload names its row (`notificationId`) and, while unexpired, carries `actions`;
-the service worker shows them as `polyth:notice:<id>`. A press is
+otherwise the notice goes out without buttons. `deliver` may also carry a
+`tap` action id (valid id, always mode `open`, never drawn as a button): a tap
+on the notice itself performs it, while it is unexpired; an expired, answered or
+refused tap falls back to its chat, else its project. The row stores `actions`,
+`noticeTap`, `actionsExpireAt` and, once decided, `acted`. Every inbox-backed
+Web Push payload names its row (`notificationId`) and, while unexpired, carries
+`actions` and `noticeTap`; the service worker shows the buttons as
+`polyth:notice:<id>` and a body tap performs `noticeTap` through the same
+action path. A tap never stamps `acted`, keeps the buttons and marks the row
+read. A press is
 `POST /api/notifications/:id/actions/:actionId` (the recipient's own row in the
 caller's Space, else 404; a paired device or token without full access gets
 403 because handlers change package data): expired, answered (the earlier

@@ -139,6 +139,13 @@ test("tools appear once an OAuth client exists, and any member connects their ow
     assert.equal(tool.trust, "credentialed", `${tool.name} is never auto-allowed as pure`);
     assert.equal(tool.mutating, !tool.name.endsWith("_read"), `${tool.name} mutating flag`);
   }
+  // What reaches somebody else is held in a matter; reading, drafting and the
+  // person's own events are not. `none` is what cannot be taken back afterwards.
+  assert.deepEqual(Object.fromEntries(descriptors.flatMap((tool) => tool.outgoing ? [[tool.name, tool.outgoing.undo]] : [])), {
+    google_calendar_delete: "none", google_calendar_send: "later",
+    google_drive_delete: "none", google_drive_share: "later", google_drive_upload: "later", google_drive_write: "later",
+    google_gmail_send: "none",
+  });
 
   // The secret is in the person's vault, not the Space's.
   assert.equal(tenancy.vaults.get(SPACE)!.values.has("google:spc_a:account:1001"), false);

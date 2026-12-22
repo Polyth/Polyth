@@ -1,6 +1,6 @@
 import type { RouteHandler, SpaceContext } from "@polyth/contracts";
 import { coachProjectIdOf } from "./projectScope.ts";
-import { configureMoments, readMomentSettings } from "./moments.ts";
+import { configureMoments, quietAround, readMomentSettings } from "./moments.ts";
 import type { CoachReminderSettings } from "./onboarding.ts";
 import type { PersonalCoachService } from "./service.ts";
 
@@ -97,6 +97,13 @@ export function personalCoachReminderRoutes(
     };
 
     configureMoments(store, settings);
+    // An hour chosen inside the quiet ones moves them: it would be held there without a word.
+    const chosen = [
+      [settings.dailyCheckIn, current.dailyCheckIn], [settings.weeklyReview, current.weeklyReview], [settings.eveningWrapUp, current.eveningWrapUp],
+    ].flatMap(([next, before]) => (next?.enabled && (!before?.enabled || before.minuteOfDay !== next.minuteOfDay) ? [next.minuteOfDay] : []));
+    const quiet = store.reminderPrefs().quietHours;
+    const around = chosen.reduce(quietAround, quiet);
+    if (around !== quiet) store.setReminderPrefs({ quietHours: around });
     answer();
     return true;
   };

@@ -16,6 +16,7 @@ const INFRASTRUCTURE_PACKAGES = new Set([
   "package-sdk",
   "server",
   "session",
+  "standing-chat",
   "web-sdk",
 ]);
 

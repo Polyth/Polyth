@@ -1,9 +1,9 @@
-// Words of the run and finish screens: amounts, the deterministic headline of
-// the server's reply and the coach's offer. Pure; the server sends numbers and
-// kinds, this turns them into the person's language.
-import type { CoachRunAmount, CoachRunHeadline, CoachRunOffer } from "./api.ts";
-import { formatNumber } from "./runModel.ts";
-import { t } from "./strings.ts";
+// Words of a practice: amounts and the coach's offer. Pure; the server sends
+// numbers and kinds, this turns them into the person's language.
+import type { CoachRunAmount, CoachRunOffer } from "./api.ts";
+import { activeElapsedMs, formatNumber, repsOf, type RunPlan, type RunState } from "./runModel.ts";
+import { currentLocale, t, tn } from "./strings.ts";
+import { unitFor } from "./units.ts";
 
 /** `7,5 год`, `85,5`. */
 export const withUnit = (value: number, unit?: string): string => unit ? `${formatNumber(value)} ${unit}` : formatNumber(value);
@@ -16,26 +16,63 @@ export function amountText(amount: CoachRunAmount): string {
   return amount.unit ? `${amount.reps}${unit}` : `×${amount.reps}`;
 }
 
-export function headlineText(headline: CoachRunHeadline): string {
-  switch (headline.kind) {
-    case "comeback": return t("coach.run.headline.comeback");
-    case "best": return t("coach.run.headline.best", { value: withUnit(headline.value, headline.unit), previous: withUnit(headline.previous, headline.unit) });
-    case "better": return t("coach.run.headline.better", { value: withUnit(headline.value, headline.unit), previous: withUnit(headline.previous, headline.unit) });
-    case "goalReached": return t("coach.run.headline.goalReached", { value: withUnit(headline.value, headline.unit) });
-    case "milestone": return t("coach.run.headline.milestone", { pct: headline.pct, value: formatNumber(headline.value), target: withUnit(headline.target, headline.unit) });
-    case "week": return t("coach.run.headline.week", { done: headline.done, due: headline.due });
-    case "partial": return t("coach.run.headline.partial", { done: headline.stepsDone, total: headline.stepsTotal });
-    case "easy": return t("coach.run.headline.easy");
-    case "first": return t("coach.run.headline.first");
-    case "logged": return headline.minutes !== undefined && headline.minutes >= 1
-      ? t("coach.run.headline.loggedMinutes", { minutes: headline.minutes, title: headline.title })
-      : t("coach.run.headline.logged", { title: headline.title });
-  }
-}
-
 export const offerReason = (offer: CoachRunOffer): string =>
   t(offer.reason === "easyTwice" ? "coach.run.offer.easyTwice" : offer.reason === "okThrice" ? "coach.run.offer.okThrice" : "coach.run.offer.hardTwice");
 
 export const offerProposal = (offer: CoachRunOffer): string => t(offer.direction === "up" ? "coach.run.offer.up" : "coach.run.offer.down", {
   title: offer.title, to: amountText(offer.to), from: amountText(offer.from),
 });
+
+// ---- the practice under way -------------------------------------------------
+
+/** «30 секунд», «2 хвилини»: in full, because it is also said aloud. */
+export function lengthText(seconds: number): string {
+  const minutes = seconds >= 120 && seconds % 60 === 0;
+  const value = minutes ? seconds / 60 : seconds;
+  const unit = minutes ? "minute" : "second";
+  try { return new Intl.NumberFormat(currentLocale(), { style: "unit", unit, unitDisplay: "long" }).format(value); } catch { return `${value} ${unit}`; }
+}
+
+/** What stands under the number of a counted step: «повторів», or the step's own unit. */
+export const repsWord = (reps: number, unit?: string): string => unitFor(unit, reps, currentLocale()) ?? tn("coach.run.repsOf", reps);
+
+/** «30 секунд», «10 повторів»; nothing for a step that is simply done. */
+export function amountOf(plan: RunPlan, state: RunState): string {
+  const step = plan.steps[state.index];
+  if (step?.kind === "timed") return lengthText((step.seconds ?? 0) + state.bonusMs / 1000);
+  if (step?.kind !== "counted") return "";
+  const reps = repsOf(plan, state);
+  return `${formatNumber(reps, currentLocale())}\u00a0${repsWord(reps, step.unit)}`;
+}
+
+const inWords = (n: number): n is 1 | 2 | 3 | 4 | 5 => Number.isInteger(n) && n >= 1 && n <= 5;
+
+/** «другий раз із трьох»; nothing when once is all. */
+export function setText(round: number, rounds: number): string {
+  if (rounds < 2) return "";
+  const nth = round + 1;
+  return inWords(nth) && inWords(rounds) && rounds !== 1
+    ? t("coach.run.set", { nth: t(`coach.run.nth.${nth}`), of: t(`coach.run.outOf.${rounds}`) })
+    : t("coach.run.setNumber", { n: nth, total: rounds });
+}
+
+/** «Сходинки й баланс, 2 з 12 хв». Past the plan's length, or without one, only the time that has gone by. */
+export function runTitle(plan: RunPlan, state: RunState, now: number): string {
+  const gone = Math.floor(activeElapsedMs(state, now) / 60_000);
+  const { title, minutes } = plan;
+  if (!gone) return minutes ? t("coach.run.title", { title, minutes: t("coach.run.minutes", { n: minutes }) }) : title;
+  return minutes && gone <= minutes ? t("coach.run.titleOf", { title, n: gone, total: minutes }) : t("coach.run.title", { title, minutes: t("coach.run.minutes", { n: gone }) });
+}
+
+/** The step in one breath: for the live region and for the voice. */
+export function stepText(plan: RunPlan, state: RunState): string {
+  const step = plan.steps[state.index];
+  const what = [step?.title, amountOf(plan, state)].filter(Boolean).join(", ");
+  return plan.steps.length > 1 ? t("coach.run.now", { n: state.index + 1, total: plan.steps.length, step: what }) : what;
+}
+
+export function spokenStep(plan: RunPlan, state: RunState, first: boolean): string {
+  const step = plan.steps[state.index];
+  const what = [step?.title, amountOf(plan, state)].filter(Boolean).join(", ");
+  return [first ? t("coach.run.ready") : "", what, step?.cue ?? ""].filter(Boolean).map((part) => part.replace(/[.\s]+$/, "")).join(". ");
+}

@@ -1,5 +1,6 @@
+import type { AttachmentRef } from "@polyth/contracts";
 import type { CoachApi, CoachCommitmentDto, CoachHomeDto } from "./api.ts";
-import type { CoachJourneyApi, CoachSessionOptions, CoachSessionReply, CoachSetupPreferences } from "./journeyApi.ts";
+import type { CoachJourneyApi, CoachSessionOptions, CoachSessionReply } from "./journeyApi.ts";
 import { t } from "./strings.ts";
 
 export interface CoachClientSnapshot {
@@ -8,9 +9,8 @@ export interface CoachClientSnapshot {
   error?: string;
   busy: ReadonlySet<string>;
   talkStage?: "starting" | "opening";
-  sessionId?: string;
-  /** The coach conversation sheet is open on this session. */
-  sheet?: { sessionId: string };
+  /** The chat behind the one conversation, once it is known. */
+  thread?: string;
 }
 
 export interface MoveResult { ok: boolean; reminderCleared: boolean }
@@ -27,19 +27,12 @@ export interface CoachClient {
   mood(mood: 1 | 2 | 3 | 4): Promise<void>;
   /** Open (or continue) the one Coach conversation, optionally with context. */
   talk(context?: string): Promise<void>;
-  /** Say something in the one coach thread and present it (the sheet, else the host chat). `false` = nothing was sent. */
+  /** Say something in the one conversation and open it. `false` = nothing was sent. */
   sendToThread(text: string, timeZone?: string, clientId?: string): Promise<boolean>;
-  /** Open the coach thread without sending anything. */
-  openThread(): Promise<boolean>;
-  /** The View's send: deliver into the thread (hidden state attached); rejects when not confirmed. */
-  sendThread(text: string, clientId: string): Promise<void>;
-  closeSheet(): void;
-  /** Records the live coach thread, so opening that chat (the whisper) shows the sheet. */
+  /** The page's send: deliver into the thread (hidden state attached); rejects when not confirmed. */
+  sendThread(text: string, clientId: string, attachments?: readonly AttachmentRef[]): Promise<{ sessionId: string }>;
+  /** Records the live thread: the page follows it, and opening that chat opens the page. */
   noteThread(sessionId: string): void;
-  /** A mounted sheet announces itself; without one the thread opens as a host chat. */
-  registerSheet(): () => void;
-  start(text: string, timeZone: string): Promise<boolean>;
-  finishSetup(input: CoachSetupPreferences): Promise<boolean>;
   reschedule(id: string, plannedFor: number, dueAt?: number | null): Promise<boolean>;
   /** Tick a task: it leaves the open lists at once and the count follows. `false` = refused, rolled back. */
   tick(id: string, options?: { variant?: "easy" }): Promise<boolean>;
@@ -49,12 +42,8 @@ export interface CoachClient {
   untickRoutine(id: string): Promise<boolean>;
   edit(id: string, patch: { title?: string; dueAt?: number | null; plannedFor?: number }): Promise<MoveResult>;
   setReminder(id: string, at: string | null): Promise<boolean>;
-  /** Say something in today's conversation and open it. `false` = nothing was sent. */
-  sendToDay(text: string, timeZone?: string, clientId?: string): Promise<boolean>;
   /** Move a task (day, and time when it has one); `reminderCleared` says the notice had to go. */
   move(id: string, target: { plannedFor: number; dueAt?: number | null }): Promise<MoveResult>;
-  /** Open today's conversation without sending anything. */
-  openToday(): Promise<boolean>;
   /** Open one of the Coach's chats. */
   openChat(sessionId: string): Promise<void>;
   resolveRoutine(id: string, action: "done" | "skip" | "reopen", reason?: string): Promise<boolean>;
@@ -187,14 +176,14 @@ function setRoutineStatus(home: CoachHomeDto, id: string, status: "done" | undef
 export function createCoachClient(input: {
   api: CoachApi & Partial<CoachJourneyApi>;
   openSession(sessionId: string): Promise<void>;
+  /** Shows the conversation's own page; a host without pages opens the chat behind it. */
+  openThread?(): void;
   friendlyError(action: string, cause: unknown): string;
   navigationToken?(): unknown;
 }): CoachClient {
   const listeners = new Set<() => void>();
   let snapshot: CoachClientSnapshot = { status: "idle", busy: new Set() };
   let load: Promise<void> | null = null;
-  let sheetHosts = 0;
-  const threads = new Set<string>();
   let disposed = false;
   const publish = (next: CoachClientSnapshot): void => {
     if (disposed) return;
@@ -278,6 +267,9 @@ export function createCoachClient(input: {
     } finally { setBusy(`commitment:${id}`, false); }
   };
 
+  // The thread may have been replaced (deleted or archived): the page follows it.
+  const noteThread = (thread: string): void => { if (snapshot.thread !== thread) publish({ ...snapshot, thread }); };
+
   const launch = async (options: CoachSessionOptions, title?: string): Promise<boolean> => {
     if (disposed || snapshot.busy.has("talk")) return false;
     const navigation = input.navigationToken?.();
@@ -286,11 +278,10 @@ export function createCoachClient(input: {
     try {
       const result: CoachSessionReply = await input.api.createSession(title, options);
       if (disposed) return false;
-      publish({ ...snapshot, sessionId: result.sessionId, talkStage: "opening" });
+      publish({ ...snapshot, ...(options.thread ? { thread: result.sessionId } : {}), talkStage: "opening" });
       // A slow provider must not drag the user away from a newer navigation.
       if (!result.startError && (!input.navigationToken || input.navigationToken() === navigation)) {
-        if (options.thread) threads.add(result.sessionId);
-        if (options.thread && sheetHosts > 0) publish({ ...snapshot, sheet: { sessionId: result.sessionId } });
+        if (options.thread && input.openThread) input.openThread();
         else await input.openSession(result.sessionId);
       }
       await reconcile();
@@ -349,34 +340,16 @@ export function createCoachClient(input: {
       await launch({ resume: true, ...(context ? { text: context } : {}) });
     },
     sendToThread: (text, timeZone, clientId) => launch({ thread: true, text, ...(timeZone ? { timeZone } : {}), ...(clientId ? { clientId } : {}) }),
-    openThread: () => launch({ thread: true }),
-    async sendThread(text, clientId) {
-      const result = await input.api.createSession(undefined, { thread: true, text, clientId });
+    async sendThread(text, clientId, attachments) {
+      const words: CoachSessionOptions & { attachments?: readonly AttachmentRef[] } = {
+        thread: true, text, clientId, ...(attachments?.length ? { attachments } : {}),
+      };
+      const result = await input.api.createSession(undefined, words);
       if (result.startError) throw new Error(result.startError);
-      threads.add(result.sessionId);
-      // The thread may have been replaced (deleted or archived): follow it.
-      if (!disposed && snapshot.sheet && snapshot.sheet.sessionId !== result.sessionId) publish({ ...snapshot, sheet: { sessionId: result.sessionId } });
+      noteThread(result.sessionId);
+      return { sessionId: result.sessionId };
     },
-    noteThread(sessionId) { threads.add(sessionId); },
-    closeSheet() { if (snapshot.sheet) publish({ ...snapshot, sheet: undefined }); },
-    registerSheet() {
-      sheetHosts += 1;
-      let released = false;
-      return () => { if (!released) { released = true; sheetHosts -= 1; } };
-    },
-    start: (text, timeZone) => launch({ resume: true, text, timeZone }),
-    async finishSetup(preferences) {
-      if (disposed || snapshot.busy.has("setup")) return false;
-      setBusy("setup", true);
-      try {
-        if (!input.api.finishSetup) throw new Error(t("coach.client.outdatedSetup"));
-        const profile = await input.api.finishSetup(preferences);
-        if (snapshot.home) publish({ ...snapshot, home: { ...snapshot.home, profile }, error: undefined });
-        await reconcile();
-        return true;
-      } catch (cause) { fail(t("coach.error.finishSetup"), cause); return false; }
-      finally { setBusy("setup", false); }
-    },
+    noteThread,
     async reschedule(id, plannedFor, dueAt) {
       const key = `commitment:${id}`;
       if (disposed || snapshot.busy.has(key)) return false;
@@ -451,10 +424,8 @@ export function createCoachClient(input: {
         await input.api.setReminder(id, at);
       });
     },
-    sendToDay: (text, timeZone, clientId) => launch({ day: true, text, ...(timeZone ? { timeZone } : {}), ...(clientId ? { clientId } : {}) }),
-    openToday: () => launch({ day: true }),
-    openChat: async (sessionId) => {
-      if (sheetHosts > 0 && threads.has(sessionId) && !disposed) { publish({ ...snapshot, sheet: { sessionId } }); return; }
+    async openChat(sessionId) {
+      if (sessionId === snapshot.thread && input.openThread) { input.openThread(); return; }
       await input.openSession(sessionId);
     },
     async resolveRoutine(id, action, reason) {

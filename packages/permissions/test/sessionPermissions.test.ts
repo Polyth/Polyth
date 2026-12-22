@@ -91,7 +91,7 @@ async function mount(sessionId: string, requestIds: string[] = [], Slot?: Notes)
 const labels = (root: { querySelectorAll(selector: string): Iterable<unknown> }) =>
   [...root.querySelectorAll(".perm-actions button")].map((button) => (button as HTMLElement).className);
 
-setSessions("p1", ["routine", "risky", "answered", "failing", "auto", "old", "expired", "effect-once", "effect-all", "effect-refused"].map((id) => (
+setSessions("p1", ["routine", "risky", "answered", "failing", "auto", "old", "expired", "effect-once", "effect-all", "effect-refused", "leaving"].map((id) => (
   { id, projectId: "p1", title: id, status: "waiting", createdAt: 1, updatedAt: 1 }
 )) as never);
 
@@ -252,5 +252,36 @@ test("a note's effect waits for the session: a refused level applies nothing", a
     await act(async () => { (view.container.querySelector(".permission-session") as unknown as HTMLButtonElement).click(); await delay(30); });
     assert.deepEqual(applied, []);
     assert.ok(view.container.querySelector(".permission-session"), "the card is back to decide again");
+  } finally { await view.unmount(); }
+});
+
+test("what leaves for the outside stays on the card until it has left, and is taken back from it", async () => {
+  const fixture = session("leaving");
+  fixture.add("permission/requested", { ...requested("r1", "routine"), manual: true, outgoing: { undo: "none" } });
+  const decisions = serve(fixture, {
+    onDecision: (url, body) => {
+      if (url.endsWith("/hold")) fixture.add("permission/hold-cancelled", { requestId: "r1" });
+      else if (body.reply === "once") fixture.add("permission/held", { requestId: "r1", until: Date.now() + 10_000 });
+      return undefined;
+    },
+  });
+  const view = await mount("leaving", ["r1"]);
+  // The log is read anew at the feed's own beat.
+  const until = async (seen: () => boolean) => { for (let i = 0; i < 60 && !seen(); i += 1) await act(async () => { await delay(100); }); assert.ok(seen()); };
+  const has = (name: string) => !!view.container.querySelector(name);
+  try {
+    assert.match(view.container.textContent!, /waits ten seconds/);
+    await act(async () => { (view.container.querySelector(".permission-allow") as unknown as HTMLButtonElement).click(); await delay(20); });
+    assert.ok(has(".perm-actions"), "allowed is not gone");
+    await until(() => !has(".permission-allow"));
+    assert.match(view.container.textContent!, /Until then it can be cancelled/);
+    assert.ok(!has(".permission-deny"));
+    const [cancel] = view.container.querySelectorAll(".perm-actions button") as unknown as HTMLButtonElement[];
+    await act(async () => { cancel!.click(); await delay(20); });
+    assert.deepEqual(decisions.map(({ url, body }) => [url, body]), [
+      ["/api/sessions/leaving/permission/r1", { reply: "once" }],
+      ["/api/sessions/leaving/permissions/r1/hold", { action: "cancel" }],
+    ]);
+    await until(() => has(".permission-allow") && has(".permission-deny"));
   } finally { await view.unmount(); }
 });

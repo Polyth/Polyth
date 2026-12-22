@@ -26,26 +26,6 @@ export interface CoachGoalMeasureDto {
 }
 export interface CoachMeasureEntryDto { id: string; goalId: string; value: number; note?: string; createdAt: number }
 
-export type CoachIntakeObstacle = "time" | "forget" | "tired" | "bored" | "pain" | "unsure" | "none";
-export type CoachIntakeArea = "health" | "fitness" | "learning" | "career" | "interest" | "habit";
-export interface CoachIntakeDto {
-  /** The domain picked on the first step; `null` clears it. */
-  area?: CoachIntakeArea | null;
-  goal?: string;
-  startingPoint?: string;
-  minutesPerDay?: 10 | 20 | 30 | 45 | 60;
-  preferredTimes?: Array<"morning" | "midday" | "evening">;
-  /** 0 = Sunday … 6. */
-  days?: number[];
-  obstacles?: CoachIntakeObstacle[];
-  obstacleNote?: string;
-  style?: "supportive" | "balanced" | "direct";
-  motivation?: string;
-  stage?: 1 | 2 | 3 | 4 | 5;
-  completedAt?: number;
-  updatedAt?: number;
-}
-
 export interface CoachWeekDayDto {
   /** Local `YYYY-MM-DD`. */
   dateKey: string;
@@ -221,6 +201,19 @@ export interface CoachGoalDto {
   measure?: CoachGoalMeasureDto;
 }
 
+/** Why a practice waits, in the words the person said it with. */
+export interface CoachHeldDto {
+  reason: string;
+  since: number;
+  scope: "today" | "until_better";
+  /** The local day to look at it again. */
+  reviewOn?: string;
+  /** Only a doctor's word lifts it: no easier version either. */
+  doctor?: true;
+  /** After strong pain: no easier version until the person has answered how it is now. */
+  whole?: true;
+}
+
 export interface CoachCommitmentDto {
   id: string;
   goalId?: string;
@@ -237,6 +230,8 @@ export interface CoachCommitmentDto {
   easy?: CoachEasyVersionDto;
   /** At most one; `at` is an ISO instant. */
   reminder?: { at: string; state: "pending" | "delivered" | "missed" } | null;
+  /** Not offered now for the sake of health; done and written down it can still be. */
+  held?: CoachHeldDto;
 }
 
 export interface CoachRoutineDto {
@@ -279,6 +274,8 @@ export interface CoachProposalDto {
   payload: Record<string, unknown>;
   reason?: string;
   status: "pending" | "accepted" | "rejected" | "expired";
+  /** The newer suggestion that took its place. */
+  replacedBy?: string;
   sourceSessionId?: string;
   createdAt: number;
   updatedAt: number;
@@ -302,6 +299,7 @@ export interface CoachDueRoutineDto {
   dateKey: string;
   /** Absent means the day is still open. */
   status?: CoachOccurrenceStatusDto;
+  held?: CoachHeldDto;
 }
 
 /**
@@ -336,6 +334,8 @@ export interface CoachHomeDto {
   goalTitles?: Record<string, string>;
   /** Whether the person chose calendars to plan around. */
   calendar?: { enabled: boolean };
+  /** What waits because of health, whichever day it falls on. */
+  held?: Array<CoachHeldDto & { id: string; title: string }>;
   attention: {
     overdue: CoachCommitmentDto[];
     overdueTotal: number;

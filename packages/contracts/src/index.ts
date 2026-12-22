@@ -681,6 +681,64 @@ export interface PermissionRequestData {
   /** Server-generated, secret-redacted preview (optional; old events lack it). */
   preview?: PermissionPreview;
   allowedScopes?: PermissionScope[];
+  /** Only a person answers it, one call at a time. */
+  manual?: boolean;
+  /** The call reaches somebody outside and was made in a matter: its whole
+   *  content is at `GET /api/sessions/:id/permissions/:requestId/input`, and
+   *  answering `once` holds it (`permission/held`) instead of running it. */
+  outgoing?: OutgoingEffect;
+}
+/** A tool call that reaches somebody outside. `undo`: `later` when what it did
+ *  can still be taken back afterwards, `none` when it cannot. */
+export interface OutgoingEffect { undo: "none" | "later" }
+/** `permission/held`: a person let the call out and it leaves at `until`
+ *  (server clock), or stands still (`null`). The request stays open. */
+export interface PermissionHeldData { requestId: string; until: number | null; by?: string }
+/** `permission/hold-cancelled`: nothing left; the request is open as before.
+ *  `reason` is absent when a person took it back. */
+export interface PermissionHoldCancelledData {
+  requestId: string;
+  by?: string;
+  /** `changed`: what would have left is no longer what was shown. */
+  reason?: "late" | "release-failed" | "server-restarted" | "changed";
+}
+export type PermissionHoldAction = "start" | "stop" | "cancel";
+/** What is true after the action. */
+export type PermissionHoldResult = { state: "held"; until: number | null } | { state: "open" };
+/** What an outgoing call is about, for a call whose arguments only carry ids.
+ *  Facts under stable keys; every value is other people's plain text: data,
+ *  never markup or instructions. An absent key was not learned. */
+export interface OutgoingAbout {
+  /** Who it goes to (or, for access that is withdrawn, who loses it). */
+  to?: string[];
+  cc?: string[];
+  bcc?: string[];
+  subject?: string;
+  text?: string;
+  /** Names of the files that go with it. */
+  files?: string[];
+  /** The file or folder it acts on, as it is now. `into`: the folder it goes to. */
+  file?: { name: string; kind?: string; folder?: string; owner?: string; into?: string };
+  /** The event as it is now. `start` and `end`: a date or an RFC 3339 time.
+   *  `told`: how many guests Google writes to, when that is known. */
+  event?: {
+    title: string; start: string; end: string; where?: string;
+    guests: string[]; told?: number; repeats?: "series" | "occurrence";
+  };
+  /** Who has the file now, its owner included. `anyone`: whoever has the link. */
+  access?: { count: number; names: string[]; anyone?: true };
+  /** Something above was cut or could not be read. */
+  more?: true;
+  /** Changes whenever what would leave changes. Once shown, the call runs
+   *  only while the tool still answers the same mark. */
+  mark?: string;
+}
+/** The whole held input, secrets redacted. `truncated` when it is over the
+ *  bound and long texts were cut. `about` is absent when the tool has nothing
+ *  to add; after `failed`, `?again=1` asks it once more. */
+export interface PermissionInputDto {
+  requestId: string; tool: string; input: JsonObject; truncated?: true;
+  about?: OutgoingAbout | { failed: true };
 }
 export interface PermissionResolvedData { requestId: string; reply: "once" | "always" | "reject"; scope?: "session" | "project" }
 /** A person handed one open subagent request to the parent session's agent.
@@ -1641,6 +1699,59 @@ export interface SessionPromptPageDto {
   prompts: SessionPromptDto[];
   /** Exclusive sequence cursor for the next older page; null at history start. */
   beforeSeq: number | null;
+}
+
+/** One message as the timeline shows it: a person's words or an agent's, never tools, reasoning, hidden or rewound text. */
+export interface SaidMessage {
+  /** The id the browser's model gives the same message: a user message's event id, an assistant message's `partId` (else its event id). */
+  id: string;
+  sessionId: string;
+  /** Canonical event seq (reveal target). */
+  seq: number;
+  role: "user" | "assistant";
+  /** Shown text, whole (markdown). */
+  text: string;
+  time: number;
+  /** The client's id of this submission, when the browser sent one. */
+  clientOperationId?: string;
+  attachments?: AttachmentRef[];
+  /** A short remark before more work in the same turn ("Let me look first"): the answer follows. */
+  aside?: true;
+}
+/** Position in a merged, time-ordered list of several chats. */
+export interface SaidCursor { time: number; sessionId: string; seq: number }
+export interface SaidQuery {
+  /** The chats of one conversation, 1..400. */
+  sessionIds: readonly string[];
+  /** Only messages with from <= time < to (ms). */
+  from?: number;
+  to?: number;
+  /** 1..500, default 200. */
+  limit?: number;
+  /** Exclusive: only messages older than this position. */
+  before?: SaidCursor;
+}
+/** `messages` oldest first; `before` continues to older ones, null at the start of the history. */
+export interface SaidPage { messages: SaidMessage[]; before: SaidCursor | null }
+export interface SaidSearchQuery extends SaidQuery { q: string; role?: "user" | "assistant" }
+export interface SaidSearchHit {
+  id: string; sessionId: string; seq: number; role: "user" | "assistant"; time: number;
+  /** Bounded plain-text excerpt and the `[start, end)` ranges in it that matched. */
+  snippet: string; ranges: Array<[number, number]>;
+}
+/** `hits` newest first. `total` counts every match in the range, before paging.
+ *  `close`: nothing matched as typed; these hold the nearest words, listed in `words`. */
+export interface SaidSearchPage { hits: SaidSearchHit[]; total: number; before: SaidCursor | null; close?: { words: string[] } }
+export interface SaidDaysQuery { sessionIds: readonly string[]; from?: number; to?: number; timeZone: string }
+/** A day (in `timeZone`) that holds something said. */
+export interface SaidDay {
+  /** YYYY-MM-DD */
+  day: string;
+  /** Time of its first and last message. */
+  from: number; to: number;
+  user: number; assistant: number;
+  /** The person's first words that day on one plain line, at most 160 characters. */
+  gist?: string;
 }
 
 /** Display-only: remove complete leading internal recovery blocks. */
@@ -3892,11 +4003,24 @@ export interface SessionService {
   /** Explicit lifecycle request, separate from persisted reads. */
   activate?(sessionId: string, options?: SessionActivateOptions): Promise<void>;
   summaries?(input: SessionSummaryQuery): Promise<SessionSummaryPage>;
+  /** What was said in some chats of one conversation, newest page first. Persistence only. */
+  said?(query: SaidQuery): Promise<SaidPage>;
+  searchSaid?(query: SaidSearchQuery): Promise<SaidSearchPage>;
+  saidDays?(query: SaidDaysQuery): Promise<SaidDay[]>;
   /** Read-only troubleshooting state. Does not attach or wake a runtime. */
   debug?(sessionId: string): Promise<SessionDebugDto>;
   /** `person` is the signed-in person answering; a Credential Vault run card
    *  accepts only the turn's own person. */
   replyPermission(sessionId: string, requestId: string, reply: "once" | "always" | "reject", scope?: "session" | "project", person?: SessionPersonScope): Promise<void>;
+  /** A person's press on an open outgoing request of a matter. `start` begins
+   *  the ten seconds (again after `stop` or `cancel`; no change while they
+   *  run), `stop` freezes them, `cancel` returns the request to open. The
+   *  only way such a call is let out: `replyPermission` refuses to. `start`
+   *  answers undefined for any other request, which `replyPermission` takes.
+   *  Too late throws `already-released` or `already-cancelled`. */
+  holdPermission?(sessionId: string, requestId: string, action: PermissionHoldAction, person?: SessionPersonScope): Promise<PermissionHoldResult | undefined>;
+  /** The whole input of an open outgoing request. Never in the event log. */
+  permissionInput?(sessionId: string, requestId: string, person?: SessionPersonScope, options?: { again?: boolean }): Promise<PermissionInputDto>;
   /** A person hands one open subagent permission request to its parent
    *  session's agent. Accepts the child or the parent's mirrored card,
    *  records the delegation durably and wakes the parent with the redacted
@@ -4304,6 +4428,10 @@ export interface SessionPersistence {
   setPersonReadCursor?(sessionId: string, personId: string, seq: number): Promise<boolean>;
   savePersonDraft?(sessionId: string, personId: string, text: string, draftUpdatedAt: number, attachments?: readonly AttachmentRef[]): Promise<void>;
   setPersonPin?(sessionId: string, personId: string, pinned: { position: number } | null): Promise<void>;
+  /** Shown-text pages/search/days fenced to one Space; internal persistence seams. */
+  said?(query: SaidQuery & { spaceId: string }): Promise<SaidPage>;
+  searchSaid?(query: SaidSearchQuery & { spaceId: string }): Promise<SaidSearchPage>;
+  saidDays?(query: SaidDaysQuery & { spaceId: string }): Promise<SaidDay[]>;
   close(): Promise<void>;
 }
 
@@ -5940,6 +6068,10 @@ export type AgentCapabilityDescriptor =
       inputSchema: JsonObject;
       trust: TrustClass;
       mutating: boolean;
+      /** This call reaches somebody outside (sends, invites, shares, deletes
+       *  for others). In a matter it always waits for a person, then ten
+       *  seconds in which it can be taken back. */
+      outgoing?: OutgoingEffect;
     })
   | (AgentCapabilityBase & {
       kind: "skill";
@@ -5984,6 +6116,18 @@ export interface AgentCapabilityContribution {
   /** Optional package-owned auto-approval for package-tool authorization.
    *  Never serialized; must not override permission deny rules. */
   autoApprove?: (grant: AgentToolAuthorizationGrant) => boolean | Promise<boolean>;
+  /** `autoApprove` also answers the harness's own question about this tool.
+   *  Without it a harness that asks before every MCP call still shows a card
+   *  while Auto-Approve is off. Only for tools that touch nothing but the
+   *  package's own records of the person in this chat; ignored for an
+   *  `outgoing` tool. Deny rules and guarded Spaces still win. */
+  answersHarness?: boolean;
+  /** For an `outgoing` tool: what this very call is about, for the person who
+   *  lets it out. Only reads, as the same person and with the same checks as
+   *  `execute`; throws when it may not or cannot read, and never asks for more
+   *  rights. Empty when the arguments already say it all. Never serialized;
+   *  its answer never reaches a model or the event log. */
+  about?: (input: JsonObject, ctx: ToolExecutionContext) => Promise<OutgoingAbout>;
 }
 
 export interface HarnessCapabilityRecord {
@@ -7688,7 +7832,8 @@ export const UI_SLOTS = [
   // child's Back to its parent itself and then mounts no contribution.
   "session.header.back",
   "sidebar.footer",
-  "composer.leading", "composer.execution", "composer.trailing", "modelPicker.header", "contextRail.tabs",
+  // `composer.voice`: the mic of a composer with one field, beside its Send.
+  "composer.leading", "composer.execution", "composer.trailing", "composer.voice", "modelPicker.header", "contextRail.tabs",
   // Settings → Source control: the person's own hosting accounts, the Space
   // admin's shared ones, and provider facts about the active project.
   "settings.pages", "settings.footer", "settings.integrations", "settings.integrations.space", "settings.integrations.project", "commandPalette.commands",
@@ -9495,7 +9640,10 @@ export type NotificationRecord = {
   sound?: string;
   /** Buttons the notice offers (1..2); none after `actionsExpireAt` or once `acted`. */
   actions?: NotificationAction[];
-  /** Epoch ms; no buttons after it. */
+  /** What a tap on the notice itself does: an action id for `onAction`, always in
+   *  mode `open`; never drawn as a button. None after `actionsExpireAt`. */
+  noticeTap?: string;
+  /** Epoch ms; no buttons or tap action after it. */
   actionsExpireAt?: number;
   /** The press that decided this notice. */
   acted?: { actionId: string; at: number; message?: string };

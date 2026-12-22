@@ -14,15 +14,24 @@ export const WEEK_COPY_IDS: readonly WeekCopyId[] = [
   "reasonTime", "reasonRaise", "reasonEasy", "unitMin", "discussShown",
 ];
 
-export type WeekCopy = Record<WeekCopyId, string>;
+/**
+ * How the week went, said plainly. A catalog that has these never says the
+ * count of days; one without them falls back to `daysPhrase`.
+ */
+export type WeekDaysCopyId = "daysQuiet" | "daysSome" | "daysMost";
+
+export type WeekCopy = Record<WeekCopyId, string> & Partial<Record<WeekDaysCopyId, string>>;
 
 const uk: WeekCopy = {
   daysPhrase: "{days} з {planned} днів із практикою. Це вже ритм, а не випадковість.",
+  daysQuiet: "Тихий тиждень. Наступний можна почати з малого.",
+  daysSome: "Цього тижня знайшлося місце для практики.",
+  daysMost: "Цього тижня практика була більшість днів. Це вже ритм.",
   daysNone: "Цього тижня нічого не було заплановано.",
   obsMorning: "Зранку ти практикуєш більше: у середньому {a} хв проти {b} хв ввечері.",
   obsEvening: "Ввечері ти практикуєш більше: у середньому {a} хв проти {b} хв зранку.",
   focusTime: "Перенести «{title}» на {time}",
-  focusRaise: "Збільшити «{title}»: {from} → {to}",
+  focusRaise: "Збільшити «{title}» з {from} до {to}",
   focusEasy: "Легка версія для «{title}» у важкі дні",
   reasonTime: "У цей час практики виходить більше.",
   reasonRaise: "Останні практики давалися легко.",
@@ -33,11 +42,14 @@ const uk: WeekCopy = {
 
 const en: WeekCopy = {
   daysPhrase: "{days} of {planned} days with practice. That is a rhythm, not luck.",
+  daysQuiet: "A quiet week. The next one can start small.",
+  daysSome: "You found room for practice this week.",
+  daysMost: "You practiced on most days this week. That is already a rhythm.",
   daysNone: "Nothing was planned this week.",
   obsMorning: "You practice more in the morning: {a} min on average against {b} min in the evening.",
   obsEvening: "You practice more in the evening: {a} min on average against {b} min in the morning.",
   focusTime: "Move “{title}” to {time}",
-  focusRaise: "Raise “{title}”: {from} → {to}",
+  focusRaise: "Raise “{title}” from {from} to {to}",
   focusEasy: "Easy version of “{title}” on hard days",
   reasonTime: "You get more practice done at that time.",
   reasonRaise: "The last sessions felt easy.",

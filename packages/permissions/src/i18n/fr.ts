@@ -2,6 +2,12 @@ import type { PermissionsMessages } from "./en.ts";
 
 export const fr: PermissionsMessages = {
   "permissionbanner.denyShort": "Refuser",
+  "permissionbanner.held": "Départ dans dix secondes. D’ici là, on peut annuler.",
+  "permissionbanner.heldStill": "Le compte à rebours est arrêté. Rien n’est parti.",
+  "permissionbanner.heldFirst": "Après l’autorisation, il reste encore dix secondes pour annuler.",
+  "permissionbanner.heldGone": "Trop tard : c’est déjà parti.",
+  "permissionbanner.heldBack": "Déjà annulé, rien n’est parti.",
+  "permissionbanner.heldFailed": "Impossible d’annuler, réessayez.",
   "permissionbanner.once": "Autoriser",
   "permissionbanner.param.action": "Action",
   "permissionbanner.param.branch": "Branche",

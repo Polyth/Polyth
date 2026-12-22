@@ -70,6 +70,12 @@ export function liveNoticeActions(record: Pick<NotificationRecord, "actions" | "
   return record.actions.slice(0, 2);
 }
 
+/** The action id a tap on the notice itself performs, while still live. */
+export function liveNoticeTap(record: Pick<NotificationRecord, "noticeTap" | "actionsExpireAt" | "acted">, now = Date.now()): string | undefined {
+  if (record.acted || !record.noticeTap || record.actionsExpireAt === undefined || record.actionsExpireAt <= now) return undefined;
+  return record.noticeTap;
+}
+
 /** `?notice=<id>&noticeAction=<id>` and `?project=<id>` from the address: what
  *  to do once, then the params to strip. */
 export function noticeBootParams(search: string): { notice?: { notificationId: string; actionId: string }; projectId?: string; cleaned: string } {

@@ -159,6 +159,7 @@ const GENERIC_SHELL_IMPORTS = new Set([
   "store.ts",
   "trackForm.ts",
   "uiPrefs.ts",
+  "useElementWidth.ts",
   "useEscape.ts",
   "utils.ts",
   "widgets/catalog.ts",

@@ -466,3 +466,40 @@ test("a package notice's live buttons sit beside its row and post the action; an
     await unmount();
   }
 });
+
+test("a row with a live noticeTap posts the tap on press, marks read, and keeps its buttons; a button still works", async () => {
+  const future = Date.now() + 60_000;
+  const { centre, calls } = await seededCentre([
+    rec({
+      id: "n3", ts: 3, sessionId: "s-live", projectId: "p1", kind: "reminder", title: "Matters",
+      actions: [{ id: "later", title: "Later", mode: "background" }], noticeTap: "peek", actionsExpireAt: future,
+    }),
+  ]);
+  setSessions("p1", [{ id: "s-live", projectId: "p1", title: "Live", status: "idle", createdAt: 1, updatedAt: 2 }]);
+  const posted: string[] = [];
+  const opened: string[] = [];
+  const { installNoticeActions } = await import("../src/noticeActions.ts");
+  const uninstall = installNoticeActions({
+    post: async (notificationId, actionId) => { posted.push(`${notificationId}/${actionId}`); return { status: "done", actionId, open: { projectId: "p1" } }; },
+    toast: () => {},
+    openSession: async (id) => { opened.push(`session ${id}`); },
+    openProject: (id) => { opened.push(`project ${id}`); },
+    record: async () => undefined,
+    deliverIntent: () => {},
+  });
+  const { container, unmount } = await mount(createElement(NotificationCentrePanel, { centre, open: async (id) => { opened.push(`session ${id}`); } }));
+  try {
+    const row = container.querySelector("li")!;
+    assert.deepEqual([...row.querySelectorAll(".ntc-actions button")].map((b) => b.textContent), ["Later"]);
+    await act(async () => { click(row.querySelector(".ntc-row")!); });
+    assert.deepEqual(posted, ["n3/peek"]);
+    assert.deepEqual(opened, ["project p1"]);
+    assert.deepEqual(calls.filter((c) => c.op === "read").map((c) => c.arg), [["n3"]]);
+    assert.deepEqual([...row.querySelectorAll(".ntc-actions button")].map((b) => b.textContent), ["Later"], "a tap leaves the buttons");
+    await act(async () => { click(row.querySelector(".ntc-actions button")!); });
+    assert.deepEqual(posted, ["n3/peek", "n3/later"]);
+  } finally {
+    uninstall();
+    await unmount();
+  }
+});

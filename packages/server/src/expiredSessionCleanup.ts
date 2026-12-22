@@ -29,6 +29,7 @@ import {
   sessionOwnsIsolatedCheckout,
   sessionRetentionSummary,
 } from "@polyth/session";
+import { runAsArchiveCleanup } from "./sessions.ts";
 import { accountsDecidingFor, type SessionAccountDeps } from "./failedStartupCleanup.ts";
 
 /** Cleanup is routine housekeeping; an hour is fresh enough for a period counted in days. */
@@ -353,7 +354,7 @@ export async function sweepExpiredSessions(input: {
         continue;
       }
       // Idempotent when archived already, and it checks access to the whole tree.
-      await input.sessions.archive(top.id);
+      await runAsArchiveCleanup(() => input.sessions.archive(top.id));
       if (!alreadyArchived) result.archived.push(top.id);
       if (settled && !skipIsolated && tree.some(sessionOwnsIsolatedCheckout)) {
         await input.releaseCheckouts?.(top.id);

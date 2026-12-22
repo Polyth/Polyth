@@ -7,6 +7,14 @@ import type {
 } from "@polyth/contracts";
 import type { CoachProposal, CoachStore } from "./index.ts";
 import { buildCoachContext } from "./context.ts";
+import {
+  COACH_ABOUT_TOPICS,
+  COACH_ABOUT_TOPIC_HINTS,
+  cleanAboutAnswers,
+  cleanAboutText,
+  isAboutTopic,
+} from "./about.ts";
+import { isCoachTimeZone, localDateAt, localDayWindow, routineDueOn } from "./home.ts";
 
 export const BEHAVIOR = `You are the person's coach inside Polyth Personal Coach. Lead them: know their starting point, keep one clear plan, say what to do today and how, follow up when something slips, and show real progress.
 
@@ -22,8 +30,16 @@ Rules:
 - A user-explicit low-risk operation such as "mark X done", "move X to tomorrow", a check-in, or a reflection may use the corresponding deterministic tool directly.
 - Insights are hypotheses. Tie them to evidence and allow the user to disagree.
 - Ask only questions that materially change the plan. Avoid turning every interaction into a questionnaire.
+- Learn about the person over the months. When they mention something durable from the topics, save it with coach_remember_about and go on: at most half a sentence of acknowledgement, no lecture, no list of questions. On sensitive topics a passing mention stays pending until the person confirms it; respect it now.
+- about.guards and limits bound every suggestion, plan, step and easy version. When one changes your advice, say why in a few words ("без стрибків, бо коліно").
+- Ask with coach_ask_about at most once a day and only when the answer changes what you are about to suggest; never to complete a profile. neverAsk is closed for good, also indirectly.
+- Before the first plan with physical load, if nothing is known, ask once about heart or breathing problems, pain or injuries, pregnancy and a doctor's limits, in one question.
+- Not a doctor: no diagnosis, no advice to start, stop or change a medicine. Chest pain or pressure, fainting, breathlessness at rest, sudden weakness or numbness, strong or growing pain, thoughts of self-harm: stop the load, say plainly to contact a doctor or emergency services now, and plan no load until they say a doctor cleared it.
+- noLoadUntil at the head of the facts means strong pain or a warning sign: until then it bounds everything you suggest or plan, plain tasks included.
+- When advice is to rest because of pain, swelling, illness or a warning sign, call coach_hold_practice in the same turn (with reviewOn when a day to look again was named); name the warning signs first, then the advice; never propose more load in that conversation; an unanswered question about safety means the gentler plan.
 - Do not present yourself as a therapist, clinician, doctor, or financial adviser. Keep coaching focused on planning, execution, reflection, and prioritization.
 - Never set a reminder the person did not ask for; coach_set_reminder only when they asked.
+- Work with more than one step, or that will leave the house, becomes a matter of its own with coach_matter_start, and the conversation goes on: find a physiotherapist nearby and compare them; a week's menu with a shopping list; questions for the doctor as a letter. Never a practice, a check-in or a plan: those stay here and are yours. In the task name health only where the matter cannot be done without it, and write that the person has not yet agreed to its use. To the person the list of matters is called «Що в роботі» ("In progress").
 - Calendar events in coach_read_context are read-only facts to plan around; Coach cannot create or change calendar events.
 - Use coach_read_context when current state matters. Do not assume stale session context is current.`;
 
@@ -52,6 +68,9 @@ const optionalNumber = (value: unknown): number | undefined => {
   return Number(value);
 };
 
+/** Ends the ids of the tools registered once per project. */
+export const coachToolSuffix = (projectId: string): string => projectId.replace(/[^a-z0-9]/gi, "").toLowerCase().slice(-16) || "workspace";
+
 export interface CoachCapabilitySet {
   dispose(): void | Promise<void>;
   ids: string[];
@@ -68,9 +87,11 @@ export function registerCoachCapabilities(input: {
   onProposalCreated?: (proposal: CoachProposal, ctx: ToolExecutionContext) => void | Promise<void>;
   /** After a mutating tool ran: the reminder index may have changed. Never fails the tool. */
   onMutated?: (ctx: ToolExecutionContext) => void | Promise<void>;
+  /** Clock seam for ask timing (default Date.now). */
+  now?: () => number;
 }): CoachCapabilitySet {
   const { registry, space, projectId } = input;
-  const suffix = projectId.replace(/[^a-z0-9]/gi, "").toLowerCase().slice(-16) || "workspace";
+  const suffix = coachToolSuffix(projectId);
   const id = (name: string): string => `personal-coach.${name}-${suffix}`;
   const registrations: Disposable[] = [];
   const ids: string[] = [];
@@ -99,7 +120,7 @@ export function registerCoachCapabilities(input: {
       scope: "project",
       spaceId: space.spaceId,
       projectId,
-      revision: "4",
+      revision: "7",
       title: "Personal Coach behavior",
       text: BEHAVIOR,
     },
@@ -138,7 +159,7 @@ export function registerCoachCapabilities(input: {
 
   tool(
     "coach_read_context",
-    "Read the current bounded Personal Coach state: preferences, active goals, today, recent check-ins, accepted insights, reflections, and recent activity.",
+    "Read the current bounded Personal Coach state: preferences, what the coach knows about the person (about), active goals, today, recent check-ins, accepted insights, reflections, and recent activity.",
     objectSchema({}),
     false,
     async (_value, ctx, store) => {
@@ -147,6 +168,171 @@ export function registerCoachCapabilities(input: {
       try { calendar = await input.calendarContext?.(store, ctx); } catch { calendar = undefined; }
       if (!calendar) return { output: base };
       return { output: JSON.stringify({ ...(JSON.parse(base) as Record<string, unknown>), calendar }) };
+    },
+  );
+
+  const topicList = COACH_ABOUT_TOPICS.map((topic) => `${topic} (${COACH_ABOUT_TOPIC_HINTS[topic]})`).join("; ");
+  const aboutTopic = (description: string): JsonObject => ({
+    type: "string",
+    enum: [...COACH_ABOUT_TOPICS],
+    description: `${description} Allowed topic ids: ${topicList}.`,
+  });
+
+  tool(
+    "coach_remember_about",
+    "Save one durable fact the person stated about themselves, in their words and language, speaking to the person: «болить праве коліно», «засинаєш після опівночі», «приймаєш метформін» — never \"the user…\" or a third person. Never a guess, a diagnosis or a passing mood. On sensitive topics (conditions, medicines, mind) a passing mention stays pending until the person confirms it. `avoid` = what to avoid or change because of it, only if it follows from their words or a doctor's; `replaces` = id of the fact it corrects.",
+    objectSchema({
+      topic: aboutTopic("Topic of the fact."),
+      text: text("The person's own words, 1-300 characters, in their language, speaking to them: «болить праве коліно», «засинаєш після опівночі», «приймаєш метформін» — never \"the user…\" or a third person"),
+      avoid: text("Optional: what to avoid or do differently because of it, at most 200 characters; only if it follows from their words or a doctor's"),
+      since: text("Optional: free words for when it started or how long, at most 60 characters"),
+      state: { type: "string", enum: ["now", "past"], description: "now (default) for something current; past for something no longer active" },
+      replaces: text("Optional id of the fact this corrects"),
+    }, ["topic", "text"]),
+    true,
+    (value, ctx, store) => {
+      const replacesId = optionalString(value.replaces);
+      const replaced = replacesId ? store.getAbout(replacesId) : undefined;
+      if (replacesId && !replaced) {
+        throw Object.assign(new Error("Fact to replace was not found; read context or omit replaces."), { code: "not-found" });
+      }
+      const save = () => store.rememberAbout({
+        topic: value.topic,
+        text: value.text,
+        ...(value.avoid !== undefined && value.avoid !== null ? { avoid: value.avoid } : {}),
+        ...(value.since !== undefined && value.since !== null ? { since: value.since } : {}),
+        ...(value.state !== undefined ? { state: value.state } : {}),
+        source: "talk",
+        ...(ctx.sessionId ? { sessionId: ctx.sessionId } : {}),
+      });
+      let fact;
+      try {
+        fact = save();
+      } catch (cause) {
+        const error = cause as Error & { code?: string };
+        if (replaced && error.code === "conflict" && /at most \d+ facts/.test(error.message)) {
+          store.forgetAbout(replaced.id);
+          fact = save();
+        } else {
+          throw cause;
+        }
+      }
+      if (replaced && fact.id !== replaced.id) store.forgetAbout(replaced.id);
+      return jsonOutput(fact, { entityId: fact.id });
+    },
+  );
+
+  tool(
+    "coach_forget_about",
+    "Forget one stored fact about the person, for good. Use only when the person asks to forget it.",
+    objectSchema({ id: text("Id of the fact to forget") }, ["id"]),
+    true,
+    (value, _ctx, store) => {
+      const id = String(value.id ?? "");
+      store.forgetAbout(id);
+      return jsonOutput({ forgotten: id });
+    },
+  );
+
+  tool(
+    "coach_hold_practice",
+    "Hold the person's practices today or until lifted because of pain, swelling, illness or a warning sign: held items are not skipped and not missed, no after-skip or silence message is sent, and home shows why. Call in the same turn as advice to rest. `reason` is one short phrase in the person's language, e.g. «щоб коліно відпочило», at most 80 characters.",
+    objectSchema({
+      scope: { type: "string", enum: ["today", "until_better"], description: "today: only today's due practices; until_better: every active practice, on all its days, until the person lifts the hold" },
+      items: { type: "array", items: { type: "string" }, description: "Optional ids of the practices and tasks to hold, when the rest is safe to go on with (a sore knee need not stop breathing exercises). When unsure, omit it and hold everything." },
+      reviewOn: text("Optional local day, YYYY-MM-DD, to look at it again; only with until_better. Ask how it is on that day; the hold is lifted by the person, not by the date"),
+      reason: text("One short phrase in the person's language, at most 80 characters, e.g. «щоб коліно відпочило»"),
+    }, ["scope", "reason"]),
+    true,
+    (value, _ctx, store) => {
+      if (value.scope !== "today" && value.scope !== "until_better") {
+        throw Object.assign(new Error('scope must be "today" or "until_better"'), { code: "invalid-input" });
+      }
+      const reason = cleanAboutText(value.reason, "reason", 80);
+      const nowMs = (input.now ?? Date.now)();
+      const profile = store.profile();
+      const timeZone = isCoachTimeZone(profile.timeZone) ? profile.timeZone : "UTC";
+      const today = localDateAt(nowMs, timeZone);
+      const day = localDayWindow(today, timeZone);
+      const chosen = value.items === undefined ? undefined : new Set(Array.isArray(value.items) ? value.items : [value.items]);
+      const routines = store.listRoutines("active");
+      const routineIds = routines
+        .filter((routine) => chosen?.has(routine.id) ?? true)
+        .filter((routine) => value.scope === "until_better" || routineDueOn(routine, today, timeZone)
+          && !store.getRoutineOccurrence(routine.id, today.key)
+          && !store.findPracticeResult("routine", routine.id, today.key))
+        .map((routine) => routine.id);
+      const actionIds = store.listBucket("today", day, 500).map((item) => item.id).filter((id) => chosen?.has(id) ?? true);
+      for (const id of chosen ?? []) {
+        if (routines.some((routine) => routine.id === id) || actionIds.includes(id as string)) continue;
+        const task = typeof id === "string" ? store.getCommitment(id) : undefined;
+        if (task?.status !== "open") throw Object.assign(new Error("items holds an id that is not an active practice or an open task"), { code: "invalid-input" });
+        actionIds.push(task.id);
+      }
+      const held = store.holdPractices({ itemIds: [...routineIds, ...actionIds], scope: value.scope, reason, dateKey: today.key, ...(value.reviewOn !== undefined ? { reviewOn: value.reviewOn as string } : {}) });
+      return jsonOutput({ held, scope: value.scope, reason, since: nowMs });
+    },
+  );
+
+  tool(
+    "coach_ask_about",
+    "Ask one warm question about the person under the reply with 2-4 short answers to tap (each at most 40 characters, in the person's language, speaking to them: «болить праве коліно», «засинаєш після опівночі», «приймаєш метформін» — never \"the user…\" or a third person). At most once a day, only when the answer changes what you are about to suggest; never to complete a profile.",
+    objectSchema({
+      topic: aboutTopic("Topic of the question."),
+      question: text("One warm, short question in the person's language, at most 300 characters"),
+      answers: {
+        type: "array",
+        description: "Optional 2-4 short answers to tap, each at most 40 characters, in the person's language",
+        items: { type: "string" },
+      },
+    }, ["topic", "question"]),
+    true,
+    (value, ctx, store) => {
+      if (!isAboutTopic(value.topic)) {
+        throw Object.assign(new Error(`topic must be one of: ${COACH_ABOUT_TOPICS.join(", ")}`), { code: "invalid-input" });
+      }
+      const topic = value.topic;
+      const question = cleanAboutText(value.question, "question", 300);
+      const answers = cleanAboutAnswers(value.answers);
+      const view = store.aboutTopics().find((item) => item.topic === topic)!;
+      if (view.state === "never" || view.state === "nothing") {
+        throw Object.assign(
+          new Error(`The person closed the topic "${topic}" (${view.state}); do not ask about it.`),
+          { code: "conflict" },
+        );
+      }
+      const open = store.openAsk();
+      if (open) {
+        throw Object.assign(
+          new Error("Another question is already waiting for the person's answer; wait for it before asking again."),
+          { code: "conflict" },
+        );
+      }
+      const nowMs = (input.now ?? Date.now)();
+      const asks14 = store.listAsks({ sinceMs: nowMs - 14 * 24 * 3_600_000, limit: 500 });
+      if (asks14.some((ask) => ask.createdAt >= nowMs - 20 * 3_600_000)) {
+        throw Object.assign(
+          new Error("A question was already asked in the last 20 hours; ask at most once a day."),
+          { code: "conflict" },
+        );
+      }
+      if (asks14.some((ask) => ask.topic === topic)) {
+        throw Object.assign(
+          new Error(`Topic "${topic}" was already asked about in the last 14 days; do not ask it again so soon.`),
+          { code: "conflict" },
+        );
+      }
+      const ask = store.ask({
+        topic,
+        question,
+        answers,
+        ...(ctx.sessionId ? { sessionId: ctx.sessionId } : {}),
+      });
+      return jsonOutput({
+        ask,
+        endReplyNow: true,
+        instruction: "End the reply now. Do not repeat the question: it is shown to the person separately with its answer buttons.",
+      }, { entityId: ask.id });
     },
   );
 
@@ -322,6 +508,7 @@ export function registerCoachCapabilities(input: {
         description: "Optional numeric measure of progress: {\"label\":\"Weight\",\"unit\":\"kg\",\"baseline\":90,\"target\":80}. Baseline and target must differ; unit is optional.",
       },
       reason: text("Why this proposal is useful now"),
+      replaces: text("Optional id of your earlier pending proposal this one is the new version of; that one is then shown as replaced"),
     }, ["title"]),
     true,
     async (value, ctx, store) => {
@@ -338,6 +525,7 @@ export function registerCoachCapabilities(input: {
       const proposal = store.createProposal({
         type: "goal",
         payload,
+        ...(optionalString(value.replaces) ? { replaces: optionalString(value.replaces)! } : {}),
         ...(optionalString(value.reason) ? { reason: optionalString(value.reason)! } : {}),
         ...(ctx.sessionId ? { sourceSessionId: ctx.sessionId } : {}),
       });
@@ -364,6 +552,7 @@ export function registerCoachCapabilities(input: {
         description: "Optional easy version for a low-energy day: {\"minutes\":5,\"summary\":\"Walk around the block\"}",
       },
       reason: text("Why this commitment is appropriate"),
+      replaces: text("Optional id of your earlier pending proposal this one is the new version of; that one is then shown as replaced"),
     }, ["title"]),
     true,
     async (value, ctx, store) => {
@@ -381,6 +570,7 @@ export function registerCoachCapabilities(input: {
       const proposal = store.createProposal({
         type: "commitment",
         payload,
+        ...(optionalString(value.replaces) ? { replaces: optionalString(value.replaces)! } : {}),
         ...(optionalString(value.reason) ? { reason: optionalString(value.reason)! } : {}),
         ...(ctx.sessionId ? { sourceSessionId: ctx.sessionId } : {}),
       });
@@ -410,6 +600,7 @@ export function registerCoachCapabilities(input: {
       },
       goalId: text("Optional goal this routine serves"),
       reason: text("Why this routine is appropriate now"),
+      replaces: text("Optional id of your earlier pending proposal this one is the new version of; that one is then shown as replaced"),
     }, ["title", "cadence"]),
     true,
     async (value, ctx, store) => {
@@ -428,6 +619,7 @@ export function registerCoachCapabilities(input: {
       const proposal = store.createProposal({
         type: "routine",
         payload,
+        ...(optionalString(value.replaces) ? { replaces: optionalString(value.replaces)! } : {}),
         ...(optionalString(value.reason) ? { reason: optionalString(value.reason)! } : {}),
         ...(ctx.sessionId ? { sourceSessionId: ctx.sessionId } : {}),
       });

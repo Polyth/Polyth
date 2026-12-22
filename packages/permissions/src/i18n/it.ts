@@ -2,6 +2,12 @@ import type { PermissionsMessages } from "./en.ts";
 
 export const it: PermissionsMessages = {
   "permissionbanner.denyShort": "Nega",
+  "permissionbanner.held": "Parte entro dieci secondi. Fino ad allora si può annullare.",
+  "permissionbanner.heldStill": "Il conto alla rovescia è fermo. Non è partito niente.",
+  "permissionbanner.heldFirst": "Dopo il consenso restano ancora dieci secondi per annullare.",
+  "permissionbanner.heldGone": "Troppo tardi: è già partito.",
+  "permissionbanner.heldBack": "Già annullato, non è partito niente.",
+  "permissionbanner.heldFailed": "Non si è potuto annullare, si può riprovare.",
   "permissionbanner.once": "Consenti",
   "permissionbanner.param.action": "Azione",
   "permissionbanner.param.branch": "Branch",

@@ -7,6 +7,7 @@
     ".": "./src/root.ts",
     "./web-api": "./src/webApiAccountScoped.ts",
     "./idempotent-mutation": "./src/idempotentMutation.ts",
+    "./permission-hold": "./src/permissionHold.ts",
     "./next-action": "./src/nextAction.ts",
     "./queue-pause": "./src/queuePause.ts",
     "./output-cache": "./src/outputCache.ts",

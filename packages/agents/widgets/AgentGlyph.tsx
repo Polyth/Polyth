@@ -57,6 +57,21 @@ export default function AgentGlyph({ icon, color, size = "md" }: {
   );
 }
 
+/** The agent's mark on the standing page: the shared mark contract, its glyph
+ *  on a tinted disc, with the orbiting arc while it works. */
+export function AgentStandingMark({ icon, working, small }: {
+  icon?: string | undefined;
+  working: boolean;
+  small?: boolean | undefined;
+}) {
+  const glyph = AGENT_ICONS[icon as AgentIconId] ?? BotIcon;
+  return (
+    <span className="standing-mark" data-small={small || undefined} data-working={working || undefined} aria-hidden="true">
+      <Icon icon={glyph} size="sm" />
+    </span>
+  );
+}
+
 /** The agent's glyph on a round tile in its colour. While it works, an arc
  *  travels round the tile: the same mark in the navigator, on its page and
  *  at the end of its conversation. */

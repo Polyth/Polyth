@@ -12,6 +12,9 @@
 import type {
   PersonMessageAdmission,
   ProjectService,
+  SaidDaysQuery,
+  SaidQuery,
+  SaidSearchQuery,
   SessionActivateOptions,
   SessionProjection,
   SessionService,
@@ -28,9 +31,10 @@ import type { ProjectRegistry } from "./projects.ts";
 import { canonicalProjectService } from "./projectResourceAuthority.ts";
 import { admittedAuthor, contextPerson, type SessionPeople } from "./sessionPeople.ts";
 import { accessControlledSessionService } from "./sessionResourceAccess.ts";
-import type { SessionSharingService } from "./sessionSharing.ts";
+import { sessionAccess, type SessionSharingService } from "./sessionSharing.ts";
 import { canonicalSessionService } from "./sessionResourceAuthority.ts";
 import { canonicalSecurity } from "./runtimeSecurity.ts";
+import { runArchivesTogether } from "./sessions.ts";
 
 const notFound = (): Error =>
   Object.assign(new Error("session not found"), { code: "not-found" });
@@ -246,7 +250,33 @@ function scopeSessions(
     );
   };
 
+  const saidVisible = (sessionId: string): string => {
+    const id = g(sessionId);
+    if (canonicalSecurity() && !sessionAccess(ctx.userId, ctx.spaceId, id, ["active", "archiving", "archived"])) {
+      throw notFound();
+    }
+    return id;
+  };
+  const guardSaidIds = (sessionIds: readonly string[]): void => {
+    if (!Array.isArray(sessionIds)) return;
+    for (const id of sessionIds) {
+      if (typeof id === "string" && id) saidVisible(id);
+    }
+  };
+
   const scoped: SessionService = {
+    ...(base.said ? { said: (query: import("@polyth/contracts").SaidQuery) => guarded(async () => {
+      guardSaidIds(query.sessionIds);
+      return base.said!({ ...query, spaceId: ctx.spaceId } as SaidQuery & { spaceId: string });
+    }) } : {}),
+    ...(base.searchSaid ? { searchSaid: (query: import("@polyth/contracts").SaidSearchQuery) => guarded(async () => {
+      guardSaidIds(query.sessionIds);
+      return base.searchSaid!({ ...query, spaceId: ctx.spaceId } as SaidSearchQuery & { spaceId: string });
+    }) } : {}),
+    ...(base.saidDays ? { saidDays: (query: import("@polyth/contracts").SaidDaysQuery) => guarded(async () => {
+      guardSaidIds(query.sessionIds);
+      return base.saidDays!({ ...query, spaceId: ctx.spaceId } as SaidDaysQuery & { spaceId: string });
+    }) } : {}),
     ...(base.summaries ? { summaries: (input: import("@polyth/contracts").SessionSummaryQuery) => guarded(async () => {
       if (input.projectId) guard.assertProject(ctx, input.projectId);
       const { personId: _callerPerson, ...query } = input;
@@ -281,7 +311,8 @@ function scopeSessions(
     abort: (sessionId, options) => guarded(() => base.abort(g(sessionId), options)),
     fork: (sessionId, atSeq) => guarded(() => base.fork(g(sessionId), atSeq)),
     archive: (sessionId) => guarded(async () => {
-      for (const id of await lifecycleOrder(sessionId)) await base.archive(id);
+      const order = await lifecycleOrder(sessionId);
+      await runArchivesTogether(async () => { for (const id of order) await base.archive(id); });
     }),
     restore: (sessionId) => guarded(async () => {
       await base.restore(g(sessionId));
@@ -404,6 +435,14 @@ function scopeSessions(
   assign("unpinContext", bySession(base.unpinContext));
   assign("autoAcceptGet", bySession(base.autoAcceptGet));
   assign("autoAcceptSet", bySession(base.autoAcceptSet));
+  if (base.holdPermission) {
+    const hold = base.holdPermission.bind(base);
+    scoped.holdPermission = (sessionId, requestId, action) => guarded(() => hold(g(sessionId), requestId, action, personScope));
+  }
+  if (base.permissionInput) {
+    const read = base.permissionInput.bind(base);
+    scoped.permissionInput = (sessionId, requestId, _person, options) => guarded(() => read(g(sessionId), requestId, personScope, options));
+  }
   assign("delegatePermission", bySession(base.delegatePermission));
   if (base.replyDelegatedPermission) {
     const replyDelegated = base.replyDelegatedPermission.bind(base);

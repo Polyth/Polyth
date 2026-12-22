@@ -1,0 +1,125 @@
+/* The coach's own part of the standing conversation: one breathing mark, the
+   rest of the day in lines, and three entries that stand out by air and one
+   larger line. Everything shared is the base's (standing-chat/widgets/standing.css). */
+.coach-page { position: relative; display: flex; flex-direction: column; min-inline-size: 0; min-block-size: 0; block-size: 100%; }
+.coach-page > .standing { flex: 1 1 auto; min-block-size: 0; }
+/* The sheets of the ⋯ menu open from under it. */
+.coach-anchor { position: absolute; inset-block-start: calc(var(--control-h-lg) + var(--space-4)); inset-inline-end: var(--space-5); inline-size: 1px; block-size: 1px; pointer-events: none; }
+.coach-notice { padding-block-end: var(--space-2); }
+
+/* ==== the mark ============================================================ */
+.coach-core { transform-box: fill-box; transform-origin: center; }
+:where(.standing[data-kind="coach"]) .standing-mark[data-working] { color: var(--accent-text); }
+:where(.standing-mark[data-working]) .coach-core { animation: coach-breathe 4.6s ease-in-out infinite; }
+@keyframes coach-breathe { 0%, 100% { scale: .8; opacity: .75; } 50% { scale: 1; opacity: 1; } }
+
+/* ==== one turn made of several pieces ===================================== */
+:where(.standing[data-kind="coach"]) :is(.coach-turn, .coach-review) { display: flex; flex-direction: column; gap: var(--standing-part); min-inline-size: 0; }
+:where(.standing[data-kind="coach"]) .coach-dayline .standing-note { margin-block-end: var(--space-1); }
+
+/* ==== the practice offered first ========================================== */
+:where(.standing[data-kind="coach"]) .coach-emergency { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-3); }
+:where(.standing[data-kind="coach"]) .coach-offer { position: relative; }
+:where(.standing[data-kind="coach"]) .coach-offer > .standing-title { font-size: var(--font-response); line-height: var(--font-response-lh); letter-spacing: 0; padding-inline-end: calc(var(--control-h) + var(--space-2)); }
+:where(.standing[data-kind="coach"]) .coach-offer:where(:has(.coach-check)) > .standing-title { padding-inline-end: calc(2 * max(var(--control-h), var(--hit-min))); }
+:where(.standing[data-kind="coach"]) .coach-offer-side { position: absolute; inset-block-start: var(--space-1); inset-inline-end: 0; display: flex; }
+:where(.standing[data-kind="coach"]) .coach-offer-side > .coach-row-more { inline-size: max(var(--control-h), var(--hit-min)); justify-content: center; }
+
+/* ==== the rest of the day: one column of hours ============================ */
+:where(.standing[data-kind="coach"]) .coach-agenda { margin: 0; padding: 0; list-style: none; }
+:where(.standing[data-kind="coach"]) .coach-agenda > li { display: grid; grid-template-columns: minmax(3rem, max-content) minmax(0, 1fr) auto; align-items: center; column-gap: var(--space-3); min-block-size: max(var(--control-h), var(--hit-min)); color: var(--text); font-size: var(--font-response); line-height: 1.4; }
+:where(.standing[data-kind="coach"]) .coach-agenda > li + li { background: linear-gradient(var(--borderless-edge) 0 0) 0 0 / 100% 1px no-repeat; }
+:where(.standing[data-kind="coach"]) .coach-agenda[data-untimed] > li { grid-template-columns: minmax(0, 1fr) auto; }
+:where(.standing[data-kind="coach"]) .coach-agenda[data-untimed] time { display: none; }
+:where(.standing[data-kind="coach"]) .coach-agenda time { color: var(--muted); font-size: var(--standing-small); font-variant-numeric: tabular-nums; }
+:where(.standing[data-kind="coach"]) .coach-agenda [data-overdue] time { color: var(--text); font-weight: 600; }
+:where(.standing[data-kind="coach"]) :where(.coach-agenda [data-event]) .coach-row-name { color: var(--text-dim); }
+:where(.standing[data-kind="coach"]) :where(.coach-agenda [data-done]) .coach-row-name { color: var(--muted); }
+:where(.standing[data-kind="coach"]) :where(.coach-agenda > li) > :is(.coach-row-form, .standing-mishap) { grid-column: 1 / -1; padding-block-end: var(--space-3); }
+/* Under the name, with or without a column of hours. */
+:where(.standing[data-kind="coach"]) .coach-row-waits { grid-column: -3 / -1; padding-block-end: var(--space-3); }
+:where(.standing[data-kind="coach"]) .coach-row-name { padding-block: var(--space-2); overflow-wrap: anywhere; }
+:where(.standing[data-kind="coach"]) .coach-row-name > span { color: var(--muted); }
+:where(.standing[data-kind="coach"]) .coach-row-name > svg { margin-inline-start: var(--space-2); color: var(--muted); vertical-align: -.125em; }
+:where(.standing[data-kind="coach"]) .coach-row-more { display: flex; align-items: center; gap: var(--space-2); min-inline-size: 0; min-block-size: max(var(--control-h), var(--hit-min)); padding: 0; border: 0; border-radius: var(--radius-control); background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+:where(.standing[data-kind="coach"]) :is(.coach-row-name, .coach-row-more, .coach-check > i) > svg { inline-size: var(--icon-sm); block-size: var(--icon-sm); }
+:where(.standing[data-kind="coach"]) .coach-go > svg { inline-size: var(--icon-md); block-size: var(--icon-md); }
+:where(.standing[data-kind="coach"]) .coach-row-more > svg { flex: none; color: var(--muted); }
+:where(.standing[data-kind="coach"]) :is(.coach-check, .coach-go) { display: grid; place-items: center; inline-size: max(var(--control-h), var(--hit-min)); block-size: max(var(--control-h), var(--hit-min)); margin-inline-end: calc((max(var(--control-h), var(--hit-min)) - var(--icon-xl)) / -2); padding: 0; border: 0; border-radius: var(--radius-control); background: none; color: var(--text-dim); cursor: pointer; }
+:where(.standing[data-kind="coach"]) .coach-check > i { display: grid; place-items: center; inline-size: var(--icon-lg); block-size: var(--icon-lg); border-radius: var(--radius-circle); box-shadow: inset 0 0 0 1.5px var(--standing-ring); color: var(--standing-surface); }
+:where(.standing[data-kind="coach"]) .coach-check:is([aria-checked="true"], [data-on]) > i { background: var(--text-dim); box-shadow: none; }
+:where(.standing[data-kind="coach"]) .coach-check:where(:not([role], [data-on])) > i > svg { opacity: 0; }
+:where(.standing[data-kind="coach"]) .coach-row-side { display: flex; }
+:where(.standing[data-kind="coach"]) .coach-row-side > .coach-go { margin-inline-end: 0; }
+:where(.standing[data-kind="coach"]) .coach-row-form { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+:where(.standing[data-kind="coach"]) .coach-row-form > .standing-acts { flex: 1 0 100%; }
+:where(.standing[data-kind="coach"]) .coach-today .standing-open > * + * { margin-block-start: var(--space-3); }
+
+/* ==== a suggestion looked into ============================================ */
+:where(.standing[data-kind="coach"]) .coach-changes { margin: 0; padding: 0; color: var(--text); font-size: var(--font-response); line-height: var(--font-response-lh); list-style: none; }
+
+/* ==== the ones that stand out ============================================= */
+/* What was, dim; what is, in ink. Nothing else. */
+:where(.standing[data-kind="coach"]) .coach-cheer { display: grid; justify-items: start; gap: var(--space-3); padding-block: var(--space-6); }
+:where(.standing[data-kind="coach"]) .coach-cheer > .standing-big { font-weight: 400; line-height: 1.3; }
+:where(.standing[data-kind="coach"]) .coach-cheer .standing-big > span { color: var(--muted); }
+:where(.standing[data-kind="coach"]) .coach-cheer .standing-big > b { display: block; font-weight: inherit; }
+/* A reminder that arrives. */
+:where(.standing[data-kind="coach"]) .coach-call { display: grid; gap: var(--space-1); }
+:where(.standing[data-kind="coach"]) .coach-call > .standing-big { font-size: var(--font-heading); letter-spacing: -0.01em; }
+:where(.standing[data-kind="coach"]) .coach-call > .standing-replies { margin-block-start: var(--space-3); }
+/* A result worth a drawing: its title says what the drawing shows. */
+:where(.standing[data-kind="coach"]) .coach-result { display: grid; gap: var(--space-4); min-inline-size: 0; }
+:where(.standing[data-kind="coach"]) .coach-result-title { margin: 0; font-size: var(--font-heading); font-weight: 600; letter-spacing: -0.01em; line-height: 1.35; text-wrap: balance; }
+/* The week: its sentence, its days, what follows from them. */
+:where(.standing[data-kind="coach"]) .coach-review .standing-kicker { margin-block-end: var(--space-1); }
+:where(.standing[data-kind="coach"]) .coach-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); max-inline-size: 22rem; margin: 0; margin-inline-start: calc(var(--space-4) * -1); padding: 0; list-style: none; }
+:where(.standing[data-kind="coach"]) .coach-days button { display: grid; justify-items: center; align-content: center; gap: var(--space-1); inline-size: 100%; min-block-size: max(var(--control-h-lg), var(--hit-min)); padding: 0; border: 0; border-radius: var(--radius-control); background: none; color: var(--muted); font: inherit; font-size: var(--standing-small); line-height: 1.35; cursor: pointer; }
+:where(.standing[data-kind="coach"]) .coach-days button:disabled { cursor: default; }
+:where(.standing[data-kind="coach"]) .coach-days i { display: grid; place-items: center; block-size: .75rem; }
+:where(.standing[data-kind="coach"]) .coach-days i::before { content: ""; inline-size: .25rem; block-size: .25rem; border-radius: var(--radius-circle); background: var(--muted); }
+:where(.standing[data-kind="coach"]) :where(.coach-days [data-done]) i::before { inline-size: .75rem; block-size: .75rem; background: var(--text); }
+:where(.standing[data-kind="coach"]) .coach-days [data-done] button { color: var(--text); }
+
+:where(.standing[data-kind="coach"]) :is(.coach-row-more, .coach-check, .coach-go, .coach-days button):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+@media (hover: hover) {
+  :where(.standing[data-kind="coach"]) :is(.coach-go, .coach-check, .coach-row-more > svg):hover { color: var(--text); }
+  :where(.standing[data-kind="coach"]) .coach-check:where(:not([role], [data-on])):hover > i { color: var(--text-dim); }
+  :where(.standing[data-kind="coach"]) .coach-check:where(:not([role])):hover > i > svg { opacity: 1; }
+}
+
+/* ==== in the host's popover and sheet, outside the conversation =========== */
+.coach-checkin-pop { display: flex; flex-direction: column; gap: var(--space-3); min-inline-size: min(17rem, 80vi); padding: var(--space-3); }
+.coach-checkin-pop > p { margin: 0; color: var(--text-dim); font-size: var(--font-label); }
+.coach-checkin-pop > div:last-child { display: flex; gap: var(--space-2); }
+.coach-scale > span { color: var(--muted); font-size: var(--font-meta); }
+.coach-scale > div { display: flex; justify-content: space-between; }
+.coach-scale button { display: grid; place-items: center; inline-size: max(var(--control-h), var(--hit-min)); block-size: max(var(--control-h), var(--hit-min)); padding: 0; border: 0; border-radius: var(--radius-circle); background: none; cursor: pointer; }
+.coach-scale button:focus-visible { outline: 2px solid var(--focus-ring); }
+.coach-scale i { inline-size: var(--icon-lg); block-size: var(--icon-lg); border-radius: var(--radius-circle); box-shadow: inset 0 0 0 1.5px var(--muted); }
+.coach-scale i[data-on] { background: var(--text-dim); box-shadow: none; }
+.coach-chats { margin: 0; padding: 0; list-style: none; }
+.coach-chats > li + li { background: linear-gradient(var(--borderless-edge) 0 0) 0 0 / 100% 1px no-repeat; }
+.coach-chats button { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 var(--space-3); inline-size: 100%; min-block-size: max(var(--control-h-lg), var(--hit-min)); align-content: center; padding: var(--space-2) 0; border: 0; background: none; color: var(--text); font: inherit; font-size: var(--font-label); text-align: start; cursor: pointer; }
+.coach-chats button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.coach-chats b { overflow-wrap: anywhere; font-weight: 600; }
+.coach-chats time { color: var(--muted); font-size: var(--font-meta); }
+.coach-chats button > span { grid-column: 1 / -1; overflow: hidden; color: var(--text-dim); text-overflow: ellipsis; white-space: nowrap; }
+.coach-chats-none { margin: 0; color: var(--text-dim); font-size: var(--font-label); }
+
+@media (prefers-reduced-motion: reduce) { :where(.standing-mark[data-working]) .coach-core { animation: none; } }
+:is(html[data-reduce-animations="true"], body[data-desktop-low-resource="true"]) .coach-core { animation: none; }
+
+/* Said instead of the page where the project is not the coach's. */
+:where(.coach-outside) { padding: var(--space-3); color: var(--text-dim); }
+
+/* Large text on a phone: the date and the way back to the practice don't fit
+   one line. The arrow stays and keeps its name, so the line never grows. */
+:where(.standing[data-kind="coach"]) .standing-date { container-type: inline-size; }
+@container (max-width: 23em) {
+  :where(.standing[data-kind="coach"]) .standing-date::after { display: none; }
+  :where(.standing[data-kind="coach"]) .standing-date > span:has(+ .standing-now) { max-inline-size: calc(100% - var(--hit-min)); }
+  :where(.standing[data-kind="coach"]) .standing-now { inline-size: var(--hit-min); justify-content: flex-end; margin-inline: auto 0; }
+  :where(.standing[data-kind="coach"]) .standing-date > span:where(:has(+ .standing-now)) { margin-inline-end: calc(-1 * var(--space-3)); }
+  :where(.standing[data-kind="coach"]) .standing-now > span { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}

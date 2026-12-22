@@ -2,6 +2,12 @@ import type { PermissionsMessages } from "./en.ts";
 
 export const ar: PermissionsMessages = {
   "permissionbanner.denyShort": "رفض",
+  "permissionbanner.held": "سينطلق خلال عشر ثوانٍ. وحتى ذلك الحين يمكن الإلغاء.",
+  "permissionbanner.heldStill": "العد التنازلي متوقف. لم يُرسَل شيء.",
+  "permissionbanner.heldFirst": "بعد السماح تبقى عشر ثوانٍ للإلغاء.",
+  "permissionbanner.heldGone": "فات الأوان: لقد أُرسِل بالفعل.",
+  "permissionbanner.heldBack": "أُلغي بالفعل، ولم يُرسَل شيء.",
+  "permissionbanner.heldFailed": "تعذّر الإلغاء، يمكن المحاولة مرة أخرى.",
   "permissionbanner.once": "سماح",
   "permissionbanner.param.action": "الإجراء",
   "permissionbanner.param.branch": "الفرع",

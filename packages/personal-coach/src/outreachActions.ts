@@ -4,12 +4,14 @@
  * else is `stale`, never a different answer for a foreign or missing id.
  */
 import type { SpaceContext } from "@polyth/contracts";
-import type { CoachOutreach, CoachStore } from "./index.ts";
+import type { CoachOutreach, CoachPracticeHold, CoachRoutine, CoachStore } from "./index.ts";
+import { activeHoldFor, allowsEasier, heldView } from "./holds.ts";
 import { localDateAt, localInstant, localMinuteOfDay, routineDueOn, shiftLocalDate } from "./home.ts";
 import { clock, message } from "./outreachCopy.ts";
-import { startIntent } from "./outreachNotice.ts";
+import { startIntent, TAP } from "./outreachNotice.ts";
 import { practicedOn, zoneOf } from "./outreach.ts";
-import { answerMoment, isMomentKind } from "./moments.ts";
+import { answerMoment, isMomentKind, momentIntent, questionOf, weekIntent } from "./moments.ts";
+import { recordPracticeDone } from "./results.ts";
 import { quietDeliveryAt } from "./taskReminders.ts";
 
 export interface CoachActionOutcome {
@@ -28,6 +30,13 @@ export interface CoachActionDeps {
 
 const HOUR = 60 * 60_000;
 
+/** Why it rests, as the day says it. "Waiting for a doctor's word" says it whole. */
+function restsText({ reason, doctor }: CoachPracticeHold, locale: string): string {
+  const [first = "", ...rest] = reason.trim().replace(/[.!…]+$/, "");
+  const words = first.toLocaleUpperCase(locale) + rest.join("");
+  return doctor ? `${words}.` : message(locale, "coach.path.practice.waits", { reason: words });
+}
+
 /** What a button was pressed on. */
 export type CoachActionTarget =
   | { type: "outreach"; outreachId: string }
@@ -35,12 +44,13 @@ export type CoachActionTarget =
   | { type: "task"; commitmentId: string; at: string };
 
 /** Parse the key of a Coach notification (`personal-coach:<kind>:<projectId>:<id>[:<rest>]`). */
-export function parseNoticeKey(key: string): { projectId: string; target: CoachActionTarget } | undefined {
+export function parseNoticeKey(key: string): { projectId: string; target: CoachActionTarget | { type: "matters"; at: number } } | undefined {
   const parts = key.split(":");
   if (parts[0] !== "personal-coach" || parts.length < 4) return undefined;
   const [, kind, projectId, id] = parts as [string, string, string, string];
   const rest = parts.slice(4).join(":");
   if (!projectId || !id) return undefined;
+  if (kind === "matters" && parts.length === 4 && /^\d+$/.test(id)) return { projectId, target: { type: "matters", at: Number(id) } };
   if (kind === "outreach" && parts.length === 4) return { projectId, target: { type: "outreach", outreachId: id } };
   if (kind === "practice" && /^\d{4}-\d{2}-\d{2}$/.test(rest)) return { projectId, target: { type: "practice", routineId: id, dateKey: rest } };
   if (kind === "reminder" && rest) return { projectId, target: { type: "task", commitmentId: id, at: rest } };
@@ -86,9 +96,36 @@ export function createCoachActionHandler(deps: CoachActionDeps) {
     return { status: "answered", ...(row?.action ? { actionId: row.action } : {}), ...(row?.outcomeMessage ? { message: row.outcomeMessage } : {}) };
   };
 
+  /**
+   * "Already done", from a card or a notice: the record the ring in the day
+   * writes, once. What the person did wins over an earlier "not today"; what
+   * rests for health is not written down from a reminder.
+   */
+  const markDone = (store: CoachStore, projectId: string, routine: CoachRoutine, dateKey: string): CoachActionOutcome => {
+    const locale = store.locale() ?? "en";
+    if (practicedOn(store, routine.id, dateKey)) return { status: "answered", actionId: "done", message: message(locale, "coach.outreach.alreadyDone") };
+    const today = localDateAt(deps.now(), zoneOf(store));
+    if (routine.status !== "active" || (dateKey !== today.key && dateKey !== shiftLocalDate(today, -1, zoneOf(store)).key)) return stale(store, projectId);
+    const hold = activeHoldFor(store.listPracticeHolds({ activeOnly: true }), routine.id, dateKey);
+    if (hold) return { status: "stale", message: restsText(hold, locale), open: { projectId, intent: "today" } };
+    recordPracticeDone(store, routine, dateKey);
+    return { status: "done", message: message(locale, "coach.notice.doneOk") };
+  };
+
+  /** A tap leads to the item in the day; one that is gone, to the conversation. It says nothing: nothing was asked. */
+  const shown = (projectId: string, itemId: string | undefined): CoachActionOutcome =>
+    ({ status: "done", open: { projectId, intent: itemId ? `item:${itemId}` : "today" } });
+
   const onOutreach = (store: CoachStore, projectId: string, row: CoachOutreach, actionId: string): CoachActionOutcome => {
     const locale = store.locale() ?? "en";
-    if (row.action) return answered(store, row.id);
+    // Looking is not an answer: it opens as often as it is pressed, and leaves the message its buttons.
+    if (actionId === TAP || (actionId === "open" && row.status === "sent" && (row.kind === "evening" || row.kind === "weekly" || questionOf(row) !== undefined))) {
+      return { status: "done", open: { projectId, intent: row.kind === "weekly" ? weekIntent(row) : momentIntent(store, row, deps.now()) } };
+    }
+    if (row.action) {
+      const opens = actionId === "start" || actionId === "open-run";
+      return { ...answered(store, row.id), ...(opens ? { open: { projectId, intent: momentIntent(store, row, deps.now()) } } : {}) };
+    }
     const now = deps.now();
     if (row.expiresAt !== undefined && row.expiresAt <= now) return stale(store, projectId);
     if (row.status !== "sent") return stale(store, projectId);
@@ -101,6 +138,14 @@ export function createCoachActionHandler(deps: CoachActionDeps) {
     const zone = zoneOf(store);
     const today = localDateAt(now, zone).key;
     const practiceBound = row.kind !== "silence";
+    if (actionId === "done" && practiceBound && routine) {
+      return store.inOneStep(() => {
+        const outcome = markDone(store, projectId, routine, row.dateKey);
+        // Its question is answered either way, by this press or by the record it found.
+        if (outcome.status !== "stale") store.answerOutreach(row.id, { action: "done", message: outcome.message! });
+        return outcome;
+      });
+    }
     if (practiceBound && (!routine || routine.status === "archived" || practicedOn(store, routine.id, row.dateKey))) return stale(store, projectId);
 
     if (actionId === "start" && (row.kind === "easy-later" || row.kind === "silence")) {
@@ -108,6 +153,8 @@ export function createCoachActionHandler(deps: CoachActionDeps) {
       return finish(store, row, "start", "", { projectId, intent: startIntent(row) });
     }
     if (actionId === "later" && row.kind === "after-skip") {
+      const rests = activeHoldFor(store.listPracticeHolds({ activeOnly: true }), routine!.id, row.dateKey);
+      if (rests && !allowsEasier(heldView(rests))) return { status: "stale", message: restsText(rests, locale), open: { projectId, intent: "today" } };
       const slotAt = typeof row.payload.slotAt === "number" ? row.payload.slotAt : now;
       const slotMinute = typeof row.payload.slotMinute === "number" ? row.payload.slotMinute : localMinuteOfDay(slotAt, zone);
       store.createOutreach({
@@ -137,8 +184,10 @@ export function createCoachActionHandler(deps: CoachActionDeps) {
   };
 
   const onPractice = (store: CoachStore, projectId: string, routineId: string, dateKey: string, actionId: string): CoachActionOutcome => {
-    if (actionId !== "start" && actionId !== "easy") return stale(store, projectId);
     const routine = store.getRoutine(routineId);
+    if (actionId === TAP) return shown(projectId, routine?.status === "active" ? routineId : undefined);
+    if (actionId === "done" && routine) return store.inOneStep(() => markDone(store, projectId, routine, dateKey));
+    if (actionId !== "start" && actionId !== "easy") return stale(store, projectId);
     if (!routine || routine.status !== "active" || practicedOn(store, routineId, dateKey)) return stale(store, projectId);
     if (actionId === "easy" && !routine.easy) return stale(store, projectId);
     return { status: "done", open: { projectId, intent: `run:${routineId}:${actionId === "easy" ? "easy" : "full"}` } };
@@ -147,6 +196,7 @@ export function createCoachActionHandler(deps: CoachActionDeps) {
   const onTask = (store: CoachStore, projectId: string, commitmentId: string, at: string, actionId: string): CoachActionOutcome => {
     const locale = store.locale() ?? "en";
     const commitment = store.getCommitment(commitmentId);
+    if (actionId === TAP) return shown(projectId, commitment && commitment.status !== "cancelled" ? commitmentId : undefined);
     if (!commitment) return stale(store, projectId);
     if (actionId === "done") {
       if (commitment.status === "done") return { status: "answered", actionId: "done", message: message(locale, "coach.outreach.alreadyDone") };
@@ -193,7 +243,7 @@ export function createCoachActionHandler(deps: CoachActionDeps) {
       const target = input.target;
       if (target.type === "outreach") {
         const row = store.getOutreach(target.outreachId);
-        return row ? onOutreach(store, projectId, row, input.actionId) : stale(store, projectId);
+        return row ? onOutreach(store, projectId, row, input.actionId) : input.actionId === TAP ? shown(projectId, undefined) : stale(store, projectId);
       }
       if (target.type === "practice") return onPractice(store, projectId, target.routineId, target.dateKey, input.actionId);
       return onTask(store, projectId, target.commitmentId, target.at, input.actionId);

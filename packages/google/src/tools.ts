@@ -3,11 +3,13 @@
 // split by risk so Polyth's permission modes treat them differently: reads,
 // routine edits, and the outbound or irreversible actions (send, share,
 // upload, delete) that Auto-Approve always leaves for a person.
+import { createHash } from "node:crypto";
 import type {
   AgentCapabilityContribution,
   AgentCapabilityDescriptor,
   HarnessContext,
   JsonObject,
+  OutgoingAbout,
   ToolExecutionContext,
 } from "@polyth/contracts";
 import type { GoogleAccountDto, GoogleConnector, ResolvedGoogleAccount } from "./accounts.ts";
@@ -41,10 +43,14 @@ interface ToolSpec {
   /** Actions that need more than the tool's capabilities. */
   actionCapabilities?: Readonly<Record<string, GoogleCapability>>;
   mutating: boolean;
+  /** The call reaches somebody else (see the descriptor's `outgoing`). */
+  outgoing?: ToolDescriptor["outgoing"];
   description: string;
   actions: readonly string[];
   properties: Record<string, JsonObject>;
   run(action: string, input: JsonObject, env: ToolEnv): Promise<unknown>;
+  /** Names what the call's ids stand for (see the contribution's `about`). */
+  about?(action: string, input: JsonObject, env: ToolEnv): Promise<OutgoingAbout>;
 }
 
 const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024;
@@ -215,6 +221,18 @@ const gmailRead: ToolSpec = {
   },
 };
 
+const replyInput = (input: JsonObject, account: GoogleAccountDto) => omitUndefined({
+  messageId: str(input, "messageId", true, 200),
+  replyAll: bool(input, "replyAll"),
+  selfEmail: account.email,
+  cc: strings(input, "cc"),
+});
+const forwardInput = (input: JsonObject) => omitUndefined({
+  messageId: str(input, "messageId", true, 200),
+  text: str(input, "body", false, 2_000_000),
+  includeAttachments: bool(input, "includeAttachments"),
+});
+
 const gmailSend: ToolSpec = {
   slug: "gmail-send",
   name: "google_gmail_send",
@@ -222,6 +240,7 @@ const gmailSend: ToolSpec = {
   // Replying and forwarding read the original; drafts live in the mailbox.
   actionCapabilities: { reply: "gmail.write", forward: "gmail.write", send_draft: "gmail.write" },
   mutating: true,
+  outgoing: { undo: "none" },
   description: "Send email from the user's Gmail. Actions: send (to, subject, body; optional cc, bcc, html, attachments as project paths), reply (messageId, body; replyAll=true answers everyone), forward (messageId, to; optional body note; original attachments are included unless includeAttachments=false), send_draft (draftId). reply, forward and send_draft need full Gmail access (gmail.write); with send-only access write a new message with send. Sending cannot be undone: confirm recipients and content with the user unless they already asked for exactly this message. After mutation-outcome-unknown never send again blindly: if the account can read mail, search the Sent folder (in:sent, the recipient and subject, newer_than:1h) to see whether it went out; otherwise ask the user to check.",
   actions: ["send", "reply", "forward", "send_draft"],
   properties: {
@@ -247,22 +266,53 @@ const gmailSend: ToolSpec = {
     }
     if (action === "reply") {
       return gmail.reply(omitUndefined({
-        messageId: str(input, "messageId", true, 200),
-        replyAll: bool(input, "replyAll"),
+        ...replyInput(input, account),
         text: str(input, "body", true, 2_000_000),
-        selfEmail: account.email,
         ...common,
       }));
     }
     const to = strings(input, "to") ?? invalid("to is required");
     return gmail.forward(omitUndefined({
-      messageId: str(input, "messageId", true, 200),
+      ...forwardInput(input),
       to,
       cc: common.cc,
       bcc: common.bcc,
-      text: str(input, "body", false, 2_000_000),
-      includeAttachments: bool(input, "includeAttachments"),
     }));
+  },
+  async about(action, input, { account, client, ctx: { signal } }) {
+    const gmail = createGmailService(client);
+    if (action === "send_draft") {
+      const { message } = await gmail.getDraft(str(input, "draftId", true, 200), omitUndefined({ maxBodyChars: 200_000, signal }));
+      const people = (list: Array<{ name?: string; email: string }>) => list.map((one) => one.name ? `${one.name} <${one.email}>` : one.email);
+      return omitUndefined({
+        to: people(message.to),
+        cc: people(message.cc),
+        bcc: people(message.bcc),
+        subject: message.subject,
+        text: message.body,
+        files: message.attachments.filter((item) => !item.inline).map((item) => item.filename),
+        more: message.bodyTruncated ? true as const : undefined,
+        // Every save of a draft gives it a new message.
+        mark: message.id,
+      });
+    }
+    if (action === "reply") {
+      const { readable, subject } = await gmail.replyTarget(replyInput(input, account), signal);
+      return omitUndefined({ ...readable, bcc: strings(input, "bcc"), subject });
+    }
+    if (action === "forward") {
+      const { subject, text, files, truncated } = await gmail.forwardContent(forwardInput(input), signal);
+      return omitUndefined({
+        to: strings(input, "to"),
+        cc: strings(input, "cc"),
+        bcc: strings(input, "bcc"),
+        subject,
+        text,
+        files: files.map((item) => item.filename),
+        more: truncated ? true as const : undefined,
+      });
+    }
+    return {};
   },
 };
 
@@ -434,6 +484,45 @@ async function runCalendarChange(action: string, input: JsonObject, client: Goog
   }));
 }
 
+/** The event as it is now. `told` counts who Google writes to: with
+ *  `externalOnly` only Google knows, and an answer goes to the organizer. */
+async function aboutEvent(action: string, input: JsonObject, { client, ctx }: ToolEnv): Promise<OutgoingAbout> {
+  if (action === "create") return {};
+  const event = await createCalendarService(client).getEvent(
+    str(input, "calendarId", false, 500) ?? "primary",
+    str(input, "eventId", true, 1_100),
+    omitUndefined({ signal: ctx.signal }),
+  );
+  const guests = event.attendees.filter((attendee) => !attendee.self && !attendee.resource);
+  const sendUpdates = str(input, "sendUpdates") ?? (action === "delete" ? "none" : "all");
+  const told = new Set(guests.map((guest) => guest.email.toLowerCase()));
+  if (action === "update") {
+    // Those who join are told, and so are those who are taken off.
+    for (const list of [input.addAttendees, object(input, "patch")?.attendees]) {
+      for (const one of Array.isArray(list) ? list : []) {
+        const address = (one as { email?: unknown } | null)?.email;
+        if (typeof address === "string") told.add(address.trim().toLowerCase());
+      }
+    }
+    for (const attendee of event.attendees) if (attendee.self || attendee.resource) told.delete(attendee.email.toLowerCase());
+  }
+  const time = (value: typeof event.start): string => "date" in value ? value.date : value.dateTime;
+  return omitUndefined({
+    event: omitUndefined({
+      title: event.summary ?? "",
+      start: time(event.start),
+      end: time(event.end),
+      where: event.location,
+      guests: guests.map((guest) => guest.name ? `${guest.name} <${guest.email}>` : guest.email),
+      told: sendUpdates === "none" ? 0
+        : sendUpdates === "all" && action !== "respond" && !event.attendeesOmitted ? told.size : undefined,
+      repeats: event.recurringEventId ? "occurrence" as const : event.recurrence?.length ? "series" as const : undefined,
+    }),
+    more: event.attendeesOmitted,
+    mark: event.etag,
+  });
+}
+
 const calendarWrite: ToolSpec = {
   slug: "calendar-write",
   name: "google_calendar_write",
@@ -456,6 +545,8 @@ const calendarSend: ToolSpec = {
   name: "google_calendar_send",
   capabilities: ["calendar.write"],
   mutating: true,
+  // A guest may already have read the invitation; the event itself can be changed back.
+  outgoing: { undo: "later" },
   description: `Calendar changes that reach other people. Actions: create (event with attendees; Google adds it to their calendars and emails invitations), update (any event with guests; attendees in patch replace the whole list, or use addAttendees/removeAttendees), respond (eventId, response accepted/declined/tentative, optional comment for the organizer). sendUpdates defaults to all; pass none or externalOnly when the user asks. ${EVENT_DOC} Times are kept exactly as given. Confirm guests and content with the user unless they asked for exactly this change.`,
   actions: ["create", "update", "respond"],
   properties: {
@@ -471,6 +562,7 @@ const calendarSend: ToolSpec = {
     sendUpdates: SEND_UPDATES,
   },
   run: (action, input, { client }) => runCalendarChange(action, input, client, true),
+  about: aboutEvent,
 };
 
 const calendarDelete: ToolSpec = {
@@ -478,6 +570,8 @@ const calendarDelete: ToolSpec = {
   name: "google_calendar_delete",
   capabilities: ["calendar.write"],
   mutating: true,
+  // Guests lose the event with it, with or without an email.
+  outgoing: { undo: "none" },
   description: "Delete or cancel an event in the user's Google Calendar (eventId; an instance id cancels one occurrence, the series id removes the whole series). sendUpdates (all, externalOnly, none; default none) controls cancellation emails to guests. This cannot be undone.",
   actions: ["delete"],
   properties: {
@@ -492,6 +586,7 @@ const calendarDelete: ToolSpec = {
       sendUpdates: oneOf(input, "sendUpdates", ["all", "externalOnly", "none"] as const),
     }));
   },
+  about: aboutEvent,
 };
 
 const driveRead: ToolSpec = {
@@ -593,6 +688,8 @@ const driveWrite: ToolSpec = {
   name: "google_drive_write",
   capabilities: ["drive.write", "drive.file"],
   mutating: true,
+  // Trashing, renaming or moving a shared file does it for everyone who has it.
+  outgoing: { undo: "later" },
   description: `Organize the user's Google Drive. Actions: create_folder (name, optional parentId), move (fileId to folderId), copy (fileId, optional name and parentId), rename (fileId, name), trash and restore (fileId; trashed files stay recoverable for 30 days). Moving or copying into a shared folder or shared drive, uploading, sharing and permanent deletion are separate tools. ${DRIVE_FILE_ONLY}`,
   actions: ["create_folder", "move", "copy", "rename", "trash", "restore"],
   properties: {
@@ -609,13 +706,66 @@ const driveWrite: ToolSpec = {
     if (action === "rename") return drive.rename({ fileId, name: str(input, "name", true, 255) });
     return drive.trash({ fileId, restore: action === "restore" });
   },
+  about: aboutFile,
 };
+
+/** The file as it is now, and who has it. A place or a list this account may
+ *  not see is left out and said so; the file itself must be readable. */
+async function aboutFile(action: string, input: JsonObject, { client, ctx: { signal } }: ToolEnv): Promise<OutgoingAbout> {
+  const drive = createDriveService(client);
+  const options = omitUndefined({ signal });
+  let more: true | undefined;
+  const ifAllowed = async <T>(read: Promise<T>): Promise<T | undefined> => {
+    try {
+      return await read;
+    } catch (error) {
+      if (!(error instanceof GoogleError) || !["not-found", "permission-denied"].includes(error.code)) throw error;
+      more = true;
+      return undefined;
+    }
+  };
+  const nameOf = async (folderId: string | undefined) =>
+    folderId ? (await ifAllowed(drive.get(folderId, options)))?.name : undefined;
+  const fileId = action === "upload" || action === "create_folder" ? str(input, "fileId", false, 200) : str(input, "fileId", true, 200);
+  const target = action === "move" ? str(input, "folderId", false, 200) : str(input, "parentId", false, 200);
+  // A new file or folder has no name but the one in the arguments.
+  if (!fileId) return {};
+  const [{ file, version }, people, into] = await Promise.all([
+    drive.identify(fileId, options),
+    ifAllowed(drive.listPermissions(fileId, options)),
+    nameOf(target),
+  ]);
+  const folder = await nameOf(file.parents?.[0]);
+  const nameOfOne = (one: { displayName?: string; emailAddress?: string; domain?: string; id: string }) =>
+    one.displayName && one.emailAddress ? `${one.displayName} <${one.emailAddress}>` : one.emailAddress ?? one.displayName ?? one.domain ?? "";
+  const leaving = action === "unshare" ? people?.find((one) => one.id === input.permissionId) : undefined;
+  if (action === "unshare" && !leaving) more = true;
+  const named = people?.filter((one) => one.type !== "anyone");
+  const owner = file.owners?.[0];
+  return omitUndefined({
+    to: leaving && leaving.type !== "anyone" ? [nameOfOne(leaving)] : undefined,
+    file: omitUndefined({ name: file.name, kind: file.kind, folder, owner: owner?.email ?? owner?.name, into }),
+    access: people && named ? omitUndefined({
+      count: named.length,
+      names: named.slice(0, 10).map(nameOfOne),
+      anyone: named.length < people.length ? true as const : undefined,
+    }) : undefined,
+    more,
+    // What is deleted or replaced must be what was seen. A share, a move or a
+    // rename lets the file live on, so somebody writing in it changes nothing.
+    mark: action === "delete" || action === "upload" ? version : createHash("sha256").update(JSON.stringify([
+      file.name, file.parents ?? [], people?.map((one) => `${one.id}:${one.role}`).sort() ?? null,
+    ])).digest("base64url").slice(0, 22),
+  });
+}
 
 const driveUpload: ToolSpec = {
   slug: "drive-upload",
   name: "google_drive_upload",
   capabilities: ["drive.write", "drive.file"],
   mutating: true,
+  // Everyone who can open the folder, or the replaced file, sees it.
+  outgoing: { undo: "later" },
   description: `Upload a project file to the user's Google Drive (path relative to the project; up to 100 MiB; credential files such as .env or keys are refused). Optional name, parentId (folder), description, convertTo (document, spreadsheet or presentation to convert into a Google file), or fileId to replace the content of an existing file. Uploaded files are visible to everyone who can see the destination folder. ${DRIVE_FILE_ONLY}`,
   actions: ["upload"],
   properties: {
@@ -639,6 +789,7 @@ const driveUpload: ToolSpec = {
       signal: ctx.signal,
     }));
   },
+  about: aboutFile,
 };
 
 const driveShare: ToolSpec = {
@@ -646,6 +797,8 @@ const driveShare: ToolSpec = {
   name: "google_drive_share",
   capabilities: ["drive.write", "drive.file"],
   mutating: true,
+  // Access can be withdrawn; what was read meanwhile cannot.
+  outgoing: { undo: "later" },
   description: `Change who can access a Google Drive file. Actions: share (fileId, role reader/commenter/writer/fileOrganizer/organizer, type user/group/domain/anyone with emailAddress or domain; type anyone makes a link-accessible file — allowFileDiscovery=true also makes it searchable), unshare (fileId, permissionId from google_drive_read permissions), move and copy (fileId into a shared folder or shared drive: folderId for move, parentId for copy). Ownership is never transferred. Confirm with the user before granting access to anyone outside what they asked for. ${DRIVE_FILE_ONLY}`,
   actions: ["share", "unshare", "move", "copy"],
   properties: {
@@ -678,6 +831,7 @@ const driveShare: ToolSpec = {
       allowFileDiscovery: bool(input, "allowFileDiscovery"),
     }));
   },
+  about: aboutFile,
 };
 
 const driveDelete: ToolSpec = {
@@ -685,6 +839,8 @@ const driveDelete: ToolSpec = {
   name: "google_drive_delete",
   capabilities: ["drive.write", "drive.file"],
   mutating: true,
+  // Gone for everyone it was shared with.
+  outgoing: { undo: "none" },
   description: `Permanently delete a Google Drive file or folder (fileId), skipping the trash. This cannot be undone; prefer google_drive_write trash unless the user explicitly asked for permanent deletion. ${DRIVE_FILE_ONLY}`,
   actions: ["delete"],
   properties: {
@@ -693,6 +849,7 @@ const driveDelete: ToolSpec = {
   async run(_action, input, { client }) {
     return createDriveService(client).deletePermanently(str(input, "fileId", true, 200));
   },
+  about: aboutFile,
 };
 
 const GOOGLE_TOOL_SPECS: readonly ToolSpec[] = [
@@ -723,6 +880,7 @@ function descriptorFor(spec: ToolSpec): ToolDescriptor {
     },
     trust: "credentialed",
     mutating: spec.mutating,
+    ...(spec.outgoing ? { outgoing: spec.outgoing } : {}),
   };
 }
 
@@ -769,6 +927,20 @@ function actorCanServe(connector: GoogleConnector, spaceId: string, actorUserId:
 export function createGoogleTools(connector: GoogleConnector): GoogleToolContribution[] {
   return GOOGLE_TOOL_SPECS.map((spec) => {
     const descriptor = descriptorFor(spec);
+    /** The checks and the account of one call, the same for `about`. */
+    const open = (input: JsonObject, ctx: ToolExecutionContext) => {
+      // The Space comes from the server-minted grant, never from model input.
+      if (!ctx.spaceId) return googleError("permission-denied", "Google tools need an active Polyth Space.");
+      const single = spec.actions.length === 1;
+      const action = single ? spec.actions[0]! : str(input, "action", true, 64);
+      if (!spec.actions.includes(action)) invalid(`action must be one of: ${spec.actions.join(", ")}`);
+      // Only the acting person's accounts (or, under Space policy, the
+      // Space's service accounts) are candidates; never another member's.
+      const needs = spec.actionCapabilities?.[action];
+      const { owner, account } = accountFor(connector, ctx.spaceId, ctx.actorUserId, needs ? [needs] : spec.capabilities, str(input, "account", false, 320));
+      const client = connector.client(ctx.spaceId, owner, account.id);
+      return { action, account, client };
+    };
     return {
       descriptor,
       // With a session's acting person, offer the tool only when one of the
@@ -783,16 +955,7 @@ export function createGoogleTools(connector: GoogleConnector): GoogleToolContrib
       },
       async execute(input: JsonObject, ctx: ToolExecutionContext) {
         try {
-          // The Space comes from the server-minted grant, never from model input.
-          if (!ctx.spaceId) return googleError("permission-denied", "Google tools need an active Polyth Space.");
-          const single = spec.actions.length === 1;
-          const action = single ? spec.actions[0]! : str(input, "action", true, 64);
-          if (!spec.actions.includes(action)) invalid(`action must be one of: ${spec.actions.join(", ")}`);
-          // Only the acting person's accounts (or, under Space policy, the
-          // Space's service accounts) are candidates; never another member's.
-          const needs = spec.actionCapabilities?.[action];
-          const { owner, account } = accountFor(connector, ctx.spaceId, ctx.actorUserId, needs ? [needs] : spec.capabilities, str(input, "account", false, 320));
-          const client = connector.client(ctx.spaceId, owner, account.id);
+          const { action, account, client } = open(input, ctx);
           const result = await spec.run(action, input, { account, client, ctx });
           return {
             output: JSON.stringify({ account: account.email, ...(result && typeof result === "object" && !Array.isArray(result) ? result as Record<string, unknown> : { result }) }),
@@ -802,6 +965,12 @@ export function createGoogleTools(connector: GoogleConnector): GoogleToolContrib
           throw agentError(error);
         }
       },
+      ...(spec.about ? {
+        async about(input: JsonObject, ctx: ToolExecutionContext) {
+          const { action, account, client } = open(input, ctx);
+          return spec.about!(action, input, { account, client, ctx });
+        },
+      } : {}),
     };
   });
 }

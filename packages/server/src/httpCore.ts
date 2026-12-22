@@ -1399,8 +1399,30 @@ async function dispatchHttp(
       if (m && method === "POST") {
         const b = await loadBody();
         const scope = b.scope === "session" || b.scope === "project" ? b.scope : undefined;
+        // A person's approval of what leaves a matter only starts its ten seconds.
+        const held = b.reply === "once" || b.reply === "always"
+          ? await space().sessions.holdPermission?.(m[1]!, m[2]!, "start")
+          : undefined;
+        if (held) return json(res, 200, { ok: true, ...held });
         await space().sessions.replyPermission(m[1]!, m[2]!, b.reply as "once" | "always" | "reject", scope);
         return json(res, 200, { ok: true });
+      }
+      m = path.match(/^\/api\/sessions\/([^/]+)\/permissions\/([^/]+)\/hold$/);
+      if (m && method === "POST") {
+        const holdPermission = space().sessions.holdPermission;
+        if (!holdPermission) throw Object.assign(new Error("holding is unavailable"), { code: "unsupported" });
+        const { action } = await loadBody();
+        if (action !== "stop" && action !== "cancel") {
+          throw Object.assign(new Error("action must be stop or cancel"), { code: "invalid-input" });
+        }
+        return json(res, 200, await holdPermission(m[1]!, m[2]!, action));
+      }
+      m = path.match(/^\/api\/sessions\/([^/]+)\/permissions\/([^/]+)\/input$/);
+      if (m && method === "GET") {
+        const permissionInput = space().sessions.permissionInput;
+        if (!permissionInput) throw Object.assign(new Error("the input is unavailable"), { code: "unsupported" });
+        return json(res, 200, await permissionInput(m[1]!, m[2]!, undefined,
+          url.searchParams.get("again") === "1" ? { again: true } : undefined));
       }
       m = path.match(/^\/api\/sessions\/([^/]+)\/secrets\/([^/]+)$/);
       if (m && method === "POST") {
@@ -1663,7 +1685,7 @@ async function dispatchHttp(
         : e.code === "invalid-model" || e.code === "invalid-variant" ? 422
         // history-mismatch keeps its own code in the body so the client can
         // explain a failed exact-history branch, but shares 409 semantics.
-        : e.code === "conflict" || e.code === "catalog-changed" || e.code === "draft-conflict" || e.code === "history-mismatch" || e.code === "worktree-dirty" || RECOVERY_CONFLICT_CODES.has(e.code ?? "") ? 409
+        : e.code === "conflict" || e.code === "catalog-changed" || e.code === "draft-conflict" || e.code === "history-mismatch" || e.code === "worktree-dirty" || e.code === "already-released" || e.code === "already-cancelled" || RECOVERY_CONFLICT_CODES.has(e.code ?? "") ? 409
         : e.code === "payload-too-large" ? 413
         // A failed git subprocess (rejected push, no upstream, auth prompt
         // disabled, diverged fetch) is the user's to fix, not a server bug.

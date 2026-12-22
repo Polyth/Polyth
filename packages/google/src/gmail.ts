@@ -108,7 +108,11 @@ interface WireMessage {
   payload?: GmailMessagePart;
 }
 
-interface ReplyContext { to: string[]; cc: string[]; subject: string; inReplyTo?: string; references?: string; threadId: string }
+interface ReplyContext {
+  to: string[]; cc: string[]; subject: string; inReplyTo?: string; references?: string; threadId: string;
+  /** The same addresses for a person to read; `to` and `cc` are header-encoded. */
+  readable: { to: string[]; cc: string[] };
+}
 
 const email = (address: GmailAddress): string => address.name ? `${address.name} <${address.email}>` : address.email;
 // "." and ".." survive encodeURIComponent and URL normalization would turn
@@ -550,7 +554,18 @@ export function createGmailService(client: GoogleClient) {
       subject: /^\s*re:/i.test(subject) ? subject : `Re: ${subject}`,
       ...(messageIdHeader ? { inReplyTo: messageIdHeader, references: [...references, messageIdHeader].join(" ") } : {}),
       threadId: original.threadId,
+      readable: { to: to.map(email), cc: [...others.map(email), ...(options.cc ?? [])] },
     };
+  }
+
+  /** Where a reply goes: what `reply` sends to, and what a person is shown. */
+  async function replyTarget(
+    input: { messageId: string; cc?: string[] } & ReplyOptions,
+    signal?: AbortSignal,
+  ): Promise<ReplyContext> {
+    const context = await replyContext(input.messageId, input, signal);
+    if (!context.to.length && !context.cc.length) return googleError("invalid-request", "The original message has no one to reply to.");
+    return context;
   }
 
   type ReplyOptions = { replyAll?: boolean; selfEmail?: string };
@@ -563,8 +578,7 @@ export function createGmailService(client: GoogleClient) {
     bcc?: string[];
     attachments?: GmailFile[];
   } & ReplyOptions): Promise<GmailSent> {
-    const context = await replyContext(input.messageId, input);
-    if (!context.to.length && !context.cc.length) return googleError("invalid-request", "The original message has no one to reply to.");
+    const context = await replyTarget(input);
     return sendComposed({
       to: context.to,
       cc: context.cc,
@@ -578,15 +592,11 @@ export function createGmailService(client: GoogleClient) {
     }, context.threadId);
   }
 
-  async function forward(input: {
-    messageId: string;
-    to: string[];
-    cc?: string[];
-    bcc?: string[];
-    text?: string;
-    includeAttachments?: boolean;
-  }): Promise<GmailSent> {
-    const wire = await readFull(input.messageId, 200_000);
+  type ForwardOptions = { messageId: string; text?: string; includeAttachments?: boolean };
+
+  /** What a forward carries: what `forward` sends, and what a person is shown. */
+  async function forwardContent(input: ForwardOptions, signal?: AbortSignal) {
+    const wire = await readFull(input.messageId, 200_000, signal);
     const original = normalize(wire, 200_000);
     const subject = original.subject;
     const dateHeader = getHeader(wire.payload?.headers, "date") ?? original.date;
@@ -599,21 +609,36 @@ export function createGmailService(client: GoogleClient) {
       "",
       original.body,
     ].join("\n");
+    return {
+      wire,
+      subject: /^\s*fwd?:/i.test(subject) ? subject : `Fwd: ${subject}`,
+      text: input.text?.trim() ? `${input.text.trim()}\n\n${block}` : block,
+      truncated: original.bodyTruncated,
+      files: input.includeAttachments !== false && wire.payload
+        ? collectAttachments(wire.payload).filter((entry) => !entry.inline)
+        : [],
+    };
+  }
+
+  async function forward(input: ForwardOptions & {
+    to: string[];
+    cc?: string[];
+    bcc?: string[];
+  }): Promise<GmailSent> {
+    const { wire, subject, text, files } = await forwardContent(input);
     const attachments: GmailFile[] = [];
-    if (input.includeAttachments !== false && wire.payload) {
-      let remaining = DEFAULT_ATTACHMENT_LIMIT;
-      for (const item of collectAttachments(wire.payload).filter((entry) => !entry.inline)) {
-        const file = await loadAttachment(wire, item.partId, remaining);
-        remaining -= file.size;
-        attachments.push({ filename: file.filename, mimeType: file.mimeType, data: file.data });
-      }
+    let remaining = DEFAULT_ATTACHMENT_LIMIT;
+    for (const item of files) {
+      const file = await loadAttachment(wire, item.partId, remaining);
+      remaining -= file.size;
+      attachments.push({ filename: file.filename, mimeType: file.mimeType, data: file.data });
     }
     return sendComposed({
       to: input.to,
       ...(input.cc ? { cc: input.cc } : {}),
       ...(input.bcc ? { bcc: input.bcc } : {}),
-      subject: /^\s*fwd?:/i.test(subject) ? subject : `Fwd: ${subject}`,
-      text: input.text?.trim() ? `${input.text.trim()}\n\n${block}` : block,
+      subject,
+      text,
       ...(attachments.length ? { attachments } : {}),
     });
   }
@@ -714,7 +739,9 @@ export function createGmailService(client: GoogleClient) {
     untrash: (target: { messageId?: string; threadId?: string }) => setTrashed(target, "untrash"),
     send,
     reply,
+    replyTarget,
     forward,
+    forwardContent,
     listDrafts,
     getDraft,
     createDraft,

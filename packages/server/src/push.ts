@@ -416,6 +416,8 @@ export type PushPayload = JsonObject & {
   /** Unexpired buttons of that row; a press posts to
    *  `/api/notifications/<notificationId>/actions/<id>`. */
   actions?: Array<{ id: string; title: string; mode: "background" | "open" }>;
+  /** Unexpired action id a tap on the notification body performs. */
+  noticeTap?: string;
   /** Explicit Settings test: service workers display it even with a visible window. */
   test?: true;
 };

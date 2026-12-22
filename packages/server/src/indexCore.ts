@@ -118,6 +118,7 @@ import { createPeopleStore, peopleRootDir } from "./people.ts";
 import { harnessAccessOf } from "./accountPermissions.ts";
 import {
   createSessionService,
+  runWithSessionArchiveActor,
   type Broadcaster,
   type RuntimeEpochSessionService,
   type RuntimePool,
@@ -156,6 +157,7 @@ import {
 } from "./notifications.ts";
 import { createPersonNotices } from "./notificationsPersonNotices.ts";
 import { createPackageNotify } from "./packageNotify.ts";
+import { createTurnNotificationClaims, type AttentionRequest } from "./turnNotificationClaims.ts";
 import { resolveSessionAccount } from "./sessionAccount.ts";
 import { notificationRoutes } from "./routes/notifications.ts";
 import { apnsFromDir, createNativePushService, nativePushRoutes, relaySender } from "./nativePush.ts";
@@ -169,6 +171,7 @@ import { behaviorSectionTitle, createBehaviorSectionRegistry, createBehaviorServ
 import { BEHAVIOR_UPDATE_TOOL_ID, behaviorUpdateApprovalMetadata, createBehaviorAgentTools } from "./behaviorTools.ts";
 import { confirmedWorktrees, createPeopleSeparation } from "./peopleSeparation.ts";
 import { alwaysAsksPerson } from "./sessions/personApprovedTools.ts";
+import { withinMatter } from "./sessions/outgoingHold.ts";
 import { createContextSourceStates } from "./contextSources.ts";
 import { createSessionStartStepRegistry } from "./sessionStartSteps.ts";
 import { createTurnContextRegistry } from "./turnContext.ts";
@@ -180,7 +183,7 @@ import { createExpiredSessionPolicy, sessionsKeptByPeople, startExpiredSessionCl
 import { createMcpConfigService, mcpEntriesFromBackendConfig, PERSONAL_MCP_PACKAGE } from "./mcp.ts";
 import { createCapabilityProvisioningController, reconcilePinnedHarness } from "./capabilityProvisioning.ts";
 import { guardedPermissions, spaceHasGuardedMember } from "./accountGuardrails.ts";
-import { AGENT_TOOLS_PATH, authorizePackageToolAfterPermissions, createAgentToolBridge, redactToolInput, summarizeToolInput } from "./agentTools.ts";
+import { AGENT_TOOLS_PATH, authorizePackageToolAfterPermissions, createAgentToolBridge, packageAnswersHarness, redactToolInput, summarizeToolInput } from "./agentTools.ts";
 import { createSecureSafeService, secureSafeBehaviorSection } from "./secureSafe.ts";
 import { createModelVisibilityService, parseVisibility } from "./modelVisibility.ts";
 import { createVoiceSettings } from "./voice.ts";
@@ -2453,6 +2456,8 @@ export async function boot(opts: BootOptions = {}) {
       } catch {
         storage = undefined;
       }
+      const leavesMatter = Boolean(tool.outgoing)
+        && (!grant.sessionId || await withinMatter((id) => store.projection(id), grant.sessionId));
       const permissionRequester = requestAgentToolPermission;
       const summary = input
         ? tool.id === VAULT_RUN_TOOL_ID
@@ -2472,6 +2477,25 @@ export async function boot(opts: BootOptions = {}) {
         },
         contribution: guardedSpace ? undefined : capabilityContributions.contribution(tool.id),
         permissionVerdict: verdict,
+        ...(leavesMatter ? { personOnly: true } : {}),
+        ...(tool.outgoing && input ? { input: redactToolInput(input, tool.inputSchema) } : {}),
+        ...(leavesMatter && input && capabilityContributions.contribution(tool.id)?.about ? {
+          // Looked up at each read, like the call itself: the tool may be
+          // gone, and the account is the one of the person acting now.
+          about: async (reading: AbortSignal) => {
+            const about = capabilityContributions.contribution(tool.id)?.about;
+            if (!about) throw new Error("the tool is no longer available");
+            const actorUserId = grant.sessionId ? (await store.projection(grant.sessionId))?.actor?.userId : undefined;
+            return about(input, {
+              sessionId: grant.sessionId ?? "",
+              signal: reading,
+              projectId: grant.projectId,
+              cwd: grant.cwd,
+              spaceId: grant.spaceId,
+              ...(actorUserId ? { actorUserId } : {}),
+            });
+          },
+        } : {}),
         storage,
         signal,
         ...(summary ? { metadata: summary } : {}),
@@ -2560,7 +2584,14 @@ export async function boot(opts: BootOptions = {}) {
 
   // Packages that report their own sessions' outcomes (agents) take over the
   // routine turn notifications of exactly those sessions.
-  const turnNotificationClaims = new Set<(sessionId: string) => boolean>();
+  const turnNotificationClaims = createTurnNotificationClaims<AttentionRequest & { questions?: import("@polyth/contracts").JsonObject[] }>({
+    open: async ({ sessionId, kind }) => {
+      const counts = (await store.attentionFor([sessionId]))[sessionId];
+      return ((kind === "question" ? counts?.questions : counts?.permissions) ?? 0) > 0;
+    },
+    announce: ({ sessionId, kind, requestId, questions }) => { pushNotifier.attention(sessionId, kind, requestId, questions); },
+    stopping: isShuttingDown,
+  });
   // --- Web push (VAPID keys minted once into the data dir) + the
   // notifier bridging the session service's attention/turn-stopped seam.
   // Auto-accepted permissions never reach this seam, so they never push.
@@ -2798,16 +2829,7 @@ export async function boot(opts: BootOptions = {}) {
     // Long enough for the queue or a wake watch to start the next turn, so a
     // chat that keeps working is not announced as finished.
     settleMs: 2_000,
-    claimed: (sessionId) => {
-      for (const owns of turnNotificationClaims) {
-        try {
-          if (owns(sessionId)) return true;
-        } catch (error) {
-          console.error("[polyth] turn notification claim failed", error);
-        }
-      }
-      return false;
-    },
+    claimed: turnNotificationClaims.turn,
   });
 
   // --- multirun/fusion/goals resolve the parent session's project/runtime
@@ -2948,11 +2970,10 @@ export async function boot(opts: BootOptions = {}) {
     report: (sessionId, kind, statusText, key) => pushNotifier.report(sessionId, kind, statusText, key),
   });
   services.provide(SESSION_ATTENTION_SERVICE, {
-    waitingForPerson: (sessionId) => pushNotifier.waitingForPerson(sessionId),
-    claimTurnNotifications(owns) {
-      turnNotificationClaims.add(owns);
-      return { dispose: () => { turnNotificationClaims.delete(owns); } };
+    waitingForPerson: (sessionId) => {
+      if (!turnNotificationClaims.attention({ sessionId, kind: "question" })) pushNotifier.waitingForPerson(sessionId);
     },
+    claimTurnNotifications: turnNotificationClaims.claim,
     notify: (sessionId, input) => {
       void packageNotify(sessionId, input).catch((error: unknown) => {
         console.error(`[polyth] package notification for ${sessionId} failed`, error);
@@ -3124,6 +3145,7 @@ export async function boot(opts: BootOptions = {}) {
 
   const packageHost: Omit<ServerPackageHost, "pluginId"> = {
     forSpace: spaceServices,
+    runWithArchiveActor: (bySessionId, action) => runWithSessionArchiveActor(bySessionId, action),
     systemSpaceContext: (spaceId) => spaceGateway.resolveInternal(spaceId),
     // Only canonical installs have more than one person to tell apart.
     personSpaceContext: (userId, spaceId) => {
@@ -3317,6 +3339,13 @@ export async function boot(opts: BootOptions = {}) {
     },
     permissions: guardedPermissions(requireSvc<SessionDeps["permissions"]>("permissions"), (projectId) => projects.spaceOfProject(projectId)),
     guardedSpace: spaceHasGuardedMember,
+    packageAnswersHarness: async (toolName, session) => {
+      const { spaceId, projectId } = session;
+      if (!spaceId || !projectId) return false;
+      return packageAnswersHarness(capabilityContributions, toolName, {
+        spaceId, projectId, sessionId: session.id, cwd: session.worktreePath ?? (await projects.get(projectId))?.path ?? "",
+      });
+    },
     permissionScopeCheck: () => svc<NonNullable<ReturnType<NonNullable<SessionDeps["permissionScopeCheck"]>>>>("permissions.scope-check"),
     checkpoints: () => svc<NonNullable<ReturnType<NonNullable<SessionDeps["checkpoints"]>>>>("workspace.checkpoints"),
     instructionProvisioned: async (sessionId, harnessId) => {
@@ -3424,7 +3453,10 @@ export async function boot(opts: BootOptions = {}) {
     ...(autoAcceptStore ? { autoAccept: autoAcceptStore } : {}),
     ...(approvalDefaults ? { approvalDefaults } : {}),
     notify: {
-      attention: pushNotifier.attention,
+      attention: (sessionId, kind, requestId, questions) => {
+        if (turnNotificationClaims.attention({ sessionId, kind, ...(requestId ? { requestId } : {}), ...(questions ? { questions } : {}) })) return;
+        pushNotifier.attention(sessionId, kind, requestId, questions);
+      },
       personMessage: (input) => {
         void deliverPersonMessage(input).catch((error) => {
           console.error("[polyth] person message delivery failed", error);
@@ -3444,6 +3476,12 @@ export async function boot(opts: BootOptions = {}) {
       },
       startFailed(sessionId) {
         // Its watchers hear the failed start as the end of the work.
+        void sessionWatches.kick(sessionId).catch((error) => {
+          console.error("[polyth] session watch kick failed", error);
+        });
+      },
+      archived(sessionId) {
+        // Watches on an archived chat end (or report it) at once.
         void sessionWatches.kick(sessionId).catch((error) => {
           console.error("[polyth] session watch kick failed", error);
         });

@@ -7,10 +7,13 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import type {
   AgentCapabilityContribution,
+  AgentCapabilityContributionRegistry,
   AgentCapabilityDescriptor,
   AgentSecretRequest,
   AgentToolAuthorizationGrant,
   JsonObject,
+  OutgoingAbout,
+  OutgoingEffect,
   RouteHandler,
   SecretResolvedData,
   SpaceStorage,
@@ -169,10 +172,16 @@ export async function authorizePackageToolAfterPermissions(input: {
   grant: AgentToolAuthorizationGrant;
   contribution?: Pick<AgentCapabilityContribution, "autoApprove">;
   permissionVerdict: "allow" | "deny" | "ask";
+  /** The call leaves a matter: neither an allow rule nor the package answers it. */
+  personOnly?: boolean;
   storage?: SpaceStorage;
   signal?: AbortSignal;
   /** Argument summary shown on the permission card (see summarizeToolInput). */
   metadata?: JsonObject;
+  /** The full arguments, for a card that shows them whole. */
+  input?: JsonObject;
+  /** Asks the tool what this call is about (`AgentCapabilityContribution.about`). */
+  about?: (signal: AbortSignal) => Promise<OutgoingAbout>;
   requestPermission?: (
     grant: AgentToolAuthorizationGrant & {
       toolId: string;
@@ -180,16 +189,19 @@ export async function authorizePackageToolAfterPermissions(input: {
       owner: string;
       signal?: AbortSignal;
       metadata?: JsonObject;
+      outgoing?: OutgoingEffect;
+      input?: JsonObject;
+      about?: (signal: AbortSignal) => Promise<OutgoingAbout>;
     },
   ) => Promise<AgentToolAuthz>;
 }): Promise<AgentToolAuthz> {
-  if (input.permissionVerdict === "allow") return "allow";
+  if (input.permissionVerdict === "allow" && !input.personOnly) return "allow";
   if (input.permissionVerdict === "deny") return "deny";
   const grant: AgentToolAuthorizationGrant = {
     ...input.grant,
     ...(input.storage ? { storage: input.storage } : {}),
   };
-  if (input.contribution?.autoApprove) {
+  if (input.contribution?.autoApprove && !input.personOnly) {
     try {
       if (await input.contribution.autoApprove(grant)) return "allow";
     } catch {
@@ -205,12 +217,36 @@ export async function authorizePackageToolAfterPermissions(input: {
       owner: input.tool.owner,
       ...(input.signal ? { signal: input.signal } : {}),
       ...(input.metadata ? { metadata: input.metadata } : {}),
+      ...(input.tool.outgoing ? {
+        outgoing: input.tool.outgoing,
+        ...(input.input ? { input: input.input } : {}),
+        ...(input.about ? { about: input.about } : {}),
+      } : {}),
     });
     return decision === "allow" || decision === "permission-required" || decision === "deny"
       ? decision
       : "deny";
   } catch {
     return "deny";
+  }
+}
+
+/** Whether the package that owns this tool answers the harness's own question
+ * about it (`AgentCapabilityContribution.answersHarness`). The call itself is
+ * still authorized by the bridge afterwards. Anything unclear is a no. */
+export async function packageAnswersHarness(
+  contributions: Pick<AgentCapabilityContributionRegistry, "resolve" | "contribution">,
+  toolName: string,
+  grant: AgentToolAuthorizationGrant,
+): Promise<boolean> {
+  try {
+    const named = contributions.resolve(grant).filter((item) => item.kind === "tool" && item.name === toolName);
+    const [tool] = named;
+    if (named.length !== 1 || tool?.kind !== "tool" || tool.outgoing) return false;
+    const contribution = contributions.contribution(tool.id);
+    return contribution?.answersHarness === true && await contribution.autoApprove?.(grant) === true;
+  } catch {
+    return false;
   }
 }
 

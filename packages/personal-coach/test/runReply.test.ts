@@ -1,7 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { niceCeil, pickHeadline, pickOffer, stepAmount, type CoachReplyInput } from "../src/runReply.ts";
-import { mergeIntake } from "../src/intake.ts";
 
 const base = (extra: Partial<CoachReplyInput> = {}): CoachReplyInput => ({
   kind: "routine", title: "Practice", date: "2026-12-16", outcome: "done", first: false, ...extra,
@@ -107,16 +106,4 @@ test("offer target: counted step first, else the longest timed step, else the pr
   assert.deepEqual([longest?.stepIndex, longest?.to], [0, { minutes: 12 }]);
   const own = pickOffer(offerInput(rows, { routine: { title: "Meditation", minutes: 10 } }));
   assert.deepEqual([own?.stepIndex, own?.title, own?.to], [undefined, "Meditation", { minutes: 12 }]);
-});
-
-test("intake area: valid value stored, null clears, unknown rejected", () => {
-  const a = mergeIntake(null, { area: "learning" }, 1);
-  assert.equal(a.area, "learning");
-  assert.equal(mergeIntake(a, { goal: "Read" }, 2).area, "learning");
-  assert.equal(mergeIntake(a, { area: null }, 2).area, undefined);
-  for (const bad of ["sport", "", 3, []]) {
-    assert.throws(() => mergeIntake(a, { area: bad }, 2), (e: { code?: string }) => e.code === "invalid-input");
-  }
-  for (const area of ["health", "fitness", "learning", "career", "interest", "habit"]) assert.equal(mergeIntake(null, { area }, 1).area, area);
-  assert.equal(mergeIntake(null, { obstacles: ["unsure"] }, 1).obstacles?.[0], "unsure");
 });

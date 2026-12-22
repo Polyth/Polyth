@@ -2,6 +2,12 @@ import type { PermissionsMessages } from "./en.ts";
 
 export const bg: PermissionsMessages = {
   "permissionbanner.denyShort": "Отказ",
+  "permissionbanner.held": "Ще тръгне до десет секунди. Дотогава може да се откаже.",
+  "permissionbanner.heldStill": "Отброяването е спряно. Нищо не е тръгнало.",
+  "permissionbanner.heldFirst": "След разрешаването има още десет секунди за отказ.",
+  "permissionbanner.heldGone": "Твърде късно: вече тръгна.",
+  "permissionbanner.heldBack": "Вече е отказано, нищо не е тръгнало.",
+  "permissionbanner.heldFailed": "Не можа да се откаже, може да се опита отново.",
   "permissionbanner.once": "Разрешаване",
   "permissionbanner.param.action": "Действие",
   "permissionbanner.param.branch": "Клон",

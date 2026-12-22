@@ -135,3 +135,33 @@ test("a body tap: a chat opens as before; a project-only notice opens the projec
   await neither.dispatch("notificationclick", click({}));
   assert.deepEqual(plain(neither.opened), ["/"]);
 });
+
+test("a body tap with noticeTap performs it through the notice action path, keeps the buttons and opens no fetch before the window", async () => {
+  const { note } = await shownData({ ...noticePayload, noticeTap: "peek" });
+  const data = plain(note.options.data) as Record<string, unknown>;
+  assert.equal(data.noticeTap, "peek");
+  assert.deepEqual(plain(note.options.actions), [
+    { action: "polyth:notice:done", title: "Done" },
+    { action: "polyth:notice:open", title: "Open it" },
+  ], "a tap is not drawn as a button");
+  const live = harness({ windows: "hidden" });
+  await live.dispatch("notificationclick", click(data));
+  assert.deepEqual(plain(live.posted), [{ type: "polyth:notice-action", notificationId: "n-1", actionId: "peek" }]);
+  assert.deepEqual(plain(live.fetches), [], "no fetch before the window");
+  const cold = harness({ windows: "none" });
+  await cold.dispatch("notificationclick", click(data));
+  assert.deepEqual(plain(cold.opened), ["/?notice=n-1&noticeAction=peek"]);
+  assert.deepEqual(plain(cold.fetches), [], "never a fetch before openWindow");
+  // A button on the same notification still works after the tap payload.
+  await live.dispatch("notificationclick", click(data, "polyth:notice:done"));
+  assert.deepEqual(plain(live.fetches), [{ url: "/api/notifications/n-1/actions/done", method: "POST" }]);
+});
+
+test("an invalid noticeTap is dropped, so a body tap opens the notice as before", async () => {
+  const { h, note } = await shownData({ ...noticePayload, noticeTap: "Bad Id" });
+  const data = plain(note.options.data) as Record<string, unknown>;
+  assert.equal(data.noticeTap, "");
+  await h.dispatch("notificationclick", click(data));
+  assert.deepEqual(plain(h.opened), ["/?project=p1"], "the project opens as before");
+  assert.deepEqual(plain(h.fetches), []);
+});

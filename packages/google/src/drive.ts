@@ -416,6 +416,16 @@ export function createDriveService(client: GoogleClient) {
     return normalizeFile(raw ?? {});
   }
 
+  /** Name, kind and place of a file, and Drive's counter of every change to it. */
+  async function identify(fileId: string, opts: { signal?: AbortSignal } = {}): Promise<{ file: DriveFile; version?: string }> {
+    const raw = await client.json<RawFile & { version?: string }>({
+      url: fileUrl(checkId(fileId, "fileId")),
+      query: { supportsAllDrives: true, fields: `${FILE_FIELDS},version` },
+      ...sig(opts.signal),
+    });
+    return { file: normalizeFile(raw ?? {}), ...(raw?.version ? { version: String(raw.version) } : {}) };
+  }
+
   async function search(input: DriveSearchInput = {}): Promise<DriveFileList> {
     const driveId = input.driveId ? checkId(input.driveId, "driveId") : undefined;
     return listFiles({
@@ -704,6 +714,6 @@ export function createDriveService(client: GoogleClient) {
     return { removed: true };
   }
 
-  return { search, list, get, readContent, upload, createFolder, move, copy, rename, trash, deletePermanently, listPermissions, share, unshare };
+  return { search, list, get, identify, readContent, upload, createFolder, move, copy, rename, trash, deletePermanently, listPermissions, share, unshare };
 }
 

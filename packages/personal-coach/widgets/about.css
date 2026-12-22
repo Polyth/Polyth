@@ -1,0 +1,22 @@
+/* Про мене: what is known, line by line. The base draws headings, lines and replies; here is only what it lacks. */
+:where(.standing[data-kind="coach"]) .coach-about-told { margin-block-start: var(--space-3); color: var(--text-dim); }
+:where(.standing[data-kind="coach"]) .coach-facts { display: grid; gap: var(--space-4); margin: 0; padding: 0; list-style: none; }
+:where(.standing[data-kind="coach"]) .coach-fact { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; column-gap: var(--space-3); }
+:where(.standing[data-kind="coach"]) .coach-fact:focus { outline: none; }
+:where(.standing[data-kind="coach"] .coach-fact) p { margin: 0; font-size: var(--font-response); line-height: var(--font-response-lh); overflow-wrap: anywhere; text-wrap: pretty; }
+/* The mark stands on the first line of the words. */
+:where(.standing[data-kind="coach"] .coach-fact) .coach-more { margin-block: calc((var(--font-response-lh) - var(--control-h-lg)) / 2); }
+:where(.standing[data-kind="coach"]) .coach-fact-words { cursor: text; }
+:where(.standing[data-kind="coach"]) .coach-fact[data-past] .coach-fact-words { color: var(--text-dim); }
+:where(.standing[data-kind="coach"]) .coach-fact .coach-fact-avoid { color: var(--text-dim); }
+:where(.standing[data-kind="coach"]) .coach-fact .coach-fact-avoid > b { color: var(--text); font-weight: 600; }
+:where(.standing[data-kind="coach"]) .coach-fact .coach-fact-from { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-3); min-block-size: var(--font-response-lh); color: var(--muted); font-size: var(--standing-small); }
+:where(.standing[data-kind="coach"]) .coach-fact-asked { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-block-start: var(--space-2); }
+:where(.standing[data-kind="coach"] .coach-fact-asked) > span { margin-inline-end: var(--space-2); font-size: var(--font-response); }
+:where(.standing[data-kind="coach"]) .coach-about-add { margin: 0; }
+:where(.standing[data-kind="coach"]) .coach-untold { display: flex; flex-wrap: wrap; column-gap: var(--space-5); }
+:where(.standing[data-kind="coach"] .coach-untold) > .standing-act { min-block-size: max(var(--control-h-sm), var(--hit-min)); font-size: var(--font-response); font-weight: 400; }
+:where(.standing[data-kind="coach"] .coach-untold) > .standing-act::after { inset: 0; }
+:where(.standing[data-kind="coach"]) .coach-choice { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+/* Chosen is weight and a thicker ring in ink: the accent is kept for what to do now. */
+:where(.standing[data-kind="coach"] .coach-choice) > [aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--text); font-weight: 600; }

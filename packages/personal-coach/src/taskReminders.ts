@@ -5,10 +5,13 @@ import {
   EASY_LATER_LATE_MS, INITIATIVE_LATE_MS, deliveredToday, lastActivityMs, endOfLocalDay, nextOutreach, notTwiceApplies, outreachGate,
   practicedOn, zoneOf, type OutreachDue,
 } from "./outreach.ts";
-import { outreachContent, practiceActions, taskActions, type NoticeAction } from "./outreachNotice.ts";
+import { outreachContent, practiceActions, taskActions, type NoticeAction, TAP } from "./outreachNotice.ts";
 import { ensureWeeks, weekForMoment } from "./weeks.ts";
+import { activeHoldFor, allowsEasier, heldView, isPracticeTask } from "./holds.ts";
+import { openReview, sayReview, waitsForHowNow } from "./lines.ts";
+import { waitingWords } from "./outreachCopy.ts";
 import {
-  MOMENT_LATE_MS, eveningDigest, eveningPayload, isMomentKind, momentOf, reservedMoments, weeklyHasData,
+  MOMENT_LATE_MS, eveningDigest, eveningPayload, isMomentKind, momentOf, questionOf, reservedMoments, weeklyHasData,
 } from "./moments.ts";
 
 /** The notice service the host provides (`SERVER_VOICE_NOTICES`), narrowed. */
@@ -20,7 +23,9 @@ export interface ReminderNotices {
     projectId?: string;
     /** 1..2 buttons; sent only when the host has `onAction`. */
     actions?: NoticeAction[];
-    /** Epoch ms after which the buttons are gone. */
+    /** What a tap on the notice itself does; never drawn as a button. */
+    tap?: string;
+    /** Epoch ms after which the buttons and the tap are gone. */
     expiresAt?: number;
   }): Promise<void>;
   /** Present on a host that supports notification buttons; absent on an older one. */
@@ -50,6 +55,8 @@ export interface TaskReminderOptions {
   projectName(owner: ReminderOwner, projectId: string): Promise<string | undefined>;
   /** Coach projects of every Space with their owners; absent on older hosts. */
   listProjects?(): Array<{ id: string; spaceId: string; ownerUserId?: string }> | undefined;
+  /** How many matters waited for the morning message; they count as told with it. */
+  waitedForMorning?(owner: ReminderOwner, projectId: string): Promise<number>;
   /** Receives a message that names at most a project id. */
   log?(message: string): void;
   /** The newest instant this person wrote in a chat of the project, or `undefined`
@@ -149,11 +156,11 @@ const earliestOf = (store: CoachStore, nowMs: number, chatMessageAt?: number): E
     (best, item) => item && (!best || item.atMs < best.atMs) ? item : best, undefined);
 };
 
-/** Buttons and their expiry, only when the host can take them. */
+/** Buttons, the tap and their expiry, only when the host can take them. */
 const withActions = (
   notices: ReminderNotices, actions: NoticeAction[], expiresAt: number,
-): { actions?: NoticeAction[]; expiresAt?: number } =>
-  notices.onAction ? { actions, expiresAt } : {};
+): { actions?: NoticeAction[]; tap?: string; expiresAt?: number } =>
+  notices.onAction ? { actions, tap: TAP, expiresAt } : {};
 
 const isNotFound = (cause: unknown): boolean => (cause as { code?: string })?.code === "not-found";
 
@@ -161,12 +168,16 @@ export function createTaskReminderScheduler(options: TaskReminderOptions): TaskR
   const owners = new Map<string, ReminderOwner>();
   const earliest = new Map<string, Earliest>();
   const retries = new Map<string, Retry>();
+  /** When each project's local day ends: its messages of the day are known only for the day it is, so then it is read again. */
+  const dayEnds = new Map<string, number>();
   /** What the chats showed about the person: their newest message, and which silence keys were checked. */
   const chats = new Map<string, {
     at: number; checked: Set<string>;
     /** Failed reads per silence key, and the keys whose answer stays unknown or unreadable. */
     failures: Map<string, number>; holds: Map<string, "unknown" | "unreadable">;
   }>();
+  /** What a morning message takes along, by its row: kept while its delivery is tried again. */
+  const along = new Map<string, number>();
   let cancel: (() => void) | undefined;
   let disposed = false;
   let firing: Promise<void> | undefined;
@@ -184,6 +195,7 @@ export function createTaskReminderScheduler(options: TaskReminderOptions): TaskR
     if (disposed) return;
     let next = Infinity;
     for (const [projectId, item] of earliest) next = Math.min(next, effectiveAt(projectId, item));
+    for (const end of dayEnds.values()) next = Math.min(next, end);
     if (next === Infinity) return;
     const delay = Math.min(Math.max(0, next - options.now()), REMINDER_TIMER_CAP_MS);
     cancel = options.setTimer(() => { cancel = undefined; return fire(); }, delay);
@@ -193,6 +205,9 @@ export function createTaskReminderScheduler(options: TaskReminderOptions): TaskR
     const owner = owners.get(projectId);
     if (!owner) return;
     const store = await options.storeFor(owner, projectId);
+    const { rhythm } = store.profile();
+    if (rhythm === "active" || rhythm === "moderate" || store.moments().some(({ enabled }) => enabled)) dayEnds.set(projectId, endOfLocalDay(store, options.now()));
+    else dayEnds.delete(projectId);
     const next = earliestOf(store, options.now(), chats.get(projectId)?.at);
     if (!next) { earliest.delete(projectId); retries.delete(projectId); return; }
     earliest.set(projectId, next);
@@ -202,6 +217,7 @@ export function createTaskReminderScheduler(options: TaskReminderOptions): TaskR
     owners.delete(projectId);
     earliest.delete(projectId);
     retries.delete(projectId);
+    dayEnds.delete(projectId);
     chats.delete(projectId);
   };
 
@@ -224,6 +240,11 @@ export function createTaskReminderScheduler(options: TaskReminderOptions): TaskR
     // The weekly summary is built whatever the notice setting says; this item is not a message.
     if (due.build) {
       try { ensureWeeks(store, now); } catch { backoff(projectId, item); return "stop"; }
+      retries.delete(projectId);
+      return "next";
+    }
+    if (due.review) {
+      try { if (!sayReview(store, now)) return "stop"; } catch { backoff(projectId, item); return "stop"; }
       retries.delete(projectId);
       return "next";
     }
@@ -265,17 +286,24 @@ export function createTaskReminderScheduler(options: TaskReminderOptions): TaskR
     const digest = moment && due.kind === "evening" && !due.rowId ? eveningDigest(store, now) : undefined;
     // The weekly notice points at the week it speaks of; with no records there is no week and no link.
     const week = due.kind === "weekly" && !due.rowId ? weekForMoment(store, due.atMs, now) : undefined;
+    // Strong pain without an answer: "How is it now?" is this morning's question, said and sent as one.
+    const strong = due.kind === "morning" && waitsForHowNow(store, now);
+    if (strong && !due.rowId) {
+      try { sayReview(store, now); } catch { backoff(projectId, item); return "stop"; }
+    }
+    const question = strong ? openReview(store, now)?.id : undefined;
     const created = due.rowId
       ? { row: store.getOutreach(due.rowId)!, created: false }
       : store.createOutreach({
           kind: due.kind, key: due.key, ...(due.routineId ? { routineId: due.routineId } : {}),
           dateKey: due.dateKey, dueAt: due.atMs,
-          payload: digest ? eveningPayload(digest) : week ? { weekId: week.id, weekKey: week.weekKey } : due.payload,
+          payload: digest ? eveningPayload(digest) : week ? { weekId: week.id, weekKey: week.weekKey } : question ? { line: question } : due.payload,
           expiresAt: endOfLocalDay(store, Math.max(now, due.atMs)),
         });
     const row = created.row;
     if (row.status !== "pending") return "next";
     const settle = (status: "held" | "dropped", reason: string): "next" => {
+      along.delete(row.id);
       store.markOutreach(row.id, { status, reason });
       retries.delete(projectId);
       return "next";
@@ -296,6 +324,9 @@ export function createTaskReminderScheduler(options: TaskReminderOptions): TaskR
       const routine = row.routineId ? store.getRoutine(row.routineId) : undefined;
       if (!routine || routine.status !== "active" || practicedOn(store, routine.id, row.dateKey)
         || (store.getRoutineOccurrence(routine.id, row.dateKey) !== undefined)) return settle("dropped", "stale");
+      // It began to rest after this was planned: nothing calls to it, unless the easier version is all right.
+      const rests = activeHoldFor(store.listPracticeHolds({ activeOnly: true }), routine.id, row.dateKey);
+      if (rests && (due.kind === "after-skip" || !allowsEasier(heldView(rests)))) return settle("dropped", "stale");
     }
     const gate = outreachGate({
       kind: due.kind, enabled: prefs.enabled, rhythm: store.profile().rhythm, quiet: prefs.quietHours,
@@ -303,17 +334,24 @@ export function createTaskReminderScheduler(options: TaskReminderOptions): TaskR
       loadToday: deliveredToday(store, now) + reservedMoments(store, now),
     });
     if (gate !== "ok") return settle(gate === "cap" || gate === "quiet" ? "held" : "dropped", gate);
+    // Answered before it went out, or not to be asked now: no other question takes its place.
+    const carries = questionOf(row);
+    if ((strong || carries) && (!carries || carries !== question)) return settle("dropped", "stale");
     const retry = retries.get(projectId);
     if (retry && retry.key === keyOf(item) && retry.notBefore > now) return "stop";
     const notices = options.notices();
     if (!notices) { backoff(projectId, item); return "stop"; }
     const locale = store.locale() ?? "en";
     const content = outreachContent(store, row, locale);
+    if (due.kind === "morning" && !along.has(row.id)) {
+      along.set(row.id, await options.waitedForMorning?.(owner, projectId).catch(() => 0) ?? 0);
+    }
+    const waited = along.get(row.id) ?? 0;
     try {
       await notices.deliver(owner, {
         key: `personal-coach:outreach:${projectId}:${row.id}`,
         title: content.title,
-        body: content.body,
+        body: waited ? `${content.body} ${waitingWords(locale, waited)}` : content.body,
         projectId,
         ...withActions(notices, content.noticeActions ?? content.actions, row.expiresAt ?? endOfLocalDay(store, now)),
       });
@@ -321,6 +359,7 @@ export function createTaskReminderScheduler(options: TaskReminderOptions): TaskR
       backoff(projectId, item);
       return "stop";
     }
+    along.delete(row.id);
     store.markOutreach(row.id, { status: "sent", sentAt: options.now() });
     retries.delete(projectId);
     return "next";
@@ -355,6 +394,19 @@ export function createTaskReminderScheduler(options: TaskReminderOptions): TaskR
         const step = await processOutreach(projectId, owner, store, item, now);
         if (step === "stop") return;
         continue;
+      }
+      if (item.kind === "practice" && activeHoldFor(store.listPracticeHolds({ activeOnly: true }), item.commitmentId, item.at)) {
+        retries.delete(projectId);
+        continue;
+      }
+      // A task done step by step rests like a practice; the reminder of a plain one still comes.
+      if (item.kind === "task") {
+        const task = store.getCommitment(item.commitmentId);
+        if (task && isPracticeTask(task) && activeHoldFor(store.listPracticeHolds({ activeOnly: true }), task.id, localDateAt(now, zoneOf(store)).key)) {
+          record("missed");
+          retries.delete(projectId);
+          continue;
+        }
       }
       // The master switch is off: the moment passed without a notice.
       if (!store.reminderPrefs().enabled) {
@@ -421,6 +473,13 @@ export function createTaskReminderScheduler(options: TaskReminderOptions): TaskR
         do {
           rearmWanted = false;
           const now = options.now();
+          for (const [projectId, end] of [...dayEnds]) {
+            if (disposed) return;
+            if (end > now) continue;
+            try { await readEarliest(projectId); } catch (cause) {
+              if (isNotFound(cause)) drop(projectId); else dayEnds.set(projectId, now + BACKOFF_LAST_MS);
+            }
+          }
           for (const [projectId, item] of [...earliest]) {
             if (disposed) return;
             if (effectiveAt(projectId, item) > now) continue;
@@ -474,6 +533,7 @@ export function createTaskReminderScheduler(options: TaskReminderOptions): TaskR
       owners.clear();
       earliest.clear();
       retries.clear();
+      dayEnds.clear();
     },
   };
 }

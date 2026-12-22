@@ -52,6 +52,8 @@ const { switchCadenceMode } = await import("../widgets/PlannerScheduleFields.tsx
 const { recurrenceSummary } = await import("../widgets/plannerShared.ts");
 const { cadenceToView, viewToCadence } = await import("../src/cadenceView.ts");
 const { resolveAlert } = await import("../../../apps/web/src/alerts.ts");
+const { answerStanding } = await import("./fakeStanding.ts");
+const { resetAgentStreams } = await import("../widgets/agentStanding.ts");
 
 const delay = (ms = 0) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -106,6 +108,7 @@ const response = (body: unknown, status = 200): Response =>
   });
 
 function resetRegistry(): void {
+  resetAgentStreams();
   localStorage.removeItem("polyth.agents.advancedSettings");
   const ticket = beginProjectListRequest();
   publishProjectList(ticket, []);
@@ -177,14 +180,12 @@ async function showAdvanced(root: ParentNode): Promise<void> {
   if (toggle.getAttribute("aria-checked") !== "true") await act(async () => { toggle.click(); await delay(10); });
 }
 
-/** An agent's Memory or Settings: the name menu's radio entries, the only way
- *  to the page's parts since the tabs went. */
+/** An agent's Memory or Settings: the page's own view tabs. */
 async function openAgentPart(root: ParentNode, name: string): Promise<void> {
-  const nameButton = root.querySelector<HTMLButtonElement>(".agent-head-name-button")!;
-  await act(async () => { nameButton.click(); await delay(10); });
-  const entry = [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')]
+  const tab = [...root.querySelectorAll<HTMLButtonElement>(".standing-view")]
     .find((item) => item.textContent?.trim() === name)!;
-  await act(async () => { entry.click(); await delay(30); });
+  assert.ok(tab, `the ${name} view tab is on the page`);
+  await act(async () => { tab.click(); await delay(30); });
 }
 
 function typeInto(field: HTMLInputElement | HTMLTextAreaElement, value: string): void {
@@ -200,6 +201,8 @@ function fakeServer(initial: ScheduleTaskDto[] = [], draft?: unknown) {
   globalThis.fetch = async (input, init) => {
     const url = String(input);
     const body = init?.body ? JSON.parse(String(init.body)) as Record<string, unknown> : {};
+    const standing = await answerStanding(tasks, input);
+    if (standing) return standing;
     if (url.includes("/api/schedule/preview")) return response({ runs: [Date.now() + 3_600_000], description: "weekly" });
     if (url === "/api/schedule/draft") {
       writes.push({ url, body });
@@ -329,8 +332,8 @@ test("a template becomes an active agent in two interactions, and its page opens
   assert.match(String(created.body.prompt), /unmerged/i);
   assert.deepEqual(page.opened.at(-1), { resource: "agent-1", projectId: "ag-tpl" }, "the new agent's page opens");
   await act(async () => { await delay(20); });
-  assert.equal(view.container.querySelector(".agent-head-name")?.textContent, "Nightly release captain");
-  assert.ok(view.container.querySelector(".agent-conversation"), "on its conversation");
+  assert.equal(view.container.querySelector(".standing-name")?.textContent, "Nightly release captain");
+  assert.ok(view.container.querySelector(".standing"), "on its conversation");
   await view.unmount();
 });
 
@@ -564,9 +567,9 @@ test("a request waiting in an agent's run is answered above its message box, and
   const asked = page.slots.filter((entry) => entry.slot === "session.permission.requests");
   assert.ok(asked.length > 0, "the conversation asks the host for the session's permission card");
   assert.deepEqual(asked.at(-1)!.context, { sessionId: "ses-9", requestIds: ["req-1"] });
-  const wait = view.container.querySelector(".agent-dock .agent-permission-wait")!;
+  const wait = view.container.querySelector(".standing-dock .agent-permission-wait")!;
   assert.match(wait.textContent ?? "", /waiting/);
-  assert.match(view.container.querySelector(".agent-head-status")!.textContent ?? "", /Waiting for you/);
+  assert.match(view.container.querySelector(".standing-status")!.textContent ?? "", /Waiting for your answer/);
   await act(async () => { buttonNamed(wait, "Open session")!.click(); await delay(10); });
   assert.deepEqual(page.sessions, ["ses-9"], "the way into the session stays beside the card");
   await view.unmount();
@@ -703,7 +706,7 @@ test("a question waits in its own card and is answered in its session", async ()
   const page = agentsPage("agent-ask");
   const view = await mounted(page.element);
   await act(async () => { await delay(30); });
-  const card = view.container.querySelector(".agent-dock .agent-request")!;
+  const card = view.container.querySelector(".standing-dock .agent-request")!;
   assert.match(card.textContent ?? "", /Which branch\?/);
   assert.equal(page.slots.some((entry) => entry.slot === "session.permission.requests"), false, "no permission card for a question");
   await view.unmount();
@@ -729,11 +732,11 @@ test("pausing an agent shows Paused at once and restores it when the server refu
   const phase = () => view.container.querySelector(".agent-screen")?.getAttribute("data-phase");
   await act(async () => { await delay(30); });
   assert.equal(phase(), "idle");
-  await act(async () => { view.container.querySelector<HTMLButtonElement>(".agent-head-name-button")!.click(); await delay(10); });
+  await act(async () => { view.container.querySelector<HTMLButtonElement>('.standing-actions button[aria-label="More"]')!.click(); await delay(10); });
   const pause = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((item) => item.textContent === "Pause wakes")!;
-  await act(async () => { pause.click(); await delay(0); });
+  await act(async () => { pause.click(); await delay(20); });
   assert.equal(phase(), "paused", "paused before the server answers");
-  assert.ok(buttonNamed(view.container, "Resume"), "the lead action becomes Resume");
+  assert.ok(buttonNamed(view.container, "Resume checks"), "the paused entry offers to resume checks");
   await act(async () => { refuse(); await delay(30); });
   assert.equal(pauses.length, 1, "sent once");
   assert.equal(phase(), "idle", "restored after the refusal");
@@ -758,12 +761,9 @@ test("a webhook wake shows its URL once after saving, and integration sources ar
 
   await act(async () => { buttonNamed(view.container, "Activate")!.click(); await delay(40); });
   // The new agent's page opens on Settings so the one-time URL is in view.
-  const nameButton = view.container.querySelector<HTMLButtonElement>(".agent-head-name-button")!;
-  await act(async () => { nameButton.click(); await delay(10); });
-  const settings = [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')]
+  const settings = [...view.container.querySelectorAll<HTMLButtonElement>(".standing-view")]
     .find((item) => item.textContent?.trim() === "Settings")!;
-  assert.equal(settings.getAttribute("aria-checked"), "true", "the page opens on Settings");
-  await act(async () => { settings.click(); await delay(10); });
+  assert.equal(settings.getAttribute("aria-current"), "page", "the page opens on Settings");
   assert.ok(view.container.querySelector(".agent-section[data-section=wakes] .agent-hook"), "the one-time URL is on the page");
   const hook = view.container.querySelector(".agent-hook")!;
   assert.match(hook.querySelector("code")!.textContent ?? "", /\/hooks\/schedule\/tok_x{40}$/);

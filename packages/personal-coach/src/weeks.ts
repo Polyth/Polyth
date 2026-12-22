@@ -53,6 +53,14 @@ const copyOf = (locale: string | undefined, id: WeekCopyId, values: Record<strin
   return catalog[id].replace(/\{(\w+)\}/g, (whole, key: string) => values[key] === undefined ? whole : String(values[key]));
 };
 
+/** The week in one plain sentence. "Most days" needs four of them and more than half of the planned ones. */
+export function weekDaysPhrase(locale: string | undefined, practiceDays: number, plannedDays: number): string {
+  if (plannedDays === 0) return copyOf(locale, "daysNone");
+  const catalog = weekCopyCatalogs[resolveCoachLocale(locale)] ?? weekCopyCatalogs.en!;
+  const id = practiceDays === 0 ? "daysQuiet" : practiceDays >= 4 && practiceDays * 2 > plannedDays ? "daysMost" : "daysSome";
+  return catalog[id] ?? copyOf(locale, "daysPhrase", { days: practiceDays, planned: plannedDays });
+}
+
 export const weekDiscussShown = (locale: string | undefined): string => copyOf(locale, "discussShown");
 
 const round1 = (n: number): number => Math.round(n * 10) / 10;
@@ -206,7 +214,7 @@ export function buildWeek(store: CoachStore, range: WeekRange, now: number, opts
 
   cards.push({
     id: "days", practiceDays, plannedDays, days,
-    phrase: plannedDays === 0 ? copyOf(locale, "daysNone") : copyOf(locale, "daysPhrase", { days: practiceDays, planned: plannedDays }),
+    phrase: weekDaysPhrase(locale, practiceDays, plannedDays),
   });
 
   const goal = pathGoal(store, undefined);
@@ -415,6 +423,11 @@ export function applyWeekProposal(store: CoachStore, proposal: CoachProposal): b
 }
 
 /** The hidden message of "discuss": the summary in words and numbers, from the stored week. */
+const WEEK_DISCUSS = "The person wants to talk about their weekly summary (";
+
+/** A message the button of the summary wrote: what it shows are set words, not the person's own. */
+export const isWeekDiscuss = (text: string): boolean => text.includes(WEEK_DISCUSS);
+
 export function weekDiscussText(week: CoachWeekRecord): string {
   const days = cardOf(week.payload, "days");
   const goal = cardOf(week.payload, "goal");
@@ -422,7 +435,7 @@ export function weekDiscussText(week: CoachWeekRecord): string {
   const obs = cardOf(week.payload, "observation");
   const focus = cardOf(week.payload, "focus");
   const lines = [
-    `The person wants to talk about their weekly summary (${week.weekKey}, ${String(week.payload.from)} to ${String(week.payload.to)}). Reply from these recorded numbers only; do not invent others.`,
+    `${WEEK_DISCUSS}${week.weekKey}, ${String(week.payload.from)} to ${String(week.payload.to)}). Reply from these recorded numbers only; do not invent others.`,
     days ? `Days with practice: ${days.practiceDays} of ${days.plannedDays} planned.` : "",
     goal ? `Goal "${goal.title}" (${goal.label}${goal.unit ? `, ${goal.unit}` : ""}): ${goal.delta === null ? "no measurement this week" : `${goal.start} to ${goal.end}, change ${goal.delta}`}.` : "",
     best?.day ? `Best day: ${best.day.dateKey} (${best.day.done} done).` : "",

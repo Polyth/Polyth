@@ -60,6 +60,7 @@ interface ProposalRow {
   reason: string | null;
   status: string;
   source_session_id: string | null;
+  replaced_by: string | null;
   created_at: number;
   updated_at: number;
 }
@@ -146,6 +147,7 @@ const proposalOf = (row: ProposalRow): CoachProposal => ({
   payload: JSON.parse(row.payload) as JsonObject,
   ...(row.reason ? { reason: row.reason } : {}),
   status: row.status as CoachProposalStatus,
+  ...(row.replaced_by ? { replacedBy: row.replaced_by } : {}),
   ...(row.source_session_id ? { sourceSessionId: row.source_session_id } : {}),
   createdAt: Number(row.created_at),
   updatedAt: Number(row.updated_at),

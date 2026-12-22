@@ -25,6 +25,7 @@ import { budgetExceeded, failureStreakReached, pendingFeedback, type AgentTrigge
 import { computeNextBeat, validateHeartbeat, type AgentHeartbeat } from "./agentHeartbeat.ts";
 import { eventMarks, heldNote, holdDecision, repeatedReport, type AgentEventMark } from "./agentHold.ts";
 import {
+  openNeeds,
   sameNeed,
   appendToNotebook,
   clipReport,
@@ -52,6 +53,7 @@ import {
   type PaceState,
 } from "./agentEvents.ts";
 import { AGENT_INPUT_LIMIT, type AgentContinuation, type AgentConversations, type AgentFreshReason, type ThreadTarget } from "./agentThread.ts";
+import { RunArchive, archiveFileFor } from "./runArchive.ts";
 
 export * from "./agentEvents.ts";
 export * from "./agentHeartbeat.ts";
@@ -156,6 +158,10 @@ export interface ScheduleRunRecord {
   trigger?: AgentTrigger;
   /** The person's words (only theirs). */
   input?: string;
+  /** Their messages one by one, when that tells more than `input`: several
+   *  that waited together, one the page knows by its id, one said before the
+   *  run could begin. */
+  messages?: AgentRunMessage[];
   /** Event wakes: the wake script's note. It may quote event data, so it is
    *  never shown or treated as the person's words. Records from before
    *  schema 5 kept it in `input`; loading moves it here once. */
@@ -276,6 +282,17 @@ export interface AgentRunMoment {
   until?: number;
 }
 
+/** One message of the person a run answers. */
+export interface AgentRunMessage {
+  /** The page's own id of this submission. */
+  id?: string;
+  text: string;
+  /** When it was said, not when the run began. */
+  at: number;
+  /** How many of the run's `attachments` came with it, in their order. */
+  files?: number;
+}
+
 /** What a run record keeps of one attachment: enough to show it. */
 export interface AgentRunAttachment {
   name: string;
@@ -318,6 +335,8 @@ export interface AgentRunActivity {
 
 /** A message from the person waiting for the run in progress. */
 export interface AgentQueuedMessage {
+  /** The page's own id of this submission. */
+  id?: string;
   text: string;
   at: number;
   /** How many files came with it. */
@@ -395,6 +414,8 @@ export interface RunStart {
   note?: string;
   /** Validated `_inbox/` files the person sent with their message. */
   attachments?: AttachmentRef[];
+  /** The messages `input` and `attachments` came in. */
+  messages?: AgentRunMessage[];
   /** The person's choice for their message; absent = `auto`. */
   continuation?: Exclude<AgentContinuation, "auto">;
   /** Where the person's message goes, fixed when it waited for the run in
@@ -753,6 +774,13 @@ export function validateRunAttachments(raw: unknown): AttachmentRef[] {
   });
 }
 
+/** The page's id of one submission, from untrusted input. Throws `invalid-input`. */
+export function validateClientId(raw: unknown): string | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  if (typeof raw !== "string" || !/^[\w.:-]{1,100}$/.test(raw)) throw err("clientId must be a short id");
+  return raw;
+}
+
 /** What a run record keeps of the files it was sent. */
 const attachmentSummary = (refs: readonly AttachmentRef[]): AgentRunAttachment[] =>
   refs.map((ref) => ({
@@ -783,6 +811,7 @@ function restoreQueued(raw: unknown): AgentQueuedMessage[] {
       || typeof saved.at !== "number" || !Number.isFinite(saved.at)) return [];
     const files = saved.attachments;
     return [{
+      ...(typeof saved.id === "string" && saved.id ? { id: saved.id } : {}),
       text: saved.text.slice(0, AGENT_INPUT_LIMIT),
       at: saved.at,
       ...(typeof files === "number" && Number.isSafeInteger(files) && files > 0 ? { attachments: files } : {}),
@@ -790,6 +819,25 @@ function restoreQueued(raw: unknown): AgentQueuedMessage[] {
       ...(typeof saved.sessionId === "string" && saved.sessionId ? { sessionId: saved.sessionId } : {}),
     }];
   });
+}
+
+/** The messages of a saved start; none when any of them is malformed, for the
+ *  start's own words and files are whole without them. */
+function restoreMessages(raw: unknown): AgentRunMessage[] {
+  if (!Array.isArray(raw)) return [];
+  const messages = raw.flatMap((item): AgentRunMessage[] => {
+    const saved = item as Record<string, unknown> | null;
+    if (!saved || typeof saved !== "object" || typeof saved.text !== "string"
+      || typeof saved.at !== "number" || !Number.isFinite(saved.at)) return [];
+    const files = saved.files;
+    return [{
+      ...(typeof saved.id === "string" && saved.id ? { id: saved.id } : {}),
+      text: saved.text.slice(0, AGENT_INPUT_LIMIT),
+      at: saved.at,
+      ...(typeof files === "number" && Number.isSafeInteger(files) && files > 0 ? { files } : {}),
+    }];
+  });
+  return messages.length === raw.length ? messages : [];
 }
 
 /** A saved `queuedStart`, checked again on load. Only the person's start
@@ -818,12 +866,14 @@ function restoreQueuedStart(raw: unknown): RunStart | undefined {
       }
       : FRESH_REASONS.includes(savedThread.reason as AgentFreshReason) ? { reason: savedThread.reason as AgentFreshReason } : undefined;
   const chainDepth = saved.chainDepth;
+  const messages = restoreMessages(saved.messages);
   return {
     trigger: saved.trigger,
     ...(saved.late === true ? { late: true } : {}),
     ...(input ? { input } : {}),
     ...(typeof saved.note === "string" && saved.note ? { note: saved.note } : {}),
     ...(attachments.length ? { attachments } : {}),
+    ...(messages.length ? { messages } : {}),
     ...(saved.continuation === "continue" || saved.continuation === "new" ? { continuation: saved.continuation } : {}),
     ...(thread ? { thread } : {}),
     ...(saved.closing === true ? { closing: true } : {}),
@@ -942,6 +992,11 @@ export interface ScheduleServiceOptions {
   /** Waits before a refused start is tried again (see `START_RETRY_CODES`);
    *  empty never retries. */
   startRetryDelaysMs?: readonly number[];
+  /** The archive of runs beside a document (`archiveFileFor`), when the owner
+   *  keeps them itself to read them too. */
+  archiveFor?: (file: string) => RunArchive;
+  /** An agent was deleted: what is kept beside it goes too. */
+  onRemoved?: (task: ScheduleTask) => void;
 }
 
 export interface SchedulePreview {
@@ -980,8 +1035,10 @@ export interface ScheduleService {
    *  person's words while stopped (unavailable). `sessionId` resumes exactly
    *  that conversation; it is accepted only with `continue`, never for an
    *  agent bound to a chosen session (invalid-input). The caller checks that
-   *  the session is one of the agent's own (see the run route). */
-  runNow(id: string, opts?: { input?: string; attachments?: unknown[]; continuation?: AgentContinuation; sessionId?: string }): Promise<ScheduleTask>;
+   *  the session is one of the agent's own (see the run route). `clientId` is
+   *  the page's id of the message: sent again with it, the message is not
+   *  said twice. */
+  runNow(id: string, opts?: { input?: string; attachments?: unknown[]; continuation?: AgentContinuation; sessionId?: string; clientId?: string }): Promise<ScheduleTask>;
   /** Close `sessionId`, the agent's current conversation, and start a new one
    *  for the person's message in a single step under the agent's message
    *  lock. A closing run goes into that session (`closing: true`, no person
@@ -990,7 +1047,7 @@ export interface ScheduleService {
    *  closing run settles, whatever its outcome. Refuses `busy` while a run
    *  works or a start already waits, `invalid-input` for an agent bound to a
    *  chosen session, and the usual refusals of `runNow`. */
-  closeConversation(id: string, opts: { sessionId: string; input?: string; attachments?: unknown[] }): Promise<ScheduleTask>;
+  closeConversation(id: string, opts: { sessionId: string; input?: string; attachments?: unknown[]; clientId?: string }): Promise<ScheduleTask>;
   /** Offer a Polyth event to every agent whose event wake matches it. */
   dispatchEvent(event: AgentEvent): void;
   /** Agent (and chain depth) whose run owns `sessionId`, if any. `trigger`
@@ -1608,6 +1665,16 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
   const inFlight = new Set<string>();
   let observers = new AbortController();
 
+  // ---- runs the document no longer holds -------------------------------------
+  const ownArchives = new Map<string, RunArchive>();
+  const archiveOf = (task: Pick<ScheduleTask, "spaceId">): RunArchive => {
+    const file = archiveFileFor(opts.spaceFile && task.spaceId ? opts.spaceFile(task.spaceId) : opts.file);
+    if (opts.archiveFor) return opts.archiveFor(file);
+    let archive = ownArchives.get(file);
+    if (!archive) ownArchives.set(file, archive = new RunArchive(file));
+    return archive;
+  };
+
   // One-time migration. Pre-content-trust managed tasks are never grandfathered
   // into execution merely because their old path/digest record exists.
   let migrated = schemaMoved;
@@ -1715,8 +1782,29 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
     return t;
   };
 
+  /** Something may still come of this run, it still asks for the person, or the
+   *  agent has not heard what they said of it: it stays in the document however
+   *  many newer ones there are. */
+  const unsettled = (run: ScheduleRunRecord): boolean =>
+    run.status === "running" || run.lateReport !== undefined || pendingFeedback([run]).length > 0 || openNeeds([run], now(), 1).length > 0;
+
+  /** A run of any age, to change it: an archived one comes back into the
+   *  document, where the agent and the page read what is still to be done. */
+  const runToChange = (t: ScheduleTask, runId: string): ScheduleRunRecord | undefined => {
+    const known = t.history?.find((run) => run.runId === runId);
+    if (known) return known;
+    const run = archiveOf(t).get(t.id, runId);
+    if (run) t.history = [...(t.history ?? []), run].sort((a, b) => b.startedAt - a.startedAt);
+    return run;
+  };
+
   const pushHistory = (t: ScheduleTask, rec: ScheduleRunRecord): void => {
-    t.history = [rec, ...(t.history ?? [])].slice(0, HISTORY_LIMIT);
+    const next = [rec, ...(t.history ?? [])];
+    let kept = 0;
+    t.history = next.filter((run, index) => index < HISTORY_LIMIT || (unsettled(run) && (kept += 1) <= HISTORY_LIMIT));
+    // In the archive before the document without them is saved.
+    const here = new Set(t.history);
+    for (const run of next) if (!here.has(run)) archiveOf(t).put(t.id, run);
   };
 
   /** Notes from a run's report go into the notebook. A rolling session that
@@ -2018,15 +2106,15 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
       task.nextRunAt = computeNextRun(task, now());
     }
     task.updatedAt = now();
+    const startedAt = now();
     const rec: ScheduleRunRecord = {
       runId,
-      startedAt: now(),
+      startedAt,
       status: "running",
       trigger,
       ...(late ? { late: true } : {}),
-      ...(input ? { input } : {}),
+      ...said(start, startedAt),
       ...(note ? { note } : {}),
-      ...(attachments?.length ? { attachments: attachmentSummary(attachments) } : {}),
       ...(events?.length ? { events: events.map(describeEvent), marks: eventMarks(events) } : {}),
       ...(chainDepth ? { chainDepth } : {}),
       ...(closing ? { closing: true } : {}),
@@ -2131,6 +2219,27 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
    *  and `attachments` (an event script's words are its `note`). */
   const personal = (start: RunStart): boolean => Boolean(start.input || start.attachments?.length);
 
+  /** What the person sent, as the run's record keeps it. */
+  const said = ({ input, attachments, messages = [] }: RunStart, startedAt: number): Pick<ScheduleRunRecord, "input" | "attachments" | "messages"> => ({
+    ...(input ? { input } : {}),
+    ...(attachments?.length ? { attachments: attachmentSummary(attachments) } : {}),
+    ...(messages.length > 1 || messages.some((message) => message.id || message.at < startedAt) ? { messages } : {}),
+  });
+
+  /** The person's message on its way into a run. */
+  const personStart = (input: string | undefined, attachments: AttachmentRef[], id: string | undefined): Pick<RunStart, "input" | "attachments" | "messages"> => ({
+    ...(input ? { input } : {}),
+    ...(attachments.length ? { attachments } : {}),
+    ...(input || attachments.length ? {
+      messages: [{ ...(id ? { id } : {}), text: input ?? "", at: now(), ...(attachments.length ? { files: attachments.length } : {}) }],
+    } : {}),
+  });
+
+  /** The page sends a message again when it did not hear that it arrived. */
+  const alreadyHas = (task: ScheduleTask, id: string | undefined): boolean => id !== undefined && (
+    [...(task.queued ?? []), ...(queuedNext.get(task.id)?.messages ?? [])].some((message) => message.id === id)
+    || (task.history ?? []).some((run) => run.messages?.some((message) => message.id === id)));
+
   /** Whether a run is the "next wake" requests wait for: any wake that is
    *  not a conversation with the person (they would be done in the middle of
    *  one, and the person's chat would use them up). A heartbeat is a routine
@@ -2170,12 +2279,12 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
   const dropWaiting = (task: ScheduleTask, start: RunStart, reason: string): void => {
     delete task.queuedStart;
     delete task.queued;
+    const at = now();
     pushHistory(task, {
-      runId: randomUUID(), startedAt: now(), finishedAt: now(),
+      runId: randomUUID(), startedAt: at, finishedAt: at,
       status: "skipped", error: reason, trigger: start.trigger,
-      ...(start.input ? { input: start.input } : {}),
+      ...said(start, at),
       ...(start.note ? { note: start.note } : {}),
-      ...(start.attachments?.length ? { attachments: attachmentSummary(start.attachments) } : {}),
     });
     save();
   };
@@ -2234,12 +2343,16 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
   };
 
   /** One waiting message, as the agent's page lists it. */
-  const queuedMessage = (start: RunStart): AgentQueuedMessage => ({
-    text: start.input ?? "",
-    at: now(),
-    ...(start.attachments?.length ? { attachments: start.attachments.length } : {}),
-    ...(start.continuation ? { continuation: start.continuation } : {}),
-  });
+  const queuedMessage = (start: RunStart): AgentQueuedMessage => {
+    const { id, at = now() } = start.messages?.[0] ?? {};
+    return {
+      ...(id ? { id } : {}),
+      text: start.input ?? "",
+      at,
+      ...(start.attachments?.length ? { attachments: start.attachments.length } : {}),
+      ...(start.continuation ? { continuation: start.continuation } : {}),
+    };
+  };
 
   /** The person's next message joins the start already waiting: one run
    *  answers both. Their words follow the earlier ones, files add up, and a
@@ -2258,12 +2371,18 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
       throw err(`One run takes at most ${MAX_RUN_ATTACHMENTS} files and the waiting messages would carry ${attachments.length}. Send these once the next run has started.`, "payload-too-large");
     }
     const continuation = next.continuation ?? (own ? waiting.continuation : undefined);
+    // A start saved by an older version has its words only as a whole: they are one message then.
+    const earlier = !own ? [] : waiting.messages ?? [{
+      text: waiting.input ?? "", at: now(), ...(waiting.attachments?.length ? { files: waiting.attachments.length } : {}),
+    }];
+    const messages = [...earlier, ...(next.messages ?? [])];
     return {
       trigger: waiting.trigger === "event" ? "event" : "manual",
       ...(waiting.late ? { late: true } : {}),
       ...(input ? { input } : {}),
       ...(waiting.note ? { note: waiting.note } : {}),
       ...(attachments.length ? { attachments } : {}),
+      ...(messages.length ? { messages } : {}),
       ...(continuation ? { continuation } : {}),
       ...(waiting.events?.length ? { events: waiting.events } : {}),
       ...(waiting.chainDepth ? { chainDepth: waiting.chainDepth } : {}),
@@ -2277,6 +2396,7 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
    *  `sendPersonal` is this under the agent's message lock; the close flow
    *  runs it inside the same lock, after the closing run it waits behind. */
   const sendPersonalOp = async (task: ScheduleTask, executable: ScheduleTask, start: RunStart): Promise<void> => {
+    if (alreadyHas(task, start.messages?.[0]?.id)) return;
     const gen = generation;
     // Stopped, restarting, or a saved start nobody waits on yet (before
     // the first start()): nothing runs ahead of it. The message joins the
@@ -2707,7 +2827,7 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
     },
     setNeedDone(id, runId, index, done, answer) {
       const t = mustGet(id);
-      const run = t.history?.find((record) => record.runId === runId);
+      const run = runToChange(t, runId);
       const need = run?.needs?.[index];
       if (!run || !need) throw err("request not found", "not-found");
       // The same request asked in several reports is one to-do: settle (or
@@ -2725,14 +2845,13 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
     },
     setFeedback(id, runId, feedback) {
       const t = mustGet(id);
-      const run = t.history?.find((record) => record.runId === runId);
+      if (feedback !== null && feedback.verdict !== "up" && feedback.verdict !== "down") throw err("verdict must be up or down");
+      const note = feedback !== null && typeof feedback.note === "string"
+        ? feedback.note.replace(/\s+/g, " ").trim().slice(0, FEEDBACK_NOTE_LIMIT) : "";
+      const run = runToChange(t, runId);
       if (!run) throw err("run not found", "not-found");
       if (feedback === null) delete run.feedback;
-      else {
-        if (feedback.verdict !== "up" && feedback.verdict !== "down") throw err("verdict must be up or down");
-        const note = typeof feedback.note === "string" ? feedback.note.replace(/\s+/g, " ").trim().slice(0, FEEDBACK_NOTE_LIMIT) : "";
-        run.feedback = { verdict: feedback.verdict, ...(note ? { note } : {}), at: now() };
-      }
+      else run.feedback = { verdict: feedback.verdict, ...(note ? { note } : {}), at: now() };
       t.updatedAt = now();
       save();
       return t;
@@ -2908,9 +3027,14 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
     },
     remove(id) {
       const before = tasks.length;
-      tasks = tasks.filter((t) => t.id !== id);
-      queuedNext.delete(id);
-      if (tasks.length !== before) save();
+      const removed = tasks.find((t) => t.id === id);
+      if (removed) {
+        archiveOf(removed).deleteAgent(id);
+        tasks = tasks.filter((t) => t.id !== id);
+        queuedNext.delete(id);
+        save();
+        opts.onRemoved?.(removed);
+      }
       return tasks.length !== before;
     },
     setEnabled(id, enabled) {
@@ -2938,6 +3062,7 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
       }
       const input = runOpts?.input?.trim().slice(0, INPUT_LIMIT);
       const attachments = validateRunAttachments(runOpts?.attachments);
+      const clientId = validateClientId(runOpts?.clientId);
       const continuation = runOpts?.continuation;
       if (continuation !== undefined && !isAgentContinuation(continuation)) throw err(`continuation must be ${CONTINUATION_VALUES}`);
       // An explicit session is the person resuming a conversation: only with
@@ -2953,8 +3078,7 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
       }
       await fire(t, t, {
         trigger: "manual",
-        ...(input ? { input } : {}),
-        ...(attachments.length ? { attachments } : {}),
+        ...personStart(input, attachments, clientId),
         // `auto` is the default, not a choice: it never overrides one.
         ...(continuation && continuation !== "auto" ? { continuation } : {}),
         ...(chosen ? { thread: { sessionId: chosen, resume: true } } : {}),
@@ -2969,10 +3093,12 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
       }
       const input = closeOpts.input?.trim().slice(0, INPUT_LIMIT);
       const attachments = validateRunAttachments(closeOpts.attachments);
+      const clientId = validateClientId(closeOpts.clientId);
       if (targetModeOf(t) === "existing-session") {
         throw err("This agent always works in the session chosen for it, so its conversation cannot be closed.");
       }
       return serially(t.id, async () => {
+        if (alreadyHas(t, clientId)) return t;
         if (paused()) throw err("Agents are not running right now (Polyth is stopping or restarting them). Try again in a moment.", "unavailable");
         // One conversation at a time: a closing run must not land beside a
         // run in progress, and the message must not overtake a waiting start.
@@ -2998,8 +3124,7 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
         // queue behind the closing run (or starts it if that already ended).
         await sendPersonalOp(t, t, {
           trigger: "manual",
-          ...(input ? { input } : {}),
-          ...(attachments.length ? { attachments } : {}),
+          ...personStart(input, attachments, clientId),
           thread: { reason: "closed" },
         });
         return t;
@@ -3200,8 +3325,10 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
       }
       // Managed tasks whose file/id vanished: preserve the existing explicit
       // remove policy. Changed files above retain the last approved history.
-      tasks = tasks.filter((t) =>
-        !(t.projectId === projectId && t.source === "loop-file" && t.loopId && !seenIds.has(t.loopId)));
+      const gone = tasks.filter((t) =>
+        t.projectId === projectId && t.source === "loop-file" && t.loopId && !seenIds.has(t.loopId));
+      for (const t of gone) { archiveOf(t).deleteAgent(t.id); opts.onRemoved?.(t); }
+      tasks = tasks.filter((t) => !gone.includes(t));
       // Persist diagnostics: a clean scan clears them, an identical error
       // keeps its firstSeenAt (and dismissal, unless the rescan was explicit).
       const prevErrors = loopErrorsByProject[projectId] ?? [];
@@ -3407,6 +3534,7 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
       queuedNext.clear();
       if (dropped) save();
       observers.abort();
+      for (const archive of ownArchives.values()) archive.close();
     },
   };
 }

@@ -1,4 +1,5 @@
 import type { RouteHandler, SessionEvent, SessionProjection, SessionService, SpaceContext } from "@polyth/contracts";
+import { isMatterPurpose } from "@polyth/contracts/standing";
 import { isCoachTimeZone, localDateAt } from "./home.ts";
 import type { CoachStore } from "./index.ts";
 import { threadKey } from "./thread.ts";
@@ -132,6 +133,7 @@ export function createCoachConversations(deps: {
     const owned = (await sessions.list(projectId))
       .filter((session: SessionProjection) => session.projectId === projectId
         && session.id !== threadId
+        && !isMatterPurpose(session.purpose)
         && session.spaceId === space.spaceId
         && session.status !== "archived"
         && !session.archivedForMe

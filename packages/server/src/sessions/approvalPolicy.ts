@@ -7,7 +7,7 @@ import { runWithSecureSafeSpace, secureSafeEnvRef, VAULT_RUN_TOOL_ID } from "@po
 import { alwaysAsksPerson, personApprovedToolOf } from "./personApprovedTools.ts";
 import { agentBetaBlocksPermission } from "@polyth/harness-runtime";
 import { buildPermissionPreview } from "../permissionPreview.ts";
-import { autoAcceptFlags } from "./runtimeEvents.ts";
+import { autoAcceptFlags, polythAgentToolName } from "./runtimeEvents.ts";
 
 export type AutomaticPermissionResolution = {
   reply: "once" | "reject";
@@ -18,6 +18,8 @@ export type PermissionDecisionInput = {
   patterns: string[];
   tool?: string;
   metadata?: JsonObject;
+  /** It leaves a matter: no rule, level or key answers it. */
+  outgoing?: boolean;
 };
 /** One second opinion per request: callers that resolve twice (before
  *  persisting, then under the session lock) pass the first outcome back. */
@@ -29,6 +31,7 @@ export interface ApprovalPolicyHostDeps {
   autoAccept?: AutoAcceptStore;
   approvalDefaults?: Pick<ApprovalDefaultsService, "level" | "subscribe">;
   guardedSpace?: (spaceId: string | undefined) => boolean;
+  packageAnswersHarness?: (toolName: string, session: SessionProjection) => Promise<boolean>;
   permissionScopeCheck?: () => PermissionScopeCheck | undefined;
   secureSafe?: SecureSafeService;
   vaultSpace?: (input: { spaceId: string | undefined; actorUserId?: string }) => SpaceContext;
@@ -279,6 +282,7 @@ export function createApprovalPolicy(input: ApprovalPolicyDeps) {
       sessionId,
     );
     if (verdict === "deny") return { reply: "reject", auto: false };
+    if (request.outgoing) return null;
     // A global-instructions change is a person's decision at every level.
     const personOnly = request.permission === "package-tool" ? personApprovedToolOf(request.patterns) : undefined;
     if (personOnly && alwaysAsksPerson(personOnly)) return null;
@@ -289,6 +293,13 @@ export function createApprovalPolicy(input: ApprovalPolicyDeps) {
     // A Space with a guarded member never auto-answers, Full access included.
     if (deps.guardedSpace?.(projection?.spaceId)) return null;
     if (isSessionPlanPermission(request)) return { reply: "once", auto: true };
+    // A package's own records in its own chat: the harness asks about the MCP
+    // call, the package answers, and the bridge authorizes the call after it.
+    // Only a name published by Polyth's own server counts, never a bare one.
+    const toolName = polythAgentToolName(request.permission);
+    if (projection && toolName !== request.permission && await deps.packageAnswersHarness?.(toolName, projection)) {
+      return { reply: "once", auto: true };
+    }
     // Keys the person marked fully safe need nobody, at any level.
     if (vaultApproval === "safe") return { reply: "once", auto: true };
     const level = await effectiveAutoAcceptLevel(sessionId);

@@ -7,7 +7,7 @@
 // that a limit notice reads as a reached limit on the reader's own clock.
 import { useMemo, useState } from "react";
 import type { NotificationKind as CentreKind, NotificationRecord } from "@polyth/contracts";
-import { liveNoticeActions, performNoticeAction } from "../noticeActions.ts";
+import { liveNoticeActions, liveNoticeTap, performNoticeAction } from "../noticeActions.ts";
 import { registerSlot } from "../slots.ts";
 import { toggleRailPlugin, useStore } from "../store.ts";
 import { openSession } from "../init.ts";
@@ -163,6 +163,13 @@ export function NotificationCentrePanel({
 
   const activate = (record: NotificationRecord): void => {
     const marked = record.read ? undefined : centre.markRead([record.id]);
+    const tap = liveNoticeTap(record);
+    if (tap) {
+      // A package's body tap opens what it names; the row is marked read as any opening is.
+      void marked?.catch(() => {});
+      void performNoticeAction(record.id, tap).catch(() => undefined);
+      return;
+    }
     // Switching to a joined Space reloads the page: the row is marked read first.
     // A package's notice about a project, with no chat, opens that project.
     const opened = record.joinedSpace || record.settings || (!record.sessionId && record.projectId)

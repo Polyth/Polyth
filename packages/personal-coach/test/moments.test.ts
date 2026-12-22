@@ -8,6 +8,8 @@ import { createCoachStore, type CoachMomentKind, type CoachStore } from "../src/
 import { createCoachActionHandler, type CoachActionOutcome } from "../src/outreachActions.ts";
 import { outreachCards } from "../src/outreachRoutes.ts";
 import { momentCandidates, reservedMoments, weekIntent } from "../src/moments.ts";
+import { bookRecords } from "../src/book.ts";
+import { answerLine, hurtsLine } from "../src/lines.ts";
 import { startIntent } from "../src/outreachNotice.ts";
 import { addRoutine, at, plannedStore, schedulerKit, HOUR } from "./outreachKit.ts";
 
@@ -190,8 +192,11 @@ test("evening: with exactly one routine left the card offers to run it; the noti
   const row = store.listOutreach({ kind: "evening" })[0]!;
   const outcome = await press(row.id, "open-run");
   assert.deepEqual(outcome.open, { projectId: "p1", intent: `run:${routine.id}:full` });
-  const second = await press(row.id, "open");
-  assert.equal(second.status, "answered");
+  // Opening it afterwards still shows it; only an answer is given once.
+  const place = { projectId: "p1", intent: `moment:2030-01-01:${row.id}` };
+  assert.deepEqual(await press(row.id, "open"), { status: "done", open: place });
+  assert.deepEqual([(await press(row.id, "move-tomorrow")).status, (await press(row.id, "open-run")).open], ["answered", place]);
+  assert.equal(store.getOutreach(row.id)!.action, "open-run");
 });
 
 test("evening: moving a routine skips today's occurrence with a reason", async () => {
@@ -206,14 +211,16 @@ test("evening: moving a routine skips today's occurrence with a reason", async (
   assert.equal(store.getRoutineOccurrence(routine.id, "2030-01-01")?.status, "skipped");
 });
 
-test("evening: the notice button «Open» opens Today", async () => {
-  const { store, kit, press } = evening();
+test("evening: the notice button «Open» opens that evening, also the next morning", async () => {
+  const { store, clock, kit, press } = evening();
   dayWithRecords(store);
   moment(store, "evening", 21 * 60);
   await kit.scheduler.refresh("p1");
   await kit.runAt(at(0, "21:00"));
-  const outcome = await press(store.listOutreach({ kind: "evening" })[0]!.id, "open");
-  assert.deepEqual(outcome.open, { projectId: "p1", intent: "today" });
+  const { id } = store.listOutreach({ kind: "evening" })[0]!;
+  clock.t = at(1, "09:00");
+  for (let time = 0; time < 2; time += 1) assert.deepEqual((await press(id, "open")).open, { projectId: "p1", intent: `moment:2030-01-01:${id}` });
+  assert.equal(store.getOutreach(id)!.action, undefined, "looking answers nothing: its buttons stay");
 });
 
 // ---- the week ----------------------------------------------------------------------
@@ -302,7 +309,7 @@ test("schema v10 upgrades to v11 keeping every outreach row, which now may be a 
 
   const store = createCoachStore(path);
   const version = new DatabaseSync(path);
-  assert.equal(Number((version.prepare("PRAGMA user_version").get() as unknown as { user_version: number }).user_version), 12);
+  assert.equal(Number((version.prepare("PRAGMA user_version").get() as unknown as { user_version: number }).user_version), 14);
   version.close();
   const rows = store.listOutreach();
   assert.deepEqual(rows.map((row) => [row.id, row.kind, row.status, row.action ?? null, row.reason ?? null]).sort(), [["o1", "silence", "sent", "not-now", null], ["o2", "after-skip", "dropped", null, "late"]]);
@@ -333,4 +340,89 @@ test("the weekly notice opens the story of the week it names, and the Week tab w
   assert.equal(weekIntent(row({})), "week");
   assert.equal(weekIntent(row({ weekId: "" })), "week");
   assert.equal(startIntent(row({ weekId: "w-42" })), "week:w-42");
+});
+
+test("a server nobody touches writes every morning, not only on the day it was last looked at", async () => {
+  for (const rhythm of ["off", "active"] as const) {
+    const { store, clock } = plannedStore({ startMs: at(0, "20:00"), rhythm });
+    store.setMoment({ kind: "morning", enabled: true, minuteOfDay: 510 });
+    const kit = schedulerKit({ store, clock });
+    await kit.scheduler.refresh("p1");
+    // Only the timer that is armed runs.
+    for (let timer = kit.armed(); timer && clock.t + timer.ms <= at(3, "12:00"); timer = kit.armed()) await kit.runAt(clock.t + timer.ms);
+    const mornings = store.listOutreach({ kind: "morning", limit: 10 }).filter(({ status }) => status === "sent").map(({ sentAt }) => sentAt).toSorted();
+    assert.deepEqual(mornings, [at(1, "08:30"), at(2, "08:30"), at(3, "08:30")], rhythm);
+    store.close();
+  }
+});
+
+// ---- the morning after strong pain ----------------------------------------------
+
+/** Strong pain said in the evening of day 0; the morning message is at 08:00. */
+function strongPain() {
+  const own = evening();
+  const { store, clock } = own;
+  const run = addRoutine(store, { minute: 13 * 60 });
+  clock.t = at(0, "20:00");
+  const say = (reply: string): void => { answerLine({ store, locale: "en", now: clock.t }, { line: store.openLine()!.id, reply, clientId: `said:${clock.t}` }); };
+  hurtsLine({ store, locale: "en", now: clock.t }, { itemKind: "routine", itemId: run.id });
+  say("strong");
+  moment(store, "morning", 8 * 60);
+  const mornings = () => own.kit.delivered.filter(({ title }) => title === "Good morning");
+  return { ...own, say, mornings };
+}
+
+test("after strong pain the morning message asks how it is now, in place of the mood, each morning until the answer", async () => {
+  const { store, clock, kit, press, say, mornings } = strongPain();
+  await kit.scheduler.refresh("p1");
+  const lines: string[] = [];
+  for (const day of [1, 2, 3]) {
+    await kit.runAt(at(day, "08:00"));
+    assert.equal(mornings().length, day, "one notice a morning");
+    const notice = mornings().at(-1)!;
+    assert.equal(notice.body, "How is it now?");
+    assert.deepEqual((notice.actions as Array<{ id: string; mode: string }>).map((a) => [a.id, a.mode]), [["open", "open"]], "nothing is lifted from a locked screen");
+    const line = store.openLine()!;
+    assert.equal(line.text, "How is it now?");
+    lines.push(line.id);
+    const row = store.listOutreach({ kind: "morning" }).find(({ dateKey }) => dateKey === `2030-01-0${day + 1}`)!;
+    for (const actionId of ["open", "show"]) assert.equal((await press(row.id, actionId)).open?.intent, `line:2030-01-0${day + 1}:${line.id}`);
+    assert.equal((await press(row.id, "mood-3")).status, "stale");
+    assert.equal(store.getOutreach(row.id)!.action, undefined, "looking is no answer");
+    const shown = bookRecords(store, "UTC", at(1, "00:00"), at(day + 1, "00:00"));
+    assert.deepEqual(shown.filter(({ kind }) => kind === "moment" || kind === "them").map(({ id }) => id), [`line:${line.id}`], "one question, and no mood beside it");
+  }
+  assert.equal(new Set(lines).size, 3);
+  const first = store.listOutreach({ kind: "morning" }).find(({ dateKey }) => dateKey === "2030-01-02")!;
+  assert.equal((await press(first.id, "show")).open?.intent, `line:2030-01-04:${lines[2]}`, "an older notice leads to the question of today");
+  clock.t = at(3, "09:00");
+  say("fine");
+  await kit.scheduler.refresh("p1");
+  await kit.runAt(at(4, "08:00"));
+  assert.equal(mornings().at(-1)!.body, "How are you today?", "answered, the ordinary morning is back");
+});
+
+test("with the morning message off, how it is now is asked in the conversation and no notice comes", async () => {
+  const { store, kit, mornings } = strongPain();
+  store.setMoment({ kind: "morning", enabled: false, minuteOfDay: 8 * 60 });
+  await kit.scheduler.refresh("p1");
+  const before = kit.delivered.length;
+  await kit.runAt(at(1, "08:00"));
+  assert.equal(store.openLine()!.text, "How is it now?");
+  assert.equal(kit.delivered.length, before);
+  assert.equal(mornings().length, 0);
+});
+
+test("answered before the delivery is tried again: nothing is sent, and no mood question instead", async () => {
+  const { store, clock, kit, say, mornings } = strongPain();
+  await kit.scheduler.refresh("p1");
+  kit.failing.deliver = 1;
+  await kit.runAt(at(1, "08:00"));
+  assert.equal(mornings().length, 0);
+  clock.t = at(1, "08:00") + 5_000;
+  say("fine");
+  await kit.scheduler.refresh("p1");
+  await kit.runAt(at(1, "08:10"));
+  assert.equal(mornings().length, 0);
+  assert.equal(store.listOutreach({ kind: "morning" })[0]!.status, "dropped");
 });

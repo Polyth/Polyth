@@ -428,7 +428,7 @@ export function dictationControlsMounted(): boolean {
 export function toggleDictation(): boolean {
   const controllers = [...micControllers];
   const target = controllers.find((controller) =>
-    controller.element()?.closest(".composer-rail, .mobile-composer-rail")) ?? controllers[0];
+    controller.element()?.closest(".composer-rail, .mobile-composer-rail, .lean-composer")) ?? controllers[0];
   return target?.toggle() ?? false;
 }
 
@@ -575,7 +575,7 @@ function MicButton() {
 
   /** Stream the run's cumulative transcript into the composer it started in. */
   const publish = (text: string, final: boolean) => {
-    requestComposerDictation({ runId: runIdRef.current, text, final });
+    requestComposerDictation({ runId: runIdRef.current, text, final, origin: controlRef.current });
   };
 
   const discardPending = (spoken = false) => {
@@ -903,7 +903,7 @@ function MicButton() {
       if (stale()) return;
       originScopeRef.current = null;
       setPhase("idle");
-      requestComposerDictation({ runId: job.runId, text: text.trim(), final: true });
+      requestComposerDictation({ runId: job.runId, text: text.trim(), final: true, origin: controlRef.current });
     } catch (sendError) {
       if (stale()) return;
       originScopeRef.current = null;
@@ -960,7 +960,7 @@ function MicButton() {
           originScopeRef.current = null;
           resetLevel();
           setPhase("idle");
-          requestComposerDictation({ runId, text: text.trim(), final: true });
+          requestComposerDictation({ runId, text: text.trim(), final: true, origin: controlRef.current });
         })
         .catch((stopError) => {
           if (streamRef.current === stream) streamRef.current = null;
@@ -1018,7 +1018,7 @@ function MicButton() {
       originScopeRef.current = null;
       resetLevel();
       setPhase("idle");
-      if (commit) requestComposerDictation({ runId, text, final: true });
+      if (commit) requestComposerDictation({ runId, text, final: true, origin: controlRef.current });
     };
 
     const listen = (): unknown => {
@@ -1456,6 +1456,9 @@ export function installVoice(host: WebPackageHost): () => void {
   const openSetup = (sectionId: "setup" | "listening" = "setup") => host.navigation?.openSettingsPage("voice", { sectionId });
   openVoiceSetup = openSetup;
   const unregisterWidget = host.widgets.registerPlugin(VOICE_WIDGET_PLUGIN);
+  // A composer with one field (a standing conversation, a package's own) has a
+  // place for the mic and nothing else.
+  const unregisterVoice = host.slots.register({ slot: "composer.voice", id: "dictation.mic", render: () => <MicButton /> });
   const unregisterReadReply = host.slots.register({
     slot: "session.message.actions",
     id: "dictation.read-reply",
@@ -1473,6 +1476,7 @@ export function installVoice(host: WebPackageHost): () => void {
   const current = () => {
     stopSpeaking();
     unregisterReadReply();
+    unregisterVoice();
     unregisterWidget();
     if (openVoiceSetup === openSetup) openVoiceSetup = () => {};
     if (uninstallVoice === current) uninstallVoice = null;

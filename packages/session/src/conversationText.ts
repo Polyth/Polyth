@@ -37,9 +37,11 @@ export function conversationMessages(events: readonly SessionEvent[]): Displayed
     if (!data || typeof data !== "object" || Array.isArray(data)) continue;
     if (event.type === "user/message") {
       if (data.githubConflictResolution === true || data.hiddenUserMessage === true || data.autoResume === true) continue;
+      const displayText = data.displayText;
+      if (displayText === "") continue;
       messages.push({
         id: event.id, eventSeq: event.seq, role: "user",
-        text: stripRecoveryContextBlocks(typeof data.text === "string" ? data.text : ""),
+        text: stripRecoveryContextBlocks(typeof displayText === "string" ? displayText : typeof data.text === "string" ? data.text : ""),
         time: event.time, finalized: true,
       });
       continue;
@@ -76,4 +78,18 @@ export function conversationMessages(events: readonly SessionEvent[]): Displayed
     }
   }
   return messages.filter((message) => message.text !== "");
+}
+
+/** Longest single paragraph that still reads as a remark. */
+const ASIDE_MAX = 240;
+
+/**
+ * A remark made on the way to an answer ("Let me look first"): one short
+ * paragraph that its writer followed with more words of its own. `next` is
+ * who spoke next in the same chat.
+ */
+export function isAside(text: string, next: "user" | "assistant" | undefined): boolean {
+  if (next !== "assistant") return false;
+  const trimmed = text.trim();
+  return trimmed.length > 0 && trimmed.length <= ASIDE_MAX && !/\n\s*\n/.test(trimmed);
 }

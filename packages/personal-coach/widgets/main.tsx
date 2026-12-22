@@ -1,26 +1,24 @@
+import "@polyth/standing-chat/widgets/standing.css";
 import "./styles.css";
 import "./proposal.css";
-import "./workspace.css";
 import "./settings.css";
-import "./page.css";
-import "./day.css";
-import "./today.css";
 import "./sheets.css";
 import "./path.css";
-import "./week.css";
-import "./intake.css";
-import "./plan.css";
 import "./run.css";
+import "./about.css";
+import "./measure.css";
+import "./coach.css";
 import { createElement, type ReactNode } from "react";
 import type { SessionEvent } from "@polyth/contracts";
 import { defineWebPackage } from "@polyth/web-sdk";
+import { onPackageIntent } from "@polyth/web-sdk/package-intents";
 import { createCoachApi } from "./api.ts";
 import type { CoachClient } from "./store.ts";
 import { createCoachJourneyApi } from "./journeyApi.ts";
 import CoachPage from "./CoachPage.tsx";
+import type { CoachEntry } from "./coachScope.ts";
 import { ActiveCoachGate, CoachProjectGate } from "./ProjectGate.tsx";
 import { createCoachScope } from "./coachScope.ts";
-import CoachWorkspace from "./CoachWorkspace.tsx";
 import {
   AttentionWidget,
   CheckInWidget,
@@ -31,18 +29,23 @@ import {
 import CoachSettingsPage from "./CoachSettingsPage.tsx";
 import { ChatToday, NavigatorToday } from "./CoachLinks.tsx";
 import InsightCard from "./InsightCard.tsx";
+import { openCoachIntent } from "./packageIntent.ts";
 import ProposalCard from "./ProposalCard.tsx";
 import { setCoachTranslator, t } from "./strings.ts";
-import { COACH_HOME_PAGE_ID, COACH_TEMPLATE_ID } from "../src/template.ts";
+import { createCoachStatus } from "./coachStatus.ts";
+import { COACH_HOME_PAGE_ID, COACH_MATTER_PURPOSE, COACH_TEMPLATE_ID } from "../src/template.ts";
 import { registerCoachTemplate } from "./templateRegistration.ts";
 
 export default defineWebPackage((host) => () => {
   setCoachTranslator((key, values) => host.ui.locale.translate(key, values), () => host.ui.locale.get());
   const errorText = host.errors.friendly;
   const ui = host.ui.components;
+  const status = createCoachStatus(host.sessions);
   const scope = createCoachScope({
+    onMatters: status.learn,
     makeApi: (projectId) => createCoachJourneyApi(createCoachApi(projectId), projectId),
     openSession: host.conversation.openSession,
+    ...(host.navigation.openPage ? { openCoach: (projectId: string) => host.navigation.openPage!(COACH_HOME_PAGE_ID, "today", { projectId }) } : {}),
     friendlyError: errorText,
     isCoachProject: (projectId) => host.projectTemplates?.of?.(projectId ?? "")?.id === COACH_TEMPLATE_ID,
     navigationToken: () => {
@@ -87,11 +90,10 @@ export default defineWebPackage((host) => () => {
   };
   const openSettings = () => host.navigation.openSettingsPage("personal-coach");
 
-  const workspaceOf = (entry: ReturnType<typeof scope.entry>) => createElement(CoachWorkspace, {
-    api: entry.api, client: entry.client, ui,
-    friendlyError: errorText,
-    openSettings,
-    variant: "side" as const,
+  const pageOf = (entry: CoachEntry, asked: { resource?: string | null; onResourceDone?(): void } = {}) => createElement(CoachPage, {
+    key: entry.projectId, entry, ui, friendlyError: errorText, openSettings, ...asked,
+    ...(host.ui.useWindowBack ? { useWindowBack: host.ui.useWindowBack } : {}),
+    openProvider: (sourceId: string) => host.navigation.openSettingsPage(sourceId),
   });
   // A dashboard widget shows its project's data inside a Coach project and one
   // quiet line everywhere else.
@@ -103,17 +105,15 @@ export default defineWebPackage((host) => () => {
     });
 
   const off = [
+    // Its matters stand on its page; the project's mark still tells about them.
+    ...(host.sessions.claimListing ? [host.sessions.claimListing(COACH_MATTER_PURPOSE)] : []),
+    ...(host.sessions.contributeProjectStatus ? [host.sessions.contributeProjectStatus(status.source)] : []),
     ...registerCoachTemplate(host, (props) => createElement(CoachProjectGate, {
       scope,
       projectId: props.projectId,
-      children: (entry) => createElement(CoachPage, {
-        entry, ui, friendlyError: errorText, openSettings,
-        openProvider: (sourceId: string) => host.navigation.openSettingsPage(sourceId),
-        navigatorLabel: host.ui.locale.translate("mobile.island.openNavigation"),
-        projectHome: props.projectHome === true,
+      children: (entry) => pageOf(entry, {
         resource: props.resource,
         onResourceDone: () => { if (props.projectId) host.navigation.openPage?.(COACH_HOME_PAGE_ID, null, { projectId: props.projectId }); },
-        ...(host.conversation.View ? { ConversationView: host.conversation.View } : {}),
       }),
     })),
     host.surfaces.register({
@@ -122,7 +122,7 @@ export default defineWebPackage((host) => () => {
       description: t("coach.workspace.description"),
       capabilityId: "personal-coach",
       order: 34,
-      component: () => createElement(ActiveCoachGate, { scope, store: host.store, children: workspaceOf }),
+      component: () => createElement(ActiveCoachGate, { scope, store: host.store, children: (entry) => pageOf(entry) }),
       presentation: {
         kind: "workspace",
         // Coach is the surface the user works in, with the conversation as its
@@ -319,10 +319,13 @@ export default defineWebPackage((host) => () => {
         }),
       }),
     }),
+    // A notice's button. One pressed while Polyth was closed waits for this.
+    onPackageIntent("personal-coach", (intent) => { openCoachIntent(host, intent); }),
   ];
 
   return () => {
     scope.dispose();
+    status.dispose();
     stopNavigation();
     window.removeEventListener("focus", onFocus);
     document.removeEventListener("visibilitychange", onFocus);

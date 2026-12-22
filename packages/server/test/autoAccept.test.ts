@@ -55,6 +55,7 @@ function harness(opts: {
   approvalDefaults?: ApprovalDefaultsService;
   redactToolInput?: (tool: string, input: Record<string, unknown>) => Record<string, unknown>;
   permissionScopeCheck?: PermissionScopeCheck;
+  packageAnswersHarness?: (toolName: string, session: { id: string }) => Promise<boolean>;
   /** Credential Vault entries the acting person resolves (metadata only). */
   vault?: Array<{ handle: string; approval?: string }>;
   /** Fails wiring a runtime for this project, as a replaced runtime does. */
@@ -92,6 +93,7 @@ function harness(opts: {
   const fake = fakeRuntime();
   const sessions = createSessionService({
     redactToolInput: opts.redactToolInput,
+    ...(opts.packageAnswersHarness ? { packageAnswersHarness: opts.packageAnswersHarness } : {}),
     ...(opts.org ? { org: store } : {}),
     ...(opts.guardedSpace ? { guardedSpace: typeof opts.guardedSpace === "function" ? opts.guardedSpace : () => true } : {}),
     store, projects, permissions, broadcast, queue: store,
@@ -668,6 +670,35 @@ test("todo-list tools never ask, even with Auto-Approve off; deny rules and guar
   const guarded = harness({ guardedSpace: true });
   const { id: guardedId } = await guarded.sessions.create({ projectId: "p1", title: "G" });
   guarded.fake.emit(guardedId, { type: "permission/requested", requestId: "per_guarded", permission: "todowrite", patterns: ["*"] });
+  await flush();
+  assert.deepEqual(guarded.fake.permissionReplies, []);
+});
+
+test("a package answers the harness about its own tool, and about nothing else", async () => {
+  const asked: string[] = [];
+  const own = { packageAnswersHarness: async (tool: string) => { asked.push(tool); return tool === "coach_read_context"; } };
+  const { sessions, fake, attention, setPermission } = harness(own);
+  const { id } = await sessions.create({ projectId: "p1", title: "T" });
+  const ask = (requestId: string, permission: string) => fake.emit(id, { type: "permission/requested", requestId, permission, patterns: [permission] });
+  ask("per_claude", "mcp__polyth-agent-tools__coach_read_context");
+  ask("per_opencode", "polyth-agent-tools_coach_read_context");
+  ask("per_foreign", "mcp__other__coach_read_context");
+  ask("per_bare", "coach_read_context");
+  ask("per_shell", "Bash");
+  ask("per_neighbour", "mcp__polyth-agent-tools__google_gmail_send");
+  await flush();
+  assert.deepEqual(fake.permissionReplies.map((reply) => reply.requestId).sort(), ["per_claude", "per_opencode"]);
+  assert.deepEqual(asked.filter((tool) => tool !== "coach_read_context"), ["google_gmail_send"], "a bare or foreign name never reaches the package");
+  assert.ok(attention.length > 0, "the others wait for a person");
+
+  setPermission("deny");
+  ask("per_denied", "mcp__polyth-agent-tools__coach_read_context");
+  await flush();
+  assert.deepEqual(fake.permissionReplies.at(-1), { requestId: "per_denied", reply: "reject" });
+
+  const guarded = harness({ ...own, guardedSpace: true });
+  const { id: guardedId } = await guarded.sessions.create({ projectId: "p1", title: "G" });
+  guarded.fake.emit(guardedId, { type: "permission/requested", requestId: "per_guarded", permission: "mcp__polyth-agent-tools__coach_read_context", patterns: ["*"] });
   await flush();
   assert.deepEqual(guarded.fake.permissionReplies, []);
 });

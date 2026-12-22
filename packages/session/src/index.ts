@@ -6,7 +6,7 @@ import { randomUUID } from "node:crypto";
 import { resolve } from "node:path";
 import { installWorkspaceReferences, projectionUsesWorkspace, workspaceReferences } from "./workspaceReferences.ts";
 
-import { MODEL_VISIBLE_TYPES, RAIL_STATUS_LIMIT_MAX, RAIL_STATUS_UNREAD_PER_PROJECT, SESSION_FOLDER_NOTE_MAX, SESSION_START_FAILED_EVENT, SESSION_SUMMARY_FIELDS, formatBrowserContextForModel, sessionDraftPreview, clampPromptHistoryLimit, normalizeSessionPerson } from "@polyth/contracts";
+import { MODEL_VISIBLE_TYPES, RAIL_STATUS_LIMIT_MAX, RAIL_STATUS_UNREAD_PER_PROJECT, SESSION_FOLDER_NOTE_MAX, SESSION_START_FAILED_EVENT, SESSION_SUMMARY_FIELDS, formatBrowserContextForModel, sessionDraftPreview, clampPromptHistoryLimit, normalizeSessionPerson, stripRecoveryContextBlocks } from "@polyth/contracts";
 import { withImmediateTransaction, type SyncOnly } from "./syncTransaction.ts";
 import { REPOSITORY_SCOPE_ID_MAX, sessionRepositoryScope, type SessionRepositoryScope, type SessionWorkspace } from "@polyth/contracts/workspace";
 import type {
@@ -64,6 +64,14 @@ import type {
   SessionPersonState,
   SessionProjection,
   SessionPromptPageDto,
+  SaidCursor,
+  SaidDay,
+  SaidDaysQuery,
+  SaidMessage,
+  SaidPage,
+  SaidQuery,
+  SaidSearchPage,
+  SaidSearchQuery,
   MemoryNarrowing,
   SnapshotIngestionInput,
   SnapshotIngestionResult,
@@ -78,7 +86,9 @@ import {
   workStateFromEvents,
 } from "./recovery.ts";
 import { effectiveHistory, recoveredUserText } from "./history.ts";
-import { matchesSearchTerms, searchExcerpt, searchTermStem, searchTerms } from "./searchText.ts";
+import { isAside } from "./conversationText.ts";
+import { createChatRows } from "./chatRows.ts";
+import { findWords, foldedText, matchesSearchTerms, plainLine, searchExcerpt, searchTermStem, searchTerms, type FoldedText } from "./searchText.ts";
 import { polythCompactionForEpoch } from "./compaction.ts";
 import { PACKAGE_CONTEXT_OPEN } from "./packageContext.ts";
 import {
@@ -618,6 +628,9 @@ export interface Store extends SessionPersistence {
    *  matching, diacritic folding, bm25 rank; hidden internal prompts are
    *  never indexed. */
   searchMessages(opts: MessageSearchOptions): Promise<MessageSearchHit[]>;
+  said(query: SaidQuery & { spaceId: string }): Promise<SaidPage>;
+  searchSaid(query: SaidSearchQuery & { spaceId: string }): Promise<SaidSearchPage>;
+  saidDays(query: SaidDaysQuery & { spaceId: string }): Promise<SaidDay[]>;
   /** Newest eligible `user/message` composer payloads in one Space, oldest-first.
    *  With `personId`, prompts another person wrote are skipped; with
    *  `visible`, so are prompts from chats the reader cannot open. */
@@ -790,7 +803,7 @@ export async function executeDurableRuntimeMutation<T>(
 }
 
 /** How many forward-only migrations createStore applies (its MIGRATIONS list). */
-export const SESSION_SCHEMA_VERSION = 27;
+export const SESSION_SCHEMA_VERSION = 28;
 
 /** Migrations createStore would apply to an existing sessions database, read
  *  without changing it; 0 for a current or empty one. A host snapshots the
@@ -1503,6 +1516,59 @@ export function createStore(dbPath: string): Store {
       const personColumns = sqlitePrepare("PRAGMA table_info(session_person_state)").all() as Array<{ name: string }>;
       if (!personColumns.some((column) => column.name === "archived_at")) {
         sqliteExec("ALTER TABLE session_person_state ADD COLUMN archived_at INTEGER");
+      }
+    },
+    // v28: the full-text mirror indexes what the timeline shows. A message's
+    // `displayText` (an agent's composed wake, a coach's hidden state) is
+    // indexed instead of the model text; an empty displayText is not shown and
+    // therefore not indexed. Existing rows carrying displayText are reindexed
+    // by key, never by rebuilding the whole mirror.
+    () => {
+      sqliteExec("DROP TRIGGER IF EXISTS trg_events_fts_insert");
+      sqliteExec(`
+        CREATE TRIGGER trg_events_fts_insert AFTER INSERT ON events
+        WHEN NEW.type IN ('user/message', 'assistant/message', 'person/message')
+          AND json_valid(NEW.data)
+          AND (json_type(NEW.data, '$.displayText') = 'text' OR json_type(NEW.data, '$.text') = 'text')
+          AND (json_type(NEW.data, '$.displayText') IS NOT 'text' OR json_extract(NEW.data, '$.displayText') IS NOT '')
+          AND json_extract(NEW.data, '$.hiddenUserMessage') IS NOT 1
+          AND json_extract(NEW.data, '$.autoResume') IS NOT 1
+          AND json_extract(NEW.data, '$.githubConflictResolution') IS NOT 1
+        BEGIN
+          INSERT INTO events_fts (text, session_id, seq, role)
+          VALUES (
+            CASE WHEN json_type(NEW.data, '$.displayText') = 'text'
+              THEN json_extract(NEW.data, '$.displayText')
+              ELSE json_extract(NEW.data, '$.text') END,
+            NEW.session_id, NEW.seq,
+            CASE NEW.type WHEN 'assistant/message' THEN 'assistant' ELSE 'user' END
+          );
+          INSERT OR REPLACE INTO events_fts_keys (session_id, seq, fts_rowid)
+          VALUES (NEW.session_id, NEW.seq, last_insert_rowid());
+        END
+      `);
+      const rows = sqlitePrepare(`
+        SELECT session_id, seq, data FROM events
+        WHERE type = 'user/message' AND json_valid(data)
+          AND json_type(data, '$.displayText') = 'text'
+      `).iterate() as Iterable<{ session_id: string; seq: number; data: string }>;
+      const findKey = sqlitePrepare("SELECT fts_rowid FROM events_fts_keys WHERE session_id = ? AND seq = ?");
+      const deleteMirror = sqlitePrepare("DELETE FROM events_fts WHERE rowid = ?");
+      const deleteKey = sqlitePrepare("DELETE FROM events_fts_keys WHERE session_id = ? AND seq = ?");
+      const insertMirror = sqlitePrepare("INSERT INTO events_fts (text, session_id, seq, role) VALUES (?, ?, ?, 'user')");
+      const insertKey = sqlitePrepare("INSERT OR REPLACE INTO events_fts_keys (session_id, seq, fts_rowid) VALUES (?, ?, last_insert_rowid())");
+      for (const row of rows) {
+        const key = findKey.get(row.session_id, row.seq) as { fts_rowid: number } | undefined;
+        if (key) {
+          deleteMirror.run(key.fts_rowid);
+          deleteKey.run(row.session_id, row.seq);
+        }
+        let data: { displayText?: unknown; hiddenUserMessage?: unknown; autoResume?: unknown; githubConflictResolution?: unknown };
+        try { data = JSON.parse(row.data); } catch { continue; }
+        if (typeof data.displayText !== "string" || data.displayText === ""
+          || data.hiddenUserMessage === true || data.autoResume === true || data.githubConflictResolution === true) continue;
+        insertMirror.run(data.displayText, row.session_id, row.seq);
+        insertKey.run(row.session_id, row.seq);
       }
     },
   ];
@@ -4626,6 +4692,8 @@ export function createStore(dbPath: string): Store {
    *  backend session identity, not `session_id`. `deletion_tombstones`, folders,
    *  labels, and agent_profiles are not session-owned rows. */
   function deleteSessionRows(sessionId: string): void {
+    saidMarks.forget(sessionId);
+    saidLines.forget(sessionId);
     // Watches are graph edges rather than rows keyed by session_id; remove both
     // directions in the same canonical deletion transaction.
     prep("DELETE FROM session_watches WHERE source_session_id = ? OR target_session_id = ?")
@@ -5342,6 +5410,293 @@ export function createStore(dbPath: string): Store {
     return out;
   }
 
+  // ------------------------------------------------------------- what was said
+  //
+  // `events_fts_keys` lists exactly the messages the timeline shows (hidden,
+  // automatic and empty ones are never mirrored), so a chat's words are walked
+  // without its tool events. When each was said is held in memory, because the
+  // log is ordered by writing and an imported message may be older than that.
+
+  interface SaidRow { seq: number; id: string; time: number; type: string; data: string }
+
+  const invalidSaid = (message: string): Error => Object.assign(new Error(message), { code: "invalid-input" });
+
+  function saidSessionIds(raw: unknown): string[] {
+    if (!Array.isArray(raw) || raw.length < 1 || raw.length > 400) {
+      throw invalidSaid("sessionIds must list 1..400 chats");
+    }
+    if (!raw.every((value) => typeof value === "string" && value)) throw invalidSaid("sessionIds must be non-empty strings");
+    return [...new Set(raw as string[])];
+  }
+
+  function saidRange(from: unknown, to: unknown): { from: number; to: number } {
+    const check = (value: unknown, name: string, absent: number): number => {
+      if (value === undefined) return absent;
+      if (typeof value !== "number" || !Number.isSafeInteger(value)) throw invalidSaid(`${name} must be an integer timestamp`);
+      return value;
+    };
+    const range = { from: check(from, "from", Number.MIN_SAFE_INTEGER), to: check(to, "to", Number.MAX_SAFE_INTEGER) };
+    if (range.from > range.to) throw invalidSaid("from must not exceed to");
+    return range;
+  }
+
+  function saidLimit(raw: unknown): number {
+    if (raw === undefined) return 200;
+    if (typeof raw !== "number" || !Number.isSafeInteger(raw) || raw < 1 || raw > 500) {
+      throw invalidSaid("limit must be an integer from 1 to 500");
+    }
+    return raw;
+  }
+
+  function saidBefore(raw: unknown): SaidCursor | undefined {
+    if (raw === undefined) return undefined;
+    const value = raw as { time?: unknown; sessionId?: unknown; seq?: unknown } | null;
+    if (!value || typeof value !== "object"
+      || typeof value.time !== "number" || !Number.isSafeInteger(value.time)
+      || typeof value.sessionId !== "string" || !value.sessionId
+      || typeof value.seq !== "number" || !Number.isSafeInteger(value.seq) || value.seq < 1) {
+      throw invalidSaid("before must name a time, sessionId and seq");
+    }
+    return { time: value.time, sessionId: value.sessionId, seq: value.seq };
+  }
+
+  function saidOwned(spaceId: string, sessionIds: readonly string[]): string[] {
+    const rows = prepShaped(`SELECT session_id AS id FROM projections
+      WHERE space_id = ? AND session_id IN (${sessionIds.map(() => "?").join(",")})`)
+      .all(spaceId, ...sessionIds) as Array<{ id: string }>;
+    const found = new Set(rows.map((row) => row.id));
+    return sessionIds.filter((id) => found.has(id));
+  }
+
+  /** What a rewind took back, per chat. */
+  function saidHiders(sessionIds: readonly string[]): Map<string, (seq: number) => boolean> {
+    // By type: ordered by seq, SQLite would walk every event of the chat instead.
+    const rows = prepShaped(`SELECT session_id AS sessionId, seq, type, data FROM events INDEXED BY idx_events_session_type
+      WHERE session_id IN (${sessionIds.map(() => "?").join(",")}) AND type IN ('session/rewound', 'session/rewind-cleared')`)
+      .all(...sessionIds) as unknown as Array<RewindMarkerRow & { sessionId: string }>;
+    const markers = new Map<string, RewindMarkerRow[]>();
+    for (const row of rows) markers.set(row.sessionId, [...(markers.get(row.sessionId) ?? []), row]);
+    return new Map([...markers].map(([id, own]) => [id, rewindVisibility(own)]));
+  }
+
+  const newerSaid = (a: SaidCursor, b: SaidCursor): number =>
+    b.time - a.time || (a.sessionId < b.sessionId ? 1 : a.sessionId > b.sessionId ? -1 : b.seq - a.seq);
+
+  const saidCursorOf = ({ time, sessionId, seq }: SaidCursor): SaidCursor => ({ time, sessionId, seq });
+
+  /** The rows of these chats that pass, newest first. A chat is written almost
+   *  in order, so walking it backwards leaves the sort next to nothing to do. */
+  function newestFirst<T extends SaidCursor>(chats: ReadonlyArray<readonly T[]>, passes: (row: T, next: T | undefined) => boolean): T[] {
+    const out: T[] = [];
+    for (const chat of chats) {
+      for (let index = chat.length - 1; index >= 0; index -= 1) {
+        if (passes(chat[index]!, chat[index + 1])) out.push(chat[index]!);
+      }
+    }
+    return out.sort(newerSaid);
+  }
+
+  /** The shown message a row holds; null when nothing of it is left to show. */
+  function saidMessage(sessionId: string, row: SaidRow): SaidMessage | null {
+    const data = JSON.parse(row.data) as {
+      text?: string; displayText?: unknown; attachments?: unknown; clientOperationId?: unknown; queueId?: unknown; partId?: unknown;
+    };
+    const text = stripRecoveryContextBlocks(typeof data.displayText === "string" ? data.displayText : data.text ?? "");
+    if (text.trim() === "") return null;
+    const seq = Number(row.seq);
+    const time = Number(row.time);
+    if (row.type === "assistant/message") {
+      const id = typeof data.partId === "string" && data.partId ? data.partId : row.id;
+      return { id, sessionId, seq, role: "assistant", text, time };
+    }
+    const submission = data.clientOperationId ?? data.queueId;
+    const attachments = Array.isArray(data.attachments)
+      ? (data.attachments as Partial<AttachmentRef>[]).filter((item): item is AttachmentRef => typeof item?.name === "string" && typeof item.mime === "string")
+      : [];
+    return {
+      id: row.id, sessionId, seq, role: "user", text, time,
+      ...(typeof submission === "string" ? { clientOperationId: submission } : {}),
+      ...(attachments.length ? { attachments } : {}),
+    };
+  }
+
+  const SAID_AFTER = (columns: string): string => `SELECT k.seq, ${columns}
+    FROM events_fts_keys k CROSS JOIN events e ON e.session_id = k.session_id AND e.seq = k.seq
+    WHERE k.session_id = ? AND k.seq > ? ORDER BY k.seq LIMIT ?`;
+
+  /** When each shown message of a chat was said, and by whom. */
+  interface SaidMark extends SaidCursor { user: boolean }
+  const saidMarks = createChatRows<SaidMark>({
+    batch: 2_000, sizeOf: () => 1, keep: 300_000,
+    next(sessionId, afterSeq, limit) {
+      const rows = prep(SAID_AFTER("e.time, e.type")).all(sessionId, afterSeq, limit) as Array<{ seq: number; time: number; type: string }>;
+      return {
+        rows: rows.map(({ seq, time, type }) => ({ sessionId, seq, time, user: type !== "assistant/message" })),
+        read: rows.length, last: rows.at(-1)?.seq ?? afterSeq,
+      };
+    },
+  });
+
+  /** What each shown message says, as a search reads it: plain text on one line, beside its fold. */
+  interface SaidLine extends SaidMark, FoldedText { id: string }
+  const saidLines = createChatRows<SaidLine>({
+    batch: 400, sizeOf: (line) => line.text.length * 2, keep: 24_000_000,
+    next(sessionId, afterSeq, limit) {
+      const rows = prep(SAID_AFTER("e.id, e.time, e.type, e.data")).all(sessionId, afterSeq, limit) as unknown as SaidRow[];
+      return {
+        rows: rows.flatMap((row) => {
+          const message = saidMessage(sessionId, row);
+          return message ? [{
+            id: message.id, sessionId, seq: message.seq, time: message.time, user: message.role === "user",
+            ...foldedText(plainLine(message.text, Number.MAX_SAFE_INTEGER)),
+          }] : [];
+        }),
+        read: rows.length, last: rows.at(-1)?.seq ?? afterSeq,
+      };
+    },
+  });
+
+  const saidAt = (sessionId: string, seq: number): SaidMessage | null => {
+    const row = prep("SELECT seq, id, time, type, data FROM events WHERE session_id = ? AND seq = ?").get(sessionId, seq) as unknown as SaidRow | undefined;
+    return row ? saidMessage(sessionId, row) : null;
+  };
+
+  /** Who spoke after a message in its chat. */
+  function saidNext(marks: readonly SaidMark[], seq: number, hidden: ((seq: number) => boolean) | undefined): "user" | "assistant" | undefined {
+    let index = marks.length;
+    while (index > 0 && marks[index - 1]!.seq > seq) index -= 1;
+    for (; index < marks.length; index += 1) {
+      const mark = marks[index]!;
+      if (!hidden?.(mark.seq) && saidAt(mark.sessionId, mark.seq)) return mark.user ? "user" : "assistant";
+    }
+    return undefined;
+  }
+
+  /** The browser's own id of each submission: the operation that wrote the message carries it. */
+  function nameSubmissions(messages: readonly SaidMessage[]): void {
+    const chats = new Map<string, Map<number, SaidMessage>>();
+    for (const message of messages) {
+      if (message.role !== "user" || message.clientOperationId) continue;
+      const own = chats.get(message.sessionId) ?? new Map<number, SaidMessage>();
+      chats.set(message.sessionId, own.set(message.seq, message));
+    }
+    for (const [sessionId, own] of chats) {
+      const rows = prep(`SELECT operation_id AS id, owner_event_seq AS seq FROM runtime_operations
+        WHERE session_id = ? AND mutation_kind = 'turn-submit' AND owner_event_seq BETWEEN ? AND ?`)
+        .all(sessionId, Math.min(...own.keys()), Math.max(...own.keys())) as unknown as Array<{ id: string; seq: number }>;
+      for (const row of rows) {
+        const message = own.get(Number(row.seq));
+        if (message) message.clientOperationId = row.id;
+      }
+    }
+  }
+
+  async function said(query: SaidQuery & { spaceId: string }): Promise<SaidPage> {
+    const sessionIds = saidSessionIds(query.sessionIds);
+    const range = saidRange(query.from, query.to);
+    const limit = saidLimit(query.limit);
+    const before = saidBefore(query.before);
+    const owned = saidOwned(query.spaceId, sessionIds);
+    if (!owned.length) return { messages: [], before: null };
+    const chats = await saidMarks.read(owned);
+    const hiders = saidHiders(owned);
+    const marks = newestFirst(chats, (mark) => mark.time >= range.from && mark.time < range.to
+      && !hiders.get(mark.sessionId)?.(mark.seq) && (!before || newerSaid(before, mark) < 0));
+    const messages: SaidMessage[] = [];
+    const taken = new Set<string>();
+    for (const mark of marks) {
+      if (messages.length > limit) break;
+      const message = saidAt(mark.sessionId, mark.seq);
+      // A message written again is shown once, as it was left.
+      if (!message || taken.has(`${message.sessionId}:${message.id}`)) continue;
+      taken.add(`${message.sessionId}:${message.id}`);
+      messages.push(message);
+    }
+    const more = messages.length > limit;
+    if (more) messages.length = limit;
+    const next = new Map<string, "user" | "assistant" | undefined>();
+    for (const message of messages) {
+      if (message.role === "assistant") {
+        const speaker = next.has(message.sessionId) ? next.get(message.sessionId)
+          : saidNext(chats[owned.indexOf(message.sessionId)]!, message.seq, hiders.get(message.sessionId));
+        if (isAside(message.text, speaker)) message.aside = true;
+      }
+      next.set(message.sessionId, message.role);
+    }
+    nameSubmissions(messages);
+    return { messages: messages.reverse(), before: more ? saidCursorOf(messages[0]!) : null };
+  }
+
+  async function searchSaid(query: SaidSearchQuery & { spaceId: string }): Promise<SaidSearchPage> {
+    const sessionIds = saidSessionIds(query.sessionIds);
+    const range = saidRange(query.from, query.to);
+    const limit = saidLimit(query.limit);
+    const before = saidBefore(query.before);
+    if (query.role !== undefined && query.role !== "user" && query.role !== "assistant") {
+      throw invalidSaid("role must be user or assistant");
+    }
+    const terms = searchTerms(typeof query.q === "string" ? query.q : "");
+    const owned = terms.length ? saidOwned(query.spaceId, sessionIds) : [];
+    if (!owned.length) return { hits: [], total: 0, before: null };
+    const chats = await saidLines.read(owned);
+    // Read after the words: a rewind made meanwhile hides them too.
+    const hiders = saidHiders(owned);
+    // A message written again is found as it was left.
+    const lines = newestFirst(chats, (line, next) => line.time >= range.from && line.time < range.to
+      && (!query.role || line.user === (query.role === "user")) && !hiders.get(line.sessionId)?.(line.seq) && next?.id !== line.id);
+    const found = findWords(lines, terms);
+    const left = before ? found.items.filter((line) => newerSaid(before, line) < 0) : found.items;
+    const page = left.slice(0, limit);
+    return {
+      hits: page.map((line) => ({
+        id: line.id, sessionId: line.sessionId, seq: line.seq, role: line.user ? "user" as const : "assistant" as const, time: line.time,
+        ...found.excerpt(line.text, SNIPPET_MAX_CHARS),
+      })),
+      total: found.items.length,
+      before: left.length > limit ? saidCursorOf(page.at(-1)!) : null,
+      ...(found.close ? { close: { words: found.close } } : {}),
+    };
+  }
+
+  async function saidDays(query: SaidDaysQuery & { spaceId: string }): Promise<SaidDay[]> {
+    const sessionIds = saidSessionIds(query.sessionIds);
+    const range = saidRange(query.from, query.to);
+    let format: Intl.DateTimeFormat;
+    try {
+      if (!query.timeZone) throw new RangeError();
+      format = new Intl.DateTimeFormat("en-CA", { timeZone: query.timeZone, year: "numeric", month: "2-digit", day: "2-digit" });
+    } catch { throw invalidSaid("timeZone must be a valid time zone"); }
+    // Zones change on a quarter of an hour, so each quarter lies in one day.
+    const quarters = new Map<number, string>();
+    const dayOf = (time: number): string => {
+      const quarter = Math.floor(time / 900_000);
+      let day = quarters.get(quarter);
+      if (!day) quarters.set(quarter, day = format.format(time));
+      return day;
+    };
+    const owned = saidOwned(query.spaceId, sessionIds);
+    if (!owned.length) return [];
+    const chats = await saidMarks.read(owned);
+    const hiders = saidHiders(owned);
+    const days = new Map<string, { day: SaidDay; first?: SaidMark }>();
+    for (const mark of chats.flat()) {
+      const { sessionId, seq, time, user } = mark;
+      if (time < range.from || time >= range.to || hiders.get(sessionId)?.(seq)) continue;
+      const key = dayOf(time);
+      let entry = days.get(key);
+      if (!entry) days.set(key, entry = { day: { day: key, from: time, to: time, user: 0, assistant: 0 } });
+      const { day } = entry;
+      day.from = Math.min(day.from, time);
+      day.to = Math.max(day.to, time);
+      day[user ? "user" : "assistant"] += 1;
+      if (user && (!entry.first || newerSaid(entry.first, mark) < 0)) entry.first = mark;
+    }
+    return [...days.values()].sort((a, b) => (a.day.day < b.day.day ? -1 : 1)).map(({ day, first }) => {
+      const gist = first ? plainLine(saidAt(first.sessionId, first.seq)?.text ?? "", 160) : "";
+      return gist ? { ...day, gist } : day;
+    });
+  }
+
   function listSessionPrompts(opts: {
     spaceId: string;
     sessionId: string;
@@ -5546,6 +5901,8 @@ export function createStore(dbPath: string): Store {
   function close(): Promise<void> {
     if (closed) return Promise.resolve();
     closed = true;
+    saidMarks.clear();
+    saidLines.clear();
     stmts.clear();
     shapedStmts.clear();
     txStmts.clear();
@@ -5656,6 +6013,9 @@ export function createStore(dbPath: string): Store {
     directConversation,
     searchEventText,
     searchMessages,
+    said,
+    searchSaid,
+    saidDays,
     listPromptHistory,
     listSessionPrompts,
     profileList,

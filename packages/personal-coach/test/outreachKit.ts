@@ -47,8 +47,12 @@ export function schedulerKit(setup: {
 }) {
   const timers: FakeTimer[] = [];
   const delivered: Array<Record<string, unknown>> = [];
+  const failing = { deliver: 0 };
   const notices: ReminderNotices = {
-    async deliver(_account, notice) { delivered.push(notice as unknown as Record<string, unknown>); },
+    async deliver(_account, notice) {
+      if (failing.deliver > 0) { failing.deliver -= 1; throw new Error("down"); }
+      delivered.push(notice as unknown as Record<string, unknown>);
+    },
     ...(setup.withActions === false ? {} : { onAction: () => () => {} }),
   };
   const scheduler = createTaskReminderScheduler({
@@ -65,7 +69,7 @@ export function schedulerKit(setup: {
   });
   scheduler.learn("p1", OWNER);
   return {
-    scheduler, delivered, timers,
+    scheduler, delivered, failing, timers,
     armed: () => { const last = timers.at(-1); return last && !last.cancelled && !last.done ? last : undefined; },
     /** Move the clock and run the armed timer. */
     async runAt(ms: number): Promise<void> {

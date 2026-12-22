@@ -6660,9 +6660,9 @@ that opens the navigator). Rules, pinned by `apps/web/test/packagePages.test.ts`
 
 #### What waits for the person on an agent's page
 
-An agent's page opens on its conversation, and above the conversation it
-lists what waits for the person, once, whatever report asked for it
-(`packages/agents/widgets/AgentAttention.tsx`; the model is
+An agent's page opens on its conversation, and at the head of today it lists
+what waits for the person, once, whatever report asked for it
+(`packages/agents/widgets/AgentStandingEntries.tsx`; the model is
 `agentAttention` in `widgets/agentFailure.ts`, DOM-free and tested in
 `packages/agents/test/agentAttention.test.ts`). Nothing waits: nothing is
 drawn. Most urgent first:

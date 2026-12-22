@@ -1,7 +1,7 @@
-import type { SpaceContext, SessionProjection, SessionService } from "@polyth/contracts";
+import type { AttachmentRef, SpaceContext, SessionProjection, SessionService } from "@polyth/contracts";
 import type { CoachStore } from "./index.ts";
 import { isCoachTimeZone, localDateAt } from "./home.ts";
-import { sendToCoachThread } from "./thread.ts";
+import { liveThreadSession, sendToCoachThread } from "./thread.ts";
 import { COACH_PLAN_PROMPT, withCompletion } from "./intake.ts";
 
 interface CoachSessionInput {
@@ -18,15 +18,20 @@ interface CoachSessionInput {
   /** Day mode: the caller's id for this one message. A repeat of the same id
    *  (a retry, a second tab) is not sent again. */
   clientId?: string;
+  /** Files of a thread message: uploads in the project's inbox. */
+  attachments?: AttachmentRef[];
 }
 
-interface CoachSessionResult {
+export interface CoachSessionResult {
   sessionId: string;
   resumed?: boolean;
   startError?: string;
   /** Set by the day mode: the local day (`YYYY-MM-DD`) the chat belongs to. */
   dayKey?: string;
 }
+
+/** As many as the page lets a person pick. */
+const MAX_FILES = 50;
 
 const invalid = (message: string) => Object.assign(new Error(message), { code: "invalid-input" });
 
@@ -40,6 +45,15 @@ export function parseCoachSessionInput(value: Record<string, unknown>): CoachSes
       throw invalid(`${key} must be text between 1 and ${limit} characters`);
     }
     result[key] = raw.trim();
+  }
+  if (value.attachments !== undefined) {
+    // Shape and existence are checked by `sessions.send`; only uploads may come with words to the coach.
+    const files = value.attachments;
+    if (!Array.isArray(files) || files.length > MAX_FILES
+      || !files.every((file) => typeof file?.path === "string" && file.path.startsWith("_inbox/") && (file.kind === undefined || file.kind === "file" || file.kind === "image"))) {
+      throw invalid(`attachments must be at most ${MAX_FILES} uploads`);
+    }
+    if (files.length) result.attachments = files as AttachmentRef[];
   }
   if (value.resume !== undefined) {
     if (typeof value.resume !== "boolean") throw invalid("resume must be a boolean");
@@ -124,13 +138,17 @@ export function createCoachSessionFlow(deps: {
       const profile = store.profile();
       await deps.prepare(space, projectId);
       const onboarding = profile.onboardingState !== "complete";
-      const deliver = async (sessionId: string, text: string, displayText?: string): Promise<CoachSessionResult | undefined> => {
+      const deliver = async (sessionId: string, text: string, displayText?: string, submissionId?: string): Promise<CoachSessionResult | undefined> => {
         // Recorded BEFORE the send: an uncertain admission may already have
         // persisted the message, so the retry path must not replay it either.
         lastDelivered.set(key, text);
         try {
           // Canonical admission persists the user message before runtime delivery.
-          await sessions.send(sessionId, { text, ...(displayText ? { displayText } : {}) });
+          await sessions.send(sessionId, {
+            text,
+            ...(displayText ? { displayText } : {}),
+            ...(submissionId !== undefined ? { clientOperationId: submissionId } : {}),
+          });
           return undefined;
         } catch {
           // Admission can be uncertain. Return the real session for recovery;
@@ -149,6 +167,7 @@ export function createCoachSessionFlow(deps: {
           ...(input.text ? { text: input.text } : {}),
           ...(input.displayText ? { displayText: input.displayText } : {}),
           ...(input.clientId !== undefined ? { clientId: input.clientId } : {}),
+          ...(input.attachments ? { attachments: input.attachments } : {}),
           now: (deps.now ?? Date.now)(),
           seen: lastThreadMessage,
           context: (sessionId) => deps.context(sessionId, store),
@@ -178,7 +197,7 @@ export function createCoachSessionFlow(deps: {
           // Recorded BEFORE the send, like `lastDelivered`: an uncertain
           // admission may already have persisted the message.
           if (input.clientId !== undefined) lastDayMessage.set(key, input.clientId);
-          const failed = await deliver(sessionId, input.text, input.displayText);
+          const failed = await deliver(sessionId, input.text, input.displayText, input.clientId);
           if (failed) return { ...failed, ...(live ? { resumed: true } : {}), dayKey };
         }
         return { sessionId, ...(live ? { resumed: true } : {}), dayKey };
@@ -234,15 +253,9 @@ export function createCoachSessionFlow(deps: {
     finally { if (pending.get(key) === work) pending.delete(key); }
   };
 
-  // The plan request after the intake. It is serialized with `launch` per
-  // person and project, and while the previous plan turn of the same chat is
-  // still running a repeat returns the same session and sends nothing.
-  const planSentAt = new Map<string, { sessionId: string; at: number }>();
-  const plan = async (space: SpaceContext, projectId: string, raw: Record<string, unknown>): Promise<{ sessionId: string }> => {
-    const input = parseCoachSessionInput({
-      ...(raw.timeZone !== undefined ? { timeZone: raw.timeZone } : {}),
-      ...(raw.displayText !== undefined ? { text: raw.displayText } : {}),
-    });
+  // The plan request from the beginning of the conversation: it goes to the
+  // thread the person sees, and is not shown there. Rejects when it did not go out.
+  const planInThread = async (space: SpaceContext, projectId: string, input: { line: string; again: boolean }): Promise<{ sessionId: string }> => {
     const key = `${space.spaceId}\0${space.userId}\0${projectId}`;
     const previous = pending.get(key);
     const work = (async (): Promise<CoachSessionResult> => {
@@ -252,50 +265,24 @@ export function createCoachSessionFlow(deps: {
       if (!intake?.goal?.trim()) throw Object.assign(new Error("the intake has no goal yet"), { code: "intake-incomplete" });
       const sessions = deps.sessions(space);
       await deps.prepare(space, projectId);
-      const clock = (deps.now ?? Date.now)();
-      store.setIntake(withCompletion(intake, clock));
-      const profile = store.profile();
-      store.updateProfile({
-        // A person who already finished onboarding keeps that state.
-        ...(profile.onboardingState === "complete" ? {} : { onboardingState: "started" as const }),
-        ...(input.timeZone && isCoachTimeZone(input.timeZone) ? { timeZone: input.timeZone } : {}),
-        ...(intake.style ? { tone: intake.style } : {}),
+      const now = (deps.now ?? Date.now)();
+      store.setIntake(withCompletion(intake, now));
+      const live = await liveThreadSession(store, sessions, space, projectId);
+      // The first try was not confirmed, and yet it is being answered.
+      if (live && input.again && live.status === "working") return { sessionId: live.id };
+      if (live) await deps.context(live.id, store);
+      const health = intake.health === "later" || !intake.health ? "\nhealth: not answered, take the gentler plan" : "";
+      const sent = await sendToCoachThread(store, sessions, {
+        space, projectId, now, clientId: `plan:${input.line}`, seen: new Map(), displayText: "",
+        text: `${COACH_PLAN_PROMPT} If I ask to change the plan before it has started, propose the whole of it again: the goal and every practice.${health}`,
+        context: (sessionId) => deps.context(sessionId, store),
       });
-      const existing = resolveCanonicalCoachSession(await sessions.list(projectId), {
-        projectId,
-        spaceId: space.spaceId,
-        ...(store.canonicalSessionId() ? { recordedId: store.canonicalSessionId()! } : {}),
-        adopt: store.canonicalSessionId() === undefined,
-      });
-      let sessionId: string;
-      if (existing) {
-        sessionId = existing.id;
-        const busy = existing.status === "working" || existing.status === "waiting"
-          || existing.status === "reconciling" || existing.status === "epoch-pending";
-        const sent = planSentAt.get(key);
-        const justSent = sent !== undefined && sent.sessionId === sessionId && clock - sent.at < 5_000;
-        store.setCanonicalSessionId(sessionId);
-        if (busy || justSent) return { sessionId };
-      } else {
-        const created = await sessions.create({ projectId, title: COACH_SESSION_TITLE });
-        sessionId = created.id;
-        store.setCanonicalSessionId(sessionId);
-      }
-      await deps.context(sessionId, store);
-      planSentAt.set(key, { sessionId, at: clock });
-      try {
-        await sessions.send(sessionId, { text: COACH_PLAN_PROMPT, ...(input.text ? { displayText: input.text } : {}) });
-      } catch {
-        return {
-          sessionId,
-          startError: "Coach opened, but the message was not confirmed. Check the conversation before sending it again.",
-        };
-      }
-      return { sessionId };
+      if (sent.startError) throw new Error(sent.startError);
+      return { sessionId: sent.sessionId };
     })();
     pending.set(key, work);
     try { return await work; }
     finally { if (pending.get(key) === work) pending.delete(key); }
   };
-  return Object.assign(launch, { plan });
+  return Object.assign(launch, { planInThread });
 }

@@ -9,9 +9,42 @@ import {
 } from "./practice.ts";
 import type { CoachIntake } from "./intake.ts";
 import type { CoachFeel, CoachRunAmount, CoachRunOutcome } from "./runReply.ts";
+import { maybeCheer } from "./cheers.ts";
+import {
+  ABOUT_AVOID_MAX,
+  ABOUT_FACTS_MAX,
+  ABOUT_FACTS_PER_TOPIC_MAX,
+  ABOUT_QUESTION_MAX,
+  ABOUT_SINCE_MAX,
+  ABOUT_TEXT_MAX,
+  COACH_ABOUT_TOPICS,
+  cleanAboutAnswers,
+  cleanAboutText,
+  isAboutGuardTopic,
+  optionalAboutId,
+  optionalCleanAboutText,
+  sameAboutWords,
+  isAboutSensitiveTopic,
+  type CoachAboutFact,
+  type CoachAboutTopic,
+  type CoachAboutTopicState,
+  type CoachAboutTopicView,
+  type CoachAsk,
+} from "./about.ts";
 
 export type { CoachEasyVersion, CoachGoalMeasure, CoachMeasureEntry, CoachStep } from "./practice.ts";
 export type { CoachIntake, CoachIntakeArea, CoachIntakeObstacle } from "./intake.ts";
+export {
+  COACH_ABOUT_GUARD_TOPICS,
+  COACH_ABOUT_SENSITIVE_TOPICS,
+  COACH_ABOUT_TOPICS,
+  COACH_ABOUT_TOPIC_HINTS,
+  type CoachAboutFact,
+  type CoachAboutTopic,
+  type CoachAboutTopicState,
+  type CoachAboutTopicView,
+  type CoachAsk,
+} from "./about.ts";
 
 export type CoachTone = "supportive" | "balanced" | "direct";
 export type CoachInitiative = "reactive" | "balanced" | "proactive";
@@ -47,6 +80,8 @@ export interface CoachProfile {
   rhythm?: CoachRhythm;
   /** When the person first tapped "Start the plan"; set once. */
   rhythmConsentAt?: number;
+  /** How sensitive facts are kept: `ask` (default) asks before settling a passing mention; `always` keeps them at once. */
+  keepSensitive: "ask" | "always";
 }
 
 export type CoachRhythm = "active" | "moderate" | "off";
@@ -189,6 +224,8 @@ export interface CoachProposal {
   payload: JsonObject;
   reason?: string;
   status: CoachProposalStatus;
+  /** The newer suggestion that took its place; it is `expired` then. */
+  replacedBy?: string;
   sourceSessionId?: string;
   createdAt: number;
   updatedAt: number;
@@ -301,14 +338,142 @@ export interface CoachOutreach {
   outcomeMessage?: string;
 }
 
+/** One encouraging phrase said on a day, kept as it was said. */
+export interface CoachCheer {
+  id: string;
+  dateKey: string;
+  phraseId: string;
+  text: string;
+  aboutDay: string;
+  createdAt: number;
+}
+
+/** A hold on one due practice item: today only, or until the person lifts it. */
+export interface CoachPracticeHold {
+  id: string;
+  itemId: string;
+  scope: "today" | "until_better";
+  dateKey: string;
+  reason: string;
+  /** The local day to look at it again; the hold itself lasts until it is lifted. */
+  reviewOn?: string;
+  /** After a warning sign: only a doctor's word lifts it, and no milder hold takes its place. */
+  doctor?: true;
+  /** After strong pain: the easier version rests too, and no milder hold takes its place, until the person has answered how it is now. */
+  whole?: true;
+  createdAt: number;
+  releasedAt?: number;
+}
+
+/** One line said in set words, by the coach or by the person (`lines.ts`). */
+export interface CoachLine {
+  id: string;
+  side: "them" | "you";
+  /** What it is about: `goal`, `health`, `hurts`, `ask:sleep`... */
+  step: string;
+  /** As it was said, in the language of that moment. */
+  text: string;
+  data: JsonObject;
+  clientId?: string;
+  createdAt: number;
+  /** Absent only while the coach waits for the answer. */
+  closedAt?: number;
+}
+
+/** What home shows beside a held due item. */
+export interface CoachHeld {
+  reason: string;
+  since: number;
+  scope: "today" | "until_better";
+  reviewOn?: string;
+  /** Only a doctor's word lifts it: no easier version either. */
+  doctor?: true;
+  /** After strong pain: no easier version until the person has answered how it is now. */
+  whole?: true;
+}
+
 export interface CoachStore {
   revision(): number;
   profile(): CoachProfile;
-  updateProfile(patch: Partial<Pick<CoachProfile, "tone" | "initiative" | "timeZone" | "challengeAssumptions" | "onboardingState" | "rhythm">>): CoachProfile;
+  updateProfile(patch: Partial<Pick<CoachProfile, "tone" | "initiative" | "timeZone" | "challengeAssumptions" | "onboardingState" | "rhythm" | "keepSensitive">>): CoachProfile;
   /** The person's intake answers, or `null` before the first save. Bookkeeping: no revision, no event. */
   getIntake(): CoachIntake | null;
   /** Replace the stored intake. The caller (`intake.ts`) validates and merges. */
   setIntake(intake: CoachIntake): CoachIntake;
+
+  /** Durable facts the person stated about themselves, newest first. `state` filters now/past/asked. */
+  listAbout(input?: { state?: "now" | "past" | "asked" }): CoachAboutFact[];
+  getAbout(id: string): CoachAboutFact | undefined;
+  /** Save a cleaned fact; the same words in the same topic update the existing one. */
+  rememberAbout(input: {
+    id?: unknown; topic: unknown; text: unknown; avoid?: unknown; since?: unknown;
+    state?: unknown; source?: unknown; sessionId?: unknown;
+  }): CoachAboutFact;
+  /** Change only the given fields; `null` clears `avoid`/`since`. */
+  editAbout(id: string, patch: {
+    topic?: unknown; text?: unknown; avoid?: unknown; since?: unknown; state?: unknown;
+  }): CoachAboutFact;
+  /** Delete the row for good. Unknown id is `not-found`. */
+  forgetAbout(id: string): void;
+  /** Undo a forgetting with the fact its person still has on screen: the store
+   *  keeps nothing of it. It returns with its own id, day and chat. */
+  restoreAbout(fact: Record<string, unknown>): CoachAboutFact;
+  /** Every topic in fixed order with its state and facts, and when it was last asked. */
+  aboutTopics(): CoachAboutTopicView[];
+  /** `nothing`/`never` keep the facts; `open` removes the override; `never` closes an open ask of that topic. */
+  setAboutTopic(topic: unknown, state: unknown): CoachAboutTopicView;
+  /** The one question currently waiting for an answer, if any. */
+  openAsk(): CoachAsk | undefined;
+  /** Insert one open ask; a second open ask is `conflict`. */
+  ask(input: { topic: unknown; question: unknown; answers?: unknown; sessionId?: unknown }): CoachAsk;
+  /** Close an open ask as answered/passed/never. */
+  closeAsk(id: string, state: unknown): CoachAsk;
+  /** Asks created at or after `sinceMs`, newest first. */
+  listAsks(input?: { sinceMs?: number; limit?: number }): CoachAsk[];
+  /** Answer a pending sensitive fact: keep it (`now`) or delete it; `always` also sets the profile choice. */
+  answerAbout(id: string, input: { keep: boolean; always?: boolean }): CoachAboutFact | undefined;
+
+  /** Cheers kept as said (schema v14), newest first. */
+  listCheersBetween(from: number, to: number): CoachCheer[];
+  listCheers(input?: { sinceMs?: number; dateKey?: string; phraseId?: string; limit?: number }): CoachCheer[];
+  cheerForDay(dateKey: string): CoachCheer | undefined;
+  /** Insert one cheer; only the internal cheer rules decide whether it is made. */
+  createCheer(input: { dateKey: string; phraseId: string; text: string; aboutDay: string }): CoachCheer;
+
+  /** Practice holds (schema v14). */
+  holdPractices(input: { itemIds: readonly string[]; scope: "today" | "until_better"; reason: string; dateKey: string; reviewOn?: string; doctor?: boolean; whole?: boolean }): CoachPracticeHold[];
+  listPracticeHolds(input?: { activeOnly?: boolean }): CoachPracticeHold[];
+  /** Lift holds: one item when `itemId` is given, else every active hold. Returns how many were released. */
+  releasePracticeHold(input?: { itemId?: string }): number;
+
+  /** Several changes as one: all of them or none, and each stands after the one before it. */
+  inOneStep<T>(change: () => T): T;
+  /** Set words (schema v14). `open`: the coach waits for the answer; a second open line is `conflict`. */
+  sayLine(input: { side: "them" | "you"; step: string; text: string; data?: JsonObject; clientId?: string; open?: boolean }): CoachLine;
+  /** Close an open line, with what is to be remembered of the answer. False when it was closed already. */
+  closeLine(id: string, data?: JsonObject): boolean;
+  /** Add to what is kept beside a line. */
+  noteLine(id: string, data: JsonObject): void;
+  openLine(): CoachLine | undefined;
+  getLine(id: string): CoachLine | undefined;
+  lineByClientId(clientId: string): CoachLine | undefined;
+  /** The newest line, of these steps when they are given. */
+  lastLine(steps?: readonly string[]): CoachLine | undefined;
+  listLinesBetween(from: number, to: number): CoachLine[];
+
+  /** Indexed range reads for the standing book (all times are epoch ms, half-open [from, to)). */
+  listOutreachBetween(from: number, to: number): CoachOutreach[];
+  listPracticeResultsBetween(from: number, to: number): CoachPracticeResult[];
+  listCompletedCommitmentsBetween(from: number, to: number): CoachCommitment[];
+  listMeasureEntriesBetween(from: number, to: number): CoachMeasureEntry[];
+  listCheckInsBetween(from: number, to: number): CoachCheckIn[];
+  listWeeksBetween(from: number, to: number): CoachWeekRecord[];
+  listProposalsBetween(from: number, to: number): CoachProposal[];
+  listAboutBetween(from: number, to: number): CoachAboutFact[];
+  listAsksBetween(from: number, to: number): CoachAsk[];
+  listAboutForgetEventsBetween(from: number, to: number): CoachEvent[];
+  /** Time of the oldest record of any kind, or null when there is none. */
+  bookRecordsSince(): number | null;
   /** The calendar accounts the person chose to plan around (Calendars in the
    * README); empty = the feature is off. Not a coach event: it bumps no revision. */
   calendars(): CoachCalendarSelection[];
@@ -546,7 +711,9 @@ export interface CoachStore {
   listInsights(status?: CoachInsightStatus): CoachInsight[];
   setInsightStatus(id: string, status: CoachInsightStatus): CoachInsight;
 
-  createProposal(input: { type: CoachProposalType; payload: JsonObject; reason?: string; sourceSessionId?: string }): CoachProposal;
+  /** `replaces`: a pending suggestion this one is the new version of. Once the
+   *  plan is agreed, a goal or a routine offered again under its own name is too. */
+  createProposal(input: { type: CoachProposalType; payload: JsonObject; reason?: string; sourceSessionId?: string; replaces?: string }): CoachProposal;
   listProposals(status?: CoachProposalStatus): CoachProposal[];
   countProposals(status: CoachProposalStatus): number;
   setProposalStatus(id: string, status: CoachProposalStatus): CoachProposal;
@@ -555,7 +722,7 @@ export interface CoachStore {
   close(): void;
 }
 
-const SCHEMA_VERSION = 12;
+const SCHEMA_VERSION = 14;
 /** A reminder may be set at most this far ahead, and up to this much in the past (clock skew). */
 const REMINDER_MAX_AHEAD_MS = 366 * 24 * 60 * 60 * 1000;
 const REMINDER_SLACK_MS = 30_000;
@@ -684,6 +851,7 @@ interface ProfileRow {
   onboarding_completed_at: number | null;
   rhythm: string | null;
   rhythm_consent_at: number | null;
+  keep_sensitive: string | null;
 }
 
 interface OccurrenceRow {
@@ -778,8 +946,24 @@ interface RoutineRow {
 interface CheckInRow { id: string; kind: string; energy: number; focus: number; note: string | null; created_at: number }
 interface ReflectionRow { id: string; kind: string; text: string; source_session_id: string | null; created_at: number }
 interface InsightRow { id: string; statement: string; confidence: string; evidence: string; status: string; created_at: number; updated_at: number }
-interface ProposalRow { id: string; type: string; payload: string; reason: string | null; status: string; source_session_id: string | null; created_at: number; updated_at: number }
+interface ProposalRow { id: string; type: string; payload: string; reason: string | null; status: string; source_session_id: string | null; replaced_by: string | null; created_at: number; updated_at: number }
 interface EventRow { seq: number; event_type: string; entity_type: string; entity_id: string; payload: string; created_at: number }
+interface AboutRow {
+  id: string; topic: string; text: string; avoid: string | null; since: string | null;
+  state: string; source: string; session_id: string | null; created_at: number; updated_at: number;
+}
+interface AskRow {
+  id: string; topic: string; question: string; answers: string;
+  state: string; session_id: string | null; created_at: number; closed_at: number | null;
+}
+interface CheerRow { id: string; date_key: string; phrase_id: string; text: string; about_day: string; created_at: number }
+interface HoldRow {
+  id: string; item_id: string; scope: string; date_key: string; reason: string; review_on: string | null;
+  doctor: number; whole: number; created_at: number; released_at: number | null;
+}
+interface LineRow {
+  id: string; side: string; step: string; text: string; data: string; client_id: string | null; created_at: number; closed_at: number | null;
+}
 
 const profileOf = (r: ProfileRow): CoachProfile => ({
   tone: r.tone as CoachTone,
@@ -791,6 +975,7 @@ const profileOf = (r: ProfileRow): CoachProfile => ({
   ...(r.onboarding_completed_at !== null ? { onboardingCompletedAt: Number(r.onboarding_completed_at) } : {}),
   ...(r.rhythm === "active" || r.rhythm === "moderate" || r.rhythm === "off" ? { rhythm: r.rhythm } : {}),
   ...(r.rhythm_consent_at !== null && r.rhythm_consent_at !== undefined ? { rhythmConsentAt: Number(r.rhythm_consent_at) } : {}),
+  keepSensitive: r.keep_sensitive === "always" ? "always" : "ask",
 });
 
 const occurrenceOf = (r: OccurrenceRow): CoachRoutineOccurrence => ({
@@ -871,13 +1056,55 @@ const weekOf = (r: WeekRow): CoachWeekRecord => ({
   ...(r.accepted_at !== null ? { acceptedAt: Number(r.accepted_at) } : {}),
 });
 
-const proposalOf = (r: ProposalRow): CoachProposal => ({ id: r.id, type: r.type as CoachProposalType, payload: parseObject(r.payload), ...(r.reason ? { reason: r.reason } : {}), status: r.status as CoachProposalStatus, ...(r.source_session_id ? { sourceSessionId: r.source_session_id } : {}), createdAt: Number(r.created_at), updatedAt: Number(r.updated_at) });
+const proposalOf = (r: ProposalRow): CoachProposal => ({ id: r.id, type: r.type as CoachProposalType, payload: parseObject(r.payload), ...(r.reason ? { reason: r.reason } : {}), status: r.status as CoachProposalStatus, ...(r.replaced_by ? { replacedBy: r.replaced_by } : {}), ...(r.source_session_id ? { sourceSessionId: r.source_session_id } : {}), createdAt: Number(r.created_at), updatedAt: Number(r.updated_at) });
 const eventOf = (r: EventRow): CoachEvent => ({ seq: Number(r.seq), eventType: r.event_type, entityType: r.entity_type, entityId: r.entity_id, payload: parseObject(r.payload), createdAt: Number(r.created_at) });
+const aboutOf = (r: AboutRow): CoachAboutFact => ({
+  id: r.id, topic: r.topic as CoachAboutTopic, text: r.text,
+  ...(r.avoid ? { avoid: r.avoid } : {}),
+  ...(r.since ? { since: r.since } : {}),
+  state: r.state === "past" ? "past" : r.state === "asked" ? "asked" : "now",
+  source: r.source === "talk" || r.source === "start" ? r.source : "person",
+  ...(r.session_id ? { sessionId: r.session_id } : {}),
+  createdAt: Number(r.created_at), updatedAt: Number(r.updated_at),
+});
+const askAnswers = (raw: string): string[] => {
+  try {
+    const value: unknown = JSON.parse(raw);
+    return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
+  } catch {
+    return [];
+  }
+};
+const askOf = (r: AskRow): CoachAsk => ({
+  id: r.id, topic: r.topic as CoachAboutTopic, question: r.question, answers: askAnswers(r.answers),
+  state: r.state as CoachAsk["state"],
+  ...(r.session_id ? { sessionId: r.session_id } : {}),
+  createdAt: Number(r.created_at),
+  ...(r.closed_at !== null && r.closed_at !== undefined ? { closedAt: Number(r.closed_at) } : {}),
+});
+const cheerOf = (r: CheerRow): CoachCheer => ({
+  id: r.id, dateKey: r.date_key, phraseId: r.phrase_id, text: r.text, aboutDay: r.about_day, createdAt: Number(r.created_at),
+});
+const holdOf = (r: HoldRow): CoachPracticeHold => ({
+  id: r.id, itemId: r.item_id, scope: r.scope === "until_better" ? "until_better" : "today", dateKey: r.date_key,
+  reason: r.reason, createdAt: Number(r.created_at), ...(r.review_on ? { reviewOn: r.review_on } : {}),
+  ...(Number(r.doctor) === 1 ? { doctor: true as const } : {}),
+  ...(Number(r.whole) === 1 ? { whole: true as const } : {}),
+  ...(r.released_at !== null && r.released_at !== undefined ? { releasedAt: Number(r.released_at) } : {}),
+});
+const lineOf = (r: LineRow): CoachLine => ({
+  id: r.id, side: r.side === "you" ? "you" : "them", step: r.step, text: r.text, data: parseObject(r.data),
+  ...(r.client_id ? { clientId: r.client_id } : {}), createdAt: Number(r.created_at),
+  ...(r.closed_at !== null && r.closed_at !== undefined ? { closedAt: Number(r.closed_at) } : {}),
+});
 
 export function createCoachStore(file: string, opts: { now?: () => number } = {}): CoachStore {
   mkdirSync(dirname(file), { recursive: true });
   const db = new DatabaseSync(file);
-  const now = opts.now ?? Date.now;
+  const clock = opts.now ?? Date.now;
+  /** Inside `inOneStep` time is the step's own: it moves on with every change. */
+  let step: { at: number } | undefined;
+  const now = (): number => step?.at ?? clock();
   db.exec("PRAGMA journal_mode = WAL");
   db.exec("PRAGMA foreign_keys = ON");
 
@@ -1386,15 +1613,153 @@ export function createCoachStore(file: string, opts: { now?: () => number } = {}
     `);
   }
 
-  const transaction = <T>(fn: () => T): T => {
+  if (version < 13) {
+    // What the coach knows about the person (about.ts): facts, closed topics,
+    // and the one question waiting for an answer. Additive and idempotent.
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS coach_about (
+        id TEXT PRIMARY KEY,
+        topic TEXT NOT NULL,
+        text TEXT NOT NULL,
+        avoid TEXT,
+        since TEXT,
+        state TEXT NOT NULL CHECK (state IN ('now','past')),
+        source TEXT NOT NULL CHECK (source IN ('talk','start','person')),
+        session_id TEXT,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_coach_about_topic ON coach_about(topic, created_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_coach_about_state ON coach_about(state, created_at DESC);
+      CREATE TABLE IF NOT EXISTS coach_about_topics (
+        topic TEXT PRIMARY KEY,
+        state TEXT NOT NULL CHECK (state IN ('nothing','never','open')),
+        updated_at INTEGER NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS coach_asks (
+        id TEXT PRIMARY KEY,
+        topic TEXT NOT NULL,
+        question TEXT NOT NULL,
+        answers TEXT NOT NULL,
+        state TEXT NOT NULL CHECK (state IN ('open','answered','passed','never')),
+        session_id TEXT,
+        created_at INTEGER NOT NULL,
+        closed_at INTEGER
+      );
+      CREATE INDEX IF NOT EXISTS idx_coach_asks_created ON coach_asks(created_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_coach_asks_topic ON coach_asks(topic, created_at DESC);
+      PRAGMA user_version = 13;
+    `);
+  }
+
+  if (version < 14) {
+    // The book, cheers, practice holds and the sensitive-fact answer state.
+    // `asked` widens the fact CHECK, so the table is rebuilt once in place.
     db.exec("BEGIN IMMEDIATE");
     try {
-      const result = fn();
+      addColumn("coach_profile", "keep_sensitive", "TEXT NOT NULL DEFAULT 'ask'");
+      addColumn("coach_proposals", "replaced_by", "TEXT");
+      db.exec(`
+        CREATE TABLE coach_about_v14 (
+          id TEXT PRIMARY KEY,
+          topic TEXT NOT NULL,
+          text TEXT NOT NULL,
+          avoid TEXT,
+          since TEXT,
+          state TEXT NOT NULL CHECK (state IN ('now','past','asked')),
+          source TEXT NOT NULL CHECK (source IN ('talk','start','person')),
+          session_id TEXT,
+          created_at INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL
+        );
+        INSERT INTO coach_about_v14 (id, topic, text, avoid, since, state, source, session_id, created_at, updated_at)
+          SELECT id, topic, text, avoid, since, state, source, session_id, created_at, updated_at FROM coach_about;
+        DROP TABLE coach_about;
+        ALTER TABLE coach_about_v14 RENAME TO coach_about;
+        CREATE INDEX IF NOT EXISTS idx_coach_about_topic ON coach_about(topic, created_at DESC);
+        CREATE INDEX IF NOT EXISTS idx_coach_about_state ON coach_about(state, created_at DESC);
+        CREATE INDEX IF NOT EXISTS idx_coach_about_created ON coach_about(created_at);
+
+        CREATE TABLE IF NOT EXISTS coach_cheers (
+          id TEXT PRIMARY KEY,
+          date_key TEXT NOT NULL,
+          phrase_id TEXT NOT NULL,
+          text TEXT NOT NULL,
+          about_day TEXT NOT NULL,
+          created_at INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_coach_cheers_created ON coach_cheers(created_at DESC);
+        CREATE INDEX IF NOT EXISTS idx_coach_cheers_date ON coach_cheers(date_key);
+        CREATE INDEX IF NOT EXISTS idx_coach_cheers_phrase ON coach_cheers(phrase_id, created_at DESC);
+
+        CREATE TABLE IF NOT EXISTS coach_holds (
+          id TEXT PRIMARY KEY,
+          item_id TEXT NOT NULL,
+          scope TEXT NOT NULL CHECK (scope IN ('today','until_better')),
+          date_key TEXT NOT NULL,
+          reason TEXT NOT NULL,
+          review_on TEXT,
+          doctor INTEGER NOT NULL DEFAULT 0,
+          whole INTEGER NOT NULL DEFAULT 0,
+          created_at INTEGER NOT NULL,
+          released_at INTEGER
+        );
+        CREATE INDEX IF NOT EXISTS idx_coach_holds_item ON coach_holds(item_id, released_at);
+        CREATE INDEX IF NOT EXISTS idx_coach_holds_released ON coach_holds(released_at);
+
+        CREATE TABLE IF NOT EXISTS coach_lines (
+          id TEXT PRIMARY KEY,
+          side TEXT NOT NULL CHECK (side IN ('them','you')),
+          step TEXT NOT NULL,
+          text TEXT NOT NULL,
+          data TEXT NOT NULL,
+          client_id TEXT,
+          created_at INTEGER NOT NULL,
+          closed_at INTEGER
+        );
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_coach_lines_client ON coach_lines(client_id) WHERE client_id IS NOT NULL;
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_coach_lines_open ON coach_lines(side) WHERE closed_at IS NULL;
+        CREATE INDEX IF NOT EXISTS idx_coach_lines_created ON coach_lines(created_at);
+        CREATE INDEX IF NOT EXISTS idx_coach_lines_step ON coach_lines(step, created_at DESC);
+
+        CREATE INDEX IF NOT EXISTS idx_coach_practice_results_created ON coach_practice_results(created_at);
+        CREATE INDEX IF NOT EXISTS idx_coach_measure_entries_created ON coach_measure_entries(created_at);
+        CREATE INDEX IF NOT EXISTS idx_coach_checkins_created ON coach_checkins(created_at);
+        CREATE INDEX IF NOT EXISTS idx_coach_weeks_created ON coach_weeks(created_at);
+        CREATE INDEX IF NOT EXISTS idx_coach_proposals_created ON coach_proposals(created_at);
+        CREATE INDEX IF NOT EXISTS idx_coach_outreach_sent ON coach_outreach(sent_at) WHERE sent_at IS NOT NULL;
+        UPDATE coach_profile SET keep_sensitive = 'ask' WHERE keep_sensitive IS NULL OR keep_sensitive NOT IN ('ask','always');
+        -- Quiet from 22:00 to 8:00 until the person says otherwise; a coach already at work keeps what it had.
+        UPDATE coach_reminder_prefs SET quiet_start = 1320, quiet_end = 480
+          WHERE quiet_start IS NULL AND EXISTS (SELECT 1 FROM coach_profile WHERE onboarding_state != 'complete');
+        PRAGMA user_version = 14;
+      `);
       db.exec("COMMIT");
+    } catch (cause) {
+      try { db.exec("ROLLBACK"); } catch { /* preserve the original failure */ }
+      db.close();
+      throw cause;
+    }
+  }
+  // Added to version 14 before its release: a store that was at 14 already gets it here, or "It hurts a lot" would hold nothing.
+  addColumn("coach_holds", "whole", "INTEGER NOT NULL DEFAULT 0");
+
+  let depth = 0;
+  /** One inside another is a savepoint: what fails there takes back only its own changes. */
+  const transaction = <T>(fn: () => T): T => {
+    const name = `step_${depth}`;
+    db.exec(depth === 0 ? "BEGIN IMMEDIATE" : `SAVEPOINT ${name}`);
+    const inner = depth > 0;
+    depth += 1;
+    try {
+      const result = fn();
+      db.exec(inner ? `RELEASE ${name}` : "COMMIT");
       return result;
     } catch (cause) {
-      try { db.exec("ROLLBACK"); } catch { /* preserve original error */ }
+      try { db.exec(inner ? `ROLLBACK TO ${name}; RELEASE ${name}` : "ROLLBACK"); } catch { /* preserve original error */ }
       throw cause;
+    } finally {
+      depth -= 1;
     }
   };
 
@@ -1405,6 +1770,7 @@ export function createCoachStore(file: string, opts: { now?: () => number } = {}
       .run(eventType, entityType, entityId, JSON.stringify(validateJsonObject(payload)), at);
   };
   const mutate = <T>(eventType: string, entityType: string, entityId: string, payload: JsonObject, fn: (at: number) => T): T => transaction(() => {
+    if (step) step.at += 1;
     const at = now();
     const result = fn(at);
     appendEvent(eventType, entityType, entityId, payload, at);
@@ -1436,6 +1802,45 @@ export function createCoachStore(file: string, opts: { now?: () => number } = {}
     const row = db.prepare("SELECT * FROM coach_routines WHERE id = ?").get(id) as unknown as RoutineRow | undefined;
     if (!row) throw err("not-found", "routine not found");
     return row;
+  };
+  const mustAbout = (id: string): AboutRow => {
+    const row = db.prepare("SELECT * FROM coach_about WHERE id = ?").get(id) as unknown as AboutRow | undefined;
+    if (!row) throw err("not-found", "about fact not found");
+    return row;
+  };
+  const mustAsk = (id: string): AskRow => {
+    const row = db.prepare("SELECT * FROM coach_asks WHERE id = ?").get(id) as unknown as AskRow | undefined;
+    if (!row) throw err("not-found", "question not found");
+    return row;
+  };
+  const ABOUT_ASK_TTL_MS = 14 * 24 * 3_600_000;
+  const answersAskOnTopic = (topic: CoachAboutTopic, at: number): boolean => {
+    // The question said in set words: answered in their own ones, or still waiting.
+    const line = store.lastLine([`ask:${topic}`]);
+    if (line && line.side === "them" && line.data.answer === undefined
+      && (line.closedAt === undefined || at - line.closedAt <= 24 * 3_600_000)) return true;
+    const row = db.prepare("SELECT state, closed_at FROM coach_asks WHERE topic = ? ORDER BY created_at DESC, rowid DESC LIMIT 1")
+      .get(topic) as unknown as { state: string; closed_at: number | null } | undefined;
+    if (!row) return false;
+    if (row.state === "open") return true;
+    if ((row.state === "answered" || row.state === "passed") && row.closed_at !== null && row.closed_at !== undefined
+      && at - Number(row.closed_at) <= 24 * 3_600_000) return true;
+    return false;
+  };
+  const expireAskedFacts = (): void => {
+    db.prepare("DELETE FROM coach_about WHERE state = 'asked' AND created_at <= ?").run(now() - ABOUT_ASK_TTL_MS);
+  };
+  const aboutTopicViewOf = (topic: CoachAboutTopic): CoachAboutTopicView => {
+    const facts = store.listAbout().filter((fact) => fact.topic === topic);
+    const override = db.prepare("SELECT state FROM coach_about_topics WHERE topic = ?").get(topic) as unknown as { state: string } | undefined;
+    const state: CoachAboutTopicState = override?.state === "nothing" || override?.state === "never"
+      ? override.state
+      : facts.length > 0 ? "known" : "open";
+    const asked = db.prepare("SELECT MAX(created_at) AS at FROM coach_asks WHERE topic = ?").get(topic) as unknown as { at: number | null };
+    return {
+      topic, guard: isAboutGuardTopic(topic), state, facts,
+      ...(asked.at !== null && asked.at !== undefined ? { askedAt: Number(asked.at) } : {}),
+    };
   };
   /** The standing default lead for a task that has just got a time: a pending
    * reminder at `dueAt - lead`, only when there is none yet and that moment is ahead. */
@@ -1485,6 +1890,7 @@ export function createCoachStore(file: string, opts: { now?: () => number } = {}
       const onboardingState = patch.onboardingState === undefined ? before.onboardingState : enumValue(patch.onboardingState, "onboardingState", ["new", "started", "complete"] as const);
       const challenge = patch.challengeAssumptions ?? before.challengeAssumptions;
       const rhythm = patch.rhythm === undefined ? before.rhythm : enumValue(patch.rhythm, "rhythm", ["active", "moderate", "off"] as const);
+      const keepSensitive = patch.keepSensitive === undefined ? before.keepSensitive : enumValue(patch.keepSensitive, "keepSensitive", ["ask", "always"] as const);
       return mutate("profile.updated", "profile", "profile", {}, (at) => {
         // The completion instant is stamped once, on the transition into
         // "complete". Later tone/initiative/timezone edits leave it alone, so
@@ -1494,8 +1900,8 @@ export function createCoachStore(file: string, opts: { now?: () => number } = {}
           : null;
         // The consent instant is stamped once, the first time the rhythm is chosen.
         const consentAt = before.rhythmConsentAt ?? (rhythm === "active" || rhythm === "moderate" ? at : null);
-        db.prepare("UPDATE coach_profile SET tone = ?, initiative = ?, time_zone = ?, challenge_assumptions = ?, onboarding_state = ?, updated_at = ?, onboarding_completed_at = ?, rhythm = ?, rhythm_consent_at = ? WHERE id = 1")
-          .run(tone, initiative, timeZone, challenge ? 1 : 0, onboardingState, at, completedAt, rhythm ?? null, consentAt);
+        db.prepare("UPDATE coach_profile SET tone = ?, initiative = ?, time_zone = ?, challenge_assumptions = ?, onboarding_state = ?, updated_at = ?, onboarding_completed_at = ?, rhythm = ?, rhythm_consent_at = ?, keep_sensitive = ? WHERE id = 1")
+          .run(tone, initiative, timeZone, challenge ? 1 : 0, onboardingState, at, completedAt, rhythm ?? null, consentAt, keepSensitive);
         return store.profile();
       });
     },
@@ -1514,6 +1920,419 @@ export function createCoachStore(file: string, opts: { now?: () => number } = {}
       db.prepare("INSERT INTO coach_intake (id, json, updated_at) VALUES (1, ?, ?) ON CONFLICT(id) DO UPDATE SET json = excluded.json, updated_at = excluded.updated_at")
         .run(JSON.stringify(intake), now());
       return intake;
+    },
+
+    listAbout(input = {}) {
+      expireAskedFacts();
+      const state = input.state === undefined ? undefined : enumValue(input.state, "state", ["now", "past", "asked"] as const);
+      const rows = (state
+        ? db.prepare("SELECT * FROM coach_about WHERE state = ? ORDER BY created_at DESC, rowid DESC").all(state)
+        : db.prepare("SELECT * FROM coach_about ORDER BY created_at DESC, rowid DESC").all()) as unknown as AboutRow[];
+      return rows.map(aboutOf);
+    },
+    getAbout(id) {
+      expireAskedFacts();
+      const row = typeof id === "string"
+        ? db.prepare("SELECT * FROM coach_about WHERE id = ?").get(id) as unknown as AboutRow | undefined
+        : undefined;
+      return row ? aboutOf(row) : undefined;
+    },
+    rememberAbout(input) {
+      expireAskedFacts();
+      const topic = enumValue(input.topic, "topic", COACH_ABOUT_TOPICS);
+      const text = cleanAboutText(input.text, "text", ABOUT_TEXT_MAX);
+      const avoid = optionalCleanAboutText(input.avoid, "avoid", ABOUT_AVOID_MAX);
+      const since = optionalCleanAboutText(input.since, "since", ABOUT_SINCE_MAX);
+      const state = input.state === undefined ? "now" : enumValue(input.state, "state", ["now", "past", "asked"] as const);
+      const source = input.source === undefined ? "person" : enumValue(input.source, "source", ["talk", "start", "person"] as const);
+      const sessionId = optionalAboutId(input.sessionId, "sessionId");
+      const wantedId = optionalAboutId(input.id, "id");
+      if (wantedId && db.prepare("SELECT 1 AS ok FROM coach_about WHERE id = ?").get(wantedId)) {
+        throw err("conflict", "a fact with this id already exists");
+      }
+      const existing = (db.prepare("SELECT * FROM coach_about WHERE topic = ? ORDER BY created_at ASC, rowid ASC").all(topic) as unknown as AboutRow[])
+        .find((row) => sameAboutWords(row.text, text));
+      const profile = store.profile();
+      // A passing mention on a sensitive topic stays pending until the person answers,
+      // unless it answers an ask, came from About by the person, or they chose `always`.
+      const settleState = (requested: string, currentState?: string): string => {
+        if (requested !== "now") return requested;
+        if (!isAboutSensitiveTopic(topic)) return "now";
+        if (source !== "talk") return "now";
+        if (profile.keepSensitive === "always") return "now";
+        if (currentState === "now" && input.state === undefined) return "now";
+        if (answersAskOnTopic(topic, now())) return "now";
+        return "asked";
+      };
+      if (existing) {
+        // The same words update the existing fact (and its topic becomes known).
+        const nextAvoid = input.avoid === undefined ? existing.avoid : avoid ?? null;
+        const nextSince = input.since === undefined ? existing.since : since ?? null;
+        const nextState = settleState(input.state === undefined ? existing.state : state, existing.state);
+        const nextSource = input.source === undefined ? existing.source : source;
+        const nextSession = input.sessionId === undefined ? existing.session_id : sessionId ?? null;
+        return mutate("about.updated", "about", existing.id, { id: existing.id, topic }, (at) => {
+          db.prepare("UPDATE coach_about SET text = ?, avoid = ?, since = ?, state = ?, source = ?, session_id = ?, updated_at = ? WHERE id = ?")
+            .run(text, nextAvoid, nextSince, nextState, nextSource, nextSession, at, existing.id);
+          db.prepare("DELETE FROM coach_about_topics WHERE topic = ?").run(topic);
+          return aboutOf(mustAbout(existing.id));
+        });
+      }
+      const total = Number((db.prepare("SELECT COUNT(*) AS n FROM coach_about").get() as unknown as { n: number }).n);
+      if (total >= ABOUT_FACTS_MAX) throw err("conflict", `at most ${ABOUT_FACTS_MAX} facts can be saved`);
+      const inTopic = Number((db.prepare("SELECT COUNT(*) AS n FROM coach_about WHERE topic = ?").get(topic) as unknown as { n: number }).n);
+      if (inTopic >= ABOUT_FACTS_PER_TOPIC_MAX) throw err("conflict", `at most ${ABOUT_FACTS_PER_TOPIC_MAX} facts can be saved for one topic`);
+      const id = wantedId ?? randomUUID();
+      const nextState = settleState(state);
+      return mutate("about.remembered", "about", id, { id, topic }, (at) => {
+        db.prepare("INSERT INTO coach_about (id, topic, text, avoid, since, state, source, session_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+          .run(id, topic, text, avoid ?? null, since ?? null, nextState, source, sessionId ?? null, at, at);
+        db.prepare("DELETE FROM coach_about_topics WHERE topic = ?").run(topic);
+        return aboutOf(mustAbout(id));
+      });
+    },
+    editAbout(id, patch) {
+      expireAskedFacts();
+      const current = aboutOf(mustAbout(id));
+      const topic = patch.topic === undefined ? current.topic : enumValue(patch.topic, "topic", COACH_ABOUT_TOPICS);
+      const text = patch.text === undefined ? current.text : cleanAboutText(patch.text, "text", ABOUT_TEXT_MAX);
+      const avoid = patch.avoid === undefined
+        ? current.avoid
+        : optionalCleanAboutText(patch.avoid, "avoid", ABOUT_AVOID_MAX);
+      const since = patch.since === undefined
+        ? current.since
+        : optionalCleanAboutText(patch.since, "since", ABOUT_SINCE_MAX);
+      const state = patch.state === undefined ? current.state : enumValue(patch.state, "state", ["now", "past", "asked"] as const);
+      const clash = (db.prepare("SELECT * FROM coach_about WHERE topic = ? AND id <> ?").all(topic, id) as unknown as AboutRow[])
+        .find((row) => sameAboutWords(row.text, text));
+      if (clash) throw err("conflict", "a fact with these words already exists for this topic");
+      return mutate("about.updated", "about", id, { id, topic }, (at) => {
+        db.prepare("UPDATE coach_about SET topic = ?, text = ?, avoid = ?, since = ?, state = ?, updated_at = ? WHERE id = ?")
+          .run(topic, text, avoid ?? null, since ?? null, state, at, id);
+        db.prepare("DELETE FROM coach_about_topics WHERE topic = ?").run(topic);
+        return aboutOf(mustAbout(id));
+      });
+    },
+    forgetAbout(id) {
+      expireAskedFacts();
+      const row = mustAbout(id);
+      mutate("about.forgotten", "about", id, { id, topic: row.topic }, () => {
+        db.prepare("DELETE FROM coach_about WHERE id = ?").run(id);
+      });
+    },
+    restoreAbout(fact) {
+      expireAskedFacts();
+      const id = optionalAboutId(fact.id, "id");
+      if (!id) throw err("invalid-input", "id is required");
+      const topic = enumValue(fact.topic, "topic", COACH_ABOUT_TOPICS);
+      const text = cleanAboutText(fact.text, "text", ABOUT_TEXT_MAX);
+      const at = now();
+      const createdAt = fact.createdAt;
+      if (typeof createdAt !== "number" || !Number.isSafeInteger(createdAt) || createdAt <= 0 || createdAt > at) {
+        throw err("invalid-input", "createdAt must be a past time");
+      }
+      // A second press, or the same words said again meanwhile: that fact stands.
+      const standing = store.getAbout(id) ?? store.listAbout().find((one) => one.topic === topic && sameAboutWords(one.text, text));
+      if (standing) return standing;
+      const { createdAt: _now, ...added } = store.rememberAbout({
+        id, topic, text, avoid: fact.avoid, since: fact.since, sessionId: fact.sessionId,
+        // The person brings back what they had already agreed to keep.
+        state: fact.state === "past" || fact.state === "asked" ? fact.state : "now", source: "person",
+      });
+      const source = enumValue(fact.source ?? "person", "source", ["talk", "start", "person"] as const);
+      db.prepare("UPDATE coach_about SET created_at = ?, source = ? WHERE id = ?").run(createdAt, source, id);
+      return { ...added, createdAt, source };
+    },
+    answerAbout(id, input) {
+      expireAskedFacts();
+      if (typeof input.keep !== "boolean") throw err("invalid-input", "keep must be true or false");
+      if (input.always !== undefined && typeof input.always !== "boolean") throw err("invalid-input", "always must be true or false");
+      const row = mustAbout(id);
+      if (input.always === true) store.updateProfile({ keepSensitive: "always" });
+      if (!input.keep) {
+        mutate("about.answered-forgotten", "about", id, { id, topic: row.topic }, () => {
+          db.prepare("DELETE FROM coach_about WHERE id = ?").run(id);
+        });
+        return undefined;
+      }
+      if (row.state === "now") return aboutOf(row);
+      return mutate("about.updated", "about", id, { id, topic: row.topic }, (at) => {
+        db.prepare("UPDATE coach_about SET state = 'now', updated_at = ? WHERE id = ?").run(at, id);
+        return aboutOf(mustAbout(id));
+      });
+    },
+    aboutTopics() {
+      return COACH_ABOUT_TOPICS.map((topic) => aboutTopicViewOf(topic));
+    },
+    setAboutTopic(topicInput, stateInput) {
+      const topic = enumValue(topicInput, "topic", COACH_ABOUT_TOPICS);
+      const state = enumValue(stateInput, "state", ["nothing", "never", "open"] as const);
+      return mutate("about.topic-set", "about-topic", topic, { id: topic, topic }, (at) => {
+        if (state === "open") {
+          db.prepare("DELETE FROM coach_about_topics WHERE topic = ?").run(topic);
+        } else {
+          db.prepare(`INSERT INTO coach_about_topics (topic, state, updated_at) VALUES (?, ?, ?)
+            ON CONFLICT(topic) DO UPDATE SET state = excluded.state, updated_at = excluded.updated_at`).run(topic, state, at);
+        }
+        if (state === "never") {
+          const open = store.openAsk();
+          if (open && open.topic === topic) {
+            db.prepare("UPDATE coach_asks SET state = 'never', closed_at = ? WHERE id = ? AND state = 'open'").run(at, open.id);
+            appendEvent("ask.closed", "about-ask", open.id, { id: open.id, topic: open.topic }, at);
+          }
+        }
+        return aboutTopicViewOf(topic);
+      });
+    },
+    openAsk() {
+      const row = db.prepare("SELECT * FROM coach_asks WHERE state = 'open' ORDER BY created_at DESC, rowid DESC LIMIT 1")
+        .get() as unknown as AskRow | undefined;
+      return row ? askOf(row) : undefined;
+    },
+    ask(input) {
+      const topic = enumValue(input.topic, "topic", COACH_ABOUT_TOPICS);
+      const question = cleanAboutText(input.question, "question", ABOUT_QUESTION_MAX);
+      const answers = cleanAboutAnswers(input.answers);
+      const sessionId = optionalAboutId(input.sessionId, "sessionId");
+      const id = randomUUID();
+      return mutate("about.asked", "about-ask", id, { id, topic }, (at) => {
+        if (store.openAsk()) throw err("conflict", "another question is already open");
+        db.prepare("INSERT INTO coach_asks (id, topic, question, answers, state, session_id, created_at, closed_at) VALUES (?, ?, ?, ?, 'open', ?, ?, NULL)")
+          .run(id, topic, question, JSON.stringify(answers), sessionId ?? null, at);
+        return askOf(mustAsk(id));
+      });
+    },
+    closeAsk(id, stateInput) {
+      const row = mustAsk(id);
+      const state = enumValue(stateInput, "state", ["answered", "passed", "never"] as const);
+      if (row.state === state) return askOf(row);
+      if (row.state !== "open") throw err("conflict", `question is already ${row.state}`);
+      return mutate("ask.closed", "about-ask", row.id, { id: row.id, topic: row.topic }, (at) => {
+        db.prepare("UPDATE coach_asks SET state = ?, closed_at = ? WHERE id = ? AND state = 'open'").run(state, at, row.id);
+        return askOf(mustAsk(row.id));
+      });
+    },
+    listAsks(input = {}) {
+      const where: string[] = [];
+      const args: Array<string | number> = [];
+      if (input.sinceMs !== undefined) {
+        where.push("created_at >= ?");
+        args.push(optionalTime(input.sinceMs, "sinceMs")!);
+      }
+      args.push(intRange(input.limit ?? 100, "limit", 1, LIMIT_MAX));
+      const sql = `SELECT * FROM coach_asks${where.length ? ` WHERE ${where.join(" AND ")}` : ""} ORDER BY created_at DESC, rowid DESC LIMIT ?`;
+      return (db.prepare(sql).all(...args) as unknown as AskRow[]).map(askOf);
+    },
+
+    listCheersBetween(from, to) {
+      const start = optionalTime(from, "from")!;
+      const end = optionalTime(to, "to")!;
+      return (db.prepare("SELECT * FROM coach_cheers WHERE created_at >= ? AND created_at < ? ORDER BY created_at ASC, rowid ASC")
+        .all(start, end) as unknown as CheerRow[]).map(cheerOf);
+    },
+    listCheers(input = {}) {
+      const where: string[] = [];
+      const args: Array<string | number> = [];
+      if (input.sinceMs !== undefined) { where.push("created_at >= ?"); args.push(optionalTime(input.sinceMs, "sinceMs")!); }
+      if (input.dateKey !== undefined) { where.push("date_key = ?"); args.push(dateKeyOf(input.dateKey, "dateKey")); }
+      if (input.phraseId !== undefined) { where.push("phrase_id = ?"); args.push(requiredText(input.phraseId, "phraseId", 80)); }
+      args.push(intRange(input.limit ?? 100, "limit", 1, LIMIT_MAX));
+      const sql = `SELECT * FROM coach_cheers${where.length ? ` WHERE ${where.join(" AND ")}` : ""} ORDER BY created_at DESC, rowid DESC LIMIT ?`;
+      return (db.prepare(sql).all(...args) as unknown as CheerRow[]).map(cheerOf);
+    },
+    cheerForDay(dateKey) {
+      const row = db.prepare("SELECT * FROM coach_cheers WHERE date_key = ? ORDER BY created_at DESC, rowid DESC LIMIT 1")
+        .get(dateKeyOf(dateKey, "dateKey")) as unknown as CheerRow | undefined;
+      return row ? cheerOf(row) : undefined;
+    },
+    createCheer(input) {
+      const dateKey = dateKeyOf(input.dateKey, "dateKey");
+      const phraseId = requiredText(input.phraseId, "phraseId", 80);
+      const text = requiredText(input.text, "text", 600);
+      const aboutDay = dateKeyOf(input.aboutDay, "aboutDay");
+      const id = randomUUID();
+      return mutate("cheer.said", "cheer", id, { id }, (at) => {
+        db.prepare("INSERT INTO coach_cheers (id, date_key, phrase_id, text, about_day, created_at) VALUES (?, ?, ?, ?, ?, ?)")
+          .run(id, dateKey, phraseId, text, aboutDay, at);
+        return cheerOf(db.prepare("SELECT * FROM coach_cheers WHERE id = ?").get(id) as unknown as CheerRow);
+      });
+    },
+
+    holdPractices(input) {
+      const scope = enumValue(input.scope, "scope", ["today", "until_better"] as const);
+      const reason = cleanAboutText(input.reason, "reason", 80);
+      const dateKey = dateKeyOf(input.dateKey, "dateKey");
+      const reviewOn = scope === "until_better" && input.reviewOn !== undefined ? dateKeyOf(input.reviewOn, "reviewOn") : null;
+      if (reviewOn !== null && reviewOn <= dateKey) throw err("invalid-input", "reviewOn must be a day after today");
+      const doctor = scope === "until_better" && input.doctor === true;
+      if (doctor && reviewOn !== null) throw err("invalid-input", "a hold that waits for a doctor has no day to look again");
+      const whole = input.whole === true;
+      if (whole && reviewOn === null) throw err("invalid-input", "a hold on the easier version too needs a day to look again");
+      const ids = [...new Set(input.itemIds.map((itemId) => requiredText(itemId, "itemId", 200)))];
+      if (ids.length === 0) return [];
+      return mutate("practice.held", "hold", "batch", { scope, count: ids.length }, (at) => {
+        const out: CoachPracticeHold[] = [];
+        for (const itemId of ids) {
+          const existing = (scope === "today"
+            ? db.prepare("SELECT * FROM coach_holds WHERE item_id = ? AND scope = ? AND date_key = ? AND released_at IS NULL ORDER BY created_at DESC, rowid DESC LIMIT 1")
+              .get(itemId, scope, dateKey)
+            : db.prepare("SELECT * FROM coach_holds WHERE item_id = ? AND scope = ? AND released_at IS NULL ORDER BY created_at DESC, rowid DESC LIMIT 1")
+              .get(itemId, scope)) as unknown as HoldRow | undefined;
+          let id: string;
+          if (existing) {
+            id = existing.id;
+            // What waits for a doctor is never turned into something milder, nor strong pain: its answer lets it go first.
+            const replaces = Number(existing.doctor) === 1 ? doctor
+              : Number(existing.whole) !== 1 || doctor || whole;
+            if (replaces) {
+              db.prepare("UPDATE coach_holds SET reason = ?, date_key = ?, review_on = ?, doctor = ?, whole = ?, created_at = ? WHERE id = ?")
+                .run(reason, dateKey, reviewOn, doctor ? 1 : 0, whole ? 1 : 0, at, id);
+            }
+          } else {
+            id = randomUUID();
+            db.prepare("INSERT INTO coach_holds (id, item_id, scope, date_key, reason, review_on, doctor, whole, created_at, released_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)")
+              .run(id, itemId, scope, dateKey, reason, reviewOn, doctor ? 1 : 0, whole ? 1 : 0, at);
+          }
+          out.push(holdOf(db.prepare("SELECT * FROM coach_holds WHERE id = ?").get(id) as unknown as HoldRow));
+        }
+        return out;
+      });
+    },
+    listPracticeHolds(input = {}) {
+      const rows = (input.activeOnly
+        ? db.prepare("SELECT * FROM coach_holds WHERE released_at IS NULL ORDER BY created_at DESC, rowid DESC").all()
+        : db.prepare("SELECT * FROM coach_holds ORDER BY created_at DESC, rowid DESC").all()) as unknown as HoldRow[];
+      return rows.map(holdOf);
+    },
+    releasePracticeHold(input = {}) {
+      const itemId = input.itemId === undefined ? undefined : requiredText(input.itemId, "itemId", 200);
+      const where = itemId === undefined ? "released_at IS NULL" : "released_at IS NULL AND item_id = ?";
+      const args = itemId === undefined ? [] : [itemId];
+      const count = Number((db.prepare(`SELECT COUNT(*) AS n FROM coach_holds WHERE ${where}`).get(...args) as unknown as { n: number }).n);
+      if (count === 0) return 0;
+      return mutate("practice.released", "hold", itemId ?? "all", itemId ? { itemId } : {}, (at) => {
+        const result = db.prepare(`UPDATE coach_holds SET released_at = ? WHERE ${where}`).run(at, ...args);
+        return Number(result.changes);
+      });
+    },
+
+    inOneStep(change) {
+      if (step) return change();
+      return transaction(() => {
+        const last = db.prepare("SELECT MAX(created_at) AS at FROM coach_lines").get() as unknown as { at: number | null };
+        step = { at: Math.max(clock(), Number(last.at ?? 0)) };
+        try { return change(); } finally { step = undefined; }
+      });
+    },
+    sayLine(input) {
+      const side = enumValue(input.side, "side", ["them", "you"] as const);
+      const stepName = requiredText(input.step, "step", 80);
+      const text = requiredText(input.text, "text", SHORT_TEXT_MAX);
+      const data = validateJsonObject(input.data ?? {});
+      const clientId = input.clientId === undefined ? undefined : requiredText(input.clientId, "clientId", 200);
+      const open = side === "them" && input.open === true;
+      const id = randomUUID();
+      return store.inOneStep(() => mutate("line.said", "line", id, { step: stepName, side }, (at) => {
+        if (open && store.openLine()) throw err("conflict", "another line already waits for an answer");
+        db.prepare("INSERT INTO coach_lines (id, side, step, text, data, client_id, created_at, closed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+          .run(id, side, stepName, text, JSON.stringify(data), clientId ?? null, at, open ? null : at);
+        return store.getLine(id)!;
+      }));
+    },
+    closeLine(id, data) {
+      const line = store.getLine(id);
+      if (!line) throw err("not-found", "line not found");
+      if (line.closedAt !== undefined) return false;
+      return mutate("line.closed", "line", id, { step: line.step }, (at) => Number(
+        db.prepare("UPDATE coach_lines SET closed_at = ?, data = ? WHERE id = ? AND closed_at IS NULL")
+          .run(at, JSON.stringify(validateJsonObject({ ...line.data, ...data })), id).changes,
+      ) > 0);
+    },
+    noteLine(id, data) {
+      const line = store.getLine(id);
+      if (!line) throw err("not-found", "line not found");
+      db.prepare("UPDATE coach_lines SET data = ? WHERE id = ?").run(JSON.stringify(validateJsonObject({ ...line.data, ...data })), id);
+    },
+    openLine() {
+      const row = db.prepare("SELECT * FROM coach_lines WHERE closed_at IS NULL").get() as unknown as LineRow | undefined;
+      return row ? lineOf(row) : undefined;
+    },
+    getLine(id) {
+      const row = db.prepare("SELECT * FROM coach_lines WHERE id = ?").get(id) as unknown as LineRow | undefined;
+      return row ? lineOf(row) : undefined;
+    },
+    lineByClientId(clientId) {
+      const row = db.prepare("SELECT * FROM coach_lines WHERE client_id = ?").get(clientId) as unknown as LineRow | undefined;
+      return row ? lineOf(row) : undefined;
+    },
+    lastLine(steps) {
+      const row = (steps
+        ? db.prepare(`SELECT * FROM coach_lines WHERE step IN (${steps.map(() => "?").join(",")}) ORDER BY created_at DESC, rowid DESC LIMIT 1`).get(...steps)
+        : db.prepare("SELECT * FROM coach_lines ORDER BY created_at DESC, rowid DESC LIMIT 1").get()) as unknown as LineRow | undefined;
+      return row ? lineOf(row) : undefined;
+    },
+    listLinesBetween(from, to) {
+      return (db.prepare("SELECT * FROM coach_lines WHERE created_at >= ? AND created_at < ? ORDER BY created_at ASC, rowid ASC")
+        .all(optionalTime(from, "from")!, optionalTime(to, "to")!) as unknown as LineRow[]).map(lineOf);
+    },
+
+    listOutreachBetween(from, to) {
+      return (db.prepare("SELECT * FROM coach_outreach WHERE status = 'sent' AND sent_at IS NOT NULL AND sent_at >= ? AND sent_at < ? ORDER BY sent_at ASC, rowid ASC")
+        .all(optionalTime(from, "from")!, optionalTime(to, "to")!) as unknown as OutreachRow[]).map(outreachOf);
+    },
+    listPracticeResultsBetween(from, to) {
+      return (db.prepare("SELECT * FROM coach_practice_results WHERE created_at >= ? AND created_at < ? ORDER BY created_at ASC, rowid ASC")
+        .all(optionalTime(from, "from")!, optionalTime(to, "to")!) as unknown as PracticeResultRow[]).map(practiceResultOf);
+    },
+    listCompletedCommitmentsBetween(from, to) {
+      return (db.prepare("SELECT * FROM coach_commitments WHERE completed_at IS NOT NULL AND completed_at >= ? AND completed_at < ? ORDER BY completed_at ASC, rowid ASC")
+        .all(optionalTime(from, "from")!, optionalTime(to, "to")!) as unknown as CommitmentRow[]).map(commitmentOf);
+    },
+    listMeasureEntriesBetween(from, to) {
+      return (db.prepare("SELECT * FROM coach_measure_entries WHERE created_at >= ? AND created_at < ? ORDER BY created_at ASC, rowid ASC")
+        .all(optionalTime(from, "from")!, optionalTime(to, "to")!) as unknown as MeasureEntryRow[]).map(measureEntryOf);
+    },
+    listCheckInsBetween(from, to) {
+      return (db.prepare("SELECT * FROM coach_checkins WHERE created_at >= ? AND created_at < ? ORDER BY created_at ASC, rowid ASC")
+        .all(optionalTime(from, "from")!, optionalTime(to, "to")!) as unknown as CheckInRow[]).map(checkInOf);
+    },
+    listWeeksBetween(from, to) {
+      return (db.prepare("SELECT * FROM coach_weeks WHERE created_at >= ? AND created_at < ? ORDER BY created_at ASC, rowid ASC")
+        .all(optionalTime(from, "from")!, optionalTime(to, "to")!) as unknown as WeekRow[]).map(weekOf);
+    },
+    listProposalsBetween(from, to) {
+      return (db.prepare("SELECT * FROM coach_proposals WHERE created_at >= ? AND created_at < ? ORDER BY created_at ASC, rowid ASC")
+        .all(optionalTime(from, "from")!, optionalTime(to, "to")!) as unknown as ProposalRow[]).map(proposalOf);
+    },
+    listAboutBetween(from, to) {
+      expireAskedFacts();
+      return (db.prepare("SELECT * FROM coach_about WHERE created_at >= ? AND created_at < ? ORDER BY created_at ASC, rowid ASC")
+        .all(optionalTime(from, "from")!, optionalTime(to, "to")!) as unknown as AboutRow[]).map(aboutOf);
+    },
+    listAsksBetween(from, to) {
+      return (db.prepare("SELECT * FROM coach_asks WHERE created_at >= ? AND created_at < ? ORDER BY created_at ASC, rowid ASC")
+        .all(optionalTime(from, "from")!, optionalTime(to, "to")!) as unknown as AskRow[]).map(askOf);
+    },
+    listAboutForgetEventsBetween(from, to) {
+      return (db.prepare("SELECT * FROM coach_events WHERE entity_type = 'about' AND event_type IN ('about.forgotten','about.answered-forgotten') AND created_at >= ? AND created_at < ? ORDER BY created_at ASC, seq ASC")
+        .all(optionalTime(from, "from")!, optionalTime(to, "to")!) as unknown as EventRow[]).map(eventOf);
+    },
+    bookRecordsSince() {
+      const row = db.prepare(`SELECT MIN(v) AS at FROM (
+        SELECT MIN(sent_at) AS v FROM coach_outreach WHERE status = 'sent' AND sent_at IS NOT NULL
+        UNION ALL SELECT MIN(created_at) FROM coach_practice_results
+        UNION ALL SELECT MIN(completed_at) FROM coach_commitments WHERE completed_at IS NOT NULL
+        UNION ALL SELECT MIN(created_at) FROM coach_measure_entries
+        UNION ALL SELECT MIN(created_at) FROM coach_checkins WHERE kind = 'mood'
+        UNION ALL SELECT MIN(created_at) FROM coach_weeks
+        UNION ALL SELECT MIN(created_at) FROM coach_proposals
+        UNION ALL SELECT MIN(created_at) FROM coach_about
+        UNION ALL SELECT MIN(created_at) FROM coach_asks
+        UNION ALL SELECT MIN(created_at) FROM coach_cheers
+        UNION ALL SELECT MIN(created_at) FROM coach_lines
+        UNION ALL SELECT MIN(created_at) FROM coach_events WHERE entity_type = 'about' AND event_type IN ('about.forgotten','about.answered-forgotten')
+      )`).get() as unknown as { at: number | null };
+      return row.at === null || row.at === undefined ? null : Number(row.at);
     },
 
     canonicalSessionId() {
@@ -1608,13 +2427,15 @@ export function createCoachStore(file: string, opts: { now?: () => number } = {}
       if (typeof value !== "number" || !Number.isFinite(value) || Math.abs(value) > 1e9) throw err("invalid-input", "value must be a finite number");
       const note = optionalText(input.note, "note", 200);
       const id = randomUUID();
-      return mutate("goal.measure-logged", "goal", goalId, { value }, (at) => {
+      const logged = mutate("goal.measure-logged", "goal", goalId, { value }, (at) => {
         db.prepare("INSERT INTO coach_measure_entries (id, goal_id, value, note, created_at) VALUES (?, ?, ?, ?, ?)").run(id, goalId, value, note ?? null, at);
         return {
           goal: goalFull(mustGoal(goalId)),
           entry: measureEntryOf(db.prepare("SELECT * FROM coach_measure_entries WHERE id = ?").get(id) as unknown as MeasureEntryRow),
         };
       });
+      maybeCheer(store, now());
+      return logged;
     },
     updateMeasureEntry(entryId, value) {
       const row = db.prepare("SELECT * FROM coach_measure_entries WHERE id = ?").get(entryId) as unknown as MeasureEntryRow | undefined;
@@ -1667,7 +2488,7 @@ export function createCoachStore(file: string, opts: { now?: () => number } = {}
       const seconds = input.activeSeconds === undefined ? null : intRange(input.activeSeconds, "activeSeconds", 0, 86_400);
       const itemId = requiredText(input.itemId, "itemId", 200);
       const id = randomUUID();
-      return mutate("result.recorded", "result", id, { kind, date, outcome }, (at) => {
+      const saved = mutate("result.recorded", "result", id, { kind, date, outcome }, (at) => {
         db.prepare(`INSERT INTO coach_practice_results (id, item_kind, item_id, date_key, outcome, steps_done, steps_total, active_seconds, created_at, updated_at)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
           ON CONFLICT(item_kind, item_id, date_key) DO UPDATE SET outcome = excluded.outcome, steps_done = excluded.steps_done,
@@ -1676,6 +2497,8 @@ export function createCoachStore(file: string, opts: { now?: () => number } = {}
         return practiceResultOf(db.prepare("SELECT * FROM coach_practice_results WHERE item_kind = ? AND item_id = ? AND date_key = ?")
           .get(kind, itemId, date) as unknown as PracticeResultRow);
       });
+      maybeCheer(store, now());
+      return saved;
     },
     updatePracticeResult(id, patch) {
       const row = db.prepare("SELECT * FROM coach_practice_results WHERE id = ?").get(id) as unknown as PracticeResultRow | undefined;
@@ -1814,7 +2637,7 @@ export function createCoachStore(file: string, opts: { now?: () => number } = {}
       if (current.status === "done") return current;
       if (current.status === "cancelled") throw err("conflict", "cancelled commitment cannot be completed");
       const clear = reminderPending(mustCommitment(id)) ? `, ${CLEAR_REMINDER_SQL}` : "";
-      return mutate("commitment.completed", "commitment", id, {}, (at) => {
+      const done = mutate("commitment.completed", "commitment", id, {}, (at) => {
         if (variant === "easy") {
           db.prepare(`UPDATE coach_commitments SET status = 'done', completed_at = ?, updated_at = ?, last_reason = 'easy'${clear} WHERE id = ?`).run(at, at, id);
         } else {
@@ -1822,6 +2645,8 @@ export function createCoachStore(file: string, opts: { now?: () => number } = {}
         }
         return commitmentOf(mustCommitment(id));
       });
+      maybeCheer(store, now());
+      return done;
     },
     rescheduleCommitment(id, plannedFor, reason, dueAt) {
       const row = mustCommitment(id);
@@ -2186,9 +3011,21 @@ export function createCoachStore(file: string, opts: { now?: () => number } = {}
       if (practiceError) throw practiceError;
       const reason = optionalText(input.reason, "reason", SHORT_TEXT_MAX);
       const sourceSessionId = optionalText(input.sourceSessionId, "sourceSessionId", 200);
+      const replaces = optionalText(input.replaces, "replaces", 200);
+      const before = replaces ? db.prepare("SELECT * FROM coach_proposals WHERE id = ?").get(replaces) as unknown as ProposalRow | undefined : undefined;
+      if (replaces && !before) throw err("not-found", "the suggestion to replace was not found");
+      if (before && before.status !== "pending") throw err("conflict", `the suggestion to replace is already ${before.status}`);
+      const nameOf = (value: JsonObject): string => (typeof value.title === "string" ? value.title.trim().toLowerCase() : "");
+      const again = (type === "goal" || type === "routine") && nameOf(payload) && store.profile().onboardingState === "complete"
+        ? store.listProposals("pending").filter((one) => one.type === type && nameOf(one.payload) === nameOf(payload)).map((one) => one.id)
+        : [];
       return mutate("proposal.created", "proposal", id, { type }, (at) => {
         db.prepare("INSERT INTO coach_proposals (id, type, payload, reason, status, source_session_id, created_at, updated_at) VALUES (?, ?, ?, ?, 'pending', ?, ?, ?)")
           .run(id, type, JSON.stringify(payload), reason ?? null, sourceSessionId ?? null, at, at);
+        for (const old of new Set([...(before ? [before.id] : []), ...again])) {
+          db.prepare("UPDATE coach_proposals SET status = 'expired', replaced_by = ?, updated_at = ? WHERE id = ?").run(id, at, old);
+          appendEvent("proposal.status-changed", "proposal", old, { status: "expired", replacedBy: id }, at);
+        }
         return proposalOf(db.prepare("SELECT * FROM coach_proposals WHERE id = ?").get(id) as unknown as ProposalRow);
       });
     },

@@ -1,0 +1,406 @@
+/* The agent's page on the shared standing canvas: its tinted mark, reports,
+   details, files, needs, quiet checks and notes. Tokens only, under the
+   agent kind, with the base's rhythm deciding every outer distance. */
+
+.standing[data-kind="agent"] :where(.standing-mark) {
+  position: relative;
+  border-radius: var(--radius-circle);
+  background: color-mix(in srgb, var(--standing-tint, var(--text-dim)) 14%, transparent);
+  color: var(--standing-tint, var(--text-dim));
+}
+.standing[data-kind="agent"] :where(.standing-mark > svg) {
+  inline-size: 62%;
+  block-size: 62%;
+}
+.standing[data-kind="agent"] :where(.standing-mark[data-working])::before {
+  content: "";
+  position: absolute;
+  inset: -3px;
+  border-radius: inherit;
+  background: conic-gradient(transparent 40%, var(--standing-tint, var(--text-dim)));
+  mask-image: radial-gradient(farthest-side, transparent calc(100% - 2px), black calc(100% - 2px));
+  animation: standing-orbit 1.3s linear infinite;
+}
+@keyframes standing-orbit { to { rotate: 1turn; } }
+
+/* ---- report and failed run ---------------------------------------------- */
+.standing[data-kind="agent"] :where(.standing-report) {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-inline-size: 0;
+}
+.standing[data-kind="agent"] :where(.standing-byline) {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-inline-size: 0;
+  color: var(--muted);
+  font-size: var(--standing-small);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--font-meta-lh);
+}
+.standing[data-kind="agent"] :where(.standing-byline b) {
+  overflow: hidden;
+  color: var(--text-dim);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.standing[data-kind="agent"] :where(.standing-byline time) {
+  flex: none;
+  margin-inline-start: auto;
+}
+.standing[data-kind="agent"] :where(.standing-headline) {
+  margin: 0;
+  font-size: var(--font-heading);
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+.standing[data-kind="agent"] :where(.standing-report-body) {
+  max-inline-size: var(--standing-prose);
+}
+.standing[data-kind="agent"] :where(.standing-report-body .bubble > :first-child) { margin-block-start: 0; }
+.standing[data-kind="agent"] :where(.standing-report-body .bubble > :last-child) { margin-block-end: 0; }
+.standing[data-kind="agent"] :where(.standing-report-more) { align-self: flex-start; }
+.standing[data-kind="agent"] :where(.standing-reached-label) { color: var(--muted); }
+.standing[data-kind="agent"] :where(.standing-outcome) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  margin: 0;
+  color: var(--text-dim);
+  font-size: var(--font-response);
+  line-height: var(--font-response-lh);
+}
+
+.standing[data-kind="agent"] :where(.standing-files) {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-inline-size: 100%;
+}
+.standing[data-kind="agent"] :where(.standing-file) {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  max-inline-size: 100%;
+  min-block-size: var(--standing-row);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-dim);
+  font: inherit;
+  font-size: var(--font-response);
+  text-align: start;
+  text-decoration: none;
+  cursor: pointer;
+}
+.standing[data-kind="agent"] :where(.standing-file:disabled) { cursor: default; opacity: .7; }
+.standing[data-kind="agent"] :where(.standing-file > svg) { flex: none; color: var(--muted); }
+.standing[data-kind="agent"] :where(.standing-file > span) {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-decoration: underline;
+  text-decoration-color: var(--borderless-edge);
+  text-overflow: ellipsis;
+  text-underline-offset: .25em;
+  white-space: nowrap;
+}
+
+.standing[data-kind="agent"] :where(.standing-report-foot) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-5);
+}
+.standing[data-kind="agent"] :where(.standing-verdict) {
+  display: flex;
+  gap: max(var(--space-4), calc(var(--hit-min) - var(--icon-sm)));
+  margin-inline-start: auto;
+}
+.standing[data-kind="agent"] :where(.standing-verdict > .standing-act) { color: var(--muted); }
+.standing[data-kind="agent"] :where(.standing-verdict > .standing-act[aria-pressed="true"]) { color: var(--text); }
+.standing[data-kind="agent"] :where(.standing-verdict > .standing-act[aria-pressed="true"] > svg) {
+  fill: color-mix(in srgb, currentColor 22%, transparent);
+}
+.standing[data-kind="agent"] :where(.standing-verdict > .standing-act)::after {
+  inset-inline: min(0px, calc((var(--icon-sm) - var(--hit-min)) / 2));
+}
+.standing[data-kind="agent"] :where(.standing-act)::after {
+  inset-inline: min(0px, calc((100% - var(--hit-min)) / 2));
+}
+
+.standing[data-kind="agent"] :where(.standing-work) {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-inline-size: 0;
+  padding-block: var(--space-2);
+}
+.standing[data-kind="agent"] :where(.standing-details) {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--space-1) var(--space-4);
+  margin: 0;
+  color: var(--text-dim);
+  font-size: var(--standing-small);
+  line-height: var(--font-meta-lh);
+}
+.standing[data-kind="agent"] :where(.standing-details dt) { color: var(--muted); }
+.standing[data-kind="agent"] :where(.standing-details dd) { margin: 0; overflow-wrap: anywhere; }
+.standing[data-kind="agent"] :where(.standing-work-label) {
+  margin: 0 0 var(--space-2);
+  color: var(--muted);
+  font-size: var(--standing-small);
+  font-weight: 600;
+  line-height: var(--font-meta-lh);
+}
+.standing[data-kind="agent"] :where(.standing-steps) {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--text-dim);
+  font-size: var(--standing-small);
+  line-height: 1.45;
+}
+.standing[data-kind="agent"] :where(.standing-steps > li) {
+  display: grid;
+  grid-template-columns: 3rem minmax(0, 1fr);
+  gap: var(--space-3);
+}
+.standing[data-kind="agent"] :where(.standing-steps time) {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.standing[data-kind="agent"] :where(.standing-remembered) {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--text-dim);
+  font-size: var(--standing-small);
+  line-height: 1.45;
+}
+.standing[data-kind="agent"] :where(.standing-remembered li) {
+  display: flex;
+  gap: var(--space-2);
+}
+.standing[data-kind="agent"] :where(.standing-remembered li)::before {
+  content: "–";
+  flex: none;
+  color: var(--faint);
+}
+.standing[data-kind="agent"] :where(.standing-raw-block h4) {
+  margin: 0 0 var(--space-1);
+  color: var(--muted);
+  font-size: var(--standing-small);
+  font-weight: 600;
+  line-height: var(--font-meta-lh);
+}
+.standing[data-kind="agent"] :where(.standing-raw) {
+  margin: 0;
+  padding: var(--space-3);
+  border-radius: var(--radius-control);
+  background: var(--surface-overlay);
+  color: var(--text-dim);
+  font-family: var(--mono, ui-monospace, monospace);
+  font-size: var(--standing-small);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.standing[data-kind="agent"] :where(.standing-work-actions) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+}
+
+.standing[data-kind="agent"] :where(.standing-feedback-ask) {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-inline-size: 0;
+}
+
+/* ---- quiet checks -------------------------------------------------------- */
+.standing[data-kind="agent"] :where(.standing-quiet-list) {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--text-dim);
+  font-size: var(--standing-small);
+  line-height: var(--font-meta-lh);
+}
+.standing[data-kind="agent"] :where(.standing-quiet-list li) {
+  display: grid;
+  grid-template-columns: 3rem minmax(0, 1fr);
+  gap: var(--space-3);
+}
+.standing[data-kind="agent"] :where(.standing-quiet-list time) {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- needs and attention ------------------------------------------------- */
+.standing[data-kind="agent"] :where(.standing-needs) {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-inline-size: 0;
+}
+.standing[data-kind="agent"] :where(.standing-needs > .standing-kicker) {
+  color: var(--text);
+  font-weight: 600;
+}
+.standing[data-kind="agent"] :where(.standing-needs .standing-offer-actions) { margin-block-start: 0; }
+.standing[data-kind="agent"] :where(.standing-need-body) {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-inline-size: 0;
+  padding-block-start: var(--space-2);
+}
+.standing[data-kind="agent"] :where(.standing-need-files) {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+  min-inline-size: 0;
+}
+.standing[data-kind="agent"] :where(.standing-need-answered) {
+  gap: var(--space-2);
+  padding-block-start: var(--space-3);
+}
+.standing[data-kind="agent"] :where(.standing-attention) {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.standing[data-kind="agent"] :where(.standing-attention-item) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  min-inline-size: 0;
+  padding-block: var(--space-2);
+  background: var(--standing-hair) 0 0 / 100% 1px;
+  font-size: var(--standing-small);
+  line-height: var(--font-meta-lh);
+}
+.standing[data-kind="agent"] :where(.standing-attention-words) {
+  display: grid;
+  flex: 1 1 14rem;
+  gap: 2px;
+  min-inline-size: 0;
+}
+.standing[data-kind="agent"] :where(.standing-attention-words b) { color: var(--text); font-weight: 600; }
+.standing[data-kind="agent"] :where(.standing-attention-words span) { color: var(--text-dim); }
+.standing[data-kind="agent"] :where(.standing-attention-meta) { color: var(--muted); }
+.standing[data-kind="agent"] :where(.standing-attention-actions) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* ---- notes, paused and draft --------------------------------------------- */
+.standing[data-kind="agent"] :where(.standing-paused) {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-inline-size: 0;
+}
+
+/* ---- the narrow materials overlay --------------------------------------- */
+.standing[data-kind="agent"] :where(.agent-materials-over) {
+  position: absolute;
+  inset: 0;
+  z-index: var(--z-overlay, 4);
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+  padding-block-start: max(var(--space-3), var(--safe-top, 0px));
+  background: var(--standing-surface);
+}
+.standing[data-kind="agent"] :where(.agent-materials-head) {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding-inline: calc(var(--standing-inset) + var(--space-4)) calc(var(--standing-inset) + var(--space-2));
+}
+.standing[data-kind="agent"] :where(.agent-materials-head h2) {
+  margin: 0;
+  font-size: var(--font-window-title);
+  font-weight: 650;
+}
+.standing[data-kind="agent"] :where(.agent-materials-over > .agent-artifacts) {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--space-3) calc(var(--standing-inset) + var(--space-4)) calc(var(--space-6) + var(--safe-bottom, 0px));
+}
+
+/* ---- settings dirty mark ------------------------------------------------- */
+.standing[data-kind="agent"]:where(.agent-settings-dirty) :where(.standing-views .standing-view:last-child)::after {
+  content: "";
+  display: inline-block;
+  inline-size: 6px;
+  block-size: 6px;
+  margin-inline-start: var(--space-2);
+  border-radius: var(--radius-circle);
+  background: var(--accent);
+  vertical-align: middle;
+}
+.standing[data-kind="agent"] :where(.agent-settings-dirty-note) {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--font-meta);
+  line-height: var(--font-meta-lh);
+}
+
+@media (hover: hover) {
+  .standing[data-kind="agent"] :where(.standing-file):hover:where(:not(:disabled)),
+  .standing[data-kind="agent"] :where(.standing-file):focus-visible { color: var(--text); }
+}
+
+/* Inside the agent's page the stream's own live line and date shortcut may
+   grow when text is large instead of cutting their words. */
+.standing[data-kind="agent"] :where(.standing-live-text) {
+  display: block;
+  overflow: visible;
+  -webkit-line-clamp: unset;
+}
+
+/* Memory and settings pages keep inside the stream at large text sizes. */
+.standing[data-kind="agent"] :where(.standing-page, .agent-context, .agent-memory, .agent-settings, .agent-context-block) {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+.standing[data-kind="agent"] :where(.agent-context-actions > .ui-btn) { max-inline-size: 100%; }
+.standing[data-kind="agent"] :where(.agent-context-actions .ui-btn-label) { white-space: normal; text-align: start; }
+.standing[data-kind="agent"] :where(.agent-cache-runs li) {
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) auto;
+}
+.standing[data-kind="agent"] :where(.agent-cache-runs time) { min-inline-size: 0; overflow-wrap: anywhere; }

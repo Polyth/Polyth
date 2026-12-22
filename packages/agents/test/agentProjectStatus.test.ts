@@ -3,7 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import type { ScheduleRunDto, ScheduleTaskDto } from "@polyth/session/web-api";
-import { agentProjectStatus } from "../widgets/agentProjectStatus.ts";
+import { agentProjectStatus, withAgentMatters } from "../widgets/agentProjectStatus.ts";
 
 const now = Date.now();
 const HOUR = 60 * 60_000;
@@ -42,4 +42,22 @@ test("quiet checks, read reports, paused agents and scheduled messages add nothi
     agent({ target: { mode: "existing-session" }, sessionId: "chat", history: [running()] } as Partial<ScheduleTaskDto>),
   ]);
   assert.equal(status.size, 0);
+});
+
+test("an agent's matters are counted by what their chats do, beside the agents themselves", () => {
+  const chat = (id: string, over: Record<string, unknown>) => ({ id, projectId: "p1", title: id, status: "idle", purpose: "agents.matter", ...over }) as never;
+  const agents = new Map([["p1", { working: 1, permissions: 0, questions: 0, failed: 0, results: 2 }]]);
+  const status = withAgentMatters(agents, [
+    chat("asks", { status: "waiting", attention: { questions: 1, permissions: 0 } }),
+    chat("allow", { status: "waiting", attention: { questions: 0, permissions: 1 } }),
+    chat("works", { status: "working" }),
+    chat("broke", { status: "failed" }),
+    chat("rests", {}),
+    chat("put away", { status: "archived", attention: { questions: 1, permissions: 0 } }),
+    chat("a run", { purpose: "agents.run", status: "working" }),
+    chat("elsewhere", { projectId: "p2", status: "working" }),
+  ]);
+  assert.deepEqual(status.get("p1"), { working: 2, permissions: 1, questions: 1, failed: 1, results: 2 });
+  assert.deepEqual(status.get("p2"), { working: 1, permissions: 0, questions: 0, failed: 0, results: 0 });
+  assert.equal(agents.get("p1")!.working, 1);
 });
