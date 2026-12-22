@@ -179,7 +179,7 @@ html[data-theme-style="fluent"] .ui-menu-item {
   font-weight: 400;
 }
 html[data-theme-style="fluent"] .ui-menu-item .ui-icon { width: var(--icon-sm); height: var(--icon-sm); color: currentColor; }
-html[data-theme-style="fluent"] .ui-menu-item:focus-visible { background: var(--surface-overlay-hover); }
+html[data-theme-style="fluent"] .ui-menu-item:is(:focus-visible, :where([aria-haspopup="menu"])[aria-expanded="true"]) { background: var(--surface-overlay-hover); }
 @media (hover: hover) {
   html[data-theme-style="fluent"] .ui-menu-item:hover:not(:disabled) { background: var(--surface-overlay-hover); }
 }

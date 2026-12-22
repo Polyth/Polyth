@@ -374,7 +374,7 @@ body[data-shell-look]:not([data-shell-look="standard"]) :is(.ui-btn--quiet, .ui-
 
 /* A trigger whose menu is open, and the keyboard's row in the model picker,
    read as hovered. */
-body[data-shell-look]:not([data-shell-look="standard"]) :is(.session-menu-trigger[aria-expanded="true"], .model-picker-row.active:not(.current)) {
+body[data-shell-look]:not([data-shell-look="standard"]) :is(.session-menu-trigger[aria-expanded="true"], .ui-menu-item:where([aria-haspopup="menu"])[aria-expanded="true"], .model-picker-row.active:not(.current)) {
   background: var(--look-hover);
 }
 

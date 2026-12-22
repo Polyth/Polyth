@@ -1464,11 +1464,12 @@ test("the row menu gathers every move under one Move to list", async () => {
     const move = menuItems().find((item) => item.textContent?.trim() === "Move to")!;
     assert.equal(move.getAttribute("aria-haspopup"), "menu");
     await act(async () => { move.click(); });
-    const inside = menuItems().map((item) => item.textContent?.trim() ?? "");
-    assert.equal(inside[0], "Move to", "a Back row names the list");
+    const side = document.body.querySelectorAll<HTMLElement>('[role="menu"]')[1]!;
+    assert.equal(side.getAttribute("aria-label"), "Move to", "the list opens beside the menu");
+    const inside = [...side.querySelectorAll('[role^="menuitem"]')].map((item) => item.textContent?.trim() ?? "");
     assert.ok(inside.includes("Folder of s-idle"), `the package row is in the list (got: ${inside.join(", ")})`);
-    assert.ok(!inside.includes("Rename"), "the rest of the menu steps aside");
-    assert.equal(openMenu()?.querySelectorAll(":scope > .ui-separator").length, 0, "no rule under the Back row");
+    assert.ok(menuItems().some((item) => item.textContent?.trim() === "Rename"), "the rest of the menu stays");
+    assert.equal(side.querySelectorAll(":scope > .ui-separator").length, 0, "no rules in the list either");
   } finally {
     off();
     await view.unmount();

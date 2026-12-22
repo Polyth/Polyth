@@ -19492,7 +19492,7 @@ body .ui-btn .ui-spinner {
 /* Package rows may draw a bare svg or a spinner where a host row draws an
  * `.ui-icon`; both take the same column so labels stay on the grid. */
 .ui-menu-item > :is(svg:not(.ui-icon), .ui-spinner) { flex: none; width: var(--icon-sm); height: var(--icon-sm); }
-.ui-menu-item:focus-visible { background: var(--surface-overlay-hover); border-color: transparent; color: var(--text); }
+.ui-menu-item:is(:focus-visible, :where([aria-haspopup="menu"])[aria-expanded="true"]) { background: var(--surface-overlay-hover); border-color: transparent; color: var(--text); }
 @media (hover: hover) {
   .ui-menu-item:hover:not(:disabled) { background: var(--surface-overlay-hover); border-color: transparent; color: var(--text); }
 }
@@ -19558,6 +19558,8 @@ body .ui-btn .ui-spinner {
   white-space: nowrap;
 }
 .ui-menu-item .ui-menu-item-chevron { flex: none; color: var(--faint); }
+/* A side submenu's first row lines up with the row that opened it. */
+.ui-popover.ui-menu--side { margin-top: calc(-1 * var(--space-1) - 1px); }
 :dir(rtl) .ui-menu-item-chevron,
 :dir(rtl) .ui-menu-back-icon { transform: scaleX(-1); }
 .ui-menu-back .ui-menu-item-label { font-weight: 600; }

@@ -776,3 +776,89 @@ test("menu entries share one even gap, and a divider adds none of its own", asyn
   const gaps = [...styles.matchAll(/--menu-row-gap:\s*([^;]+);/g)].map((match) => match[1]!.trim());
   assert.deepEqual([...new Set(gaps)], ["var(--space-1)"], "one rhythm across both menus");
 });
+
+test("Menu submenus: a mouse gets them beside the menu on hover, a phone drills in on tap", async () => {
+  media.compact = false;
+  media.phone = false;
+  const chosen: string[] = [];
+  const element = createElement(ui.Menu, {
+    label: "Chat actions",
+    entries: [
+      { id: "rename", label: "Rename", onSelect: () => chosen.push("rename") },
+      {
+        id: "move", label: "Move to", onSelect: () => {},
+        entries: [{ id: "project", label: "Project…", onSelect: () => chosen.push("project") }],
+      },
+    ],
+    children: (trigger: object) => createElement("button", { ...trigger, className: "menu-trigger" }, "More"),
+  });
+  const Pointer = (dom as unknown as { PointerEvent: typeof PointerEvent }).PointerEvent;
+  const hover = async (node: Element, pointerType = "mouse") => {
+    await act(async () => { node.dispatchEvent(new Pointer("pointerover", { bubbles: true, pointerType })); });
+  };
+  const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 350)); });
+  const key = async (node: Element, name: string) => {
+    await act(async () => { node.dispatchEvent(new KeyboardEventCtor("keydown", { key: name, bubbles: true, cancelable: true })); });
+  };
+  const menus = () => [...document.body.querySelectorAll<HTMLElement>('[role="menu"]')];
+  const row = (id: string) => document.body.querySelector<HTMLButtonElement>(`[data-menu-entry="${id}"]`)!;
+  const view = await mount(element);
+  try {
+    const trigger = view.container.querySelector<HTMLButtonElement>(".menu-trigger")!;
+    await act(async () => { trigger.click(); });
+    assert.equal(row("move").getAttribute("aria-expanded"), "false");
+
+    await hover(row("move"), "touch");
+    assert.equal(menus().length, 1, "a finger does not hover");
+
+    await hover(row("move"));
+    assert.deepEqual(menus().map((menu) => menu.getAttribute("aria-label")), ["Chat actions", "Move to"]);
+    assert.equal(row("move").getAttribute("aria-expanded"), "true");
+    assert.ok(row("rename"), "the first menu stays");
+    assert.equal(menus()[1]!.querySelector(".ui-menu-back"), null, "a side submenu needs no Back row");
+
+    // Crossing a sibling on the way into the submenu keeps it open.
+    await hover(row("rename"));
+    await act(async () => { menus()[1]!.dispatchEvent(new Pointer("pointerover", { bubbles: true, pointerType: "mouse" })); });
+    await settle();
+    assert.equal(menus().length, 2, "reaching the submenu cancels the close");
+
+    await hover(row("rename"));
+    await settle();
+    assert.equal(menus().length, 1, "resting on a sibling closes the submenu");
+
+    // Keyboard: ArrowRight enters, ArrowLeft returns to the row.
+    row("move").focus();
+    await key(row("move"), "ArrowRight");
+    assert.equal(document.activeElement === row("project"), true, "focus enters the submenu");
+    await key(row("project"), "ArrowLeft");
+    assert.equal(menus().length, 1);
+    assert.equal(document.activeElement === row("move"), true, "focus returns to the row");
+
+    // A press inside the submenu is inside the menu.
+    await hover(row("move"));
+    await act(async () => { row("project").dispatchEvent(new Pointer("pointerdown", { bubbles: true })); });
+    assert.equal(menus().length, 2);
+    await act(async () => { row("project").click(); });
+    assert.deepEqual(chosen, ["project"]);
+    assert.equal(menus().length, 0, "choosing closes both");
+
+    media.phone = true;
+    media.compact = true;
+    await view.unmount();
+    const phone = await mount(element);
+    try {
+      await act(async () => { phone.container.querySelector<HTMLButtonElement>(".menu-trigger")!.click(); });
+      await hover(row("move"));
+      assert.equal(menus().length, 1);
+      await act(async () => { row("move").click(); });
+      assert.equal(menus().length, 1, "a phone replaces the list in place");
+      assert.ok(menus()[0]!.querySelector(".ui-menu-back"));
+      assert.equal(row("rename"), null);
+    } finally { await phone.unmount(); }
+  } finally {
+    await view.unmount();
+    media.compact = false;
+    media.phone = false;
+  }
+});

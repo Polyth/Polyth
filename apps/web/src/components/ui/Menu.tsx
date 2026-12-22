@@ -13,11 +13,13 @@
 // on/off mode toggle: menuitemcheckbox semantics with a trailing switch track
 // instead of the leading check column, and it also keeps the menu open.
 //
-// An entry with `entries` is a drill-in row: it shows its current `value` and a
-// chevron, and opens its own list in place of the menu (a Back row returns),
-// so a setting with several choices costs the menu one row, not one per choice.
+// An entry with `entries` is a submenu row: it shows its current `value` and a
+// chevron, so a setting with several choices costs the menu one row, not one per
+// choice. Its list opens beside the menu as soon as a mouse rests on the row (or
+// on click / the inward arrow). Phones have no hover and no room beside: there
+// the list replaces the menu in place and a Back row returns.
 // `content` adds custom rows (package slot contributions) after those entries;
-// it alone makes a row a drill-in, so packages can fill one list.
+// it alone makes a row a submenu, so packages can fill one list.
 //
 // `trailing` draws a quiet decoration at a row's end (a status seal);
 // `hint` is the row's tooltip (a pointer shortcut: "Alt+click");
@@ -25,7 +27,7 @@
 //
 // `compact` draws tighter rows with smaller type and no row gap (the
 // navigator's chat and project menus); touch keeps its tap-sized rows.
-import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type Ref, type RefObject } from "react";
+import { useEffect, useRef, useState, type HTMLAttributes, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type Ref, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { usePackageWindowOwner } from "./PackageWindowContext.ts";
 import { useDismissibleMenu } from "../a11y/Menu.ts";
@@ -59,7 +61,7 @@ export interface MenuAction {
   packageId?: string;
   packageLabel?: string;
   keywords?: readonly string[];
-  /** Drill-in list opened in place of the menu; `onSelect` is not called. */
+  /** Submenu list (beside the menu; in place on phones); `onSelect` is not called. */
   entries?: readonly MenuEntry[];
   /** Custom rows of the drill-in list, after `entries` (slot contributions
    *  drawn as `role="menuitem"` buttons). Makes the row a drill-in by itself. */
@@ -157,7 +159,48 @@ function isHeading(entry: MenuEntry): entry is MenuHeading {
   return typeof entry === "object" && "heading" in entry;
 }
 
-/** A row that opens its own list in place of the menu. */
+/** How long the pointer may cross other rows on its way into a side submenu. */
+const SUBMENU_GRACE_MS = 220;
+
+interface OpenSubmenu {
+  id: string;
+  row: HTMLElement;
+  /** Opened by click or keyboard, so focus moves in; a hover leaves it alone. */
+  focus: boolean;
+}
+
+/** The side submenu's surface, beside its row (flipped when out of room). */
+function SideMenu({ surfaceRef, row, className, children, ...props }: HTMLAttributes<HTMLDivElement> & {
+  surfaceRef: RefObject<HTMLDivElement | null>;
+  row: HTMLElement;
+}) {
+  const rowRef = useRef(row);
+  rowRef.current = row;
+  const position = useAnchoredPosition(true, rowRef, surfaceRef, {
+    side: row.ownerDocument.documentElement.dir === "rtl" ? "left" : "right",
+  });
+  return createPortal(
+    <div
+      {...props}
+      ref={surfaceRef}
+      role="menu"
+      className={className}
+      style={{
+        top: position.top,
+        left: position.left,
+        maxHeight: position.ready ? position.maxHeight : undefined,
+        maxWidth: position.ready ? position.maxWidth : undefined,
+        visibility: position.ready ? undefined : "hidden",
+      }}
+      data-side={position.side}
+    >
+      {children}
+    </div>,
+    document.body,
+  );
+}
+
+/** A row that opens its own list. */
 function drillsIn(action: MenuAction): boolean {
   return !!action.entries || action.content !== undefined;
 }
@@ -195,9 +238,55 @@ export default function Menu({
   // The drill-in row whose list is shown; every opening starts at the top.
   const [drillId, setDrillId] = useState<string | null>(null);
   const returnToRef = useRef<string | null>(null);
-  useEffect(() => { if (!open) setDrillId(null); }, [open]);
-  const drill = drillId === null ? undefined : entries.find((entry): entry is MenuAction =>
-    typeof entry === "object" && !isHeading(entry) && entry.id === drillId && drillsIn(entry));
+  // The side submenu, everywhere but phones.
+  const sideways = shellMode !== "phone";
+  const [submenu, setSubmenu] = useState<OpenSubmenu | null>(null);
+  const submenuRef = useRef<HTMLDivElement>(null);
+  const graceRef = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const stay = () => clearTimeout(graceRef.current);
+  useEffect(() => stay, []);
+  useEffect(() => {
+    if (open) return;
+    stay();
+    setDrillId(null);
+    setSubmenu(null);
+  }, [open]);
+  const submenuEntry = (id: string | null | undefined) => entries.find((entry): entry is MenuAction =>
+    typeof entry === "object" && !isHeading(entry) && entry.id === id && drillsIn(entry));
+  const drill = drillId === null ? undefined : submenuEntry(drillId);
+  const side = open && sideways ? submenuEntry(submenu?.id) : undefined;
+  const openSubmenu = (id: string, row: HTMLElement, focus = false) => {
+    stay();
+    setSubmenu({ id, row, focus });
+  };
+  const closeSubmenu = () => {
+    stay();
+    if (submenu && submenuRef.current?.contains(document.activeElement)) focusUnlessKeyboardHeld(submenu.row);
+    setSubmenu(null);
+  };
+  useEffect(() => {
+    if (!submenu?.focus) return;
+    requestAnimationFrame(() => focusUnlessKeyboardHeld(
+      submenuRef.current?.querySelector<HTMLElement>('[role^="menuitem"][aria-checked="true"]')
+      ?? submenuRef.current?.querySelector<HTMLElement>('[role^="menuitem"]'),
+    ));
+  }, [submenu]);
+  // The first row opens its submenu at once; with one already open, leaving
+  // waits, so a diagonal path into it can cross the rows in between.
+  const onRowsPointerOver = (event: ReactPointerEvent<HTMLElement>) => {
+    if (!sideways || event.pointerType === "touch") return;
+    const row = (event.target as Element).closest<HTMLButtonElement>('[role^="menuitem"]');
+    if (!row) return;
+    stay();
+    const entry = submenuEntry(row.dataset.menuEntry);
+    const next = entry && !entry.disabled ? entry : undefined;
+    if (!submenu) {
+      if (next) openSubmenu(next.id, row);
+      return;
+    }
+    if (next?.id === submenu.id) return;
+    graceRef.current = setTimeout(() => next ? openSubmenu(next.id, row) : closeSubmenu(), SUBMENU_GRACE_MS);
+  };
   const shownEntries = drill ? drill.entries ?? [] : entries;
   useEffect(() => {
     if (!open || asSheet) return;
@@ -229,6 +318,7 @@ export default function Menu({
     triggerRef,
     restoreRef,
     passive,
+    submenuRef,
     onClose: () => setOpen(false),
   });
   const onMenuKeyDown = (event: ReactKeyboardEvent<HTMLElement>) => {
@@ -247,28 +337,41 @@ export default function Menu({
     const row = (event.target as Element | null)?.closest?.("[data-menu-entry]");
     if (!drill && event.key === inward && row?.getAttribute("aria-haspopup") === "menu") {
       event.preventDefault();
-      setDrillId(row.getAttribute("data-menu-entry"));
+      const id = row.getAttribute("data-menu-entry")!;
+      if (sideways) openSubmenu(id, row as HTMLElement, true);
+      else setDrillId(id);
       return;
     }
     onDismissibleKeyDown(event);
+  };
+
+  const onSubmenuKeyDown = (event: ReactKeyboardEvent<HTMLElement>) => {
+    const rtl = event.currentTarget.ownerDocument.documentElement.dir === "rtl";
+    if (event.key !== (rtl ? "ArrowRight" : "ArrowLeft")) {
+      onDismissibleKeyDown(event);
+      return;
+    }
+    event.preventDefault();
+    closeSubmenu();
   };
 
   // Selection reserves a leading check column only when the list carries
   // selectable entries, so plain action menus stay tight. A radio row that
   // draws its own icon or mark shows the choice by its highlighted row
   // (`ui-menu-item--checked`) instead, so it never needs the column.
-  const checkable = shownEntries.some((entry) =>
+  const isCheckable = (list: readonly MenuEntry[]) => list.some((entry) =>
     typeof entry === "object" && !isHeading(entry)
     && (entry.kind === "checkbox" || (entry.kind === "radio" && !entry.icon)));
 
-  const select = (action: MenuAction, row?: HTMLElement) => {
+  const select = (action: MenuAction, row: HTMLElement, fromKeys: boolean) => {
     if (action.disabled) return;
     if (asSheet) tapFeedback();
     if (drillsIn(action)) {
-      setDrillId(action.id);
+      if (sideways) openSubmenu(action.id, row, fromKeys);
+      else setDrillId(action.id);
       return;
     }
-    const origin = row?.getBoundingClientRect();
+    const origin = row.getBoundingClientRect();
     // Checkbox/switch entries stay open for multi-toggle; everything else closes.
     if (action.kind !== "checkbox" && action.kind !== "switch") {
       setOpen(false);
@@ -276,7 +379,7 @@ export default function Menu({
         requestAnimationFrame(() => focusUnlessKeyboardHeld(restoreRef?.current ?? triggerRef.current));
       }
     }
-    action.onSelect(origin ? { origin } : undefined);
+    action.onSelect({ origin });
   };
 
   const trigger = children({
@@ -292,7 +395,7 @@ export default function Menu({
     }
   };
 
-  const itemContent = (entry: MenuAction, iconSize: "sm" | "lg") => (
+  const itemContent = (entry: MenuAction, iconSize: "sm" | "lg", checkable: boolean) => (
     <>
       {checkable && (
         <span className="ui-menu-item-check" aria-hidden="true">
@@ -331,7 +434,7 @@ export default function Menu({
     action.onSelect();
   };
 
-  const renderEntry = (entry: MenuEntry, index: number, sheet: boolean) => {
+  const renderEntry = (entry: MenuEntry, index: number, sheet: boolean, checkable: boolean) => {
     if (entry === "separator") {
       if (flat) return null;
       return sheet
@@ -355,13 +458,14 @@ export default function Menu({
         aria-checked={!sheet && role !== "menuitem" ? entry.checked === true : undefined}
         aria-pressed={sheet && role !== "menuitem" ? entry.checked === true : undefined}
         aria-haspopup={!sheet && drillsIn(entry) ? "menu" : undefined}
+        aria-expanded={!sheet && sideways && drillsIn(entry) ? side?.id === entry.id : undefined}
         data-menu-entry={entry.id}
         className={`${sheet ? "ui-menu-sheet-item" : "ui-menu-item"}${entry.danger ? " ui-menu-item--danger" : ""}${entry.checked && entry.kind !== "switch" ? " ui-menu-item--checked" : ""}`}
         disabled={entry.disabled}
         title={entry.hint}
-        onClick={(event) => select(entry, event.currentTarget)}
+        onClick={(event) => select(entry, event.currentTarget, event.detail === 0)}
       >
-        {itemContent(entry, sheet ? "lg" : "sm")}
+        {itemContent(entry, sheet ? "lg" : "sm", checkable)}
       </button>
     );
     const secondary = entry.secondary;
@@ -403,11 +507,13 @@ export default function Menu({
       {!drill && header}
       {backRow(sheet)}
       {drill && !flat && <div className="ui-separator ui-separator--horizontal" aria-hidden="true" />}
-      {shownEntries.map((entry, index) => renderEntry(entry, index, sheet))}
+      {shownEntries.map((entry, index) => renderEntry(entry, index, sheet, isCheckable(shownEntries)))}
       {drill?.content}
       {!drill && footer}
     </>
   );
+
+  const surfaceClass = `ui-popover ui-menu${flat ? " ui-menu--flat" : ""}${compact ? " ui-menu--compact" : ""}${className ? ` ${className}` : ""}`;
 
   return (
     <>
@@ -430,7 +536,7 @@ export default function Menu({
           ref={surfaceGhostRef}
           role="menu"
           aria-label={label}
-          className={`ui-popover ui-menu${flat ? " ui-menu--flat" : ""}${compact ? " ui-menu--compact" : ""}${className ? ` ${className}` : ""}`}
+          className={surfaceClass}
           style={{
             top: position.top,
             left: position.left,
@@ -442,12 +548,33 @@ export default function Menu({
           {...(!asSheet && shellMode === "phone" ? { "data-compact": "true" } : {})}
           data-package-window-owner={packageWindowOwner ?? undefined}
           onKeyDown={onMenuKeyDown}
+          onPointerOver={onRowsPointerOver}
+          // Arrow keys moving on to another row leave the submenu behind.
+          onFocus={(event) => {
+            const id = (event.target as HTMLElement).dataset.menuEntry;
+            if (submenu && id !== submenu.id) closeSubmenu();
+          }}
         >
           {renderContent
             ? <>{header}{renderContent({ close, sheet: false })}{footer}</>
             : list(false)}
         </div>,
         document.body,
+      )}
+      {side && submenu && (
+        <SideMenu
+          key={side.id}
+          surfaceRef={submenuRef}
+          row={submenu.row}
+          className={`${surfaceClass} ui-menu--side`}
+          aria-label={side.label}
+          data-package-window-owner={packageWindowOwner ?? undefined}
+          onKeyDown={onSubmenuKeyDown}
+          onPointerOver={stay}
+        >
+          {side.entries?.map((entry, index) => renderEntry(entry, index, false, isCheckable(side.entries!)))}
+          {side.content}
+        </SideMenu>
       )}
     </>
   );

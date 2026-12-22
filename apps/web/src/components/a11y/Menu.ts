@@ -20,6 +20,9 @@ interface DismissibleMenuOptions {
   /** Where focus returns on dismissal when it is not the click trigger —
    *  e.g. a context-menu opened from a row returns focus to the row. */
   restoreRef?: RefObject<HTMLElement | null>;
+  /** A side submenu drawn outside `menuRef`: it is part of the menu for
+   *  outside presses and dialogs, and arrow keys cycle within it. */
+  submenuRef?: RefObject<HTMLElement | null>;
 }
 
 /** Shared menu interaction contract: outside press (seen in the capture phase,
@@ -34,6 +37,7 @@ export function useDismissibleMenu({
   onClose,
   passive = false,
   restoreRef,
+  submenuRef,
 }: DismissibleMenuOptions): (event: ReactKeyboardEvent<HTMLElement>) => void {
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
@@ -43,8 +47,10 @@ export function useDismissibleMenu({
       requestAnimationFrame(() =>
         focusUnlessKeyboardHeld(menuRef.current?.querySelector<HTMLElement>('[role^="menuitem"]')));
     }
+    const inside = (node: Node | null) =>
+      !!menuRef.current?.contains(node) || !!submenuRef?.current?.contains(node);
     const close = () => {
-      const focusInside = !!menuRef.current?.contains(document.activeElement);
+      const focusInside = inside(document.activeElement);
       onCloseRef.current();
       if (passive && !focusInside) return;
       requestAnimationFrame(() => focusUnlessKeyboardHeld(restoreRef?.current ?? triggerRef.current));
@@ -67,7 +73,7 @@ export function useDismissibleMenu({
     };
     const onPointer = (event: PointerEvent) => {
       const target = event.target as Node;
-      if (menuRef.current?.contains(target) || triggerRef.current?.contains(target)) return;
+      if (inside(target) || triggerRef.current?.contains(target)) return;
       if (inNestedDialog(event.target)) return;
       close();
     };
@@ -77,7 +83,7 @@ export function useDismissibleMenu({
         // Typing into the surface under the menu dismisses it; the key itself
         // is left alone so it still reaches the editor.
         if (MODIFIER_KEYS.has(event.key)) return;
-        if (menuRef.current?.contains(event.target as Node)) return;
+        if (inside(event.target as Node)) return;
         onCloseRef.current();
         return;
       }
@@ -99,7 +105,7 @@ export function useDismissibleMenu({
     // the dialog, so this path never restores focus to the trigger.
     let lastMenuUse = Number.NEGATIVE_INFINITY;
     const noteMenuUse = (event: Event) => {
-      if (menuRef.current?.contains(event.target as Node)) lastMenuUse = performance.now();
+      if (inside(event.target as Node)) lastMenuUse = performance.now();
     };
     const isLiveDialog = (node: Node): boolean => {
       if (node.nodeType !== 1) return false;
@@ -107,7 +113,7 @@ export function useDismissibleMenu({
       const dialogs = element.matches('[role="dialog"]') ? [element] : [...element.querySelectorAll('[role="dialog"]')];
       return dialogs.some((dialog) =>
         dialog.getAttribute("aria-hidden") !== "true" && !dialog.hasAttribute("inert")
-        && !menuRef.current?.contains(dialog) && !dialog.contains(triggerRef.current));
+        && !inside(dialog) && !dialog.contains(triggerRef.current));
     };
     const observer = typeof MutationObserver === "function"
       ? new MutationObserver((records) => {
@@ -132,12 +138,13 @@ export function useDismissibleMenu({
       document.removeEventListener("keydown", noteMenuUse, true);
       window.removeEventListener("blur", onWindowBlur);
     };
-  }, [passive, menuRef, open, restoreRef, triggerRef]);
+  }, [passive, menuRef, open, restoreRef, submenuRef, triggerRef]);
 
   return (event) => {
     if ((event.target as Element | null)?.closest?.("input, textarea, select, [contenteditable='true']")) return;
     if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
-    const items = [...(menuRef.current?.querySelectorAll<HTMLElement>('[role^="menuitem"]') ?? [])];
+    const surface = submenuRef?.current?.contains(event.target as Node) ? submenuRef.current : menuRef.current;
+    const items = [...(surface?.querySelectorAll<HTMLElement>('[role^="menuitem"]') ?? [])];
     if (items.length === 0) return;
     event.preventDefault();
     const current = items.indexOf(document.activeElement as HTMLElement);

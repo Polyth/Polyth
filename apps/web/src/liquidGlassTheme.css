@@ -213,7 +213,7 @@ html[data-theme-style="liquid-glass"] .ui-menu-item {
 html[data-theme-style="liquid-glass"] .ui-menu-item .ui-icon { color: currentColor; }
 /* The highlighted item is an accent plate with white ink, icons, details and
    checkmarks included; a destructive item highlights in red. */
-html[data-theme-style="liquid-glass"] .ui-menu-item:focus-visible {
+html[data-theme-style="liquid-glass"] .ui-menu-item:is(:focus-visible, :where([aria-haspopup="menu"])[aria-expanded="true"]) {
   background: var(--accent);
   color: var(--accent-ink);
   outline: none;
