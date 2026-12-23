@@ -139,8 +139,14 @@ export interface StandingProps {
   history?: StandingHistoryOptions;
   /** Put the owner's open matters into today, or take out what they already show. */
   today?(entries: readonly StandingEntryDto[]): readonly StandingEntryDto[];
-  /** What today still waits for, told beside the date once it has left the view. */
-  awaits?: { id: string; label: string; /** The day it stands in, when that is not today. */ day?: string } | null;
+  /** What the page still waits for, told over the field once it has left the view: an entry, or a `data-holds` inside one. */
+  awaits?: {
+    id: string; label: string;
+    /** The day it stands in, when that is not today. */
+    day?: string;
+    /** `status` speaks of it, so a press on the status leads there; said in these words where the head is narrow. */
+    inStatus?: string;
+  } | null;
   /** What stands first in an open week or month. */
   lead?: ComponentType<{ span: StandingSpan }>;
   /** What made a folded time different, when the server's own line is not it. */

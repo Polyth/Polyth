@@ -34,7 +34,7 @@ export function StandingDock({ latest, news, onLatest, awaited, away, talk, card
       {!away && (latest || awaited) && (
         <div className="standing-pills">
           {awaited && (
-            <button type="button" className="standing-pill" onClick={awaited.onGo}><Icon icon={ArrowUpIcon} size="sm" /><span>{awaited.label}</span></button>
+            <button type="button" className="standing-pill" data-awaited onClick={awaited.onGo}><Icon icon={ArrowUpIcon} size="sm" /><span>{awaited.label}</span></button>
           )}
           {latest && (
             <button type="button" className="standing-pill" aria-label={news > 0 ? undefined : tr("standing.toLatest")} title={tr("standing.toLatest")} onClick={onLatest}>

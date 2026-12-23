@@ -726,6 +726,8 @@ export const zhCN: AgentsMessages = {
   "agents.chat.byMessage": "你的消息",
   "agents.chat.rawError": "原始错误信息",
   "agents.status.waitingAnswer": "等待您的答复",
+  "agents.status.waitingForValue": "等待您的答复：{what}",
+  "agents.status.waitingForManyValue": "等待您的答复（{count}）：{what}",
   "agents.status.working": "工作中…",
   "agents.status.retryAtValue": "将在 {time} 再试",
   "agents.status.rewriting": "正在改写邮件…",

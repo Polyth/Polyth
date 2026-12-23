@@ -567,7 +567,7 @@ test("what waits for the person stands in the report that asked; its details tel
   assert.equal(links[0]!.getAttribute("rel"), "noopener noreferrer");
   const answers = () => [...block.querySelectorAll<HTMLButtonElement>(".standing-reply")];
   assert.deepEqual(answers().map((button) => button.textContent), ["Go ahead", "Decline", "Done"], "each request has its own answers");
-  assert.match(view.container.querySelector(".standing-status")!.textContent ?? "", /^Waiting for you$/);
+  assert.match(view.container.querySelector(".standing-status")!.textContent ?? "", /^Waiting for you \(2\): Electron 45 · PR #32/);
   await act(async () => { answers().at(-1)!.click(); await delay(50); });
   assert.match(block.textContent ?? "", /Rotate the deploy key/);
   assert.deepEqual(answers().map((button) => button.textContent), ["Go ahead", "Decline"], "what is done asks no more");

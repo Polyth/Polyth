@@ -3,6 +3,9 @@
    line of signs under it. Nothing here is a variant's: any of them may ask for it. */
 
 .standing[data-bubbles] {
+  /* As wide as every chat: Settings, Chat, Width. A message leaves a part of it free, which tells the sides apart. */
+  --standing-measure: var(--chat-measure);
+  --standing-prose: calc(var(--standing-measure) * .85);
   --standing-balloon: var(--radius-card);
   --standing-part: var(--space-3);
 }
@@ -22,7 +25,7 @@
 .standing-view[data-marked]::before { content: ""; position: absolute; inline-size: 4px; block-size: 4px; border-radius: var(--radius-circle); background: var(--text); }
 .standing-head-inner[data-views="icons"] .standing-view[aria-current="page"]::after { inset-block-end: calc(50% - var(--icon-lg) / 2 - 7px); inset-inline-start: calc(50% - 2px); }
 .standing-view[data-marked]::before { inset-block-start: calc(50% - var(--icon-lg) / 2 - 2px); inset-inline-end: calc(50% - var(--icon-lg) / 2 - 2px); inline-size: 6px; block-size: 6px; background: var(--accent); }
-.standing-head-inner[data-views="icons"] .standing-status { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.standing-head-inner[data-views="icons"] .standing-status:not([data-leads]) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .standing-head-inner[data-views="icons"] .standing-name { -webkit-line-clamp: 1; }
 
 /* ---- days: one quiet word in the middle ------------------------------------- */
@@ -42,6 +45,8 @@
 .standing[data-bubbles] .standing-open { gap: 0; padding-block: var(--space-3) 0; }
 .standing[data-bubbles] .standing-stream { padding-block: var(--space-3) var(--space-4); }
 .standing[data-bubbles] .standing-stream > * + * { margin-block-start: var(--space-4); }
+/* The way to what waits is there at the end too, under the last signs and not on them. scroll.ts follows this mark. */
+.standing[data-bubbles] .standing-main:has([data-awaited]) [data-standing-end] { block-size: var(--control-h-sm); }
 /* Nothing is kept free under today: its words end where they end. */
 .standing[data-bubbles] * + .standing-day[data-today]:not([data-empty]) { min-block-size: 0; }
 .standing[data-bubbles] :is([data-gap="first"], [data-gap="part"], [data-gap="turn"]) { --standing-gap: var(--space-3); }

@@ -87,14 +87,27 @@ type LetterStep = NonNullable<ScheduleRunDto["letters"]>[number]["state"];
 /** One of its letters stands so: written anew as it was asked to, or on its way out. */
 export const letterIs = (run: ScheduleRunDto | null | undefined, ...steps: readonly LetterStep[]): boolean => !!run?.letters?.some(({ state }) => steps.includes(state));
 
-/** The status line, in the order the page answers first: waiting, working, failed, paused, next wake. */
-export function agentStatusLine(agent: ScheduleTaskDto, openNeeds: number, now = Date.now()): string {
+/** What the status line asks the person for: what a run stands at, or what a report asked while nothing runs. */
+export function statusAsks(agent: ScheduleTaskDto, needs: readonly unknown[]): "request" | "need" | null {
+  const live = agentLive(agent);
+  if (live.phase === "review") return null;
+  if (live.waiting.length > 0) return "request";
+  return needs.length > 0 && live.phase !== "working" && !letterIs(live.running, "rewriting") ? "need" : null;
+}
+
+/** The status line, in the order the page answers first: waiting, working, failed, paused, next wake.
+ *  What a report asked is named: it may stand in an earlier day, among the words of that report. */
+export function agentStatusLine(agent: ScheduleTaskDto, needs: readonly { text: string }[], now = Date.now()): string {
   const live = agentLive(agent);
   if (live.phase === "review") return tr("agents.reviewNeeded");
-  if (live.waiting.length > 0) return tr("agents.status.waitingAnswer");
+  const asks = statusAsks(agent, needs);
+  if (asks === "request") return tr("agents.status.waitingAnswer");
+  if (asks === "need") {
+    const what = needs[0]!.text;
+    return needs.length === 1 ? tr("agents.status.waitingForValue", { what }) : tr("agents.status.waitingForManyValue", { count: needs.length, what });
+  }
   if (letterIs(live.running, "rewriting")) return tr("agents.status.rewriting");
   if (live.phase === "working") return tr("agents.status.working");
-  if (openNeeds > 0) return tr("agents.status.waitingAnswer");
   if (live.phase === "stopped") return statusLine(agent, live, now, true);
   const last = (agent.history ?? []).find((run) => run.status !== "running" && run.status !== "skipped");
   if (last?.status === "failed" && !last.stopped && live.phase !== "draft") {

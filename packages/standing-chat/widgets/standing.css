@@ -79,6 +79,12 @@
 .standing-status { margin: 0; color: var(--muted); font-size: var(--standing-small); line-height: 1.25; text-wrap: balance; }
 /* It waits for the person: said in ink, not in colour. */
 .standing-status[data-waits] { color: var(--text); font-weight: 600; }
+/* What it waits for is named, and a press leads there: one line, cut where it is short of room. Over the door to the matters. */
+.standing-status[data-leads] { display: flex; min-inline-size: 0; max-inline-size: 60ch; }
+.standing-status > button { position: relative; z-index: 2; min-inline-size: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; }
+.standing-status > button > span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.standing-status > button::after { content: ""; position: absolute; inset: min(0px, calc((100% - var(--hit-min)) / 2)) 0; }
+@media (hover: hover) { .standing-status > button:hover { text-decoration: underline; text-underline-offset: .2em; } }
 .standing-views { display: flex; flex-wrap: wrap; gap: 0 var(--space-4); min-inline-size: 0; }
 .standing-view {
   flex: none;

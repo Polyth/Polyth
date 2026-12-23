@@ -21,10 +21,10 @@ export function useNeeds(run: ScheduleRunDto): RunNeed[] {
 }
 
 /** What it asks, inside a bubble. */
-export function NeedWords({ need }: { need: RunNeed }) {
+export function NeedWords({ need, id }: { need: RunNeed; /** By which the page leads to it. */ id: string }) {
   const link = webLink(need.url);
   return (
-    <div className="standing-ask">
+    <div className="standing-ask" data-holds={id}>
       <p dir="auto">{need.text}</p>
       {need.detail && <p className="standing-ask-why" dir="auto">{need.detail}</p>}
       {link && (

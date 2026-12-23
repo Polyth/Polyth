@@ -22,8 +22,8 @@
 @container standing (max-width: 31rem) { .standing-status-more { display: none; } }
 @container standing (max-width: 27rem) {
   .standing-ringed:has(> .matter-ring) { margin-inline: 0; }
-  .standing-status > [data-short] > span { display: none; }
-  .standing-status > [data-short]::before { content: attr(data-short); }
+  .standing-status [data-short] > span { display: none; }
+  .standing-status [data-short]::before { content: attr(data-short); }
 }
 
 @container standing (max-width: 22rem) { .standing-status > svg { display: none; } }

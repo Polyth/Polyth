@@ -726,6 +726,8 @@ export const uk: AgentsMessages = {
   "agents.chat.byMessage": "Ваше повідомлення",
   "agents.chat.rawError": "Текст помилки",
   "agents.status.waitingAnswer": "Чекає на вас",
+  "agents.status.waitingForValue": "Чекає на вас: {what}",
+  "agents.status.waitingForManyValue": "Чекає на вас ({count}): {what}",
   "agents.status.working": "Працює…",
   "agents.status.retryAtValue": "Спробує ще о {time}",
   "agents.status.rewriting": "Переписує лист…",

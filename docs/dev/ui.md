@@ -6683,8 +6683,16 @@ stands where it was said, as its message, with the answers on the person's side
 `AgentLetter.tsx`; what stopped it comes from `agentAttention` in
 `widgets/agentFailure.ts`, DOM-free and tested in
 `packages/agents/test/agentAttention.test.ts`). There is no list of open things
-above the conversation: while one is out of view the pill beside the date leads
-to it, and the header says that it waits.
+above the conversation: while one is out of view the pill over the field leads
+to it, and the header names it ("Waiting for you: Create a new access token",
+with the number when there are several; only "Waiting for you" on a phone). A
+press on the header's words, like one on the pill, leads to the request itself
+and lights it up, not to the report it closes, also in an earlier day. While
+the agent works the header speaks of the work and leads nowhere.
+
+The page is as wide as every chat: Settings → Chat → Width, also under Width in
+the page's menu where the window has room for it. A message takes at most 85% of
+that width.
 
 - **Why it no longer wakes.** A failure streak or the daily limit stopped
   the agent: a message in the place of that run says so, names how it ended, and

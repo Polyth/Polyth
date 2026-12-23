@@ -726,6 +726,8 @@ export const bg: AgentsMessages = {
   "agents.chat.byMessage": "Ваше съобщение",
   "agents.chat.rawError": "Текст на грешката",
   "agents.status.waitingAnswer": "Чака ви",
+  "agents.status.waitingForValue": "Чака ви: {what}",
+  "agents.status.waitingForManyValue": "Чака ви ({count}): {what}",
   "agents.status.working": "Работи…",
   "agents.status.retryAtValue": "Ще опита отново в {time}",
   "agents.status.rewriting": "Пренаписва писмото…",

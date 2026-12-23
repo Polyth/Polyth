@@ -726,6 +726,8 @@ export const ar: AgentsMessages = {
   "agents.chat.byMessage": "رسالتك",
   "agents.chat.rawError": "نص الخطأ كما ورد",
   "agents.status.waitingAnswer": "في انتظارك",
+  "agents.status.waitingForValue": "في انتظارك: {what}",
+  "agents.status.waitingForManyValue": "في انتظارك ({count}): {what}",
   "agents.status.working": "يعمل…",
   "agents.status.retryAtValue": "سيحاول مجددًا في {time}",
   "agents.status.rewriting": "يعيد كتابة الرسالة…",

@@ -12,9 +12,10 @@ import {
 import { useShellMode } from "../../../apps/web/src/responsiveShell.ts";
 import { tr } from "../../../apps/web/src/i18n/index.ts";
 import { useElementWidth } from "../../../apps/web/src/useElementWidth.ts";
+import { setUiSettings, useUiSettings } from "../../../apps/web/src/uiPrefs.ts";
 import {
   CalendarIcon, ChatIcon, ClockIcon, CloseIcon, CopyIcon, DeleteIcon, DownloadIcon, EditIcon, ExternalLinkIcon, FileIcon, IconButton, MailIcon,
-  NewChatIcon, NotebookIcon, Notice, PauseIcon, PlayIcon, ReplyIcon, SettingsIcon, SuccessIcon, ThumbsDownIcon, ThumbsUpIcon, promptAlert, type LucideIcon, type MenuEntry,
+  NewChatIcon, NotebookIcon, Notice, PauseIcon, PlayIcon, ReplyIcon, SettingsIcon, SuccessIcon, ThumbsDownIcon, ThumbsUpIcon, ViewOptionsIcon, promptAlert, type LucideIcon, type MenuEntry,
 } from "../../../apps/web/src/components/ui/index.ts";
 import { optimistic, onAgentPageRequest, putAgent, takeAgentPageRequest, type AgentTab } from "./agentsStore.ts";
 import {
@@ -24,7 +25,7 @@ import {
 import { agentLive } from "./agentLive.ts";
 import { agentAttention } from "./agentFailure.ts";
 import { useAgentSignInNotice } from "./agentSignIn.tsx";
-import { agentStream, agentStatusLine, journalSignature, letterIs, stepDoing } from "./agentStanding.ts";
+import { agentStream, agentStatusLine, journalSignature, letterIs, statusAsks, stepDoing } from "./agentStanding.ts";
 import { settleNeed } from "./agentNeeds.ts";
 import { useStore, setUiError } from "../../../apps/web/src/store.ts";
 import { refreshBackgroundSession } from "../../../apps/web/src/init.ts";
@@ -219,6 +220,12 @@ export default function AgentScreen({
     setChecks(!checks);
     try { globalThis.localStorage?.setItem(CHECKS_KEY, checks ? "0" : "1"); } catch { /* a preference only */ }
   };
+  // The width every chat has, where there is any to spare.
+  const phone = useShellMode() !== "wide";
+  const { chatWidth } = useUiSettings();
+  const widths = [
+    { id: "normal", label: tr("settings.pages.normal") }, { id: "wide", label: tr("settings.pages.wide") }, { id: "ultrawide", label: tr("settings.pages.ultraWide") },
+  ] as const;
   const menu: MenuEntry[] = [
     ...(artifactCount > 0 && !sideShown ? [{
       id: "artifacts", label: tr("agents.artifacts"), icon: FileIcon, onSelect: openMaterials,
@@ -233,6 +240,10 @@ export default function AgentScreen({
       id: "fresh", label: tr("agents.way.freshAction"), icon: NewChatIcon, onSelect: () => { setTab("conversation"); setWay({ to: "fresh" }); },
     } satisfies MenuEntry] : []),
     { id: "checks", label: tr("agents.menu.checks"), icon: ClockIcon, kind: "switch", checked: checks, onSelect: toggleChecks } satisfies MenuEntry,
+    ...(!phone ? [{
+      id: "width", label: tr("settings.chatPage.width"), icon: ViewOptionsIcon, value: widths.find(({ id }) => id === chatWidth)?.label, onSelect: () => {},
+      entries: widths.map(({ id, label }): MenuEntry => ({ id, label, kind: "radio", checked: id === chatWidth, onSelect: () => setUiSettings({ chatWidth: id }) })),
+    } satisfies MenuEntry] : []),
     ...(live.unread > 0 ? [{ id: "read", label: tr("agents.markRead"), icon: SuccessIcon, onSelect: () => void markAgentRead(agent) } satisfies MenuEntry] : []),
     ...(onExport ? [{ id: "export", label: tr("agents.exportToRepo"), icon: DownloadIcon, onSelect: onExport } satisfies MenuEntry] : []),
     ...(onConvert ? [{ id: "convert", label: tr("agents.convertLoop"), onSelect: onConvert } satisfies MenuEntry] : []),
@@ -489,7 +500,6 @@ export default function AgentScreen({
     void rate(run.runId, off ? null : verdict, undefined, at);
   };
   const openSession = (sessionId: string) => { void host?.conversation.openSession(sessionId); };
-  const phone = useShellMode() !== "wide";
   const [file, setFile] = useState<OpenedFile | null>(null);
   const showFile: AgentPageValue["showFile"] = (artifact, run, from) => setFile({ artifact, run, from });
   const openFile: AgentPageValue["openFile"] = (artifact, run) => {
@@ -545,14 +555,15 @@ export default function AgentScreen({
   // It has just been asked for other words, and its record does not say so yet.
   const [first, ...others] = live.waiting;
   const asking = !!aim?.asked && first?.request.requestId === aim.asked && !others.length;
-  const statusText = asking ? tr("agents.status.rewriting") : agentStatusLine(agent, needs.length);
+  const statusText = asking ? tr("agents.status.rewriting") : agentStatusLine(agent, needs);
+  const inStatus = !asking && statusAsks(agent, needs) ? { inStatus: tr("agents.status.waitingAnswer") } : {};
   const waits = (live.waiting.length > 0 && !asking) || blocked || needs.length > 0;
   const zone = stream.getState().timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone;
   const awaiting = needs.length + live.waiting.length;
   const needRun = need && (agent.history ?? []).find(({ runId }) => runId === need.runId);
   const asksWith = request && request.run.letters?.find((letter) => letter.request === request.request.requestId);
-  const awaits = request ? { id: asksWith ? letterEntryId(request.run.runId, asksWith) : `request:${request.request.requestId}`, label: tr("agents.awaitsNeedsValue", { count: awaiting }) }
-    : need && needRun ? { id: `${need.runId}:report`, day: dayOf(needRun.finishedAt ?? needRun.startedAt, zone), label: tr("agents.awaitsNeedsValue", { count: awaiting }) }
+  const awaits = request ? { id: asksWith ? letterEntryId(request.run.runId, asksWith) : `request:${request.request.requestId}`, label: tr("agents.awaitsNeedsValue", { count: awaiting }), ...inStatus }
+    : need && needRun ? { id: needKey(need), day: dayOf(needRun.finishedAt ?? needRun.startedAt, zone), label: tr("agents.awaitsNeedsValue", { count: awaiting }), ...inStatus }
       : null;
   const next = !agent.manualOnly && agent.enabled && typeof agent.nextRunAt === "number" ? agent.nextRunAt : null;
   const ways: Record<Way["to"], { icon: LucideIcon; label: string }> = {

@@ -535,6 +535,8 @@ export function Standing(props: StandingProps) {
     />
   ) : null);
   const inked = !offline && (waits ? !!status : !doing && yours > 0);
+  const toAwaited = awaits ? () => void jump({ day: awaits.day ?? today, id: awaits.id }) : undefined;
+  const leads = !offline && waits && status ? awaits?.inStatus : undefined;
   return (
     <StandingProvider value={value}>
       <MattersProvider value={matters}>
@@ -552,8 +554,8 @@ export function Standing(props: StandingProps) {
                 <div className="standing-titles">
                   <h1 className="standing-name">{who.name}</h1>
                   {line && (
-                    <p className="standing-status" data-waits={inked || undefined}>
-                      {line}{hasMatters && <Icon icon={ChevronDownIcon} size="sm" />}
+                    <p className="standing-status" data-waits={inked || undefined} data-leads={!!leads || undefined}>
+                      {leads ? <button type="button" title={status} onClick={toAwaited}><span data-short={leads}><span dir="auto">{line}</span></span></button> : line}{hasMatters && <Icon icon={ChevronDownIcon} size="sm" />}
                     </p>
                   )}
                 </div>
@@ -611,7 +613,7 @@ export function Standing(props: StandingProps) {
                 </div>
                 <StandingDock
                   latest={!listed && place.endHidden && (place.left || news > 0)} news={news} onLatest={() => scroll.current?.toEnd()} away={bar}
-                  awaited={awaits && above && !listed ? { label: awaits.label, onGo: () => void jump({ day: awaits.day ?? today, id: awaits.id }) } : null}
+                  awaited={awaits && toAwaited && above && !listed ? { label: awaits.label, onGo: toAwaited } : null}
                   talk={talk} cards={missed ? <>{cards}<StandingMishap>{tr("standing.notSent")}</StandingMishap></> : cards} input={input} entryActions={entryActions} details={details}
                 />
               </>

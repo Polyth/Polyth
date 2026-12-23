@@ -170,7 +170,7 @@ shape a variant:
 | --- | --- |
 | `kinds` | A view for each kind of the owner's records, and how it stands among the others: `stands` (`part`, `turn`, `apart`), `ownTime`, `gathers`, `quiet` |
 | `today(entries)` | Open matters that belong to today: put them among the entries, or take out what they replace |
-| `awaits` | The entry the page still waits for; told beside the date once it has left the view. With `day` it may stand in an earlier day |
+| `awaits` | The entry the page still waits for; told over the field once it has left the view. With `day` it may stand in an earlier day. With `inStatus` the `status` speaks of it: a press on the status leads there, and these words stand for it where the head is narrow. `id` is an entry's, or any `data-holds` inside one |
 | `views` | Other pages of the same counterpart; the first one is the conversation. With an `icon` for each they stand in the name's own line |
 | `surfaces` | Sheets and popovers of the owner: they may speak to the conversation but have no place in it |
 | `files`, `maxLength` | The field takes files (picked, pasted or dropped on the page); how long the words may be |
@@ -219,6 +219,9 @@ this repository takes these from here, never from the web app's private files.
 
 `bubbles` is the look of a messenger (`widgets/messenger.css`):
 
+- The stream and the field are as wide as Settings → Chat → Width says, and a
+  message takes at most 85% of it. Without `bubbles` the column keeps its reading
+  measure of 42rem.
 - A day is one quiet word between messages. A press folds it to a line; the
   device remembers which are folded.
 - The counterpart's message is a bubble, its line under it: time and state in

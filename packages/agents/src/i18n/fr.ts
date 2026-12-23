@@ -726,6 +726,8 @@ export const fr: AgentsMessages = {
   "agents.chat.byMessage": "Votre message",
   "agents.chat.rawError": "Erreur telle que signalée",
   "agents.status.waitingAnswer": "Vous attend",
+  "agents.status.waitingForValue": "Vous attend : {what}",
+  "agents.status.waitingForManyValue": "Vous attend ({count}) : {what}",
   "agents.status.working": "Au travail…",
   "agents.status.retryAtValue": "Réessaiera à {time}",
   "agents.status.rewriting": "Réécrit la lettre…",

@@ -21,7 +21,7 @@ import { NeedAnswers, NeedWords, useNeeds } from "./AgentNeeds.tsx";
 import { RequestView } from "./AgentRequests.tsx";
 import { pinnedHarnessOf } from "./agentSignIn.tsx";
 import { LetterView } from "./AgentLetter.tsx";
-import { useAgentPage } from "./agentPage.tsx";
+import { needKey, useAgentPage } from "./agentPage.tsx";
 import { formatWake } from "./agentTime.ts";
 import { isToday, timeOf } from "./agentDates.ts";
 
@@ -112,12 +112,12 @@ function ReportEntry({ entry }: StandingEntryProps) {
             </StandingLong>
           )}
           {!failed && <AgentFiles run={run} />}
-          {only && <NeedWords need={only} />}
+          {only && <NeedWords need={only} id={needKey({ runId: run.runId, index: 0 })} />}
         </StandingTurn>
       )}
       {only ? <NeedAnswers entry={entry} run={run} need={only} index={0} /> : needs.map((need, index) => (
         <div key={index} className="standing-exchange">
-          <StandingTurn entry={entry} text={need.text} label={need.text}><NeedWords need={need} /></StandingTurn>
+          <StandingTurn entry={entry} text={need.text} label={need.text}><NeedWords need={need} id={needKey({ runId: run.runId, index })} /></StandingTurn>
           <NeedAnswers entry={entry} run={run} need={need} index={index} />
         </div>
       ))}
