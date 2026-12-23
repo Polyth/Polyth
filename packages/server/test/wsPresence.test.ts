@@ -66,6 +66,10 @@ test("a presence report is answered with presence/state and the newest active de
     await until(() => t.presence.activeUse(account)!.hidden, "hidden report");
     report(one.ws, true, 0, "yes");
     await until(() => !t.presence.activeUse(account)!.hidden, "only a boolean true counts");
+    assert.equal(t.presence.activeUse(account)!.signals, undefined, "an older page does not say what it signals");
+    one.ws.send(JSON.stringify({ type: "presence", active: true, idleMs: 0, signals: ["question", "nonsense", 7] }));
+    await until(() => t.presence.activeUse(account)!.signals !== undefined, "signals");
+    assert.deepEqual(t.presence.activeUse(account)!.signals, ["question"]);
     const two = await connect(t.port, "ep2");
     report(two.ws, true);
     await until(() => one.states.length === 2, "flip");

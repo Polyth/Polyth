@@ -116,3 +116,35 @@ test("activeUse tells a page on screen from one its person left, and one visible
   assert.deepEqual(presence.activeUse(a), { device: "device:phone", hidden: false, touchedAt: clock });
   presence.close();
 });
+
+test("touchedSince remembers the person's last touch on any device, per account, after the page closes", () => {
+  let clock = 1_000_000;
+  const presence = createDevicePresence({ now: () => clock });
+  const tab = {};
+  assert.equal(presence.touchedSince(a, 0), false);
+  presence.report(tab, a, "device:one", true, 0);
+  const alertAt = clock + 1_000;
+  clock += 60_000;
+  // A heartbeat without a touch is not one.
+  presence.report(tab, a, "device:one", true, 60_000);
+  assert.equal(presence.touchedSince(a, alertAt), false);
+  presence.report(tab, a, "device:one", true, 5_000);
+  presence.drop(tab);
+  clock += 600_000;
+  assert.equal(presence.touchedSince(a, alertAt), true);
+  assert.equal(presence.touchedSince(b, 0), false);
+  presence.close();
+});
+
+test("activeUse says what the device's pages signal, and nothing when one of them does not say", () => {
+  const presence = createDevicePresence();
+  const one = {}; const two = {};
+  presence.report(one, a, "device:one", true, 0, true, ["completed"]);
+  presence.report({}, a, "device:other", true, 60_000, false, ["reminder"]);
+  assert.deepEqual(presence.activeUse(a)!.signals, ["completed"], "another device's page does not count");
+  presence.report(two, a, "device:one", true, 0, true, ["completed", "question"]);
+  assert.deepEqual(presence.activeUse(a)!.signals, ["completed", "question"]);
+  presence.report(two, a, "device:one", true, 0, true);
+  assert.equal(presence.activeUse(a)!.signals, undefined);
+  presence.close();
+});

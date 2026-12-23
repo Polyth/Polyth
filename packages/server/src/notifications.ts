@@ -5,7 +5,7 @@ import { mkdirSync, readFileSync } from "node:fs";
 import { atomicWriteSync } from "@polyth/plugins";
 import { dirname } from "node:path";
 import { NOTIFICATION_SOUND_NAME, type NotificationAction, type NotificationKind, type NotificationRecord } from "@polyth/contracts";
-import { createDeferredAlerts } from "./deferredAlerts.ts";
+import { createDeferredAlerts, shownInUse } from "./deferredAlerts.ts";
 import type { DevicePresence } from "./devicePresence.ts";
 import type { NativePushService } from "./nativePush.ts";
 import type { PushPayload, PushService } from "./push.ts";
@@ -14,6 +14,9 @@ import type { PushPayload, PushService } from "./push.ts";
 export const NOTIFICATION_CAP = 200;
 
 const KINDS: readonly NotificationKind[] = ["completed", "failed", "question", "permission", "subagent", "mention", "message", "reminder"];
+/** The kinds a client listed; `undefined` when it sent no list. */
+export const parseNotificationKinds = (raw: unknown): NotificationKind[] | undefined =>
+  Array.isArray(raw) ? KINDS.filter((kind) => raw.includes(kind)) : undefined;
 
 /** The project id of a reminder that came from no chat. */
 const NO_PROJECT = "";
@@ -588,13 +591,18 @@ export function createRecipientDelivery(opts: {
   broadcast(record: NotificationRecord, recipient: NotificationAccount): void;
   push: Pick<PushService, "send">;
   nativePush: Pick<NativePushService, "send">;
-  presence: Pick<DevicePresence, "activeUse" | "subscribe">;
+  presence: Pick<DevicePresence, "activeUse" | "touchedSince" | "subscribe">;
   /** The person's own read cursor in a chat (the seq they have read up to). */
   readCursor?: (account: NotificationAccount, sessionId: string) => number | undefined;
+  /** The chat still waits for an answer of that kind. */
+  requestOpen?: (sessionId: string, kind: "question" | "permission") => Promise<boolean>;
   now?: () => number;
 }): { deliver: RecipientDelivery; close(): void } {
   const now = opts.now ?? Date.now;
-  const alert = (account: NotificationAccount, payload: PushPayload, record: NotificationRecord, exceptDevice?: string) => {
+  /** One alert on its way: `at` is when it was first told. */
+  interface Told { payload: PushPayload; record: NotificationRecord; at: number; subjectSeq?: number }
+  const alert = (account: NotificationAccount, told: Told, exceptDevice?: string) => {
+    const { payload, record } = told;
     const except = exceptDevice === undefined ? undefined : { exceptDevice };
     // Delivery transports are independent best-effort legs after the durable
     // row + WS fan-out. A failed or stalled leg cannot suppress the other.
@@ -610,13 +618,14 @@ export function createRecipientDelivery(opts: {
         ...(record.actionsExpireAt === undefined ? {} : { actionsExpireAt: record.actionsExpireAt }),
         ...(record.acted ? { acted: record.acted } : {}),
         ...except,
+        stillWanted: () => unattended(account, told),
       }),
     ]);
   };
-  // What only the device in use was told is sent on to the person's other
-  // devices if it stays unread there (deferredAlerts.ts). Reading the chat
-  // past what the alert reports counts as reading it: a reply the person
-  // watched arrive on the computer is not news for their phone later.
+  // An alert that reaches a device late (sent on, or a push that had to be
+  // retried) is news only while the person has given it no attention: they
+  // have not touched Polyth since, read its row, answered the request, or read
+  // the chat past what it reports.
   const seenInChat = (account: NotificationAccount, record: NotificationRecord, subjectSeq: number | undefined): boolean => {
     if (subjectSeq === undefined || !record.sessionId || !opts.readCursor) return false;
     try {
@@ -626,12 +635,20 @@ export function createRecipientDelivery(opts: {
       return false;
     }
   };
-  const deferred = createDeferredAlerts<{ payload: PushPayload; record: NotificationRecord; subjectSeq?: number }>({
+  const answered = async ({ payload, record }: Told): Promise<boolean> =>
+    (record.kind === "question" || record.kind === "permission") && Boolean(payload.requestId && record.sessionId && opts.requestOpen)
+    && !(await opts.requestOpen!(record.sessionId, record.kind));
+  const unattended = async (account: NotificationAccount, told: Told): Promise<boolean> =>
+    !opts.presence.touchedSince(account, told.at)
+    && !seenInChat(account, told.record, told.subjectSeq)
+    && !(await answered(told))
+    && (await opts.store.list(account)).items.some((item) => item.id === told.record.id && !item.read);
+  // What the device in use was told alone and did not show goes to the
+  // person's other devices (deferredAlerts.ts).
+  const deferred = createDeferredAlerts<Told>({
     activeUse: opts.presence.activeUse,
-    unread: async (account, id, { record, subjectSeq }) =>
-      !seenInChat(account, record, subjectSeq)
-      && (await opts.store.list(account)).items.some((item) => item.id === id && !item.read),
-    deliver: async (account, { payload, record }, exceptDevice) => { await alert(account, payload, record, exceptDevice); },
+    unread: (account, _id, told) => unattended(account, told),
+    deliver: async (account, told, exceptDevice) => { await alert(account, told, exceptDevice); },
   });
   opts.presence.subscribe(deferred.presenceChanged);
 
@@ -649,17 +666,21 @@ export function createRecipientDelivery(opts: {
     opts.broadcast(record, recipient);
     // Every inbox-backed push names its row; unexpired buttons ride along so a
     // device can press one without opening Polyth.
-    // `subjectSeq` stays on the server: only the held copy needs it.
+    // `subjectSeq` stays on the server.
     const { subjectSeq, ...outgoing } = payload;
     const pushed: PushPayload = {
       ...outgoing, notificationId: record.id,
       ...(record.actions && record.actionsExpireAt !== undefined && record.actionsExpireAt > now() ? { actions: record.actions.map(({ id, title, mode }) => ({ id, title, mode })) } : {}),
       ...(record.noticeTap && record.actionsExpireAt !== undefined && record.actionsExpireAt > now() ? { noticeTap: record.noticeTap } : {}),
     };
-    // Held before the sends, so a device going quiet meanwhile is not missed.
+    const told: Told = { payload: pushed, record, at: now(), ...(subjectSeq === undefined ? {} : { subjectSeq }) };
     const inUse = opts.presence.activeUse(recipient);
-    if (inUse) deferred.hold(recipient, record.id, { payload: pushed, record, ...(subjectSeq === undefined ? {} : { subjectSeq }) }, inUse.device);
-    return { sent: alert(recipient, pushed, record) };
+    const sent = alert(recipient, told).then((legs) => {
+      // Shown there once is told: it never goes to another device as well.
+      if (inUse && !shownInUse(inUse, record.kind, legs)) deferred.hold(recipient, record.id, told, inUse.device, told.at);
+      return legs;
+    });
+    return { sent };
   };
   return { deliver, close: () => deferred.close() };
 }

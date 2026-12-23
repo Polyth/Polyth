@@ -266,6 +266,25 @@ function presentNative(spec: NotificationSpec, key: string, people = false): ((b
   return (body) => show(body, true);
 }
 
+/** The kinds this page would ring for or show by itself if one came now:
+ *  what presence tells the server, so the person's other devices never repeat
+ *  it. A push (the service worker's, the phone's) is not counted here: the
+ *  server knows whether it sent one. */
+export function signalledKinds(): NotifyKind[] {
+  const visible = pageVisible();
+  // A phone suspends a hidden page; its push speaks for it.
+  if (isNativeMobile() && !visible) return [];
+  const ui = getUiSettings();
+  const os = ui.notifyOnComplete && !isNativeMobile() && (visible ? !ui.notifyOnlyWhenHidden : !webPushDeliveryActive())
+    && typeof Notification !== "undefined" && Notification.permission === "granted";
+  const rings = (kind: NotifyKind) => os
+    || (ui.notifySound && (kind === "completed" || kind === "failed"))
+    || (visible && kind === "reminder");
+  const chosen = ui.notifyKinds.filter(rings);
+  // On screen every person's message is a card, whatever kinds are chosen.
+  return visible ? [...new Set<NotifyKind>([...chosen, "mention", "message"])] : chosen;
+}
+
 /** Wait for the centre record with `key` (already-arrived rows win
  *  immediately) and re-present the notification with its text exactly once
  *  inside the bounded window. */

@@ -2584,11 +2584,12 @@ export async function boot(opts: BootOptions = {}) {
 
   // Packages that report their own sessions' outcomes (agents) take over the
   // routine turn notifications of exactly those sessions.
+  const requestOpen = async (sessionId: string, kind: "question" | "permission"): Promise<boolean> => {
+    const counts = (await store.attentionFor([sessionId]))[sessionId];
+    return ((kind === "question" ? counts?.questions : counts?.permissions) ?? 0) > 0;
+  };
   const turnNotificationClaims = createTurnNotificationClaims<AttentionRequest & { questions?: import("@polyth/contracts").JsonObject[] }>({
-    open: async ({ sessionId, kind }) => {
-      const counts = (await store.attentionFor([sessionId]))[sessionId];
-      return ((kind === "question" ? counts?.questions : counts?.permissions) ?? 0) > 0;
-    },
+    open: ({ sessionId, kind }) => requestOpen(sessionId, kind),
     announce: ({ sessionId, kind, requestId, questions }) => { pushNotifier.attention(sessionId, kind, requestId, questions); },
     stopping: isShuttingDown,
   });
@@ -2646,12 +2647,13 @@ export async function boot(opts: BootOptions = {}) {
   });
   liveActivityTouched = nativePush.sessionTouched;
   devicePresence.subscribe(nativePush.presenceChanged);
-  // One recipient's delivery leg (inbox row -> WS -> pushes), with what only
-  // the device in use was told held back for their other devices.
+  // One recipient's delivery leg (inbox row -> WS -> pushes); what the device
+  // in use could not show is held for their other devices.
   const recipientDelivery = createRecipientDelivery({
     store: notifications, push, nativePush, presence: devicePresence,
     broadcast: (record, recipient) => broadcast.notification?.(record, recipient),
     readCursor: (account, sessionId) => store.personStates?.([sessionId], account.userId)[sessionId]?.readSeq,
+    requestOpen,
   });
   // Notices from Spaces a person joined on other servers (Polyth Link).
   services.provide(SERVER_PERSON_NOTICES, {

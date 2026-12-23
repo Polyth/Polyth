@@ -566,7 +566,7 @@ the repository tests do not make provider calls.
 
 While a person works on one of their devices, only that device alerts them.
 Every open page tells the server over `/ws` whether its person is using it
-(`presence {clientId, active, idleMs, hidden}`, `apps/web/src/devicePresence.ts`):
+(`presence {clientId, active, idleMs, hidden, signals}`, `apps/web/src/devicePresence.ts`):
 
 - **On screen:** in use while it was touched (pointer, key, wheel, touch) in
   the last 5 minutes. Opening or showing the page counts as a touch.
@@ -606,25 +606,40 @@ While a device is in use:
   task outcomes and messages (`presence/state {activeElsewhere: true}`); the
   inbox row, the bell and in-page cards still reach every device.
 
-**Sent on.** An alert only the device in use received is kept for up to 15
-minutes (`packages/server/src/deferredAlerts.ts`, memory only, the newest 20
-per person and Space) and goes to the person's other devices, never twice to
-the first one, when its inbox row is still unread and either:
+**Told once.** An alert the device in use has shown is never repeated on the
+person's other devices, whether or not they reacted to it. Shown means one of:
+
+- a push was accepted for that device, or waits there for its own retry (while
+  it is in use pushes go nowhere else);
+- its page rings for or shows that kind by itself. Each presence report lists
+  those kinds (`signals`; `signalledKinds` in `apps/web/src/notify.ts`): the
+  ding for completed and failed turns, the page's own OS notification, and the
+  cards for people's messages and reminders on screen. A page that sends no
+  `signals` (an older one) is taken to show everything.
+
+**Sent on.** An alert that showed nowhere (OS notifications off, a push the
+service refused, a question on a silent page) is kept for up to 15 minutes
+(`packages/server/src/deferredAlerts.ts`, memory only, the newest 20 per person
+and Space) and goes once to the person's other devices when either:
 
 - nobody has been in use for 20 s (the device went idle, was closed, or its
   report ran out; a page reload or a reconnecting socket is back sooner), or
 - the device in use is only a hidden page, and 2 minutes have passed since
   both the alert and the person leaving that page.
 
-A row that was read is not sent on. Neither is a turn's end the person saw
-in the chat itself: a completion, failure or "waiting for your answer" alert
-names the event it reports (the closing reply, the failed stop; server-only,
-never sent to a device), and once the person's own read cursor in that chat
-has reached it, the alert stays on the device where they read it. Alerts
-without such an event (a delegated agent's end, a question, a permission, a
-package's report) still follow the inbox row. Neither is one whose person moved to
-another device: that device is open and shows the inbox. A device that stays
-on screen and in use keeps its alerts to itself until it goes quiet.
+It stays put for good once the person has given it any attention since:
+
+- they touched Polyth in that Space, on any device (opening or leaving the
+  page counts; `touchedSince` in `devicePresence.ts` outlives the page);
+- the inbox row was read;
+- the question or permission request was answered;
+- their read cursor in the chat reached the event the alert reports (the
+  closing reply, the failed stop; server-only, never sent to a device).
+
+The same check runs before a phone push the service refused is tried again, so
+a retry never repeats what was dealt with meanwhile. The consequence to know:
+a person who walks away from a computer that has just shown or rung an alert
+is not told again on their phone; the inbox row stays unread.
 
 With no device in use (all idle, or no page open) every device is alerted at
 once, as before. A restart forgets presence and what was kept for sending

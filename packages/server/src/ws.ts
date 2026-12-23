@@ -17,7 +17,7 @@ import { RAIL_STATUS_LIMIT_MAX, REMOTE_CAPABILITY, isLocalUiPrincipal } from "@p
 import { projectVisibleToUser } from "./accountLimits.ts";
 import type { Broadcaster } from "./sessions.ts";
 import type { SpaceGateway } from "./spaces.ts";
-import type { NotificationAccount } from "./notifications.ts";
+import { parseNotificationKinds, type NotificationAccount } from "./notifications.ts";
 import { presenceDeviceKey, type DevicePresence } from "./devicePresence.ts";
 import { parseSpaceCookie } from "./spaces.ts";
 import { isJoinedSpaceId, type JoinedSpacesService } from "@polyth/plugins";
@@ -612,7 +612,7 @@ export function createWsGateway(
         browserSessionId?: string; afterRevision?: number;
         tabId?: string; visible?: boolean; quality?: number;
         dictationId?: string;
-        clientId?: unknown; active?: unknown; idleMs?: unknown; hidden?: unknown;
+        clientId?: unknown; active?: unknown; idleMs?: unknown; hidden?: unknown; signals?: unknown;
       } = {};
 
       try {
@@ -717,7 +717,7 @@ export function createWsGateway(
         if (!device) return;
         if (sub.presenceDevice !== device) sub.presenceElsewhere = undefined;
         sub.presenceDevice = device;
-        presence.report(ws, account, device, msg.active === true, typeof msg.idleMs === "number" ? msg.idleMs : 0, msg.hidden === true);
+        presence.report(ws, account, device, msg.active === true, typeof msg.idleMs === "number" ? msg.idleMs : 0, msg.hidden === true, parseNotificationKinds(msg.signals));
         sendPresenceState(ws, sub);
         return;
       }

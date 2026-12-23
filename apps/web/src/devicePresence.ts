@@ -3,16 +3,17 @@
 // are, this device keeps quiet: no sound, no OS notification, no Live Activity
 // (the server likewise skips its push). With nobody active every device is
 // alerted as before. A page its person left for another tab or window still
-// counts for a while: they are most likely at the same device, and what they
-// do not read there is sent on to their other devices. Contract:
+// counts for a while: they are most likely at the same device, and an alert
+// that never showed there may go to their other devices. Contract:
 // docs/mobile/platform-behavior.md
 // "Only the device in use"; server half: packages/server/src/devicePresence.ts.
+import type { NotificationKind } from "@polyth/contracts";
 
 /** No touch for this long and the page no longer counts as in use. */
 export const PRESENCE_IDLE_MS = 5 * 60_000;
 /** A hidden page (another tab or window in front) counts as in use this long
  *  after its person left it. It cannot see touches, so the server treats the
- *  claim as a guess and sends an unread alert on to the other devices. */
+ *  claim as a guess. */
 export const PRESENCE_HIDDEN_MS = 15 * 60_000;
 /** While in use, the page re-reports this often (the server's lease is 150 s). */
 export const PRESENCE_HEARTBEAT_MS = 60_000;
@@ -27,6 +28,10 @@ export interface PresenceReport {
   idleMs: number;
   /** The page is not on screen: `active` rests on its last touch alone. */
   hidden: boolean;
+  /** The kinds this page would ring for or show by itself if one came now
+   *  (notify.ts `signalledKinds`). The server never tells the person's other
+   *  devices about an alert of these kinds again. */
+  signals: NotificationKind[];
 }
 
 /** The part of SyncClient presence needs. */
@@ -110,6 +115,7 @@ function browserEnvironment(): PresenceEnvironment {
  *  server's answer. Returns the uninstaller. */
 export function installDevicePresence(
   transport: PresenceTransport,
+  signals: () => NotificationKind[],
   env: PresenceEnvironment = browserEnvironment(),
   clientId: string = presenceClientId(),
 ): () => void {
@@ -128,7 +134,7 @@ export function installDevicePresence(
     const active = inUse();
     const now = env.now();
     if (!force && active === sentActive && (!active || now - sentAt < PRESENCE_TOUCH_GAP_MS)) return;
-    if (!transport.sendPresence({ clientId, active, idleMs: Math.max(0, now - touchedAt), hidden: !env.visible() })) return;
+    if (!transport.sendPresence({ clientId, active, idleMs: Math.max(0, now - touchedAt), hidden: !env.visible(), signals: signals() })) return;
     sentActive = active;
     sentAt = now;
   };

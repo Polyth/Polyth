@@ -29,7 +29,7 @@ import { suggestWorktreeBranch, temporaryWorktreeBranch } from "./worktreeSessio
 import { installPushDeepLinks, installPushPresence, reconcilePushSubscription, registerServiceWorker } from "./push.ts";
 import { openNotifiedSession } from "./notificationTarget.ts";
 import { takeNativePushBootTarget } from "./nativePushOpen.ts";
-import { alertPersonMessage, installNotify } from "./notify.ts";
+import { alertPersonMessage, installNotify, signalledKinds } from "./notify.ts";
 import { notificationCentre } from "./notificationCentre.ts";
 import { installNoticeActions, noticeBootParams, performNoticeAction } from "./noticeActions.ts";
 import { notify as showToast } from "./notify/store.ts";
@@ -1546,7 +1546,7 @@ function startSync(): void {
     sendPresence: (report) => presenceSync.sendPresence(report),
     onOpen: (cb) => presenceSync.onOpen(cb),
     onEvent: (cb) => presenceSync.onEvent(cb),
-  });
+  }, signalledKinds);
   window.addEventListener("online", () => sync?.setRetryHints({ online: true }));
   window.addEventListener("offline", () => sync?.setRetryHints({ online: false }));
   document.addEventListener("visibilitychange", () => {

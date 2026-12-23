@@ -40,22 +40,22 @@ function rig(open = true) {
 
 test("installing reports active once the socket is open; touches are throttled to 15 s", () => {
   const r = rig();
-  const stop = installDevicePresence(r.transport, r.env, ID);
-  assert.deepEqual(r.reports, [{ clientId: ID, active: true, idleMs: 0, hidden: false }]);
+  const stop = installDevicePresence(r.transport, () => [], r.env, ID);
+  assert.deepEqual(r.reports, [{ clientId: ID, active: true, idleMs: 0, hidden: false, signals: [] }]);
   r.advance(5_000); r.touch();
   assert.equal(r.reports.length, 1, "a touch within 15 s does not re-report");
   r.advance(11_000); r.touch();
   assert.equal(r.reports.length, 2, "after 15 s it does");
-  assert.deepEqual(r.reports[1], { clientId: ID, active: true, idleMs: 0, hidden: false });
+  assert.deepEqual(r.reports[1], { clientId: ID, active: true, idleMs: 0, hidden: false, signals: [] });
   stop();
 });
 
 test("leaving a page in use keeps it counting, marked hidden, until the hidden window runs out", () => {
   const r = rig();
-  const stop = installDevicePresence(r.transport, r.env, ID);
+  const stop = installDevicePresence(r.transport, () => [], r.env, ID);
   r.advance(60_000);
   r.setVisible(false); r.visibility();
-  assert.deepEqual(r.reports.at(-1), { clientId: ID, active: true, idleMs: 0, hidden: true }, "leaving is the last touch");
+  assert.deepEqual(r.reports.at(-1), { clientId: ID, active: true, idleMs: 0, hidden: true, signals: [] }, "leaving is the last touch");
   r.advance(PRESENCE_HIDDEN_MS - PRESENCE_HEARTBEAT_MS); r.beat();
   assert.equal(r.reports.at(-1)!.active, true);
   assert.equal(r.reports.at(-1)!.hidden, true);
@@ -65,13 +65,13 @@ test("leaving a page in use keeps it counting, marked hidden, until the hidden w
   r.advance(PRESENCE_HEARTBEAT_MS); r.beat();
   assert.equal(r.reports.length, count, "an idle hidden page stops reporting");
   r.setVisible(true); r.visibility();
-  assert.deepEqual(r.reports.at(-1), { clientId: ID, active: true, idleMs: 0, hidden: false }, "showing it is a touch");
+  assert.deepEqual(r.reports.at(-1), { clientId: ID, active: true, idleMs: 0, hidden: false, signals: [] }, "showing it is a touch");
   stop();
 });
 
 test("a page that was already idle gains nothing by being hidden", () => {
   const r = rig();
-  const stop = installDevicePresence(r.transport, r.env, ID);
+  const stop = installDevicePresence(r.transport, () => [], r.env, ID);
   r.advance(PRESENCE_IDLE_MS); r.beat();
   assert.equal(r.reports.at(-1)!.active, false);
   r.setVisible(false); r.visibility();
@@ -84,7 +84,7 @@ test("a page that was already idle gains nothing by being hidden", () => {
 
 test("the heartbeat keeps the lease while in use and reports idle after five minutes without a touch", () => {
   const r = rig();
-  const stop = installDevicePresence(r.transport, r.env, ID);
+  const stop = installDevicePresence(r.transport, () => [], r.env, ID);
   r.advance(PRESENCE_HEARTBEAT_MS); r.beat();
   assert.equal(r.reports.length, 2);
   assert.equal(r.reports[1]!.active, true);
@@ -97,7 +97,7 @@ test("the heartbeat keeps the lease while in use and reports idle after five min
 
 test("a socket that opens later re-reports; an unsent report is retried on open", () => {
   const r = rig(false);
-  const stop = installDevicePresence(r.transport, r.env, ID);
+  const stop = installDevicePresence(r.transport, () => [], r.env, ID);
   assert.equal(r.reports.length, 0, "closed socket: nothing sent");
   r.setOpen(true); r.open();
   assert.equal(r.reports.length, 1);
@@ -110,7 +110,7 @@ test("presence/state flips activeElsewhere and notifies; uninstall resets it", (
   const r = rig();
   let calls = 0;
   const off = subscribeActiveElsewhere(() => { calls++; });
-  const stop = installDevicePresence(r.transport, r.env, ID);
+  const stop = installDevicePresence(r.transport, () => [], r.env, ID);
   assert.equal(activeElsewhere(), false);
   r.event({ type: "presence/state", activeElsewhere: true });
   assert.equal(activeElsewhere(), true);

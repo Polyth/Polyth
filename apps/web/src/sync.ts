@@ -735,11 +735,11 @@ export class SyncClient {
 
   /** Tells the server whether this page's person is using it
    *  (devicePresence.ts). False while no socket is open: `onOpen` re-reports. */
-  sendPresence(report: { clientId: string; active: boolean; idleMs: number; hidden: boolean }): boolean {
+  sendPresence(report: { clientId: string; active: boolean; idleMs: number; hidden: boolean; signals: NotificationKind[] }): boolean {
     const ws = this.ws;
     if (!ws || ws.readyState !== WS_OPEN) return false;
     try {
-      ws.send(JSON.stringify({ type: "presence", clientId: report.clientId, active: report.active, idleMs: report.idleMs, hidden: report.hidden }));
+      ws.send(JSON.stringify({ type: "presence", clientId: report.clientId, active: report.active, idleMs: report.idleMs, hidden: report.hidden, signals: report.signals }));
       return true;
     } catch {
       return false;

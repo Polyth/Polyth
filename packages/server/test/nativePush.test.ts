@@ -197,7 +197,7 @@ test("an alert the push service never received or refused before delivery goes a
   try {
     await service.register({ ...alice, subscriptionId, providerToken: apnsToken, environment: "production" });
     relay.result = "unsent";
-    assert.deepEqual(await service.send({ userId: alice.userId, spaceId: alice.spaceId, ...send }), { sent: 0 });
+    assert.deepEqual(await service.send({ userId: alice.userId, spaceId: alice.spaceId, ...send }), { sent: 0, queued: 1 });
     assert.equal((await service.delivery(alice)).pending, 1);
     await service.flushRetries();
     assert.equal(relay.alerts.length, 1, "nothing is due before its delay");
@@ -539,6 +539,30 @@ test("a queued retry for a phone is dropped once another device is active", asyn
     clock += 1_000;
     await service.flushRetries();
     assert.equal(relay.alerts.length, 1, "not retried");
+    assert.equal((await service.delivery(phoneA)).pending, 0);
+  } finally { service.close(); }
+});
+
+test("a queued retry is dropped once its person has dealt with the alert elsewhere", async () => {
+  let clock = 1_000_000;
+  const relay = new FakeSender();
+  const service = createNativePushService({
+    file: file(), relay, now: () => clock, retryDelaysMs: [1_000], authority: presenceAuthority,
+  });
+  const to = { userId: alice.userId, spaceId: alice.spaceId, ...send };
+  try {
+    await service.register({ ...phoneA, subscriptionId: subA, providerToken: tokA, environment: "production" });
+    relay.result = "unsent";
+    let wanted = true;
+    assert.deepEqual(await service.send({ ...to, stillWanted: async () => wanted }), { sent: 0, queued: 1 });
+    clock += 1_000;
+    await service.flushRetries();
+    assert.equal(relay.alerts.length, 2, "still news: it goes again");
+    // They answered it on the computer and left before the next attempt.
+    wanted = false;
+    clock += 1_000;
+    await service.flushRetries();
+    assert.equal(relay.alerts.length, 2, "not told again");
     assert.equal((await service.delivery(phoneA)).pending, 0);
   } finally { service.close(); }
 });

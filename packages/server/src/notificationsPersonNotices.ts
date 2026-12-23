@@ -4,7 +4,7 @@
 // to that one person only. Nothing here touches session history.
 import type { NotificationRecord } from "@polyth/contracts";
 import type { ServerPersonNotices } from "@polyth/plugins";
-import { createDeferredAlerts } from "./deferredAlerts.ts";
+import { createDeferredAlerts, shownInUse, type AlertLegs } from "./deferredAlerts.ts";
 import type { DevicePresence } from "./devicePresence.ts";
 import type { NativePushService } from "./nativePush.ts";
 import type { NotificationAccount, NotificationStore } from "./notifications.ts";
@@ -17,11 +17,18 @@ export function createPersonNotices(opts: {
   broadcast(record: NotificationRecord, recipient: NotificationAccount): void;
   push: Pick<PushService, "send">;
   nativePush: Pick<NativePushService, "send">;
-  presence: Pick<DevicePresence, "activeUse" | "subscribe">;
+  presence: Pick<DevicePresence, "activeUse" | "touchedSince" | "subscribe">;
 }): Omit<ServerPersonNotices, "notify"> & { settled(): Promise<void> } {
   const accountsOf = (userId: string): NotificationAccount[] =>
     opts.spacesOf(userId).map((spaceId) => ({ userId, spaceId }));
-  const send = async (accounts: NotificationAccount[], record: NotificationRecord, exceptDevice?: string): Promise<void> => {
+  /** Late (sent on, or retried) a notice is news only while its row is unread
+   *  and the person has not touched Polyth here since, in any of their Spaces. */
+  const unattended = async (userId: string, record: NotificationRecord): Promise<boolean> => {
+    const accounts = accountsOf(userId);
+    return !accounts.some((account) => opts.presence.touchedSince(account, record.ts))
+      && Boolean(accounts[0]) && (await opts.store.list(accounts[0]!)).items.some((item) => item.id === record.id && !item.read);
+  };
+  const send = async (accounts: NotificationAccount[], record: NotificationRecord, exceptDevice?: string): Promise<AlertLegs> => {
     // `name` is the Space as the person sees it; the server is said only when it adds something.
     const { name, serverLabel } = record.joinedSpace ?? {};
     const source = [name, serverLabel && serverLabel !== name ? serverLabel : ""].filter(Boolean).join(" · ");
@@ -35,7 +42,7 @@ export function createPersonNotices(opts: {
     };
     // Push subscriptions are kept per Space, so each Space's are asked once; a
     // phone registered in several collapses them by the transition key.
-    await Promise.allSettled(accounts.flatMap((account) => [
+    return Promise.allSettled(accounts.flatMap((account) => [
       opts.push.send(account, payload, exceptDevice === undefined ? undefined : { exceptDevice }),
       opts.nativePush.send({
         userId: account.userId, spaceId: account.spaceId,
@@ -46,13 +53,14 @@ export function createPersonNotices(opts: {
         ...(record.actionsExpireAt === undefined ? {} : { actionsExpireAt: record.actionsExpireAt }),
         ...(record.acted ? { acted: record.acted } : {}),
         ...(exceptDevice === undefined ? {} : { exceptDevice }),
+        stillWanted: () => unattended(account.userId, record),
       }),
     ]));
   };
   const deferred = createDeferredAlerts<NotificationRecord>({
     activeUse: opts.presence.activeUse,
-    unread: async (account, id) => (await opts.store.list(account)).items.some((item) => item.id === id && !item.read),
-    deliver: (account, record, exceptDevice) => send(accountsOf(account.userId), record, exceptDevice),
+    unread: (account, _id, record) => unattended(account.userId, record),
+    deliver: async (account, record, exceptDevice) => { await send(accountsOf(account.userId), record, exceptDevice); },
   });
   opts.presence.subscribe(deferred.presenceChanged);
 
@@ -76,8 +84,10 @@ export function createPersonNotices(opts: {
         // While the person works on one device only that one is alerted.
         const used = accounts.find((account) => opts.presence.activeUse(account));
         const use = used && opts.presence.activeUse(used);
-        if (used && use) deferred.hold(used, record.id, record, use.device);
-        const sending = send(used ? [used] : accounts, record);
+        const sending = send(used ? [used] : accounts, record).then((legs) => {
+          // Shown there once is told: it never goes to another device as well.
+          if (used && use && !shownInUse(use, record.kind, legs)) deferred.hold(used, record.id, record, use.device);
+        });
         sends.add(sending);
         void sending.finally(() => { sends.delete(sending); });
       });

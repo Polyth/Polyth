@@ -466,10 +466,13 @@ export interface NativePushService {
   /** `exceptDevice` (a devicePresence.ts device key): that device already has
    *  the alert (deferredAlerts.ts); the person's other phones get it now.
    *  `sound` (`NOTIFICATION_SOUND_NAME`) is this notice's own clip, played
-   *  instead of the person's cue for the kind. */
+   *  instead of the person's cue for the kind. `stillWanted` is asked before a
+   *  refused alert goes again: the person may have dealt with it meanwhile.
+   *  `queued` counts the phones whose alert waits for that. */
   send(input: { userId: string; spaceId: string; notificationId: string; kind: NotificationKind; transitionKey: string; title?: string; body?: string; sound?: string; exceptDevice?: string;
     /** The record's buttons, tap, expiry and answer; read defensively, sealed only. */
-    actions?: unknown; noticeTap?: unknown; actionsExpireAt?: number; acted?: unknown }): Promise<{ sent: number }>;
+    actions?: unknown; noticeTap?: unknown; actionsExpireAt?: number; acted?: unknown;
+    stillWanted?: () => Promise<boolean> }): Promise<{ sent: number; queued?: number }>;
   /** Live Activity push (docs/mobile/platform-behavior.md): the activity's
    *  push token, the chat it shows, and pushes of state changes while the app
    *  is suspended. */
@@ -520,6 +523,7 @@ interface PendingAlert {
   providerToken: string;
   contentKey?: string;
   input: DeliveryInput;
+  stillWanted?: () => Promise<boolean>;
   attempts: number;
   nextAt: number;
   deadline: number;
@@ -687,7 +691,8 @@ export function createNativePushService(opts: {
     }
     if (woke) scheduleRetries();
   };
-  const enqueue = (entry: NativeSubscription, input: DeliveryInput, kind: NotificationKind, firstAt: number) => {
+  /** Whether the alert now waits for another attempt. */
+  const enqueue = (entry: NativeSubscription, input: DeliveryInput, kind: NotificationKind, firstAt: number, stillWanted?: () => Promise<boolean>): boolean => {
     const deviceKey = accountDeviceKey(entry);
     const key = `${deviceKey}\0${input.tag}`;
     // A newer alert for the same transition replaces the waiting one.
@@ -695,13 +700,14 @@ export function createNativePushService(opts: {
     while (pending.size >= MAX_PENDING_ALERTS) pending.delete(pending.keys().next().value!);
     const deadline = firstAt + pushTtlSeconds(kind) * 1_000;
     const nextAt = now() + retryDelays[0]!;
-    if (nextAt >= deadline) return;
+    if (nextAt >= deadline) return false;
     pending.set(key, {
       key, deviceKey, platform: destinationOf(entry).platform, subscriptionId: entry.subscriptionId, providerToken: entry.providerToken,
       ...(entry.contentKey ? { contentKey: entry.contentKey.p256dh } : {}),
-      input, attempts: 0, nextAt, deadline,
+      input, ...(stillWanted ? { stillWanted } : {}), attempts: 0, nextAt, deadline,
     });
     scheduleRetries();
+    return true;
   };
   /** One send to one registration; `undefined` when it may not be sent at all. */
   const deliverTo = async (entry: NativeSubscription, input: DeliveryInput): Promise<SendResult | undefined> => {
@@ -728,6 +734,11 @@ export function createNativePushService(opts: {
       // The person has since sat down at another device: that one was told.
       if (!entry || entry.subscriptionId !== item.subscriptionId || entry.providerToken !== item.providerToken
         || entry.contentKey?.p256dh !== item.contentKey || at >= item.deadline || elsewhere(entry)) { pending.delete(item.key); return; }
+      // Dealt with on another device since (a failed check does not cost the alert).
+      if (item.stillWanted && !await item.stillWanted().catch(() => true)) {
+        if (pending.get(item.key) === item) pending.delete(item.key);
+        return;
+      }
       const result = await deliverTo(entry, item.input);
       if (pending.get(item.key) !== item) return;
       if (!result || !RETRYABLE.has(result)) { pending.delete(item.key); return; }
@@ -892,6 +903,7 @@ export function createNativePushService(opts: {
     },
     async send(input) {
       let sent = 0;
+      let queued = 0;
       // Every device at once: a slow or unreachable phone must not delay the others.
       const firstAt = now();
       // While the person works on one device, only that one is told; the
@@ -918,9 +930,9 @@ export function createNativePushService(opts: {
         if (result === "success") sent++;
         // Provably not shown: it waits and goes again. An uncertain failure is
         // never repeated (it may already be on the phone); the inbox row stays.
-        else if (result && RETRYABLE.has(result)) enqueue(entry, alert, input.kind, firstAt);
+        else if (result && RETRYABLE.has(result) && enqueue(entry, alert, input.kind, firstAt, input.stillWanted)) queued++;
       }));
-      return { sent };
+      return { sent, ...(queued ? { queued } : {}) };
     },
     async activityStatus(input) {
       const hostEndpointId = await verify(input);

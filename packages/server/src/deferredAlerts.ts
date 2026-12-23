@@ -1,7 +1,9 @@
-// Alerts a person's other devices were spared, kept for a while in case the
-// device in use never shows them to anyone. While a person works on one
-// device only that one is alerted (devicePresence.ts); this is what keeps
-// that from losing an alert when they walk away:
+// Alerts a person's other devices were spared and the device in use did not
+// show either. While a person works on one device only that one is alerted
+// (devicePresence.ts); this is what keeps that from losing an alert when it
+// cannot show it. One alert is never told twice: what the device in use showed
+// (`shownInUse`) is not held here at all, and what is held goes nowhere once
+// the person has given it, or Polyth, any attention since. Otherwise:
 //
 // - the device in use goes quiet (idle, closed, its lease ran out) with the
 //   inbox row still unread: the other devices are alerted, once it has stayed
@@ -11,12 +13,14 @@
 //   minutes after both the alert and their leaving: the others are alerted;
 // - the person moves to another device: that one shows the inbox, nothing is
 //   sent;
-// - the row was read, or the person read the chat past what the alert
-//   reports (they watched that reply arrive): nothing is sent.
+// - the person touched Polyth after the alert, read the row, answered the
+//   request or read the chat past what the alert reports: nothing is sent
+//   (the caller's `unread`).
 //
 // Memory only, like presence itself: a restart forgets what was held and the
 // inbox rows stay. Contract: docs/mobile/platform-behavior.md "Only the
 // device in use".
+import type { NotificationKind } from "@polyth/contracts";
 import type { DeviceUse } from "./devicePresence.ts";
 import type { NotificationAccount } from "./notifications.ts";
 
@@ -31,9 +35,20 @@ const DEFERRED_ALERT_MAX_MS = 15 * 60_000;
 /** Held alerts per person and Space; the oldest go first. */
 const PER_ACCOUNT = 20;
 
+/** What the two push legs answered (`Promise.allSettled`). */
+export type AlertLegs = ReadonlyArray<PromiseSettledResult<{ sent: number; queued?: number }>>;
+
+/** The device in use has given the person this alert: a push was accepted for
+ *  it (while it is in use pushes go nowhere else) or waits for its retry, or
+ *  its own page rings for or shows that kind. */
+export const shownInUse = (use: DeviceUse, kind: NotificationKind, legs: AlertLegs): boolean =>
+  !use.signals || use.signals.includes(kind)
+  || legs.some((leg) => leg.status === "fulfilled" && leg.value.sent + (leg.value.queued ?? 0) > 0);
+
 interface DeferredAlerts<T> {
-  /** `device` was alerted alone; keep `alert` for the person's other devices. */
-  hold(account: NotificationAccount, id: string, alert: T, device: string): void;
+  /** `device` was the only one told, at `at`, and did not show it
+   *  (`shownInUse`); keep `alert` for the person's other devices. */
+  hold(account: NotificationAccount, id: string, alert: T, device: string, at?: number): void;
   /** The account's device in use changed (devicePresence `subscribe`). */
   presenceChanged(account: NotificationAccount): void;
   /** Check every held alert now and wait for what that sends (timer; tests). */
@@ -56,8 +71,8 @@ const accountKey = (account: NotificationAccount): string => `${account.userId}\
 
 export function createDeferredAlerts<T>(opts: {
   activeUse: (account: NotificationAccount) => DeviceUse | undefined;
-  /** The inbox row still exists and nobody has read it (nor the chat past
-   *  what the alert reports). */
+  /** The inbox row is still unread and the person has given the alert no
+   *  other attention since. */
   unread: (account: NotificationAccount, id: string, alert: T) => Promise<boolean>;
   /** Alert every device of the person except `exceptDevice`. */
   deliver: (account: NotificationAccount, alert: T, exceptDevice: string) => Promise<void>;
@@ -126,9 +141,8 @@ export function createDeferredAlerts<T>(opts: {
   };
 
   return {
-    hold(account, id, alert, device) {
+    hold(account, id, alert, device, at = now()) {
       if (closed) return;
-      const at = now();
       held.push({ account: { userId: account.userId, spaceId: account.spaceId }, id, alert, device, at, checkAt: at + unreadMs });
       const key = accountKey(account);
       const own = held.filter((entry) => accountKey(entry.account) === key);
@@ -136,7 +150,8 @@ export function createDeferredAlerts<T>(opts: {
         const dropped = new Set(own.slice(0, own.length - PER_ACCOUNT));
         held = held.filter((entry) => !dropped.has(entry));
       }
-      schedule();
+      // The device may have gone quiet while the sends were under way.
+      sweep(key);
     },
     presenceChanged(account) {
       if (closed) return;

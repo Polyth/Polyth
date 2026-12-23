@@ -3,11 +3,11 @@
 // touched most recently wins. While a person works on one device, alerts and
 // the phone's Live Activity go only there (docs/mobile/platform-behavior.md
 // "Only the device in use"). A page left for another tab or window still
-// counts for a while, as a guess (`hidden`): what its person does not read
-// there is sent on to their other devices (deferredAlerts.ts). The registry
+// counts for a while, as a guess (`hidden`): an alert that never showed there
+// may go to their other devices (deferredAlerts.ts). The registry
 // is memory only: a restart forgets it, and with nobody active every device
 // is alerted as before.
-import type { AuthPrincipal } from "@polyth/contracts";
+import type { AuthPrincipal, NotificationKind } from "@polyth/contracts";
 import type { NotificationAccount } from "./notifications.ts";
 
 /** A report stays good this long; pages re-report every minute while used. */
@@ -40,19 +40,26 @@ export interface DeviceUse {
   /** Server time of the person's last touch there (for a hidden page: when
    *  they left it). */
   touchedAt: number;
+  /** The kinds its pages ring for or show by themselves right now. Absent: a
+   *  page that does not say (an older one), taken as every kind. */
+  signals?: readonly NotificationKind[];
 }
 
 export interface DevicePresence {
   /** One connection's report. `idleMs` is how long ago its person last
    *  touched it, measured on that device (a duration, so no clock skew).
-   *  `hidden`: the page is behind another tab or window. */
-  report(connection: object, account: NotificationAccount, device: string, active: boolean, idleMs: number, hidden?: boolean): void;
+   *  `hidden`: the page is behind another tab or window. `signals`: see
+   *  `DeviceUse`. */
+  report(connection: object, account: NotificationAccount, device: string, active: boolean, idleMs: number, hidden?: boolean, signals?: readonly NotificationKind[]): void;
   /** The connection closed. */
   drop(connection: object): void;
   /** The device this person is using in that Space now, if any. */
   activeDevice(account: NotificationAccount): string | undefined;
   /** The same, with how sure the claim is. */
   activeUse(account: NotificationAccount): DeviceUse | undefined;
+  /** The person has touched Polyth in that Space, on any device, after `at`
+   *  (server time). Kept when the page closes. */
+  touchedSince(account: NotificationAccount, at: number): boolean;
   /** Told once per change of an account's active device. */
   subscribe(listener: (account: NotificationAccount) => void): () => void;
   close(): void;
@@ -63,6 +70,7 @@ interface Report {
   device: string;
   active: boolean;
   hidden: boolean;
+  signals?: readonly NotificationKind[];
   /** Server time of the person's last touch. */
   touchedAt: number;
   /** Server time of the report. */
@@ -77,6 +85,8 @@ export function createDevicePresence(opts: { now?: () => number; leaseMs?: numbe
   const reports = new Map<object, Report>();
   /** The last active device each account's listeners were told about. */
   const known = new Map<string, { account: NotificationAccount; device: string | undefined }>();
+  /** Each account's last touch on any device; outlives the page it came from. */
+  const lastTouch = new Map<string, number>();
   const listeners = new Set<(account: NotificationAccount) => void>();
   let timer: ReturnType<typeof setTimeout> | undefined;
   let closed = false;
@@ -90,13 +100,17 @@ export function createDevicePresence(opts: { now?: () => number; leaseMs?: numbe
       if (!best || report.touchedAt > best.touchedAt || (report.touchedAt === best.touchedAt && report.at > best.at)) best = report;
     }
     if (!best) return undefined;
-    // One page of the device on screen makes the whole device's claim sure.
+    // One page of the device on screen makes the whole device's claim sure,
+    // and what any of its pages signals, the device signals.
     let hidden = best.hidden;
+    let signals: Set<NotificationKind> | undefined = new Set();
     for (const report of reports.values()) {
-      if (!hidden) break;
-      if (report.active && !report.hidden && at - report.at <= lease && report.device === best.device && accountKey(report.account) === key) hidden = false;
+      if (!report.active || at - report.at > lease || report.device !== best.device || accountKey(report.account) !== key) continue;
+      if (!report.hidden) hidden = false;
+      if (!report.signals) signals = undefined;
+      else for (const kind of report.signals) signals?.add(kind);
     }
-    return { device: best.device, hidden, touchedAt: best.touchedAt };
+    return { device: best.device, hidden, touchedAt: best.touchedAt, ...(signals ? { signals: [...signals] } : {}) };
   };
   const activeDevice = (account: NotificationAccount): string | undefined => activeUse(account)?.device;
   const settle = (account: NotificationAccount) => {
@@ -134,12 +148,13 @@ export function createDevicePresence(opts: { now?: () => number; leaseMs?: numbe
   };
 
   return {
-    report(connection, account, device, active, idleMs, hidden = false) {
+    report(connection, account, device, active, idleMs, hidden = false, signals) {
       if (closed) return;
       const at = now();
       const idle = Number.isFinite(idleMs) ? Math.min(Math.max(0, idleMs), MAX_IDLE_MS) : MAX_IDLE_MS;
       const previous = reports.get(connection);
-      reports.set(connection, { account: { userId: account.userId, spaceId: account.spaceId }, device, active, hidden, touchedAt: at - idle, at });
+      reports.set(connection, { account: { userId: account.userId, spaceId: account.spaceId }, device, active, hidden, ...(signals ? { signals } : {}), touchedAt: at - idle, at });
+      if (active) lastTouch.set(accountKey(account), Math.max(lastTouch.get(accountKey(account)) ?? 0, at - idle));
       // A connection that moved to another Space (or device) leaves the old one.
       if (previous && accountKey(previous.account) !== accountKey(account)) settle(previous.account);
       settle(account);
@@ -154,6 +169,7 @@ export function createDevicePresence(opts: { now?: () => number; leaseMs?: numbe
     },
     activeDevice,
     activeUse,
+    touchedSince: (account, at) => (lastTouch.get(accountKey(account)) ?? 0) > at,
     subscribe(listener) {
       listeners.add(listener);
       return () => { listeners.delete(listener); };
@@ -164,6 +180,7 @@ export function createDevicePresence(opts: { now?: () => number; leaseMs?: numbe
       timer = undefined;
       reports.clear();
       known.clear();
+      lastTouch.clear();
       listeners.clear();
     },
   };

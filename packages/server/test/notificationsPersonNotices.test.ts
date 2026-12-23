@@ -38,6 +38,8 @@ function fixture(t: TestContext) {
   const pushed: Array<{ to: NotificationAccount; payload: Record<string, unknown>; except?: string }> = [];
   const native: Array<Record<string, unknown>> = [];
   const using = new Map<string, DeviceUse>();
+  const touched = new Set<string>();
+  const legs = { sent: 1 };
   const listeners: Array<(account: NotificationAccount) => void> = [];
   const service = createPersonNotices({
     store,
@@ -46,16 +48,17 @@ function fixture(t: TestContext) {
     push: {
       send: (async (to: NotificationAccount, payload: Record<string, unknown>, options?: { exceptDevice?: string }) => {
         pushed.push({ to, payload, except: options?.exceptDevice });
-        return { sent: 1, dropped: 0, failed: 0, droppedEndpoints: [] };
+        return { sent: legs.sent, dropped: 0, failed: 0, droppedEndpoints: [] };
       }) as unknown as PushService["send"],
     },
-    nativePush: { send: async (input) => { native.push(input); return { sent: 1 }; } },
+    nativePush: { send: async (input) => { native.push(input); return { sent: legs.sent }; } },
     presence: {
       activeUse: (a) => using.get(`${a.userId} ${a.spaceId}`),
+      touchedSince: (a) => touched.has(`${a.userId} ${a.spaceId}`),
       subscribe: (listener) => { listeners.push(listener); return () => {}; },
     },
   });
-  return { dir, file, store, service, frames, pushed, native, using, hasAccess };
+  return { dir, file, store, service, frames, pushed, native, using, touched, legs, hasAccess };
 }
 
 test("a delivered notice is one row, live and pushed to its person only", async (t) => {
@@ -187,4 +190,26 @@ test("the notice source names the server only when it differs from the Space's d
   service.deliver(MAYA, notice({ joinedSpace: { id: "rmt_0123456789abcdef01234567", name: "worker", serverLabel: "worker" } }));
   await service.settled();
   assert.equal(pushed[0]!.payload.body, "worker — All green");
+});
+
+test("a notice the device in use showed, or its person has since come back to Polyth, is not sent on", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1_000_000 });
+  const { service, pushed, using, touched, legs } = fixture(t);
+  const flush = async () => { for (let i = 0; i < 8; i++) await new Promise((resolve) => setImmediate(resolve)); };
+  const pass = async () => { for (let i = 0; i < 30; i++) { t.mock.timers.tick(5_000); await flush(); } };
+  const deliver = async (key: string) => { service.deliver(MAYA, notice({ key, ts: Date.now() })); await service.settled(); };
+  const sentOn = () => pushed.filter((call) => call.except !== undefined).map((call) => call.payload.key);
+  using.set(`${MAYA} spc_home`, { device: "browser:desk", hidden: true, touchedAt: Date.now(), signals: [] });
+  await deliver("shown");
+  await pass();
+  assert.deepEqual(sentOn(), [], "the browser's push showed it");
+  legs.sent = 0;
+  await deliver("attended");
+  touched.add(`${MAYA} spc_work`);
+  await pass();
+  assert.deepEqual(sentOn(), [], "they opened Polyth since, in another Space");
+  touched.clear();
+  await deliver("missed");
+  await pass();
+  assert.deepEqual([...new Set(sentOn())], ["missed"]);
 });

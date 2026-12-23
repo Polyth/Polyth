@@ -67,7 +67,7 @@ globalThis.fetch = (async (input: RequestInfo | URL) => {
 }) as typeof fetch;
 
 register("./tsxHooks.mjs", import.meta.url);
-const { alertPersonMessage } = await import("../src/notify.ts");
+const { alertPersonMessage, signalledKinds } = await import("../src/notify.ts");
 const { parseUiSettings, setUiSettings, UI_DEFAULTS } = await import("../src/uiPrefs.ts");
 const { isSyncInbound } = await import("../src/sync.ts");
 const { NOTIFICATION_KIND_LABELS } = await import("../src/notificationCentre.ts");
@@ -141,4 +141,31 @@ test("no clip on a hidden page or for a kind the person switched off", async () 
   visibility = "visible";
   choose(["completed"]);
   assert.deepEqual(await arrive(row("reminder", clip)), { clip: 0, ding: 0, requests: 0 });
+});
+
+test("presence tells the server which kinds this page rings for or shows by itself", () => {
+  const all: NotificationRecord["kind"][] = ["completed", "failed", "question", "reminder"];
+  const holder = globalThis as unknown as { Notification?: unknown };
+  const before = holder.Notification;
+  try {
+    holder.Notification = { permission: "granted" };
+    visibility = "visible";
+    setUiSettings({ notifySound: false, notifyOnComplete: false, notifyKinds: all });
+    assert.deepEqual(signalledKinds(), ["reminder", "mention", "message"], "cards on screen, nothing else");
+    setUiSettings({ notifySound: true });
+    assert.deepEqual(signalledKinds(), ["completed", "failed", "reminder", "mention", "message"], "the ding counts");
+    visibility = "hidden";
+    assert.deepEqual(signalledKinds(), ["completed", "failed"], "no card on a hidden page");
+    setUiSettings({ notifySound: false, notifyOnComplete: true, notifyOnlyWhenHidden: true });
+    assert.deepEqual(signalledKinds(), all, "its own OS notifications");
+    visibility = "visible";
+    assert.deepEqual(signalledKinds(), ["reminder", "mention", "message"], "OS notifications only while hidden");
+    visibility = "hidden";
+    holder.Notification = { permission: "denied" };
+    assert.deepEqual(signalledKinds(), [], "nothing can show");
+  } finally {
+    visibility = "visible";
+    holder.Notification = before;
+    setUiSettings({ notifySound: UI_DEFAULTS.notifySound, notifyOnComplete: UI_DEFAULTS.notifyOnComplete, notifyOnlyWhenHidden: UI_DEFAULTS.notifyOnlyWhenHidden, notifyKinds: UI_DEFAULTS.notifyKinds });
+  }
 });
