@@ -123,6 +123,9 @@ standingRoutes({
 });
 ```
 
+- `seen.set` comes once from each opened page and whenever more was read, also
+  when the mark is there already: make it safe to repeat, and move there whatever
+  else counts the unread words of these chats (`sessions.markRead`).
 - A record is an entry: a stable `id`, a `kind`, `at`, and what its view needs in
   `text` or `data`. `words` is what a search reads in it; it never reaches the
   browser. Kinds `you` and `them` are words: an owner may keep some itself.

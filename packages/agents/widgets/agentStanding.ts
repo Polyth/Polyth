@@ -33,6 +33,7 @@ export function agentStream(agent: ScheduleTaskDto): StandingStream {
       seen: (at) => {
         const current = slot.current;
         const mark = newestReportAt(current) ?? at;
+        if ((current.seenAt ?? 0) >= mark) return Promise.resolve();
         return optimistic(current.id, { seenAt: mark }, () => api.scheduleSeen(current.id, mark)).catch(() => undefined);
       },
     };

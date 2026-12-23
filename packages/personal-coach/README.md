@@ -483,6 +483,9 @@ the person's Coach project (404).
 - **Book fields:** `timeZone` = the profile's; `sessions` = the thread and every
   older Coach chat of this person and project (top-level, owned, newest 400);
   `recordsSince` = oldest record time; `seen` = `coach_kv['standing:seen:<userId>']`.
+  Setting it also moves the person's own read mark (`sessions.markRead`) of each of
+  these chats that has unread words, up to what was on the page: the project icon
+  counts by those marks, and the project lists no chats to open instead.
 - **Records** (`bookRecords`, one indexed range read per table; schema v14 adds
   time indexes on practice results, measure entries, check-ins, weeks, proposals,
   about, outreach `sent_at`, cheers and holds): `moment` (sent outreach only:

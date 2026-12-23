@@ -680,6 +680,31 @@ export async function coachBookSessions(
   return own;
 }
 
+/**
+ * Whoever has read the conversation up to `at` has read its chats up to there.
+ * The navigator counts by each chat's own mark, and the project lists no chats
+ * to open instead, so a mark left behind is news that nobody can find.
+ */
+async function readCoachChats(
+  sessions: Pick<SessionService, "list" | "events" | "said" | "markRead">,
+  projectId: string,
+  ids: readonly string[],
+  at: number,
+): Promise<void> {
+  if (!sessions.markRead || !sessions.said) return;
+  const own = new Set(ids);
+  const behind = (await sessions.list(projectId))
+    .filter(({ id, status, attention }) => own.has(id) && status !== "archived" && (attention?.unread ?? 0) > 0);
+  await Promise.all(behind.map(async ({ id }) => {
+    // The end is read before the words: what comes in between stays unread.
+    const end = (await sessions.events(id, undefined, { limit: 1 })).at(-1)?.seq ?? 0;
+    const later = await sessions.said!({ sessionIds: [id], from: at + 1, limit: 500 });
+    if (later.before) return;
+    const seq = Math.min(end, ...later.messages.map((message) => message.seq - 1));
+    if (seq > 0) await sessions.markRead!(id, seq);
+  }));
+}
+
 export interface CoachBookInput {
   store: CoachStore;
   userId: string;
@@ -688,6 +713,8 @@ export interface CoachBookInput {
   /** The coach's chat is at work: a first plan that is offered may still change. */
   making?: boolean;
   matters?: StandingMatters;
+  /** The conversation was read up to `at`. */
+  read?(at: number): Promise<void>;
   now?: () => number;
 }
 
@@ -709,14 +736,18 @@ export function createCoachBook(input: CoachBookInput): StandingBook {
         const value = raw === undefined ? undefined : Number(raw);
         return value !== undefined && Number.isFinite(value) ? value : null;
       },
-      set: (at) => { store.kvSet(seenKey, String(Math.trunc(at))); },
+      set: async (at) => {
+        const until = Math.trunc(at);
+        store.kvSet(seenKey, String(until));
+        await input.read?.(until);
+      },
     },
   };
 }
 
 export interface CoachBookRouteDeps {
   coach: PersonalCoachService;
-  sessions(space: SpaceContext): Pick<SessionService, "list" | "said" | "searchSaid" | "saidDays" | "snapshot">;
+  sessions(space: SpaceContext): Pick<SessionService, "list" | "events" | "said" | "searchSaid" | "saidDays" | "snapshot" | "markRead">;
   matters?(space: SpaceContext, projectId: string): Promise<StandingMatters>;
   now?: () => number;
 }
@@ -740,7 +771,8 @@ export function personalCoachStandingRoutes(deps: CoachBookRouteDeps): RouteHand
         const thread = store.profile().onboardingState === "complete" ? undefined : await liveThreadSession(store, sessions, request.space, projectId);
         const making = !!thread && thread.status !== "unknown" && delegatedChildRunning(thread.status);
         const matters = await deps.matters?.(request.space, projectId);
-        return createCoachBook({ store, making, ...(matters ? { matters } : {}), userId: request.space.userId, timeZone: store.profile().timeZone, sessions: ids, ...(deps.now ? { now: deps.now } : {}) });
+        const read = (at: number) => readCoachChats(sessions, projectId, ids, at);
+        return createCoachBook({ store, making, read, ...(matters ? { matters } : {}), userId: request.space.userId, timeZone: store.profile().timeZone, sessions: ids, ...(deps.now ? { now: deps.now } : {}) });
       } catch {
         return null;
       }

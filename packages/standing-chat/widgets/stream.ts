@@ -163,6 +163,8 @@ export function createStandingStream(source: StandingSource, options: StandingSt
   /** The server's clock against this one, so that words sent now stand after the last answer. */
   let ahead = 0;
   let seenAt = 0;
+  /** How far this stream has told the owner. */
+  let toldAt = 0;
   let refreshing: Promise<void> | null = null;
   let again = false;
   let backwards: Promise<void> | null = null;
@@ -435,10 +437,13 @@ export function createStandingStream(source: StandingSource, options: StandingSt
       deliveries.delete(id);
       set({ outgoing: state.outgoing.filter((words) => words.id !== id) });
     },
+    // Told once by each stream even when the owner's mark is there already:
+    // marks that follow it (the chats behind the page) may have stayed behind.
     seen(at) {
-      if (at <= seenAt) return;
-      seenAt = at;
-      void source.seen(at).catch(() => { seenAt = 0; });
+      if (at <= toldAt) return;
+      toldAt = at;
+      seenAt = Math.max(seenAt, at);
+      void source.seen(seenAt).catch(() => { toldAt = 0; });
     },
   };
 }

@@ -6,6 +6,8 @@ import { join } from "node:path";
 import type { RouteHandler, SpaceContext, SpaceRole } from "@polyth/contracts";
 import { startOfDay, shiftDay } from "@polyth/standing-chat";
 import { standingSearch } from "@polyth/standing-chat/server";
+import { matterPurpose } from "@polyth/contracts/standing";
+import { fakeSessions, message } from "../../standing-chat/test/fakeSaid.ts";
 import { createCoachStore } from "../src/index.ts";
 import { bookFacts, bookRecords, coachBookSessions, createCoachBook, personalCoachStandingRoutes } from "../src/book.ts";
 import { createPersonalCoachService } from "../src/service.ts";
@@ -278,7 +280,8 @@ test("the book sessions are the thread and the person's own Coach chats, newest 
   store.close();
 });
 
-test("standing routes: another person's project and an ordinary project are 404, own project answers", async () => {
+/** The standing routes of alice's and bob's Coach projects over these sessions. */
+function standingRig(session: Record<string, unknown>) {
   const root = mkdtempSync(join(tmpdir(), "polyth-coach-book-routes-"));
   const coach = createPersonalCoachService({
     projectsFor: fakeProjects({
@@ -287,7 +290,6 @@ test("standing routes: another person's project and an ordinary project are 404,
     }),
     people: () => fakePeople(root),
   });
-  const session = { said: async () => ({ messages: [], before: null }), searchSaid: async () => ({ hits: [], total: 0, before: null }), saidDays: async () => [], list: async () => [] };
   const route: RouteHandler = personalCoachStandingRoutes({
     coach,
     sessions: () => session as never,
@@ -306,6 +308,11 @@ test("standing routes: another person's project and an ordinary project are 404,
     } as never);
     return { handled, status, value };
   };
+  return { coach, person, call };
+}
+
+test("standing routes: another person's project and an ordinary project are 404, own project answers", async () => {
+  const { coach, person, call } = standingRig({ said: async () => ({ messages: [], before: null }), searchSaid: async () => ({ hits: [], total: 0, before: null }), saidDays: async () => [], list: async () => [] });
   const alice = person("alice");
   const own = await call(alice, "/api/personal-coach/standing/contents");
   assert.equal(own.status, 200);
@@ -314,5 +321,32 @@ test("standing routes: another person's project and an ordinary project are 404,
   assert.equal((await call(alice, "/api/personal-coach/standing/contents", "GET", {}, "coach-b1")).status, 404);
   assert.equal((await call(alice, "/api/personal-coach/standing/contents", "GET", {}, "plain")).status, 404);
   assert.equal((await call(alice, "/api/personal-coach/standing/contents", "GET", {}, "missing")).status, 404);
+  coach.close();
+});
+
+test("reading the conversation reads its chats: their unread counts end with it, and only up to what was on the page", async () => {
+  const at = Date.parse("2026-01-10T09:00:00+02:00");
+  const chat = (id: string, unread: number, extra: Record<string, unknown> = {}) => ({
+    id, projectId: "coach-a1", spaceId: "space-a", title: id, createdAt: 1, updatedAt: 1, status: "idle", attention: { questions: 0, permissions: 0, unread }, ...extra,
+  });
+  const talk = [
+    message(new Date(at).toISOString(), "assistant", "Доброго ранку", { sessionId: "thread", seq: 40 }),
+    message(new Date(at).toISOString(), "assistant", "Як спалося?", { sessionId: "behind", seq: 7 }),
+    message(new Date(at + 60_000).toISOString(), "assistant", "Щойно надійшло", { sessionId: "behind", seq: 12 }),
+  ];
+  const marks: Array<[string, number]> = [];
+  const { coach, person, call } = standingRig({
+    ...fakeSessions(talk),
+    list: async () => [
+      chat("thread", 42), chat("behind", 2), chat("read", 0), chat("put-away", 3, { status: "archived" }),
+      chat("matter", 1, { purpose: matterPurpose("personal-coach") }), chat("bobs", 5, { actor: { userId: "bob" } }),
+    ],
+    // What follows the last words (the turn's end, a checkpoint) belongs to them.
+    events: async (id: string) => [{ seq: id === "thread" ? 45 : 14 }],
+    markRead: async (id: string, seq: number) => { marks.push([id, seq]); },
+  });
+  const seen = await call(person("alice"), "/api/personal-coach/standing/seen", "POST", { at });
+  assert.equal(seen.status, 200);
+  assert.deepEqual(marks.sort(), [["behind", 11], ["thread", 45]]);
   coach.close();
 });

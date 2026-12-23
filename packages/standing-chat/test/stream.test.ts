@@ -207,6 +207,18 @@ test("reading is told once and only forward; news read before is no longer new o
   assert.equal(stream.getState().unread?.after, at);
 });
 
+test("each stream tells once how far it was read, even when the owner knows it: the chats behind the page may not", async () => {
+  const day = "2026-12-21T09:00:00+02:00";
+  const later = Date.parse("2026-12-21T10:00:00+02:00");
+  const { stream, asked, seen } = rig([message(day, "assistant", "Новина")], { seenAt: later });
+  await stream.load();
+  stream.seen(Date.parse(day));
+  stream.seen(Date.parse(day));
+  await new Promise((done) => setTimeout(done, 0));
+  assert.equal(asked.filter((path) => path.startsWith("seen")).length, 1);
+  assert.equal(seen(), later, "never back to an earlier moment");
+});
+
 test("what comes while the person is here is not marked as news, and answering takes the mark away", async () => {
   const { stream } = rig([message("2026-12-21T09:00:00+02:00", "assistant", "Новина")], { seenAt: Date.parse("2026-12-20T00:00:00+02:00") });
   await stream.load();
