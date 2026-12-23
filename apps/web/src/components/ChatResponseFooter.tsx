@@ -25,6 +25,7 @@ import { useUiSettings } from "../uiPrefs.ts";
 import { copyText } from "../utils.ts";
 import { getLocale, tr } from "../i18n/index.ts";
 import ProviderLogo from "../../../../packages/models/widgets/ProviderLogo.tsx";
+import ChatArtifacts from "./ChatArtifacts.tsx";
 import MessageActionBar, { useActionConfirmation, type MessageActionDef } from "./MessageActionBar.tsx";
 import { MESSAGE_ACTION_ICONS, messageActionName } from "./messageActionCatalog.ts";
 import { startSessionFromMessage } from "./chatActionHandoffs.ts";
@@ -77,6 +78,8 @@ export default function ChatResponseFooter({
   segmentStartedAt,
   regeneratePrompt,
   inFlight = false,
+  turnFrom,
+  turnUntil,
 }: {
   /** The answer belongs to the working turn: the live selection may label it. */
   inFlight?: boolean;
@@ -85,6 +88,9 @@ export default function ChatResponseFooter({
   turn?: RenderModel["turn"];
   segmentStartedAt?: number;
   regeneratePrompt?: { eventSeq: number; text: string; attachments?: AttachmentRef[] };
+  /** The answer's turn as event numbers, for the artifacts it made. */
+  turnFrom?: number;
+  turnUntil?: number;
 }) {
   // Only the fields the footer reads: every footer of the transcript would
   // otherwise re-render on each session update of a live turn (status,
@@ -355,6 +361,9 @@ export default function ChatResponseFooter({
           </span>
         )}
         {duration && <span className="chat-response-duration">{duration}</span>}
+        {projectId && session && turnFrom !== undefined && turnUntil !== undefined && (
+          <ChatArtifacts projectId={projectId} sessionId={session} from={turnFrom} until={turnUntil} />
+        )}
       </div>
 
       <div className="chat-response-action-area">

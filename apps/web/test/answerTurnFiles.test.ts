@@ -1,6 +1,6 @@
-// Mounted check: a turn's edited/created files become links under its final
-// answer even when the answer never names them, and a bare basename in the
-// answer resolves to that exact changed file — with no agent instruction.
+// Mounted check: a turn's final answer offers the artifacts the chat made (never
+// its code changes) from its own line, and a bare basename in the answer
+// resolves to the exact changed file — with no agent instruction.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { register } from "node:module";
@@ -35,6 +35,8 @@ const { createRoot } = await import("react-dom/client");
 const { default: Timeline } = await import("../src/components/Timeline.tsx");
 const { activateProject, activateSession, applyEvent, applyProjectUpsert, getState, reduceSessionModel, setSessions } = await import("../src/store.ts");
 
+const { refreshSessionArtifacts } = await import("../src/sessionArtifacts.ts");
+
 const sessionId = "answer-turn-files";
 let seq = 0;
 const event = (type: string, data: JsonObject): SessionEvent => {
@@ -42,13 +44,26 @@ const event = (type: string, data: JsonObject): SessionEvent => {
   return { id: `ev-${seq}`, sessionId, seq, time: Date.UTC(2026, 9, 14, 9, seq), type, data, v: 1 };
 };
 
-test("changed files and a bare basename in the final answer open the exact files", async () => {
+type Artifact = { path: string; seq: number; from: "agent" | "person"; size: number; ignored: boolean };
+let served: Artifact[] = [];
+globalThis.fetch = (async (input: string | URL | Request) => {
+  const url = String(input instanceof Request ? input.url : input);
+  return new Response(JSON.stringify(url.includes("/api/files/session-artifacts") ? { artifacts: served } : {}), { status: 200, headers: { "content-type": "application/json" } });
+}) as typeof fetch;
+
+test("an answer offers its artifacts and the whole chat's, and a bare basename opens the exact file", async () => {
   const timeline = document.createElement("div");
   timeline.className = "timeline";
   const host = document.createElement("div");
   timeline.appendChild(host);
   document.body.appendChild(timeline);
   const root = createRoot(host);
+  const text = (selector: string) => [...document.body.querySelectorAll<HTMLElement>(selector)].map((node) => node.textContent?.trim());
+  const click = async (selector: string) => {
+    const node = document.body.querySelector<HTMLElement>(selector);
+    assert.ok(node, `${selector} is on the page`);
+    await act(async () => { node!.click(); });
+  };
   try {
     await act(async () => {
       applyProjectUpsert({ id: "p-turn-files", path: "/work/app", name: "App", createdAt: 1 } as never);
@@ -68,13 +83,39 @@ test("changed files and a bare basename in the final answer open the exact files
     const answer = [...host.querySelectorAll<HTMLElement>(".msg.assistant")]
       .find((row) => row.querySelector(".bubble")?.textContent?.includes("Готово"));
     assert.ok(answer, "final answer rendered");
-    const row = answer!.querySelector<HTMLElement>(".turn-files");
-    assert.ok(row, "the turn's changed files render under the final answer");
-    assert.match(row!.textContent ?? "", /report\.pdf/);
-    assert.match(row!.querySelector<HTMLElement>(".resource-link")?.getAttribute("title") ?? "", /^docs\/report\.pdf/);
+    assert.equal(answer!.querySelectorAll(".turn-files, .chat-artifacts").length, 0, "no artifacts: no line, and no row of changed files");
     const inline = answer!.querySelector<HTMLElement>(".bubble .resource-link");
     assert.ok(inline, "the bare basename in the answer becomes a file link");
     assert.match(inline!.getAttribute("title") ?? "", /^docs\/report\.pdf/);
+
+    // Turn 1 ends at its answer (5); the person's next message is 7.
+    await act(async () => {
+      for (const ev of [
+        event("user/message", { text: "And a chart.", attachments: [] }),
+        event("turn/started", { turnId: "t2" }),
+        event("assistant/message", { partId: "a2", text: "Ось графік" }),
+        event("turn/stopped", { turnId: "t2", reason: "completed" }),
+      ]) applyEvent(ev);
+      served = [
+        { path: "_inbox/from-me.png", seq: 1, from: "person", size: 2048, ignored: true },
+        { path: "out/old.zip", seq: 5, from: "agent", size: 1, ignored: false },
+        { path: "docs/report.pdf", seq: 5, from: "agent", size: 1536, ignored: false },
+        { path: "docs/report.pdf", seq: 9, from: "agent", size: 1536, ignored: false },
+        { path: "_inbox/chart.png", seq: 9, from: "agent", size: 10, ignored: true },
+      ];
+      root.render(createElement(Timeline, { model: reduceSessionModel(sessionId, getState().events[sessionId] ?? []) }));
+    });
+    await act(async () => { await refreshSessionArtifacts("p-turn-files", sessionId); });
+    const lines = [...host.querySelectorAll<HTMLElement>(".chat-response-footer .chat-artifacts")].map((line) => line.textContent);
+    assert.deepEqual(lines, ["2 artifacts", "2 artifactsall 3 in chat"], "each answer counts its own; the chat's total stands once");
+    assert.equal(document.body.querySelectorAll(".chat-artifacts-shelf").length, 0, "the shelf starts closed");
+
+    await click(".msg.assistant .chat-artifacts button");
+    assert.deepEqual(text(".chat-artifacts-shelf .chat-artifacts-name"), ["old.zip", "report.pdf"], "the count opens its own answer's files");
+    await click('.chat-artifacts-shelf [role="tab"]:nth-child(2)');
+    assert.deepEqual(text(".chat-artifacts-shelf .chat-artifacts-name"), ["report.pdf", "chart.png", "old.zip"], "newest first, each file once");
+    await click('.chat-artifacts-shelf [role="tab"]:nth-child(3)');
+    assert.deepEqual(text(".chat-artifacts-shelf .chat-artifacts-name"), ["from-me.png"], "the person's own files stand apart");
   } finally {
     await act(async () => {
       activateSession(null);

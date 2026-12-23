@@ -70,13 +70,16 @@ export function sessionEditedPaths(
  * for inclusion: leftover worktree files this session did not write never
  * appear, and empty session tools hide the control even when git is dirty.
  * After commit/push, session files stay listed with `source: "tools"`.
+ * `ignoredArtifacts` stand under their answer instead: Git never commits them.
  */
 export function selectPendingChanges(
   status: GitStatus | null,
   toolPaths: readonly string[],
   repoRoot?: string | null,
+  ignoredArtifacts: readonly string[] = [],
 ): PendingChangeSource {
-  const sessionPaths = usableToolPaths(toolPaths);
+  const sessionPaths = usableToolPaths(toolPaths)
+    .filter((path) => !ignoredArtifacts.some((artifact) => path === artifact || path.endsWith(`/${artifact}`)));
   if (sessionPaths.length === 0) return { source: status ? "git" : "tools", paths: [], dirtyPaths: [] };
   if (!status) return { source: "tools", paths: sessionPaths, dirtyPaths: [] };
   const dirty = gitChangedFiles(status);

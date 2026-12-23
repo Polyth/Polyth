@@ -498,6 +498,14 @@ test("a turn claims only what its own successful tool calls wrote", () => {
   assert.deepEqual(repeat.changedFiles, ["src/first.ts", "src/second.ts"]);
 });
 
+test("an artifact Git ignores is not also a changed file; ignored config and dirty files stay", () => {
+  const status = { branch: "main", ahead: 0, behind: 0, staged: [], unstaged: [{ path: "docs/logo.png", status: "M" }], untracked: [], conflicted: [] } as never;
+  const edited = ["/repo/_inbox/report.html", "/repo/docs/logo.png", "/repo/.env", ".scratch/plan.md"];
+  const shelf = ["_inbox/report.html", ".scratch/plan.md"];
+  assert.deepEqual(selectPendingChanges(status, edited, "/repo", shelf).paths, ["docs/logo.png", ".env"]);
+  assert.deepEqual(selectPendingChanges(null, edited, "/repo", shelf).paths, ["/repo/docs/logo.png", "/repo/.env"]);
+});
+
 test("pending-change source lists session tool paths independently of leftover git dirt", () => {
   assert.deepEqual(extractChangedFiles("read_file", { path: "src/a.ts" }), []);
   assert.deepEqual(extractChangedFiles("write", { filePath: "./src/a.ts" }, { changedFiles: ["src/a.ts", "src/b.ts"] }), [

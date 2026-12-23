@@ -32,7 +32,6 @@ import {
   ChevronUpIcon,
   Icon,
   FolderIcon,
-  ImageIcon,
   LayersIcon,
   PointerIcon,
 } from "../components/ui/index.ts";
@@ -752,10 +751,9 @@ function renderBlock(b: Block, k: string, fileContext?: FileReferenceContext): R
 
 // ---------------------------------------------------------------- document
 
-export function MarkdownDoc({ text, keyBase = "md", showGalleryShortcut = false, streaming = false, frontmatter = false, conversation = false, resourceContext, documentPath, knownFiles }: {
+export function MarkdownDoc({ text, keyBase = "md", streaming = false, frontmatter = false, conversation = false, resourceContext, documentPath, knownFiles }: {
   text: string;
   keyBase?: string;
-  showGalleryShortcut?: boolean;
   /** The text is a live prefix: withhold a trailing block whose type is still
    *  undecided (see holdBackStreamingTail) instead of flashing it as prose. */
   streaming?: boolean;
@@ -876,11 +874,6 @@ export function MarkdownDoc({ text, keyBase = "md", showGalleryShortcut = false,
       )}
       {rendered.nodes}
       {mentioned.length > 0 && <MentionedImages images={mentioned} onOpen={ctx.openGallery} />}
-      {showGalleryShortcut && inlineImages.length > 0 && (
-        <Button size="sm" variant="ghost" className="gallery-shortcut" iconStart={ImageIcon} onClick={() => setGalleryAt(0)}>
-          {tr("timeline.openAnswerImages")}
-        </Button>
-      )}
       {galleryAt !== null && images.length > 0 && (
         <ImageLightbox images={images} start={galleryAt} onClose={() => setGalleryAt(null)} />
       )}
@@ -915,8 +908,8 @@ function MentionedImages({ images, onOpen }: { images: readonly LoadedImage[]; o
 }
 
 /** Compatibility face for existing call sites: same signature as Markdown-lite. */
-export function renderMarkdown(text: string, keyBase = "md", opts: { showGalleryShortcut?: boolean; streaming?: boolean; conversation?: boolean; resourceContext?: DocContextValue["resourceContext"]; knownFiles?: readonly string[] } = {}): ReactNode[] {
-  return [<MarkdownDoc key={keyBase} text={text} keyBase={keyBase} {...(opts.resourceContext ? { resourceContext: opts.resourceContext } : {})} {...(opts.showGalleryShortcut ? { showGalleryShortcut: true } : {})} {...(opts.streaming ? { streaming: true } : {})} {...(opts.conversation ? { conversation: true } : {})} {...(opts.knownFiles ? { knownFiles: opts.knownFiles } : {})} />];
+export function renderMarkdown(text: string, keyBase = "md", opts: { streaming?: boolean; conversation?: boolean; resourceContext?: DocContextValue["resourceContext"]; knownFiles?: readonly string[] } = {}): ReactNode[] {
+  return [<MarkdownDoc key={keyBase} text={text} keyBase={keyBase} {...(opts.resourceContext ? { resourceContext: opts.resourceContext } : {})} {...(opts.streaming ? { streaming: true } : {})} {...(opts.conversation ? { conversation: true } : {})} {...(opts.knownFiles ? { knownFiles: opts.knownFiles } : {})} />];
 }
 
 /** Escape hatch used by non-hook contexts. */

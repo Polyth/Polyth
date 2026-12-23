@@ -45,12 +45,12 @@ const { act, createElement } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { MarkdownDoc } = await import("../src/markdown/render.tsx");
 
-async function mount(text: string, props: { showGalleryShortcut?: boolean } = {}) {
+async function mount(text: string) {
   const container = document.createElement("div");
   document.body.appendChild(container);
   const root = createRoot(container);
   await act(async () => {
-    root.render(createElement(MarkdownDoc, { text, keyBase: "md-test", ...props }));
+    root.render(createElement(MarkdownDoc, { text, keyBase: "md-test" }));
   });
   return {
     container,
@@ -183,30 +183,22 @@ test("blocked image source renders as readable text, not a dead line-through but
   }
 });
 
-test("gallery shortcut renders only when sanitized images exist and opens the lightbox", async () => {
-  const without = await mount("plain text answer", { showGalleryShortcut: true });
+test("a click on an answer's image opens the viewer", async () => {
+  const view = await mount("![pic](https://x.dev/i.png)");
   try {
-    assert.equal(without.container.querySelector(".gallery-shortcut"), null, "no images → no shortcut");
-  } finally {
-    await without.unmount();
-  }
-  const withImage = await mount("![pic](https://x.dev/i.png)", { showGalleryShortcut: true });
-  try {
-    const shortcut = withImage.container.querySelector(".gallery-shortcut") as HTMLButtonElement | null;
-    assert.ok(shortcut, "sanitized image present → shortcut renders");
-    await act(async () => { shortcut!.click(); });
+    await act(async () => { (view.container.querySelector(".md-img-btn") as HTMLButtonElement).click(); });
     // The a11y Dialog portals its surface to document.body, not the mount root.
-    assert.ok(document.body.querySelector(".attachment-preview-dialog"), "shortcut opens the gallery");
+    assert.ok(document.body.querySelector(".attachment-preview-dialog"), "the picture opens the gallery");
     assert.equal(document.body.querySelector(".attachment-preview-strip"), null, "one image → no slider chrome");
   } finally {
-    await withImage.unmount();
+    await view.unmount();
   }
 });
 
 test("viewer slides between several images with arrows, keys and thumbnails", async () => {
-  const view = await mount("![a](https://x.dev/a.png) ![b](https://x.dev/b.png) ![c](https://x.dev/c.png)", { showGalleryShortcut: true });
+  const view = await mount("![a](https://x.dev/a.png) ![b](https://x.dev/b.png) ![c](https://x.dev/c.png)");
   try {
-    await act(async () => { (view.container.querySelector(".gallery-shortcut") as HTMLButtonElement).click(); });
+    await act(async () => { (view.container.querySelector(".md-img-btn") as HTMLButtonElement).click(); });
     const count = () => document.body.querySelector(".attachment-preview-count")?.textContent;
     const src = () => document.body.querySelector(".attachment-preview-media")?.getAttribute("src");
     assert.equal(count(), "1 / 3");

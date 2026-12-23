@@ -1,0 +1,62 @@
+/* "2 artifacts · all 7 in chat" on an answer's identity line: it adds no row,
+   so its late arrival moves nothing. */
+.chat-artifacts { display: inline-flex; flex: none; align-items: center; white-space: nowrap; }
+.chat-artifacts::before,
+.chat-artifacts button + button::before {
+  content: "·";
+  margin-inline: var(--space-2);
+  color: var(--faint);
+}
+.chat-artifacts::before { margin-inline-start: 0; }
+.chat-artifacts button {
+  position: relative;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-dim);
+  font: inherit;
+  cursor: pointer;
+}
+.chat-artifacts button.chat-artifacts-all { color: var(--muted); }
+.chat-artifacts button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+@media (hover: hover) {
+  .chat-artifacts button:hover { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
+}
+@media (hover: none), (pointer: coarse) {
+  .chat-artifacts button::after { content: ""; position: absolute; inset: calc((100% - var(--tap)) / 2) 0; }
+}
+
+.ui-popover.chat-artifacts-shelf { inline-size: min(360px, calc(100vw - 2 * var(--space-4))); max-block-size: min(420px, 60dvh); padding: var(--space-2); }
+.chat-artifacts-shelf ul { display: grid; margin: var(--space-2) 0 0; padding: 0; list-style: none; }
+.chat-artifacts-shelf li { display: flex; align-items: center; gap: var(--space-1); min-inline-size: 0; }
+.chat-artifacts-file {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--space-3);
+  min-inline-size: 0;
+  min-block-size: var(--tap);
+  padding: var(--space-1) var(--space-2);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--text);
+  text-align: start;
+  cursor: pointer;
+}
+.chat-artifacts-file:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+@media (hover: hover) {
+  .chat-artifacts-file:hover { background: var(--surface-overlay-hover); }
+}
+.chat-artifacts-file > :is(img, .chat-artifacts-kind) {
+  flex: none;
+  inline-size: 36px;
+  block-size: 36px;
+  border-radius: var(--radius-control);
+  background: var(--surface-overlay-hover);
+  object-fit: cover;
+}
+.chat-artifacts-kind { display: grid; place-items: center; color: var(--muted); font-size: var(--font-meta); }
+.chat-artifacts-text { display: grid; min-inline-size: 0; }
+.chat-artifacts-meta, .chat-artifacts-empty { color: var(--muted); font-size: var(--font-meta); }
+.chat-artifacts-empty { margin: var(--space-3) var(--space-2); }

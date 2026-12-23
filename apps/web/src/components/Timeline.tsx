@@ -6,7 +6,6 @@ import { renderMarkdown } from "../markdown.tsx";
 import { ChatRunChip, PlaceChip } from "../markdown/render.tsx";
 import { parseFileLinkHref } from "../markdown/fileReference.ts";
 import { workspaceFileRoots } from "../resources/resolveFile.ts";
-import ResourceLink from "./ResourceLink.tsx";
 import { chatRuns, type ChatRun } from "../sessionRefs.ts";
 import { ConversationRepliesContext, createConversationReplies, followingReplies } from "../markdown/conversationReplies.ts";
 import { chatDividerParts, emojiOnlyCount, fmtDuration } from "../format.ts";
@@ -24,6 +23,7 @@ import { selfInOpenSpace, useSpaces } from "../spaces.ts";
 const activeBrowserAccountId = (): string => selfInOpenSpace(localAccountId());
 import { markSessionPerformance } from "../sessionPerformance.ts";
 import { requestComposerReplace } from "../composerInsert.ts";
+import { refreshSessionArtifacts } from "../sessionArtifacts.ts";
 import {
   applyEvent, dismissUiError, focusComposer, getState, oldestSeq, reduceSessionModel, setUiError, usePendingPersonMessages, usePendingSends, useStore, workspaceProjectId, type PendingSend,
 } from "../store.ts";
@@ -383,26 +383,6 @@ const openThoughts = new Set<string>();
 
 type TimelineResourceContext = { projectId: string; sessionId: string | null; repositoryId?: string };
 
-/** The files an agent edited or created this turn, under its final answer.
- *  They are links into Project files even when the answer never named them. */
-function TurnFiles({ files, resourceContext }: { files: readonly string[]; resourceContext?: TimelineResourceContext }) {
-  const projectId = resourceContext?.projectId;
-  if (!projectId || files.length === 0) return null;
-  const sessionId = resourceContext?.sessionId ?? null;
-  const shown = files.slice(0, 8);
-  return (
-    <div className="turn-files" role="group" aria-label={tr("statusbar.widgetChanges")}>
-      {shown.map((path) => (
-        <ResourceLink key={path} fromChat mode="compact"
-          resource={{ scheme: "file", locator: path, projectId, sessionId }}>
-          {path.split("/").pop() ?? path}
-        </ResourceLink>
-      ))}
-      {files.length > shown.length && <span className="turn-files-more ui-meta">+{files.length - shown.length}</span>}
-    </div>
-  );
-}
-
 function AssistantProse({ m, live, entering = false, resourceContext }: { m: AssistantMsg; live: boolean; entering?: boolean; resourceContext?: TimelineResourceContext }) {
   return (
     <div className={`msg assistant${entering ? " timeline-row-enter" : ""}`} data-message-seq={m.eventSeq}>
@@ -611,6 +591,8 @@ function AssistantView({
   progress = false,
   resourceContext,
   turnFiles,
+  turnFrom,
+  turnUntil,
 }: {
   m: AssistantMsg;
   announce?: Announce;
@@ -631,6 +613,9 @@ function AssistantView({
   progress?: boolean;
   resourceContext?: TimelineResourceContext;
   turnFiles?: readonly string[];
+  /** A terminal answer's turn: event numbers from its prompt up to the next. */
+  turnFrom?: number;
+  turnUntil?: number;
 }) {
   const reasoningOnly = m.text.trim() === "" && m.reasoning.trim() !== "";
   const hasAnswer = m.text.trim() !== "" || (!m.finalized && !reasoningOnly);
@@ -645,7 +630,6 @@ function AssistantView({
         <div className="bubble" dir="auto">
           {renderMarkdown(answer || "", m.id, {
             conversation: true,
-            showGalleryShortcut: Boolean(m.finalized && announce),
             // Only the live row of a working turn: a chunk-only answer of a
             // stopped turn never finalizes and must show its whole text.
             ...(live && !m.finalized ? { streaming: true } : {}),
@@ -658,9 +642,6 @@ function AssistantView({
       {/* Only a turn's last answer carries the footer (model identity and
           quick actions), also while the turn still works; an answer that more
           of its turn follows shows none. */}
-      {m.finalized && terminal && turnFiles && turnFiles.length > 0 && (
-        <TurnFiles files={turnFiles} resourceContext={resourceContext} />
-      )}
       {m.finalized && hasAnswer && terminal && (
         <ChatResponseFooter
           m={m}
@@ -669,6 +650,8 @@ function AssistantView({
           inFlight={live}
           segmentStartedAt={segmentStartedAt}
           regeneratePrompt={regeneratePrompt}
+          turnFrom={turnFrom}
+          turnUntil={turnUntil}
         />
       )}
       {plan && plan.items.length > 0 && <TaskList plan={plan} />}
@@ -1451,7 +1434,7 @@ function PendingPrompt({ send }: { send: PendingSend }) {
   );
 }
 
-function MessageView({ m, announce, plan, regeneratePrompt, turn, terminal, progress, segmentStartedAt, live, entering, leaving = false, answerLeaving = false, onRevert, onFork, revert, fork, sessionId, resourceContext, canContinue = false, turnFiles }: {
+function MessageView({ m, announce, plan, regeneratePrompt, turn, terminal, progress, segmentStartedAt, live, entering, leaving = false, answerLeaving = false, onRevert, onFork, revert, fork, sessionId, resourceContext, canContinue = false, turnFiles, turnFrom, turnUntil }: {
   m: RenderMessage;
   /** A turn-incomplete notice that is the chat's newest row of an idle turn. */
   canContinue?: boolean;
@@ -1474,6 +1457,8 @@ function MessageView({ m, announce, plan, regeneratePrompt, turn, terminal, prog
   sessionId: string | null;
   resourceContext?: TimelineResourceContext;
   turnFiles?: readonly string[];
+  turnFrom?: number;
+  turnUntil?: number;
 }) {
   if (m.kind === "person-message") return <PersonMessageView m={m} entering={entering} />;
   if (m.kind === "conversation-started") return <ConversationStartedView m={m} />;
@@ -1543,6 +1528,8 @@ function MessageView({ m, announce, plan, regeneratePrompt, turn, terminal, prog
          leaving={leaving}
          resourceContext={resourceContext}
          {...(turnFiles ? { turnFiles } : {})}
+         turnFrom={turnFrom}
+         turnUntil={turnUntil}
       />
     );
   }
@@ -1654,6 +1641,8 @@ const MessageRow = memo(function MessageRow(props: Parameters<typeof MessageView
   && prev.resourceContext?.projectId === next.resourceContext?.projectId
   && prev.resourceContext?.sessionId === next.resourceContext?.sessionId
   && prev.turnFiles === next.turnFiles
+  && prev.turnFrom === next.turnFrom
+  && prev.turnUntil === next.turnUntil
   && availabilityEqual(prev.revert, next.revert)
   && availabilityEqual(prev.fork, next.fork));
 
@@ -3768,8 +3757,8 @@ export default function Timeline({
   // so the transcript itself stays calm while the prompt is being edited.
   const rewindRunning = model.rewind !== null && turnWorking;
   // Files each turn edited or created, keyed to every assistant answer of
-  // that turn. The chat uses them to resolve bare file names and to show the
-  // turn's file links under its final answer without any agent instruction.
+  // that turn. The chat uses them to resolve bare file names in the answer
+  // without any agent instruction.
   const turnFilesBySeq = useMemo(() => {
     const map = new Map<number, string[]>();
     let files = new Set<string>();
@@ -3800,26 +3789,38 @@ export default function Timeline({
   // last assistant message before the next prompt or the log tail), so its
   // footer's duration covers the whole turn.
   const terminalAnswers = useMemo(() => {
-    const terminal = new Map<number, number>();
+    const terminal = new Map<number, { openAt: number; from: number; until: number }>();
     let openAt = 0;
+    let from = renderedMessages[0]?.eventSeq ?? 0;
     let lastAssistant: AssistantMsg | null = null;
+    const close = (until: number) => {
+      if (lastAssistant !== null) terminal.set(lastAssistant.eventSeq, { openAt, from, until });
+      from = until;
+    };
     for (const message of renderedMessages) {
       if (message.kind === "user" || message.kind === "github-conflict" || message.kind === "notice") {
-        if (lastAssistant !== null) terminal.set(lastAssistant.eventSeq, openAt);
+        close(message.eventSeq);
         lastAssistant = null;
         openAt = message.time;
       } else if (message.kind === "assistant") {
         // A prompt the chat does not draw (an agent's wake) opened a new turn.
         if (message.hiddenPromptAt !== undefined && message.hiddenPromptAt > openAt) {
-          if (lastAssistant !== null) terminal.set(lastAssistant.eventSeq, openAt);
+          close(message.eventSeq);
           openAt = message.hiddenPromptAt;
         }
         lastAssistant = message;
       }
     }
-    if (lastAssistant !== null) terminal.set(lastAssistant.eventSeq, openAt);
+    close(Infinity);
     return terminal;
   }, [derived.epoch, leavingAtSeq, rewoundMessages.length, visibleMessages.length]);
+  // What the chat made is read once its answer is done: the server knows the
+  // whole history, this page only the tail.
+  const newestAnswer = [...terminalAnswers.keys()].at(-1);
+  const artifactProject = resourceContext?.projectId;
+  useEffect(() => {
+    if (artifactProject && sessionId && newestAnswer !== undefined && !turnWorking) void refreshSessionArtifacts(artifactProject, sessionId);
+  }, [artifactProject, sessionId, newestAnswer, turnWorking]);
   const prompts = useMemo(() => promptIndex(visibleMessages), [derived.epoch]);
   const latestPending = pendingSends[pendingSends.length - 1];
   const latestPrompt: PromptBookmarkTarget | null = latestPending
@@ -4861,7 +4862,9 @@ export default function Timeline({
                 entering={r.id === latestRowId}
                 terminal={r.kind === "assistant" && terminalAnswers.has(r.eventSeq)}
                 progress={r.kind === "assistant" && nextRowIsActivity(chronologicalRows, index)}
-                 segmentStartedAt={r.kind === "assistant" ? terminalAnswers.get(r.eventSeq) : undefined}
+                 segmentStartedAt={r.kind === "assistant" ? terminalAnswers.get(r.eventSeq)?.openAt : undefined}
+                turnFrom={r.kind === "assistant" ? terminalAnswers.get(r.eventSeq)?.from : undefined}
+                turnUntil={r.kind === "assistant" ? terminalAnswers.get(r.eventSeq)?.until : undefined}
                  announce={announce}
                  onRevert={revert}
                 canContinue={r.kind === "notice" && r.topic === "turn-incomplete" && r.id === latestRowId

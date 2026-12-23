@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, useRef } from "react";
 import { noteGitActivity, useGitStatus, refreshGitStatus } from "./gitStatusStore.ts";
 import { selectPendingChanges, sessionEditedPaths } from "../../../apps/web/src/pendingChanges.ts";
+import { useSessionArtifacts } from "../../../apps/web/src/sessionArtifacts.ts";
 import {
   isActiveSessionSpawning,
   openChanges,
@@ -144,9 +145,11 @@ export default function PendingChangesBar() {
   useEffect(() => {
     if (projectId && working && finishedTools > 0) noteGitActivity(projectId, sessionId);
   }, [finishedTools, projectId, sessionId, working]);
+  const artifacts = useSessionArtifacts(sessionRecord?.id);
   const selected = useMemo(
-    () => selectPendingChanges(status, editedKey ? editedKey.split("\0") : [], repoRoot),
-    [status, editedKey, repoRoot],
+    () => selectPendingChanges(status, editedKey ? editedKey.split("\0") : [], repoRoot,
+      artifacts.filter((item) => item.from === "agent" && item.ignored).map((item) => item.path)),
+    [status, editedKey, repoRoot, artifacts],
   );
   const changeKey = [...selected.paths].sort().join("\0");
   const [diffStats, setDiffStats] = useState<DiffStatsSnapshot | null>(null);

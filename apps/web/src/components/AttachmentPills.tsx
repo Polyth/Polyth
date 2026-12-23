@@ -22,7 +22,7 @@ const KIND_ICONS: Record<string, () => ReactElement> = {
   "browser-context": Icon.globe,
 };
 
-function fmtSize(n: number): string {
+export function fmtSize(n: number): string {
   if (n <= 0) return "";
   if (n < 1024) return `${formatNumber(n)} B`;
   if (n < 1048576) {
