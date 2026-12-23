@@ -116,6 +116,15 @@ test("an answer offers its artifacts and the whole chat's, and a bare basename o
     assert.deepEqual(text(".chat-artifacts-shelf .chat-artifacts-name"), ["report.pdf", "chart.png", "old.zip"], "newest first, each file once");
     await click('.chat-artifacts-shelf [role="tab"]:nth-child(3)');
     assert.deepEqual(text(".chat-artifacts-shelf .chat-artifacts-name"), ["from-me.png"], "the person's own files stand apart");
+
+    const escape = () => act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+    await click(".chat-artifacts-shelf li .ui-icon-btn");
+    assert.ok(document.body.querySelectorAll('[role="menuitem"]').length >= 3, "a file offers its actions");
+    await escape();
+    assert.equal(document.body.querySelectorAll('[role="menuitem"]').length, 0);
+    assert.equal(document.body.querySelectorAll(".chat-artifacts-shelf ul").length, 1, "Escape leaves the file's menu before the shelf");
+    await escape();
+    assert.equal(document.body.querySelectorAll(".chat-artifacts-shelf ul").length, 0);
   } finally {
     await act(async () => {
       activateSession(null);

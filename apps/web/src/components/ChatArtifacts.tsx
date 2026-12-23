@@ -37,6 +37,7 @@ export default function ChatArtifacts({ projectId, sessionId, from, until }: {
   const list = useSessionArtifacts(sessionId);
   const lineRef = useRef<HTMLSpanElement>(null);
   const [scope, setScope] = useState<Scope | null>(null);
+  const [menuOf, setMenuOf] = useState<string | null>(null);
   const [picture, setPicture] = useState<{ images: { src: string; alt: string }[]; start: number } | null>(null);
 
   const made = list.filter((item) => item.from === "agent");
@@ -56,6 +57,12 @@ export default function ChatArtifacts({ projectId, sessionId, from, until }: {
     }
     const pictures = shown.filter((other) => PICTURE.test(other.path));
     setPicture({ images: pictures.map((other) => ({ src: urlOf(other.path), alt: nameOf(other.path) })), start: pictures.indexOf(item) });
+  };
+  // The shelf hears Escape before the menu standing on it does.
+  const dismiss = () => {
+    if (menuOf === null) { setScope(null); return; }
+    document.querySelector<HTMLElement>('.chat-artifacts-shelf li [aria-expanded="true"]')?.focus();
+    setMenuOf(null);
   };
   const actions = (item: SessionArtifactDto): MenuEntry[] => [
     ...(isCopyableImagePath(item.path) && canCopyImage()
@@ -85,7 +92,7 @@ export default function ChatArtifacts({ projectId, sessionId, from, until }: {
           </button>
         )}
       </span>
-      <ResponsiveOverlay open={scope !== null} onClose={() => setScope(null)} title={tr("artifacts.title")} anchorRef={lineRef} phone="sheet" className="chat-artifacts-shelf">
+      <ResponsiveOverlay open={scope !== null} onClose={dismiss} title={tr("artifacts.title")} anchorRef={lineRef} phone="sheet" className="chat-artifacts-shelf">
         <Tabs size="sm" label={tr("artifacts.title")} value={scope ?? "answer"} onChange={(id) => setScope(id as Scope)}
           tabs={[
             { id: "answer", label: tr("artifacts.thisAnswer") },
@@ -105,7 +112,8 @@ export default function ChatArtifacts({ projectId, sessionId, from, until }: {
                   <span className="chat-artifacts-meta">{fmtSize(item.size)}</span>
                 </span>
               </button>
-              <Menu label={`${tr("common.more")}: ${nameOf(item.path)}`} title={nameOf(item.path)} align="end" entries={actions(item)}>
+              <Menu label={`${tr("common.more")}: ${nameOf(item.path)}`} title={nameOf(item.path)} align="end" entries={actions(item)}
+                open={menuOf === item.path} onOpenChange={(next) => setMenuOf(next ? item.path : null)}>
                 {(trigger) => <IconButton {...trigger} icon={MoreIcon} label={`${tr("common.more")}: ${nameOf(item.path)}`} size="sm" variant="ghost" />}
               </Menu>
             </li>

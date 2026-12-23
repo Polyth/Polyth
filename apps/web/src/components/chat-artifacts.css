@@ -20,13 +20,14 @@
 .chat-artifacts button.chat-artifacts-all { color: var(--muted); }
 .chat-artifacts button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 @media (hover: hover) {
-  .chat-artifacts button:hover { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
+  .chat-artifacts button:hover:where(:not(:disabled)) { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
 }
 @media (hover: none), (pointer: coarse) {
   .chat-artifacts button::after { content: ""; position: absolute; inset: calc((100% - var(--tap)) / 2) 0; }
 }
 
 .ui-popover.chat-artifacts-shelf { inline-size: min(360px, calc(100vw - 2 * var(--space-4))); max-block-size: min(420px, 60dvh); padding: var(--space-2); }
+.chat-artifacts-shelf .ui-tabs { margin-inline: var(--space-2); }
 .chat-artifacts-shelf ul { display: grid; margin: var(--space-2) 0 0; padding: 0; list-style: none; }
 .chat-artifacts-shelf li { display: flex; align-items: center; gap: var(--space-1); min-inline-size: 0; }
 .chat-artifacts-file {
@@ -46,7 +47,7 @@
 }
 .chat-artifacts-file:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 @media (hover: hover) {
-  .chat-artifacts-file:hover { background: var(--surface-overlay-hover); }
+  .chat-artifacts-file:hover:where(:not(:disabled)) { background: var(--surface-overlay-hover); }
 }
 .chat-artifacts-file > :is(img, .chat-artifacts-kind) {
   flex: none;

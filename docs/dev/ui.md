@@ -5853,12 +5853,35 @@ turn still works: hiding it until the turn ended made the model line and actions
 vanish during every run. An interim answer that tools, a question or more prose
 of the same turn follow shows none; a row per interim answer was noise and set
 the activity rows apart from the prose. The streaming answer has none yet.
-The turn's final answer also carries the compact `.turn-files` row of files its
-edit tools changed (`ToolMsg.changedFiles`, deduplicated and normalised against
-the session's workspace roots), each a `ResourceLink` into Project files. That
-row and the prose basename resolution use the same canonical changed-files set,
-so an answer reaches its files with no prompt instruction; preview surfaces keep
-their own viewers.
+A bare file name in an answer resolves against the files its turn's edit tools
+changed (`ToolMsg.changedFiles`, deduplicated and normalised against the
+session's workspace roots); the changed files themselves are listed only above
+the composer and in Source control.
+
+**Artifacts** (`ChatArtifacts.tsx`) are what the agent made for the person, as
+opposed to the code it changed. A turn's final answer names its own on the
+footer's identity line ("2 artifacts"), so the late count adds no row and moves
+nothing; the newest answer that made any also carries the chat's total ("all 7
+in chat"). Either opens the shelf, closed by default: a popover at the line, a
+sheet on phones, with the answer's files, the whole chat's (newest first, each
+file once) and the person's own attachments. The server decides what counts
+(`packages/files/src/sessionArtifacts.ts`, `GET /api/files/session-artifacts`):
+
+- anything the agent put in `_inbox`, whatever its type and even unmentioned;
+- pictures, audio, video, documents, diagrams and archives an answer shows or
+  names;
+- `.md`, `.html`, `.csv`, `.tsv` and `.txt` files an answer names, only where
+  Git ignores them or the project has no Git; code and config never.
+
+Names come only from that chat's own history. `_inbox` also holds attachments
+of other people's private chats, so it is never listed and a tool's output is
+no source of names; a file a script named by itself therefore stays unlisted.
+A file that is gone from disk is left out. An artifact Git ignores is dropped
+from the changed files (`selectPendingChanges`), so it is not counted twice.
+Merging or discarding an isolated chat carries its ignored artifacts, and all
+of its `_inbox` ones, into the project (`preserveSessionMedia`); until then the
+chat reads its `_inbox` files from its own checkout.
+
 Next to prose an activity block's gap counts the
 empty band around a 36px row's title (`--activity-row-band`, `--space-2`), so
 the title stands the group gap from the text's ink on both sides (measured
