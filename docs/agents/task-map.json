@@ -290,6 +290,7 @@
         "apps/web/src/components/mobile/**",
         "apps/web/src/mobileViewport.ts",
         "apps/web/src/mobileViewport.css",
+        "apps/web/src/iosCaret.ts",
         "apps/web/src/mobileFieldReveal.ts",
         "apps/web/src/mobileLayerStack.ts",
         "apps/web/src/mobileWorkspaceNavigation.ts",

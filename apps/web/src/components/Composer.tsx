@@ -5609,20 +5609,6 @@ function ComposerBody({
   const stateClass = layoutState === "desktop"
     ? ""
     : ` composer-mobile composer-mobile-grid ${presentedExpanded ? "composer-expanded" : "composer-collapsed"}${inputFocused ? " composer-input-active" : ""}${hasDraft ? " composer-has-draft" : ""}${mobileRailEditing ? " composer-rail-editing" : ""}`;
-  // Once the row has opened or closed beside a focused editor, the caret is
-  // measured again (iOS draws it above the page and left it on the files
-  // until the next tap or keystroke). A row that starts to move cancels the
-  // frame its first, unmoved commit queued, so the caret waits for the end.
-  const trayLayoutSeen = useRef(false);
-  useLayoutEffect(() => {
-    if (!trayLayoutSeen.current) {
-      trayLayoutSeen.current = true;
-      return;
-    }
-    if (tray.motion) return;
-    const frame = requestAnimationFrame(() => inputRef.current?.refreshCaret());
-    return () => cancelAnimationFrame(frame);
-  }, [tray.motion, trayPresent]);
   const traySlots = useMemo(() => ({
     attachments: tray.slots.map((slot) => slot.attachment),
     removed: new Map(tray.slots.flatMap((slot) => (slot.removed ? [[slot.attachment.id, slot.removed] as const] : []))),

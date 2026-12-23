@@ -739,44 +739,62 @@ test("an unchanged measurement does not reveal again, so the user's own scrollin
   });
 });
 
-test("a keyboard change that moves the focused field re-places its caret a frame later, once per burst", async () => {
-  // iOS WebKit leaves the caret where the field was when it took focus; the
-  // end of an animation on the field makes it re-place the caret.
-  await withViewport(async ({ viewport, win, doc, api }) => {
-    const { field } = scrollerWithField();
-    const animations: Array<{ keyframes: unknown; options: KeyframeAnimationOptions }> = [];
-    const animated = Object.assign(field, {
-      animate: (keyframes: unknown, options: KeyframeAnimationOptions) => { animations.push({ keyframes, options }); return {}; },
-    });
-    doc.activeElement = animated;
-    win.innerHeight = 844;
-    viewport.height = 440;
-    api.startMobileViewport();
-    assert.equal(doc.body.dataset.keyboard, "open");
-    assert.equal(animations.length, 0, "the caret is re-placed after layout has applied the frame, not now");
-
-    // Safari's pan arrives as a burst of offset updates; one refresh covers them.
-    viewport.offsetTop = 40;
-    viewport.dispatchEvent(new Event("scroll"));
-    viewport.offsetTop = 80;
-    viewport.dispatchEvent(new Event("scroll"));
-    await new Promise((resolve) => { setTimeout(resolve, 60); });
-    assert.equal(animations.length, 1, "the burst is coalesced into one refresh");
-    assert.deepEqual(animations[0], { keyframes: [], options: { duration: 0, id: api.CARET_REFRESH_ANIMATION_ID } }, "an inert animation on the field itself");
-
-    // Nothing moved: no refresh.
-    viewport.dispatchEvent(new Event("resize"));
-    await new Promise((resolve) => { setTimeout(resolve, 60); });
-    assert.equal(animations.length, 1, "identical geometry publishes nothing, so nothing is refreshed");
-
-    // The keyboard closes while the field keeps focus (a hardware keyboard): the field moves back.
-    viewport.height = 844;
-    viewport.offsetTop = 0;
-    viewport.dispatchEvent(new Event("resize"));
-    await new Promise((resolve) => { setTimeout(resolve, 60); });
-    assert.equal(doc.body.dataset.keyboard, "closed");
-    assert.equal(animations.length, 2);
+test("a keyboard change hides the focused field's caret and places it again once the frame has settled, once per burst", async () => {
+  // iosCaret.ts: iOS places a caret again only when its state looks different,
+  // so the ink leaves with one state and comes back with the next.
+  const css = Object.getOwnPropertyDescriptor(globalThis, "CSS");
+  Object.defineProperty(globalThis, "CSS", {
+    value: { supports: (property: string, value: string) => property === "-webkit-touch-callout" && value === "none" },
+    configurable: true,
+    writable: true,
   });
+  try {
+    await withViewport(async ({ viewport, win, doc, api }) => {
+      const { field } = scrollerWithField();
+      let ink = "";
+      const states: string[] = [];
+      doc.activeElement = Object.assign(field, {
+        matches: (selector = "") => selector.includes("textarea"),
+        style: {
+          getPropertyValue: () => ink,
+          getPropertyPriority: () => "",
+          setProperty: (_name: string, value: string) => { ink = value; },
+          removeProperty: () => { ink = ""; },
+        },
+        animate: (keyframes: unknown[]) => { assert.deepEqual(keyframes, [], "an inert animation"); states.push(ink || "own"); return {}; },
+      });
+      Object.assign(win, { matchMedia: () => ({ matches: false }) });
+      win.innerHeight = 844;
+      viewport.height = 440;
+      api.startMobileViewport();
+      assert.equal(doc.body.dataset.keyboard, "open");
+      assert.equal(ink, "transparent", "the caret is gone before the frame moves the field");
+
+      // Safari's pan arrives as a burst of offset updates.
+      viewport.offsetTop = 40;
+      viewport.dispatchEvent(new Event("scroll"));
+      viewport.offsetTop = 80;
+      viewport.dispatchEvent(new Event("scroll"));
+      await new Promise((resolve) => { setTimeout(resolve, 140); });
+      assert.deepEqual(states, ["transparent", "own"], "one hidden and one placed state for the whole burst");
+
+      // Nothing moved: the caret is left alone.
+      viewport.dispatchEvent(new Event("resize"));
+      await new Promise((resolve) => { setTimeout(resolve, 140); });
+      assert.equal(states.length, 2, "identical geometry publishes nothing");
+
+      // The keyboard closes while the field keeps focus (a hardware keyboard).
+      viewport.height = 844;
+      viewport.offsetTop = 0;
+      viewport.dispatchEvent(new Event("resize"));
+      await new Promise((resolve) => { setTimeout(resolve, 140); });
+      assert.equal(doc.body.dataset.keyboard, "closed");
+      assert.deepEqual(states.slice(2), ["transparent", "own"]);
+    });
+  } finally {
+    if (css) Object.defineProperty(globalThis, "CSS", css);
+    else Reflect.deleteProperty(globalThis, "CSS");
+  }
 });
 
 test("a keyboard change with no focused text entry animates nothing", async () => {
@@ -790,60 +808,5 @@ test("a keyboard change with no focused text entry animates nothing", async () =
     await new Promise((resolve) => { setTimeout(resolve, 60); });
     assert.equal(doc.body.dataset.keyboard, "open");
     assert.equal(animated, 0);
-  });
-});
-
-test("a focused field that the card moves (no viewport event) gets its caret re-placed; a resize in place does not", async () => {
-  // The attachment tray opening above the editor, or a strip above the
-  // composer, moves the field with no keyboard or viewport change, and iOS
-  // WebKit leaves the caret where the field was.
-  await withViewport(async ({ doc, api }) => {
-    const previous = Object.getOwnPropertyDescriptor(globalThis, "ResizeObserver");
-    const observers: Array<{ callback: () => void; observed: unknown[]; disconnected: boolean }> = [];
-    class FakeResizeObserver {
-      record: { callback: () => void; observed: unknown[]; disconnected: boolean };
-      constructor(callback: () => void) { this.record = { callback, observed: [], disconnected: false }; observers.push(this.record); }
-      observe(node: unknown) { this.record.observed.push(node); }
-      disconnect() { this.record.disconnected = true; }
-    }
-    Object.defineProperty(globalThis, "ResizeObserver", { value: FakeResizeObserver, configurable: true, writable: true });
-    try {
-      const box = { top: 700, left: 16, bottom: 740, height: 40 };
-      const card = { parentElement: null as unknown };
-      const animations: unknown[] = [];
-      const field = {
-        matches: () => true,
-        parentElement: card,
-        getBoundingClientRect: () => ({ ...box }),
-        animate: (keyframes: unknown, options: unknown) => { animations.push({ keyframes, options }); return {}; },
-      };
-      doc.activeElement = field;
-      api.watchFocusedFieldMoves();
-      assert.equal(observers.length, 1);
-      const [observer] = observers;
-      assert.ok(observer);
-      assert.deepEqual(observer.observed, [field, card], "the field and each ancestor");
-      api.watchFocusedFieldMoves();
-      assert.equal(observers.length, 1, "the same field keeps its one watch");
-
-      box.height = 80; // the field grew in place: its caret moved with the edit
-      observer.callback();
-      await new Promise((resolve) => { setTimeout(resolve, 40); });
-      assert.equal(animations.length, 0);
-
-      box.top = 640; // an attachment row opened: the field moved
-      observer.callback();
-      observer.callback();
-      await new Promise((resolve) => { setTimeout(resolve, 40); });
-      assert.equal(animations.length, 1, "one refresh per move");
-      assert.deepEqual(animations[0], { keyframes: [], options: { duration: 0, id: api.CARET_REFRESH_ANIMATION_ID } });
-
-      doc.activeElement = null;
-      api.watchFocusedFieldMoves();
-      assert.equal(observer.disconnected, true, "the watch ends with the focus");
-    } finally {
-      if (previous) Object.defineProperty(globalThis, "ResizeObserver", previous);
-      else Reflect.deleteProperty(globalThis, "ResizeObserver");
-    }
   });
 });

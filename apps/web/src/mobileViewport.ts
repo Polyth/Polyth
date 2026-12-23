@@ -57,7 +57,8 @@
 //
 // No persistence, no user-agent sniffing, no device categories: geometry only.
 import { useSyncExternalStore } from "react";
-import { revealFieldInScrollers } from "./mobileFieldReveal.ts";
+import { holdCaretForKeyboard, keyboardHoldsCaret, placeCaret, releaseCaretFromKeyboard, watchFocusedCaret } from "./iosCaret.ts";
+import { revealFieldInScrollers, TEXT_ENTRY } from "./mobileFieldReveal.ts";
 import { keyboardMotion, motionIsReduced } from "./motionPresence.ts";
 import { keyboardMoveElapsedMs, recordNativeKeyboardMotion, syncKeyboardRiders, type NativeKeyboardMotion } from "./keyboardMotion.ts";
 import { captureRide, focusRidesKeyboard, holdRidesAcrossFrame, primeKeyboardRide, releaseHeldRide, retimeKeyboardRide, rideKeyboard, type RideSnapshot } from "./keyboardRide.ts";
@@ -134,7 +135,6 @@ export function metricsFrom(
 }
 
 const INITIAL: ViewportMetrics = { height: 0, keyboardInset: 0, offsetTop: 0, covering: false };
-const TEXT_ENTRY = "input, textarea, [contenteditable=\"true\"]";
 
 let metrics: ViewportMetrics = INITIAL;
 let started = false;
@@ -223,16 +223,12 @@ const listeners = new Set<() => void>();
 let frameSettlePending = false;
 let settlingFrame = false;
 let fieldRevealPending = false;
-let caretRefreshPending = false;
 // When the software keyboard last set off downward: the focused field left
 // while the keyboard covered the frame, or the keyboard state turned closed
 // with no such field (its own dismiss key). 0 until a keyboard has closed.
 let keyboardDismissedAt = 0;
 /** The longest a full-height layer waits for a closing keyboard. */
 export const KEYBOARD_CLOSE_MAX_MS = 1000;
-
-/** Id of the inert animation that makes WebKit re-place a focused field's caret. */
-export const CARET_REFRESH_ANIMATION_ID = "caret-refresh";
 
 /** Run `callback` on the next frame; engines without rAF (fake DOMs) take a timer. */
 function requestFrame(callback: () => void): void {
@@ -475,8 +471,8 @@ function publish(
   // scroll container; Safari's own pan reveal already ran before this shrink.
   if (!geometryEqual && frame.covering && textEntryFocused) scheduleFieldReveal();
   // The frame or the keyboard state may have moved the focused field, and
-  // iOS WebKit leaves its caret where the field was (scheduleCaretRefresh).
-  if (textEntryFocused) scheduleCaretRefresh();
+  // iOS WebKit would leave its caret behind (iosCaret.ts).
+  if (textEntryFocused) placeCaret();
   if (metricsEqual) return;
   for (const listener of [...listeners]) listener();
 }
@@ -497,31 +493,6 @@ function scheduleFieldReveal(): void {
     fieldRevealPending = false;
     const active = document.activeElement;
     if (active?.matches?.(TEXT_ENTRY)) revealFieldInScrollers(active);
-  });
-}
-
-/** Make iOS WebKit re-place the focused field's caret once layout has moved
- *  the field. WebKit places the caret when the selection changes, and a
- *  layout move alone does not re-place it: it refreshes the caret on a
- *  selection change, an edit, an overflow scroll, or when an animation on the
- *  field or an ancestor finishes (WebPage::animationDidFinishForElement,
- *  since iOS 14). In Safari the keyboard state switches the phone composer
- *  from its home-indicator clearance to its 4px keyboard gap without an
- *  animation, so the caret stayed ~30px above the field, where it was focused,
- *  until the first keystroke. (The native app's composer rides the keyboard
- *  with animations, and their ends re-place it.) An empty animation on the
- *  field finishes on the next frame and WebKit re-places the caret from that
- *  frame's layout. Other engines move the caret with the layout; there it is a
- *  no-op. Coalesced like the field reveal. */
-function scheduleCaretRefresh(): void {
-  if (caretRefreshPending) return;
-  caretRefreshPending = true;
-  requestFrame(() => {
-    caretRefreshPending = false;
-    const active = document.activeElement;
-    // Fake DOMs (tests, old engines) may lack Web Animations.
-    if (!active?.matches?.(TEXT_ENTRY) || typeof active.animate !== "function") return;
-    active.animate([], { duration: 0, id: CARET_REFRESH_ANIMATION_ID });
   });
 }
 
@@ -748,48 +719,11 @@ export function startMobileViewport(options: MobileViewportOptions = {}): void {
   const prime = (event: Event) => { if (coarse?.matches) primeKeyboardRide(event.target); };
   document.addEventListener("pointerdown", prime, true);
   document.addEventListener("focusin", prime, true);
-  // Off the keyboard's path the card itself moves the field (the attachment
-  // tray opening or closing, a strip above it): re-place the caret then too.
-  const watchMoves = () => { if (coarse?.matches) watchFocusedFieldMoves(); };
-  document.addEventListener("focusin", watchMoves);
-  document.addEventListener("focusout", () => { requestFrame(watchMoves); });
-  watchMoves();
-}
-
-/** The focused field's moves that no viewport event reports. */
-let fieldMoveWatch: { entry: Element; observer: ResizeObserver; top: number; left: number } | null = null;
-
-/** Follow the focused text field while it keeps focus: when an ancestor
- *  changes size (the composer card growing an attachment row, a strip opening
- *  above it, a send emptying the tray) and that moved the field, iOS WebKit
- *  leaves the caret where the field was, sometimes above the card, until the
- *  next keystroke (scheduleCaretRefresh). A field that only resized in place
- *  keeps its caret. Without ResizeObserver it does nothing. */
-export function watchFocusedFieldMoves(): void {
-  const active = typeof document === "undefined" ? null : document.activeElement;
-  const entry = active?.matches?.(TEXT_ENTRY) ? active : null;
-  if (fieldMoveWatch?.entry === entry) return;
-  fieldMoveWatch?.observer.disconnect();
-  fieldMoveWatch = null;
-  if (!entry || typeof ResizeObserver !== "function" || typeof entry.getBoundingClientRect !== "function") return;
-  const start = entry.getBoundingClientRect();
-  const watch = {
-    entry,
-    top: start.top,
-    left: start.left,
-    observer: new ResizeObserver(() => {
-      if (fieldMoveWatch !== watch || document.activeElement !== entry) return;
-      const rect = entry.getBoundingClientRect();
-      if (Math.abs(rect.top - watch.top) < 0.5 && Math.abs(rect.left - watch.left) < 0.5) return;
-      watch.top = rect.top;
-      watch.left = rect.left;
-      scheduleCaretRefresh();
-    }),
-  };
-  fieldMoveWatch = watch;
-  for (let node: Element | null = entry; node && node !== document.documentElement; node = node.parentElement) {
-    watch.observer.observe(node);
-  }
+  // Off the keyboard's path the card changes by itself (the attachment row
+  // opening or closing, a strip above the text): the caret follows that too.
+  document.addEventListener("focusin", watchFocusedCaret);
+  document.addEventListener("focusout", () => { requestFrame(watchFocusedCaret); });
+  watchFocusedCaret();
 }
 
 // Writing surfaces opt in with `data-keep-keyboard` (the composer). A touch or
@@ -870,34 +804,10 @@ function scheduleSettle(): void {
   settleTimer = setTimeout(settleRide, nativeOverlay ? landed : Math.max(landed, NATIVE_RESIZE_WAIT_MS));
 }
 
-/** WKWebView draws the caret as a native layer that ignores CSS transforms:
- *  while a docked composer rides the keyboard up the caret stays where the
- *  field was, then flies after it. It is hidden for the ride and a moment
- *  after the landing, when UIKit has re-placed it (scheduleCaretRefresh). */
+/** While a docked composer rides the keyboard its caret is hidden: a native
+ *  view, it stays where the field was and then flies after it (iosCaret.ts).
+ *  It returns this long after the landing, past the residual glide. */
 const CARET_AFTER_LANDING_MS = 250;
-let caretHold: { entry: HTMLElement; value: string; priority: string; timer: ReturnType<typeof setTimeout> | null } | null = null;
-
-function holdCaret(forMs: number): void {
-  const active = document.activeElement as HTMLElement | null;
-  if (caretHold && caretHold.entry !== active) releaseCaret();
-  if (!caretHold) {
-    if (!active?.matches?.(TEXT_ENTRY)) return;
-    caretHold = { entry: active, value: active.style.getPropertyValue("caret-color"), priority: active.style.getPropertyPriority("caret-color"), timer: null };
-    active.style.setProperty("caret-color", "transparent", "important");
-  }
-  if (caretHold.timer) clearTimeout(caretHold.timer);
-  caretHold.timer = setTimeout(releaseCaret, forMs);
-}
-
-function releaseCaret(): void {
-  const hold = caretHold;
-  if (!hold) return;
-  caretHold = null;
-  if (hold.timer) clearTimeout(hold.timer);
-  if (hold.value) hold.entry.style.setProperty("caret-color", hold.value, hold.priority);
-  else hold.entry.style.removeProperty("caret-color");
-  scheduleCaretRefresh();
-}
 
 /** The ridden keyboard has landed: commit its frame (on a pixel frame the one
  *  restyle of the whole move, now that nothing is moving) and glide away any
@@ -905,7 +815,7 @@ function releaseCaret(): void {
 function settleRide(): void {
   cancelSettle();
   preGrown = false;
-  if (caretHold) holdCaret(CARET_AFTER_LANDING_MS);
+  if (keyboardHoldsCaret()) holdCaretForKeyboard(CARET_AFTER_LANDING_MS);
   if (frameNativeInset === nativeKeyboardInset) return;
   // A dynamic frame has already followed the WebView resize that lands the
   // keyboard, under the docks' rides: they still hold where the keyboard
@@ -1017,14 +927,14 @@ export function setNativeKeyboardInset(height: number, options: NativeKeyboardOp
     scheduleSettle();
     // Released after the landing (settleRide); the cap only guards a
     // landing that never comes.
-    holdCaret(KEYBOARD_CLOSE_MAX_MS + NATIVE_RESIZE_WAIT_MS);
+    holdCaretForKeyboard(KEYBOARD_CLOSE_MAX_MS + NATIVE_RESIZE_WAIT_MS);
     rideFrameHeight = dynamic ? dynamicHeight : null;
   } else {
     // Covering less (or not ridden): the frame takes it now. A pixel frame
     // is projected to the closed layout until the plugin grows the WebView
     // back; a dynamic frame grows with the WebView, and nothing is written.
     cancelSettle();
-    releaseCaret();
+    releaseCaretFromKeyboard();
     rideFrameHeight = null;
     frameNativeInset = next;
     closedProjectionUntil = followNativeKeyboard && next === 0 && !dynamic ? now() + CLOSED_PROJECTION_MS : 0;

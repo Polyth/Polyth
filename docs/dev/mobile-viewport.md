@@ -915,18 +915,36 @@ The frame variables are correct in both models, so the contract is:
   scrolling is never pulled back. Only `overflow-y: auto | scroll` boxes move;
   `hidden`/`clip` boxes are layout clips, and shifting one is how a shell ends
   up permanently offset.
-- The caret has to be re-placed too. iOS WebKit places a focused field's caret
-  when the selection changes. A layout move alone does not re-place it; an
-  edit, an overflow scroll or the end of an animation on the field or an
-  ancestor does (`WebPage::animationDidFinishForElement`, iOS 14+). In
-  Safari the keyboard state drops the phone composer's home-indicator
-  clearance with no animation, so the caret stayed ~30px above the editor
-  until the first keystroke. Every publish with a text entry focused runs an
-  empty zero-length animation (id `caret-refresh`) on the field one frame
-  later, coalesced like the reveal. Its end makes WebKit re-place the caret
-  from the new layout; other engines move the caret with layout anyway. Pinned
-  in `mobileViewportResume.test.ts`. Chromium cannot show the iOS caret, so
-  only a device confirms it.
+- **The iOS caret has one owner: `iosCaret.ts`.** iOS WebKit does not paint the
+  caret with the page. It is a native view inside the composited layer that
+  holds the focused field (the composer's glass card), so it travels with that
+  layer, and WebKit places it again only when a new editor state looks
+  different from the last: the caret's rectangle on the page, or its colour
+  (`WKSelectionDrawingInfo::compare`). A docked card that gains a row grows
+  upward around a text that stays put. The rectangle is unchanged, the layer
+  is not, and the caret rides off by the row's height and stays off
+  ([WebKit bug 328498](https://bugs.webkit.org/show_bug.cgi?id=328498), fixed
+  upstream 2026-11-18, in no release branch up to `safari-7626`). Asking
+  WebKit to send the state again (an empty animation, a selection or value
+  step) therefore cannot fix it by itself, which is why the earlier fixes did
+  not hold on a phone. While the layout around the focused field changes, the
+  module makes the caret's ink transparent; once the field has stood still for
+  three frames the ink returns. Both states are sent and both differ, so
+  WebKit places the caret from the settled layout, and a caret is never seen
+  adrift while its card moves.
+  - Triggers: every publish with a text entry focused; any size change of the
+    focused field or a box around it (`watchFocusedCaret`, a `ResizeObserver`);
+    and the native keyboard's ride (`holdCaretForKeyboard`), whose hold
+    outlasts a layout change inside it. The field's own position is never the
+    test: in the reported case it does not move.
+  - Only on an engine with `-webkit-touch-callout`. A `contenteditable` editor
+    (CodeMirror watches its own attributes) has its state resent, no ink.
+  - Do not add another caret poke beside a component that moves the composer:
+    the observer already covers it.
+  - `iosCaret.test.ts` runs the real phone Composer against a model of those
+    WebKit rules and compares where the caret is drawn with where the text is.
+    Counting refresh requests proves nothing. Chromium cannot show the iOS
+    caret, so only a device confirms it.
 - A new full-viewport `position: fixed` layer must pick a side.
   `mobileViewportLayers.test.ts` lists every shell rule that pins a box to the
   whole viewport height; add the layer to the band block and to `BAND_ANCHORED`,

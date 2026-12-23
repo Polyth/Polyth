@@ -4397,20 +4397,12 @@ already there (a restored draft, the hero → transcript remount), when a send
 takes the files, under reduced motion (the hook settles when there is no
 animation), or on a resting phone row: a file engages it and
 `useComposerMorph` grows the card, treating the tray like the model line.
-On phones the editor's cap leaves the tray its room. Once the row has opened
-or closed beside a focused editor, the Composer asks the field to redraw its
-caret (`TextInputHandle.refreshCaret`): iOS WebKit draws the caret above the
-page and does not measure it again when layout moves the field, so it stayed
-over the files until the next tap or keystroke. Stepping the selection away
-and back did not move it on a phone. WebKit measures the caret again when an
-animation ends on an element that holds the selection
-(`WebPage::animationDidFinishForElement`), so the field runs a 1 ms animation
-with no keyframes. This happens only on an engine that supports
-`-webkit-touch-callout`, only while the field is focused and not composing,
-and the text and selection are never touched.
+On phones the editor's cap leaves the tray its room. The iOS caret follows the
+growing card through `iosCaret.ts` (`docs/dev/mobile-viewport.md`); the tray
+does nothing for it.
 `apps/web/test/composerAttachmentTray.test.ts` scrubs the real Composer
-through both changes, removes and restores files in place, and counts the
-caret refresh.
+through both changes, and removes and restores files in place;
+`iosCaret.test.ts` checks the caret through them.
 
 **Context pie:** an open session also shows its context-window share as a
 quiet pie on the model line, right after the thinking-effort chip (after the

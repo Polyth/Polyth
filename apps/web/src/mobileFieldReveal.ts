@@ -15,6 +15,9 @@
 // top" failure this exists to avoid. Nothing here touches the document or the
 // visual viewport.
 
+/** A field the software keyboard serves. */
+export const TEXT_ENTRY = "input, textarea, [contenteditable=\"true\"]";
+
 /** Space kept between the field and the scroll container's edge. */
 const REVEAL_MARGIN = 8;
 
