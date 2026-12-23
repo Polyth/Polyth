@@ -146,10 +146,11 @@ export default function PendingChangesBar() {
     if (projectId && working && finishedTools > 0) noteGitActivity(projectId, sessionId);
   }, [finishedTools, projectId, sessionId, working]);
   const artifacts = useSessionArtifacts(sessionRecord?.id);
+  const checkout = sessionRecord?.worktreePath ?? repoRoot;
   const selected = useMemo(
     () => selectPendingChanges(status, editedKey ? editedKey.split("\0") : [], repoRoot,
-      artifacts.filter((item) => item.from === "agent" && item.ignored).map((item) => item.path)),
-    [status, editedKey, repoRoot, artifacts],
+      artifacts.filter((item) => item.from === "agent" && item.ignored).map((item) => item.path), checkout),
+    [status, editedKey, repoRoot, artifacts, checkout],
   );
   const changeKey = [...selected.paths].sort().join("\0");
   const [diffStats, setDiffStats] = useState<DiffStatsSnapshot | null>(null);

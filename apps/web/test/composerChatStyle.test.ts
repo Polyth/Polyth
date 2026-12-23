@@ -342,7 +342,7 @@ test("assistant identity panel renders once per turn, after the turn completes",
   // actions), also while its turn works; interim answers show none.
   assert.match(timeline, /const sessionActive = sessionStatus === "working" \|\| sessionStatus === "waiting" \|\| pendingSends\.length > 0;/);
   assert.match(timeline, /\{m\.finalized && hasAnswer && terminal && \(\s*<ChatResponseFooter/);
-  assert.match(timeline, /if \(lastAssistant !== null\) terminal\.set\(lastAssistant\.eventSeq, openAt\);/);
+  assert.match(timeline, /if \(lastAssistant !== null\) terminal\.set\(lastAssistant\.eventSeq, \{ openAt, from, until \}\);/);
   assert.doesNotMatch(footer, /data-dormant|data-actions-only/);
   assert.doesNotMatch(chrome, /data-dormant|data-actions-only/);
   assert.match(css, /\.timeline\s*>\s*\.msg\.assistant\s*\+\s*\.activity-group/);

@@ -506,6 +506,13 @@ test("an artifact Git ignores is not also a changed file; ignored config and dir
   assert.deepEqual(selectPendingChanges(null, edited, "/repo", shelf).paths, ["/repo/docs/logo.png", "/repo/.env"]);
 });
 
+test("only the ignored artifact itself leaves the changed files, not a namesake in a subfolder", () => {
+  const edited = ["/repo/notes.md", "/repo/docs/notes.md", "src/notes.md"];
+  assert.deepEqual(selectPendingChanges(null, edited, "/repo", ["notes.md"]).paths, ["/repo/docs/notes.md", "src/notes.md"]);
+  // An isolated chat writes in its own checkout, not in the project's folder.
+  assert.deepEqual(selectPendingChanges(null, ["/wt/notes.md", "/wt/docs/notes.md"], "/repo", ["notes.md"], "/wt").paths, ["/wt/docs/notes.md"]);
+});
+
 test("pending-change source lists session tool paths independently of leftover git dirt", () => {
   assert.deepEqual(extractChangedFiles("read_file", { path: "src/a.ts" }), []);
   assert.deepEqual(extractChangedFiles("write", { filePath: "./src/a.ts" }, { changedFiles: ["src/a.ts", "src/b.ts"] }), [

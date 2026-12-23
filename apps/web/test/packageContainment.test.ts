@@ -143,6 +143,9 @@ const GENERIC_SHELL_IMPORTS = new Set([
   // duration tokens, for a package's scripted motion (an agent's report folds).
   "motionPresence.ts",
   "pendingChanges.ts",
+  // The open chat's artifact list, host state the timeline loads: the changed
+  // files bar leaves out what already stands under an answer.
+  "sessionArtifacts.ts",
   // These four modules are generic host responsibilities: project presentation
   // persistence, canonical resource navigation, session activity resolution,
   // and the shared project identity primitive.
