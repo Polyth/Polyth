@@ -9,7 +9,8 @@ import { useSyncExternalStore, type ReactNode } from "react";
 import { openWorkspacePane, type AppView } from "../store.ts";
 import { getSyncStatus, reconnectSync, subscribeSyncStatus } from "../init.ts";
 import type { SyncStatus } from "../sync.ts";
-import { getLocale, tr, type TranslationKey } from "../i18n/index.ts";
+import { tr, type TranslationKey } from "../i18n/index.ts";
+import { changedFilesLabel } from "../changedFilesLabel.ts";
 import {
   AssistIcon, BranchIcon, CheckIcon, CpuIcon, FileDiffIcon, FileIcon, Icon,
 } from "../components/ui/index.ts";
@@ -43,13 +44,6 @@ const CONNECTION_LABEL_KEY = {
   pending: "sidebar.connecting",
   down: "sidebar.connectionProblem",
 } as const satisfies Record<string, TranslationKey>;
-
-/** "1 changed file" / "5 changed files". Locales without a usable singular
- *  (Slavic and Arabic plurals) word the phrase so one form fits every count. */
-function changedFilesLabel(count: number): string {
-  const one = new Intl.PluralRules(getLocale()).select(count) === "one";
-  return tr(one ? "statusbar.changedFileOne" : "statusbar.changedFileOther", { count });
-}
 
 function ProjectSegment() {
   const model = useStatusbarModel();

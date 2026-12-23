@@ -103,6 +103,11 @@ test("the launcher strip is a tight column that keeps its badges and gaps", asyn
     /\.strip-badge\s*\{[^}]*top:\s*0;[^}]*inset-inline-end:\s*0;/s,
     "the badge sits inside the tile: the scroller clips anything that hangs off it",
   );
+  assert.match(
+    css,
+    /\.strip-dot\s*\{[^}]*top:\s*2px;[^}]*inset-inline-end:\s*2px;[^}]*width:\s*7px;\s*height:\s*7px;/s,
+    "the 100+ dot stays inside the tile that the scroller clips",
+  );
 });
 
 test("touch widens the tile gap and hit areas reach --hit-min", async () => {

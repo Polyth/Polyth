@@ -29,6 +29,7 @@ import {
 } from "../store.ts";
 import { openPaneWindow, windowRole } from "../secondWindow.ts";
 import RailBadge from "./RailBadge.tsx";
+import { railCountTitle } from "../changedFilesLabel.ts";
 import { useSourceControlChangeCount } from "../../../../packages/git/widgets/sourceControlChangeCount.ts";
 import {
   CHAT_FLOOR, clampDockWidth, commitFocusedChatWidth, decideDock, decideFocusedSplit, FOCUSED_WORK_MAX, FOCUSED_WORK_MIN, keptSurfaces, listSurfaces, paneDockEdge, paneDockOptions, paneWindowLayout, slotSurfaces, useSurfaceVersion, visibleSurfaces,
@@ -1581,7 +1582,7 @@ export default function ContextRail() {
                     key={s.id}
                     className={`rail-icon strip-btn ${s.active ? "active" : ""}`}
                     data-guide={`capability:${s.id}`}
-                    title={s.title}
+                    title={s.id === "git" && s.badge > 0 ? railCountTitle(s.title, s.badge) : s.title}
                     aria-label={s.title}
                     aria-pressed={s.kind === "command" ? undefined : s.active}
                     {...drag.itemProps(s.id)}

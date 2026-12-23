@@ -14,6 +14,7 @@ import {
 import { isCapabilityActive, toggleCapability } from "../builtinCapabilities.ts";
 import SlotHost, { useSlotHasContent } from "./slots/SlotHost.ts";
 import RailBadge from "./RailBadge.tsx";
+import { railCountTitle } from "../changedFilesLabel.ts";
 import { useSourceControlChangeCount } from "../../../../packages/git/widgets/sourceControlChangeCount.ts";
 import SessionHeaderStatus from "./SessionHeaderStatus.tsx";
 import { POLYTH_MARK_SRC } from "../brandAsset.ts";
@@ -164,7 +165,7 @@ export function CapabilityNav({ orientation = "horizontal" }: { orientation?: Sh
               key={c.descriptor.id}
               className={`view-icon ${isActive(c) ? "active" : ""}`}
               data-guide={`capability:${c.descriptor.id}`}
-              title={label}
+              title={c.descriptor.id === "git" ? railCountTitle(label, changeCount) : label}
               aria-label={label}
               aria-pressed={c.descriptor.kind === "command" ? undefined : isActive(c)}
               data-pane-launcher={c.descriptor.id}

@@ -77,8 +77,31 @@ test("the top rail's Source control launcher shows the change count; other launc
     assert.equal(Boolean(git), true, "git launcher is on the top rail");
     assert.equal(git?.querySelectorAll(".strip-badge").length ?? -1, 1);
     assert.equal(git?.querySelector(".strip-badge")?.textContent ?? "", "2");
+    assert.match(git?.title ?? "", /\b2\b/);
     const other = nav.container.querySelector<HTMLElement>('[data-pane-launcher="hr-files"]');
     assert.equal(Boolean(other), true, "the other launcher is on the top rail");
     assert.equal(other?.querySelectorAll(".strip-badge").length ?? -1, 0);
   } finally { await nav.unmount(); }
+});
+
+test("under 100 the launcher keeps the count pill; 100 and up shows a dot with the exact count on hover", async () => {
+  stagedCount = 99;
+  const almost = await mountNav();
+  try {
+    const git = almost.container.querySelector<HTMLElement>('[data-pane-launcher="git"]');
+    assert.equal(git?.querySelector(".strip-badge")?.textContent ?? "", "99");
+    assert.equal(git?.querySelector(".strip-dot"), null);
+    assert.match(git?.title ?? "", /99 changed files/);
+  } finally { await almost.unmount(); }
+
+  stagedCount = 100;
+  const many = await mountNav();
+  try {
+    const git = many.container.querySelector<HTMLElement>('[data-pane-launcher="git"]');
+    assert.equal(git?.querySelector(".strip-badge"), null, "three digits never enter the clipped count pill");
+    assert.equal(git?.querySelectorAll(".strip-dot").length ?? -1, 1);
+    assert.equal(git?.querySelector(".strip-dot")?.textContent ?? "", "");
+    assert.match(git?.title ?? "", /100 changed files/);
+    assert.equal(git?.getAttribute("aria-label"), "git");
+  } finally { await many.unmount(); }
 });

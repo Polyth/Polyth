@@ -6388,6 +6388,15 @@ body[data-desktop-low-resource="true"] .lock-mark-frame {
 @supports not (text-box: trim-both cap alphabetic) {
   .strip-badge > bdi { translate: 0 -0.08em; }
 }
+/* Past two digits (.strip-badge would overflow the tile and get clipped), the
+   launcher marks changes with a dot; its title carries the exact count. */
+.strip-dot {
+  position: absolute; top: 2px; inset-inline-end: 2px;
+  width: 7px; height: 7px; border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 1.5px var(--elevated);
+  pointer-events: none;
+}
 /* Shift-key customization mode: the rail edit control overlays the strip,
    borderless like every strip button, accent-tinted as a customize verb. */
 .rail-customize { color: var(--accent-text); }
