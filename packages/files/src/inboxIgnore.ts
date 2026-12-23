@@ -51,6 +51,10 @@ export function withIgnoredInbox(files: FileService): FileService {
       await guard(root, rel);
       return files.writeBytes(root, rel, data);
     },
+    async copy(fromRoot, fromRel, toRoot, toRel) {
+      await guard(toRoot, toRel);
+      return files.copy(fromRoot, fromRel, toRoot, toRel);
+    },
     async mkdir(root, rel) {
       await guard(root, rel);
       return files.mkdir(root, rel);

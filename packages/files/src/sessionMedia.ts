@@ -19,10 +19,6 @@
 import type { SessionEvent } from "@polyth/contracts";
 import { assertRelative } from "./index.ts";
 
-/** Below this size the copy is a real file; anything larger is refused rather
- *  than moved through memory. Chat media is small; a large file is not it. */
-export const MAX_SESSION_MEDIA_BYTES = 64 * 1024 * 1024;
-
 /** A `from=` data file is parsed to find the images it renders, so it gets a
  *  smaller bound than a copied media file. */
 export const MAX_SESSION_DATA_FILE_BYTES = 8 * 1024 * 1024;
@@ -263,7 +259,7 @@ export interface PreserveSessionMediaResult {
   copied: string[];
   /** Present at the destination already; the newer file is never overwritten. */
   skipped: string[];
-  /** Unavailable in the source or refused (too large / unreadable). */
+  /** Unavailable in the source or refused (unreadable). */
   missing: string[];
   /** Not Git-ignored at the destination. Git carries these on merge and
    *  abandons them on discard; copying them here would duplicate work or
@@ -275,7 +271,7 @@ export interface PreserveSessionMediaResult {
  *  into the destination checkout. Never overwrites an existing destination
  *  file, never leaves the two roots (both go through `assertRelative` and the
  *  caller's confined readers), and never throws for one bad path: cleanup must
- *  not be blocked by a missing or oversized file.
+ *  not be blocked by a missing file.
  *
  *  `ignored` is the Git-ignore filter: only paths Git ignores are copied. A
  *  non-ignored untracked file is Git's to carry on merge (it is in the
@@ -288,21 +284,21 @@ export async function preserveSessionMedia(input: {
   /** The checkout the session is being rebound to (usually the project root). */
   destinationRoot: string;
   exists(root: string, rel: string): Promise<boolean>;
-  read(root: string, rel: string): Promise<Uint8Array | null>;
-  write(root: string, rel: string, data: Uint8Array): Promise<void>;
+  /** Copy one file from the source to the destination, disk to disk. */
+  copy(rel: string): Promise<void>;
   /** The subset of `paths` Git ignores at the destination, in one batch.
    *  Absent: every path is eligible (pure copy callers and tests). */
   ignored?(paths: readonly string[]): Promise<readonly string[]>;
-  maxBytes?: number;
 }): Promise<PreserveSessionMediaResult> {
-  const maxBytes = input.maxBytes ?? MAX_SESSION_MEDIA_BYTES;
   const eligible = new Set(input.ignored ? await input.ignored(input.paths) : input.paths);
   const copied: string[] = [];
   const skipped: string[] = [];
   const missing: string[] = [];
   const notIgnored: string[] = [];
   for (const rel of input.paths) {
-    if (!eligible.has(rel)) {
+    // `_inbox` brings its own ignore file, so a project that never had one
+    // still has no rule for it and Git would drop the file on a discard.
+    if (!eligible.has(rel) && !rel.startsWith("_inbox/")) {
       notIgnored.push(rel);
       continue;
     }
@@ -321,12 +317,7 @@ export async function preserveSessionMedia(input: {
         missing.push(rel);
         continue;
       }
-      const data = await input.read(input.sourceRoot, rel);
-      if (!data || data.byteLength > maxBytes) {
-        missing.push(rel);
-        continue;
-      }
-      await input.write(input.destinationRoot, rel, data);
+      await input.copy(rel);
       copied.push(rel);
     } catch {
       missing.push(rel);

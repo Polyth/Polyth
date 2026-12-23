@@ -34,7 +34,7 @@ import { createReadFileAgentTool, FILES_PACKAGE_ID } from "./readFileTool.ts";
 import { createRemoteFileService } from "./remote.ts";
 import { ensureInboxIgnored, INBOX_DIR, isInboxPath } from "./inboxIgnore.ts";
 import { inlineAiRoutes } from "./inlineAiRoutes.ts";
-import { SESSION_ARTIFACTS_PATH, sessionArtifactsRoute } from "./sessionArtifacts.ts";
+import { artifactCandidates, SESSION_ARTIFACTS_PATH, sessionArtifactsRoute } from "./sessionArtifacts.ts";
 import { SESSION_EDITS_PATH, sessionEditsRoute } from "./sessionEdits.ts";
 import {
   createWorkspaceInstructionSource,
@@ -124,8 +124,8 @@ export interface SessionMediaService {
    *  from `sourceRoot` into `destinationRoot`, without overwriting existing
    *  files. A `from=` data file is read from `sourceRoot` so the images it
    *  renders are preserved too. `ignored` restricts the copy to Git-ignored
-   *  paths in the destination. Best effort: a missing or oversized file is
-   *  reported, never thrown. */
+   *  paths in the destination. Best effort: a missing file is reported,
+   *  never thrown. */
   preserve(input: {
     sessionIds: readonly string[];
     projectId: string;
@@ -280,7 +280,12 @@ export function createSessionMediaService(
       const fs = await filesFor(projectId);
       const events: SessionEvent[] = [];
       for (const sessionId of sessionIds) events.push(...await readEvents(sessionId));
-      const paths = referencedSessionMediaPaths(events);
+      const paths = [...new Set([
+        ...referencedSessionMediaPaths(events),
+        // What the agent made for its reader, any type: the shelf lists it.
+        ...sessionIds.flatMap((sessionId) => artifactCandidates(events.filter((event) => event.sessionId === sessionId), [sourceRoot, destinationRoot]))
+          .filter((candidate) => candidate.from === "agent").map((candidate) => candidate.path),
+      ])];
       if (paths.length === 0) return empty;
       // A `from=` data file is rendered as rows, so the images it names live
       // in the chat too. Read it from the released checkout (the only place an
@@ -311,18 +316,7 @@ export function createSessionMediaService(
         sourceRoot,
         destinationRoot,
         exists,
-        read: async (root, rel) => {
-          try {
-            return (await fs.readRaw(root, rel)).data;
-          } catch {
-            return null;
-          }
-        },
-        write: async (root, rel, data) => {
-          const dir = rel.includes("/") ? rel.slice(0, rel.lastIndexOf("/")) : "";
-          if (dir) await fs.mkdir(root, dir).catch(() => undefined);
-          await fs.writeBytes(root, rel, data);
-        },
+        copy: (rel) => fs.copy(sourceRoot, rel, destinationRoot, rel),
         ...(ignored ? { ignored } : {}),
       });
     },

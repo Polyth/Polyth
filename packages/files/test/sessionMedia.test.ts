@@ -4,7 +4,7 @@
 // that only lived there must be carried into the destination checkout.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { SessionEvent } from "@polyth/contracts";
@@ -12,7 +12,6 @@ import { createFileService } from "../src/index.ts";
 import { createSessionMediaService } from "../src/serverEntry.ts";
 import {
   mediaPathsInDataFile,
-  MAX_SESSION_MEDIA_BYTES,
   preserveSessionMedia,
   referencedSessionMediaPaths,
 } from "../src/sessionMedia.ts";
@@ -129,11 +128,7 @@ test("preserveSessionMedia copies only referenced files missing at the destinati
     sourceRoot: "wt",
     destinationRoot: "root",
     exists: async (root, rel) => (root === "wt" ? source : destination).has(rel),
-    read: async (root, rel) => (root === "wt" ? source : destination).get(rel) ?? null,
-    write: async (root, rel, data) => {
-      assert.equal(root, "root");
-      destination.set(rel, data);
-    },
+    copy: async (rel) => { destination.set(rel, source.get(rel)!); },
   });
   assert.deepEqual(result.copied, [".scratch/a.png"]);
   assert.deepEqual(result.skipped, [".scratch/b.png"]);
@@ -143,22 +138,20 @@ test("preserveSessionMedia copies only referenced files missing at the destinati
   assert.deepEqual([...destination.get(".scratch/a.png")!], [1, 2, 3]);
 });
 
-test("preserveSessionMedia refuses traversal, oversized and unreadable files without throwing", async () => {
+test("preserveSessionMedia refuses traversal and unreadable files without throwing", async () => {
   const seen: string[] = [];
   const result = await preserveSessionMedia({
-    paths: ["../escape.png", "big.png", "boom.png"],
+    paths: ["../escape.png", "gone.png", "boom.png"],
     sourceRoot: "wt",
     destinationRoot: "root",
-    exists: async (_root, rel) => rel !== "../escape.png" && rel !== "boom.png" && rel !== "big.png",
-    read: async (_root, rel) => {
+    exists: async (root, rel) => root === "wt" && rel !== "gone.png",
+    copy: async (rel) => {
       if (rel === "boom.png") throw new Error("EIO");
-      if (rel === "big.png") return new Uint8Array(MAX_SESSION_MEDIA_BYTES + 1);
-      return new Uint8Array([1]);
+      seen.push(rel);
     },
-    write: async (_root, rel) => { seen.push(rel); },
   });
   assert.deepEqual(result.copied, []);
-  assert.deepEqual(result.missing, ["../escape.png", "big.png", "boom.png"]);
+  assert.deepEqual(result.missing, ["../escape.png", "gone.png", "boom.png"]);
   assert.deepEqual(seen, []);
 });
 
@@ -170,8 +163,7 @@ test("preserveSessionMedia copies only the paths Git reports ignored", async () 
     destinationRoot: "root",
     // Only the worktree holds the files; an existing destination is skipped.
     exists: async (root) => root === "wt",
-    read: async () => new Uint8Array([1]),
-    write: async (_root, rel) => { copied.push(rel); },
+    copy: async (rel) => { copied.push(rel); },
     ignored: async (paths) => paths.filter((rel) => rel.startsWith(".scratch/")),
   });
   assert.deepEqual(copied, [".scratch/shot.png"]);
@@ -264,4 +256,36 @@ test("createSessionMediaService expands from= rows and unions parent + child his
   } finally {
     rmSync(base, { recursive: true, force: true });
   }
+});
+
+test("createSessionMediaService keeps what the agent left in _inbox, any type and size, without dirtying the project", async (t) => {
+  const base = mkdtempSync(join(tmpdir(), "polyth-session-inbox-"));
+  t.after(() => rmSync(base, { recursive: true, force: true }));
+  const worktree = join(base, "worktree");
+  const root = join(base, "project");
+  mkdirSync(join(worktree, "_inbox"), { recursive: true });
+  mkdirSync(join(worktree, "out"), { recursive: true });
+  mkdirSync(root);
+  const big = 64 * 1024 * 1024 + 1;
+  writeFileSync(join(worktree, "_inbox", "build.bin"), "");
+  truncateSync(join(worktree, "_inbox", "build.bin"), big);
+  writeFileSync(join(worktree, "_inbox", "draft.txt"), "never named");
+  writeFileSync(join(worktree, "out", "report.pdf"), "pdf");
+  writeFileSync(join(worktree, "out", "notes.md"), "tracked");
+  const event = (seq: number, type: string, data: object): SessionEvent =>
+    ({ id: `e${seq}`, sessionId: "s1", seq, time: 1, type, data, v: 1 }) as SessionEvent;
+  const service = createSessionMediaService(async () => createFileService(), async () => [
+    event(1, "tool/call", { callId: "a", tool: "Bash", input: { command: `make && cp a.out ${worktree}/_inbox/build.bin` } }),
+    event(2, "assistant/message", { text: "`out/report.pdf` and `out/notes.md`" }),
+  ]);
+  const result = await service.preserve({
+    sessionIds: ["s1"], projectId: "p", sourceRoot: worktree, destinationRoot: root,
+    // The project has no `_inbox` yet, so its Git knows no rule for it.
+    ignored: async (paths) => paths.filter((rel) => rel === "out/report.pdf"),
+  });
+  assert.deepEqual(result.copied.sort(), ["_inbox/build.bin", "out/report.pdf"]);
+  assert.deepEqual(result.notIgnored, ["out/notes.md"]);
+  assert.equal(statSync(join(root, "_inbox", "build.bin")).size, big);
+  assert.ok(existsSync(join(root, "_inbox", ".gitignore")));
+  assert.equal(existsSync(join(root, "_inbox", "draft.txt")), false, "a file this chat never named stays unlisted");
 });
