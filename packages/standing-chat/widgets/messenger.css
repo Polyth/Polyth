@@ -11,7 +11,7 @@
 }
 /* ---- one rule for every sign: two sizes, one painted weight, one ink ------- */
 .standing[data-bubbles] :is(.standing-head, .standing-compose, .standing-side) .ui-icon,
-:is(.standing-about, .standing-sheet-rows) .ui-icon { inline-size: var(--icon-lg); block-size: var(--icon-lg); stroke-width: 1.8; }
+:is(.standing-about:not([data-menu]), .standing-sheet-rows) .ui-icon { inline-size: var(--icon-lg); block-size: var(--icon-lg); stroke-width: 1.8; }
 .standing[data-bubbles] :is(.standing-stream, .standing-pills) .ui-icon { inline-size: var(--icon-sm); block-size: var(--icon-sm); stroke-width: 2; }
 .standing[data-bubbles] :is(.standing-head, .standing-compose) :where(.ui-icon-btn, .standing-view, .mic-btn) { color: var(--text-dim); }
 
@@ -75,13 +75,18 @@
   .standing[data-bubbles] :is(.standing-balloon, .standing-said, .standing-you):not([data-selectable]) { -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
 }
 .standing[data-bubbles] :is(.standing-balloon, .standing-said)[data-picked] { background: var(--surface-overlay-strong); box-shadow: none; }
-/* Work under way: three dots and what it does. */
-.standing-busy { display: flex; align-items: center; gap: var(--space-2); color: var(--text-dim); }
+/* Work under way, always one line: in the bubble the dots of someone writing and what is done, beside it how long and Stop.
+   Long words are cut, their title has them whole. */
+.standing-work { display: flex; align-items: center; gap: var(--space-3); max-inline-size: min(100%, var(--standing-prose)); }
+.standing-work > time { flex: none; color: var(--muted); font-size: var(--standing-small); font-variant-numeric: tabular-nums; }
+.standing-busy { display: flex; align-items: center; gap: var(--space-3); color: var(--text-dim); }
+.standing-busy > span { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .standing-busy > i { display: inline-flex; flex: none; gap: 4px; }
-.standing-busy > i > b { inline-size: 5px; block-size: 5px; border-radius: var(--radius-circle); background: currentColor; animation: standing-dot 1.2s var(--motion-ease) infinite; }
+.standing-busy > i > b { inline-size: 7px; block-size: 7px; border-radius: var(--radius-circle); background: currentColor; animation: standing-dot 1.3s ease-in-out infinite both; }
 .standing-busy > i > b:nth-child(2) { animation-delay: .16s; }
 .standing-busy > i > b:nth-child(3) { animation-delay: .32s; }
-@keyframes standing-dot { 0%, 70%, 100% { opacity: .35; } 35% { opacity: 1; } }
+/* A wave: each dot rises and darkens in its turn, then all of them rest. */
+@keyframes standing-dot { 0%, 60%, 100% { opacity: .35; transform: none; } 30% { opacity: .9; transform: translateY(-4px); } }
 @media (prefers-reduced-motion: reduce) { .standing-busy > i > b { animation: none; opacity: .6; } }
 
 /* ---- the line under a message -------------------------------------------------- */
@@ -131,6 +136,22 @@
 .standing-about > .standing-sheet-rows + .standing-sheet-row { margin-block-start: calc(var(--space-4) * -1); }
 .standing-selectable { max-block-size: 50dvh; margin: 0; overflow-y: auto; overscroll-behavior: contain; line-height: var(--font-response-lh); overflow-wrap: anywhere; -webkit-user-select: text; user-select: text; }
 .standing-facts { margin: 0; color: var(--muted); font-size: var(--font-label); }
+/* One message: what can be done with it in rows of the app's own menus, under them how it came about. */
+.standing-message-pop { inline-size: 17rem; padding: var(--space-1); }
+.standing-about[data-menu] { gap: var(--space-1); }
+.standing-about-sheet .standing-about[data-menu] { gap: 0; padding: var(--space-2) 0 var(--space-4); }
+.standing-about[data-menu] :is(.ui-menu-item, .ui-menu-sheet-item) > span { flex: 1; min-inline-size: 0; }
+.standing-about[data-menu] > .standing-selectable { padding-inline: var(--space-4); }
+.standing-about-rest { display: grid; min-inline-size: 0; padding: var(--space-1) var(--menu-item-inset, var(--space-2)) 0; border-block-start: 1px solid var(--surface-divider); color: var(--muted); font-size: var(--font-meta); line-height: var(--font-meta-lh); }
+.standing-about-sheet .standing-about-rest { margin-inline: var(--space-2); padding: var(--space-2) var(--space-3) 0; font-size: var(--font-label); }
+.standing-about-rest > :is(p, section) { margin: 0; padding-block: var(--space-1); overflow-wrap: anywhere; }
+.standing-about-line { display: flex; align-items: center; gap: var(--space-2); inline-size: 100%; min-block-size: max(var(--control-h-sm), var(--hit-min)); padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; }
+.standing-about-line > span:first-child { flex: 1; min-inline-size: 0; }
+.standing-about-line > .ui-icon { flex: none; transition: rotate var(--motion-fast) var(--motion-ease); }
+.standing-about-line[aria-expanded="true"] > .ui-icon { rotate: 90deg; }
+.standing-about-rest ol { display: grid; gap: var(--space-2); margin: var(--space-1) 0 var(--space-2); padding: 0; list-style: none; color: var(--text-dim); }
+.standing-about-rest ol > li { display: grid; grid-template-columns: var(--icon-sm) minmax(0, 1fr); gap: var(--space-2); overflow-wrap: anywhere; }
+.standing-about-rest ol > li > .standing-sheet-row { grid-column: 1 / -1; grid-template-columns: var(--icon-sm) minmax(0, 1fr); gap: var(--space-2); min-block-size: max(var(--control-h-sm), var(--hit-min)); text-decoration: none; }
 /* An error word for word, as it came. */
 .standing-about .standing-raw { max-block-size: 12rem; margin: var(--space-1) 0 0; padding: 0; border: 0; overflow-y: auto; background: none; color: var(--text-dim); font-family: var(--mono, ui-monospace, monospace); font-size: var(--standing-small); line-height: 1.5; overflow-wrap: anywhere; white-space: pre-wrap; }
 .standing-about section > p { margin: 0; }
@@ -138,12 +159,11 @@
 .standing-sheet-row { display: grid; grid-template-columns: var(--icon-lg) minmax(0, 1fr) auto; align-items: center; gap: var(--space-3); inline-size: 100%; min-block-size: max(var(--control-h), var(--hit-min)); padding: 0; border: 0; background: none; color: var(--text); font-size: inherit; text-align: start; }
 .standing-sheet-row > .ui-icon { color: var(--text-dim); }
 .standing-sheet-row > span { min-inline-size: 0; overflow-wrap: anywhere; }
-.standing-sheet-rows > li > ol { display: grid; gap: var(--space-3); margin: var(--space-2) 0 var(--space-3); padding: 0; list-style: none; }
-.standing-sheet-rows > li > ol > li { display: grid; grid-template-columns: var(--icon-lg) minmax(0, 1fr); gap: var(--space-3); color: var(--text-dim); font-size: var(--font-label); }
 
 @media (hover: hover) {
   .standing-sign:hover:where(:not(:disabled)) { background: var(--surface-overlay-strong); color: var(--text); }
   .standing-sheet-row:hover:where(:not(:disabled)) { background: none; color: var(--text); }
+  .standing-about-line[aria-expanded]:hover { background: none; color: var(--text); }
   .standing[data-bubbles] .standing-fold[data-row]:hover { background: none; color: var(--text); }
 }
 

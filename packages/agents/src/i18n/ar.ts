@@ -689,6 +689,7 @@ export const ar: AgentsMessages = {
   "agents.liveThinking": "يفكّر",
   "agents.liveWriting": "يكتب",
   "agents.artifacts": "المواد",
+  "agents.artifactsValue": "المواد: {count}",
   "agents.artifactsAll": "الكل",
   "agents.artifactsByAgent": "من الوكيل",
   "agents.artifactsFound": "عثر عليها",

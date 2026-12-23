@@ -23,6 +23,10 @@ export function runCause(run: Pick<ScheduleRunDto, "status" | "cause" | "stopped
   return run.sessionId ? "error" : "start";
 }
 
+/** It brought no answer: failed, stopped, or nobody knows how it ended. */
+export const endedBadly = (run: Pick<ScheduleRunDto, "status" | "stopped">): boolean =>
+  run.status === "failed" || run.status === "unknown" || !!run.stopped;
+
 /** A failed run's headline: what happened, not "failed". */
 export function failureTitle(run: ScheduleRunDto): string {
   switch (runCause(run)) {

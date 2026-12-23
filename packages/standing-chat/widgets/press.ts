@@ -15,9 +15,11 @@ const selecting = (): boolean => !(document.getSelection()?.isCollapsed ?? true)
 export const plainTap = (event: MouseEvent): boolean =>
   typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches && !(event.target as Element).closest("pre") && !ofItsOwn(event.target) && !selecting();
 
-export function useEntryPress(entry: StandingEntryDto) {
+/** `always`: the line under it stays in sight without a tap. */
+export function useEntryPress(entry: StandingEntryDto, always = false) {
   const { acting } = useStanding();
   const [told, setTold] = useState(false);
+  const lined = always || told;
   const press = useRef<{ x: number; y: number; timer: ReturnType<typeof setTimeout> } | null>(null);
   const opened = useRef(false);
   const drop = (): void => { if (press.current) clearTimeout(press.current.timer); press.current = null; };
@@ -29,14 +31,14 @@ export function useEntryPress(entry: StandingEntryDto) {
     /** Everything about it is open now. */
     picked: picked || undefined,
     /** Open it, from a button for example. */
-    open: (from: HTMLElement): void => { acting.set(picked ? null : { entry, from }); },
+    open: (from: HTMLElement): void => { acting.set(picked ? null : { entry, from, lined }); },
     on: {
       onPointerDown(event: PointerEvent<HTMLElement>) {
         opened.current = false;
         if (event.pointerType === "mouse" || !event.isPrimary || ofItsOwn(event.target)) return;
         const from = event.currentTarget;
         drop();
-        press.current = { x: event.clientX, y: event.clientY, timer: setTimeout(() => { press.current = null; opened.current = true; acting.set({ entry, from }); }, LONG_MS) };
+        press.current = { x: event.clientX, y: event.clientY, timer: setTimeout(() => { press.current = null; opened.current = true; acting.set({ entry, from, lined }); }, LONG_MS) };
       },
       onPointerMove(event: PointerEvent<HTMLElement>) {
         const at = press.current;
@@ -49,7 +51,7 @@ export function useEntryPress(entry: StandingEntryDto) {
         event.preventDefault();
         drop();
         opened.current = true;
-        acting.set({ entry, from: event.currentTarget });
+        acting.set({ entry, from: event.currentTarget, lined });
       },
       onClick(event: MouseEvent<HTMLElement>) {
         // The finger that opened it is only being lifted.

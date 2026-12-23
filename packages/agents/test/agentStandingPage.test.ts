@@ -250,6 +250,32 @@ test("a report stands whole in its bubble, a very long one shows its beginning, 
   }
 });
 
+test("what the agent gives stands in its message; the details name every action and keep only what the message does not show", async () => {
+  resetRegistry();
+  const task = agent({
+    history: [
+      run({
+        runId: "r1", ago: 20 * MIN, trigger: "manual", input: "What is new?", sessionId: "s1", signal: "update", summary: "A new version is out.",
+        artifacts: [{ kind: "link", ref: "https://example.org/notes", title: "Release notes", source: "agent" }, { kind: "file", ref: "docs/stock.md", source: "auto" }],
+      }),
+    ],
+  });
+  fakeServer([task]);
+  const { host } = fakeHost();
+  const view = await mounted(createElement(AgentsPage, { host, resource: task.id }));
+  await act(async () => { await delay(150); });
+  try {
+    const turn = turnWith(view.container, "A new version is out.");
+    assert.equal(turn.querySelector<HTMLAnchorElement>(".standing-files a")!.href, "https://example.org/notes");
+    const about = await openAbout(turn);
+    assert.deepEqual([...about.querySelectorAll(".ui-menu-item")].map((row) => row.textContent), ["Continue this conversation", "Copy", "Open full chat"]);
+    assert.doesNotMatch(about.textContent ?? "", /Release notes|Your message/);
+    const files = [...about.querySelectorAll<HTMLButtonElement>("button.standing-about-line")].find((line) => /Materials: 1/.test(line.textContent ?? ""))!;
+    await act(async () => { files.click(); await delay(10); });
+    assert.match(about.textContent ?? "", /stock\.md/, "a file it only changed is told here alone");
+  } finally { await view.unmount(); }
+});
+
 test("useful only fills; not useful asks in the stream and a typed answer is the note, not a message", async () => {
   resetRegistry();
   const task = agent({
@@ -270,6 +296,9 @@ test("useful only fills; not useful asks in the stream and a typed answer is the
     assert.equal(view.container.querySelector(".standing-replies"), null, "useful asks nothing");
     assert.equal(writes.find((write) => write.url.endsWith("/runs/r1/feedback"))!.body.verdict, "up");
 
+    const newest = await openAbout(up);
+    assert.equal(buttonNamed(newest, "Useful"), undefined, "a thumb that stands under the message is not said twice");
+    await act(async () => { buttonNamed(up, "Details")!.click(); await delay(20); });
     const first = await openAbout(turnWith(view.container, "Delivery late"));
     await act(async () => { buttonNamed(first, "Not useful")!.click(); await delay(50); });
     assert.equal(document.querySelector(".standing-about"), null, "a chosen sign puts the surface away");
@@ -510,7 +539,7 @@ test("words said while it works wait under the work: changed, taken back or sent
   await act(async () => { await delay(180); });
   try {
     const today = view.container.querySelector(".standing-day[data-today]")!;
-    const order = [...today.querySelectorAll(".standing-you, .standing-busy")].map((row) => row.textContent);
+    const order = [...today.querySelectorAll(".standing-you, .standing-busy > [role=status]")].map((row) => row.textContent);
     assert.deepEqual(order, ["Count the mugs", "Counting", "And the bowls", "Skip the plates"], "what waits stands under the work it waits for");
     const line = () => view.container.querySelector<HTMLElement>('.standing-waits .standing-under-line')!;
     assert.equal(view.container.querySelectorAll(".standing-waits .standing-under-line").length, 1, "one line under the last of them");

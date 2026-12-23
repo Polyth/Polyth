@@ -21,7 +21,7 @@ import { PresentRows, StandingDay } from "./Day.tsx";
 import { OPEN_DAYS, type StandingFoldedDays } from "./folded.ts";
 import { markFound } from "./found.ts";
 import { StandingPast } from "./Past.tsx";
-import { StandingAct, StandingIcon, StandingMishap, StandingUnder, StandingWait } from "./pieces.tsx";
+import { StandingAct, StandingIcon, StandingMishap, StandingWait } from "./pieces.tsx";
 import { createStandingScroll, type StandingScroll, type StandingScrollState } from "./scroll.ts";
 import type { StandingStreamState } from "./stream.ts";
 import type { StandingEnd } from "./talk.ts";
@@ -64,9 +64,9 @@ function Live({ doing, since, onStop }: { doing: string; since: number | null; o
   const time = elapsed >= ELAPSED_AFTER_MS && <time aria-hidden="true">{fmtSessionElapsed(elapsed)}</time>;
   if (bubbles) {
     return (
-      <div className="standing-turn">
-        <div className="standing-balloon standing-busy" role="status"><i aria-hidden="true"><b /><b /><b /></i><span>{doing}</span></div>
-        <StandingUnder>{time}<StandingIcon icon={StopTaskIcon} label={tr("common.stop")} disabled={stopping} onClick={stop} /></StandingUnder>
+      <div className="standing-work">
+        <div className="standing-balloon standing-busy"><i aria-hidden="true"><b /><b /><b /></i><span role="status" title={doing}>{doing}</span></div>
+        {time}<StandingIcon icon={StopTaskIcon} label={tr("common.stop")} disabled={stopping} onClick={stop} />
       </div>
     );
   }

@@ -32,7 +32,8 @@
 }
 .standing[data-kind="agent"] :where(.standing-balloon p) { margin: 0; }
 .standing[data-kind="agent"] :where(.standing-balloon .bubble p) { margin-block: var(--space-2); }
-.standing[data-kind="agent"] :where(.standing-balloon > * + *) { margin-block-start: var(--space-2); }
+/* Blocks of a message, one under another. A run at work is one line: its dots and its words. */
+.standing[data-kind="agent"] :where(.standing-balloon:not(.standing-busy) > * + *) { margin-block-start: var(--space-2); }
 .standing[data-kind="agent"] :where(.standing-headline) {
   font-weight: 600;
   overflow-wrap: anywhere;
@@ -66,6 +67,8 @@
 /* ---- its files and links --------------------------------------------------- */
 .standing[data-kind="agent"] :where(.standing-files) {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-1);
   justify-items: start;
   margin: 0;
   padding: 0;
@@ -143,6 +146,12 @@
   .standing[data-kind="agent"] :where(.standing-file):focus-visible { color: var(--text); }
   .standing[data-kind="agent"] :where(.standing-file):hover > span { text-decoration-color: currentColor; }
 }
+
+/* What it gives stands in its message on a quiet plate. */
+.standing[data-kind="agent"] :where(.standing-balloon > .standing-files) { margin-block: var(--space-3) var(--space-1); }
+.standing[data-kind="agent"] :where(.standing-files .standing-file) { padding: var(--space-1) var(--space-2); border-radius: var(--radius-control); background: var(--surface-overlay); }
+.standing[data-kind="agent"] :where(.standing-files .standing-file > span) { text-decoration: none; font-size: var(--font-label); }
+@media (hover: hover) { .standing[data-kind="agent"] :where(.standing-files .standing-file:hover:not(:disabled)) { background: var(--surface-overlay-strong); } }
 
 /* Inside the agent's page the stream's own live line and date shortcut may
    grow when text is large instead of cutting their words. */

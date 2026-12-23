@@ -689,6 +689,7 @@ export const uk: AgentsMessages = {
   "agents.liveThinking": "Думає",
   "agents.liveWriting": "Пише",
   "agents.artifacts": "Матеріали",
+  "agents.artifactsValue": "Матеріали: {count}",
   "agents.artifactsAll": "Усі",
   "agents.artifactsByAgent": "Від агента",
   "agents.artifactsFound": "Знайдені",

@@ -7,9 +7,15 @@ import type { StandingKinds, StandingReturn, StandingSending, StandingTarget, St
 
 /** The entry whose actions are shown now. A store of its own: showing them
  *  draws that entry again and no other. */
+export interface StandingActed {
+  entry: StandingEntryDto;
+  from: HTMLElement;
+  /** The line under it is in sight, with its signs: they are not said twice. */
+  lined?: boolean;
+}
 export interface StandingActing {
-  get(): { entry: StandingEntryDto; from: HTMLElement } | null;
-  set(next: { entry: StandingEntryDto; from: HTMLElement } | null): void;
+  get(): StandingActed | null;
+  set(next: StandingActed | null): void;
   subscribe(listener: () => void): () => void;
 }
 

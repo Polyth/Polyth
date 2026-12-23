@@ -691,6 +691,7 @@ export const en = {
   "agents.liveThinking": "Thinking",
   "agents.liveWriting": "Writing",
   "agents.artifacts": "Materials",
+  "agents.artifactsValue": "Materials: {count}",
   "agents.artifactsAll": "All",
   "agents.artifactsByAgent": "From the agent",
   "agents.artifactsFound": "Found",

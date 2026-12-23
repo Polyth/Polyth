@@ -176,7 +176,7 @@ shape a variant:
 | `files`, `maxLength` | The field takes files (picked, pasted or dropped on the page); how long the words may be |
 | `field` | More ways for the words to go: `menu` behind the plus, `chip` for the one chosen, `take` to deliver them that way. `aside` in its answer sends words about one thing on the page that are not said in the conversation; when they do not arrive they return to the field |
 | `bubbles`, `remember` | Both sides speak in bubbles (see [In bubbles](#in-bubbles)); the name under which the device keeps which days are folded |
-| `details(entry)` | All about one entry: a sheet on a phone by a long press, beside the message on a wide screen by the second button or the dots |
+| `details(entry)` | All about one entry: a sheet on a phone by a long press, beside the message on a wide screen by the second button or the dots. Its actions stand first, each with its name; one with `pressed` is left out while the line under the message shows it. What is returned here stands under them, so do not repeat what the message shows |
 | `cards`, `side`, `over` | Cards above the field, a third column, the whole page for a while; `onOverBack` closes the last, also by the device's own Back |
 | `target` | Bring the reader to a day or an entry, with a way back |
 | `matters.show` | Bring the reader to the page of a matter (`{ id }`, a new object goes again) or to the `"list"`; a closed or missing one opens the conversation |
@@ -390,6 +390,7 @@ An owner that draws its page in a package of its own imports
 8. **One line to write in.** A choice that is rare lives behind the plus and shows
    as a chip before it is sent. Nobody is asked per message about a model, a
    session or a queue. Send stays Send while the counterpart works: Stop stands
-   where the work is seen.
+   where the work is seen; in a stream of bubbles it is one line: what is
+   being done in the bubble, how long it takes and Stop beside it.
 
 `npm`-free checks: `node --experimental-strip-types --test packages/standing-chat/test/*.test.ts`.

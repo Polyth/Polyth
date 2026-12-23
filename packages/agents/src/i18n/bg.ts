@@ -689,6 +689,7 @@ export const bg: AgentsMessages = {
   "agents.liveThinking": "Мисли",
   "agents.liveWriting": "Пише",
   "agents.artifacts": "Материали",
+  "agents.artifactsValue": "Материали: {count}",
   "agents.artifactsAll": "Всички",
   "agents.artifactsByAgent": "От агента",
   "agents.artifactsFound": "Намерени",

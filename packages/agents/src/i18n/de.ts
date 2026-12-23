@@ -689,6 +689,7 @@ export const de: AgentsMessages = {
   "agents.liveThinking": "Denkt nach",
   "agents.liveWriting": "Schreibt",
   "agents.artifacts": "Materialien",
+  "agents.artifactsValue": "Materialien: {count}",
   "agents.artifactsAll": "Alle",
   "agents.artifactsByAgent": "Vom Agenten",
   "agents.artifactsFound": "Gefunden",

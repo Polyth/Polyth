@@ -210,7 +210,7 @@ test("the talk shows reports, marks what is new and opens everything about one o
   assert.doesNotMatch(feed.textContent ?? "", /nothing new/, "checks without news stay out of the talk");
   // The details show the remembered note, never usage or tokens.
   const about = await openAbout(report);
-  const notes = [...about.querySelectorAll<HTMLButtonElement>(".standing-sheet-row")].find((row) => /Remembered: 1/.test(row.textContent ?? ""))!;
+  const notes = [...about.querySelectorAll<HTMLButtonElement>("button.standing-about-line")].find((row) => /Remembered: 1/.test(row.textContent ?? ""))!;
   assert.equal(notes.getAttribute("aria-expanded"), "false");
   await act(async () => { notes.click(); await delay(10); });
   assert.match(about.textContent ?? "", /the user owns PR #412/);

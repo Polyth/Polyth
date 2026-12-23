@@ -689,6 +689,7 @@ export const zhCN: AgentsMessages = {
   "agents.liveThinking": "思考中",
   "agents.liveWriting": "正在撰写",
   "agents.artifacts": "材料",
+  "agents.artifactsValue": "材料：{count}",
   "agents.artifactsAll": "全部",
   "agents.artifactsByAgent": "来自代理",
   "agents.artifactsFound": "已找到",

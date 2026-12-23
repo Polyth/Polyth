@@ -506,6 +506,8 @@ test("while the agent works, its step shows at the end of the stream, a message 
   await act(async () => { await delay(200); });
   const live = view.container.querySelector(".standing-later")!;
   assert.ok(live?.querySelector(".standing-busy"), "the run at work shows at the end of the stream");
+  assert.ok(live.querySelector('.standing-work > .standing-busy ~ button[aria-label="Stop"]') !== null, "Stop stands in the line of what it does, beside its bubble");
+  assert.equal(live.querySelectorAll(".standing-under-line").length, 0, "and no second line under it");
   assert.match(live.textContent ?? "", /journalctl|Shell|Bash/, "the step reads as the chat's live line");
   assert.ok(view.container.querySelector(".standing-mark[data-working]"), "its glyph has the travelling arc");
   assert.match(view.container.querySelector(".standing-status")!.textContent ?? "", /^Working…$/);
@@ -573,16 +575,16 @@ test("what waits for the person stands in the report that asked; its details tel
   assert.deepEqual(answers().map((button) => button.textContent), ["Go ahead", "Decline"], "what is done asks no more");
 
   const about = await openAbout(latest);
-  assert.match(about.textContent ?? "", /took 58 min/);
-  const row = (words: RegExp) => [...about.querySelectorAll<HTMLButtonElement>(".standing-sheet-row")].find((button) => words.test(button.textContent ?? ""))!;
+  const row = (words: RegExp) => [...about.querySelectorAll<HTMLButtonElement>("button.standing-about-line")].find((button) => words.test(button.textContent ?? ""))!;
   assert.doesNotMatch(about.textContent ?? "", /CI on devel is red/, "how the work went waits folded");
+  assert.match(row(/Steps: 2/).textContent ?? "", /took 58 min/i, "how long it took and how it went are one line");
   await act(async () => { row(/Steps: 2/).click(); await delay(10); });
   await act(async () => { row(/Remembered: 1/).click(); await delay(10); });
   assert.match(about.textContent ?? "", /CI on devel is red\./);
   assert.match(about.textContent ?? "", /Waited 21 min: CI on devel/);
   assert.match(about.textContent ?? "", /the user owns PR #32/);
   assert.doesNotMatch(about.textContent ?? "", /tokens|\$|Usage/);
-  await act(async () => { about.querySelector<HTMLButtonElement>('.standing-sign[aria-label="Open full chat"]')!.click(); await delay(10); });
+  await act(async () => { [...about.querySelectorAll<HTMLButtonElement>(".ui-menu-item")].find((button) => button.textContent === "Open full chat")!.click(); await delay(10); });
   assert.deepEqual(sessions, ["s-3"], "the report opens the run's session");
   assert.equal(document.querySelector(".standing-about"), null, "and the details are put away");
   await view.unmount();

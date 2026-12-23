@@ -15,7 +15,7 @@ import {
 import { sameNeed, withoutOpenFence } from "../src/agentReport.ts";
 import { AGENT_INPUT_LIMIT } from "../src/agentThread.ts";
 import { agentName, dropWakeNote, pauseAgent, runAgent } from "./agentActions.ts";
-import { agentAttention, failureTitle, runCause } from "./agentFailure.ts";
+import { agentAttention, endedBadly, failureTitle, runCause } from "./agentFailure.ts";
 import { AgentFiles } from "./AgentFiles.tsx";
 import { NeedAnswers, NeedWords, useNeeds } from "./AgentNeeds.tsx";
 import { RequestView } from "./AgentRequests.tsx";
@@ -63,7 +63,7 @@ function ReportEntry({ entry }: StandingEntryProps) {
   const { labels, hint } = useStanding();
   const run = entry.data as unknown as ScheduleRunDto;
   const needs = useNeeds(run);
-  const failed = run.status === "failed" || run.status === "unknown" || !!run.stopped || entry.kind === "failed";
+  const failed = endedBadly(run) || entry.kind === "failed";
   const { title, body } = wordsOf(run, failed);
   const last = page.last === run.runId;
   const feedback = page.feedbackOf(run);

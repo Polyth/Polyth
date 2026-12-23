@@ -26,7 +26,7 @@ export function StandingTurn({ entry, text, label, always = false, note, signs, 
 }) {
   const { labels } = useStanding();
   const about = useMemo(() => (text === undefined || text === entry.text ? entry : { ...entry, text }), [entry, text]);
-  const { told, picked, on, open } = useEntryPress(about);
+  const { told, picked, on, open } = useEntryPress(about, always);
   const time = <time dateTime={new Date(entry.at).toISOString()}>{labels.time(entry.at)}</time>;
   const more = <StandingIcon icon={MoreIcon} label={tr("standing.aboutMessage")} aria-haspopup="dialog" aria-expanded={!!picked} onClick={(event) => open(event.currentTarget)} />;
   return (

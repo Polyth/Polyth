@@ -689,6 +689,7 @@ export const it: AgentsMessages = {
   "agents.liveThinking": "Sta pensando",
   "agents.liveWriting": "Sta scrivendo",
   "agents.artifacts": "Materiali",
+  "agents.artifactsValue": "Materiali: {count}",
   "agents.artifactsAll": "Tutti",
   "agents.artifactsByAgent": "Dall’agente",
   "agents.artifactsFound": "Trovati",

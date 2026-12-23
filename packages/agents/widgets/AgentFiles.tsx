@@ -15,7 +15,7 @@ export function runFiles(run: ScheduleRunDto, all = false): AgentRunArtifactDto[
 
 export function AgentFileRow({ artifact, run, className = "standing-file" }: { artifact: AgentRunArtifactDto; run: ScheduleRunDto; className?: string }) {
   const page = useAgentPage();
-  const inside = <><Icon icon={artifactIcon(artifact)} size={className === "standing-file" ? "sm" : "lg"} /><span>{artifactName(artifact)}</span></>;
+  const inside = <><Icon icon={artifactIcon(artifact)} size="sm" /><span>{artifactName(artifact)}</span></>;
   if (artifact.kind === "link") {
     return <a className={className} href={artifact.ref} target="_blank" rel="noopener noreferrer" title={artifact.ref}>{inside}</a>;
   }
