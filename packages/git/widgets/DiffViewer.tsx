@@ -16,6 +16,7 @@ import {
   StageIcon,
   UndoIcon,
 } from "../../../apps/web/src/components/ui/index.ts";
+import { BinaryPreview, binaryPatchSides } from "./BinaryPreview.tsx";
 import { CommentableRows, type CommentRowExtras } from "./DiffComments.tsx";
 import { splitPrDiff } from "./prDiff.ts";
 import { summarizeUnifiedDiff } from "./PendingChangesBar.tsx";
@@ -132,6 +133,8 @@ export function diffSyntaxSections(diff: string, path?: string): DiffSyntaxSecti
 }
 
 function DiffSurface({ diff, path, split, wrap, children }: { diff: string; path?: string; split: boolean; wrap: boolean; children?: ReactNode }) {
+  const binary = path ? binaryPatchSides(diff, path) : null;
+  if (binary) return <div {...(path ? { "data-diff-path": path } : {})}><BinaryPreview {...binary} /></div>;
   const Body = split ? SplitBody : UnifiedBody;
   return split
     ? <div className={`split-diff${wrap ? " wrap" : ""}`} {...(path ? { "data-diff-path": path } : {})}><Body diff={diff} {...(path ? { path } : {})} />{children}</div>
@@ -150,7 +153,7 @@ export function DiffContent({ diff, path, split, wrap }: { diff: string; path?: 
         : /^@@ /m.test(section.diff)
           ? <DiffSurface key={`patch:${index}`} diff={section.diff} split={split} wrap={wrap} />
           : <pre key={`metadata:${index}`} className={`git-diff git-diff-page git-diff-prelude${wrap ? " wrap" : ""}`}>{section.diff.trimEnd()}</pre>)}
-      <CopyButton text={diff} />
+      {!(path && binaryPatchSides(diff, path)) && <CopyButton text={diff} />}
     </div>
   );
 }
@@ -201,7 +204,7 @@ export function CommitFiles({ diff, split, wrap }: { diff: string; split: boolea
               <span className="source-file-section-dir">{identity.directory}</span>
               <LineStats stats={stats} />
             </button>
-            {!isClosed && <div className="copy-wrap"><DiffSurface diff={file.diff} path={file.path} split={split} wrap={wrap} /><CopyButton text={file.diff} /></div>}
+            {!isClosed && <div className="copy-wrap"><DiffSurface diff={file.diff} path={file.path} split={split} wrap={wrap} />{!binaryPatchSides(file.diff, file.path) && <CopyButton text={file.diff} />}</div>}
           </section>
         );
       })}

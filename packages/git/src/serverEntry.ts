@@ -3,6 +3,7 @@ import { isDefaultCommitStyle, type CommitSettings, type CommitStyle } from "./c
 import { applyAnonymous, applySigningKey, applySshKey, createSourceControlProfilesStore, getAnonymous, getSigningKey, getSshKey, listSshKeys, profileSshKey, testSshKey } from "./sourceControlProfilesStore.ts";
 import { readManagedMarker, isManagedBranch } from "./managedWorktrees.ts";
 import { createSessionCheckoutMove } from "./sessionCheckoutMoveServer.ts";
+import { previewMediaOf } from "./previewMedia.ts";
 import { rmSync } from "node:fs";
 import { basename, posix, resolve } from "node:path";
 import { createHash } from "node:crypto";
@@ -968,6 +969,23 @@ export function gitRoutes(deps: {
       }));
       return true;
     }
+    if (path === "/api/git/blob" && method === "GET") {
+      const root = await rootOf(query("projectId"), query("sessionId"), null, query("repositoryId"));
+      const file = assertGitRelativePath(query("path") ?? "");
+      // Previewable media only: this is not a way to read any blob.
+      const media = previewMediaOf(file);
+      if (!media) throw Object.assign(new Error("this file type has no preview"), { code: "invalid-input" });
+      const data = await git.blob(root, file, query("rev") ?? "worktree");
+      rc.res.writeHead(200, {
+        "content-type": media.mime,
+        "content-length": String(data.length),
+        "content-disposition": "inline",
+        "x-content-type-options": "nosniff",
+        "cache-control": "no-store",
+      });
+      rc.res.end(data);
+      return true;
+    }
     if (path === "/api/git/diff-stats" && method === "GET") {
       const root = await rootOf(query("projectId"), query("sessionId"), null, query("repositoryId"));
       json(200, await git.diffStats(root));
@@ -1612,6 +1630,7 @@ export const GIT_REMOTE_ACCESS: RemoteAccessPolicy = {
     { methods: ["GET"], path: "/api/git/status", capability: REMOTE_CAPABILITY.gitRead, mutation: false },
     { methods: ["GET"], path: "/api/git/diff", capability: REMOTE_CAPABILITY.gitRead, mutation: false },
     { methods: ["GET"], path: "/api/git/diff-stats", capability: REMOTE_CAPABILITY.gitRead, mutation: false },
+    { methods: ["GET"], path: "/api/git/blob", capability: REMOTE_CAPABILITY.gitRead, mutation: false },
     { methods: ["GET"], path: "/api/git/show", capability: REMOTE_CAPABILITY.gitRead, mutation: false },
     { methods: ["GET"], path: "/api/git/log", capability: REMOTE_CAPABILITY.gitRead, mutation: false },
     { methods: ["GET"], path: "/api/git/graph", capability: REMOTE_CAPABILITY.gitRead, mutation: false },

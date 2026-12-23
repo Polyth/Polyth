@@ -47,6 +47,7 @@ import GitPhoneView, { PhoneBasePicker, PhoneFileFoot, PhoneFileRow, type PhoneP
 import type { CommitPicks } from "./phoneOverview.ts";
 import { gitRefusalOf, openGitRefusal, reportGitError, type GitRefusal, type GitRefusalContext } from "./gitRefusal.ts";
 import { ChangeSection, fileStatKey, type ChangeGroup } from "./ChangeList.tsx";
+import { BinaryPreview, DiffMediaContext, binaryPatchSides } from "./BinaryPreview.tsx";
 import { CommitFiles, DiffContent, DiffSkeleton, HunkBlock, parseCommitPrelude } from "./DiffViewer.tsx";
 import { DiffCommentsProvider, LineCommentEditor } from "./DiffComments.tsx";
 import { useChangesFind, type FindFile } from "./ChangesFind.tsx";
@@ -534,7 +535,12 @@ export function BranchReviewPanel({ target, host, prefs, prefsScope, workspace, 
         })}</nav>}
         {(!phone || path) && <DiffCommentsProvider value={commentHost}><div className="git-branch-review-detail">
           {fileLoading ? <div role="status" aria-busy="true" className="git-branch-review-loading"><span>{tr("gitview.reviewLoading")}</span></div> : patch ? <>
-            {patch.binary ? <p className="source-inline-status">{tr("gitview.reviewBinary")}</p> : <DiffContent diff={patch.diff} path={patch.path} split={!phone && prefs.layout === "split"} wrap={diffWrap} />}
+            {patch.binary ? <DiffMediaContext.Provider value={{ before: list.mergeBase, after: "worktree", projectId: target.projectId, ...(target.sessionId ? { sessionId: target.sessionId } : {}), ...(target.repositoryId ? { repositoryId: target.repositoryId } : {}) }}>
+              <BinaryPreview
+                beforePath={["added", "untracked"].includes(list.files.find((file) => file.path === patch.path)?.status ?? "") ? null : patch.previousPath ?? patch.path}
+                afterPath={list.files.find((file) => file.path === patch.path)?.status === "deleted" ? null : patch.path}
+              />
+            </DiffMediaContext.Provider> : <DiffContent diff={patch.diff} path={patch.path} split={!phone && prefs.layout === "split"} wrap={diffWrap} />}
             {patch.truncated && <p className="source-inline-status" role="status">{tr("gitview.reviewTruncated")}</p>}
             {!patch.binary && <div className="git-branch-review-hunks" aria-label={tr("gitview.addReviewNote")}>
               {splitHunks(patch.diff).map((hunk, index) => <Button key={hunkDigest(hunk)} size="sm" variant="ghost" iconStart={AddIcon} aria-pressed={draftHunk ? hunkDigest(draftHunk) === hunkDigest(hunk) : false} onClick={() => { setDraftHunk(hunk); setText(""); }}>{tr("gitview.reviewNoteNearLineValue", { line: hunk.startNew })} · {index + 1}</Button>)}
@@ -1637,6 +1643,13 @@ export default function GitView({
   );
 
   const renderFileDiff = () => selected && (
+    <DiffMediaContext.Provider value={projectId ? {
+      before: selected.staged || selectedConflicted ? "HEAD" : "index",
+      after: selected.staged ? "index" : "worktree",
+      projectId,
+      ...(sessionId ? { sessionId } : {}),
+      ...(repositoryId ? { repositoryId } : {}),
+    } : null}>
     <DiffCommentsProvider value={commentHost}>
                     {diffLoading ? <DiffSkeleton /> : diffError ? (
                       <div className="source-inline-status error" role="alert">
@@ -1712,6 +1725,7 @@ export default function GitView({
                       </div>
                     )}
     </DiffCommentsProvider>
+    </DiffMediaContext.Provider>
   );
 
   const renderLog = () => (
@@ -1785,7 +1799,9 @@ export default function GitView({
                     <span>{commitDiffError}</span>
                     <Button size="sm" onClick={() => setCommitDiffRetry((value) => value + 1)}>{tr("common.retry")}</Button>
                   </div>
-                ) : commitDiff ? <CommitFiles key={commitSel} diff={commitDiff} split={diffSplit} wrap={diffWrap} /> : <DiffContent diff={commitDiff} split={diffSplit} wrap={diffWrap} />}
+                ) : commitDiff ? <DiffMediaContext.Provider value={projectId && commitSel ? { before: `${commitSel}^`, after: commitSel, projectId, ...(sessionId ? { sessionId } : {}), ...(repositoryId ? { repositoryId } : {}) } : null}>
+                  <CommitFiles key={commitSel} diff={commitDiff} split={diffSplit} wrap={diffWrap} />
+                </DiffMediaContext.Provider> : <DiffContent diff={commitDiff} split={diffSplit} wrap={diffWrap} />}
               </>
             )}
           </section>
@@ -2607,7 +2623,7 @@ export default function GitView({
                         </Button>
                       </div>}
                     </div>
-                    <DiffPrefsToolbar scope={gitViewScope} />
+                    {!binaryPatchSides(diff, selected.path) && <DiffPrefsToolbar scope={gitViewScope} />}
                     {renderFileDiff()}
                   </>
                 )}

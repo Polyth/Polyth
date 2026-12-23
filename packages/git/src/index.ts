@@ -14,6 +14,7 @@ import { basename, dirname, join, posix, resolve, sep } from "node:path";
 import type { ProjectCloneInput, RemoteHost } from "@polyth/contracts";
 import { currentGitCommitIdentity, gitTransportInvocation } from "./sourceControlAccounts.ts";
 import { resolveGitBinary } from "./gitBinary.ts";
+import { isBlobRevision } from "./previewMedia.ts";
 
 export { resolveGitBinary, type GitBinaryOptions } from "./gitBinary.ts";
 export { scrubInheritedEnv } from "@polyth/kernel/inherited-env";
@@ -241,6 +242,9 @@ export interface GitService {
    *  could call it a work tree. Costs a few `stat`s, not a process. */
   mayBeWorkTree?(root: string): Promise<boolean>;
   status(root: string): Promise<GitStatus>;
+  /** Raw bytes of one file at `rev` (see `isBlobRevision`), for previews.
+   *  Throws `not-found` when it is not a regular file there, and above the cap. */
+  blob(root: string, path: string, rev: string): Promise<Buffer>;
   /** Working tree against the index; `staged` diffs the index against HEAD.
    *  `since` (epoch ms) diffs the working tree against the commit HEAD's
    *  first-parent line had reached by then, so committed, staged and unstaged
@@ -703,6 +707,7 @@ const isPlainBranchName = (value: unknown): value is string =>
   typeof value === "string" && OWNED_BRANCH.test(value) && !value.includes("..") && value.length <= 160;
 
 const COMMIT_ID = /^[0-9a-f]{40,64}$/i;
+const MAX_PREVIEW_BYTES = 25 * 1024 * 1024;
 
 /** 409: the request is fine, but this repository state has nothing to compare. */
 const branchReviewError = (code: "no-base" | "no-merge-base", message: string): Error =>
@@ -1544,6 +1549,42 @@ export function createGitService(opts: GitServiceOptions = {}): GitService {
         ...lists,
         clean,
       };
+    },
+
+    async blob(root, path, rev) {
+      const missing = () => Object.assign(new Error("file is not available for preview"), { code: "not-found" });
+      if (!isBlobRevision(rev)) throw Object.assign(new Error("unknown revision"), { code: "invalid-input" });
+      if (rev !== "worktree") {
+        const object = rev === "index" ? `:0:${path}` : `${rev}:${path}`;
+        try {
+          const result = await execFileBuffered(bin, ["cat-file", "blob", object], {
+            cwd: root,
+            timeout,
+            maxBuffer: MAX_PREVIEW_BYTES,
+            windowsHide: true,
+            env: { ...scrubInheritedEnv(), GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0" },
+          });
+          return result.stdout;
+        } catch (error) {
+          if ((error as BufferedExecError).spawnThrew) throw error;
+          throw missing();
+        }
+      }
+      const realRoot = await realpath(root);
+      const absolute = join(realRoot, path);
+      // A link is shown by Git as its target text, never followed here.
+      const handle = await open(absolute, FS_CONSTANTS.O_RDONLY | (FS_CONSTANTS.O_NOFOLLOW ?? 0) | (FS_CONSTANTS.O_NONBLOCK ?? 0))
+        .catch(() => { throw missing(); });
+      try {
+        // Check what was actually opened, so a swapped parent cannot escape.
+        const opened = await realpath(process.platform === "linux" ? `/proc/self/fd/${handle.fd}` : absolute);
+        if (!isInside(realRoot, opened)) throw outsideWorktree();
+        const stat = await handle.stat();
+        if (!stat.isFile() || stat.size > MAX_PREVIEW_BYTES) throw missing();
+        return await handle.readFile();
+      } finally {
+        await handle.close();
+      }
     },
 
     async diff(root, o = {}) {

@@ -1087,6 +1087,51 @@ body[data-desktop-low-resource="true"] .git-page .git-pane-toolbar {
 .git-page .diff-skeleton span:nth-child(3) { width: 91%; }
 .git-page .diff-skeleton span:nth-child(4) { width: 68%; }
 
+/* Binary changes: the file before and after, side by side when there is room. */
+.git-page .git-media-preview {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  gap: var(--space-2);
+}
+.git-page.git-phone-page .git-media-preview { padding-inline: var(--screen-gutter); }
+.git-page .git-media-pane {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  border: 1px solid var(--hair);
+  border-radius: var(--radius-card);
+  background: var(--sc-diff-bg);
+}
+.git-page .git-media-pane figcaption {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-block-end: 1px solid var(--hair);
+  color: var(--text-dim);
+  font-size: var(--font-meta);
+  line-height: var(--font-meta-lh);
+}
+.git-page .git-media-size { font-variant-numeric: tabular-nums; }
+/* A checkerboard so transparency reads as such, in light and dark. */
+.git-page .git-media-stage {
+  --check: color-mix(in srgb, var(--text) 7%, transparent);
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  min-height: 8rem;
+  padding: var(--space-3);
+  background: repeating-conic-gradient(var(--check) 0 25%, transparent 0 50%) 0 0 / 16px 16px;
+}
+.git-page .git-media-open { display: flex; max-width: 100%; }
+.git-page .git-media-item { max-width: 100%; max-height: min(60vh, 32rem); object-fit: contain; }
+.git-page .git-media-audio { width: 100%; }
+.git-page .git-media-pdf { width: 100%; height: min(60vh, 32rem); border: 0; }
+.git-page .git-media-failed { margin: 0; color: var(--text-dim); font-size: var(--font-meta); }
+
 /* Review notes on working-tree hunks and branch reviews. */
 .git-page .review-draft {
   display: flex;
