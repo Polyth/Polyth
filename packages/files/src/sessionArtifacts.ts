@@ -14,11 +14,15 @@ import type {
 } from "@polyth/contracts";
 import { extractChangedFiles, isFileMutatingTool, usableToolPath } from "@polyth/contracts/tool-edits";
 import { workspaceExecutionPath } from "@polyth/contracts/workspace";
+import { effectiveHistory } from "@polyth/session";
 import { assertRelative, type FileService } from "./index.ts";
 
 export const SESSION_ARTIFACTS_PATH = "/api/files/session-artifacts";
 
-const EVENT_TYPES = ["user/message", "assistant/message", "tool/call", "tool/started", "tool/result"] as const;
+const EVENT_TYPES = [
+  "user/message", "assistant/message", "tool/call", "tool/started", "tool/result",
+  "session/created", "session/workspace-updated", "session/rewound", "session/rewind-cleared",
+] as const;
 
 const INBOX = "_inbox/";
 /** Pictures, sound, documents, diagrams and archives: made to be opened. */
@@ -82,6 +86,18 @@ export interface ArtifactFold {
   /** The files the history so far offers, oldest first. Whether they still
    *  exist, and what Git ignores, is the caller's to check. */
   candidates(): ArtifactCandidate[];
+  /** The same without the turns a rewind hides. */
+  visible(): ArtifactCandidate[];
+}
+
+/** The folder a session event says the chat works in. A merge or a move leaves
+ *  it, but the calls made there keep naming files by its path. */
+function checkoutIn(data: JsonObject): string | undefined {
+  const scalar = isObject(data.scalar) ? data.scalar : data;
+  if (typeof scalar.worktreePath === "string") return scalar.worktreePath;
+  const rows = isObject(data.workspace) && Array.isArray(data.workspace.repositories) ? data.workspace.repositories : [];
+  const primary = rows.find((row) => isObject(row) && row.repositoryId === "primary");
+  return isObject(primary) && typeof primary.path === "string" ? primary.path : undefined;
 }
 
 /** Reads a chat's history once, event by event, so a long chat is not read
@@ -89,6 +105,7 @@ export interface ArtifactFold {
 export function createArtifactFold(roots: readonly string[]): ArtifactFold {
   const byLength = [...roots].sort((left, right) => right.length - left.length);
   const settled: ArtifactCandidate[] = [];
+  const rewinds: SessionEvent[] = [];
   const theirs = new Set<string>();
   const tools = new Map<string, string>();
   let made = new Set<string>();
@@ -103,21 +120,42 @@ export function createArtifactFold(roots: readonly string[]): ArtifactFold {
       path, seq: answerSeq || lastSeq, from: "agent", needsIgnored: !path.startsWith(INBOX) && TEXT.test(path),
     }));
   };
+  const close = (): void => {
+    settled.push(...turn());
+    made = new Set();
+    named = new Set();
+    changed = new Map();
+    tools.clear();
+    answerSeq = 0;
+  };
+  const candidates = (): ArtifactCandidate[] => [...settled, ...turn()];
   const ownInbox = (path: string): boolean => path.startsWith(INBOX) && !theirs.has(path);
   return {
-    candidates: () => [...settled, ...turn()],
+    candidates,
+    visible() {
+      if (rewinds.length === 0) return candidates();
+      const rows = [...candidates().map((data) => ({ seq: data.seq, type: "artifact", data })), ...rewinds]
+        .sort((left, right) => left.seq - right.seq);
+      return effectiveHistory(rows as unknown as SessionEvent[]).events.map((row) => row.data as unknown as ArtifactCandidate);
+    },
     push(event) {
       const data = (event.data ?? {}) as JsonObject;
+      if (event.type === "session/created" || event.type === "session/workspace-updated") {
+        const checkout = checkoutIn(data);
+        if (checkout && !byLength.includes(checkout)) {
+          byLength.push(checkout);
+          byLength.sort((left, right) => right.length - left.length);
+        }
+        return;
+      }
+      if (event.type === "session/rewound" || event.type === "session/rewind-cleared") {
+        close();
+        rewinds.push(event);
+        return;
+      }
       if (event.type === "user/message") {
         // A message sent while the agent works leaves the files to its answer.
-        if (answerSeq) {
-          settled.push(...turn());
-          made = new Set();
-          named = new Set();
-          changed = new Map();
-          tools.clear();
-          answerSeq = 0;
-        }
+        if (answerSeq) close();
         for (const attachment of Array.isArray(data.attachments) ? data.attachments : []) {
           const raw = (attachment as { path?: unknown } | null)?.path;
           const path = typeof raw === "string" ? projectPath(raw, byLength) : null;
@@ -159,6 +197,24 @@ export function artifactCandidates(events: readonly SessionEvent[], roots: reado
   const fold = createArtifactFold(roots);
   for (const event of events) fold.push(event);
   return fold.candidates();
+}
+
+/** The name a chat's file gets where its own is taken: another chat may have
+ *  left a `report.pdf` in the same project. */
+export const ownInboxName = (sessionId: string, path: string): string => `${INBOX}${sessionId}-${path.slice(INBOX.length)}`;
+
+/** One chat's `_inbox` file: in its isolated checkout until the work is merged,
+ *  then in the project, under the chat's own name before the shared one. */
+export async function findInboxFile(
+  files: Pick<FileService, "stat">, checkout: string, project: string, sessionId: string, path: string,
+): Promise<{ root: string; path: string; size: number } | null> {
+  const places = [[project, ownInboxName(sessionId, path)], [project, path]] as [string, string][];
+  if (checkout !== project) places.unshift([checkout, path]);
+  for (const [root, name] of places) {
+    const stat = await files.stat(root, name).catch(() => null);
+    if (stat?.kind === "file") return { root, path: name, size: stat.size };
+  }
+  return null;
 }
 
 export interface SessionArtifact {
@@ -212,7 +268,7 @@ export function sessionArtifactsRoute(deps: SessionArtifactsDeps): (request: Rou
     });
     current.reading = read.catch(() => undefined);
     await read;
-    return current.fold.candidates();
+    return current.fold.visible();
   };
 
   return async (request) => {
@@ -233,23 +289,25 @@ export function sessionArtifactsRoute(deps: SessionArtifactsDeps): (request: Rou
     const candidates = await candidatesOf(sessionId, [...new Set([checkout, project.path])]);
     const files = await deps.filesFor(projectId);
     const paths = [...new Set(candidates.map((candidate) => candidate.path).reverse())].slice(0, MAX_FILES);
-    const found = new Map<string, { size: number }>();
+    const found = new Map<string, { path: string; size: number }>();
     for (let at = 0; at < paths.length; at += CHECKS) {
       await Promise.all(paths.slice(at, at + CHECKS).map(async (path) => {
-        // Uploads sit at the project root; an isolated agent's own files do not.
-        for (const root of new Set(path.startsWith(INBOX) ? [project.path, checkout] : [checkout])) {
-          const stat = await files.stat(root, path).catch(() => null);
-          if (stat?.kind === "file") { found.set(path, { size: stat.size }); return; }
+        if (path.startsWith(INBOX)) {
+          const file = await findInboxFile(files, checkout, project.path, sessionId, path);
+          if (file) found.set(path, file);
+          return;
         }
+        const stat = await files.stat(checkout, path).catch(() => null);
+        if (stat?.kind === "file") found.set(path, { path, size: stat.size });
       }));
     }
-    const ignored = await files.ignored?.(checkout, [...found.keys()]).catch(() => undefined);
+    const ignored = await files.ignored?.(checkout, [...found.values()].map((file) => file.path)).catch(() => undefined);
     const artifacts = candidates.flatMap(({ needsIgnored, ...candidate }): SessionArtifact[] => {
       const file = found.get(candidate.path);
-      const hidden = ignored?.has(candidate.path) === true;
+      const hidden = file !== undefined && ignored?.has(file.path) === true;
       // `null` is a project without Git; an unknown answer keeps a text out.
       if (!file || (needsIgnored && !hidden && ignored !== null)) return [];
-      return [{ ...candidate, size: file.size, ignored: hidden }];
+      return [{ ...candidate, path: file.path, size: file.size, ignored: hidden }];
     });
     request.json(200, { artifacts });
     return true;

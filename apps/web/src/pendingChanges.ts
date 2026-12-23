@@ -71,7 +71,8 @@ export function sessionEditedPaths(
  * appear, and empty session tools hide the control even when git is dirty.
  * After commit/push, session files stay listed with `source: "tools"`.
  * `ignoredArtifacts` stand under their answer instead: Git never commits them.
- * They are relative to `checkout`, the folder this chat writes in.
+ * They are relative to `checkout`, the folder this chat writes in; a path
+ * outside it is one from a checkout the chat has left.
  */
 export function selectPendingChanges(
   status: GitStatus | null,
@@ -80,8 +81,11 @@ export function selectPendingChanges(
   ignoredArtifacts: readonly string[] = [],
   checkout = repoRoot,
 ): PendingChangeSource {
-  const sessionPaths = usableToolPaths(toolPaths)
-    .filter((path) => !ignoredArtifacts.includes(relativizeToRepo(path, checkout ?? "")));
+  const sessionPaths = usableToolPaths(toolPaths).filter((path) => {
+    const here = relativizeToRepo(path, checkout ?? "");
+    const left = /^(?:\/|[a-z]:\/)/i.test(here);
+    return !ignoredArtifacts.some((artifact) => here === artifact || (left && here.endsWith(`/${artifact}`)));
+  });
   if (sessionPaths.length === 0) return { source: status ? "git" : "tools", paths: [], dirtyPaths: [] };
   if (!status) return { source: "tools", paths: sessionPaths, dirtyPaths: [] };
   const dirty = gitChangedFiles(status);

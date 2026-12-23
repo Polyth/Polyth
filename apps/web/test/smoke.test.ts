@@ -511,6 +511,8 @@ test("only the ignored artifact itself leaves the changed files, not a namesake 
   assert.deepEqual(selectPendingChanges(null, edited, "/repo", ["notes.md"]).paths, ["/repo/docs/notes.md", "src/notes.md"]);
   // An isolated chat writes in its own checkout, not in the project's folder.
   assert.deepEqual(selectPendingChanges(null, ["/wt/notes.md", "/wt/docs/notes.md"], "/repo", ["notes.md"], "/wt").paths, ["/wt/docs/notes.md"]);
+  // Merged: its tool calls still name the checkout that is gone.
+  assert.deepEqual(selectPendingChanges(null, ["/wt/_inbox/report.html", "/wt/src/a.ts"], "/repo", ["_inbox/report.html"]).paths, ["/wt/src/a.ts"]);
 });
 
 test("pending-change source lists session tool paths independently of leftover git dirt", () => {

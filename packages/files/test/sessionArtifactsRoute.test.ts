@@ -152,7 +152,66 @@ test("a file an isolated agent put in its own _inbox opens from its chat only", 
   h.put(h.isolate, "_inbox/both.txt", "isolate");
   h.put(h.app, "_inbox/both.txt", "project");
   assert.equal(await h.raw("_inbox/mine.txt", "isolated"), "from the isolate");
-  assert.equal(await h.raw("_inbox/both.txt", "isolated"), "project", "an upload keeps its one home");
+  assert.equal(await h.raw("_inbox/both.txt", "isolated"), "isolate", "another chat's file of that name is not this one's");
+  h.add("isolated", "tool/call", { callId: "a", tool: "Bash", input: { command: "cp a _inbox/both.txt" } });
+  h.add("isolated", "assistant/message", { text: "Done." });
+  h.put(h.app, "_inbox/both.txt", "a longer text of another chat");
+  assert.deepEqual((await h.get("projectId=p&sessionId=isolated")).map((item) => item.size), ["isolate".length]);
   await assert.rejects(h.raw("_inbox/mine.txt", "chat"), (error: { code?: string }) => error.code === "not-found");
   await assert.rejects(h.raw("_inbox/mine.txt"), (error: { code?: string }) => error.code === "not-found");
+});
+
+test("after a merge the chat still finds what it wrote by its former checkout's path", async (t) => {
+  const h = fixture(t);
+  const former = "/work/isolates/one";
+  h.put(h.app, "_inbox/mine.pdf");
+  h.put(h.app, "shots/a.png");
+  // `chat` runs in the project now; only its history knows where it worked.
+  h.add("chat", "session/created", { worktreePath: former });
+  h.add("chat", "tool/call", { callId: "a", tool: "Write", input: { file_path: `${former}/_inbox/mine.pdf`, content: "" } });
+  h.add("chat", "assistant/message", { text: `![a](${former}/shots/a.png)` });
+  assert.deepEqual(paths(await h.get("projectId=p&sessionId=chat")), ["_inbox/mine.pdf", "shots/a.png"]);
+});
+
+test("a chat isolated or moved midway finds the files of each place it worked in", async (t) => {
+  const h = fixture(t);
+  for (const name of ["old", "new"]) h.put(h.app, `_inbox/${name}.bin`);
+  h.add("chat", "session/created", { workspace: { repositories: [{ repositoryId: "primary", path: "/work/first" }] } });
+  h.add("chat", "tool/call", { callId: "a", tool: "Bash", input: { command: "cp a /work/first/_inbox/old.bin" } });
+  h.add("chat", "session/workspace-updated", { scalar: { worktreePath: "/work/isolates/two" } });
+  h.add("chat", "tool/call", { callId: "b", tool: "Bash", input: { command: "cp a /work/isolates/two/_inbox/new.bin" } });
+  h.add("chat", "assistant/message", { text: "Done." });
+  assert.deepEqual(paths(await h.get("projectId=p&sessionId=chat")), ["_inbox/new.bin", "_inbox/old.bin"]);
+});
+
+test("a merged file whose name was taken is shown from its own copy", async (t) => {
+  const h = fixture(t);
+  h.put(h.app, "_inbox/report.pdf", "another chat's");
+  h.put(h.app, "_inbox/chat-report.pdf", "mine");
+  h.add("chat", "tool/call", { callId: "a", tool: "Bash", input: { command: "cp a _inbox/report.pdf" } });
+  h.add("chat", "assistant/message", { text: "Done." });
+  assert.deepEqual((await h.get("projectId=p&sessionId=chat")).map((item) => [item.path, item.size]), [["_inbox/chat-report.pdf", 4]]);
+  assert.equal(await h.raw("_inbox/report.pdf", "chat"), "mine");
+  assert.equal(await h.raw("_inbox/report.pdf", "isolated"), "another chat's");
+});
+
+test("a rewound turn takes its artifacts along; restoring it brings them back", async (t) => {
+  const h = fixture(t);
+  for (const file of ["a.png", "b.png", "c.png", "_inbox/late.bin"]) h.put(h.app, file);
+  const list = async () => paths(await h.get("projectId=p&sessionId=chat"));
+  h.add("chat", "user/message", { text: "one" });
+  h.add("chat", "assistant/message", { text: "`a.png`" });
+  h.add("chat", "user/message", { text: "two" });
+  h.add("chat", "assistant/message", { text: "`b.png`" });
+  assert.deepEqual(await list(), ["a.png", "b.png"]);
+  h.add("chat", "session/rewound", { atSeq: 3 });
+  h.add("chat", "tool/call", { callId: "a", tool: "Bash", input: { command: "cp a _inbox/late.bin" } });
+  assert.deepEqual(await list(), ["a.png"], "also what the stopped turn still wrote");
+  h.add("chat", "session/rewind-cleared", { rewindSeq: 5 });
+  assert.deepEqual(await list(), ["_inbox/late.bin", "a.png", "b.png"]);
+  h.add("chat", "session/rewound", { atSeq: 3 });
+  h.add("chat", "session/rewind-cleared", { rewindSeq: 8, replaced: true });
+  h.add("chat", "user/message", { text: "two again" });
+  h.add("chat", "assistant/message", { text: "`c.png`" });
+  assert.deepEqual(await list(), ["a.png", "c.png"]);
 });

@@ -5878,9 +5878,15 @@ of other people's private chats, so it is never listed and a tool's output is
 no source of names; a file a script named by itself therefore stays unlisted.
 A file that is gone from disk is left out. An artifact Git ignores is dropped
 from the changed files (`selectPendingChanges`), so it is not counted twice.
+A rewound turn takes its artifacts off the list until it is restored.
 Merging or discarding an isolated chat carries its ignored artifacts, and all
 of its `_inbox` ones, into the project (`preserveSessionMedia`); until then the
-chat reads its `_inbox` files from its own checkout.
+chat reads its `_inbox` files from its own checkout first. Where another chat's
+file already has the name, the carried one is kept as
+`_inbox/<session id>-<name>` and the chat reads that (`findInboxFile`).
+Discarding still drops files Git would have committed. The history keeps naming
+files by the checkout the chat has left, so the list also knows every folder
+its session events recorded.
 
 Next to prose an activity block's gap counts the
 empty band around a 36px row's title (`--activity-row-band`, `--space-2`), so

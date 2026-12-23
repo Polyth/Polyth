@@ -34,7 +34,7 @@ import { createReadFileAgentTool, FILES_PACKAGE_ID } from "./readFileTool.ts";
 import { createRemoteFileService } from "./remote.ts";
 import { ensureInboxIgnored, INBOX_DIR, isInboxPath } from "./inboxIgnore.ts";
 import { inlineAiRoutes } from "./inlineAiRoutes.ts";
-import { artifactCandidates, SESSION_ARTIFACTS_PATH, sessionArtifactsRoute } from "./sessionArtifacts.ts";
+import { artifactCandidates, findInboxFile, ownInboxName, SESSION_ARTIFACTS_PATH, sessionArtifactsRoute } from "./sessionArtifacts.ts";
 import { SESSION_EDITS_PATH, sessionEditsRoute } from "./sessionEdits.ts";
 import {
   createWorkspaceInstructionSource,
@@ -280,12 +280,14 @@ export function createSessionMediaService(
       const fs = await filesFor(projectId);
       const events: SessionEvent[] = [];
       for (const sessionId of sessionIds) events.push(...await readEvents(sessionId));
-      const paths = [...new Set([
-        ...referencedSessionMediaPaths(events),
-        // What the agent made for its reader, any type: the shelf lists it.
-        ...sessionIds.flatMap((sessionId) => artifactCandidates(events.filter((event) => event.sessionId === sessionId), [sourceRoot, destinationRoot]))
-          .filter((candidate) => candidate.from === "agent").map((candidate) => candidate.path),
-      ])];
+      // What the agent made for its reader, any type: the shelf lists it.
+      const made = new Map<string, string[]>();
+      for (const sessionId of sessionIds) {
+        const own = artifactCandidates(events.filter((event) => event.sessionId === sessionId), [sourceRoot, destinationRoot])
+          .filter((candidate) => candidate.from === "agent").map((candidate) => candidate.path);
+        for (const rel of new Set(own)) made.set(rel, [...made.get(rel) ?? [], ownInboxName(sessionId, rel)]);
+      }
+      const paths = [...new Set([...referencedSessionMediaPaths(events), ...made.keys()])];
       if (paths.length === 0) return empty;
       // A `from=` data file is rendered as rows, so the images it names live
       // in the chat too. Read it from the released checkout (the only place an
@@ -316,7 +318,8 @@ export function createSessionMediaService(
         sourceRoot,
         destinationRoot,
         exists,
-        copy: (rel) => fs.copy(sourceRoot, rel, destinationRoot, rel),
+        copy: (rel, as = rel) => fs.copy(sourceRoot, rel, destinationRoot, as),
+        ownNames: (rel) => rel.startsWith(INBOX_PREFIX) ? made.get(rel) ?? [] : [],
         ...(ignored ? { ignored } : {}),
       });
     },
@@ -489,13 +492,11 @@ export function workspaceRoutes(deps: {
       );
       if (!chat) {
         const root = await rootForQuery();
-        // An isolated agent's own `_inbox` is in its checkout until the work
-        // is merged; its chat, and only its chat, reads it there.
-        if (rel.startsWith(INBOX_PREFIX) && query("sessionId") && !query("repositoryId")) {
-          const checkout = await rootOfQuery();
-          const fs = await filesFor(query("projectId"));
-          const has = (at: string) => fs.stat(at, rel).then(() => true, () => false);
-          if (checkout !== root && !await has(root) && await has(checkout)) return { root: checkout, rel };
+        // What a chat's own agent left in `_inbox` is read from its chat only.
+        const sessionId = query("sessionId");
+        if (rel.startsWith(INBOX_PREFIX) && sessionId && !query("repositoryId")) {
+          const file = await findInboxFile(await filesFor(query("projectId")), await rootOfQuery(), root, sessionId, rel);
+          if (file) return { root: file.root, rel: file.path };
         }
         return { root, rel };
       }

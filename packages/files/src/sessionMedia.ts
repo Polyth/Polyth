@@ -285,7 +285,9 @@ export async function preserveSessionMedia(input: {
   destinationRoot: string;
   exists(root: string, rel: string): Promise<boolean>;
   /** Copy one file from the source to the destination, disk to disk. */
-  copy(rel: string): Promise<void>;
+  copy(rel: string, as?: string): Promise<void>;
+  /** Where a file the chat made goes when another chat's has its name. */
+  ownNames?(rel: string): readonly string[];
   /** The subset of `paths` Git ignores at the destination, in one batch.
    *  Absent: every path is eligible (pure copy callers and tests). */
   ignored?(paths: readonly string[]): Promise<readonly string[]>;
@@ -311,6 +313,11 @@ export async function preserveSessionMedia(input: {
     try {
       if (await input.exists(input.destinationRoot, rel)) {
         skipped.push(rel);
+        for (const name of input.ownNames?.(rel) ?? []) {
+          if (await input.exists(input.destinationRoot, name) || !await input.exists(input.sourceRoot, rel)) continue;
+          await input.copy(rel, name);
+          copied.push(name);
+        }
         continue;
       }
       if (!(await input.exists(input.sourceRoot, rel))) {

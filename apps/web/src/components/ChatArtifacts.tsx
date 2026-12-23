@@ -25,7 +25,8 @@ function countLabel(count: number): string {
   return tr(form === "one" ? "artifacts.one" : form === "few" ? "artifacts.few" : form === "many" ? "artifacts.many" : "artifacts.other", { count });
 }
 
-const nameOf = (path: string): string => path.slice(path.lastIndexOf("/") + 1);
+/** `_inbox` keeps a file under a unique prefix; people know it without. */
+const nameOf = (path: string): string => path.slice(path.lastIndexOf("/") + 1).replace(/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}-(?=.)/i, "");
 
 export default function ChatArtifacts({ projectId, sessionId, from, until }: {
   projectId: string;

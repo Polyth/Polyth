@@ -289,3 +289,28 @@ test("createSessionMediaService keeps what the agent left in _inbox, any type an
   assert.ok(existsSync(join(root, "_inbox", ".gitignore")));
   assert.equal(existsSync(join(root, "_inbox", "draft.txt")), false, "a file this chat never named stays unlisted");
 });
+
+test("createSessionMediaService never drops an _inbox file because another chat has its name", async (t) => {
+  const base = mkdtempSync(join(tmpdir(), "polyth-session-taken-"));
+  t.after(() => rmSync(base, { recursive: true, force: true }));
+  const worktree = join(base, "worktree");
+  const root = join(base, "project");
+  for (const folder of [worktree, root]) mkdirSync(join(folder, "_inbox"), { recursive: true });
+  writeFileSync(join(root, "_inbox", "report.pdf"), "another chat's");
+  writeFileSync(join(worktree, "_inbox", "report.pdf"), "mine");
+  // The person's own upload is the same file in both places.
+  for (const folder of [worktree, root]) writeFileSync(join(folder, "_inbox", "upload.png"), "photo");
+  const event = (seq: number, type: string, data: object): SessionEvent =>
+    ({ id: `e${seq}`, sessionId: "s1", seq, time: 1, type, data, v: 1 }) as SessionEvent;
+  const service = createSessionMediaService(async () => createFileService(), async () => [
+    event(1, "user/message", { text: "go", attachments: [{ path: "_inbox/upload.png" }] }),
+    event(2, "tool/call", { callId: "a", tool: "Bash", input: { command: "cp out.pdf _inbox/report.pdf" } }),
+    event(3, "assistant/message", { text: "Done." }),
+  ]);
+  const preserve = () => service.preserve({ sessionIds: ["s1"], projectId: "p", sourceRoot: worktree, destinationRoot: root });
+  const result = await preserve();
+  assert.deepEqual([result.copied, result.skipped], [["_inbox/s1-report.pdf"], ["_inbox/upload.png", "_inbox/report.pdf"]]);
+  assert.equal(readFileSync(join(root, "_inbox", "report.pdf"), "utf8"), "another chat's");
+  assert.equal(readFileSync(join(root, "_inbox", "s1-report.pdf"), "utf8"), "mine");
+  assert.deepEqual((await preserve()).copied, [], "a repeated cleanup adds nothing");
+});

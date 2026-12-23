@@ -97,7 +97,7 @@ test("an answer offers its artifacts and the whole chat's, and a bare basename o
         event("turn/stopped", { turnId: "t2", reason: "completed" }),
       ]) applyEvent(ev);
       served = [
-        { path: "_inbox/from-me.png", seq: 1, from: "person", size: 2048, ignored: true },
+        { path: "_inbox/3f0c8a52-6d1e-4b7a-9c55-0a1b2c3d4e5f-from-me.png", seq: 1, from: "person", size: 2048, ignored: true },
         { path: "out/old.zip", seq: 5, from: "agent", size: 1, ignored: false },
         { path: "docs/report.pdf", seq: 5, from: "agent", size: 1536, ignored: false },
         { path: "docs/report.pdf", seq: 9, from: "agent", size: 1536, ignored: false },
@@ -115,7 +115,7 @@ test("an answer offers its artifacts and the whole chat's, and a bare basename o
     await click('.chat-artifacts-shelf [role="tab"]:nth-child(2)');
     assert.deepEqual(text(".chat-artifacts-shelf .chat-artifacts-name"), ["report.pdf", "chart.png", "old.zip"], "newest first, each file once");
     await click('.chat-artifacts-shelf [role="tab"]:nth-child(3)');
-    assert.deepEqual(text(".chat-artifacts-shelf .chat-artifacts-name"), ["from-me.png"], "the person's own files stand apart");
+    assert.deepEqual(text(".chat-artifacts-shelf .chat-artifacts-name"), ["from-me.png"], "the person's own files stand apart, by the names they had");
 
     const escape = () => act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
     await click(".chat-artifacts-shelf li .ui-icon-btn");
