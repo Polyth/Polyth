@@ -976,7 +976,7 @@ exactly that receipt, and any other mismatch stays `recovery-required`. A releas
 is durable on its own, so a move that fails after releasing a subagent leaves a chat
 that recovers where it still is.
 
-Files stay in the old folder. So chat images keep working, `_inbox/*` and media the
+Files stay in the old folder. So chat images and artifacts keep working, `_inbox/*` and files the
 target's Git ignores are copied to the same relative path (`sessionMedia`, without
 overwriting); other referenced media isn't, because a move must not leave untracked
 files in someone's repository, and those images stop showing. An open terminal keeps
