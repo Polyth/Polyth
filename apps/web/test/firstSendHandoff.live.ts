@@ -75,6 +75,8 @@ const startServer = (): void => {
     POLYTH_DATA_DIR: dataDir,
     POLYTH_DEPLOYMENT_PROFILE: "local-trusted",
     POLYTH_AGENT_BETA: "1",
+    // Every turn is answered by the synthetic stand-in below, never a provider.
+    POLYTH_AGENT_BETA_MODEL_TURNS: "1",
     HOST: "127.0.0.1",
     PORT: String(PORT),
     PATH: `${binDir}:${process.env.PATH ?? ""}`,
@@ -176,6 +178,8 @@ async function buildFixture(): Promise<void> {
   // The control plane only bootstraps into an otherwise empty data root, so
   // claim it before writing the fake runtime's seed file.
   await claimInstallation(BASE);
+  // Start opens its "What's new" guide over the chat a few seconds after sign-in.
+  await writeFile(join(dataDir, "packages.json"), JSON.stringify({ start: false }));
   await writeFile(join(dataDir, "oc-seed.json"), JSON.stringify({ sessions: [], createdTurnBehaviors: {} }, null, 2));
 }
 
@@ -247,6 +251,8 @@ async function openHero(browser: Browser): Promise<Page> {
   contexts.push(context);
   await context.addInitScript(() => {
     localStorage.setItem("polyth.prefs", JSON.stringify({ persona: "engineer", plugins: [] }));
+    // The first-open shell tour covers the shell and holds focus.
+    localStorage.setItem("polyth.shellIntro.v1", JSON.stringify({ seenVersion: 1_000_000 }));
   });
   const page = await context.newPage();
   await page.goto(`${BASE}/p/${projectId}`, { waitUntil: "load" });

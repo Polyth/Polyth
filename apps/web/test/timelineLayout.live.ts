@@ -2,38 +2,39 @@
 // isolated synthetic runtime (timelineLayoutFixtureSetup.mjs + the shared
 // fake model backend) and asserts the spec's acceptance items: centered
 // reading measure with zero document overflow, reserved utility/reveal
-// regions that never cover transcript content, tail clearance, streaming
-// tail-follow and reader-held positions, a named keyboard-operable
-// `Jump to latest`, suffix-window reveal/jump/anchor stability across reload
-// and server restart, and event-log purity for every layout interaction.
+// regions that never cover transcript content, tail clearance, a sent prompt
+// at the top with its answer filling the screen below it, tail-follow and
+// reader-held positions, a named keyboard-operable `Jump to latest`,
+// suffix-window reveal/jump/anchor stability across reload and server restart,
+// and event-log purity for every layout interaction.
 //
 // Kept OUTSIDE the default *.test.ts glob on purpose; run it explicitly:
 //
 //   node --test apps/web/test/timelineLayout.live.ts
 //
 // Self-booting: builds the disposable fixture, builds apps/web/dist when
-// missing, and starts an isolated Polyth server on port 4463 whose PATH
-// resolves `opencode` to the synthetic fake. Override with POLYTH_LIVE_URL to
-// point at an externally started fixture runtime instead.
+// missing, and starts an isolated Polyth server on port 4463 (POLYTH_LIVE_PORT)
+// whose PATH resolves `opencode` to the synthetic fake. Override with
+// POLYTH_LIVE_URL to point at an externally started fixture runtime instead.
 //   POLYTH_CHROMIUM_PATH   Chromium executable (well-known paths otherwise)
 //   POLYTH_LIVE_ARTIFACTS  directory for screenshots
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, execFileSync, type ChildProcess } from "node:child_process";
-import { access, mkdir } from "node:fs/promises";
+import { access, mkdir, rm } from "node:fs/promises";
 import { constants, existsSync } from "node:fs";
 import { join } from "node:path";
 import type { Browser, BrowserContext, Page } from "playwright-core";
-import { TIMELINE_SETTLE_DURATION_MS } from "../src/timelineLift.ts";
 import {
   FIXTURE_BIN, FIXTURE_DATA, FIXTURE_HOME, MANY_TURNS, OC_SEED, OC_STATE,
-  PROJECT_ID, REPO_ROOT, SESSIONS, buildTimelineLayoutFixture,
+  PROJECT_ID, REPO_ROOT, RUN_ROOT, SESSIONS, buildTimelineLayoutFixture,
 } from "./timelineLayoutFixtureSetup.mjs";
 
 // ---- environment -----------------------------------------------------------
 
 const SELF_BOOT = !process.env.POLYTH_LIVE_URL;
-const BASE = (process.env.POLYTH_LIVE_URL ?? "http://127.0.0.1:4463").replace(/\/$/, "");
+const PORT = Number(process.env.POLYTH_LIVE_PORT ?? 4463);
+const BASE = (process.env.POLYTH_LIVE_URL ?? `http://127.0.0.1:${PORT}`).replace(/\/$/, "");
 const ARTIFACTS = process.env.POLYTH_LIVE_ARTIFACTS ?? "/tmp/polyth-tl01-artifacts";
 let streamSessionId = SESSIONS.stream;
 let workSessionId = SESSIONS.work;
@@ -67,20 +68,35 @@ const contexts: BrowserContext[] = [];
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-const SERVER_ENV = () => ({
-  ...process.env,
-  HOME: FIXTURE_HOME,
-  XDG_CONFIG_HOME: join(FIXTURE_HOME, ".config"),
-  XDG_DATA_HOME: join(FIXTURE_HOME, ".local/share"),
-  OPENCODE_CONFIG_DIR: join(FIXTURE_HOME, "opencode"),
-  POLYTH_DATA_DIR: FIXTURE_DATA,
-  PORT: "4463",
-  PATH: `${FIXTURE_BIN}:${process.env.PATH ?? ""}`,
-  MSGACT_OC_SEED: OC_SEED,
-  MSGACT_OC_STATE: OC_STATE,
-  MSGACT_STREAM_STEP_MS: "500",
-  POLYTH_FAKE_BROWSER: "1",
-});
+const SERVER_ENV = (): NodeJS.ProcessEnv => {
+  // The ambient shell may point at a real deployment; the isolated fixture must
+  // not inherit its public origin, trusted proxies or operator debug access.
+  const env: NodeJS.ProcessEnv = { ...process.env };
+  delete env.POLYTH_PUBLIC_ORIGIN;
+  delete env.POLYTH_DEBUG_AGENT_ACCESS;
+  delete env.POLYTH_UI_PASSWORD;
+  delete env.POLYTH_UI_PASSWORD_LOCALHOST;
+  delete env.POLYTH_TRUSTED_PROXIES;
+  return {
+    ...env,
+    HOME: FIXTURE_HOME,
+    XDG_CONFIG_HOME: join(FIXTURE_HOME, ".config"),
+    XDG_DATA_HOME: join(FIXTURE_HOME, ".local/share"),
+    OPENCODE_CONFIG_DIR: join(FIXTURE_HOME, "opencode"),
+    POLYTH_DATA_DIR: FIXTURE_DATA,
+    POLYTH_DEPLOYMENT_PROFILE: "local-trusted",
+    POLYTH_AGENT_BETA: "1",
+    // Every turn is answered by the synthetic stand-in, never a provider.
+    POLYTH_AGENT_BETA_MODEL_TURNS: "1",
+    HOST: "127.0.0.1",
+    PORT: String(PORT),
+    PATH: `${FIXTURE_BIN}:${process.env.PATH ?? ""}`,
+    MSGACT_OC_SEED: OC_SEED,
+    MSGACT_OC_STATE: OC_STATE,
+    MSGACT_STREAM_STEP_MS: "500",
+    POLYTH_FAKE_BROWSER: "1",
+  };
+};
 
 const startServer = () => {
   serverProc = spawn(process.execPath, ["packages/server/src/index.ts"], {
@@ -116,7 +132,7 @@ const waitHealthy = async () => {
 before(async () => {
   await mkdir(ARTIFACTS, { recursive: true });
   if (SELF_BOOT) {
-    await buildTimelineLayoutFixture();
+    await buildTimelineLayoutFixture(BASE);
     if (!existsSync(join(REPO_ROOT, "apps/web/dist/index.html"))) {
       execFileSync(process.execPath, ["apps/web/build.ts"], { cwd: REPO_ROOT, stdio: "pipe" });
     }
@@ -142,10 +158,18 @@ after(async () => {
   for (const c of contexts) await c.close().catch(() => {});
   await browser?.close().catch(() => {});
   await stopServer();
+  await rm(RUN_ROOT, { recursive: true, force: true }).catch(() => {});
 });
 
-// Persona seed skips first-run onboarding deterministically (prefs contract).
-const PERSONA_SEED = JSON.stringify({ persona: "engineer", plugins: [] });
+/** An account past its first run: a persona picked, and the shell tour (which
+ *  covers the shell and holds focus) seen in this and any later version. */
+const FIRST_RUN_SEED: Array<[string, string]> = [
+  ["polyth.prefs", JSON.stringify({ persona: "engineer", plugins: [] })],
+  ["polyth.shellIntro.v1", JSON.stringify({ seenVersion: 1_000_000 })],
+];
+const seedFirstRun = (context: BrowserContext) => context.addInitScript((seed) => {
+  for (const [key, value] of seed) localStorage.setItem(key, value);
+}, FIRST_RUN_SEED);
 
 interface OpenOpts {
   width: number;
@@ -171,9 +195,8 @@ async function openApp(opts: OpenOpts): Promise<LivePage> {
   if (opts.clipboard) {
     await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: BASE });
   }
-  await context.addInitScript((seed: string) => {
-    localStorage.setItem("polyth.prefs", seed);
-  }, PERSONA_SEED);
+  await seedFirstRun(context);
+  await context.addInitScript(installTailProbe);
   const page = await context.newPage();
   const errors: string[] = [];
   page.on("pageerror", (err) => errors.push(String(err)));
@@ -697,169 +720,175 @@ test("new-chat spawn status stays above the still-mounted composer", async () =>
 });
 
 // =============================================================================
-// 3. Streaming (spec 9.1 item 4): every new prompt keeps a visible tail of the
-//    previous answer; a small upward gesture that keeps the tail visible
-//    soft-locks the position above the live runway, one that hides the tail
-//    detaches while the SAME response grows; revealing the tail again hides
-//    Jump to latest, which remains keyboard-operable and reconnects.
+// 3. Streaming: a prompt sent here goes to the top of the reading area, its
+//    answer fills the blank below it while nothing moves, and only a tail that
+//    reaches the composer edge moves the view, line by line. Any gesture back
+//    up hands the view to the reader, however small; they follow again by
+//    coming down to the tail, by Jump to latest (keyboard-operable) or with
+//    their next prompt.
 // =============================================================================
 
-test("streaming: contextual fresh turn, immediate reader detach, keyboard Jump to latest, resumed follow", async () => {
+/** Where the view stands: the newest prompt against the top of the reading
+ *  area, and the tail against the line it rests on above the composer. */
+interface TailState {
+  scrollTop: number;
+  distance: number;
+  /** Transcript below that line; negative while there is blank above it. */
+  hidden: number;
+  promptTop: number;
+  promptGap: number;
+  reveal: boolean;
+  streaming: boolean;
+}
+interface TailProbe {
+  read: () => TailState;
+  /** What every frame shows until the answer has finished, or for `ms`. */
+  watch: (ms?: number) => Promise<TailState[]>;
+}
+type ProbedWindow = Window & { __tail: TailProbe };
+
+/** Init script: runs in the page, self-contained. */
+function installTailProbe(): void {
+  const px = (value: string) => Number.parseFloat(value) || 0;
+  const read = (): TailState => {
+    const el = document.querySelector<HTMLElement>(".timeline")!;
+    const port = el.getBoundingClientRect();
+    const style = getComputedStyle(el);
+    const prompt = [...el.querySelectorAll<HTMLElement>(":scope > .msg.user")].at(-1)!;
+    return {
+      scrollTop: el.scrollTop,
+      distance: el.scrollHeight - el.scrollTop - el.clientHeight,
+      hidden: el.querySelector<HTMLElement>(":scope > .timeline-extent-floor")!.getBoundingClientRect().top
+        - (port.bottom - px(style.scrollPaddingBottom)),
+      promptTop: prompt.getBoundingClientRect().top - port.top - px(style.scrollPaddingTop),
+      promptGap: Math.min(24, px(style.rowGap)),
+      reveal: document.querySelector(".timeline-reveal .jump-latest") !== null,
+      streaming: document.querySelector('.msg.assistant[aria-label="Assistant response streaming"]') !== null,
+    };
+  };
+  // After the frame's layout work, so only painted states count.
+  const painted = () => new Promise<void>((resolve) => requestAnimationFrame(() => {
+    const channel = new MessageChannel();
+    channel.port1.onmessage = () => { channel.port1.close(); resolve(); };
+    channel.port2.postMessage(null);
+  }));
+  (window as unknown as ProbedWindow).__tail = {
+    read,
+    watch: async (ms) => {
+      const samples: TailState[] = [];
+      const started = performance.now();
+      let seen = false;
+      for (;;) {
+        await painted();
+        const now = read();
+        samples.push(now);
+        seen ||= now.streaming;
+        const spent = performance.now() - started;
+        if (ms !== undefined ? spent > ms : (seen && !now.streaming) || spent > 15_000) return samples;
+      }
+    },
+  };
+}
+
+const readTail = (page: Page): Promise<TailState> =>
+  page.evaluate(() => (window as unknown as ProbedWindow).__tail.read());
+const watchTail = (page: Page, ms?: number): Promise<TailState[]> =>
+  page.evaluate((limit) => (window as unknown as ProbedWindow).__tail.watch(limit), ms);
+
+const sendFromComposer = async (page: Page, text: string) => {
+  await page.fill("textarea[data-composer-input]", text);
+  await page.click(".composer-chat button.send");
+  await page.waitForFunction((sent) => [...document.querySelectorAll<HTMLElement>(".timeline > .msg.user")]
+    .at(-1)?.textContent?.includes(sent) === true, text);
+};
+
+const atTheTop = (state: TailState) => Math.abs(state.promptTop - state.promptGap) <= 1;
+
+test("streaming: a sent prompt goes to the top, its answer fills the screen, then the view follows", async () => {
   const lp = await openApp({ width: 1280, height: 520, session: streamSessionId, ready: ".msg" });
   const { page } = lp;
-
-  // --- a new user turn preserves the previous answer's visible tail --------
   const before = await scrollState(page);
   assert.ok(before.distance <= 2, `not at the tail before streaming (distance ${before.distance})`);
-  const firstPrompt = "Stream one: start on a fresh sheet.";
-  await sendMessage(streamSessionId, firstPrompt);
-  await page.waitForFunction((text) => {
-    const rows = document.querySelectorAll<HTMLElement>(".timeline > .msg.user");
-    return rows[rows.length - 1]?.textContent?.includes(text) === true;
-  }, firstPrompt);
-  const fresh = await page.evaluate(() => {
-    const el = document.querySelector<HTMLElement>(".timeline")!;
-    const prompt = [...el.querySelectorAll<HTMLElement>(":scope > .msg.user")].at(-1)!;
-    const previousAnswer = [...el.querySelectorAll<HTMLElement>(":scope > .msg.assistant")]
-      .findLast((answer) => !!(answer.compareDocumentPosition(prompt) & Node.DOCUMENT_POSITION_FOLLOWING))!;
-    const previousBubble = previousAnswer.querySelector<HTMLElement>(":scope > .bubble")!;
-    const port = el.getBoundingClientRect();
-    const paddingTop = Number.parseFloat(getComputedStyle(el).paddingTop) || 0;
-    const bubble = previousBubble.getBoundingClientRect();
-    const previousLineHeight = Number.parseFloat(getComputedStyle(previousBubble).lineHeight) || 1;
-    return {
-      topDelta: prompt.getBoundingClientRect().top - port.top - paddingTop,
-      visiblePreviousAnswer: Math.max(0, Math.min(bubble.bottom, port.bottom) - Math.max(bubble.top, port.top + paddingTop)),
-      previousAnswerHeight: bubble.height,
-      previousLineHeight,
-      sheetSpace: Number.parseFloat(el.style.getPropertyValue("--timeline-turn-sheet-space")) || 0,
-      scrollTop: el.scrollTop,
-      scrollHeight: el.scrollHeight,
-      clientHeight: el.clientHeight,
-      paddingTop,
-      paddingBottom: Number.parseFloat(getComputedStyle(el).paddingBottom) || 0,
-      promptTop: prompt.getBoundingClientRect().top - port.top,
-      promptOffsetTop: prompt.offsetTop,
-      distance: el.scrollHeight - el.scrollTop - el.clientHeight,
-    };
-  });
-  assert.ok(
-    fresh.topDelta > 0 && fresh.topDelta < fresh.clientHeight / 2,
-    `new prompt missed its contextual anchor: ${JSON.stringify(fresh)}`,
-  );
-  assert.ok(
-    fresh.visiblePreviousAnswer + 1 >= Math.min(fresh.previousAnswerHeight, fresh.previousLineHeight * 1.25),
-    `previous answer has no readable fragment: ${JSON.stringify(fresh)}`,
-  );
-  assert.ok(fresh.sheetSpace > 0, "new prompt did not reserve a fresh response sheet");
 
-  // --- a small upward gesture inside the live runway soft-locks ------------
-  // The whole tail is still visible above blank reserve: the position holds
-  // without a Jump to latest, growth fills the runway below it, and only the
-  // tail reaching the composer edge moves the view (fill-down follow).
-  await page.waitForSelector('.msg.assistant[aria-label="Assistant response streaming"]', { timeout: 10_000 });
-  const followed = await scrollState(page);
-  assert.ok(followed.distance <= 2, `tail follow drifted to ${followed.distance}px`);
+  await sendFromComposer(page, "Stream one: start on a fresh screen.");
+  const sent = await readTail(page);
+  assert.ok(atTheTop(sent), `the sent prompt is not at the top: ${JSON.stringify(sent)}`);
+  assert.ok(sent.hidden < 0, `no blank below the sent prompt: ${JSON.stringify(sent)}`);
+  assert.ok(sent.distance <= 2, `the blank reaches past the view: ${JSON.stringify(sent)}`);
 
-  const timelineBox = await page.locator(".timeline").boundingBox();
-  assert.ok(timelineBox, "timeline has no visible scrollport");
-  await page.mouse.move(timelineBox.x + timelineBox.width / 2, timelineBox.y + timelineBox.height / 2);
-  await page.mouse.wheel(0, -40);
-  await page.waitForTimeout(150);
-  const lockedTop = await page.evaluate(() => document.querySelector<HTMLElement>(".timeline")!.scrollTop);
-  assert.ok(lockedTop < followed.scrollTop - 20, `the small gesture did not move the view (${lockedTop} vs ${followed.scrollTop})`);
-  const soft = await page.evaluate(async (heldTop: number) => {
-    const el = document.querySelector<HTMLElement>(".timeline")!;
-    const restLine = () => el.getBoundingClientRect().bottom
-      - (Number.parseFloat(getComputedStyle(el).scrollPaddingBottom) || 0);
-    const contentBottom = () => el.querySelector<HTMLElement>(":scope > .timeline-extent-floor")!
-      .getBoundingClientRect().top;
-    const samples: Array<{ top: number; inRunway: boolean; reveal: boolean }> = [];
-    for (let i = 0; i < 20; i++) {
-      samples.push({
-        top: el.scrollTop,
-        inRunway: contentBottom() < restLine() - 1,
-        reveal: document.querySelector(".timeline-reveal .jump-latest") !== null,
-      });
-      await new Promise((resolve) => setTimeout(resolve, 100));
-    }
-    return {
-      revealShown: samples.some((sample) => sample.reveal),
-      runwayDrift: samples.filter((sample) => sample.inRunway)
-        .reduce((max, sample) => Math.max(max, Math.abs(sample.top - heldTop)), 0),
-      movedDown: samples.some((sample, index) => index > 0 && sample.top < samples[index - 1]!.top - 0.5),
-    };
-  }, lockedTop);
-  assert.equal(soft.revealShown, false, "a soft-locked live position showed Jump to latest");
-  assert.ok(soft.runwayDrift <= 1, `soft-locked position drifted ${soft.runwayDrift}px while runway remained`);
-  assert.equal(soft.movedDown, false, "soft-locked rows moved down");
+  const samples = await watchTail(page);
+  const reached = samples.findIndex((sample) => sample.hidden >= -1);
+  const filling = samples.slice(0, reached);
+  const following = samples.slice(reached);
+  assert.ok(reached > 5, `the answer never had blank to fill, or never reached the composer edge (frame ${reached} of ${samples.length})`);
+  const stirred = filling.find((sample) => Math.abs(sample.scrollTop - sent.scrollTop) > 1 || !atTheTop(sample));
+  assert.equal(stirred, undefined, `the view moved while the answer filled the screen: ${JSON.stringify(stirred)}`);
+  // What the leaving status dock gives back at the end stays blank.
+  const strayed = following.find((sample) => sample.hidden > 2 || (sample.streaming && sample.hidden < -2));
+  assert.equal(strayed, undefined, `the followed tail left its line: ${JSON.stringify(strayed)}`);
+  const sank = samples.findIndex((sample, index) => index > 0 && sample.scrollTop < samples[index - 1]!.scrollTop - 0.5);
+  assert.equal(sank, -1, `rows moved down at frame ${sank}: ${JSON.stringify(samples.slice(Math.max(0, sank - 1), sank + 1))}`);
+  assert.equal(samples.some((sample) => sample.reveal), false, "a followed view showed Jump to latest");
+  await page.screenshot({ path: join(ARTIFACTS, "streaming-followed-1280.png") });
 
-  // --- scrolling on reaches the live spacing again --------------------------
-  await page.mouse.wheel(0, 2000);
-  await page.waitForTimeout(150);
-  const relocked = await scrollState(page);
-  assert.ok(relocked.distance <= 2, `scrolling on stopped ${relocked.distance}px short of the live spacing`);
-  assert.equal(await page.locator(".timeline-reveal").count(), 0, "live follow kept the reveal mounted");
-
-  // --- an upward gesture that hides the tail detaches and holds -------------
-  await page.mouse.wheel(0, -400);
-  await page.waitForSelector(".timeline-reveal .jump-latest", { state: "visible", timeout: 5000 });
-  const held = await page.evaluate(() => document.querySelector<HTMLElement>(".timeline")!.scrollTop);
-  const hold = await page.evaluate(async (heldTop: number) => {
-    const el = document.querySelector<HTMLElement>(".timeline")!;
-    const h0 = el.scrollHeight;
-    const samples: Array<{ top: number; h: number }> = [];
-    for (let i = 0; i < 50; i++) {
-      await new Promise((resolve) => setTimeout(resolve, 100));
-      samples.push({ top: el.scrollTop, h: el.scrollHeight });
-    }
-    return {
-      grew: samples.some((sample) => sample.h > h0 + 2),
-      maxDrift: samples.reduce((max, sample) => Math.max(max, Math.abs(sample.top - heldTop)), 0),
-    };
-  }, held);
-  assert.ok(hold.grew, "the response did not grow after the detach gesture");
-  assert.ok(hold.maxDrift <= 1, `reader position drifted ${hold.maxDrift}px after an upward gesture`);
-
-  // --- scrolling back until the tail shows hides the control ----------------
-  // Regression: reconnecting required the blank end of the live runway, so a
-  // reader who could see the whole tail kept a Jump to latest that "did
-  // nothing" when pressed.
-  const hidden = await page.evaluate(() => {
-    const el = document.querySelector<HTMLElement>(".timeline")!;
-    const restLine = el.getBoundingClientRect().bottom
-      - (Number.parseFloat(getComputedStyle(el).scrollPaddingBottom) || 0);
-    const contentBottom = el.querySelector<HTMLElement>(":scope > .timeline-extent-floor")!.getBoundingClientRect().top;
-    return contentBottom - restLine;
-  });
-  assert.ok(hidden > 0, `the detached reader still saw the whole tail (${hidden}px)`);
-  await page.mouse.wheel(0, Math.ceil(hidden) + 8);
-  await page.waitForTimeout(150);
-  const revealedTail = await page.evaluate(() => {
-    const el = document.querySelector<HTMLElement>(".timeline")!;
-    return {
-      distance: el.scrollHeight - el.scrollTop - el.clientHeight,
-      reveal: document.querySelector(".timeline-reveal .jump-latest") !== null,
-    };
-  });
-  assert.ok(revealedTail.distance > 2, `precondition: no live runway below the tail (${JSON.stringify(revealedTail)})`);
-  assert.equal(revealedTail.reveal, false, `Jump to latest stayed with the tail visible: ${JSON.stringify(revealedTail)}`);
-
-  // Detach again for the keyboard Jump to latest check below.
-  await page.mouse.wheel(0, -400);
-  await page.waitForSelector(".timeline-reveal .jump-latest", { state: "visible", timeout: 5000 });
-
-  await page.waitForFunction(
-    () => document.querySelector('.msg.assistant[aria-label="Assistant response streaming"]') === null,
-    undefined, { timeout: 15_000 },
-  );
+  // The end of a turn is no reason to move anything.
+  const ended = await watchTail(page, 1500);
+  const moved = ended.find((sample) => Math.abs(sample.scrollTop - ended[0]!.scrollTop) > 1);
+  assert.equal(moved, undefined, `the ended turn moved the view: ${JSON.stringify([ended[0], moved])}`);
+  assert.ok(ended.at(-1)!.distance <= 2, `the ended turn left the tail: ${JSON.stringify(ended.at(-1))}`);
+  assert.deepEqual((await scrollState(page)).duplicateIds, [], "streaming duplicated a visible message id");
   assert.ok(
     await page.evaluate(() => document.querySelectorAll('.msg.assistant[aria-label^="Assistant response completed"]').length >= 1),
     "finalized assistant container lost its completed name",
   );
+  await closePage(lp);
+});
 
-  // --- Jump to latest: named, keyboard-operable, arrives, resumes follow ----
+test("streaming: any gesture up holds the reader's place; the tail, Jump to latest and a new prompt follow again", async () => {
+  const lp = await openApp({ width: 1280, height: 520, session: streamSessionId, ready: ".msg" });
+  const { page } = lp;
+  const box = await page.locator(".timeline").boundingBox();
+  assert.ok(box, "timeline has no visible scrollport");
+  const wheel = async (deltaY: number) => {
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.wheel(0, deltaY);
+    await page.waitForTimeout(150);
+  };
+
+  // --- the smallest gesture up, with blank still below the answer -----------
+  await sendFromComposer(page, "Stream two: hold still when I scroll up.");
+  await page.waitForSelector('.msg.assistant[aria-label="Assistant response streaming"]', { timeout: 10_000 });
+  const sent = await readTail(page);
+  await wheel(-40);
+  const taken = await readTail(page);
+  assert.ok(taken.scrollTop < sent.scrollTop - 20, `the small gesture did not move the view (${taken.scrollTop} vs ${sent.scrollTop})`);
+  assert.equal(taken.reveal, false, "Jump to latest showed with the whole tail in view");
+  const held = await watchTail(page, 2200);
+  const drift = Math.max(...held.map((sample) => Math.abs(sample.scrollTop - taken.scrollTop)));
+  assert.ok(drift <= 1, `the reader's place drifted ${drift}px while the answer grew`);
+  assert.ok(held.at(-1)!.hidden > held[0]!.hidden + 40, "the answer did not grow while the reader held their place");
+  // The control answers one question: is there anything below to see?
+  const wrong = held.find((sample) => sample.reveal !== (sample.hidden > 2));
+  assert.equal(wrong, undefined, `Jump to latest disagrees with what is hidden: ${JSON.stringify(wrong)}`);
+
+  // --- back down to the tail: followed again ---------------------------------
+  await wheel(2000);
+  const back = await readTail(page);
+  assert.ok(back.distance <= 2 && !back.reveal, `the reader did not get back to the tail: ${JSON.stringify(back)}`);
+  const rest = await watchTail(page);
+  const lost = rest.find((sample) => sample.hidden > 2);
+  assert.equal(lost, undefined, `the view stopped following after the reader came back: ${JSON.stringify(lost)}`);
+
+  // --- a longer way up, and the keyboard's way back --------------------------
+  await sendFromComposer(page, "Stream three: I am reading further up.");
+  await page.waitForSelector('.msg.assistant[aria-label="Assistant response streaming"]', { timeout: 10_000 });
+  await wheel(-400);
+  const away = await readTail(page);
+  const kept = await watchTail(page);
+  const slid = Math.max(...kept.map((sample) => Math.abs(sample.scrollTop - away.scrollTop)));
+  assert.ok(slid <= 1, `the reader's place drifted ${slid}px while the answer grew and ended`);
   const jump = page.locator(".timeline-reveal .jump-latest");
+  await jump.waitFor({ state: "visible", timeout: 5000 });
   assert.equal(await jump.getAttribute("aria-label"), "Jump to latest", "reveal control lost its accessible name");
   await page.screenshot({ path: join(ARTIFACTS, "streaming-jump-latest-1280.png") });
   await jump.focus();
@@ -879,97 +908,17 @@ test("streaming: contextual fresh turn, immediate reader detach, keyboard Jump t
   assert.notEqual(after.activeTag, "BODY", "keyboard jump dropped focus to BODY");
   assert.ok(after.activeInTimeline, "focus did not move into the timeline");
 
-  // --- even from detached history, the next prompt keeps turn continuity ----
-  const boxBeforeSecond = await page.locator(".timeline").boundingBox();
-  assert.ok(boxBeforeSecond, "timeline disappeared before the next prompt");
-  await page.mouse.move(
-    boxBeforeSecond.x + boxBeforeSecond.width / 2,
-    boxBeforeSecond.y + boxBeforeSecond.height / 2,
-  );
-  await page.mouse.wheel(0, -120);
-  await page.waitForSelector(".timeline-reveal .jump-latest", { state: "visible", timeout: 5000 });
-  const secondPrompt = "Stream two: start another fresh sheet.";
-  await sendMessage(streamSessionId, secondPrompt);
-  await page.waitForFunction((text) => {
-    const rows = document.querySelectorAll<HTMLElement>(".timeline > .msg.user");
-    return rows[rows.length - 1]?.textContent?.includes(text) === true;
-  }, secondPrompt);
-  const secondAnchor = await page.evaluate(() => {
-    const el = document.querySelector<HTMLElement>(".timeline")!;
-    const prompt = [...el.querySelectorAll<HTMLElement>(":scope > .msg.user")].at(-1)!;
-    const previousAnswer = [...el.querySelectorAll<HTMLElement>(":scope > .msg.assistant")]
-      .findLast((answer) => !!(answer.compareDocumentPosition(prompt) & Node.DOCUMENT_POSITION_FOLLOWING))!;
-    const previousBubble = previousAnswer.querySelector<HTMLElement>(":scope > .bubble")!;
-    const port = el.getBoundingClientRect();
-    const paddingTop = Number.parseFloat(getComputedStyle(el).paddingTop) || 0;
-    const bubble = previousBubble.getBoundingClientRect();
-    const previousLineHeight = Number.parseFloat(getComputedStyle(previousBubble).lineHeight) || 1;
-    return {
-      promptOffset: prompt.getBoundingClientRect().top - port.top - paddingTop,
-      visiblePreviousAnswer: Math.max(0, Math.min(bubble.bottom, port.bottom) - Math.max(bubble.top, port.top + paddingTop)),
-      previousAnswerHeight: bubble.height,
-      previousLineHeight,
-      clientHeight: el.clientHeight,
-    };
-  });
-  assert.ok(
-    secondAnchor.promptOffset > 0 && secondAnchor.promptOffset < secondAnchor.clientHeight / 2,
-    `next prompt missed its contextual anchor: ${JSON.stringify(secondAnchor)}`,
-  );
-  assert.ok(
-    secondAnchor.visiblePreviousAnswer + 1
-      >= Math.min(secondAnchor.previousAnswerHeight, secondAnchor.previousLineHeight * 1.25),
-    `next prompt hid the previous answer: ${JSON.stringify(secondAnchor)}`,
-  );
-  assert.equal(
-    await page.locator(".timeline-reveal").count(),
-    0,
-    "a new prompt left the reader detached from the fresh sheet",
-  );
-  await page.screenshot({ path: join(ARTIFACTS, "fresh-turn-sheet-1280.png") });
-  await page.waitForSelector('.msg.assistant[aria-label="Assistant response streaming"]', { timeout: 10_000 });
-  await page.waitForFunction(
-    () => document.querySelector('.msg.assistant[aria-label="Assistant response streaming"]') === null,
-    undefined, { timeout: 15_000 },
-  );
-  await page.waitForTimeout(250);
-  const resumed = await scrollState(page);
-  assert.ok(resumed.distance <= 2, `follow did not resume (distance ${resumed.distance})`);
-  assert.deepEqual(resumed.duplicateIds, [], "streaming duplicated a visible message id");
-
-  // --- the completed turn hands its reserve over in place -------------------
-  // Regression: an earlier revision treated "the turn has not started yet" as
-  // live, so the half-viewport turn reserve outlived the turn. A settled
-  // transcript drops the reserve; blank the reader can still see under a
-  // short answer is held as a floor at their position, so the reader stays at
-  // the end of the extent with the tail in view, and nothing moves.
-  await page.waitForFunction(() => {
-    const el = document.querySelector<HTMLElement>(".timeline")!;
-    return (Number.parseFloat(el.style.getPropertyValue("--timeline-turn-sheet-space")) || 0) === 0;
-  }, undefined, { timeout: 5000 });
-  // Measure at rest.
-  await page.waitForTimeout(TIMELINE_SETTLE_DURATION_MS + 120);
-  const settled = await page.evaluate(() => {
-    const el = document.querySelector<HTMLElement>(".timeline")!;
-    const port = el.getBoundingClientRect();
-    const rows = Array.from(el.querySelectorAll<HTMLElement>(
-      ":scope > .msg, :scope > .timeline-earlier, :scope > .turn-footer, :scope > .rewound-tail",
-    )).filter((row) => row.getBoundingClientRect().height > 0);
-    const lastBottom = rows.reduce((max, row) => Math.max(max, row.getBoundingClientRect().bottom), port.top);
-    return {
-      distance: el.scrollHeight - el.scrollTop - el.clientHeight,
-      height: port.height,
-      bottomGap: port.bottom - lastBottom,
-      sheetSpace: Number.parseFloat(el.style.getPropertyValue("--timeline-turn-sheet-space")) || 0,
-      floorSpace: Number.parseFloat(el.style.getPropertyValue("--timeline-extent-floor")) || 0,
-    };
-  });
-  assert.ok(settled.distance <= 2, `settled transcript left the tail (distance ${settled.distance}px)`);
-  assert.equal(settled.sheetSpace, 0, `settled transcript kept its turn reserve: ${JSON.stringify(settled)}`);
-  assert.ok(settled.bottomGap >= 0, `the settled tail fell under the composer: ${JSON.stringify(settled)}`);
-  // A held floor is only the blank still in view under the tail.
-  assert.ok(settled.floorSpace <= Math.max(0, settled.bottomGap) + 2,
-    `settled transcript held blank nobody can see: ${JSON.stringify(settled)}`);
+  // --- from up in the history, the next prompt still goes to the top ---------
+  await wheel(-300);
+  await jump.waitFor({ state: "visible", timeout: 5000 });
+  await sendFromComposer(page, "Stream four: back to work.");
+  const next = await readTail(page);
+  assert.ok(atTheTop(next), `the next prompt is not at the top: ${JSON.stringify(next)}`);
+  assert.equal(next.reveal, false, "a new prompt left the reader away from its answer");
+  await page.screenshot({ path: join(ARTIFACTS, "sent-prompt-at-the-top-1280.png") });
+  const resumed = (await watchTail(page)).at(-1)!;
+  assert.ok(resumed.distance <= 2 && Math.abs(resumed.hidden) <= 2, `the view did not follow the next answer: ${JSON.stringify(resumed)}`);
+  assert.deepEqual((await scrollState(page)).duplicateIds, [], "streaming duplicated a visible message id");
   await closePage(lp);
 });
 
@@ -977,12 +926,10 @@ test("live expanded agent action remains above the full status and composer dock
   const lp = await openApp({ width: 1280, height: 620, session: workSessionId, ready: ".msg" });
   const { page } = lp;
   await sendMessage(workSessionId, "Run the live action visibility gate.");
-  // The block never opens itself: its line names the running step. The
-  // reader opens the block and then the running step.
+  // The block never opens itself: its line names the running step. Opened, a
+  // lone step shows its details at once, with no header of its own to press.
   await page.waitForSelector(".activity-group .activity-ticker-step", { state: "visible", timeout: 15_000 });
   await page.click(".activity-group.current > .ui-run-summary");
-  await page.waitForSelector(".activity-group-items .execution-row.current", { state: "visible", timeout: 15_000 });
-  await page.click(".activity-group-items .execution-row.current .execution-summary");
   await page.waitForSelector(".activity-group .execution-row.current.open", { state: "visible", timeout: 15_000 });
   await page.waitForTimeout(100);
 
@@ -994,7 +941,8 @@ test("live expanded agent action remains above the full status and composer dock
     const row = action.getBoundingClientRect();
     const dockRect = dock.getBoundingClientRect();
     return {
-      viewportDockGap: dockRect.top - port.bottom,
+      dockOverlap: port.bottom - dockRect.top,
+      clearance: Number.parseFloat(getComputedStyle(timeline).scrollPaddingBottom) || 0,
       actionBottomGap: port.bottom - row.bottom,
       actionIntersectsDock: row.top < dockRect.bottom && row.bottom > dockRect.top,
       distanceFromTail: timeline.scrollHeight - timeline.scrollTop - timeline.clientHeight,
@@ -1003,7 +951,9 @@ test("live expanded agent action remains above the full status and composer dock
         <= (document.querySelector<HTMLElement>(".composer")?.getBoundingClientRect().top ?? -Infinity) + 1,
     };
   });
-  assert.ok(geometry.viewportDockGap >= -1, `timeline extends ${-geometry.viewportDockGap}px under the dock`);
+  // The dock's plateless status line stands over the tail's clearance, no higher.
+  assert.ok(geometry.dockOverlap <= geometry.clearance + 1,
+    `the dock covers ${geometry.dockOverlap}px of the timeline, more than the tail's ${geometry.clearance}px clearance`);
   assert.ok(geometry.actionBottomGap >= -1, `live expanded action is ${-geometry.actionBottomGap}px below the viewport`);
   assert.equal(geometry.actionIntersectsDock, false, "live expanded action intersects the dock");
   assert.ok(geometry.distanceFromTail <= 2, `activity reflow detached tail follow by ${geometry.distanceFromTail}px`);
@@ -1441,9 +1391,7 @@ test("initial replay: delayed events present as loading, never the fresh-session
     serviceWorkers: "block",
   });
   contexts.push(context);
-  await context.addInitScript((seed: string) => {
-    localStorage.setItem("polyth.prefs", seed);
-  }, PERSONA_SEED);
+  await seedFirstRun(context);
   // Record ANY fresh-session hero appearance, however brief, from document
   // start (init scripts run before <html> exists, so the document itself is
   // observed). The registry's "Loading your projects…" hero is an HONEST

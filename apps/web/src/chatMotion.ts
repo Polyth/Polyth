@@ -1,5 +1,5 @@
-import { sendFlightsInAir, TIMELINE_ENTRANCE_ANIMATION_ID, TIMELINE_SEND_FLIGHT_ANIMATION_ID, timelineMotionClaims } from "./timelineMotionClaims.ts";
-import { timelineLiftOwns } from "./timelineLift.ts";
+import { TIMELINE_ENTRANCE_ANIMATION_ID, timelineMotionClaims } from "./timelineMotionClaims.ts";
+import { playTimelineLift, timelineLiftOwns } from "./timelineLift.ts";
 import { takeQueuedPromptLaunch } from "./queueLaunchMotion.ts";
 import { timelineVisibleArea } from "./timelineVisibleArea.ts";
 
@@ -9,12 +9,12 @@ const NAVIGATION_QUIET_MS = 180;
 const DESKTOP_DURATION_MS = 300;
 const TOUCH_DURATION_MS = 260;
 const STATUS_DURATION_MS = 220;
-const SEND_LIFT_DESKTOP_MS = 360;
-const SEND_LIFT_TOUCH_MS = 420;
 const DESKTOP_DISTANCE_PX = 8;
 const TOUCH_DISTANCE_PX = 6;
 const EASE_OUT = "cubic-bezier(0, 0, 0.2, 1)";
-const SEND_LIFT_EASE = "cubic-bezier(0.16, 1, 0.3, 1)";
+/** A sent prompt is solid almost at once: a fade stretched across the way
+ *  reads as a smear, a solid bubble as one object that moves. */
+const SEND_FADE_FROM = 0.72;
 
 const LIVE_ROW_SELECTOR = [
   ".msg.user",
@@ -28,21 +28,15 @@ const LIVE_ROW_SELECTOR = [
   ".pkg-harnesses-switch-marker",
 ].join(",");
 const TOP_LEVEL_TIMELINE_ROW_SELECTOR = ".msg, .activity-group, .task-activity, .github-conflict-card, .rewind-marker, .pkg-harnesses-switch-marker";
-
-interface RectSnapshot {
-  top: number;
-  right: number;
-  bottom: number;
-  left: number;
-  width: number;
-  height: number;
-}
+/** Where a message is written and sent from: the chat's composer, and the lean
+ *  one of an embedded conversation (ConversationView.tsx). */
+const COMPOSER_SELECTOR = ".composer-chat, .conversation-view-composer";
+const SEND_SELECTOR = ".composer-chat button.send, .conversation-view-composer button[type='submit']";
 
 interface SendTransitionSnapshot {
   capturedAt: number;
-  source: RectSnapshot | null;
-  timeline: HTMLElement | null;
-  rows: Array<{ element: HTMLElement; rect: RectSnapshot }>;
+  /** Top of the composer's text when it was sent. */
+  source: number | null;
 }
 
 let pendingUserSendUntil = 0;
@@ -53,9 +47,6 @@ let lastLocation = typeof location === "undefined" ? "" : location.href;
 // Shared with the rewind choreography: an element claimed there is never
 // given a second entrance here.
 const animated = timelineMotionClaims;
-// Detached echoes no longer appear in getAnimations(); retain only their send
-// animation so admission can retarget it without restarting its clock.
-const sendMotions = new WeakMap<Element, Animation>();
 
 function now(): number {
   return typeof performance === "undefined" ? Date.now() : performance.now();
@@ -74,44 +65,11 @@ function touchProfile(): boolean {
   return matchMedia("(pointer: coarse)").matches || matchMedia("(max-width: 620px)").matches;
 }
 
-function snapshotRect(rect: DOMRect): RectSnapshot {
-  return {
-    top: rect.top,
-    right: rect.right,
-    bottom: rect.bottom,
-    left: rect.left,
-    width: rect.width,
-    height: rect.height,
-  };
-}
-
-function composerAnchor(composer: HTMLElement): RectSnapshot | null {
-  const composerInput = composer.querySelector<HTMLElement>("[data-composer-input]")
-    ?? composer.querySelector<HTMLElement>(".composer-input");
-  return composerInput ? snapshotRect(composerInput.getBoundingClientRect()) : null;
-}
-
 function captureSendTransition(composer: HTMLElement): SendTransitionSnapshot | null {
   if (motionDisabled()) return null;
-  const timeline = composer.closest(".focus-conversation")?.querySelector<HTMLElement>(".timeline") ?? null;
-  const viewport = timeline ? timelineVisibleArea(timeline) : null;
-  const rows: SendTransitionSnapshot["rows"] = [];
-  if (timeline && viewport) {
-    for (const child of Array.from(timeline.children)) {
-      if (!(child instanceof HTMLElement) || !child.matches(TOP_LEVEL_TIMELINE_ROW_SELECTOR)) continue;
-      const rect = child.getBoundingClientRect();
-      // Only rows the reader can currently see participate in the FLIP. Rows
-      // already outside the viewport need no animation and would waste work.
-      if (rect.bottom <= viewport.top || rect.top >= viewport.bottom) continue;
-      rows.push({ element: child, rect: snapshotRect(rect) });
-    }
-  }
-  return {
-    capturedAt: now(),
-    source: composerAnchor(composer),
-    timeline,
-    rows,
-  };
+  const input = composer.querySelector<HTMLElement>("[data-composer-input]")
+    ?? composer.querySelector<HTMLElement>(".composer-input, textarea");
+  return { capturedAt: now(), source: input?.getBoundingClientRect().top ?? null };
 }
 
 function markUserSend(composer: HTMLElement): void {
@@ -175,15 +133,15 @@ function isTextEntry(target: Element): boolean {
 function installSendWatcher(): void {
   document.addEventListener("pointerdown", (event) => {
     const target = event.target instanceof Element ? event.target : null;
-    const send = target?.closest<HTMLButtonElement>(".composer-chat button.send");
-    if (send && !send.disabled) markUserSend(send.closest<HTMLElement>(".composer-chat")!);
+    const send = target?.closest<HTMLButtonElement>(SEND_SELECTOR);
+    if (send && !send.disabled) markUserSend(send.closest<HTMLElement>(COMPOSER_SELECTOR)!);
   }, true);
 
   document.addEventListener("keydown", (event) => {
     if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
     const target = event.target instanceof Element ? event.target : null;
     if (!target || !isTextEntry(target)) return;
-    const composer = target.closest<HTMLElement>(".composer-chat");
+    const composer = target.closest<HTMLElement>(COMPOSER_SELECTOR);
     if (composer) markUserSend(composer);
   }, true);
 }
@@ -216,84 +174,30 @@ function inTimelineReadingArea(element: HTMLElement): boolean {
   return rect.bottom > area.top && rect.top < area.bottom;
 }
 
-function playTransform(
-  element: HTMLElement,
-  deltaY: number,
-  duration: number,
-  opacityFrom = 1,
-  id = "",
-): boolean {
-  if (typeof element.animate !== "function" || Math.abs(deltaY) < 1) return false;
-  // A running transform animation is composited by itself: no will-change is
-  // written, so no layer is forced before or kept after the flight.
-  const keyframes: Keyframe[] = [
-    { opacity: opacityFrom, transform: `translate3d(0, ${deltaY}px, 0)` },
-    // Opacity lands early on its own offset: a fade stretched across the whole
-    // travel reads as a smear, while a solid row gliding into place reads as
-    // one object moving. Transform still spans the full duration.
-    { opacity: 1, offset: 0.32 },
-    { opacity: 1, transform: "translate3d(0, 0, 0)" },
-  ];
-  const animation = element.animate(keyframes, {
-    duration,
-    easing: SEND_LIFT_EASE,
-    fill: "both",
-    ...(id ? { id } : {}),
-  });
-  if (id === TIMELINE_SEND_FLIGHT_ANIMATION_ID) {
-    sendMotions.set(element, animation);
-    sendFlightsInAir.add(animation);
-  }
-  void animation.finished.catch(() => undefined).finally(() => {
-    sendMotions.delete(element);
-    sendFlightsInAir.delete(animation);
-    // Release the filled end state. It equals the element's natural style, and
-    // a retained fill would outrank the CSS exit transition on the same row.
-    if (animation.playState === "finished") animation.cancel();
-  });
-  return true;
-}
-
-/** Keep previous rows continuous across send alignment, while the prompt
- * rises from the composer seam into the same moving transcript. */
+/** A sent prompt leaves from the composer. The timeline has already placed it
+ *  and is gliding the transcript above it there; the prompt joins that glide
+ *  on the same spring, only from further away (timelineLift.ts). */
 function playSendTransition(element: HTMLElement, queuedLaunchTop: number | null = null): boolean {
   const snapshot = consumeSendTransition();
-  if (!snapshot || motionDisabled()) return false;
-  const timeline = element.closest<HTMLElement>(".timeline");
-  if (!timeline) return false;
-  const duration = touchProfile() ? SEND_LIFT_TOUCH_MS : SEND_LIFT_DESKTOP_MS;
-  let moved = false;
-
-  if (snapshot.timeline === timeline) {
-    for (const row of snapshot.rows) {
-      if (!row.element.isConnected || row.element.parentElement !== timeline) continue;
-      const after = row.element.getBoundingClientRect();
-      moved = playTransform(row.element, row.rect.top - after.top, duration) || moved;
-    }
-  }
-
+  if (!snapshot) return false;
   // A promoted queued prompt leaves from its chip, not from the composer input.
-  const promptMoved = playPromptFlight(element, timeline, queuedLaunchTop ?? snapshot.source?.top ?? null, duration);
-  return promptMoved || moved;
+  return playPromptFlight(element, queuedLaunchTop ?? snapshot.source);
 }
 
-function playPromptFlight(element: HTMLElement, timeline: HTMLElement, source: number | null, duration: number): boolean {
-  const promptRect = element.getBoundingClientRect();
-  const viewport = timelineVisibleArea(timeline);
-  const seam = viewport.bottom - Math.min(12, promptRect.height);
-  const sourceTop = source === null ? seam : Math.min(source, seam);
-  const promptMoved = playTransform(element, sourceTop - promptRect.top, duration, 0.72, TIMELINE_SEND_FLIGHT_ANIMATION_ID);
-  if (promptMoved) animated.add(element);
-  return promptMoved;
+function playPromptFlight(element: HTMLElement, source: number | null): boolean {
+  const timeline = element.closest<HTMLElement>(".timeline");
+  if (!timeline || motionDisabled()) return false;
+  const seam = timelineVisibleArea(timeline).bottom - Math.min(12, element.offsetHeight);
+  const top = source === null ? seam : Math.min(source, seam);
+  const flies = playTimelineLift([{ element, top }], undefined, { fadeFrom: SEND_FADE_FROM });
+  if (flies) animated.add(element);
+  return flies;
 }
 
 /** A queued prompt the server dispatched (or a steer without a composer send)
  *  rises from the chip that just folded away — the same flight as a send. */
 function playQueuedLaunch(element: HTMLElement, sourceTop: number): boolean {
-  if (motionDisabled() || !inTimelineReadingArea(element)) return false;
-  const timeline = element.closest<HTMLElement>(".timeline");
-  if (!timeline) return false;
-  return playPromptFlight(element, timeline, sourceTop, touchProfile() ? SEND_LIFT_TOUCH_MS : SEND_LIFT_DESKTOP_MS);
+  return inTimelineReadingArea(element) && playPromptFlight(element, sourceTop);
 }
 
 function playEntrance(element: HTMLElement, status = false): void {
@@ -339,33 +243,18 @@ function candidatesFrom(node: Node): HTMLElement[] {
 /** Optimistic prompt echoes carry this marker until their canonical row lands. */
 const PENDING_SEND_SELECTOR = "[data-pending-send]";
 
-/** An echo leaving the DOM in the same batch a canonical prompt enters it is a
- *  handover, not a new event: the two rows are the same prompt at the same
- *  place, already animated once on submit. Replaying an entrance would blink
- *  a settled bubble. Counted per batch so rapid sends hand over one for one. */
-function pendingSendHandovers(records: MutationRecord[]): Array<Animation | null> {
-  const motions: Array<Animation | null> = [];
-  for (const record of records) {
-    for (const node of record.removedNodes) {
-      if (!(node instanceof Element)) continue;
-      const echoes = node.matches(PENDING_SEND_SELECTOR) ? [node] : node.querySelectorAll(PENDING_SEND_SELECTOR);
-      for (const echo of echoes) motions.push(sendMotions.get(echo) ?? null);
-    }
-  }
-  return motions;
-}
-
-/** A dock replaced by another dock in one batch is one status handover: the
- *  startup dock and the live activity dock are the same shell in the same
- *  place, so the replacement swaps the text instead of fading a blank in. */
-function pendingDockHandovers(records: MutationRecord[]): number {
+/** How many elements like this left in one batch of mutations. An echo that
+ *  leaves as a canonical prompt enters is a handover, not a new event: the two
+ *  rows are the same prompt at the same place, animated once on submit (the
+ *  timeline hands its glide over), and an entrance would blink a settled
+ *  bubble. A dock replaced by another dock is one status handover too: the
+ *  same shell in the same place swaps its text instead of fading a blank in. */
+function leaving(records: MutationRecord[], selector: string): number {
   let count = 0;
   for (const record of records) {
     for (const node of record.removedNodes) {
       if (!(node instanceof Element)) continue;
-      count += node.matches(".agent-status-dock")
-        ? 1
-        : node.querySelectorAll(".agent-status-dock").length;
+      count += node.matches(selector) ? 1 : node.querySelectorAll(selector).length;
     }
   }
   return count;
@@ -393,7 +282,7 @@ function firstSendTimeline(node: Element): Element | null {
 function animateAddedNode(
   node: Node,
   suppressChat = false,
-  handover = { motions: [] as Array<Animation | null> },
+  handover = { remaining: 0 },
   dockHandover = { remaining: 0 },
 ): void {
   if (!(node instanceof Element)) return;
@@ -440,17 +329,13 @@ function animateAddedNode(
     if (nested) continue;
 
     if (element.matches(".msg.user")) {
-      if (handover.motions.length > 0) {
-        const motion = handover.motions.shift();
-        if (!motionDisabled() && motion?.playState === "running" && motion.effect) {
-          (motion.effect as KeyframeEffect).target = element;
-        }
+      if (handover.remaining > 0) {
+        handover.remaining -= 1;
         animated.add(element);
         continue;
       }
       const explicitSend = consumeUserSend();
       const queuedLaunchTop = takeQueuedPromptLaunch();
-      // Explicit sends move the prompt and previous rows together.
       if (explicitSend) {
         if (!playSendTransition(element, queuedLaunchTop)) playEntrance(element);
       } else if (queuedLaunchTop !== null && !suppressChat && playQueuedLaunch(element, queuedLaunchTop)) {
@@ -498,8 +383,8 @@ function installMutationWatcher(): void {
     // exactly like a navigation batch: its rows get no per-row entrance.
     const suppressNavigationBatch = navigationBatch || sessionRevealActive();
 
-    const handover = { motions: pendingSendHandovers(records) };
-    const dockHandover = { remaining: pendingDockHandovers(records) };
+    const handover = { remaining: leaving(records, PENDING_SEND_SELECTOR) };
+    const dockHandover = { remaining: leaving(records, ".agent-status-dock") };
     for (const record of records) {
       for (const node of record.addedNodes) animateAddedNode(node, suppressNavigationBatch, handover, dockHandover);
     }

@@ -143,12 +143,11 @@ test("phone quick actions keep their contrast and taps after a touch", async () 
 // The dock rule derives the tail clearance from the shared message/group gaps.
 // It is the last word for the wider shells, but the phone authored a smaller
 // 24px clearance; re-deriving it there over-reserved the runway and made the
-// bottom mask ramp the transcript out too early. The fresh-turn runway the
-// Timeline publishes must still add on top, or a new answer loses its reserve.
+// bottom mask ramp the transcript out too early.
 test("the phone keeps its own transcript tail clearance", async () => {
   const css = await readWebStyles();
-  const dockRule = css.lastIndexOf("  --timeline-pad-bottom: calc(var(--conversation-message-gap) + var(--conversation-group-gap) + var(--timeline-dock-overlap, 0px) + var(--timeline-turn-sheet-space, 0px));");
-  const phoneRule = css.lastIndexOf("    --timeline-pad-bottom: calc(24px + var(--timeline-turn-sheet-space, 0px));\n    scroll-padding-bottom: 24px;");
+  const dockRule = css.lastIndexOf("  --timeline-pad-bottom: calc(var(--conversation-message-gap) + var(--conversation-group-gap) + var(--timeline-dock-overlap, 0px));");
+  const phoneRule = css.lastIndexOf("    --timeline-pad-bottom: 24px;\n");
   assert.ok(dockRule > 0 && phoneRule > dockRule, "the phone tail clearance is stated after the shared dock rule");
   assert.match(
     css.slice(Math.max(0, phoneRule - 260), phoneRule + 80),

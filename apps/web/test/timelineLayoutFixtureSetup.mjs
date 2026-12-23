@@ -6,12 +6,14 @@
 // session — plus a bin dir whose `opencode` wrapper launches the shared
 // synthetic fake. Live stream/work sessions are created through Polyth's real
 // session-create path so their durable runtime binding is genuine.
-// Existing fixture paths are wiped only when they carry the sentinel.
+// Every run gets a root of its own; the gate removes it when it is done.
 //
 // Usage: imported by timelineLayout.live.ts (buildTimelineLayoutFixture()),
 //        or run directly: node apps/web/test/timelineLayoutFixtureSetup.mjs
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, rmSync, writeFileSync, chmodSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { mkdirSync, mkdtempSync, writeFileSync, chmodSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -19,10 +21,11 @@ import { DatabaseSync } from "node:sqlite";
 const here = dirname(fileURLToPath(import.meta.url));
 export const REPO_ROOT = resolve(here, "../../..");
 
-export const FIXTURE_ROOT = "/tmp/polyth-tl01-fixture-9c41";
-export const FIXTURE_DATA = "/tmp/polyth-tl01-data-9c41";
-export const FIXTURE_HOME = "/tmp/polyth-tl01-home-9c41";
-export const FIXTURE_BIN = "/tmp/polyth-tl01-bin-9c41";
+export const RUN_ROOT = mkdtempSync(join(tmpdir(), "polyth-timeline-layout-"));
+export const FIXTURE_ROOT = join(RUN_ROOT, "project");
+export const FIXTURE_DATA = join(RUN_ROOT, "data");
+export const FIXTURE_HOME = join(RUN_ROOT, "home");
+export const FIXTURE_BIN = join(RUN_ROOT, "bin");
 export const OC_SEED = join(FIXTURE_DATA, "oc-seed.json");
 export const OC_STATE = join(FIXTURE_DATA, "oc-state.json");
 export const PROJECT_ID = "tl01-project";
@@ -73,21 +76,45 @@ export const TEXTS = {
   a6: "Final synthetic summary: every content state rendered inside the centered measure with the reserved utilities outside the scroll root.",
 };
 
-const SENTINEL = ".ux-fixture-sentinel";
+/** Claim the installation. The control plane only bootstraps into an empty
+ *  data dir, so this comes before anything is seeded. */
+async function claimAuthority(origin) {
+  const { createCanonicalSecurity } = await import(join(REPO_ROOT, "packages/server/src/canonicalSecurity.ts"));
+  const security = createCanonicalSecurity({ dataDir: FIXTURE_DATA, origin, localOnly: true });
+  const claim = security.identity.setup.issueClaim();
+  const binding = randomUUID().replaceAll("-", "") + randomUUID().replaceAll("-", "");
+  security.identity.setup.bindClaim(claim.token, binding);
+  const recovery = security.identity.setup.prepareRecovery(claim.token, binding);
+  const owner = await security.identity.setup.complete({
+    claimToken: claim.token,
+    browserBinding: binding,
+    name: "Timeline Layout Gate",
+    organizationName: "Timeline Layout Gate",
+    login: "timeline-layout",
+    password: `TimelineLayout-${randomUUID()}`,
+    recoverySetId: recovery.setId,
+    recoveryAcknowledged: true,
+  });
+  /** Register a seeded record where the Space gateway looks it up. */
+  const register = (id, kind, receipt, parentId) => {
+    const operationId = `fixture-${id}`;
+    const { resource } = security.resources.begin({
+      operationId, resourceId: id, kind, orgId: owner.organizationId, spaceId: owner.spaceId,
+      ownerPrincipalId: owner.userId, createdBy: owner.userId, visibility: parentId ? "inherit" : "space",
+      ...(parentId ? { parentId } : {}),
+    });
+    security.resources.recordDomainReady(operationId, JSON.stringify(receipt));
+    security.resources.activate(operationId, resource.revision);
+  };
+  return { spaceId: owner.spaceId, register, close: () => security.close() };
+}
 
-const resetDir = (path) => {
-  if (existsSync(path)) {
-    if (!existsSync(join(path, SENTINEL))) {
-      throw new Error(`refusing to wipe non-fixture path: ${path}`);
-    }
-    rmSync(path, { recursive: true, force: true });
-  }
-  mkdirSync(path, { recursive: true, mode: 0o700 });
-  writeFileSync(join(path, SENTINEL), "UX-TIMELINE-LAYOUT-01 9c41\n");
-};
-
-export async function buildTimelineLayoutFixture() {
-  for (const p of [FIXTURE_ROOT, FIXTURE_DATA, FIXTURE_HOME, FIXTURE_BIN]) resetDir(p);
+/** @param {string} origin where the gate's server will answer */
+export async function buildTimelineLayoutFixture(origin) {
+  for (const p of [FIXTURE_ROOT, FIXTURE_DATA, FIXTURE_HOME, FIXTURE_BIN]) mkdirSync(p, { mode: 0o700 });
+  const authority = await claimAuthority(origin);
+  // Start opens its "What's new" guide over the chat a few seconds after sign-in.
+  writeFileSync(join(FIXTURE_DATA, "packages.json"), JSON.stringify({ start: false }));
 
   // --- synthetic project repository (no remote, synthetic identity) --------
   writeFileSync(join(FIXTURE_ROOT, "README.md"), "# TIMELINE-LAYOUT synthetic fixture\n\nDisposable repository for the timeline layout live gate.\n");
@@ -115,21 +142,28 @@ export async function buildTimelineLayoutFixture() {
   }, null, 2));
 
   // --- isolated Polyth data: project registry + seeded session logs --------
-  writeFileSync(join(FIXTURE_DATA, "projects.json"), JSON.stringify([{
+  const project = {
     id: PROJECT_ID,
     path: FIXTURE_ROOT,
     name: "Timeline Layout Fixture",
     createdAt: Date.now(),
-  }], null, 2));
+    spaceId: authority.spaceId,
+  };
+  writeFileSync(join(FIXTURE_DATA, "projects.json"), JSON.stringify([project], null, 2));
+  authority.register(PROJECT_ID, "project", project);
 
   const { createStore } = await import(join(REPO_ROOT, "packages/session/src/index.ts"));
   const store = createStore(join(FIXTURE_DATA, "sessions.db"));
   const now = Date.now();
 
-  const projection = (id, title, status, extra = {}) => ({
-    id, projectId: PROJECT_ID, title, status,
-    createdAt: now - 7_200_000, updatedAt: now, ...extra,
-  });
+  const settled = async (id, title) => {
+    const projection = {
+      id, projectId: PROJECT_ID, title, status: "idle", spaceId: authority.spaceId,
+      createdAt: now - 7_200_000, updatedAt: now,
+    };
+    await store.upsertProjection(projection);
+    authority.register(id, "session", projection, PROJECT_ID);
+  };
 
   const turn = async (id, n, userText, assistantText, opts = {}) => {
     await store.append(id, "user/message", { text: userText });
@@ -161,7 +195,7 @@ export async function buildTimelineLayoutFixture() {
   await turn(SESSIONS.rich, 4, TEXTS.u4, TEXTS.a4);
   await turn(SESSIONS.rich, 5, TEXTS.u5, TEXTS.a5, { tool: true });
   await turn(SESSIONS.rich, 6, TEXTS.u6, TEXTS.a6, { usage: true });
-  await store.upsertProjection(projection(SESSIONS.rich, "Rich layout session", "idle"));
+  await settled(SESSIONS.rich, "Rich layout session");
 
   // Many-rows session: MANY_TURNS user/assistant pairs — strictly more rows
   // than the 150-row suffix window, so earlier reveal and hidden prompt jumps
@@ -170,13 +204,14 @@ export async function buildTimelineLayoutFixture() {
   for (let i = 1; i <= MANY_TURNS; i++) {
     await turn(SESSIONS.many, i, `Synthetic prompt ${i} of ${MANY_TURNS}.`, `Synthetic answer ${i}: acknowledged.`);
   }
-  await store.upsertProjection(projection(SESSIONS.many, "Many rows session", "idle"));
+  await settled(SESSIONS.many, "Many rows session");
 
   // Empty session: created, zero messages, no phantom utilities.
   await store.append(SESSIONS.empty, "session/created", { title: "Empty layout session" }, { ignorable: true });
-  await store.upsertProjection(projection(SESSIONS.empty, "Empty layout session", "idle"));
+  await settled(SESSIONS.empty, "Empty layout session");
 
   await store.close();
+  authority.close();
 
   // Deterministic, distinct event times (append stamps "now"): base two hours
   // ago, 2s apart by seq, so times and durations are stable across reloads.
@@ -184,12 +219,10 @@ export async function buildTimelineLayoutFixture() {
   const base = now - 7_200_000;
   db.prepare("UPDATE events SET time = ? + seq * 2000").run(base);
   db.close();
-
-  return {};
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
-  await buildTimelineLayoutFixture();
+  await buildTimelineLayoutFixture(process.env.POLYTH_LIVE_URL ?? "http://127.0.0.1:4463");
   console.log("TIMELINE-LAYOUT fixture ready.");
   console.log(`# project: ${PROJECT_ID}  data: ${FIXTURE_DATA}  home: ${FIXTURE_HOME}  bin: ${FIXTURE_BIN}`);
 }

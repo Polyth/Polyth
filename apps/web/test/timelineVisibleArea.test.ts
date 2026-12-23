@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { timelineVisibleArea } from "../src/timelineVisibleArea.ts";
-import { timelineFocusLine, timelineTurnReserve } from "../src/timelineFollow.ts";
+import { promptAnchorScroll } from "../src/timelineFollow.ts";
 
 const css = readFileSync(new URL("../src/styles.css", import.meta.url), "utf8");
 // timelineVisibleArea reads only this field; the rest of the DOM declaration
@@ -18,14 +18,12 @@ test("phone reading area follows the floating header clearance, including the sh
 
   // The phone mask ramps up under the floating session island and back down
   // over one fixed reading gap at the composer edge, so neither chrome edge
-  // hard-clips the transcript. The bottom fade must not track
-  // --timeline-pad-bottom: its turn-sheet runway can span most of the screen.
+  // hard-clips the transcript.
   assert.match(css, /--timeline-fade-bottom: calc\(var\(--conversation-message-gap\) \+ var\(--conversation-group-gap\)\);/);
   assert.match(
     css,
     /--timeline-mask:\s*linear-gradient\(\s*to bottom,\s*transparent var\(--safe-top\),\s*#000 var\(--timeline-pad-top\),\s*#000 calc\(100% - var\(--timeline-fade-bottom\)\),\s*transparent\s*\)/s,
   );
-  assert.doesNotMatch(css, /#000 calc\(100% - var\(--timeline-pad-bottom\)\)/);
   assert.match(css, /-webkit-mask-image: var\(--timeline-mask\)/);
   assert.match(css, /mask-image: var\(--timeline-mask\)/);
 
@@ -35,8 +33,8 @@ test("phone reading area follows the floating header clearance, including the sh
     globalThis.getComputedStyle = () => computedStyle("88px");
     const phone = timelineVisibleArea(port);
     assert.deepEqual(phone, { top: 88, bottom: 600, height: 512, inset: 88 });
-    assert.equal(timelineFocusLine(phone), 344, "the prompt focus line includes the phone inset");
-    assert.equal(timelineTurnReserve(phone), 256, "the reserve ends directly above the composer");
+    assert.equal(promptAnchorScroll({ top: 1_016, inset: phone.inset, gap: 16, lead: 0 }), 1_016 - 88 - 16,
+      "a sent prompt rests right below the floating header, not under it");
 
     globalThis.getComputedStyle = () => computedStyle("0px");
     assert.deepEqual(timelineVisibleArea(port), { top: 0, bottom: 600, height: 600, inset: 0 });

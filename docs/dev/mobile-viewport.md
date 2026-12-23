@@ -231,15 +231,15 @@ truth. Electron retains its original frame and transparent-window handling.
     main-thread stall can make the composer fall behind the keyboard. The
     transcript column (`.timeline-wrap`) always rides with its dock, so its
     lower edge never reaches under the composer; its children ride the
-    difference to where the transcript itself goes — up by the amount
-    Timeline's follow will scroll when the reader is at the tail (the
-    difference is then ~0), nowhere when the reader is away from it (they
-    ride back and the rows keep their place). That amount comes from the
-    height the rows really take (`contentExtent`), not from `scrollHeight`,
-    which is never less than the scroller's own height: a transcript shorter
-    than its view (a new chat with a person) has nothing to scroll and keeps
-    its place, and one that only overflows once the keyboard is up rides by
-    the overflow alone. Read from `scrollHeight`, it rode up by the whole
+    difference to where the transcript itself goes. The transcript says so
+    itself (`timelineForecast.ts`: where its own follow rests once the layout
+    has changed): a followed tail goes with the composer (the difference is
+    then ~0); a prompt at the top, a short answer over blank and a reader up
+    in the history go nowhere (they ride back and the rows keep their place).
+    A scroller with no forecast moves by the height its rows really take
+    (`contentExtent`), not by `scrollHeight`, which is never less than the
+    scroller's own height: read from `scrollHeight`, a transcript shorter
+    than its view (a new chat with a person) rode up by the whole
     keyboard and every row left the top of the screen until the frame
     landed. A dock that slid over a still
     transcript left the two layers' paint order to the engine, and iOS WebKit
@@ -737,9 +737,9 @@ the layer travel:
    opacity only, on the compositor) while it still rides the first part of
    the slide. The movers come from `keyboardRideMovers()`: every dock on
    show, a new-chat hero's body, and the transcript column **only** when it
-   is already riding or the reader is within the keyboard's height of its
-   tail. A transcript scrolled further
-   up keeps its place when the keyboard goes, so it stays on show; so does the
+   is already riding or will move (its own forecast, `timelineForecast.ts`).
+   A prompt at the top, a short answer and a reader further up keep their
+   place when the keyboard goes, so they stay on show; so does the
    header. The page must never read as emptied.
 2. Once out of sight, `landKeyboardRide()` finishes every ride and the
    composer morph, and for the rest of the slide (plus 150 ms) riders placed

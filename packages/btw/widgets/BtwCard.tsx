@@ -11,6 +11,8 @@ export const BTW_MODE_ID = "btw";
 /** Matches the exit animation in styles.css (`--motion-normal`). */
 const EXIT_MS = 180;
 const COPIED_MS = 1_600;
+/** The scroll area's own top padding in styles.css (`--space-1`). */
+const TOP_PADDING_PX = 4;
 
 const motionReduced = (): boolean => {
   if (typeof document === "undefined") return true;
@@ -76,6 +78,7 @@ function BtwCard({ host, store, thread, leaving, strings }: {
   const [copied, setCopied] = useState(false);
   const cardRef = useRef<HTMLElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const questionRef = useRef<HTMLParagraphElement>(null);
 
   const close = () => {
     const focusWasInside = cardRef.current?.contains(document.activeElement) ?? false;
@@ -86,10 +89,14 @@ function BtwCard({ host, store, thread, leaving, strings }: {
   const closeRef = useRef(close);
   closeRef.current = close;
 
-  // Newest pinned to the bottom of the card's own scroll area.
+  // The newest question goes to the top of the card's own scroll area, so a
+  // long answer is read from its first line. One that fits shows whole: the
+  // range ends there.
   useLayoutEffect(() => {
     const scroller = scrollRef.current;
-    if (scroller) scroller.scrollTop = scroller.scrollHeight;
+    const question = questionRef.current;
+    if (!scroller || !question) return;
+    scroller.scrollTop += question.getBoundingClientRect().top - scroller.getBoundingClientRect().top - TOP_PADDING_PX;
   }, [entries.length, latest.status]);
 
   useEffect(() => {
@@ -193,7 +200,7 @@ function BtwCard({ host, store, thread, leaving, strings }: {
             })}
           </ol>
         )}
-        <p className="btw-question" title={latest.question}>{latest.question}</p>
+        <p ref={questionRef} className="btw-question" title={latest.question}>{latest.question}</p>
         <div className="btw-current" aria-live="polite" aria-busy={latest.status === "pending" || undefined}>
           {latest.status === "pending" && (
             <div className="btw-thinking">

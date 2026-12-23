@@ -167,6 +167,67 @@ test("a failing package send keeps the draft", async () => {
   await view.unmount();
 });
 
+/** A package send the test settles itself. */
+function heldSend() {
+  let settle!: { resolve: () => void; reject: (error: Error) => void };
+  const send = () => new Promise<void>((resolve, reject) => { settle = { resolve, reject }; });
+  return { send, resolve: () => settle.resolve(), reject: () => settle.reject(new Error("nope")) };
+}
+const echoOf = (container: HTMLElement) => container.querySelector(".timeline [data-pending-send]");
+const field = (container: HTMLElement) => container.querySelector("textarea")!;
+async function type(container: HTMLElement, value: string) {
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, "value")!.set!.call(field(container), value);
+    field(container).dispatchEvent(new window.Event("input", { bubbles: true }));
+  });
+}
+
+test("a sent message stands in the transcript at once, and its recorded turn takes the place", async () => {
+  const held = heldSend();
+  const view = await mount({ sessionId: "s-ok", send: held.send });
+  await typeAndSubmit(view.container, "plan my week");
+  assert.match(echoOf(view.container)?.textContent ?? "", /plan my week/);
+  assert.equal(field(view.container).value, "", "the words have left the field");
+  assert.equal(field(view.container).disabled, false, "which keeps the focus and the keyboard");
+  await act(async () => { store.applyEvents([event("s-ok", 2, "plan my week")]); held.resolve(); });
+  await settle();
+  assert.equal(echoOf(view.container), null);
+  assert.equal(view.container.querySelectorAll(".timeline .msg.user").length, 2);
+  assert.deepEqual(store.getState().pendingSends, []);
+  await view.unmount();
+});
+
+test("a rejected message leaves the transcript and goes back ahead of what was typed since", async () => {
+  const held = heldSend();
+  const view = await mount({ sessionId: "s-ok", send: held.send });
+  await typeAndSubmit(view.container, "first thought");
+  await type(view.container, "second thought");
+  await act(async () => { held.reject(); });
+  await settle();
+  assert.equal(echoOf(view.container), null);
+  assert.equal(field(view.container).value, "first thought\n\nsecond thought");
+  await view.unmount();
+});
+
+test("a message to a working agent waits in its queue and shows once admitted; a closed view leaves nothing pending", async () => {
+  const project = (status: string) => store.upsertSession({
+    id: "s-ok", projectId: "p1", title: "t", status, createdAt: 1, updatedAt: 1,
+  } as unknown as SessionProjection);
+  project("working");
+  const held = heldSend();
+  const busy = await mount({ sessionId: "s-ok", send: held.send });
+  await typeAndSubmit(busy.container, "and then?");
+  assert.equal(echoOf(busy.container), null);
+  await act(async () => { held.resolve(); });
+  await busy.unmount();
+  project("idle");
+  const closed = await mount({ sessionId: "s-ok", send: heldSend().send });
+  await typeAndSubmit(closed.container, "never mind");
+  assert.equal(store.getState().pendingSends.length, 1);
+  await closed.unmount();
+  assert.deepEqual(store.getState().pendingSends, []);
+});
+
 test("a view-only reader gets the timeline without a composer", async () => {
   store.upsertSession({
     id: "s-ok", projectId: "p1", title: "t", status: "idle", createdAt: 1, updatedAt: 1,

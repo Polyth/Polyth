@@ -77,7 +77,7 @@ test("a replaced dock is a status handover, not a fresh entrance", async () => {
   // A dock removed in the same mutation batch suppresses the incoming dock's
   // entrance, so the shared shell swaps its text instead of fading through
   // blank while the fragment's animation restarts.
-  assert.match(controller, /function pendingDockHandovers\(/);
+  assert.match(controller, /const dockHandover = \{ remaining: leaving\(records, "\.agent-status-dock"\) \};/);
   assert.match(controller, /dockHandover\.remaining > 0[\s\S]*?animated\.add\(status\)/);
   assert.match(controller, /animateAddedNode\(node, suppressNavigationBatch, handover, dockHandover\)/);
 

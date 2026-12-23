@@ -7,6 +7,32 @@ milestones are named after what shipped.
 
 ---
 
+## Unreleased — the chat holds still, then follows
+
+### Changed
+
+- A message you send goes to the top of the screen and its answer fills the
+  space below it without anything moving. Only when the text reaches the
+  composer does the chat rise with it, line by line. The rule is the same on
+  desktop, tablet and phone, with the keyboard open or not.
+- Everything that moves in a chat moves on one smooth curve, so streaming text
+  rises evenly instead of stepping, and nothing sinks when a step folds or a
+  turn ends.
+- Scrolling up, however little, stops the chat right there. It follows again
+  when you come back to the end, press Jump to latest or send a message. Jump
+  to latest shows exactly while there is something below to see.
+- A step or a thought opened next to the composer rises into view.
+- Jumping to one of your messages puts it at the top of the screen.
+- In the "by the way" card a long answer now starts at its first line instead of
+  its last.
+
+### Removed
+
+- The live text's own resting height: scrolling a little during an answer no
+  longer leaves it running at that height in the middle of the screen.
+
+---
+
 ## Unreleased — a chat's id reads as that chat
 
 ### Added

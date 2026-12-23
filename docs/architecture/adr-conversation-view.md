@@ -33,8 +33,12 @@ the package owns height and any sheet. Nothing in it is package-specific.
 - **`send` override.** Without `send`, submit goes through the host's
   `sendToConversation` (canonical send path, queue and delivery rules). With
   `send({ text, clientId })`, the package owns delivery: it may add hidden context
-  and call its own server route. A rejected send keeps the draft and shows the
-  host error toast. The package must still record the user's turn canonically.
+  and call its own server route. Either way the message leaves the field and
+  stands in the transcript at once, moving as it does in the chat, until its
+  recorded turn takes the place; the package must therefore record the user's
+  turn canonically. A rejected send takes the message back into the field and
+  shows the host error toast. A message to a working agent goes to that chat's
+  queue, which this view does not show: it appears once it is admitted.
 - **Teardown.** Unmounting stops the feed timer and the session-cache pin and
   ignores late replies.
 

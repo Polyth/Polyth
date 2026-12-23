@@ -95,6 +95,14 @@ test("the island comes out of the line at the scroll's pace, and the next prompt
   assert.equal(promptHandoff([{ top: 10, bottom: 70 }], -1, 0, rise), 0, "no prompt above the line");
 });
 
+test("a prompt at rest at the top, a row's gap below the line, has pushed the island all the way in", () => {
+  const next = (top: number) => promptHandoff([{ top: -300, bottom: -200 }, { top, bottom: top + 60 }], 0, 0, 40, 17);
+  assert.equal(next(57), 1, "still whole a rise away from there");
+  assert.equal(next(37), 0.5);
+  assert.equal(next(17), 0, "nothing of it is left over the prompt");
+  assert.equal(next(16), 0);
+});
+
 test("scrolling down tucks the island away; the first deliberate move back up brings it out", () => {
   let intent = scrollIntent(1000);
   assert.equal(intent.tucked, false, "at rest it is out");
@@ -138,7 +146,7 @@ Object.assign(globalThis, {
   Event: dom.Event, CustomEvent: dom.CustomEvent, KeyboardEvent: dom.KeyboardEvent,
   // happy-dom resolves no cascade: the transcript has no scroll padding and no dock gap.
   getComputedStyle: (node: Element) => {
-    if (node.classList?.contains("timeline")) return { scrollPaddingTop: "0px", getPropertyValue: () => "" } as unknown as CSSStyleDeclaration;
+    if (node.classList?.contains("timeline")) return { scrollPaddingTop: "0px", rowGap: "16px", getPropertyValue: () => "" } as unknown as CSSStyleDeclaration;
     if (node.classList?.contains("prompt-bookmark")) return { direction: "ltr" } as CSSStyleDeclaration;
     return realComputedStyle(node as unknown as Parameters<typeof realComputedStyle>[0]) as unknown as CSSStyleDeclaration;
   },
@@ -202,7 +210,7 @@ async function mount(mode: "island" | "movable", { bubbles = false }: { bubbles?
   // No layout here: a transcript long enough for every offset the tests scroll to.
   Object.defineProperty(scroller, "scrollHeight", { value: 5000, configurable: true });
   Object.defineProperty(scroller, "clientHeight", { value: 800, configurable: true });
-  for (const { id } of SECTIONS) {
+  const addRow = (id: string) => {
     const row = document.createElement("div");
     row.className = "msg user";
     row.setAttribute("data-msg-id", id);
@@ -218,19 +226,36 @@ async function mount(mode: "island" | "movable", { bubbles = false }: { bubbles?
       row.append(bubble);
     }
     scroller.append(row);
-  }
+  };
+  for (const { id } of SECTIONS) addRow(id);
   const host = document.createElement("div");
   app.append(scroller, host);
   document.body.append(app);
   const scrollerRef = createRef<HTMLElement>();
   (scrollerRef as { current: HTMLElement | null }).current = scroller as unknown as HTMLElement;
   const root = createRoot(host);
-  await act(async () => root.render(createElement(PromptBookmark, {
-    sessionId: "s", spaceId: "sp", revision: "v1", prompt: SECTIONS[1]!, mode, sections: SECTIONS, scrollerRef,
+  const render = (sections: typeof SECTIONS, sessionId = "s") => act(async () => root.render(createElement(PromptBookmark, {
+    sessionId, spaceId: "sp", revision: "v1", prompt: sections.at(-1)!, mode, sections, scrollerRef,
     onJump: async () => {}, onCancelJump: () => {},
   })));
+  await render(SECTIONS);
   await settle();
-  return { scroller, cleanup: async () => { await act(async () => root.unmount()); app.remove(); } };
+  return {
+    scroller,
+    /** The reader sends one more prompt. */
+    async send() {
+      const sent = { id: "p3", preview: "and the subtitles" };
+      addRow(sent.id);
+      await render([...SECTIONS, sent]);
+      await settle();
+    },
+    /** Another chat takes this one's place in the same surface. */
+    async open(sessionId: string) {
+      await render(SECTIONS, sessionId);
+      await settle();
+    },
+    cleanup: async () => { await act(async () => root.unmount()); app.remove(); },
+  };
 }
 const settle = async (ms = 5) => { await act(async () => { await new Promise((resolve) => setTimeout(resolve, ms)); }); };
 /** Moves the rows to `place` and, given `top`, the transcript's scroll offset. */
@@ -281,6 +306,39 @@ test("the island tucks away while the chat scrolls down and drops back in on the
     assert.equal(shown(), false);
     await scrollTo(t.scroller, { p1: [-622, -562], p2: [578, 638] }, 322);
     assert.equal(shown(), true, "the first move back up brings it out");
+  } finally { await t.cleanup(); }
+});
+
+test("a prompt the reader sends leaves a tucked island tucked; another chat starts with it out", async () => {
+  rows.set("p1", { top: -300, bottom: -240 });
+  rows.set("p2", { top: -160, bottom: -100 });
+  rows.set("p3", { top: 640, bottom: 700 });
+  const t = await mount("island");
+  try {
+    await scrollTo(t.scroller, {}, 30);
+    assert.equal(shown(), false, "reading on tucked it away");
+    await t.send();
+    assert.equal(shown(), false, "it does not come out over the prompt that is on its way up");
+    await t.open("other");
+    assert.equal(shown(), true, "a chat opened with its prompt gone shows it");
+  } finally { await t.cleanup(); }
+});
+
+test("a prompt sent to the top pushes an island that is out back into the line, all of it", async () => {
+  rows.set("p1", { top: -300, bottom: -240 });
+  rows.set("p2", { top: -160, bottom: -100 });
+  rows.set("p3", { top: 640, bottom: 700 });
+  const t = await mount("island");
+  try {
+    assert.equal(shown(), true);
+    await t.send();
+    assert.equal(shown(), true, "the prompt is still far below");
+    // The top of the reading area is at 100: a row's gap below it is 116.
+    await scrollTo(t.scroller, { p1: [-824, -764], p2: [-684, -624], p3: [116, 176] }, 524);
+    assert.equal(shown(), false);
+    assert.equal(island().getAttribute("data-phase"), "in");
+    assert.equal(island().getAttribute("data-exit"), "handoff");
+    assert.equal(island().style.getPropertyValue("--prompt-island-reveal"), "0", "no strip of it is left over the bubble");
   } finally { await t.cleanup(); }
 });
 

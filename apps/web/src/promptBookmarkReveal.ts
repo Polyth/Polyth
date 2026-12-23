@@ -109,14 +109,17 @@ export function promptReveal(
  * following the scroll: the prompt's bubble goes up behind the line and the
  * island comes out of that same line at the same pace, whole once the
  * bubble's bottom is `rise` px past it; the next prompt's bubble, coming up
- * to the line, pushes it back behind the line the same way (still whole
- * while that bubble is `rise` px below it). A prompt that is not rendered is
- * long gone, so its island is whole unless pushed. */
+ * to the line, pushes it back behind the line the same way. That prompt rests
+ * `rest` px below the line (the place a sent prompt goes to, promptGap): the
+ * island is behind the line by then, and still whole while the bubble has a
+ * `rise` to go there. A prompt that is not rendered is long gone, so its
+ * island is whole unless pushed. */
 export function promptHandoff(
   rows: ReadonlyArray<PromptRowBox | null>,
   index: number,
   readingTop: number,
   rise: number,
+  rest = 0,
 ): number {
   if (index < 0 || index >= rows.length) return 0;
   const span = Math.max(1, rise);
@@ -124,7 +127,7 @@ export function promptHandoff(
   const own = rows[index];
   const out = own ? fraction(readingTop - own.bottom) : 1;
   const next = rows.slice(index + 1).find((row): row is PromptRowBox => row !== null);
-  return Math.min(out, next ? fraction(next.top - readingTop) : 1);
+  return Math.min(out, next ? fraction(next.top - readingTop - rest) : 1);
 }
 
 /** Once its prompt has gone up past the dock line while the reader goes

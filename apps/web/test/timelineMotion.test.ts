@@ -3,17 +3,18 @@
 // stack with a 16px gap). The model gives the follow engine real geometry to
 // decide on and FLIP deltas to measure; WAAPI is recorded, never rendered.
 //
-// Pins (packet A/A2): a followed stage fold never lowers scrollTop; streamed
-// prose fills down to the composer edge without moving the rows above; a turn
-// end settles with one downward glide after its beat for an overflowing chat,
-// while a short chat does not drop its whole transcript; a send inside the
-// beat cancels it; a confirmed revert fades its rows in place (same DOM), then
-// one commit removes them and the survivors glide, and only then do the
-// marker and the restored draft appear. Opening a chat (A3): a saved reading
-// position is the first painted position; a detached reader's row survives
-// late layout and the earlier-history host leaving; a live session lands in
-// the live layout, an idle one on the composer edge. A long session's sliding
-// window and a tall live fold never lift the live tail out of the reading area.
+// Pins the one rule of timelineFollow.ts: a prompt the reader sends goes to
+// the top of the reading area and stays there while its answer fills the view
+// below it; once the answer reaches the composer edge the view follows it line
+// by line; a turn that ends, a row that folds and a status dock that leaves
+// lower nothing; any move back up hands the view to the reader until they come
+// back. A confirmed revert fades its rows in place (same DOM), then one commit
+// removes them and the survivors glide, and only then do the marker and the
+// restored draft appear. Opening a chat: a saved reading position is the first
+// painted position; a detached reader's row survives late layout and the
+// earlier-history host leaving; a live session and an idle one both land with
+// their tail on the composer edge. A long session's sliding window and a tall
+// live fold never lift the live tail out of the reading area.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { register } from "node:module";
@@ -60,10 +61,21 @@ const VIEW_HEIGHT = 600;
 const ROW_GAP = 16;
 const PAD_TOP = 24;
 const PAD_BOTTOM = 40;
+/** The line of a block that opens it. */
+const ROW_LINE = 44;
+/** The text of a prompt the test wants taller than the view. */
+let tallPrompt = "";
+/** How tall an open question is. */
+let questionHeight = 0;
 const scrollTops = new WeakMap<object, number>();
-// The status dock leaving at completion increases the real scrollport height.
-const viewportHeight = (el: HTMLElement) => VIEW_HEIGHT + cssPx(el, "--test-viewport-growth")
-  + cssPx(el.closest(".focus-conversation")?.querySelector<HTMLElement>(".conversation-composer-dock") ?? el, "--test-dock-growth");
+// What the scrollport gains when the status dock leaves or the composer gets
+// shorter (the conversation surface stays), and what the keyboard takes from
+// the surface and the scrollport alike (negative).
+const viewportHeight = (el: HTMLElement) => {
+  const surface = el.closest<HTMLElement>(".focus-conversation");
+  return VIEW_HEIGHT + cssPx(el, "--test-viewport-growth") + (surface ? cssPx(surface, "--test-keyboard") : 0)
+    + cssPx(surface?.querySelector<HTMLElement>(".conversation-composer-dock") ?? el, "--test-dock-growth");
+};
 
 function rect(top: number, height: number): DOMRect {
   return { top, bottom: top + height, height, left: 0, right: 800, width: 800, x: 0, y: top, toJSON: () => ({}) } as DOMRect;
@@ -80,11 +92,12 @@ function rowHeight(row: HTMLElement): number {
 }
 function rowHeightBase(row: HTMLElement): number {
   if (row.matches(".timeline-earlier")) return 36;
-  // A tall block (the reader opened it), when the test asks.
-  if (row.matches(".activity-group")) return row.classList.contains("test-tall-row") ? 400 : 44;
+  // A block the reader opened, when the test asks: a step's details, or a wall.
+  if (row.matches(".activity-group")) return ROW_LINE + (row.classList.contains("test-tall-row") ? 356 : row.classList.contains("test-open-row") ? 120 : 0);
   if (row.matches(".execution-row, .task-activity")) return 40;
-  if (row.matches(".msg.user")) return 60;
+  if (row.matches(".msg.user")) return tallPrompt !== "" && (row.textContent ?? "").includes(tallPrompt) ? 900 : 60;
   if (row.matches(".msg.assistant")) return 40 + 20 * Math.ceil((row.textContent ?? "").length / 60);
+  if (row.matches(".question-open")) return questionHeight;
   if (row.matches(".rewind-marker")) return 32;
   if (row.matches(".test-approval-card")) return 180;
   return 0;
@@ -121,7 +134,10 @@ function scrollTopOf(el: HTMLElement): number {
 const proto = dom.HTMLElement.prototype as unknown as HTMLElement;
 Object.defineProperty(proto, "clientHeight", {
   configurable: true,
-  get(this: HTMLElement) { return this.classList.contains("timeline") ? viewportHeight(this) : 0; },
+  get(this: HTMLElement) {
+    if (this.classList.contains("focus-conversation")) return VIEW_HEIGHT + cssPx(this, "--test-keyboard");
+    return this.classList.contains("timeline") ? viewportHeight(this) : 0;
+  },
 });
 Object.defineProperty(proto, "scrollHeight", {
   configurable: true,
@@ -168,11 +184,14 @@ Object.defineProperty(proto, "getBoundingClientRect", {
       const top = tops.get(this);
       if (top !== undefined) return rect(top - scrollTop, rowHeight(this));
     }
+    const block = this.hasAttribute("aria-expanded") ? this.closest<HTMLElement>(".activity-group") : null;
+    if (block?.parentElement?.classList.contains("timeline")) return rect(block.getBoundingClientRect().top, ROW_LINE);
     return rect(0, 0);
   },
 });
 
 interface RecordedAnimation {
+  /** The row it moves now: a glide can be handed on (KeyframeEffect.target). */
   element: HTMLElement;
   frames: Keyframe[];
   duration: number;
@@ -194,7 +213,11 @@ Object.defineProperty(proto, "animate", {
       id: options.id ?? "",
       playState: "running",
       finished,
-      effect: null,
+      effect: {
+        get target() { return record.element; },
+        set target(element: HTMLElement) { record.element = element; },
+        getComputedTiming: () => ({ endTime: record.duration, localTime: 0 }),
+      },
       cancel() {
         clearTimeout(timer);
         record.cancelled = true;
@@ -205,9 +228,12 @@ Object.defineProperty(proto, "animate", {
     return animation as unknown as Animation;
   },
 });
+const shiftAt = (frame: Keyframe | undefined) =>
+  Number(/translate3d\(0, (-?[\d.]+)px/.exec(String(frame?.transform))?.[1] ?? Number.NaN);
 /** Vertical start offset of a FLIP (negative: the row travels down). */
-const travel = (animation: RecordedAnimation) =>
-  Number(/translate3d\(0, (-?[\d.]+)px/.exec(String(animation.frames[0]?.transform))?.[1] ?? Number.NaN);
+const travel = (animation: RecordedAnimation) => shiftAt(animation.frames[0]);
+/** How far a row really goes: one leaving the view for good ends off its place. */
+const journey = (animation: RecordedAnimation) => travel(animation) - shiftAt(animation.frames.at(-1));
 
 // ---- app under test -----------------------------------------------------------
 
@@ -227,21 +253,26 @@ const {
   useStore,
 } = await import("../src/store.ts");
 const { drainComposerReplacement } = await import("../src/composerInsert.ts");
-const { TIMELINE_SETTLE_DURATION_MS } = await import("../src/timelineLift.ts");
 const { getUiSettings, setUiSettings } = await import("../src/uiPrefs.ts");
 const { loadOlderEvents } = await import("../src/init.ts");
 const { registerSlot } = await import("../src/slots.ts");
 
 // As in styles.css, the surface publishes its tail clearance (the bottom
-// runway without reserve) as the scroller's bottom scroll padding.
+// runway without the blank below a prompt) as the scroller's bottom scroll
+// padding, and the gap between rows.
 const clearanceRule = document.createElement("style");
-clearanceRule.textContent = `.timeline { scroll-padding-bottom: ${PAD_BOTTOM}px; }`;
+clearanceRule.textContent = `.timeline { scroll-padding-bottom: ${PAD_BOTTOM}px; row-gap: ${ROW_GAP}px; }`;
 document.head.appendChild(clearanceRule);
+/** The composer edge the tail rests on: the visible bottom less the clearance. */
+const REST_LINE = VIEW_HEIGHT - PAD_BOTTOM;
+/** Where a sent prompt rests: a row's gap below the top of the reading area. */
+const PROMPT_TOP = ROW_GAP;
 
 const PROJECT = "timeline-motion";
 const REWIND_EXIT_MS = 220;
 const REWIND_GLIDE_MS = 280;
-const TURN_END_SETTLE_WAIT_MS = 150;
+/** Longer than anything a turn end could still have coming. */
+const TURN_END_WAIT_MS = 420;
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const LONG = "A settled synthetic answer that wraps across several lines of the reading column. ".repeat(4);
 
@@ -296,6 +327,14 @@ async function mountTimeline(options: {
       event("turn/stopped", { turnId: `${sessionId}-t${n}`, reason: "completed" }),
     ];
   };
+  /** A prompt sent from this chat's composer: its echo first, then the
+   *  admission, with whatever the agent did by then. */
+  const send = async (text: string, ...after: Array<[type: string, data: JsonObject]>) => {
+    await act(async () => { beginPendingSend({ sessionId, text, attachments: [] }); });
+    await push();
+    await push(event("user/message", { text }), event("turn/started", { turnId: `sent-${seq}` }),
+      ...after.map(([type, data]) => event(type, data)));
+  };
   const seeded = options.seed?.({ event, turn }) ?? [];
   const anchor = options.anchor?.(seeded);
   if (anchor) sessionStorage.setItem(`polyth.timelineAnchor.${sessionId}`, JSON.stringify(anchor));
@@ -312,9 +351,14 @@ async function mountTimeline(options: {
     sessionId,
     event,
     push,
+    send,
     turn,
     timeline,
-    reserve: () => cssPx(timeline(), "--timeline-turn-sheet-space"),
+    prompt: () => [...timeline().querySelectorAll<HTMLElement>(":scope > .msg.user")].at(-1)!,
+    promptTop: () => [...timeline().querySelectorAll<HTMLElement>(":scope > .msg.user")].at(-1)!.getBoundingClientRect().top,
+    tops: () => [...timeline().querySelectorAll<HTMLElement>(":scope > .msg")].map((row) => row.getBoundingClientRect().top),
+    /** Blank below a prompt at the top, and blank held over a fold. */
+    runway: () => cssPx(timeline(), "--timeline-turn-sheet-space"),
     floor: () => cssPx(timeline(), "--timeline-extent-floor"),
     maxScrollTop: () => timeline().scrollHeight - timeline().clientHeight,
     /** Show another chat in this same mounted Timeline, as a chat switch does. */
@@ -418,22 +462,20 @@ test("an ungrouped tool on screen stays still while actions land below it, then 
   }
 });
 
-test("streamed prose fills down: rows above stay still until the tail reaches the composer edge", async () => {
+test("a sent prompt goes to the top; its answer fills the view below it, then the view follows line by line", async () => {
   const t = await mountTimeline();
   try {
     await t.push(...t.turn(1, "Seed prompt one."), ...t.turn(2, "Seed prompt two."));
-    await t.push(t.event("user/message", { text: "Answer at length." }), t.event("turn/started", { turnId: "live" }));
-    assert.ok(t.reserve() > 0, "a live turn reserves the space below the focus line");
+    await t.wait(20);
+    await t.send("Answer at length.");
+    assert.equal(t.promptTop(), PROMPT_TOP, "the prompt stands at the top of the reading area");
     const first = t.event("assistant/chunk", { partId: "answer", text: "First words." });
     await t.push(first);
     const landed = t.timeline().scrollTop;
     const answer = t.timeline().querySelector<HTMLElement>(`:scope > .msg.assistant[data-message-seq="${first.seq}"]`)!;
     assert.ok(answer, "the streamed answer row is mounted");
-    const prompt = [...t.timeline().querySelectorAll<HTMLElement>(":scope > .msg.user")].at(-1)!;
-    assert.equal(prompt.getBoundingClientRect().bottom, VIEW_HEIGHT / 2, "the prompt rests on the focus line");
-    assert.equal(answer.getBoundingClientRect().top, VIEW_HEIGHT / 2 + ROW_GAP, "the new answer lands right under it");
-    // The composer edge: the visible bottom less the tail clearance.
-    const restLine = VIEW_HEIGHT - PAD_BOTTOM;
+    assert.equal(t.promptTop(), PROMPT_TOP, "the first words move nothing");
+    assert.equal(answer.getBoundingClientRect().top, t.prompt().getBoundingClientRect().bottom + ROW_GAP, "they land right under the prompt");
     const tops: number[] = [];
     let text = "First words.";
     let grownAfterBottom = 0;
@@ -444,16 +486,17 @@ test("streamed prose fills down: rows above stay still until the tail reaches th
       const row = answer.getBoundingClientRect();
       const scrollTop = t.timeline().scrollTop;
       if (scrollTop === landed) {
-        // Rows above have not moved: the prose is still growing into the reserve.
-        assert.ok(row.bottom <= restLine + 0.5, `the prose grew past the edge without follow (${row.bottom})`);
+        // Rows above have not moved: the prose is still filling the view.
+        assert.ok(row.bottom <= REST_LINE + 0.5, `the prose grew past the edge without follow (${row.bottom})`);
       } else {
         // The view moves only to keep the reached tail on the composer edge.
         grownAfterBottom += 1;
-        assert.ok(Math.abs(row.bottom - restLine) <= 0.5, `the growing tail stays on the composer edge (${row.bottom})`);
+        assert.ok(Math.abs(row.bottom - REST_LINE) <= 0.5, `the growing tail stays on the composer edge (${row.bottom})`);
       }
       tops.push(scrollTop);
     }
-    assert.ok(grownAfterBottom > 0, "the answer grew past the visible bottom");
+    assert.ok(tops.filter((top) => top === landed).length > 10, "most of the view filled before anything moved");
+    assert.ok(grownAfterBottom > 0, "the answer grew past the composer edge");
     assert.ok(tops.every((top, index) => index === 0 || top >= tops[index - 1]!), `follow never moved down: ${tops.join(", ")}`);
     // The canonical final message re-stamps the row's event seq. It is still
     // the same row, so it moves nothing.
@@ -464,93 +507,80 @@ test("streamed prose fills down: rows above stay still until the tail reaches th
     // A long answer ends on the composer edge: the turn end has nothing to glide.
     const before = recorded.length;
     await t.push(t.event("turn/stopped", { turnId: "live", reason: "completed" }));
-    await t.wait(TURN_END_SETTLE_WAIT_MS + TIMELINE_SETTLE_DURATION_MS + 60);
-    assert.equal(t.reserve(), 0);
-    assert.equal(recorded.slice(before).filter((animation) => animation.duration === TIMELINE_SETTLE_DURATION_MS).length, 0,
-      "no extra motion after a long answer");
+    await t.wait(TURN_END_WAIT_MS);
+    assert.equal(t.runway() + t.floor(), 0, "no blank under a long answer");
+    assert.equal(t.timeline().scrollTop, beforeFinal);
+    assert.equal(recorded.length, before, "no extra motion after a long answer");
   } finally {
     await t.cleanup();
   }
 });
 
-test("an overflowing turn end moves nothing; a send inside the beat cancels the handover", async () => {
+test("a turn that ends moves nothing, and the next prompt goes to the top from there", async () => {
   const t = await mountTimeline();
   try {
     await t.push(...t.turn(1, "Seed prompt one."), ...t.turn(2, "Seed prompt two."));
-    await t.push(t.event("user/message", { text: "Short answer please." }), t.event("turn/started", { turnId: "a" }));
-    await t.push(t.event("assistant/message", { partId: "short-a", text: "Done." }));
+    await t.wait(20);
+    await t.send("Short answer please.", ["assistant/message", { partId: "short-a", text: "Done." }]);
     const resting = t.timeline().scrollTop;
-    const rows = () => [...t.timeline().querySelectorAll<HTMLElement>(":scope > .msg")].map((row) => row.getBoundingClientRect().top);
-    const restingRows = rows();
-    assert.ok(t.reserve() > 0 && resting < t.maxScrollTop(), "a short answer sits under its prompt with the reserve below");
+    const restingRows = t.tops();
+    assert.equal(t.promptTop(), PROMPT_TOP);
+    assert.ok(t.runway() > 0, "a short answer sits under its prompt with the blank below");
+    assert.equal(resting, t.maxScrollTop(), "the view ends exactly there: nothing below to scroll into");
     let before = recorded.length;
     await t.push(t.event("turn/stopped", { turnId: "a", reason: "completed" }));
-    await t.wait(TURN_END_SETTLE_WAIT_MS + 60);
-    assert.equal(t.reserve(), 0, "the turn's reserve is handed over");
-    assert.ok(t.floor() > 0, "the blank the reader sees under the answer is held");
+    await t.wait(TURN_END_WAIT_MS);
     assert.equal(t.timeline().scrollTop, resting, "the reader's position is kept");
-    assert.equal(t.timeline().scrollTop, t.maxScrollTop(), "and the extent ends exactly at it: nothing below to scroll into");
-    assert.deepEqual(rows(), restingRows, "no row moved when the turn ended");
+    assert.equal(resting, t.maxScrollTop());
+    assert.deepEqual(t.tops(), restingRows, "no row moved when the turn ended");
     assert.equal(recorded.slice(before).length, 0, "no glide, up or down");
 
-    // Next turn: a send inside the beat cancels the pending handover outright.
-    await t.push(t.event("user/message", { text: "Another short one." }), t.event("turn/started", { turnId: "b" }));
-    assert.equal(t.floor(), 0, "a new turn drops the held blank");
+    // The next prompt leaves right after the end of the turn.
+    await t.push(t.event("user/message", { text: "From another device." }), t.event("turn/started", { turnId: "b" }));
     await t.push(t.event("assistant/message", { partId: "short-b", text: "Also done." }));
     await t.push(t.event("turn/stopped", { turnId: "b", reason: "completed" }));
-    const endTop = t.timeline().scrollTop;
+    assert.equal(t.timeline().scrollTop, resting, "a prompt nobody sent here, with room to spare, moves nothing");
     before = recorded.length;
-    await t.wait(TURN_END_SETTLE_WAIT_MS - 100);
-    await act(async () => {
-      beginPendingSend({ sessionId: t.sessionId, text: "Follow-up inside the beat.", attachments: [] });
-    });
+    await act(async () => { beginPendingSend({ sessionId: t.sessionId, text: "Right after the end.", attachments: [] }); });
     await t.push();
-    await t.wait(TURN_END_SETTLE_WAIT_MS + 120);
-    assert.ok(recorded.slice(before).every((animation) => !(travel(animation) < 0)), "nothing glides down after the send");
-    assert.ok(t.reserve() > 0, "the new turn owns the reserve");
-    assert.ok(t.timeline().scrollTop >= endTop, "no down-then-up: the send only lifts");
+    assert.equal(t.promptTop(), PROMPT_TOP, "the new prompt takes the top on the very commit that shows it");
+    await t.wait(TURN_END_WAIT_MS);
+    assert.equal(t.promptTop(), PROMPT_TOP);
+    const glides = recorded.slice(before).map(travel).filter((offset) => !Number.isNaN(offset));
+    assert.ok(glides.length > 0 && glides.every((offset) => offset > 0), `everything rises, nothing comes back down (${glides.join(", ")})`);
   } finally {
     await t.cleanup();
   }
 });
 
 for (const previousTurn of [false, true]) for (const reducedMotion of [false, true]) for (const growingViewport of [false, true]) {
-test(`a short transcript (${previousTurn ? "over" : "under"} half a viewport, motion ${reducedMotion ? "off" : "on"}${growingViewport ? ", viewport grows" : ""}) stays in place when the turn ends`, async () => {
+test(`a short answer (${previousTurn ? "after another turn" : "first in its chat"}, motion ${reducedMotion ? "off" : "on"}${growingViewport ? ", the status dock leaves" : ""}) stays in place when the turn ends`, async () => {
   document.documentElement.dataset.reduceAnimations = String(reducedMotion);
   const t = await mountTimeline({ seed: previousTurn ? ({ turn }) => turn(1, "Earlier prompt.") : undefined });
   try {
-    await t.push(t.event("user/message", { text: "Short prompt." }), t.event("turn/started", { turnId: "short" }));
-    await t.push(t.event("assistant/message", { partId: "short-answer", text: "Done." }));
+    await t.wait(20);
+    await t.send("Short prompt.", ["assistant/message", { partId: "short-answer", text: "Done." }]);
+    await t.wait(20);
     const beforeEnd = t.timeline().scrollTop;
-    const rowsBeforeEnd = [...t.timeline().querySelectorAll<HTMLElement>(":scope > .msg")]
-      .map((row) => row.getBoundingClientRect().top);
-    assert.ok(t.reserve() > 0, "the live turn still owns its focus-line reserve");
-    const naturalHeight = layout(t.timeline()).contentBottom + PAD_BOTTOM;
-    assert.ok(naturalHeight < VIEW_HEIGHT, "all messages fit without the artificial reserve");
+    const rowsBeforeEnd = t.tops();
     if (previousTurn) {
-      assert.ok(naturalHeight > VIEW_HEIGHT / 2, "the transcript crosses the focus line");
-      assert.ok(beforeEnd > 0, "the live reserve created a scroll offset that must survive completion");
+      assert.equal(t.promptTop(), PROMPT_TOP, "the prompt stands at the top");
+      assert.ok(beforeEnd > 0 && t.runway() > 0, "over the blank that must survive completion");
+    } else {
+      assert.equal(beforeEnd, 0, "the first prompt of a chat already stands there");
+      assert.equal(t.runway(), 0, "and needs no blank");
     }
 
     const before = recorded.length;
     // In the real surface the working-status dock leaves in the same commit.
     if (growingViewport) t.timeline().style.setProperty("--test-viewport-growth", "52px");
     await t.push(t.event("turn/stopped", { turnId: "short", reason: "completed" }));
-    await t.wait(TURN_END_SETTLE_WAIT_MS + TIMELINE_SETTLE_DURATION_MS + 60);
+    await t.wait(TURN_END_WAIT_MS);
 
-    assert.equal(t.reserve(), 0);
     assert.equal(t.timeline().scrollTop, beforeEnd, "ending a short turn does not scroll the transcript");
-    assert.deepEqual(
-      [...t.timeline().querySelectorAll<HTMLElement>(":scope > .msg")].map((row) => row.getBoundingClientRect().top),
-      rowsBeforeEnd,
-      "ending a short turn does not lower every message",
-    );
-    assert.equal(
-      recorded.slice(before).filter((animation) => animation.duration === TIMELINE_SETTLE_DURATION_MS).length,
-      0,
-      "a short transcript needs no downward settle glide",
-    );
-    // A later observer refresh must not undo the held position.
+    assert.deepEqual(t.tops(), rowsBeforeEnd, "ending a short turn does not lower every message");
+    assert.equal(recorded.slice(before).length, 0, "and nothing glides");
+    // A later observer refresh must not undo the position.
     await act(async () => { t.timeline().classList.add("test-idle-refresh"); });
     assert.equal(t.timeline().scrollTop, beforeEnd);
   } finally {
@@ -560,51 +590,54 @@ test(`a short transcript (${previousTurn ? "over" : "under"} half a viewport, mo
 });
 }
 
-for (const reset of ["new turn", "reader scroll", "overflow"] as const) {
-test(`a short transcript's hold adapts to late layout and ${reset === "reader scroll" ? "survives" : "clears on"} ${reset}`, async () => {
+for (const next of ["a new prompt", "the reader's scroll", "a longer answer"] as const) {
+test(`the blank under a short answer gives way to late layout and to ${next}, and lowers no row`, async () => {
   document.documentElement.dataset.reduceAnimations = "true";
   const t = await mountTimeline({ seed: ({ turn }) => turn(1, "Earlier prompt.") });
   try {
-    await t.push(t.event("user/message", { text: "Short prompt." }), t.event("turn/started", { turnId: "short" }));
-    await t.push(t.event("assistant/message", { partId: "short-answer", text: "Done." }));
+    await t.send("Short prompt.", ["assistant/message", { partId: "short-answer", text: "Done." }]);
     const beforeEnd = t.timeline().scrollTop;
     await t.push(t.event("turn/stopped", { turnId: "short", reason: "completed" }));
-    assert.ok(t.floor() > 0);
-    const held = t.floor();
+    const blank = t.runway();
+    assert.ok(blank > 0);
     const answer = [...t.timeline().querySelectorAll<HTMLElement>(":scope > .msg.assistant")].at(-1)!;
     await act(async () => { answer.classList.add("test-late-growth"); });
-    assert.equal(t.floor(), held - 40, "late answer growth consumes the held blank space");
+    assert.equal(t.runway(), blank - 40, "late answer growth consumes the blank");
     assert.equal(t.timeline().scrollTop, beforeEnd, "late growth below the reader does not lower the rows");
 
-    if (reset === "reader scroll") {
-      await act(async () => {
-        const el = t.timeline();
-        el.dispatchEvent(new dom.WheelEvent("wheel", { deltaY: -120, bubbles: true }) as unknown as Event);
-        el.scrollTop = 0;
-        el.dispatchEvent(new dom.Event("scroll") as unknown as Event);
-      });
+    if (next === "the reader's scroll") {
+      const scrollTo = async (top: number) => {
+        await act(async () => {
+          const el = t.timeline();
+          el.dispatchEvent(new dom.WheelEvent("wheel", { deltaY: top - el.scrollTop, bubbles: true }) as unknown as Event);
+          el.scrollTop = top;
+          el.dispatchEvent(new dom.Event("scroll") as unknown as Event);
+        });
+      };
+      await scrollTo(0);
       // The whole transcript stays visible: a control there would only hide
       // itself on tap without moving anything.
       assert.equal(t.timeline().parentElement!.querySelector(".jump-latest") !== null, false,
         "nothing hidden below: no Jump to latest");
-      await act(async () => {
-        const el = t.timeline();
-        el.dispatchEvent(new dom.WheelEvent("wheel", { deltaY: 120, bubbles: true }) as unknown as Event);
-        el.scrollTop = t.maxScrollTop();
-        el.dispatchEvent(new dom.Event("scroll") as unknown as Event);
-      });
       await t.wait(260);
-      assert.equal(t.floor(), held - 40, "the hold keeps the rows in place until a new turn or overflow");
+      assert.equal(t.timeline().scrollTop, 0, "the reader stays where they scrolled to");
+      await scrollTo(t.maxScrollTop());
+      await t.wait(260);
+      assert.equal(t.promptTop(), PROMPT_TOP, "the prompt is back in its place, with its blank");
+      assert.equal(t.runway(), blank - 40);
       return;
-    } else if (reset === "new turn") {
-      await t.push(t.event("user/message", { text: "Continue." }), t.event("turn/started", { turnId: "continue" }));
-      assert.ok(t.reserve() > 0, "the new turn owns the ordinary live reserve");
+    }
+    if (next === "a new prompt") {
+      await t.send("Continue.");
+      assert.equal(t.promptTop(), PROMPT_TOP, "the new prompt takes the top");
     } else {
       await t.push(t.event("assistant/message", { partId: "short-answer", text: LONG.repeat(4) }));
       assert.ok(layout(t.timeline()).contentBottom + PAD_BOTTOM > VIEW_HEIGHT);
       assert.equal(t.timeline().scrollTop, t.maxScrollTop(), "an overflowing chat follows its real tail");
+      assert.equal(answer.getBoundingClientRect().bottom, REST_LINE);
+      assert.equal(t.runway(), 0, "a longer answer needs no blank");
     }
-    assert.equal(t.floor(), 0, `${reset} clears the short-transcript hold`);
+    assert.equal(t.floor(), 0, "nothing else is held");
   } finally {
     await t.cleanup();
     delete document.documentElement.dataset.reduceAnimations;
@@ -950,7 +983,7 @@ test("history that lands with an open live turn's prompt moves, lifts and mounts
     assert.equal(lifts.length, 0, `no row glides from an unpainted position: ${lifts.map(travel).join(", ")}`);
     assert.deepEqual(visible.map((row) => row.getBoundingClientRect().top), tops,
       "no row the reader sees moved");
-    assert.equal(t.reserve(), 0, "the prompt that arrived with history is no send: no fresh-turn sheet re-aligns the view");
+    assert.equal(t.runway(), 0, "the prompt that arrived with history is no send: it does not take the top");
     assert.equal(rows().length, count, "the history is held above the window, not mounted under the reader");
     assert.equal(el.scrollTop, scrollTop, "nothing above the reader changed, so neither did the scroll");
   } finally {
@@ -992,10 +1025,9 @@ test("a session opened mid-turn or idle lands with its tail on the composer edge
     ],
   });
   try {
-    assert.ok(live.reserve() > 0, "the live turn owns its reserve from the first frame");
     const tail = [...live.timeline().children].filter((child) => (child as HTMLElement).getBoundingClientRect().height > 0).at(-1)!;
     assert.ok(live.timeline().scrollTop > 0, "the seeded transcript overflows");
-    assert.equal(live.timeline().scrollTop, live.maxScrollTop() - live.reserve(), "the reserve stays below the view");
+    assert.equal(live.timeline().scrollTop, live.maxScrollTop(), "with nothing below its tail");
     assert.equal(tail.getBoundingClientRect().bottom, VIEW_HEIGHT - PAD_BOTTOM,
       "its tail rests on the composer edge, never mid-screen above blank");
   } finally {
@@ -1003,7 +1035,7 @@ test("a session opened mid-turn or idle lands with its tail on the composer edge
   }
   const idle = await mountTimeline({ seed: ({ turn }) => [...turn(1, "Settled one."), ...turn(2, "Settled two."), ...turn(3, "Settled three.")] });
   try {
-    assert.equal(idle.reserve(), 0, "an idle session holds no reserve");
+    assert.equal(idle.runway() + idle.floor(), 0, "an idle session holds no blank");
     assert.equal(idle.timeline().scrollTop, idle.maxScrollTop(), "its tail rests on the composer edge");
   } finally {
     await idle.cleanup();
@@ -1058,23 +1090,42 @@ for (const delivery of [undefined, "steer", "interrupt"] as const) {
 
 
 for (const reduced of [false, true]) {
-  test(`prompt bookmark respects motion preferences (reduced=${reduced})`, async () => {
+  test(`a prompt picked from the history goes to the top, ${reduced ? "at once with motion off" : "gliding"}`, async () => {
     const previous = getUiSettings();
-    setUiSettings({ pinLatestPrompt: true });
+    setUiSettings({ pinLatestPrompt: true, promptBookmarkMovable: false });
     document.documentElement.dataset.reduceAnimations = String(reduced);
-    const t = await mountTimeline({ seed: ({ turn }) => [...turn(1, "First."), ...turn(2, "Latest.", LONG.repeat(5))] });
+    // The island asks for its list the moment it is out, which is on arrival.
+    const originalPrompts = api.sessionPrompts;
+    api.sessionPrompts = async (id) => ({
+      prompts: getState().events[id]!.filter((event) => event.type === "user/message")
+        .map((event) => ({ id: event.id, seq: event.seq, preview: String(event.data.text) })),
+      beforeSeq: null,
+    });
+    const t = await mountTimeline({ seed: ({ turn }) => [...turn(1, "First."), ...turn(2, "Second.", LONG.repeat(5)), ...turn(3, "Third.", LONG.repeat(5))] });
     try {
-      const prompt = [...t.timeline().querySelectorAll<HTMLElement>('.msg.user')].at(-1)!;
-      let behavior: ScrollBehavior | undefined;
-      prompt.scrollIntoView = (options) => { behavior = typeof options === "object" ? options.behavior : undefined; };
-      const shell = t.timeline().closest('.timeline-shell')!;
-      const toggle = shell.querySelector<HTMLButtonElement>('.prompt-bookmark-toggle');
-      assert.ok(toggle, "the latest prompt is outside the viewport");
-      await act(async () => toggle.click());
-      await act(async () => document.querySelector<HTMLButtonElement>('.prompt-bookmark-peek-button')!.click());
-      assert.equal(behavior, reduced ? "auto" : "smooth");
+      await t.wait(20);
+      const rows = [...t.timeline().querySelectorAll<HTMLElement>(":scope > .msg.user")];
+      const target = rows[1]!;
+      assert.ok(target.getBoundingClientRect().bottom < 0, "the prompt has scrolled away");
+      const before = recorded.length;
+      const shell = t.timeline().closest(".timeline-shell")!;
+      await act(async () => shell.querySelector<HTMLButtonElement>(".prompt-island-button")!.click());
+      await t.wait(20);
+      const row = [...document.querySelectorAll<HTMLButtonElement>(".prompt-bookmark-peek-button")].find((button) => button.textContent === "Second.")!;
+      await act(async () => row.click());
+      await t.wait(20);
+      assert.equal(target.getBoundingClientRect().top, PROMPT_TOP, "it stands where a sent prompt does");
+      assert.equal(document.activeElement, target, "and has the focus");
+      const glides = recorded.slice(before).filter((animation) => animation.element.parentElement === t.timeline() && !Number.isNaN(travel(animation)));
+      assert.equal(glides.length > 0, !reduced);
+      assert.ok(glides.every((animation) => Math.abs(journey(animation)) <= VIEW_HEIGHT), "however far, the rows never travel more than one screen");
+      // The reader is at that prompt now: what the agent does next stays below.
+      const top = t.timeline().scrollTop;
+      await t.push(t.event("assistant/message", { partId: "late", text: "A late note arrives." }));
+      assert.equal(t.timeline().scrollTop, top);
     } finally {
       await t.cleanup();
+      api.sessionPrompts = originalPrompts;
       delete document.documentElement.dataset.reduceAnimations;
       setUiSettings(previous);
     }
@@ -1083,16 +1134,13 @@ for (const reduced of [false, true]) {
 
 test("bookmark hydrates a distant selected prompt beyond twelve chunks, then focuses it", async () => {
   const prefs = getUiSettings();
-  setUiSettings({ pinLatestPrompt: true });
+  setUiSettings({ pinLatestPrompt: true, promptBookmarkMovable: false });
   const originalEvents = api.getEvents;
   const originalPrompts = api.sessionPrompts;
   const requests: Array<{ before: number; limit: number }> = [];
-  const originalScroll = HTMLElement.prototype.scrollIntoView;
-  let jumped = "";
-  HTMLElement.prototype.scrollIntoView = function () { jumped = this.dataset.msgId ?? ""; };
   const t = await mountTimeline({ live: true, seed: ({ turn }) => turn(1, "Latest prompt").map((event, i) => ({ ...event, seq: 26_002 + i })) });
   const latest = getState().events[t.sessionId]!.find((e) => e.type === "user/message")!;
-  api.sessionPrompts = async () => ({ prompts: [{ id: latest.id, seq: latest.seq, preview: "Latest prompt" }, { id: "ancient", seq: 2, preview: "Ancient prompt" }], beforeSeq: null });
+  api.sessionPrompts = async () => ({ prompts: [{ id: "ancient", seq: 2, preview: "Ancient prompt" }, { id: latest.id, seq: latest.seq, preview: "Latest prompt" }], beforeSeq: null });
   api.getEvents = async (id, _after, page) => {
     const before = page!.beforeSeq!;
     const limit = page!.limit!;
@@ -1103,22 +1151,22 @@ test("bookmark hydrates a distant selected prompt beyond twelve chunks, then foc
         type: seq === 2 ? "user/message" : "test/ignored", data: seq === 2 ? { text: "Ancient prompt" } : {}, v: 1 };
     });
   };
+  const focused = () => (document.activeElement as HTMLElement | null)?.dataset.msgId;
   try {
-    await act(async () => document.querySelector<HTMLButtonElement>('.prompt-bookmark-toggle')!.click());
-    const target = [...document.querySelectorAll<HTMLButtonElement>('.prompt-bookmark-peek-button')].find((p) => p.textContent === "Ancient prompt")!;
+    await act(async () => document.querySelector<HTMLButtonElement>(".prompt-island-button")!.click());
+    await t.wait(20);
+    const target = [...document.querySelectorAll<HTMLButtonElement>(".prompt-bookmark-peek-button")].find((p) => p.textContent === "Ancient prompt")!;
     assert.ok(target);
     await act(async () => target.click());
-    for (let i = 0; i < 100 && jumped !== "ancient"; i++) await t.wait(50);
+    for (let i = 0; i < 100 && focused() !== "ancient"; i++) await t.wait(50);
     assert.equal(requests.length, 13, "the old twelve-page limit must not strand navigation");
     assert.ok(requests.every((r) => r.limit <= 2000));
     assert.equal(getState().events[t.sessionId]![0]!.seq, 2, "loading stops at the selected sequence");
-    assert.equal(jumped, "ancient");
-    assert.equal((document.activeElement as HTMLElement).dataset.msgId, "ancient");
+    assert.equal(focused(), "ancient");
   } finally {
     await t.cleanup();
     api.getEvents = originalEvents;
     api.sessionPrompts = originalPrompts;
-    HTMLElement.prototype.scrollIntoView = originalScroll;
     setUiSettings(prefs);
   }
 });
@@ -1169,25 +1217,75 @@ test("temporary transform overflow cannot ratchet the followed extent", async ()
 });
 
 
-test("fast admission preserves the prompt's painted origin for the first streamed row", async () => {
+test("admission hands the prompt's glide to the canonical row; buffered output carries it on from there", async () => {
   const t = await mountTimeline({ seed: ({ turn }) => [...turn(1, "History one."), ...turn(2, "History two.")] });
   try {
+    await t.wait(20);
+    const before = recorded.length;
     await act(async () => { beginPendingSend({ sessionId: t.sessionId, text: "Next prompt.", attachments: [] }); });
     await t.push();
+    const echo = t.prompt();
+    assert.ok(echo.hasAttribute("data-pending-send"));
+    const flight = recorded.slice(before).find((animation) => animation.element === echo);
+    assert.ok(flight && travel(flight) > 24, "the echo glides up to its place");
+    const admitted = recorded.length;
     await t.push(t.event("user/message", { text: "Next prompt." }), t.event("turn/started", { turnId: "next" }));
-    const prompt = [...t.timeline().querySelectorAll<HTMLElement>(":scope > .msg.user")].at(-1)!;
-    const before = recorded.length;
+    const prompt = t.prompt();
+    assert.notEqual(prompt, echo);
+    assert.equal(t.promptTop(), PROMPT_TOP);
+    assert.equal(flight.element, prompt, "the canonical prompt goes on with the echo's own glide");
+    assert.equal(flight.cancelled, false);
+    assert.equal(recorded.slice(admitted).filter((animation) => animation.element === prompt).length, 0, "nothing starts anew");
     // Buffered output taller than the room below the prompt: the view must
-    // follow it past the composer edge, from where the echo was painted.
-    await t.push(t.event("assistant/chunk", { partId: "next", text: LONG.repeat(3) }));
-    await t.wait(520);
-    assert.ok(recorded.slice(before).some((animation) => animation.element === prompt && travel(animation) > 24),
-      "the canonical prompt glides from the echo's painted position instead of snapping when buffered output lands");
+    // follow it past the composer edge, from where the prompt is by then.
+    const streamed = recorded.length;
+    await t.push(t.event("assistant/chunk", { partId: "next", text: LONG.repeat(6) }));
+    assert.ok(t.promptTop() < PROMPT_TOP);
+    assert.ok(recorded.slice(streamed).some((animation) => animation.element === prompt && travel(animation) > 24),
+      "the canonical prompt glides on instead of snapping when buffered output lands");
+    assert.equal(flight.cancelled, true, "one transform owner per row");
   } finally {
     await t.cleanup();
   }
 });
 
+
+for (const delivery of ["steer", "interrupt"] as const) {
+  test(`a follow-up (${delivery}) stays at the tail: the work it is about keeps its place in view`, async () => {
+    const t = await mountTimeline({ seed: ({ turn }) => [...turn(1, "History one."), ...turn(2, "History two.")] });
+    try {
+      await t.wait(20);
+      await t.send("Work on this.", ["assistant/chunk", { partId: "work", text: LONG.repeat(6) }]);
+      await t.wait(20);
+      const answer = [...t.timeline().querySelectorAll<HTMLElement>(":scope > .msg.assistant")].at(-1)!;
+      assert.equal(answer.getBoundingClientRect().bottom, REST_LINE);
+      await act(async () => { beginPendingSend({ sessionId: t.sessionId, text: "One more thing.", attachments: [], delivery }); });
+      await t.push();
+      assert.equal(t.prompt().getBoundingClientRect().bottom, REST_LINE, "the follow-up lands on the composer edge");
+      assert.equal(answer.getBoundingClientRect().bottom, REST_LINE - 60 - ROW_GAP, "right under the running answer");
+      assert.equal(t.runway(), 0);
+    } finally {
+      await t.cleanup();
+    }
+  });
+}
+
+test("a tall prompt keeps its end in view, so its answer always starts on screen", async () => {
+  const t = await mountTimeline({ seed: ({ turn }) => [...turn(1, "History one."), ...turn(2, "History two.")] });
+  try {
+    await t.wait(20);
+    tallPrompt = "A very long brief.";
+    await t.send(tallPrompt, ["assistant/chunk", { partId: "tall", text: "On it." }]);
+    const box = t.prompt().getBoundingClientRect();
+    assert.equal(box.height, 900);
+    assert.equal(box.bottom, REST_LINE / 2, "its end stands in the middle of the reading area");
+    const answer = [...t.timeline().querySelectorAll<HTMLElement>(":scope > .msg.assistant")].at(-1)!;
+    assert.equal(answer.getBoundingClientRect().top, REST_LINE / 2 + ROW_GAP);
+  } finally {
+    tallPrompt = "";
+    await t.cleanup();
+  }
+});
 
 test("fractional live tail shrink keeps the followed position without rounding tremor", async () => {
   const t = await mountTimeline({ seed: ({ turn }) => [...turn(1, "History one."), ...turn(2, "History two.")] });
@@ -1234,8 +1332,8 @@ test("a pending approval hangs below the live tail and leaves no blank when answ
       : null);
   const t = await mountTimeline({ seed: ({ turn }) => [...turn(1, "History one."), ...turn(2, "History two.")] });
   try {
-    await t.push(t.event("user/message", { text: "Run a tool." }), t.event("turn/started", { turnId: "live" }),
-      t.event("tool/call", { callId: "guarded", tool: "bash", input: { command: "ls" } }));
+    await t.wait(20);
+    await t.send("Run a tool.", ["tool/call", { callId: "guarded", tool: "bash", input: { command: "ls" } }]);
     await t.wait(520);
     const el = t.timeline();
     const tail = () => [...el.querySelectorAll<HTMLElement>(":scope > .msg")]
@@ -1253,10 +1351,9 @@ test("a pending approval hangs below the live tail and leaves no blank when answ
     assert.equal(el.querySelector(".test-approval-card"), null);
     assert.equal(t.floor(), 0, "the answered card's height is not held as blank space");
     assert.ok(Math.abs(tailBottom() - resting) < 1, "answering moves no row either");
-    const prompt = () => [...el.querySelectorAll<HTMLElement>(":scope > .msg.user")].at(-1)!.getBoundingClientRect().top;
-    const promptTop = prompt();
+    assert.equal(t.promptTop(), PROMPT_TOP);
     await t.wait(520);
-    assert.equal(prompt(), promptTop, "no later sheet sync moves the rows");
+    assert.equal(t.promptTop(), PROMPT_TOP, "nothing moves the rows later");
   } finally {
     off();
     await t.cleanup();
@@ -1303,7 +1400,7 @@ test("an approval in a keyboard-shortened viewport rests on the composer edge an
     const prompt = () => [...el.querySelectorAll<HTMLElement>(":scope > .msg.user")].at(-1)!.getBoundingClientRect().top;
     const promptTop = prompt();
     await t.wait(520);
-    assert.equal(prompt(), promptTop, "no later sheet sync moves the rows a second time");
+    assert.equal(prompt(), promptTop, "nothing moves the rows a second time");
   } finally {
     off();
     await t.cleanup();
@@ -1349,17 +1446,16 @@ test("a tap that answers a card under the finger moves no row", async () => {
 });
 
 for (const start of ["hidden resend", "bare turn"] as const) {
-test(`a turn that starts without a visible prompt (${start}) inherits the held blank: no row drops`, async () => {
+test(`a turn that starts without a visible prompt (${start}) keeps the blank under the last one: no row drops`, async () => {
   const t = await mountTimeline();
   try {
     await t.push(...t.turn(1, "Seed prompt one."), ...t.turn(2, "Seed prompt two."), ...t.turn(3, "Seed prompt three."));
-    await t.push(t.event("user/message", { text: "Short answer please." }), t.event("turn/started", { turnId: "a" }));
-    await t.push(t.event("assistant/message", { partId: "short-a", text: "Done." }));
+    await t.wait(20);
+    await t.send("Short answer please.", ["assistant/message", { partId: "short-a", text: "Done." }]);
     await t.push(t.event("turn/stopped", { turnId: "a", reason: "completed" }));
-    await t.wait(TURN_END_SETTLE_WAIT_MS + 60);
-    assert.ok(t.floor() > 0, "the finished turn holds the blank under its short answer");
-    const prompt = () => [...t.timeline().querySelectorAll<HTMLElement>(":scope > .msg.user")].at(-1)!.getBoundingClientRect().top;
-    const top = prompt();
+    await t.wait(TURN_END_WAIT_MS);
+    assert.ok(t.runway() > 0, "the finished turn keeps the blank under its short answer");
+    assert.equal(t.promptTop(), PROMPT_TOP);
     const before = recorded.length;
     if (start === "hidden resend") {
       await t.push(t.event("user/message", { text: "Retry.", hiddenUserMessage: true }), t.event("turn/started", { turnId: "b" }));
@@ -1367,7 +1463,7 @@ test(`a turn that starts without a visible prompt (${start}) inherits the held b
       await t.push(t.event("turn/started", { turnId: "b" }));
     }
     await t.push(t.event("assistant/chunk", { partId: "b-answer", text: "Picking up again." }));
-    assert.equal(prompt(), top, "the rows the reader sees stay put");
+    assert.equal(t.promptTop(), PROMPT_TOP, "the rows the reader sees stay put");
     assert.equal(recorded.slice(before).filter((animation) => travel(animation) < 0).length, 0, "nothing glides down");
   } finally {
     await t.cleanup();
@@ -1375,12 +1471,14 @@ test(`a turn that starts without a visible prompt (${start}) inherits the held b
 });
 }
 
-// Reader position inside a live turn's runway (blank reserve below the tail).
+// A live turn that keeps adding rows: the view is the reader's as soon as they
+// move back up, and follows again once they are back at the tail.
 async function mountLiveTools() {
   const previous = getUiSettings();
   setUiSettings({ actionGrouping: "ungrouped", thinkingDisplayMode: "expanded" });
   const t = await mountTimeline({ seed: ({ turn }) => [...turn(1, "Seed one."), ...turn(2, "Seed two.")] });
-  await t.push(t.event("user/message", { text: "Inspect files." }), t.event("turn/started", { turnId: "tools" }));
+  await t.wait(20);
+  await t.send("Inspect files.");
   let calls = 0;
   const tool = () => t.push(t.event("tool/call", { callId: `call-${++calls}`, tool: "read", input: { path: `f${calls}.ts` } }));
   await tool();
@@ -1396,8 +1494,14 @@ async function mountLiveTools() {
       el.dispatchEvent(new dom.Event("scroll") as unknown as Event);
     });
   };
+  /** Rows until the tail is on the composer edge and the view follows it. */
+  const fill = async () => {
+    const top = el.scrollTop;
+    for (let step = 0; step < 30 && el.scrollTop === top; step += 1) await tool();
+    assert.ok(el.scrollTop > top && Math.abs(tailBottom() - REST_LINE) <= 0.5, "the view follows the tail on the composer edge");
+  };
   return {
-    t, el, tool, tailBottom, jump, scrollBy,
+    t, el, tool, tailBottom, jump, scrollBy, fill,
     async cleanup() {
       await t.cleanup();
       setUiSettings(previous);
@@ -1405,65 +1509,61 @@ async function mountLiveTools() {
   };
 }
 
-test("scrolled up a little in a live turn, the position soft-locks and rows keep filling down", async () => {
+test("a small move back up hands the view to the reader: rows keep landing below and never move them", async () => {
   const live = await mountLiveTools();
   const { t, el } = live;
   try {
-    const restLine = VIEW_HEIGHT - PAD_BOTTOM;
-    assert.equal(live.tailBottom(), VIEW_HEIGHT / 2 + ROW_GAP + 40, "the first action landed right under the prompt");
-    assert.ok(t.maxScrollTop() - el.scrollTop > 40, "the live runway lies below the view");
+    assert.equal(live.tailBottom(), PROMPT_TOP + 60 + ROW_GAP + 40, "the first action landed right under the prompt");
     await live.scrollBy(-40);
-    const locked = el.scrollTop;
+    const reading = el.scrollTop;
+    assert.equal(t.promptTop(), PROMPT_TOP + 40, "the view went where the reader took it");
     assert.equal(live.jump(), false, "the whole tail is visible: no Jump to latest");
-
-    // New rows fill the runway below the reader instead of lifting the view.
-    const tops = [locked];
-    let followed = 0;
-    for (let step = 0; step < 12 && followed < 2; step += 1) {
+    let hidden = 0;
+    for (let step = 0; step < 12; step += 1) {
       await live.tool();
-      await t.wait(60);
-      const bottom = live.tailBottom();
-      if (el.scrollTop === tops.at(-1)) {
-        assert.ok(bottom <= restLine + 0.5, `a row grew past the composer edge without follow (${bottom})`);
-      } else {
-        followed += 1;
-        assert.ok(Math.abs(bottom - restLine) <= 0.5, `the reached tail stays on the composer edge (${bottom})`);
-      }
-      assert.equal(live.jump(), false, "the soft lock never shows Jump to latest");
-      tops.push(el.scrollTop);
+      await t.wait(20);
+      assert.equal(el.scrollTop, reading, "no new row moves the view");
+      const below = live.tailBottom() > REST_LINE + 2;
+      if (below) hidden += 1;
+      assert.equal(live.jump(), below, "Jump to latest shows once something is hidden below, and only then");
     }
-    assert.ok(followed > 0, "the rows reached the composer edge");
-    assert.ok(tops.every((top, index) => index === 0 || top >= tops[index - 1]!), `the view never moved down: ${tops.join(", ")}`);
-    assert.ok(t.reserve() > 0, "the live runway is still there to scroll into");
-
-    // Scrolling on into the true tail: the next row still lands below and
-    // the rows the reader sees stay put.
+    assert.ok(hidden > 0, "the rows went on past the composer edge");
+    // Scrolling back into the tail takes it again.
     await live.scrollBy(t.maxScrollTop() - el.scrollTop);
-    assert.equal(el.scrollTop, t.maxScrollTop());
-    const end = el.scrollTop;
+    assert.equal(live.jump(), false);
     await live.tool();
-    await t.wait(60);
-    assert.equal(el.scrollTop, end, "a row landing in the runway moves nothing");
+    await t.wait(20);
+    assert.ok(Math.abs(live.tailBottom() - REST_LINE) <= 0.5, "the view follows the tail again");
   } finally {
     await live.cleanup();
   }
 });
 
-test("a detached reader reconnects once the live tail is visible, without moving", async () => {
+test("a reader who comes back to within two lines of the tail follows it again, without a jump", async () => {
   const live = await mountLiveTools();
   const { t, el } = live;
   try {
+    await live.fill();
     await live.scrollBy(-400);
-    assert.ok(live.tailBottom() > VIEW_HEIGHT - PAD_BOTTOM, "the tail is hidden below the composer edge");
+    assert.ok(live.tailBottom() > REST_LINE, "the tail is hidden below the composer edge");
     assert.ok(live.jump(), "a hidden tail offers Jump to latest");
-    // Back down until the tail shows, still well above the runway's end.
+    // Part of the way back is not back.
     await live.scrollBy(200);
-    const top = el.scrollTop;
-    assert.ok(t.maxScrollTop() - top > 100, "the reader stopped inside the runway");
-    assert.equal(live.jump(), false, "Jump to latest left once the whole tail was visible");
+    let top = el.scrollTop;
     await live.tool();
-    await t.wait(60);
-    assert.equal(el.scrollTop, top, "the reconnected reader's position holds while runway remains");
+    await t.wait(20);
+    assert.equal(el.scrollTop, top, "still the reader's view");
+    assert.ok(live.jump());
+    // Nearly there counts: nobody has to hit the exact end.
+    await live.scrollBy(live.tailBottom() - REST_LINE - 30);
+    top = el.scrollTop;
+    assert.equal(live.jump(), false, "Jump to latest left");
+    const before = recorded.length;
+    await live.tool();
+    await t.wait(20);
+    assert.ok(el.scrollTop > top);
+    assert.ok(Math.abs(live.tailBottom() - REST_LINE) <= 0.5, "the next row brings the tail back to the composer edge");
+    assert.ok(recorded.slice(before).some((animation) => travel(animation) > 24), "gliding there");
   } finally {
     await live.cleanup();
   }
@@ -1473,6 +1573,7 @@ test("momentum that carries a detached reader into the tail reconnects after the
   const live = await mountLiveTools();
   const { t, el } = live;
   try {
+    await live.fill();
     await live.scrollBy(-400);
     assert.ok(live.jump());
     // One downward flick, then inertia: scroll events with no further input.
@@ -1493,6 +1594,352 @@ test("momentum that carries a detached reader into the tail reconnects after the
   }
 });
 
+// An answer longer than the view, still being written, followed on the edge.
+async function mountLongAnswer() {
+  const t = await mountTimeline({ seed: ({ turn }) => [...turn(1, "History one."), ...turn(2, "History two.")] });
+  await t.wait(20);
+  await t.send("Answer at length.", ["assistant/chunk", { partId: "long", text: LONG.repeat(8) }]);
+  await t.wait(20);
+  const el = t.timeline();
+  const surface = el.closest<HTMLElement>(".focus-conversation")!;
+  const last = (selector: string) => [...el.querySelectorAll<HTMLElement>(`:scope > ${selector}`)].at(-1)!;
+  const answer = last(".msg.assistant");
+  assert.equal(answer.getBoundingClientRect().bottom, REST_LINE);
+  return {
+    t, el, surface, answer, last,
+    dock: surface.querySelector<HTMLElement>(".conversation-composer-dock")!,
+    stream: (text = LONG, partId = "long") => t.push(t.event("assistant/chunk", { partId, text })),
+    jump: () => el.parentElement!.querySelector<HTMLButtonElement>(".jump-latest"),
+    /** How far each row that set off since `from` has to go. */
+    glides: (from: number) => recorded.slice(from).filter((animation) => animation.element.parentElement === el)
+      .map(travel).filter((offset) => !Number.isNaN(offset)),
+  };
+}
+
+test("a composer that grows line by line takes the rows along at once, and gives them back when it is idle", async () => {
+  const { t, el, dock, answer, stream, glides } = await mountLongAnswer();
+  const clock = performance.now;
+  try {
+    let before = recorded.length;
+    for (const grown of [20, 40, 60]) {
+      await act(async () => dock.style.setProperty("--test-dock-growth", `${-grown}px`));
+      assert.equal(answer.getBoundingClientRect().bottom, REST_LINE - grown, "the newest line stays on the composer");
+    }
+    assert.deepEqual(glides(before), [], "no row trails behind the composer it stands on");
+
+    before = recorded.length;
+    const height = answer.offsetHeight;
+    await stream();
+    assert.ok(glides(before).length > 0 && glides(before).every((offset) => offset === answer.offsetHeight - height),
+      "new text glides, by its own height");
+
+    await t.push(t.event("turn/stopped", { turnId: "long", reason: "completed" }));
+    performance.now = () => clock.call(performance) + 2_000;
+    before = recorded.length;
+    for (const grown of [40, 20, 0]) {
+      await act(async () => dock.style.setProperty("--test-dock-growth", `${-grown}px`));
+      // The range got shorter under the view, and the browser reports that too.
+      await act(async () => { el.dispatchEvent(new dom.Event("scroll") as unknown as Event); });
+      assert.equal(answer.getBoundingClientRect().bottom, REST_LINE - grown, "the rows come down with the composer, line by line");
+    }
+    assert.deepEqual(glides(before), []);
+    assert.equal(t.floor(), 0);
+  } finally {
+    performance.now = clock;
+    await t.cleanup();
+  }
+});
+
+test("between turns the rows come down with the composer also for a reader who came back to the end by hand", async () => {
+  const { t, el, dock, answer } = await mountLongAnswer();
+  const clock = performance.now;
+  try {
+    await t.push(t.event("turn/stopped", { turnId: "long", reason: "completed" }));
+    performance.now = () => clock.call(performance) + 2_000;
+    await act(async () => dock.style.setProperty("--test-dock-growth", "-60px"));
+    await t.scrollUpTo(el.scrollTop - 200);
+    await act(async () => {
+      el.dispatchEvent(new dom.WheelEvent("wheel", { deltaY: 240, bubbles: true }) as unknown as Event);
+      el.scrollTop = t.maxScrollTop();
+      el.dispatchEvent(new dom.Event("scroll") as unknown as Event);
+    });
+    for (const grown of [60, 40, 20, 0]) {
+      await act(async () => dock.style.setProperty("--test-dock-growth", `${-grown}px`));
+      assert.equal(answer.getBoundingClientRect().bottom, REST_LINE - grown);
+      assert.equal(t.floor(), 0, "no blank opens under them");
+    }
+  } finally {
+    performance.now = clock;
+    await t.cleanup();
+  }
+});
+
+test("a draft that comes and goes inside the blank under the tail moves no row", async () => {
+  const { t, dock, answer } = await mountLongAnswer();
+  const clock = performance.now;
+  try {
+    // The status dock leaves while the turn still runs: its height stays blank.
+    await act(async () => dock.style.setProperty("--test-dock-growth", "60px"));
+    assert.equal(answer.getBoundingClientRect().bottom, REST_LINE);
+    await t.push(t.event("turn/stopped", { turnId: "long", reason: "completed" }));
+    performance.now = () => clock.call(performance) + 2_000;
+    for (const left of [40, 20, 40, 60]) {
+      await act(async () => dock.style.setProperty("--test-dock-growth", `${left}px`));
+      assert.equal(answer.getBoundingClientRect().bottom, REST_LINE);
+    }
+  } finally {
+    performance.now = clock;
+    await t.cleanup();
+  }
+});
+
+test("the keyboard opens and closes under a short answer: no row moves", async () => {
+  const t = await mountTimeline({ seed: ({ turn }) => [...turn(1, "History one."), ...turn(2, "History two.")] });
+  try {
+    await t.wait(20);
+    await t.send("Short, please.", ["assistant/message", { partId: "short", text: "Done." }]);
+    const surface = t.timeline().closest<HTMLElement>(".focus-conversation")!;
+    const rows = t.tops();
+    for (const keyboard of ["-300px", "0px"]) {
+      surface.style.setProperty("--test-keyboard", keyboard);
+      await act(async () => { t.timeline().classList.toggle("test-resized"); });
+      assert.deepEqual(t.tops(), rows);
+      assert.equal(t.promptTop(), PROMPT_TOP);
+    }
+  } finally {
+    await t.cleanup();
+  }
+});
+
+test("the keyboard opens and closes over a long answer: its newest line stays on the composer both ways", async () => {
+  const { t, el, surface, answer } = await mountLongAnswer();
+  try {
+    for (const keyboard of [-300, 0]) {
+      surface.style.setProperty("--test-keyboard", `${keyboard}px`);
+      await act(async () => { el.classList.toggle("test-resized"); });
+      assert.equal(answer.getBoundingClientRect().bottom, REST_LINE + keyboard);
+      assert.equal(t.floor(), 0, "no blank is held under it");
+    }
+  } finally {
+    await t.cleanup();
+  }
+});
+
+/** A tool step below the long answer, its line on the composer edge. */
+async function mountStep() {
+  const mounted = await mountLongAnswer();
+  const { t, last } = mounted;
+  await t.push(t.event("tool/call", { callId: "look", tool: "list", input: { path: "." } }));
+  await t.wait(20);
+  const block = last(".activity-group");
+  assert.equal(block.getBoundingClientRect().bottom, REST_LINE);
+  return {
+    ...mounted, block,
+    /** Press its line, and let what that shows unfold (or fold). */
+    press: async (size: "test-open-row" | "test-tall-row") => {
+      const control = block.querySelector<HTMLElement>("[aria-expanded]")!;
+      const opens = control.getAttribute("aria-expanded") === "false";
+      await act(async () => control.click());
+      await act(async () => block.classList.toggle(size, opens));
+      assert.equal(control.getAttribute("aria-expanded"), String(opens));
+    },
+  };
+}
+
+test("a step the reader opens at the composer edge rises into view, and the view follows on", async () => {
+  const { t, last, stream, jump, block, press, glides } = await mountStep();
+  try {
+    const before = recorded.length;
+    await press("test-open-row");
+    assert.equal(block.getBoundingClientRect().bottom, REST_LINE, "all of it is shown above the composer");
+    assert.ok(glides(before).length > 0 && glides(before).every((offset) => offset === 120), "the rows glide up by what it needs");
+    // Lines that arrive while it unfolds are no reason to stop following.
+    await stream(LONG, "after");
+    await t.wait(520);
+    assert.equal(last(".msg.assistant").getBoundingClientRect().bottom, REST_LINE);
+    assert.equal(jump(), null);
+    const top = block.getBoundingClientRect().top;
+    await press("test-open-row");
+    assert.equal(block.getBoundingClientRect().top, top, "closing it leaves the pressed line under the pointer");
+  } finally {
+    await t.cleanup();
+  }
+});
+
+test("a step taller than half the screen shows its beginning; closed again, the view follows on", async () => {
+  const { t, last, stream, jump, block, press } = await mountStep();
+  try {
+    const line = block.getBoundingClientRect().top;
+    await press("test-tall-row");
+    await t.wait(520);
+    const top = block.getBoundingClientRect().top;
+    assert.equal(top, line - REST_LINE / 2, "the pressed line makes room and stays in view");
+    assert.ok(jump(), "what is still below the composer edge is one press away");
+    await press("test-tall-row");
+    assert.equal(block.getBoundingClientRect().top, top, "closing it moves nothing");
+    assert.equal(jump(), null);
+    await stream(LONG, "after");
+    assert.ok(last(".msg.assistant").getBoundingClientRect().bottom <= REST_LINE, "the next lines fill the blank");
+    await stream(LONG.repeat(4), "after");
+    assert.equal(last(".msg.assistant").getBoundingClientRect().bottom, REST_LINE, "and are followed again");
+  } finally {
+    await t.cleanup();
+  }
+});
+
+test("a reader up in the history sees what they open too, and stays there", async () => {
+  const { t, el, stream, jump, block, press } = await mountStep();
+  const scrollBy = (px: number) => act(async () => {
+    el.scrollTop += px;
+    el.dispatchEvent(new dom.Event("scroll") as unknown as Event);
+  });
+  try {
+    await stream(LONG.repeat(6), "after");
+    await t.wait(20);
+    // Up in the history, the step's line on the composer edge.
+    await scrollBy(block.getBoundingClientRect().bottom - REST_LINE);
+    assert.equal(block.getBoundingClientRect().bottom, REST_LINE);
+    await press("test-open-row");
+    await t.wait(520);
+    assert.equal(block.getBoundingClientRect().bottom, REST_LINE, "it rises into view");
+    const reading = el.scrollTop;
+    await stream(LONG, "after");
+    assert.equal(el.scrollTop, reading, "and nothing below takes the view");
+    assert.ok(jump());
+    await press("test-open-row");
+    // Half-way up the screen there is room for it: nothing moves.
+    await scrollBy(200);
+    const top = block.getBoundingClientRect().top;
+    await press("test-open-row");
+    await t.wait(520);
+    assert.equal(block.getBoundingClientRect().top, top);
+  } finally {
+    await t.cleanup();
+  }
+});
+
+test("a step opened over the blank below a prompt leaves the view following", async () => {
+  const t = await mountTimeline({ seed: ({ turn }) => [...turn(1, "History one."), ...turn(2, "History two.")] });
+  try {
+    await t.wait(20);
+    await t.send("Look around.", ["tool/call", { callId: "look", tool: "list", input: { path: "." } }]);
+    await t.wait(20);
+    const block = [...t.timeline().querySelectorAll<HTMLElement>(":scope > .activity-group")].at(-1)!;
+    await act(async () => block.querySelector<HTMLElement>("[aria-expanded]")!.click());
+    await act(async () => block.classList.add("test-tall-row"));
+    await t.wait(520);
+    assert.equal(t.promptTop(), PROMPT_TOP, "it fits: the prompt stays at the top");
+    await t.push(t.event("assistant/chunk", { partId: "after", text: LONG.repeat(6) }));
+    assert.equal([...t.timeline().querySelectorAll<HTMLElement>(":scope > .msg.assistant")].at(-1)!.getBoundingClientRect().bottom, REST_LINE);
+  } finally {
+    await t.cleanup();
+  }
+});
+
+test("text being selected does not slide away under the pointer", async () => {
+  const { t, el, answer, stream, jump } = await mountLongAnswer();
+  const select = (on: boolean) => act(async () => {
+    const selection = document.getSelection()!;
+    selection.removeAllRanges();
+    if (on) {
+      const range = document.createRange();
+      range.selectNodeContents(answer);
+      selection.addRange(range);
+    }
+    document.dispatchEvent(new Event("selectionchange"));
+  });
+  try {
+    const reading = el.scrollTop;
+    await select(true);
+    await stream(" A line that arrives while the reader selects, and wraps once.");
+    assert.equal(el.scrollTop, reading);
+    await select(false);
+    assert.equal(answer.getBoundingClientRect().bottom, REST_LINE, "a line or two behind, the view catches up");
+    const again = el.scrollTop;
+    await select(true);
+    await stream();
+    await select(false);
+    assert.equal(el.scrollTop, again, "further behind, it stays with what they were reading");
+    assert.ok(jump(), "and the newest text is one press away");
+  } finally {
+    document.getSelection()?.removeAllRanges();
+    await t.cleanup();
+  }
+});
+
+test("a view that something else moved (find in page, a focused link) stays where it was taken", async () => {
+  const { t, el, stream, jump } = await mountLongAnswer();
+  try {
+    await act(async () => {
+      el.scrollTop -= 300;
+      el.dispatchEvent(new dom.Event("scroll") as unknown as Event);
+    });
+    const top = el.scrollTop;
+    await stream();
+    assert.equal(el.scrollTop, top);
+    assert.ok(jump());
+  } finally {
+    await t.cleanup();
+  }
+});
+
+test("a prompt from the queue or another device stays at the tail like any other row", async () => {
+  const { t, last, stream } = await mountLongAnswer();
+  try {
+    await t.push(t.event("turn/stopped", { turnId: "long", reason: "completed" }));
+    await t.push(t.event("user/message", { text: "From the queue." }), t.event("turn/started", { turnId: "queued" }));
+    assert.equal(t.prompt().getBoundingClientRect().bottom, REST_LINE);
+    assert.equal(t.runway(), 0, "nobody here asked for the top of the view");
+    await stream(LONG, "queued");
+    assert.equal(last(".msg.assistant").getBoundingClientRect().bottom, REST_LINE);
+  } finally {
+    await t.cleanup();
+  }
+});
+
+test("from far up the chat a sent prompt, and a press on Jump to latest, come in as one page of travel", async () => {
+  const t = await mountTimeline({ seed: ({ turn }) => Array.from({ length: 12 }, (_, n) => turn(n + 1, `Seed prompt ${n + 1}.`, LONG.repeat(5))).flat() });
+  try {
+    const el = t.timeline();
+    const glides = (from: number) => recorded.slice(from).map(journey).filter((offset) => !Number.isNaN(offset));
+    await t.wait(20);
+    await t.scrollUpTo(400);
+    assert.ok(t.maxScrollTop() - el.scrollTop > 5 * VIEW_HEIGHT);
+    let before = recorded.length;
+    await act(async () => el.parentElement!.querySelector<HTMLButtonElement>(".jump-latest")!.click());
+    assert.equal(el.scrollTop, t.maxScrollTop());
+    assert.ok(glides(before).length > 0 && glides(before).every((offset) => offset === VIEW_HEIGHT), glides(before).join(", "));
+    await t.push(t.event("assistant/message", { partId: "late", text: "A late note arrives." }));
+    assert.equal(el.scrollTop, t.maxScrollTop(), "and the view follows again");
+
+    await t.scrollUpTo(400);
+    before = recorded.length;
+    await t.send("From up here.");
+    assert.equal(t.promptTop(), PROMPT_TOP);
+    assert.ok(glides(before).length > 0 && glides(before).every((offset) => offset > 0 && offset <= VIEW_HEIGHT), glides(before).join(", "));
+  } finally {
+    await t.cleanup();
+  }
+});
+
+for (const [height, name] of [[700, "taller than the view opens at its start"], [300, "that fits rests on the composer edge"]] as const) {
+  test(`a question ${name}`, async () => {
+    const { t, last } = await mountLongAnswer();
+    questionHeight = height;
+    try {
+      await t.push(t.event("question/asked", {
+        requestId: "que", questions: [{ id: "db", prompt: "Which database?", options: [{ value: "pg", label: "Postgres" }] }],
+      }));
+      const card = last(".question-open").getBoundingClientRect();
+      if (height > REST_LINE) assert.equal(card.top, PROMPT_TOP, "the reader begins at the question, not at its buttons");
+      else assert.equal(card.bottom, REST_LINE);
+    } finally {
+      questionHeight = 0;
+      await t.cleanup();
+    }
+  });
+}
+
 // A long session renders a sliding window of its newest rows (timelineWindow.ts):
 // every row a live turn adds unmounts the oldest one, far above the reader.
 // That history leaving is not a fold: it must neither be held as blank below
@@ -1506,24 +1953,24 @@ test("the sliding window of a long session moves no live row when a tall old row
   const t = await mountTimeline({ seed: longSession });
   try {
     const el = t.timeline();
-    await t.push(t.event("user/message", { text: "Keep going." }), t.event("turn/started", { turnId: "live" }));
+    await t.wait(20);
+    await t.send("Keep going.");
     await t.wait(520);
     const oldest = oldestRow(el);
     assert.ok(oldest.matches(".msg.assistant") && oldest.offsetHeight >= VIEW_HEIGHT,
       "the oldest rendered row is a tall answer that the window drops next");
-    const prompt = [...el.querySelectorAll<HTMLElement>(":scope > .msg.user")].at(-1)!;
-    assert.equal(prompt.getBoundingClientRect().bottom, VIEW_HEIGHT / 2, "the live prompt rests on the focus line");
-    const promptTop = prompt.getBoundingClientRect().top;
+    const prompt = t.prompt();
+    assert.equal(t.promptTop(), PROMPT_TOP, "the live prompt stands at the top");
     const before = recorded.length;
     const chunk = t.event("assistant/chunk", { partId: "interim", text: "Checking the next file." });
     await t.push(chunk);
     assert.equal(oldest.isConnected, false, "the window slid past the tall answer");
     const row = el.querySelector<HTMLElement>(`:scope > .msg.assistant[data-message-seq="${chunk.seq}"]`)!;
     assert.ok(row, "the interim answer row is mounted");
-    assert.equal(row.getBoundingClientRect().top, VIEW_HEIGHT / 2 + ROW_GAP,
+    assert.equal(row.getBoundingClientRect().top, PROMPT_TOP + 60 + ROW_GAP,
       `the new row lands right under the prompt, inside the reading area (${row.getBoundingClientRect().top})`);
     assert.equal(t.floor(), 0, "history leaving above the reader is not held as blank");
-    assert.equal(prompt.getBoundingClientRect().top, promptTop, "the prompt did not move");
+    assert.equal(t.promptTop(), PROMPT_TOP, "the prompt did not move");
     assert.equal(recorded.slice(before).filter((animation) => animation.element === prompt).length, 0,
       "nothing glides: the window's slide is invisible");
   } finally {
@@ -1531,15 +1978,16 @@ test("the sliding window of a long session moves no live row when a tall old row
   }
 });
 
-test("the sliding window of a long session never moves a soft-locked reader's rows", async () => {
+test("the sliding window of a long session never moves the rows of a reader who scrolled up a little", async () => {
   const previous = getUiSettings();
   setUiSettings({ actionGrouping: "ungrouped", thinkingDisplayMode: "expanded" });
   const t = await mountTimeline({ seed: longSession });
   try {
     const el = t.timeline();
-    await t.push(t.event("user/message", { text: "Inspect files." }), t.event("turn/started", { turnId: "tools" }));
+    await t.wait(20);
+    await t.send("Inspect files.");
     await t.wait(520);
-    // Scrolled up a little inside the live runway: new rows fill down below.
+    // Scrolled up a little over the live runway: new rows fill down below.
     await act(async () => {
       el.dispatchEvent(new dom.WheelEvent("wheel", { deltaY: -40, bubbles: true }) as unknown as Event);
       el.scrollTop -= 40;

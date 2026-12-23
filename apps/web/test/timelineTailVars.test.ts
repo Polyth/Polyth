@@ -19,13 +19,13 @@ test("every custom property the transcript writes is registered non-inherited", 
   const written = [...new Set([...timeline.matchAll(/style\.setProperty\("(--[a-z0-9-]+)"/g)].map((match) => match[1]!))];
   assert.ok(written.includes("--timeline-turn-sheet-space") && written.includes("--timeline-extent-floor"));
   assert.deepEqual(written.filter((name) => !registeredNonInherited(name)), []);
-  // Derived from the turn-sheet reserve on `.timeline`, so it must not inherit either.
+  // Read by the same spacer, and changed by every resize of the dock.
   assert.ok(registeredNonInherited("--timeline-pad-bottom"));
   assert.ok(registeredNonInherited("--timeline-mask"));
 });
 
 test("the runway and the extent floor read the tail geometry by explicit inheritance", () => {
-  assert.match(styles, /\.timeline::after\s*\{\s*--timeline-pad-bottom:\s*inherit;[^}]*flex-basis:\s*var\(--timeline-pad-bottom\)/);
+  assert.match(styles, /\.timeline::after\s*\{\s*--timeline-pad-bottom:\s*inherit;\s*--timeline-turn-sheet-space:\s*inherit;[^}]*flex-basis:\s*calc\(var\(--timeline-pad-bottom\) \+ var\(--timeline-turn-sheet-space, 0px\)\)/);
   assert.match(styles, /\.timeline > \.timeline-extent-floor\s*\{\s*--timeline-extent-floor:\s*inherit;[^}]*block-size:\s*var\(--timeline-extent-floor\)/);
 });
 

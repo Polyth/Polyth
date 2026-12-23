@@ -39,7 +39,7 @@ test("the conversation keeps the complete glass dock in flow and fresh-turn spac
   assert.doesNotMatch(surface, /composerDock|publishHeight|ResizeObserver/);
   assert.match(css, /\.conversation-composer-dock\s*\{[^}]*position:\s*relative;[^}]*flex:\s*none;/s);
   assert.doesNotMatch(css, /--conversation-dock-height|margin-block-end:\s*var\(--conversation-dock-height\)/);
-  assert.match(css, /--timeline-pad-bottom:\s*calc\([^;]*var\(--conversation-group-gap\)[^;]*var\(--timeline-turn-sheet-space, 0px\)\)/);
+  assert.match(css, /\.timeline::after\s*\{[^}]*flex-basis:\s*calc\(var\(--timeline-pad-bottom\) \+ var\(--timeline-turn-sheet-space, 0px\)\)/);
 });
 
 test("the transcript remains the bounded vertical scroll root", () => {
@@ -509,20 +509,20 @@ test("a live thought displays received text without a reveal backlog or opening 
 });
 
 
-test("mobile transcript keeps native touch ownership and hidden replays release stale turn-sheet geometry", () => {
+test("mobile transcript keeps native touch ownership", () => {
   const timeline = read("../src/components/Timeline.tsx");
 
   assert.match(timeline, /const touchActive = useRef\(false\)/);
-  assert.match(timeline, /if \(!el \|\| touchActive\.current \|\| readerDetached\.current\) return;/);
+  // The one function that positions the view does nothing under a finger.
+  assert.match(timeline, /const settleView = useCallback\(\(force = false\) => \{\s*const el = ref\.current;\s*if \(!el \|\| touchActive\.current \|\| el\.clientHeight <= 0\) return;/);
   // Under a finger the refresh only takes a layout shift back out at the top
   // runway and returns: that hold never writes a scroll position.
-  assert.match(timeline, /if \(touchActive\.current\) \{\s*holdUnderTouch\(el\);\s*return;\s*\}\s*\/\/ A lift animates rows by transform/);
+  assert.match(timeline, /if \(touchActive\.current\) \{\s*holdUnderTouch\(el\);\s*return;\s*\}\s*settleView\(\);/);
   const hold = /const holdUnderTouch = useCallback\(([\s\S]*?)\}, \[\]\);/.exec(timeline)?.[1] ?? "";
   assert.match(hold, /--timeline-touch-hold/);
   assert.doesNotMatch(hold, /scrollTop/);
   assert.match(timeline, /onTouchStartCapture=\{\(event\) => \{\s*touchActive\.current = true;/);
   assert.match(timeline, /onTouchEndCapture=\{\(event\) => \{ if \(event\.touches\.length === 0\) finishTouchScroll\(\); \}\}/);
-  assert.match(timeline, /const becameHidden = !previous\.hidden && model\.lastUserMessageHidden;[\s\S]*turnSheetPromptId\.current = null;[\s\S]*setTurnSheetPadding\(0\);/);
 });
 
 
@@ -531,8 +531,8 @@ test("timeline vertical runway is represented by flex spacers instead of scroll-
 
   assert.match(css, /\.timeline::before,\s*\n\.timeline::after\s*\{[^}]*content:\s*"";[^}]*flex:\s*none;/s);
   assert.match(css, /\.timeline::before\s*\{[^}]*flex-basis:\s*var\(--timeline-pad-top\)/s);
-  assert.match(css, /\.timeline::after\s*\{[^}]*flex-basis:\s*var\(--timeline-pad-bottom\)/s);
-  assert.match(css, /--timeline-pad-bottom:\s*calc\(var\(--conversation-message-gap\) \+ var\(--conversation-group-gap\) \+ var\(--timeline-dock-overlap, 0px\) \+ var\(--timeline-turn-sheet-space, 0px\)\)/);
+  assert.match(css, /\.timeline::after\s*\{[^}]*flex-basis:\s*calc\(var\(--timeline-pad-bottom\) \+ var\(--timeline-turn-sheet-space, 0px\)\)/s);
+  assert.match(css, /--timeline-pad-bottom:\s*calc\(var\(--conversation-message-gap\) \+ var\(--conversation-group-gap\) \+ var\(--timeline-dock-overlap, 0px\)\)/);
 
   const rules = [...css.matchAll(/([^{}]*\.timeline(?![-\\w])[^{}]*)\{([^{}]*)\}/g)];
   assert.ok(rules.length > 0);

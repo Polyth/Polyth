@@ -4766,74 +4766,106 @@ harness switch skips it, because the old runtime's context is not the one that
 continues. The automatic resend of a `failed` session runs ahead of messages
 queued behind the stopped turn; the idle session then drains them.
 
-**Fresh-turn anchor:** a submitted prompt reserves the distance from the
-timeline's focus line (50% of the visible reading area) to the visible bottom,
-less the tail clearance (the surface's `scroll-padding-bottom`), and aligns the
-prompt's bottom onto that line. The reserve exists only while a turn is live.
-Every row of the live turn (action block, thought, answer, marker) then fills
-DOWN: the rows the reader sees stay still while new ones land under the tail,
-in the blank below the prompt, and only once the tail reaches the composer edge
-does the view follow that edge (a lift for a discrete arrival, plain follow for
-streamed growth). Nothing is lifted onto a line mid-screen, so the tail never
-waits there above blank for the turn to end and drop back down. A card below
-the tail (an approval or secret request in `session.timeline.after`) takes its
-height out of the reserve in the same measure: it hangs from the tail toward
-the composer, and when it does not fit (a short viewport, the on-screen
-keyboard open) its bottom rests on the composer edge, so its actions never
-park mid-screen; when it is answered, the rows it pushed up glide back to where
-they were before it (at most its own height; below-tail content shorter than
-2 px is layout rounding, not a card), and a card that fit moved nothing to undo. A session
-opened mid-turn lands with its tail on the composer edge, the reserve below the
-view. When the turn ends, its reserve is handed over in place after a short
-beat (~150 ms, so late footers and the final status land first): nothing
-moves. Blank the turn left under a short answer becomes a held floor at the
-reader's position (`heldTailScroll`); it is released only once nobody can see
-it — content grows over it, the reader scrolls away from it (trimmed when the
-scroll rests), or a send, Jump to latest or session switch resets it. A new
-turn (send, queue, steer, auto-resume) inside the beat cancels the handover.
+**Where the transcript rests:** one rule on every screen size
+(`timelineFollow.ts` holds the geometry; `settleView` in `Timeline.tsx` is the
+only place that applies it, after every commit, resize, send and gesture).
+
+- A prompt sent from this view goes to the top of the reading area on the
+  submit frame, one row gap below its edge, and stays there. Its answer fills
+  the blank below it and nothing moves.
+- Once the answer reaches the line above the composer (the tail clearance,
+  `scroll-padding-bottom`), the view follows it there, line by line.
+- Nothing the reader sees moves down because something below it got shorter (a
+  step that folds, a status dock that leaves): that much blank is held under
+  the tail instead, up to half the reading area, until new rows grow over it.
+- Any move back up, however small, hands the view to the reader at once. They
+  follow again by coming back down to within 48 px of the tail
+  (`TIMELINE_REJOIN_PX`), with Jump to latest, or by sending. Jump to latest
+  shows exactly while something is hidden below that line.
+- A turn that starts or ends moves nothing: blank under a short answer stays
+  until the next prompt.
+
+There is no height a reader can choose for the live tail: the earlier
+mid-screen line and the "rest anywhere above the blank" lock read as a bug.
+Further cases of the same rule:
+
+- A prompt taller than half the reading area shows its end, so its answer
+  always starts in view (`promptLead`, taken once when it is sent).
+- A follow-up into work under way (steer, interrupt, a second message) stays
+  at the tail: at the top it would push the work it is about out of view. A
+  prompt that was not sent here (the queue, another device, an agent, a server
+  resend) is a row like any other.
+- A card below the tail (an approval or secret request in
+  `session.timeline.after`, an open question) rests on the composer edge and
+  pushes the rows up only as far as it needs; answered, it gives the place
+  back. It never counts as transcript, so it neither uses up nor ends a hold.
+- A jump to a prompt (the bookmark, the navigator) puts it where a sent one
+  goes; any other target stands in the middle, with what led to it above.
+- What a reader opens unfolds below the control they pressed, which stays
+  under the pointer. Only where it would end under the composer do the rows
+  rise to make room for it: by what it needs, half the reading area at most
+  (`timelineReveal`). Following goes on by itself if the tail is still in view.
+  Selecting text in a live turn holds the lines still until the selection is
+  gone.
+- A composer, or a card above it, that grows takes the tail up with it; in an
+  idle chat it brings the tail back down the same way, line by line. During a
+  turn, and for a second after it ends, the height it gives back is held blank
+  like any fold. A scroll event that moved nothing (the echo of a write, or of
+  the browser's clamp once the range is shorter) is no place anyone chose, so
+  it takes no hold.
+- The keyboard carries the transcript to where it will rest once the layout
+  has changed (`timelineForecast.ts`): a prompt at the top and a reader up in
+  the history keep their place, a followed tail rides with the composer.
+
+**How the rows travel:** the canonical `scrollTop` is written first, then every
+row it moved glides there from the pixels the reader saw it at
+(`timelineLift.ts`, FLIP on the Web Animations API, so a main thread busy with
+Markdown cannot make it stutter). One critically damped spring carries every
+row: a line of an answer, a tool row, a sent prompt and the transcript above
+it. A glide that starts while the last one still settles takes over its place
+and speed in that same frame, so a stream reads as one even rise, not a step
+per line, and nothing overshoots. A row the new layout pushed down lands at
+once instead of sliding over the text that pushed it. A move further than one
+screen is one page of travel (`playTimelineLeap`). While rows travel,
+`data-gliding` on `.timeline` dissolves them over the clearance above the
+composer, so a rising line never shows under its plateless lines. Reduced
+motion, reduced data, a hidden tab and the low-resource profile write the same
+positions with no glide.
+
+Every glide starts from what the reader last saw: the engine records the
+layout of each write, so content that changed above the visible rows before
+the next refresh (prepended history, late layout, a browser clamp) moves
+nothing by itself. The part of a move that only keeps pace with the composer
+or the keyboard is written in that frame; only content glides. Layout that
+moves the whole transcript from above — a long session's suffix window
+(`timelineWindow.ts`) unmounting its oldest row as each new one arrives,
+history landing above, late layout far up — is measured by the reader anchor
+(the row at the top of the reading area, by layout offset) and shifts every
+held coordinate with it (`foldLayoutShift`). Rows arriving below the tail rise
+from where they were inserted, and a fresh mount or session switch lands at
+rest without a glide. Only rows whose path crosses the scrollport move: one
+that starts and ends outside it on the same side lands at once, and touch
+WebKit is never asked for more compositing layers than the glide shows; no
+`will-change` is written for it. The blank below the tail is JS-held
+(`--timeline-turn-sheet-space` under a prompt at the top,
+`--timeline-extent-floor` for a hold) and written before the scroll that needs
+it, so the browser never clamps the view in between.
+
 A finger that scrolled owns the scroll from touchstart until its momentum has
-come to rest (no scroll event for 150 ms after the finger lifts): no follow
-write, sheet resize or handover runs in between, because touch WebKit stops a
-momentum glide dead (or blanks the scroller, before Safari 27) on a scroll
-write. A tap moved nothing and releases at once, so its own layout change (a
-card answered under the finger) is followed like any other. The document hears
-the gesture's end too: the touched node can unmount mid-gesture. A turn that
-starts without a visible prompt (a hidden resend, a resume, a server wake)
-inherits the blank the previous turn held, so no row drops. Every
-lift starts from the pixels the reader last saw: the follow
-engine records the layout of each write, so content that changed above the
-visible rows before the next refresh (prepended history, late layout, a browser
-clamp) moves nothing by itself. It records the scrollport's height too: the
-part of a follow that only keeps pace with the scrollport shrinking (the
-composer dock growing, a pending stack opening frame by frame) is written in
-that frame, and only content that grew lifts. Layout that moves the whole transcript from
-above — a long session's suffix window (`timelineWindow.ts`) unmounting its
-oldest row as each new one arrives, history landing above, late layout far up —
-is measured by the reader anchor (the row at the top of the reading area, by
-layout offset) and shifts the held geometry with it (`foldLayoutShift`: extent
-high water, painted layout, a held tail position). It is never
-held as blank below the tail. Rows arriving below the tail rise from where
-they were inserted (directly under the last row the reader saw, even when that
-row is still travelling), and a fresh
-mount or session switch lands at rest without a glide. A lift moves only the
-rows whose path crosses the reading area — a row that starts and ends outside
-it on the same side lands at once — so no row appears at its final place
-across rows that are still moving, while touch WebKit is never asked for more
-compositing layers than the glide shows; no `will-change` is written for it.
-Follow targets and the extent floor use the in-flow tail height; temporary
-transform overflow must never ratchet the scroll extent. The extent ratchet
-keeps fractional layout measurements and follows its held position, rather than
-the rounded-up spacer end, so spacer rounding does not introduce pixel jitter. A lift that starts
-mid-glide supersedes it row by row, and a row that
-entered in the same commit keeps only an opacity fade, never two transforms —
-whichever starts first (`timelineLiftOwns` in chatMotion's entrance).
-The lift measures its travel after the entrance releases its transform, so a
-remaining entrance offset cannot shift the first lift frame.
-On send, the user bubble rises from the composer seam while previous rows
-keep their visual continuity. The existing send profile (360ms desktop, 420ms
-touch) has no overshoot. Admission retargets the running send animation from
-the optimistic echo to its canonical row without restarting the clock. The
-`chat-send-flight` tag bounds geometry suppression while the prompt lands.
+come to rest (no scroll event for 150 ms after the finger lifts): nothing is
+written in between, because touch WebKit stops a momentum glide dead (or
+blanks the scroller, before Safari 27) on a scroll write. A tap moved nothing
+and releases at once, so its own layout change (a card answered under the
+finger) is followed like any other. The document hears the gesture's end too:
+the touched node can unmount mid-gesture.
+
+On send the prompt leaves from the composer's text line and joins the glide of
+the rows above it, on the same spring, only from further away
+(`chatMotion.ts`). Admission hands the running glide from the optimistic echo
+to its canonical row on the same clock (`adoptTimelineLift`), together with its
+pin at the top, so it moves nothing. A row that entered in the same commit
+keeps only an opacity fade, never two transforms, whichever starts first
+(`timelineLiftOwns` in chatMotion's entrance).
 A queued prompt that enters the chat (steer from its row, empty-composer
 promotion, or server dispatch) is never shown in both places: its row leaves
 the queue in the same commit its echo or `user/message` (stamped with its
@@ -4850,21 +4882,16 @@ not drain by itself, so the list leads with a status row that says so and
 offers Resume, which promotes the oldest waiting row and retries the recovery
 (`queueStalledOnRecovery`). Reasons that clear alone (a running turn, a pending
 answer) show nothing. The leaving row folds in place — a 120 ms fade with a 6 px lift, its slot
-closing over 220 ms — and the prompt row takes the same `chat-send-flight`
-from the chip's position (`queueLaunchMotion.ts`). Reduced motion removes the
+closing over 220 ms — and the prompt row sets off from the chip's position on
+that same glide (`queueLaunchMotion.ts`). Reduced motion removes the
 row at once with no flight.
-An optimistic echo handing over to its canonical row preserves manual reader
-detachment; status updates to the same pending send do not restart following.
+An optimistic echo handing over to its canonical row, and status updates to
+the same pending send, never take the view back from a reader who scrolled
+away meanwhile.
 The existing agent activity block owns waiting feedback; no separate loading
 message is added to the transcript. Answers and reasoning
-render incoming provider chunks immediately, without a client-side typewriter. Any transcript — short or overflowing — keeps its
-current reading position at completion, without a downward glide or a growing
-top runway. Its live reserve is removed, but where that reserve is still in
-view, the extent floor retains exactly enough space to prevent the browser
-from clamping the scroll, including when the working-status dock leaves and the
-scrollport grows in the completion commit. Idle layout refreshes preserve this
-position; content growing over the blank, the reader scrolling away from it, a
-new send, session switch or explicit Jump to latest clears the hold. A newly opened short chat starts naturally at the top.
+render incoming provider chunks immediately, without a client-side typewriter.
+A newly opened short chat starts naturally at the top.
 
 **Opening a long chat:** a chat opens on a passive read of its newest 400
 events (`INITIAL_EVENT_WINDOW` in `init.ts`; streamed answers and thoughts are
@@ -4893,9 +4920,9 @@ chat is rendered, the earlier-history host takes the free space above it
 (`margin-block-start: auto`), so a short partial transcript rests on the
 composer edge and what is revealed fills the blank over it instead of
 pushing the rows down. A user prompt that arrives with that history (a live
-turn's prompt older than the opening window) is no send: its sequence is at
-or below the tail already on screen, so it neither aligns the view on the
-focus line nor reattaches a reader who scrolled away. Treating it as one
+turn's prompt older than the opening window) is no send: nobody sent it from
+this view, so it neither goes to the top nor takes the view back from a reader
+who scrolled away. Treating it as one
 scrolled the view to an unpainted position and lifted every row from there,
 across the rows still in place. Pinned by the two "history that lands" /
 "held history" cases in `apps/web/test/timelineMotion.test.ts`, the window
@@ -4936,15 +4963,13 @@ The mounted regression checks are in `apps/web/test/timelineMotion.test.ts`; the
 overflowing-chat Chromium gate is `apps/web/test/timelineMotion.live.ts`. On phones
 the floating session island covers the top of the
 timeline scrollport. Its CSS clearance (`--timeline-pad-top`) also publishes
-`--timeline-visible-top-inset`; fresh-turn alignment, send and tail-lift motion,
+`--timeline-visible-top-inset`; a prompt at the top, a jump's target,
 row entrances, and `scrollIntoView` use the area below that inset. The short
 keyboard band keeps this clearance while its smaller visual viewport reduces
 the available reading height. That phone mask ramps back down across one
 fixed reading gap (`--timeline-fade-bottom`, message + group gap, 40 px at
 default density), so a row leaving the scrollport toward the composer
-dissolves instead of clipping against a hard line. It deliberately does not
-follow `--timeline-pad-bottom`: that includes the JS turn-sheet runway, which
-can cover most of the viewport and would fade text from mid-screen. The composer dock is a
+dissolves instead of clipping against a hard line. The composer dock is a
 normal-flow sibling and already defines the visible lower edge. Keep these
 boundaries together when changing phone chrome or chat motion.
 
@@ -5122,7 +5147,7 @@ meta drops its step/file counts (`.activity-summary-counts`) and keeps the
 duration, so the title gets the row. Ungrouped mode returns each action to its
 own timeline row and therefore removes the activity-only Thinking mode, falling
 back to collapsed if it was selected. Standalone tool rows share the same
-tail lift and reader anchoring as grouped actions and messages. Changing the
+glide and reader anchoring as grouped actions and messages. Changing the
 Thinking preference preserves unchanged message/action identities and open
 action details; only the Thinking disclosure resets. In grouped mode,
 collapsed/expanded reasoning remains a standalone quiet row between activity
@@ -5780,23 +5805,15 @@ context indicators. There is no second session data path.
 
 **Live activity handoff:** a step changes its block's line in place (see *The
 live line*), so a step never folds out of the transcript. While the reader follows the tail,
-anything else that shrinks at the tail does not shrink the scroller: a high-water extent floor
-(`--timeline-extent-floor`, capped at half a viewport of held blank space, and
-on top of the blank a live turn already keeps below its tail never so much that
-the tail rises into the top quarter of the reading area) keeps
-the geometry and is released explicitly, through the canonical-scroll-then-FLIP
-path when the shrink outgrows that cap, handed over in place when the turn ends,
-or dropped when a new prompt establishes its own reading anchor. The floor holds
-only transcript rows: content below the last row (an approval or secret card in
-`session.timeline.after`) is never held, so when it leaves the rows it pushed up
-glide back down instead of leaving the viewport blank until the next row
-arrives. While such a card does not fit under the tail, no floor is held below
-it either: the held blank glides out so the card stays on the composer edge. Outside a live turn the follow engine animates no
-shrink and lifts only discrete steps of 24 px or more, so a card that can
-change size while idle animates its own box instead: the git isolation card
+anything else that shrinks at the tail does not move the rows: that much blank is held under them
+(`--timeline-extent-floor`, at most half the reading area) until new rows grow over it, the
+reader scrolls away from it, or their next prompt goes to the top. Only transcript is held: content
+below the last row (an approval or secret card in `session.timeline.after`) gives its place back
+when it leaves, so the rows it pushed up glide down instead of leaving the viewport blank until the
+next row arrives. A card that can change size while idle animates its own box: the git isolation card
 (`packages/git/widgets/isolationCardMotion.ts`) grows in, morphs between its
 states and collapses out (gap included) in small per-frame steps the tail follow
-renders as a glide, never measuring itself at a smaller size, which would clamp
+carries on, never measuring itself at a smaller size, which would clamp
 `scrollTop` for a frame. After a merge it shows the merged state for a beat,
 then collapses while the transcript notice takes over; the mounted contract is
 `packages/git/test/isolationCardPresence.test.ts`. The card does not wait for

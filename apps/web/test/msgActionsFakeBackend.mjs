@@ -106,14 +106,29 @@ const emit = (type, properties) => {
   for (const res of sseClients) res.write(frame);
 };
 
+/** Text growing the way the real runtime streams it: an empty part, deltas,
+ *  and the full text once the part is done. Growing full-text snapshots of a
+ *  live part carry the same rank, so the adapter keeps only the first of them. */
+const sentText = new Map();
+const emitText = ({ started, ...part }, text, done) => {
+  const sent = sentText.get(part.id);
+  if (sent === undefined) emit("message.part.updated", { part: { ...part, text: "", time: { start: started } } });
+  emit("message.part.delta", {
+    sessionID: part.sessionID, messageID: part.messageID, partID: part.id,
+    field: part.type, delta: text.slice(sent?.length ?? 0), revision: `chars:${text.length}`,
+  });
+  sentText.set(part.id, text);
+  if (done) emit("message.part.updated", { part: { ...part, text, time: { start: started, end: Date.now() } } });
+};
+
 // ---- synthetic turn ---------------------------------------------------------
 
 const runTurn = (sess, promptText) => {
   // "hang": the turn never completes — the live gate uses this to hold a
   // session in a truthful active-turn + queued-delivery state.
   if (sess.turnBehavior === "hang") return;
-  // "stream": several growing full-text snapshots before finalization, so the
-  // timeline layout gate can observe tail-follow and reader-held positions
+  // "stream": an answer growing paragraph by paragraph before finalization, so
+  // the timeline layout gate can observe tail-follow and reader-held positions
   // while scrollHeight actually grows.
   if (sess.turnBehavior === "stream") {
     const n = ++counter;
@@ -130,17 +145,7 @@ const runTurn = (sess, promptText) => {
       setTimeout(() => {
         text += para(i);
         const done = i === total;
-        emit("message.part.updated", {
-          part: {
-            id: partId,
-            messageID: asId,
-            sessionID: sess.id,
-            type: "text",
-            text,
-            revision: i,
-            time: done ? { start: started, end: Date.now() } : { start: started },
-          },
-        });
+        emitText({ id: partId, messageID: asId, sessionID: sess.id, type: "text", started }, text, done);
         if (done) {
           emit("message.updated", {
             info: {
@@ -177,13 +182,7 @@ const runTurn = (sess, promptText) => {
     for (let i = 1; i <= 5; i++) {
       at(200 * i, () => {
         reasoning += thought(i);
-        emit("message.part.updated", {
-          part: {
-            id: reasonId, messageID: asId, sessionID: sess.id,
-            type: "reasoning", text: reasoning, revision: i,
-            time: i === 5 ? { start: started, end: Date.now() } : { start: started },
-          },
-        });
+        emitText({ id: reasonId, messageID: asId, sessionID: sess.id, type: "reasoning", started }, reasoning, i === 5);
       });
     }
     const callID = `call_w2_${n}`;
@@ -204,12 +203,7 @@ const runTurn = (sess, promptText) => {
       at(2700 + 250 * i, () => {
         text += para(i);
         const done = i === 4;
-        emit("message.part.updated", {
-          part: {
-            id: textId, messageID: asId, sessionID: sess.id, type: "text", text, revision: i,
-            time: done ? { start: started, end: Date.now() } : { start: started },
-          },
-        });
+        emitText({ id: textId, messageID: asId, sessionID: sess.id, type: "text", started }, text, done);
         if (done) {
           emit("message.updated", {
             info: {
@@ -251,7 +245,7 @@ const runTurn = (sess, promptText) => {
         const done = s === 2;
         at(t, () => {
           thought += `Thought ${c}.${s}: ${topics[(c + s) % topics.length]} — deciding the next command.\n`;
-          emit("message.part.updated", { part: { id: `prt_rsn_${n}_${c}`, messageID: asId, sessionID: sess.id, type: "reasoning", text: thought, revision: s, time: done ? { start: started, end: Date.now() } : { start: started } } });
+          emitText({ id: `prt_rsn_${n}_${c}`, messageID: asId, sessionID: sess.id, type: "reasoning", started }, thought, done);
         });
       }
       for (let k = 1; k <= 1 + (c % 3); k++) {
@@ -269,7 +263,7 @@ const runTurn = (sess, promptText) => {
         const done = p === paragraphs;
         at(t, () => {
           text += `Found ${c}.${p}: ${topics[(c * 3 + p) % topics.length]} — the control stream closed after the task ended, and the host could drop the connection before the refusal frame arrived. Fixing the test.\n\n`;
-          emit("message.part.updated", { part: { id: `prt_txt_${n}_${c}`, messageID: asId, sessionID: sess.id, type: "text", text, revision: p, time: done ? { start: started, end: Date.now() } : { start: started } } });
+          emitText({ id: `prt_txt_${n}_${c}`, messageID: asId, sessionID: sess.id, type: "text", started }, text, done);
         });
       }
     }
@@ -306,12 +300,7 @@ const runTurn = (sess, promptText) => {
         at(from + 200 * i, () => {
           text += `${id === 1 ? "Interim" : "Answer"} paragraph ${i}: the actions around this text fold into their block one by one while the reader watches the tail.\n\n`;
           const done = i === paragraphs;
-          emit("message.part.updated", {
-            part: {
-              id: `prt_txt_${n}_${id}`, messageID: asId, sessionID: sess.id, type: "text", text, revision: i,
-              time: done ? { start: started, end: Date.now() } : { start: started },
-            },
-          });
+          emitText({ id: `prt_txt_${n}_${id}`, messageID: asId, sessionID: sess.id, type: "text", started }, text, done);
           if (done && last) {
             emit("message.updated", {
               info: {
@@ -336,12 +325,7 @@ const runTurn = (sess, promptText) => {
         at(from + 150 * step, () => {
           text += `Thought ${i}.${step}: deciding which command comes next and why it is the right one.\n`;
           const done = step === lines;
-          emit("message.part.updated", {
-            part: {
-              id: `prt_rsn_${n}_${i}`, messageID: asId, sessionID: sess.id, type: "reasoning", text, revision: step,
-              time: done ? { start: started, end: Date.now() } : { start: started },
-            },
-          });
+          emitText({ id: `prt_rsn_${n}_${i}`, messageID: asId, sessionID: sess.id, type: "reasoning", started }, text, done);
         });
       }
     };

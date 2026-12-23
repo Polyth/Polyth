@@ -3296,12 +3296,13 @@ pre code { background: none; border: none; padding: 0; display: block; white-spa
   position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column;
   overflow: hidden;
 }
-/* Tail geometry the transcript writes on `.timeline` while it follows a live
-   turn (the turn-sheet reserve, the extent floor) and what derives from it.
-   Non-inherited: an inherited custom property changed on `.timeline`
-   restyled every row below it (the whole transcript, ~3,000 elements on a
-   long chat) on each write during streaming. Only `.timeline` itself, its
-   `::after` runway and the floor read them; the last two inherit explicitly. */
+/* Blank the transcript writes below its tail (Timeline.tsx, writeBlank): the
+   runway under a prompt at the top of the reading area, and the floor that
+   keeps rows in place over something that got shorter. Non-inherited: an
+   inherited custom property changed on `.timeline` restyled every row below it
+   (the whole transcript, ~3,000 elements on a long chat) on each write during
+   streaming. Only the `::after` spacer and the floor read them; both inherit
+   explicitly. */
 @property --timeline-turn-sheet-space {
   syntax: "<length>";
   inherits: false;
@@ -3358,8 +3359,8 @@ pre code { background: none; border: none; padding: 0; display: block; white-spa
   overscroll-behavior-y: contain;
   touch-action: pan-y;
   scroll-behavior: auto;
-  /* Browser anchoring and Polyth's explicit fresh-turn/follow contract must not
-     compete when an activity disclosure changes height. */
+  /* The transcript places itself (timelineFollow.ts); browser anchoring must
+     not compete with it when a row changes height. */
   overflow-anchor: none;
   --timeline-pad-top: var(--gutter);
   --timeline-visible-top-inset: 0px;
@@ -3369,6 +3370,10 @@ pre code { background: none; border: none; padding: 0; display: block; white-spa
   border-inline-end: var(--timeline-strip-lane) solid transparent;
   --timeline-gap: var(--conversation-message-gap);
   scroll-padding-top: var(--timeline-visible-top-inset);
+  /* The line the last row rests on, on every surface: with a floating dock,
+     beside a composer in flow, without one. Timeline.tsx reads it back from
+     here, resolved to pixels. */
+  scroll-padding-bottom: var(--timeline-pad-bottom);
   display: flex; flex-direction: column; gap: var(--timeline-gap);
 }
 /* Safari 26.4+ can exclude a flex-column scroller's own block padding from
@@ -3393,12 +3398,13 @@ pre code { background: none; border: none; padding: 0; display: block; white-spa
 }
 .timeline::after {
   --timeline-pad-bottom: inherit;
-  flex-basis: var(--timeline-pad-bottom);
+  --timeline-turn-sheet-space: inherit;
+  flex-basis: calc(var(--timeline-pad-bottom) + var(--timeline-turn-sheet-space, 0px));
   margin-block-start: calc(-1 * var(--timeline-gap));
 }
-/* JS-held, aria-hidden runway. It is deliberately not a row selector: the
-   extent floor preserves scroll geometry while an action folds, without
-   entering anchors, suffix windowing, chatMotion, or the list FLIP capture. */
+/* JS-held, aria-hidden blank. It is deliberately not a row selector: it keeps
+   the rows in place while something below them folds, without entering
+   anchors, suffix windowing, chatMotion, or the list FLIP capture. */
 .timeline > .timeline-extent-floor {
   --timeline-extent-floor: inherit;
   flex: none;
@@ -15979,9 +15985,7 @@ button[aria-busy="true"] { position: relative; }
     /* The top ramps up under the floating session island. The bottom ramps
        back down over one fixed reading gap at the composer edge, so history
        leaving the scrollport dissolves instead of clipping against a hard
-       line. The fade must not follow --timeline-pad-bottom: that includes the
-       JS turn-sheet runway, which can be most of the viewport and would fade
-       text from mid-screen. */
+       line. */
     --timeline-fade-bottom: calc(var(--conversation-message-gap) + var(--conversation-group-gap));
     --timeline-mask: linear-gradient(
       to bottom,
@@ -20790,15 +20794,14 @@ body[data-activity-style="chip"]:is(:not([data-shell-look]), [data-shell-look="s
    reserved outside the scrollport; keep a full reading gap below the last
    surface so activity text cannot crowd the above-composer status dock. */
 .focus-conversation:has(> .conversation-composer-dock) .timeline {
-  --timeline-pad-bottom: calc(var(--conversation-message-gap) + var(--conversation-group-gap) + var(--timeline-dock-overlap, 0px) + var(--timeline-turn-sheet-space, 0px));
-  scroll-padding-bottom: calc(var(--conversation-message-gap) + var(--conversation-group-gap) + var(--timeline-dock-overlap, 0px));
+  --timeline-pad-bottom: calc(var(--conversation-message-gap) + var(--conversation-group-gap) + var(--timeline-dock-overlap, 0px));
 }
 /* A scroller clips everything at its edge, shadows included, so a glass card
    at the tail ended its shadow on a hard line above the composer. Instead the
    transcript's box reaches under the composer dock (which paints above it)
-   by the composer's height, and the runway and scroll padding above grow by
-   the same amount: rows rest exactly where they did, and at the tail a
-   shadow lies under the dock instead of being cut.
+   by the composer's height, and the clearance above grows by the same amount:
+   rows rest exactly where they did, and at the tail a shadow lies under the
+   dock instead of being cut.
    Scrolled away from the tail, history would slide under the dock's
    plateless lines, so a scroll-driven mask hides the overlap everywhere but
    the last few pixels of the range (and a transcript that does not scroll has
@@ -20822,6 +20825,18 @@ body[data-activity-style="chip"]:is(:not([data-shell-look]), [data-shell-look="s
     animation-timeline: scroll(self) !important;
     animation-range: 0 calc(100% - 4px) !important;
   }
+  /* At the tail a line starts below the place it rests at and glides up
+     (timelineLift.ts), which would show it under those plateless lines. While
+     rows travel it surfaces over the clearance above the dock instead, the
+     way it does on a phone, whose own mask always does this. */
+  .focus-conversation:has(> .conversation-composer-dock) .timeline[data-gliding] {
+    -webkit-mask-image: var(--timeline-mask, linear-gradient(to bottom,
+      #000 calc(100% - var(--timeline-dock-overlap, 0px) - var(--conversation-message-gap) - var(--conversation-group-gap)),
+      transparent calc(100% - var(--timeline-dock-overlap, 0px))));
+    mask-image: var(--timeline-mask, linear-gradient(to bottom,
+      #000 calc(100% - var(--timeline-dock-overlap, 0px) - var(--conversation-message-gap) - var(--conversation-group-gap)),
+      transparent calc(100% - var(--timeline-dock-overlap, 0px))));
+  }
 }
 @keyframes timeline-dock-overlap-hidden {
   from, to {
@@ -20831,16 +20846,14 @@ body[data-activity-style="chip"]:is(:not([data-shell-look]), [data-shell-look="s
 }
 /* ...but the phone authored its own smaller tail clearance (24px in the
    UX-MOBILE-01 section) and the rule above would re-derive it from the shared
-   message/group gaps, leaving ~40px of over-reserved runway. This rule sits
-   after both, so the phone value is the last word on a phone; the reading gap
-   above still applies to the wider shells that authored no phone override.
-   The JS fresh-turn runway (--timeline-turn-sheet-space) still adds on top.
-   The phone needs no overlap: its own bottom mask dissolves the edge. */
+   message/group gaps, ~40px of it. This rule sits after both, so the phone
+   value is the last word on a phone; the reading gap above still applies to
+   the wider shells that authored no phone override. The phone needs no
+   overlap: its own bottom mask dissolves the edge. */
 @media (max-width: 480px), (max-height: 480px) and (pointer: coarse) {
   .focus-conversation:has(> .conversation-composer-dock) { --timeline-dock-overlap: 0px; }
   .focus-conversation:has(> .conversation-composer-dock) .timeline {
-    --timeline-pad-bottom: calc(24px + var(--timeline-turn-sheet-space, 0px));
-    scroll-padding-bottom: 24px;
+    --timeline-pad-bottom: 24px;
     animation: none !important;
   }
 }

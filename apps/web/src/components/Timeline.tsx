@@ -95,27 +95,33 @@ import { publishPromptVisibility } from "../promptVisibility.ts";
 import { landOnPassage, readingPositionIn } from "../conversationPassage.ts";
 import { answerRowNode, registerConversationReveal, type ConversationRevealRequest, type RevealableRow } from "../conversationReveal.ts";
 import {
-  fillDownScrollTop,
-  focusLineScrollTop,
-  ratchetTimelineExtent,
+  promptAnchorScroll,
+  promptLead,
+  TIMELINE_REJOIN_PX,
   TIMELINE_TAIL_EPSILON,
-  timelineTurnReserve,
-  timelineFollowState,
+  timelineFollows,
+  timelineReaderPosition,
+  timelineReveal,
+  timelineTail,
+  type TimelineBlank,
+  type TimelineHold,
 } from "../timelineFollow.ts";
+import { registerTimelineForecast } from "../timelineForecast.ts";
 import {
-  cancelTimelineLift,
+  adoptTimelineLift,
   captureTimelineLiftRows,
+  playTimelineLeap,
   playTimelineLift,
-  TIMELINE_SETTLE_EASE,
+  TIMELINE_LIFT_MIN_PX,
   TIMELINE_LIFT_ROW_SELECTOR,
-  timelineLiftDistance,
+  TIMELINE_SETTLE_EASE,
   timelineLiftMotionDisabled,
   timelineLiftRunning,
   type TimelineLiftRow,
 } from "../timelineLift.ts";
 import { timelineVisibleArea } from "../timelineVisibleArea.ts";
 import { useTimelineStripLane } from "../timelineStripLane.ts";
-import { claimTimelineMotion, sendFlightsInAir, TIMELINE_SEND_FLIGHT_ANIMATION_ID } from "../timelineMotionClaims.ts";
+import { claimTimelineMotion } from "../timelineMotionClaims.ts";
 import {
   beginRestoreMotion,
   cancelRewindMotion,
@@ -215,32 +221,33 @@ function promptRowNode(timeline: HTMLElement | null, id: string): HTMLElement | 
   return timeline?.querySelector<HTMLElement>(`[data-msg-id="${escaped}"], [data-pending-send="${escaped}"]`) ?? null;
 }
 
-function timelineTailRow(timeline: HTMLElement): HTMLElement | null {
-  for (const child of Array.from(timeline.children).reverse()) {
-    if (child instanceof HTMLElement && child.matches(TIMELINE_LIFT_ROW_SELECTOR)) return child;
-  }
-  return null;
+/** The transcript row an element stands in. */
+function timelineRowOf(timeline: HTMLElement, node: Element): HTMLElement | null {
+  let row: Element | null = node;
+  while (row !== null && row.parentElement !== timeline) row = row.parentElement;
+  return row instanceof HTMLElement ? row : null;
 }
 
-/** Bottom of the in-flow transcript. The extent-floor spacer is always the
- *  last in-flow child and starts exactly there. */
-function timelineContentBottom(timeline: HTMLElement): number {
+/** Where the in-flow transcript ends, in content pixels. The held blank is
+ *  always the last in-flow child, starts exactly there, and no row motion ever
+ *  transforms it. */
+function timelineContentEnd(timeline: HTMLElement): number {
   const floor = timeline.querySelector<HTMLElement>(":scope > .timeline-extent-floor");
-  return floor ? floor.getBoundingClientRect().top : timeline.getBoundingClientRect().bottom;
+  const port = timeline.getBoundingClientRect();
+  return (floor ? floor.getBoundingClientRect().top : port.bottom) - port.top + timeline.scrollTop;
 }
 
 /** The clearance kept below the last row, which the conversation surface
- *  publishes as its bottom scroll padding (the tail runway without reserve). */
+ *  publishes as its bottom scroll padding. */
 function timelineTailClearance(timeline: HTMLElement): number {
   const clearance = Number.parseFloat(getComputedStyle(timeline).scrollPaddingBottom);
   return Number.isFinite(clearance) ? Math.max(0, clearance) : 0;
 }
 
-/** Transcript height without the live sheet or extent floor. The floor's
- *  leading edge is in normal flow and is never transformed by row motion. */
-function timelineNaturalHeight(timeline: HTMLElement): number {
-  return timelineContentBottom(timeline) - timeline.getBoundingClientRect().top
-    + timeline.scrollTop + timelineTailClearance(timeline);
+/** Transcript hidden below the line its tail rests on; negative while there is
+ *  blank between the two. */
+function timelineHiddenBelow(timeline: HTMLElement): number {
+  return timelineContentEnd(timeline) - timeline.scrollTop - timeline.clientHeight + timelineTailClearance(timeline);
 }
 
 /** In-flow content below the last transcript row: package cards in
@@ -259,6 +266,83 @@ function timelineTrailingHeight(timeline: HTMLElement): number {
   return tailBottom === null ? 0 : Math.max(0, floor.offsetTop - tailBottom);
 }
 
+/** Everything that decides where the view rests (timelineFollow.ts), in the
+ *  scroller's content pixels. Layout only: a running lift never counts. */
+interface TimelineGeometry {
+  content: number;
+  trailing: number;
+  port: number;
+  inset: number;
+  reading: number;
+  gap: number;
+  /** The conversation surface: the window less the keyboard. */
+  surface: number;
+  width: number;
+}
+interface SettledGeometry extends TimelineGeometry {
+  anchor: number | null;
+}
+
+function surfaceHeight(timeline: HTMLElement): number {
+  return timeline.closest<HTMLElement>(".focus-conversation")?.clientHeight ?? timeline.clientHeight;
+}
+
+function measureTimeline(timeline: HTMLElement): TimelineGeometry {
+  const { inset } = timelineVisibleArea(timeline);
+  const port = Math.max(0, timeline.clientHeight - timelineTailClearance(timeline));
+  return {
+    content: timelineContentEnd(timeline),
+    trailing: timelineTrailingHeight(timeline),
+    port,
+    inset,
+    reading: Math.max(0, port - inset),
+    gap: Number.parseFloat(getComputedStyle(timeline).rowGap) || 0,
+    surface: surfaceHeight(timeline),
+    width: timeline.clientWidth,
+  };
+}
+
+/** Less than this is layout rounding. */
+const GEOMETRY_EPSILON = 0.25;
+/** A row that got shorter by this much is held over: scroll offsets round to
+ *  whole pixels on some screens, where a third of one is a visible twitch. */
+const LAYOUT_NOISE_PX = 0.05;
+function sameGeometry(a: SettledGeometry, b: SettledGeometry): boolean {
+  if ((a.anchor === null) !== (b.anchor === null)) return false;
+  return (["content", "trailing", "port", "inset", "gap", "surface", "width"] as const)
+    .every((key) => Math.abs(a[key] - b[key]) < GEOMETRY_EPSILON)
+    && Math.abs((a.anchor ?? 0) - (b.anchor ?? 0)) < GEOMETRY_EPSILON;
+}
+
+interface JumpOptions {
+  focus?: boolean;
+  /** Something else places the view right after: land at once. */
+  still?: boolean;
+}
+
+/** Why the view does not follow right now, although nothing may have moved it. */
+interface FollowPause {
+  reason: "gesture" | "disclosure" | "selection";
+  /** Where the view stood then. */
+  scroll: number;
+  /** The reader had left the tail before: there is nothing to go back to. */
+  away: boolean;
+  /** What they pressed open, in content pixels: the end of its control, and of
+   *  the transcript, as they stood then. */
+  opened: { from: number; content: number } | null;
+}
+
+/** The prompt that holds the top of the reading area. */
+interface PinnedPrompt {
+  id: string;
+  /** Still the optimistic echo of a prompt being submitted. */
+  echo: boolean;
+  row: HTMLElement | null;
+  /** How much of a tall one is above the top, for this width (promptLead). */
+  lead: number;
+  width: number;
+}
+
 /** The row at the top of the reading area: the first one whose layout box
  *  reaches below the visible top. Rows stack in layout order, so the scan
  *  runs from the tail and stops at the first row wholly above that edge — a
@@ -275,17 +359,6 @@ function timelineReadingTopRow(timeline: HTMLElement): HTMLElement | null {
     found = child;
   }
   return found;
-}
-
-/** Where the tail rests: the visible bottom less the tail clearance. */
-function timelineRestLine(timeline: HTMLElement): number {
-  return timelineVisibleArea(timeline).bottom - timelineTailClearance(timeline);
-}
-
-/** The whole transcript is visible down to its rest line. During a live turn
- *  this is the visual bottom, even with blank runway still below it. */
-function timelineTailRevealed(timeline: HTMLElement): boolean {
-  return timelineContentBottom(timeline) <= timelineRestLine(timeline) + TIMELINE_TAIL_EPSILON;
 }
 
 /** One announcement per copy/mutation outcome; text is the accessible record,
@@ -653,8 +726,15 @@ function childForTool(tool: ToolMsg, subagents: SubagentState | null): SubagentS
     agent.label === description || agent.currentTask === tool.input.prompt);
 }
 
-/** Bound the touch send flight plus a geometry-settle buffer. */
-const FRESH_TURN_DISTORTION_MS = 480;
+/** The composer dock comes to rest within this long after a turn ends: its
+ *  status line leaves with the turn. The height it gives back stays blank, so
+ *  the last lines of an answer never drop as it ends. */
+const TURN_END_DOCK_MS = 1_000;
+/** A wheel tick, a key or a finger that moved no scroll within this long meant
+ *  something else: a code block under the pointer, a tap that trembled. */
+const GESTURE_SETTLE_MS = 250;
+/** A disclosure the reader opened has unfolded after this long. */
+const DISCLOSURE_SETTLE_MS = 450;
 /** Confirmed rewind rows remain in flow for one compact exit before removal
  *  (matches `rewind-row-exit` in styles.css). */
 const REWIND_EXIT_MS = 220;
@@ -677,11 +757,6 @@ if (typeof window !== "undefined") {
   window.addEventListener("wheel", () => { touchReader = false; }, listen);
   window.addEventListener("pointerdown", (event) => { if (event.pointerType === "mouse") touchReader = false; }, listen);
 }
-/** Content below the tail shorter than this is layout rounding, not a card. */
-const TRAILING_CARD_MIN_PX = 2;
-/** A short beat after a turn ends before its reserve is handed over. */
-const TURN_END_SETTLE_WAIT_MS = 150;
-
 /** The composer draft a confirmed revert restores, bound to its session. */
 type RewindDraft = {
   sessionId: string;
@@ -1637,8 +1712,8 @@ const ActivityRow = memo(function ActivityRow({
 // competes with right-aligned user bubbles. Each tick is one real user prompt
 // from this session; the active turn is tracked against the timeline scroll
 // position, ticks swell in a proximity wave under the cursor, and hover/focus
-// reveals a recent-turns panel. Click jumps via the existing
-// jump()/scrollIntoView path. Presentation-only — no SessionEvent.
+// reveals a recent-turns panel. Click jumps like the bookmark does (jump()).
+// Presentation-only — no SessionEvent.
 export function PromptNavigator({ prompts, side, onJump, containerRef, canLoadOlder, olderBusy, onLoadOlder }: {
   prompts: Array<{ id: string; preview: string; text: string }>;
   side: PromptRailSide;
@@ -1736,6 +1811,9 @@ export function PromptNavigator({ prompts, side, onJump, containerRef, canLoadOl
         }
       }
       setActive(index);
+      // One scroll write, then the prompts glide there: read again until they
+      // stand in place.
+      if (timelineLiftRunning(el, ".msg.user")) onScroll();
     };
     const onScroll = () => { if (raf === 0) raf = requestAnimationFrame(measure); };
     el.addEventListener("scroll", onScroll, { passive: true });
@@ -2236,35 +2314,6 @@ function RateLimitNotice({ sessionId, limit, turnError }: { sessionId: string; l
 // Footer under the last message once the turn ended: exactly one terminal
 // turn's own start/stop and usage — see turnFooterLine().
 
-/** A finalized assistant row with only whitespace (no text, no reasoning) is
- *  an invisible no-op — the model emitted blank lines between blocks. It stays
- *  in the log but is dropped from the timeline so it can't open a second gap
- *  between real rows (the 1px ghost bubble sandwiching two timeline gaps). */
-/** The sheet's prompt row: an optimistic echo anchors the sheet exactly like
- *  the canonical prompt it stands in for. */
-function sheetPromptRow(timeline: HTMLElement, promptId: string): HTMLElement | undefined {
-  return [...timeline.querySelectorAll<HTMLElement>(".msg.user")]
-    .find((row) => (row.dataset.msgId ?? row.dataset.pendingSend) === promptId);
-}
-
-/** The prompt's own composer-to-timeline entrance, if it is still running. A tail
- *  lift or an entrance on the same row is not a flight: waiting on those
- *  would suspend follow while content above the tail still grows. */
-function runningMotion(element: Element): Animation[] {
-  // Read from the flight registry: Element.getAnimations() flushes style on
-  // every call, and this runs on every model update of a live turn.
-  if (sendFlightsInAir.size === 0) return [];
-  return [...sendFlightsInAir].filter((animation) =>
-    animation.id === TIMELINE_SEND_FLIGHT_ANIMATION_ID
-    && animation.playState === "running"
-    && (animation.effect as KeyframeEffect | null)?.target === element
-    && Number.isFinite(Number(animation.effect?.getComputedTiming().endTime)));
-}
-
-/** Upper bound for waiting on a flight: a stalled animation must never leave
- *  the fresh-turn sheet suspended. */
-const FLIGHT_WAIT_LIMIT_MS = 1_600;
-
 /** The next transcript row after `index` is an activity block (timeline
  *  event slots render no row of their own). */
 function nextRowIsActivity(entries: ReadonlyArray<{ kind: string; row?: { kind: string } }>, index: number): boolean {
@@ -2276,7 +2325,11 @@ function nextRowIsActivity(entries: ReadonlyArray<{ kind: string; row?: { kind: 
   return false;
 }
 
-/** Also covers a provider limit line: the rate-limit notice replaces it. */
+/** A finalized assistant row with only whitespace (no text, no reasoning) is
+ *  an invisible no-op — the model emitted blank lines between blocks. It stays
+ *  in the log but is dropped from the timeline so it can't open a second gap
+ *  between real rows (the 1px ghost bubble sandwiching two timeline gaps).
+ *  Also covers a provider limit line: the rate-limit notice replaces it. */
 function blankAssistant(m: RenderMessage): boolean {
   return m.kind === "assistant" && m.finalized
     && (m.providerNotice === true || (m.text.trim() === "" && m.reasoning.trim() === ""));
@@ -2348,7 +2401,9 @@ export default function Timeline({
   const spaceId = useSpaces().activeSpaceId ?? undefined;
   const ref = useRef<HTMLDivElement>(null);
   useTimelineStripLane(ref);
-  const atBottom = useRef(true);
+  // Whether the view follows the tail. Reader intent, not proximity: one slow
+  // wheel tick up leaves the tail even while it is only a pixel away.
+  const following = useRef(true);
   const prefs = useUiSettings();
   const sessionId = useTimelineSessionId();
   // A split view's companion pane: a view of a background chat whose controls
@@ -2450,9 +2505,9 @@ export default function Timeline({
     const rows = startingQueuePrompts(sessionEvents, sessionId);
     return rows.filter((row) => !pendingSends.some((send) => send.text === row.text));
   }, [sessionEvents, sessionId, pendingSends]);
-  const observedPendingSend = useRef<string | null>(null);
-  const newestPendingSendId = pendingSends[pendingSends.length - 1]?.id ?? null;
-  const newestPendingDelivery = pendingSends[pendingSends.length - 1]?.delivery;
+  const echoIds = pendingSends.map((send) => send.id);
+  const echoKey = echoIds.join(" ");
+  const observedEchoes = useRef<{ sessionId: string | null; ids: readonly string[] }>({ sessionId, ids: [] });
   const slotVersion = useSlotVersion();
   // Timeline windowing: only the last `limit` rows render (see timelineWindow.ts).
   const initialLimit = initialTimelineWindow(
@@ -2492,19 +2547,12 @@ export default function Timeline({
   const anchor = useRef<{ scrollTop: number; scrollHeight: number } | null>(null);
   const pendingJump = useRef<string | null>(null);
   const pendingJumpFocus = useRef(false);
-  const pendingJumpSmooth = useRef(false);
-  // Reader intent is separate from proximity. In particular, one slow wheel
-  // tick upward must stay detached even while it is only a pixel from the end.
-  const readerDetached = useRef(false);
-  // Following, but from the reader's own position above live runway: rows
-  // fill down into the blank below it (see timelineFollowState). Scrolling on
-  // into the true tail releases it.
-  const readerSoftLock = useRef(false);
+  const pendingJumpStill = useRef(false);
   const lastScrollTop = useRef(0);
   const touchY = useRef<number | null>(null);
   // While a finger owns the native overflow gesture — from touchstart until
   // its momentum has come to rest — React must not write scrollTop or resize
-  // the fresh-turn spacer. iOS WebKit can otherwise cancel the overflow
+  // the blank below the tail. iOS WebKit can otherwise cancel the overflow
   // gesture, stop its glide dead, or leave the transcript layer unresponsive.
   const touchActive = useRef(false);
   // Layout above the reader that changed while a finger owned the scroll, in
@@ -2513,61 +2561,41 @@ export default function Timeline({
   // row where the reader sees it without a scroll write, and is folded into
   // scrollTop once the gesture has come to rest (holdUnderTouch).
   const touchHold = useRef(0);
+  const touchRestTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // The finger's gesture moved the scroll (momentum then keeps owning it).
+  const touchScrolled = useRef(false);
+  const touchEndCleanup = useRef<(() => void) | null>(null);
   const scrollbarPointer = useRef(false);
   const readerIntent = useRef<{
     direction: "toward-history" | "toward-tail";
     until: number;
   } | null>(null);
+  // Following is paused for something that may turn out not to have moved the
+  // view: a gesture, a disclosure that unfolds, text being selected.
+  const pause = useRef<FollowPause | null>(null);
+  const pauseTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const expectedScrollTop = useRef<number | null>(null);
-  // True while a tail lift FLIPs the already-visible rows; rect-based sheet
-  // geometry is skipped for its duration because those rects carry a transform.
-  const liftBusy = useRef(false);
-  // True from a revert/restore click until its choreography settles: rows are
-  // FLIPped by transform (rewindMotion.ts), so the tail lift stays off and the
-  // fresh-turn sheet is measured again only once they are released.
-  const rewindMotionActive = useRef(false);
-  // While following, this high-water mark keeps the scroller's extent from
-  // shrinking under a folding action. The marker is an in-flow, aria-hidden
-  // spacer so its old height survives the React commit before release FLIP.
-  const timelineExtentHighWater = useRef(0);
-  const timelineExtentSpace = useRef(0);
-  // Height below the tail row at the last measure (timelineTrailingHeight).
-  const timelineTrailing = useRef(0);
-  // The followed scroll and the content below the tail from just before a
-  // card (an approval) appeared there: when the card leaves, the rows it
-  // pushed up come back to that scroll.
-  const trailingBase = useRef<{ scroll: number; height: number } | null>(null);
-  // A completed short chat keeps the scroll offset its live sheet created.
-  // The existing floor retains only enough space to prevent browser clamping.
-  const heldTailScroll = useRef<number | null>(null);
+  // The prompt the reader sent last holds the top of the reading area: its
+  // optimistic echo first, then the canonical row that takes the echo's place.
+  const pinnedPrompt = useRef<PinnedPrompt | null>(null);
+  // Rows kept where they are over something below them that got shorter.
+  const tailHold = useRef<TimelineHold | null>(null);
+  // What the view last settled on: the same geometry moves nothing.
+  const settledGeometry = useRef<SettledGeometry | null>(null);
+  // The blank written below the tail, in whole pixels.
+  const writtenBlank = useRef<TimelineBlank>({ runway: 0, floor: 0 });
   // Whether a turn currently owns the tail: a prompt submitted locally but not
   // yet admitted, or a working turn. Read from callbacks whose identity must
   // not churn with every pending-send update.
+  const turnLive = pendingSends.length > 0 || model.turn?.status === "working";
   const turnLiveRef = useRef(false);
-  turnLiveRef.current = pendingSends.length > 0 || model.turn?.status === "working";
-  // A newly appended user prompt owns a contextual fresh-turn tail.
-  // Presentation-only padding leaves the end of the previous answer above that
-  // prompt and keeps the newest surface at that reading level for the whole
-  // turn: every added row lifts the transcript instead of growing down into it.
-  const turnSheetPromptId = useRef<string | null>(null);
-  const turnSheetPadding = useRef(0);
-  // The live reserve before a card below the tail takes its share of it.
-  const turnSheetBase = useRef(0);
-  const turnSheetStarted = useRef(false);
-  // The turn-end beat, then the release it owes: a detached reader, a finger
-  // on the transcript or a running lift defer the release, never cancel it.
-  const turnEndTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const touchRestTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  // The finger's gesture moved the scroll (momentum then keeps owning it).
-  const touchScrolled = useRef(false);
-  const touchEndCleanup = useRef<(() => void) | null>(null);
-  const turnSettleDue = useRef(false);
-  // The last tail seen by scrollToTail: a changed tail is an arrival, the same
-  // tail growing is streamed prose.
-  // The row a detached reader is reading, and its layout offset (see
-  // captureReaderAnchor / holdReaderAnchor).
+  turnLiveRef.current = turnLive;
+  const observedTurn = useRef({ sessionId, live: turnLive });
+  const turnEndedAt = useRef(Number.NEGATIVE_INFINITY);
+  // The row at the top of the reading area and its layout offset (see
+  // captureReaderAnchor / foldLayoutShift).
   const readerAnchor = useRef<{ row: HTMLElement; offset: number } | null>(null);
-  // Layout of the latest follow write, and whether this session has painted a
+  // Layout of the latest view write, and whether this session has painted a
   // frame yet (see notePaintedLayout).
   // `shift` is layout above the rows in view folded in since (foldLayoutShift):
   // a recorded offset stands at `offset + shift` in the current layout.
@@ -2575,49 +2603,15 @@ export default function Timeline({
     scroll: number;
     offsets: WeakMap<Element, number>;
     shift: number;
-    tail: Element | null;
-    /** The scrollport's height then: the composer dock moving above it. */
-    height: number;
+    /** The optimistic prompts on show then. */
+    echoes: HTMLElement[];
   } | null>(null);
   const firstPaint = useRef(false);
   const firstPaintPending = useRef(false);
   const paintEpoch = useRef(0);
-  // True while the sheet belongs to an optimistic echo. Its canonical prompt
-  // inherits the sheet in place instead of re-aligning (see below).
-  const turnSheetOwnerEcho = useRef(false);
-  // When a fresh-turn alignment scrolls the viewport, chatMotion's FLIP
-  // transforms (fill: "both") are already painted via its earlier
-  // MutationObserver. Any subsequent refresh() that re-measures
-  // getBoundingClientRect() picks up the TRANSFORMED positions, producing
-  // wrong padding and scroll targets. Suppress refresh() scrolling until
-  // the first model.version bump confirms the agent has started, or until
-  // FRESH_TURN_DISTORTION_MS elapses, whichever comes first — the
-  // useLayoutEffect scroll is authoritative until then.
-  const freshTurnPending = useRef(false);
-  // Bounds the suppression above to the FLIP animation's real duration; see
-  // FRESH_TURN_DISTORTION_MS.
-  const freshTurnTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  // Set while settling waits for a still-running prompt flight to land.
-  const flightWait = useRef(false);
-  // A follow-up sent into a live/aborted turn must stay pinned to the tail.
-  // The fresh-turn sheet would scroll the current work off-screen and look
-  // like the transcript was cleared until admission returns.
-  const followUpSendRef = useRef(false);
   const observedPrompt = useRef({
     sessionId,
     seq: latestUserMessage?.eventSeq ?? 0,
-  });
-  // The newest event of the last committed render: a prompt at or below it
-  // was already in the log when that tail was on screen (see below).
-  const committedTail = useRef<{ sessionId: string | null; seq: number }>({ sessionId: null, seq: 0 });
-  const newestEventSeq = sessionEvents.length > 0 ? sessionEvents[sessionEvents.length - 1]!.seq : 0;
-  // Hidden replays (regenerate/retry/auto-resume) intentionally append no
-  // visible user row. Track the false -> true edge so a live hidden replay
-  // can release geometry owned by the preceding visible prompt without
-  // treating a hydrated/session-switched hidden turn as a new interaction.
-  const observedHiddenPrompt = useRef({
-    sessionId,
-    hidden: model.lastUserMessageHidden,
   });
   // Latest-reveal state (§2.4): true while the reader holds a position away
   // from the tail, mounting the reserved Jump to latest region.
@@ -2630,8 +2624,6 @@ export default function Timeline({
     revertExitRef.current = next;
     setRevertExit(next);
   };
-  // The phase derived from state + model during render, for callbacks.
-  const revertPhaseRef = useRef<"leaving" | "gliding" | null>(null);
   const revertExitTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const revertGlideRows = useRef<TimelineLiftRow[] | null>(null);
   // The request's restored draft waits for the glide; the marker owns it.
@@ -2660,7 +2652,7 @@ export default function Timeline({
     };
   }, [sessionId]);
   const bookmarkRequest = useRef<{ generation: number; resolve: () => void; reject: (error: Error) => void } | null>(null);
-  const jumpRef = useRef<((id: string, opts?: { focus?: boolean; smooth?: boolean }) => void) | null>(null);
+  const jumpRef = useRef<((id: string, opts?: JumpOptions) => void) | null>(null);
   useEffect(() => {
     bookmarkJumpGeneration.current += 1;
     return () => {
@@ -2689,32 +2681,26 @@ export default function Timeline({
   const [anchorSession, setAnchorSession] = useState<string | null | undefined>(undefined);
   if (anchorSession !== sessionId) {
     const el = ref.current;
-    timelineExtentHighWater.current = 0;
-    timelineExtentSpace.current = 0;
-    timelineTrailing.current = 0;
-    trailingBase.current = null;
-    heldTailScroll.current = null;
+    pinnedPrompt.current = null;
+    tailHold.current = null;
+    settledGeometry.current = null;
+    writtenBlank.current = { runway: 0, floor: 0 };
+    el?.style.removeProperty("--timeline-turn-sheet-space");
     el?.style.removeProperty("--timeline-extent-floor");
     touchHold.current = 0;
     el?.style.removeProperty("--timeline-touch-hold");
-    turnSheetStarted.current = false;
-    turnSettleDue.current = false;
+    turnEndedAt.current = Number.NEGATIVE_INFINITY;
+    pause.current = null;
     readerAnchor.current = null;
     paintedLayout.current = null;
     firstPaint.current = false;
     firstPaintPending.current = false;
     paintEpoch.current += 1;
-    if (turnEndTimer.current !== null) {
-      clearTimeout(turnEndTimer.current);
-      turnEndTimer.current = null;
-    }
     setAnchorSession(sessionId);
     setLimit(initialLimit);
     const stored = sessionId !== null ? loadTimelineAnchor(sessionId) : null;
     restoreRef.current = stored !== null && !stored.atBottom ? stored : null;
-    atBottom.current = stored?.atBottom ?? true;
-    readerDetached.current = stored !== null && !stored.atBottom;
-    readerSoftLock.current = false;
+    following.current = stored?.atBottom ?? true;
     readerIntent.current = null;
     scrollbarPointer.current = false;
     touchActive.current = false;
@@ -2725,9 +2711,6 @@ export default function Timeline({
     touchY.current = null;
     expectedScrollTop.current = null;
     lastScrollTop.current = el?.scrollTop ?? 0;
-    followUpSendRef.current = false;
-    liftBusy.current = false;
-    rewindMotionActive.current = false;
     revertDraft.current = null;
     revertGlideRows.current = null;
     if (revertExitTimer.current !== null) {
@@ -2735,8 +2718,7 @@ export default function Timeline({
       revertExitTimer.current = null;
     }
     if (revertExitRef.current !== null) setRevertChoreography(null);
-    flightWait.current = false;
-    setShowJump(stored !== null && !stored.atBottom);
+    setShowJump(!following.current);
   }
 
   useLayoutEffect(() => {
@@ -2762,41 +2744,27 @@ export default function Timeline({
   // host coming or going, and a long session's window unmounting its oldest
   // rows while a turn adds new ones. The anchor is the first row at the top
   // of the reading area, tracked by layout offset (scroll and transforms never
-  // change offsetTop) and re-baselined by every deliberate position. A
-  // detached reader's scroll follows it (holdReaderAnchor); a followed tail
-  // moves its held geometry with it (scrollToTail).
+  // change offsetTop) and re-baselined by every deliberate position.
   const captureReaderAnchor = useCallback((el: HTMLElement) => {
     const found = timelineReadingTopRow(el);
     readerAnchor.current = found ? { row: found, offset: found.offsetTop } : null;
   }, []);
-  const holdReaderAnchor = useCallback((el: HTMLElement) => {
-    const anchor = readerAnchor.current;
-    if (atBottom.current || touchActive.current || anchor === null) return;
-    if (!anchor.row.isConnected || anchor.row.parentElement !== el) {
-      captureReaderAnchor(el);
-      return;
-    }
-    const delta = anchor.row.offsetTop - anchor.offset;
-    if (Math.abs(delta) < 0.5) return;
-    anchor.offset = anchor.row.offsetTop;
-    if (Math.abs(delta) >= 16) noteScroll(`anchor write st${signedPx(delta)}`);
-    expectedScrollTop.current = el.scrollTop + delta;
-    el.scrollTop += delta;
-    lastScrollTop.current = el.scrollTop;
-  }, [captureReaderAnchor]);
 
   // Where the reader last saw the rows: their layout offsets and the scroll
-  // they were painted at, recorded after every follow write. A lift that
+  // they were painted at, recorded after every view write. A lift that
   // starts after a DOM change (prepended history, late layout above the tail,
   // a browser clamp) travels from there, never from positions nobody saw.
   const notePaintedLayout = useCallback((el: HTMLElement) => {
     const offsets = new WeakMap<Element, number>();
+    const echoes: HTMLElement[] = [];
     for (const child of Array.from(el.children)) {
-      if (child instanceof HTMLElement && child.matches(TIMELINE_LIFT_ROW_SELECTOR)) offsets.set(child, child.offsetTop);
+      if (!(child instanceof HTMLElement) || child.offsetHeight <= 0) continue;
+      offsets.set(child, child.offsetTop);
+      if (child.hasAttribute("data-pending-send")) echoes.push(child);
     }
     // Always the layout of the latest write: a running lift's transform is
     // relative to it, so origins stay consistent across unpainted writes.
-    paintedLayout.current = { scroll: el.scrollTop, offsets, shift: 0, tail: timelineTailRow(el), height: el.clientHeight };
+    paintedLayout.current = { scroll: el.scrollTop, offsets, shift: 0, echoes };
     captureReaderAnchor(el);
     if (firstPaint.current || firstPaintPending.current) return;
     firstPaintPending.current = true;
@@ -2814,34 +2782,33 @@ export default function Timeline({
     // Nothing painted yet (a mount, a session switch): the first position is
     // simply the resting place, never a glide from positions nobody saw.
     if (!painted || !firstPaint.current) return [];
-    const scrollShift = el.scrollTop - painted.scroll;
+    const scrolled = el.scrollTop - painted.scroll;
     const origins: TimelineLiftRow[] = [];
     const starts = new Map<Element, number>();
-    for (const row of rows) {
-      const then = painted.offsets.get(row.element);
+    for (const { element, top } of rows) {
+      const then = painted.offsets.get(element);
       if (then !== undefined) {
         // Current visual top (running transforms included), corrected by the
         // content and scroll change since it was painted. Layout that moved
         // the whole transcript from above is already folded into the record.
-        const top = row.top + (then + painted.shift - row.element.offsetTop) + scrollShift;
-        origins.push({ element: row.element, top });
-        starts.set(row.element, top);
+        const start = top + (then + painted.shift - element.offsetTop) + scrolled;
+        origins.push({ element, top: start });
+        starts.set(element, start);
         continue;
       }
       // A row that arrived after a row the reader saw rises from where it was
       // inserted; one inserted before all of them (prepended history) was
-      // never seen. Not the painted tail itself: a row that leaves in the same
-      // commit its successors arrive must not strand them at their final place
-      // while the rows above them still travel.
-      let seen = row.element.previousElementSibling;
+      // never seen.
+      let seen = element.previousElementSibling;
       while (seen && !painted.offsets.has(seen)) seen = seen.previousElementSibling;
       if (!(seen instanceof HTMLElement)) continue;
       // Inserted under that row, at their layout distance: when it is still
-      // travelling from an earlier lift, the new row must not start ahead of it.
+      // travelling from an earlier lift, the new row travels along with it.
       const above = starts.get(seen);
       origins.push({
-        element: row.element,
-        top: above === undefined ? row.top + scrollShift : above + row.element.offsetTop - seen.offsetTop,
+        element,
+        top: above === undefined ? top + scrolled : above + element.offsetTop - seen.offsetTop,
+        under: seen,
       });
     }
     return origins;
@@ -2851,14 +2818,23 @@ export default function Timeline({
   // anchor was taken: a long session's window unmounting its oldest rows as a
   // turn or a send adds new ones, history arriving above, late layout far up.
   // That is neither a fold nor an arrival, so every held content coordinate
-  // moves with it — the extent high water, a held short-transcript position,
-  // the painted layout. Otherwise the floor kept the removed history as blank
-  // under the tail, which lifted the live tail out of the reading area until
-  // enough new rows filled it. Returns the shift; the caller owns the scroll.
+  // moves with it and no pixel does. Returns the shift; the caller owns the
+  // scroll.
   const absorbLayoutAbove = useCallback((shift: number) => {
-    timelineExtentHighWater.current = Math.max(0, timelineExtentHighWater.current + shift);
-    if (heldTailScroll.current !== null) {
-      heldTailScroll.current = Math.max(0, heldTailScroll.current + shift);
+    const hold = tailHold.current;
+    if (hold !== null) tailHold.current = { ...hold, scroll: Math.max(0, hold.scroll + shift) };
+    const settled = settledGeometry.current;
+    if (settled !== null) {
+      settledGeometry.current = {
+        ...settled,
+        content: settled.content + shift,
+        anchor: settled.anchor === null ? null : settled.anchor + shift,
+      };
+    }
+    const paused = pause.current;
+    if (paused !== null) {
+      paused.scroll += shift;
+      if (paused.opened !== null) paused.opened = { from: paused.opened.from + shift, content: paused.opened.content + shift };
     }
     const painted = paintedLayout.current;
     if (painted) {
@@ -2895,7 +2871,7 @@ export default function Timeline({
     return true;
   }, []);
   // The gesture rested: the held layout becomes scroll position, in one step
-  // that changes no pixel, and the follow engine's geometry moves with it.
+  // that changes no pixel, and the view's own coordinates move with it.
   const foldTouchHold = useCallback((el: HTMLElement | null) => {
     const held = touchHold.current;
     if (held === 0) return;
@@ -2910,557 +2886,286 @@ export default function Timeline({
     lastScrollTop.current = el.scrollTop;
   }, [absorbLayoutAbove, foldLayoutShift]);
 
-  const setTurnSheetPadding = useCallback((value: number) => {
-    const el = ref.current;
-    if (!el) return;
-    if (Math.abs(turnSheetPadding.current - value) < 0.5) return;
-    turnSheetPadding.current = value;
-    if (value > 0) el.style.setProperty("--timeline-turn-sheet-space", `${value}px`);
+  // The blank below the tail: under a prompt at the top (runway), and over
+  // something that got shorter (floor). It is written before the scroll that
+  // needs it, so the browser never clamps the view in between.
+  const writeBlank = useCallback((el: HTMLElement, blank: TimelineBlank) => {
+    const runway = Math.ceil(blank.runway);
+    const floor = Math.max(0, Math.ceil(blank.runway + blank.floor) - runway);
+    const written = writtenBlank.current;
+    if (runway === written.runway && floor === written.floor) return;
+    writtenBlank.current = { runway, floor };
+    if (runway > 0) el.style.setProperty("--timeline-turn-sheet-space", `${runway}px`);
     else el.style.removeProperty("--timeline-turn-sheet-space");
+    if (floor > 0) el.style.setProperty("--timeline-extent-floor", `${floor}px`);
+    else el.style.removeProperty("--timeline-extent-floor");
   }, []);
 
-  // The floor is an explicit extent ratchet, not an activity-specific tail
-  // patch. It survives a React removal commit and is released only through the
-  // same canonical-scroll-then-FLIP path as every other intentional reflow.
-  const resetTimelineExtent = useCallback((element: HTMLElement | null = ref.current) => {
-    timelineExtentHighWater.current = 0;
-    timelineExtentSpace.current = 0;
-    heldTailScroll.current = null;
-    trailingBase.current = null;
-    element?.style.removeProperty("--timeline-extent-floor");
-  }, []);
-  const writeTimelineExtentSpace = useCallback((element: HTMLElement, space: number) => {
-    const next = Math.max(0, Math.ceil(space));
-    timelineExtentSpace.current = next;
-    if (next > 0) element.style.setProperty("--timeline-extent-floor", `${next}px`);
-    else element.style.removeProperty("--timeline-extent-floor");
-  }, []);
-  const updateTimelineExtent = useCallback((element: HTMLElement, live: boolean): {
-    target: number;
-    rows: ReturnType<typeof captureTimelineLiftRows> | null;
-    allowShrink: boolean;
-    /** A card below the tail left: the scroll it was pushed up from. */
-    trailingBase?: number;
-  } | null => {
-    // A card below the tail that leaves (an answered approval) is not a fold:
-    // holding its height left the transcript above an empty viewport until the
-    // next row arrived. Its share of the high water is released and glides
-    // back down, mirroring the lift that made room for it.
-    const previousTrailing = timelineTrailing.current;
-    const trailing = timelineTrailingHeight(element);
-    const trailingShrink = previousTrailing - trailing;
-    // Layout offsets are whole pixels while the tail ends on a fraction: a
-    // pixel of rounding is not a card.
-    if (trailing - previousTrailing >= TRAILING_CARD_MIN_PX && trailingBase.current === null) {
-      trailingBase.current = { scroll: lastScrollTop.current, height: previousTrailing };
-    }
-    timelineTrailing.current = trailing;
-    const trailingReleased = trailingShrink >= 0.5;
-    // The card left (what stays below the tail is what was there before it):
-    // the rows come back at most its own height.
-    const base = trailingBase.current;
-    const trailingBaseScroll = base !== null && trailingShrink >= TRAILING_CARD_MIN_PX
-      && trailing <= base.height + TRAILING_CARD_MIN_PX
-      ? Math.max(base.scroll, lastScrollTop.current - trailingShrink)
-      : undefined;
-    if (trailingBaseScroll !== undefined) trailingBase.current = null;
-    if (trailingReleased) {
-      timelineExtentHighWater.current = Math.max(0, timelineExtentHighWater.current - trailingShrink);
-    }
-    // The card's share of the live reserve changes with it in this same
-    // measure, even mid-lift: a later sheet sync would move the rows again.
-    if (Math.abs(trailingShrink) >= 0.5 && turnSheetPromptId.current !== null && turnLiveRef.current) {
-      setTurnSheetPadding(Math.max(0, turnSheetBase.current - trailing));
-    }
-    if (!atBottom.current || rewindMotionActive.current) return null;
-    // Measure the in-flow tail without removing its extent-floor marker.
-    // Transforms can extend scrollHeight beyond that tail. Counting
-    // that temporary overflow feeds each lift back into the next scroll.
-    // Keep fractional layout here: rounding before the ratchet loses small
-    // folds and makes the browser clamp the reader by a pixel at a time.
-    const naturalExtent = Math.max(0, timelineNaturalHeight(element)
-      + turnSheetPadding.current - element.clientHeight);
-    // A finished turn keeps its reader's position, including on observer
-    // refresh and viewport resize: blank the turn left under the tail stays
-    // until nobody can see it — content grows over it, the reader scrolls
-    // away from it, or a send, jump or session switch resets the hold.
-    if (!live) {
-      const heldScroll = heldTailScroll.current;
-      if (heldScroll !== null) {
-        const needed = element.clientHeight + heldScroll - timelineNaturalHeight(element);
-        if (needed > 0.5) {
-          writeTimelineExtentSpace(element, needed);
-          return null;
-        }
-        heldTailScroll.current = null;
-      }
-      const held = timelineExtentSpace.current;
-      timelineExtentHighWater.current = naturalExtent;
-      if (held <= 0) return null;
-      const rows = !timelineLiftMotionDisabled()
-        ? captureTimelineLiftRows(element)
-        : null;
-      writeTimelineExtentSpace(element, 0);
-      return { target: naturalExtent, rows, allowShrink: true };
-    }
-    // A turn that started without a visible prompt (a hidden resend, a
-    // resume, a server wake) inherits the blank the previous turn left held
-    // below its tail: rows fill down into it instead of the floor vanishing
-    // under the reader.
-    if (heldTailScroll.current !== null) {
-      timelineExtentHighWater.current = Math.max(timelineExtentHighWater.current, naturalExtent + timelineExtentSpace.current);
-      heldTailScroll.current = null;
-    }
-    const visible = timelineVisibleArea(element);
-    // A card below the tail that does not fit under the focus line (a
-    // keyboard-shortened viewport) rests on the composer edge: blank held for
-    // a fold above would keep its actions above that edge, so it glides out.
-    const cardOverflows = trailing > 0
-      && trailing >= timelineTurnReserve(visible) - timelineTailClearance(element);
-    const floor = ratchetTimelineExtent({
-      highWater: timelineExtentHighWater.current,
-      naturalExtent,
-      visibleHeight: visible.height,
-      tailReserve: turnSheetPadding.current + timelineTailClearance(element),
-      following: !cardOverflows,
-    });
-    const releasing = (floor.released && floor.extent < timelineExtentHighWater.current) || trailingReleased;
-    // Rows are captured at their visual position even mid-lift: a new lift
-    // supersedes the running one row by row (timelineLift.ts).
-    const rows = releasing && !timelineLiftMotionDisabled()
-      ? captureTimelineLiftRows(element)
-      : null;
-    timelineExtentHighWater.current = floor.extent;
-    writeTimelineExtentSpace(element, floor.space);
-    // The spacer rounds up to cover the held extent; its spare fraction is
-    // not a new follow target. Follow the held position, not the spacer's end.
-    return floor.space > 0 || releasing
-      ? { target: floor.extent, rows, allowShrink: releasing, ...(trailingBaseScroll !== undefined ? { trailingBase: trailingBaseScroll } : {}) }
-      : null;
-  }, [setTurnSheetPadding, writeTimelineExtentSpace]);
-  const scrollToTail = useCallback(() => {
-    const el = ref.current;
-    if (!el || touchActive.current || readerDetached.current) return;
-    // Layout that moved the whole transcript from above is not a fold: the
-    // held geometry moves with it, and so does the last canonical position
-    // that fill-down never settles below.
-    const shift = foldLayoutShift(el);
-    if (shift !== 0) lastScrollTop.current = Math.max(0, lastScrollTop.current + shift);
-    const live = turnLiveRef.current;
-    // Every arrival fills DOWN: rows the reader sees stay still while new
-    // ones land under the tail, in the blank a live turn reserves below its
-    // prompt; once the tail reaches the composer edge the view follows that
-    // edge. Nothing is lifted onto a line mid-screen, so the tail never
-    // waits there above blank for the turn to end and drop back down.
-    // Hold through the completion commit too: the composer can resize before
-    // the turn's reserve is handed over, so that early layout cannot clamp
-    // the reading position.
-    const release = updateTimelineExtent(el, live || turnSheetPadding.current > 0
-      || turnEndTimer.current !== null || turnSettleDue.current);
-    const maxScrollTop = Math.max(0, Math.ceil(timelineNaturalHeight(el)
-      + turnSheetPadding.current + timelineExtentSpace.current - el.clientHeight));
-    // Without reserve or floor below the tail the extent end is its rest.
-    const blankBelow = turnSheetPadding.current > 0 || timelineExtentSpace.current > 0;
-    // A held floor only keeps the extent from clamping; rows still fill down
-    // into it. Following the held extent instead lifted a growing answer away
-    // from its rows the moment any floor was left over. A real release (the
-    // floor shrinking past its hold) still glides to its target.
-    const fillsDown = blankBelow;
-    // The reader saw the rows where the last follow write left them (moved
-    // with any layout above them since). Measure the lift from that painted
-    // scroll and start every captured row from its painted pixels: content
-    // that changed above it since (prepended history, late layout, a clamp)
-    // moves nothing by itself.
-    const paintedScroll = paintedLayout.current?.scroll ?? el.scrollTop;
-    // Fill down from there too after such a shift: the browser may already
-    // have clamped a scrollTop whose content moved up.
-    const fillFrom = shift !== 0 ? paintedScroll : el.scrollTop;
-    // Fill down from where the reader is; a release (the extent shrinking past
-    // what the floor holds) only ever lowers that to the new end.
-    let target = fillsDown
-      ? Math.max(
-        fillDownScrollTop({
-          scrollTop: fillFrom,
-          maxScrollTop,
-          tailBottom: timelineContentBottom(el) + el.scrollTop - fillFrom,
-          restLine: timelineRestLine(el),
-        }),
-        // A row collapsing above the tail can make the browser clamp before
-        // the floor restores the extent: filling down never settles below the
-        // last canonical position, so the rows above do not move.
-        Math.min(maxScrollTop, lastScrollTop.current),
-      )
-      : maxScrollTop;
-    // A card below the tail left (an answered approval): the rows it pushed
-    // up glide back to where they were before it, never further down than
-    // the tail resting on the composer edge, and a card that fit moved
-    // nothing to undo.
-    if (release?.trailingBase !== undefined) {
-      const restScroll = el.scrollTop + timelineContentBottom(el) - timelineRestLine(el);
-      target = Math.max(0, Math.min(maxScrollTop, target, Math.max(release.trailingBase, restScroll)));
-    }
-    // The scrollport shrinking under it (the composer dock growing: a pending
-    // stack opening frame by frame) is followed in the same frame: the tail
-    // stays on the composer edge that carries the eye. Only content that grew
-    // glides; a fast dock frame lifted, and the rows hung under the stack.
-    const portShrink = Math.max(0, paintedLayout.current ? paintedLayout.current.height - el.clientHeight : 0);
-    const moved = target - paintedScroll;
-    const distance = timelineLiftDistance(moved > 0 ? Math.max(0, moved - portShrink) : moved, { allowShrink: release?.allowShrink === true });
-    const captured = release?.rows ?? (distance > 0 && !rewindMotionActive.current
-      && !timelineLiftMotionDisabled()
-      ? captureTimelineLiftRows(el)
-      : null);
-    const liftRows = captured === null ? null : paintedOrigins(el, captured);
-    if (Math.abs(el.scrollTop - target) >= 0.5) {
-      expectedScrollTop.current = target;
-      el.scrollTop = target;
+  // Write the canonical scroll first, then glide the rows there from where the
+  // reader saw them. `from` is the scroll they stood at. `carried` is the part
+  // of the way the reader already sees something else travel — the composer or
+  // the keyboard moving the line the rows rest on — so they keep to it at once.
+  const moveView = useCallback((
+    el: HTMLElement,
+    to: TimelineBlank & { scroll: number },
+    from: number,
+    carried = 0,
+  ) => {
+    const way = to.scroll - from - carried;
+    const painted = paintedLayout.current;
+    const lifts = firstPaint.current && painted !== null && !timelineLiftMotionDisabled();
+    // Rows that arrive while others still travel join them: placed at once,
+    // they would wait at the end of the way for the rest to slide over them.
+    const joined = lifts && timelineLiftRunning(el)
+      && Array.from(el.children).some((child) => child.matches(TIMELINE_LIFT_ROW_SELECTOR) && !painted.offsets.has(child));
+    const rows = lifts && (Math.abs(way) >= TIMELINE_LIFT_MIN_PX || joined)
+      ? paintedOrigins(el, captureTimelineLiftRows(el))
+      : [];
+    for (const row of rows) row.top -= carried;
+    writeBlank(el, to);
+    if (Math.abs(el.scrollTop - to.scroll) >= 0.5) {
+      expectedScrollTop.current = to.scroll;
+      el.scrollTop = to.scroll;
     } else {
       // A no-op assignment emits no scroll event; never leave a stale
       // programmatic target that could swallow the reader's next End/drag.
       expectedScrollTop.current = null;
     }
-    // A no-op assignment emits no scroll event, so keep the direction sample
-    // current here as well as in onScroll.
     lastScrollTop.current = el.scrollTop;
-    if (heldTailScroll.current !== null) heldTailScroll.current = el.scrollTop;
     notePaintedLayout(el);
-    if (liftRows !== null && liftRows.length > 0
-      && playTimelineLift(liftRows, () => { liftBusy.current = timelineLiftRunning(el); })) {
-      liftBusy.current = true;
-    }
-  }, [foldLayoutShift, notePaintedLayout, paintedOrigins, updateTimelineExtent]);
+    if (rows.length === 0) return;
+    if (Math.abs(way) > el.clientHeight) playTimelineLeap(el, rows, Math.sign(way) * el.clientHeight);
+    else playTimelineLift(rows, undefined, { rising: way >= 0 });
+  }, [notePaintedLayout, paintedOrigins, writeBlank]);
 
-  // A new turn (send, queue, steer, auto-resume) takes the tail back: drop
-  // the pending beat and any owed release. A glide already under way is left
-  // to the next lift, which supersedes it from the rows' visual positions.
-  const cancelTurnEndMotion = useCallback(() => {
-    if (turnEndTimer.current !== null) {
-      clearTimeout(turnEndTimer.current);
-      turnEndTimer.current = null;
+  const promptAnchor = useCallback((el: HTMLElement, now: TimelineGeometry): number | null => {
+    const pinned = pinnedPrompt.current;
+    if (pinned === null) return null;
+    const row = pinned.row?.parentElement === el ? pinned.row : promptRowNode(el, pinned.id);
+    if (row?.parentElement !== el) {
+      // Withdrawn (the send failed), or long gone from the rendered window.
+      pinnedPrompt.current = null;
+      return null;
     }
-    turnSettleDue.current = false;
+    pinned.row = row;
+    if (pinned.width !== now.width) {
+      pinned.width = now.width;
+      pinned.lead = promptLead({ height: row.offsetHeight, gap: now.gap, reading: now.reading });
+    }
+    return promptAnchorScroll({ top: row.offsetTop, inset: now.inset, gap: now.gap, lead: pinned.lead });
   }, []);
 
-  // A reader who scrolled up from a finished turn's held blank no longer sees
-  // all of it: the floor shrinks to what is still in view (below the visible
-  // bottom, so nothing moves) and is gone once none of it is.
-  const trimHeldTail = useCallback((el: HTMLElement) => {
-    const held = heldTailScroll.current;
-    if (held === null || touchActive.current || el.scrollTop >= held - 0.5) return;
-    const needed = el.clientHeight + el.scrollTop - timelineNaturalHeight(el);
-    if (needed > 0.5) {
-      heldTailScroll.current = el.scrollTop;
-      writeTimelineExtentSpace(el, needed);
-      return;
-    }
-    heldTailScroll.current = null;
-    writeTimelineExtentSpace(el, 0);
-  }, [writeTimelineExtentSpace]);
-
-  // The live turn is over: its reserve is handed over without moving a row.
-  // Whatever blank the turn left under the tail becomes a held floor at the
-  // reader's position, released only once nobody can see it; a tail already
-  // on the composer edge has nothing below it to keep. A finger or a running
-  // rewind owns the rows right now and defers the handover to the next safe
-  // refresh, touch end or resting scroll.
-  const handOverTurnTail = useCallback(() => {
-    turnEndTimer.current = null;
+  // The one place that positions the transcript, after every commit, resize,
+  // send and gesture. Geometry decides where the view rests, the rows glide
+  // there, and unchanged geometry moves nothing: a turn that ends, a hidden
+  // resend or a prompt from the queue is no reason to move the reader.
+  const settleView = useCallback((force = false) => {
     const el = ref.current;
-    // A revert's glide releases reserve and floor itself.
-    if (!el || revertPhaseRef.current !== null) return;
-    if (touchActive.current || freshTurnPending.current || rewindMotionActive.current) {
-      turnSettleDue.current = true;
-      return;
-    }
-    turnSettleDue.current = false;
-    readerSoftLock.current = false;
-    const needed = el.clientHeight + el.scrollTop - timelineNaturalHeight(el);
-    turnSheetPromptId.current = null;
-    turnSheetStarted.current = false;
-    resetTimelineExtent(el);
-    // The floor replaces the reserve before layout is read again, so the
-    // browser never clamps the reader's scroll in between.
-    if (needed > 0.5) {
-      heldTailScroll.current = el.scrollTop;
-      writeTimelineExtentSpace(el, needed);
-    }
-    setTurnSheetPadding(0);
-    expectedScrollTop.current = null;
-    lastScrollTop.current = el.scrollTop;
-    notePaintedLayout(el);
-  }, [notePaintedLayout, resetTimelineExtent, setTurnSheetPadding, writeTimelineExtentSpace]);
-
-  const syncTurnSheet = useCallback((alignPrompt = false) => {
-    const el = ref.current;
-    const promptId = turnSheetPromptId.current;
-    if (!el || touchActive.current || !promptId) return;
-    // The reserve is scoped to a live turn. Idle: the turn-end handover owns
-    // the tail, so a resize must never re-seat an already finished turn on
-    // the focus line. (A ref: this callback must not churn — and re-subscribe
-    // the observers — on every status change.)
-    const turnLive = turnLiveRef.current;
-    if (!turnLive) return;
-    // An optimistic echo anchors the sheet exactly like the canonical prompt
-    // it stands in for, so the handover moves nothing.
-    const prompt = sheetPromptRow(el, promptId);
-    if (!prompt) {
-      turnSheetPromptId.current = null;
-      setTurnSheetPadding(0);
-      return;
-    }
-    const visible = timelineVisibleArea(el);
-    // Every fresh turn, including the first, reserves the distance from the
-    // focus line to the visible bottom (the tail clearance already sits below
-    // the last row), so the prompt can rest on the focus line. The reserve is
-    // held for the live turn: new rows fill down into the view below the
-    // prompt, and only once the tail reaches the composer edge does the view
-    // follow it. A card below the tail (a pending approval) takes its height
-    // out of that reserve: it hangs from the tail toward the composer, and
-    // once it no longer fits (a keyboard-shortened viewport) it rests on the
-    // composer edge.
-    turnSheetBase.current = Math.max(0, timelineTurnReserve(visible) - timelineTailClearance(el));
-    setTurnSheetPadding(Math.max(0, turnSheetBase.current - timelineTrailingHeight(el)));
-    if (alignPrompt) {
-      const port = el.getBoundingClientRect();
-      const row = prompt.getBoundingClientRect();
-      const desiredScrollTop = focusLineScrollTop({
-        contentBottom: el.scrollTop + row.bottom - port.top,
-        viewportTop: port.top,
-        visibleTop: visible.top,
-        visibleHeight: visible.height,
+    if (!el || touchActive.current || el.clientHeight <= 0) return;
+    const shift = foldLayoutShift(el);
+    const measured = measureTimeline(el);
+    const pinned = pinnedPrompt.current;
+    const now: SettledGeometry = { ...measured, anchor: promptAnchor(el, measured) };
+    const last = settledGeometry.current;
+    if (!following.current) {
+      settledGeometry.current = now;
+      // A scrollTop under the reader's own that sits on the end of the range
+      // is the browser's clamp, not where they were reading.
+      const clamped = el.scrollTop < lastScrollTop.current - 0.5
+        && Math.abs(el.scrollTop - (el.scrollHeight - el.clientHeight)) < 1;
+      const from = (clamped ? lastScrollTop.current : el.scrollTop) + shift;
+      if (Math.abs(shift) >= 16) noteScroll(`anchor write st${signedPx(shift)}`);
+      const grown = last === null ? 0 : Math.max(0, now.surface - last.surface);
+      const paused = pause.current;
+      // What they pressed open, for as long as it unfolds.
+      const opened = pauseTimer.current === null ? null : paused?.opened ?? null;
+      const revealed = opened === null ? 0 : timelineReveal({
+        ...now, scroll: from, from: opened.from, end: opened.from + now.content - opened.content,
       });
-      const maxScroll = Math.max(0, el.scrollHeight - el.clientHeight);
-      const target = Math.min(desiredScrollTop, maxScroll);
-      if (Math.abs(el.scrollTop - target) >= 0.5) {
-        expectedScrollTop.current = target;
-        el.scrollTop = target;
-      } else {
-        expectedScrollTop.current = null;
+      const to = timelineReaderPosition({ ...now, scroll: from + revealed, grown });
+      moveView(el, to, from, Math.max(to.scroll - from - revealed, -grown));
+      if (paused !== null && revealed > 0) paused.scroll = el.scrollTop;
+      // Layout can clamp them to the end (no scroll event left to fire) or
+      // grow rows past the composer edge without them moving.
+      const hidden = timelineHiddenBelow(el) > TIMELINE_TAIL_EPSILON;
+      if (!hidden && paused?.reason === "disclosure" && pauseTimer.current === null
+        && Math.abs(el.scrollTop - paused.scroll) < 1) {
+        // What they had opened over the tail is closed again: they are back.
+        pause.current = null;
+        following.current = true;
+        tailHold.current = { scroll: el.scrollTop, surface: now.surface };
       }
-      lastScrollTop.current = el.scrollTop;
-      notePaintedLayout(el);
-    }
-  }, [notePaintedLayout, setTurnSheetPadding]);
-
-  // Ends the fresh-turn distortion window: cancels any pending safety timer,
-  // then re-measures for real. Shared by the model.version handoff and by
-  // the timer itself, so a slow-to-respond turn cannot leave stale geometry
-  // (a keyboard that already opened or closed) applied indefinitely.
-  const settleFreshTurn = useCallback(() => {
-    if (freshTurnTimer.current !== null) {
-      clearTimeout(freshTurnTimer.current);
-      freshTurnTimer.current = null;
-    }
-    // A late or slow send entrance (a busy device starts it late)
-    // is still transforming the prompt: its rect is not its layout. Measure
-    // only once it has landed, however long that takes on this device.
-    const el = ref.current;
-    const ownerSession = sessionId;
-    const promptId = turnSheetPromptId.current;
-    const promptRow = el && promptId ? sheetPromptRow(el, promptId) : undefined;
-    const flight = promptRow ? runningMotion(promptRow) : [];
-    if (el && flight.length > 0) {
-      freshTurnPending.current = true;
-      if (!flightWait.current) {
-        flightWait.current = true;
-        void Promise.race([
-          Promise.allSettled(flight.map((animation) => animation.finished)),
-          new Promise((resolve) => setTimeout(resolve, FLIGHT_WAIT_LIMIT_MS)),
-        ]).then(() => {
-          flightWait.current = false;
-          if (ref.current === el && observedPrompt.current.sessionId === ownerSession) settleRef.current();
-        });
-      }
+      setShowJump(hidden);
       return;
     }
-    freshTurnPending.current = false;
-    if (touchActive.current) return;
-    // A lift animates rows by transform; measuring the sheet against those
-    // rects would reserve the wrong tail.
-    if (!liftBusy.current && !rewindMotionActive.current) syncTurnSheet();
-    if (atBottom.current) {
-      setShowJump(false);
-      scrollToTail();
+    const stood = paintedLayout.current?.scroll ?? el.scrollTop;
+    // A prompt that never got admitted gives its place back.
+    const withdrawn = pinned?.echo === true && pinnedPrompt.current === null;
+    if (withdrawn) tailHold.current = null;
+    if (!force && last !== null && sameGeometry(now, last) && Math.abs(el.scrollTop - stood) < 0.5) {
+      notePaintedLayout(el);
+      return;
     }
-  }, [sessionId, syncTurnSheet, scrollToTail]);
+    settledGeometry.current = now;
+    const reflowed = last !== null && Math.abs(now.width - last.width) >= 1;
+    if (reflowed) {
+      tailHold.current = null;
+    } else if (last !== null && !force && !withdrawn) {
+      const folded = now.content - now.trailing < last.content - last.trailing - LAYOUT_NOISE_PX;
+      const dockLeft = now.port - last.port > now.surface - last.surface + 0.5;
+      const turning = turnLiveRef.current || performance.now() - turnEndedAt.current < TURN_END_DOCK_MS;
+      if (folded || (dockLeft && turning)) tailHold.current = { scroll: stood, surface: now.surface };
+      // Between turns rows that stand on the composer come down with it. Only
+      // blank that was already under them is held any longer.
+      else if (dockLeft && tailHold.current !== null
+        && tailHold.current.scroll <= last.content - last.trailing - last.port + TIMELINE_TAIL_EPSILON) tailHold.current = null;
+    }
+    const geometry = { ...now, hold: tailHold.current };
+    const to = timelineTail(geometry);
+    tailHold.current = to.hold;
+    // The part of the way that comes from the line itself moving.
+    const way = to.scroll - stood;
+    const carried = last === null || Math.abs(now.port - last.port) < 0.5
+      ? 0
+      : Math.max(Math.min(0, way), Math.min(Math.max(0, way), to.scroll - timelineTail({ ...geometry, port: last.port }).scroll));
+    moveView(el, to, reflowed ? to.scroll : stood, carried);
+    setShowJump(false);
+  }, [foldLayoutShift, moveView, notePaintedLayout, promptAnchor]);
 
-  const settleRef = useRef(settleFreshTurn);
-  settleRef.current = settleFreshTurn;
+  // The keyboard's ride carries the transcript to where this engine will put
+  // it, before the layout changes (keyboardRide.ts).
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    return registerTimelineForecast(el, (portChange) => {
+      const settled = settledGeometry.current;
+      if (settled === null) return null;
+      const port = Math.max(0, settled.port + portChange);
+      const geometry = { ...settled, port, reading: Math.max(0, port - settled.inset) };
+      return following.current
+        ? timelineTail({ ...geometry, surface: settled.surface + portChange, hold: tailHold.current }).scroll
+        : timelineReaderPosition({ ...geometry, scroll: el.scrollTop, grown: Math.max(0, portChange) }).scroll;
+    });
+  }, []);
 
-  const armFreshTurnTimer = useCallback(() => {
-    if (freshTurnTimer.current !== null) clearTimeout(freshTurnTimer.current);
-    freshTurnTimer.current = setTimeout(settleFreshTurn, FRESH_TURN_DISTORTION_MS);
-  }, [settleFreshTurn]);
+  // A send, a message to people, Jump to latest: the view follows the tail
+  // again, wherever the reader was.
+  const takeTail = useCallback(() => {
+    readerIntent.current = null;
+    scrollbarPointer.current = false;
+    pause.current = null;
+    setShowJump(false);
+    if (following.current) return;
+    following.current = true;
+    tailHold.current = null;
+  }, []);
 
-  // Session changes restore their saved anchor. A later, monotonically newer
-  // user event in the SAME session starts a fresh sheet and deliberately takes
-  // focus away from whatever older reading position was held.
+  // Following goes on after a pause that moved nothing. The view stays where
+  // it is; what arrived meanwhile glides in.
+  const resumeFollowing = useCallback((reason: FollowPause["reason"]) => {
+    const el = ref.current;
+    const paused = pause.current;
+    if (!el || paused?.reason !== reason || touchActive.current) return;
+    const reach = reason === "gesture" ? Infinity : reason === "selection" ? TIMELINE_REJOIN_PX : TIMELINE_TAIL_EPSILON;
+    const back = !following.current && !paused.away
+      && Math.abs(el.scrollTop - paused.scroll) < 1 && timelineHiddenBelow(el) <= reach;
+    // What they opened covers the tail: closing it brings them back (settleView).
+    if (back || paused.away || reason !== "disclosure") pause.current = null;
+    if (!back) return;
+    readerIntent.current = null;
+    following.current = true;
+    tailHold.current = { scroll: el.scrollTop, surface: surfaceHeight(el) };
+    settleView(true);
+  }, [settleView]);
+  const pauseFollowing = useCallback((reason: FollowPause["reason"], settleMs?: number, opened: FollowPause["opened"] = null) => {
+    const el = ref.current;
+    if (!el) return;
+    if (pause.current?.reason !== reason) {
+      pause.current = { reason, scroll: el.scrollTop, away: !following.current && pause.current === null, opened };
+    } else pause.current.opened = opened;
+    following.current = false;
+    if (pauseTimer.current !== null) clearTimeout(pauseTimer.current);
+    if (settleMs === undefined) {
+      pauseTimer.current = null;
+      return;
+    }
+    const timer = setTimeout(() => {
+      // A busy main thread can hold the scroll back longer than this timer;
+      // two frames on it has arrived.
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        if (pauseTimer.current !== timer) return;
+        pauseTimer.current = null;
+        resumeFollowing(reason);
+      }));
+    }, settleMs);
+    pauseTimer.current = timer;
+  }, [resumeFollowing]);
+  useEffect(() => () => {
+    if (pauseTimer.current !== null) clearTimeout(pauseTimer.current);
+    pauseTimer.current = null;
+  }, [sessionId]);
+  // Lines do not slide away under a selection being made.
+  useEffect(() => {
+    const onSelectionChange = () => {
+      const el = ref.current;
+      const selection = document.getSelection();
+      if (el && selection && !selection.isCollapsed && el.contains(selection.anchorNode)) {
+        if (following.current && turnLiveRef.current) pauseFollowing("selection");
+      } else {
+        resumeFollowing("selection");
+      }
+    };
+    document.addEventListener("selectionchange", onSelectionChange);
+    return () => document.removeEventListener("selectionchange", onSelectionChange);
+  }, [pauseFollowing, resumeFollowing]);
+
+  // An optimistic echo and its canonical prompt are one visual row: the new
+  // element takes over the echo's place, its pin and the glide under way, so
+  // admission moves nothing. A prompt with no echo here moves nothing either
+  // (history landing above, the queue, another device, an agent): it is a row
+  // like any other, and a reader who scrolled away keeps their place.
   useLayoutEffect(() => {
     const latestSeq = latestUserMessage?.eventSeq ?? 0;
     if (observedPrompt.current.sessionId !== sessionId) {
       observedPrompt.current = { sessionId, seq: latestSeq };
-      resetTimelineExtent();
-      turnSheetPromptId.current = null;
-      turnSheetOwnerEcho.current = false;
-      setTurnSheetPadding(0);
-      freshTurnPending.current = false;
-      followUpSendRef.current = false;
       return;
     }
     if (!latestUserMessage || latestSeq <= observedPrompt.current.seq) return;
     observedPrompt.current = { sessionId, seq: latestSeq };
-    // History, not a send: the session opened on its newest events and the
-    // turn's prompt arrived with older history (the background backfill). It
-    // was in the log before the tail already on screen, so it neither aligns
-    // the view on the focus line nor takes a reader who scrolled away back to
-    // the tail. Treating it as a send scrolled the transcript to an unpainted
-    // position and lifted every row from there across the others.
-    const tail = committedTail.current;
-    if (tail.sessionId === sessionId && latestSeq <= tail.seq) return;
-    // The DOM identity changes at admission, but the first streamed row
-    // must still lift from the echo's last painted position.
     const painted = paintedLayout.current;
-    const echo = painted?.tail;
-    const canonical = ref.current ? sheetPromptRow(ref.current, latestUserMessage.id) : null;
-    if (painted && echo?.hasAttribute("data-pending-send") && !echo.isConnected && canonical) {
-      const offset = painted.offsets.get(echo);
-      if (offset !== undefined) painted.offsets.set(canonical, offset);
-      painted.tail = canonical;
-    }
-    // The optimistic echo and canonical prompt are one visual row: hand the
-    // sheet over in place. Re-aligning would re-center a row whose meta line
-    // just appeared under it, nudging the very prompt the reader is watching.
-    // While the send entrance is still active, never measure at all.
-    if (turnSheetPromptId.current !== null && turnSheetOwnerEcho.current) {
-      turnSheetPromptId.current = latestUserMessage.id;
-      turnSheetOwnerEcho.current = false;
-      if (!readerDetached.current && !freshTurnPending.current && !liftBusy.current && !rewindMotionActive.current && !touchActive.current) {
-        syncTurnSheet();
-      }
-      return;
-    }
-    if (followUpSendRef.current) {
-      followUpSendRef.current = false;
-      turnSheetPromptId.current = null;
-      setTurnSheetPadding(0);
-      scrollToTail();
-      return;
-    }
-    cancelTurnEndMotion();
-    turnSheetStarted.current = false;
-    resetTimelineExtent();
-    readerIntent.current = null;
-    scrollbarPointer.current = false;
-    readerDetached.current = false;
-    readerSoftLock.current = false;
-    atBottom.current = true;
-    setShowJump(false);
-    turnSheetOwnerEcho.current = false;
-    turnSheetPromptId.current = latestUserMessage.id;
-    syncTurnSheet(true);
-  }, [sessionId, latestUserMessage?.id, latestUserMessage?.eventSeq, cancelTurnEndMotion, resetTimelineExtent, setTurnSheetPadding, syncTurnSheet, scrollToTail]);
-  // After the prompt effect above, so it reads the previous commit's tail.
-  useLayoutEffect(() => {
-    committedTail.current = { sessionId, seq: newestEventSeq };
-  });
+    const echo = painted?.echoes.findLast((row) => !row.isConnected);
+    const canonical = promptRowNode(ref.current, latestUserMessage.id);
+    if (!painted || !echo || !canonical) return;
+    const offset = painted.offsets.get(echo);
+    if (offset !== undefined) painted.offsets.set(canonical, offset);
+    if (readerAnchor.current?.row === echo) readerAnchor.current.row = canonical;
+    const pinned = pinnedPrompt.current;
+    if (pinned?.row === echo) pinnedPrompt.current = { ...pinned, id: latestUserMessage.id, echo: false, row: canonical };
+    adoptTimelineLift(echo, canonical);
+  }, [sessionId, latestUserMessage?.id, latestUserMessage?.eventSeq]);
 
-  // A session that opens mid-turn lands in the live layout in its first frame:
-  // its prompt owns the reserve, so a fold at the tail never clamps the view,
-  // and its tail rests on the composer edge, from where the turn keeps
-  // filling down. Idle sessions and saved reading positions land as before.
+  // A submitted prompt goes to the top of the reading area on the submit
+  // frame, not when admission returns; its answer then fills the view below
+  // it. A follow-up into work under way stays at the tail instead: at the top
+  // it would push the very work it is about out of view.
   useLayoutEffect(() => {
-    const el = ref.current;
-    const prompt = latestUserMessage;
-    if (!el || !prompt || !atBottom.current || model.turn?.status !== "working") return;
-    turnSheetPromptId.current = prompt.id;
-    turnSheetStarted.current = true;
-    syncTurnSheet();
-    const reserve = turnSheetPadding.current;
-    if (turnSheetPromptId.current === null || reserve <= 0) return;
-    const maxScrollTop = Math.max(0, el.scrollHeight - el.clientHeight);
-    const target = Math.max(0, maxScrollTop - reserve);
-    if (Math.abs(el.scrollTop - target) >= 0.5) {
-      expectedScrollTop.current = target;
-      el.scrollTop = target;
+    const observed = observedEchoes.current;
+    observedEchoes.current = { sessionId, ids: echoIds };
+    const newest = pendingSends[pendingSends.length - 1];
+    // A new chat that has just got its session id shows the same echo anew.
+    if (!newest || (observed.sessionId === sessionId && observed.ids.includes(newest.id))) return;
+    takeTail();
+    const followUp = newest.delivery === "steer" || newest.delivery === "interrupt"
+      || model.turn?.status === "working" || pendingSends.length > 1;
+    if (!followUp) {
+      pinnedPrompt.current = { id: newest.id, echo: true, row: null, lead: 0, width: -1 };
+      tailHold.current = null;
     }
-    lastScrollTop.current = el.scrollTop;
-    notePaintedLayout(el);
-    // The prompt and turn status are read for the landing commit only.
+    settleView(true);
+    // echoKey stands in for the echoes; the turn status is read as it was when
+    // the prompt left.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sessionId]);
-
-  // A hidden resend has no DOM prompt to own a fresh-turn sheet. Leaving the
-  // previous visible prompt as the owner makes each streamed resize mutate an
-  // unrelated spacer; on touch WebKit this can wedge the overflow scroller.
-  // Release only on a live false -> true edge so reload/session restoration
-  // keeps its saved reader anchor intact.
-  useLayoutEffect(() => {
-    const previous = observedHiddenPrompt.current;
-    if (previous.sessionId !== sessionId) {
-      observedHiddenPrompt.current = { sessionId, hidden: model.lastUserMessageHidden };
-      return;
-    }
-    const becameHidden = !previous.hidden && model.lastUserMessageHidden;
-    observedHiddenPrompt.current = { sessionId, hidden: model.lastUserMessageHidden };
-    if (!becameHidden) return;
-    cancelTurnEndMotion();
-    turnSheetStarted.current = false;
-    // A held tail from the previous turn is adopted by the live ratchet
-    // (updateTimelineExtent); dropping it here would lower every row at once.
-    if (heldTailScroll.current === null) resetTimelineExtent();
-    turnSheetPromptId.current = null;
-    freshTurnPending.current = false;
-    followUpSendRef.current = false;
-    expectedScrollTop.current = null;
-    if (!touchActive.current) setTurnSheetPadding(0);
-  }, [sessionId, model.lastUserMessageHidden, cancelTurnEndMotion, resetTimelineExtent, setTurnSheetPadding]);
-
-  // A submitted prompt opens its fresh-turn sheet the moment it is submitted,
-  // not when admission returns. The canonical row inherits the same sheet with
-  // identical geometry moments later, so the reader sees one settle, not two.
-  // Follow-ups into a live turn stay at the tail: the echo (and then the
-  // activity dock) appear in place instead of jumping the transcript away.
-  useLayoutEffect(() => {
-    if (observedPendingSend.current === newestPendingSendId) return;
-    observedPendingSend.current = newestPendingSendId;
-    if (!newestPendingSendId) return;
-    cancelTurnEndMotion();
-    // chatMotion's send FLIP measures the rows right after this commit: a
-    // settle or lift still translating them would skew that measurement, so
-    // they land now — the send captured their visual pixels at submit.
-    cancelTimelineLift();
-    liftBusy.current = false;
-    turnSheetStarted.current = false;
-    resetTimelineExtent();
-    const liveFollowUp = newestPendingDelivery === "steer" || newestPendingDelivery === "interrupt"
-      || model.turn?.status === "working"
-      || model.turn?.status === "aborted";
-    readerIntent.current = null;
-    scrollbarPointer.current = false;
-    readerDetached.current = false;
-    readerSoftLock.current = false;
-    atBottom.current = true;
-    setShowJump(false);
-    if (liveFollowUp) {
-      followUpSendRef.current = true;
-      turnSheetPromptId.current = null;
-      turnSheetOwnerEcho.current = false;
-      setTurnSheetPadding(0);
-      scrollToTail();
-      freshTurnPending.current = true;
-      armFreshTurnTimer();
-      return;
-    }
-    followUpSendRef.current = false;
-    turnSheetPromptId.current = newestPendingSendId;
-    turnSheetOwnerEcho.current = true;
-    syncTurnSheet(true);
-    // The scroll is now correct. Suppress refresh() until the first
-    // model.version bump so chatMotion's FLIP transforms cannot override it
-    // — but only for up to FRESH_TURN_DISTORTION_MS; see armFreshTurnTimer.
-    freshTurnPending.current = turnSheetPromptId.current !== null;
-    if (freshTurnPending.current) armFreshTurnTimer();
-  }, [newestPendingSendId, newestPendingDelivery, model.turn?.status, cancelTurnEndMotion, resetTimelineExtent, syncTurnSheet, scrollToTail, setTurnSheetPadding, armFreshTurnTimer]);
+  }, [sessionId, echoKey, settleView, takeTail]);
 
   // A message to people returns its author to the tail the moment it is sent,
   // wherever they were reading: the new bubble is what they look at next.
@@ -3468,58 +3173,22 @@ export default function Timeline({
     if (observedPendingPerson.current === newestPendingPersonId) return;
     observedPendingPerson.current = newestPendingPersonId;
     if (!newestPendingPersonId) return;
-    readerIntent.current = null;
-    scrollbarPointer.current = false;
-    readerDetached.current = false;
-    readerSoftLock.current = false;
-    atBottom.current = true;
-    setShowJump(false);
-    scrollToTail();
-  }, [newestPendingPersonId, scrollToTail]);
+    takeTail();
+    settleView(true);
+  }, [newestPendingPersonId, settleView, takeTail]);
+
+  useLayoutEffect(() => {
+    const before = observedTurn.current;
+    observedTurn.current = { sessionId, live: turnLive };
+    if (before.sessionId === sessionId && before.live && !turnLive) turnEndedAt.current = performance.now();
+  }, [sessionId, turnLive]);
 
   // Model commits cover durable/streamed rows. Resize observation additionally
   // covers local disclosure animation and streamed text renders, so an open
   // live action cannot grow underneath the composer/status dock.
   useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    // A model.version bump after a fresh turn ends the FLIP distortion window,
-    // but never before that flight could finish: a rewind replacement streams
-    // its own bookkeeping events while the prompt is still rising, and
-    // measuring it mid-flight raised the sheet and threw the prompt to the
-    // top. The pending timer settles exactly at the end of the window.
-    if (freshTurnPending.current && (freshTurnTimer.current !== null || flightWait.current)) return;
-    settleFreshTurn();
-  }, [model.version, settleFreshTurn]);
-
-  // A completed turn no longer owns its reserve. After a short beat (late
-  // footers and the final status land first) it is handed over in place:
-  // the reader's rows never move at the end of a turn.
-  useLayoutEffect(() => {
-    if (model.turn?.status === "working") {
-      turnSheetStarted.current = true;
-      cancelTurnEndMotion();
-      return;
-    }
-    if (pendingSends.length > 0) return;
-    // Hand over whenever this session still owns any live-turn tail state,
-    // even when the turn never reported "working" (a fast reply) or its prompt
-    // row already left.
-    const ownsTail = turnSheetPromptId.current !== null
-      || turnSheetStarted.current
-      || turnSheetPadding.current > 0
-      || timelineExtentSpace.current > 0;
-    if (!ownsTail || turnEndTimer.current !== null || turnSettleDue.current) return;
-    // Motion off: the handover is one instant, coherent commit, no timer.
-    if (timelineLiftMotionDisabled()) {
-      handOverTurnTail();
-      return;
-    }
-    turnEndTimer.current = setTimeout(() => {
-      turnEndTimer.current = null;
-      if (!turnLiveRef.current) handOverTurnTail();
-    }, TURN_END_SETTLE_WAIT_MS);
-  }, [model.turn?.status, model.turn?.turnId, pendingSends.length, cancelTurnEndMotion, handOverTurnTail]);
+    settleView();
+  }, [sessionId, model.version, settleView]);
 
   // Revert & edit is model-driven. The click only marks the intent: no row
   // moves or fades before the server confirms. The commit that applies the
@@ -3535,7 +3204,6 @@ export default function Timeline({
     if (exit.markerSeq !== null && exit.markerSeq !== rewind.markerSeq) return null;
     return exit.phase === "confirming" ? "leaving" : exit.phase;
   })();
-  revertPhaseRef.current = revertPhase;
   useLayoutEffect(() => {
     // A rewind resolved elsewhere (restore, replacement, another client) ends
     // a started choreography; its rows are already gone from the model.
@@ -3573,31 +3241,16 @@ export default function Timeline({
     if (revertPhase !== "gliding" || !el || !exit) return;
     const rows = revertGlideRows.current;
     revertGlideRows.current = null;
-    // The cut is the reader's new tail and nothing live owns it any more:
-    // follow it, drop reserve, floor and any owed settle, and write the
-    // canonical scroll before the FLIP (downward travel is allowed here).
-    cancelTurnEndMotion();
-    readerIntent.current = null;
-    readerDetached.current = false;
-    readerSoftLock.current = false;
-    atBottom.current = true;
-    setShowJump(false);
-    turnSheetPromptId.current = null;
-    turnSheetOwnerEcho.current = false;
-    turnSheetStarted.current = false;
-    setTurnSheetPadding(0);
-    resetTimelineExtent(el);
-    const target = Math.max(0, el.scrollHeight - el.clientHeight);
-    if (Math.abs(el.scrollTop - target) >= 0.5) {
-      expectedScrollTop.current = target;
-      el.scrollTop = target;
-    } else {
-      expectedScrollTop.current = null;
-    }
-    lastScrollTop.current = el.scrollTop;
-    notePaintedLayout(el);
+    // The cut is the reader's new tail and nothing holds blank below it any
+    // more: follow it, and write the canonical scroll before the FLIP.
+    takeTail();
+    pinnedPrompt.current = null;
+    tailHold.current = null;
+    const now: SettledGeometry = { ...measureTimeline(el), anchor: null };
+    settledGeometry.current = now;
+    const to = timelineTail({ ...now, hold: null });
+    moveView(el, to, to.scroll);
     const finish = () => {
-      liftBusy.current = timelineLiftRunning(el);
       if (revertExitRef.current !== exit) return;
       setRevertChoreography(null);
       const draft = revertDraft.current;
@@ -3605,89 +3258,40 @@ export default function Timeline({
       if (draft) applyRewindDraftRef.current(draft);
     };
     if (rows !== null && rows.length > 0
-      && playTimelineLift(rows, finish, { durationMs: REWIND_GLIDE_MS, easing: TIMELINE_SETTLE_EASE })) {
-      liftBusy.current = true;
-      return;
-    }
+      && playTimelineLift(rows, finish, { durationMs: REWIND_GLIDE_MS, easing: TIMELINE_SETTLE_EASE })) return;
     finish();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [revertPhase]);
   useEffect(() => () => {
     if (revertExitTimer.current !== null) clearTimeout(revertExitTimer.current);
-    if (turnEndTimer.current !== null) clearTimeout(turnEndTimer.current);
   }, [sessionId]);
   // Restore and regenerate (rewindMotion.ts): settle in the very commit that
-  // renders the new canonical state — after the canonical scroll and before
-  // paint — so surviving rows glide from their previous pixels.
+  // renders the new canonical state — after the view itself has settled and
+  // before paint — so surviving rows glide from their previous pixels.
   const pendingRewind = pendingRewindMotion();
-  const echoIds = pendingSends.map((send) => send.id);
-  const echoKey = echoIds.join(" ");
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const pending = pendingRewindMotion();
-    if (pending?.kind === "restore" && pending.sessionId === sessionId && model.rewind === null && atBottom.current) {
-      // The restored tail rests on the composer edge: canonical scroll first,
-      // then the FLIP below measures from it (no scroll snap).
-      resetTimelineExtent(el);
-      const target = Math.max(0, el.scrollHeight - el.clientHeight);
-      if (Math.abs(el.scrollTop - target) >= 0.5) {
-        expectedScrollTop.current = target;
-        el.scrollTop = target;
-      }
-      lastScrollTop.current = el.scrollTop;
-    }
-    const settled = settleRewindMotion(el, {
+    settleRewindMotion(el, {
       sessionId,
       rewindAtSeq: model.rewind?.atSeq ?? null,
       echoIds,
     });
-    if (!settled) {
-      if (!pendingRewindMotion()) rewindMotionActive.current = false;
-      return;
-    }
-    rewindMotionActive.current = true;
-    void settled.then(() => {
-      if (ref.current !== el) return;
-      rewindMotionActive.current = false;
-      if (touchActive.current) return;
-      // The reflow already started from the canonical scroll position. Only
-      // remeasure the sheet here; a second tail scroll would visibly snap the
-      // transcript at the end of the animation.
-      syncTurnSheet();
-    });
     // echoIds is represented by echoKey.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sessionId, model.rewind?.markerSeq, model.rewind?.atSeq, echoKey, syncTurnSheet, resetTimelineExtent]);
+  }, [sessionId, model.rewind?.markerSeq, model.rewind?.atSeq, echoKey]);
 
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
     const refresh = () => {
-      // While fresh-turn FLIP transforms distort getBoundingClientRect(),
-      // or while a finger owns native scrolling, skip geometry writes. The
-      // touch-end settle below catches up after WebKit releases the gesture.
-      if (freshTurnPending.current) return;
+      // Under a finger nothing is written; the touch-end settle below catches
+      // up after WebKit releases the gesture.
       if (touchActive.current) {
         holdUnderTouch(el);
         return;
       }
-      // A lift animates rows by transform; measuring the sheet against those
-      // rects would reserve the wrong tail. The numeric tail follow below is
-      // transform-independent, so growth still tracks while the lift plays.
-      if (!liftBusy.current && !rewindMotionActive.current) syncTurnSheet();
-      if (!atBottom.current) {
-        // A detached reader's row stays where they are reading it. Jump to
-        // latest tracks whether anything is hidden below: layout can clamp
-        // them to the end (no scroll event left to fire) or grow rows past
-        // the composer edge without them moving.
-        holdReaderAnchor(el);
-        setShowJump(!timelineTailRevealed(el));
-        return;
-      }
-      // A turn-end release owed while the reader was away is paid on return.
-      if (turnSettleDue.current) handOverTurnTail();
-      else scrollToTail();
+      settleView();
     };
     let frame = 0;
     // Streaming tokens mutate text nodes and nested markdown many times a
@@ -3755,16 +3359,10 @@ export default function Timeline({
       if (frame) cancelAnimationFrame(frame);
       resize?.disconnect();
       mutations?.disconnect();
-      // A session switch must not let a previous turn's safety timer fire
-      // into the newly mounted session's (already-reset) refs.
-      if (freshTurnTimer.current !== null) {
-        clearTimeout(freshTurnTimer.current);
-        freshTurnTimer.current = null;
-      }
     };
     // Stable callbacks: turn status reaches them through refs, so a status
     // change never re-subscribes these observers.
-  }, [sessionId, scrollToTail, syncTurnSheet, handOverTurnTail, holdReaderAnchor, holdUnderTouch]);
+  }, [sessionId, settleView, holdUnderTouch]);
 
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const noteReaderIntent = (direction: "toward-history" | "toward-tail") => {
@@ -3781,25 +3379,36 @@ export default function Timeline({
     }
   };
 
-  // The tail is fully visible above blank runway that a live (or not yet
-  // settled) turn owns. A completed short chat's held floor is not runway:
-  // its reader detaches as before.
-  const liveTailRevealed = (el: HTMLElement) =>
-    (turnLiveRef.current || turnSettleDue.current || turnEndTimer.current !== null || turnSheetPadding.current > 0)
-    && timelineTailRevealed(el);
-
-  const stopFollowing = () => {
+  // The reader takes the view: `gesture` for input that has yet to prove it
+  // moved the transcript at all, none of it for a jump they asked for.
+  const stopFollowing = (gesture = false) => {
     const el = ref.current;
     if (!el || el.scrollHeight - el.clientHeight <= TIMELINE_TAIL_EPSILON) return;
     noteReaderIntent("toward-history");
     expectedScrollTop.current = null;
-    readerDetached.current = true;
-    atBottom.current = false;
-    // With the tail in view the gesture may only soft-lock, or reveal
-    // nothing hidden (input arrives before the browser scrolls); its scroll
-    // event decides, so the control does not flash in between.
-    if (timelineTailRevealed(el)) return;
-    setShowJump(true);
+    if (!gesture) pause.current = null;
+    else if (following.current || pause.current?.reason === "gesture") pauseFollowing("gesture", GESTURE_SETTLE_MS);
+    following.current = false;
+    // With the tail in view the gesture may reveal nothing hidden (input
+    // arrives before the browser scrolls); its scroll event decides, so the
+    // control does not flash in between.
+    if (timelineHiddenBelow(el) > TIMELINE_TAIL_EPSILON) setShowJump(true);
+  };
+
+  // What a reader opens unfolds below the control they pressed. The view does
+  // not follow the tail meanwhile: it moves only as far as that must be shown
+  // (timelineReveal), and following goes on by itself when the tail is still
+  // in view afterwards.
+  const holdForDisclosure = (target: EventTarget) => {
+    const el = ref.current;
+    const control = target instanceof Element
+      ? target.closest("[aria-expanded=\"false\"]:not([aria-haspopup]), summary")
+      : null;
+    const row = control && el ? timelineRowOf(el, control) : null;
+    if (!el || !control || !row) return;
+    // Its place in the layout: a glide under way never counts.
+    const from = row.offsetTop + control.getBoundingClientRect().bottom - row.getBoundingClientRect().top;
+    pauseFollowing("disclosure", DISCLOSURE_SETTLE_MS, { from, content: timelineContentEnd(el) });
   };
 
   const onScroll = () => {
@@ -3824,45 +3433,47 @@ export default function Timeline({
     // a reader into the tail reconnects instead of stranding the control.
     if (intent === "toward-tail" && delta > 0.25) noteReaderIntent("toward-tail");
     else if (intent === "toward-history" && delta < -0.25) noteReaderIntent("toward-history");
-    const programmatic = intent === null && expectedScrollTop.current !== null
-      && Math.abs(el.scrollTop - expectedScrollTop.current) < 1;
+    // The view is where it was last put: this is the echo of that write, or of
+    // the browser's own clamp once a shorter range had been settled in. Nobody
+    // chose this place, so nothing is held at it.
+    const programmatic = intent === null && (Math.abs(delta) < 0.5
+      || (expectedScrollTop.current !== null && Math.abs(el.scrollTop - expectedScrollTop.current) < 1));
     expectedScrollTop.current = null;
     // A followed transcript whose extent shrank under the view is clamped by
-    // the browser to the new end, not moved by the reader. Re-assert the
-    // canonical position (the floor holds it during a live turn) in this same
-    // scroll step, before the clamp can be painted.
-    const clamped = !programmatic && intent === null && atBottom.current && !touchActive.current
+    // the browser to the new end, not moved by the reader. Put the view back
+    // in this same scroll step, before the clamp can be painted.
+    const clamped = !programmatic && intent === null && following.current && !touchActive.current
       && el.scrollTop < lastScrollTop.current - 0.5
       && Math.abs(el.scrollTop - (el.scrollHeight - el.clientHeight)) < 1;
     if (clamped) {
-      scrollToTail();
+      settleView();
       return;
     }
     if (!programmatic) {
-      const distanceFromEnd = Math.max(0, el.scrollHeight - el.scrollTop - el.clientHeight);
-      const next = timelineFollowState({
+      const hiddenBelow = timelineHiddenBelow(el);
+      // Find in page, a focused link, a screen reader: the view went back up
+      // with no wheel, finger or key. A browser clamp never hides the tail.
+      const strayed = intent === null && delta < -1 && hiddenBelow > TIMELINE_REJOIN_PX;
+      if (Math.abs(delta) >= 1) pause.current = null;
+      following.current = timelineFollows({
         scrollTop: el.scrollTop,
         previousScrollTop: lastScrollTop.current,
-        distanceFromEnd,
-        readerDetached: readerDetached.current,
-        readerIntent: intent,
-        tailRevealed: liveTailRevealed(el),
-        softLocked: readerSoftLock.current,
+        hiddenBelow,
+        following: following.current,
+        readerIntent: strayed ? "toward-history" : intent,
       });
-      const reattached = next.following && !atBottom.current;
-      readerDetached.current = next.readerDetached;
-      readerSoftLock.current = next.softLocked;
-      atBottom.current = next.following;
       // Detached with the whole tail visible: nothing to jump to.
-      setShowJump(next.showJump && !timelineTailRevealed(el));
+      setShowJump(!following.current && hiddenBelow > TIMELINE_TAIL_EPSILON);
       // The reader moved: the row they now read is the new anchor, and what
       // they see now is the layout a later lift starts from. Layout that moved
       // the transcript from above meanwhile (nothing anchored it under a
       // finger) is what they saw, so the held geometry moves with it first.
       foldLayoutShift(el);
       captureReaderAnchor(el);
-      if (reattached || !paintedLayout.current) notePaintedLayout(el);
-      else paintedLayout.current.scroll = el.scrollTop;
+      if (paintedLayout.current) paintedLayout.current.scroll = el.scrollTop;
+      else notePaintedLayout(el);
+      // Following from the place they chose: rows fill the blank below it.
+      tailHold.current = following.current ? { scroll: el.scrollTop, surface: surfaceHeight(el) } : null;
     }
     lastScrollTop.current = el.scrollTop;
     // Scroll-up lazy loading: nearing the window's first row reveals the rows
@@ -3875,29 +3486,27 @@ export default function Timeline({
     saveTimer.current = setTimeout(() => {
       saveTimer.current = null;
       const now = ref.current;
-      if (now) saveTimelineAnchor(sessionId, captureTimelineAnchor(now, atBottom.current));
-      // A handover a finger deferred is paid once the scroll has come to rest.
-      if (turnSettleDue.current) handOverTurnTail();
-      else if (now) trimHeldTail(now);
+      if (now) saveTimelineAnchor(sessionId, captureTimelineAnchor(now, following.current));
+      // Blank the reader scrolled away from is given back once they rest: it
+      // is below the view, so nothing moves.
+      if (!following.current) settleView();
     }, 200);
   };
 
   // A finger owns the scroll until it has come to rest, not until it lifts:
   // touch WebKit keeps gliding on its own (momentum), and a scroll write in
   // that glide stops it dead or jumps it. Each momentum scroll re-arms the
-  // rest timer; only then does follow catch up.
+  // rest timer; only then does the view catch up.
   const releaseTouch = useCallback(() => {
     touchRestTimer.current = null;
     touchActive.current = false;
     foldTouchHold(ref.current);
-    if (turnSheetPromptId.current === null && turnSheetPadding.current > 0) setTurnSheetPadding(0);
-    else syncTurnSheet();
-    if (turnSettleDue.current) handOverTurnTail();
-    else if (atBottom.current) scrollToTail();
-    if (atBottom.current) setShowJump(false);
+    // A tap that trembled scrolled nothing: following never stopped.
+    resumeFollowing("gesture");
+    settleView();
     // Earlier rows the gesture scrolled toward are revealed at its rest.
     revealEarlierSoon();
-  }, [foldTouchHold, handOverTurnTail, revealEarlierSoon, scrollToTail, setTurnSheetPadding, syncTurnSheet]);
+  }, [foldTouchHold, resumeFollowing, revealEarlierSoon, settleView]);
   const armTouchRest = useCallback(() => {
     if (touchRestTimer.current !== null) clearTimeout(touchRestTimer.current);
     const timer = setTimeout(() => {
@@ -3960,7 +3569,7 @@ export default function Timeline({
       if (saveTimer.current !== null) clearTimeout(saveTimer.current);
       saveTimer.current = null;
       const el = ref.current;
-      if (el) saveTimelineAnchor(sessionId, captureTimelineAnchor(el, atBottom.current));
+      if (el) saveTimelineAnchor(sessionId, captureTimelineAnchor(el, following.current));
     };
     window.addEventListener("pagehide", flush);
     return () => {
@@ -4473,6 +4082,23 @@ export default function Timeline({
     setLimit((current) => Math.max(current, rows.length - nextStart));
     setWindowRevision((revision) => revision + 1);
   };
+  // Where a jump lands. A prompt goes where a sent one does: to the top of the
+  // reading area, its answer below it, gliding there like any other move. Any
+  // other row stands in the middle, with what led to it above; so does one
+  // that something else is about to place (`still`).
+  const landOn = (el: HTMLElement, node: HTMLElement, still: boolean) => {
+    if (still || node.parentElement !== el || !node.matches(".msg.user")) {
+      node.scrollIntoView({ block: "center", behavior: "auto" });
+      return;
+    }
+    if (el.scrollHeight - el.clientHeight <= TIMELINE_TAIL_EPSILON) return;
+    const from = el.scrollTop + foldLayoutShift(el);
+    const now = measureTimeline(el);
+    const lead = promptLead({ height: node.offsetHeight, gap: now.gap, reading: now.reading });
+    const scroll = promptAnchorScroll({ top: node.offsetTop, inset: now.inset, gap: now.gap, lead });
+    moveView(el, timelineReaderPosition({ ...now, anchor: promptAnchor(el, now), scroll }), from);
+    setShowJump(timelineHiddenBelow(el) > TIMELINE_TAIL_EPSILON);
+  };
   const reveal = (next: number) => {
     const el = ref.current;
     if (el) anchor.current = { scrollTop: el.scrollTop, scrollHeight: el.scrollHeight };
@@ -4534,15 +4160,12 @@ export default function Timeline({
       }
     }
     const target = pendingJump.current;
-    const smooth = pendingJumpSmooth.current;
+    const still = pendingJumpStill.current;
     pendingJump.current = null;
-    pendingJumpSmooth.current = false;
+    pendingJumpStill.current = false;
     if (target) {
       const node = conversationRowNode(el, rows, target);
-      node?.scrollIntoView({
-        block: "center",
-        behavior: smooth && !timelineLiftMotionDisabled() ? "smooth" : "auto",
-      });
+      if (el && node) landOn(el, node, still);
       if (pendingJumpFocus.current && node) {
         node.tabIndex = -1;
         node.focus({ preventScroll: true });
@@ -4559,7 +4182,7 @@ export default function Timeline({
     }
     if (el) captureReaderAnchor(el);
     // captureReaderAnchor, foldLayoutShift, absorbLayoutAbove, holdUnderTouch
-    // and armTouchRest are stable.
+    // and armTouchRest are stable; landOn reads nothing but refs.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [limit, windowRevision]);
 
@@ -4596,7 +4219,7 @@ export default function Timeline({
   revealEarlierStep.current = () => {
     const el = ref.current;
     if (!el || start === 0 || el.clientHeight <= 0 || el.scrollTop > el.clientHeight) return;
-    if (touchActive.current || anchor.current !== null || rewindMotionActive.current) return;
+    if (touchActive.current || anchor.current !== null) return;
     reveal(grownLimit(rows.length, windowLimit, TIMELINE_AUTO_CHUNK));
   };
   useEffect(() => {
@@ -4631,10 +4254,8 @@ export default function Timeline({
       // its newest messages instead of wherever the scroller happened to be.
       if (rows.length > 0 && !canLoadOlder) {
         restoreRef.current = null;
-        readerDetached.current = false;
-        atBottom.current = true;
-        setShowJump(false);
-        scrollToTail();
+        takeTail();
+        settleView(true);
       }
       return;
     }
@@ -4644,23 +4265,19 @@ export default function Timeline({
     el.scrollTop += restoreDelta;
     captureReaderAnchor(el);
   });
-  const jump = (id: string, opts?: { focus?: boolean; smooth?: boolean }) => {
+  const jump = (id: string, opts?: JumpOptions) => {
     stopFollowing();
     const index = rows.findIndex((r) => r.kind !== "activity" && r.id === id);
     const next = limitToInclude(rows.length, windowLimit, index);
     if (next !== windowLimit) {
       pendingJump.current = id;
       pendingJumpFocus.current = opts?.focus === true;
-      pendingJumpSmooth.current = opts?.smooth === true;
+      pendingJumpStill.current = opts?.still === true;
       growWindow(next);
       return;
     }
     const node = conversationRowNode(ref.current, rows, id);
-    node?.scrollIntoView({
-      block: "center",
-      behavior: opts?.smooth === true && !timelineLiftMotionDisabled() ? "smooth" : "auto",
-    });
-    // A smooth jump re-anchors from its own scroll events.
+    if (ref.current && node) landOn(ref.current, node, opts?.still === true);
     if (ref.current) captureReaderAnchor(ref.current);
     if (opts?.focus && node) {
       node.tabIndex = -1;
@@ -4690,7 +4307,7 @@ export default function Timeline({
     const target = rows[revealTargetIndex]!;
     const node = conversationRowNode(ref.current, rows, target.id);
     if (!node) { request.finish(false); setExternalReveal(null); return; }
-    jumpRef.current?.(target.id, { focus: request.focus });
+    jumpRef.current?.(target.id, { focus: request.focus, still: request.passage !== undefined });
     if (request.passage) landOnPassage(node, request.passage);
     request.finish(true);
     setExternalReveal(null);
@@ -4753,7 +4370,7 @@ export default function Timeline({
       request.reject(new Error("Prompt navigation cancelled"));
     } else if (bookmarkRows.current.some((row) => row.kind !== "activity" && row.id === bookmarkJumpId)
       || promptRowNode(ref.current, bookmarkJumpId)) {
-      jumpRef.current?.(bookmarkJumpId, { smooth: true, focus: true });
+      jumpRef.current?.(bookmarkJumpId, { focus: true });
       request.resolve();
     } else return;
     bookmarkRequest.current = null;
@@ -4767,23 +4384,8 @@ export default function Timeline({
   const jumpToLatest = () => {
     const el = ref.current;
     if (!el) return;
-    readerIntent.current = null;
-    scrollbarPointer.current = false;
-    readerDetached.current = false;
-    readerSoftLock.current = false;
-    atBottom.current = true;
-    // The jump lifts the rows the reader sees right now.
-    notePaintedLayout(el);
-    if (turnSettleDue.current) {
-      // The turn finished while the reader was away: the owed release is the
-      // jump, landing on the composer edge.
-      handOverTurnTail();
-    } else {
-      if (turnSheetPromptId.current === null) resetTimelineExtent(el);
-      syncTurnSheet();
-      scrollToTail();
-    }
-    setShowJump(false);
+    takeTail();
+    settleView(true);
     const msgs = el.querySelectorAll<HTMLElement>(":scope > .msg");
     const target = msgs[msgs.length - 1] ?? el;
     target.tabIndex = -1;
@@ -4808,21 +4410,18 @@ export default function Timeline({
       child instanceof HTMLElement && child.matches(".question-open") && child.dataset.msgId === openQuestionRowId);
     if (!card) return;
     openedQuestionRow.current = openQuestionRowId;
-    if (!atBottom.current || touchActive.current) return;
-    const visible = timelineVisibleArea(el);
-    if (card.offsetHeight <= visible.height - timelineTailClearance(el)) return;
-    const gap = Number.parseFloat(getComputedStyle(el).rowGap) || 0;
-    const target = Math.max(0, card.offsetTop - visible.inset - gap);
+    if (!following.current || touchActive.current) return;
+    const { reading, inset, gap } = measureTimeline(el);
+    if (card.offsetHeight <= reading) return;
+    const target = promptAnchorScroll({ top: card.offsetTop, inset, gap, lead: 0 });
     if (target >= el.scrollTop - 0.5) return;
     expectedScrollTop.current = target;
     el.scrollTop = target;
     lastScrollTop.current = el.scrollTop;
-    readerDetached.current = true;
-    atBottom.current = false;
-    captureReaderAnchor(el);
+    following.current = false;
     notePaintedLayout(el);
-    setShowJump(!timelineTailRevealed(el));
-  }, [openQuestionRowId, captureReaderAnchor, notePaintedLayout]);
+    setShowJump(timelineHiddenBelow(el) > TIMELINE_TAIL_EPSILON);
+  }, [openQuestionRowId, notePaintedLayout]);
   // An open question is a row of the conversation, so the jump is the way
   // back to it; permission and secret cards pin themselves to the tail.
   const latestReveal = showJump && !pendingPermission && !pendingSecret ? (
@@ -5046,9 +4645,7 @@ export default function Timeline({
     }
     const atSeq = model.rewind.atSeq;
     const invoker = opts?.invoker ?? null;
-    if (ref.current) {
-      rewindMotionActive.current = beginRestoreMotion(sessionId, atSeq, ref.current);
-    }
+    if (ref.current) beginRestoreMotion(sessionId, atSeq, ref.current);
     void api.clearRewind(sessionId).then((cleared) => {
       applyEvent(cleared);
       discardComposerSeed(sessionId);
@@ -5077,7 +4674,6 @@ export default function Timeline({
       });
     }).catch((err) => {
       cancelRewindMotion(sessionId, atSeq);
-      rewindMotionActive.current = false;
       const text = mutationErrorMessage("restore", err);
       announce(text);
       setUiError(text);
@@ -5124,7 +4720,7 @@ export default function Timeline({
           // Trackpad pinch zoom and a predominantly horizontal gesture are
           // viewport/content actions, not a request to leave tail follow.
           if (event.ctrlKey || Math.abs(event.deltaY) < Math.abs(event.deltaX)) return;
-          if (event.deltaY < 0) stopFollowing();
+          if (event.deltaY < 0) stopFollowing(true);
           else if (event.deltaY > 0) noteReaderIntent("toward-tail");
         }}
         onKeyDownCapture={(event) => {
@@ -5140,7 +4736,7 @@ export default function Timeline({
             || event.key === "End"
             || ((event.key === " " || event.key === "Spacebar") && !event.shiftKey)
             || (event.metaKey && event.key === "ArrowDown");
-          if (towardHistory) stopFollowing();
+          if (towardHistory) stopFollowing(true);
           else if (towardTail) noteReaderIntent("toward-tail");
         }}
         onPointerDownCapture={(event) => {
@@ -5155,6 +4751,7 @@ export default function Timeline({
             || (event.button === 0 && inScrollbar && el.scrollHeight > el.clientHeight);
         }}
         onPointerUpCapture={() => { scrollbarPointer.current = false; }}
+        onClickCapture={(event) => holdForDisclosure(event.target)}
         onPointerCancelCapture={() => { scrollbarPointer.current = false; }}
         onTouchStartCapture={(event) => {
           touchActive.current = true;
@@ -5184,7 +4781,7 @@ export default function Timeline({
             // Ignore tap jitter, but accumulate it against the last accepted
             // sample so a slow deliberate drag still wins after a few pixels.
             if (deltaY > 2) {
-              stopFollowing();
+              stopFollowing(true);
               touchY.current = y;
             } else if (deltaY < -2) {
               noteReaderIntent("toward-tail");

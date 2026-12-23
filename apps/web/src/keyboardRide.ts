@@ -30,6 +30,7 @@
 // same rides hold across it.
 import { keyboardRidersLanded, landKeyboardRiders } from "./keyboardMotion.ts";
 import { keyboardMotion } from "./motionPresence.ts";
+import { timelineForecast } from "./timelineForecast.ts";
 
 /** Id of the transform animations this module runs (keyboardMotion.ts leaves them alone). */
 const KEYBOARD_RIDE_TRANSFORM_ID = "keyboard-ride-transform";
@@ -231,11 +232,9 @@ export function focusRidesKeyboard(): boolean {
  * What a keyboard that leaves is about to move, or is already moving: every
  * dock on show (a dock hangs from the frame's lower edge whichever field the
  * keyboard serves), a new-chat hero's body, and a transcript that is riding
- * or will: one whose reader is within the keyboard's height of its tail (a
- * column that grows back by `inset` clamps that much of its scroll offset; a
- * reader further up keeps their place, and so does a transcript too short to
- * scroll). Not read from focus: a tap on a button has already taken it from
- * the editor everywhere but on iOS.
+ * or will (timelineForecast.ts): a prompt held at the top, a short answer and
+ * a reader up in the history all keep their place. Not read from focus: a tap
+ * on a button has already taken it from the editor everywhere but on iOS.
  */
 export function keyboardRideMovers(inset: number): HTMLElement[] {
   const movers: HTMLElement[] = [];
@@ -247,8 +246,7 @@ export function keyboardRideMovers(inset: number): HTMLElement[] {
     const scroller = content ? scrollerOf(content) : null;
     if (!content || !scroller) continue;
     const riding = animations.has(content) || innerOf(content).some((child) => animations.has(child));
-    const settledMax = Math.max(0, scroller.scrollHeight - scroller.clientHeight - Math.max(0, inset));
-    if (riding || (inset > 0 && scroller.scrollTop > settledMax + TAIL_EPSILON)) movers.push(content);
+    if (riding || (inset > 0 && scroller.scrollTop > scrollAfter(scroller, inset) + TAIL_EPSILON)) movers.push(content);
   }
   return movers;
 }
@@ -358,18 +356,27 @@ export function captureRide(): RideSnapshot | null {
   return riders.length ? { riders, following, scrollHeight, clientHeight } : null;
 }
 
-/** How far the transcript's tail will move when the layout under it shrinks
- *  by `-dockOffset` — the amount Timeline's follow will scroll — so it can
- *  ride glued to the composer. A reader away from the tail keeps their place.
- *  A layout still to grow by `dockOffset` (a native WebView growing back
- *  under a dynamic frame) clamps the scroll offset of a transcript at, or
- *  near, its tail: it rides down by that much with the composer. */
+/** The scroll a transcript will have once its scrollport has grown by `inset`:
+ *  its own word for it, or the browser's clamp for a scroller that has none. */
+function scrollAfter(scroller: HTMLElement, inset: number): number {
+  return timelineForecast(scroller, inset)
+    ?? Math.min(scroller.scrollTop, Math.max(0, scroller.scrollHeight - scroller.clientHeight - inset));
+}
+
+/** How far the transcript will move when the layout under it shrinks by
+ *  `-dockOffset`, so it can ride glued to the composer, or not at all. A
+ *  layout still to grow by `dockOffset` (a native WebView growing back under a
+ *  dynamic frame) lets it ride down with the composer the same way. */
 function contentOffset(snapshot: RideSnapshot, content: RiderState, dockOffset: number): number {
+  if (dockOffset === 0) return 0;
+  const scroller = scrollerOf(content.el);
+  const forecast = scroller ? timelineForecast(scroller, dockOffset) : null;
+  if (scroller && forecast !== null) return scroller.scrollTop - forecast;
   if (dockOffset > 0) {
     const scrollMax = Math.max(0, snapshot.scrollHeight - snapshot.clientHeight - dockOffset);
     return Math.max(0, Math.min(dockOffset, content.scrollTop - scrollMax));
   }
-  if (!snapshot.following || dockOffset === 0) return 0;
+  if (!snapshot.following) return 0;
   const shrink = -dockOffset;
   const travel = snapshot.scrollHeight - (snapshot.clientHeight - shrink) - content.scrollTop;
   return -Math.max(0, Math.min(shrink, travel));

@@ -73,6 +73,8 @@ const startServer = (): void => {
     POLYTH_DATA_DIR: dataDir,
     POLYTH_DEPLOYMENT_PROFILE: "local-trusted",
     POLYTH_AGENT_BETA: "1",
+    // Every turn is answered by the synthetic stand-in below, never a provider.
+    POLYTH_AGENT_BETA_MODEL_TURNS: "1",
     HOST: "127.0.0.1",
     PORT: String(PORT),
     PATH: `${binDir}:${process.env.PATH ?? ""}`,
@@ -153,6 +155,8 @@ async function buildFixture(): Promise<void> {
   await chmod(wrapper, 0o755);
   // The control plane only bootstraps into an otherwise empty data root.
   await claimInstallation();
+  // Start opens its "What's new" guide over the chat a few seconds after sign-in.
+  await writeFile(join(dataDir, "packages.json"), JSON.stringify({ start: false }));
   await writeFile(join(dataDir, "oc-seed.json"), JSON.stringify({
     sessions: [],
     createdTurnBehaviors: { [WORK_TITLE]: "work", [TOOLS_TITLE]: "tools", [LONG_TITLE]: "tools" },
@@ -432,13 +436,15 @@ test("motion: a live action names itself in its block and the turn ends without 
   console.log(`# motion page idle frame rate: ${idleFps}/s`);
   await startSampler(page);
   const prompt = "Motion gate: fold one action, then settle the turn.";
-  // Exercise the composer/optimistic echo path, including fast admission.
+  // Exercise the composer/optimistic echo path, including fast admission: the
+  // glide that starts on the echo goes on under the canonical row.
   await page.evaluate(() => {
     const animate = Element.prototype.animate;
     Element.prototype.animate = function (frames, options) {
       const motion = animate.call(this, frames, options);
-      if (motion.id === "chat-send-flight") {
-        (window as unknown as { __sendFlight: Animation }).__sendFlight = motion;
+      const travels = Array.isArray(frames) && frames.some((frame) => frame.transform !== undefined);
+      if (travels && this.matches(".msg.user[data-pending-send]")) {
+        (window as unknown as { __promptGlide: Animation }).__promptGlide = motion;
       }
       return motion;
     };
@@ -446,7 +452,7 @@ test("motion: a live action names itself in its block and the turn ends without 
   await page.fill("textarea[data-composer-input]", prompt);
   await page.click(".composer-chat button.send");
   await page.waitForFunction(() => {
-    const motion = (window as unknown as { __sendFlight?: Animation }).__sendFlight;
+    const motion = (window as unknown as { __promptGlide?: Animation }).__promptGlide;
     const target = (motion?.effect as KeyframeEffect | null)?.target;
     return motion?.playState === "running" && target?.isConnected
       && target.matches(".msg.user:not([data-pending-send])");
@@ -455,7 +461,7 @@ test("motion: a live action names itself in its block and the turn ends without 
     "the activity dock owns waiting; no duplicate transcript status");
   await page.waitForSelector(".timeline > .activity-group .activity-ticker-step", { timeout: 15_000 });
   await waitForTurnSettled(workSessionId, prompt);
-  // The handover beat, the live line settling on its summary, and a margin.
+  // The live line settling on its summary, and a margin.
   await page.waitForTimeout(150 + ACTIVITY_TICKER_DWELL_MS + 600);
   const frames = await stopSampler(page);
   const moves = [...rowMoves(frames).values()].flat();
@@ -472,17 +478,23 @@ test("motion: a live action names itself in its block and the turn ends without 
   assert.equal(jump, null, `a row moved down and then back up: ${jump}`);
   const rest = await page.evaluate(() => {
     const el = document.querySelector<HTMLElement>(".timeline")!;
-    const rows = Array.from(el.querySelectorAll<HTMLElement>(":scope > .msg")).filter((row) => row.offsetHeight > 0);
+    const port = el.getBoundingClientRect();
+    const style = getComputedStyle(el);
+    const px = (value: string) => Number.parseFloat(value) || 0;
+    const prompt = [...el.querySelectorAll<HTMLElement>(":scope > .msg.user")].at(-1)!.getBoundingClientRect();
+    const end = el.querySelector<HTMLElement>(":scope > .timeline-extent-floor")!.getBoundingClientRect().top;
     return {
       distance: Math.round(el.scrollHeight - el.scrollTop - el.clientHeight),
-      sheet: Number.parseFloat(el.style.getPropertyValue("--timeline-turn-sheet-space")) || 0,
-      tailBelowView: Math.round(rows.at(-1)!.getBoundingClientRect().bottom - el.getBoundingClientRect().bottom),
+      offTop: Math.round(prompt.top - port.top - px(style.scrollPaddingTop) - Math.min(24, px(style.rowGap))),
+      offLine: Math.round(end - port.bottom + px(style.scrollPaddingBottom)),
     };
   });
-  // The reserve is handed over in place: the reader stays at the end of the
-  // extent, with the tail in view (blank the turn left under it may stay).
-  assert.ok(rest.sheet === 0 && rest.distance <= 2 && rest.tailBelowView <= 0,
-    `the ended turn did not keep its reader on the tail: ${JSON.stringify(rest)}`);
+  // The ended turn leaves its reader where they were (no row sank above): at
+  // the end of the range with nothing hidden below the composer edge. Blank
+  // there is what stays under a short answer, or what the leaving status dock
+  // gave back once the answer had filled the screen.
+  assert.ok(rest.distance <= 2 && rest.offLine <= 2 && rest.offTop <= 1,
+    `the ended turn did not keep its reader in place: ${JSON.stringify(rest)}`);
   assert.deepEqual(errors, []);
 });
 
@@ -708,7 +720,9 @@ test("motion: a long live chat opened on a phone over a slow link never overlaps
     for (let i = 1; i < rows.length && overlap === null; i += 1) {
       const [aId, aTop, , aHeight, aLabel, aMotion] = rows[i - 1]!;
       const [bId, bTop, , , bLabel, bMotion] = rows[i]!;
-      if (aTop + aHeight - bTop > 3) {
+      // At rest a block's line trims its own padding into the gap above it
+      // (`--activity-row-trim`), by just under 4px.
+      if (aTop + aHeight - bTop > 5) {
         overlap = `frame ${index}: row ${aId} (${aLabel} ${aMotion}) ends ${Math.round(aTop + aHeight - bTop)}px below the top of row ${bId} (${bLabel} ${bMotion})\n    ${describeFrames(frames, index)}`;
       }
     }

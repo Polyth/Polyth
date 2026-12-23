@@ -1547,8 +1547,8 @@ here are whole-app restyles, not the animations themselves. Measured on a
 - Do not write `will-change` around a WAAPI glide: a running transform
   animation is composited by itself, and on touch WebKit a burst of layers
   created and destroyed in the commit that writes `scrollTop` flashes blank or
-  misplaced tiles. The tail lift moves only the rows whose path crosses the
-  reading area (`timelineLift.ts`).
+  misplaced tiles. The transcript's glide moves only the rows whose path
+  crosses the scrollport (`timelineLift.ts`).
 
 Popover, Menu, Dialog, Sheet, Picker, and ResponsiveOverlay use the Quiet
 Glass material tokens. Their default is opaque and readable. Core CSS adds

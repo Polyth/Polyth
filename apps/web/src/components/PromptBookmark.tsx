@@ -23,6 +23,8 @@ import {
 import { promptRailInset, promptRowLabel, RAIL_EDGE_GAP, RAIL_PANEL_ROWS } from "../promptRail.ts";
 import type { ReadingPosition } from "../conversationPassage.ts";
 import { motionIsReduced } from "../motionPresence.ts";
+import { promptGap } from "../timelineFollow.ts";
+import { timelineLiftRunning } from "../timelineLift.ts";
 import { timelineVisibleArea } from "../timelineVisibleArea.ts";
 import { useSessionPrompts } from "../useSessionPrompts.ts";
 import { useTimelineProjectId } from "../timelineSession.ts";
@@ -48,6 +50,9 @@ type HandoffPhase = "in" | "partial" | "out";
 /** The gap under the island that its face's rise adds to its height
  * (styles.css `--prompt-island-rise`: the dock height plus `--space-2`). */
 const RISE_GAP_PX = 8;
+/** Scroll offsets are whole pixels and layout is not: a prompt within this
+ * much of its place at the top stands there. */
+const PIXEL_SNAP_PX = 1;
 
 /** The island unfolding into the history, and folding back. The fold is the
  * Popover's exit ghost (styles.css `prompt-island-fold`, same length). */
@@ -302,19 +307,24 @@ export default function PromptBookmark({ sessionId, spaceId, revision, prompt, m
   openRef.current = open;
   const awayRef = useRef(false);
   const intentRef = useRef<ScrollIntent>(scrollIntent(0));
+  /** The chat being watched and the prompt that owned its top last: a prompt
+   *  joining the list is no reason for a tucked island to come out. */
+  const watched = useRef<{ sessionId: string | null; owner: string | null }>({ sessionId: null, owner: null });
   useEffect(() => {
     const scroller = scrollerRef?.current;
     if (movable || !scroller) {
       awayRef.current = false;
+      watched.current = { sessionId: null, owner: null };
       setReveal(NO_PROMPT_ABOVE);
       setTucked(false);
       return;
     }
     const ids = sectionIds === "" ? [] : sectionIds.split("\n");
-    intentRef.current = scrollIntent(scroller.scrollTop);
+    const known = watched.current.sessionId === sessionId;
+    if (!known) watched.current = { sessionId, owner: null };
+    intentRef.current = { ...scrollIntent(scroller.scrollTop), tucked: known && intentRef.current.tucked };
     let frame = 0;
     let rest: ReturnType<typeof setTimeout> | undefined;
-    let ownerIndex = -1;
     /** A prompt went up past the line and its island has not surfaced yet. */
     let departed = false;
     /** The last move was a followed tail growing at the end, not the reader. */
@@ -328,6 +338,7 @@ export default function PromptBookmark({ sessionId, spaceId, revision, prompt, m
       const rendered = scroller.querySelector("[data-msg-id], [data-pending-send]") !== null;
       const boxes = rendered ? promptRowBoxes(scroller, ids) : [];
       const readingTop = rendered ? timelineVisibleArea(scroller).top : 0;
+      const rowGap = Number.parseFloat(getComputedStyle(scroller).rowGap);
       const next = rendered ? promptReveal(boxes, readingTop, awayRef.current) : NO_PROMPT_ABOVE;
       const column = scroller.clientWidth;
       const areaBox = area?.getBoundingClientRect();
@@ -343,19 +354,19 @@ export default function PromptBookmark({ sessionId, spaceId, revision, prompt, m
       if (!next.away) {
         departed = false;
         holdFrom = null;
-      } else if (!awayRef.current || next.index !== ownerIndex) {
+      } else if (!awayRef.current || ids[next.index] !== watched.current.owner) {
         departed = true;
         // The reader's own move took the prompt up: its island comes out of
         // the line as it goes, and stays out a while as they read on.
         if (moved && !carried) { holdFrom = top; handedOver = true; }
       }
-      ownerIndex = next.index;
+      watched.current.owner = ids[next.index] ?? null;
       awayRef.current = next.away;
       setReveal((current) => (current.index === next.index && current.away === next.away ? current : next));
       // How far the island is out of the line, written straight to its style
       // once a frame; only the phase is state.
       const rise = (islandRef.current?.offsetHeight ?? 0) + RISE_GAP_PX;
-      const handoff = rendered ? promptHandoff(boxes, next.index, readingTop, rise) : 0;
+      const handoff = rendered ? promptHandoff(boxes, next.index, readingTop, rise, promptGap(rowGap) + PIXEL_SNAP_PX) : 0;
       islandRef.current?.style.setProperty("--prompt-island-reveal", String(Math.round(handoff * 1000) / 1000));
       const nextPhase: HandoffPhase = handoff >= 1 ? "out" : handoff <= 0 ? "in" : "partial";
       setPhase((current) => (current === nextPhase ? current : nextPhase));
@@ -384,6 +395,9 @@ export default function PromptBookmark({ sessionId, spaceId, revision, prompt, m
         const end = rtl ? box.left - areaBox.left : areaBox.right - box.right;
         setDock((current) => (current && Math.abs(current.width - width) < 0.5 && Math.abs(current.end - end) < 0.5 ? current : { width, end }));
       }
+      // One scroll write, then the bubbles glide there (timelineLift.ts): the
+      // island goes with them, frame by frame, and ends where they do.
+      if (timelineLiftRunning(scroller, ".msg.user")) schedule();
     };
     const schedule = () => { if (frame === 0) frame = requestAnimationFrame(measure); };
     scroller.addEventListener("scroll", schedule, { passive: true });
@@ -398,7 +412,7 @@ export default function PromptBookmark({ sessionId, spaceId, revision, prompt, m
       if (frame !== 0) cancelAnimationFrame(frame);
       clearTimeout(rest);
     };
-  }, [movable, scrollerRef, sectionIds]);
+  }, [movable, scrollerRef, sectionIds, sessionId]);
   // Keyboard focus keeps it out, so focus is never dropped from under someone;
   // a tap's focus does not, or the island would linger over a returned prompt.
   const noteFocus = (event: FocusEvent<HTMLElement>) => {

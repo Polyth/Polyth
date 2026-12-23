@@ -1,16 +1,15 @@
 import { claimTimelineMotion } from "./timelineMotionClaims.ts";
-import { timelineLiftMotionDisabled } from "./timelineLift.ts";
+import { captureTimelineLiftRows, timelineLiftMotionDisabled, timelineLiftOwns } from "./timelineLift.ts";
 import { timelineVisibleArea } from "./timelineVisibleArea.ts";
 
 /**
- * Rewind motion is one restrained layout transition, not a second send
- * animation. The action captures the visible timeline, lets the reversible
- * tail leave, and the commit that applies the canonical event settles the
- * remaining rows with a single FLIP. Prompt echoes keep using chatMotion's
- * normal composer-to-timeline transition.
+ * What a rewind fades. The answer a regenerate replaces leaves on the click,
+ * and the tail a restore brings back comes in with the commit that renders it.
+ * Every row that travels meanwhile is moved by the timeline's own glide
+ * (timelineLift.ts), never from here.
  *
  * Revert & edit is not here: Timeline keeps the confirmed cut in place for a
- * model-driven exit, then glides the survivors with the tail-lift engine.
+ * model-driven exit, then glides the survivors with that same engine.
  */
 
 type RewindMotionKind = "restore" | "regenerate";
@@ -18,24 +17,17 @@ type RewindMotionKind = "restore" | "regenerate";
 const PENDING_TTL_MS = 4_000;
 const REGENERATE_EXIT_MS = 120;
 const ENTER_MS = 180;
-const REFLOW_MS = 220;
-const MAX_TRAVEL_PX = 720;
 const EASE = "cubic-bezier(0.16, 1, 0.3, 1)";
-
-interface Snapshot {
-  timeline: HTMLElement;
-  rows: Array<{ element: HTMLElement; top: number }>;
-}
 
 interface Pending {
   kind: RewindMotionKind;
   sessionId: string;
   atSeq: number;
-  snapshot: Snapshot;
+  timeline: HTMLElement;
+  /** The rows there were on the click: anything else is new. */
+  rows: ReadonlySet<Element>;
   exits: Animation[];
   exiting: HTMLElement[];
-  /** Regenerate keeps the source prompt's screen position as its anchor. */
-  promptTop?: number;
   createdAt: number;
 }
 
@@ -62,16 +54,6 @@ function timelineRows(timeline: HTMLElement): HTMLElement[] {
     && !child.hasAttribute("hidden"));
 }
 
-function capture(timeline: HTMLElement): Snapshot {
-  const area = timelineVisibleArea(timeline);
-  return {
-    timeline,
-    rows: timelineRows(timeline)
-      .filter((element) => intersects(element, area))
-      .map((element) => ({ element, top: element.getBoundingClientRect().top })),
-  };
-}
-
 function rowFor(timeline: HTMLElement, seq: number): HTMLElement | null {
   const marked = timeline.querySelector<HTMLElement>(`:scope > .msg.user[data-message-seq="${seq}"]`);
   if (marked) return marked;
@@ -80,16 +62,11 @@ function rowFor(timeline: HTMLElement, seq: number): HTMLElement | null {
   return row?.parentElement === timeline ? row : null;
 }
 
-function tailAfter(
-  timeline: HTMLElement,
-  row: HTMLElement,
-  inclusive: boolean,
-  area: ReturnType<typeof timelineVisibleArea>,
-): HTMLElement[] {
+/** The rows in view after `row`. */
+function tailAfter(timeline: HTMLElement, row: HTMLElement): HTMLElement[] {
+  const area = timelineVisibleArea(timeline);
   const rows = timelineRows(timeline);
-  const at = rows.indexOf(row);
-  if (at < 0) return [];
-  return rows.slice(inclusive ? at : at + 1)
+  return rows.slice(rows.indexOf(row) + 1)
     .filter((element) => !element.matches("[data-pending-send], .msg-live"))
     .filter((element) => intersects(element, area));
 }
@@ -135,41 +112,25 @@ function supersede(): void {
   pending = null;
 }
 
-function begin(entry: Omit<Pending, "createdAt">): boolean {
+function begin(entry: Omit<Pending, "createdAt" | "rows">): boolean {
   supersede();
-  pending = { ...entry, createdAt: now() };
+  pending = { ...entry, rows: new Set(entry.timeline.children), createdAt: now() };
   return true;
 }
 
-/** Capture the cut before Restore reveals the original tail. */
+/** Note the cut before Restore reveals the original tail. */
 export function beginRestoreMotion(sessionId: string, atSeq: number, timeline: HTMLElement): boolean {
   if (motionOff()) return false;
-  return begin({
-    kind: "restore",
-    sessionId,
-    atSeq,
-    snapshot: capture(timeline),
-    exiting: [],
-    exits: [],
-  });
+  return begin({ kind: "restore", sessionId, atSeq, timeline, exiting: [], exits: [] });
 }
 
-/** Regenerate leaves the answer, while the source prompt remains the anchor. */
+/** Regenerate leaves the answer; its prompt stays, as the replacement. */
 export function beginRegenerateMotion(sessionId: string, atSeq: number, timeline: HTMLElement | null): boolean {
   if (motionOff() || !timeline) return false;
   const row = rowFor(timeline, atSeq);
   if (!row) return false;
-  const area = timelineVisibleArea(timeline);
-  const exiting = tailAfter(timeline, row, false, area);
-  return begin({
-    kind: "regenerate",
-    sessionId,
-    atSeq,
-    snapshot: capture(timeline),
-    exiting,
-    exits: fadeOut(exiting),
-    promptTop: row.getBoundingClientRect().top,
-  });
+  const exiting = tailAfter(timeline, row);
+  return begin({ kind: "regenerate", sessionId, atSeq, timeline, exiting, exits: fadeOut(exiting) });
 }
 
 /** A failed mutation brings its optimistic exit back. */
@@ -180,48 +141,18 @@ export function cancelRewindMotion(sessionId: string, atSeq: number): void {
   restoreExits(entry, true);
 }
 
-function release(animation: Animation, element: HTMLElement, previousWillChange: string): void {
-  void animation.finished.catch(() => undefined).finally(() => {
-    if (element.isConnected) element.style.willChange = previousWillChange;
-    if (animation.playState === "finished") animation.cancel();
-  });
-}
-
-function glide(element: HTMLElement, fromTop: number, limit: number): Animation | null {
-  if (typeof element.animate !== "function") return null;
-  let delta = fromTop - element.getBoundingClientRect().top;
-  if (Math.abs(delta) < 1) return null;
-  if (Math.abs(delta) > limit) delta = Math.sign(delta) * limit;
+/** A row the timeline carries up from where it was inserted only fades: a
+ *  second transform would park it at the end of the way. */
+function enter(element: HTMLElement): void {
   claimTimelineMotion(element);
-  const previousWillChange = element.style.willChange;
-  element.style.willChange = "transform";
-  const animation = element.animate([
-    { transform: `translate3d(0, ${delta}px, 0)` },
-    { transform: "translate3d(0, 0, 0)" },
-  ], {
-    duration: REFLOW_MS,
-    easing: EASE,
-    fill: "both",
-  });
-  release(animation, element, previousWillChange);
-  return animation;
-}
-
-function enter(element: HTMLElement): Animation | null {
-  claimTimelineMotion(element);
-  if (typeof element.animate !== "function") return null;
-  const previousWillChange = element.style.willChange;
-  element.style.willChange = "opacity, transform";
-  const animation = element.animate([
+  if (typeof element.animate !== "function") return;
+  const animation = element.animate(timelineLiftOwns(element) ? [{ opacity: 0 }, { opacity: 1 }] : [
     { opacity: 0, transform: "translate3d(0, 4px, 0)" },
     { opacity: 1, transform: "translate3d(0, 0, 0)" },
-  ], {
-    duration: ENTER_MS,
-    easing: EASE,
-    fill: "both",
+  ], { duration: ENTER_MS, easing: EASE, fill: "both" });
+  void animation.finished.catch(() => undefined).finally(() => {
+    if (animation.playState === "finished") animation.cancel();
   });
-  release(animation, element, previousWillChange);
-  return animation;
 }
 
 interface RewindMotionState {
@@ -241,53 +172,32 @@ function ready(entry: Pending, state: RewindMotionState): boolean {
 
 /**
  * Settle from Timeline's layout effect in the commit that renders the new
- * canonical state. The returned promise lasts only for the compact reflow.
+ * canonical state, after the view itself has moved. True once it has.
  */
-export function settleRewindMotion(timeline: HTMLElement, state: RewindMotionState): Promise<void> | null {
+export function settleRewindMotion(timeline: HTMLElement, state: RewindMotionState): boolean {
   const entry = pending;
-  if (!entry) return null;
+  if (!entry) return false;
   if (
     now() - entry.createdAt > PENDING_TTL_MS
-    || entry.snapshot.timeline !== timeline
+    || entry.timeline !== timeline
     || entry.sessionId !== state.sessionId
   ) {
     pending = null;
     restoreExits(entry, true);
-    return null;
+    return false;
   }
-  if (!ready(entry, state)) return null;
+  if (!ready(entry, state)) return false;
 
   pending = null;
   restoreExits(entry, false);
-  const area = timelineVisibleArea(timeline);
-  const limit = Math.max(Math.min(area.height, MAX_TRAVEL_PX), 1);
-  const before = new Map(entry.snapshot.rows.map((row) => [row.element, row.top]));
-  const animations: Array<Animation | null> = [];
-  const handled = new Set<HTMLElement>();
-  const lastEchoId = state.echoIds.at(-1);
-
-  for (const element of timelineRows(timeline)) {
-    if (handled.has(element)) continue;
-    handled.add(element);
-    if (entry.kind === "regenerate" && lastEchoId && element.dataset.pendingSend === lastEchoId) {
-      if (entry.promptTop !== undefined) animations.push(glide(element, entry.promptTop, limit));
-      continue;
-    }
-    const top = before.get(element);
-    if (top !== undefined) {
-      animations.push(glide(element, top, limit));
-      continue;
-    }
-    // A normal optimistic prompt is owned by chatMotion. The rewind only
-    // supplies the replacement echo above when regeneration reuses the source
-    // prompt in place.
-    if (element.matches("[data-pending-send]")) continue;
-    if (intersects(element, area)) animations.push(enter(element));
+  for (const { element } of captureTimelineLiftRows(timeline)) {
+    if (entry.rows.has(element)) continue;
+    // The replacement of a regenerated prompt stands where that one stood and
+    // goes on from there; any other optimistic prompt is chatMotion's.
+    if (!element.matches("[data-pending-send]")) enter(element);
+    else if (entry.kind === "regenerate") claimTimelineMotion(element);
   }
-
-  const running = animations.filter((animation): animation is Animation => animation !== null);
-  if (running.length === 0) return Promise.resolve();
-  return Promise.allSettled(running.map((animation) => animation.finished)).then(() => undefined);
+  return true;
 }
 
 /** Test seam: the pending choreography, if any. */

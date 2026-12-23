@@ -29,81 +29,21 @@ test("chat motion is compositor-friendly and shorter on touch", () => {
   assert.doesNotMatch(css, /scale\s*\(/);
 });
 
-test("explicit sends rise from the composer and preserve previous row continuity", () => {
+test("one spring moves the transcript and the sent prompt; one place positions the view", () => {
+  // How they move is played in timelineLift.test.ts and chatMotionSend.test.ts,
+  // where the view rests in timelineFollow.test.ts and timelineMotion.test.ts.
   const controller = source("../src/chatMotion.ts");
-  const timeline = source("../src/components/Timeline.tsx");
-  const follow = source("../src/timelineFollow.ts");
-  const lift = source("../src/timelineLift.ts");
-
-  assert.match(controller, /captureSendTransition/);
-  assert.match(controller, /composer\.closest\("\.focus-conversation"\)/);
-  assert.match(controller, /snapshot\.rows/);
-  assert.match(controller, /row\.rect\.top - after\.top/);
-  assert.match(controller, /playSendTransition/);
-  assert.match(controller, /SEND_LIFT_TOUCH_MS = 420/);
-  assert.match(controller, /SEND_LIFT_DESKTOP_MS = 360/);
-  assert.match(controller, /playTransform\(element, sourceTop - promptRect\.top, duration, 0\.72, TIMELINE_SEND_FLIGHT_ANIMATION_ID\)/);
-  assert.doesNotMatch(controller, /PROMPT_SETTLE_PX/);
-  assert.match(controller, /SEND_LIFT_EASE = "cubic-bezier\(0\.16, 1, 0\.3, 1\)"/);
-  assert.match(timeline, /focusLineScrollTop/);
-  assert.match(timeline, /timelineTurnReserve/);
-  assert.match(follow, /TIMELINE_FOCUS_RATIO = 0\.5/);
-  assert.doesNotMatch(timeline, /freshTurnContextOffset/);
-  assert.match(timeline, /freshTurnPending\.current = turnSheetPromptId\.current !== null/);
-  assert.match(timeline, /followUpSendRef/);
-  assert.match(timeline, /liveFollowUp/);
-  assert.match(timeline, /newestPendingDelivery === "steer" \|\| newestPendingDelivery === "interrupt"/);
-  assert.match(timeline, /model\.turn\?\.status === "aborted"/);
-  assert.match(timeline, /TIMELINE_LIFT_ROW_SELECTOR/);
-  assert.match(lift, /TIMELINE_LIFT_ROW_SELECTOR =[\s\S]{0,80}?\.activity-group, \.execution-row/);
-  assert.doesNotMatch(lift, /activity-live/, "no live row exists outside its block");
-});
-
-test("a live turn fills down into its reserve and hands it over without moving a row", () => {
   const timeline = source("../src/components/Timeline.tsx");
   const css = source("../src/styles.css");
 
-  assert.match(timeline, /turnSheetStarted/);
-  assert.match(timeline, /TURN_END_SETTLE_WAIT_MS/);
-  assert.doesNotMatch(timeline, /heldTurnSheetPadding|freshTurnContextOffset/);
-  // Every arrival fills down: rows stay still while new ones land under the
-  // tail, and the view follows only once the tail reaches the composer edge
-  // (timelineFollow.test.ts pins fillDownScrollTop itself). Nothing is lifted
-  // onto the mid-screen focus line, so nothing waits there to drop back down.
-  assert.match(timeline, /const fillsDown = blankBelow;/);
-  assert.doesNotMatch(timeline, /TIMELINE_PROSE_ROW_SELECTOR|const fillDown = !live/);
-  assert.match(timeline, /fillDownScrollTop\(\{/);
-  // A revert lands at rest on the composer edge: no focus-line hold after it.
-  assert.doesNotMatch(timeline, /turnSheetFocusHold/);
-  // Lift transforms must never be measured as sheet geometry.
-  assert.match(timeline, /if \(!liftBusy\.current && !rewindMotionActive\.current\) syncTurnSheet\(\)/);
-  // The reserve is scoped to a live turn only.
-  assert.match(timeline, /turnLiveRef\.current = pendingSends\.length > 0 \|\| model\.turn\?\.status === "working";/);
-  assert.match(timeline, /const turnLive = turnLiveRef\.current;/);
-  assert.doesNotMatch(timeline, /const turnLive = [^;]*!turnSheetStarted\.current/);
-  // Turn status reaches the geometry callbacks through refs, so a status
-  // change never re-subscribes the timeline's Resize/Mutation observers.
-  assert.match(timeline, /\}, \[sessionId, scrollToTail, syncTurnSheet, handOverTurnTail, holdReaderAnchor\]\);/);
-  assert.doesNotMatch(timeline, /\}, \[model\.turn\?\.status, (pendingSends\.length, )?(setTurnSheetPadding|updateTimelineExtent)\]\);/);
-  assert.match(timeline, /updateTimelineExtent = useCallback\(\(element: HTMLElement, live: boolean\)/);
-  assert.match(timeline, /const release = updateTimelineExtent\(el, live \|\| turnSheetPadding\.current > 0\s*\|\| turnEndTimer\.current !== null \|\| turnSettleDue\.current\)/);
-  // The turn's end moves nothing: its reserve becomes a floor held at the
-  // reader's position, released only once nobody can see it. No glide.
-  const handOver = timeline.slice(timeline.indexOf("const handOverTurnTail = useCallback"), timeline.indexOf("const syncTurnSheet = useCallback"));
-  assert.ok(handOver.length > 0);
-  assert.doesNotMatch(handOver, /playTimelineLift|captureTimelineLiftRows|el\.scrollTop = /);
-  assert.match(handOver, /heldTailScroll\.current = el\.scrollTop;\s*writeTimelineExtentSpace\(el, needed\);/);
-  assert.doesNotMatch(timeline, /TIMELINE_SETTLE_DURATION_MS/);
-  assert.match(timeline, /const trimHeldTail = useCallback/);
-  // A finger defers the handover; it is paid once the scroll has rested.
-  assert.match(timeline, /turnSettleDue\.current = true;/);
-  assert.match(timeline, /if \(turnSettleDue\.current\) handOverTurnTail\(\);/);
-  assert.match(timeline, /const ownsTail = turnSheetPromptId\.current !== null/);
-  assert.match(timeline, /timelineExtentSpace\.current > 0/);
-  assert.match(timeline, /setTurnSheetPadding\(0\)/);
-  assert.match(timeline, /resetTimelineExtent\(el\)/);
+  assert.match(controller, /playTimelineLift\(\[\{ element, top \}\], undefined, \{ fadeFrom: SEND_FADE_FROM \}\)/);
+  assert.doesNotMatch(controller, /SEND_LIFT_|playTransform/, "a send has no curve or length of its own");
+  // Turn status reaches the engine through refs, so a status change never
+  // re-subscribes the timeline's Resize/Mutation observers.
+  assert.match(timeline, /const settleView = useCallback\(/);
+  assert.match(timeline, /\}, \[sessionId, settleView, holdUnderTouch\]\);/);
+  assert.doesNotMatch(timeline, /behavior: "smooth"/, "no native smooth scroll runs against the reader's own");
   assert.doesNotMatch(css, /\.timeline\.idle-tail/);
-  assert.doesNotMatch(timeline, /classList\.toggle\("idle-tail"/);
 });
 
 test("touch WebKit momentum keeps the finger's ownership until the scroll rests", () => {

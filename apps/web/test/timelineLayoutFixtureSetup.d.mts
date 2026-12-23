@@ -1,6 +1,8 @@
 // Types for the live-gate fixture builder
 // (timelineLayoutFixtureSetup.mjs).
 export declare const REPO_ROOT: string;
+/** This run's own root; everything below is in it. */
+export declare const RUN_ROOT: string;
 export declare const FIXTURE_ROOT: string;
 export declare const FIXTURE_DATA: string;
 export declare const FIXTURE_HOME: string;
@@ -29,5 +31,5 @@ export declare const TEXTS: {
   u6: string; a6: string;
 };
 
-/** Builds (or rebuilds) the disposable timeline-layout fixture. */
-export declare function buildTimelineLayoutFixture(): Promise<Record<string, never>>;
+/** Builds the disposable timeline-layout fixture for a server at `origin`. */
+export declare function buildTimelineLayoutFixture(origin: string): Promise<void>;

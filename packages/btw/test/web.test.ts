@@ -195,3 +195,81 @@ test("btw installs, answers on the side, follows up, retries, closes and cleans 
   uninstall();
   assert.deepEqual(disposed.sort(), ["item:btw.ask", "mode:btw", "slot:btw.card"]);
 });
+
+test("a long answer opens at its question; one that fits shows whole", async () => {
+  const { BtwCardSlot } = await import("../widgets/BtwCard.tsx");
+  const { createBtwStore } = await import("../widgets/store.ts");
+  const { btwStrings } = await import("../src/strings.ts");
+  // A card 300 px tall; a line of an answer is 20 px, an earlier question 28.
+  const VIEW = 300;
+  const PADDING = 4;
+  const parts = (card: Element) => {
+    const answer = card.querySelector(".btw-answer");
+    return {
+      earlier: card.querySelectorAll(".btw-earlier-row").length * 28,
+      current: 30 + (answer ? answer.textContent!.split("\n").length * 20 : 40),
+    };
+  };
+  const extent = (card: Element) => 2 * PADDING + parts(card).earlier + parts(card).current;
+  const kept = new WeakMap<Element, number>();
+  const proto = dom.HTMLElement.prototype as unknown as HTMLElement;
+  const original = Object.getOwnPropertyDescriptors({ getBoundingClientRect: proto.getBoundingClientRect });
+  Object.defineProperties(proto, {
+    scrollTop: {
+      configurable: true,
+      get(this: HTMLElement) { return kept.get(this) ?? 0; },
+      set(this: HTMLElement, value: number) { kept.set(this, Math.max(0, Math.min(value, extent(this) - VIEW))); },
+    },
+    getBoundingClientRect: {
+      configurable: true,
+      value(this: HTMLElement) {
+        const scroller = this.closest<HTMLElement>(".btw-card-scroll");
+        const top = 100 + (scroller && this !== scroller ? PADDING + parts(scroller).earlier - scroller.scrollTop : 0);
+        return { top, bottom: top, height: 0, left: 0, right: 0, width: 0, x: 0, y: top, toJSON: () => ({}) };
+      },
+    },
+  });
+  const answers: Array<(answer: string) => void> = [];
+  const store = createBtwStore({
+    ask: () => new Promise((resolve) => { answers.push((answer) => resolve({ answer })); }),
+    describeError: String,
+  });
+  const host = {
+    ui: {
+      icons: {},
+      components: {
+        IconButton: () => null,
+        Button: () => null,
+        MarkdownDoc: ({ text }: { text: string }) => createElement("div", null, text),
+      },
+    },
+    store: { getSnapshot: () => ({ activeSessionId: "s1" }) },
+    errors: {},
+  } as unknown as WebPackageHost;
+  const container = document.createElement("div");
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  await act(async () => { root.render(createElement(BtwCardSlot, { host, store, sessionId: "s1", strings: btwStrings("en") })); });
+  const ask = async (question: string, lines: number) => {
+    await act(async () => { store.ask("s1", question); });
+    await flush();
+    await act(async () => { answers.shift()!(Array.from({ length: lines }, (_, line) => `line ${line}`).join("\n")); });
+    await flush();
+    const card = container.querySelector<HTMLElement>(".btw-card-scroll")!;
+    return { top: card.scrollTop, end: extent(card) - VIEW, question: card.querySelector(".btw-question")!.getBoundingClientRect().top - 100 };
+  };
+  try {
+    assert.deepEqual(await ask("Short?", 3), { top: 0, end: 2 * PADDING + 90 - VIEW, question: PADDING });
+    const long = await ask("Long?", 40);
+    assert.equal(long.question, PADDING, "it is read from the question down");
+    assert.ok(long.top < long.end, "never from its last line up");
+    const short = await ask("And short again?", 11);
+    assert.equal(short.top, short.end, "an answer that fits is in view to its end");
+  } finally {
+    await act(async () => { root.unmount(); });
+    container.remove();
+    store.dispose();
+    Object.defineProperties(proto, original);
+    delete (proto as unknown as Record<string, unknown>).scrollTop;
+  }
+});

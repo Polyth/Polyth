@@ -5,8 +5,9 @@ import { Window } from "happy-dom";
 const dom = new Window();
 Object.assign(globalThis, { window: dom, document: dom.document });
 
-const { keyboardCurve, captureRide, focusRidesKeyboard, primeKeyboardRide, cancelKeyboardRide, KEYBOARD_RIDER_ATTRIBUTE } =
+const { keyboardCurve, captureRide, focusRidesKeyboard, keyboardRideMovers, primeKeyboardRide, cancelKeyboardRide, KEYBOARD_RIDER_ATTRIBUTE } =
   await import("../src/keyboardRide.ts");
+const { registerTimelineForecast, timelineForecast } = await import("../src/timelineForecast.ts");
 const { springEasing } = await import("../src/keyboardMotion.ts");
 
 test("the keyboard token's cubic-bezier is sampled as the browser eases it", () => {
@@ -65,4 +66,35 @@ test("only a docked composer's editor rides the keyboard, and a touch on it prim
   assert.ok(document.querySelector(".timeline")!.hasAttribute(KEYBOARD_RIDER_ATTRIBUTE));
   cancelKeyboardRide();
   assert.equal(document.querySelectorAll(`[${KEYBOARD_RIDER_ATTRIBUTE}]`).length, 0);
+});
+
+test("a keyboard that leaves moves the transcript only if the transcript says it will move", () => {
+  document.body.innerHTML = `
+    <div class="focus-conversation">
+      <div class="timeline-wrap"><div class="timeline"></div></div>
+      <div class="conversation-composer-dock"><div class="composer-card"></div></div>
+    </div>`;
+  const dock = document.querySelector<HTMLElement>(".conversation-composer-dock")!;
+  const column = document.querySelector<HTMLElement>(".timeline-wrap")!;
+  const timeline = document.querySelector<HTMLElement>(".timeline")!;
+  for (const element of [dock, column]) element.getClientRects = () => [{}] as unknown as DOMRectList;
+  // 1300px of chat, 1040px up, in a view the keyboard leaves 260px of.
+  Object.defineProperties(timeline, { scrollHeight: { value: 1_300 }, clientHeight: { value: 260 }, scrollTop: { value: 1_040 } });
+  assert.deepEqual(keyboardRideMovers(300), [dock, column], "without its word, the browser's clamp decides");
+  assert.equal(timelineForecast(timeline, 300), null);
+
+  const asked: number[] = [];
+  let rest = 1_040;
+  const unregister = registerTimelineForecast(timeline, (portChange) => { asked.push(portChange); return rest; });
+  assert.deepEqual(keyboardRideMovers(300), [dock], "a prompt held at the top stays there while the composer goes down");
+  assert.deepEqual(asked, [300]);
+  rest = 1_000;
+  assert.deepEqual(keyboardRideMovers(300), [dock, column], "an answer that filled the view comes down to its prompt's place");
+  assert.deepEqual(keyboardRideMovers(0), [dock], "no keyboard, no move");
+
+  const next = registerTimelineForecast(timeline, () => 700);
+  unregister();
+  assert.equal(timelineForecast(timeline, 300), 700, "a timeline that unmounts late does not silence the one that replaced it");
+  next();
+  assert.equal(timelineForecast(timeline, 300), null);
 });

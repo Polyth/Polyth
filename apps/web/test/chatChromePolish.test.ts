@@ -55,7 +55,7 @@ test("chat chrome does not expose a header overflow pin menu", () => {
   assert.doesNotMatch(prefs, /pinLatestUserMessage/);
   assert.doesNotMatch(timeline, /latest-user-pinned|pinLatestUserMessage/);
   assert.doesNotMatch(css, /header-chat-menu|mobile-chat-menu|latest-user-pinned/);
-  assert.match(css, /\.focus-conversation:has\(> \.conversation-composer-dock\) \.timeline\s*\{[\s\S]*?padding-bottom:\s*calc\(var\(--conversation-message-gap\) \+ var\(--conversation-group-gap\)/);
+  assert.match(css, /\.focus-conversation:has\(> \.conversation-composer-dock\) \.timeline\s*\{\s*--timeline-pad-bottom:\s*calc\(var\(--conversation-message-gap\) \+ var\(--conversation-group-gap\)/);
 });
 
 test("prompt bookmark opens bounded conversation history using the desktop prompt styles", () => {
@@ -88,8 +88,9 @@ test("prompt bookmark opens bounded conversation history using the desktop promp
   assert.match(timeline, /row\.bottom > visibleArea\.top && row\.top < visibleArea\.bottom/);
   assert.match(timeline, /bookmarkJumpGeneration/);
   assert.match(timeline, /loadOlder\(\)/);
-  assert.match(timeline, /behavior: opts\?\.smooth === true/);
-  assert.match(timeline, /jumpRef\.current\?\.\(bookmarkJumpId, \{ smooth: true, focus: true \}\)/);
+  // It glides on the transcript's own engine (timelineLift.ts), never on a second, synthetic scroll.
+  assert.match(timeline, /jumpRef\.current\?\.\(bookmarkJumpId, \{ focus: true \}\)/);
+  assert.doesNotMatch(timeline, /behavior:[^,}]*"smooth"/);
   assert.match(bookmark, /aria-expanded=\{open\}/);
   assert.match(bookmark, /<Popover/);
   assert.match(bookmark, /await onJump\(target\)/);

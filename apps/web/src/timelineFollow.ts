@@ -1,153 +1,210 @@
-/** A timeline is attached only at its real tail. The old 80px "near tail"
- * band made a small upward wheel gesture re-enable following immediately. */
+/**
+ * Where the transcript rests. Pure geometry, in the scroller's own content
+ * pixels; Timeline.tsx measures it, writes it and glides the rows
+ * (timelineLift.ts).
+ *
+ * One rule on every screen size:
+ * - a prompt the reader sends goes to the top of the reading area and stays
+ *   there; its answer fills the screen below it and nothing moves;
+ * - once the answer reaches the line above the composer, the view follows it
+ *   there, line by line;
+ * - nothing the reader sees moves down because something below it got
+ *   shorter: the blank under the tail is held instead, up to half a screen;
+ * - any move back up hands the view to the reader until they come back;
+ * - what they open unfolds in place, and the view makes room for it only where
+ *   it would end under the composer.
+ */
+
+/** A followed view this close to the end of its range rests on it. */
 export const TIMELINE_TAIL_EPSILON = 2;
 
-/** The reading anchor is deliberately device-independent: the visible area
- * already excludes the phone island and scroll padding. */
-export const TIMELINE_FOCUS_RATIO = 0.5;
+/** A reader who left the tail and comes back down to within this much of it
+ *  follows it again: about two lines, so nobody has to hit the exact end. */
+export const TIMELINE_REJOIN_PX = 48;
 
-interface TimelineVisibleAreaLike {
+/** How much of the reading area held blank may take under the tail. */
+const TIMELINE_HOLD_RATIO = 0.5;
+
+/** A tall prompt ends this far down the reading area, so its answer always
+ *  has room to start in view. */
+const TIMELINE_PROMPT_RATIO = 0.5;
+
+/** How much of the reading area something the reader opens is given at once. */
+const TIMELINE_REVEAL_RATIO = 0.5;
+
+/** The gap above a prompt at the top is the gap between rows, never more than
+ *  this: a wider one would leave a strip of the previous turn over it. */
+const TIMELINE_PROMPT_GAP_MAX_PX = 24;
+
+const finite = (value: number, fallback = 0): number => (Number.isFinite(value) ? value : fallback);
+
+/** How far below the top of the reading area a prompt at the top rests, for
+ *  the gap kept between rows. */
+export function promptGap(gap: number): number {
+  return Math.min(Math.max(0, finite(gap)), TIMELINE_PROMPT_GAP_MAX_PX);
+}
+
+/** How much of a tall prompt goes above the top of the reading area. Taken
+ *  once, when it is sent: a keyboard that comes or goes later changes the
+ *  reading area, and must not move the prompt. */
+export function promptLead(prompt: { height: number; gap: number; reading: number }): number {
+  return Math.max(0, promptGap(prompt.gap) + Math.max(0, finite(prompt.height))
+    - Math.max(0, finite(prompt.reading)) * TIMELINE_PROMPT_RATIO);
+}
+
+/** The scroll position that keeps a prompt at the top of the reading area. */
+export function promptAnchorScroll(prompt: {
+  /** Layout top of the prompt, in content pixels. */
   top: number;
-  bottom: number;
-  height: number;
-}
-
-export function timelineFocusLine(area: TimelineVisibleAreaLike): number {
-  const top = Number.isFinite(area.top) ? area.top : 0;
-  const height = Number.isFinite(area.height) ? Math.max(0, area.height) : 0;
-  return top + height * TIMELINE_FOCUS_RATIO;
-}
-
-/** The tail reserve which puts a tail row's bottom on the focus line. */
-export function timelineTurnReserve(area: TimelineVisibleAreaLike): number {
-  const focus = timelineFocusLine(area);
-  const bottom = Number.isFinite(area.bottom) ? area.bottom : focus;
-  return Math.max(0, Math.ceil(bottom - focus));
-}
-
-/** Convert a row bottom in scroller-content coordinates to the scrollTop that
- * places it on the focus line. A short transcript naturally clamps to zero. */
-export function focusLineScrollTop(input: {
-  contentBottom: number;
-  viewportTop: number;
-  visibleTop: number;
-  visibleHeight: number;
+  /** Floating chrome over the top of the scrollport. */
+  inset: number;
+  /** The gap between rows. */
+  gap: number;
+  /** See promptLead. */
+  lead: number;
 }): number {
-  const contentBottom = Number.isFinite(input.contentBottom) ? input.contentBottom : 0;
-  const viewportTop = Number.isFinite(input.viewportTop) ? input.viewportTop : 0;
-  const visibleTop = Number.isFinite(input.visibleTop) ? input.visibleTop : viewportTop;
-  const height = Number.isFinite(input.visibleHeight) ? Math.max(0, input.visibleHeight) : 0;
-  return Math.max(0, contentBottom - (visibleTop - viewportTop + height * TIMELINE_FOCUS_RATIO));
+  const gap = promptGap(prompt.gap);
+  const top = finite(prompt.top) - Math.max(0, finite(prompt.inset)) - gap;
+  // The first prompt of a chat already stands there.
+  return (top <= gap ? 0 : top) + Math.max(0, finite(prompt.lead));
 }
 
-/** Growth of the row being read fills DOWN: streamed prose during a live turn,
- * and every tail change once no turn is live. Rows above stay still until the
- * tail reaches its rest line (the composer edge), then the view follows that
- * edge; the focus line is only for new rows of a live turn. */
-export function fillDownScrollTop(input: {
-  scrollTop: number;
-  maxScrollTop: number;
-  /** Bottom of the tail content, in the same coordinates as `restLine`. */
-  tailBottom: number;
-  /** Where the tail rests: the visible bottom minus the tail clearance. */
-  restLine: number;
+/** Rows kept where they are although the transcript below them got shorter. */
+export interface TimelineHold {
+  scroll: number;
+  /** Height of the conversation surface it was taken at. */
+  surface: number;
+}
+
+interface TimelineTailGeometry {
+  /** Where the transcript ends, with nothing held below it. */
+  content: number;
+  /** The end of `content` that is not transcript: a pending card, a notice.
+   *  It pushes the rows up while it is there and gives the place back. */
+  trailing: number;
+  /** From the top of the scrollport down to the line the tail rests on. */
+  port: number;
+  /** Height of the reading area: below the chrome, above that line. */
+  reading: number;
+  /** The scroll that keeps the reader's prompt at the top; null without one. */
+  anchor: number | null;
+}
+
+interface TimelineTailInput extends TimelineTailGeometry {
+  /** Height of the conversation surface: the window less the keyboard. */
+  surface: number;
+  hold: TimelineHold | null;
+}
+
+export interface TimelineBlank {
+  /** Blank a prompt at the top needs below its turn. */
+  runway: number;
+  /** Further blank that keeps the rows over something that got shorter. */
+  floor: number;
+}
+
+interface TimelineRest extends TimelineBlank {
+  scroll: number;
+}
+
+/** The furthest a view may keep the tail above its line: over a prompt's own
+ *  runway, or half a reading area of held blank. */
+function holdLimit(tail: TimelineTailGeometry): number {
+  const settled = tail.content - tail.trailing - tail.port;
+  return Math.max(settled + Math.max(0, tail.reading) * TIMELINE_HOLD_RATIO, tail.anchor ?? 0, 0);
+}
+
+/** The blank that makes `scroll` the end of the range (or more of it, up to
+ *  the prompt's own place). The top of a chat needs none. */
+function restAt(tail: TimelineTailGeometry, scroll: number): TimelineRest {
+  const needed = (at: number) => at > 0 ? Math.max(0, at + tail.port - tail.content) : 0;
+  const runway = needed(tail.anchor ?? 0);
+  return { scroll, runway, floor: Math.max(0, needed(scroll) - runway) };
+}
+
+/** Where a view that follows the tail rests, and the hold that remains: null
+ *  once the transcript has grown over it. */
+export function timelineTail(tail: TimelineTailInput): TimelineRest & { hold: TimelineHold | null } {
+  const rest = Math.max(0, tail.content - tail.port);
+  const pinned = tail.anchor ?? 0;
+  if (tail.hold === null) return { ...restAt(tail, Math.max(rest, pinned)), hold: null };
+  // A keyboard that leaves (a window that grows) takes held rows down with the
+  // composer, as far as their prompt's own place.
+  const grown = Math.max(0, tail.surface - tail.hold.surface);
+  const ridden = Math.max(tail.hold.scroll - grown, Math.min(tail.hold.scroll, pinned));
+  const held = Math.min(ridden, holdLimit(tail));
+  // A card at the end is no transcript: it neither uses a hold up nor ends it.
+  const settled = Math.max(0, tail.content - tail.trailing - tail.port);
+  if (settled >= held || Math.abs(held - pinned) < 1) {
+    // Grown over, or simply the prompt's place. A reader who came back above
+    // their prompt's place is carried on from there, never pulled to it.
+    const carried = settled < pinned && settled >= held;
+    return {
+      ...restAt(tail, Math.max(rest, carried ? settled : pinned)),
+      hold: carried ? { scroll: settled, surface: tail.surface } : null,
+    };
+  }
+  return {
+    ...restAt(tail, Math.max(rest, held)),
+    hold: held === ridden ? tail.hold : { scroll: held, surface: tail.surface },
+  };
+}
+
+/** The same transcript under a reader who left the tail: their own position,
+ *  and the blank that keeps the browser from clamping it when rows below
+ *  fold. */
+export function timelineReaderPosition(tail: TimelineTailGeometry & {
+  scroll: number;
+  /** How much the conversation surface has just grown: a keyboard that leaves
+   *  takes a view that would end in blank down with the composer. */
+  grown?: number;
+}): TimelineRest {
+  const rest = Math.max(0, tail.content - tail.port);
+  const ridden = Math.max(
+    Math.min(tail.scroll, Math.max(rest, tail.anchor ?? 0)),
+    tail.scroll - Math.max(0, tail.grown ?? 0),
+  );
+  return restAt(tail, Math.max(0, Math.min(ridden, Math.max(rest, holdLimit(tail)))));
+}
+
+/** How far the view rises to show what the reader opened. It unfolds below the
+ *  control they pressed, which stays where it is unless that would end under
+ *  the composer: then the rows make room for it, half a reading area at most,
+ *  so the control never leaves the view. */
+export function timelineReveal(tail: {
+  scroll: number;
+  /** As in TimelineTailGeometry. */
+  port: number;
+  reading: number;
+  /** The end of the pressed control, and of what unfolded below it. */
+  from: number;
+  end: number;
 }): number {
-  const overflow = input.tailBottom - input.restLine;
-  const next = input.scrollTop + (Number.isFinite(overflow) ? Math.max(0, overflow) : 0);
-  return Math.max(0, Math.min(input.maxScrollTop, next));
-}
-
-/** Held blank never lifts the followed tail into the top quarter of the
- * reading area: at least this share of the visible height stays transcript. */
-const TIMELINE_TAIL_MIN_VISIBLE_RATIO = 0.25;
-
-interface TimelineExtentFloorInput {
-  /** Highest natural scroll extent reached while following. */
-  highWater: number;
-  /** Current natural extent with the floor marker excluded. */
-  naturalExtent: number;
-  /** The visible reading height, used to bound held blank space. */
-  visibleHeight: number;
-  /** Blank already below the tail at the natural extent: the live reserve
-   * and the tail clearance. Held blank adds to it. */
-  tailReserve?: number;
-  following: boolean;
-}
-
-interface TimelineExtentFloorState {
-  extent: number;
-  space: number;
-  released: boolean;
-}
-
-/** Keep a followed timeline's extent monotonic, but never preserve more than
- * half a viewport of blank space after content genuinely shrinks — nor so
- * much that, on top of the blank already below the tail (a live turn reserves
- * the lower half of the view), the tail rises into the top quarter of the
- * reading area or out of it, leaving the reader an empty view. A release is
- * explicit so callers can capture rows and FLIP the downward glide. */
-export function ratchetTimelineExtent(input: TimelineExtentFloorInput): TimelineExtentFloorState {
-  const natural = Number.isFinite(input.naturalExtent) ? Math.max(0, input.naturalExtent) : 0;
-  const highWater = Number.isFinite(input.highWater) ? Math.max(0, input.highWater) : natural;
-  if (!input.following) return { extent: natural, space: 0, released: highWater > natural };
-  if (natural >= highWater) return { extent: natural, space: 0, released: false };
-  const height = Number.isFinite(input.visibleHeight) ? Math.max(0, input.visibleHeight) : 0;
-  const reserve = Number.isFinite(input.tailReserve) ? Math.max(0, input.tailReserve ?? 0) : 0;
-  const hold = Math.max(0, Math.min(height * 0.5, height * (1 - TIMELINE_TAIL_MIN_VISIBLE_RATIO) - reserve));
-  const blank = highWater - natural;
-  if (blank <= hold) return { extent: highWater, space: Math.ceil(blank), released: false };
-  return { extent: natural + hold, space: Math.ceil(hold), released: true };
+  const shown = Math.min(tail.end, tail.from + Math.max(0, tail.reading) * TIMELINE_REVEAL_RATIO);
+  return Math.max(0, shown - tail.scroll - tail.port);
 }
 
 interface TimelineFollowSample {
   scrollTop: number;
   previousScrollTop: number;
-  distanceFromEnd: number;
-  readerDetached: boolean;
+  /** Transcript hidden below the line the tail rests on, in pixels. */
+  hiddenBelow: number;
+  following: boolean;
   /** Input captured before the scroll event. Layout reflow has no intent. */
   readerIntent?: "toward-history" | "toward-tail" | null;
-  /** The whole tail sits at or above its rest line (the composer edge less
-   * the tail clearance): nothing of the transcript is hidden below the view. */
-  tailRevealed?: boolean;
-  /** The reader currently holds a soft-locked live position. */
-  softLocked?: boolean;
 }
 
-interface TimelineFollowState {
-  readerDetached: boolean;
-  following: boolean;
-  showJump: boolean;
-  /** Following, but holding the reader's own position above blank live
-   * runway: new rows fill down into that runway instead of lifting the view
-   * to the focus line, until the reader scrolls on into the true tail. */
-  softLocked: boolean;
-}
-
-/** Resolve a timeline scroll without confusing browser layout correction for
- * reader intent. Wheel, touch, keyboard and scrollbar handlers own detach;
- * ResizeObserver, shrinking turn space and composer reflow carry no intent.
+/** Whether the view still follows the tail after a scroll. Browser layout
+ *  correction is never reader intent: wheel, touch, keyboard and scrollbar
+ *  handlers own the leaving; resize observers, blank giving way and composer
+ *  reflow carry no intent.
  *
- * A live turn keeps blank runway (reserve, held floor) below its tail, so the
- * tail can be fully visible well before the true scroll end. That is the live
- * edge the reader sees: moving up inside it soft-locks the position instead of
- * detaching, and a detached reader moving down reconnects as soon as the tail
- * is revealed again — never only at the blank end of the runway. Without
- * runway the tail rests at the extent end, so only the true tail applies. */
-export function timelineFollowState(sample: TimelineFollowSample): TimelineFollowState {
-  const movingDown = sample.scrollTop > sample.previousScrollTop + 0.25;
-  const atTail = sample.distanceFromEnd <= TIMELINE_TAIL_EPSILON;
-  // The tail is visible with blank runway still below it.
-  const liveEdge = sample.tailRevealed === true && !atTail;
-  if (sample.readerIntent === "toward-history") {
-    if (liveEdge) return { readerDetached: false, following: true, showJump: false, softLocked: true };
-    return { readerDetached: true, following: false, showJump: true, softLocked: false };
-  }
-  if (sample.readerDetached) {
-    if (sample.readerIntent === "toward-tail" && movingDown && (atTail || liveEdge)) {
-      return { readerDetached: false, following: true, showJump: false, softLocked: liveEdge };
-    }
-    return { readerDetached: true, following: false, showJump: true, softLocked: false };
-  }
-  // Following: reaching the true tail hands the view back to live follow.
-  return { readerDetached: false, following: true, showJump: false, softLocked: sample.softLocked === true && !atTail };
+ *  Any move back up hands the view to the reader at once, however small. They
+ *  take the tail again by moving down until it is in view, or nearly. */
+export function timelineFollows(sample: TimelineFollowSample): boolean {
+  if (sample.readerIntent === "toward-history") return false;
+  if (sample.following) return true;
+  return sample.readerIntent === "toward-tail"
+    && sample.scrollTop > sample.previousScrollTop + 0.25
+    && sample.hiddenBelow <= TIMELINE_REJOIN_PX;
 }
