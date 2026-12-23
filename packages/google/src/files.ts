@@ -3,7 +3,7 @@
 // agent-chosen path, never an overwrite); uploads and email attachments read
 // one regular file that resolves inside the session's project directory.
 import { lstat, mkdir, open, realpath, writeFile } from "node:fs/promises";
-import { basename, extname, isAbsolute, relative, resolve, sep } from "node:path";
+import { basename, extname, isAbsolute, normalize, relative, resolve, sep } from "node:path";
 import { randomBytes } from "node:crypto";
 import { googleError } from "./http.ts";
 
@@ -72,6 +72,13 @@ export async function saveDownload(cwd: string, name: string, data: Uint8Array):
   const absolute = resolve(root, DOWNLOAD_DIRS.at(-1)!, fileName);
   await writeFile(absolute, data, { flag: "wx", mode: 0o600 });
   return { path: relative(root, absolute).split(sep).join("/"), bytes: data.byteLength };
+}
+
+/** Refuses what `readWorkspaceFile` could never send, by the path alone. */
+export function checkWorkspacePath(path: string): void {
+  const inside = normalize(path);
+  if (path.includes("\0") || isAbsolute(inside) || inside === "." || inside === ".." || inside.startsWith(`..${sep}`)) googleError("permission-denied", `Only files inside the project can be sent: ${path}`);
+  if (isSensitivePath(inside)) googleError("permission-denied", `${path} looks like a credential or repository-internal file and cannot be sent to Google.`);
 }
 
 /** Read one project file for upload or attachment. */

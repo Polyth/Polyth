@@ -437,11 +437,19 @@ function scopeSessions(
   assign("autoAcceptSet", bySession(base.autoAcceptSet));
   if (base.holdPermission) {
     const hold = base.holdPermission.bind(base);
-    scoped.holdPermission = (sessionId, requestId, action) => guarded(() => hold(g(sessionId), requestId, action, personScope));
+    scoped.holdPermission = (sessionId, requestId, action, _person, options) => guarded(() => hold(g(sessionId), requestId, action, personScope, options));
   }
   if (base.permissionInput) {
     const read = base.permissionInput.bind(base);
     scoped.permissionInput = (sessionId, requestId, _person, options) => guarded(() => read(g(sessionId), requestId, personScope, options));
+  }
+  if (base.editPermissionInput) {
+    const edit = base.editPermissionInput.bind(base);
+    scoped.editPermissionInput = (sessionId, requestId, change) => guarded(() => edit(g(sessionId), requestId, change, personScope));
+  }
+  if (base.revisePermission) {
+    const revise = base.revisePermission.bind(base);
+    scoped.revisePermission = (sessionId, requestId, words) => guarded(() => revise(g(sessionId), requestId, words, personScope));
   }
   assign("delegatePermission", bySession(base.delegatePermission));
   if (base.replyDelegatedPermission) {

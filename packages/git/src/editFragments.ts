@@ -6,7 +6,7 @@
  * written lines, so a later small edit never steals a whole block.
  */
 import type { JsonObject, JsonValue } from "@polyth/contracts";
-import { looksLikeDiff, parseDiffRows, splitFileDiffs, toDiffLines, unifiedDiff } from "@polyth/git/text-diff";
+import { looksLikeDiff, parseDiffRows, splitFileDiffs, toDiffLines, unifiedDiff } from "./textDiff.ts";
 
 export interface EditFragment {
   /** Text present in the file right after the edit. */

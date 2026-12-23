@@ -4,6 +4,8 @@ import { getLocale } from "../../../apps/web/src/i18n/index.ts";
 export const timeOf = (at: number): string =>
   new Date(at).toLocaleTimeString(getLocale(), { hour: "numeric", minute: "2-digit" });
 
+export const isToday = (at: number): boolean => new Date(at).toDateString() === new Date().toDateString();
+
 /** "Today", "Yesterday", or "Mon, 12 Oct". */
 export function dayLabel(at: number, now = Date.now()): string {
   const locale = getLocale();

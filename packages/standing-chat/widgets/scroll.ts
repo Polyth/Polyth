@@ -204,7 +204,7 @@ export function createStandingScroll(scroller: HTMLElement, { onChange, still = 
       } else stand();
       rest();
       // A view moves by whole pixels; what is left over must not add up.
-      if (was && resting?.element === rested && Math.abs(resting!.top - was.top) < 1) resting!.top = was.top;
+      if (was && resting && resting.element === rested && Math.abs(resting.top - was.top) < 1) resting.top = was.top;
     },
     follow() {
       stopGlide();

@@ -35,7 +35,7 @@ import type {
   RuntimeNativePrefix,
   RuntimeEndpoint, RuntimeLifecycleNotification, RuntimeObservation, ObservationIngestionInput, ObservationIngestionResult,
   RuntimeSessionBinding, RuntimeSnapshot,
-  OutgoingEffect, PermissionDelegatedData, PermissionHoldAction, PermissionHoldResult, PermissionRequestData,
+  OutgoingEffect, PermissionDelegatedData, PermissionHoldAction, PermissionHoldResult, PermissionInputDto, PermissionInputVersion, PermissionRequestData,
   AgentSecretRequest, SecretRequestData, SecretResolvedData, SecureSafeService, SpaceContext,
   RuntimeSession, SendResult, SessionDebugEndpointDto, SessionEvent, SessionFolderDto, SessionForkedData, SessionIsolation, SessionOrganizePatch, SessionProjection, SessionRef, SessionWorkspace, MemoryNarrowing,
   SessionService, SessionPersistence, SessionWorkspaceSelection, UserTurnInput, WorkspaceMutationScope, WorkspaceContext,
@@ -103,8 +103,9 @@ import type { SessionStartStep, WorkspaceCheckpointService } from "@polyth/plugi
 import type { RewindFilesOutcome, RewindFilesPreview, RewindFilesUnavailableReason, RewindRestorePreview } from "@polyth/contracts";
 import { createApprovalPolicy, type PermissionDecisionInput } from "./sessions/approvalPolicy.ts";
 import {
-  LET_OUT_UNSEEN, letOutUnseen, OUTGOING_HOLD_MS, OUTGOING_LATE_MS, outgoingOf, readAbout, shownInput, systemHoldClock, withinMatter,
-  type AboutAnswer, type AboutReader, type HoldClock, type OutgoingCall, type OutgoingHold,
+  addVersion, changedFields, changeOutgoing, editableFields, holdsOutgoing, LET_OUT_UNSEEN, letOutUnseen, OUTGOING_HOLD_MS, OUTGOING_LATE_MS,
+  OUTGOING_WORDS_MAX, outgoingOf, readAbout, shownInput, systemHoldClock, withinMatter,
+  type AboutAnswer, type AboutReader, type HoldClock, type OutgoingAnswer, type OutgoingCall, type OutgoingEditor, type OutgoingHold,
 } from "./sessions/outgoingHold.ts";
 import { personApprovedToolError, personApprovedToolLabel, personApprovedToolOf } from "./sessions/personApprovedTools.ts";
 import { CHECKPOINT_AFTER_BUDGET_MS, createCheckpoints } from "./sessions/checkpoints.ts";
@@ -614,6 +615,9 @@ export interface RuntimeEpochSessionService extends RestartSafetySessionService 
   resolveAgentToolSession(input: {
     spaceId: string; projectId: string; cwd: string; harnessId?: string; sessionId?: string; runtimeSessionId?: string;
   }): Promise<string | undefined>;
+  /** A person has asked for another wording of this tool's call and has not
+   *  seen it yet: no rule and no package may answer the next one for them. */
+  awaitsRewording(sessionId: string, toolName: string): boolean;
   requestAgentToolPermission(input: {
     spaceId: string;
     projectId: string;
@@ -632,7 +636,9 @@ export interface RuntimeEpochSessionService extends RestartSafetySessionService 
     input?: JsonObject;
     /** Asks the tool what this call is about; its answer stays in memory too. */
     about?: AboutReader;
-  }): Promise<"allow" | "deny" | "permission-required">;
+    /** Lets a person change its arguments before it goes. */
+    edit?: OutgoingEditor;
+  }): Promise<"allow" | "deny" | "permission-required" | OutgoingAnswer>;
   /** Show the protected Credential Vault form for one package tool call in
    * the canonical session that owns it, and resolve once the person saves or
    * dismisses it (or the call is cancelled, as dismissed). The value is
@@ -1107,6 +1113,8 @@ export function createSessionService(deps: {
    * user/message with the rest of the turn context before runtime delivery,
    * so the model sees it on each turn while chat rows show only the prompt. */
   purposeContext?: (projection: SessionProjection) => string | undefined;
+  /** Purposes whose outgoing calls are held once they have asked. */
+  holdsOutgoing?: (purpose: string) => boolean;
   /** The owning account's "Delete failed startup sessions" choice. Automatic
    * removal of an empty or failed delegated child asks it first; `false`
    * keeps the child visible as failed. Omitted means allowed (tests and
@@ -1554,6 +1562,8 @@ export function createSessionService(deps: {
     /** Present for a call that leaves a matter: it is held before it runs. */
     outgoing?: OutgoingCall;
   }>();
+  /** Asked to be written differently, until the agent's next call of that tool in this turn. */
+  const askedAgain = new Map<string, { requestId: string; tool: string; words: string; versions: PermissionInputVersion[] }>();
   const holdClock = deps.holdClock ?? systemHoldClock;
   /** Works without the session lock: the release looks at the mark last. */
   const takeBackHold = (hold: OutgoingHold | undefined): void => {
@@ -8396,6 +8406,7 @@ export function createSessionService(deps: {
     scope?: "session" | "project",
     auto = false,
     release?: OutgoingHold,
+    revise?: string,
   ): Promise<void> => {
     if (reply !== "once" && reply !== "always" && reply !== "reject") {
       throw Object.assign(new Error("permission reply must be once, always, or reject"), { code: "invalid-input" });
@@ -8438,7 +8449,7 @@ export function createSessionService(deps: {
     const operation = assertChosenIntent(choice, expected);
     const completion = {
       type: "permission/resolved",
-      data: { requestId, reply, ...(scope ? { scope } : {}), ...(auto ? { auto: true } : {}) },
+      data: { requestId, reply, ...(scope ? { scope } : {}), ...(auto ? { auto: true } : {}), ...(revise ? { revise } : {}) },
       ignorable: true,
     };
     const outcome = shellRequest
@@ -8512,7 +8523,7 @@ export function createSessionService(deps: {
   };
 
   /** A child's hold is shown on its parent's mirrored card too. */
-  const appendHoldEvent = async (sessionId: string, type: "permission/held" | "permission/hold-cancelled", data: JsonObject): Promise<void> => {
+  const appendHoldEvent = async (sessionId: string, type: "permission/held" | "permission/hold-cancelled" | "permission/edited", data: JsonObject): Promise<void> => {
     await appendAndBroadcast(sessionId, type, data, { ignorable: true });
     const parentId = (await store.projection(sessionId))?.parentId;
     if (!parentId) return;
@@ -8529,6 +8540,7 @@ export function createSessionService(deps: {
       pendingAgentToolPermissions.delete(String(event.data.requestId));
       pending.resolve("deny");
     } else if (event.type === "turn/stopped") {
+      askedAgain.delete(event.sessionId);
       for (const pending of [...pendingAgentToolPermissions.values()]) {
         if (pending.outgoing && pending.sessionId === event.sessionId) pending.close();
       }
@@ -8625,6 +8637,7 @@ export function createSessionService(deps: {
     requestId: string,
     action: PermissionHoldAction,
     person?: SessionPersonScope,
+    options?: { revision?: number },
   ): Promise<PermissionHoldResult | undefined> => {
     if (action !== "start" && action !== "stop" && action !== "cancel") {
       throw Object.assign(new Error("action must be start, stop or cancel"), { code: "invalid-input" });
@@ -8638,8 +8651,8 @@ export function createSessionService(deps: {
     // Any other request keeps its own way, and waits for no lock here.
     if (action === "start" && !outgoingOf((await logFacts(target)).openPermissions.get(requestId))) return undefined;
     return withSessionLock(target, async (): Promise<PermissionHoldResult | undefined> => {
-      const request = (await logFacts(target)).openPermissions.get(requestId);
       const by: JsonObject = person ? { by: person.userId } : {};
+      const request = (await logFacts(target)).openPermissions.get(requestId);
       if (!request) {
         // An unknown request, too, is replyPermission's to refuse.
         if (action === "start") return undefined;
@@ -8681,6 +8694,9 @@ export function createSessionService(deps: {
         return { state: "open" };
       }
       await assertTurnPerson(target, personApprovedToolOf(request.data.patterns), person);
+      if (options?.revision !== undefined && options.revision !== call.revision) {
+        throw Object.assign(new Error("it has been changed since; nothing left"), { code: "changed" });
+      }
       if (call.hold && call.hold.until !== null && !call.hold.takenBack) return { state: "held", until: call.hold.until };
       const turnId = lastTurnId.get(target);
       const until = holdClock.now() + OUTGOING_HOLD_MS;
@@ -8701,6 +8717,83 @@ export function createSessionService(deps: {
       }
       return { state: "held", until };
     });
+  };
+
+  /** An open outgoing request whose call still stands, under the session
+   *  lock, for the person who changes it. Whatever is changed needs a new
+   *  press, so a hold on it is taken back first. */
+  const withStandingCall = async <T>(
+    sessionId: string,
+    requestId: string,
+    person: SessionPersonScope | undefined,
+    change: (target: string, call: OutgoingCall, by: JsonObject) => Promise<T>,
+  ): Promise<T> => {
+    const asked = pendingAgentToolPermissions.get(requestId);
+    // Before anything is awaited, so that the change wins over the release.
+    if (asked?.sessionId === sessionId) takeBackHold(asked.outgoing?.hold);
+    const target = await requestOwner(sessionId, requestId);
+    if (target !== sessionId && asked?.sessionId === target) takeBackHold(asked.outgoing?.hold);
+    return withSessionLock(target, async () => {
+      const request = (await logFacts(target)).openPermissions.get(requestId);
+      if (!request) {
+        const replied = (await eventsOfTypeList(target, ["permission/resolved"]))
+          .find((event) => event.data.requestId === requestId)?.data.reply;
+        if (replied === "once") throw Object.assign(new Error("too late: it was already let go"), { code: "already-released" });
+        throw Object.assign(new Error("permission request not found"), { code: replied === undefined ? "not-found" : "already-cancelled" });
+      }
+      const pending = pendingAgentToolPermissions.get(requestId);
+      const projection = await store.projection(target);
+      if (!outgoingOf(request)) throw Object.assign(new Error("this request cannot be changed"), { code: "invalid-input" });
+      if (!pending?.outgoing || pending.sessionId !== target || !projection || projection.status === "archived" || !turnActive(target)) {
+        if (pending?.outgoing) pending.close();
+        else await expirePermissionRequest(target, requestId);
+        throw Object.assign(new Error("the call is no longer waiting; nothing left"), { code: "conflict" });
+      }
+      await assertTurnPerson(target, personApprovedToolOf(request.data.patterns), person);
+      const by: JsonObject = person ? { by: person.userId } : {};
+      const call = pending.outgoing;
+      if (call.hold) {
+        takeBackHold(call.hold);
+        call.hold = undefined;
+        await appendHoldEvent(target, "permission/hold-cancelled", { requestId, ...by });
+      }
+      return change(target, call, by);
+    });
+  };
+
+  const readPermissionInput = async (
+    sessionId: string,
+    requestId: string,
+    person?: SessionPersonScope,
+    options?: { again?: boolean },
+  ): Promise<PermissionInputDto> => {
+    const target = await requestOwner(sessionId, requestId);
+    const request = (await logFacts(target)).openPermissions.get(requestId);
+    const pending = pendingAgentToolPermissions.get(requestId);
+    if (!request || !outgoingOf(request) || !pending?.outgoing || pending.sessionId !== target) {
+      throw Object.assign(new Error("permission request not found"), { code: "not-found" });
+    }
+    await assertTurnPerson(target, personApprovedToolOf(request.data.patterns), person);
+    const { outgoing } = pending;
+    const { revision } = outgoing;
+    const about = await aboutOf(outgoing, options?.again);
+    // The call may have ended, or another person's turn begun, meanwhile.
+    if (about) {
+      if (pendingAgentToolPermissions.get(requestId) !== pending) {
+        throw Object.assign(new Error("permission request not found"), { code: "not-found" });
+      }
+      await assertTurnPerson(target, personApprovedToolOf(request.data.patterns), person);
+    }
+    // Changed meanwhile: what was read is about the words before.
+    if (outgoing.revision !== revision) return readPermissionInput(sessionId, requestId, person);
+    const shown = about && ("failed" in about ? about : about.shown);
+    const editable = editableFields(outgoing);
+    return {
+      requestId, tool: outgoing.tool, ...outgoing.shown,
+      ...(shown && Object.keys(shown).length ? { about: shown } : {}),
+      revision: outgoing.revision,
+      ...(editable.length ? { editable, versions: outgoing.versions, current: outgoing.current } : {}),
+    };
   };
 
   const replyQuestionCore = async (
@@ -14159,19 +14252,35 @@ export function createSessionService(deps: {
         ? { state: "confirmed", mutationKind: "queue-admission", updatedAt: admitted.time }
         : { state: "absent" };
     },
+    awaitsRewording: (sessionId, toolName) => askedAgain.get(sessionId)?.tool === toolName,
     async requestAgentToolPermission(input) {
       if (input.signal?.aborted) return "deny";
       const projection = await activeAgentToolSession(input);
       if (!projection) return "permission-required";
+      const strict = input.outgoing ? await withinMatter((id) => store.projection(id), projection.id) : false;
       const outgoing: OutgoingCall | undefined = input.outgoing
-        && await withinMatter((id) => store.projection(id), projection.id)
+        && (strict || await holdsOutgoing((id) => store.projection(id), projection.id, deps.holdsOutgoing))
         ? {
             undo: input.outgoing.undo,
             tool: input.toolName,
             shown: shownInput(input.input ?? {}, redactShown),
             ...(input.about ? { read: input.about } : {}),
+            ...(input.edit ? { edit: input.edit } : {}),
+            revision: 1,
+            versions: [],
+            current: 0,
           }
         : undefined;
+      const wished = outgoing && askedAgain.get(projection.id);
+      const revises = wished && wished.tool === input.toolName ? wished : undefined;
+      if (outgoing) {
+        if (revises) {
+          askedAgain.delete(projection.id);
+          outgoing.versions = revises.versions;
+        }
+        addVersion(outgoing, { by: "agent", at: holdClock.now(), ...(revises ? { words: revises.words } : {}) });
+      }
+      const called = outgoing?.edit?.input();
       const metadata = input.metadata
         ? input.toolId === VAULT_RUN_TOOL_ID
           ? vaultRunMetadata(projection, input.metadata)
@@ -14182,18 +14291,24 @@ export function createSessionService(deps: {
         patterns: [input.toolId],
         tool: input.toolName,
         ...(metadata ? { metadata } : {}),
-        ...(outgoing ? { outgoing: true } : {}),
+        // In a matter, and where a person has just asked for another wording,
+        // it is always theirs to answer.
+        ...(strict || revises ? { outgoing: true } : {}),
       };
       let scopeOutcome: ScopeCheckOutcome | undefined;
       const automatic = await automaticPermissionResolution(projection.id, request, { onOutcome: (outcome) => { scopeOutcome = outcome; } });
       if (automatic) return automatic.reply === "reject" ? "deny" : "allow";
 
       const requestId = `pkg_${randomUUID()}`;
-      return new Promise<"allow" | "deny">((resolveDecision) => {
+      return new Promise<"allow" | "deny" | OutgoingAnswer>((resolveDecision) => {
         const finish = (decision: "allow" | "deny") => {
           outgoing?.hold?.disarm?.();
           input.signal?.removeEventListener("abort", abort);
-          resolveDecision(decision);
+          const sent = outgoing?.edit?.input();
+          const changed = called && sent ? changedFields(called, sent) : [];
+          resolveDecision(decision === "allow" && changed.length ? { verdict: "allow", input: sent!, changed }
+            : decision === "deny" && outgoing?.revise ? { verdict: "deny", words: outgoing.revise }
+              : decision);
         };
         const abort = () => {
           if (!pendingAgentToolPermissions.delete(requestId)) return;
@@ -14239,7 +14354,7 @@ export function createSessionService(deps: {
             // keys travel with it, so a later policy change can re-judge it.
             // A global-instructions change is answered once by a person too.
             ...(outgoing
-              ? { allowedScopes: ["once"], manual: true, outgoing: { undo: outgoing.undo } }
+              ? { allowedScopes: ["once"], manual: true, outgoing: { undo: outgoing.undo }, ...(revises ? { revises: revises.requestId } : {}) }
               : vaultRunPermission(request)
               ? { allowedScopes: ["once"], manual: true, ...(metadata ? { metadata } : {}) }
               : personApprovedToolOf(request.patterns)
@@ -18308,28 +18423,45 @@ export function createSessionService(deps: {
 
     holdPermission,
 
-    async permissionInput(sessionId, requestId, person, options) {
-      const target = await requestOwner(sessionId, requestId);
-      const request = (await logFacts(target)).openPermissions.get(requestId);
-      const pending = pendingAgentToolPermissions.get(requestId);
-      if (!request || !outgoingOf(request) || !pending?.outgoing || pending.sessionId !== target) {
-        throw Object.assign(new Error("permission request not found"), { code: "not-found" });
-      }
-      await assertTurnPerson(target, personApprovedToolOf(request.data.patterns), person);
-      const { outgoing } = pending;
-      const about = await aboutOf(outgoing, options?.again);
-      // The call may have ended, or another person's turn begun, meanwhile.
-      if (about) {
-        if (pendingAgentToolPermissions.get(requestId) !== pending) {
-          throw Object.assign(new Error("permission request not found"), { code: "not-found" });
+    permissionInput: readPermissionInput,
+
+    async editPermissionInput(sessionId, requestId, edit, person) {
+      await withStandingCall(sessionId, requestId, person, async (target, call, by) => {
+        if ("version" in edit) {
+          const wording = Number.isInteger(edit.version) ? call.versions[edit.version] : undefined;
+          if (!wording) throw Object.assign(new Error("no such version"), { code: "invalid-input" });
+          if (edit.version === call.current) return;
+          // Whatever that wording did not have is cleared.
+          changeOutgoing(call, Object.fromEntries(editableFields(call).map((name) => [name, wording.input[name] ?? null])), redactShown);
+          call.current = edit.version;
+        } else {
+          changeOutgoing(call, edit.input, redactShown);
+          addVersion(call, { by: "person", at: holdClock.now() });
         }
-        await assertTurnPerson(target, personApprovedToolOf(request.data.patterns), person);
+        await appendHoldEvent(target, "permission/edited", { requestId, ...by });
+      });
+      return readPermissionInput(sessionId, requestId, person);
+    },
+
+    async revisePermission(sessionId, requestId, words, person) {
+      const said = typeof words === "string" ? words.trim() : "";
+      if (!said || said.length > OUTGOING_WORDS_MAX) {
+        throw Object.assign(new Error(`say what to change in at most ${OUTGOING_WORDS_MAX} characters`), { code: "invalid-input" });
       }
-      const shown = about && ("failed" in about ? about : about.shown);
-      return {
-        requestId, tool: outgoing.tool, ...outgoing.shown,
-        ...(shown && Object.keys(shown).length ? { about: shown } : {}),
-      };
+      await withStandingCall(sessionId, requestId, person, async (target, call) => {
+        call.revise = said;
+        // Known before the agent hears of it: its next call may come at once.
+        askedAgain.set(target, { requestId, tool: call.tool, words: said, versions: call.versions });
+        try {
+          await replyPermissionCore(target, requestId, "reject", undefined, false, undefined, said);
+        } catch (error) {
+          if (pendingAgentToolPermissions.get(requestId)?.outgoing === call) {
+            call.revise = undefined;
+            askedAgain.delete(target);
+          }
+          throw error;
+        }
+      });
     },
 
     async delegatePermission(sessionId, requestId) {
@@ -18862,7 +18994,8 @@ export function createSessionService(deps: {
   const reopenHoldsAfterRestart = async (): Promise<void> => {
     for (const row of await store.projections()) {
       if (row.status === "archived" || row.status === "idle") continue;
-      if (!await withinMatter((id) => store.projection(id), row.id)) continue;
+      // A purpose is enough: its package may not have come up yet to say that it holds.
+      if (!row.purpose && !await withinMatter((id) => store.projection(id), row.id)) continue;
       await withSessionLock(row.id, async () => {
         for (const requestId of [...(await logFacts(row.id)).heldPermissions]) {
           if (serviceDisposed || pendingAgentToolPermissions.has(requestId)) continue;

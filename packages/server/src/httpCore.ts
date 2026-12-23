@@ -1401,9 +1401,17 @@ async function dispatchHttp(
         const scope = b.scope === "session" || b.scope === "project" ? b.scope : undefined;
         // A person's approval of what leaves a matter only starts its ten seconds.
         const held = b.reply === "once" || b.reply === "always"
-          ? await space().sessions.holdPermission?.(m[1]!, m[2]!, "start")
+          ? await space().sessions.holdPermission?.(m[1]!, m[2]!, "start", undefined,
+            typeof b.revision === "number" ? { revision: b.revision } : undefined)
           : undefined;
         if (held) return json(res, 200, { ok: true, ...held });
+        // Not this wording: the refusal carries their words to the agent.
+        if (b.reply === "reject" && b.revise !== undefined) {
+          const revisePermission = space().sessions.revisePermission;
+          if (!revisePermission) throw Object.assign(new Error("this request cannot be sent back"), { code: "unsupported" });
+          await revisePermission(m[1]!, m[2]!, typeof b.revise === "string" ? b.revise : "");
+          return json(res, 200, { ok: true });
+        }
         await space().sessions.replyPermission(m[1]!, m[2]!, b.reply as "once" | "always" | "reject", scope);
         return json(res, 200, { ok: true });
       }
@@ -1423,6 +1431,17 @@ async function dispatchHttp(
         if (!permissionInput) throw Object.assign(new Error("the input is unavailable"), { code: "unsupported" });
         return json(res, 200, await permissionInput(m[1]!, m[2]!, undefined,
           url.searchParams.get("again") === "1" ? { again: true } : undefined));
+      }
+      if (m && method === "POST") {
+        const editPermissionInput = space().sessions.editPermissionInput;
+        if (!editPermissionInput) throw Object.assign(new Error("changing it is unavailable"), { code: "unsupported" });
+        const b = await loadBody();
+        const changes = b.input;
+        if (typeof b.version !== "number" && (!changes || typeof changes !== "object" || Array.isArray(changes))) {
+          throw Object.assign(new Error("input must be an object, or version a number"), { code: "invalid-input" });
+        }
+        return json(res, 200, await editPermissionInput(m[1]!, m[2]!,
+          typeof b.version === "number" ? { version: b.version } : { input: changes as JsonObject }));
       }
       m = path.match(/^\/api\/sessions\/([^/]+)\/secrets\/([^/]+)$/);
       if (m && method === "POST") {
@@ -1685,7 +1704,7 @@ async function dispatchHttp(
         : e.code === "invalid-model" || e.code === "invalid-variant" ? 422
         // history-mismatch keeps its own code in the body so the client can
         // explain a failed exact-history branch, but shares 409 semantics.
-        : e.code === "conflict" || e.code === "catalog-changed" || e.code === "draft-conflict" || e.code === "history-mismatch" || e.code === "worktree-dirty" || e.code === "already-released" || e.code === "already-cancelled" || RECOVERY_CONFLICT_CODES.has(e.code ?? "") ? 409
+        : e.code === "conflict" || e.code === "catalog-changed" || e.code === "draft-conflict" || e.code === "history-mismatch" || e.code === "worktree-dirty" || e.code === "already-released" || e.code === "already-cancelled" || e.code === "changed" || RECOVERY_CONFLICT_CODES.has(e.code ?? "") ? 409
         : e.code === "payload-too-large" ? 413
         // A failed git subprocess (rejected push, no upstream, auth prompt
         // disabled, diverged fetch) is the user's to fix, not a server bug.

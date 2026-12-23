@@ -23,6 +23,7 @@ import type { StandingSpan } from "../src/telescope.ts";
 import { useBackStep } from "./backStep.ts";
 import { createActing, StandingProvider, type StandingContextValue } from "./context.ts";
 import { StandingDock, type StandingAway } from "./Dock.tsx";
+import { foldedDays } from "./folded.ts";
 import { clearFound } from "./found.ts";
 import { historyKeys, StandingHistoryPanel } from "./History.tsx";
 import { useStandingHistory } from "./history.ts";
@@ -69,8 +70,10 @@ interface Before { spot: StandingSpot | null; open: ReadonlySet<string> }
 export function Standing(props: StandingProps) {
   const {
     stream, who, headStart, talk, thinking, placeholder, status, waits, views, menu, history: options, today: arrange, awaits, lead, gist,
-    entryActions, side, cards, field: own, maxLength, files: inbox, over, onOverBack, empty, target, kind, tint, className,
+    entryActions, side, cards, field: own, maxLength, files: inbox, over, onOverBack, surfaces, empty, target, kind, tint, className,
+    details, bubbles = false, remember,
   } = props;
+  const detailed = !!details;
   const latest = useRef(props);
   latest.current = props;
   const state = useSyncExternalStore(stream.subscribe, stream.getState);
@@ -99,6 +102,8 @@ export function Standing(props: StandingProps) {
   const [place, setPlace] = useState<StandingScrollState>({ endHidden: false, left: false, day: null });
 
   // ---- today ----
+  const [above, setAbove] = useState(false);
+  const folds = useMemo(() => (bubbles && remember ? foldedDays(remember) : null), [bubbles, remember]);
   const page = state.entries.get(today) ?? NONE;
   const entries = useMemo(() => withLive(page, talk.live, state.outgoing), [page, talk.live, state.outgoing]);
   const shown = useMemo(() => arrange?.(entries) ?? entries, [arrange, entries]);
@@ -250,11 +255,13 @@ export function Standing(props: StandingProps) {
   }, []);
   const compose = useCallback((next: { text?: string; hint?: string } = {}) => {
     toConversation();
+    // History may have been covering the field (it lies beside it only where there is room).
+    if (!beside) history.setOpen(false);
     if (next.text) setDraft((now) => (now.trim() ? `${now.trimEnd()}\n\n${next.text}` : next.text!));
     if (next.hint) setHint(next.hint);
     focusField.current = true;
     draw();
-  }, [toConversation]);
+  }, [toConversation, beside]);
   useLayoutEffect(() => {
     if (!focusField.current || !field.current) return;
     focusField.current = false;
@@ -369,8 +376,8 @@ export function Standing(props: StandingProps) {
     return () => setQuestions((n) => n - 1);
   }, []);
   const value = useMemo<StandingContextValue>(
-    () => ({ stream, who, kinds, labels, projectId, say, compose, hint: setHint, jump: (to, back) => jump(to, back), openHistory, hold, asking, acting }),
-    [stream, who, kinds, labels, projectId, say, compose, jump, openHistory, hold, asking, acting],
+    () => ({ stream, who, kinds, labels, projectId, say, compose, hint: setHint, jump: (to, back) => jump(to, back), openHistory, hold, asking, acting, detailed, bubbles }),
+    [stream, who, kinds, labels, projectId, say, compose, jump, openHistory, hold, asking, acting, detailed, bubbles],
   );
 
   // ---- keys ----
@@ -417,7 +424,12 @@ export function Standing(props: StandingProps) {
   // The owner's own way for these words and this one exclude each other.
   const ownChip = !!own?.chip;
   const hadChip = useRef(ownChip);
-  useEffect(() => { if (ownChip && !hadChip.current) setAim(null); hadChip.current = ownChip; }, [ownChip]);
+  useEffect(() => {
+    if (ownChip && !hadChip.current) setAim(null);
+    // What the field asked for goes with the way it was asked for.
+    if (!ownChip && hadChip.current) setHint(null);
+    hadChip.current = ownChip;
+  }, [ownChip]);
   const [missed, setMissed] = useState(false);
   const branch = tr(matters?.informal ? "standing.aim.new.informal" : "standing.aim.new");
   const menuOf = (): LeanComposerProps["menu"] => {
@@ -452,6 +464,12 @@ export function Standing(props: StandingProps) {
       const how = own?.take?.(text, files);
       setDraft("");
       setFiles([]);
+      setMissed(false);
+      if (how?.aside) {
+        const with_ = files;
+        how.aside().catch(() => { setDraft((now) => (now.trim() ? `${text}\n\n${now}` : text)); setFiles(with_); setMissed(true); });
+        return;
+      }
       const words = files.length ? { attachments: files, ...how } : how;
       if (isStop(text) && matters?.holds.held.length) void halt(text).then(() => say(text, words));
       else say(text, words);
@@ -480,6 +498,13 @@ export function Standing(props: StandingProps) {
     />
   );
   const historyTitle = tr("standing.history");
+  // Signs share the name's line: where it is short, search is the menu's first word.
+  const signs = !!views?.items.every(({ icon }) => icon);
+  const tucked = signs && !beside;
+  const entriesOfMenu: readonly MenuEntry[] = [
+    ...(tucked ? [{ id: "search", label: historyTitle, icon: SearchIcon, onSelect: () => openHistory() } satisfies MenuEntry] : []),
+    ...menu ?? [],
+  ];
   const working = (talk.working || expecting) && !asked;
   // The live line tells it at the end of today; from anywhere else the name does.
   const doing = working && (!talking || place.endHidden) ? talk.doing ?? thinking : null;
@@ -513,13 +538,13 @@ export function Standing(props: StandingProps) {
   return (
     <StandingProvider value={value}>
       <MattersProvider value={matters}>
-      <div ref={root} className={`standing${className ? ` ${className}` : ""}`} data-kind={kind} data-tint={tint} data-list={listed ?? undefined}
+      <div ref={root} className={`standing${className ? ` ${className}` : ""}`} data-kind={kind} data-bubbles={bubbles || undefined} data-tint={tint} data-list={listed ?? undefined}
         data-life={life} data-still={(talking && place.endHidden) || undefined}
         onFocus={(event) => { if ((event.target as Element).closest(".standing-compose, .matter-dock")) setListens(true); }}
         onBlur={(event) => { if (!(event.relatedTarget as Element | null)?.closest?.(".standing-compose, .matter-dock")) setListens(false); }}
       >
         <header className="standing-head" inert={covered || (!!paged && !beside)}>
-          <div className="standing-head-inner" data-views={views ? "" : undefined}>
+          <div className="standing-head-inner" data-views={views ? (signs ? "icons" : "") : undefined}>
             <div className="standing-id">
               {headStart}
               <div className="standing-who" data-door={hasMatters || undefined}>
@@ -548,15 +573,18 @@ export function Standing(props: StandingProps) {
             </div>
             {views && (
               <nav className="standing-views" aria-label={views.label}>
-                {views.items.map(({ id, label }) => (
-                  <button key={id} type="button" className="standing-view" aria-current={id === views.current ? "page" : undefined} onClick={() => views.onChange(id)}>{label}</button>
+                {views.items.map(({ id, label, icon, marked }) => (
+                  <button
+                    key={id} type="button" className="standing-view" aria-current={id === views.current ? "page" : undefined} data-marked={marked || undefined}
+                    {...(icon ? { "aria-label": label, title: label } : {})} onClick={() => views.onChange(id)}
+                  >{icon ? <Icon icon={icon} size="lg" /> : label}</button>
                 ))}
               </nav>
             )}
             <div className="standing-actions">
-              <IconButton size="lg" icon={SearchIcon} label={historyTitle} aria-expanded={history.open} onClick={() => history.setOpen(!history.open)} />
-              {!!menu?.length && (
-                <Menu label={tr("standing.more")} entries={menu} align="end">
+              {!tucked && <IconButton size="lg" icon={SearchIcon} label={historyTitle} aria-expanded={history.open} onClick={() => history.setOpen(!history.open)} />}
+              {!!entriesOfMenu.length && (
+                <Menu label={tr("standing.more")} entries={entriesOfMenu} align="end">
                   {(trigger) => <IconButton size="lg" icon={MoreIcon} label={tr("standing.more")} {...trigger} />}
                 </Menu>
               )}
@@ -571,7 +599,7 @@ export function Standing(props: StandingProps) {
                 <div className="standing-under" inert={listed === "open"}>
                 <StandingPane
                   state={state} today={today} shown={shown} talk={talk} thinking={thinking} lead={lead} gist={gist} empty={empty} awaits={awaits}
-                  asked={asked} expecting={expecting} scroll={scroll} landing={landing} onPlace={setPlace} place={place} onRetry={onRetry}
+                  asked={asked} expecting={expecting} scroll={scroll} landing={landing} onPlace={setPlace} onAbove={setAbove} place={place} onRetry={onRetry} folds={folds}
                 />
                 </div>
                 {listed && (
@@ -583,7 +611,8 @@ export function Standing(props: StandingProps) {
                 </div>
                 <StandingDock
                   latest={!listed && place.endHidden && (place.left || news > 0)} news={news} onLatest={() => scroll.current?.toEnd()} away={bar}
-                  talk={talk} cards={missed ? <>{cards}<StandingMishap>{tr("standing.notSent")}</StandingMishap></> : cards} input={input} entryActions={entryActions}
+                  awaited={awaits && above && !listed ? { label: awaits.label, onGo: () => void jump({ day: awaits.day ?? today, id: awaits.id }) } : null}
+                  talk={talk} cards={missed ? <>{cards}<StandingMishap>{tr("standing.notSent")}</StandingMishap></> : cards} input={input} entryActions={entryActions} details={details}
                 />
               </>
             ) : <div key={views!.current} className="standing-scroll"><div className="standing-column standing-page">{views!.render(views!.current)}</div></div>}
@@ -621,6 +650,7 @@ export function Standing(props: StandingProps) {
           </>
         )}
         {over}
+        {surfaces}
       </div>
       </MattersProvider>
     </StandingProvider>

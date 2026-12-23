@@ -170,10 +170,13 @@ shape a variant:
 | --- | --- |
 | `kinds` | A view for each kind of the owner's records, and how it stands among the others: `stands` (`part`, `turn`, `apart`), `ownTime`, `gathers`, `quiet` |
 | `today(entries)` | Open matters that belong to today: put them among the entries, or take out what they replace |
-| `awaits` | The entry today still waits for; told beside the date once it has left the view |
-| `views` | Other pages of the same counterpart; the first one is the conversation |
+| `awaits` | The entry the page still waits for; told beside the date once it has left the view. With `day` it may stand in an earlier day |
+| `views` | Other pages of the same counterpart; the first one is the conversation. With an `icon` for each they stand in the name's own line |
+| `surfaces` | Sheets and popovers of the owner: they may speak to the conversation but have no place in it |
 | `files`, `maxLength` | The field takes files (picked, pasted or dropped on the page); how long the words may be |
-| `field` | More ways for the words to go: `menu` behind the plus, `chip` for the one chosen, `take` to deliver them that way |
+| `field` | More ways for the words to go: `menu` behind the plus, `chip` for the one chosen, `take` to deliver them that way. `aside` in its answer sends words about one thing on the page that are not said in the conversation; when they do not arrive they return to the field |
+| `bubbles`, `remember` | Both sides speak in bubbles (see [In bubbles](#in-bubbles)); the name under which the device keeps which days are folded |
+| `details(entry)` | All about one entry: a sheet on a phone by a long press, beside the message on a wide screen by the second button or the dots |
 | `cards`, `side`, `over` | Cards above the field, a third column, the whole page for a while; `onOverBack` closes the last, also by the device's own Back |
 | `target` | Bring the reader to a day or an entry, with a way back |
 | `matters.show` | Bring the reader to the page of a matter (`{ id }`, a new object goes again) or to the `"list"`; a closed or missing one opens the conversation |
@@ -202,6 +205,30 @@ Compose these before drawing anything new; that is what makes variants one hand.
 | `StandingFolds` > `li` > `StandingFold` | Lines that open in place |
 | `StandingAct`, `StandingLink` | An action in words; words that lead somewhere |
 | `StandingMishap`, `StandingWait` | What went wrong, where it did; words on their way |
+| `StandingTurn`, `StandingLong` | One message of the counterpart as a bubble with its line under it; a long one folded to its beginning |
+| `StandingUnder`, `StandingIcon` | The line under a bubble: a state in words, an action as an icon with a name |
+| `useEntryPress` | A long press, the second button and the keyboard's menu key, as `details` opens by them |
+
+A page that tells of a chat in its own words reads it with `useChatLog(sessionId)`
+(its messages, permissions and how far the reading is). `permissionWords` says
+what a permission would do, `quickAsk` returns a question a press can answer,
+and `StandingForm` is the chat's own form for the rest. A package of
+this repository takes these from here, never from the web app's private files.
+
+### In bubbles
+
+`bubbles` is the look of a messenger (`widgets/messenger.css`):
+
+- A day is one quiet word between messages. A press folds it to a line; the
+  device remembers which are folded.
+- The counterpart's message is a bubble, its line under it: time and state in
+  words, actions as icons. On the newest message they stand; on the others they
+  come with the pointer, a tap or a long press.
+- Icons have two sizes and one ink: 20 px in the head, the field and in sheets,
+  16 px in and under messages, both `--text-dim`. Only an answer to the
+  counterpart is words, and only one of them on the page carries the accent.
+- A run of messages by one side stands closer than a change of sides. Distances
+  still come from `src/rhythm.ts`.
 
 ## Matters
 

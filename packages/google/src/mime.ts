@@ -414,7 +414,7 @@ export function formatAddress(address: MimeAddress): string {
   return `${name} <${email}>`;
 }
 
-function recipients(label: string, values: string[] | undefined): string[] {
+export function recipients(label: string, values: string[] | undefined): string[] {
   const result: string[] = [];
   for (const value of values ?? []) {
     noLineBreaks(label, value);

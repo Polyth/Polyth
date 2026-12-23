@@ -6677,50 +6677,45 @@ that opens the navigator). Rules, pinned by `apps/web/test/packagePages.test.ts`
 
 #### What waits for the person on an agent's page
 
-An agent's page opens on its conversation, and at the head of today it lists
-what waits for the person, once, whatever report asked for it
-(`packages/agents/widgets/AgentStandingEntries.tsx`; the model is
-`agentAttention` in `widgets/agentFailure.ts`, DOM-free and tested in
-`packages/agents/test/agentAttention.test.ts`). Nothing waits: nothing is
-drawn. Most urgent first:
+An agent's page is a messenger: words on two sides, and what the agent asks
+stands where it was said, as its message, with the answers on the person's side
+(`packages/agents/widgets/AgentNeeds.tsx`, `AgentRequests.tsx`,
+`AgentLetter.tsx`; what stopped it comes from `agentAttention` in
+`widgets/agentFailure.ts`, DOM-free and tested in
+`packages/agents/test/agentAttention.test.ts`). There is no list of open things
+above the conversation: while one is out of view the pill beside the date leads
+to it, and the header says that it waits.
 
 - **Why it no longer wakes.** A failure streak or the daily limit stopped
-  the agent: the line says so, names how its last run ended, and carries
-  Resume (the limit lifts by itself and has no action). The header's status
-  stays the one word "Stopped"; the explanation and its action sit together.
+  the agent: a message in the place of that run says so, names how it ended, and
+  carries Resume (the limit lifts by itself and has no action). The header's
+  status stays the one word "Stopped".
 - **What stopped its newest run that only the person can clear.** A refused
   model route (the provider's own message, with Harness settings for the
   route that served the run) or an approval that waited past its timeout.
   Only the newest finished run speaks; a later run that finished, or one in
   progress, clears it. A run that was merely cut is not listed: it continues
   itself.
-- **What its reports asked for.** Every open `Needs you` request across the
-  journal (`openNeeds`): the newest wording, since when, a web link when the
-  report gave one, and its answers. A report asks in one of two ways, and
-  the line it wrote says which (`AgentNeed.kind`): `Needs you:` is something
-  the person does themselves, answered only with Done; `Needs your OK:` is a
-  yes or no the agent then acts on (`kind: "decision"`), answered with Go
-  ahead, Decline or Done. A request kept before the two were told apart
-  counts as the person's own. Go ahead
-  and Decline settle the request first, with the answer kept on it
-  (`done.answer`), so the line leaves the list at the tap and the agent is
-  not told it still waits; then they wake the agent with the person's answer
-  as their own message ("Yes, go ahead: …" / "No, do not do this: … Close
-  the request…"). A wake that is refused puts the request back and says why.
-  Done settles the request wherever it was asked, without waking the agent;
-  the agent closes one itself with a `Resolved:` line. A request that could
-  not be saved says so instead of failing silently.
+- **What its reports asked for** (`openNeeds`: the newest wording of each). The
+  line a report wrote says how (`AgentNeed.kind`): `Needs you:` is something the
+  person does themselves, answered only with Done; `Needs your OK:` is a yes or
+  no the agent then acts on (`kind: "decision"`); `Asks you:` is a question
+  (`kind: "question"`) with up to five short answers to press, several at once
+  with `Asks you (several):`, or none, and typed words answer it. A request kept
+  before they were told apart counts as the person's own. An answer to the last
+  two is the person's message: it settles the request with the answer kept on it
+  (`done.answer`) and wakes the agent. One that is refused opens the request
+  again and says why. Done settles the request without waking the agent; for the
+  rest of that day "no" and "done" can be taken back. The agent closes one itself
+  with a `Resolved:` line.
+- **What a run in progress waits for.** A permission in the words of what it
+  would do, a question with its answers, or the host's own card where a line
+  cannot say it whole. What comes of it without an answer is said beside the
+  time.
+- **A letter or an invitation it wants to send**: see
+  [Letters](#letters-of-an-agent).
 
-The list shows three lines (two on a phone) and folds the rest behind
-"N more". It is type on the page with a label, never a card or a banner, and
-all lines share one grid so dates and actions keep their columns; on a narrow
-page the action sits beside the words and the date under them, except a
-request's answers, which go on their own line under its words.
-
-Under a report, `Needs you` is only the record of what that report asked
-("Asked you", settled ones struck through): the to-do lives above, never in
-two places. Requests that wait inside a run in progress (approvals,
-questions) are answered at the composer's dock, not here.
+One answer on the page carries the accent, the newest one.
 
 A run that did not finish never reads "The run failed" with its first
 passing line presented as a report. Its headline says what happened
@@ -6733,6 +6728,33 @@ count, and, on the newest run of an agent that will wake again, when it
 starts from what this run left. Only the row's mark is red; the words stay
 in the page's ink. A report reached after a continuation or after the
 person redirected the run says so beside its time.
+
+#### Letters of an agent
+
+A letter or an invitation an agent wants to send through Google is one message
+with every word of it: whom, about what, the text, the files. It stays one
+message from the first asking to the sending (`AgentLetter.tsx`; the rules are
+in `letterModel.ts`, pure).
+
+- **Send** lets out exactly what is on the screen. Ten seconds are counted under
+  it, with a pencil and a cross to take it back; either opens it again, and it
+  goes only by a new press.
+- **Change** aims the composer at this letter: a chip says so, files are off, and
+  the words go to the letter, not into the conversation. The letter dims while the
+  agent writes it anew, and the new wording takes its place with what changed
+  marked. Words that did not arrive return to the field. The aim falls away when
+  the letter was answered elsewhere.
+- **The pencil** changes it by hand: a tall sheet on a phone, in place on a wide
+  screen. Unsaved changes are kept while the page lives and are marked on the
+  pencil. A field whose value was cut or hidden for the screen cannot be changed.
+- **Versions.** Each change is one, by the agent or by the person. "version N"
+  opens the list, the arrow beside it goes one back.
+- **Don't send** refuses it. Words typed in the composer never send a letter; a
+  restart, a stop or an approval that timed out sends nothing.
+- What a letter says is in the server's memory while it waits and in the page's
+  after that. The run keeps only whom, about what, when and what became of it, so
+  after a reload a sent letter is one short line. Stopping the agent while it
+  rewrites leaves the letter unsent for good: its call is gone.
 
 #### Split sessions view (two chats side by side)
 

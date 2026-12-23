@@ -56,6 +56,8 @@ export function dayRows(
   entries: readonly StandingEntryDto[],
   stance: (kind: string) => StandingStance,
   unread: StandingUnread | null = null,
+  /** Hours are written between the entries; without them every message tells its own. */
+  hours = true,
 ): StandingRow[] {
   const rows: StandingRow[] = [];
   let above: StandingEntryDto | null = null;
@@ -74,7 +76,7 @@ export function dayRows(
     }
     // Under the date itself an hour already says that everything here is new.
     if (fresh && (rows.length || how.ownTime)) rows.push({ type: "new", key: "new", gap: rows.length ? "turn" : "first" });
-    if (!how.ownTime && pause) {
+    if (hours && !how.ownTime && pause) {
       const over = rows.at(-1);
       rows.push({ type: "time", key: `time:${key}`, gap: !over ? "first" : over.type === "new" ? "close" : "turn", at: entry.at });
     }

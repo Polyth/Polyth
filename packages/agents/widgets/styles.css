@@ -1106,41 +1106,6 @@
   from { background: var(--accent-wash); }
   to { background: transparent; }
 }
-.agents-page .agent-artifact-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1) var(--space-4);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.agents-page .agent-artifact-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  max-width: 100%;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--text-dim);
-  font: inherit;
-  font-size: var(--font-response);
-  text-decoration: none;
-  cursor: pointer;
-}
-.agents-page .agent-artifact-chip > span {
-  overflow: hidden;
-  text-decoration: underline;
-  text-decoration-color: color-mix(in srgb, currentColor 35%, transparent);
-  text-decoration-thickness: 1px;
-  text-underline-offset: 0.22em;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.agents-page .agent-artifact-chip .ui-icon { flex: none; width: 15px; height: 15px; color: var(--faint); }
-@media (hover: hover) {
-  .agents-page .agent-artifact-chip:hover { color: var(--text); }
-}
 .agents-page .agent-permission {
   display: flex;
   flex-direction: column;
@@ -1362,9 +1327,6 @@
 .agents-page .agent-screen { container: agent-screen / inline-size; }
 .agents-page .agent-section-title { margin: 0; color: var(--text); font-size: var(--font-label); font-weight: 600; }
 .agent-artifacts { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
-.agent-artifacts-head { display: flex; align-items: center; gap: var(--space-2); }
-.agent-artifacts-title { margin: 0; color: var(--text); font-size: var(--font-response); font-weight: 600; }
-.agent-artifacts-count { color: var(--faint); font-size: var(--font-meta); font-variant-numeric: tabular-nums; }
 .agent-artifacts-filter { display: flex; flex-wrap: wrap; gap: var(--space-1); }
 .agent-artifacts-filter-option {
   min-height: 24px;
@@ -1410,16 +1372,20 @@
 .agent-artifact-name { color: var(--text); font-size: var(--font-label); }
 .agent-artifact-origin { color: var(--faint); font-size: var(--font-meta); }
 .agent-artifact-time { color: var(--faint); font-size: var(--font-meta); font-variant-numeric: tabular-nums; }
-.agent-artifact-jump { position: absolute; inset-inline-end: 0; }
+.agent-artifact-signs { position: absolute; inset-inline-end: 0; display: flex; gap: var(--space-1); }
+.agent-artifact-signs .ui-icon { inline-size: var(--icon-sm); block-size: var(--icon-sm); }
 @media (hover: hover) and (pointer: fine) {
-  .agent-artifact-open:hover { background: var(--surface-overlay-hover); }
-  .agent-artifact-jump { opacity: 0; transition: opacity var(--motion-fast) var(--motion-ease); }
-  .agent-artifact-row:is(:hover, :focus-within) .agent-artifact-jump { opacity: 1; }
+  .agent-artifact-row:hover > .agent-artifact-open { background: var(--surface-overlay-hover); }
+  .agent-artifact-signs { opacity: 0; transition: opacity var(--motion-fast) var(--motion-ease); }
+  .agent-artifact-signs[data-file] > .agent-artifact-jump { display: none; }
+  .agent-artifact-row:is(:hover, :focus-within) > .agent-artifact-signs { opacity: 1; }
   .agent-artifact-row:is(:hover, :focus-within) .agent-artifact-time { visibility: hidden; }
+  .agent-artifact-row:is(:hover, :focus-within) > .agent-artifact-open:has(+ [data-file]) { padding-inline-end: calc(var(--control-h-sm, 28px) * 3); }
 }
 @media (hover: none), (pointer: coarse) {
   .agent-artifact-time { display: none; }
   .agent-artifact-open { padding-inline-end: calc(var(--hit-min) + var(--space-1)); }
+  .agent-artifact-signs[data-file] > :not(.agent-artifact-jump) { display: none; }
 }
 .agent-artifact-open:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 0; }
 .agent-artifacts-more {

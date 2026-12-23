@@ -203,6 +203,11 @@ and every other motion keep playing. Browsers have no such signal.
 - Sizes are tokens via the `Icon` wrapper: `sm` 16 (dense rows, compact
   buttons), `md` 18 (standard controls), `lg` 20 (prominent/mobile controls),
   `xl` 24 (mobile emphasis, empty-state marks). Stroke width 1.75.
+- A conversation in bubbles (`packages/standing-chat/widgets/messenger.css`)
+  uses two of them so that the painted line looks equally heavy: `lg` at 1.8 in
+  the head, the composer and sheets, `sm` at 2 in and under messages, all in
+  `--text-dim`. A state is a word, an action is an icon with a tooltip and an
+  accessible name.
 - Decorative icons are `aria-hidden`; pass `label` only when the icon is the
   content.
 - An agent's action steps in the chat are drawn by `ActionGlyph`

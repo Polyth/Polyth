@@ -21,6 +21,7 @@ import type {
 } from "@polyth/contracts";
 import { semanticCapabilityRevision } from "@polyth/harness-runtime";
 import { READ_FILE_TOOL_NAME, type SessionOutputCache } from "@polyth/session/output-cache";
+import type { OutgoingAnswer, OutgoingEditor } from "./sessions/outgoingHold.ts";
 import { MORE_TOOLS_ID, READ_SKILL_ID, readMoreToolsRequest, readSkillRequest, type GrantedSkill } from "./contextSources.ts";
 
 export const AGENT_TOOLS_MCP_NAME = "polyth-agent-tools";
@@ -166,13 +167,26 @@ export function summarizeToolInput(input: JsonObject): JsonObject | undefined {
   return entries.length ? Object.fromEntries(entries.slice(0, SUMMARY_LIMIT)) : undefined;
 }
 
+const NOTE_CHARS = 20_000;
+/** For the agent: what of its call the person changed by hand. It goes with
+ *  the result and with a failure alike, so that a retry keeps their words. */
+export function changedByPersonNote(input: JsonObject, changed: readonly string[]): string {
+  const now = JSON.stringify(Object.fromEntries(changed.map((name) => [name, input[name] ?? null])));
+  return `The person changed this call by hand before letting it out (${changed.join(", ")}). It ran with their version, not yours: ${now.length > NOTE_CHARS ? `${now.slice(0, NOTE_CHARS)}…` : now}`;
+}
+
+/** For the agent: the person wants the same thing said differently. */
+export const reviseByPersonNote = (tool: string, words: string): string =>
+  `Nothing left yet. The person read this call and asks for another wording: ${JSON.stringify(words)}. Change it as they ask, keep everything else, and call ${tool} again with the whole of it. They see the new version in the same place, so do not write to them about it first.`;
+
 /** Permission-engine verdict plus optional contribution auto-approve and UI prompt. */
 export async function authorizePackageToolAfterPermissions(input: {
   tool: Extract<AgentCapabilityDescriptor, { kind: "tool" }>;
   grant: AgentToolAuthorizationGrant;
   contribution?: Pick<AgentCapabilityContribution, "autoApprove">;
   permissionVerdict: "allow" | "deny" | "ask";
-  /** The call leaves a matter: neither an allow rule nor the package answers it. */
+  /** The call leaves a matter, or a person asked for its new wording: neither
+   *  an allow rule nor the package answers it. */
   personOnly?: boolean;
   storage?: SpaceStorage;
   signal?: AbortSignal;
@@ -182,6 +196,8 @@ export async function authorizePackageToolAfterPermissions(input: {
   input?: JsonObject;
   /** Asks the tool what this call is about (`AgentCapabilityContribution.about`). */
   about?: (signal: AbortSignal) => Promise<OutgoingAbout>;
+  /** Lets the person change the arguments of this very call. */
+  edit?: OutgoingEditor;
   requestPermission?: (
     grant: AgentToolAuthorizationGrant & {
       toolId: string;
@@ -192,9 +208,10 @@ export async function authorizePackageToolAfterPermissions(input: {
       outgoing?: OutgoingEffect;
       input?: JsonObject;
       about?: (signal: AbortSignal) => Promise<OutgoingAbout>;
+      edit?: OutgoingEditor;
     },
-  ) => Promise<AgentToolAuthz>;
-}): Promise<AgentToolAuthz> {
+  ) => Promise<AgentToolAuthz | OutgoingAnswer>;
+}): Promise<AgentToolAuthz | OutgoingAnswer> {
   if (input.permissionVerdict === "allow" && !input.personOnly) return "allow";
   if (input.permissionVerdict === "deny") return "deny";
   const grant: AgentToolAuthorizationGrant = {
@@ -221,8 +238,10 @@ export async function authorizePackageToolAfterPermissions(input: {
         outgoing: input.tool.outgoing,
         ...(input.input ? { input: input.input } : {}),
         ...(input.about ? { about: input.about } : {}),
+        ...(input.edit ? { edit: input.edit } : {}),
       } : {}),
     });
+    if (typeof decision === "object") return decision;
     return decision === "allow" || decision === "permission-required" || decision === "deny"
       ? decision
       : "deny";
@@ -347,7 +366,7 @@ export function createAgentToolBridge(opts: {
     grant: AgentToolGrant,
     signal?: AbortSignal,
     input?: JsonObject,
-  ) => AgentToolAuthz | Promise<AgentToolAuthz>;
+  ) => AgentToolAuthz | OutgoingAnswer | Promise<AgentToolAuthz | OutgoingAnswer>;
   /** Session-scoped oversized-output paging cache. Absent → outputs pass through. */
   outputCache?: SessionOutputCache;
   /** The person the session acts for when the call runs (its `actor`). */
@@ -414,8 +433,18 @@ export function createAgentToolBridge(opts: {
     if (signal.aborted) return undefined;
     await opts.requested?.(descriptor, scopedGrant);
     const authorize = opts.authorize ?? defaultAuthorize;
+    let called = input;
+    let note = "";
     for (const subject of polythSessionAuthorizationSubjects(descriptor, scopedGrant, input)) {
-      const decision = await authorize(subject, scopedGrant, signal, input);
+      const answer = await authorize(subject, scopedGrant, signal, input);
+      if (typeof answer === "object" && answer.verdict === "deny") {
+        return fail(409, "asked-to-change", reviseByPersonNote(descriptor.name, answer.words));
+      }
+      if (typeof answer === "object") {
+        called = answer.input;
+        note = changedByPersonNote(answer.input, answer.changed);
+      }
+      const decision = typeof answer === "object" ? answer.verdict : answer;
       if (decision === "deny") return fail(403, "forbidden", "tool is not permitted");
       if (decision === "permission-required") {
         return fail(403, "permission-required", "Polyth authorization is required before this tool can run");
@@ -449,7 +478,7 @@ export function createAgentToolBridge(opts: {
       // turn, and a tool must use the current person's account, never a grant's.
       const actorUserId = sessionId && opts.actorOf ? await opts.actorOf(sessionId) : undefined;
       if (signal.aborted) return undefined;
-      const result = await liveExecute(input, {
+      const result = await liveExecute(called, {
         sessionId: sessionId ?? "",
         signal,
         projectId: liveGrant.projectId,
@@ -461,9 +490,9 @@ export function createAgentToolBridge(opts: {
           ? { requestSecret: (request: AgentSecretRequest) => opts.requestSecret!(sessionId, request, { name: liveDescriptor.name, owner: liveDescriptor.owner }, signal) }
           : {}),
       });
-      return { status: 200, body: pageToolOutput(opts.outputCache, sessionId, liveDescriptor, result) };
+      return { status: 200, body: pageToolOutput(opts.outputCache, sessionId, liveDescriptor, note ? { ...result, output: `${note}\n\n${result.output}` } : result) };
     } catch (error) {
-      return fail(400, "tool-failed", (error as Error).message);
+      return fail(400, "tool-failed", [(error as Error).message, note].filter(Boolean).join("\n\n"));
     }
   };
   /** `invoke`, plus the stand-in for lazy tools. A lazy tool runs through

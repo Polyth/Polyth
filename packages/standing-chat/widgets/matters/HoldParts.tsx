@@ -228,7 +228,8 @@ const KINDS: Readonly<Record<string, "folder" | "document" | "spreadsheet" | "pr
 /** Each person on a line of their own: an address is not broken in two. */
 const people = (value: string): string => value.replace(/(@[^\s,<>]+>?), /g, "$1\n");
 
-function valueOf({ key, value, count, anyone }: OutgoingFact): string {
+/** A fact of a call in the person's words. */
+export function factWords({ key, value, count, anyone }: OutgoingFact): string {
   switch (key) {
     case "access": return ROLES[value] ? tr(ROLES[value]!) : value;
     case "way": return tr("standing.hold.mail");
@@ -260,7 +261,7 @@ function Facts({ facts, fresh }: { facts: readonly OutgoingFact[]; fresh: Readon
               {wait && !value ? quiet : (
                 <>
                   {wait ? quiet : was !== undefined && <span className="matter-was" dir="auto">{was === value ? tr("standing.hold.same") : tr("standing.hold.was", { value: people(was) || tr("standing.hold.empty") })}</span>}
-                  <span dir="auto">{valueOf(fact)}{kindKey && <small>{tr(`standing.hold.kind.${kindKey}`)}</small>}</span>
+                  <span dir="auto">{factWords(fact)}{kindKey && <small>{tr(`standing.hold.kind.${kindKey}`)}</small>}</span>
                 </>
               )}
               {fresh.has(fact) && <span className="sr-only">{tr("standing.hold.new")}</span>}

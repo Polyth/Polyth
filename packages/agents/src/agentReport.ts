@@ -21,9 +21,14 @@ export type NeedAnswer = "yes" | "no";
 export interface AgentNeed {
   text: string;
   /** "decision": the agent waits for a yes or no and acts on it itself
-   *  (`Needs your OK:`). Absent: something the person does themselves
+   *  (`Needs your OK:`). "question": it waits for an answer in words
+   *  (`Asks you:`). Absent: something the person does themselves
    *  (`Needs you:`), which only they can call done. */
-  kind?: "decision";
+  kind?: "decision" | "question";
+  /** The answers a question offers, in the agent's words; their own always do. */
+  options?: string[];
+  /** Several of `options` may be chosen together. */
+  many?: boolean;
   /** Why, or what to do. */
   detail?: string;
   /** Where to do it (http/https only). */
@@ -37,7 +42,7 @@ export interface AgentReport {
   /** Absent when the message carries no Report line. */
   signal?: AgentSignal;
   headline?: string;
-  /** The message without its Report, Remember and Needs you / Needs your OK lines. */
+  /** The message without its protocol lines (Report, Remember, Needs you, Asks you…). */
   body: string;
   /** Durable notes, in the order written. */
   remember: string[];
@@ -59,6 +64,8 @@ export const REMEMBER_PER_RUN = 5;
 export const NEED_TEXT_LIMIT = 120;
 export const NEED_DETAIL_LIMIT = 240;
 export const NEEDS_PER_RUN = 3;
+export const NEED_OPTIONS = 5;
+export const NEED_OPTION_LIMIT = 60;
 const URL_LIMIT = 500;
 /** The notebook a person and an agent share; every run reads it. */
 export const NOTEBOOK_LIMIT = 6_000;
@@ -71,6 +78,9 @@ const REMEMBER_LINE = new RegExp(`^${DECOR}remember${DECOR}:${DECOR}(.+)$`, "i")
 // "Needs you: …" is the person's own to-do; "Needs your OK: …" asks for a yes
 // or no the agent then acts on (group 1 says which).
 const NEEDS_LINE = new RegExp(`^${DECOR}needs[ \\t]+you(r[ \\t]+(?:ok|okay|approval|decision))?${DECOR}:${DECOR}(.+)$`, "i");
+// "Asks you: <question> — <answer> | <answer>"; "Asks you (several):" lets more
+// than one be chosen (group 1).
+const ASKS_LINE = new RegExp(`^${DECOR}asks[ \\t]+you(?:[ \\t]*[(,][ \\t]*(several|many|multiple)[ \\t]*\\)?)?${DECOR}:${DECOR}(.+)$`, "i");
 const RESOLVED_LINE = new RegExp(`^${DECOR}resolved${DECOR}:${DECOR}(.+)$`, "i");
 export const RESOLVED_PER_RUN = 6;
 const NEXT_WAKE_LINE = new RegExp(`^${DECOR}next[ \\t]+wake${DECOR}:${DECOR}(.+)$`, "i");
@@ -124,6 +134,21 @@ function parseNeed(raw: string, decision = false): AgentNeed | undefined {
     ...(decision ? { kind: "decision" as const } : {}),
     ...(detail ? { detail } : {}),
     ...(url && url.length <= URL_LIMIT ? { url } : {}),
+  };
+}
+
+/** "<question> — <answer> | <answer> | <answer>"; the answers are optional. */
+function parseQuestion(raw: string, many: boolean): AgentNeed | undefined {
+  const parts = raw.split(/\s+[—–]\s+|\s+-\s+/);
+  const last = parts.length > 1 && parts.at(-1)!.includes("|") ? parts.pop()! : "";
+  const text = clean(parts[0] ?? "", NEED_TEXT_LIMIT);
+  if (!text) return undefined;
+  const detail = clean(parts.slice(1).join(" — "), NEED_DETAIL_LIMIT);
+  const options = [...new Set(last.split("|").map((option) => clean(option, NEED_OPTION_LIMIT)).filter(Boolean))].slice(0, NEED_OPTIONS);
+  return {
+    text, kind: "question",
+    ...(detail ? { detail } : {}),
+    ...(options.length > 1 ? { options, ...(many ? { many: true } : {}) } : {}),
   };
 }
 
@@ -259,6 +284,13 @@ export function parseAgentReport(text: string | undefined, options?: { projectRo
     if (need) {
       protocolAt.add(index);
       const value = parseNeed(need[2]!, Boolean(need[1]));
+      if (value && needs.length < NEEDS_PER_RUN && !needs.some((known) => known.text === value.text)) needs.push(value);
+      return;
+    }
+    const asked = ASKS_LINE.exec(line);
+    if (asked) {
+      protocolAt.add(index);
+      const value = parseQuestion(asked[2]!, Boolean(asked[1]));
       if (value && needs.length < NEEDS_PER_RUN && !needs.some((known) => known.text === value.text)) needs.push(value);
       return;
     }
@@ -466,11 +498,13 @@ export const REPORT_INSTRUCTIONS = [
   "Finish your final message with one line:",
   "Report: quiet|update|alert — <headline, under 12 words>",
   "The headline is shown above your message, so do not open the message by restating it: start with what follows from it.",
+  "Your page is a chat with the user: write the message the way you would write a short message to them. Plain sentences, the result first, a few lines unless they asked for more; no section headings, no log of what you did step by step, no file names they did not ask for.",
   "- quiet: nothing new that deserves the user's time; the run is filed silently.",
   "- update: a result worth reading.",
   "- alert: something needs the user's attention soon.",
   "For anything only the user can do themselves (a review, a sign-in, a test on a real device), add a line \"Needs you: <what> — <why or what to do> — <link>\" (the link is optional). It stays on your page as the user's to-do until they mark it done or you close it, so ask once, name the exact action, and never use it for something you can do yourself.",
   "When you only wait for the user's yes or no and will then do the work yourself (a risky upgrade, an irreversible or outward-facing step), write it as \"Needs your OK: <what you will do once they agree> — <why it needs them> — <link>\" instead: the user answers with one tap and you are woken with their answer. Never use it for something the user has to do themselves.",
+  "When you cannot go on without the user's answer in words, ask one short question with a line \"Asks you: <question> — <answer> | <answer>\": two to five short answers they can press, or none when only they know it; write \"Asks you (several):\" when more than one may be chosen. You are woken with what they said. Do not repeat the question in the message.",
   "When a request you made earlier no longer waits (the user did it, or it stopped mattering), close it with a line \"Resolved: <the same words>\".",
   "If you start background work and end your turn to wait for it, leave out the Report line until the final message: a message without it while that work runs is not your report.",
   "For anything later runs should know (a preference, a decision, a state to track), add a line \"Remember: <note>\". Keep notes short; they go into your notebook.",
@@ -481,4 +515,4 @@ export const REPORT_INSTRUCTIONS = [
 
 /** The same protocol, as a reminder in a continuing session. */
 export const REPORT_REMINDER =
-  "Finish with \"Report: quiet|update|alert — <headline>\" (shown above your message: do not restate it there; only in your final message, not while background work you wait for runs); add \"Remember: <note>\" lines for anything later runs should know, \"Needs you: <what> — <why> — <link>\" lines for what only the user can do themselves, \"Needs your OK: <what you will do> — <why> — <link>\" lines for a yes or no you then act on, and \"Resolved: <the same words>\" for an earlier request that no longer waits; list what the person would open as \"Artifact: <path or link> — <title>\" (deliverables only, not every file touched); when the user asks for something at your next wake rather than now, do not do it now: add \"Next wake: <what to do>\".";
+  "Write the message as a short chat message to the user: the result first, plain sentences, no headings or step log. Finish with \"Report: quiet|update|alert — <headline>\" (shown above your message: do not restate it there; only in your final message, not while background work you wait for runs); add \"Remember: <note>\" lines for anything later runs should know, \"Needs you: <what> — <why> — <link>\" lines for what only the user can do themselves, \"Needs your OK: <what you will do> — <why> — <link>\" lines for a yes or no you then act on, \"Asks you: <question> — <answer> | <answer>\" for a question you cannot go on without, and \"Resolved: <the same words>\" for an earlier request that no longer waits; list what the person would open as \"Artifact: <path or link> — <title>\" (deliverables only, not every file touched); when the user asks for something at your next wake rather than now, do not do it now: add \"Next wake: <what to do>\".";

@@ -96,3 +96,23 @@ package boundary and its build and resolver rules for one feature. If an
 installed package ever needs a standing conversation, the way is a host part
 `host.conversation.Standing`, with the host owning the render and a server
 service where one is needed, not an allowed import.
+
+### An agent's page is a messenger
+
+An agent's conversation was first drawn as a report: a card per run with checks,
+counters and buttons. It read as a planner, not as somebody one talks to. It is
+now the same stream with `bubbles`: words on two sides, a day as one quiet word,
+everything else about a run behind a long press or the dots.
+
+What the agent asks stands where it was said, as its message, with the answers on
+the person's side. Nothing docks above the field, so the newest thing on the page
+is always the last thing said.
+
+A letter is changed in two ways that are never mixed: words for the agent
+("Change", which aims the field at that letter and leaves no message behind) and
+the person's own hand (the pencil). Both make a version. What would leave is only
+what the person had before them: every change needs a new press, words typed in
+the field never send anything, and a restart or a timeout sends nothing. The
+text of a letter is kept in memory only, so after a reload a sent one shows whom,
+about what and when. Keeping the text in the journal was refused: it would copy
+other people's correspondence into a second store.

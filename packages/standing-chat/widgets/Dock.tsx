@@ -1,6 +1,5 @@
 // Under the stream: the way to its end, the way back from a jump, what is
 // asked of the person and the field they write in.
-import { useState } from "react";
 import { tr } from "../../../apps/web/src/i18n/index.ts";
 import LeanComposer, { type LeanComposerProps } from "../../../apps/web/src/components/LeanComposer.tsx";
 import QuestionPrompt from "../../../apps/web/src/components/QuestionCards.tsx";
@@ -19,28 +18,29 @@ export interface StandingAway {
   among?: { number: number; total: number | null; earlier: (() => void) | null; later: (() => void) | null };
 }
 
-export function StandingDock({ latest, news, onLatest, away, talk, cards, input, entryActions }: Pick<StandingProps, "talk" | "cards" | "entryActions"> & {
+export function StandingDock({ latest, news, onLatest, awaited, away, talk, cards, input, entryActions, details }: Pick<StandingProps, "talk" | "cards" | "entryActions" | "details"> & {
   /** The end is out of view and the reader may want it. */
   latest: boolean;
   /** What has come there meanwhile. */
   news: number;
   onLatest(): void;
+  /** What waits for the person has left the view above. */
+  awaited: { label: string; onGo(): void } | null;
   away: StandingAway | null;
   input: LeanComposerProps;
 }) {
-  // While one reads up the field is only its name and the microphone. It is the
-  // same field: a touch opens it with the keyboard, and one press speaks.
-  const [writes, setWrites] = useState(false);
-  const reads = latest || !!away;
-  const folded = reads && !writes && !input.value.trim() && !input.files?.value.length && !input.chip && !talk.questions.length;
   return (
     <div className="standing-dock">
-      {latest && !away && (
-        <div className="standing-latest">
-          {news > 0 && <span>{tr("standing.newBelow", { count: news })}</span>}
-          <button type="button" className="jump-latest" aria-label={tr("standing.toLatest")} title={tr("standing.toLatest")} onClick={onLatest}>
-            <Icon icon={ArrowDownIcon} size="md" />
-          </button>
+      {!away && (latest || awaited) && (
+        <div className="standing-pills">
+          {awaited && (
+            <button type="button" className="standing-pill" onClick={awaited.onGo}><Icon icon={ArrowUpIcon} size="sm" /><span>{awaited.label}</span></button>
+          )}
+          {latest && (
+            <button type="button" className="standing-pill" aria-label={news > 0 ? undefined : tr("standing.toLatest")} title={tr("standing.toLatest")} onClick={onLatest}>
+              <Icon icon={ArrowDownIcon} size="sm" />{news > 0 && <span>{tr("standing.newBelow", { count: news })}</span>}
+            </button>
+          )}
         </div>
       )}
       <div className="standing-column">
@@ -62,15 +62,9 @@ export function StandingDock({ latest, news, onLatest, away, talk, cards, input,
         {!!talk.permissions.length && <SlotHost slot="session.permission.requests" context={{ sessionId: talk.sessionId, requestIds: talk.permissions }} />}
         {talk.sessionId && talk.questions.map((question) => <QuestionPrompt key={question.id} m={question} sessionId={talk.sessionId!} />)}
         {cards}
-        <div
-          className="standing-compose" data-folded={folded || undefined}
-          onFocus={(event) => { if (event.target.matches("textarea")) setWrites(true); }}
-          onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setWrites(false); }}
-          // Not on the way down: what is pressed must not move from under the finger.
-          onClick={() => setWrites(true)}
-        >
-          <LeanComposer {...input} {...(folded ? { placeholder: tr("standing.write") } : {})} voice />
-          <StandingActions {...(entryActions ? { more: entryActions } : {})} />
+        <div className="standing-compose">
+          <LeanComposer {...input} voice />
+          <StandingActions {...(entryActions ? { more: entryActions } : {})} {...(details ? { details } : {})} />
         </div>
       </div>
     </div>

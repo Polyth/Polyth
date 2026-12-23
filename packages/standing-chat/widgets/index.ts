@@ -6,9 +6,15 @@ export { standingSource, type StandingQuery, type StandingRequest, type Standing
 export { useStanding, useStandingOptional, type StandingContextValue } from "./context.ts";
 export { StandingSaid, StandingYou } from "./words.tsx";
 export {
-  StandingAct, StandingEdit, StandingFold, StandingFolds, StandingLine, StandingLines, StandingLink, StandingMishap, StandingOffer,
-  StandingRecord, StandingReplies, StandingTopic, StandingWait, type StandingAnswer,
+  StandingAct, StandingEdit, StandingFold, StandingFolds, StandingIcon, StandingLine, StandingLines, StandingLink, StandingMishap, StandingOffer,
+  StandingRecord, StandingReplies, StandingTopic, StandingUnder, StandingWait, type StandingAnswer,
 } from "./pieces.tsx";
+export { useEntryPress } from "./press.ts";
+export { StandingLong, StandingTurn } from "./turn.tsx";
+export { quickAsk, StandingForm, useChatLog } from "./chatLog.tsx";
+export { permissionWords } from "./matters/ask.ts";
+export { factWords, leavingWords, useOutgoingContent } from "./matters/HoldParts.tsx";
+export { useLeft } from "./matters/holds.ts";
 export { gistOf } from "./Past.tsx";
 export { MatterLine, MatterSign } from "./matters/MatterLine.tsx";
 export { MatterPage } from "./matters/MatterPage.tsx";

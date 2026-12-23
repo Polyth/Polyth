@@ -683,10 +683,13 @@ export interface PermissionRequestData {
   allowedScopes?: PermissionScope[];
   /** Only a person answers it, one call at a time. */
   manual?: boolean;
-  /** The call reaches somebody outside and was made in a matter: its whole
-   *  content is at `GET /api/sessions/:id/permissions/:requestId/input`, and
-   *  answering `once` holds it (`permission/held`) instead of running it. */
+  /** The call reaches somebody outside and was made in a matter, or asked for
+   *  in a chat whose purpose holds what leaves it (`SessionPurposes`): its
+   *  whole content is at `GET /api/sessions/:id/permissions/:requestId/input`,
+   *  and answering `once` holds it (`permission/held`) instead of running it. */
   outgoing?: OutgoingEffect;
+  /** The request this one answers: a person had asked for another wording. */
+  revises?: string;
 }
 /** A tool call that reaches somebody outside. `undo`: `later` when what it did
  *  can still be taken back afterwards, `none` when it cannot. */
@@ -702,6 +705,9 @@ export interface PermissionHoldCancelledData {
   /** `changed`: what would have left is no longer what was shown. */
   reason?: "late" | "release-failed" | "server-restarted" | "changed";
 }
+/** `permission/edited`: a person changed what would go; the new content is at
+ *  the same `input` address. Nothing of it is in the event log. */
+export interface PermissionEditedData { requestId: string; by?: string }
 export type PermissionHoldAction = "start" | "stop" | "cancel";
 /** What is true after the action. */
 export type PermissionHoldResult = { state: "held"; until: number | null } | { state: "open" };
@@ -739,8 +745,30 @@ export interface OutgoingAbout {
 export interface PermissionInputDto {
   requestId: string; tool: string; input: JsonObject; truncated?: true;
   about?: OutgoingAbout | { failed: true };
+  /** Grows with every change. Sent back with the press, so that only what the
+   *  person had before them goes. */
+  revision: number;
+  /** Names of the arguments a person may change; absent when there are none. */
+  editable?: string[];
+  /** Its wordings, oldest first; `current` is the one that would go. */
+  versions?: PermissionInputVersion[];
+  current?: number;
 }
-export interface PermissionResolvedData { requestId: string; reply: "once" | "always" | "reject"; scope?: "session" | "project" }
+/** One wording of what waits to go: the values of its editable arguments. */
+export interface PermissionInputVersion {
+  by: "agent" | "person";
+  /** What the person asked for, when it is the agent's answer to that. */
+  words?: string;
+  at: number;
+  input: JsonObject;
+}
+/** Changes to the editable arguments (an empty value clears one), or an earlier version by its place. */
+export type PermissionInputEdit = { input: JsonObject } | { version: number };
+export interface PermissionResolvedData {
+  requestId: string; reply: "once" | "always" | "reject"; scope?: "session" | "project";
+  /** With `reject`: what the person asks to be written differently. */
+  revise?: string;
+}
 /** A person handed one open subagent request to the parent session's agent.
  * The child's record names the delegate; the parent's mirrored card carries
  * `sourceSessionId` instead. A person may still answer the request. */
@@ -4018,9 +4046,19 @@ export interface SessionService {
    *  only way such a call is let out: `replyPermission` refuses to. `start`
    *  answers undefined for any other request, which `replyPermission` takes.
    *  Too late throws `already-released` or `already-cancelled`. */
-  holdPermission?(sessionId: string, requestId: string, action: PermissionHoldAction, person?: SessionPersonScope): Promise<PermissionHoldResult | undefined>;
+  /** With `revision` (`PermissionInputDto`) a `start` for anything but what is
+   *  current throws `changed`. */
+  holdPermission?(sessionId: string, requestId: string, action: PermissionHoldAction, person?: SessionPersonScope, options?: { revision?: number }): Promise<PermissionHoldResult | undefined>;
   /** The whole input of an open outgoing request. Never in the event log. */
   permissionInput?(sessionId: string, requestId: string, person?: SessionPersonScope, options?: { again?: boolean }): Promise<PermissionInputDto>;
+  /** A person's own change to an open outgoing request: the call would run
+   *  with it, and its agent is told. Takes back a running hold: whatever is
+   *  changed needs a new press. */
+  editPermissionInput?(sessionId: string, requestId: string, edit: PermissionInputEdit, person?: SessionPersonScope): Promise<PermissionInputDto>;
+  /** A person asks for another wording: the call is refused with their words
+   *  for the agent, and its next call of that tool in this turn names the
+   *  request it `revises`. */
+  revisePermission?(sessionId: string, requestId: string, words: string, person?: SessionPersonScope): Promise<void>;
   /** A person hands one open subagent permission request to its parent
    *  session's agent. Accepts the child or the parent's mirrored card,
    *  records the delegation durably and wakes the parent with the redacted
@@ -6128,6 +6166,17 @@ export interface AgentCapabilityContribution {
    *  rights. Empty when the arguments already say it all. Never serialized;
    *  its answer never reaches a model or the event log. */
   about?: (input: JsonObject, ctx: ToolExecutionContext) => Promise<OutgoingAbout>;
+  /** For an `outgoing` tool: what of a waiting call a person may change by hand
+   *  before they let it out. Pure; never serialized. */
+  edit?: AgentToolEdit;
+}
+export interface AgentToolEdit {
+  /** Names of the arguments that may be changed in this very call. */
+  fields(input: JsonObject): readonly string[];
+  /** The whole call with the changes (only those names, an empty value clears
+   *  one). It keeps nothing that would still say the old words, and throws
+   *  when `execute` could not run the result. */
+  apply(input: JsonObject, changes: JsonObject): JsonObject;
 }
 
 export interface HarnessCapabilityRecord {

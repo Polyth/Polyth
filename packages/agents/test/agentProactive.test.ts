@@ -125,6 +125,23 @@ test("Needs your OK lines are decisions the agent acts on; Needs you lines stay 
   assert.doesNotMatch(report.body, /Electron 46|alert #172|real phone/);
 });
 
+test("Asks you lines are questions with answers to press; without any only the person's words answer", () => {
+  const report = parseAgentReport([
+    "The March invoice is missing.",
+    "Asks you: Which month should I start from? — March | April | From the beginning",
+    "**Asks you (several):** Who should get it? — the board meets on Friday — Anna | Petro | Anna | " + "x".repeat(90),
+    "Asks you: What is the account called?",
+    "Report: update — a question about invoices",
+  ].join("\n"));
+  assert.deepEqual(report.needs.map(({ options, ...need }) => [need, options?.map((option) => option.length > 60 ? "long" : option.slice(0, 5))]), [
+    [{ text: "Which month should I start from?", kind: "question" }, ["March", "April", "From "]],
+    [{ text: "Who should get it?", kind: "question", detail: "the board meets on Friday", many: true }, ["Anna", "Petro", "xxxxx"]],
+    [{ text: "What is the account called?", kind: "question" }, undefined],
+  ]);
+  assert.equal(report.body, "The March invoice is missing.");
+  assert.match(REPORT_INSTRUCTIONS, /Asks you: <question>/);
+});
+
 test("a kept report is cut whole: never inside a code block, a word or after an operator", () => {
   const prose = "The fix keeps the session open while the runtime restarts. ".repeat(20).trim();
   const cutInCode = `${prose}\n\n\`\`\`ts\nconst x = 1;\nif (session.parentId === undefined) {\n  return;\n}\n\`\`\``;

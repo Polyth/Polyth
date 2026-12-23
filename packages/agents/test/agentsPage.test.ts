@@ -183,7 +183,7 @@ async function showAdvanced(root: ParentNode): Promise<void> {
 /** An agent's Memory or Settings: the page's own view tabs. */
 async function openAgentPart(root: ParentNode, name: string): Promise<void> {
   const tab = [...root.querySelectorAll<HTMLButtonElement>(".standing-view")]
-    .find((item) => item.textContent?.trim() === name)!;
+    .find((item) => item.getAttribute("aria-label") === name)!;
   assert.ok(tab, `the ${name} view tab is on the page`);
   await act(async () => { tab.click(); await delay(30); });
 }
@@ -547,7 +547,7 @@ test("an event wake is added from the menu, previews the last day and is saved w
   await view.unmount();
 });
 
-test("a request waiting in an agent's run is answered above its message box, and from the home", async () => {
+test("a request waiting in an agent's run is answered in the talk, and from the home", async () => {
   resetRegistry();
   seedProject("ag-inbox", "Inbox");
   activateProject("ag-inbox");
@@ -567,9 +567,9 @@ test("a request waiting in an agent's run is answered above its message box, and
   const asked = page.slots.filter((entry) => entry.slot === "session.permission.requests");
   assert.ok(asked.length > 0, "the conversation asks the host for the session's permission card");
   assert.deepEqual(asked.at(-1)!.context, { sessionId: "ses-9", requestIds: ["req-1"] });
-  const wait = view.container.querySelector(".standing-dock .agent-permission-wait")!;
-  assert.match(wait.textContent ?? "", /waiting/);
-  assert.match(view.container.querySelector(".standing-status")!.textContent ?? "", /Waiting for your answer/);
+  const wait = view.container.querySelector('.standing-row[data-kind="request"]')!;
+  assert.ok(wait.querySelector(".standing-card"), "it stands where the run asked");
+  assert.match(view.container.querySelector(".standing-status")!.textContent ?? "", /^Waiting for you$/);
   await act(async () => { buttonNamed(wait, "Open session")!.click(); await delay(10); });
   assert.deepEqual(page.sessions, ["ses-9"], "the way into the session stays beside the card");
   await view.unmount();
@@ -691,7 +691,7 @@ test("an agent's settings say where the level applies", async () => {
   await view.unmount();
 });
 
-test("a question waits in its own card and is answered in its session", async () => {
+test("a question waits in the talk and is answered in its session", async () => {
   resetRegistry();
   seedProject("ag-ask", "Ask");
   activateProject("ag-ask");
@@ -706,8 +706,10 @@ test("a question waits in its own card and is answered in its session", async ()
   const page = agentsPage("agent-ask");
   const view = await mounted(page.element);
   await act(async () => { await delay(30); });
-  const card = view.container.querySelector(".standing-dock .agent-request")!;
-  assert.match(card.textContent ?? "", /Which branch\?/);
+  const asked = view.container.querySelector('.standing-row[data-kind="request"]')!;
+  assert.match(asked.querySelector(".standing-balloon")!.textContent ?? "", /Which branch\?/);
+  await act(async () => { buttonNamed(asked, "Answer in the session")?.click(); await delay(10); });
+  assert.deepEqual(page.sessions, ["ses-5"], "without its answers here the way leads into the session");
   assert.equal(page.slots.some((entry) => entry.slot === "session.permission.requests"), false, "no permission card for a question");
   await view.unmount();
 });
@@ -762,7 +764,7 @@ test("a webhook wake shows its URL once after saving, and integration sources ar
   await act(async () => { buttonNamed(view.container, "Activate")!.click(); await delay(40); });
   // The new agent's page opens on Settings so the one-time URL is in view.
   const settings = [...view.container.querySelectorAll<HTMLButtonElement>(".standing-view")]
-    .find((item) => item.textContent?.trim() === "Settings")!;
+    .find((item) => item.getAttribute("aria-label") === "Settings")!;
   assert.equal(settings.getAttribute("aria-current"), "page", "the page opens on Settings");
   assert.ok(view.container.querySelector(".agent-section[data-section=wakes] .agent-hook"), "the one-time URL is on the page");
   const hook = view.container.querySelector(".agent-hook")!;

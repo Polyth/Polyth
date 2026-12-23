@@ -11,6 +11,7 @@
 import type { JsonObject, SessionEvent, TokenUsage } from "@polyth/contracts";
 import { extractChangedFiles } from "@polyth/contracts/tool-edits";
 import { parseAgentReport, safeArtifactPath } from "./agentReport.ts";
+import { createRunLetters } from "./runLetters.ts";
 import type {
   AgentBackgroundWait, AgentRunActivity, AgentRunArtifact, AgentRunCause, AgentRunMoment, AgentWaitingRequest,
   ScheduleRunRecord, ScheduleRunSettlement,
@@ -32,6 +33,9 @@ export interface RunSettlementOptions {
   sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
   /** Called whenever the set of requests waiting for a person changes. */
   onWaiting?: (waiting: AgentWaitingRequest[]) => void;
+  /** The letters the run asked to let out: what was known of them before this
+   *  observer, how a waiting one is read, and who hears of a change. */
+  letters?: Parameters<typeof createRunLetters>[0];
   /** A request open this long gets `onApprovalTimeout`, once. */
   approvalTimeoutMs?: number;
   onApprovalTimeout?: (request: AgentWaitingRequest) => Promise<void>;
@@ -337,6 +341,7 @@ export async function settleScheduledRun(
   const open = new Map<string, AgentWaitingRequest>();
   const handled = new Set<string>();
   const report = () => opts.onWaiting?.([...open.values()]);
+  const letters = opts.letters && createRunLetters(opts.letters);
   // Journal material: the run's last answer and its summed usage.
   let summary: string | undefined;
   let tokens: TokenUsage | undefined;
@@ -453,6 +458,7 @@ export async function settleScheduledRun(
     }
     for (const event of events) {
       cursor = Math.max(cursor, event.seq);
+      letters?.note(event);
       const requestId = str(event, "requestId");
       if (requestId && REQUEST_OPENED[event.type]) {
         open.set(requestId, { requestId, kind: REQUEST_OPENED[event.type]!, title: requestTitle(event), since: event.time ?? now() });

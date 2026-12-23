@@ -855,15 +855,6 @@ export const Network: IconNode = [
   ["path", { d: "M12 12V8", key: "2874zd" }],
 ];
 
-export const NotebookPen: IconNode = [
-  ["path", { d: "M13.4 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7.4", key: "re6nr2" }],
-  ["path", { d: "M2 6h4", key: "aawbzj" }],
-  ["path", { d: "M2 10h4", key: "l0bgd4" }],
-  ["path", { d: "M2 14h4", key: "1gsvsf" }],
-  ["path", { d: "M2 18h4", key: "1bu2t1" }],
-  ["path", { d: "M21.378 5.626a1 1 0 1 0-3.004-3.004l-5.01 5.012a2 2 0 0 0-.506.854l-.837 2.87a.5.5 0 0 0 .62.62l2.87-.837a2 2 0 0 0 .854-.506z", key: "pqwjuv" }],
-];
-
 export const Package: IconNode = [
   ["path", { d: "M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z", key: "1a0edw" }],
   ["path", { d: "M12 22V12", key: "d0xqtd" }],
@@ -1157,6 +1148,24 @@ export const Square: IconNode = [
 export const SquareCheckBig: IconNode = [
   ["path", { d: "M21 10.656V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h12.344", key: "2acyp4" }],
   ["path", { d: "m9 11 3 3L22 4", key: "1pflzl" }],
+];
+
+export const SquareDashedText: IconNode = [
+  ["path", { d: "M14 21h1", key: "path-0" }],
+  ["path", { d: "M14 3h1", key: "path-1" }],
+  ["path", { d: "M19 3a2 2 0 0 1 2 2", key: "path-2" }],
+  ["path", { d: "M21 14v1", key: "path-3" }],
+  ["path", { d: "M21 19a2 2 0 0 1-2 2", key: "path-4" }],
+  ["path", { d: "M21 9v1", key: "path-5" }],
+  ["path", { d: "M3 14v1", key: "path-6" }],
+  ["path", { d: "M3 9v1", key: "path-7" }],
+  ["path", { d: "M5 21a2 2 0 0 1-2-2", key: "path-8" }],
+  ["path", { d: "M5 3a2 2 0 0 0-2 2", key: "path-9" }],
+  ["path", { d: "M7 12h10", key: "path-10" }],
+  ["path", { d: "M7 16h6", key: "path-11" }],
+  ["path", { d: "M7 8h8", key: "path-12" }],
+  ["path", { d: "M9 21h1", key: "path-13" }],
+  ["path", { d: "M9 3h1", key: "path-14" }],
 ];
 
 export const SquareKanban: IconNode = [

@@ -76,15 +76,17 @@ export function StandingDay({ entries, past, writing = null, unread = null }: {
   /** Given to the day the news begins in. */
   unread?: StandingUnread | null;
 }) {
-  const { kinds, labels } = useStanding();
+  const { kinds, labels, bubbles } = useStanding();
   const rows = useMemo(
-    () => dayRows(entries.filter((entry) => kinds[entry.kind]), (kind) => kinds[kind]!, unread),
-    [entries, kinds, unread],
+    () => dayRows(entries.filter((entry) => kinds[entry.kind]), (kind) => kinds[kind]!, unread, !bubbles),
+    [entries, kinds, unread, bubbles],
   );
   // The person's last words: what stands above them has been answered or left.
   const spoken = entries.findLast((entry) => entry.kind === "you");
   let settled = past || spoken !== undefined;
-  return rows.map((row) => {
+  return rows.map((row, index) => {
+    // The day's own word says that all of it is new.
+    if (row.type === "new" && bubbles && index === 0) return <div key="new" data-standing-new hidden />;
     if (row.type === "new") return <div key="new" className="standing-new" data-gap={row.gap} data-standing-new role="separator">{tr("standing.new")}</div>;
     if (row.type === "time") return <p key={row.key} className="standing-time" data-gap={row.gap}><time dateTime={new Date(row.at).toISOString()}>{labels.time(row.at)}</time></p>;
     const [first] = row.entries;

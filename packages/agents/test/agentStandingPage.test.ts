@@ -65,6 +65,7 @@ async function mounted(component: ReactNode) {
 }
 
 function resetRegistry(): void {
+  localStorage.clear();
   resetAgentStreams();
   publishProjectList(beginProjectListRequest(), []);
   activateProject(null);
@@ -96,6 +97,8 @@ function fakeServer(tasks: ScheduleTaskDto[], options: {
   archives?: Readonly<Record<string, import("../src/runArchive.ts").RunArchive>>;
   run?: (body: Record<string, unknown>) => Promise<Response> | Response;
   upload?: boolean;
+  /** What `/api/files/read` and `/api/files/session-edits` say of the one file there is. */
+  file?: { content: string; edits: Array<{ time: number; input: Record<string, unknown> }> };
 } = {}) {
   const writes: Array<{ url: string; method: string; body: Record<string, unknown> }> = [];
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -110,6 +113,10 @@ function fakeServer(tasks: ScheduleTaskDto[], options: {
       const path = new URL(url, "http://x").searchParams.get("path") ?? "";
       return response({ path, kind: "file", size: 5, mime: "text/plain" });
     }
+    if (options.file && url.startsWith("/api/files/read")) return response({ path: "", content: options.file.content, truncated: false });
+    if (options.file && url.startsWith("/api/files/session-edits")) return response({ sources: [{
+      sessionId: "s1", viewer: true, cursor: 9, calls: options.file.edits.map((edit, seq) => ({ callId: `c${seq}`, seq, tool: "edit", changedFiles: [], ...edit })),
+    }] });
     writes.push({ url, method, body });
     if (url === "/api/files/upload") return response({ ok: true });
     const task = tasks.find((item) => url.includes(`/${item.id}/`)) ?? tasks[0]!;
@@ -120,6 +127,14 @@ function fakeServer(tasks: ScheduleTaskDto[], options: {
       const id = /runs\/([^/]+)\/feedback/.exec(url)?.[1];
       const target = task.history?.find((item) => item.runId === id);
       if (target) target.feedback = body.verdict === null ? undefined : { verdict: body.verdict as "up" | "down", ...(body.note ? { note: String(body.note) } : {}), at: Date.now(), delivered: false };
+      return response(task);
+    }
+    if (url.endsWith("/queued")) { task.queued = []; delete task.queuedHeld; return response(task); }
+    if (url.includes("/queued/")) {
+      const id = decodeURIComponent(url.split("/queued/")[1]!);
+      const waits = task.queued?.find((message) => message.id === id);
+      if (!waits) return response({ error: "already-read", code: "already-read", message: "The agent is reading it already" }, 409);
+      if (method === "DELETE") task.queued = task.queued!.filter((message) => message !== waits); else waits.text = String(body.text);
       return response(task);
     }
     if (url.endsWith("/next-wake")) {
@@ -171,12 +186,29 @@ const buttonNamed = (root: ParentNode, name: string | RegExp): HTMLButtonElement
     return typeof name === "string" ? label.trim() === name : name.test(label);
   });
 
-test("reports show two paragraphs behind More, quiet neighbours fold, and short talk answers carry no thumbs", async () => {
+/** One message of the agent: its bubble with the line that belongs to it. */
+const turnWith = (root: ParentNode, words: string): HTMLElement =>
+  [...root.querySelectorAll<HTMLElement>(".standing-turn")].find((turn) => turn.textContent?.includes(words))!;
+
+/** Everything about one message: its last sign opens it. */
+async function openAbout(turn: HTMLElement): Promise<HTMLElement> {
+  await act(async () => { buttonNamed(turn, "Details")!.click(); await delay(20); });
+  const about = document.querySelector<HTMLElement>(".standing-about")!;
+  assert.ok(about, "the message's own surface opens");
+  return about;
+}
+
+const said = (root: ParentNode): string[] => [...root.querySelectorAll(".standing-you")].map((words) => words.textContent ?? "");
+const statusOf = (root: ParentNode): string => root.querySelector(".standing-status")!.textContent ?? "";
+
+test("a report stands whole in its bubble, a very long one shows its beginning, and checks without news come only when asked for", async () => {
   resetRegistry();
+  const long = Array.from({ length: 40 }, (_, index) => `Paragraph ${index + 1} of the week.`).join("\n\n");
   const task = agent({
     history: [
       run({ runId: "r-short", ago: 10 * MIN, trigger: "manual", input: "Any mugs?", signal: "update", summary: "Yes, forty in stock." }),
       run({ runId: "r-report", ago: 30 * MIN, signal: "alert", headline: "Mugs run out Friday", summary: "Fourteen left.\n\nA delivery slips to Monday.\n\nEverything else lasts the month." }),
+      run({ runId: "r-long", ago: 40 * MIN, signal: "update", headline: "The week", summary: long }),
       run({ runId: "r-q3", ago: 70 * MIN, signal: "quiet" }),
       run({ runId: "r-q2", ago: 80 * MIN, signal: "quiet" }),
       run({ runId: "r-q1", ago: 90 * MIN, signal: "quiet" }),
@@ -187,24 +219,30 @@ test("reports show two paragraphs behind More, quiet neighbours fold, and short 
   const view = await mounted(createElement(AgentsPage, { host, resource: task.id }));
   await act(async () => { await delay(150); });
   try {
-    const report = [...view.container.querySelectorAll(".standing-report")].find((entry) => /Mugs run out Friday/.test(entry.textContent ?? ""))!;
-    assert.equal(report.querySelectorAll(".standing-report-body").length, 2, "two paragraphs stand in view");
-    const more = buttonNamed(report, "More")!;
-    assert.ok(more, "the rest waits behind More");
-    await act(async () => { more.click(); await delay(10); });
-    assert.equal(report.querySelectorAll(".standing-report-body").length, 3, "More opens the rest");
-    assert.ok(report.querySelector(".standing-verdict"), "a report today offers the two thumbs");
+    const report = turnWith(view.container, "Mugs run out Friday");
+    assert.match(report.textContent ?? "", /Fourteen left\..*Monday\..*lasts the month\./s, "nothing of an ordinary report hides");
+    assert.equal(report.querySelector(".standing-long"), null);
+    assert.equal(report.querySelector(".standing-balloon")!.textContent!.includes("Stock keeper"), false, "its bubble does not repeat who speaks");
 
-    const short = [...view.container.querySelectorAll(".standing-report")].find((entry) => /forty in stock/.test(entry.textContent ?? ""))!;
-    assert.equal(short.querySelector(".standing-verdict"), null, "a short answer in a talk carries no thumbs");
-    assert.equal(short.querySelector(".standing-headline"), null, "and no headline");
+    const week = turnWith(view.container, "Paragraph 1 of the week.");
+    assert.ok(week.querySelector(".standing-long[data-cut]"), "more than a screen shows its beginning");
+    await act(async () => { buttonNamed(week, "Show all")!.click(); await delay(10); });
+    assert.equal(week.querySelector(".standing-long[data-cut]"), null);
+    assert.ok(buttonNamed(week, "Show less"));
 
-    const quiet = view.container.querySelector<HTMLButtonElement>(".standing-fold")!;
-    assert.match(quiet.textContent ?? "", /Checks: 3/);
-    assert.match(quiet.textContent ?? "", /nothing changed/);
-    assert.equal(view.container.querySelector(".standing-time"), null, "the quiet fold names its own hours");
-    await act(async () => { quiet.click(); await delay(10); });
-    assert.equal(view.container.querySelectorAll(".standing-quiet-list li").length, 3);
+    const short = turnWith(view.container, "forty in stock");
+    assert.equal(short.querySelector(".standing-headline"), null, "a short answer in a talk has no headline");
+    assert.ok(buttonNamed(short, "Useful"), "the last message keeps its line in sight");
+    assert.equal(buttonNamed(report, "Useful"), undefined, "an earlier one keeps it for a tap or a pointer");
+
+    assert.equal(view.container.querySelector(".standing-service"), null, "checks without news are not part of the talk");
+    const openMenu = () => act(async () => { view.container.querySelector<HTMLButtonElement>('.standing-actions button[aria-label="More"]')!.click(); await delay(20); });
+    await openMenu();
+    const toggle = [...document.querySelectorAll<HTMLElement>('[role="menuitemcheckbox"]')].find((item) => /Show checks/.test(item.textContent ?? ""))!;
+    assert.equal(toggle.getAttribute("aria-checked"), "false");
+    await act(async () => { toggle.click(); await delay(20); });
+    assert.deepEqual([...view.container.querySelectorAll(".standing-service")].map((line) => line.textContent), ["Checks: 3, nothing new"], "neighbours are one pale line");
+    assert.equal(localStorage.getItem("polyth.agents.checks"), "1", "and the choice is remembered");
   } finally {
     await view.unmount();
   }
@@ -224,20 +262,18 @@ test("useful only fills; not useful asks in the stream and a typed answer is the
   const view = await mounted(createElement(AgentsPage, { host, resource: task.id }));
   await act(async () => { await delay(150); });
   try {
-    const byHead = (text: string) => [...view.container.querySelectorAll(".standing-report")].find((entry) => entry.textContent?.includes(text))!;
-    const up = byHead("Stock is fine");
-    const useful = [...up.querySelectorAll<HTMLButtonElement>(".standing-verdict .standing-act")].find((button) => button.getAttribute("aria-label") === "Useful")!;
-    await act(async () => { useful.click(); await delay(50); });
-    assert.equal(useful.getAttribute("aria-pressed"), "true", "the thumb fills");
-    assert.equal(view.container.querySelector(".standing-feedback-ask"), null, "useful asks nothing");
+    const up = turnWith(view.container, "Stock is fine");
+    await act(async () => { buttonNamed(up, "Useful")!.click(); await delay(50); });
+    assert.equal(buttonNamed(up, "Useful")!.getAttribute("aria-pressed"), "true", "the thumb fills");
+    assert.equal(view.container.querySelector(".standing-replies"), null, "useful asks nothing");
     assert.equal(writes.find((write) => write.url.endsWith("/runs/r1/feedback"))!.body.verdict, "up");
 
-    const down = byHead("Delivery late");
-    const notUseful = [...down.querySelectorAll<HTMLButtonElement>(".standing-verdict .standing-act")].find((button) => button.getAttribute("aria-label") === "Not useful")!;
-    await act(async () => { notUseful.click(); await delay(50); });
-    const ask = down.querySelector(".standing-feedback-ask")!;
-    assert.match(ask.textContent ?? "", /What should change\?/);
-    assert.deepEqual([...ask.querySelectorAll("button")].map((button) => button.textContent), ["Shorter", "Only when there’s news", "Less often", "Nothing"]);
+    const first = await openAbout(turnWith(view.container, "Delivery late"));
+    await act(async () => { buttonNamed(first, "Not useful")!.click(); await delay(50); });
+    assert.equal(document.querySelector(".standing-about"), null, "a chosen sign puts the surface away");
+    assert.ok(turnWith(view.container, "What should change?"), "it asks in its own bubble");
+    const offered = () => [...view.container.querySelectorAll<HTMLButtonElement>(".standing-reply")];
+    assert.deepEqual(offered().map((button) => button.textContent), ["Shorter", "Only when there’s news", "Less often", "Nothing"]);
     assert.match(view.container.querySelector<HTMLTextAreaElement>(".lean-composer textarea")!.placeholder, /Say what should change/);
 
     const box = view.container.querySelector<HTMLTextAreaElement>(".lean-composer textarea")!;
@@ -246,16 +282,16 @@ test("useful only fills; not useful asks in the stream and a typed answer is the
     assert.equal(writes.some((write) => write.url.endsWith("/run")), false, "the note starts no run");
     const noteWrite = writes.filter((write) => write.url.endsWith("/runs/r2/feedback")).at(-1)!;
     assert.deepEqual(noteWrite.body, { verdict: "down", note: "Send only when stock runs out" });
-    assert.match(down.textContent ?? "", /Not useful\. Send only when stock runs out I’ll take that into account/);
-    assert.equal(down.querySelector(".standing-feedback-ask"), null, "the question closes after the note");
+    assert.deepEqual(said(view.container), ["Send only when stock runs out"], "the note stands as the person's words");
+    assert.match(view.container.querySelector('[data-run="r2"]')!.textContent ?? "", /I’ll take that into account/);
+    assert.equal(offered().length, 0, "the question closes after the note");
     assert.equal(box.value, "");
 
-    const third = byHead("Posters low");
-    const thirdDown = [...third.querySelectorAll<HTMLButtonElement>(".standing-verdict .standing-act")].find((button) => button.getAttribute("aria-label") === "Not useful")!;
-    await act(async () => { thirdDown.click(); await delay(50); });
-    const shorter = [...third.querySelectorAll<HTMLButtonElement>(".standing-feedback-ask button")].find((button) => button.textContent === "Shorter")!;
-    await act(async () => { shorter.click(); await delay(80); });
-    assert.match(third.textContent ?? "", /Not useful\. Shorter I’ll take that into account/);
+    const third = await openAbout(turnWith(view.container, "Posters low"));
+    await act(async () => { buttonNamed(third, "Not useful")!.click(); await delay(50); });
+    await act(async () => { offered().find((button) => button.textContent === "Shorter")!.click(); await delay(80); });
+    assert.deepEqual(writes.filter((write) => write.url.endsWith("/runs/r3/feedback")).at(-1)!.body, { verdict: "down", note: "Shorter" });
+    assert.match(view.container.querySelector('[data-run="r3"]')!.textContent ?? "", /Shorter.*I’ll take that into account/);
   } finally {
     await view.unmount();
   }
@@ -275,16 +311,13 @@ test("a rating reaches a report older than the store's newest fifty runs", async
     const view = await mounted(createElement(AgentsPage, { host, resource: task.id }));
     await act(async () => { await delay(250); });
     try {
-      const report = [...view.container.querySelectorAll(".standing-report")].find((entry) => /Old report/.test(entry.textContent ?? ""))!;
+      const report = turnWith(view.container, "Old report");
       assert.ok(report, "the archived report is in today's stream");
-      const down = [...report.querySelectorAll<HTMLButtonElement>(".standing-verdict .standing-act")].find((button) => button.getAttribute("aria-label") === "Not useful")!;
-      assert.ok(down, "a report today still offers its thumbs");
-      await act(async () => { down.click(); await delay(60); });
-      const nothing = [...report.querySelectorAll<HTMLButtonElement>(".standing-feedback-ask button")].find((button) => button.textContent === "Nothing")!;
-      await act(async () => { nothing.click(); await delay(100); });
+      assert.ok(buttonNamed(report, "Useful"), "checks without news after it leave it the last message");
+      await act(async () => { buttonNamed(report, "Not useful")!.click(); await delay(60); });
+      await act(async () => { buttonNamed(view.container, "Nothing")!.click(); await delay(100); });
       assert.equal(writes.some((write) => write.url.endsWith("/runs/r-old/feedback")), true, "feedback is sent for the archived run");
-      const record = [...report.querySelectorAll<HTMLElement>(".standing-record")].map((item) => item.textContent).join(" ");
-      assert.match(record, /Not useful\./, "and the result stays on the page without the run in the store");
+      assert.equal(buttonNamed(turnWith(view.container, "Old report"), "Not useful")!.getAttribute("aria-pressed"), "true", "and the result stays on the page without the run in the store");
     } finally {
       await view.unmount();
     }
@@ -293,7 +326,7 @@ test("a rating reaches a report older than the store's newest fifty runs", async
     rmSync(dir, { recursive: true, force: true });
   }
 });
-test("needs stand at the head of today, keep their file, answer in place and drop the count at once", async () => {
+test("what it asks is answered where it asked: a failed answer keeps its words, a pressed one becomes them", async () => {
   resetRegistry();
   const runId = "r-needs";
   const task = agent({
@@ -312,49 +345,44 @@ test("needs stand at the head of today, keep their file, answer in place and dro
     ],
   });
   let runFail = true;
-  fakeServer([task], {
+  const writes = fakeServer([task], {
     run: () => runFail ? response({ error: "unavailable", message: "The agent could not start" }, 503) : response(task),
   });
   const { host } = fakeHost();
   const view = await mounted(createElement(AgentsPage, { host, resource: task.id }));
   await act(async () => { await delay(180); });
   try {
-    const needs = view.container.querySelector(".standing-needs")!;
-    assert.equal(needs.getAttribute("aria-label"), "Waiting for you");
-    assert.match(view.container.querySelector(".standing-status")!.textContent ?? "", /2 requests/);
-    const firstRow = view.container.querySelector(".standing-row[data-kind='needs']")!;
-    assert.equal(firstRow.parentElement!.firstElementChild === firstRow || firstRow.previousElementSibling?.classList.contains("standing-date"), true,
-      "the needs stand at the head of today");
-    assert.match(needs.textContent ?? "", /Letter to the pottery/, "the file it is about is under the note");
-    const openFold = [...needs.querySelectorAll<HTMLButtonElement>(".standing-fold")].find((button) => /Approve the letter/.test(button.textContent ?? ""))!;
-    assert.equal(openFold.getAttribute("aria-expanded"), "true");
-    const folded = [...needs.querySelectorAll<HTMLButtonElement>(".standing-fold")].find((button) => /Rotate the shop key/.test(button.textContent ?? ""))!;
-    assert.equal(folded.getAttribute("aria-expanded"), "false", "other needs wait folded with their date");
+    const asked = () => task.history!.find((item) => item.runId === runId)!.needs!;
+    const block = () => view.container.querySelector<HTMLElement>(`[data-run="${runId}"]`)!;
+    assert.equal(statusOf(view.container), "Waiting for you");
+    assert.ok(block(), "the day that waits is open");
+    assert.match(block().textContent ?? "", /Letter to the pottery/, "the file it is about is in the message");
+    assert.deepEqual([...block().querySelectorAll(".standing-reply")].map((button) => button.textContent), ["Go ahead", "Decline", "Done"], "a decision and a thing to do each have their answers");
+    assert.equal(block().querySelectorAll(".standing-reply[data-main]").length, 1, "one of them leads");
+    assert.match(view.container.querySelector<HTMLTextAreaElement>(".lean-composer textarea")!.placeholder, /own words/, "own words answer it too");
 
-    const send = buttonNamed(needs, "Go ahead")!;
-    await act(async () => { send.click(); await delay(60); });
-    assert.match(needs.textContent ?? "", /Your answer didn’t get through/);
-    assert.equal(task.history?.find((item) => item.runId === runId)?.needs?.find((need) => /Approve the letter/.test(need.text))?.done, undefined,
-      "an answer the agent never heard leaves the request open");
-    assert.ok(buttonNamed(needs, "Try again"));
-    assert.match(view.container.querySelector(".standing-status")!.textContent ?? "", /2 requests/, "and still counted");
+    await act(async () => { buttonNamed(block(), "Go ahead")!.click(); await delay(100); });
+    assert.deepEqual(said(view.container), ["Go ahead"], "the pressed answer stands as the person's words");
+    const unsent = () => view.container.querySelector<HTMLElement>('.standing-under-line[data-side="you"]')!;
+    assert.match(unsent().textContent ?? "", /not sent/i);
+    assert.equal(asked()[0]!.done, undefined, "an answer the agent never heard leaves the request open");
+    assert.equal(statusOf(view.container), "Waiting for you");
 
     runFail = false;
-    await act(async () => { buttonNamed(needs, "Try again")!.click(); await delay(80); });
-    assert.match(needs.textContent ?? "", /You said yes at/);
-    assert.match(view.container.querySelector(".standing-status")!.textContent ?? "", /1 requests/, "the count drops at once");
-    assert.match(needs.textContent ?? "", /Approve the letter to the pottery/, "its words stay");
-    assert.match(needs.textContent ?? "", /Letter to the pottery/, "and its file stays");
+    await act(async () => { buttonNamed(unsent(), "Send again")!.click(); await delay(120); });
+    const sent = writes.filter((write) => write.url.endsWith("/run")).at(-1)!.body;
+    assert.equal(sent.shown, "Go ahead", "the page shows the short words");
+    assert.match(String(sent.input), /Approve the letter to the pottery/, "the agent reads which request they answer");
+    assert.equal(asked()[0]!.done?.answer, "yes");
+    assert.deepEqual([...block().querySelectorAll(".standing-reply")].map((button) => button.textContent), ["Done"], "its answers are gone, the other request waits on");
+    assert.match(block().textContent ?? "", /Approve the letter to the pottery/, "its words stay");
 
-    const done = [...needs.querySelectorAll<HTMLButtonElement>(".standing-need-body button")].find((button) => button.textContent === "Done")!;
-    assert.ok(done, "opening the folded need shows its action");
-    await act(async () => { done.click(); await delay(50); });
-    assert.match(needs.textContent ?? "", /Rotate the shop key/);
-    await act(async () => { buttonNamed(needs, "Undo")?.click(); await delay(0); });
-    // A report link goes to the report that asked.
-    const link = [...needs.querySelectorAll<HTMLButtonElement>(".standing-link")].find((button) => /Asked/.test(button.textContent ?? ""))!;
-    await act(async () => { link.click(); await delay(350); });
-    assert.ok(view.container.querySelector(".standing-landed"), "the asked report is brought into view");
+    await act(async () => { buttonNamed(block(), "Done")!.click(); await delay(60); });
+    assert.equal(asked()[1]!.done?.by, "user");
+    assert.match(statusOf(view.container), /^Next at/, "nothing waits any more");
+    await act(async () => { buttonNamed(block(), "Undo")!.click(); await delay(60); });
+    assert.equal(asked()[1]!.done, undefined);
+    assert.ok(buttonNamed(block(), "Done"), "Undo brings the request back");
   } finally {
     await view.unmount();
   }
@@ -373,32 +401,145 @@ test("a declined need says so, can be taken back, and a failed run keeps its err
   const view = await mounted(createElement(AgentsPage, { host, resource: task.id }));
   await act(async () => { await delay(180); });
   try {
-    const failed = [...view.container.querySelectorAll(".standing-report")].find((entry) => /Could not check stock/.test(entry.textContent ?? ""))!;
+    const failed = turnWith(view.container, "Could not check stock");
     assert.match(failed.textContent ?? "", /The supplier sheet did not open\./);
-    assert.match(failed.textContent ?? "", /Continues from here at/);
-    assert.doesNotMatch(failed.textContent ?? "", /HTTP 503/, "a raw error stays out of the report");
-    await act(async () => { failed.querySelector<HTMLButtonElement>(".standing-details-toggle")!.click(); await delay(10); });
-    assert.match(failed.querySelector(".standing-work")?.textContent ?? "", /HTTP 503: sheet is unavailable/);
-    assert.doesNotMatch(failed.querySelector(".standing-work")?.textContent ?? "", /tokens|cost|\$/);
+    assert.match(failed.textContent ?? "", /goes on at/);
+    assert.doesNotMatch(failed.textContent ?? "", /HTTP 503/, "a raw error stays out of the message");
+    const about = await openAbout(failed);
+    assert.match(about.textContent ?? "", /HTTP 503: sheet is unavailable/, "and is word for word in its details");
+    assert.doesNotMatch(about.textContent ?? "", /tokens|cost|\$/);
     await act(async () => { buttonNamed(failed, "Try now")!.click(); await delay(30); });
     assert.ok(writes.some((write) => write.url.endsWith("/run")), "Try now starts the run again");
-    assert.match(view.container.querySelector(".standing-status")!.textContent ?? "", /Waiting for you/);
+    assert.equal(statusOf(view.container), "Waiting for you");
 
-    const needs = view.container.querySelector(".standing-needs")!;
-    await act(async () => { buttonNamed(needs, "Decline")!.click(); await delay(100); });
-    assert.match(needs.textContent ?? "", /You declined at/);
-    assert.match(view.container.querySelector(".standing-status")!.textContent ?? "", /Will try again/);
-    const undo = buttonNamed(needs, "Undo")!;
-    assert.ok(undo);
-    await act(async () => { undo.click(); await delay(80); });
-    assert.match(needs.textContent ?? "", /Stop selling posters\?/);
-    assert.ok(buttonNamed(needs, "Go ahead"), "Undo brings the request back");
+    const block = () => view.container.querySelector<HTMLElement>('[data-run="r-ask"]')!;
+    await act(async () => { buttonNamed(block(), "Decline")!.click(); await delay(120); });
+    assert.match(block().textContent ?? "", /Declined/);
+    assert.equal(block().querySelector(".standing-reply"), null);
+    assert.match(statusOf(view.container), /Will try again/);
+    await act(async () => { buttonNamed(block(), "Undo")!.click(); await delay(80); });
+    assert.match(block().textContent ?? "", /Stop selling posters\?/);
+    assert.ok(buttonNamed(block(), "Go ahead"), "Undo brings the request back");
   } finally {
     await view.unmount();
   }
 });
 
-test("paused, draft and first days show their own end states; repository agents carry a tag", async () => {
+test("words said while it works wait under the work: changed, taken back or sent at once, and never lost to a stop", async () => {
+  resetRegistry();
+  const task = agent({
+    history: [{ runId: "r-live", startedAt: now - 5 * MIN, status: "running", trigger: "manual", input: "Count the mugs", sessionId: "s1", activity: { kind: "text", text: "Counting", at: now - MIN } }],
+    queued: [{ id: "m1", text: "And the bowls", at: now - 2 * MIN }, { id: "m2", text: "Skip the plates", at: now - MIN }],
+  });
+  const writes = fakeServer([task]);
+  const { host } = fakeHost();
+  const view = await mounted(createElement(AgentsPage, { host, resource: task.id }));
+  await act(async () => { await delay(180); });
+  try {
+    const today = view.container.querySelector(".standing-day[data-today]")!;
+    const order = [...today.querySelectorAll(".standing-you, .standing-busy")].map((row) => row.textContent);
+    assert.deepEqual(order, ["Count the mugs", "Counting", "And the bowls", "Skip the plates"], "what waits stands under the work it waits for");
+    const line = () => view.container.querySelector<HTMLElement>('.standing-waits .standing-under-line')!;
+    assert.equal(view.container.querySelectorAll(".standing-waits .standing-under-line").length, 1, "one line under the last of them");
+    assert.match(line().textContent ?? "", /after the answer/);
+
+    await act(async () => { buttonNamed(line(), "Edit message")!.click(); await delay(20); });
+    const field = view.container.querySelector<HTMLTextAreaElement>(".standing-waits textarea")!;
+    assert.equal(field.value, "Skip the plates");
+    await act(async () => { typeInto(field, "Skip the small plates"); await delay(0); });
+    await act(async () => { buttonNamed(view.container, "Save")!.click(); await delay(80); });
+    assert.equal(task.queued![1]!.text, "Skip the small plates");
+    assert.equal(said(view.container).at(-1), "Skip the small plates");
+
+    // Read while it was being changed: the new words go as the next message.
+    await act(async () => { buttonNamed(line(), "Edit message")!.click(); await delay(20); });
+    task.queued = [task.queued![0]!];
+    await act(async () => { typeInto(view.container.querySelector<HTMLTextAreaElement>(".standing-waits textarea")!, "Only the bowls"); await delay(0); });
+    await act(async () => { buttonNamed(view.container, "Save")!.click(); await delay(120); });
+    assert.equal(writes.filter((write) => write.url.endsWith("/run")).at(-1)?.body.input, "Only the bowls");
+
+    await act(async () => { buttonNamed(line(), "Cancel")!.click(); await delay(80); });
+    assert.equal(task.queued!.length, 0, "a message taken back never reaches the agent");
+  } finally { await view.unmount(); }
+
+  resetRegistry();
+  const held = agent({ id: "agent-held", history: [run({ runId: "r-cut", ago: 10 * MIN, status: "failed", stopped: true, cause: "person", trigger: "manual", input: "Count the mugs" })], queued: [{ id: "m3", text: "And the bowls", at: now - 8 * MIN }], queuedHeld: true });
+  const later = fakeServer([held]);
+  const second = await mounted(createElement(AgentsPage, { host, resource: held.id }));
+  await act(async () => { await delay(180); });
+  try {
+    assert.match(second.container.querySelector(".standing-service")!.textContent ?? "", /^Stopped at/, "a stop is a line of the page, not a report");
+    const waits = second.container.querySelector<HTMLElement>(".standing-waits")!;
+    assert.match(waits.textContent ?? "", /And the bowls.*not sent/, "Stop keeps the words that waited");
+    await act(async () => { buttonNamed(waits, "Send now")!.click(); await delay(60); });
+    assert.ok(later.some((write) => write.url.endsWith("/queued") && write.method === "POST"));
+  } finally { await second.unmount(); }
+});
+
+test("a permission is asked in the talk with its answers; typed words never stand for one of them", async () => {
+  resetRegistry();
+  const task = agent({
+    approvals: { onTimeout: "reject", timeoutMinutes: 60 },
+    history: [{ runId: "r-live", startedAt: now - 5 * MIN, status: "running", trigger: "schedule", sessionId: "s-ask", waiting: [{ requestId: "p1", kind: "permission", title: "npm run report", since: now - MIN }] }],
+  });
+  const writes = fakeServer([task]);
+  const served = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => String(input).startsWith("/api/sessions/s-ask/events")
+    ? response([{ id: "e1", sessionId: "s-ask", seq: 1, time: now - MIN, v: 1, type: "permission/requested", data: { requestId: "p1", permission: "bash", tool: "bash", patterns: ["npm run report"], allowedScopes: ["session", "project"] } }])
+    : served(input, init)) as typeof fetch;
+  const { host } = fakeHost();
+  const view = await mounted(createElement(AgentsPage, { host, resource: task.id }));
+  await act(async () => { await delay(300); });
+  try {
+    const request = () => view.container.querySelector<HTMLElement>('.standing-row[data-kind="request"]')!;
+    assert.match(request().querySelector(".standing-command")!.textContent ?? "", /npm run report/, "it says word for word what it would do");
+    assert.match(request().textContent ?? "", /it will be declined/, "and what comes of silence");
+    assert.deepEqual([...request().querySelectorAll(".standing-reply")].map((button) => button.textContent), ["Allow once", "Always allow", "No"]);
+    const box = view.container.querySelector<HTMLTextAreaElement>(".lean-composer textarea")!;
+    assert.doesNotMatch(box.placeholder, /own words/, "the composer does not offer to answer it");
+    await act(async () => { typeInto(box, "yes, allow it"); await delay(0); });
+    await act(async () => { view.container.querySelector<HTMLFormElement>(".lean-composer")!.requestSubmit(); await delay(80); });
+    assert.equal(writes.some((write) => /permission/.test(write.url)), false, "typed words answer no permission");
+    await act(async () => { buttonNamed(request(), "Allow once")!.click(); await delay(60); });
+    const answered = writes.find((write) => /permission/.test(write.url))!;
+    assert.match(JSON.stringify(answered.body), /"once"/);
+    assert.equal(request().querySelector(".standing-reply"), null);
+    assert.equal(request().querySelector(".standing-you")?.textContent, "Allow once", "the pressed answer stands as the person's words");
+  } finally { await view.unmount(); }
+});
+
+test("why it stopped is said once, in the place of the run it speaks of", async () => {
+  resetRegistry();
+  const failed = { runId: "r-cut", ago: 10 * MIN, status: "failed" as const, cause: "approval" as const, error: "approval timed out", sessionId: "s-9" };
+  const missed = agent({ id: "agent-missed", history: [run(failed)] });
+  const writes = fakeServer([missed]);
+  const { host, sessions } = fakeHost();
+  let view = await mounted(createElement(AgentsPage, { host, resource: missed.id }));
+  await act(async () => { await delay(180); });
+  try {
+    assert.equal(view.container.querySelectorAll(".standing-turn").length, 1, "one message, not a failure and a notice about it");
+    assert.match(view.container.querySelector(".standing-turn")!.textContent ?? "", /There was no answer, so I did not go ahead\./);
+    const about = await openAbout(view.container.querySelector<HTMLElement>(".standing-turn")!);
+    assert.match(about.textContent ?? "", /approval timed out/);
+    await act(async () => { buttonNamed(about, "Open full chat")!.click(); await delay(20); });
+    assert.deepEqual(sessions, ["s-9"]);
+    await act(async () => { buttonNamed(view.container, "Run it now")!.click(); await delay(60); });
+    assert.ok(writes.some((write) => write.url.endsWith("/run")));
+  } finally { await view.unmount(); }
+
+  resetRegistry();
+  const stopped = agent({ id: "agent-stopped", pauseAfterFailures: 3, tripped: { reason: "failures", message: "3 failed runs", at: now - 9 * MIN }, history: [run({ ...failed, cause: "error", error: "HTTP 503" })] });
+  const resumed = fakeServer([stopped]);
+  view = await mounted(createElement(AgentsPage, { host, resource: stopped.id }));
+  await act(async () => { await delay(180); });
+  try {
+    assert.equal(view.container.querySelectorAll(".standing-turn").length, 1);
+    await act(async () => { buttonNamed(view.container, "Resume")!.click(); await delay(60); });
+    assert.ok(resumed.some((write) => write.url.endsWith("/resume")));
+  } finally { await view.unmount(); }
+});
+
+test("paused, draft and first days show their own end states; an agent of the repository says so in its settings", async () => {
   resetRegistry();
   const pausedTask = agent({ id: "agent-paused", enabled: false, updatedAt: now - 2 * 24 * HOUR, history: [run({ runId: "p1", ago: 3 * 24 * HOUR, headline: "Old news" })] });
   fakeServer([pausedTask]);
@@ -407,7 +548,7 @@ test("paused, draft and first days show their own end states; repository agents 
   await act(async () => { await delay(150); });
   try {
     assert.match(view.container.querySelector(".standing-status")!.textContent ?? "", /Paused since/);
-    assert.match(view.container.querySelector(".standing-paused")!.textContent ?? "", /Scheduled checks are paused/);
+    assert.match(view.container.querySelector(".standing-service")!.textContent ?? "", /Scheduled checks are paused/);
     const resume = buttonNamed(view.container, "Resume checks")!;
     assert.ok(resume);
     await act(async () => { resume.click(); await delay(60); });
@@ -420,7 +561,7 @@ test("paused, draft and first days show their own end states; repository agents 
   view = await mounted(createElement(AgentsPage, { host, resource: draftTask.id }));
   await act(async () => { await delay(150); });
   try {
-    assert.match(view.container.querySelector(".standing-paused")!.textContent ?? "", /not active yet/);
+    assert.match(view.container.querySelector(".standing-service")!.textContent ?? "", /not active yet/);
     assert.ok(buttonNamed(view.container, "Activate"));
   } finally { await view.unmount(); }
 
@@ -430,7 +571,6 @@ test("paused, draft and first days show their own end states; repository agents 
   view = await mounted(createElement(AgentsPage, { host, resource: newTask.id }));
   await act(async () => { await delay(150); });
   try {
-    assert.match(view.container.querySelector(".standing-status")!.textContent ?? "", /Repository/);
     assert.match(view.container.querySelector(".standing-said")?.textContent ?? "", /Watches prices every morning\./);
     const replies = [...view.container.querySelectorAll<HTMLButtonElement>(".standing-reply")];
     assert.equal(replies.length, 2, "a first day offers two replies");
@@ -438,6 +578,8 @@ test("paused, draft and first days show their own end states; repository agents 
     await act(async () => { replies[0]!.click(); await delay(80); });
     assert.match(String(writes.find((write) => write.url.endsWith("/run"))?.body.input ?? ""), /Check now/);
     assert.equal(box.value, "");
+    await act(async () => { view.container.querySelector<HTMLButtonElement>('.standing-view[aria-label="Settings"]')!.click(); await delay(40); });
+    assert.match(view.container.querySelector(".agent-settings")!.textContent ?? "", /defined by its file in the repository/);
   } finally { await view.unmount(); }
 });
 
@@ -457,19 +599,19 @@ test("views open Memory and Settings, remember a requested tab, show the dirty m
   }));
   await act(async () => { await delay(180); });
   try {
-    const memoryTab = [...view.container.querySelectorAll<HTMLButtonElement>(".standing-view")].find((button) => button.textContent === "Memory")!;
+    const memoryTab = [...view.container.querySelectorAll<HTMLButtonElement>(".standing-view")].find((button) => button.getAttribute("aria-label") === "Memory")!;
     assert.equal(memoryTab.getAttribute("aria-current"), "page", "a request opens the asked view");
     assert.ok(view.container.querySelector(".agent-memory"));
-    const settingsTab = [...view.container.querySelectorAll<HTMLButtonElement>(".standing-view")].find((button) => button.textContent === "Settings")!;
+    const settingsTab = [...view.container.querySelectorAll<HTMLButtonElement>(".standing-view")].find((button) => button.getAttribute("aria-label") === "Settings")!;
     await act(async () => { settingsTab.click(); await delay(30); });
     assert.ok(view.container.querySelector(".agent-settings"));
-    const conversationTab = [...view.container.querySelectorAll<HTMLButtonElement>(".standing-view")].find((button) => button.textContent === "Conversation")!;
+    const conversationTab = [...view.container.querySelectorAll<HTMLButtonElement>(".standing-view")].find((button) => button.getAttribute("aria-label") === "Conversation")!;
     await act(async () => { conversationTab.click(); await delay(30); });
-    const historyButton = view.container.querySelector<HTMLButtonElement>(".standing-actions .ui-icon-btn")!;
-    await act(async () => { historyButton.click(); await delay(60); });
+    await act(async () => { view.container.querySelector<HTMLButtonElement>('.standing-actions button[aria-label="More"]')!.click(); await delay(20); });
+    await act(async () => { [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((item) => /History/.test(item.textContent ?? ""))!.click(); await delay(60); });
     const panel = view.container.querySelector(".standing-history")!;
     assert.match(panel.textContent ?? "", /Reports/);
-    assert.match(panel.textContent ?? "", /Checks/);
+    assert.doesNotMatch(panel.textContent ?? "", /Checks/, "checks are looked for only by whoever shows them");
     assert.match(panel.textContent ?? "", /Worth rereading/);
     assert.match(panel.textContent ?? "", /Materials/);
     assert.match(panel.textContent ?? "", /Stock table/);
@@ -486,12 +628,12 @@ test("views open Memory and Settings, remember a requested tab, show the dirty m
   }));
   await act(async () => { await delay(150); });
   try {
-    assert.ok(view.container.querySelector(".standing")!.classList.contains("agent-settings-dirty"));
+    assert.equal(view.container.querySelector(".standing-view[data-marked]")?.getAttribute("aria-label"), "Settings", "unsaved settings are marked on their sign");
     assert.match(view.container.querySelector(".agent-notices")!.textContent ?? "", /Something went wrong/);
     const close = [...view.container.querySelectorAll<HTMLButtonElement>(".agent-notices button")].find((button) => button.getAttribute("aria-label") === "Close")!;
     await act(async () => { close.click(); await delay(10); });
     assert.equal(cleared, 1, "the page error closes");
-    const settingsTab = [...view.container.querySelectorAll<HTMLButtonElement>(".standing-view")].find((button) => button.textContent === "Settings")!;
+    const settingsTab = [...view.container.querySelectorAll<HTMLButtonElement>(".standing-view")].find((button) => button.getAttribute("aria-label") === "Settings")!;
     await act(async () => { settingsTab.click(); await delay(20); });
     assert.match(view.container.querySelector(".agent-settings-dirty-note")?.textContent ?? "", /Unsaved changes/);
   } finally { await view.unmount(); }
@@ -526,6 +668,42 @@ test("materials open from the menu on a phone and an artifact brings the reader 
   } finally { await view.unmount(); }
 });
 
+test("a file is looked at with what the run changed in it, and a question about it names it in the person's own words", async () => {
+  resetRegistry();
+  const task = agent({
+    history: [
+      run({ runId: "r1", ago: 20 * MIN, sessionId: "s1", signal: "update", headline: "Stock report", summary: "Body.", artifacts: [{ kind: "file", ref: "docs/stock.md", title: "Stock table", source: "agent" }] }),
+    ],
+  });
+  fakeServer([task], { file: {
+    content: "# Stock\n\n- Clay: 4\n- Glaze: 2\n- Brushes: 9\n",
+    edits: [{ time: now - 19 * MIN, input: { file_path: "/tmp/pr-home/docs/stock.md", old_string: "- Glaze: 5", new_string: "- Glaze: 2" } }, { time: now, input: { file_path: "/tmp/pr-home/docs/stock.md", old_string: "- Clay: 1", new_string: "- Clay: 4" } }],
+  } });
+  const opened: unknown[] = [];
+  const { host } = fakeHost();
+  (host.navigation as { openResource(resource: unknown): void }).openResource = (resource) => { opened.push(resource); };
+  const view = await mounted(createElement(AgentsPage, { host, resource: task.id }));
+  await act(async () => { await delay(180); });
+  try {
+    const more = view.container.querySelector<HTMLButtonElement>('.standing-actions button[aria-label="More"]')!;
+    await act(async () => { more.click(); await delay(20); });
+    const materials = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((item) => /Materials/.test(item.textContent ?? ""))!;
+    await act(async () => { materials.click(); await delay(60); });
+    const row = view.container.querySelector(".agent-materials-over .agent-artifact-row")!;
+    await act(async () => { row.querySelector<HTMLButtonElement>(".agent-artifact-open")!.click(); });
+    assert.deepEqual(opened, [{ scheme: "file", locator: "docs/stock.md", projectId: "pr-home", sessionId: "s1" }], "with a mouse a press opens it in the project");
+    await act(async () => { buttonNamed(row, "What changed")!.click(); await delay(60); });
+    const file = document.querySelector<HTMLElement>(".agent-file")!;
+    assert.match(file.textContent ?? "", /Stock table.*Clay: 4.*Brushes: 9/s);
+    assert.deepEqual([...file.querySelectorAll("ins")].map((words) => words.textContent), ["Glaze: 2"], "only what this very run wrote");
+    assert.match(file.querySelector<HTMLAnchorElement>("a.standing-sign")!.href, /path=docs%2Fstock\.md&sessionId=s1&download=1$/);
+    await act(async () => { buttonNamed(file, "Ask about the file")!.click(); await delay(60); });
+    assert.equal(document.querySelector(".agent-file"), null);
+    assert.equal(view.container.querySelector(".agent-materials-over"), null, "the conversation is in sight again");
+    assert.equal(view.container.querySelector<HTMLTextAreaElement>(".standing-compose textarea")!.value, "docs/stock.md: ");
+  } finally { await view.unmount(); }
+});
+
 test("the composer keeps a note for the next wake and dropped files land in it", async () => {
   resetRegistry();
   const task = agent({ history: [run({ runId: "r1", ago: 30 * MIN, signal: "update", headline: "Stock", summary: "Fine." })] });
@@ -543,8 +721,8 @@ test("the composer keeps a note for the next wake and dropped files land in it",
     await act(async () => { view.container.querySelector<HTMLFormElement>(".lean-composer")!.requestSubmit(); await delay(80); });
     assert.deepEqual(writes.find((write) => write.url.endsWith("/next-wake"))!.body, { text: "Check the supplier" });
     assert.equal(writes.some((write) => write.url.endsWith("/run")), false, "a note for the next wake is not a message");
-    const note = view.container.querySelector(".standing-record")!;
-    assert.match(note.textContent ?? "", /Will read.*Check the supplier/);
+    const note = view.container.querySelector(".standing-waits")!;
+    assert.match(note.textContent ?? "", /Check the supplier.*Will read/);
     await act(async () => { buttonNamed(note, "Remove")!.click(); await delay(60); });
     assert.equal(writes.some((write) => write.url.includes("/next-wake/") && write.method === "DELETE"), true);
 

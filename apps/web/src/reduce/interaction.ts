@@ -53,8 +53,14 @@ export function reduceInteraction(model: RenderModel, ev: SessionEvent, { d }: R
           ...(scopes.length > 0 ? { allowedScopes: scopes } : {}),
           ...(obj(d, "outgoing") ? { outgoing: { undo: str(obj(d, "outgoing")!, "undo") === "later" ? "later" as const : "none" as const } } : {}),
           ...(str(d, "sourceSessionId") ? { sourceSessionId: str(d, "sourceSessionId") } : {}),
+          ...(str(d, "revises") ? { revises: str(d, "revises") } : {}),
         });
       }
+      break;
+    }
+    case "permission/edited": {
+      const p = model.permissions.find((x) => x.requestId === str(d, "requestId"));
+      if (p) p.edits = (p.edits ?? 0) + 1;
       break;
     }
     case "permission/delegated": {
@@ -83,6 +89,7 @@ export function reduceInteraction(model: RenderModel, ev: SessionEvent, { d }: R
         delete p.held;
         const reply = str(d, "reply");
         if (reply === "once" || reply === "always" || reply === "reject") p.reply = reply;
+        if (str(d, "revise")) p.revise = str(d, "revise");
         if (d.auto === true) p.auto = true; // policy-approved, no human click
       }
       break;

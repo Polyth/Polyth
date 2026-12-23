@@ -48,7 +48,8 @@ export interface StandingViews {
   /** What the row of views is, for a screen reader. */
   label: string;
   /** The first one is the conversation itself. */
-  items: ReadonlyArray<{ id: string; label: string }>;
+  /** With an icon for each they stand in the name's own line, named to a pointer and a screen reader. */
+  items: ReadonlyArray<{ id: string; label: string; icon?: LucideIcon; /** Something in it is not kept yet. */ marked?: boolean }>;
   current: string;
   onChange(id: string): void;
   /** The page of any other view. */
@@ -86,6 +87,9 @@ export interface StandingSending {
   attachments?: readonly AttachmentRef[];
   /** In place of the owner's `send`; `id` is this submission's. */
   deliver?(id: string): Promise<unknown>;
+  /** Not said in the conversation at all: words about one thing in it. When
+   *  they do not arrive they come back to the field. */
+  aside?(): Promise<unknown>;
 }
 
 /** What the owner adds to the field; the rest of it is the same for every counterpart. */
@@ -136,13 +140,20 @@ export interface StandingProps {
   /** Put the owner's open matters into today, or take out what they already show. */
   today?(entries: readonly StandingEntryDto[]): readonly StandingEntryDto[];
   /** What today still waits for, told beside the date once it has left the view. */
-  awaits?: { id: string; label: string } | null;
+  awaits?: { id: string; label: string; /** The day it stands in, when that is not today. */ day?: string } | null;
   /** What stands first in an open week or month. */
   lead?: ComponentType<{ span: StandingSpan }>;
   /** What made a folded time different, when the server's own line is not it. */
   gist?(span: StandingSpan): string | null;
   /** Actions on one entry beside copy and quote. */
   entryActions?(entry: StandingEntryDto): readonly StandingAction[];
+  /** Everything about one entry, under its actions (one called "reply" stands in for quoting): a sheet on a phone, beside the
+   *  message on a wide screen. With it a long press or the second button opens them. */
+  details?(entry: StandingEntryDto): ReactNode;
+  /** Both sides speak in bubbles and a day is one quiet word (messenger.css). */
+  bubbles?: boolean;
+  /** Which stream it is, for what the device remembers of it: the days a person folded. */
+  remember?: string;
   /** A side column where a page has room for three; History takes its place while it is open. */
   side?: { title: string; content: ReactNode; onClose?(): void } | null;
   /** Cards above the composer. */
@@ -154,6 +165,8 @@ export interface StandingProps {
   files?: { projectId: string; /** Why the words take none now. */ off?: string };
   /** The whole page for a while: a practice under way. */
   over?: ReactNode;
+  /** Sheets and popovers of its owner: they may speak to the conversation but have no place in it. */
+  surfaces?: ReactNode;
   /** Closes what lies over the conversation; the device's own Back does it too. */
   onOverBack?: () => void;
   /** What stands in a conversation that has not begun. */
@@ -171,6 +184,8 @@ export interface StandingAction {
   id: string;
   label: string;
   icon: LucideIcon;
+  /** It is a choice, and this is how it stands. */
+  pressed?: boolean;
   run(entry: StandingEntryDto): void;
 }
 

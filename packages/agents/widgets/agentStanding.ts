@@ -56,9 +56,13 @@ export function journalSignature(agent: ScheduleTaskDto): string {
   const runs = (agent.history ?? []).map((run) => [
     run.runId, run.status, run.finishedAt ?? 0, run.headline ?? "", run.summary?.length ?? 0,
     run.feedback?.verdict ?? "", run.feedback?.note ?? "", run.feedback?.delivered ? 1 : 0,
+    (run.letters ?? []).map((letter) => `${letter.id}:${letter.request}:${letter.state}:${letter.subject}`).join("|"),
     (run.needs ?? []).map((need) => `${need.text}:${need.done?.at ?? 0}:${need.done?.answer ?? ""}`).join("|"),
   ].join("\u001f")).join("\u001e");
-  const queued = (agent.queued ?? []).map((message) => `${message.id ?? ""}\u001f${message.at}\u001f${message.text}`).join("\u001e");
+  const queued = [
+    ...(agent.queued ?? []).map((message) => `${message.id ?? ""}\u001f${message.at}\u001f${message.shown ?? message.text}`),
+    agent.queuedHeld ? "held" : "",
+  ].join("\u001e");
   const notes = (agent.nextWake ?? []).map((note) => `${note.id}\u001f${note.text}`).join("\u001e");
   return `${runs}\u001d${queued}\u001d${notes}`;
 }
@@ -79,13 +83,18 @@ export function stepDoing(run: ScheduleRunDto, projectRoot: string | null): stri
   return activity.text || tr(activity.kind === "thinking" ? "agents.liveThinking" : "agents.liveWriting");
 }
 
+type LetterStep = NonNullable<ScheduleRunDto["letters"]>[number]["state"];
+/** One of its letters stands so: written anew as it was asked to, or on its way out. */
+export const letterIs = (run: ScheduleRunDto | null | undefined, ...steps: readonly LetterStep[]): boolean => !!run?.letters?.some(({ state }) => steps.includes(state));
+
 /** The status line, in the order the page answers first: waiting, working, failed, paused, next wake. */
 export function agentStatusLine(agent: ScheduleTaskDto, openNeeds: number, now = Date.now()): string {
   const live = agentLive(agent);
   if (live.phase === "review") return tr("agents.reviewNeeded");
   if (live.waiting.length > 0) return tr("agents.status.waitingAnswer");
-  if (openNeeds > 0) return tr("agents.status.waitingNeedsValue", { count: openNeeds });
-  if (live.phase === "working") return tr("agents.workingNow");
+  if (letterIs(live.running, "rewriting")) return tr("agents.status.rewriting");
+  if (live.phase === "working") return tr("agents.status.working");
+  if (openNeeds > 0) return tr("agents.status.waitingAnswer");
   if (live.phase === "stopped") return statusLine(agent, live, now, true);
   const last = (agent.history ?? []).find((run) => run.status !== "running" && run.status !== "skipped");
   if (last?.status === "failed" && !last.stopped && live.phase !== "draft") {
@@ -93,7 +102,7 @@ export function agentStatusLine(agent: ScheduleTaskDto, openNeeds: number, now =
       const sameDay = new Date(agent.nextRunAt).toDateString() === new Date(now).toDateString();
       return sameDay
         ? tr("agents.status.retryAtValue", { time: timeOf(agent.nextRunAt) })
-        : tr("agents.status.retryValue", { when: formatWake(agent.nextRunAt, now) });
+        : tr("agents.status.nextCheckValue", { when: formatWake(agent.nextRunAt, now) });
     }
     return failureTitle(last);
   }

@@ -68,7 +68,8 @@ export function agentLive(task: ScheduleTaskDto): AgentLive {
   const running = history.find((run) => run.status === "running");
   const waiting = history
     .filter((run) => run.status === "running" && run.sessionId)
-    .flatMap((run) => (run.waiting ?? []).map((request) => ({ run, request })))
+    // A letter that was let out waits for its ten seconds, not for the person.
+    .flatMap((run) => (run.waiting ?? []).filter(({ requestId }) => !run.letters?.some(({ request, state }) => request === requestId && state === "leaving")).map((request) => ({ run, request })))
     .sort((a, b) => a.request.since - b.request.since);
   const unreadRuns = history.filter((run) => isUnread(task, run));
   const unreadAlerts = unreadRuns.filter((run) => run.signal === "alert" || run.status === "failed").length;

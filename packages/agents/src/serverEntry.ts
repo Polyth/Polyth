@@ -26,6 +26,7 @@ import {
   SERVER_TURN_STOPPED_BUS,
   SERVER_VOICE_NOTICES,
   SESSION_ATTENTION_SERVICE,
+  SESSION_PURPOSES,
   AGENT_EVENT_SOURCES,
   PACKAGE_GUIDES,
   TURN_CONTEXT,
@@ -95,6 +96,7 @@ import {
   type ScheduleTarget,
   type ScheduleTaskInput,
   validateClientId,
+  validateShown,
   validateRunAttachments,
 } from "./index.ts";
 import {
@@ -494,7 +496,7 @@ export function scheduleRoutes(deps: {
   /** Syntax check of a wake script; undefined when it compiles. */
   checkScript?: (script: string) => Promise<string | undefined>;
   /** Stop the agent's runs in progress; resolves with how many were stopped. */
-  stop?: (task: ScheduleTask) => Promise<number>;
+  stop?: (task: ScheduleTask, sendQueued?: boolean) => Promise<number>;
   /** The read runs use to decide whether to continue a session, so the
    *  owner's `followUp` preview matches them. Default: the caller's own
    *  Space-scoped session snapshot. */
@@ -934,6 +936,36 @@ export function scheduleRoutes(deps: {
       return true;
     }
 
+    // The person's messages that wait behind the run at work: changed or taken
+    // back one by one, or sent now together.
+    const queuedMatch = path.match(/^\/api\/schedule\/([^/]+)\/queued(?:\/([^/]+))?$/);
+    if (queuedMatch && (queuedMatch[2] ? method === "PATCH" || method === "DELETE" : method === "POST")) {
+      const task = await allowedTask(queuedMatch[1]!);
+      if (task === null) return true;
+      if (!task) { json(404, { error: "not-found" }); return true; }
+      if (!queuedMatch[2]) {
+        if (!deps.stop) { json(503, { error: "unavailable" }); return true; }
+        await deps.stop(task, true);
+        json(200, await view(deps.schedule.get(task.id) ?? task));
+        return true;
+      }
+      try {
+        const messageId = validateClientId(decodeURIComponent(queuedMatch[2]));
+        const input = method === "PATCH" ? await body().catch(() => ({} as Record<string, unknown>)) : undefined;
+        if (!messageId || (input && typeof input.text !== "string")) {
+          json(400, { error: "invalid-input", message: "text must be a string" });
+          return true;
+        }
+        json(200, await view(await deps.schedule.changeQueued(task.id, messageId, input ? input.text as string : null)));
+      } catch (error) {
+        const code = error instanceof URIError ? "invalid-input" : (error as { code?: unknown })?.code;
+        const status = code === "invalid-input" ? 400 : code === "already-read" ? 409 : code === "payload-too-large" ? 413 : undefined;
+        if (!status) throw error;
+        json(status, { error: code, message: error instanceof Error ? error.message : String(error) });
+      }
+      return true;
+    }
+
     const match = path.match(/^\/api\/schedule\/([^/]+)(?:\/(pause|resume|run|runs|seen|stop))?$/);
     if (!match) return false;
     const id = match[1]!;
@@ -963,9 +995,11 @@ export function scheduleRoutes(deps: {
       const text = typeof input.input === "string" ? input.input : undefined;
       let attachments: ReturnType<typeof validateRunAttachments>;
       let clientId: string | undefined;
+      let shown: string | undefined;
       try {
         attachments = validateRunAttachments(input.attachments);
         clientId = validateClientId(input.clientId);
+        shown = validateShown(input.shown);
       } catch (error) {
         json(400, { error: "invalid-input", message: error instanceof Error ? error.message : String(error) });
         return true;
@@ -1004,6 +1038,7 @@ export function scheduleRoutes(deps: {
         ...(text ? { input: text } : {}),
         ...(attachments.length ? { attachments } : {}),
         ...(clientId ? { clientId } : {}),
+        ...(shown ? { shown } : {}),
       };
       let updated: ScheduleTask;
       try {
@@ -1388,11 +1423,19 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
       };
     },
     lateReport: async (_task, run) => scanLateReport(await host.store.events(run.sessionId!, run.markerSeq), run.queueId),
-    settle: (task, run, signal, onWaiting, onActivity, onBackground, stopRequested, recovery) => settleScheduledRun(run, {
+    settle: (task, run, signal, onWaiting, onActivity, onBackground, stopRequested, recovery, onLetters) => settleScheduledRun(run, {
       signal,
       events: (sessionId, afterSeq) => host.store.events(sessionId, afterSeq),
       projectRoot: async () => (await host.projects.get(task.projectId))?.path,
       ...(onWaiting ? { onWaiting } : {}),
+      ...(onLetters && run.sessionId ? {
+        letters: {
+          ...(run.letters ? { known: run.letters } : {}),
+          read: async (requestId: string) =>
+            (await ownerSessions(task) ?? await systemSessionsForSession(host, run.sessionId!)).permissionInput?.(run.sessionId!, requestId),
+          changed: onLetters,
+        },
+      } : {}),
       ...(onActivity ? { onActivity } : {}),
       ...(onBackground ? { onBackground } : {}),
       ...(stopRequested ? { stopRequested } : {}),
@@ -1722,8 +1765,9 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
   };
   /** The person stops the agent's runs; they are marked first so the abort
    *  never counts as the agent failing. */
-  const stopRuns = async (task: ScheduleTask): Promise<number> => {
-    const sessionIds = [...new Set(current().requestStop(task.id))];
+  const stopRuns = async (task: ScheduleTask, sendQueued = false): Promise<number> => {
+    const service = current();
+    const sessionIds = [...new Set(sendQueued ? service.sendQueued(task.id) : service.requestStop(task.id))];
     for (const sessionId of sessionIds) {
       const sessions = await systemSessionsForSession(host, sessionId);
       await sessions.abort(sessionId, { source: "agent-stop" });
@@ -1741,6 +1785,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
   let capabilities: Disposable[] = [];
   let guideRegistration: Disposable | null = null;
   let openMattersContext: Disposable | null = null;
+  let purposeRegistration: Disposable | null = null;
   let routes: RouteHandler | null = null;
   let standing: RouteHandler | null = null;
   let stopSubscription: { dispose(): void } | null = null;
@@ -1871,6 +1916,8 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
       if (registry && capabilities.length === 0) {
         capabilities = [registry.register(AGENTS_PACKAGE_ID, agentsSkill), registry.register(AGENTS_PACKAGE_ID, agentsTool), ...matters.tools.map((tool) => registry.register(AGENTS_PACKAGE_ID, tool))];
       }
+      // Its letters wait ten seconds after the press, as those of a matter do.
+      purposeRegistration ??= host.services.get(SESSION_PURPOSES)?.register(AGENT_SESSION_PURPOSE, () => "", { holdsOutgoing: true }) ?? null;
       openMattersContext ??= host.services.get(TURN_CONTEXT)?.register(matters.context) ?? null;
       // The handbook page Start's agent reads on demand (absent Start: no-op).
       const guides = host.services.get(PACKAGE_GUIDES);
@@ -1879,6 +1926,8 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
     async onDisable() {
       for (const capability of capabilities.toReversed()) await capability.dispose();
       capabilities = [];
+      await purposeRegistration?.dispose();
+      purposeRegistration = null;
       await openMattersContext?.dispose();
       openMattersContext = null;
       await guideRegistration?.dispose();

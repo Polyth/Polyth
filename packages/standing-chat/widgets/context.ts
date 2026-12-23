@@ -56,6 +56,10 @@ export interface StandingContextValue {
    *  composer says that own words will do as well. */
   asking(): () => void;
   acting: StandingActing;
+  /** Both sides speak in bubbles, a day is one quiet word. */
+  bubbles: boolean;
+  /** Everything about an entry opens on a surface of its own (press.ts). */
+  detailed: boolean;
 }
 
 const StandingContext = createContext<StandingContextValue | null>(null);

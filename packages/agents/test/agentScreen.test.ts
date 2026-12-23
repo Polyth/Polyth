@@ -181,7 +181,19 @@ test("live state: what needs the person first, then work, then news", () => {
     "a stopped agent run by hand is working, never Stopped beside its Stop button");
 });
 
-test("the standing stream shows reports, folds quiet checks, marks what is new and opens details", async () => {
+/** One message of the agent: its bubble with the line that belongs to it. */
+const turnWith = (root: ParentNode, words: string): HTMLElement =>
+  [...root.querySelectorAll<HTMLElement>(".standing-turn")].find((turn) => turn.textContent?.includes(words))!;
+
+/** Everything about one message: its last sign opens it. */
+async function openAbout(turn: HTMLElement): Promise<HTMLElement> {
+  await act(async () => { turn.querySelector<HTMLButtonElement>('button[aria-label="Details"]')!.click(); await delay(20); });
+  const about = document.querySelector<HTMLElement>(".standing-about")!;
+  assert.ok(about, "the message's own surface opens");
+  return about;
+}
+
+test("the talk shows reports, marks what is new and opens everything about one of them", async () => {
   resetRegistry();
   localStorage.clear();
   const writes = fakeServer([digest()]);
@@ -190,37 +202,34 @@ test("the standing stream shows reports, folds quiet checks, marks what is new a
   await act(async () => { await delay(60); });
 
   assert.equal(view.container.querySelector(".standing-name")!.textContent, "Morning digest");
-  assert.match(view.container.querySelector(".standing-status")!.textContent ?? "", /Next check/);
+  assert.match(view.container.querySelector(".standing-status")!.textContent ?? "", /^Next at/);
   const feed = view.container.querySelector(".standing-scroll")!;
-  const report = [...feed.querySelectorAll(".standing-report")].find((entry) => /Build broken by PR #412/.test(entry.textContent ?? ""))!;
+  const report = turnWith(feed, "Build broken by PR #412");
   assert.ok(report, "the newest report is in the stream");
-  assert.match(report.textContent ?? "", /Needs attention/);
-  assert.ok(view.container.querySelector(".standing-new"), "New sits before the unread report");
-  const quiet = feed.querySelector(".standing-fold")!;
-  assert.match(quiet.textContent ?? "", /Checks: 2/);
-  // Details are closed; opening them shows the remembered note, never usage or tokens.
-  const toggle = report.querySelector<HTMLButtonElement>(".standing-details-toggle")!;
-  assert.equal(toggle.getAttribute("aria-expanded"), "false");
-  await act(async () => { toggle.click(); await delay(10); });
-  assert.equal(toggle.getAttribute("aria-expanded"), "true");
-  assert.match(report.querySelector(".standing-work")?.textContent ?? "", /the user owns PR #412/);
-  assert.doesNotMatch(report.textContent ?? "", /tokens|\$|Usage/);
-  const open = [...report.querySelectorAll<HTMLButtonElement>(".standing-work .standing-act")].find((button) => /Open full chat/.test(button.textContent ?? ""))!;
-  await act(async () => { open.click(); await delay(10); });
+  assert.ok(view.container.querySelector(".standing-new, .standing-fresh"), "what is new is marked before the unread report");
+  assert.doesNotMatch(feed.textContent ?? "", /nothing new/, "checks without news stay out of the talk");
+  // The details show the remembered note, never usage or tokens.
+  const about = await openAbout(report);
+  const notes = [...about.querySelectorAll<HTMLButtonElement>(".standing-sheet-row")].find((row) => /Remembered: 1/.test(row.textContent ?? ""))!;
+  assert.equal(notes.getAttribute("aria-expanded"), "false");
+  await act(async () => { notes.click(); await delay(10); });
+  assert.match(about.textContent ?? "", /the user owns PR #412/);
+  assert.doesNotMatch(about.textContent ?? "", /tokens|\$|Usage/);
+  await act(async () => { buttonNamed(about, "Open full chat")!.click(); await delay(10); });
   assert.deepEqual(sessions, ["ses-1"], "the whole run opens from the report, in its session");
 
-  const update = [...feed.querySelectorAll(".standing-report")].find((entry) => /3 commits landed/.test(entry.textContent ?? ""))!;
-  assert.match(update.textContent ?? "", /Not useful\..*skip docs/, "an earlier note is a record");
-  await act(async () => { [...update.querySelectorAll<HTMLButtonElement>(".standing-verdict .standing-act")].find((button) => button.getAttribute("aria-label") === "Useful")!.click(); await delay(30); });
+  assert.match(feed.querySelector('[data-run="r1"]')!.textContent ?? "", /3 commits landed.*skip docs.*take that into account/s, "an earlier note stands under its report");
+  const earlier = await openAbout(turnWith(feed, "3 commits landed"));
+  await act(async () => { buttonNamed(earlier, "Useful")!.click(); await delay(30); });
   const feedback = writes.find((write) => write.url.endsWith("/runs/r1/feedback"))!;
   assert.deepEqual(feedback.body, { verdict: "up" });
   // Useful only fills, no question is asked after it.
-  assert.equal(view.container.querySelector(".standing-feedback-ask"), null);
+  assert.equal(view.container.querySelector(".standing-replies"), null);
 
   await act(async () => { await delay(1_300); });
   const seen = writes.find((write) => write.url.endsWith("/seen"))!;
   assert.equal(seen.body.at, now - HOUR + 120_000, "the read mark moves to the newest report");
-  assert.ok(view.container.querySelector(".standing-new"), "New stays while the page is open");
+  assert.ok(view.container.querySelector(".standing-new, .standing-fresh"), "New stays while the page is open");
   await view.unmount();
 });
 test("writing to the agent starts a run with the words; its memory is editable in its own view", async () => {
@@ -239,10 +248,10 @@ test("writing to the agent starts a run with the words; its memory is editable i
   const sent = writes.find((write) => write.url.endsWith("/run"))!;
   assert.equal(sent.body.input, "Check PR #412 again");
   assert.match(String(sent.body.clientId), /\S+/, "the submission id goes with it");
-  assert.match(view.container.querySelector(".standing-you")?.textContent ?? "", /Check PR #412 again/,
-    "the words show at once, until their run carries them");
+  const said = () => [...view.container.querySelectorAll(".standing-you")].map((words) => words.textContent);
+  assert.equal(said().at(-1), "Check PR #412 again", "the words show at once, until their run carries them");
 
-  const memoryTab = [...view.container.querySelectorAll<HTMLButtonElement>(".standing-view")].find((button) => button.textContent === "Memory")!;
+  const memoryTab = [...view.container.querySelectorAll<HTMLButtonElement>(".standing-view")].find((button) => button.getAttribute("aria-label") === "Memory")!;
   await act(async () => { memoryTab.click(); await delay(30); });
   const text = view.container.querySelector<HTMLTextAreaElement>(".agent-memory-text")!;
   assert.equal(text.value, "- prefers short reports");
@@ -280,8 +289,7 @@ test("the words leave the box the moment they are sent, not when the server admi
     await act(async () => { view.container.querySelector<HTMLFormElement>(".lean-composer")!.requestSubmit(); await delay(30); });
     const sent = writes.find((write) => write.url.endsWith("/run"))!;
     const clientId = String(sent.body.clientId);
-    assert.match(view.container.querySelector(".standing-you")?.textContent ?? "", /Check PR #412 again/,
-      "the stream already carries the words");
+    assert.equal([...view.container.querySelectorAll(".standing-you")].at(-1)?.textContent, "Check PR #412 again", "the stream already carries the words");
     assert.equal(box().value, "", "so the box does not keep a second copy while the run is admitted");
     assert.equal(submitButton().disabled, true, "nothing is left to send");
 
@@ -315,9 +323,10 @@ test("a refused message stays in the stream with its way to try again", async ()
     await act(async () => { view.container.querySelector<HTMLFormElement>(".lean-composer")!.requestSubmit(); await delay(30); });
     assert.equal(box().value, "");
     await act(async () => { admission.answer(refusal()); await delay(50); });
-    const failed = view.container.querySelector(".standing-mishap")!;
-    assert.match(failed.textContent ?? "", /Not sent\./);
-    assert.equal(view.container.querySelector(".standing-you")?.textContent?.includes("Check PR #412 again"), true, "no word is lost");
+    const failed = view.container.querySelector('.standing-under-line[data-side="you"]')!;
+    assert.match(failed.textContent ?? "", /not sent/);
+    assert.ok(buttonNamed(failed, "Send again") && buttonNamed(failed, "Cancel"), "with its two ways on");
+    assert.equal([...view.container.querySelectorAll(".standing-you")].at(-1)?.textContent, "Check PR #412 again", "no word is lost");
     assert.ok(writes.find((write) => write.url.endsWith("/run")));
   } finally {
     admission.answer(refusal());
@@ -344,7 +353,7 @@ test("a message refused after the person moved to another agent does not land in
     await act(async () => { admission.answer(refusal()); await delay(50); });
     assert.equal(box().value, "", "the other agent's box is not a place for this agent's words");
     await act(async () => { root.render(createElement(AgentsPage, { host, resource: "agent-1" })); await delay(60); });
-    assert.match(container.querySelector(".standing-you")?.textContent ?? "", /Check PR #412 again/, "its own page still holds the unsent words");
+    assert.equal([...container.querySelectorAll(".standing-you")].at(-1)?.textContent, "Check PR #412 again", "its own page still holds the unsent words");
   } finally {
     admission.answer(refusal());
     await act(async () => { root.unmount(); });
@@ -431,8 +440,8 @@ test("a working agent says it works now and its live line says what it does", as
   const nav = await mounted(createElement(AgentNavSection, { host, context: { projectId: "pr-home" } }));
   await act(async () => { await delay(80); });
   assert.match(nav.container.querySelector(".agent-nav-meta")!.textContent ?? "", /\d/);
-  assert.match(page.container.querySelector(".standing-status")!.textContent ?? "", /Working now/);
-  assert.match(page.container.querySelector(".standing-live")!.textContent ?? "", /Reading the build log/);
+  assert.match(page.container.querySelector(".standing-status")!.textContent ?? "", /^Working…$/);
+  assert.match(page.container.querySelector(".standing-busy")!.textContent ?? "", /Reading the build log/);
   assert.ok(page.container.querySelector(".standing-mark[data-working]"), "the mark carries the orbiting arc");
   await nav.unmount();
   await page.unmount();

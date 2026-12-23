@@ -16,6 +16,7 @@
     "./person-accounts": "./src/personHostingAccounts.ts",
     "./hunks": "./src/hunks.ts",
     "./text-diff": "./src/textDiff.ts",
+    "./edit-fragments": "./src/editFragments.ts",
     "./checkout-move": "./src/sessionCheckoutMove.ts"
   },
   "polyth": {

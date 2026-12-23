@@ -1,0 +1,166 @@
+/* A stream of bubbles: `bubbles` on <Standing>. Both sides speak in bubbles of
+   one shape, a day is one quiet word, and what can be done with a message is a
+   line of signs under it. Nothing here is a variant's: any of them may ask for it. */
+
+.standing[data-bubbles] {
+  --standing-balloon: var(--radius-card);
+  --standing-part: var(--space-3);
+}
+/* ---- one rule for every sign: two sizes, one painted weight, one ink ------- */
+.standing[data-bubbles] :is(.standing-head, .standing-compose, .standing-side) .ui-icon,
+:is(.standing-about, .standing-sheet-rows) .ui-icon { inline-size: var(--icon-lg); block-size: var(--icon-lg); stroke-width: 1.8; }
+.standing[data-bubbles] :is(.standing-stream, .standing-pills) .ui-icon { inline-size: var(--icon-sm); block-size: var(--icon-sm); stroke-width: 2; }
+.standing[data-bubbles] :is(.standing-head, .standing-compose) :where(.ui-icon-btn, .standing-view, .mic-btn) { color: var(--text-dim); }
+
+/* ---- the head: the name and its views in one line --------------------------- */
+.standing-head-inner[data-views="icons"] { grid-template-columns: minmax(0, 1fr) auto auto; column-gap: 0; }
+.standing-head-inner[data-views="icons"] > .standing-id { grid-column: 1; }
+.standing-head-inner[data-views="icons"] > .standing-views { flex-wrap: nowrap; gap: 0; }
+.standing-head-inner[data-views="icons"] .standing-view { position: relative; display: grid; place-items: center; inline-size: max(var(--control-h), var(--hit-min)); border-radius: var(--radius-control); }
+/* Where one is: a dot, not a colour. */
+.standing-head-inner[data-views="icons"] .standing-view[aria-current="page"]::after,
+.standing-view[data-marked]::before { content: ""; position: absolute; inline-size: 4px; block-size: 4px; border-radius: var(--radius-circle); background: var(--text); }
+.standing-head-inner[data-views="icons"] .standing-view[aria-current="page"]::after { inset-block-end: calc(50% - var(--icon-lg) / 2 - 7px); inset-inline-start: calc(50% - 2px); }
+.standing-view[data-marked]::before { inset-block-start: calc(50% - var(--icon-lg) / 2 - 2px); inset-inline-end: calc(50% - var(--icon-lg) / 2 - 2px); inline-size: 6px; block-size: 6px; background: var(--accent); }
+.standing-head-inner[data-views="icons"] .standing-status { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.standing-head-inner[data-views="icons"] .standing-name { -webkit-line-clamp: 1; }
+
+/* ---- days: one quiet word in the middle ------------------------------------- */
+.standing[data-bubbles] :is(.standing-date, .standing-fold[data-row]) { position: static; min-block-size: 0; background: none; color: var(--muted); font-size: var(--standing-small); font-weight: 400; line-height: var(--font-meta-lh); }
+.standing[data-bubbles] .standing-date { justify-content: center; }
+.standing[data-bubbles] .standing-date::after, .standing[data-bubbles] .standing-fold[data-row] > :is(svg, span::after) { display: none; }
+.standing[data-bubbles] .standing-fold[data-row] { position: relative; display: block; inline-size: fit-content; margin-inline: auto; padding: 0; text-align: center; }
+.standing[data-bubbles] .standing-fold[data-row] > span { display: block; }
+.standing[data-bubbles] .standing-fold[data-row] > span::after { content: none; }
+.standing[data-bubbles] .standing-fold[data-row] b { color: inherit; font-weight: inherit; }
+.standing[data-bubbles] .standing-fold[data-row]::after { content: ""; position: absolute; inset: min(0px, calc((100% - var(--hit-min)) / 2)) calc(var(--space-4) * -1); }
+.standing[data-bubbles] .standing-fresh { color: var(--accent-text); }
+.standing[data-bubbles] .standing-new { justify-content: center; font-weight: 400; }
+.standing[data-bubbles] .standing-new::after { content: none; }
+.standing[data-bubbles] .standing-folds { gap: var(--space-4); }
+.standing[data-bubbles] .standing-folds > li + li { background: none; }
+.standing[data-bubbles] .standing-open { gap: 0; padding-block: var(--space-3) 0; }
+.standing[data-bubbles] .standing-stream { padding-block: var(--space-3) var(--space-4); }
+.standing[data-bubbles] .standing-stream > * + * { margin-block-start: var(--space-4); }
+/* Nothing is kept free under today: its words end where they end. */
+.standing[data-bubbles] * + .standing-day[data-today]:not([data-empty]) { min-block-size: 0; }
+.standing[data-bubbles] :is([data-gap="first"], [data-gap="part"], [data-gap="turn"]) { --standing-gap: var(--space-3); }
+.standing[data-bubbles] :is([data-gap="close"], [data-gap="next"]) { --standing-gap: var(--space-2); }
+.standing[data-bubbles] .standing-row[data-apart] { padding-block: 0; }
+
+/* ---- the counterpart's words -------------------------------------------------- */
+.standing-turn { display: flex; flex-direction: column; gap: var(--space-1); align-items: flex-start; inline-size: fit-content; max-inline-size: min(85%, var(--standing-prose)); }
+.standing-turn > * { max-inline-size: 100%; }
+.standing[data-bubbles] :is(.standing-balloon, .standing-said) {
+  box-sizing: border-box;
+  inline-size: fit-content;
+  min-inline-size: 0;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--standing-balloon);
+  background: var(--surface-overlay);
+  font-size: var(--font-response);
+  line-height: var(--font-response-lh);
+}
+.standing[data-bubbles] :where(.standing-row > .standing-said) { max-inline-size: min(85%, var(--standing-prose)); }
+.standing[data-bubbles] .standing-balloon .bubble > :first-child { margin-block-start: 0; }
+.standing[data-bubbles] .standing-balloon .bubble > :last-child { margin-block-end: 0; }
+.standing[data-bubbles] .standing-balloon :is(p, li) { text-wrap: wrap; }
+/* A long press is ours, so a finger selects words only once it asked to. */
+@media (pointer: coarse) {
+  .standing[data-bubbles] :is(.standing-balloon, .standing-said, .standing-you):not([data-selectable]) { -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
+}
+.standing[data-bubbles] :is(.standing-balloon, .standing-said)[data-picked] { background: var(--surface-overlay-strong); box-shadow: none; }
+/* Work under way: three dots and what it does. */
+.standing-busy { display: flex; align-items: center; gap: var(--space-2); color: var(--text-dim); }
+.standing-busy > i { display: inline-flex; flex: none; gap: 4px; }
+.standing-busy > i > b { inline-size: 5px; block-size: 5px; border-radius: var(--radius-circle); background: currentColor; animation: standing-dot 1.2s var(--motion-ease) infinite; }
+.standing-busy > i > b:nth-child(2) { animation-delay: .16s; }
+.standing-busy > i > b:nth-child(3) { animation-delay: .32s; }
+@keyframes standing-dot { 0%, 70%, 100% { opacity: .35; } 35% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .standing-busy > i > b { animation: none; opacity: .6; } }
+
+/* ---- the line under a message -------------------------------------------------- */
+.standing-under-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0 max(var(--space-4), calc(var(--hit-min) - var(--icon-sm)));
+  align-self: stretch;
+  min-block-size: var(--space-6);
+  padding-inline: var(--space-1);
+  color: var(--muted);
+  font-size: var(--standing-small);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--font-meta-lh);
+}
+.standing-row > .standing-under-line { margin-block-start: var(--space-1); }
+.standing-under-line > span { display: inline-flex; align-items: center; gap: var(--space-2); }
+.standing-under-line .standing-act { font-weight: 500; }
+.standing-icon { color: var(--text-dim); }
+.standing-icon::after { inset: calc((100% - max(var(--hit-min), var(--space-6))) / 2); }
+.standing-icon[aria-pressed="true"] { color: var(--text); }
+.standing-icon[aria-pressed="true"] > svg { fill: color-mix(in srgb, currentColor 22%, transparent); }
+.standing-icon:disabled { opacity: .5; }
+
+/* ---- ready answers -------------------------------------------------------------- */
+.standing[data-bubbles] .standing-replies { flex-flow: row wrap; justify-content: flex-end; }
+.standing[data-bubbles] .standing-reply { border-radius: var(--standing-balloon); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 26%, transparent); }
+.standing[data-bubbles] .standing-reply[data-main] { box-shadow: inset 0 0 0 1.5px var(--accent-line); }
+.standing[data-bubbles] .standing-reply[data-skip] { min-inline-size: max(var(--control-h-lg), var(--hit-min)); color: var(--text-dim); font-size: var(--font-response); }
+.standing[data-bubbles] .standing-reply[aria-pressed="true"] { background: var(--accent-wash); }
+.standing-reply > .ui-icon { margin-inline-end: var(--space-2); vertical-align: -.125em; }
+
+/* ---- everything about one message ------------------------------------------------ */
+.standing-about { display: grid; gap: var(--space-3); min-inline-size: 0; font-size: var(--font-response); line-height: 1.4; }
+.standing-signs { display: flex; justify-content: space-between; gap: var(--space-2); }
+.standing-sign { display: grid; place-items: center; inline-size: 52px; block-size: 52px; padding: 0; border: 0; border-radius: var(--radius-circle); background: var(--surface-overlay); color: var(--text-dim); }
+.standing-sign[aria-pressed="true"] { background: var(--surface-overlay-strong); color: var(--text); }
+.standing-sign[aria-pressed="true"] > svg { fill: color-mix(in srgb, currentColor 22%, transparent); }
+.standing-about-sheet .sheet-head { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
+.standing-about-sheet .standing-about { gap: var(--space-4); padding: var(--space-2) var(--space-4) var(--space-4); }
+.standing-about-pop { inline-size: 17rem; padding: var(--space-3); }
+.standing-about-pop .standing-signs { justify-content: flex-start; gap: var(--space-1); margin-inline-start: calc(var(--space-2) * -1); }
+.standing-about-pop .standing-sign { inline-size: var(--control-h); block-size: var(--control-h); background: none; }
+.standing-about-pop .standing-sign[aria-pressed="true"] { background: var(--surface-overlay-strong); }
+.standing-about > .standing-sheet-rows + .standing-sheet-row { margin-block-start: calc(var(--space-4) * -1); }
+.standing-selectable { max-block-size: 50dvh; margin: 0; overflow-y: auto; overscroll-behavior: contain; line-height: var(--font-response-lh); overflow-wrap: anywhere; -webkit-user-select: text; user-select: text; }
+.standing-facts { margin: 0; color: var(--muted); font-size: var(--font-label); }
+/* An error word for word, as it came. */
+.standing-about .standing-raw { max-block-size: 12rem; margin: var(--space-1) 0 0; padding: 0; border: 0; overflow-y: auto; background: none; color: var(--text-dim); font-family: var(--mono, ui-monospace, monospace); font-size: var(--standing-small); line-height: 1.5; overflow-wrap: anywhere; white-space: pre-wrap; }
+.standing-about section > p { margin: 0; }
+.standing-sheet-rows { display: grid; margin: 0; padding: 0; list-style: none; }
+.standing-sheet-row { display: grid; grid-template-columns: var(--icon-lg) minmax(0, 1fr) auto; align-items: center; gap: var(--space-3); inline-size: 100%; min-block-size: max(var(--control-h), var(--hit-min)); padding: 0; border: 0; background: none; color: var(--text); font-size: inherit; text-align: start; }
+.standing-sheet-row > .ui-icon { color: var(--text-dim); }
+.standing-sheet-row > span { min-inline-size: 0; overflow-wrap: anywhere; }
+.standing-sheet-rows > li > ol { display: grid; gap: var(--space-3); margin: var(--space-2) 0 var(--space-3); padding: 0; list-style: none; }
+.standing-sheet-rows > li > ol > li { display: grid; grid-template-columns: var(--icon-lg) minmax(0, 1fr); gap: var(--space-3); color: var(--text-dim); font-size: var(--font-label); }
+
+@media (hover: hover) {
+  .standing-sign:hover:where(:not(:disabled)) { background: var(--surface-overlay-strong); color: var(--text); }
+  .standing-sheet-row:hover:where(:not(:disabled)) { background: none; color: var(--text); }
+  .standing[data-bubbles] .standing-fold[data-row]:hover { background: none; color: var(--text); }
+}
+
+/* ---- one message with its line ------------------------------------------------- */
+.standing-turn { position: relative; }
+.standing-turn > .standing-under-line { inline-size: fit-content; min-inline-size: min(100%, 12rem); align-self: flex-end; }
+.standing-under-note { flex: 1 1 auto; }
+/* The time and its signs never part: where the words before them are long, they go under them. */
+.standing-under-line > .standing-under-signs { display: flex; justify-content: flex-end; gap: inherit; margin-inline-start: auto; }
+/* Beside the words, out of the flow: resting on a message moves nothing. */
+.standing-beside { position: absolute; inset-block-end: var(--space-1); inset-inline-start: calc(100% + var(--space-2)); display: none; align-items: center; gap: var(--space-2); color: var(--muted); font-size: var(--standing-small); font-variant-numeric: tabular-nums; white-space: nowrap; opacity: 0; }
+@media (hover: hover) and (pointer: fine) {
+  .standing-beside { display: flex; }
+  .standing-turn:hover > .standing-beside, .standing-beside:focus-within, .standing-balloon[data-picked] ~ .standing-beside { opacity: 1; }
+}
+.standing-long[data-cut] { max-block-size: 24rem; overflow: hidden; mask-image: linear-gradient(#000 calc(100% - 5rem), transparent); }
+.standing-long-more { margin-block-start: var(--space-1); }
+
+/* ---- the person's words that wait their turn ------------------------------------ */
+.standing-waits > .standing-you { opacity: .6; }
+.standing[data-bubbles] .standing-you .standing-edit, .standing-waits > .standing-edit { margin-inline-start: auto; inline-size: min(85%, var(--standing-prose)); }
+.standing[data-bubbles] .standing-edit > textarea { inline-size: 100%; margin-inline: 0; border-radius: var(--standing-balloon); }
+
+/* ---- a quiet line of the page itself: nobody says it ------------------------------ */
+.standing-service { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--space-1) var(--space-3); margin: 0; color: var(--muted); font-size: var(--standing-small); line-height: var(--font-meta-lh); text-align: center; }

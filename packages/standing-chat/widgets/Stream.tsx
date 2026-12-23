@@ -10,16 +10,18 @@ import { fmtSessionElapsed } from "../../../apps/web/src/format.ts";
 import { motionIsReduced } from "../../../apps/web/src/motionPresence.ts";
 import { quoteForReply } from "../../../apps/web/src/selectionActions.ts";
 import SelectionMenu from "../../../apps/web/src/components/SelectionMenu.tsx";
-import { ArrowUpIcon, ErrorIcon, Icon, StopIcon } from "../../../apps/web/src/components/ui/index.ts";
+import { ErrorIcon, StopIcon, StopTaskIcon } from "../../../apps/web/src/components/ui/index.ts";
 import { entryKey } from "../src/live.ts";
 import { firstUnread } from "../src/rhythm.ts";
+import { telescope } from "../src/telescope.ts";
 import { newChatFrom } from "./actions.tsx";
 import { useNow } from "./clock.ts";
 import { useStanding } from "./context.ts";
 import { PresentRows, StandingDay } from "./Day.tsx";
+import { OPEN_DAYS, type StandingFoldedDays } from "./folded.ts";
 import { markFound } from "./found.ts";
 import { StandingPast } from "./Past.tsx";
-import { StandingAct, StandingMishap, StandingWait } from "./pieces.tsx";
+import { StandingAct, StandingIcon, StandingMishap, StandingUnder, StandingWait } from "./pieces.tsx";
 import { createStandingScroll, type StandingScroll, type StandingScrollState } from "./scroll.ts";
 import type { StandingStreamState } from "./stream.ts";
 import type { StandingEnd } from "./talk.ts";
@@ -54,16 +56,26 @@ function placeOf(root: HTMLElement, { id, part, day }: StandingTarget): HTMLElem
 
 /** The live line: it stands where the first line of the answer will. */
 function Live({ doing, since, onStop }: { doing: string; since: number | null; onStop(): Promise<void> }) {
-  const { who, stream } = useStanding();
+  const { who, stream, bubbles } = useStanding();
   const ticking = useNow(since !== null);
   const [stopping, setStopping] = useState(false);
   const elapsed = ticking && since !== null ? stream.now() - since : 0;
+  const stop = (): void => { setStopping(true); void onStop().catch(() => undefined).finally(() => setStopping(false)); };
+  const time = elapsed >= ELAPSED_AFTER_MS && <time aria-hidden="true">{fmtSessionElapsed(elapsed)}</time>;
+  if (bubbles) {
+    return (
+      <div className="standing-turn">
+        <div className="standing-balloon standing-busy" role="status"><i aria-hidden="true"><b /><b /><b /></i><span>{doing}</span></div>
+        <StandingUnder>{time}<StandingIcon icon={StopTaskIcon} label={tr("common.stop")} disabled={stopping} onClick={stop} /></StandingUnder>
+      </div>
+    );
+  }
   return (
     <div className="standing-live" role="status">
       {createElement(who.mark, { working: true, small: true })}
       <span className="standing-live-text">{doing}</span>
-      {elapsed >= ELAPSED_AFTER_MS && <time aria-hidden="true">{fmtSessionElapsed(elapsed)}</time>}
-      <StandingAct icon={StopIcon} disabled={stopping} onClick={() => { setStopping(true); void onStop().catch(() => undefined).finally(() => setStopping(false)); }}>
+      {time}
+      <StandingAct icon={StopIcon} disabled={stopping} onClick={stop}>
         {tr("common.stop")}
       </StandingAct>
     </div>
@@ -95,6 +107,10 @@ function Ended({ end, onRetry }: { end: StandingEnd; onRetry(): void }) {
 }
 
 export interface StandingPaneProps extends Pick<StandingProps, "talk" | "thinking" | "lead" | "gist" | "empty" | "awaits"> {
+  /** The days that a person folded, where the last ones open by themselves. */
+  folds?: StandingFoldedDays | null;
+  /** What today waits for has left the view above, or is back in it. */
+  onAbove(above: boolean): void;
   state: StandingStreamState;
   /** Today's day before the first page is here. */
   today: string;
@@ -112,9 +128,9 @@ export interface StandingPaneProps extends Pick<StandingProps, "talk" | "thinkin
 }
 
 export function StandingPane({
-  state, today, shown, talk, thinking, lead, gist, empty, awaits, asked, expecting, scroll, landing, onPlace, place, onRetry,
+  state, today, shown, talk, thinking, lead, gist, empty, awaits, asked, expecting, scroll, landing, onPlace, onAbove, place, onRetry, folds,
 }: StandingPaneProps) {
-  const { stream, kinds, labels, who, jump, compose, projectId } = useStanding();
+  const { stream, kinds, labels, who, compose, projectId, bubbles } = useStanding();
   const scroller = useRef<HTMLDivElement>(null);
   const column = useRef<HTMLDivElement>(null);
   const opened = useRef(false);
@@ -200,18 +216,18 @@ export function StandingPane({
     return () => clearTimeout(timer);
   }, [stream, ready, newest, visible, place.endHidden]);
 
-  // What today still waits for is told beside the date once it has left the view.
-  const [above, setAbove] = useState(false);
+  // What today still waits for is told over the composer once it has left the view.
   const awaited = awaits?.id;
   useEffect(() => {
     const row = awaited ? placeOf(column.current!, { id: awaited, day: "" }) : null;
-    if (!row || typeof IntersectionObserver !== "function") { setAbove(false); return; }
+    // In a day that is folded now: there is a way to it all the same.
+    if (!row || typeof IntersectionObserver !== "function") { onAbove(!!awaited && !row && !!awaits?.day && awaits.day < today); return; }
     const watch = new IntersectionObserver(([seen]) => {
-      if (seen) setAbove(!seen.isIntersecting && seen.boundingClientRect.bottom <= (seen.rootBounds?.top ?? 0) + 1);
+      if (seen) onAbove(!seen.isIntersecting && seen.boundingClientRect.bottom <= (seen.rootBounds?.top ?? 0) + 1);
     }, { root: scroller.current, rootMargin: "-44px 0px 0px" });
     watch.observe(row);
     return () => watch.disconnect();
-  }, [awaited, shown]);
+  }, [awaited, awaits?.day, today, shown, state.open, state.entries, onAbove]);
 
   const busy = (talk.working || expecting) && !asked;
   // An answer is read out once, whole, when it is whole.
@@ -223,7 +239,21 @@ export function StandingPane({
     wasBusy.current = busy;
   }, [busy, answer, who.name]);
 
+  // The last days open by themselves, unless the person folded them here.
+  const recent = useRef<object | null>(null);
+  useEffect(() => {
+    if (!folds || !ready || recent.current === stream) return;
+    recent.current = stream;
+    const past = telescope(state.days.filter((day) => day.day < today), today).flatMap((span) => (span.unit === "day" ? [span] : []));
+    for (const span of past.slice(-OPEN_DAYS)) if (!folds.has(span.start) && !stream.getState().open.has(span.key)) void stream.toggle(span);
+  }, [folds, ready, stream, state.days, today]);
+
   const heading = labels.heading(today);
+  const fresh = bubbles && news?.day === today && firstUnread(shown, (kind) => kinds[kind] ?? {}, news.unread) === shown.find((entry) => kinds[entry.kind]);
+  // Words said while it works wait behind that work, so they stand under it.
+  let read = shown.length;
+  if (bubbles && busy && talk.since !== null) while (read > 0 && shown[read - 1]!.kind === "you" && shown[read - 1]!.at > talk.since) read -= 1;
+  const waiting = shown.length > read ? shown.slice(read) : null;
   const nothing = ready && !shown.length && !state.days.length && state.before === null;
   let body: ReactNode;
   if (state.phase === "failed") {
@@ -239,9 +269,10 @@ export function StandingPane({
       <>
         {nothing && !busy && empty}
         <PresentRows.Provider value={present}>
-          <StandingDay entries={shown} past={false} writing={talk.writing} unread={news?.day === today ? news.unread : null} />
+          <StandingDay entries={waiting ? shown.slice(0, read) : shown} past={false} writing={talk.writing} unread={news?.day === today ? news.unread : null} />
         </PresentRows.Provider>
         {busy && <div className="standing-row standing-later" data-gap="part"><Live doing={talk.doing ?? thinking} since={talk.since} onStop={talk.stop} /></div>}
+        {waiting && <PresentRows.Provider value={present}><StandingDay entries={waiting} past={false} /></PresentRows.Provider>}
         {!busy && !asked && talk.ended && <div className="standing-row" data-gap="part"><Ended end={talk.ended} onRetry={onRetry} /></div>}
       </>
     );
@@ -253,16 +284,9 @@ export function StandingPane({
         {ready && state.before !== null && (olderFailed
           ? <StandingMishap actions={<StandingAct onClick={readBack}>{tr("standing.tryAgain")}</StandingAct>}>{tr("standing.olderFailed")}</StandingMishap>
           : <StandingWait lines={2} />)}
-        {ready && <StandingPast state={state} lead={lead} gist={gist} news={news} />}
+        {ready && <StandingPast state={state} lead={lead} gist={gist} news={news} folds={folds} />}
         <section className="standing-day" data-part="today" data-today data-day={today} data-empty={!shown.length || undefined} aria-label={heading}>
-          <h2 className="standing-date" data-standing-date>
-            <span>{heading}</span>
-            {awaits && above && (
-              <button type="button" className="standing-now" onClick={() => void jump({ day: today, id: awaits.id })}>
-                <Icon icon={ArrowUpIcon} size="sm" /><span>{awaits.label}</span>
-              </button>
-            )}
-          </h2>
+          <h2 className="standing-date" data-standing-date><span className={fresh ? "standing-fresh" : undefined}>{!bubbles ? heading : fresh ? tr("standing.freshDay", { day: labels.short(today) }) : labels.short(today)}</span></h2>
           {body}
           <div data-standing-end />
         </section>

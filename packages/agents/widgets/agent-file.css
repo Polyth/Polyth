@@ -1,0 +1,19 @@
+/* One file of a run on a surface of its own (AgentFile.tsx): a sheet or a
+   popover, so it stands outside the conversation. */
+.agent-file-title { display: flex; align-items: center; gap: var(--space-3); min-inline-size: 0; margin: 0; }
+.agent-file-title > .ui-icon { flex: none; color: var(--text-dim); }
+.agent-file-title > b { min-inline-size: 0; font-weight: 600; overflow-wrap: anywhere; }
+.agent-file-title > small { flex: none; margin-inline-start: auto; color: var(--muted); font-size: var(--font-label); font-variant-numeric: tabular-nums; }
+.agent-file-view { box-sizing: border-box; inline-size: 100%; min-block-size: 6rem; max-block-size: min(24rem, 45dvh); padding: var(--space-4); border-radius: var(--radius-card); background: var(--surface-overlay); font-size: var(--font-response); line-height: 1.5; overflow: auto; overscroll-behavior: contain; overflow-wrap: anywhere; position: relative; }
+.agent-file-view[data-plain] { font-family: var(--mono, ui-monospace, monospace); font-size: var(--font-label); white-space: pre-wrap; }
+.agent-file-view ins { display: block; margin-inline: calc(var(--space-2) * -1); padding-inline: var(--space-2); border-radius: var(--radius-control); background: color-mix(in srgb, var(--accent) 9%, transparent); text-decoration: none; }
+/* A list cut around its changed item still reads as one list. */
+.agent-file-view > ins > :is(ul, ol),
+.agent-file-view > :has(+ ins) > :is(ul, ol):last-child { margin-block-end: 0; }
+.agent-file-view > ins > :is(ul, ol),
+.agent-file-view > ins + div > :is(ul, ol):first-child { margin-block-start: 0; }
+.agent-file-view > [data-top] :is(h1, h2, h3):first-child { margin-block-start: 0; }
+img.agent-file-view { padding: 0; object-fit: contain; }
+.agent-file .standing-signs { justify-content: space-around; }
+.agent-file-pop.standing-about-pop { inline-size: min(26rem, calc(100vw - 2rem)); }
+.agent-file-pop.standing-about-pop .standing-signs { justify-content: flex-start; }

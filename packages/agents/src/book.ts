@@ -19,7 +19,7 @@ class Stretch {
   private best: RunLine | null = null;
 
   add(line: RunLine): void {
-    if (line.kind === "you") return;
+    if (line.kind === "you" || line.kind === "letter") return;
     this.counts[line.kind] += 1;
     if (line.gist && (!this.best || line.weight >= this.best.weight)) this.best = line;
   }

@@ -1230,7 +1230,13 @@ export const SERVER_SESSION_TITLE_GENERATOR =
  *  sessions created with its `purpose` (see `SessionProjection.purpose`).
  *  Register in `onEnable`, dispose in `onDisable`; one owner per purpose. */
 export interface SessionPurposeRegistry {
-  register(purpose: string, context: (session: SessionProjection) => string): Disposable;
+  register(purpose: string, context: (session: SessionProjection) => string, options?: SessionPurposeOptions): Disposable;
+}
+export interface SessionPurposeOptions {
+  /** An outgoing call that asks in such a chat is read whole, may be changed,
+   *  and is held for ten seconds after the press, as in a matter. Unlike there
+   *  it still runs without asking where a rule or the package allows it. */
+  holdsOutgoing?: boolean;
 }
 
 export const SESSION_PURPOSES =

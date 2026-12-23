@@ -29,7 +29,7 @@ import type {
   NotificationRecord,
   NotificationKind,
   PermissionHoldResult,
-  PermissionInputDto,
+  PermissionInputDto, PermissionInputEdit,
   NotificationSoundCue,
   NotificationSoundUpload,
   NotificationSoundOneShot,
@@ -640,6 +640,19 @@ export interface ScheduleTargetDto {
   worktreePolicy?: "project-root" | "fresh-worktree";
 }
 
+export interface AgentRunLetterDto {
+  id: string;
+  request: string;
+  tool: string;
+  to: string[];
+  others?: number;
+  subject: string;
+  /** `leaving`: let out, and its end was not seen. */
+  state: "asked" | "rewriting" | "leaving" | "sent" | "failed" | "dropped";
+  at: number;
+  done?: number;
+}
+
 export interface ScheduleRunDto {
   runId: string;
   startedAt: number;
@@ -656,7 +669,7 @@ export interface ScheduleRunDto {
   input?: string;
   /** Their messages one by one, when that tells more than `input`: `at` is
    *  when each was said, `files` how many of `attachments` came with it. */
-  messages?: Array<{ id?: string; text: string; at: number; files?: number }>;
+  messages?: Array<{ id?: string; text: string; shown?: string; at: number; files?: number }>;
   /** Event wakes: the wake script's note. It may quote event data, so it is
    *  never shown or treated as the person's words. */
   note?: string;
@@ -665,6 +678,9 @@ export interface ScheduleRunDto {
   chainDepth?: number;
   /** Approval requests in this run's session that wait for a person. */
   waiting?: Array<{ requestId: string; kind: "permission" | "question"; title: string; since: number }>;
+  /** Letters and invitations it asked to let out, oldest first: `id` stays
+   *  while one is rewritten, `request` is what it stands behind now. */
+  letters?: AgentRunLetterDto[];
   /** Journal note: the agent's final message of this run (bounded). */
   summary?: string;
   tokens?: TokenUsage;
@@ -717,7 +733,7 @@ export interface ScheduleRunDto {
   timeline?: Array<{ at: number; text: string; kind?: "wait" | "resume"; until?: number }>;
   /** Once finished: what the report says only the person can do. `done`:
    *  settled by the person, or by a later report of the agent. */
-  needs?: Array<{ text: string; kind?: "decision"; detail?: string; url?: string; done?: { at: number; by: "user" | "agent"; answer?: "yes" | "no" } }>;
+  needs?: Array<{ text: string; kind?: "decision" | "question"; options?: string[]; many?: boolean; detail?: string; url?: string; done?: { at: number; by: "user" | "agent"; answer?: "yes" | "no" } }>;
   /** Why a run that did not finish ended. `person`: someone stopped it;
    *  `cut`: its turn was cut under it and its own continuations ran out;
    *  `route`: its model refused (sign-in, quota, the model itself);
@@ -804,6 +820,8 @@ export interface AgentQueuedMessageDto {
   /** The page's own id of this submission. */
   id?: string;
   text: string;
+  /** What the person pressed, when the page said it for them in more words. */
+  shown?: string;
   at: number;
   attachments?: number;
   /** The person chose where it goes; absent = the agent judges (`followUp`). */
@@ -997,6 +1015,9 @@ export interface ScheduleTaskDto extends AgentFieldsDto {
   followUp?: AgentFollowUpDto;
   /** Owner view only: the person's messages waiting for the run in progress. */
   queued?: AgentQueuedMessageDto[];
+  /** Owner view only: the person stopped the agent, so `queued` waits until
+   *  they send it (`scheduleQueuedSend`) or write again. */
+  queuedHeld?: boolean;
   /** Owner view only: requests set aside for the next wake, oldest first. */
   nextWake?: AgentWakeNoteDto[];
 }
@@ -1512,8 +1533,18 @@ export const api = {
       json("POST", {}),
     ),
 
-  replyPermission: (id: string, requestId: string, reply: "once" | "always" | "reject", scope?: "session" | "project") =>
-    jfetch<void>(`/api/sessions/${id}/permission/${encodeURIComponent(requestId)}`, json("POST", { reply, ...(scope ? { scope } : {}) })),
+  /** For an outgoing call: `revision` is the one the person read (409
+   *  `changed` when it is another by now), `revise` sends it back to the
+   *  agent with what to write differently. */
+  replyPermission: (
+    id: string, requestId: string, reply: "once" | "always" | "reject", scope?: "session" | "project",
+    outgoing?: { revision?: number; revise?: string },
+  ) =>
+    jfetch<void>(`/api/sessions/${id}/permission/${encodeURIComponent(requestId)}`, json("POST", { reply, ...(scope ? { scope } : {}), ...outgoing })),
+  /** Change what an open outgoing call would let out, or bring back one of
+   *  its versions; answers with the whole of it as it is now. */
+  editPermissionInput: (id: string, requestId: string, edit: PermissionInputEdit) =>
+    jfetch<PermissionInputDto>(`/api/sessions/${id}/permissions/${encodeURIComponent(requestId)}/input`, json("POST", edit)),
   /** Freeze or take back an outgoing call that was let out. Too late answers
    *  409 with `already-released` or `already-cancelled`. */
   holdPermission: (id: string, requestId: string, action: "stop" | "cancel") =>
@@ -2121,7 +2152,7 @@ export const api = {
    *  `attachments` are files already uploaded into the project's `_inbox/`.
    *  `clientId` is the page's id of the message: it comes back with the
    *  waiting message and the run, and sending it again says nothing twice. */
-  scheduleRun: (id: string, input?: string, options?: { continuation?: AgentContinuationDto; sessionId?: string; attachments?: AttachmentRef[]; clientId?: string }) =>
+  scheduleRun: (id: string, input?: string, options?: { continuation?: AgentContinuationDto; sessionId?: string; attachments?: AttachmentRef[]; clientId?: string; shown?: string }) =>
     jfetch<ScheduleTaskDto>(`/api/schedule/${encodeURIComponent(id)}/run`, input || options?.attachments?.length
       ? json("POST", {
         ...(input ? { input } : {}),
@@ -2129,8 +2160,19 @@ export const api = {
         ...(options?.continuation === "continue" && options.sessionId ? { sessionId: options.sessionId } : {}),
         ...(options?.attachments?.length ? { attachments: options.attachments } : {}),
         ...(options?.clientId ? { clientId: options.clientId } : {}),
+        ...(options?.shown ? { shown: options.shown } : {}),
       })
       : { method: "POST" }),
+  /** Change one message that waits for the agent, or take it back (`null`).
+   *  409 `already-read` once the agent has begun with it. */
+  scheduleQueuedChange: (id: string, messageId: string, text: string | null) =>
+    jfetch<ScheduleTaskDto>(
+      `/api/schedule/${encodeURIComponent(id)}/queued/${encodeURIComponent(messageId)}`,
+      text === null ? { method: "DELETE" } : json("PATCH", { text }),
+    ),
+  /** The waiting messages go now: the run in their way is stopped. */
+  scheduleQueuedSend: (id: string) =>
+    jfetch<ScheduleTaskDto>(`/api/schedule/${encodeURIComponent(id)}/queued`, { method: "POST" }),
   /** Set something aside for the agent's next wake; no run starts now. */
   scheduleNextWake: (id: string, text: string) =>
     jfetch<ScheduleTaskDto>(`/api/schedule/${encodeURIComponent(id)}/next-wake`, json("POST", { text })),

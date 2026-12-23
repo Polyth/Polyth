@@ -7,6 +7,7 @@
    - Layout follows the container, except History, which is the shell's own
      sheet on a phone. */
 @import "./matters/matters.css";
+@import "./messenger.css";
 
 /* ==== frame =============================================================== */
 /* Nothing that must be read goes below 12px, whatever the text size is set to. */
@@ -145,24 +146,6 @@
 .standing-date { display: flex; align-items: center; gap: var(--space-3); min-block-size: calc(var(--control-h-sm) + var(--space-1)); margin: 0; }
 .standing-date::after { content: ""; order: 1; flex: 1 100 var(--space-4); min-inline-size: var(--space-4); block-size: 1px; background: var(--borderless-edge); }
 .standing-date > span { flex: none; max-inline-size: calc(100% - var(--space-6)); }
-.standing-date > span:has(+ .standing-now) { max-inline-size: 60%; }
-/* What today still waits for, once its entry has left the view. */
-.standing-now {
-  position: relative;
-  order: 2;
-  display: inline-flex;
-  flex: 0 1 auto;
-  align-items: center;
-  gap: var(--space-1);
-  min-inline-size: 0;
-  min-block-size: inherit;
-  padding: 0;
-  border: 0;
-  background: none;
-}
-.standing-now > span { text-align: end; text-wrap: balance; }
-.standing-now::after { content: ""; position: absolute; inset: calc((100% - var(--hit-min)) / 2) 0; }
-.standing-now > svg { flex: none; }
 .standing-time { margin: 0; color: var(--muted); font-size: var(--standing-small); font-variant-numeric: tabular-nums; line-height: var(--font-meta-lh); }
 .standing-new { display: flex; align-items: center; gap: var(--space-3); color: var(--accent-text); font-size: var(--standing-small); font-weight: 600; line-height: var(--font-meta-lh); }
 .standing-new::after { content: ""; flex: 1; block-size: 1px; background: currentColor; opacity: .4; }
@@ -388,31 +371,21 @@
 .standing-dock > .standing-column > * + * { margin-block-start: var(--space-2); }
 .standing-dock .ui-dock-card { --dock-card-width: 100%; }
 .standing-compose { position: relative; }
-/* While one reads up: the name of the field and the microphone, nothing else. */
-.standing-compose[data-folded] .lean-composer { inline-size: fit-content; margin-inline: auto; }
-.standing-compose[data-folded] .lean-composer-line > textarea { flex: none; inline-size: 8.5rem; field-sizing: content; min-inline-size: 5rem; max-inline-size: 14rem; padding-inline: var(--space-5) var(--space-3); }
-.standing-compose[data-folded] .lean-composer-line > :is(.lean-composer-add, .send) { display: none; }
-/* The product's round way to the end, over the last lines at their end side. */
-.standing-latest {
-  position: absolute;
-  inset-block-end: 100%;
-  inset-inline-end: max(var(--standing-inset) + var(--page-lane-inline-end, 0px), calc((100% - var(--standing-measure)) / 2));
-  z-index: 2;
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-}
-.standing-latest > span { padding: var(--space-1) var(--space-3); border-radius: var(--radius-round); background: var(--overlay-bg); box-shadow: var(--overlay-shadow); font-size: var(--font-label); font-weight: 600; }
+/* Over the last lines, in the middle: what waits above, what came below. */
+.standing-pills { position: absolute; inset-block-end: 100%; inset-inline: 0; z-index: 2; display: flex; justify-content: center; gap: var(--space-2); padding-inline: var(--standing-inset); pointer-events: none; }
+.standing-pill { position: relative; display: inline-flex; align-items: center; gap: var(--space-2); min-inline-size: var(--control-h-sm); min-block-size: var(--control-h-sm); padding: 0 var(--space-3); border: 0; border-radius: var(--radius-round); background: var(--overlay-bg); box-shadow: var(--overlay-shadow); color: var(--text); font-size: var(--standing-small); pointer-events: auto; }
+.standing-pill::after { content: ""; position: absolute; inset: min(0px, calc((100% - var(--hit-min)) / 2)) 0; }
+.standing-pill > svg { flex: none; color: var(--text-dim); }
 /* After a jump: the way back, and the place among what was found. */
-.standing-return { display: flex; align-items: center; min-inline-size: 0; border-radius: var(--radius-round); background: var(--overlay-bg); box-shadow: var(--overlay-shadow); font-size: var(--font-label); }
+.standing-return { display: flex; align-items: center; inline-size: fit-content; max-inline-size: 100%; margin-inline: auto; min-inline-size: 0; border-radius: var(--radius-round); background: var(--overlay-bg); box-shadow: var(--overlay-shadow); font-size: var(--font-label); }
 .standing-return button {
   display: inline-flex;
   flex: none;
   align-items: center;
   justify-content: center;
   gap: var(--space-2);
-  min-inline-size: max(var(--control-h), var(--hit-min));
-  min-block-size: max(var(--control-h), var(--hit-min));
+  min-inline-size: max(var(--control-h-sm), var(--hit-min));
+  min-block-size: var(--control-h-sm);
   padding: 0 var(--space-3);
   border: 0;
   border-radius: inherit;
@@ -510,7 +483,7 @@
 
 /* ==== states ============================================================== */
 @media (hover: hover) {
-  :is(.standing-view, .standing-act, .standing-now, .standing-hit, .standing-clear, .standing-record-words):hover:where(:not(:disabled)) { background: none; color: var(--text); }
+  :is(.standing-view, .standing-act, .standing-hit, .standing-clear, .standing-record-words):hover:where(:not(:disabled)) { background: none; color: var(--text); }
   .standing-fold:hover:where(:not(:disabled)) { background: none; }
   .standing-fold[data-standing-date]:hover:where(:not(:disabled)) { background: var(--standing-surface); color: var(--text); }
   :is(.standing-reply, .standing-bar > button):hover:where(:not(:disabled)) { background: var(--surface-overlay-hover); }

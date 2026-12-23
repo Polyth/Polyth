@@ -14,7 +14,7 @@ export type RunOutcomeKind = "report" | "failed" | "quiet";
 export interface RunLine {
   runId: string;
   id: string;
-  kind: "you" | RunOutcomeKind;
+  kind: "you" | "letter" | RunOutcomeKind;
   at: number;
   /** The person's words. */
   text?: string;
@@ -57,7 +57,7 @@ function wordsOf(run: ScheduleRunRecord): string {
 function tellingOf(run: ScheduleRunRecord): Pick<RunLine, "gist" | "weight"> {
   const gist = run.headline?.trim() || (run.summary ? headlineFrom(run.summary) : "");
   if (!gist) return { weight: 0 };
-  const rank = run.needs?.some((need) => need.kind === "decision") ? 3 : run.artifacts?.length ? 2 : 1;
+  const rank = run.needs?.some((need) => need.kind !== undefined) ? 3 : run.artifacts?.length ? 2 : 1;
   return { gist, weight: rank * 1_000_000 + Math.min(plain(run.summary).length, 999_999) };
 }
 
@@ -71,8 +71,12 @@ export function runLines(run: ScheduleRunRecord): RunLine[] {
       id: `${run.runId}:you${index ? `:${String(index + 1).padStart(2, "0")}` : ""}`,
       kind: "you",
       at: Math.min(message.at, run.startedAt),
-      ...(message.text ? { text: message.text } : {}),
+      ...(message.text ? { text: message.shown ?? message.text } : {}),
       weight: 0,
+    })),
+    // While it works the page draws them from the run itself.
+    ...(kind ? run.letters ?? [] : []).map((letter): RunLine => ({
+      runId: run.runId, id: `${run.runId}:letter:${letter.id}`, kind: "letter", at: Math.max(letter.at, run.startedAt), words: [letter.subject, ...letter.to].filter(Boolean).join(" "), weight: 0,
     })),
     ...(kind ? [{
       runId: run.runId,
@@ -93,6 +97,10 @@ export function runRecords(run: ScheduleRunRecord): StandingRecord[] {
   return runLines(run).map(({ id, kind, at, text, words }, index): StandingRecord => {
     const entry = { id, kind, at, ...(text ? { text } : {}), ...(words ? { words } : {}) };
     if (kind === "report" || kind === "failed") return { ...entry, data: run as unknown as JsonObject };
+    if (kind === "letter") {
+      const letter = run.letters!.find((one) => id.endsWith(`:letter:${one.id}`))!;
+      return { ...entry, data: { runId: run.runId, letter: letter as unknown as JsonObject } };
+    }
     if (kind === "quiet") {
       return {
         ...entry,

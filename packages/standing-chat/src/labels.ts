@@ -13,6 +13,8 @@ export interface StandingLabels {
   within(span: Pick<StandingSpan, "unit" | "start" | "end">): string;
   /** "3 листопада"; "сьогодні" and "учора" when that is what it is. */
   date(day: string): string;
+  /** A day in a word: "Сьогодні", "Учора", "Неділя", then "14 грудня". */
+  short(day: string): string;
   /** "Листопад 2026", for a calendar page. */
   month(month: string): string;
   /** "14:05" */
@@ -41,6 +43,7 @@ export function standingLabels(locale: string, timeZone: string, today: string):
   };
   const dated = both({ day: "numeric", month: "long" });
   const named = both({ weekday: "long", day: "numeric", month: "long" });
+  const weekday = civil({ weekday: "long" });
   const months = both({ month: "long" });
   const pages = civil({ month: "long", year: "numeric" });
   const clock = new Intl.DateTimeFormat(locale, { hour: "numeric", minute: "2-digit", timeZone });
@@ -66,6 +69,10 @@ export function standingLabels(locale: string, timeZone: string, today: string):
       return start.slice(0, 4);
     },
     date: (day) => word(day) ?? dated(day).format(civilDate(day)),
+    short(day) {
+      const past = daysBetween(day, today);
+      return capital(word(day) ?? (past > 1 && past < 7 ? weekday.format(civilDate(day)) : dated(day).format(civilDate(day))), locale);
+    },
     month: (month) => capital(pages.format(civilDate(`${month}-01`)), locale),
     time: (at) => clock.format(at),
   };

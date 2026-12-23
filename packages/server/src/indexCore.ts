@@ -171,7 +171,7 @@ import { behaviorSectionTitle, createBehaviorSectionRegistry, createBehaviorServ
 import { BEHAVIOR_UPDATE_TOOL_ID, behaviorUpdateApprovalMetadata, createBehaviorAgentTools } from "./behaviorTools.ts";
 import { confirmedWorktrees, createPeopleSeparation } from "./peopleSeparation.ts";
 import { alwaysAsksPerson } from "./sessions/personApprovedTools.ts";
-import { withinMatter } from "./sessions/outgoingHold.ts";
+import { holdsOutgoing, withinMatter, type OutgoingEditor } from "./sessions/outgoingHold.ts";
 import { createContextSourceStates } from "./contextSources.ts";
 import { createSessionStartStepRegistry } from "./sessionStartSteps.ts";
 import { createTurnContextRegistry } from "./turnContext.ts";
@@ -2397,8 +2397,11 @@ export async function boot(opts: BootOptions = {}) {
       console.warn("[polyth] MCP seed from backend config skipped", err);
     }
   }
+  const holdingPurposes = new Set<string>();
+  const purposeHoldsOutgoing = (purpose: string): boolean => holdingPurposes.has(purpose);
   let requestAgentToolPermission:
     RuntimeEpochSessionService["requestAgentToolPermission"] | undefined;
+  let awaitsRewording: RuntimeEpochSessionService["awaitsRewording"] | undefined;
   let resolveAgentToolSession: RuntimeEpochSessionService["resolveAgentToolSession"] | undefined;
   let requestAgentToolSecret: RuntimeEpochSessionService["requestAgentToolSecret"] | undefined;
   const agentTools = createAgentToolBridge({
@@ -2458,6 +2461,21 @@ export async function boot(opts: BootOptions = {}) {
       }
       const leavesMatter = Boolean(tool.outgoing)
         && (!grant.sessionId || await withinMatter((id) => store.projection(id), grant.sessionId));
+      // Read whole, may be changed and is held once it asks, as in a matter.
+      const readWhole = leavesMatter || (Boolean(tool.outgoing)
+        && await holdsOutgoing((id) => store.projection(id), grant.sessionId, purposeHoldsOutgoing));
+      // The very arguments that will run: a person's change replaces them, and
+      // whatever is asked about the call afterwards is asked about the new ones.
+      let current = input;
+      const editing = readWhole && input && !guardedSpace ? capabilityContributions.contribution(tool.id)?.edit : undefined;
+      const edit: OutgoingEditor | undefined = editing && {
+        fields: () => editing.fields(current!),
+        input: () => current!,
+        apply(changes) {
+          current = editing.apply(current!, changes);
+          return redactToolInput(current, tool.inputSchema);
+        },
+      };
       const permissionRequester = requestAgentToolPermission;
       const summary = input
         ? tool.id === VAULT_RUN_TOOL_ID
@@ -2477,16 +2495,16 @@ export async function boot(opts: BootOptions = {}) {
         },
         contribution: guardedSpace ? undefined : capabilityContributions.contribution(tool.id),
         permissionVerdict: verdict,
-        ...(leavesMatter ? { personOnly: true } : {}),
+        ...(leavesMatter || (grant.sessionId && awaitsRewording?.(grant.sessionId, tool.name)) ? { personOnly: true } : {}),
         ...(tool.outgoing && input ? { input: redactToolInput(input, tool.inputSchema) } : {}),
-        ...(leavesMatter && input && capabilityContributions.contribution(tool.id)?.about ? {
+        ...(readWhole && input && capabilityContributions.contribution(tool.id)?.about ? {
           // Looked up at each read, like the call itself: the tool may be
           // gone, and the account is the one of the person acting now.
           about: async (reading: AbortSignal) => {
             const about = capabilityContributions.contribution(tool.id)?.about;
             if (!about) throw new Error("the tool is no longer available");
             const actorUserId = grant.sessionId ? (await store.projection(grant.sessionId))?.actor?.userId : undefined;
-            return about(input, {
+            return about(current ?? input, {
               sessionId: grant.sessionId ?? "",
               signal: reading,
               projectId: grant.projectId,
@@ -2496,6 +2514,7 @@ export async function boot(opts: BootOptions = {}) {
             });
           },
         } : {}),
+        ...(edit ? { edit } : {}),
         storage,
         signal,
         ...(summary ? { metadata: summary } : {}),
@@ -3038,14 +3057,17 @@ export async function boot(opts: BootOptions = {}) {
   services.provide(SERVER_SELF_UPDATE, selfUpdateDrivers);
   const purposeContexts = new Map<string, (session: SessionProjection) => string>();
   services.provide(SESSION_PURPOSES, {
-    register(purpose, context) {
+    register(purpose, context, options) {
       if (purposeContexts.has(purpose)) {
         throw Object.assign(new Error(`session purpose already registered: ${purpose}`), { code: "conflict" });
       }
       purposeContexts.set(purpose, context);
+      if (options?.holdsOutgoing) holdingPurposes.add(purpose);
       return {
         dispose: () => {
-          if (purposeContexts.get(purpose) === context) purposeContexts.delete(purpose);
+          if (purposeContexts.get(purpose) !== context) return;
+          purposeContexts.delete(purpose);
+          holdingPurposes.delete(purpose);
         },
       };
     },
@@ -3506,6 +3528,7 @@ export async function boot(opts: BootOptions = {}) {
     ...(memoryService ? { memory: memoryService } : {}),
     workspaceInstructions: requiredWorkspaceInstructions,
     purposeContext,
+    holdsOutgoing: purposeHoldsOutgoing,
     workspaceInstructionsEnabled: async () => {
       try {
         return (await behavior.workspaceInstructionsPolicy()).enabled;
@@ -3612,6 +3635,7 @@ export async function boot(opts: BootOptions = {}) {
     },
   });
   requestAgentToolPermission = sessions.requestAgentToolPermission.bind(sessions);
+  awaitsRewording = sessions.awaitsRewording.bind(sessions);
   requestAgentToolSecret = sessions.requestAgentToolSecret.bind(sessions);
   resolveAgentToolSession = sessions.resolveAgentToolSession.bind(sessions);
   // The agent Vault tool executes through the same canonical session service

@@ -147,7 +147,6 @@ const Monitor = createIcon("monitor", nodes.Monitor);
 const MousePointer = createIcon("mouse-pointer", nodes.MousePointer);
 const Music = createIcon("eighth-notes", nodes.Music, ["music"]);
 const Network = createIcon("network", nodes.Network);
-const NotebookPen = createIcon("notebook-pen", nodes.NotebookPen);
 const Package = createIcon("package", nodes.Package);
 const PackageSearch = createIcon("package-search", nodes.PackageSearch);
 const Palette = createIcon("palette", nodes.Palette);
@@ -196,6 +195,7 @@ const Smartphone = createIcon("smartphone", nodes.Smartphone);
 const Sparkles = createIcon("sparkles", nodes.Sparkles, ["stars"]);
 const Square = createIcon("square", nodes.Square);
 const SquareCheckBig = createIcon("square-check-big", nodes.SquareCheckBig, ["check-square"]);
+const SquareDashedText = createIcon("square-dashed-text", nodes.SquareDashedText);
 const SquareKanban = createIcon("square-kanban", nodes.SquareKanban, ["kanban-square"]);
 const SquarePen = createIcon("square-pen", nodes.SquarePen, ["pen-box","edit","pen-square"]);
 const SquareTerminal = createIcon("square-terminal", nodes.SquareTerminal, ["terminal-square"]);
@@ -457,6 +457,7 @@ export {
   // Google's own apps launcher; lucide-react ships no Google brand mark.
   Grip as GoogleIcon,
   ScrollText as RecapIcon,
+  SquareDashedText as SelectTextIcon,
   Shapes as PlaygroundIcon,
   Clapperboard as CreativeStudioIcon,
   Telescope as WebSearchIcon,
@@ -512,7 +513,7 @@ export {
   // feedback on an agent's report, and the notebook it keeps
   ThumbsUp as ThumbsUpIcon,
   ThumbsDown as ThumbsDownIcon,
-  NotebookPen as NotebookIcon,
+  BookOpen as NotebookIcon,
   HeartPulse as HeartbeatIcon,
   // An agent's action steps in the chat (components/ExecutionIcon.tsx); the
   // other step glyphs reuse the semantic names above.

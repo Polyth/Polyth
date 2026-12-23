@@ -54,12 +54,14 @@ import {
 } from "./agentEvents.ts";
 import { AGENT_INPUT_LIMIT, type AgentContinuation, type AgentConversations, type AgentFreshReason, type ThreadTarget } from "./agentThread.ts";
 import { RunArchive, archiveFileFor } from "./runArchive.ts";
+import type { AgentRunLetter } from "./runLetters.ts";
 
 export * from "./agentEvents.ts";
 export * from "./agentHeartbeat.ts";
 export * from "./agentReport.ts";
 export * from "./agentSession.ts";
 export * from "./agentThread.ts";
+export type { AgentRunLetter } from "./runLetters.ts";
 
 export {
   budgetExceeded,
@@ -182,6 +184,8 @@ export interface ScheduleRunRecord {
   chainDepth?: number;
   /** Approval requests in this run's session that wait for a person. */
   waiting?: AgentWaitingRequest[];
+  /** Letters and invitations it asked to let out, oldest first. */
+  letters?: AgentRunLetter[];
   /** What the run's report says it amounts to. Absent on failed, unknown and
    *  legacy runs; an answer without a Report line counts as an update. */
   signal?: AgentSignal;
@@ -287,6 +291,9 @@ export interface AgentRunMessage {
   /** The page's own id of this submission. */
   id?: string;
   text: string;
+  /** What the person pressed, when the page said it for them in more words:
+   *  "Yes" for "Yes, go ahead: <request>". Shown in place of `text`. */
+  shown?: string;
   /** When it was said, not when the run began. */
   at: number;
   /** How many of the run's `attachments` came with it, in their order. */
@@ -338,6 +345,8 @@ export interface AgentQueuedMessage {
   /** The page's own id of this submission. */
   id?: string;
   text: string;
+  /** See `AgentRunMessage.shown`. */
+  shown?: string;
   at: number;
   /** How many files came with it. */
   attachments?: number;
@@ -426,6 +435,9 @@ export interface RunStart {
   closing?: boolean;
   events?: AgentEvent[];
   chainDepth?: number;
+  /** It was a wake of the schedule before the person's words joined it: taken
+   *  back, they leave that wake waiting. */
+  wake?: "schedule";
 }
 
 export type AgentColor = "neutral" | "blue" | "green" | "amber" | "purple" | "red";
@@ -572,6 +584,9 @@ export interface ScheduleTask {
    *  Saved, so a restart sends it later; never dispatched while it is here,
    *  since the save that records its run removes it. */
   queuedStart?: RunStart;
+  /** The person stopped the agent while their messages waited: they are kept
+   *  and go only once the person sends them, or writes again. */
+  queuedHeld?: boolean;
   /** Requests set aside for the next wake, oldest first. */
   nextWake?: AgentWakeNote[];
 }
@@ -781,6 +796,14 @@ export function validateClientId(raw: unknown): string | undefined {
   return raw;
 }
 
+const SHOWN_LIMIT = 200;
+/** What the person pressed (`AgentRunMessage.shown`), from untrusted input. */
+export function validateShown(raw: unknown): string | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  if (typeof raw !== "string") throw err("shown must be a string");
+  return raw.replace(/\s+/g, " ").trim().slice(0, SHOWN_LIMIT) || undefined;
+}
+
 /** What a run record keeps of the files it was sent. */
 const attachmentSummary = (refs: readonly AttachmentRef[]): AgentRunAttachment[] =>
   refs.map((ref) => ({
@@ -813,6 +836,7 @@ function restoreQueued(raw: unknown): AgentQueuedMessage[] {
     return [{
       ...(typeof saved.id === "string" && saved.id ? { id: saved.id } : {}),
       text: saved.text.slice(0, AGENT_INPUT_LIMIT),
+      ...(typeof saved.shown === "string" && saved.shown ? { shown: saved.shown.slice(0, SHOWN_LIMIT) } : {}),
       at: saved.at,
       ...(typeof files === "number" && Number.isSafeInteger(files) && files > 0 ? { attachments: files } : {}),
       ...(saved.continuation === "continue" || saved.continuation === "new" ? { continuation: saved.continuation } : {}),
@@ -833,6 +857,7 @@ function restoreMessages(raw: unknown): AgentRunMessage[] {
     return [{
       ...(typeof saved.id === "string" && saved.id ? { id: saved.id } : {}),
       text: saved.text.slice(0, AGENT_INPUT_LIMIT),
+      ...(typeof saved.shown === "string" && saved.shown ? { shown: saved.shown.slice(0, SHOWN_LIMIT) } : {}),
       at: saved.at,
       ...(typeof files === "number" && Number.isSafeInteger(files) && files > 0 ? { files } : {}),
     }];
@@ -879,6 +904,7 @@ function restoreQueuedStart(raw: unknown): RunStart | undefined {
     ...(saved.closing === true ? { closing: true } : {}),
     ...(Array.isArray(events) && events.length ? { events: events as AgentEvent[] } : {}),
     ...(typeof chainDepth === "number" && Number.isSafeInteger(chainDepth) && chainDepth > 0 ? { chainDepth } : {}),
+    ...(saved.wake === "schedule" ? { wake: "schedule" as const } : {}),
   };
 }
 
@@ -944,6 +970,8 @@ export interface ScheduleRunner {
      *  restart replaced (or by an earlier enable). `onRecovery`: its turn,
      *  cut by a restart, waits to be continued (`null`: no longer). */
     recovery?: { carriedOver: boolean; onRecovery: (since: number | null) => void },
+    /** What the run asked to let out, and what became of it. */
+    onLetters?: (letters: AgentRunLetter[]) => void,
   ): Promise<ScheduleRunSettlement>;
   /** The run's session read again after it settled without a report: the
    *  report it wrote later, if any (`scanLateReport`). Without it, a run's
@@ -1038,7 +1066,13 @@ export interface ScheduleService {
    *  the session is one of the agent's own (see the run route). `clientId` is
    *  the page's id of the message: sent again with it, the message is not
    *  said twice. */
-  runNow(id: string, opts?: { input?: string; attachments?: unknown[]; continuation?: AgentContinuation; sessionId?: string; clientId?: string }): Promise<ScheduleTask>;
+  runNow(id: string, opts?: { input?: string; attachments?: unknown[]; continuation?: AgentContinuation; sessionId?: string; clientId?: string; /** See `AgentRunMessage.shown`. */ shown?: string }): Promise<ScheduleTask>;
+  /** Change one waiting message, or take it back (`text: null`). Refuses with
+   *  `already-read` once its run began. */
+  changeQueued(id: string, messageId: string, text: string | null): Promise<ScheduleTask>;
+  /** The person's waiting messages go now: what was held is let go, and the
+   *  sessions of the runs in their way are returned for the caller to abort. */
+  sendQueued(id: string): string[];
   /** Close `sessionId`, the agent's current conversation, and start a new one
    *  for the person's message in a single step under the agent's message
    *  lock. A closing run goes into that session (`closing: true`, no person
@@ -1094,7 +1128,7 @@ export interface ScheduleService {
    *  go ahead or declined, rather than did it themselves. */
   setNeedDone(id: string, runId: string, index: number, done: boolean, answer?: NeedAnswer): ScheduleTask;
   /** The person stops the runs in progress: marks them and returns their
-   *  sessions, which the caller aborts. */
+   *  sessions, which the caller aborts. Their waiting messages are held. */
   requestStop(id: string): string[];
   /** Run everything due; returns how many tasks fired. Timer + tests use this. */
   tick(): Promise<number>;
@@ -1685,9 +1719,11 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
     if (waiting) {
       t.queuedStart = waiting;
       t.queued = restoreQueued(t.queued);
+      if (t.queuedHeld !== true) delete t.queuedHeld;
     } else {
       delete t.queuedStart;
       delete t.queued;
+      delete t.queuedHeld;
     }
     if (!t.cadence) {
       t.cadence = t.kind === "at"
@@ -2045,6 +2081,11 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
           else rec.recovering = since;
           save();
         },
+      }, (letters) => {
+        if (signal.aborted || rec.status !== "running") return;
+        if (JSON.stringify(letters) === JSON.stringify(rec.letters ?? [])) return;
+        rec.letters = letters;
+        save();
       });
       if (signal.aborted) {
         inFlight.delete(rec.runId);
@@ -2143,6 +2184,7 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
     if (dequeued) {
       delete task.queuedStart;
       delete task.queued;
+      delete task.queuedHeld;
     }
     pushHistory(task, rec);
     inFlight.add(runId);
@@ -2223,15 +2265,15 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
   const said = ({ input, attachments, messages = [] }: RunStart, startedAt: number): Pick<ScheduleRunRecord, "input" | "attachments" | "messages"> => ({
     ...(input ? { input } : {}),
     ...(attachments?.length ? { attachments: attachmentSummary(attachments) } : {}),
-    ...(messages.length > 1 || messages.some((message) => message.id || message.at < startedAt) ? { messages } : {}),
+    ...(messages.length > 1 || messages.some((message) => message.id || message.shown || message.at < startedAt) ? { messages } : {}),
   });
 
   /** The person's message on its way into a run. */
-  const personStart = (input: string | undefined, attachments: AttachmentRef[], id: string | undefined): Pick<RunStart, "input" | "attachments" | "messages"> => ({
+  const personStart = (input: string | undefined, attachments: AttachmentRef[], id: string | undefined, shown?: string): Pick<RunStart, "input" | "attachments" | "messages"> => ({
     ...(input ? { input } : {}),
     ...(attachments.length ? { attachments } : {}),
     ...(input || attachments.length ? {
-      messages: [{ ...(id ? { id } : {}), text: input ?? "", at: now(), ...(attachments.length ? { files: attachments.length } : {}) }],
+      messages: [{ ...(id ? { id } : {}), text: input ?? "", ...(input && shown ? { shown } : {}), at: now(), ...(attachments.length ? { files: attachments.length } : {}) }],
     } : {}),
   });
 
@@ -2279,6 +2321,7 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
   const dropWaiting = (task: ScheduleTask, start: RunStart, reason: string): void => {
     delete task.queuedStart;
     delete task.queued;
+    delete task.queuedHeld;
     const at = now();
     pushHistory(task, {
       runId: randomUUID(), startedAt: at, finishedAt: at,
@@ -2299,6 +2342,8 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
       if (queuedNext.get(task.id) !== entry) return undefined;
       queuedNext.delete(task.id);
       if (gen !== generation || !tasks.includes(task)) return undefined;
+      // The person stopped the agent: their words stay saved until they say so.
+      if (task.queuedHeld && entry.executable === task && personal(entry.start)) return undefined;
       // The same rule as runNow: a repository agent runs only its trusted
       // version, and its file may have changed while the start waited.
       if (entry.executable === task && task.source === "loop-file" && task.trustState !== "trusted-current-version") {
@@ -2321,7 +2366,7 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
   /** Wait again for the start saved in `task`: after start(), or for a
    *  message saved while the service was stopped. */
   const resumeWaiting = (task: ScheduleTask): void => {
-    if (!task.queuedStart) return;
+    if (!task.queuedStart || task.queuedHeld) return;
     const entry: WaitingStart = { start: task.queuedStart, executable: task, messages: messagesOf(task) };
     queuedNext.set(task.id, entry);
     waitBehind(task, entry);
@@ -2337,6 +2382,8 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
    *  showing where the run will go. */
   const keepWaiting = (task: ScheduleTask, start: RunStart, messages: AgentQueuedMessage[]): void => {
     task.queuedStart = start;
+    // Words that go now take what was held along.
+    delete task.queuedHeld;
     const sessionId = start.thread?.sessionId;
     task.queued = messages.map((message) => ({ ...message, ...(sessionId ? { sessionId } : {}) }));
     save();
@@ -2344,10 +2391,11 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
 
   /** One waiting message, as the agent's page lists it. */
   const queuedMessage = (start: RunStart): AgentQueuedMessage => {
-    const { id, at = now() } = start.messages?.[0] ?? {};
+    const { id, shown, at = now() } = start.messages?.[0] ?? {};
     return {
       ...(id ? { id } : {}),
       text: start.input ?? "",
+      ...(shown ? { shown } : {}),
       at,
       ...(start.attachments?.length ? { attachments: start.attachments.length } : {}),
       ...(start.continuation ? { continuation: start.continuation } : {}),
@@ -2386,8 +2434,66 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
       ...(continuation ? { continuation } : {}),
       ...(waiting.events?.length ? { events: waiting.events } : {}),
       ...(waiting.chainDepth ? { chainDepth: waiting.chainDepth } : {}),
+      ...(waiting.wake || (!own && waiting.trigger === "schedule") ? { wake: "schedule" as const } : {}),
     };
   };
+
+  /** The person's words that wait, put together again after one of them was
+   *  changed or taken back. Without any left, what waited before them stays:
+   *  an event's or the schedule's wake, in memory as it was. */
+  const rewriteWaiting = (task: ScheduleTask, start: RunStart, messages: readonly AgentRunMessage[], attachments: readonly AttachmentRef[], listed: AgentQueuedMessage[]): void => {
+    const entry = queuedNext.get(task.id);
+    const { input: _input, attachments: _files, messages: _messages, ...rest } = start;
+    const input = messages.map((message) => message.text).filter(Boolean).join("\n\n");
+    if (input.length > INPUT_LIMIT) {
+      throw err(`Your messages waiting for this agent would pass ${INPUT_LIMIT} characters together.`, "payload-too-large");
+    }
+    if (messages.length) {
+      const next: RunStart = { ...rest, ...(input ? { input } : {}), ...(attachments.length ? { attachments: [...attachments] } : {}), messages: [...messages] };
+      const held = task.queuedHeld;
+      if (entry) { entry.start = next; entry.messages = listed; }
+      keepWaiting(task, next, listed);
+      if (held) { task.queuedHeld = true; save(); }
+      return;
+    }
+    delete task.queuedStart;
+    delete task.queued;
+    delete task.queuedHeld;
+    if (entry) {
+      const { wake, continuation: _continuation, thread: _thread, ...before } = rest;
+      if (wake || before.trigger === "event") {
+        entry.start = { ...before, ...(wake ? { trigger: wake } : {}) };
+        entry.messages = [];
+      } else queuedNext.delete(task.id);
+    }
+    save();
+  };
+
+  /** Change or take back one waiting message under the agent's message lock.
+   *  Once its run began there is nothing to change: `already-read`. */
+  const changeQueued = (task: ScheduleTask, messageId: string, change: (message: AgentRunMessage) => AgentRunMessage | null): Promise<void> => serially(task.id, async () => {
+    const start = task.queuedStart;
+    const messages = start?.messages ?? [];
+    const at = messages.findIndex((message) => message.id === messageId);
+    if (!start || at < 0) throw err("The agent has already read this message.", "already-read");
+    const files = start.attachments ?? [];
+    const before = messages.slice(0, at).reduce((sum, message) => sum + (message.files ?? 0), 0);
+    const next = change(messages[at]!);
+    const listed = messagesOf(task);
+    const listedAt = listed.findIndex((message) => message.id === messageId);
+    if (next && !next.text && !next.files) throw err("A message needs words or a file.");
+    rewriteWaiting(
+      task, start,
+      messages.flatMap((message, index) => index !== at ? [message] : next ? [next] : []),
+      next ? files : files.filter((_, index) => index < before || index >= before + (messages[at]!.files ?? 0)),
+      listed.flatMap((message, index) => {
+        if (index !== listedAt) return [message];
+        if (!next) return [];
+        const { shown: _shown, ...kept } = message;
+        return [{ ...kept, text: next.text }];
+      }),
+    );
+  });
 
   /** The person's message runs now, or waits for the run in progress. One
    *  message at a time per agent, so each sees where the one before went.
@@ -2813,7 +2919,29 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
       const t = mustGet(id);
       const live = (t.history ?? []).filter((run) => run.status === "running" && run.sessionId);
       for (const run of live) run.stopped = true;
-      if (live.length) save();
+      if (t.queuedStart) t.queuedHeld = true;
+      if (live.length || t.queuedStart) save();
+      return live.map((run) => run.sessionId!);
+    },
+    async changeQueued(id, messageId, text) {
+      const t = mustGet(id);
+      const words = text === null ? null : text.trim().slice(0, INPUT_LIMIT);
+      await changeQueued(t, messageId, (message) => {
+        if (words === null) return null;
+        const { shown: _shown, ...kept } = message;
+        return { ...kept, text: words };
+      });
+      return t;
+    },
+    sendQueued(id) {
+      const t = mustGet(id);
+      if (!t.queuedStart) return [];
+      delete t.queuedHeld;
+      // A run that closes a conversation writes down what the next one needs: it is let finish.
+      const live = (t.history ?? []).filter((run) => run.status === "running" && run.sessionId && !run.closing);
+      for (const run of live) run.stopped = true;
+      save();
+      if (!queuedNext.has(t.id) && phase === "running") resumeWaiting(t);
       return live.map((run) => run.sessionId!);
     },
     markSeen(id, at) {
@@ -3078,7 +3206,7 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
       }
       await fire(t, t, {
         trigger: "manual",
-        ...personStart(input, attachments, clientId),
+        ...personStart(input, attachments, clientId, validateShown(runOpts?.shown)),
         // `auto` is the default, not a choice: it never overrides one.
         ...(continuation && continuation !== "auto" ? { continuation } : {}),
         ...(chosen ? { thread: { sessionId: chosen, resume: true } } : {}),

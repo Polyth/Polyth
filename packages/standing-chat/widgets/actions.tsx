@@ -1,13 +1,16 @@
 // What can be done with one message: a menu beside it for a mouse and the
 // keyboard, a bar in the composer's place for a finger, where it is under the
 // thumb, covers no words and moves nothing.
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { StandingEntryDto } from "@polyth/contracts/standing";
 import { tr } from "../../../apps/web/src/i18n/index.ts";
+import { MarkdownDoc } from "../../../apps/web/src/markdown.tsx";
 import { copyText } from "../../../apps/web/src/utils.ts";
 import { quoteForReply, selectionTitle } from "../../../apps/web/src/selectionActions.ts";
 import { startNewSession } from "../../../apps/web/src/store.ts";
-import { CheckIcon, CopyIcon, Icon, Menu, NewChatIcon, QuoteIcon } from "../../../apps/web/src/components/ui/index.ts";
+import { useShellMode } from "../../../apps/web/src/responsiveShell.ts";
+import Sheet from "../../../apps/web/src/components/mobile/Sheet.tsx";
+import { CheckIcon, CopyIcon, Icon, Menu, NewChatIcon, Popover, QuoteIcon, ReplyIcon, SelectTextIcon } from "../../../apps/web/src/components/ui/index.ts";
 import { useActing, useStanding } from "./context.ts";
 import type { StandingAction } from "./types.ts";
 
@@ -30,7 +33,67 @@ function useEntryActions(more: ((entry: StandingEntryDto) => readonly StandingAc
   ];
 }
 
-export function StandingActions({ more }: { more?(entry: StandingEntryDto): readonly StandingAction[] }) {
+/** Everything about one message on a surface of its own: what can be done with
+ *  it in signs, then what its owner knows about it. */
+function StandingDetails({ more, details }: { more?(entry: StandingEntryDto): readonly StandingAction[]; details(entry: StandingEntryDto): ReactNode }) {
+  const { acting, compose } = useStanding();
+  const phone = useShellMode() !== "wide";
+  const acted = useActing(acting);
+  const [copied, setCopied] = useState(false);
+  const [selecting, setSelecting] = useState(false);
+  const from = useRef<HTMLElement | null>(null);
+  if (acted) from.current = acted.from;
+  const close = (): void => { setCopied(false); setSelecting(false); acting.set(null); };
+  if (!acted) return null;
+  const { entry } = acted;
+  const text = entry.text ?? "";
+  const own = more?.(entry) ?? [];
+  // Its owner may know a better way to answer it than quoting: going on with that very conversation.
+  const reply = own.find(({ id }) => id === "reply");
+  const signs: readonly StandingAction[] = [
+    ...own.filter(({ pressed }) => pressed !== undefined),
+    ...(reply ? [{ ...reply, run: (about: StandingEntryDto) => { reply.run(about); compose(); } }] : []),
+    ...(text ? [
+      ...(reply ? [] : [{ id: "quote", label: tr("standing.matter.answer"), icon: ReplyIcon, run: () => compose({ text: quoteForReply(text) }) }]),
+      { id: "copy", label: tr(copied ? "standing.copied" : "common.copy"), icon: copied ? CheckIcon : CopyIcon, run: () => { void copyText(text).then((done) => { if (done) setCopied(true); }); } },
+    ] : []),
+    ...own.filter(({ id, pressed }) => pressed === undefined && id !== "reply"),
+  ];
+  const body = (
+    <div className="standing-about">
+      <div className="standing-signs" role="group" aria-label={tr("standing.messageActions")}>
+        {signs.map(({ id, label, icon, pressed, run }) => (
+          <button
+            key={id} type="button" className="standing-sign" aria-label={label} title={label} aria-pressed={pressed}
+            onClick={() => { run(entry); if (id !== "copy") close(); }}
+          ><Icon icon={icon} size="lg" /></button>
+        ))}
+      </div>
+      {selecting ? <div className="standing-selectable bubble" dir="auto"><MarkdownDoc text={text} keyBase={`select-${entry.id}`} /></div> : (
+        <>
+          {details(entry)}
+          {/* A long press opens this, so part of the words is chosen here. */}
+          {phone && text && (
+            <button type="button" className="standing-sheet-row" onClick={() => setSelecting(true)}><Icon icon={SelectTextIcon} size="lg" /><span>{tr("standing.selectText")}</span></button>
+          )}
+        </>
+      )}
+      <span className="sr-only" role="status">{copied ? tr("standing.copied") : ""}</span>
+    </div>
+  );
+  if (phone) return <Sheet title={tr("standing.aboutMessage")} className="standing-about-sheet" onClose={close}>{body}</Sheet>;
+  return (
+    <Popover open onClose={close} anchorRef={from} align="end" className="standing-about-pop" ariaLabel={tr("standing.aboutMessage")} initialFocus=".standing-sign">
+      {body}
+    </Popover>
+  );
+}
+
+export function StandingActions({ more, details }: { more?(entry: StandingEntryDto): readonly StandingAction[]; details?(entry: StandingEntryDto): ReactNode }) {
+  return details ? <StandingDetails {...(more ? { more } : {})} details={details} /> : <StandingBar {...(more ? { more } : {})} />;
+}
+
+function StandingBar({ more }: { more?(entry: StandingEntryDto): readonly StandingAction[] }) {
   const { acting } = useStanding();
   const acted = useActing(acting);
   const [copied, setCopied] = useState(false);

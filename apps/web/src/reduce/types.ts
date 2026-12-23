@@ -309,6 +309,12 @@ export interface PendingPermission {
   back?: "person" | NonNullable<PermissionHoldCancelledData["reason"]>;
   /** When an outgoing one was resolved, by the server's clock. */
   closedAt?: number;
+  /** How often a person changed what it sends. */
+  edits?: number;
+  /** The turned-down request this one rewrites. */
+  revises?: string;
+  /** Turned down with these words: the agent is asked to rewrite it. */
+  revise?: string;
   /** Set on a parent's mirror of a subagent's request: the child that asked. */
   sourceSessionId?: string;
   /** A person handed this request to the parent session's agent. */

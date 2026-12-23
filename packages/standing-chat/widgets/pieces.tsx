@@ -2,7 +2,7 @@
 // its own records, offers and folds, so all of them read as one hand.
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { tr } from "../../../apps/web/src/i18n/index.ts";
-import { ChevronDownIcon, ChevronRightIcon, Icon, type LucideIcon } from "../../../apps/web/src/components/ui/index.ts";
+import { CheckIcon, ChevronDownIcon, ChevronRightIcon, CloseIcon, Icon, type LucideIcon } from "../../../apps/web/src/components/ui/index.ts";
 import { useStandingOptional } from "./context.ts";
 
 /** A quiet action in words; its target grows on touch without moving the line. */
@@ -13,6 +13,25 @@ export function StandingAct({ icon, children, className, ...rest }: ComponentPro
       {children != null && <span>{children}</span>}
     </button>
   );
+}
+
+/** An action as a sign: its name is told to a pointer that rests on it and to a screen reader. */
+export function StandingIcon({ icon, label, className, ...rest }: Omit<ComponentProps<"button">, "children" | "title"> & { icon: LucideIcon; label: string }) {
+  return (
+    <button type="button" className={`standing-act standing-icon${className ? ` ${className}` : ""}`} aria-label={label} title={label} {...rest}>
+      <Icon icon={icon} size="sm" />
+    </button>
+  );
+}
+
+/** The one line under a message, at its end: how it stands in a word or two,
+ *  what can be done about it in signs. */
+export function StandingUnder({ side, live = false, children, ...rest }: Omit<ComponentProps<"div">, "className"> & {
+  side?: "you";
+  /** It tells news: a screen reader hears it. */
+  live?: boolean;
+}) {
+  return <div className="standing-under-line" data-side={side} role={live ? "status" : undefined} {...rest}>{children}</div>;
 }
 
 /** Words that lead somewhere: to the day a fact was said, to a whole report. */
@@ -82,25 +101,31 @@ export interface StandingAnswer {
   label: string;
   /** The way past the question: the quiet last one. */
   skip?: boolean;
+  /** What the page would do now: the only outline in the accent. */
+  main?: boolean;
 }
 
 /** The person's unsaid words, on their side, where the answer will stand. */
-export function StandingReplies({ answers, onAnswer, disabled }: {
+export function StandingReplies({ answers, onAnswer, disabled, chosen, own = true }: {
   answers: readonly StandingAnswer[];
   onAnswer(answer: StandingAnswer): void;
   disabled?: boolean;
+  /** Several may be chosen: these are. */
+  chosen?: ReadonlySet<string>;
+  /** Words of the person's own answer it as well: the composer says so. Never for a permission. */
+  own?: boolean;
 }) {
   const asking = useStandingOptional()?.asking;
   const open = answers.length > 0;
-  useEffect(() => (open ? asking?.() : undefined), [asking, open]);
+  useEffect(() => (open && own ? asking?.() : undefined), [asking, open, own]);
   if (!open) return null;
   // A word or two each: they share a line.
   const short = answers.every(({ label }) => label.length <= 14);
   return (
     <div className="standing-replies" data-short={short || undefined} role="group" aria-label={tr("standing.answers")}>
       {answers.map((answer) => (
-        <button key={answer.id} type="button" className="standing-reply" data-skip={answer.skip || undefined} disabled={disabled} onClick={() => onAnswer(answer)}>
-          {answer.label}
+        <button key={answer.id} type="button" className="standing-reply" data-skip={answer.skip || undefined} data-main={answer.main || undefined} aria-pressed={chosen ? chosen.has(answer.id) : undefined} disabled={disabled} onClick={() => onAnswer(answer)}>
+          {chosen?.has(answer.id) && <Icon icon={CheckIcon} size="sm" />}{answer.label}
         </button>
       ))}
     </div>
@@ -190,7 +215,7 @@ export const StandingLine = ({ name, children, action }: { name: ReactNode; chil
 );
 
 /** Words changed where they stand. Enter saves, Escape leaves them as they were. */
-export function StandingEdit({ label, value, onSave, onCancel, maxLength, placeholder, actions }: {
+export function StandingEdit({ label, value, onSave, onCancel, maxLength, placeholder, actions, signs = false }: {
   label: string;
   value: string;
   /** What it returns is waited for; when that fails the words stay in the field. */
@@ -200,6 +225,8 @@ export function StandingEdit({ label, value, onSave, onCancel, maxLength, placeh
   placeholder?: string;
   /** Beside save and cancel: "Forget". */
   actions?: ReactNode;
+  /** Save and cancel as signs in the line under it. */
+  signs?: boolean;
 }) {
   const [text, setText] = useState(value);
   const [state, setState] = useState<"open" | "saving" | "failed">("open");
@@ -226,11 +253,18 @@ export function StandingEdit({ label, value, onSave, onCancel, maxLength, placeh
         }}
       />
       {state === "failed" && <StandingMishap>{tr("standing.notSaved")}</StandingMishap>}
-      <div className="standing-acts">
-        <StandingAct disabled={!text.trim() || state === "saving"} onClick={() => void save()}>{tr("common.save")}</StandingAct>
-        <StandingAct disabled={state === "saving"} onClick={onCancel}>{tr("common.cancel")}</StandingAct>
-        {actions}
-      </div>
+      {signs ? (
+        <StandingUnder side="you">
+          <StandingIcon icon={CloseIcon} label={tr("common.cancel")} disabled={state === "saving"} onClick={onCancel} />
+          <StandingIcon icon={CheckIcon} label={tr("common.save")} disabled={!text.trim() || state === "saving"} onClick={() => void save()} />
+        </StandingUnder>
+      ) : (
+        <div className="standing-acts">
+          <StandingAct disabled={!text.trim() || state === "saving"} onClick={() => void save()}>{tr("common.save")}</StandingAct>
+          <StandingAct disabled={state === "saving"} onClick={onCancel}>{tr("common.cancel")}</StandingAct>
+          {actions}
+        </div>
+      )}
     </div>
   );
 }

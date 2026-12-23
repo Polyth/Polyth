@@ -14,11 +14,12 @@ import type {
 } from "@polyth/contracts";
 import type { GoogleAccountDto, GoogleConnector, ResolvedGoogleAccount } from "./accounts.ts";
 import { GOOGLE_PACKAGE_ID } from "./accounts.ts";
-import { createCalendarService } from "./calendar.ts";
+import { checkEvent, createCalendarService } from "./calendar.ts";
 import { createDriveService, defaultFilenameFor } from "./drive.ts";
-import { isTextMime, readWorkspaceFile, saveDownload } from "./files.ts";
+import { checkWorkspacePath, isTextMime, readWorkspaceFile, saveDownload } from "./files.ts";
 import { createGmailService } from "./gmail.ts";
 import { GoogleError, googleError, type GoogleClient } from "./http.ts";
+import { recipients } from "./mime.ts";
 import type { GoogleCapability } from "./scopes.ts";
 
 type ToolDescriptor = Extract<AgentCapabilityDescriptor, { kind: "tool" }>;
@@ -51,6 +52,12 @@ interface ToolSpec {
   run(action: string, input: JsonObject, env: ToolEnv): Promise<unknown>;
   /** Names what the call's ids stand for (see the contribution's `about`). */
   about?(action: string, input: JsonObject, env: ToolEnv): Promise<OutgoingAbout>;
+  /** What a person may change by hand in a waiting call (see the
+   *  contribution's `edit`); `check` refuses what `run` could not send. */
+  edit?: {
+    fields: Readonly<Record<string, readonly string[]>>;
+    check(action: string, input: JsonObject, before: JsonObject): void;
+  };
 }
 
 const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024;
@@ -233,6 +240,19 @@ const forwardInput = (input: JsonObject) => omitUndefined({
   includeAttachments: bool(input, "includeAttachments"),
 });
 
+/** The same checks a letter meets on its way out; files are looked at only when they were not there `before`. */
+function checkLetter(action: string, input: JsonObject, before: JsonObject): void {
+  if (action !== "reply" && !recipients("To", strings(input, "to")).length) invalid("to is required");
+  recipients("Cc", strings(input, "cc"));
+  recipients("Bcc", strings(input, "bcc"));
+  if (action === "send" && /[\r\n\0]/.test(str(input, "subject", true, 998))) invalid("Subject must not contain line breaks.");
+  str(input, "html", false, 2_000_000);
+  if (action === "forward") str(input, "body", false, 2_000_000);
+  else str(input, "body", true, 2_000_000);
+  const had = strings(before, "attachments") ?? [];
+  for (const path of strings(input, "attachments", 20) ?? []) if (!had.includes(path)) checkWorkspacePath(path);
+}
+
 const gmailSend: ToolSpec = {
   slug: "gmail-send",
   name: "google_gmail_send",
@@ -278,6 +298,11 @@ const gmailSend: ToolSpec = {
       cc: common.cc,
       bcc: common.bcc,
     }));
+  },
+  edit: {
+    // Whom a reply reaches comes from the letter it answers, and a stored draft is changed in the mailbox.
+    fields: { send: ["to", "cc", "bcc", "subject", "body", "html", "attachments"], reply: ["body", "html", "attachments"], forward: ["to", "cc", "bcc", "body"] },
+    check: checkLetter,
   },
   async about(action, input, { account, client, ctx: { signal } }) {
     const gmail = createGmailService(client);
@@ -563,6 +588,14 @@ const calendarSend: ToolSpec = {
   },
   run: (action, input, { client }) => runCalendarChange(action, input, client, true),
   about: aboutEvent,
+  edit: {
+    fields: { create: ["event"], update: ["patch"], respond: ["comment"] },
+    check(action, input) {
+      if (action === "create") checkEvent(object(input, "event", true));
+      else if (action === "update") checkEvent(object(input, "patch") ?? {}, true);
+      else str(input, "comment", false, 1_000);
+    },
+  },
 };
 
 const calendarDelete: ToolSpec = {
@@ -969,6 +1002,22 @@ export function createGoogleTools(connector: GoogleConnector): GoogleToolContrib
         async about(input: JsonObject, ctx: ToolExecutionContext) {
           const { action, account, client } = open(input, ctx);
           return spec.about!(action, input, { account, client, ctx });
+        },
+      } : {}),
+      ...(spec.edit ? {
+        edit: {
+          fields: (input: JsonObject) => (spec.actions.includes(String(input.action)) && spec.edit!.fields[String(input.action)]) || [],
+          apply(input: JsonObject, changes: JsonObject) {
+            const next = { ...input };
+            for (const [name, value] of Object.entries(changes)) {
+              if (value === null || value === "" || (Array.isArray(value) && !value.length)) delete next[name];
+              else next[name] = value;
+            }
+            // The HTML part would still say the old words: without it the text goes alone.
+            if ("body" in changes && !("html" in changes)) delete next.html;
+            spec.edit!.check(String(next.action), next, input);
+            return next;
+          },
         },
       } : {}),
     };

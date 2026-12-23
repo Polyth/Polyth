@@ -481,40 +481,35 @@ test("the app went on to a place of its own: the page gets a place again, and Ba
   assert.equal(view.page(), null);
 });
 
-test("while one reads up the field is its name and the microphone; a touch or one press on that opens it", async (t) => {
+test("while one reads up the field stays whole and what is worth going to are pills above it", async (t) => {
   const { StandingDock } = await import("../widgets/Dock.tsx");
   const { StandingProvider } = await import("../widgets/context.ts");
-  const { registerSlot } = await import("../../../apps/web/src/slots.ts");
-  let heard = 0;
+  const gone: string[] = [];
   const still = { subscribe: () => () => undefined, getState: () => NONE, get: () => null };
   const NONE = {};
   const box = document.createElement("div");
   document.body.appendChild(box);
   const root = createRoot(box);
   const talk = { questions: [], permissions: [], sessionId: null };
-  const draw = (latest: boolean, value = "") => act(async () => {
-    root.render(createElement(StandingProvider, { value: { acting: still, compose() {}, stream: still } } as never, createElement(StandingDock, { latest, news: 0, onLatest() {}, away: null, talk, cards: null, input: { value, onChange() {}, onSend() {}, placeholder: "Write to them", label: "Field" } } as never)));
+  const draw = (latest: boolean, news = 0, awaited: string | null = null) => act(async () => {
+    root.render(createElement(StandingProvider, { value: { acting: still, compose() {}, stream: still } } as never, createElement(StandingDock, {
+      latest, news, onLatest: () => gone.push("latest"), awaited: awaited ? { label: awaited, onGo: () => gone.push("awaited") } : null,
+      away: null, talk, cards: null, input: { value: "", onChange() {}, onSend() {}, placeholder: "Write to them", label: "Field" },
+    } as never)));
   });
-  const folded = () => box.querySelector(".standing-compose")!.hasAttribute("data-folded");
-  const text = () => box.querySelector("textarea")!;
+  const field = () => box.querySelector("textarea")!;
+  const pills = () => [...box.querySelectorAll<HTMLElement>(".standing-pill")];
   t.after(() => act(async () => { root.unmount(); box.remove(); }));
   await draw(false);
-  assert.deepEqual([folded(), text().placeholder, box.querySelector(".mic")], [false, "Write to them", null]);
-  const off = registerSlot("composer.voice", "test.mic", () => createElement("button", { type: "button", className: "mic", onClick: () => { heard += 1; } }));
-  t.after(off);
+  assert.equal(pills().length, 0);
+  const same = field();
   await draw(true);
-  const same = text();
-  assert.deepEqual([folded(), text().placeholder], [true, "Write"]);
-  await act(async () => { box.querySelector<HTMLElement>(".mic")!.focus(); });
-  assert.ok(folded(), "nothing moves under the finger");
-  await act(async () => { box.querySelector<HTMLElement>(".mic")!.click(); });
-  assert.deepEqual([heard, folded(), text() === same], [1, false, true]);
-  await act(async () => { box.querySelector<HTMLElement>(".mic")!.blur(); });
-  await draw(true);
-  assert.ok(folded(), "left empty, it folds again");
-  await act(async () => { same.focus(); });
-  assert.ok(!folded());
-  await act(async () => { same.blur(); });
-  await draw(true, "half a thought");
-  assert.ok(!folded(), "words that were begun stay in sight");
+  assert.deepEqual([field() === same, field().placeholder, box.querySelector("[data-folded]")], [true, "Write to them", null]);
+  assert.deepEqual(pills().map((pill) => [pill.textContent, pill.getAttribute("aria-label")]), [["", "To the latest"]]);
+  await draw(true, 2, "Waits for an answer: 1");
+  assert.deepEqual(pills().map((pill) => pill.textContent), ["Waits for an answer: 1", "New: 2"]);
+  await act(async () => { for (const pill of pills()) pill.click(); });
+  assert.deepEqual(gone, ["awaited", "latest"]);
+  await draw(false, 0, "Waits for an answer: 1");
+  assert.equal(pills().length, 1, "what waits above is said even at the end");
 });

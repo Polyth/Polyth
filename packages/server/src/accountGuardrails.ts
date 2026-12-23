@@ -135,14 +135,21 @@ export function guardedSessionService(base: SessionService, guardrails: AccountG
   if (base.holdPermission) {
     const holdPermission = base.holdPermission.bind(base);
     // Letting a call out needs approval rights; stopping it, like Deny, does not.
-    guarded.holdPermission = (sessionId, requestId, action, person) => action === "start" && guardrails.approvals !== "once"
+    guarded.holdPermission = (sessionId, requestId, action, person, options) => action === "start" && guardrails.approvals !== "once"
       ? Promise.reject(forbidden("Someone else in this Space must approve this action"))
-      : holdPermission(sessionId, requestId, action, person);
+      : holdPermission(sessionId, requestId, action, person, options);
   }
   if (base.permissionInput) {
     const permissionInput = base.permissionInput.bind(base);
     guarded.permissionInput = (sessionId, requestId, person, options) => guardrails.approvals === "once"
       ? permissionInput(sessionId, requestId, person, options)
+      : Promise.reject(forbidden("Someone else in this Space must approve this action"));
+  }
+  if (base.editPermissionInput) {
+    const editPermissionInput = base.editPermissionInput.bind(base);
+    // Changing what will be sent is part of approving it.
+    guarded.editPermissionInput = (sessionId, requestId, edit, person) => guardrails.approvals === "once"
+      ? editPermissionInput(sessionId, requestId, edit, person)
       : Promise.reject(forbidden("Someone else in this Space must approve this action"));
   }
   if (base.delegatePermission) {

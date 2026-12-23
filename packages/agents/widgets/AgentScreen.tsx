@@ -1,40 +1,46 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import type { AttachmentRef } from "@polyth/contracts";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import type { AttachmentRef, JsonObject } from "@polyth/contracts";
+import type { StandingEntryDto } from "@polyth/contracts/standing";
 import type { ScheduleRunDto, ScheduleTaskDto } from "@polyth/session/web-api";
 import { api } from "@polyth/session/web-api";
 import type { WebPackageHost } from "@polyth/web-sdk";
 import { dayOf } from "@polyth/standing-chat";
 import {
-  Standing, StandingReplies, StandingSaid, useStanding, type StandingField, type StandingKinds, type StandingProps,
+  Standing, StandingReplies, StandingSaid, useStanding, type StandingAction, type StandingField, type StandingKinds, type StandingProps,
   type StandingReturn, type StandingTarget,
 } from "@polyth/standing-chat/widgets";
+import { useShellMode } from "../../../apps/web/src/responsiveShell.ts";
 import { tr } from "../../../apps/web/src/i18n/index.ts";
 import { useElementWidth } from "../../../apps/web/src/useElementWidth.ts";
 import {
-  ClockIcon, CloseIcon, CopyIcon, DeleteIcon, DownloadIcon, FileIcon, IconButton, NewChatIcon, Notice, PauseIcon, PlayIcon,
-  ReplyIcon, SuccessIcon, promptAlert, type LucideIcon, type MenuEntry,
+  CalendarIcon, ChatIcon, ClockIcon, CloseIcon, CopyIcon, DeleteIcon, DownloadIcon, EditIcon, ExternalLinkIcon, FileIcon, IconButton, MailIcon,
+  NewChatIcon, NotebookIcon, Notice, PauseIcon, PlayIcon, ReplyIcon, SettingsIcon, SuccessIcon, ThumbsDownIcon, ThumbsUpIcon, promptAlert, type LucideIcon, type MenuEntry,
 } from "../../../apps/web/src/components/ui/index.ts";
 import { optimistic, onAgentPageRequest, putAgent, takeAgentPageRequest, type AgentTab } from "./agentsStore.ts";
 import {
   agentName, deliverAgentMessage, deleteAgent, duplicateAgent, markAgentRead, openAgent, pauseAgent, runAgent,
-  setAsideForNextWake, stopAgent,
+  changeQueuedMessage, sendQueuedMessages, setAsideForNextWake, stopAgent,
 } from "./agentActions.ts";
 import { agentLive } from "./agentLive.ts";
 import { agentAttention } from "./agentFailure.ts";
 import { useAgentSignInNotice } from "./agentSignIn.tsx";
-import { agentStream, agentStatusLine, journalSignature, stepDoing } from "./agentStanding.ts";
+import { agentStream, agentStatusLine, journalSignature, letterIs, stepDoing } from "./agentStanding.ts";
 import { settleNeed } from "./agentNeeds.ts";
 import { useStore, setUiError } from "../../../apps/web/src/store.ts";
+import { refreshBackgroundSession } from "../../../apps/web/src/init.ts";
 import { AgentStandingMark } from "./AgentGlyph.tsx";
-import AgentCards from "./AgentCards.tsx";
 import AgentArtifacts from "./AgentArtifacts.tsx";
+import { AgentFile, type OpenedFile } from "./AgentFile.tsx";
 import AgentNotebook from "./AgentNotebook.tsx";
 import AgentContextPanel from "./AgentContextPanel.tsx";
 import { NavigatorButton } from "./PageBar.tsx";
-import { agentKinds } from "./AgentStandingEntries.tsx";
-import { AgentPageProvider, useAgentPage, type AgentPageValue, type FeedbackView, type NeedOutcome } from "./agentPage.tsx";
+import { AgentDetails } from "./AgentDetails.tsx";
+import { agentKinds, type QueuedData } from "./AgentStandingEntries.tsx";
+import { continuesInto } from "./agentThreads.ts";
+import { letterEntryId, type LetterData } from "./AgentLetter.tsx";
+import { AgentPageProvider, needKey, useAgentPage, type AgentPageValue, type FeedbackView, type LetterAim } from "./agentPage.tsx";
 import { artifactSources } from "./agentStream.ts";
-import type { OpenNeed } from "../src/agentReport.ts";
+import type { NeedAnswer, OpenNeed } from "../src/agentReport.ts";
 import { AGENT_INPUT_LIMIT } from "../src/agentThread.ts";
 import { formatWake } from "./agentTime.ts";
 
@@ -46,10 +52,27 @@ const readAsideHidden = (): boolean => {
   try { return globalThis.localStorage?.getItem(ASIDE_HIDDEN_KEY) === "1"; } catch { return false; }
 };
 
+/** The person wants to see checks that found nothing, too. */
+const CHECKS_KEY = "polyth.agents.checks";
+const readChecks = (): boolean => {
+  try { return globalThis.localStorage?.getItem(CHECKS_KEY) === "1"; } catch { return false; }
+};
+/** Longer answers go to the agent as they are, without the question in front. */
+const ANSWER_MAX = 200;
+/** What the server takes as a wish for another wording. */
+const WISH_MAX = 2_000;
+
 /** How the words being written go, when it is not the usual way. */
 type Way = { to: "later" } | { to: "fresh" } | { to: "older"; sessionId: string; label: string };
 
-const needKey = (need: Pick<OpenNeed, "runId" | "index">): string => `need-${need.runId}-${need.index}`;
+/** The run of the newest report, a failed one as well. */
+function lastReport(days: ReadonlyMap<string, readonly StandingEntryDto[]>): string | null {
+  for (const day of [...days.keys()].sort().reverse()) {
+    const entry = days.get(day)!.findLast(({ kind }) => kind === "report" || kind === "failed");
+    if (entry) return (entry.data as { runId?: string } | undefined)?.runId ?? null;
+  }
+  return null;
+}
 
 /** The agent's page: one standing conversation, with its memory and settings
  *  as the other views of the same page. */
@@ -99,10 +122,13 @@ export default function AgentScreen({
       setWanted(request?.matter);
       setAsk(null);
       setFeedback({});
-      setOutcomes(new Map());
+      setAnswering(new Map());
+      setAnswered(new Map());
+      setEditing(null);
       setTarget(null);
       setMaterialsOpen(false);
       setWay(null);
+      setAim(null);
     }
     const off = onAgentPageRequest(() => {
       const request = takeAgentPageRequest(agent.id);
@@ -156,11 +182,19 @@ export default function AgentScreen({
 
   // ---- page state -----------------------------------------------------------
   const [busy, setBusy] = useState(false);
-  const [, touch] = useState(0);
   const [feedback, setFeedback] = useState<Record<string, FeedbackView>>({});
   const [ask, setAsk] = useState<string | null>(null);
-  const [outcomes, setOutcomes] = useState<ReadonlyMap<string, NeedOutcome>>(() => new Map());
-  const [way, setWay] = useState<Way | null>(null);
+  /** Requests whose answer is on its way, by the id of the words that carry it. */
+  const [answering, setAnswering] = useState<ReadonlyMap<string, string>>(() => new Map());
+  /** Live requests answered in this visit: they stay where they were asked while the run works on. */
+  const [answered, setAnswered] = useState<ReadonlyMap<string, string>>(() => new Map());
+  const [editing, setEditing] = useState<string | null>(null);
+  const [checks, setChecks] = useState(readChecks);
+  const [way, chooseWay] = useState<Way | null>(null);
+  /** The letter the next words are about. Either this or a way: one chip stands above the field. */
+  const [aim, chooseAim] = useState<LetterAim | null>(null);
+  const setWay = (next: Way | null) => { chooseWay(next); if (next) chooseAim(null); };
+  const setAim = useCallback((next: LetterAim | null) => { chooseAim(next); if (next) chooseWay(null); }, []);
   const askRef = useRef<string | null>(null);
   askRef.current = ask;
   const liveRef = useRef(live);
@@ -181,12 +215,16 @@ export default function AgentScreen({
     if (note !== null) await guard(() => runAgent(agent, note.trim() || undefined));
   };
 
+  const toggleChecks = () => {
+    setChecks(!checks);
+    try { globalThis.localStorage?.setItem(CHECKS_KEY, checks ? "0" : "1"); } catch { /* a preference only */ }
+  };
   const menu: MenuEntry[] = [
     ...(artifactCount > 0 && !sideShown ? [{
       id: "artifacts", label: tr("agents.artifacts"), icon: FileIcon, onSelect: openMaterials,
     } satisfies MenuEntry] : []),
     ...(live.phase !== "review" && live.phase !== "draft" && !paused && !running ? [{ id: "run", label: tr("scheduleview.runNow"), icon: PlayIcon, onSelect: () => void guard(() => runAgent(agent)) } satisfies MenuEntry] : []),
-    ...(live.phase !== "review" && !running ? [{ id: "run-note", label: tr("agents.runWithNote"), icon: PlayIcon, onSelect: () => void runWithNote() } satisfies MenuEntry] : []),
+    ...(live.phase !== "review" && !running ? [{ id: "run-note", label: tr("agents.runWithNote"), icon: EditIcon, onSelect: () => void runWithNote() } satisfies MenuEntry] : []),
     ...(paused && live.phase !== "review" && !running ? [{ id: "run", label: tr("scheduleview.runNow"), icon: PlayIcon, onSelect: () => void guard(() => runAgent(agent)) } satisfies MenuEntry] : []),
     ...(live.phase !== "review" && live.phase !== "draft" && !paused
       ? [{ id: "pause", label: tr("agents.pauseWakes"), icon: PauseIcon, onSelect: () => void pauseAgent(agent, true) } satisfies MenuEntry]
@@ -194,6 +232,7 @@ export default function AgentScreen({
     ...(agent.target?.mode !== "existing-session" && !blocked ? [{
       id: "fresh", label: tr("agents.way.freshAction"), icon: NewChatIcon, onSelect: () => { setTab("conversation"); setWay({ to: "fresh" }); },
     } satisfies MenuEntry] : []),
+    { id: "checks", label: tr("agents.menu.checks"), icon: ClockIcon, kind: "switch", checked: checks, onSelect: toggleChecks } satisfies MenuEntry,
     ...(live.unread > 0 ? [{ id: "read", label: tr("agents.markRead"), icon: SuccessIcon, onSelect: () => void markAgentRead(agent) } satisfies MenuEntry] : []),
     ...(onExport ? [{ id: "export", label: tr("agents.exportToRepo"), icon: DownloadIcon, onSelect: onExport } satisfies MenuEntry] : []),
     ...(onConvert ? [{ id: "convert", label: tr("agents.convertLoop"), onSelect: onConvert } satisfies MenuEntry] : []),
@@ -210,15 +249,8 @@ export default function AgentScreen({
   ];
 
   const signIn = useAgentSignInNotice(host, agent);
-  const needs = useMemo(() => {
-    const items = agentAttention(agent);
-    return items
-      .filter((item): item is Extract<typeof item, { kind: "need" }> => item.kind === "need")
-      .map((item) => item.need)
-      .filter((need) => !outcomes.has(needKey(need)));
-  }, [agent, outcomes]);
-  // An answer that never reached the agent leaves its request open.
-  const openNeedCount = needs.length + [...outcomes.values()].filter((outcome) => outcome.state === "failed").length;
+  const attention = useMemo(() => agentAttention(agent), [agent]);
+  const needs = useMemo(() => attention.flatMap((item) => (item.kind === "need" ? [item.need] : [])).sort((a, b) => b.since - a.since), [attention]);
 
   const feedbackOf = useCallback((run: ScheduleRunDto): FeedbackView | undefined => feedback[run.runId] ?? run.feedback, [feedback]);
 
@@ -251,50 +283,39 @@ export default function AgentScreen({
     }
   }, [agent, feedback, stream]);
 
-  const setOutcome = (key: string, outcome: NeedOutcome | null) => {
-    setOutcomes((current) => {
-      const copy = new Map(current);
-      if (outcome) copy.set(key, outcome); else copy.delete(key);
-      return copy;
-    });
+  const keep = (map: ReadonlyMap<string, string>, key: string, value: string | null): ReadonlyMap<string, string> => {
+    const next = new Map(map);
+    if (value === null) next.delete(key); else next.set(key, value);
+    return next;
   };
+  const needsRef = useRef(needs);
+  needsRef.current = needs;
+  const answeringRef = useRef(answering);
+  answeringRef.current = answering;
 
-  const answer = useCallback(async (need: OpenNeed, verdict: "yes" | "no" | "done") => {
-    const key = needKey(need);
-    const run = (agentRef.current.history ?? []).find((candidate) => candidate.runId === need.runId);
-    const base: NeedOutcome = {
-      key, need, ...(run ? { run } : {}), state: "sending",
-      ...(verdict === "done" ? {} : { answer: verdict }),
-    };
-    setOutcome(key, base);
-    const settled = await settleNeed(agentRef.current, need.runId, need.index, true, verdict === "done" ? undefined : verdict);
-    if (!settled) { setOutcome(key, null); return; }
-    if (verdict === "done") {
-      setOutcome(key, { ...base, state: "done", at: Date.now() });
-      return;
-    }
-    const told = await runAgent(agentRef.current, verdict === "yes"
-      ? tr("agents.need.approveMessageValue", { need: need.text })
-      : tr("agents.need.declineMessageValue", { need: need.text }));
-    if (told) {
-      setOutcome(key, { ...base, state: verdict === "yes" ? "sent" : "declined", at: Date.now() });
-      return;
-    }
-    // The agent never heard it, so the request stays open wherever it is shown.
-    await settleNeed(agentRef.current, need.runId, need.index, false);
-    setOutcome(key, { ...base, state: "failed" });
+  /** The person's words to the agent, and whether they wait behind the run at work. */
+  const post = useCallback(async (text: string, options: Parameters<typeof deliverAgentMessage>[2]) => {
+    const atWork = !!liveRef.current.running;
+    const result = await deliverAgentMessage(agentRef.current, text || undefined, options);
+    return atWork ? { queued: true } : result;
   }, []);
 
-  const retryResponse = useCallback(async (need: OpenNeed) => {
+  const answer = useCallback(async (need: OpenNeed, verdict: NeedAnswer | "said", shown: string, id: string) => {
     const key = needKey(need);
-    const verdict = outcomes.get(key)?.answer;
-    if (verdict) await answer(need, verdict);
-  }, [answer, outcomes]);
-
-  const undo = useCallback(async (outcome: NeedOutcome) => {
-    const ok = await settleNeed(agentRef.current, outcome.need.runId, outcome.need.index, false);
-    if (ok) setOutcome(outcome.key, null);
-  }, []);
+    setAnswering((now) => keep(now, key, id));
+    const settled = await settleNeed(agentRef.current, need.runId, need.index, true, verdict === "said" ? undefined : verdict);
+    if (!settled) throw new Error("not settled");
+    const text = verdict === "said"
+      ? tr("agents.need.answerMessageValue", { need: need.text, answer: shown })
+      : tr(verdict === "yes" ? "agents.need.approveMessageValue" : "agents.need.declineMessageValue", { need: need.text });
+    try {
+      return await post(text, { clientId: id, shown });
+    } catch (cause) {
+      // The agent never heard it, so the request stays open wherever it is shown.
+      await settleNeed(agentRef.current, need.runId, need.index, false);
+      throw cause;
+    }
+  }, [post]);
 
   const deliver = useCallback(async (id: string, text: string, attachments: readonly AttachmentRef[], by: Way | null) => {
     const asking = askRef.current;
@@ -311,66 +332,96 @@ export default function AgentScreen({
       stream.drop(id);
       return { queued: false };
     }
-    const atWork = !!liveRef.current.running;
-    const result = await deliverAgentMessage(agentRef.current, text || undefined, {
+    // Own words answer the question asked last, unless they were sent elsewhere.
+    const [asked] = needsRef.current;
+    if (!by && !attachments.length && asked?.kind === "question" && text.length <= ANSWER_MAX && !liveRef.current.waiting.length) {
+      return answer(asked, "said", text, id);
+    }
+    return post(text, {
       ...(by ? { continuation: by.to === "fresh" ? "new" as const : "continue" as const } : {}),
       ...(by?.to === "older" ? { sessionId: by.sessionId } : {}),
       ...(attachments.length ? { attachments: [...attachments] } : {}),
       clientId: id,
     });
-    return atWork ? { queued: true } : result;
-  }, [rate, stream]);
+  }, [answer, post, rate, stream]);
+
+  const changeQueued = useCallback(async (id: string, text: string | null) => {
+    const outcome = await changeQueuedMessage(agentRef.current, id, text);
+    if (text === null && outcome === "done") {
+      stream.drop(id);
+      // The answer was taken back, so what it answered is open again.
+      const key = [...answeringRef.current].find(([, words]) => words === id)?.[0];
+      const run = key && (agentRef.current.history ?? []).find(({ runId }) => key.startsWith(`need-${runId}-`));
+      if (key && run) await settleNeed(agentRef.current, run.runId, Number(key.slice(key.lastIndexOf("-") + 1)), false);
+    }
+    return outcome;
+  }, [stream]);
 
   // ---- today's own entries ---------------------------------------------------
-  const arrange = useCallback((entries: readonly import("@polyth/contracts/standing").StandingEntryDto[]) => {
+  const arrange = useCallback((entries: readonly StandingEntryDto[]) => {
     const out = entries.slice();
-    const seenIds = new Set<string>();
-    for (const entry of entries) {
-      if (entry.kind !== "you") continue;
-      if (entry.clientId) seenIds.add(entry.clientId);
-      seenIds.add(entry.id);
-    }
-    for (const queued of agent.queued ?? []) {
-      const qid = queued.id;
-      const already = entries.some((entry) => entry.kind === "you" && (
-        (qid && (entry.clientId === qid || entry.id === qid))
-        || (!qid && entry.text === queued.text && Math.abs(entry.at - queued.at) < 60_000)
-      ));
-      if (already || (qid && seenIds.has(qid))) continue;
-      out.push({
-        id: `queued:${qid ?? `${queued.at}:${queued.text}`}`,
-        kind: "you",
-        at: queued.at,
-        text: queued.text,
-        ...(qid ? { clientId: qid } : {}),
-        data: { queued: true, ...(queued.attachments ? { attachmentCount: queued.attachments } : {}) },
-      });
-    }
+    const seen = new Map<string, number>();
+    entries.forEach((entry, index) => {
+      if (entry.kind !== "you") return;
+      if (entry.clientId) seen.set(entry.clientId, index);
+      seen.set(entry.id, index);
+    });
     const now = stream.now();
-    for (const note of agent.nextWake ?? []) {
-      out.push({
-        id: `note:${note.id}`,
-        kind: "note",
-        at: now,
-        data: { noteId: note.id, text: note.text, by: note.by },
+    const waiting: StandingEntryDto[] = [];
+    const taken = new Set<number>();
+    for (const queued of agent.queued ?? []) {
+      const at = queued.id !== undefined ? seen.get(queued.id)
+        : entries.findIndex((entry) => entry.kind === "you" && entry.text === queued.text && Math.abs(entry.at - queued.at) < 60_000);
+      if (at !== undefined && at >= 0) taken.add(at);
+      const data: QueuedData = { queued: true, ...(queued.id ? { id: queued.id } : {}), last: false, held: !!agent.queuedHeld, pressed: !!queued.shown };
+      waiting.push({
+        id: `queued:${queued.id ?? `${queued.at}:${queued.text}`}`, kind: "you", at: queued.at, text: queued.shown ?? queued.text,
+        ...(queued.id ? { clientId: queued.id } : {}), data: data as unknown as JsonObject,
       });
     }
-    const attention = agentAttention(agent);
-    if (attention.length > 0 || outcomes.size > 0) {
-      out.unshift({ id: "needs", kind: "needs", at: entries[0]?.at ?? now });
+    const last = waiting.at(-1);
+    if (last) last.data = { ...last.data, last: true };
+    const rows = out.filter((_, index) => !taken.has(index));
+    // A letter stands in its own place from the first asking to the sending. One of a run that
+    // has just ended stays until the stream tells of it.
+    const zone = stream.getState().timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const held = new Set<string>();
+    for (const run of [...(live.running ? [live.running] : []), ...(agent.history ?? []).filter(({ runId, status }) => status !== "running" && runId !== live.running?.runId).slice(0, 3)]) {
+      for (const letter of run.letters ?? []) {
+        if (run === live.running) held.add(letter.request);
+        const id = letterEntryId(run.runId, letter);
+        if (rows.some((entry) => entry.id === id) || (run !== live.running && dayOf(letter.at, zone) !== stream.getState().today)) continue;
+        const data: LetterData = { runId: run.runId, letter };
+        const row: StandingEntryDto = { id, kind: "letter", at: letter.at, data: data as unknown as JsonObject };
+        const after = rows.findIndex((entry) => entry.at > letter.at);
+        if (run === live.running || after < 0) rows.push(row); else rows.splice(after, 0, row);
+      }
     }
-    if (!agent.enabled || live.phase === "draft") {
-      out.push({ id: "paused", kind: "paused", at: now });
+    const asked = new Map(live.waiting.filter(({ request }) => !held.has(request.requestId)).map(({ run, request }) => [request.requestId, { at: request.since, runId: run.runId }]));
+    for (const requestId of answered.keys()) if (live.running && !asked.has(requestId)) asked.set(requestId, { at: live.running.startedAt, runId: live.running.runId });
+    for (const [requestId, { at }] of asked) rows.push({ id: `request:${requestId}`, kind: "request", at, data: { requestId } });
+    for (const item of attention) {
+      if (item.kind === "need") continue;
+      // What stopped it is said once: the notice stands in the place of the run it speaks of.
+      const run = item.kind === "stopped" ? item.last : item.run;
+      const at = run && !asked.size ? rows.findLastIndex((entry) => entry.kind !== "quiet") : -1;
+      const own = at >= 0 && (rows[at]!.data as { runId?: string } | undefined)?.runId === run?.runId ? rows[at]! : null;
+      if (own) rows[at] = { ...own, kind: "notice", data: { ...own.data as object, key: item.key } as JsonObject };
+      else rows.push({ id: `notice:${item.key}`, kind: "notice", at: now, data: { key: item.key } });
     }
-    return out;
-  }, [agent, live.phase, outcomes, stream]);
+    for (const note of agent.nextWake ?? []) rows.push({ id: `note:${note.id}`, kind: "note", at: now, data: { noteId: note.id, text: note.text, by: note.by } });
+    if (blocked) rows.push({ id: "review", kind: "review", at: now });
+    else if (!agent.enabled || live.phase === "draft") rows.push({ id: "paused", kind: "paused", at: now });
+    // What waits its turn is always the last thing said.
+    return [...rows, ...waiting];
+  }, [agent, answered, attention, blocked, live, stream]);
 
   const views = useMemo(() => ({
     label: tr("agents.tabs"),
     items: [
-      { id: "conversation", label: tr("agents.conversation") },
-      { id: "memory", label: tr("agents.memory") },
-      { id: "settings", label: tr("agents.settings") },
+      { id: "conversation", label: tr("agents.conversation"), icon: ChatIcon },
+      { id: "memory", label: tr("agents.memory"), icon: NotebookIcon },
+      { id: "settings", label: tr("agents.settings"), icon: SettingsIcon, ...(settingsDirty ? { marked: true } : {}) },
     ],
     current: tab,
     onChange: (id: string) => {
@@ -404,16 +455,17 @@ export default function AgentScreen({
   const side = sideShown ? {
     title: tr("agents.artifacts"),
     onClose: () => hideArtifacts(true),
-    content: <AgentArtifacts {...(host ? { host } : {})} agent={agent} onJump={jumpTo} embedded />,
+    content: <AgentArtifacts agent={agent} onJump={jumpTo} />,
   } : null;
 
   const historyExtra = artifactCount > 0 ? (
     <section className="standing-block">
       <h3 className="standing-cap">{tr("agents.artifacts")}</h3>
-      <AgentArtifacts {...(host ? { host } : {})} agent={agent} onJump={jumpTo} embedded />
+      <AgentArtifacts agent={agent} onJump={jumpTo} />
     </section>
   ) : null;
 
+  const shownKinds = useMemo(() => agentKinds(checks), [checks]);
   const who = useMemo(() => ({
     name,
     you: tr("agents.you"),
@@ -422,22 +474,86 @@ export default function AgentScreen({
     ),
   }), [agent.icon, name]);
 
+  const [request] = live.waiting;
+  const notice = attention.find((item) => item.kind !== "need");
+  const [need] = needs;
+  // Read from the talk itself: it goes further back than the list of runs.
+  const lastRun = useSyncExternalStore(stream.subscribe, () => lastReport(stream.getState().entries));
+  const continueIn = (run: ScheduleRunDto) => {
+    const label = (run.headline ?? run.input ?? "").split("\n").find((line) => line.trim())?.trim().slice(0, 60) || tr("agents.streamConversation");
+    setWay({ to: "older", sessionId: run.sessionId!, label });
+  };
+  const thumb: AgentPageValue["thumb"] = (run, verdict, at) => {
+    const off = feedbackOf(run)?.verdict === verdict;
+    setAsk(!off && verdict === "down" ? run.runId : null);
+    void rate(run.runId, off ? null : verdict, undefined, at);
+  };
+  const openSession = (sessionId: string) => { void host?.conversation.openSession(sessionId); };
+  const phone = useShellMode() !== "wide";
+  const [file, setFile] = useState<OpenedFile | null>(null);
+  const showFile: AgentPageValue["showFile"] = (artifact, run, from) => setFile({ artifact, run, from });
+  const openFile: AgentPageValue["openFile"] = (artifact, run) => {
+    host?.navigation.openResource({ scheme: "file", locator: artifact.ref, projectId: agent.projectId, sessionId: run.sessionId ?? null });
+  };
   const page: AgentPageValue = {
-    agent, ...(host ? { host } : {}), live, feedbackOf, ask, setAsk, rate,
-    continueIn: (sessionId, label) => {
-      setTab("conversation");
-      setWay({ to: "older", sessionId, label });
+    agent, ...(host ? { host } : {}), live, feedbackOf, ask, setAsk, rate, thumb, openSession, openFile, showFile,
+    pressFile: phone ? showFile : openFile, toTalk: () => setMaterialsOpen(false),
+    last: lastRun,
+    main: request ? request.request.requestId : blocked ? "review" : notice ? notice.key : need ? needKey(need) : paused ? "paused" : null,
+    needs, answering, answerNeed: answer,
+    finishNeed: async (item) => { await settleNeed(agent, item.runId, item.index, true); },
+    reopenNeed: async (item) => {
+      setAnswering((now) => keep(now, needKey(item), null));
+      await settleNeed(agent, item.runId, item.index, false);
     },
-    openSession: (sessionId) => { void host?.conversation.openSession(sessionId); },
-    needs, needOutcomes: outcomes,
-    answerNeed: (need, verdict) => answer(need, verdict),
-    retryNeed: retryResponse,
-    undoNeed: undo,
-    touch: () => touch((value) => value + 1),
+    answered, setAnswered: (requestId, words) => setAnswered((now) => keep(now, requestId, words)),
+    editing, setEditing, changeQueued, aim, setAim,
+    sendQueued: async () => { await sendQueuedMessages(agent); },
+    review: onReview,
   };
 
-  const statusText = `${agentStatusLine(agent, openNeedCount)}${repository ? ` · ${tr("agents.repository")}` : ""}`;
-  const waits = live.waiting.length > 0 || live.phase === "review" || openNeedCount > 0;
+  /** What can be done with one message, beside answering and copying it. */
+  const actionsOf = (entry: StandingEntryDto): readonly StandingAction[] => {
+    const data = entry.data as (Partial<QueuedData> & Partial<ScheduleRunDto>) | undefined;
+    if (entry.kind === "you" && data?.queued && data.id) {
+      const { id } = data;
+      return [
+        ...(data.pressed ? [] : [{ id: "edit", label: tr("agents.queue.edit"), icon: EditIcon, run: () => setEditing(id) }]),
+        { id: "withdraw", label: tr("common.cancel"), icon: CloseIcon, run: () => void changeQueued(id, null) },
+      ];
+    }
+    if (entry.kind === "letter") {
+      const { runId } = entry.data as unknown as LetterData;
+      const sessionId = (agent.history ?? []).find((run) => run.runId === runId)?.sessionId;
+      return sessionId && host ? [{ id: "open", label: tr("agents.openFullChat"), icon: ExternalLinkIcon, run: () => openSession(sessionId) }] : [];
+    }
+    if (entry.kind !== "report" && entry.kind !== "failed" && !(entry.kind === "notice" && data?.runId)) return [];
+    const run = entry.data as unknown as ScheduleRunDto;
+    const verdict = feedbackOf(run)?.verdict;
+    // An older conversation is gone on with; the current one goes on by itself.
+    const older = !!run.sessionId && agent.target?.mode !== "existing-session" && agent.conversations !== "auto" && run.sessionId !== continuesInto(agent.followUp);
+    return [
+      ...(entry.kind === "report" ? [
+        { id: "up", label: tr("agents.useful"), icon: ThumbsUpIcon, pressed: verdict === "up", run: () => thumb(run, "up", entry.at) },
+        { id: "down", label: tr("agents.notUseful"), icon: ThumbsDownIcon, pressed: verdict === "down", run: () => thumb(run, "down", entry.at) },
+      ] : []),
+      ...(older ? [{ id: "reply", label: tr("agents.continueConversation"), icon: ReplyIcon, run: () => continueIn(run) }] : []),
+      ...(run.sessionId && host ? [{ id: "open", label: tr("agents.openFullChat"), icon: ExternalLinkIcon, run: () => openSession(run.sessionId!) }] : []),
+    ];
+  };
+
+  // It has just been asked for other words, and its record does not say so yet.
+  const [first, ...others] = live.waiting;
+  const asking = !!aim?.asked && first?.request.requestId === aim.asked && !others.length;
+  const statusText = asking ? tr("agents.status.rewriting") : agentStatusLine(agent, needs.length);
+  const waits = (live.waiting.length > 0 && !asking) || blocked || needs.length > 0;
+  const zone = stream.getState().timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const awaiting = needs.length + live.waiting.length;
+  const needRun = need && (agent.history ?? []).find(({ runId }) => runId === need.runId);
+  const asksWith = request && request.run.letters?.find((letter) => letter.request === request.request.requestId);
+  const awaits = request ? { id: asksWith ? letterEntryId(request.run.runId, asksWith) : `request:${request.request.requestId}`, label: tr("agents.awaitsNeedsValue", { count: awaiting }) }
+    : need && needRun ? { id: `${need.runId}:report`, day: dayOf(needRun.finishedAt ?? needRun.startedAt, zone), label: tr("agents.awaitsNeedsValue", { count: awaiting }) }
+      : null;
   const next = !agent.manualOnly && agent.enabled && typeof agent.nextRunAt === "number" ? agent.nextRunAt : null;
   const ways: Record<Way["to"], { icon: LucideIcon; label: string }> = {
     later: {
@@ -453,9 +569,18 @@ export default function AgentScreen({
       id: "later", icon: ClockIcon, label: tr("agents.way.laterAction"), detail: tr("agents.way.laterDetail"),
       onSelect: () => { setWay({ to: "later" }); },
     }] },
-    chip: way && { ...ways[way.to], removeLabel: tr(way.to === "fresh" ? "agents.way.keep" : "agents.way.now"), onRemove: () => setWay(null) },
+    chip: aim && !aim.asked ? {
+      icon: aim.invite ? CalendarIcon : MailIcon, label: tr(aim.invite ? "agents.letter.aimInvite" : "agents.letter.aim"),
+      removeLabel: tr("agents.letter.aimOff"), onRemove: () => setAim(null),
+    } : way && { ...ways[way.to], removeLabel: tr(way.to === "fresh" ? "agents.way.keep" : "agents.way.now"), onRemove: () => setWay(null) },
     lastSent: () => [...(agent.history ?? [])].sort((a, b) => b.startedAt - a.startedAt).find((run) => run.input?.trim())?.input,
     take: (text, attachments) => {
+      if (aim && !aim.asked) {
+        setAim({ ...aim, asked: aim.requestId });
+        // Words for the letter alone: neither they nor another copy of it stand in the conversation.
+        return { aside: () => api.replyPermission(aim.sessionId, aim.requestId, "reject", undefined, { revise: text.trim() })
+          .then(() => refreshBackgroundSession(aim.sessionId).catch(() => undefined), (reason: unknown) => { setAim(aim); throw reason; }) };
+      }
       setWay(null);
       return { deliver: (id) => deliver(id, text.trim(), attachments, way) };
     },
@@ -467,7 +592,8 @@ export default function AgentScreen({
   const talk = useMemo<StandingProps["talk"]>(() => ({
     sessionId: running?.sessionId ?? agent.lastSessionId ?? null,
     live: [],
-    working: !!running && live.waiting.length === 0 && !blocked,
+    // A letter being rewritten or leaving says so itself, where it stands.
+    working: !!running && live.waiting.length === 0 && !blocked && !letterIs(running, "rewriting", "leaving"),
     ...(doing ? { doing } : {}),
     writing: null,
     writes: running?.activity?.kind === "text",
@@ -500,16 +626,19 @@ export default function AgentScreen({
           stream={stream}
           kind="agent"
           tint={agent.color && agent.color !== "neutral" ? agent.color : undefined}
-          className={settingsDirty ? "agent-settings-dirty" : undefined}
           who={who}
           headStart={<NavigatorButton />}
-          kinds={agentKinds as StandingKinds}
+          kinds={shownKinds as StandingKinds}
+          bubbles
+          remember={agent.id}
+          entryActions={actionsOf}
+          details={(entry) => <AgentDetails entry={entry} />}
           talk={talk}
           thinking={tr("agents.thinking")}
           placeholder={tr("agents.talkShortPlaceholder")}
           send={(text, id, attachments = []) => deliver(id, text, attachments, null)}
-          files={{ projectId: agent.projectId, ...(way?.to === "later" ? { off: tr("agents.way.laterNoFiles") } : {}) }}
-          maxLength={AGENT_INPUT_LIMIT}
+          files={{ projectId: agent.projectId, ...(aim && !aim.asked ? { off: tr("agents.letter.aimNoFiles") } : way?.to === "later" ? { off: tr("agents.way.laterNoFiles") } : {}) }}
+          maxLength={aim && !aim.asked ? WISH_MAX : AGENT_INPUT_LIMIT}
           status={statusText}
           waits={waits}
           views={views}
@@ -517,15 +646,14 @@ export default function AgentScreen({
           history={{
             chips: [
               { id: "reports", label: tr("agents.historyReports"), kinds: ["report", "failed"] },
-              { id: "checks", label: tr("agents.historyChecks"), kinds: ["quiet"] },
+              ...(checks ? [{ id: "checks", label: tr("agents.historyChecks"), kinds: ["quiet"] }] : []),
             ],
             worth: ["report"],
             extra: historyExtra,
           }}
           today={arrange}
-          awaits={openNeedCount > 0 ? { id: "needs", label: tr("agents.awaitsNeedsValue", { count: openNeedCount }) } : null}
+          awaits={awaits}
           side={side}
-          cards={<AgentCards {...(host ? { host } : {})} agent={agent} live={live} onReview={onReview} onOpenSession={host ? (id) => { void host.conversation.openSession(id); } : undefined} />}
           field={field}
           {...(host ? { matters: { open: openMatter, ...(wanted ? { show: wanted } : {}) } } : {})}
           empty={<AgentEmpty />}
@@ -537,9 +665,10 @@ export default function AgentScreen({
                 <h2>{tr("agents.artifacts")}</h2>
                 <IconButton icon={CloseIcon} size="lg" label={tr("common.close")} onClick={() => setMaterialsOpen(false)} />
               </div>
-              <AgentArtifacts {...(host ? { host } : {})} agent={agent} onJump={jumpTo} embedded />
+              <AgentArtifacts agent={agent} onJump={jumpTo} />
             </div>
           ) : null}
+          surfaces={file && <AgentFile key={`${file.run.runId}:${file.artifact.ref}`} file={file} onClose={() => setFile(null)} />}
         />
       </AgentPageProvider>
     </div>

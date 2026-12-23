@@ -3,7 +3,7 @@
 // permission card, so the hold is a delayed approval of that very call. A
 // restart loses the call and with it the approval; then nothing is sent.
 // The state machine itself lives in sessions.ts, under the session lock.
-import type { JsonObject, JsonValue, OutgoingAbout, OutgoingEffect, SessionEvent, SessionProjection } from "@polyth/contracts";
+import type { JsonObject, JsonValue, OutgoingAbout, OutgoingEffect, PermissionInputVersion, SessionEvent, SessionProjection } from "@polyth/contracts";
 import { isMatterPurpose } from "@polyth/contracts/standing";
 import { redactPreviewText } from "../permissionPreview.ts";
 import { MORE_TOOLS_NAME } from "../contextSources.ts";
@@ -16,6 +16,9 @@ export const OUTGOING_LATE_MS = 30_000;
 export const OUTGOING_INPUT_MAX_BYTES = 256 * 1024;
 /** How long the tool may take to say what its call is about. */
 export const OUTGOING_ABOUT_MS = 5_000;
+/** Wordings of one letter that are kept; the first ones go first. */
+export const OUTGOING_VERSIONS = 20;
+export const OUTGOING_WORDS_MAX = 2_000;
 
 /** Test seam: the hold's own clock. */
 export interface HoldClock {
@@ -58,7 +61,29 @@ export interface OutgoingCall {
    *  changed cannot leave before its new content has been read. */
   mark?: string;
   hold?: OutgoingHold;
+  /** Changes the very arguments the call would run with. */
+  edit?: OutgoingEditor;
+  /** Grows with every change; a press names the one it was made on. */
+  revision: number;
+  versions: PermissionInputVersion[];
+  current: number;
+  /** The person asked for another wording: their words for the agent. */
+  revise?: string;
 }
+/** The arguments of one waiting call, held by whoever will run it. */
+export interface OutgoingEditor {
+  /** Names of the arguments that may be changed now. */
+  fields(): readonly string[];
+  /** What the call would run with. Never shown or logged as it is. */
+  input(): JsonObject;
+  /** Changes it, and returns the whole of it as it may be shown. Throws when
+   *  the tool could not run the result; then nothing has changed. */
+  apply(changes: JsonObject): JsonObject;
+}
+/** What a tool call comes back with from its person. */
+export type OutgoingAnswer =
+  | { verdict: "allow"; input: JsonObject; changed: readonly string[] }
+  | { verdict: "deny"; words: string };
 export type AboutReader = (signal: AbortSignal) => Promise<OutgoingAbout>;
 /** `mark` is the tool's own, for comparing; `shown` is what a person sees. */
 export type AboutAnswer = { shown: OutgoingAbout; mark?: string } | { failed: true };
@@ -79,6 +104,63 @@ export async function withinMatter(
   }
   return false;
 }
+
+/** Is what this chat lets out held once it has asked? `holds` knows the
+ *  purposes whose owner wants it (`SessionPurposes`). */
+export async function holdsOutgoing(
+  projection: (sessionId: string) => Promise<SessionProjection | undefined | null>,
+  sessionId: string | undefined,
+  holds: ((purpose: string) => boolean) | undefined,
+): Promise<boolean> {
+  if (await withinMatter(projection, sessionId)) return true;
+  const purpose = sessionId ? (await projection(sessionId))?.purpose : undefined;
+  return !!purpose && holds?.(purpose) === true;
+}
+
+const same = (left: JsonValue | undefined, right: JsonValue | undefined): boolean =>
+  JSON.stringify(left ?? null) === JSON.stringify(right ?? null);
+
+/** Only what is shown exactly as it would go may be changed by hand: a cut or
+ *  redacted value put back into the call would send the mark instead. */
+export const editableFields = ({ edit, shown }: Pick<OutgoingCall, "edit" | "shown">): string[] => {
+  const input = edit?.input() ?? {};
+  return (edit?.fields() ?? []).filter((name) => same(shown.input[name], input[name]));
+};
+
+const wordingOf = (call: Pick<OutgoingCall, "edit" | "shown">): JsonObject =>
+  Object.fromEntries(editableFields(call).flatMap((name) => (call.shown.input[name] === undefined ? [] : [[name, call.shown.input[name]!]])));
+
+/** Puts the wording the call has now after those before it. */
+export function addVersion(call: OutgoingCall, version: Omit<PermissionInputVersion, "input">): void {
+  // A new wording follows the one that is current; what was taken back stays in sight.
+  call.versions = [...call.versions, { ...version, input: wordingOf(call) }].slice(-OUTGOING_VERSIONS);
+  call.current = call.versions.length - 1;
+}
+
+/** A person's change to the waiting call. Throws before anything has changed. */
+export function changeOutgoing(call: OutgoingCall, changes: JsonObject, redact: (text: string) => string): void {
+  const allowed = new Set(editableFields(call));
+  const names = Object.keys(changes);
+  const invalid = (message: string): Error => Object.assign(new Error(message), { code: "invalid-input" });
+  if (!call.edit || names.length === 0) throw invalid("nothing in this request can be changed");
+  const foreign = names.find((name) => !allowed.has(name));
+  if (foreign !== undefined) throw invalid(`${foreign} cannot be changed here`);
+  if (bytes(changes) > OUTGOING_INPUT_MAX_BYTES) throw invalid("the text is too long");
+  let shown: JsonObject;
+  try {
+    shown = call.edit.apply(changes);
+  } catch (error) {
+    throw invalid(error instanceof Error ? error.message : "it could not go out like that");
+  }
+  call.shown = shownInput(shown, redact);
+  call.revision += 1;
+  // It is about something else now; the mark stays, so that the call cannot leave before that has been read.
+  call.about = undefined;
+}
+
+/** Arguments of `next` that differ from what the agent had called with. */
+export const changedFields = (first: JsonObject, next: JsonObject): string[] =>
+  [...new Set([...Object.keys(first), ...Object.keys(next)])].filter((name) => !same(first[name], next[name]));
 
 /** What the log says the request is; written by the server only. */
 export const outgoingOf = (request: Pick<SessionEvent, "data"> | undefined): OutgoingEffect | undefined => {

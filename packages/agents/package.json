@@ -36,6 +36,7 @@
   "dependencies": {
     "@jitl/quickjs-wasmfile-release-sync": "^0.32.0",
     "@polyth/contracts": "1.2.0",
+    "@polyth/git": "0.1.0",
     "@polyth/models": "0.1.0",
     "@polyth/plugins": "0.1.0",
     "@polyth/session": "0.1.0",

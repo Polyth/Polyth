@@ -93,7 +93,7 @@ export async function runAgent(
 export async function deliverAgentMessage(
   agent: ScheduleTaskDto,
   input: string | undefined,
-  options: { continuation?: AgentContinuationDto; sessionId?: string; attachments?: AttachmentRef[]; clientId?: string },
+  options: { continuation?: AgentContinuationDto; sessionId?: string; attachments?: AttachmentRef[]; clientId?: string; shown?: string },
 ): Promise<{ queued: boolean }> {
   try {
     const task = await api.scheduleRun(agent.id, input, options);
@@ -104,6 +104,31 @@ export async function deliverAgentMessage(
   } catch (cause) {
     fail(runRefusal(cause));
     throw cause;
+  }
+}
+
+/** Change one message that waits for the run at work, or take it back. "read"
+ *  when the agent has begun with it meanwhile: nothing was changed. */
+export async function changeQueuedMessage(agent: ScheduleTaskDto, messageId: string, text: string | null): Promise<"done" | "read"> {
+  try {
+    putAgent(await api.scheduleQueuedChange(agent.id, messageId, text));
+    return "done";
+  } catch (cause) {
+    void refreshAgents();
+    if ((cause as { code?: unknown } | null)?.code === "already-read") return "read";
+    fail(cause);
+    throw cause;
+  }
+}
+
+/** The waiting messages go now, whatever the agent is doing. */
+export async function sendQueuedMessages(agent: ScheduleTaskDto): Promise<boolean> {
+  try {
+    putAgent(await api.scheduleQueuedSend(agent.id));
+    void refreshAgents();
+    return true;
+  } catch (cause) {
+    return fail(cause);
   }
 }
 

@@ -2,6 +2,8 @@
 import "@polyth/standing-chat/widgets/standing.css";
 import "./styles.css";
 import "./standing-agent.css";
+import "./agent-file.css";
+import "./agent-letter.css";
 import { createElement } from "react";
 import { defineWebPackage, type NavigatorSectionSlotMeta } from "@polyth/web-sdk";
 import { onPackageIntent } from "@polyth/web-sdk/package-intents";

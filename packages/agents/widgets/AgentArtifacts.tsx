@@ -1,74 +1,18 @@
-import { useMemo, useState, type ReactNode } from "react";
-import type { AgentRunArtifactDto, ScheduleRunDto, ScheduleTaskDto } from "@polyth/session/web-api";
-import type { WebPackageHost } from "@polyth/web-sdk";
+// Everything the agent has made or changed, newest first by day. A row opens;
+// under a mouse it offers a question about the file, what changed in it, and more.
+import { useMemo, useState } from "react";
+import type { ScheduleTaskDto } from "@polyth/session/web-api";
+import { useStanding } from "@polyth/standing-chat/widgets";
 import { tr } from "../../../apps/web/src/i18n/index.ts";
 import {
-  FileDiffIcon, FileIcon, Icon, IconButton, ImageIcon, LinkIcon, TargetIcon,
+  AskIcon, DownloadIcon, ExternalLinkIcon, FileDiffIcon, Icon, IconButton, Menu, MoreIcon, TargetIcon,
 } from "../../../apps/web/src/components/ui/index.ts";
+import { aboutFile, artifactIcon, downloadFile } from "./agentArtifact.ts";
 import { dayLabel, timeOf } from "./agentDates.ts";
+import { useAgentPage } from "./agentPage.tsx";
 import {
-  artifactName, artifactSources, midnightOf, runArtifacts, streamArtifacts, type ArtifactFilter, type StreamArtifact,
+  artifactName, artifactSources, midnightOf, streamArtifacts, type ArtifactFilter, type StreamArtifact,
 } from "./agentStream.ts";
-
-const IMAGE = /\.(png|jpe?g|gif|webp|svg|avif)$/i;
-const DIFF = /\.(patch|diff)$/i;
-
-export function artifactIcon(artifact: AgentRunArtifactDto) {
-  if (artifact.kind === "link") return LinkIcon;
-  if (DIFF.test(artifact.ref)) return FileDiffIcon;
-  if (IMAGE.test(artifact.ref)) return ImageIcon;
-  return FileIcon;
-}
-
-/** Opens a file in the project's viewer; a link opens in the browser. */
-function ArtifactOpen({ host, projectId, sessionId, artifact, className, children }: {
-  host?: WebPackageHost;
-  projectId: string;
-  sessionId: string | null;
-  artifact: AgentRunArtifactDto;
-  className: string;
-  children: ReactNode;
-}) {
-  const title = artifact.ref;
-  if (artifact.kind === "link") {
-    return <a className={className} href={artifact.ref} target="_blank" rel="noopener noreferrer" title={title}>{children}</a>;
-  }
-  return (
-    <button
-      type="button"
-      className={className}
-      title={title}
-      disabled={!host}
-      onClick={() => host?.navigation.openResource({ scheme: "file", locator: artifact.ref, projectId, sessionId })}
-    >
-      {children}
-    </button>
-  );
-}
-
-/** A run's artifacts, under its report. */
-export function ArtifactChips({ host, task, run }: { host?: WebPackageHost; task: ScheduleTaskDto; run: ScheduleRunDto }) {
-  const artifacts = runArtifacts(run);
-  if (!artifacts.length) return null;
-  return (
-    <ul className="agent-artifact-chips" aria-label={tr("agents.artifacts")}>
-      {artifacts.map((artifact) => (
-        <li key={`${artifact.kind}:${artifact.ref}`}>
-          <ArtifactOpen
-            {...(host ? { host } : {})}
-            projectId={task.projectId}
-            sessionId={run.sessionId ?? null}
-            artifact={artifact}
-            className="agent-artifact-chip"
-          >
-            <Icon icon={artifactIcon(artifact)} size="sm" />
-            <span>{artifactName(artifact)}</span>
-          </ArtifactOpen>
-        </li>
-      ))}
-    </ul>
-  );
-}
 
 const FILTER_KEY = "polyth.agents.artifactFilter";
 const readFilter = (): ArtifactFilter => {
@@ -87,18 +31,58 @@ function originOf(item: StreamArtifact): string {
   return run.headline?.split("\n")[0]?.trim() || timeOf(run.startedAt);
 }
 
+function ArtifactRow({ item, onJump }: { item: StreamArtifact; onJump(runId: string): void }) {
+  const { artifact, run } = item;
+  const page = useAgentPage();
+  const { compose } = useStanding();
+  const name = artifactName(artifact);
+  const origin = originOf(item);
+  const inside = (
+    <>
+      <Icon icon={artifactIcon(artifact)} size="sm" className="agent-artifact-icon" />
+      <span className="agent-artifact-text">
+        <span className="agent-artifact-name">{name}</span>
+        {origin !== name && <span className="agent-artifact-origin">{origin}</span>}
+      </span>
+      <time className="agent-artifact-time" dateTime={new Date(item.at).toISOString()}>{timeOf(item.at)}</time>
+    </>
+  );
+  const jump = <IconButton icon={TargetIcon} size="sm" className="agent-artifact-jump" label={tr("agents.showInStream")} onClick={() => onJump(run.runId)} />;
+  if (artifact.kind === "link") {
+    return (
+      <li className="agent-artifact-row">
+        <a className="agent-artifact-open" href={artifact.ref} target="_blank" rel="noopener noreferrer" title={artifact.ref}>{inside}</a>
+        <span className="agent-artifact-signs">{jump}</span>
+      </li>
+    );
+  }
+  return (
+    <li className="agent-artifact-row">
+      <button type="button" className="agent-artifact-open" title={artifact.ref} disabled={!page.host} onClick={(event) => page.pressFile(artifact, run, event.currentTarget)}>{inside}</button>
+      <span className="agent-artifact-signs" data-file>
+        {jump}
+        <IconButton icon={AskIcon} size="sm" label={tr("agents.file.ask")} onClick={() => { page.toTalk(); compose({ text: aboutFile(artifact) }); }} />
+        <IconButton icon={FileDiffIcon} size="sm" label={tr("agents.file.changes")} onClick={(event) => page.showFile(artifact, run, event.currentTarget)} />
+        <Menu
+          label={tr("agents.file.moreValue", { name })} align="end"
+          entries={[
+            { id: "open", label: tr("agents.file.open"), icon: ExternalLinkIcon, disabled: !page.host, onSelect: () => page.openFile(artifact, run) },
+            { id: "download", label: tr("agents.file.download"), icon: DownloadIcon, onSelect: () => downloadFile(page.agent.projectId, artifact, run) },
+            { id: "jump", label: tr("agents.showInStream"), icon: TargetIcon, onSelect: () => onJump(run.runId) },
+          ]}
+        >
+          {(trigger) => <IconButton icon={MoreIcon} size="sm" label={tr("agents.file.moreValue", { name })} {...trigger} />}
+        </Menu>
+      </span>
+    </li>
+  );
+}
+
 const SHOWN = 24;
 
-/** The agent's artifacts, newest first by day, with a light filter when the
- *  agent listed some and Polyth found others. Renders nothing without any.
- *  `embedded`: its title is the page's own (the side column or History). */
-export default function AgentArtifacts({ host, agent, onJump, embedded, className }: {
-  host?: WebPackageHost;
-  agent: ScheduleTaskDto;
-  onJump: (runId: string) => void;
-  embedded?: boolean;
-  className?: string;
-}) {
+/** With a light filter when the agent listed some and Polyth found others.
+ *  Renders nothing without any; its title is the page's own. */
+export default function AgentArtifacts({ agent, onJump }: { agent: ScheduleTaskDto; onJump(runId: string): void }) {
   const runs = agent.history ?? [];
   const sources = useMemo(() => artifactSources(runs), [runs]);
   const [filter, setFilter] = useState<ArtifactFilter>(readFilter);
@@ -126,13 +110,7 @@ export default function AgentArtifacts({ host, agent, onJump, embedded, classNam
     { id: "auto", label: tr("agents.artifactsFound") },
   ];
   return (
-    <section className={`agent-artifacts${className ? ` ${className}` : ""}`} aria-label={tr("agents.artifacts")}>
-      {!embedded && (
-        <header className="agent-artifacts-head">
-          <h2 className="agent-artifacts-title">{tr("agents.artifacts")}</h2>
-          <span className="agent-artifacts-count">{items.length}</span>
-        </header>
-      )}
+    <section className="agent-artifacts" aria-label={tr("agents.artifacts")}>
       {both && (
         <div className="agent-artifacts-filter" role="radiogroup" aria-label={tr("agents.artifactsFilter")}>
           {options.map((option) => (
@@ -153,31 +131,7 @@ export default function AgentArtifacts({ host, agent, onJump, embedded, classNam
         <div key={group.at} className="agent-artifacts-day">
           <h3 className="agent-artifacts-day-label">{dayLabel(group.at)}</h3>
           <ul className="agent-artifacts-list">
-            {group.items.map((item) => (
-              <li key={item.key} className="agent-artifact-row">
-                <ArtifactOpen
-                  {...(host ? { host } : {})}
-                  projectId={agent.projectId}
-                  sessionId={item.run.sessionId ?? null}
-                  artifact={item.artifact}
-                  className="agent-artifact-open"
-                >
-                  <Icon icon={artifactIcon(item.artifact)} size="sm" className="agent-artifact-icon" />
-                  <span className="agent-artifact-text">
-                    <span className="agent-artifact-name">{artifactName(item.artifact)}</span>
-                    {originOf(item) !== artifactName(item.artifact) && <span className="agent-artifact-origin">{originOf(item)}</span>}
-                  </span>
-                  <time className="agent-artifact-time" dateTime={new Date(item.at).toISOString()}>{timeOf(item.at)}</time>
-                </ArtifactOpen>
-                <IconButton
-                  icon={TargetIcon}
-                  size="sm"
-                  className="agent-artifact-jump"
-                  label={tr("agents.showInStream")}
-                  onClick={() => onJump(item.run.runId)}
-                />
-              </li>
-            ))}
+            {group.items.map((item) => <ArtifactRow key={item.key} item={item} onJump={onJump} />)}
           </ul>
         </div>
       ))}

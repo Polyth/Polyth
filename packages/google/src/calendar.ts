@@ -3,6 +3,7 @@
 // rejected, and working-hours windows are computed in the caller's zone.
 
 import { randomBytes } from "node:crypto";
+import type { JsonObject } from "@polyth/contracts";
 import { googleError, GoogleError } from "./http.ts";
 import type { GoogleClient } from "./http.ts";
 
@@ -306,6 +307,23 @@ function validateEventFields(event: Partial<EventInput>): void {
   }
 }
 
+/** What `updateEvent` would accept as the fields to change. */
+function validatePatch(patch: Partial<EventInput>): void {
+  if (patch.start && patch.end) validatePair(patch.start, patch.end);
+  else if (patch.start) validateTime(patch.start, "start");
+  else if (patch.end) validateTime(patch.end, "end");
+  validateEventFields(patch);
+}
+
+/** Refuses an event (or, with `patch`, fields of one) that could not be written. */
+export function checkEvent(event: JsonObject, patch = false): void {
+  const fields = event as Partial<EventInput>;
+  if (patch) return validatePatch(fields);
+  if (!fields.start || !fields.end) return googleError("invalid-request", "An event needs start and end.");
+  validatePair(fields.start, fields.end);
+  validateEventFields(fields);
+}
+
 function eventBody(event: Partial<EventInput>): Record<string, unknown> {
   const body: Record<string, unknown> = {};
   for (const key of ["summary", "description", "location", "start", "end", "recurrence", "visibility", "transparency", "reminders", "colorId"] as const) {
@@ -578,10 +596,7 @@ export function createCalendarService(client: GoogleClient): CalendarService {
     async updateEvent(input) {
       const calendarId = input.calendarId ?? "primary";
       const { patch } = input;
-      if (patch.start && patch.end) validatePair(patch.start, patch.end);
-      else if (patch.start) validateTime(patch.start, "start");
-      else if (patch.end) validateTime(patch.end, "end");
-      validateEventFields(patch);
+      validatePatch(patch);
       const body = eventBody(patch);
       const adding = input.addAttendees ?? [];
       const removing = (input.removeAttendees ?? []).map((email) => assertEmail(email).toLowerCase());

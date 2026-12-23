@@ -5,7 +5,7 @@
  * stable colour slot: the viewing chat slot 0, the others by creation order.
  */
 import type { JsonObject } from "@polyth/contracts";
-import { toolEditFragments, type EditFragment } from "./editFragments.ts";
+import { toolEditFragments, type EditFragment } from "@polyth/git/edit-fragments";
 import {
   collectSessionChanges,
   relativeToRoots,

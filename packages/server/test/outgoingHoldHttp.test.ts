@@ -14,12 +14,18 @@ test("once holds, stop and cancel answer with what is true, and another Space re
   const base = {
     list: async () => [], sync: async () => [],
     replyPermission: async (...args: unknown[]) => { calls.push(["reply", ...args.slice(0, 3)]); },
-    holdPermission: async (sessionId: string, requestId: string, action: string) => {
+    holdPermission: async (sessionId: string, requestId: string, action: string, _person: unknown, options?: { revision?: number }) => {
       calls.push([action, sessionId, requestId]);
+      if (options?.revision === 1) throw Object.assign(new Error("changed"), { code: "changed" });
       if (action === "start") return outgoing ? { state: "held", until: 42 } : undefined;
       if (released) throw Object.assign(new Error("too late"), { code: "already-released" });
       return action === "stop" ? { state: "held", until: null } : { state: "open" };
     },
+    editPermissionInput: async (sessionId: string, requestId: string, edit: unknown) => {
+      calls.push(["edit", sessionId, requestId, edit]);
+      return { requestId, tool: "mail_send", input: { body: "mine" }, revision: 2 };
+    },
+    revisePermission: async (...args: unknown[]) => { calls.push(["revise", ...args.slice(0, 3)]); },
     permissionInput: async (_sessionId: string, requestId: string, _person: unknown, options?: { again?: boolean }) => ({
       requestId, tool: "mail_send", input: { body: "whole" }, about: options?.again ? { subject: "Offer" } : { failed: true },
     }),
@@ -60,6 +66,20 @@ test("once holds, stop and cancel answer with what is true, and another Space re
   assert.deepEqual(calls, [["reply", "mine", "r1", "reject"], ["start", "mine", "r2"], ["reply", "mine", "r2", "always"]]);
 
   calls.length = 0;
+  outgoing = true;
+  assert.deepEqual((await ask("mine/permissions/r1/input", { input: { body: "mine" } })).body.revision, 2);
+  await ask("mine/permissions/r1/input", { version: 0 });
+  await ask("mine/permission/r1", { reply: "reject", revise: "Shorter" });
+  assert.deepEqual(calls, [
+    ["edit", "mine", "r1", { input: { body: "mine" } }], ["edit", "mine", "r1", { version: 0 }], ["revise", "mine", "r1", "Shorter"],
+  ]);
+  assert.equal((await ask("mine/permissions/r1/input", { input: "text" })).status, 400);
+  const stale = await ask("mine/permission/r1", { reply: "once", revision: 1 });
+  assert.deepEqual([stale.status, stale.body.error], [409, "changed"]);
+
+  calls.length = 0;
+  assert.equal((await ask("theirs/permissions/r1/input", { input: { body: "x" } })).status, 404);
+  assert.equal((await ask("theirs/permission/r1", { reply: "reject", revise: "x" })).status, 404);
   assert.equal((await ask("theirs/permissions/r1/hold", { action: "cancel" })).status, 404);
   assert.equal((await ask("theirs/permissions/r1/input")).status, 404);
   assert.equal((await ask("theirs/permissions/r1/input?again=1")).status, 404);
