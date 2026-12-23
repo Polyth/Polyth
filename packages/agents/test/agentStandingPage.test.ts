@@ -39,8 +39,9 @@ const { activateProject, applyProjectUpsert, beginProjectListRequest, publishPro
 const { getUiSettings, setUiSettings } = await import("../../../apps/web/src/uiPrefs.ts");
 const { default: AgentsPage } = await import("../widgets/AgentsPage.tsx");
 const { default: AgentScreen } = await import("../widgets/AgentScreen.tsx");
-const { resetAgentStreams } = await import("../widgets/agentStanding.ts");
-const { requestAgentPage } = await import("../widgets/agentsStore.ts");
+const { agentStream, resetAgentStreams } = await import("../widgets/agentStanding.ts");
+const { agentLive } = await import("../widgets/agentLive.ts");
+const { agentsSnapshot, putAgent, refreshAgents, requestAgentPage } = await import("../widgets/agentsStore.ts");
 const { RunArchive } = await import("../src/runArchive.ts");
 const { answerStanding } = await import("./fakeStanding.ts");
 
@@ -825,4 +826,40 @@ test("the agent's own stylesheet stays tokens-only under its kind with no outer 
   }
   const hoverOutside = withoutKeyframes.replace(/@media \(hover: hover\) \{[\s\S]*?\}\s*\}/g, "");
   assert.doesNotMatch(hoverOutside, /:hover/);
+});
+
+test("a report that comes while its page is open is read there: the agent's row stops saying it is new", async () => {
+  resetRegistry();
+  const first = run({ runId: "r-first", ago: 30 * MIN, signal: "update", headline: "First", summary: "The first one." });
+  const task = agent({ seenAt: first.finishedAt!, history: [first] });
+  fakeServer([task]);
+  const phase = () => agentLive(agentsSnapshot().agents!.find(({ id }) => id === task.id)!).phase;
+  const view = await mounted(createElement(AgentsPage, { host: fakeHost().host, resource: task.id }));
+  try {
+    await act(async () => { await delay(150); });
+    assert.equal(phase(), "idle");
+
+    const second = run({ runId: "r-second", ago: 5 * MIN, signal: "update", headline: "Second", summary: "The second one." });
+    task.history = [second, first];
+    await act(async () => { await refreshAgents(); await delay(50); });
+    assert.equal(phase(), "unread");
+    assert.ok(turnWith(view.container, "Second"), "it stands on the open page");
+
+    await act(async () => { await delay(1_300); });
+    assert.equal(task.seenAt, second.finishedAt);
+    assert.equal(phase(), "idle");
+  } finally {
+    await view.unmount();
+  }
+});
+
+test("what the page showed is read, though the list of agents has not heard of it yet", async () => {
+  resetRegistry();
+  const first = run({ runId: "r-first", ago: 30 * MIN, signal: "update", headline: "First" });
+  const task = agent({ seenAt: first.finishedAt!, history: [first] });
+  const writes = fakeServer([task]);
+  putAgent(structuredClone(task));
+  agentStream(task).seen(now - 3 * MIN);
+  await delay(20);
+  assert.deepEqual(writes.filter(({ url }) => url.endsWith("/seen")).map(({ body }) => body.at), [now - 3 * MIN]);
 });

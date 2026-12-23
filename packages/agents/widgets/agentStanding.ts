@@ -5,15 +5,15 @@ import { api, sessionFetch } from "@polyth/session/web-api";
 import { getLocale, tr } from "../../../apps/web/src/i18n/index.ts";
 import { executionPathParts, executionPresentation } from "../../../apps/web/src/execution.ts";
 import { createStandingStream, standingSource, type StandingRequest, type StandingSource, type StandingStream } from "@polyth/standing-chat/widgets";
-import { agentLive, newestReportAt } from "./agentLive.ts";
+import { agentLive } from "./agentLive.ts";
 import { statusLine } from "./agentText.ts";
 import { failureTitle } from "./agentFailure.ts";
 import { formatWake } from "./agentTime.ts";
 import { timeOf } from "./agentDates.ts";
-import { optimistic } from "./agentsStore.ts";
+import { agentsSnapshot, optimistic } from "./agentsStore.ts";
 
 const PREFIX = "/api/agent-standing";
-const streams = new Map<string, { stream: StandingStream; current: ScheduleTaskDto }>();
+const streams = new Map<string, StandingStream>();
 
 const request: StandingRequest = (path, init) => sessionFetch(path, init ? {
   method: init.method ?? "GET",
@@ -22,28 +22,24 @@ const request: StandingRequest = (path, init) => sessionFetch(path, init ? {
 } : undefined);
 
 /** One stream per agent, so the reader's place and kept draft survive leaving the page. */
-export function agentStream(agent: ScheduleTaskDto): StandingStream {
-  let entry = streams.get(agent.id);
-  if (!entry) {
-    const slot: { stream?: StandingStream; current: ScheduleTaskDto } = { current: agent };
-    const base = standingSource(request, PREFIX, { agent: agent.id }, { matters: true });
+export function agentStream({ id, seenAt }: ScheduleTaskDto): StandingStream {
+  let stream = streams.get(id);
+  if (!stream) {
     const source: StandingSource = {
-      ...base,
-      // The schedule's seen mark is the one the rest of the product reads.
-      seen: (at) => {
-        const current = slot.current;
-        const mark = newestReportAt(current) ?? at;
-        if ((current.seenAt ?? 0) >= mark) return Promise.resolve();
-        return optimistic(current.id, { seenAt: mark }, () => api.scheduleSeen(current.id, mark)).catch(() => undefined);
+      ...standingSource(request, PREFIX, { agent: id }, { matters: true }),
+      // The schedule's seen mark is the one the rest of the product reads. The
+      // stream outlives the agent it was made with, so the mark is asked of the
+      // list, and what was shown is told as it is: the list may not know it yet.
+      seen: async (at) => {
+        const known = agentsSnapshot().agents?.find((agent) => agent.id === id);
+        if (((known ? known.seenAt : seenAt) ?? 0) >= at) return;
+        await optimistic(id, { seenAt: at }, () => api.scheduleSeen(id, at));
       },
     };
-    entry = { stream: createStandingStream(source, { keep: `agents:${agent.id}` }), current: agent };
-    streams.set(agent.id, entry);
-    slot.stream = entry.stream;
-  } else {
-    entry.current = agent;
+    stream = createStandingStream(source, { keep: `agents:${id}` });
+    streams.set(id, stream);
   }
-  return entry.stream;
+  return stream;
 }
 
 /** For tests only: another mount of the same id begins a new visit. */
