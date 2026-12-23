@@ -41,3 +41,24 @@ export function subscribeSessionListing(listener: () => void): () => void {
   return () => listeners.delete(listener);
 }
 
+// Chats are painted (remembered rows, the server's first page) long before the
+// package modules run, so at launch a claim can still be on its way. The
+// package boot holds this open until every package has had its say.
+let claimsPending = false;
+
+export function awaitListingClaims(): void {
+  if (claimsPending) return;
+  claimsPending = true;
+  publish();
+}
+
+export function settleListingClaims(): void {
+  if (!claimsPending) return;
+  claimsPending = false;
+  publish();
+}
+
+export function listingClaimsPending(): boolean {
+  return claimsPending;
+}
+

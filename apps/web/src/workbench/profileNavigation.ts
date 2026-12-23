@@ -28,7 +28,7 @@ import {
 } from "./store.ts";
 import { CONVERSATION_PROFILE_ID, listWorkbenchProfileSummaries, ownerOfSessionPurpose } from "./profiles.ts";
 import { bindLanePurposeReader, lanePurposeOf, laneProfileFor, sessionsInLane, type LaneSession } from "./lanes.ts";
-import { claimedListingPurposes, subscribeSessionListing } from "../sessionListing.ts";
+import { claimedListingPurposes, listingClaimsPending, subscribeSessionListing } from "../sessionListing.ts";
 import { sessionKindOf, sessionKinds, subscribeSessionKinds } from "../sessionKinds.ts";
 import {
   isWorkbenchProfileOffered,
@@ -239,6 +239,7 @@ export function useLaneSessions<T extends LaneSession>(sessions: readonly T[]): 
   const listedElsewhere = useSyncExternalStore(subscribeSessionListing, claimedListingPurposes, claimedListingPurposes);
   // A session kind's chats list among ordinary chats (isLanePurpose).
   const kinds = useSyncExternalStore(subscribeSessionKinds, sessionKinds, sessionKinds);
+  const claimsPending = useSyncExternalStore(subscribeSessionListing, listingClaimsPending, listingClaimsPending);
   return useMemo(() => {
     const purpose = profiles.find((profile) => profile.id === activeProfileId)?.sessionPurpose;
     const available = new Set(profiles.flatMap((profile) => profile.sessionPurpose ? [profile.sessionPurpose] : []));
@@ -247,9 +248,14 @@ export function useLaneSessions<T extends LaneSession>(sessions: readonly T[]): 
       purpose,
       available,
       listedElsewhere,
-      (candidate) => isLanePurpose(candidate, available),
+      // While packages load, a chat that started under a purpose nobody has
+      // placed yet (an agent's run) may be one they are about to claim: it
+      // waits instead of showing and then vanishing. A marker on a delegated
+      // child (a workflow node) stays with its parent.
+      (candidate, session) => isLanePurpose(candidate, available)
+        || (claimsPending && !session.parentId && !sessionKindOf(candidate)),
     );
-  }, [sessions, profiles, activeProfileId, listedElsewhere, kinds]);
+  }, [sessions, profiles, activeProfileId, listedElsewhere, kinds, claimsPending]);
 }
 
 export function useWorkbenchShellPresentation(): WorkbenchShellPresentation {

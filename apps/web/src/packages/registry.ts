@@ -16,6 +16,7 @@ import { webPackageHost } from "./webHost.ts";
 import { replaceProjectPackageCatalog, setProjectCompositionContext } from "./projectRelevance.ts";
 import { installProjectWidgetReconciler } from "./projectWidgetReconcile.ts";
 import { installCapabilityArrivalReconciler } from "../capabilityArrivals.ts";
+import { awaitListingClaims, settleListingClaims } from "../sessionListing.ts";
 
 registerBuiltinPackageTours();
 installProjectWidgetReconciler();
@@ -302,6 +303,7 @@ async function syncPackages(): Promise<void> {
   }
 
   packagesSynced = true;
+  settleListingClaims();
   for (const listener of [...listeners]) listener();
 }
 
@@ -312,6 +314,8 @@ export function configureWebPackageLoader(options: WebEntryLoaderOptions): void 
 }
 
 export function bootPackages(): Promise<void> {
+  // Until the first sync, a package may still claim its chats (sessionListing.ts).
+  if (!packagesSynced) awaitListingClaims();
   const run = bootQueue.then(syncPackages, syncPackages);
   bootQueue = run.catch(() => undefined);
   run.then(() => { bootFailed = false; }, () => {

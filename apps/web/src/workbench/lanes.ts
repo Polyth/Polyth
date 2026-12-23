@@ -13,8 +13,9 @@ export interface LaneSession {
 /** Whether a session purpose names a chat lane. A package declares one with
  *  `sessionPurpose`; every other purpose (a workflow run marker, a small-model
  *  utility kind) is metadata, not a lane. The default accepts every purpose so
- *  pure callers keep the historical walk; navigation passes the live rule. */
-type LanePurposePredicate = (purpose: string) => boolean;
+ *  pure callers keep the historical walk; navigation passes the live rule,
+ *  which may also look at the session carrying the purpose. */
+type LanePurposePredicate = (purpose: string, session: LaneSession) => boolean;
 
 const EVERY_PURPOSE: LanePurposePredicate = () => true;
 
@@ -34,7 +35,7 @@ export function lanePurposeOf(
     if (
       current.purpose
       && current.purpose !== SESSION_PURPOSE_CONVERSATION
-      && isLanePurpose(current.purpose)
+      && isLanePurpose(current.purpose, current)
     ) return current.purpose;
     current = current.parentId ? byId.get(current.parentId) : undefined;
   }
