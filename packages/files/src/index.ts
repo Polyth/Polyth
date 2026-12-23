@@ -202,6 +202,8 @@ export interface FileService {
     source: string,
     expect: { size: number; mtimeMs?: number },
   ): Promise<{ size: number }>;
+  /** Which of `paths` Git ignores in `root`; `null` where there is no Git. */
+  ignored?(root: string, paths: readonly string[]): Promise<ReadonlySet<string> | null>;
   mkdir(root: string, rel: string): Promise<void>;
   remove(root: string, rel: string): Promise<void>;
   rename(root: string, from: string, to: string): Promise<void>;
@@ -386,6 +388,9 @@ export function createFileService(options: FileServiceOptions = {}): FileService
       } catch { /* Git is optional: rows stay unmarked */ }
       return { entries, truncated };
     },
+
+    ignored: (root, paths) =>
+      gitIgnoredPathsOrNull(root, paths, undefined, options.gitBinary, options.gitIgnoreOutputBytes, TREE_GIT_IGNORE_TIMEOUT_MS),
 
     async read(root, rel, opts) {
       const abs = await reach(root, rel, { external: externalReads() });
@@ -856,17 +861,22 @@ function boundedPreview(line: string, matchStart: number, matchLength: number): 
   return `${prefix}${line.slice(start, start + room)}${suffix}`;
 }
 
-async function gitIgnoredPaths(
+async function gitIgnoredPaths(...args: Parameters<typeof gitIgnoredPathsOrNull>): Promise<Set<string>> {
+  return await gitIgnoredPathsOrNull(...args) ?? new Set();
+}
+
+/** `null` when Git or the repository is missing, so no rule can apply. */
+async function gitIgnoredPathsOrNull(
   root: string,
-  paths: string[],
+  paths: readonly string[],
   signal?: AbortSignal,
   gitBinary = "git",
   outputBytes = CONTENT_SEARCH_GIT_OUTPUT_BYTES,
   timeoutMs = CONTENT_SEARCH_GIT_TIMEOUT_MS,
-): Promise<Set<string>> {
+): Promise<Set<string> | null> {
   if (paths.length === 0) return new Set();
   abortContentSearch(signal);
-  return await new Promise<Set<string>>((resolve, reject) => {
+  return await new Promise<Set<string> | null>((resolve, reject) => {
     const child = spawn(gitBinary, ["check-ignore", "--stdin", "-z", "--no-index"], {
       cwd: root,
       env: { ...scrubInheritedEnv(), GIT_OPTIONAL_LOCKS: "0", GIT_TERMINAL_PROMPT: "0" },
@@ -876,13 +886,13 @@ async function gitIgnoredPaths(
     let output = "";
     let outputTruncated = false;
     let done = false;
-    const finish = (result?: Set<string>, error?: Error) => {
+    const finish = (result: Set<string> | null | undefined, error?: Error) => {
       if (done) return;
       done = true;
       clearTimeout(timer);
       signal?.removeEventListener("abort", abort);
       if (error) reject(error);
-      else resolve(result ?? new Set());
+      else resolve(result ?? null);
     };
     const abort = () => {
       child.kill();
@@ -912,7 +922,7 @@ async function gitIgnoredPaths(
       if ((error as NodeJS.ErrnoException).code !== "EPIPE") finish(undefined, error);
     });
     child.on("error", (error) => {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") finish(new Set());
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") finish(null);
       else finish(undefined, error);
     });
     child.on("close", (code) => {
@@ -921,10 +931,12 @@ async function gitIgnoredPaths(
       } else if (code === 0) {
         for (const value of output.split("\0")) if (value) ignored.add(value);
         finish(ignored);
-      } else if (code === 1 || (code === 128 && /not a git repository/i.test(stderr))) {
+      } else if (code === 1) {
+        finish(new Set());
+      } else if (code === 128 && /not a git repository/i.test(stderr)) {
         // Git is unavailable as a repository-aware ignore source. The caller
         // still applies the portable heavy-directory defaults.
-        finish(new Set());
+        finish(null);
       } else if (!done) {
         finish(undefined, Object.assign(new Error(stderr.trim() || `git check-ignore exited (${code ?? "unknown"})`), { code: "unavailable" }));
       }

@@ -206,6 +206,16 @@ export function createRemoteFileService(
 
     stat,
 
+    async ignored(root, paths) {
+      if (paths.length === 0) return new Set();
+      for (const rel of paths) assertRelative(rel);
+      const result = await run(root, "", `printf '%s\\0' ${paths.map(shq).join(" ")} | git check-ignore -z --stdin --no-index`);
+      // 1: none of them. 127/128: no Git there, or no repository.
+      if (result.code === 0 || result.code === 1) return new Set(result.stdout.split("\0").filter(Boolean));
+      if (result.code === 127 || /not a git repository/i.test(result.stderr)) return null;
+      throw fail("unavailable", `git check-ignore exited (${result.code})`);
+    },
+
     async readRaw(root, rel): Promise<FileRawResult> {
       const st = await this.stat(root, rel);
       if (st.kind !== "file") throw new Error(`Not a file: ${rel}`);

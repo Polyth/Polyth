@@ -34,6 +34,7 @@ import { createReadFileAgentTool, FILES_PACKAGE_ID } from "./readFileTool.ts";
 import { createRemoteFileService } from "./remote.ts";
 import { ensureInboxIgnored, INBOX_DIR, isInboxPath } from "./inboxIgnore.ts";
 import { inlineAiRoutes } from "./inlineAiRoutes.ts";
+import { SESSION_ARTIFACTS_PATH, sessionArtifactsRoute } from "./sessionArtifacts.ts";
 import { SESSION_EDITS_PATH, sessionEditsRoute } from "./sessionEdits.ts";
 import {
   createWorkspaceInstructionSource,
@@ -492,7 +493,18 @@ export function workspaceRoutes(deps: {
       const chat = await peopleRoomChat(
         () => request.space, query("projectId") ?? "", query("sessionId") ?? "", query("repositoryId") ?? "",
       );
-      if (!chat) return { root: await rootForQuery(), rel };
+      if (!chat) {
+        const root = await rootForQuery();
+        // An isolated agent's own `_inbox` is in its checkout until the work
+        // is merged; its chat, and only its chat, reads it there.
+        if (rel.startsWith(INBOX_PREFIX) && query("sessionId") && !query("repositoryId")) {
+          const checkout = await rootOfQuery();
+          const fs = await filesFor(query("projectId"));
+          const has = (at: string) => fs.stat(at, rel).then(() => true, () => false);
+          if (checkout !== root && !await has(root) && await has(checkout)) return { root: checkout, rel };
+        }
+        return { root, rel };
+      }
       const name = chatAttachmentName(chat.sessionId, rel);
       // A chat with no upload yet has no folder at all.
       const stored = name !== undefined
@@ -823,6 +835,7 @@ export const FILES_REMOTE_ACCESS: RemoteAccessPolicy = {
     { methods: ["GET"], path: "/api/files/search-content", capability: REMOTE_CAPABILITY.filesRead, mutation: false },
     // Edit-tool calls are session history, so reading them needs session read.
     { methods: ["GET"], path: SESSION_EDITS_PATH, capability: REMOTE_CAPABILITY.coreSessionsRead, mutation: false },
+    { methods: ["GET"], path: SESSION_ARTIFACTS_PATH, capability: REMOTE_CAPABILITY.coreSessionsRead, mutation: false },
     { methods: ["POST"], path: "/api/files/write", capability: REMOTE_CAPABILITY.filesWrite, mutation: true },
     { methods: ["POST"], path: "/api/files/upload", capability: REMOTE_CAPABILITY.filesWrite, mutation: true },
     // No rule for /api/files/upload-local: a paired device never names a
@@ -890,11 +903,15 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
         sessions: host.sessions,
       });
       const editRoutes = sessionEditsRoute({ forSpace: (space) => host.forSpace(space), store: host.store });
+      const artifactRoutes = sessionArtifactsRoute({
+        forSpace: (space) => host.forSpace(space), store: host.store, filesFor: attachmentFilesFor,
+      });
       const policyRoutes = externalReadsRoute(externalReads);
       routes ??= async (request) => {
         if (await policyRoutes(request)) return true;
         if (await aiRoutes(request)) return true;
         if (await editRoutes(request)) return true;
+        if (await artifactRoutes(request)) return true;
         return fileRoutes(request);
       };
       // `read_file` is how the model pages through an oversized tool result.

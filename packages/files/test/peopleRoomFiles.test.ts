@@ -19,6 +19,7 @@ import { createSessionSharingService } from "../../server/src/sessionSharing.ts"
 import { createSpaceGuard, createSpaceServices } from "../../server/src/spaceScope.ts";
 import { createFileService } from "../src/index.ts";
 import { workspaceRoutes } from "../src/serverEntry.ts";
+import { sessionArtifactsRoute } from "../src/sessionArtifacts.ts";
 
 const PEOPLE = [
   ["usr_ann", "owner", "spc_home"],
@@ -120,8 +121,18 @@ function harness(t: test.TestContext, options: { withoutRoomService?: boolean } 
     } as unknown as RouteRequest);
     return answer!;
   };
+  const artifactRoute = sessionArtifactsRoute({ forSpace: (space) => facade(space), store, filesFor: async () => files });
+  const artifacts = async (userId: UserId, projectId: string, sessionId: string) => {
+    let value: unknown;
+    await artifactRoute({
+      path: "/api/files/session-artifacts", method: "GET", space: ctx(userId),
+      url: new URL(`http://x/api/files/session-artifacts?${new URLSearchParams({ projectId, sessionId })}`),
+      json: (_status: number, body: unknown) => { value = body; },
+    } as unknown as RouteRequest);
+    return value;
+  };
   return {
-    root, registry, files, chat, call,
+    root, registry, files, chat, call, artifacts,
     /** Where the room's files really are; only the core is told. */
     get roomFolder() { return registry.peopleRoomFolder("spc_home")!; },
   };
@@ -373,4 +384,14 @@ test("an ordinary project keeps its flat inbox", async (t) => {
     (await h.call("usr_bea", "upload-part", { ...at, path: "_inbox/part.txt", offset: "0", total: "1", base64: bytes("x") })).value,
     { ok: true, size: 1, done: true },
   );
+});
+
+test("a chat's artifacts answer only its own people, and people's chats have none", async (t) => {
+  const h = harness(t);
+  const ab = await h.chat("usr_bea", "usr_eve");
+  const room = h.registry.peopleProject("spc_home")!;
+  assert.deepEqual(await h.artifacts("usr_bea", room.id, ab), { artifacts: [] });
+  for (const person of ["usr_cara", "usr_dan", "usr_outsider"] as const) {
+    await assert.rejects(h.artifacts(person, room.id, ab), (error: { code?: string }) => error.code === "not-found", person);
+  }
 });

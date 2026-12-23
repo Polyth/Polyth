@@ -183,3 +183,13 @@ test("remote list walks files with size and mtime, pruned and capped like the lo
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("remote ignored() asks Git on the host and tells a project without Git apart", async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "polyth-remote-ignored-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const files = createRemoteFileService(bashHost(root));
+  assert.equal(await files.ignored!(root, ["a.md"]), null);
+  await bashHost(root).exec("git init -q . && printf 'out/\\n' > .gitignore");
+  assert.deepEqual([...(await files.ignored!(root, ["out/it's a.md", "b.md"]))!], ["out/it's a.md"]);
+  assert.deepEqual([...(await files.ignored!(root, ["b.md"]))!], []);
+});

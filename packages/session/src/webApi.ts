@@ -214,6 +214,15 @@ export interface WorkspaceSearchItemDto {
   updatedAt: number;
 }
 
+export interface SessionArtifactDto {
+  path: string;
+  /** The turn's last answer, or the person's message that brought the file. */
+  seq: number;
+  from: "agent" | "person";
+  size: number;
+  ignored: boolean;
+}
+
 export interface FileSearchHitDto {
   repositoryId?: string;
   repositoryAlias?: string;
@@ -1965,6 +1974,11 @@ export const api = {
     jfetch<{ path: string; kind: "file" | "dir"; size: number; mime?: string; revision?: string } | null>(
       `/api/files/stat?projectId=${encodeURIComponent(projectId)}&path=${encodeURIComponent(relPath)}&optional=true${sessionId ? `&sessionId=${encodeURIComponent(sessionId)}` : ""}${repositoryId ? `&repositoryId=${encodeURIComponent(repositoryId)}` : ""}`,
     ),
+  /** The files one chat made for its reader (`agent`) and was given (`person`). */
+  sessionArtifacts: (projectId: string, sessionId: string) =>
+    jfetch<{ artifacts: SessionArtifactDto[] }>(
+      `/api/files/session-artifacts?projectId=${encodeURIComponent(projectId)}&sessionId=${encodeURIComponent(sessionId)}`,
+    ).then((result) => result.artifacts),
   /** URL of the sanitized raw-bytes endpoint (images in Markdown, previews). */
   filesRawUrl: (projectId: string, relPath: string, sessionId?: string, repositoryId?: string) =>
     `/api/files/raw?projectId=${encodeURIComponent(projectId)}&path=${encodeURIComponent(relPath)}${sessionId ? `&sessionId=${encodeURIComponent(sessionId)}` : ""}${repositoryId ? `&repositoryId=${encodeURIComponent(repositoryId)}` : ""}`,
