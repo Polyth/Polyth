@@ -46,7 +46,7 @@ const BUSY: ReadonlySet<string> = new Set(["working", "waiting", "reconciling"])
 interface Preview { text?: string; at?: number }
 
 const TABLE_ROW = /^\s*\|.*\|\s*$/;
-const TABLE_RULE = /^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)*\|?\s*$/;
+const TABLE_RULE = /^\s*(?:\|\s*)?:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)*(?:\|\s*)?$/;
 
 /** A markdown table reads as noise on one line: drop it when prose is around it, else keep its cells as "a · b; c · d". */
 function withoutTables(raw: string): string {

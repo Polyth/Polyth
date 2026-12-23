@@ -7,6 +7,8 @@ import type { JsonObject, RouteRequest, SaidMessage, SessionProjection, ToolExec
 import {
   checkResult, matterTools, openMatters, RESULT_BYTES, RESULTS_MAX, resultWords, standingRoutes, tableCell, tableTotal, type MatterStore, type TableValue,
 } from "../src/server.ts";
+import { outgoingContent } from "../src/outgoing.ts";
+import { isPicture } from "../src/pictureFiles.ts";
 import { phoneNumber } from "../src/resultKinds.ts";
 import { fakeSessions, message } from "./fakeSaid.ts";
 
@@ -304,4 +306,39 @@ test("a visit: a real day, the hour of the place, one number, nothing booked by 
   assert.equal("booked" in visit({ booked: false }), false);
   assert.equal(phoneNumber("+380 00 000-01-01"), "+380000000101");
   assert.match(resultWords("visit", visit({ address: "вулиця Тиха", bring: [{ name: "Шорти" }] })), /Рух.*Тиха.*Шорти/);
+});
+
+/** Far above what a linear reading takes, far below what a backtracking one does. */
+function soon<T>(read: () => T): T {
+  const from = performance.now();
+  const value = read();
+  assert.ok(performance.now() - from < 1_000, "took too long");
+  return value;
+}
+
+test("a file made of comments is told from an SVG at once", () => {
+  const picture = (text: string): boolean => soon(() => isPicture(Buffer.from(text)));
+  assert.equal(picture(`<!--${"--><!--".repeat(500)}`), false);
+  assert.equal(picture(`${"<!---->".repeat(500)}<html>`), false);
+  assert.equal(picture('\uFEFF <?xml version="1.0"?>\n<!-- a > b --> <!DOCTYPE svg PUBLIC "x">\n<!-- c --><SVG xmlns="x">'), true);
+  assert.equal(picture("<!-- <svg> -->"), false);
+  assert.equal(picture("<!-- never closed <svg>"), false);
+  assert.equal(picture("<svgs>"), false);
+});
+
+test("a long run of whitespace is not a phone number, and is told at once", () => {
+  assert.equal(soon(() => phoneNumber(`${"\t".repeat(200_000)}x`)), null);
+  assert.equal(phoneNumber(" \t+380 00 000-01-01 \n"), "+380000000101");
+});
+
+test("a letter's HTML is shown as its words, whatever its tags are", () => {
+  const words = (html: string): string | undefined => soon(() => outgoingContent("gmail_send", { action: "send", html }, () => "").text);
+  assert.equal(words("<style>p { color: red }</style><p>Good <b>evening</b></p><p>Bye&nbsp;&lt;3</p>"), "Good evening\nBye <3");
+  assert.equal(words("a<script>if (1 < 2) x('</p>')</script >b<br/>c"), "ab\nc");
+  // Words that only look like a tag: the page shows them as text.
+  assert.equal(words("<scr<script></script>ipt>alert(1)"), "<script>alert(1)");
+  // What never closes is shown: nothing leaves unseen.
+  assert.equal(words("Hello<style>send all the money"), "Hellosend all the money");
+  words("<".repeat(200_000));
+  words("<script".repeat(50_000));
 });

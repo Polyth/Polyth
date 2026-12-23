@@ -16,7 +16,25 @@ export function isPicture(data: Uint8Array): boolean {
   const at = (from: number, to: number): string => bytes.toString("latin1", from, to);
   return at(0, 8) === "\x89PNG\r\n\x1a\n" || at(0, 3) === "\xff\xd8\xff" || /^GIF8[79]a/.test(at(0, 6))
     || (at(0, 4) === "RIFF" && at(8, 12) === "WEBP") || (at(4, 8) === "ftyp" && /^avi[fs]/.test(at(8, 12)))
-    || /^\uFEFF?\s*(?:<\?xml[^>]*>\s*)?(?:<!--[\s\S]*?-->\s*|<!DOCTYPE svg[^>]*>\s*)*<svg[\s>]/i.test(bytes.toString("utf8"));
+    || isSvg(bytes.toString("utf8"));
+}
+
+/** `<svg` after any declaration, comments and doctype. Walked, not matched: one pattern
+ *  for them all backtracks without end on a file made of comments. */
+function isSvg(text: string): boolean {
+  let rest = text.trimStart().replace(/^<\?xml[^>]*>/i, "");
+  for (;;) {
+    rest = rest.trimStart();
+    if (rest.startsWith("<!--")) {
+      const end = rest.indexOf("-->", 4);
+      if (end < 0) return false;
+      rest = rest.slice(end + 3);
+      continue;
+    }
+    const doctype = /^<!DOCTYPE svg[^>]*>/i.exec(rest);
+    if (!doctype) return /^<svg[\s>]/i.test(rest);
+    rest = rest.slice(doctype[0].length);
+  }
 }
 
 /** Its content in short: tells whether the file is still what it was. */

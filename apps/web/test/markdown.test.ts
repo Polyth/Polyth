@@ -597,3 +597,20 @@ test("splitFrontmatter: a closing fence too far down is not frontmatter", () => 
   lines.push("---");
   assert.equal(splitFrontmatter(lines.join("\n")), null);
 });
+
+test("long runs of whitespace and fence characters parse in linear time", () => {
+  const run = "\t".repeat(100_000);
+  for (const source of [`\`\`\`${run}\``, `~~~${"~".repeat(100_000)}\``, `- \`\`\`${run}\``, `# a${run}b`, `a | b\n${run}x|`, `a | b\n|-${run}x`]) {
+    const from = performance.now();
+    parseMarkdown(source);
+    holdBackStreamingTail(source);
+    assert.ok(performance.now() - from < 1_000, `took too long: ${JSON.stringify(source.slice(0, 12))}`);
+  }
+});
+
+test("headings drop only a closing run of # set apart by whitespace", () => {
+  const text = (line: string) => parseMarkdown(line).map((block) => (block.kind === "heading" ? [block.level, block.inline] : block.kind));
+  for (const [line, level, words] of [["## a ##  ", 2, "a"], ["# a #b", 1, "a #b"], ["# a#", 1, "a#"], ["# ##", 1, "##"], ["   ### a # #", 3, "a #"]] as const) {
+    assert.deepEqual(text(line), [[level, parseInline(words)]], line);
+  }
+});

@@ -165,12 +165,19 @@ export function parseInline(text: string, inLink = false): Inline[] {
 // -------------------------------------------------------------------- blocks
 
 const HR_RE = /^\s*([-*_])(?:\s*\1){2,}\s*$/;
-const HEADING_RE = /^\s{0,3}(#{1,6})\s+(.+?)(?:\s+#+)?\s*$/;
+const HEADING_RE = /^\s{0,3}(#{1,6})\s([\s\S]+)$/;
+/** A heading's text without its closing `#` run. Cut by hand: one pattern for both backtracks on long whitespace. */
+const headingText = (raw: string): string => {
+  const text = raw.trim();
+  let end = text.length;
+  while (end > 0 && text[end - 1] === "#") end--;
+  return end > 0 && end < text.length && /\s/.test(text[end - 1]!) ? text.slice(0, end).trimEnd() : text;
+};
 // A list item marker: bullet or `1.`/`1)` number, then whitespace and content.
 const LIST_ITEM_RE = /^([ \t]*)([-*+]|(\d{1,9})[.)])([ \t]+)(\S.*)$/;
 // A delimiter row: dash cells with optional alignment colons. One pipe at
 // least, so a lone `---` stays a rule and a one-column table still parses.
-const TABLE_SEP_RE = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
+const TABLE_SEP_RE = /^\s*(?:\|\s*)?:?-+:?\s*(?:\|\s*:?-+:?\s*)*(?:\|\s*)?$/;
 const isTableSep = (line: string): boolean => line.includes("|") && TABLE_SEP_RE.test(line);
 // A fence opener carries an arbitrary info string (as CommonMark allows). The
 // first whitespace-delimited token is the language; any remaining tokens are
@@ -178,7 +185,7 @@ const isTableSep = (line: string): boolean => line.includes("|") && TABLE_SEP_RE
 // line. Backticks are excluded so a prose line that wraps inline code in
 // ```...``` stays a paragraph. An indented opener (a fence inside a list
 // item) is a fence too; its indentation is stripped from the code lines.
-const FENCE_RE = /^([ \t]*)(```+|~~~+)[ \t]*([^`]*)$/;
+const FENCE_RE = /^([ \t]*)(```+|~~~+(?!~))([^`]*)$/;
 /** Does `line` close a fence opened by `run` (same character, at least as
  *  long)? A shorter run is code, so a ```` fence can show a ``` example. */
 const closesFence = (line: string, run: string): boolean => {
@@ -415,7 +422,7 @@ export function parseMarkdown(text: string): Block[] {
     const h = HEADING_RE.exec(line);
     if (h) {
       flushAll();
-      out.push({ kind: "heading", level: h[1]!.length, inline: parseInline(h[2]!) });
+      out.push({ kind: "heading", level: h[1]!.length, inline: parseInline(headingText(h[2]!)) });
       continue;
     }
     // table: header row followed by a delimiter row. The header fixes the

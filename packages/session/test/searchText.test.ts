@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import {
   foldSearchText,
   matchesSearchTerms,
+  plainLine,
   searchExcerpt,
   searchHighlightRanges,
   searchTermStem,
@@ -45,4 +46,11 @@ test("highlights exact words, falls back to the stem, merges adjacent ranges", (
   const excerpt = searchExcerpt(`${"x ".repeat(200)}needle here${" y".repeat(200)}`, ["needle"], 60);
   assert.ok(excerpt.snippet.length <= 62);
   assert.deepEqual(excerpt.ranges.map(([a, b]) => excerpt.snippet.slice(a, b)), ["needle"]);
+});
+
+test("a line of long whitespace is not a table rule, and is told at once", () => {
+  const from = performance.now();
+  assert.equal(plainLine(`| a | b |\n | :--- | ---: | \n|---|---|\n| c | d |`, 100), "a · b; c · d");
+  assert.equal(plainLine(`${"\t".repeat(200_000)}x`, 100), "x");
+  assert.ok(performance.now() - from < 1_000, "took too long");
 });
