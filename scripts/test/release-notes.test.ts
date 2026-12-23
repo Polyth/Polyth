@@ -70,6 +70,7 @@ test("commits group by conventional type, leading verb and touched paths", () =>
     ["[Verify] Test behavior against online samples", ["apps/web/src/a.tsx"], "maintenance", "Test behavior against online samples"],
     ["[Remove] Focus timer package", ["packages/focus-timer/src/a.ts"], "maintenance", "Focus timer package"],
     ["[Session] New session d655057a", ["apps/web/src/a.tsx"], "maintenance", "New session d655057a"],
+    ["[@New session](polyth://session/b2dbfaeb-9f80-4…", ["packages/backend-acp/src/index.ts"], "maintenance", "New session"],
     ["[Issue] Mistral Harness lists only one non-Mistral model", ["apps/web/src/a.tsx"], "fixes", "Mistral Harness lists only one non-Mistral model"],
     ["[Design] Polyth Statistics lockup: rising bars", ["apps/web/src/a.tsx"], "improvements", "Polyth Statistics lockup: rising bars"],
     ["Iryna — designer: the Top bar island across shell looks", ["apps/web/src/a.tsx"], "improvements", "The Top bar island across shell looks"],

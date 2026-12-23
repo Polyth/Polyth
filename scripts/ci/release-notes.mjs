@@ -77,6 +77,13 @@ const BRACKET_SECTIONS = {
   issue: "fixes", bugreport: "fixes", design: "improvements", mockup: "improvements",
 };
 /**
+ * A commit made from a session link can carry the link itself as its title
+ * (`[@New session](polyth://session/…)`), sometimes truncated before the
+ * closing parenthesis. The link is navigation, never a public title: keep its
+ * label and file the work under "Under the hood" with the other session tags.
+ */
+const SESSION_LINK = /^\[@?([^\]]+)\]\(polyth:\/\/session\/[^\s)]*\)?/;
+/**
  * A session's own commit title often starts with who wrote it —
  * `Iryna — designer: the top bar island reads the same`. That prefix names a
  * person and a role, not the change, so it never reaches the public notes.
@@ -212,6 +219,8 @@ export function commitSummary(body) {
 export function classifyCommit(commit) {
   let subject = commit.subject.trim().replace(SESSION_PREFIX, "");
   let section = null;
+  const sessionLink = SESSION_LINK.exec(subject);
+  if (sessionLink) subject = sessionLink[1].trim();
   const bracketed = BRACKET.exec(subject);
   const bracketSection = bracketed && BRACKET_SECTIONS[bracketed[1].trim().toLowerCase()];
   if (bracketSection) {
@@ -228,6 +237,7 @@ export function classifyCommit(commit) {
     const verb = subject.split(/\s+/)[0]?.replace(/[:,]$/, "") ?? "";
     section = VERB_SECTIONS.find(([, pattern]) => pattern.test(verb))?.[0] ?? "improvements";
   }
+  if (sessionLink) section = "maintenance";
   const files = commit.files ?? [];
   if (files.length > 0 && files.every((file) => MAINTENANCE_PATH.test(file))) section = "maintenance";
   // A leading word that already carries its own casing (iOS, macOS, eBay, PDF)
