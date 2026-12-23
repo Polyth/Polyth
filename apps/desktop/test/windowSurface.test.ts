@@ -4,6 +4,7 @@ import {
   blockedFromLocalServer,
   channelAllowed,
   clipboardReadAccess,
+  clipboardWriteAllowed,
   HUB_ORIGIN,
   hubUrl,
   linkRequest,
@@ -117,6 +118,18 @@ test("this computer's page reads the clipboard; another server's page asks; noth
   assert.equal(clipboardReadAccess(`${HUB_ORIGIN}/index.html`, `${HUB_ORIGIN}/index.html`, true, origins), "deny");
   assert.equal(clipboardReadAccess("https://unknown.example/", "https://unknown.example/", true, origins), "deny");
   assert.equal(clipboardReadAccess("not a url", "not a url", true, origins), "deny");
+});
+
+test("a server's page may write the clipboard, as in a browser; a frame inside it and the server list may not", () => {
+  const local = "http://127.0.0.1:4400/p/x";
+  const remote = "https://polyth.example.com/p/x";
+  assert.equal(clipboardWriteAllowed(local, local, true, origins), true);
+  assert.equal(clipboardWriteAllowed(local, undefined, true, origins), true);
+  assert.equal(clipboardWriteAllowed(remote, remote, true, origins), true);
+  assert.equal(clipboardWriteAllowed(local, local, false, origins), false);
+  assert.equal(clipboardWriteAllowed(local, "https://evil.example/", true, origins), false);
+  assert.equal(clipboardWriteAllowed(`${HUB_ORIGIN}/index.html`, `${HUB_ORIGIN}/index.html`, true, origins), false);
+  assert.equal(clipboardWriteAllowed("https://unknown.example/", "https://unknown.example/", true, origins), false);
 });
 
 test("joining a server: any page may ask for this computer's shell, only this computer's page reads what it holds", () => {

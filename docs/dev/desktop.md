@@ -655,7 +655,7 @@ displayed with `registerAccelerator: false`: the renderer keymap (`@polyth/hotke
 honours remapping) stays the single owner, and a menu click sends a `desktop:command` that
 the renderer maps to the shell's `cmd.*` commands. Electron draws no context menu by itself,
 so main supplies one for text fields (undo/redo, cut/copy/paste, select all), selections,
-external links, and spelling suggestions; a page that draws its own menu calls
+external links, loaded pictures (**Copy Image**, `imageMenu.ts`), and spelling suggestions; a page that draws its own menu calls
 `preventDefault()` and suppresses it. View's page zoom uses Electron's zoom roles; their
 `CommandOrControl+Plus` registers as Ctrl+Shift+= on Windows/Linux and no role registers the
 numeric keypad, so hidden items there (`zoomShortcuts.ts`) add Ctrl+=, Ctrl+Numpad+/− and
@@ -908,7 +908,7 @@ used by the app; the relay still answers it for older nightlies.
   own window); asking again focuses it. Source-inspected and unit-tested
   (`test/secondWindows.test.ts`, `test/secondWindowChrome.test.ts`; renderer side
   `apps/web/test/desktopWindowChrome.test.ts`); not yet run in a packaged app.
-- Permissions: only audio capture (not camera/video), notifications and clipboard read
-  for the top page. Another server asks once for the microphone and once for the clipboard.
+- Permissions: only audio capture (not camera/video), notifications, and clipboard read
+  and write for the top page (`clipboardWriteAllowed`: writing never asks). Another server asks once for the microphone and once for the clipboard.
 - Server: binds to `127.0.0.1` in desktop mode.
 - Secrets: desktop settings contain presentation and lifecycle preferences only.

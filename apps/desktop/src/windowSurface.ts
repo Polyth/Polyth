@@ -62,6 +62,24 @@ export function clipboardReadAccess(
   return surface === "local" ? "allow" : surface === "remote" ? "ask" : "deny";
 }
 
+/**
+ * Whether the window's page may write the clipboard (`navigator.clipboard.write`,
+ * Copy image). A server's page may, as any page may in a browser after a click:
+ * writing reads nothing. Never a frame inside it, and never the server list.
+ */
+export function clipboardWriteAllowed(
+  pageUrl: string,
+  requestingUrl: string | undefined,
+  isMainFrame: boolean,
+  origins: WindowOrigins,
+): boolean {
+  if (!isMainFrame) return false;
+  const page = originOf(pageUrl);
+  if (!page || originOf(requestingUrl ?? pageUrl) !== page) return false;
+  const surface = windowSurface(pageUrl, origins);
+  return surface === "local" || surface === "remote";
+}
+
 /** A page may navigate itself within its own origin. The list may also hand the
  *  window to a server it just connected; every other change of server goes
  *  through the main process, which never asks the page. */

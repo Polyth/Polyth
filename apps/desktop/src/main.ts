@@ -37,6 +37,7 @@ import { extraZoomShortcuts } from "./zoomShortcuts.ts";
 import { desktopServerPackages } from "./serverPackages.ts";
 import { createDesktopSetupClaimBroker } from "./setupClaim.ts";
 import { hubResponse } from "./hubProtocol.ts";
+import { imageMenuItems } from "./imageMenu.ts";
 import { osDisplayName } from "./osDisplayName.ts";
 import { desktopUserAgent } from "./userAgent.ts";
 import { createPolythLinkClient, type PolythLinkClient } from "./polythLinkClient.ts";
@@ -130,6 +131,7 @@ import {
   blockedFromLocalServer,
   channelAllowed,
   clipboardReadAccess,
+  clipboardWriteAllowed,
   HUB_SCHEME,
   hubUrl,
   linkRequest,
@@ -1491,7 +1493,7 @@ const installApplicationMenu = (): void => {
 
 /** Electron renders no context menu of its own. Pages that draw a custom
  *  menu call preventDefault(), which suppresses this event; everywhere else
- *  text fields, selections, links, and spelling get the native menu. */
+ *  text fields, selections, links, pictures, and spelling get the native menu. */
 interface ContextMenuTarget {
   /** The page the menu is for: the window's own, or a browser page it shows. */
   contents: WebContents;
@@ -1524,6 +1526,8 @@ const showContextMenu = (window: BrowserWindow, params: ContextMenuParams, targe
       { type: "separator" },
     );
   }
+  const picture = imageMenuItems(params, contents);
+  if (picture.length > 0) items.push(...picture, { type: "separator" });
   if (params.isEditable) {
     items.push(
       { role: "undo", enabled: editFlags.canUndo },
@@ -2543,6 +2547,10 @@ async function start(): Promise<void> {
       else callback(access === "allow");
       return;
     }
+    if (permission === "clipboard-sanitized-write") {
+      callback(clipboardWriteAllowed(url, details.requestingUrl, details.isMainFrame, windowOrigins()));
+      return;
+    }
     // The workstation edition ships no dictation or voice package: no microphone.
     callback(permission === "notifications" || (microphone && !workstation));
   });
@@ -2552,6 +2560,9 @@ async function start(): Promise<void> {
     if (permission === "clipboard-read") {
       const access = clipboardReadAccess(url, details.requestingUrl, details.isMainFrame, windowOrigins());
       return access === "allow" || (access === "ask" && remoteConsented(new URL(url).origin, "clipboard"));
+    }
+    if (permission === "clipboard-sanitized-write") {
+      return clipboardWriteAllowed(url, details.requestingUrl, details.isMainFrame, windowOrigins());
     }
     return (surface === "local" || surface === "remote")
       && (permission === "notifications" || (!workstation && permission === "media" && details.mediaType === "audio"));

@@ -728,7 +728,11 @@ CodeMirror state remains owned by the editor package.
 `workspacePresentationKey` includes connection, account, Space, Project and
 session; tree state additionally includes repository. Expansion, selection,
 scroll, hidden/ignored filters, sort order and auto-reveal are presentation
-preferences, not canonical history. Files written in the active session are marked
+preferences, not canonical history. Files shows hidden and Git-ignored files until
+someone hides them, ignored ones quieter; only `.git` and the attachment folder
+`_inbox/` are never listed. A record saved before `version: 2` holds the former
+defaults rather than a choice, so its hidden/ignored values are not used. Files
+written in the active session are marked
 created/modified/deleted (derived from the shared edit-tool rule
 `@polyth/contracts/tool-edits`, refined by git status, never from a filesystem
 watcher), with ancestor folder counts, a recency fade for the latest turn and a

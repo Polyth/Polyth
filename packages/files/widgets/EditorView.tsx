@@ -21,6 +21,7 @@ import { formatSelectionChat } from "../../../apps/web/src/chatclip.ts";
 import { attachProjectFile } from "../../../apps/web/src/attachments.ts";
 import { MOD } from "../../../apps/web/src/format.ts";
 import { copyText } from "../../../apps/web/src/utils.ts";
+import { canCopyImage, copyImageFromMenu, isCopyableImagePath } from "../../../apps/web/src/imageClipboard.ts";
 import { usePaneVisible } from "../../../apps/web/src/workspace/paneVisibility.ts";
 import { setPaneLastResource } from "../../../apps/web/src/workspace/panePrefs.ts";
 import { openResource } from "../../../apps/web/src/resources/navigation.ts";
@@ -87,7 +88,11 @@ const safeRelativeResourcePath = (value: string): boolean => Boolean(value)
 const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
 type FilesView = "tree" | "list";
 type FilesTreePrefs = { showHidden: boolean; hideIgnored: boolean; autoReveal: boolean; changedOnly: boolean; sort: TreeSortMode; view: FilesView };
-const DEFAULT_TREE_PREFS: FilesTreePrefs = { showHidden: false, hideIgnored: true, autoReveal: true, changedOnly: false, sort: "name", view: "tree" };
+const DEFAULT_TREE_PREFS: FilesTreePrefs = { showHidden: true, hideIgnored: false, autoReveal: true, changedOnly: false, sort: "name", view: "tree" };
+/** Saved with the options. Older records (no version) hold the former defaults
+ *  for hidden and ignored files, written for every chat Files opened in, so
+ *  those two are nobody's choice and are not read from them. */
+const TREE_PREFS_VERSION = 2;
 /** Quick-open waits this long after the last keystroke before asking the server. */
 const SEARCH_DEBOUNCE_MS = 160;
 const SEARCH_LIMIT = 50;
@@ -157,10 +162,11 @@ function readTreePrefs(projectId: string | null, sessionId: string | null): File
         localStorage.removeItem(legacy);
       }
     }
-    const value = JSON.parse(raw ?? "null") as Partial<FilesTreePrefs> | null;
+    const value = JSON.parse(raw ?? "null") as (Partial<FilesTreePrefs> & { version?: unknown }) | null;
+    const chosen = value?.version === TREE_PREFS_VERSION ? value : null;
     return {
-      showHidden: value?.showHidden === true,
-      hideIgnored: value?.hideIgnored !== false,
+      showHidden: chosen?.showHidden !== false,
+      hideIgnored: chosen?.hideIgnored === true,
       autoReveal: value?.autoReveal !== false,
       changedOnly: value?.changedOnly === true,
       sort: isTreeSortMode(value?.sort) ? value.sort : "name",
@@ -337,7 +343,7 @@ export default function EditorView({
     if (treePrefsScope !== currentTreePrefsScope) return;
     if (typeof localStorage !== "undefined") {
       try {
-        localStorage.setItem(treePrefsKey(projectId ?? null, sessionId ?? null), JSON.stringify(treePrefs));
+        localStorage.setItem(treePrefsKey(projectId ?? null, sessionId ?? null), JSON.stringify({ version: TREE_PREFS_VERSION, ...treePrefs }));
         if (projectId) markProjectPresentationChanged(projectId, "workspaceState");
       } catch { /* storage is optional */ }
     }
@@ -1437,6 +1443,9 @@ export default function EditorView({
             ? [{ id: "open", label: tr("common.open"), onSelect: () => openFile(ctx.entry!.path, ctx.repositoryId ?? primaryRepository) }]
             : []),
           { id: "chat", label: tr("editorview.addToChat"), onSelect: () => void attachPath(ctx.entry!.path, ctx.repositoryId ?? primaryRepository) },
+          ...(projectId && !ctx.entry.dir && isCopyableImagePath(ctx.entry.path) && canCopyImage()
+            ? [{ id: "copy-image", label: tr("attachmentpills.copyImage"), onSelect: () => void copyImageFromMenu(api.filesRawUrl(projectId, ctx.entry!.path, sessionId ?? undefined, ctx.repositoryId ?? primaryRepository)) }]
+            : []),
           { id: "copy", label: tr("editorview.copyPath"), onSelect: () => void copyText(ctx.entry!.path) },
           ctx.entry.dir
             ? { id: "download-zip", label: tr("filetree.downloadZip"), icon: DownloadIcon, onSelect: () => void downloadFolder(ctx.entry!.path, ctx.repositoryId ?? primaryRepository) }

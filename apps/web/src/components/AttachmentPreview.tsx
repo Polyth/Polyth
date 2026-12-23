@@ -20,11 +20,14 @@ import {
   ChevronRightIcon,
   CloseIcon,
   CollapseIcon,
+  CopiedIcon,
+  CopyIcon,
   DownloadIcon,
   ExternalLinkIcon,
   Icon,
   IconButton,
   ShareIcon,
+  WarningIcon,
   ZoomInIcon,
   ZoomOutIcon,
 } from "./ui/index.ts";
@@ -39,6 +42,7 @@ import { MEDIA_ZOOM_MAX, attachMediaZoom, type MediaZoom } from "../mediaZoom.ts
 import type { InlineDirection } from "../mobileGestures.ts";
 import { safeDownloadName, safeViewerName } from "../mediaViewerName.ts";
 import { canShareImageFile, shareImageFile } from "../mediaViewerShare.ts";
+import { canCopyImage, copyImage } from "../imageClipboard.ts";
 
 const TEXT_EXTENSIONS = /\.(?:c|cc|cpp|css|csv|go|h|hpp|html?|java|js|jsx|json|log|md|mjs|py|rb|rs|scss|sh|sql|svg|toml|ts|tsx|txt|vue|xml|yaml|yml)$/i;
 const VIDEO_EXTENSIONS = /\.(?:m4v|mov|mp4|ogv|webm)$/i;
@@ -177,7 +181,7 @@ function FramedImage({ attachment, overlay, name, onError }: { attachment: Attac
         onError={onError}
         onLoad={(event) => setNatural({ w: event.currentTarget.naturalWidth, h: event.currentTarget.naturalHeight })}
       />
-      {scale > 0 && <div className="attachment-preview-overlay">{overlay}</div>}
+      {scale > 0 && overlay !== null && <div className="attachment-preview-overlay">{overlay}</div>}
     </div>
   );
 }
@@ -217,6 +221,8 @@ interface AttachmentPreviewProps {
 }
 
 const NO_MODES: readonly MediaViewerMode[] = [];
+/** How long the copy button shows what became of the last copy. */
+const COPY_RESULT_MS = 2_000;
 /** Arrow keys pan a zoomed picture by this many pixels, toward the picture's own edge. */
 const PAN_STEP = 80;
 const PAN_KEYS: Record<string, readonly [number, number] | undefined> = {
@@ -269,6 +275,13 @@ export default function AttachmentPreview({
   const [scale, setScale] = useState(1);
   const [announcement, setAnnouncement] = useState("");
   const [sharing, setSharing] = useState(false);
+  const [copied, setCopied] = useState<"ok" | "failed" | null>(null);
+  useEffect(() => {
+    if (copied === null) return;
+    const timer = setTimeout(() => setCopied(null), COPY_RESULT_MS);
+    return () => clearTimeout(timer);
+  }, [copied]);
+  useEffect(() => { setCopied(null); }, [index]);
   const count = attachments.length;
 
   // Package modes (`host.media.registerViewerMode`): offered for an image of
@@ -470,6 +483,16 @@ export default function AttachmentPreview({
       .catch(() => setAnnouncement(tr("attachmentpills.shareFailedValue", { name })))
       .finally(() => setSharing(false));
   };
+  const copyLabel = tr(copied === "ok" ? "attachmentpills.imageCopied" : copied === "failed" ? "attachmentpills.copyImageFailed" : "attachmentpills.copyImage");
+  const copy = () => {
+    const at = index;
+    void copyImage(attachment.url!).then((ok) => {
+      // The person may have paged on while a large picture was read.
+      if (indexRef.current !== at) return;
+      setCopied(ok ? "ok" : "failed");
+      setAnnouncement(tr(ok ? "attachmentpills.imageCopied" : "attachmentpills.copyImageFailed"));
+    });
+  };
   const modeProps: MediaViewerModeProps | null = mode && shownItem
     ? { item: shownItem, context: viewerContext, exit: () => setModeId(null), closeViewer: onClose }
     : null;
@@ -612,6 +635,15 @@ export default function AttachmentPreview({
           )}
           {canSave && (
             <div className="attachment-preview-zoom attachment-preview-tools">
+              {canCopyImage() && (
+                <IconButton
+                  icon={copied === "ok" ? CopiedIcon : copied === "failed" ? WarningIcon : CopyIcon}
+                  label={copyLabel}
+                  size="sm"
+                  data-action="copy"
+                  onClick={copy}
+                />
+              )}
               <a
                 className="ui-icon-btn ui-icon-btn--ghost ui-icon-btn--sm"
                 href={attachment.url}

@@ -8801,7 +8801,8 @@ and the chat's presentation primitives a package conversation reuses so it reads
 like Chat: the attachment pill row (`AttachmentPills`, with `uploadInboxFile`
 in `attachments.ts` for a composer that keeps its own pills), the live line swap
 (`ActivityTicker`) and the step presentation and glyph (`execution.ts`,
-`ExecutionIcon`).
+`ExecutionIcon`). The clipboard helpers are shared too: `copyText` (`utils.ts`)
+and Copy image (`imageClipboard.ts`).
 Workflow history may observe only `listSurfaces` and `useSurfaceVersion` to wait
 for its lazy surface; package code does not gain registry mutation access.
 The reverse rule is enforced too: `apps/web` imports feature packages only
@@ -8848,7 +8849,10 @@ caption. The strip is a safety net for agents that ignore the instruction to
 show their pictures (`packages/chat-blocks/src/rule.ts`); that instruction
 never mentions it.
 
-The viewer's bar also carries Save (an `<a download>` on the same URL; the
+The viewer's bar also carries Copy image (`imageClipboard.ts`: the picture
+itself, always as PNG because clipboards take nothing else, a moving picture as
+its first frame; hidden where the page has no clipboard to write, such as a
+plain-http address), Save (an `<a download>` on the same URL; the
 mobile bridge turns it into a native share) and, only when
 `navigator.canShare({ files })` is true, Share (`mediaViewerShare.ts`). Keys:
 `+`/`=`/`-` zoom, `0` resets to fit, arrows pan while zoomed and page
@@ -8856,7 +8860,13 @@ otherwise; none fire from a text field. Transparent pictures sit on a
 token-based checkerboard. Every shown name goes through `mediaViewerName.ts`
 (bidi/control characters stripped, 120-character cap, localized "Image N"
 fallback; the download name also loses path separators), and one polite
-`role="status"` region announces "picture n of m" and load/share failures.
+`role="status"` region announces "picture n of m", a copy's result and load/share
+failures. An image file's link in a chat has its own right-click menu (Open
+file, Copy image, Copy path), as do image files in the Files tree and the file
+pane's actions; those report through the shared notice. A picture itself keeps
+the browser's menu, and the desktop app adds its own Copy Image to it
+([desktop](desktop.md#native-menus)). Nothing may lie over an idle picture, or
+that menu no longer finds it.
 
 ## 7. Disposal, lifecycle, and failure isolation
 

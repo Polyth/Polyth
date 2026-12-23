@@ -43,6 +43,11 @@ const listing: FileEntry[] = [
   { name: "fresh.ts", path: "fresh.ts", dir: false, size: 12, mtime: now - 120_000 },
   { name: "report.pdf", path: ".scratch/out/report.pdf", dir: false, ignored: true, size: 7, mtime: now - 10_000 },
 ];
+/** Root files a tree could keep to itself, for the `p-fm-all*` projects. */
+const quiet: FileEntry[] = [
+  { name: ".env.example", path: ".env.example", dir: false, size: 5, mtime: now },
+  { name: "out.log", path: "out.log", dir: false, ignored: true, size: 5, mtime: now },
+];
 const renames: Array<{ from: string; to: string }> = [];
 const searchCalls: string[] = [];
 const uploads: string[] = [];
@@ -50,7 +55,11 @@ const uploads: string[] = [];
   const u = new URL(String(url), "http://localhost:3000");
   const path = u.searchParams.get("path") ?? "";
   let body: unknown = {};
-  if (u.pathname === "/api/files/tree") body = tree[path] ?? [];
+  if (u.pathname === "/api/files/tree") {
+    // As the server does: dot-files only when asked for, ignored files always marked.
+    const extra = u.searchParams.get("projectId")?.startsWith("p-fm-all") && path === "" ? quiet : [];
+    body = [...tree[path] ?? [], ...extra.filter((entry) => u.searchParams.get("hidden") === "true" || !entry.name.startsWith("."))];
+  }
   else if (u.pathname === "/api/files/search") {
     searchCalls.push(u.searchParams.get("q") ?? "");
     body = [{ path: "docs/guide.md", score: 2 }, { path: "fresh.ts", score: 1 }];
@@ -72,6 +81,7 @@ const { activateProject, getState } = await import("../../../apps/web/src/store.
 const { resolveAlert } = await import("../../../apps/web/src/alerts.ts");
 const { default: EditorView } = await import("../widgets/EditorView.tsx");
 const { openFileFromChat } = await import("../../../apps/web/src/resources/navigation.ts");
+const { workspacePresentationKey } = await import("../../../apps/web/src/reliabilityContext.ts");
 
 const wait = (ms: number) => act(async () => { await new Promise((resolve) => setTimeout(resolve, ms)); });
 const rows = (container: HTMLElement) => [...container.querySelectorAll<HTMLElement>('[role="treeitem"]')];
@@ -85,9 +95,10 @@ const filesDrag = (type: string) => {
 };
 async function chooseOption(container: HTMLElement, label: string) {
   const more = container.querySelector<HTMLElement>('[aria-label="Files options"]')!;
-  await click(more);
-  const item = [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')].find((el) => el.textContent?.trim() === label);
-  assert.ok(item, `${label} is a radio entry`);
+  // A checkbox leaves the menu open for the next choice.
+  if (!document.querySelector('[role="menuitemcheckbox"]')) await click(more);
+  const item = [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"], [role="menuitemcheckbox"]')].find((el) => el.textContent?.trim() === label);
+  assert.ok(item, `${label} is an option`);
   await click(item!);
   await wait(10);
 }
@@ -251,12 +262,13 @@ test("the flat list shows every file with its folder, in the tree's order", asyn
     await chooseOption(view.container, "List");
     await wait(30);
     const flat = () => [...view.container.querySelectorAll<HTMLElement>(".files-flat-row")];
-    assert.deepEqual(flat().map((row) => row.querySelector(".files-hit-name")?.textContent), ["big.log", "guide.md", "fresh.ts"], "path order by default");
-    assert.equal(flat()[1]!.querySelector(".files-hit-dir")?.textContent, "docs");
+    assert.deepEqual(flat().map((row) => row.querySelector(".files-hit-name")?.textContent), ["report.pdf", "big.log", "guide.md", "fresh.ts"], "path order by default");
+    assert.ok(flat()[0]!.classList.contains("ft-ignored"), "an ignored file is listed, quieter");
+    assert.equal(flat()[2]!.querySelector(".files-hit-dir")?.textContent, "docs");
     assert.equal(rows(view.container).length, 0, "the tree is replaced");
     await chooseOption(view.container, "Last modified");
-    assert.deepEqual(flat().map((row) => row.querySelector(".files-hit-name")?.textContent), ["guide.md", "fresh.ts", "big.log"], "newest first across folders");
-    await click(flat()[0]!);
+    assert.deepEqual(flat().map((row) => row.querySelector(".files-hit-name")?.textContent), ["report.pdf", "guide.md", "fresh.ts", "big.log"], "newest first across folders");
+    await click(flat()[1]!);
     assert.equal(getState().editorFile, "docs/guide.md");
   } finally {
     await view.unmount();
@@ -269,7 +281,8 @@ test("a chat file link reveals a hidden ignored file in the List view", async ()
     await chooseOption(view.container, "List");
     await wait(30);
     const flat = () => [...view.container.querySelectorAll<HTMLElement>(".files-flat-row")];
-    assert.equal(flat().some((row) => row.dataset.path === ".scratch/out/report.pdf"), false, "ignored files stay hidden by default");
+    await chooseOption(view.container, "Hide ignored files");
+    assert.equal(flat().some((row) => row.dataset.path === ".scratch/out/report.pdf"), false, "the person hid ignored files");
     await act(async () => {
       openFileFromChat({ scheme: "file", locator: ".scratch/out/report.pdf", projectId: "p-fm-flat-reveal", sessionId: null });
     });
@@ -277,6 +290,47 @@ test("a chat file link reveals a hidden ignored file in the List view", async ()
     const target = flat().find((row) => row.dataset.path === ".scratch/out/report.pdf");
     assert.ok(target, "the linked file is revealed despite the ignored filter");
     assert.ok(target!.classList.contains("active"), "and owns the active selection");
+  } finally {
+    await view.unmount();
+  }
+});
+
+test("the tree shows hidden and ignored files until the person hides them", async () => {
+  let view = await mount("p-fm-all");
+  const shown = () => names(view.container);
+  try {
+    assert.ok(shown().includes(".env.example"), "dot-files are listed");
+    assert.ok(shown().includes("out.log"), "ignored files are listed");
+    const ignored = rows(view.container).find((row) => row.dataset.path === "out.log")!;
+    assert.ok(ignored.classList.contains("ft-ignored") || ignored.querySelector(".ft-ignored"), "and look quieter than the rest");
+
+    await chooseOption(view.container, "Hide ignored files");
+    await chooseOption(view.container, "Show hidden files");
+    await wait(20);
+    assert.equal(shown().includes("out.log"), false);
+    assert.equal(shown().includes(".env.example"), false);
+  } finally {
+    await view.unmount();
+  }
+  view = await mount("p-fm-all");
+  try {
+    assert.equal(shown().includes("out.log"), false, "the choice is remembered");
+    assert.equal(shown().includes(".env.example"), false);
+  } finally {
+    await view.unmount();
+  }
+});
+
+test("a chat that only saved the old defaults shows every file and keeps its other options", async () => {
+  // Files used to write its defaults for every chat it opened in, so such a
+  // record does not mean that anyone asked for these files to be hidden.
+  localStorage.setItem(
+    workspacePresentationKey("files.tree-options", "p-fm-all-old", null),
+    JSON.stringify({ showHidden: false, hideIgnored: true, autoReveal: true, changedOnly: false, sort: "size", view: "tree" }),
+  );
+  const view = await mount("p-fm-all-old");
+  try {
+    assert.deepEqual(names(view.container), ["docs", "big.log", "fresh.ts", ".env.example", "out.log"]);
   } finally {
     await view.unmount();
   }

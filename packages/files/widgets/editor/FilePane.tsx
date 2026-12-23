@@ -18,6 +18,7 @@ import { requestComposerInsert } from "../../../../apps/web/src/composerInsert.t
 import { MOD } from "../../../../apps/web/src/format.ts";
 import { clampMenuPosition } from "../../../../apps/web/src/selectionActions.ts";
 import { copyText } from "../../../../apps/web/src/utils.ts";
+import { canCopyImage, copyImageFromMenu, isCopyableImagePath } from "../../../../apps/web/src/imageClipboard.ts";
 import { getEditorPrefs, setEditorPreviewDefault, useUiSettings } from "../../../../apps/web/src/uiPrefs.ts";
 import { confirmAlert } from "../../../../apps/web/src/alerts.ts";
 import {
@@ -947,6 +948,9 @@ export default function FilePane({ projectId, sessionId, repositoryId, resource:
   const fileActionEntries: MenuEntry[] = [
     { id: "add-file", label: tr("editor.filepane.addFileToChat"), onSelect: () => void addFile() },
     { id: "add-selection", label: tr("editor.filepane.addSelectionToChat"), ...(touchLayout ? {} : { detail: shortcut("L") }), onSelect: () => void addSelection() },
+    ...(isCopyableImagePath(doc.path) && canCopyImage()
+      ? [{ id: "copy-image", label: tr("attachmentpills.copyImage"), onSelect: () => void copyImageFromMenu(rawUrl) } satisfies MenuEntry]
+      : []),
     { id: "copy-path", label: tr("editor.filepane.copyPath"), onSelect: () => void copyText(doc.path) },
     ...(!snap.binary && !mediaKind && td
       ? [{ id: "copy-contents", label: tr("editor.filepane.copyContents"), onSelect: () => void copyText(td.handle.getBuffer()) } satisfies MenuEntry]

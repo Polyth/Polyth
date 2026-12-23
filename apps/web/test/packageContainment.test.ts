@@ -129,6 +129,9 @@ const GENERIC_SHELL_IMPORTS = new Set([
   "highlight.ts",
   "i18n/index.ts",
   "icons.tsx",
+  // Copy a picture to the clipboard, the image counterpart of `copyText` in
+  // utils.ts; Files offers it for image files.
+  "imageClipboard.ts",
   "init.ts",
   "markdown/JsonTree.tsx",
   // The Markdown image viewer is a generic primitive over AttachmentPreview
