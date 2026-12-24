@@ -410,10 +410,15 @@ async function bootCanary(): Promise<void> {
 
 // ---- 3. wait until no agent turn is running --------------------------------
 
+/** Before the restart, how long the server may take to list its turns. The list
+ *  walks every chat, so on a machine the turns themselves keep busy a healthy
+ *  server needs over 10 s, and three such polls ended the whole wait. */
+const PATIENT_ANSWER_MS = 60_000;
+
 /** Sessions whose turn the server's shutdown would have to wait for. */
-async function activeTurns(): Promise<string[]> {
+async function activeTurns(answerMs = 10_000): Promise<string[]> {
   const getJson = async <T>(path: string): Promise<T> => {
-    const response = await fetch(`${base}${path}`, { signal: AbortSignal.timeout(10_000) });
+    const response = await fetch(`${base}${path}`, { signal: AbortSignal.timeout(answerMs) });
     if (!response.ok) throw new Error(`${path} answered HTTP ${response.status}`);
     return await response.json() as T;
   };
@@ -440,7 +445,7 @@ async function waitForIdle(maxWaitMs: number): Promise<number> {
   let errors = 0;
   const idle = await waitUntil(async () => {
     try {
-      last = await activeTurns();
+      last = await activeTurns(PATIENT_ANSWER_MS);
       errors = 0;
     } catch (error) {
       // One slow poll is not an answer; three in a row is.
@@ -566,7 +571,7 @@ async function restartServer(options: RestartOptions): Promise<void> {
     let heldBy: string[] = [];
     if (!options.force) {
       try {
-        heldBy = await activeTurns();
+        heldBy = await activeTurns(PATIENT_ANSWER_MS);
       } catch (error) {
         fail(`cannot tell whether agent turns are running (${(error as Error).message}) — server untouched`);
       }
