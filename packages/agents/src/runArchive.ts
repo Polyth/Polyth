@@ -10,6 +10,9 @@ import { runLines, type RunLine } from "./runEntries.ts";
 /** The archive that belongs beside an agent document. */
 export const archiveFileFor = (documentFile: string): string => join(dirname(documentFile), "runs.sqlite");
 
+/** The version of the file's tables; a file from before versions is 0. */
+export const RUNS_SCHEMA_VERSION = 1;
+
 const SCHEMA = `
   CREATE TABLE IF NOT EXISTS runs (
     agent_id TEXT NOT NULL, run_id TEXT NOT NULL, data TEXT NOT NULL,
@@ -21,7 +24,47 @@ const SCHEMA = `
     PRIMARY KEY (agent_id, id)
   );
   CREATE INDEX IF NOT EXISTS lines_at ON lines (agent_id, at);
+  CREATE TABLE IF NOT EXISTS cells (
+    agent_id TEXT NOT NULL, session_id TEXT NOT NULL, state TEXT NOT NULL,
+    opened_at INTEGER NOT NULL, moved_at INTEGER NOT NULL, closed_at INTEGER, closed_reason TEXT,
+    capsule TEXT, capsule_source TEXT, digest TEXT,
+    digest_attempts INTEGER NOT NULL DEFAULT 0, digest_next_at INTEGER, used_tokens INTEGER,
+    PRIMARY KEY (agent_id, session_id)
+  );
+  CREATE INDEX IF NOT EXISTS cells_state ON cells (agent_id, state, moved_at);
+  CREATE TABLE IF NOT EXISTS cell_budget (
+    agent_id TEXT NOT NULL, day TEXT NOT NULL, calls INTEGER NOT NULL,
+    PRIMARY KEY (agent_id, day)
+  );
 `;
+
+/** Bring the file to this version, whole or not at all. It only adds tables, so nothing archived is touched. */
+export function ensureRunsSchema(db: DatabaseSync): void {
+  if (Number(db.prepare("PRAGMA user_version").get()!.user_version) >= RUNS_SCHEMA_VERSION) return;
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    db.exec(SCHEMA);
+    db.exec(`PRAGMA user_version = ${RUNS_SCHEMA_VERSION}`);
+    db.exec("COMMIT");
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
+}
+
+/** A handle of its own on the file, which the run archive and the cell store share. */
+export function openRunsFile(file: string): DatabaseSync {
+  mkdirSync(dirname(file), { recursive: true });
+  const db = new DatabaseSync(file);
+  try {
+    db.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA busy_timeout = 250;");
+    ensureRunsSchema(db);
+  } catch (error) {
+    db.close();
+    throw error;
+  }
+  return db;
+}
 
 /** Files already reported as unusable: several handles may share one. */
 const reported = new Set<string>();
@@ -111,7 +154,7 @@ export class RunArchive {
   private use<T>(writes: boolean, nothing: T, work: (db: DatabaseSync) => T): T {
     if (this.broken || (!writes && !this.db && !existsSync(this.file))) return nothing;
     try {
-      return work(this.db ??= this.open());
+      return work(this.db ??= openRunsFile(this.file));
     } catch (error) {
       this.close();
       this.broken = true;
@@ -121,19 +164,6 @@ export class RunArchive {
       }
       return nothing;
     }
-  }
-
-  private open(): DatabaseSync {
-    mkdirSync(dirname(this.file), { recursive: true });
-    const db = new DatabaseSync(this.file);
-    try {
-      db.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA busy_timeout = 250;");
-      db.exec(SCHEMA);
-    } catch (error) {
-      db.close();
-      throw error;
-    }
-    return db;
   }
 
   private sql(text: string): StatementSync {
