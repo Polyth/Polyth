@@ -27,14 +27,25 @@ const none: ReadonlySet<string> = new Set();
 
 test("touch opens a cell, a second touch only moves it", (t) => {
   const cells = storeAt(t);
-  assert.deepEqual(cells.touch("a1", "s1", 10, 500), {
-    agentId: "a1", sessionId: "s1", state: "open", openedAt: 10, movedAt: 10, digestAttempts: 0, usedTokens: 500,
+  assert.deepEqual(cells.touch("a1", "s1", 10), {
+    agentId: "a1", sessionId: "s1", state: "open", openedAt: 10, movedAt: 10, digestAttempts: 0,
   });
+  assert.equal(cells.setBase("a1", "s1", 500), 500);
   const moved = cells.touch("a1", "s1", 20);
-  assert.deepEqual([moved.state, moved.openedAt, moved.movedAt, moved.usedTokens], ["open", 10, 20, 500]);
+  assert.deepEqual([moved.state, moved.openedAt, moved.movedAt, moved.baseTokens], ["open", 10, 20, 500]);
   assert.deepEqual(cells.get("a1", "s1"), moved);
-  assert.equal(cells.touch("a1", "s1", 30, 900).usedTokens, 900);
   assert.equal(cells.get("a2", "s1"), undefined, "another agent has its own cells");
+});
+
+test("setBase keeps the first value, and makes no cell", (t) => {
+  const cells = storeAt(t);
+  cells.touch("a1", "s1", 10);
+  assert.equal(cells.get("a1", "s1")!.baseTokens, undefined);
+  assert.equal(cells.setBase("a1", "s1", 70_000), 70_000);
+  assert.equal(cells.setBase("a1", "s1", 90_000), 70_000, "written once");
+  assert.equal(cells.get("a1", "s1")!.baseTokens, 70_000);
+  assert.equal(cells.setBase("a1", "s2", 5), undefined);
+  assert.equal(cells.get("a1", "s2"), undefined);
 });
 
 test("close moves open to closed once and keeps the first reason", (t) => {
@@ -220,6 +231,49 @@ test("a runs.sqlite written before cells existed is migrated in place", (t) => {
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM cells").get()!.n, 1);
 });
 
+test("a version 1 file gets the renamed column, with its rows", (t) => {
+  const file = runsFile(t);
+  const old = new DatabaseSync(file);
+  old.exec(`
+    CREATE TABLE cells (
+      agent_id TEXT NOT NULL, session_id TEXT NOT NULL, state TEXT NOT NULL,
+      opened_at INTEGER NOT NULL, moved_at INTEGER NOT NULL, closed_at INTEGER, closed_reason TEXT,
+      capsule TEXT, capsule_source TEXT, digest TEXT,
+      digest_attempts INTEGER NOT NULL DEFAULT 0, digest_next_at INTEGER, used_tokens INTEGER,
+      PRIMARY KEY (agent_id, session_id)
+    );
+    CREATE INDEX cells_state ON cells (agent_id, state, moved_at);
+    INSERT INTO cells (agent_id, session_id, state, opened_at, moved_at, capsule, capsule_source)
+      VALUES ('a1', 's1', 'digested', 3, 4, 'Earlier', 'runs');
+    PRAGMA user_version = 1;
+  `);
+  old.close();
+  const read = () => {
+    const db = new DatabaseSync(file);
+    try {
+      return {
+        version: db.prepare("PRAGMA user_version").get()!.user_version,
+        columns: db.prepare("PRAGMA table_info(cells)").all().map((column) => column.name),
+        rows: db.prepare("SELECT * FROM cells").all(),
+      };
+    } finally {
+      db.close();
+    }
+  };
+  assert.deepEqual(storeAt(t, file).get("a1", "s1"), {
+    agentId: "a1", sessionId: "s1", state: "digested", openedAt: 3, movedAt: 4,
+    capsule: "Earlier", capsuleSource: "runs", digestAttempts: 0,
+  });
+  const once = read();
+  assert.equal(RUNS_SCHEMA_VERSION, 2);
+  assert.equal(once.version, 2);
+  assert.ok(once.columns.includes("base_tokens") && !once.columns.includes("used_tokens"));
+  const again = storeAt(t, file);
+  assert.equal(again.get("a1", "s1")?.capsule, "Earlier");
+  assert.deepEqual(read(), once, "opening it again changes nothing");
+  assert.equal(again.setBase("a1", "s1", 9), 9);
+});
+
 test("the archive makes the cell tables too, and a newer version is not lowered", (t) => {
   const file = runsFile(t);
   const archive = new RunArchive(file);
@@ -352,9 +406,10 @@ function setState(file: string, sessionId: string, state: string): void {
 
 /** Every method gives its empty value. */
 function assertEmpty(cells: CellStore): void {
-  assert.deepEqual(cells.touch("a1", "s1", 5, 7), {
-    agentId: "a1", sessionId: "s1", state: "open", openedAt: 5, movedAt: 5, digestAttempts: 0, usedTokens: 7,
+  assert.deepEqual(cells.touch("a1", "s1", 5), {
+    agentId: "a1", sessionId: "s1", state: "open", openedAt: 5, movedAt: 5, digestAttempts: 0,
   });
+  assert.equal(cells.setBase("a1", "s1", 7), undefined);
   cells.close("a1", "s1", 6, "idle");
   cells.setCapsule("a1", "s1", "Text", "runs");
   cells.digestFailed("a1", "s1", 7);

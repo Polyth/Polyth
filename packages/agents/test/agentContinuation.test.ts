@@ -126,18 +126,24 @@ test("a rolling agent has no idle window, repeats the charter when unsure and ma
 });
 
 const CELL_NOW = 100 * HOUR;
-/** A fresh agent's session, `idle` after its last exchange, with `usedTokens` of a million-token window. */
-const cellInput = (usedTokens: number, idle: number, over: Partial<ThreadInput> = {}): ThreadInput => ({
+/** What the harness itself puts in a session: more than either limit. */
+const OVERHEAD = 70_000;
+const cellSession = (growth: number): ThreadSession => ({
+  status: "idle", purpose: AGENT_SESSION_PURPOSE, baseTokens: OVERHEAD,
+  contextWindow: { fraction: (OVERHEAD + growth) / 1_000_000, usedTokens: OVERHEAD + growth },
+});
+/** A fresh agent's session, `idle` after its last exchange, grown by `growth` tokens in a million-token window. */
+const cellInput = (growth: number, idle: number, over: Partial<ThreadInput> = {}): ThreadInput => ({
   mode: "fresh", continuation: "auto", personal: true, now: CELL_NOW, currentKey: "k",
   candidate: { sessionId: "s", at: CELL_NOW - idle, key: "k" },
-  session: { status: "idle", purpose: AGENT_SESSION_PURPOSE, contextWindow: { fraction: usedTokens / 1_000_000, usedTokens } },
+  session: cellSession(growth),
   cellBudgetTokens: DEFAULT_CELL_BUDGET_TOKENS,
   ...over,
 });
 const FULL = { continue: false, reason: "context-full" };
 const IDLE = { continue: false, reason: "idle" };
 
-test("a cell past 60 000 tokens rotates even at a low fraction of a large window", () => {
+test("a cell grown by 60 000 tokens rotates even at a low fraction of a large window", () => {
   for (const mode of ["fresh", "rolling"] as const) {
     assert.deepEqual(threadDecision(cellInput(61_000, 0, { mode })), FULL, mode);
     assert.deepEqual(threadDecision(cellInput(60_000, 0, { mode })), FULL, mode);
@@ -148,6 +154,36 @@ test("a cell past 60 000 tokens rotates even at a low fraction of a large window
   const unmeasured = (fraction: number) => cellInput(0, 0, { session: { purpose: AGENT_SESSION_PURPOSE, contextWindow: { fraction } } });
   assert.equal(threadDecision(unmeasured(0.5)).continue, true, "without a token count only the fraction counts");
   assert.deepEqual(threadDecision(unmeasured(0.6)), FULL);
+});
+
+test("only growth counts, not what the harness puts in a session", () => {
+  for (const mode of ["fresh", "rolling"] as const) {
+    assert.equal(threadDecision(cellInput(5_000, 2 * HOUR, { mode })).continue, true, mode);
+    const { baseTokens: _, ...noBase } = cellSession(200_000);
+    assert.equal(threadDecision(cellInput(0, 2 * HOUR, { mode, session: noBase })).continue, true, `${mode}: no baseline, no rule`);
+    const noCount = { ...cellSession(0), contextWindow: { fraction: 0.1 } };
+    assert.equal(threadDecision(cellInput(0, 2 * HOUR, { mode, session: noCount })).continue, true, `${mode}: no count, no rule`);
+  }
+});
+
+test("the person's explicit continue passes the budget, not the window or a changed key", () => {
+  const asked = cellInput(200_000, 2 * HOUR, { continuation: "continue" });
+  assert.equal(threadDecision(asked).continue, true);
+  assert.deepEqual(threadDecision({ ...asked, mode: "rolling", whenFull: "compact" }),
+    { continue: true, sessionId: "s", resendCharter: false }, "nor does it compact for it");
+  assert.deepEqual(threadDecision({ ...asked, session: { ...cellSession(0), contextWindow: { fraction: 0.6 } } }), FULL);
+  assert.deepEqual(threadDecision({ ...asked, currentKey: "k2" }), { continue: false, reason: "instructions-changed" });
+});
+
+test("a session just compacted is not compacted again until it has grown", () => {
+  const compacted = (growth: number) => {
+    const session = cellSession(growth);
+    return cellInput(0, 0, {
+      mode: "rolling", whenFull: "compact", session: { ...session, contextWindow: { ...session.contextWindow!, compaction: { lastAt: 5 } } },
+    });
+  };
+  assert.deepEqual(threadDecision(compacted(2_000)), { continue: true, sessionId: "s", resendCharter: true });
+  assert.deepEqual(threadDecision(compacted(60_000)), { continue: true, sessionId: "s", resendCharter: true, compactFirst: true });
 });
 
 test("a big cell idle for over an hour rotates; a small one continues", () => {
@@ -1768,7 +1804,8 @@ test("closing a rolling conversation that is idle or over budget leaves its summ
     const agent = fresh(agents, { ownerUserId: "u", target: { mode: "dedicated-session" } });
     await say(agent.id, "Book the train");
     const old = agents.runsOf(agent.id)[0]!.sessionId!;
-    states.set(old, { fraction: 0.03, usedTokens });
+    cells.setBase(agent.id, old, 1_000);
+    states.set(old, { fraction: 0.03, usedTokens: 1_000 + usedTokens });
     if (hours) age(agents.runsOf(agent.id)[0]!, hours);
     const before = sent.length;
     assert.equal((await call(`/api/schedule/${agent.id}/run`, "POST", { input: "Next topic", continuation: "close" })).status, 200);
@@ -1861,13 +1898,16 @@ test("automatic conversations past the window start a new cell even on the same 
 });
 
 test("an agent with an owner rotates by tokens and idle time, as its page says; one without goes on", async (t) => {
-  const { agents, sent, states, say, followUp } = await host(t);
+  const { agents, sent, states, say, followUp, cells } = await host(t);
   const rolling = { target: { mode: "dedicated-session" } };
   const agent = fresh(agents, { ownerUserId: "u", ...rolling });
   const last = () => agents.runsOf(agent.id)[0]!;
   await say(agent.id, "First");
   assert.equal((await followUp(agent.id))!.until, last().finishedAt! + FOLLOW_UP_WINDOW_MS);
-  states.set("ses1", { fraction: 0.03, usedTokens: 30_000 });
+  states.set("ses1", { fraction: 0.07, usedTokens: OVERHEAD });
+  assert.equal((await followUp(agent.id))!.until, last().finishedAt! + FOLLOW_UP_WINDOW_MS, "what it holds when first read is its baseline");
+  assert.equal(cells.get(agent.id, "ses1")!.baseTokens, OVERHEAD);
+  states.set("ses1", { fraction: 0.1, usedTokens: OVERHEAD + 30_000 });
   assert.equal((await followUp(agent.id))!.until, last().finishedAt! + BIG_CELL_IDLE_MS);
 
   age(last(), 2);
@@ -1877,10 +1917,14 @@ test("an agent with an owner rotates by tokens and idle time, as its page says; 
   assert.equal(last().rotated, "idle");
   assert.ok(sent[1]!.text.includes(HANDOVER));
 
-  states.set("ses2", { fraction: 0.06, usedTokens: 61_000 });
+  states.set("ses2", { fraction: 0.07, usedTokens: OVERHEAD });
+  await say(agent.id);
+  assert.equal(sent[2]!.sessionId, "ses2", "the run itself measures it too");
+  assert.equal(cells.get(agent.id, "ses2")!.baseTokens, OVERHEAD);
+  states.set("ses2", { fraction: 0.13, usedTokens: OVERHEAD + 61_000 });
   assert.deepEqual(await followUp(agent.id), { reason: "context-full" });
   await say(agent.id);
-  assert.equal(sent[2]!.sessionId, "ses3");
+  assert.equal(sent[3]!.sessionId, "ses3");
   assert.equal(last().rotated, "context-full");
 
   const compacts = fresh(agents, { ownerUserId: "u", ...rolling, whenFull: "compact" });
@@ -1900,7 +1944,7 @@ test("an agent with an owner rotates by tokens and idle time, as its page says; 
 test("only an owner's agent has a cell budget, never a loop file's", async () => {
   const now = Date.now();
   const history = [{ runId: "r", startedAt: now, finishedAt: now, status: "ok", sessionId: "s", input: "hi" }] as ScheduleRunRecord[];
-  const sessions = reading({ s: { status: "idle", purpose: AGENT_SESSION_PURPOSE, contextWindow: { fraction: 0.06, usedTokens: 61_000 } } });
+  const sessions = reading({ s: cellSession(61_000) });
   const where = async (over: Partial<ScheduleTask>) => (await agentFollowUp(bare({ history, ...over }), sessions, now)).sessionId;
   assert.equal(await where({ ownerUserId: "u" }), undefined);
   assert.equal(await where({ ownerUserId: "u", source: "loop-file" }), "s");
@@ -1910,8 +1954,35 @@ test("only an owner's agent has a cell budget, never a loop file's", async () =>
 test("a message to a long run still at work goes to its conversation, however big", async () => {
   const now = Date.now();
   const history = [{ runId: "r", startedAt: now - 3 * HOUR, status: "running", sessionId: "s", input: "hi" }] as ScheduleRunRecord[];
-  const sessions = reading({ s: { status: "running", purpose: AGENT_SESSION_PURPOSE, contextWindow: { fraction: 0.03, usedTokens: 30_000 } } });
+  const sessions = reading({ s: { status: "running", purpose: AGENT_SESSION_PURPOSE, baseTokens: 1_000, contextWindow: { fraction: 0.03, usedTokens: 31_000 } } });
   assert.equal((await agentFollowUp(bare({ history, ownerUserId: "u" }), sessions, now)).sessionId, "s");
+});
+
+test("a waiting message judges the budget when its run starts, unless the person asked to continue", async () => {
+  const now = Date.now();
+  const history = [{ runId: "r", startedAt: now, finishedAt: now - 9 * HOUR, status: "ok", sessionId: "s", input: "hi" }] as ScheduleRunRecord[];
+  const task = bare({ history, ownerUserId: "u" });
+  const where = async (growth: number, continuation: "auto" | "continue") => (await chooseThread(task,
+    { continuation, personal: true, now, fixed: { sessionId: "s", at: now - 9 * HOUR } }, reading({ s: cellSession(growth) }))).decision;
+  assert.equal((await where(30_000, "auto")).continue, true, "the quiet time was judged when it queued");
+  assert.deepEqual(await where(61_000, "auto"), FULL);
+  assert.equal((await where(61_000, "continue")).continue, true);
+});
+
+test("a session is measured only after a turn in it has settled", async (t) => {
+  const { agents, sent, states, call, followUp, cells, hold, release, until, settled } = await host(t);
+  const agent = fresh(agents, { ownerUserId: "u" });
+  hold.on = true;
+  await call(`/api/schedule/${agent.id}/run`, "POST", { input: "First" });
+  await until(() => sent.length === 1);
+  states.set("ses1", { fraction: 0.04, usedTokens: 40_000 });
+  await followUp(agent.id);
+  assert.equal(cells.get(agent.id, "ses1")!.baseTokens, undefined);
+  release("Done.\nReport: update — done");
+  await settled(agent.id);
+  states.set("ses1", { fraction: 0.07, usedTokens: OVERHEAD });
+  await followUp(agent.id);
+  assert.equal(cells.get(agent.id, "ses1")!.baseTokens, OVERHEAD);
 });
 
 test("an agent with conversations chosen by the person never asks the small model", async (t) => {

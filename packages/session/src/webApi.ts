@@ -696,7 +696,7 @@ export interface ScheduleRunDto {
   tokens?: TokenUsage;
   cost?: number;
   /** Why a rolling agent started a new session for this run. */
-  rotated?: "instructions-changed" | "context-full" | "compacted";
+  rotated?: "instructions-changed" | "context-full" | "compacted" | "idle";
   /** What the run's report says: quiet (filed silently), update, alert. */
   signal?: AgentSignalDto;
   headline?: string;
