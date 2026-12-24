@@ -7,17 +7,26 @@ import type { ScheduleRunRecord } from "./index.ts";
 
 export const CAPSULE_LIMIT = 1200;
 const WORDS_LIMIT = 200;
+const NEEDS_SHOWN = 3;
+const NEED_LIMIT = 160;
 
 const oneLine = (text: string): string => text.replace(/\s+/g, " ").trim();
-const newestFirst = (runs: readonly ScheduleRunRecord[]): ScheduleRunRecord[] =>
-  [...runs].sort((a, b) => b.startedAt - a.startedAt);
+/** The runs of a session that are its exchanges, oldest first: the person spoke, or there is a report to show. */
+export function cellExchanges(runs: readonly ScheduleRunRecord[]): ScheduleRunRecord[] {
+  return runs
+    .filter((run) => run.status !== "running" && run.status !== "skipped" && (!!run.input?.trim() || hasReport(run)))
+    .sort((a, b) => a.startedAt - b.startedAt);
+}
+
+const hasReport = (run: ScheduleRunRecord): boolean => journalNotes([run]).length > 0;
 
 function exchangeLine(run: ScheduleRunRecord, timeZone: string | undefined): string {
   const words = oneLine(run.input ?? "");
+  const answer = hasReport(run) ? noteText(run) : run.status === "ok" ? "" : `no answer (${run.status})`;
   return [
     `- ${formatWhen(run.startedAt, timeZone).slice(0, 16)}`,
     ...(words ? [`person: “${clip(words, WORDS_LIMIT)}”`] : []),
-    noteText(run),
+    ...(answer ? [answer] : []),
   ].join(" · ");
 }
 
@@ -27,13 +36,13 @@ export function capsuleFromRuns(
   timeZone?: string,
   limit = CAPSULE_LIMIT,
 ): string | undefined {
-  const history = newestFirst(runs);
-  const lines = journalNotes(history, history.length).reverse().map((run) => exchangeLine(run, timeZone));
+  const lines = cellExchanges(runs).map((run) => exchangeLine(run, timeZone));
   if (!lines.length) return undefined;
+  const history = [...runs].sort((a, b) => b.startedAt - a.startedAt);
   // Needs age against the cell's own last activity, so the text does not depend
   // on when it is built.
   const last = Math.max(...history.map((run) => run.finishedAt ?? run.startedAt));
-  const needs = openNeeds(history, last).map((need) => `Still open: ${oneLine(need.text)}`);
+  const needs = openNeeds(history, last, NEEDS_SHOWN).map((need) => `Still open: ${clip(oneLine(need.text), NEED_LIMIT)}`);
   let dropped = 0;
   const text = (): string => [
     ...(dropped ? [`… (${dropped} earlier exchanges)`] : []),
@@ -44,9 +53,10 @@ export function capsuleFromRuns(
   return clip(text(), limit);
 }
 
-/** Does this cell merit a model digest: the person spoke in it, or it holds two or more visible runs. */
+/** Does this cell merit a model digest: the person spoke in it, or it holds two or more exchanges. */
 export function needsModelDigest(runs: readonly ScheduleRunRecord[]): boolean {
-  return runs.some((run) => !!run.input?.trim()) || journalNotes(runs, 2).length >= 2;
+  const exchanges = cellExchanges(runs);
+  return exchanges.length >= 2 || exchanges.some((run) => !!run.input?.trim());
 }
 
 /** `history` grouped by session, for backfill and for building a cell's capsule. */

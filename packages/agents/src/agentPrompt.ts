@@ -100,10 +100,10 @@ function wakeNoteLine(note: Pick<AgentWakeNote, "text" | "at" | "by">, zone: str
   return `${note.text} (${note.by === "user" ? "from the user" : "you noted it at the user's request"}, ${when})`;
 }
 
-export function noteText(run: ScheduleRunRecord): string {
+export function noteText(run: ScheduleRunRecord, limit = JOURNAL_NOTE_CHARS): string {
   const summary = run.summary?.replace(/\s+/g, " ").trim() ?? "";
-  const text = run.headline && !summary.startsWith(run.headline) ? `${run.headline}${summary ? ` — ${summary}` : ""}` : summary || run.headline!;
-  return clip(text, JOURNAL_NOTE_CHARS);
+  const text = run.headline && !summary.startsWith(run.headline) ? `${run.headline}${summary ? ` — ${summary}` : ""}` : summary || run.headline || "";
+  return clip(text, limit);
 }
 
 /** What it looks after all the time, as the list stands now. On a wake of its

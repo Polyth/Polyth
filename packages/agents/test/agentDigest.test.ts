@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   DIGEST_INPUT_CHARS, DIGEST_RESPONSE_SCHEMA, DIGEST_SYSTEM_PROMPT, digestPrompt, parseDigest,
 } from "../src/agentDigest.ts";
+import { capsuleFromRuns } from "../src/agentCapsule.ts";
 import type { ScheduleRunRecord } from "../src/index.ts";
 
 const T = Date.UTC(2026, 11, 24, 10, 15);
@@ -69,7 +70,7 @@ test("digestPrompt keeps the first two exchanges and the newest ones under the i
 });
 
 test("digestPrompt returns nothing for a cell with only quiet runs, and keeps unanswered words", () => {
-  assert.equal(digestPrompt([run(0, { signal: "quiet" }), run(1, { status: "skipped" })]), undefined);
+  assert.equal(digestPrompt([run(0, { signal: "quiet" }), run(1, { signal: "quiet" })]), undefined);
   assert.equal(digestPrompt([]), undefined);
   assert.ok(digestPrompt([run(0, { status: "failed", headline: undefined, input: "still there?" })])!.includes("Person: still there?"));
 });
@@ -79,4 +80,10 @@ test("the digest instructions and schema state the rules", () => {
   assert.match(DIGEST_SYSTEM_PROMPT, /secrets, keys or tokens/);
   assert.match(DIGEST_SYSTEM_PROMPT, /language/);
   assert.deepEqual(DIGEST_RESPONSE_SCHEMA.required, ["capsule", "threads", "facts", "keywords"]);
+});
+
+test("a quiet run with the person's words is in both the capsule and the digest prompt", () => {
+  const runs = [run(0, { signal: "quiet", input: "thanks" })];
+  assert.equal(capsuleFromRuns(runs), "- 2026-12-24 10:15 · person: “thanks”");
+  assert.ok(digestPrompt(runs)!.includes("Person: thanks"));
 });
