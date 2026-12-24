@@ -124,7 +124,7 @@ function excerptOf(text: string, maxChars = 160, marksIn: (flat: string) => Arra
 }
 
 const TABLE_ROW = /^\s*\|.*\|\s*$/;
-const TABLE_RULE = /^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)*\|?\s*$/;
+const TABLE_RULE = /^\s*(?:\|\s*)?:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)*(?:\|\s*)?$/;
 
 /** A markdown table reads as noise on one line: drop it when prose is around it, else keep its cells as "a · b; c · d". */
 function plainWithoutTables(raw: string): string {

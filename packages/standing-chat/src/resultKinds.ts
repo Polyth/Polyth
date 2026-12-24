@@ -218,7 +218,7 @@ export function visitAt(value: unknown): { day: string; time?: string } | null {
 
 /** What a phone may dial: digits and a leading plus. Codes and words are not numbers. */
 export function phoneNumber(value: unknown): string | null {
-  if (typeof value !== "string" || !/^\s*\+?[\d\s().\-\u00a0\u2010-\u2013]+$/.test(value)) return null;
+  if (typeof value !== "string" || !/^\+?[\d\s().\-\u00a0\u2010-\u2013]+$/.test(value.trim())) return null;
   const digits = value.replace(/\D/g, "");
   return digits.length >= 3 && digits.length <= 15 ? `${value.trim().startsWith("+") ? "+" : ""}${digits}` : null;
 }

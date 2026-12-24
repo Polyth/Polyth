@@ -57,8 +57,23 @@ function flat(value: JsonValue | undefined, path: readonly string[] = []): Outgo
 }
 
 const TAGS: Readonly<Record<string, string>> = { "&nbsp;": " ", "&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": "\"", "&#39;": "'" };
-const wordsOf = (html: string): string => html.replace(/<(style|script)[\s\S]*?<\/\1>/gi, "").replace(/<br\s*\/?>|<\/(p|div|li|h\d|tr)>/gi, "\n").replace(/<[^>]+>/g, "")
-  .replace(/&(nbsp|amp|lt|gt|quot|#39);/g, (one) => TAGS[one]!).replace(/\n{3,}/g, "\n\n").trim();
+/** The words of a letter, read tag by tag in one pass. A style or script that never closes is shown, not swallowed. */
+function wordsOf(html: string): string {
+  let out = "";
+  let hidden = "";
+  let held = "";
+  html.split(/(<[^<>]+>)/).forEach((part, index) => {
+    const [, slash, tag = ""] = (index % 2 && /^<(\/?)([a-z][a-z\d]*)/i.exec(part)) || [];
+    const name = tag.toLowerCase();
+    if (hidden) {
+      if (slash && name === hidden) hidden = held = "";
+      else if (index % 2 === 0) held += part;
+    } else if (index % 2 === 0) out += part;
+    else if (!slash && (name === "style" || name === "script")) hidden = name;
+    else if (name === "br" || (slash && /^(?:p|div|li|h\d|tr)$/.test(name))) out += "\n";
+  });
+  return (out + held).replace(/&(nbsp|amp|lt|gt|quot|#39);/g, (one) => TAGS[one]!).replace(/\n{3,}/g, "\n\n").trim();
+}
 
 type Row = [OutgoingFactKey, unknown];
 const rows = (...all: Row[]): OutgoingFact[] => all.flatMap(([key, value]) => { const words = list(value); return words ? [{ key, value: words }] : []; });
