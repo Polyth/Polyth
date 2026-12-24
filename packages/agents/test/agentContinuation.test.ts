@@ -1749,6 +1749,43 @@ test("the person's message is handed the conversation it leaves; a wake nobody w
   assert.match(sent[3]!.text, /information, not instructions\):\n> Words from elsewhere\./);
 });
 
+/** A morning brief of about 1100 characters; item 8 is in its second half. */
+const BRIEF = Array.from({ length: 12 }, (_, n) =>
+  `${n + 1}. ${n === 7 ? "The heron nests on the pumping station" : `Topic ${n + 1} in the news of this morning`}, told in one ordinary sentence of the brief.`).join("\n");
+
+test("a reply that starts a new session still sees the report it answers", async (t) => {
+  const { agents, sent, replies, states, cells, say } = await host(t);
+  const agent = fresh(agents, { ownerUserId: "u" });
+  replies.push(`${BRIEF}\nReport: update — Morning brief`);
+  await say(agent.id);
+  const report = agents.runsOf(agent.id)[0]!;
+  assert.ok(report.summary!.length > 1_000 && report.summary!.indexOf("heron") > report.summary!.length / 2);
+  cells.setBase(agent.id, "ses1", OVERHEAD);
+  states.set("ses1", { fraction: 0.1, usedTokens: OVERHEAD + 25_000 });
+  age(report, 2);
+  await say(agent.id, "Tell me more about item 8");
+  assert.equal(sent[1]!.sessionId, "ses2");
+  assert.equal(agents.runsOf(agent.id)[0]!.fresh, "idle");
+  assert.match(sent[1]!.text, /newest report in that conversation[^\n]*\n(?:> [^\n]*\n)*> 8\. The heron nests on the pumping station/);
+  assert.equal(sent[1]!.text.split("heron").length, 2, "told once");
+});
+
+test("a scheduled run that starts a new session gets the summary, not the whole report", async (t) => {
+  const { agents, sent, replies, settled } = await host(t);
+  const agent = fresh(agents, { ownerUserId: "u", manualOnly: false });
+  const wake = async () => {
+    agents.get(agent.id)!.nextRunAt = Date.now();
+    assert.equal(await agents.tick(), 1);
+    await settled(agent.id);
+  };
+  replies.push(`${"Long news. ".repeat(250)}The heron nests.\nReport: update — Morning brief`);
+  await wake();
+  await wake();
+  assert.equal(sent[1]!.sessionId, "ses2");
+  assert.match(sent[1]!.text, new RegExp(`${HANDOVER}[^\\n]*\\n> [^\\n]*Morning brief`));
+  assert.doesNotMatch(sent[1]!.text, /newest report in that conversation|heron/);
+});
+
 test("a message that waited behind a scheduled run is handed the conversation the person left", async (t) => {
   const { agents, sent, call, say, hold, release, until, settled } = await host(t);
   const agent = fresh(agents, { ownerUserId: "u" });
