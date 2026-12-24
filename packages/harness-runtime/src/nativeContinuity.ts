@@ -7,11 +7,12 @@ import type { HarnessContext } from "@polyth/contracts";
  *  runtime runs now (`nativeId`, empty before it has one). Only for an
  *  authority whose id stays the same across processes. */
 export function recordedNativeContinuity(
-  context: Pick<HarnessContext, "nativeContinuity" | "remote" | "privateSession">,
+  context: Pick<HarnessContext, "nativeContinuity" | "remote" | "privateSession" | "privateHistoryDir">,
   nativeId: string,
 ): "verified" | "generation-only" {
   const check = context.nativeContinuity;
-  if (!check || context.remote || context.privateSession) return "generation-only";
+  // A private session lives only in its process, unless Polyth keeps its file.
+  if (!check || context.remote || (context.privateSession && !context.privateHistoryDir)) return "generation-only";
   if (check.verified) return "verified";
   // The session that failed the check, or none yet (it is the one about to be
   // reopened): a new one it starts is recorded from its first turn.

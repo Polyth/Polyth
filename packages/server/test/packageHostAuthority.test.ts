@@ -381,6 +381,21 @@ test("package store reads session tails only for a named Space", async () => {
   assert.equal(calls.length, 2);
 });
 
+test("package store answers only whether a session was deleted, never with its record", async () => {
+  const host = {
+    pluginId: "harness-runtime", deployment: "local-trusted", projects: {}, sessions: {},
+    store: {
+      async sessionDeleted(id: string) { return id === "ses_gone"; },
+      async deletionTombstone() { return { binding: { location: { directory: "/home/someone" } } }; },
+    },
+    events: { async append() { throw new Error("unused"); } },
+  } as unknown as ServerPackageHost;
+  const store = governPackageHost(host).store;
+  assert.equal(await store.sessionDeleted!("ses_gone"), true);
+  assert.equal(await store.sessionDeleted!("ses_live"), false);
+  assert.throws(() => (store as unknown as { deletionTombstone(id: string): unknown }).deletionTombstone("ses_gone"), /unavailable/);
+});
+
 function folderHost(deployment: ServerPackageHost["deployment"] = "local-trusted") {
   const rawCalls: string[] = [];
   const scopes: string[] = [];

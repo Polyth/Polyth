@@ -10,7 +10,7 @@ import type { SpaceContext } from "@polyth/contracts";
 import { createTerminalService } from "@polyth/terminal";
 import { normalizeActionInput, type ActionRunDto, type CustomActionDto } from "../src/actionModel.ts";
 import { createRunManager } from "../src/runManager.ts";
-import { terminalPlainText } from "../src/terminalText.ts";
+import { terminalPlainText } from "@polyth/contracts/terminal-text";
 
 const space: SpaceContext = {
   spaceId: "s1", spaceSlug: "s1", userId: "u1", role: "owner", deployment: "local-trusted", storageDir: "/tmp/s1",

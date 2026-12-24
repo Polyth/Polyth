@@ -60,6 +60,8 @@ import type {
   ResumeTurnOptions,
   RuntimeDiagnosticsDto,
   RuntimeFeaturesDto,
+  ContextBreakdown,
+  MemoryShortenedDto,
   RuntimeSession,
   SecureSafeCreateInput,
   SecureSafeEntryDto,
@@ -1319,6 +1321,10 @@ export const api = {
     jfetch<{ setting: MemoryNarrowing }>(`/api/sessions/${id}/memory-policy`, json("PUT", { memory: setting })),
   runtimeFeatures: (id: string) =>
     jfetch<RuntimeFeaturesDto>(`/api/harnesses/sessions/${encodeURIComponent(id)}/features`),
+  contextBreakdown: (id: string, signal?: AbortSignal) =>
+    jfetch<ContextBreakdown | null>(`/api/harnesses/sessions/${encodeURIComponent(id)}/context-breakdown`, signal ? { signal } : undefined),
+  memoryShortened: (id: string, signal?: AbortSignal) =>
+    jfetch<MemoryShortenedDto>(`/api/harnesses/sessions/${encodeURIComponent(id)}/memory-shortened`, signal ? { signal } : undefined),
   abort: (id: string, source?: string) => jfetch<void>(
     `/api/sessions/${id}/abort`,
     json("POST", source ? { source } : { source: "http" }),

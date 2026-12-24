@@ -2,10 +2,12 @@
 // copy under its data directory. Harness projectors consume the decorated
 // effective text; a failed target must not roll the canonical file back.
 import { createHash } from "node:crypto";
+import { DEFAULT_TOOL_SILENCE_MINUTES } from "@polyth/contracts";
 import { mkdirSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { atomicWrite, type ServerBehaviorSectionRegistry } from "@polyth/plugins";
+import { delegatedWorkerText } from "./delegatedWorker.ts";
 
 interface BehaviorState {
   text: string;
@@ -34,6 +36,16 @@ export interface BehaviorSection {
 export const behaviorSectionTitle = (text: string, fallback: string): string =>
   /^#{1,6}\s+(.+?)\s*$/m.exec(text)?.[1] ?? fallback;
 
+/** Whose text it is; without one, the global text. */
+export interface BehaviorAudience {
+  /** States this Space's own silence limit instead of the default. */
+  spaceId?: string;
+  /** A delegated worker's text has one more section, which no other chat sees. */
+  worker?: boolean;
+  /** Named in a worker's section: its harness starts without them. */
+  missingConnectors?: string;
+}
+
 export interface BehaviorService {
   get(): Promise<BehaviorState>;
   put(text: string, expectedRevision: string): Promise<BehaviorState>;
@@ -49,9 +61,9 @@ export interface BehaviorService {
    *  (credential boundary, package rules), the privacy default and, unless
    *  turned off, favorite-subagent routing. `keep` leaves sections out for
    *  one projection; a locked section stays whatever it answers. */
-  effectiveText(keep?: (section: BehaviorSection) => boolean): Promise<string>;
+  effectiveText(keep?: (section: BehaviorSection) => boolean, audience?: BehaviorAudience): Promise<string>;
   /** The effective text's parts, unfiltered. */
-  sections(): Promise<BehaviorSection[]>;
+  sections(audience?: BehaviorAudience): Promise<BehaviorSection[]>;
 }
 
 const MAX_BYTES = 256 * 1024;
@@ -89,9 +101,10 @@ When you tell the person about a Polyth chat (session), name it by a link they c
 
 /** Server-owned default for every agent in every harness: the tool watchdog
  *  stops a call that shows no output, so long work must run in the background. */
-export const longRunningWorkBehaviorSection = `## Long-running commands
+export const longRunningWorkBehavior = (minutes: number): string => `## Long-running commands
 
-Polyth may stop a tool call after 10 minutes, and on most harnesses it cannot see a command's output while it runs. Start commands expected to run longer in the background (the harness's own background option, or \`nohup … > file 2>&1 &\`) and check on them; never wait on them blindly.`;
+Polyth may stop a tool call after ${minutes} minutes, and on most harnesses it cannot see a command's output while it runs. Start commands expected to run longer in the background (the harness's own background option, or \`nohup … > file 2>&1 &\`) and check on them; never wait on them blindly.`;
+export const longRunningWorkBehaviorSection = longRunningWorkBehavior(DEFAULT_TOOL_SILENCE_MINUTES);
 
 /** Server-owned default for every agent in every harness: Polyth's tools are
  *  also a shell command in a local chat (`polyth-tools`, agentToolsMcp.mjs). */
@@ -113,6 +126,8 @@ export function createBehaviorService(opts: {
   /** Server- and package-owned sections placed after the editable text at
    *  apply/digest time; never exposed as editable behavior text. */
   sections?(): BehaviorSection[];
+  /** A Space's silence limit (Settings → Permissions). */
+  toolSilenceMinutes?(spaceId: string): number;
 }): BehaviorService {
   mkdirSync(dirname(opts.file), { recursive: true });
 
@@ -152,22 +167,24 @@ export function createBehaviorService(opts: {
   };
   const serverSection = (id: string, text: string, locked = false): BehaviorSection =>
     ({ id, owner: "polyth", title: behaviorSectionTitle(text, id), text, locked });
-  const sectionsOf = async (text: string): Promise<BehaviorSection[]> => {
+  const sectionsOf = async (text: string, audience: BehaviorAudience = {}): Promise<BehaviorSection[]> => {
     const sections: BehaviorSection[] = [
       { id: "custom", owner: "person", title: "Your global behavior text", text: text.trimEnd(), locked: false },
       ...(opts.sections?.() ?? []),
       serverSection("privacy", privacyBehaviorSection, true),
       serverSection("questions", questionsBehaviorSection),
       serverSection("chat-links", chatLinksBehaviorSection),
-      serverSection("long-running", longRunningWorkBehaviorSection),
+      serverSection("long-running", longRunningWorkBehavior(
+        (audience.spaceId && opts.toolSilenceMinutes?.(audience.spaceId)) || DEFAULT_TOOL_SILENCE_MINUTES)),
       serverSection("shell-tools", shellToolsBehaviorSection),
       serverSection("global-rules", globalRulesBehaviorSection),
     ];
     if ((await readPolicy()).enabled) sections.push(serverSection("delegation-routing", favoriteSubagentRoutingSection));
+    if (audience.worker) sections.push(serverSection("delegated-worker", delegatedWorkerText(audience.missingConnectors)));
     return sections.filter((section) => section.text);
   };
-  const effective = async (text: string, keep?: (section: BehaviorSection) => boolean): Promise<string> => {
-    const sections = (await sectionsOf(text)).filter((section) => section.locked || !keep || keep(section));
+  const effective = async (text: string, keep?: (section: BehaviorSection) => boolean, audience?: BehaviorAudience): Promise<string> => {
+    const sections = (await sectionsOf(text, audience)).filter((section) => section.locked || !keep || keep(section));
     return `${sections.map((section) => section.text).join("\n\n")}\n`;
   };
   const apply = async (): Promise<void> => {
@@ -236,8 +253,8 @@ export function createBehaviorService(opts: {
     },
 
     refresh: apply,
-    effectiveText: async (keep) => effective(await readText(), keep),
-    sections: async () => sectionsOf(await readText()),
+    effectiveText: async (keep, audience) => effective(await readText(), keep, audience),
+    sections: async (audience) => sectionsOf(await readText(), audience),
 
     async current(): Promise<{ revision: string; digest: string } | null> {
       const text = await effective(await readText());

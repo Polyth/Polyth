@@ -1,9 +1,9 @@
-import { rootProjects } from "@polyth/contracts";
+import { rootProjects, TOOL_SILENCE_MINUTES } from "@polyth/contracts";
 import { PERMISSION_RISK_REASONS } from "../src/risk.ts";
 import ProjectGlyph from "../../../apps/web/src/components/ProjectGlyph.tsx";
 import { Notice, Select } from "../../../apps/web/src/components/ui/index.ts";
 import {
-  EmptyState, ErrorState, ItemList, ItemRow, PageHead, Section, SettingsConflictNote,
+  EmptyState, ErrorState, ItemList, ItemRow, PageHead, ReadonlyRow, Row, Section, SettingsConflictNote,
 } from "../../../apps/web/src/components/settings/parts.tsx";
 import { tr } from "../../../apps/web/src/i18n/index.ts";
 import { useStore } from "../../../apps/web/src/store.ts";
@@ -16,6 +16,7 @@ import {
   type ApprovalDocument,
   type ApprovalLevel,
 } from "./approvalDefaults.ts";
+import { useToolSilenceDocument } from "./toolSilence.ts";
 import { APPROVAL_LEVEL_OPTIONS, ApprovalLevelChoices, ApprovalLevelSummary, approvalLevelTitle as levelTitle } from "./levels.tsx";
 
 /** Every reason a request stays with a person under Auto-Approve. The
@@ -90,7 +91,42 @@ export default function PermissionsSettingsPage() {
       </Section>
       <ProjectLevels doc={doc} draft={draft} canEdit={canEdit} />
       <SettingsConflictNote conflicts={doc.conflicts} onResolve={doc.resolve} />
+      <SilentCommands canEdit={canEdit} />
     </>
+  );
+}
+
+/** How long a command may stay silent in this Space before Polyth stops it.
+ *  The approval defaults and this limit have the same editor. */
+function SilentCommands({ canEdit }: { canEdit: boolean }) {
+  const doc = useToolSilenceDocument();
+  const label = tr("permissionbanner.toolSilenceLabel");
+  const minutes = (count: number) => tr("permissionbanner.toolSilenceMinutes", { count });
+  return (
+    <Section title={tr("permissionbanner.toolSilenceTitle")} hint={canEdit || !doc.value ? undefined : tr("permissionbanner.toolSilenceReadOnly")}>
+      {!doc.value ? (
+        doc.phase === "error"
+          ? <ErrorState compact error={doc.loadFailure} onRetry={doc.reload} />
+          : <EmptyState compact busy title={tr("common.loading")} />
+      ) : canEdit ? (
+        <Row label={label} hint={tr("permissionbanner.toolSilenceHint")} itemId="permissions.toolSilence">
+          <Select
+            label={label}
+            ariaLabel={label}
+            searchable={false}
+            value={String(doc.value.minutes)}
+            options={TOOL_SILENCE_MINUTES.map((count) => ({ value: String(count), label: minutes(count) }))}
+            onChange={(value) => {
+              const next = TOOL_SILENCE_MINUTES.find((count) => String(count) === value);
+              if (next) doc.set({ minutes: next });
+            }}
+          />
+        </Row>
+      ) : (
+        <ReadonlyRow label={label} hint={tr("permissionbanner.toolSilenceHint")} value={minutes(doc.value.minutes)} itemId="permissions.toolSilence" />
+      )}
+      <SettingsConflictNote conflicts={doc.conflicts} onResolve={doc.resolve} />
+    </Section>
   );
 }
 

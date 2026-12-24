@@ -15,6 +15,7 @@ import { dirname, join, posix, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createCapabilityContributionRegistry, createHarnessPool, createHarnessRegistry, packageCapabilityContributions, releaseProcessExecution, type RuntimeAcquisitionInfo } from "@polyth/harness-runtime";
 import { createContext, loadPlugin } from "@polyth/kernel";
+import { refreshWindowsPath, watchWindowsPath } from "@polyth/kernel/windows-path";
 import {
   activePinnedMessages,
   compactionRecoveryText,
@@ -81,6 +82,7 @@ import {
   SERVER_JOINED_SPACES,
   isJoinedSpaceId,
   SERVER_PERSON_DATA_VOLUME,
+  type WorkspaceCheckpointService,
   SERVER_PERSON_NOTICES,
   SERVER_VOICE_NOTICES,
   SERVER_CALENDAR_SOURCES,
@@ -102,6 +104,7 @@ import { createProjectService } from "./projects.ts";
 import { createPeopleRoomFiles, PEOPLE_ROOM_FILES_SERVICE } from "./peopleRoomFiles.ts";
 import { bindGitDiscoveryToDataDir } from "./gitDiscoveryBoundary.ts";
 import { createPermissionWaitingBus } from "./permissionWaiting.ts";
+import { sampleRuntimeActivity } from "./toolActivity.ts";
 import { createToolQuietBus } from "./toolQuiet.ts";
 import { defaultStallReport, watchEventLoopStalls, type EventLoopStall } from "./eventLoopStall.ts";
 import {
@@ -123,6 +126,7 @@ import {
   type RuntimeEpochSessionService,
   type RuntimePool,
 } from "./sessions.ts";
+import { createSessionCleanup, type SessionIsolationCleanup } from "./sessionCleanup.ts";
 import { resolveSessionRuntimeBinding } from "./sessionRuntime.ts";
 import { sessionStatusAfterBoot, type BootTurnState } from "./resourceStartupReconciliation.ts";
 import {
@@ -173,6 +177,7 @@ import { confirmedWorktrees, createPeopleSeparation } from "./peopleSeparation.t
 import { alwaysAsksPerson } from "./sessions/personApprovedTools.ts";
 import { holdsOutgoing, withinMatter, type OutgoingEditor } from "./sessions/outgoingHold.ts";
 import { createContextSourceStates } from "./contextSources.ts";
+import { isDelegatedWorker } from "./delegatedWorker.ts";
 import { createSessionStartStepRegistry } from "./sessionStartSteps.ts";
 import { createTurnContextRegistry } from "./turnContext.ts";
 import { createClientSettings, modelFavoriteKeys } from "./clientSettings.ts";
@@ -183,7 +188,7 @@ import { createExpiredSessionPolicy, sessionsKeptByPeople, startExpiredSessionCl
 import { createMcpConfigService, mcpEntriesFromBackendConfig, PERSONAL_MCP_PACKAGE } from "./mcp.ts";
 import { createCapabilityProvisioningController, reconcilePinnedHarness } from "./capabilityProvisioning.ts";
 import { guardedPermissions, spaceHasGuardedMember } from "./accountGuardrails.ts";
-import { AGENT_TOOLS_PATH, authorizePackageToolAfterPermissions, createAgentToolBridge, packageAnswersHarness, redactToolInput, summarizeToolInput } from "./agentTools.ts";
+import { AGENT_TOOLS_PATH, POLYTH_SESSION_CONTROL_TOOL_ID, authorizePackageToolAfterPermissions, createAgentToolBridge, packageAnswersHarness, redactToolInput, summarizeToolInput } from "./agentTools.ts";
 import { createSecureSafeService, secureSafeBehaviorSection } from "./secureSafe.ts";
 import { createModelVisibilityService, parseVisibility } from "./modelVisibility.ts";
 import { createVoiceSettings } from "./voice.ts";
@@ -855,6 +860,9 @@ export async function boot(opts: BootOptions = {}) {
     });
   }
   root.provide(CAP.sessionPersistence, store);
+  // Windows: what is started from here on also gets the folders added to PATH
+  // after this server started (`withFreshPath`).
+  const stopWatchingWindowsPath = watchWindowsPath();
   let shuttingDown = false;
   const isShuttingDown = (): boolean => shuttingDown;
   const beginShutdown = (): void => {
@@ -2026,13 +2034,17 @@ export async function boot(opts: BootOptions = {}) {
       await dispose();
     },
     async beforeCreate(provider, context) {
+      refreshWindowsPath();
       if (capabilityController) await capabilityController.reconcile(provider, context);
       // The chat's shell reaches the same tools through `polyth-tools`.
       const tools = capabilityController?.launchEnv(context, provider.descriptor.id);
       // A local process for a person who does not own the installation takes
       // its Git/GitHub/SSH identity from their own home, not from the host.
       const personHome = context.remote ? undefined : peopleSeparation.homeFor(context.actorUserId, context.spaceId);
-      if (!tools && !personHome) return undefined;
+      // Read from the chat's row for every new runtime, never from the chat.
+      const bare = await capabilityController?.withoutAccountConnectors(context, provider.descriptor.id)
+        ? { withoutAccountConnectors: true as const } : {};
+      if (!tools && !personHome) return bare;
       // Where the host can contain files too, the process starts in the
       // person's sandbox. It sees the tools' launchers and this chat's own
       // grant folder, never the other chats' grants.
@@ -2055,6 +2067,7 @@ export async function boot(opts: BootOptions = {}) {
         }
         : undefined;
       return {
+        ...bare,
         launchEnv: {
           env: tools?.env ?? {}, pathPrepend: tools?.pathPrepend ?? [],
           ...(personHome ? { personHome } : {}), ...(sandbox ? { sandbox } : {}),
@@ -2302,6 +2315,8 @@ export async function boot(opts: BootOptions = {}) {
     policyFile: `${dataDir}/behavior-policy.json`,
     onChanged: reconcileLive,
     sections: serverBehaviorSections,
+    toolSilenceMinutes: (spaceId) =>
+      (svc<NonNullable<SessionDeps["toolSilence"]>>("permissions.tool-silence")?.limitMs(spaceId, Date.now()) ?? 600_000) / 60_000,
   });
   // Read and change global instructions from a chat. Only the instance
   // owner's own turn may change them, and a person approves every change.
@@ -2531,6 +2546,7 @@ export async function boot(opts: BootOptions = {}) {
     mcp,
     file: `${dataDir}/capability-status.json`,
     contextSources,
+    delegatedWorker: async (sessionId) => isDelegatedWorker(await store.projection(sessionId), sessionId),
     contributionAllowed: (owner, context) => {
       if (owner === "polyth") return true;
       const managed = svc<import("@polyth/plugins").PluginRegistry>("plugins.managed");
@@ -3270,6 +3286,7 @@ export async function boot(opts: BootOptions = {}) {
     };
   const autoAcceptStore = svc<NonNullable<SessionDeps["autoAccept"]>>("permissions.auto-accept");
   const approvalDefaults = svc<NonNullable<SessionDeps["approvalDefaults"]>>("permissions.approval-defaults");
+  const toolSilence = svc<NonNullable<SessionDeps["toolSilence"]>>("permissions.tool-silence");
   // The browser package owns its captures; resolve its service per call so a
   // disabled or removed package simply means "no artifact".
   type BrowserArtifacts = NonNullable<SessionDeps["browserArtifacts"]>;
@@ -3278,6 +3295,11 @@ export async function boot(opts: BootOptions = {}) {
     commit: async (ids, projectId) => { await svc<BrowserArtifacts>("browser.artifacts")?.commit?.(ids, projectId); },
   };
 
+  const sessionCleanup = createSessionCleanup({
+    checkpoints: () => svc<WorkspaceCheckpointService>("workspace.checkpoints"),
+    isolation: () => svc<SessionIsolationCleanup>("isolation"),
+    project: (projectId) => projects.get(projectId),
+  });
   const sessions = createSessionService({
     store,
     ...(opts.modelTurnsDisabled ? { modelTurnsDisabled: true } : {}),
@@ -3301,6 +3323,8 @@ export async function boot(opts: BootOptions = {}) {
     harnesses: {
       staticFeatures: (harnessId) =>
         harnesses.providers().find((provider) => provider.descriptor.id === harnessId)?.staticFeatures,
+      recoveryLimits: (harnessId) =>
+        harnesses.providers().find((provider) => provider.descriptor.id === harnessId)?.recoveryLimits,
       displayName: (harnessId) =>
         harnesses.providers().find((provider) => provider.descriptor.id === harnessId)?.descriptor.name,
       relay: (harnessId) => {
@@ -3387,37 +3411,29 @@ export async function boot(opts: BootOptions = {}) {
         remote: Boolean(project?.remote),
       }, harnessId);
     },
-    cleanupSessionResources: async ({ projection, releaseExecution }) => {
-      // A deleted chat's file checkpoints go with it: only its refs are
-      // dropped (git prunes the objects), before any worktree is released.
-      const checkpoints = svc<NonNullable<ReturnType<NonNullable<SessionDeps["checkpoints"]>>>>("workspace.checkpoints");
-      if (checkpoints) {
-        const project = await projects.get(projection.projectId).catch(() => undefined);
-        const cwd = project && !project.remote
-          ? projection.isolation?.worktreePath ?? projection.worktreePath ?? project.path
-          : undefined;
-        await checkpoints.forget(projection.id, cwd).catch((error: unknown) => {
-          console.warn(`[polyth] could not drop checkpoints of ${projection.id}`, error);
-        });
-      }
-      // Its native transcript skeletons go too (harness-runtime records them).
-      await services.get(SERVER_NATIVE_SKELETONS)?.forget(projection).catch((error: unknown) => {
-        console.warn(`[polyth] could not drop native skeletons of ${projection.id}`, error);
-      });
-      if (projection.isolation?.kind !== "git-worktree" && !projection.workspace?.repositories.some((row) => row.isolation)) return;
-      const isolation = svc<{
-        cleanupForSessionDelete(
-          session: typeof projection,
-          release: (cwd: string) => Promise<void>,
-        ): Promise<void>;
-      }>("isolation");
-      if (!isolation) {
-        throw Object.assign(new Error("git isolation cleanup is unavailable"), {
-          code: "unsupported",
-        });
-      }
-      await isolation.cleanupForSessionDelete(projection, releaseExecution);
+    ownHistoryReachable: async (sessionId, harnessId) => {
+      const proj = await store.projection(sessionId);
+      const project = proj ? await projects.get(proj.projectId) : undefined;
+      if (!capabilityController || !proj || !project) return false;
+      const space = spaceGateway.resolveInternal(project.spaceId);
+      // The refusals of the tool itself (sessionControlTool.ts) and of its
+      // authorization; a call inside its own project asks nobody otherwise.
+      const privacy = sessionPrivacy(space.spaceId, sessionId);
+      if (project.people || (privacy && !privacy.privateTo && (project.personal || project.parentProjectId))) return false;
+      const permissions = svc<{
+        evaluate(permission: string, patterns: string[], projectId?: string, sessionId?: string): "allow" | "deny" | "ask";
+      }>("permissions");
+      if (permissions?.evaluate("package-tool", [POLYTH_SESSION_CONTROL_TOOL_ID], project.id, sessionId) === "deny") return false;
+      return capabilityController.toolReachable({
+        space,
+        spaceId: space.spaceId,
+        projectId: project.id,
+        cwd: proj.worktreePath ?? project.path,
+        sessionId,
+        remote: Boolean(project.remote),
+      }, harnessId, POLYTH_SESSION_CONTROL_TOOL_ID);
     },
+    cleanupSessionResources: sessionCleanup.beforeDelete,
     releaseArchivedCheckouts: async ({ sessionId, releaseExecution, onlyEmpty }) => {
       const isolation = svc<{
         releaseArchivedCheckouts(
@@ -3440,7 +3456,16 @@ export async function boot(opts: BootOptions = {}) {
     },
     // A deleted chat can never notify again: its creator bindings would
     // otherwise stay in notifications.json for as long as the file lives.
-    onSessionDeleted: async (sessionId) => { await notifications.forgetSession(sessionId); },
+    // Its native transcript skeletons go too (harness-runtime records them),
+    // for every chat and only now: a refused deletion keeps them, and what a
+    // crash leaves here the package removes at its next start.
+    onSessionDeleted: async (sessionId, projection) => {
+      await sessionCleanup.afterDelete(projection);
+      await services.get(SERVER_NATIVE_SKELETONS)?.forget(projection).catch((error: unknown) => {
+        console.warn(`[polyth] could not drop native skeletons of ${sessionId}`, error);
+      });
+      await notifications.forgetSession(sessionId);
+    },
     onSessionReleased: async ({ sessionId, projectId, cwd }) => {
       const project = await projects.get(projectId);
       const space = spaceGateway.resolveInternal(project?.spaceId);
@@ -3476,6 +3501,8 @@ export async function boot(opts: BootOptions = {}) {
     // choices live with the canonical session projection.
     ...(autoAcceptStore ? { autoAccept: autoAcceptStore } : {}),
     ...(approvalDefaults ? { approvalDefaults } : {}),
+    ...(toolSilence ? { toolSilence } : {}),
+    toolActivity: { sample: sampleRuntimeActivity },
     notify: {
       attention: (sessionId, kind, requestId, questions) => {
         if (turnNotificationClaims.attention({ sessionId, kind, ...(requestId ? { requestId } : {}), ...(questions ? { questions } : {}) })) return;
@@ -4239,6 +4266,7 @@ export async function boot(opts: BootOptions = {}) {
     eventWaiters.close();
     warmPolicySubscription?.dispose();
     warmPolicy.dispose();
+    stopWatchingWindowsPath();
     clearInterval(pristineSweepTimer);
     // Revoke Browser's self-origin exception before the listener can release
     // its port to another local process. The service also checks

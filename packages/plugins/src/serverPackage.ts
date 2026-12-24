@@ -1343,7 +1343,19 @@ export interface ContextSourceScope {
   readonly projectId: string;
   readonly harnessId?: string;
   readonly sessionId?: string;
+  /** The chat is a delegated worker: an agent opened it with `agent.spawn`
+   *  (`SessionProjection.delegated`). No opinion then means the server's
+   *  worker set, not `on`. Never set for a runtime several chats share. */
+  readonly worker?: true;
 }
+
+/** The section only a delegated worker gets: who reads it and how to finish. */
+export const DELEGATED_WORKER_SOURCE_ID = "behavior:delegated-worker";
+
+/** The connectors a harness loads from the person's account by itself
+ *  (`HarnessDescriptor.accountConnectors`). Asked about for a delegated worker
+ *  only, where no opinion means it starts without them; never reported. */
+export const ACCOUNT_CONNECTORS_SOURCE_ID = "harness:account-connectors";
 
 /** One source with its size and the state the current policy gives it.
  *  Sizes are characters of what Polyth hands the harness, not provider tokens. */
@@ -1365,7 +1377,8 @@ export interface ContextSourceReport extends ContextSourceRef {
   readonly state: ContextSourceState;
 }
 
-/** Answers for one source in one scope; `undefined` means no opinion (`on`).
+/** Answers for one source in one scope; `undefined` means no opinion (`on`, or
+ *  the server's worker set for a delegated worker).
  *  Called synchronously on every projection: answer from memory, never do I/O.
  *  A throwing policy counts as no opinion. */
 export type ContextSourcePolicy = (

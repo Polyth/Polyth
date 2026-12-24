@@ -3,8 +3,10 @@ import { createHash, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { uptime } from "node:os";
 import { dirname, join } from "node:path";
+import { withFreshPath } from "@polyth/kernel/windows-path";
 import type { ExecutionReleaseProof, MutationOutcome, RuntimeSessionBinding } from "@polyth/contracts";
 import { createProcessAuthority, releaseProcessExecution } from "./authority.ts";
+import { trackRuntimeProcess } from "./processActivity.ts";
 export { createProcessContainmentBoundary, releaseProcessContainmentRecord, type ProcessContainmentBoundary } from "./authority.ts";
 
 export interface HarnessProcessAuthority {
@@ -424,6 +426,7 @@ export async function createPortableHarnessAuthority(
     spawn(command, args, options = {}) {
       if (child) throw Object.assign(new Error("Authority already owns a process"), { code: "conflict" });
       const { detached: _detached, stdio: _stdio, ...spawnOptions } = options;
+      const env = withFreshPath(options.env ?? process.env);
       try {
         if (containment && jobs) {
           // polyth-job.exe enters the job first and starts the command in it,
@@ -431,7 +434,7 @@ export async function createPortableHarnessAuthority(
           const launch = jobs.launch(containment.job, windowsCommandLine(command, args, options.shell));
           child = spawn(launch.command, launch.args, {
             ...spawnOptions,
-            env: { ...(options.env ?? process.env), ...launch.env },
+            env: { ...env, ...launch.env },
             shell: false,
             stdio: ["pipe", "pipe", "pipe"],
             windowsHide: true,
@@ -446,7 +449,7 @@ export async function createPortableHarnessAuthority(
             ...spawnOptions,
             // The tag every descendant inherits: what a later Polyth looks for
             // after a crash. It names the authority and is not a secret.
-            ...(group ? { env: { ...(options.env ?? process.env), [AUTHORITY_TAG]: `${state.authorityId}.${state.generation}` } } : {}),
+            env: group ? { ...env, [AUTHORITY_TAG]: `${state.authorityId}.${state.generation}` } : env,
             shell: shim || options.shell || false,
             // A dedicated POSIX process group lets explicit disposal terminate
             // the normal descendant tree. Windows uses taskkill /T instead.
@@ -456,6 +459,7 @@ export async function createPortableHarnessAuthority(
           });
         }
         pid = child.pid;
+        trackRuntimeProcess(state.authorityId, state.generation, child);
         if (group && pid) {
           group.pgid = pid;
           persistPortableState(file, state);

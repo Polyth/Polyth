@@ -18,7 +18,7 @@ const SESSION_METHODS = new Set<PropertyKey>([
   "queueEdit", "queueSendNow", "queueEditCancel", "queueReorder", "queueRemove", "pinContext",
   "unpinContext", "autoAcceptGet", "autoAcceptSet", "confirmBorrowedRuntimeEpoch", "saveDraft",
   "markRead", "postPersonMessage", "decidePersonAccess", "mentionCandidates", "chatMentionCandidates", "setPersonMute",
-  "runtimeFeatures", "renameWorktreeBranch", "patchIsolation", "rebindWorkspace",
+  "runtimeFeatures", "contextBreakdown", "memoryShortened", "renameWorktreeBranch", "patchIsolation", "rebindWorkspace",
   "switchHarness", "cancelHarnessSwitch", "restartRuntime", "debug", "recordWait",
 ]);
 const BLOCKED_STORE_MUTATIONS = new Set<PropertyKey>([
@@ -212,6 +212,14 @@ function packageStore(host: ServerPackageHost): ServerPackageHost["store"] {
           await guard(sessionId);
           return Reflect.apply(method, target, [sessionId, ...rest]);
         };
+      }
+      if (property === "sessionDeleted") {
+        // A yes or no about one id. The deleted row that named its Space is
+        // gone, so there is nothing to admit it through.
+        const value = Reflect.get(target, property, receiver);
+        if (typeof value !== "function") return value;
+        const method = value as (sessionId: string) => Promise<boolean>;
+        return async (sessionId: string) => await Reflect.apply(method, target, [sessionId]) === true;
       }
       if (property === "latestSeqs") {
         // Seq numbers only, fenced to the named Space inside the query. The

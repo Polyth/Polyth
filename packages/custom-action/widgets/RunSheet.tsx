@@ -18,7 +18,7 @@ import {
 } from "../../../apps/web/src/components/ui/index.ts";
 import type { ActionRunDto, CustomActionDto } from "../src/actionModel.ts";
 import { outputBlock } from "../src/chatPrompt.ts";
-import { terminalPlainText } from "../src/terminalText.ts";
+import { terminalPlainText } from "@polyth/contracts/terminal-text";
 import { actionApi } from "./api.ts";
 import ActionGlyph from "./ActionGlyph.tsx";
 import { actionHost } from "./host.ts";

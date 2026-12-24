@@ -735,3 +735,16 @@ test("client settings: an identical put still advances the revision; an identica
   // The compact file reads back.
   assert.deepEqual(createClientSettings({ file }).get("usr_a").settings.modelVisibility, { hidden: ["y"] });
 });
+
+test("the long-running instruction states the Space's own silence limit, and only that Space's", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "polyth-behavior-limit-"));
+  const limits: Record<string, number> = { a: 30 };
+  const behavior = createBehaviorService({ file: join(dir, "behavior.md"), toolSilenceMinutes: (spaceId) => limits[spaceId] ?? 10 });
+  assert.match(await behavior.effectiveText(undefined, { spaceId: "a" }), /stop a tool call after 30 minutes/);
+  assert.equal(await behavior.effectiveText(undefined, { spaceId: "b" }), await behavior.effectiveText());
+  assert.match(await behavior.effectiveText(), /stop a tool call after 10 minutes/);
+  assert.match((await behavior.sections({ spaceId: "a" })).find((section) => section.id === "long-running")!.text, /30 minutes/);
+  const worker = await behavior.effectiveText(undefined, { spaceId: "a", worker: true });
+  assert.match(worker, /stop a tool call after 30 minutes/, "a delegated worker is told the same limit");
+  assert.match(worker, /## Delegated work/);
+});

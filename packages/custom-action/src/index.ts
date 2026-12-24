@@ -3,4 +3,4 @@
 // are imported by the server entry only.
 export * from "./actionModel.ts";
 export * from "./chatPrompt.ts";
-export * from "./terminalText.ts";
+export * from "@polyth/contracts/terminal-text";

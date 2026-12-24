@@ -10,6 +10,7 @@ import {
 import { firstRequestTokens, reportTotals } from "./report.ts";
 import { chatSourceRows, createChatOverridesStore, normalizeChatOverrides } from "./chat.ts";
 import { createContextPolicyStore } from "./store.ts";
+import { subagentRule } from "./subagents.ts";
 import {
   CONTEXT_CHAT_PATH,
   CONTEXT_PACKAGE_ID,
@@ -51,9 +52,13 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
   const measured = new Map<string, { projectId: string; tokens: number }>();
 
   // A chat's own switch only takes a source away; the profile answers the rest.
-  const policy: ContextSourcePolicy = (source, scope) =>
-    (scope.sessionId ? chatRule(chats.read(scope.spaceId, scope.sessionId), source) : undefined)
-      ?? ruleFor(profileFor(store.read(scope.spaceId), scope), source);
+  const policy: ContextSourcePolicy = (source, scope) => {
+    const own = scope.sessionId ? chatRule(chats.read(scope.spaceId, scope.sessionId), source) : undefined;
+    if (own) return own;
+    const saved = store.read(scope.spaceId);
+    const profile = profileFor(saved, scope);
+    return scope.worker ? subagentRule(saved, profile, source) : ruleFor(profile, source);
+  };
 
   /** The chat as the caller may see it: the Space-scoped service refuses a
    *  chat of another Space or one hidden from this person. */

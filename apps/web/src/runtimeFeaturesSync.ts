@@ -15,13 +15,17 @@ const sameContextWindow = (
   && left?.compaction?.lastAt === right?.compaction?.lastAt;
 
 /** True when a loaded runtime-features payload should be refreshed after a
- *  projection update (commands, live context telemetry, or harness binding). */
+ *  projection update (a finished turn, commands, live context telemetry, or
+ *  harness binding). */
 export function shouldRefreshRuntimeFeatures(
   prev: SessionProjection | undefined,
   next: SessionProjection,
   hasLoadedFeatures: boolean,
 ): boolean {
   if (!hasLoadedFeatures) return false;
+  // A runtime may learn what it offers from its first answers (the context
+  // breakdown), and a restarted one learns it again: look once per turn.
+  if (prev?.status === "working" && next.status !== "working") return true;
   if ((prev?.nativeCommandsRevision ?? 0) !== (next.nativeCommandsRevision ?? 0)) return true;
   if (!sameContextWindow(prev?.contextWindow, next.contextWindow)) return true;
   if (prev?.resolvedHarnessId !== next.resolvedHarnessId) return true;

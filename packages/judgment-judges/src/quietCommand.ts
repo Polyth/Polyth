@@ -1,5 +1,6 @@
-// Quiet commands: a call that printed nothing for 9 minutes is about to be
-// stopped by Polyth. A judge decides whether it is still working. The only
+// Quiet commands: a call that printed nothing for almost its Space's silence
+// limit is about to be stopped by Polyth, which found no sign of work in its
+// processes or could not look at them. A judge decides whether it is still working. The only
 // thing it can do is press Keep running; every other outcome (stuck, unsure,
 // low chance, timeout, error) leaves the stop to run, so Polyth's behavior is
 // today's unless the judge is confident.
@@ -14,7 +15,7 @@ export const QUIET_COMMAND_USE = "judges.quiet-command";
 export const QUIET_COMMAND: JudgmentUseDescriptor = {
   id: QUIET_COMMAND_USE, packageId: PACKAGE_ID, order: 23,
   title: "Quiet commands",
-  description: "When a command has printed nothing for 9 minutes and nobody pressed Keep running, a judge decides: still working (it keeps running, up to the 60-minute limit) or stuck (Polyth stops it at 10 minutes).",
+  description: "About a minute before Polyth would stop a silent command, when its processes show no work or cannot be read and nobody pressed Keep running, a judge decides: still working (it keeps running, up to the 60-minute limit) or stuck (Polyth stops it on time).",
   effect: "When it is confident the command is still working, Polyth presses Keep running for it. Otherwise nothing changes and the silence stop runs on time.",
   scope: "judges.quiet-command.v1", evidence: "short", defaultEnabled: false,
   params: [

@@ -1,4 +1,4 @@
-import type { JsonObject } from "@polyth/contracts";
+import { questionPreview, type JsonObject } from "@polyth/contracts";
 
 /**
  * Claude Code's `AskUserQuestion` tool reaches the host through `canUseTool`
@@ -14,12 +14,14 @@ export const CLAUDE_QUESTION_TOOL = "AskUserQuestion";
 export interface ClaudeQuestion {
     question: string;
     header?: string;
-    options: Array<{ label: string; description?: string }>;
+    options: Array<{ label: string; description?: string; preview?: string }>;
     multi: boolean;
 }
 
 const MAX_QUESTIONS = 16;
 const MAX_OPTIONS = 64;
+/** Characters the previews of one call keep together. */
+const MAX_PREVIEWS = 48_000;
 
 const text = (value: unknown): string | undefined =>
     typeof value === "string" && value.trim() ? value.trim() : undefined;
@@ -31,6 +33,7 @@ export function parseClaudeQuestions(input: Record<string, unknown>): ClaudeQues
     const raw = input.questions;
     if (!Array.isArray(raw) || !raw.length || raw.length > MAX_QUESTIONS) return undefined;
     const questions: ClaudeQuestion[] = [];
+    let previews = 0;
     for (const value of raw) {
         const item = row(value);
         const question = text(item?.question);
@@ -43,7 +46,10 @@ export function parseClaudeQuestions(input: Record<string, unknown>): ClaudeQues
             if (!label || seen.has(label) || options.length >= MAX_OPTIONS) continue;
             seen.add(label);
             const description = text(entry?.description);
-            options.push({ label, ...(description ? { description } : {}) });
+            const drawn = questionPreview(entry?.preview);
+            const preview = drawn && previews + drawn.length <= MAX_PREVIEWS ? drawn : undefined;
+            previews += preview?.length ?? 0;
+            options.push({ label, ...(description ? { description } : {}), ...(preview ? { preview } : {}) });
         }
         const header = text(item.header);
         questions.push({ question, ...(header ? { header } : {}), options, multi: item.multiSelect === true });
@@ -59,7 +65,7 @@ export const claudeQuestionItems = (questions: readonly ClaudeQuestion[]): JsonO
     prompt: question.question,
     type: question.options.length ? (question.multi ? "multi" : "single") : "text",
     ...(question.options.length
-        ? { options: question.options.map((option) => ({ value: option.label, label: option.label, ...(option.description ? { description: option.description } : {}) })), allowOther: true }
+        ? { options: question.options.map((option) => ({ value: option.label, label: option.label, ...(option.description ? { description: option.description } : {}), ...(option.preview ? { preview: option.preview } : {}) })), allowOther: true }
         : {}),
     required: true,
 }));

@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { principalHasFullAccess, type ProjectService, type RouteHandler, type RouteRequest, type SessionService } from "@polyth/contracts";
+import { isToolSilenceMinutes, principalHasFullAccess, type ProjectService, type RouteHandler, type RouteRequest, type SessionService } from "@polyth/contracts";
 import { hasInstanceOwnerAuthority, requireInstanceOwnerAuthority } from "@polyth/contracts/instance-authority";
 import {
   localOnlyRemoteAccess,
@@ -14,6 +14,7 @@ import {
   createAutoAcceptStore,
   createPermissionScopeCheck,
   createPermissionService,
+  createToolSilenceService,
   isApprovalLevel,
   PERMISSION_SCOPE_CHECK_USE,
   type ApprovalDefaultsService,
@@ -22,6 +23,8 @@ import {
   type AutoAcceptStore,
   type PermissionScopeCheck,
   type PermissionService,
+  type ToolSilenceService,
+  type ToolSilenceState,
 } from "./index.ts";
 import { latestPersonRequest } from "./scopeCheckSources.ts";
 
@@ -176,6 +179,38 @@ export function approvalDefaultsRoutes(
   };
 }
 
+export const TOOL_SILENCE_PATH = "/api/permissions/tool-silence";
+
+export interface ToolSilenceDto extends ToolSilenceState {
+  /** Whether the reader may change it: the instance owner. */
+  canEdit: boolean;
+}
+
+/** How long a command may stay silent in this Space. The same people as the
+ *  approval defaults: any member reads it, the instance owner changes it, and
+ *  only a person raises it, so an agent never extends its own limit. */
+export function toolSilenceRoutes(service: ToolSilenceService): RouteHandler {
+  return async (request: RouteRequest) => {
+    if (request.path !== TOOL_SILENCE_PATH) return false;
+    const spaceId = request.space.spaceId;
+    const dto = (state: ToolSilenceState): ToolSilenceDto => ({ ...state, canEdit: hasInstanceOwnerAuthority(request) });
+    if (request.method === "GET") {
+      request.json(200, dto(service.get(spaceId)));
+      return true;
+    }
+    if (request.method !== "PUT") return false;
+    const input = await request.body();
+    const minutes = input.minutes;
+    requireInstanceOwnerAuthority(request, "The silence limit can only be changed by the instance owner");
+    if (!isToolSilenceMinutes(minutes)) throw invalid("minutes must be 10, 20, 30 or 60");
+    if (minutes > service.get(spaceId).minutes && !personIngress(request)) {
+      throw forbidden("Only a person in Polyth settings can raise the silence limit");
+    }
+    request.json(200, dto(service.set(spaceId, minutes, request.space.userId, expectedRevisionOf(input))));
+    return true;
+  };
+}
+
 export function autoAcceptRoutes(sessions: SessionService): RouteHandler {
   return async (request) => {
     const match = request.path.match(
@@ -229,13 +264,16 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
   );
   // Per-Space, so one Space's choice never reaches another tenant. The file
   // keeps the name older servers read ("Full access in every chat").
-  const approvalDefaults = createApprovalDefaultsService((spaceId) => {
+  const spaceFile = (name: string) => (spaceId: string): string | undefined => {
     try {
-      return join(host.spaceStorage(host.systemSpaceContext(spaceId)).packageDir(host.pluginId), "full-access.json");
+      return join(host.spaceStorage(host.systemSpaceContext(spaceId)).packageDir(host.pluginId), name);
     } catch {
       return undefined;
     }
-  });
+  };
+  const approvalDefaults = createApprovalDefaultsService(spaceFile("full-access.json"));
+  const toolSilence = createToolSilenceService(spaceFile("tool-silence.json"));
+  host.services.provide(serverServiceKey<ToolSilenceService>("permissions.tool-silence"), toolSilence);
   host.services.provide(
     serverServiceKey<ApprovalDefaultsService>("permissions.approval-defaults"),
     approvalDefaults,
@@ -275,9 +313,10 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
   );
   const sessionRoutes = autoAcceptRoutes(host.sessions);
   const settingsRoutes = approvalDefaultsRoutes(approvalDefaults, (request) => host.forSpace(request.space).projects);
+  const silenceRoutes = toolSilenceRoutes(toolSilence);
   return {
     remoteAccess: localOnlyRemoteAccess(["permissions"]),
-    routes: async (request) => await settingsRoutes(request) || await sessionRoutes(request),
+    routes: async (request) => await settingsRoutes(request) || await silenceRoutes(request) || await sessionRoutes(request),
     onEnable() {
       enabled = true;
       judgment();

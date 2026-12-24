@@ -744,6 +744,78 @@ test("a completed child that still has background work says so in the wake, froz
   await store.close();
 });
 
+test("a turn that ends with live background work is not reported as the end, and the one-shot watch stays armed", async () => {
+  const h = harness();
+  await seed(h.store, "target");
+  await h.store.upsertProjection({ ...projection("child"), parentId: "target" });
+  const watch = await h.coordinator.create(space, { sourceSessionId: "child", targetSessionId: "target" });
+
+  await h.store.append("child", "turn/stopped", {
+    reason: "completed", turnId: "one", background: { count: 1, names: ["npm test"] },
+  });
+  await h.coordinator.kick("child");
+  assert.equal(h.sends.length, 1);
+  const running = h.sends[0]!.input.text;
+  assert.doesNotMatch(running, /terminated|completed successfully/);
+  assert.match(running, /^A watched Polyth session ended its turn, but its background work is still running\.\nSession: child\n/);
+  assert.match(running, /Background work: idle, but 1 background task still running: npm test/);
+  assert.match(running, /Read that session's last message now: if what you asked for is there, continue without waiting\./);
+  assert.match(running, /may take another turn when the work ends, and this watch, which stays armed, then reports again\./);
+  assert.match(running, /left running on purpose \(a dev server, a watcher\) gives no further report/,
+    "a parent must not wait for a report that never comes");
+  assert.doesNotMatch(running, /agent\.merge/, "unfinished work is not offered for merging");
+  assert.ok(await h.store.sessionWatch(watch.id), "the watch stays armed");
+
+  // A process that never ends wakes nobody again by itself.
+  await h.coordinator.kick("child");
+  await h.coordinator.recover();
+  assert.equal(h.sends.length, 1, "each wake needs a new stop");
+
+  const stop = await h.store.append("child", "turn/stopped", { reason: "completed", turnId: "two" });
+  await h.coordinator.kick("child");
+  assert.equal(h.sends.length, 2);
+  assert.equal(h.sends[1]!.input.text, [
+    "A watched Polyth session has terminated.",
+    "Session: child",
+    "Project: project-watch",
+    "Result: completed successfully",
+    `Terminal event seq: ${stop.seq}`,
+    "",
+    "Inspect that session with the Polyth session tools if its result matters, then continue your orchestration task.",
+    "If you spawned it with isolation=isolated, its changes reach your checkout only through agent.merge (or agent.discard); agent.list shows what is still unmerged.",
+  ].join("\n"));
+  assert.equal(await h.store.sessionWatch(watch.id), undefined);
+
+  await h.coordinator.close();
+  await h.store.close();
+});
+
+test("watching a child again while its first watch is still armed gives one wake per stop", async (t) => {
+  const h = busyTargetHarness();
+  t.after(h.dispose);
+  await seed(h.store, "child", "target");
+  await h.occupy("target");
+  const first = await h.coordinator.create(space, { sourceSessionId: "child", targetSessionId: "target" });
+  await h.store.append("child", "turn/stopped", {
+    reason: "completed", turnId: "one", background: { count: 1, names: ["npm test"] },
+  });
+  await h.coordinator.kick("child");
+  // watchCaller asks for the same watch; session.watch may name other events.
+  const same = await h.coordinator.create(space, { sourceSessionId: "child", targetSessionId: "target" });
+  assert.equal(same.id, first.id);
+  await h.coordinator.create(space, { sourceSessionId: "child", targetSessionId: "target", events: ["completed"] });
+  assert.equal((await h.store.queueList("target")).length, 1);
+
+  await h.store.append("child", "turn/stopped", { reason: "completed", turnId: "two" });
+  await h.coordinator.kick("child");
+  const wakes = (await h.store.queueList("target")).map((item) => item.text.split("\n")[0]);
+  assert.deepEqual(wakes, [
+    "A watched Polyth session ended its turn, but its background work is still running.",
+    "A watched Polyth session has terminated.",
+  ]);
+  assert.equal((await h.coordinator.list(space)).length, 0, "both watches ended with the child");
+});
+
 test("the terminal event freezes live background work and only for a completed turn", async (t) => {
   const h = harness();
   const listeners = new Set<(id: string, event: RuntimeEvent) => void>();

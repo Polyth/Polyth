@@ -4495,11 +4495,19 @@ body[data-desktop-low-resource="true"] .timeline > .rewind-leaving { animation: 
 /* An open question is a conversation row (QuestionCards.tsx): the card sits
    in the one timeline scrollport at its full height, so a long question
    scrolls with the chat instead of being capped, clipped or stacked over the
-   composer. Its footer sticks to the scrollport's bottom edge while any part
+   composer. Its footer sticks above the composer's edge while any part
    of the card is in view, so the decision is never more than a glance away. */
-.msg.question-open { align-items: stretch; }
+.msg.question-open {
+  align-items: stretch;
+  /* What floats over the end of the transcript and fades its last lines: the
+     composer dock's overlap, or on a phone the fade alone. The footer sticks
+     above it. */
+  --question-rest: max(var(--timeline-dock-overlap, 0px), var(--space-5));
+}
 .question-card {
   container-type: inline-size;
+  /* Ends the pinned footer's cover (below) at the card. */
+  overflow: clip;
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
@@ -4727,6 +4735,38 @@ body[data-desktop-low-resource="true"] .timeline > .rewind-leaving { animation: 
   line-height: var(--font-meta-lh);
   overflow-wrap: anywhere;
 }
+/* What an option looks like (QuestionPreview.tsx): under its option, on the
+   text's edge. */
+.question-preview {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+  font-size: var(--font-label);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.question-preview-body { min-width: 0; }
+.question-preview-body > :first-child { margin-block-start: 0; }
+.question-preview-body > :last-child { margin-block-end: 0; }
+.question-options .question-preview-name,
+.question-preview-none { display: none; }
+/* Where there is room, one stands beside the options. It spans their rows, and
+   the last of those takes up what it is taller by. */
+@container (min-width: 600px) {
+  .question-options[data-previews] {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    grid-template-rows: repeat(calc(var(--question-rows) - 1), auto) 1fr;
+    align-items: start;
+    column-gap: var(--space-4);
+  }
+  .question-options[data-previews] > * { grid-column: 1; }
+  .question-options[data-previews] > :is(.question-preview, .question-preview-none) {
+    grid-area: 1 / 2 / span var(--question-rows);
+  }
+  .question-options[data-previews] > .question-preview:not([data-active]) { display: none; }
+  .question-options[data-previews] .question-preview-name,
+  .question-preview-none { display: block; }
+}
 .question-answer-input { width: 100%; min-height: var(--control-h-lg); }
 /* The typed answer belongs to "Other": it hangs under that option's text. */
 .question-other-input {
@@ -4742,7 +4782,7 @@ body[data-desktop-low-resource="true"] .timeline > .rewind-leaving { animation: 
 .question-actions {
   position: sticky;
   z-index: 1;
-  inset-block-end: 0;
+  inset-block-end: var(--question-rest, 0px);
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -4753,6 +4793,16 @@ body[data-desktop-low-resource="true"] .timeline > .rewind-leaving { animation: 
   border-end-start-radius: var(--radius-card);
   border-end-end-radius: var(--radius-card);
   background: var(--material-glass);
+}
+/* Pinned, it also covers the options that pass below it. */
+.question-actions::after {
+  content: "";
+  position: absolute;
+  inset-block-start: 100%;
+  inset-inline: 0;
+  block-size: var(--question-rest, 0px);
+  background: inherit;
+  pointer-events: none;
 }
 .question-actions .question-reject { color: var(--muted); }
 /* Answer later: a quiet word at the title's end, before the copy tools, the
@@ -4795,7 +4845,8 @@ body[data-desktop-low-resource="true"] .timeline > .rewind-leaving { animation: 
    where an open question's footer sticks: lift it clear of that row. */
 .focus-conversation:has(.timeline > .question-open) .timeline-reveal,
 .timeline-shell:has(.timeline > .question-open) .timeline-reveal {
-  translate: -50% calc(-1 * (var(--space-2) + var(--space-3) + max(var(--control-h-sm), var(--hit-min)) + 1px));
+  translate: -50% calc(-1 * (var(--space-2) + var(--space-3) + max(var(--control-h-sm), var(--hit-min)) + 1px
+    + max(0px, var(--space-5) - var(--timeline-dock-overlap, 0px))));
 }
 @media (prefers-reduced-motion: reduce) {
   .question-option, .question-option-mark, .question-option-mark svg,
@@ -18534,8 +18585,11 @@ html[data-font] body :is(code, pre, .mono, .git-diff, .files-viewer-content) {
   font-family: var(--ui-font-family);
 }
 /* …but execution payloads remain code: commands, logs, diffs, paths, the
-   full viewer, and the setup command and recovery codes a person transcribes. */
+   full viewer, the setup command and recovery codes a person transcribes, and
+   the mockups an agent draws in characters for a question's options. */
 html[data-font] body :is(
+  .question-preview pre,
+  .question-preview pre code,
   .setup-code,
   .setup-command > code,
   .execution-command,

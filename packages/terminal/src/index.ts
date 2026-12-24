@@ -19,11 +19,13 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { AGENT_BETA_READ_ONLY_MESSAGE, agentBetaEnabled } from "@polyth/harness-runtime";
 import { personCredentialEnv } from "@polyth/kernel/person-env";
 import { personSandboxLaunch } from "@polyth/kernel/person-sandbox";
+import { withFreshPath } from "@polyth/kernel/windows-path";
 import { randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
 import { userInfo } from "node:os";
 import { basename, resolve } from "node:path";
 import { StringDecoder } from "node:string_decoder";
+import { resolveBoundedShell } from "./shellSettings.ts";
 import type { TerminalReplayFrame } from "./replay.ts";
 import type { ProcessContainmentBoundary } from "@polyth/harness-runtime/process-authority";
 import type {
@@ -203,6 +205,8 @@ interface TermSession {
    *  Terminal tab lists must not adopt. */
   hidden?: boolean;
   purpose?: TerminalInfo["purpose"];
+  /** A bounded run that carries secret values: pipes, no pseudo-terminal. */
+  piped?: boolean;
 }
 
 /** Server-only create options. The HTTP route builds its input field by field
@@ -256,10 +260,17 @@ export interface TerminalService {
   onExit(cb: (id: string, exitCode: number | null) => void): Disposable;
 }
 
+/** Shells a bounded run may name on Windows. */
+export type BoundedShellName = "cmd" | "powershell" | "pwsh" | "bash";
+
 /** Server-only injection seam. Values are accepted only by `run`, never by
  * the HTTP terminal-create route or interactive terminal sessions. */
 export interface TerminalRunInput extends TerminalCreateInput {
   cmd: string;
+  /** Run in this Windows shell instead of `cmd.exe`. A name only: the server
+   *  finds the installed executable (`resolveBoundedShell`). */
+  shellName?: BoundedShellName;
+  /** A run with secret values uses pipes, never a pseudo-terminal. */
   secureEnv?: Readonly<Record<string, string>>;
   /** People separation: see `TerminalServerCreateOptions.personHome`. */
   personHome?: string;
@@ -271,6 +282,9 @@ export interface TerminalRunResult {
   timedOut: boolean;
   truncated: boolean;
 }
+
+/** How long a piped run waits for its last output after the shell exits. */
+const PIPE_DRAIN_MS = 1_000;
 
 /** The user's login shell recorded in the operating-system account database.
  *  A packaged desktop app launched from Finder/Dock/Spotlight does not inherit
@@ -427,6 +441,13 @@ export function createTerminalService(opts: {
     : Number.POSITIVE_INFINITY;
 
   const killGroup = (s: TermSession, signal: NodeJS.Signals) => {
+    // Closing a ConPTY ends everything in it. A piped run has none, and
+    // killing its shell alone would leave the command running with its secrets.
+    if (s.piped && s.pid !== undefined && process.platform === "win32") {
+      spawn("taskkill", ["/PID", String(s.pid), "/T", "/F"], { stdio: "ignore", windowsHide: true })
+        .on("error", () => { try { s.proc?.kill(signal); } catch { /* already gone */ } });
+      return;
+    }
     // Only signal a group created by this owner; never guess a pipe child's PGID.
     if (s.pid !== undefined && process.platform !== "win32") {
       try { process.kill(-s.pid, signal); } catch { /* already gone */ }
@@ -496,7 +517,7 @@ export function createTerminalService(opts: {
       // node-pty expects concrete string values; process.env's type permits
       // undefined, so discard those entries before passing the environment on.
       const inherited = input.personHome ? personCredentialEnv(process.env, input.personHome) : process.env;
-      const env = Object.fromEntries(
+      let env: Record<string, string> = Object.fromEntries(
         Object.entries(inherited).filter((entry): entry is [string, string] => entry[1] !== undefined),
       );
       const secureEnv = input.secureEnv ?? {};
@@ -523,6 +544,8 @@ export function createTerminalService(opts: {
       // After the caller's own variables, so a locale it passes is kept.
       Object.assign(env, terminalLocaleEnv(env));
       Object.assign(env, secureEnv);
+      // A folder added to the Windows PATH after the server started.
+      env = withFreshPath(env) as Record<string, string>;
       env.TERM = "xterm-256color";
       env.COLORTERM = "truecolor";
 
@@ -538,6 +561,7 @@ export function createTerminalService(opts: {
         ...(input.workspaceCleanup ? { workspaceCleanup: input.workspaceCleanup } : {}),
         ...(input.hidden === true ? { hidden: true } : {}),
         ...(input.purpose ? { purpose: input.purpose } : {}),
+        ...(Object.keys(secureEnv).length > 0 ? { piped: true } : {}),
       };
       s.replay.resize(cols, rows);
 
@@ -593,7 +617,7 @@ export function createTerminalService(opts: {
         // gets its verbatim command line (see LocalShellLaunch).
         const verbatim = !s.boundary && process.platform === "win32" ? shell.commandLine : undefined;
         let spawned = false;
-        if (usePty && nodePty) {
+        if (usePty && nodePty && !s.piped) {
           let pty: NodePty | undefined;
           try {
             pty = nodePty.spawn(launch.command, verbatim ?? launch.args, {
@@ -633,10 +657,21 @@ export function createTerminalService(opts: {
           env.COLUMNS = String(cols);
           env.LINES = String(rows);
           const proc = verbatim
-            ? spawn(launch.command, [verbatim], { cwd, env, windowsVerbatimArguments: true })
-            : spawn(launch.command, launch.args, { cwd, env, detached: process.platform !== "win32" });
+            ? spawn(launch.command, [verbatim], { cwd, env, windowsVerbatimArguments: true, windowsHide: true })
+            : spawn(launch.command, launch.args, { cwd, env, detached: process.platform !== "win32", windowsHide: true });
           proc.on("error", () => emitExit(s, null));
-          proc.on("exit", (code) => emitExit(s, typeof code === "number" ? code : null));
+          proc.on("exit", (code) => {
+            const exited = () => emitExit(s, typeof code === "number" ? code : null);
+            if (!s.piped) return exited();
+            // The pipes may still hold output when the shell exits. Wait for
+            // them, but not for a background child that keeps them open; like
+            // a closing terminal, hang up whatever the shell left behind.
+            const drained = setTimeout(exited, PIPE_DRAIN_MS);
+            proc.once("close", () => { clearTimeout(drained); exited(); });
+            if (process.platform !== "win32" && proc.pid !== undefined) {
+              try { process.kill(-proc.pid, "SIGHUP"); } catch { /* nothing left */ }
+            }
+          });
           const push = (chunk: Buffer) => {
             if (!s.running) return;
             s.replay.push(chunk); // raw bytes, byte-exact within the cap
@@ -652,6 +687,8 @@ export function createTerminalService(opts: {
           proc.stdout?.on("error", () => {});
           proc.stderr?.on("error", () => {});
           proc.stdin?.on("error", () => {});
+          // Nobody can type into it: a command that reads input sees its end.
+          if (s.piped) proc.stdin?.end();
           s.proc = proc;
           s.pid = proc.pid;
           if (proc.pid !== undefined) {
@@ -726,7 +763,8 @@ export function createTerminalService(opts: {
         if (id === terminalId) finish(exitCode);
       });
       try {
-        terminalId = (await spawnTerminal(input)).id;
+        const shell = input.shellName ? await resolveBoundedShell(input.shellName) : undefined;
+        terminalId = (await spawnTerminal({ ...input, ...(shell ? { shell } : {}) })).id;
         timer = setTimeout(() => {
           timedOut = true;
           void service.close(terminalId).then(() => finish(null)).catch(() => finish(null));

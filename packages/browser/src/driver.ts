@@ -15,6 +15,8 @@ export interface DriverObservation {
   title: string;
   /** Visible text; password input values must never be included. */
   text: string;
+  /** Roles, names, states and structure; never a field's value, and no text
+   *  that only repeats `text`. */
   accessibilityDigest: string;
 }
 
@@ -77,14 +79,18 @@ export interface DriverPage {
   /** Scroll offset and visible elements of the top document, for page
    *  snapshots. At most `max` elements; `0` reads the scroll offset alone. */
   elements?(max: number): Promise<{ scroll: { x: number; y: number }; elements: JsonObject[] }>;
-  observe(selector?: string): Promise<DriverObservation>;
+  /** The size the page is laid out at now (CSS px): a shown Desktop page has
+   *  its window's size, not the one asked for. `shown` is true only there. */
+  layoutViewport?(): Promise<{ width: number; height: number; shown?: boolean }>;
+  /** `maxAccessibilityChars` is a wish; an engine may return more. */
+  observe(selector?: string, options?: { maxAccessibilityChars?: number }): Promise<DriverObservation>;
   current(): DriverNav;
   onEvent(cb: (ev: DriverPageEvent) => void): () => void;
   close(): Promise<void>;
   /** Native Desktop pages only: the view id the local window places live. */
   readonly nativeViewId?: string;
   /** Native Desktop pages only: a window started or stopped showing the live
-   * page, and the page size it gave (CSS px), when known. */
+   * page, and the page's size after that (CSS px), when known. */
   onNativeShown?(cb: (state: { shown: boolean; width?: number; height?: number }) => void): () => void;
 }
 

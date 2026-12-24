@@ -67,6 +67,8 @@ export function normalizePolicy(value: unknown): Omit<ContextPolicyDoc, "revisio
   const profiles = (list as unknown[]).map(profileOf);
   const known = new Set([FULL_PROFILE_ID, ...profiles.map((profile) => profile.id)]);
   if (known.size !== profiles.length + 1) fail("invalid-input", "profile ids must be unique");
+  const subagentStart = input.subagentStart ?? "short";
+  if (subagentStart !== "short" && subagentStart !== "full") fail("invalid-input", "subagents start short or full");
   const assignments = record(input.assignments ?? {}, "assignments");
   const space = assignments.space ?? FULL_PROFILE_ID;
   if (typeof space !== "string" || !known.has(space)) fail("invalid-input", "the Space names a profile that does not exist");
@@ -77,6 +79,8 @@ export function normalizePolicy(value: unknown): Omit<ContextPolicyDoc, "revisio
       projects: assignmentsOf(assignments.projects, "project assignments", known),
       harnesses: assignmentsOf(assignments.harnesses, "harness assignments", known),
     },
+    // The default is left out of the file.
+    ...(subagentStart === "full" ? { subagentStart: "full" as const } : {}),
   };
 }
 
@@ -84,7 +88,7 @@ export interface ContextPolicyStore {
   /** Never throws: an unreadable file reads as the empty policy. */
   read(spaceId: string): ContextPolicyDoc;
   save(spaceId: string, policy: unknown, expectedRevision: unknown): ContextPolicyDoc;
-  /** Whether any Space read so far leaves something out. */
+  /** Whether any Space read so far changes what chats get without a policy. */
   filtering(): boolean;
 }
 
@@ -124,6 +128,6 @@ export function createContextPolicyStore(dirOf: (spaceId: string) => string): Co
       return next;
     },
     filtering: () => [...cache.values()].some((policy) =>
-      policy.profiles.some((profile) => Object.values(profile.rules).some((state) => state !== "on"))),
+      policy.subagentStart === "full" || policy.profiles.some((profile) => Object.values(profile.rules).some((state) => state !== "on"))),
   };
 }

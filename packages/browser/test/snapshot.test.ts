@@ -204,3 +204,17 @@ test("the service stops taking pixels once a Vault secret was used, and records 
     await assert.rejects(browser.captureSnapshot("nope", { id: "x" }, store()), { code: "not-found" });
   } finally { await browser.closeAll(); }
 });
+
+test("an element's state is only what the contract names, and redacted", async () => {
+  const { page } = fakePage({ elements: [
+    button({ tag: "select", state: { selected: `Key ${SECRET}`, required: true, length: 12, raw: "typed" } }),
+    button({ tag: "input", state: { value: "typed text", checked: "yes", disabled: "no" } }),
+    button({ tag: "input", state: { value: "filled", checked: "mixed", expanded: false } }),
+  ] });
+  const { elements } = await capture(page, { strictSecrets: [SECRET] });
+  assert.deepEqual(elements.map((element) => element.state), [
+    { required: true, selected: "Key [redacted]" },
+    undefined,
+    { value: "filled", checked: "mixed", expanded: false },
+  ]);
+});

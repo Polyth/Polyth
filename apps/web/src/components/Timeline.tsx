@@ -9,8 +9,9 @@ import { workspaceFileRoots } from "../resources/resolveFile.ts";
 import { chatRuns, type ChatRun } from "../sessionRefs.ts";
 import { ConversationRepliesContext, createConversationReplies, followingReplies } from "../markdown/conversationReplies.ts";
 import { chatDividerParts, emojiOnlyCount, fmtDuration } from "../format.ts";
+import { textsBeforeAsk } from "../askedText.ts";
 import { groupActivity, mergeThinking, promptIndex, loadDraft, activityGroup, type ActivityGroup, type ActivityItem } from "../utils.ts";
-import { executionPresentation, reasoningContinuation, reasoningPreview } from "../execution.ts";
+import { executionPresentation, reasoningContinuation, reasoningPreview, toolErrorIsCancellation } from "../execution.ts";
 import { activityTitle } from "../activityTitle.ts";
 import { useUiSettings } from "../uiPrefs.ts";
 import { cancelResume, continuePausedSession, forkSession, loadOlderEvents, openSession, resumeNow, sendMessage, setResumeCompact } from "../init.ts";
@@ -99,12 +100,14 @@ import { answerRowNode, registerConversationReveal, type ConversationRevealReque
 import {
   promptAnchorScroll,
   promptLead,
+  timelineAskScroll,
   TIMELINE_REJOIN_PX,
   TIMELINE_TAIL_EPSILON,
   timelineFollows,
   timelineReaderPosition,
   timelineReveal,
   timelineTail,
+  type TimelineAsk,
   type TimelineBlank,
   type TimelineHold,
 } from "../timelineFollow.ts";
@@ -285,6 +288,8 @@ interface TimelineGeometry {
 }
 interface SettledGeometry extends TimelineGeometry {
   anchor: number | null;
+  /** The open question at its end, unless the reader jumped past it. */
+  ask: TimelineAsk | null;
 }
 
 function surfaceHeight(timeline: HTMLElement): number {
@@ -306,13 +311,45 @@ function measureTimeline(timeline: HTMLElement): TimelineGeometry {
   };
 }
 
+/** The open question the transcript ends with, and the text it is about: the
+ *  answer right above it, past the block of any last step. */
+function measureAsk(timeline: HTMLElement, geometry: TimelineGeometry, passed: string | null): TimelineAsk | null {
+  let card: HTMLElement | null = null;
+  for (const child of Array.from(timeline.children).reverse()) {
+    if (!(child instanceof HTMLElement)) continue;
+    if (child.matches(".question-open")) card = child;
+    else if (child.matches(TIMELINE_LIFT_ROW_SELECTOR)) break;
+  }
+  if (card === null || card.dataset.msgId === passed) return null;
+  let above = card.previousElementSibling;
+  while (above?.matches(".activity-group")) above = above.previousElementSibling;
+  const start = above instanceof HTMLElement && above.matches(".msg.assistant:not(.reasoning-row, .question-record)") ? above : card;
+  const place = { inset: geometry.inset, gap: geometry.gap, lead: 0 };
+  let top = start.offsetTop;
+  const prompt = start.previousElementSibling;
+  if (prompt instanceof HTMLElement && prompt.matches(".msg.user")) {
+    // Words right under their prompt are read with it, as while they arrived.
+    top = prompt.offsetTop;
+    place.lead = promptLead({ height: prompt.offsetHeight, gap: geometry.gap, reading: geometry.reading });
+  } else {
+    // Others stand clear of the bookmark that floats over the top.
+    const bookmark = timeline.closest(".timeline-viewport")?.querySelector<HTMLElement>(".prompt-island");
+    if (bookmark) place.inset = Math.max(place.inset, bookmark.getBoundingClientRect().bottom - timeline.getBoundingClientRect().top);
+  }
+  return {
+    start: promptAnchorScroll({ top, ...place }),
+    top: card.offsetTop,
+    height: card.offsetHeight,
+  };
+}
+
 /** Less than this is layout rounding. */
 const GEOMETRY_EPSILON = 0.25;
 /** A row that got shorter by this much is held over: scroll offsets round to
  *  whole pixels on some screens, where a third of one is a visible twitch. */
 const LAYOUT_NOISE_PX = 0.05;
 function sameGeometry(a: SettledGeometry, b: SettledGeometry): boolean {
-  if ((a.anchor === null) !== (b.anchor === null)) return false;
+  if ((a.anchor === null) !== (b.anchor === null) || (a.ask === null) !== (b.ask === null)) return false;
   return (["content", "trailing", "port", "inset", "gap", "surface", "width"] as const)
     .every((key) => Math.abs(a[key] - b[key]) < GEOMETRY_EPSILON)
     && Math.abs((a.anchor ?? 0) - (b.anchor ?? 0)) < GEOMETRY_EPSILON;
@@ -611,7 +648,8 @@ function AssistantView({
   live?: boolean;
   entering?: boolean;
   leaving?: boolean;
-  /** An activity block follows this answer: it is a progress update, read in
+  /** An activity block follows this answer, and nobody is asked about it
+   *  (askedText.ts): it is a progress update, read in
    *  a quieter ink (a class, not a sibling :has(), which re-matched on every
    *  row insertion and reflowed stale on older touch WebKit). */
   progress?: boolean;
@@ -789,7 +827,7 @@ function activityItemNode(
 
 function derivedActivityState(g: ActivityGroup, live: boolean): RunSummaryState {
   const latestTasks = new Map(g.tasks.map((task) => [task.taskId, task]));
-  if (g.tools.some((tool) => tool.status === "error" && /cancel(?:led|ed)|aborted|stopped|interrupted/i.test(tool.error ?? ""))) return "cancelled";
+  if (g.tools.some((tool) => tool.status === "error" && toolErrorIsCancellation(tool.error))) return "cancelled";
   if (g.tools.some((tool) => tool.status === "error") || [...latestTasks.values()].some((task) => task.action === "failed")) return "failed";
   // Task starts and completions can live in separate blocks. Historical
   // headers must not animate from an unmatched start, but retain failures.
@@ -1471,9 +1509,9 @@ function MessageView({ m, announce, plan, regeneratePrompt, turn, terminal, prog
   }
   if (m.kind === "question") {
     if (m.status === "pending" && sessionId) {
-      return <QuestionPrompt m={m} sessionId={sessionId} entering={entering} leaving={leaving} />;
+      return <QuestionPrompt m={m} sessionId={sessionId} entering={entering} leaving={leaving} resourceContext={resourceContext} />;
     }
-    return <QuestionRecord m={m} entering={entering} leaving={leaving} answerLeaving={answerLeaving} announce={announce} onRevert={onRevert} revert={revert} />;
+    return <QuestionRecord m={m} entering={entering} leaving={leaving} answerLeaving={answerLeaving} announce={announce} onRevert={onRevert} revert={revert} resourceContext={resourceContext} />;
   }
   if (m.kind === "user") {
     // In a shared session, name whoever else wrote a prompt; one's own stay unlabeled.
@@ -2581,6 +2619,8 @@ export default function Timeline({
   const pinnedPrompt = useRef<PinnedPrompt | null>(null);
   // Rows kept where they are over something below them that got shorter.
   const tailHold = useRef<TimelineHold | null>(null);
+  // The open question whose end the reader asked for (Jump to latest).
+  const askPassed = useRef<string | null>(null);
   // What the view last settled on: the same geometry moves nothing.
   const settledGeometry = useRef<SettledGeometry | null>(null);
   // The blank written below the tail, in whole pixels.
@@ -2712,6 +2752,7 @@ export default function Timeline({
       touchRestTimer.current = null;
     }
     touchY.current = null;
+    askPassed.current = null;
     expectedScrollTop.current = null;
     lastScrollTop.current = el?.scrollTop ?? 0;
     revertDraft.current = null;
@@ -2833,6 +2874,7 @@ export default function Timeline({
         ...settled,
         content: settled.content + shift,
         anchor: settled.anchor === null ? null : settled.anchor + shift,
+        ask: settled.ask === null ? null : { ...settled.ask, start: settled.ask.start + shift, top: settled.ask.top + shift },
       };
     }
     const paused = pause.current;
@@ -2969,7 +3011,7 @@ export default function Timeline({
     const shift = foldLayoutShift(el);
     const measured = measureTimeline(el);
     const pinned = pinnedPrompt.current;
-    const now: SettledGeometry = { ...measured, anchor: promptAnchor(el, measured) };
+    const now: SettledGeometry = { ...measured, anchor: promptAnchor(el, measured), ask: measureAsk(el, measured, askPassed.current) };
     const last = settledGeometry.current;
     if (!following.current) {
       settledGeometry.current = now;
@@ -3027,13 +3069,14 @@ export default function Timeline({
     const geometry = { ...now, hold: tailHold.current };
     const to = timelineTail(geometry);
     tailHold.current = to.hold;
+    to.scroll = timelineAskScroll({ ...now, rest: to.scroll, stood: paintedLayout.current === null ? 0 : stood });
     // The part of the way that comes from the line itself moving.
     const way = to.scroll - stood;
     const carried = last === null || Math.abs(now.port - last.port) < 0.5
       ? 0
       : Math.max(Math.min(0, way), Math.min(Math.max(0, way), to.scroll - timelineTail({ ...geometry, port: last.port }).scroll));
     moveView(el, to, reflowed ? to.scroll : stood, carried);
-    setShowJump(false);
+    setShowJump(now.ask !== null && timelineHiddenBelow(el) > TIMELINE_TAIL_EPSILON);
   }, [foldLayoutShift, moveView, notePaintedLayout, promptAnchor]);
 
   // The keyboard's ride carries the transcript to where this engine will put
@@ -3047,7 +3090,11 @@ export default function Timeline({
       const port = Math.max(0, settled.port + portChange);
       const geometry = { ...settled, port, reading: Math.max(0, port - settled.inset) };
       return following.current
-        ? timelineTail({ ...geometry, surface: settled.surface + portChange, hold: tailHold.current }).scroll
+        ? timelineAskScroll({
+            ...geometry,
+            rest: timelineTail({ ...geometry, surface: settled.surface + portChange, hold: tailHold.current }).scroll,
+            stood: el.scrollTop,
+          })
         : timelineReaderPosition({ ...geometry, scroll: el.scrollTop, grown: Math.max(0, portChange) }).scroll;
     });
   }, []);
@@ -3250,7 +3297,7 @@ export default function Timeline({
     takeTail();
     pinnedPrompt.current = null;
     tailHold.current = null;
-    const now: SettledGeometry = { ...measureTimeline(el), anchor: null };
+    const now: SettledGeometry = { ...measureTimeline(el), anchor: null, ask: null };
     settledGeometry.current = now;
     const to = timelineTail({ ...now, hold: null });
     moveView(el, to, to.scroll);
@@ -3466,8 +3513,9 @@ export default function Timeline({
         following: following.current,
         readerIntent: strayed ? "toward-history" : intent,
       });
-      // Detached with the whole tail visible: nothing to jump to.
-      setShowJump(!following.current && hiddenBelow > TIMELINE_TAIL_EPSILON);
+      // Detached with the whole tail visible: nothing to jump to. A question
+      // can reach past the edge of a view that follows.
+      setShowJump((!following.current || settledGeometry.current?.ask != null) && hiddenBelow > TIMELINE_TAIL_EPSILON);
       // The reader moved: the row they now read is the new anchor, and what
       // they see now is the layout a later lift starts from. Layout that moved
       // the transcript from above meanwhile (nothing anchored it under a
@@ -3742,6 +3790,10 @@ export default function Timeline({
     () => withoutCoveredRows(leavingAtSeq !== null ? [...visibleRows, ...rewoundRows] : visibleRows, coveredSeqs),
     [coveredSeqs, leavingAtSeq, rewoundRows, visibleRows],
   );
+  // The words an open request or a question is about read like an answer.
+  const requestWaiting = model.permissions.some((request) => request.status === "pending")
+    || model.secrets.some((request) => request.status === "pending");
+  const askedTexts = useMemo(() => textsBeforeAsk(rows, requestWaiting), [rows, requestWaiting]);
   const hiddenRanges = useMemo(() => rewoundRanges(model.messages), [derived.epoch]);
   // Package timeline facts of the leaving cut leave with its rows.
   const renderedHiddenRanges = leavingAtSeq !== null
@@ -4449,6 +4501,7 @@ export default function Timeline({
   const jumpToLatest = () => {
     const el = ref.current;
     if (!el) return;
+    askPassed.current = el.querySelector<HTMLElement>(":scope > .question-open")?.dataset.msgId ?? null;
     takeTail();
     settleView(true);
     const msgs = el.querySelectorAll<HTMLElement>(":scope > .msg");
@@ -4456,37 +4509,6 @@ export default function Timeline({
     target.tabIndex = -1;
     target.focus({ preventScroll: true });
   };
-  // A question taller than the reading area opens at its start, not with its
-  // actions on the composer edge: the reader begins at the question, and the
-  // card's sticky footer keeps the decision in view while it scrolls. Once per
-  // question, and only for a reader who was following the tail.
-  const openQuestionRowId = useMemo(() => {
-    for (let index = visibleMessages.length - 1; index >= 0; index -= 1) {
-      const message = visibleMessages[index]!;
-      if (message.kind === "question" && message.status === "pending") return message.id;
-    }
-    return null;
-  }, [visibleMessages]);
-  const openedQuestionRow = useRef<string | null>(null);
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el || openQuestionRowId === null || openedQuestionRow.current === openQuestionRowId) return;
-    const card = Array.from(el.children).find((child): child is HTMLElement =>
-      child instanceof HTMLElement && child.matches(".question-open") && child.dataset.msgId === openQuestionRowId);
-    if (!card) return;
-    openedQuestionRow.current = openQuestionRowId;
-    if (!following.current || touchActive.current) return;
-    const { reading, inset, gap } = measureTimeline(el);
-    if (card.offsetHeight <= reading) return;
-    const target = promptAnchorScroll({ top: card.offsetTop, inset, gap, lead: 0 });
-    if (target >= el.scrollTop - 0.5) return;
-    expectedScrollTop.current = target;
-    el.scrollTop = target;
-    lastScrollTop.current = el.scrollTop;
-    following.current = false;
-    notePaintedLayout(el);
-    setShowJump(timelineHiddenBelow(el) > TIMELINE_TAIL_EPSILON);
-  }, [openQuestionRowId, notePaintedLayout]);
   // An open question is a row of the conversation, so the jump is the way
   // back to it; permission and secret cards pin themselves to the tail.
   const latestReveal = showJump && !pendingPermission && !pendingSecret ? (
@@ -4925,7 +4947,7 @@ export default function Timeline({
                   && (r.finalized || r.eventSeq > (turnStart?.seq ?? -1))}
                 entering={r.id === latestRowId}
                 terminal={r.kind === "assistant" && terminalAnswers.has(r.eventSeq)}
-                progress={r.kind === "assistant" && nextRowIsActivity(chronologicalRows, index)}
+                progress={r.kind === "assistant" && !askedTexts.has(r.id) && nextRowIsActivity(chronologicalRows, index)}
                  segmentStartedAt={r.kind === "assistant" ? terminalAnswers.get(r.eventSeq)?.openAt : undefined}
                 turnFrom={r.kind === "assistant" ? terminalAnswers.get(r.eventSeq)?.from : undefined}
                 turnUntil={r.kind === "assistant" ? terminalAnswers.get(r.eventSeq)?.until : undefined}

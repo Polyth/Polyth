@@ -341,6 +341,7 @@ test("questions and permissions in the words of a matter", () => {
   const item = (options: string[], type = "single") => ({ id: "q", type, prompt: "?", options: options.map((label) => ({ value: label, label })) }) as never;
   assert.ok(quickQuestion([item(["a", "b"])]));
   for (const items of [[], [item([])], [item(["a", "b", "c", "d", "e"])], [item(["x".repeat(60)])], [item(["a"], "multi")], [item(["a"]), item(["b"])]]) assert.equal(quickQuestion(items), null);
+  assert.equal(quickQuestion([{ id: "q", type: "single", prompt: "?", options: [{ value: "a", label: "a", preview: "+--+" }] }] as never), null, "a choice with something to look at is not a bare button");
   assert.deepEqual(wholeAnswer([item(["a"]), { ...(item(["a"], "multi") as object), id: "m" } as never], "a, but later"), { q: "a, but later", m: ["a, but later"] });
   const wants = (title: string, lines: string[] = [], permission = "mail_send") => permissionWords({ permission, tool: permission, patterns: ["raw"], preview: { title, lines } } as never);
   assert.equal(wants("Send the letter").title, "Send the letter");
@@ -356,6 +357,9 @@ test("the talk keeps the last words of a turn, the steps one line each", () => {
   const { words, answer } = matterTalk(messages, "find a lamp");
   assert.deepEqual(words.map(({ text }) => text), ["Found", "Cheaper", "Here"]);
   assert.equal(answer?.text, "Here");
+  const question = { id: "q", kind: "question", status: "answered", questions: [{ id: "q1", prompt: "Which one?", options: [{ value: "a", label: "The brass one" }] }], answers: { q1: "a" }, time: 23, answeredAt: 24, eventSeq: 23 } as never;
+  const asked = matterTalk([...messages, says("6", "user", "Show me", 21), says("7", "assistant", "Looking", 22), says("8", "assistant", "Two lamps: ![a](a.png)", 22), question, says("9", "assistant", "Ordered", 25)] as never[], "find a lamp");
+  assert.deepEqual(asked.words.slice(-5).map(({ text }) => text), ["Show me", "Two lamps: ![a](a.png)", "Which one?", "The brass one", "Ordered"], "what it asked about stays above the question");
   const tool = (id: string, name: string, status = "done") => ({ id, kind: "tool", tool: name, input: {}, status }) as never;
   const steps = matterSteps([tool("1", "bash"), tool("2", "bash"), tool("3", "agents_matter_result"), tool("4", "bash", "error")], null);
   assert.equal(steps.length, 2);

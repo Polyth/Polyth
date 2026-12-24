@@ -22,9 +22,10 @@ export function matterTalk(messages: readonly Message[], asked: string | undefin
   const words: MatterWords[] = [];
   let begun = false;
   let answer: MatterWords | null = null;
-  /** Of one turn only the last words are its answer; the others are its way there. */
+  /** Of one turn only the last words are its answer; the others are its way
+   *  there. A question leaves the words it is about above it. */
   const say = (one: MatterWords): void => {
-    if (one.who === "them" && words.at(-1)?.who === "them") words.pop();
+    if (one.who === "them" && words.at(-1)?.who === "them" && !one.id.endsWith(":asked")) words.pop();
     words.push(one);
     if (one.who === "them") answer = one;
   };

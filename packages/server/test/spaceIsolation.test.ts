@@ -141,6 +141,10 @@ test("one user's two Spaces cannot see each other's projects or sessions", async
     () => homeServices.sessions.memoryPolicyGet!(inWork.sessionId),
     (error: { code?: string }) => error.code === "not-found",
   );
+  assert.deepEqual(await homeServices.sessions.memoryShortened!(inHome.sessionId), { count: 0 });
+  assert.equal(await homeServices.sessions.contextBreakdown!(inHome.sessionId), null);
+  await assert.rejects(async () => homeServices.sessions.memoryShortened!(inWork.sessionId), /not found|forbidden|not allowed/i);
+  await assert.rejects(async () => homeServices.sessions.contextBreakdown!(inWork.sessionId), /not found|forbidden|not allowed/i);
   await assert.rejects(
     () => homeServices.sessions.memoryPolicySet!(inWork.sessionId, { remember: "off" }),
     (error: { code?: string }) => error.code === "not-found",

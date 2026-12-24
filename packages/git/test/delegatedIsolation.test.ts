@@ -66,6 +66,7 @@ const makeSessions = () => {
         createdAt: now,
         updatedAt: now,
         ...(input.parentId ? { parentId: input.parentId } : {}),
+        ...(input.delegated ? { delegated: true as const } : {}),
         ...(input.worktreePath ? { worktreePath: input.worktreePath, worktreeState: "ready" as const } : {}),
         ...(input.isolation ? { isolation: clone(input.isolation) } : {}),
       });
@@ -135,6 +136,7 @@ test("a delegated child of a main-checkout parent branches from it and merges st
   const created = await isolation.createDelegatedSession({ parentSessionId: parent.id, title: "Worker" });
   const child = await sessions.snapshot(created.id);
   assert.equal(child.parentId, parent.id, "the child is a canonical subagent of the parent");
+  assert.equal(child.delegated, true, "and is marked as delegated work");
   assert.equal(created.isolation.targetBranch, "main");
   assert.equal(created.isolation.originPath, resolve(root));
   assert.equal(created.isolation.sourceSessionId, parent.id);

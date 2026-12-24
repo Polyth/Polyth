@@ -250,7 +250,7 @@ export const ar: JudgmentJudgesMessages = {
   "judgesui.builtinKeepWarmTitle": "إبقاء الذاكرة دافئة",
   "judgesui.builtinKeepWarmDesc": "يُبقي الذاكرة المؤقتة للموجه في محادثة غير مكتملة دافئة خلال توقف قصير، فتكلّف رسالتك التالية أقل.",
   "judgesui.builtinQuietTitle": "الأوامر الصامتة",
-  "judgesui.builtinQuietDesc": "حين لا يطبع أمر شيئًا لمدة 9 دقائق، يُبقيه قيد التشغيل إن بدا مشغولًا بعد (بناء، اختبارات، تنزيل) بدلًا من إيقافه.",
+  "judgesui.builtinQuietDesc": "حين يقترب أمر من حد الصمت المسموح به في هذه المساحة، يُبقيه قيد التشغيل إن بدا مشغولًا بعد (بناء، اختبارات، تنزيل) بدلًا من إيقافه.",
   "judgesui.builtinsTitle": "حكّام مدمجون",
   "judgesui.builtinsHint": "حكّام جاهزون من Polyth. تُشغّلها وتضبطها في الإعدادات ← Judgment.",
   "judgesui.builtinOn": "مفعّل",

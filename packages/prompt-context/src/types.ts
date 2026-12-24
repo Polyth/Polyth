@@ -104,6 +104,9 @@ export interface ContextPolicyDoc {
     /** Harness id → profile id. */
     harnesses: Record<string, string>;
   };
+  /** Subagents (`scope.worker`) start without the text that only serves a
+   *  person's chat. Absent is that default; `full` starts them like any chat. */
+  subagentStart?: "full";
 }
 
 export const EMPTY_POLICY: ContextPolicyDoc = {
@@ -230,10 +233,14 @@ export function profileFor(
   return undefined;
 }
 
+/** The key of the rule that answers for a source, most specific first. */
+export const ruleKeyFor = (profile: ContextProfile, source: ContextSourceRef): ContextRuleKey | undefined =>
+  [source.id, `owner:${source.owner}`, `kind:${source.kind}`].find((key) => profile.rules[key] !== undefined);
+
 /** A profile's answer for one source; `undefined` when no rule covers it. */
 export function ruleFor(profile: ContextProfile | undefined, source: ContextSourceRef): ContextSourceState | undefined {
-  if (!profile) return undefined;
-  return profile.rules[source.id] ?? profile.rules[`owner:${source.owner}`] ?? profile.rules[`kind:${source.kind}`];
+  const key = profile && ruleKeyFor(profile, source);
+  return key === undefined ? undefined : profile!.rules[key];
 }
 
 /** Rough token count of model-visible text. Provider tokenizers differ; this

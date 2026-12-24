@@ -6,6 +6,8 @@ import { test } from "node:test";
 import type { SessionEvent, SpaceContext } from "@polyth/contracts";
 import {
   CONTEXT_SOURCES,
+  ACCOUNT_CONNECTORS_SOURCE_ID,
+  DELEGATED_WORKER_SOURCE_ID,
   createServerServiceRegistry,
   type ContextSourcePolicy,
   type ContextSourceReport,
@@ -359,4 +361,40 @@ test("package: a member switches a chat's tools and skills; the policy answers f
 
   await pkg.onDisable?.();
   assert.equal(seen.changed, 2, "a chat that was told less gets the full set back");
+});
+
+test("subagents: their shorter start is on by default, one switch turns it off, and explicit rules win", async () => {
+  const { pkg, call, seen } = rig();
+  await pkg.onEnable?.();
+  const policy = seen.policies[0]!;
+  const worker = { spaceId: "space-a", projectId: "p1", harnessId: "pi", worker: true as const };
+  const memoryPolicy = { id: "memory.long-term-memory-policy", kind: "instruction" as const, owner: "memory" };
+  const blocks = { id: "behavior:chat-blocks", kind: "behavior" as const, owner: "chat-blocks" };
+  const connectors = { id: ACCOUNT_CONNECTORS_SOURCE_ID, kind: "context" as const, owner: "polyth" };
+  assert.equal(policy(connectors, worker), undefined, "the server starts it without the account's connectors");
+  const section = { id: DELEGATED_WORKER_SOURCE_ID, kind: "behavior" as const, owner: "polyth" };
+
+  assert.equal(policy(blocks, worker), undefined, "no opinion: the server's worker set decides");
+  assert.equal(policy(memoryPolicy, worker), undefined, "the shipped profile's owner rules are about tools, not a choice for workers");
+  assert.equal(policy(memoryPolicy, { ...worker, worker: undefined }), "on");
+  assert.equal(policy({ id: "google.send", kind: "tool", owner: "google" }, worker), "lazy", "tools follow the profile");
+
+  const save = (extra: object, expectedRevision: number, role: SpaceContext["role"] = "admin") =>
+    call(space("space-a", role), "PUT", CONTEXT_POLICY_PATH, { policy: { ...policyInput(), ...extra }, expectedRevision });
+  assert.equal((await save({ subagentStart: "full" }, 0, "member")).code, 403);
+  assert.equal((await save({ subagentStart: "sometimes" }, 0)).code, 400);
+  const off = await save({ subagentStart: "full", assignments: { space: "quiet", projects: {}, harnesses: {} } }, 0);
+  assert.equal((off.body.policy as ContextPolicyDoc).subagentStart, "full");
+  assert.equal(policy(blocks, worker), "on", "off: a subagent starts like any chat");
+  assert.equal(policy(connectors, worker), "on", "with the account's connectors");
+  assert.equal(policy(section, worker), "off", "without the section that only suits the short start");
+  assert.equal(policy({ id: "behavior:todos", kind: "behavior", owner: "todos" }, worker), "off", "what the Space keeps out stays out");
+
+  const chosen = { id: "chosen", name: "Chosen", rules: { "behavior:chat-blocks": "on", "owner:memory": "on", "kind:context": "on" } };
+  const on = await save({ subagentStart: "short", profiles: [chosen], assignments: { space: "full", projects: { p1: "chosen" }, harnesses: {} } }, 1);
+  assert.equal("subagentStart" in (on.body.policy as object), false, "the default is not stored");
+  assert.equal(policy(blocks, worker), "on", "a rule the person wrote for this project wins");
+  assert.equal(policy(memoryPolicy, worker), "on");
+  assert.equal(policy(connectors, worker), undefined, "only the switch decides about connectors, not a profile");
+  assert.equal(policy(blocks, { ...worker, projectId: "p2" }), undefined);
 });

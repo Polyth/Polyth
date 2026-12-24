@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { terminalLines, terminalPlainText } from "../src/terminalText.ts";
+import { terminalLines, terminalLogText, terminalPlainText } from "../src/terminalText.ts";
 
 test("SGR colors and weights become styled segments", () => {
   const [line] = terminalLines("\x1b[1;32mPASS\x1b[0m src/a.test.ts \x1b[38;5;196mred\x1b[39m \x1b[38;2;10;20;30mrgb\x1b[m");
@@ -38,4 +38,15 @@ test("control strings, titles and unfinished escapes never leak as text", () => 
 test("trailing blanks are trimmed and an empty log stays empty", () => {
   assert.deepEqual(terminalLines(""), [[]]);
   assert.equal(terminalPlainText("one   \ntwo\n\n"), "one\ntwo\n");
+});
+
+test("log text drops every control sequence without losing or overwriting text", () => {
+  assert.equal(terminalLogText("\x1b[1;32mPASS\x1b[0m a\tb\x07\x00\n"), "PASS a\tb\n");
+  assert.equal(terminalLogText("SEC\x1b[0mRE\x1b]0;title\x07T"), "SECRET");
+  // Each rewrite of a progress line is dropped whole, never half overwritten.
+  assert.equal(terminalLogText("Downloading 10%\rDone\r\nnext\r"), "Done\nnext");
+  // Unlike the line emulator, a long line and an unfinished escape keep their text.
+  assert.equal(terminalLogText(`\x1b[31m${"x".repeat(9_000)}`), "x".repeat(9_000));
+  assert.equal(terminalLogText("a\x1b]unfinished"), "aunfinished");
+  assert.equal(terminalLogText("a\x1b[\x1b[0mb"), "ab");
 });

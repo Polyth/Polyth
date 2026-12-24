@@ -227,6 +227,21 @@ test("eventsFromAcpToolCallUpdate preserves failed tools", () => {
     }]);
 });
 
+test("a failed ACP tool keeps every line of its error, bounded", () => {
+    const failure = (toolCallId: string, text?: string) => {
+        const [event] = eventsFromAcpToolCallUpdate(new Map<string, AcpToolCallState>(), {
+            toolCallId, kind: "execute", status: "failed",
+            ...(text === undefined ? {} : { content: [{ type: "content", content: { type: "text", text } }] }),
+        }).filter((item) => item.type === "tool/error");
+        return event?.type === "tool/error" ? event.error : undefined;
+    };
+    assert.equal(failure("multi", "Exit code 1\nerror TS2322: Type mismatch"), "Exit code 1\nerror TS2322: Type mismatch");
+    assert.equal(failure("none"), "Tool failed");
+    const long = failure("long", `Exit code 1\n${"x".repeat(40_000)}\nthe last line`) ?? "";
+    assert.ok(long.length <= 8_000);
+    assert.match(long, /^Exit code 1\n[\s\S]*the last line$/);
+});
+
 test("eventsFromAcpToolCallUpdate reports terminal-only execute output honestly", () => {
     const states = new Map<string, AcpToolCallState>();
     eventsFromAcpToolCallUpdate(states, {

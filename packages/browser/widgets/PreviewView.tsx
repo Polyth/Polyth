@@ -504,6 +504,11 @@ function BrowserTabView({ host, projectId, activeSessionId, initialBrowser, tabs
               setAgentController(null);
               setCurrentAgentAction(null);
             }
+            if (e.kind === "viewport") {
+              void api.browserGet(browser.id).then((next) => {
+                if (!closed) setBrowser((current) => (current ? { ...current, viewport: next.viewport } : current));
+              }).catch(() => {});
+            }
             // The event carries the committed main-frame URL; show it now and
             // keep it over a follow-up read that raced the navigation.
             const committedUrl = e.kind === "navigation" && e.url ? e.url : null;

@@ -305,6 +305,11 @@ test("context policy: a lazy tool is unlisted, reachable through the stand-in an
   assert.equal((await controller.desired(context)).some((item) => item.id === MORE_TOOLS_ID), false,
     "the policy is asked with the harness: without one this tool stays listed");
 
+  assert.equal(await controller.toolReachable(context, "claude", "example-feature.ping"), true, "listed");
+  assert.equal(await controller.toolReachable(context, "claude", "example-feature.pong"), true, "through the stand-in");
+  assert.equal(await controller.toolReachable(context, "claude", "example-feature.none"), false);
+  assert.equal(await controller.toolReachable({ ...context, sessionId: "another" }, "claude", "example-feature.ping"), false);
+
   const grant = grants.at(-1)!;
   assert.deepEqual(grant.tools.map((item) => item.name).toSorted(), ["ping", MORE_TOOLS_NAME].toSorted());
   assert.deepEqual(grant.lazyTools?.map((item) => item.name), ["pong"]);

@@ -2,6 +2,7 @@
 import { exec } from "node:child_process";
 import { copyFile, mkdir, readdir, readFile, realpath, rm, stat, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { withFreshPath } from "@polyth/harness-runtime";
 import { promisify } from "node:util";
 import { roleAtLeast, type SpaceContext } from "@polyth/contracts";
 import { resolveNameCaseInsensitive, type CommandList, type CommandScope, type SlashCommand, type Snippet } from "./catalog.ts";
@@ -622,6 +623,7 @@ async function runShell(root: string, command: string): Promise<string> {
       timeout: SHELL_TIMEOUT_MS,
       maxBuffer: 1024 * 1024,
       windowsHide: true,
+      env: withFreshPath(process.env),
     });
     return fence(`${stdout ?? ""}${stderr ?? ""}`);
   } catch (err) {

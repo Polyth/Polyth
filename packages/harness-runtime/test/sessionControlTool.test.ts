@@ -248,6 +248,7 @@ test("polyth tool can discover projects and autonomously orchestrate canonical c
     projectId: "p1",
     title: "Fix mobile navigation",
     parentId: "caller",
+    delegated: true,
     harness: { mode: "pinned", harnessId: "claude" },
     model: { providerID: "anthropic", modelID: "claude-sonnet" },
   });
@@ -1170,6 +1171,7 @@ test("agent.spawn sends its prompt with the create when the server can start a c
   const project: Project = { id: "p1", name: "Current", path: "/projects/p1", spaceId: space.spaceId, createdAt: 1 };
   const rows = new Map<string, SessionProjection>([["caller", projection("caller")]]);
   const starts: Array<Record<string, unknown>> = [];
+  const admissions: unknown[] = [];
   const calls: string[] = [];
   let startStatus: SessionProjection["status"] = "reconciling";
   const sessions = {
@@ -1180,8 +1182,9 @@ test("agent.spawn sends its prompt with the create when the server can start a c
     },
     async create() { calls.push("create"); return { id: "never" }; },
     async send() { calls.push("send"); return { turnId: "never" }; },
-    async start(input: CreateSessionInput & { start: unknown }) {
+    async start(input: CreateSessionInput & { start: unknown }, admission?: unknown) {
       starts.push(input as unknown as Record<string, unknown>);
+      admissions.push(admission);
       const id = `started-${starts.length}`;
       rows.set(id, { ...projection(id, input.projectId, input.title ?? ""), status: startStatus, ...(input.parentId ? { parentId: input.parentId } : {}) });
       return { id, queueId: `q-${starts.length}` };
@@ -1212,6 +1215,11 @@ test("agent.spawn sends its prompt with the create when the server can start a c
   assert.deepEqual(calls, [], "one start replaces the create and the send");
   assert.equal(starts[0]!.parentId, "caller");
   assert.deepEqual(starts[0]!.start, { firstTurn: { text: "do the work" } });
+  assert.equal(starts[0]!.delegated, true, "the server learns that an agent delegated this chat");
+  assert.deepEqual(admissions[0], { bySessionId: "caller" }, "and that an agent wrote its first message");
+  await execute({ action: "session.create", parameters: { title: "A chat", prompt: "hello" } }, toolContext);
+  assert.equal("delegated" in starts[1]!, false, "a chat it opens for the person is no worker");
+  assert.equal(admissions[1], undefined);
 
   // A start that already failed is said plainly: no watch will report it.
   startStatus = "failed";

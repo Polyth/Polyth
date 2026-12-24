@@ -230,7 +230,7 @@ test("agent questions use shared controls and complete tab semantics", async () 
   assert.match(questions, /tabIndex=\{i === step \? 0 : -1\}/);
   assert.match(css, /\.question-card\s*\{[^}]*container-type:\s*inline-size[^}]*border-radius:\s*var\(--radius-card\)/s);
   assert.match(css, /@container \(max-width: 420px\)[\s\S]*?\.question-actions-end > \.ui-btn:last-child\s*\{[^}]*flex:\s*1 1 auto/);
-  assert.match(css, /\.question-actions\s*\{[^}]*position:\s*sticky[^}]*inset-block-end:\s*0/s,
+  assert.match(css, /\.question-actions\s*\{[^}]*position:\s*sticky[^}]*inset-block-end:\s*var\(--question-rest/s,
     "the decision row stays reachable while a tall question scrolls with the chat");
   assert.doesNotMatch(css, /\.question-cards\b/, "no separate, height-capped question dock");
   assert.match(css, /\.scrim\.settings-scrim > \.settings-shell\s*\{[^}]*border-radius:\s*0/s,

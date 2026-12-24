@@ -1,21 +1,25 @@
 import { createHash, randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import type { AgentRuntime, HarnessContext, JsonObject, ModelDescriptor, ModelRef, MutationOutcome, RateLimitRetryHint, RuntimeBackgroundTask, RuntimeCommandDescriptor, RuntimeEvent, RuntimeObservation, RuntimeSnapshot, TokenUsage, WorkspaceContext } from "@polyth/contracts";
-import { createToolProgressThrottle, runtimeEventHasTurnContent } from "@polyth/contracts";
+import { boundToolError, createToolProgressThrottle, runtimeEventHasTurnContent } from "@polyth/contracts";
 import { createTodoToolTracker } from "@polyth/todos";
 import { redactSecrets } from "@polyth/plugins";
 import { claudeForkPoint } from "./history.ts";
 import { agentBetaEnabled, attachmentModality, recordedNativeContinuity, composeTurnPrompt, contextWindowTelemetry, createProcessAuthority, deltaCost, deltaTokenUsage, isPlaceholderTitle, normalizeTokenUsage, resolveModelSelection, unsupportedAttachmentMessage, withLaunchEnv, withLaunchSandboxPaths } from "@polyth/harness-runtime";
-import type { EffortLevel, SDKUserMessage, Query, PermissionResult, Settings, SpawnedProcess } from "@anthropic-ai/claude-agent-sdk";
+import type { AccountInfo, EffortLevel, SDKUserMessage, Query, PermissionResult, Settings, SpawnedProcess } from "@anthropic-ai/claude-agent-sdk";
 import {
     acknowledgeCapabilityApplication,
     captureCapabilityLaunch,
     provisioningTarget,
     releaseCapabilityLaunch,
 } from "@polyth/harness-runtime";
+import { claudeConfigDir } from "./preferences.ts";
+import { dropPrivateClaudeFile, privateClaudeFile, refusedClaudeResume, refusedPrivateFile, returnClaudeSideFiles, startPrivateClaudeFile, takeClaudeSideFiles } from "./privateHistory.ts";
 import {claudeAuthFingerprint, claudeCliVersion, claudeMcpServersDelivery, claudeModelDescriptors, claudePluginDelivery, discoverClaudeModels, invalidateClaudeModelCache, peekClaudeModels, CLAUDE_ULTRACODE_VARIANT} from "./discovery.ts";
+import { countsWithoutBilling, createContextBreakdownCache, groupClaudeContext, usesCustomEndpoint } from "./contextBreakdown.ts";
 import { claudeOverlays, removeClaudeMcpConfigFiles, writeClaudeMcpConfigFile } from "./provisioner.ts";
 import type { RemoteHandsSession } from "./remoteHands.ts";
 import { CLAUDE_QUESTION_DISMISSED, CLAUDE_QUESTION_TOOL, CLAUDE_QUESTION_UNREADABLE, claudeQuestionAnswers, claudeQuestionItems, parseClaudeQuestions, type ClaudeQuestion } from "./questions.ts";
@@ -38,7 +42,7 @@ const NATIVE_SCHEDULING_TOOLS = ["ScheduleWakeup", "CronCreate", "CronDelete", "
  *  `polyth_todo` MCP tool first. An operator's explicit value wins. */
 export function claudeChildEnv(
     env: Record<string, string | undefined>,
-    launch: { claudeAiConnectors?: boolean } = {},
+    launch: { claudeAiConnectors?: boolean; reminders?: boolean } = {},
 ): Record<string, string | undefined> {
     return {
         ...env,
@@ -54,6 +58,17 @@ export function claudeChildEnv(
         // opt-out. An operator's explicit value wins.
         ...(launch.claudeAiConnectors === false && env.ENABLE_CLAUDEAI_MCP_SERVERS === undefined
             ? { ENABLE_CLAUDEAI_MCP_SERVERS: "false" }
+            : {}),
+        // The notes the CLI adds to the conversation by itself: "the task
+        // tools haven't been used recently" and "the user hasn't heard from
+        // you in a while". Both variables are undocumented; the values come
+        // from the CLI's own schema (`baseline`/`off`, and a boolean) and were
+        // checked against 2.1.351 and 2.1.358. An operator's explicit value wins.
+        ...(launch.reminders === false && env.CLAUDE_CODE_TODO_REMINDER_MODE === undefined
+            ? { CLAUDE_CODE_TODO_REMINDER_MODE: "off" }
+            : {}),
+        ...(launch.reminders === false && env.CLAUDE_CODE_SILENT_TURN_REMINDER === undefined
+            ? { CLAUDE_CODE_SILENT_TURN_REMINDER: "0" }
             : {}),
     };
 }
@@ -71,9 +86,11 @@ export function claudeSandboxedEnv(
     accountDir: string | undefined,
     plugins: ReadonlyArray<{ path: string }> | undefined,
     mcpConfigFiles: Iterable<string>,
+    /** Where Polyth keeps this one private chat; never the folder above it. */
+    privateHistoryDir?: string,
 ): NodeJS.ProcessEnv {
     return withLaunchSandboxPaths(env, {
-        readWrite: [accountDir ?? (env.CLAUDE_CONFIG_DIR?.trim() || join(homedir(), ".claude"))],
+        readWrite: [accountDir ?? (env.CLAUDE_CONFIG_DIR?.trim() || join(homedir(), ".claude")), privateHistoryDir],
         readOnly: [...(plugins ?? []).map((plugin) => plugin.path), ...mcpConfigFiles],
     });
 }
@@ -140,6 +157,36 @@ type Sdk = Pick<typeof import("@anthropic-ai/claude-agent-sdk"), "query" | "getS
 const claudeExecutable = (): string => process.env.POLYTH_CLAUDE_BIN ?? "claude";
 /** How much of a Claude Code process's stderr is kept for a start failure. */
 const STDERR_TAIL_CHARS = 2_048;
+/** How long a private chat's file may take to open in a new process. Below the
+ *  server's own 60 s, so a slow start is reported as one that did not happen. */
+const KEPT_RESUME_TIMEOUT_MS = 45_000;
+/** A process that failed may still be writing down why. */
+const STDERR_DRAIN_MS = 1_000;
+/** `work`, or a rejection made by `late` after `ms`. */
+const within = async <T>(work: Promise<T>, ms: number, late: () => Error): Promise<T> => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+        return await Promise.race([work, new Promise<never>((_resolve, reject) => { timer = setTimeout(() => reject(late()), ms); })]);
+    }
+    finally { clearTimeout(timer); }
+};
+const TOOL_USE_ERROR_OPEN = "<tool_use_error>";
+const TOOL_USE_ERROR_CLOSE = "</tool_use_error>";
+/** Why a tool call failed, from its `tool_result` content: a string or blocks.
+ *  The CLI wraps its own refusals in `<tool_use_error>`. */
+function toolFailureText(content: unknown): string {
+    let text = (typeof content === "string"
+        ? content
+        : Array.isArray(content)
+            ? content.flatMap((part) => part?.type === "text" && typeof part.text === "string" ? [part.text] : []).join("\n")
+            : "").trim();
+    if (text.startsWith(TOOL_USE_ERROR_OPEN)) {
+        text = text.slice(TOOL_USE_ERROR_OPEN.length);
+        if (text.endsWith(TOOL_USE_ERROR_CLOSE)) text = text.slice(0, -TOOL_USE_ERROR_CLOSE.length);
+    }
+    return boundToolError(text) || "Tool failed";
+}
+
 /**
  * A start failure in Claude Code's own words. The SDK reports only "process
  * exited with code 1"; the reason (a refused gateway, a bad setting, a missing
@@ -258,6 +305,8 @@ const anthropicModel = (modelID: unknown): ModelRef | undefined =>
  *  makes no token-count calls), but one per request is still more than the
  *  gauge needs during a long tool loop. */
 const CONTEXT_PROBE_INTERVAL_MS = 10_000;
+/** The context card shows the total alone when the count takes longer. */
+const CONTEXT_BREAKDOWN_TIMEOUT_MS = 15_000;
 const toNativeCommands = (
     harnessId: string,
     commands: Array<{ name: string; description?: string; argumentHint?: string }>,
@@ -346,6 +395,8 @@ export interface ClaudeRuntimeOptions {
     /** The extra account's `CLAUDE_CONFIG_DIR`: its login, settings and
      *  transcripts. Absent for the default harness, which uses the host's. */
     accountDir?: string;
+    /** Replaces KEPT_RESUME_TIMEOUT_MS; a test's seam. */
+    resumeTimeoutMs?: number;
 }
 export interface ClaudeRemoteWorkspace {
     /** Local, empty directory the CLI runs in; its transcripts key on it. */
@@ -365,8 +416,10 @@ export interface ClaudeLaunchPreferences {
     mutedSkills: readonly string[];
     /** Let Claude Code fetch the account's claude.ai connectors. Absent means yes. */
     claudeAiConnectors?: boolean;
+    /** Let Claude Code add its own reminders to the conversation. Absent means yes. */
+    reminders?: boolean;
 }
-export const DEFAULT_CLAUDE_LAUNCH_PREFERENCES: ClaudeLaunchPreferences = { promptSuggestions: true, inheritSkills: false, mutedSkills: [], claudeAiConnectors: true };
+export const DEFAULT_CLAUDE_LAUNCH_PREFERENCES: ClaudeLaunchPreferences = { promptSuggestions: true, inheritSkills: false, mutedSkills: [], claudeAiConnectors: true, reminders: true };
 
 /** The pinned Agent SDK's Settings type predates Claude Code's session-scoped
  * `ultracode` flag. The CLI accepts it through the same settings layer, so the
@@ -529,8 +582,18 @@ export async function createClaudeRuntime(context: HarnessContext, sdk: Sdk, aut
         items: JsonObject[];
     }>();
     const endpoint = { authorityId: authority.authorityId, generation: authority.generation, continuity: "generation-only" as const, url: "sdk:", location: { directory: context.cwd }, control: { kind: "owned" as const, instanceToken: authority.authorityId }, config: { kind: "read-only" as const }, authentication: { kind: "none" as const } };
+    /** Where Polyth keeps this private chat's conversation. Unset for a saved
+     *  chat, and once Claude Code refused the file: the chat then runs as a
+     *  private one that is not kept, and is retold after its process ends. */
+    let keptDir = context.privateSession && !options.remoteWorkspace ? context.privateHistoryDir : undefined;
+    const configDir = claudeConfigDir(options.accountDir);
+    const notKept = (error: unknown): void => {
+        keptDir = undefined;
+        const code = (error as { code?: unknown } | undefined)?.code;
+        console.warn(`[polyth] private chat ${context.sessionId ?? ""} runs without a kept conversation: ${typeof code === "string" ? code : "refused by Claude Code"}`);
+    };
     /** Continuity of the native session this runtime runs now (HarnessContext.nativeContinuity). */
-    const endpointNow = () => ({ ...endpoint, continuity: recordedNativeContinuity(context, nativeId) });
+    const endpointNow = () => ({ ...endpoint, continuity: recordedNativeContinuity({ ...context, privateHistoryDir: keptDir }, nativeId) });
     const progressThrottle = createToolProgressThrottle();
     const emit = (event: RuntimeEvent, key: string) => {
         const revision = digest(event);
@@ -671,12 +734,20 @@ export async function createClaudeRuntime(context: HarnessContext, sdk: Sdk, aut
             if (seq === contextProbeSeq) contextProbeInFlight = false;
         });
     };
+    /** Facts about who answers this process's requests (countsWithoutBilling). */
+    let account: AccountInfo | undefined;
+    let customEndpoint = false;
+    let subscriptionLimitsSeen = false;
+    const contextBreakdownReady = (): boolean => connected && !compaction && typeof query?.getContextUsage === "function"
+        && countsWithoutBilling({ account, customEndpoint, subscriptionLimitsSeen });
+    const breakdown = createContextBreakdownCache(async () => groupClaudeContext(await query!.getContextUsage({ detail: "full" })), CONTEXT_BREAKDOWN_TIMEOUT_MS);
     /** Manual or automatic, the native context was summarized: the canonical
      *  marker lets the next turn restore what the summary may have dropped. */
     const publishCompacted = (summary?: string): void => {
         const id = pendingBoundary;
         if (!id) return;
         pendingBoundary = undefined;
+        breakdown.clear();
         emit({ type: "session/compacted", backendEventId: id, ...(summary ? { summary } : {}) }, `${id}:compacted`);
         probeContext(true);
     };
@@ -766,7 +837,17 @@ export async function createClaudeRuntime(context: HarnessContext, sdk: Sdk, aut
     let desiredAutoCompact = true;
     let appliedAutoCompact = true;
     let appliedWorkspaceDirectories: string[] | undefined = [];
-    const initialize = async (id: string, resume = false, model?: string, variant?: string) => {
+    /** Claude Code does not continue this private chat's file: end its proof,
+     *  so the chat goes on from Polyth's retelling, and say so to the server. */
+    const refuseKept = async (error: unknown): Promise<void> => {
+        const check = context.nativeContinuity;
+        if (check?.verified) {
+            await check.endProof?.().catch((cause: unknown) =>
+                console.warn(`[polyth] the refused file of private chat ${context.sessionId ?? ""} was not marked: ${(cause as { code?: unknown }).code ?? "failed"}`));
+        }
+        Object.assign(error as object, { nativeResume: "refused" });
+    };
+    const initialize = async (id: string, resume = false, model?: string, variant?: string): Promise<void> => {
         if (query) {
             if (nativeId !== id)
                 throw Object.assign(new Error("Fresh native session requires a released process"), { code: "unsupported" });
@@ -777,6 +858,17 @@ export async function createClaudeRuntime(context: HarnessContext, sdk: Sdk, aut
         const staged = claudeOverlays.peek(context, harnessId);
         const overlay = staged?.value;
         const launchTarget = provisioningTarget(context, harnessId);
+        // From the first byte the conversation goes to Polyth's own file.
+        let keptFile: string | undefined;
+        if (keptDir && resume) {
+            keptFile = privateClaudeFile(keptDir, id);
+            await returnClaudeSideFiles(keptDir, id, configDir);
+        }
+        else if (keptDir) {
+            const version = await claudeCliVersion(claudeExecutable());
+            try { keptFile = await startPrivateClaudeFile(keptDir, id, sdkCwd, version?.join(".")); }
+            catch (error) { notKept({ code: (error as { code?: unknown }).code ?? "unwritable" }); }
+        }
         if (staged) {
             captureCapabilityLaunch({
                 target: launchTarget,
@@ -784,7 +876,12 @@ export async function createClaudeRuntime(context: HarnessContext, sdk: Sdk, aut
             });
         }
         let initialization!: Awaited<ReturnType<Query["initializationResult"]>>;
-        const preferences = await (options.launchPreferences?.().catch(() => DEFAULT_CLAUDE_LAUNCH_PREFERENCES) ?? DEFAULT_CLAUDE_LAUNCH_PREFERENCES);
+        const chosen = await (options.launchPreferences?.().catch(() => DEFAULT_CLAUDE_LAUNCH_PREFERENCES) ?? DEFAULT_CLAUDE_LAUNCH_PREFERENCES);
+        const preferences: ClaudeLaunchPreferences = context.withoutAccountConnectors ? { ...chosen, claudeAiConnectors: false } : chosen;
+        // On the project's SSH host only the environment named here reaches
+        // the CLI; `claudeChildEnv` below then sets it for ssh itself.
+        const remoteConnectorsOff = context.remote && !options.remoteWorkspace
+            && preferences.claudeAiConnectors === false && process.env.ENABLE_CLAUDEAI_MCP_SERVERS === undefined;
         const skillOptions = claudeSkillLaunchOptions(preferences, overlay?.skills ?? []);
         const launchSettings: ClaudeLaunchSettings = {
             ...(skillOptions.settings ?? {}),
@@ -793,6 +890,7 @@ export async function createClaudeRuntime(context: HarnessContext, sdk: Sdk, aut
         };
         appliedAutoCompact = desiredAutoCompact;
         let stderrTail = "";
+        let stderrEnded: Promise<void> = Promise.resolve();
         // Reads the project's own instructions, skills and hooks on the host;
         // an unreachable host fails the start here, before any process runs.
         const hands = options.remoteWorkspace ? await options.remoteWorkspace.open(id, { resume }) : undefined;
@@ -806,10 +904,12 @@ export async function createClaudeRuntime(context: HarnessContext, sdk: Sdk, aut
         const cliVersion = mcpServers || overlay?.plugins ? await claudeCliVersion(claudeExecutable()) : undefined;
         const mcpServersDelivery = mcpServers ? claudeMcpServersDelivery(cliVersion) : undefined;
         try {
-            query = sdk.query({ prompt: prompts(), options: { cwd: sdkCwd, ...(resume ? { resume: id } : { sessionId: id }), pathToClaudeCodeExecutable: claudeExecutable(), permissionMode: "default", includePartialMessages: true,
+            query = sdk.query({ prompt: prompts(), options: { cwd: sdkCwd, ...(keptFile ? { resume: keptFile } : resume ? { resume: id } : { sessionId: id }), pathToClaudeCodeExecutable: claudeExecutable(), permissionMode: "default", includePartialMessages: true,
                     // A private session leaves no transcript in
-                    // `<config>/projects`; Polyth's history is its only copy.
-                    ...(context.privateSession ? { persistSession: false } : {}),
+                    // `<config>/projects`: the CLI writes to the file it
+                    // resumes, or nothing when Polyth keeps none.
+                    ...(context.privateSession && !keptFile ? { persistSession: false } : {}),
+                    ...(remoteConnectorsOff ? { env: { ENABLE_CLAUDEAI_MCP_SERVERS: "false" } } : {}),
                     ...(launch.effort ? { effort: launch.effort } : {}),
                     ...(model ? { model } : {}),
                     // Delegation belongs to canonical Polyth child sessions.
@@ -841,9 +941,15 @@ export async function createClaudeRuntime(context: HarnessContext, sdk: Sdk, aut
                     // The suggestion arrives after `result`; the stream loop
                     // keeps reading, so it reaches the idle composer.
                     promptSuggestions: preferences.promptSuggestions,
+                    // Claude writes option previews only for a host that says
+                    // it can show them.
+                    toolConfig: { askUserQuestion: { previewFormat: "markdown" } },
                     spawnClaudeCodeProcess(options) {
                         const args = protectClaudeMcpConfigArgs(context, options.args, protectedMcpConfigFiles);
-                        const child = authority.spawn(options.command, args, { cwd: options.cwd, env: claudeSandboxedEnv(withLaunchEnv(claudeChildEnv(options.env, preferences), context), runtimeOptions.accountDir, overlay?.plugins, protectedMcpConfigFiles), signal: options.signal });
+                        const env = claudeSandboxedEnv(withLaunchEnv(claudeChildEnv(options.env, preferences), context), runtimeOptions.accountDir, overlay?.plugins, protectedMcpConfigFiles, keptDir);
+                        customEndpoint = usesCustomEndpoint(env);
+                        const child = authority.spawn(options.command, args, { cwd: options.cwd, env, signal: options.signal });
+                        stderrEnded = new Promise((resolve) => child.stderr!.once("close", resolve));
                         // Drained as before; only a bounded tail is kept.
                         child.stderr!.on("data", (chunk: Buffer | string) => {
                             stderrTail = (stderrTail + String(chunk)).slice(-STDERR_TAIL_CHARS);
@@ -874,7 +980,13 @@ export async function createClaudeRuntime(context: HarnessContext, sdk: Sdk, aut
                         return new Promise<PermissionResult>(resolve => { permissions.set(requestId, { resolve, input, tool }); emit({ type: "permission/requested", requestId, ...asked }, requestId); options.signal.addEventListener("abort", () => { permissions.delete(requestId); resolve({ behavior: "deny", message: "Cancelled" }); }, { once: true }); });
                     },
                 } });
-            initialization = await query.initializationResult();
+            initialization = keptFile && resume
+                ? await within(query.initializationResult(), options.resumeTimeoutMs ?? KEPT_RESUME_TIMEOUT_MS, () => new Error("Claude Code took too long to open the saved conversation"))
+                : await query.initializationResult();
+            // Only which service answers and the kind of sign-in are kept; an
+            // answer without them never stops the start, it only hides the breakdown.
+            const { apiProvider, apiKeySource, tokenSource, subscriptionType } = initialization?.account ?? {};
+            account = { ...(apiProvider ? { apiProvider } : {}), ...(apiKeySource ? { apiKeySource } : {}), ...(tokenSource ? { tokenSource } : {}), ...(subscriptionType ? { subscriptionType } : {}) };
             remoteHands = hands;
             if (launch.effort) appliedEffort = launch.effort;
             appliedUltracode = launch.ultracode;
@@ -889,6 +1001,26 @@ export async function createClaudeRuntime(context: HarnessContext, sdk: Sdk, aut
                     target: launchTarget,
                     desiredRevision: staged.desiredRevision,
                 });
+            }
+            // Refused before any turn: start again as a private chat that is
+            // not kept. A resumed one never does; it would lose its context
+            // without a word.
+            if (keptFile && keptDir && !resume) {
+                // No turn has used it.
+                await dropPrivateClaudeFile(keptDir, id).catch(() => undefined);
+                if (refusedPrivateFile(`${error instanceof Error ? error.message : ""}\n${stderrTail}`)) {
+                    notKept(undefined);
+                    query = undefined;
+                    return initialize(id, false, model, variant);
+                }
+            }
+            if (keptFile && resume) {
+                // No prompt was handed over, so no turn started. The process
+                // goes, so this runtime cannot pass for one that resumed.
+                try { query?.close(); } catch { /* already gone */ }
+                query = undefined;
+                await within(stderrEnded, STDERR_DRAIN_MS, () => new Error("still open")).catch(() => undefined);
+                if (refusedClaudeResume(`${error instanceof Error ? error.message : ""}\n${stderrTail}`)) await refuseKept(error);
             }
             if (error instanceof Error && stderrTail) {
                 error.message = claudeStartFailureReason(error.message.split("\n", 1)[0]!.trim(), stderrTail);
@@ -1063,6 +1195,7 @@ export async function createClaudeRuntime(context: HarnessContext, sdk: Sdk, aut
                     }
                     if (message.type === "rate_limit_event") {
                         const info = message.rate_limit_info;
+                        if (info.rateLimitType && info.resetsAt) subscriptionLimitsSeen = true;
                         if (info.status === "rejected" && info.resetsAt) {
                             pendingRetry = {
                                 scope: "rate",
@@ -1216,7 +1349,7 @@ export async function createClaudeRuntime(context: HarnessContext, sdk: Sdk, aut
                         const structured = results.length === 1 ? (message as { tool_use_result?: unknown }).tool_use_result : undefined;
                         for (const block of message.message.content) {
                             if (block.type !== "tool_result") continue;
-                            const admitted = emitAdmitted(block.is_error ? { type: "tool/error", callId: block.tool_use_id, tool: "tool", error: "Tool failed" } : { type: "tool/result", callId: block.tool_use_id, tool: "tool", output: typeof block.content === "string" ? block.content : JSON.stringify(block.content ?? []) }, block.tool_use_id + ":result");
+                            const admitted = emitAdmitted(block.is_error ? { type: "tool/error", callId: block.tool_use_id, tool: "tool", error: toolFailureText(block.content) } : { type: "tool/result", callId: block.tool_use_id, tool: "tool", output: typeof block.content === "string" ? block.content : JSON.stringify(block.content ?? []) }, block.tool_use_id + ":result");
                             const snapshot = admitted && !block.is_error ? todos.result(block.tool_use_id, block.content, structured) : undefined;
                             if (snapshot) emit(snapshot, block.tool_use_id + ":todos");
                         }
@@ -1333,6 +1466,7 @@ export async function createClaudeRuntime(context: HarnessContext, sdk: Sdk, aut
                         // terminal event is out, so the fence can tell this
                         // turn's own close apart from an unadmitted loop.
                         active = "";
+                        breakdown.clear();
                         progressThrottle.clear();
                         if (!turnId) settleUnadmittedLoop();
                     }
@@ -1481,7 +1615,27 @@ export async function createClaudeRuntime(context: HarnessContext, sdk: Sdk, aut
             return outcome.kind === "confirmed" ? { ...outcome, receipt: outcome.value.backendSessionId } : outcome;
         },
         async ensureSession(input) { if (input.sessionId) sid = input.sessionId; if (!input.backendSessionId)
-            throw Object.assign(new Error("Operation-aware creation required"), { code: "unsupported" }); const info = context.privateSession ? undefined : await sdk.getSessionInfo(input.backendSessionId, { dir: sdkCwd }); await initialize(input.backendSessionId, Boolean(info)); return nativeId; },
+            throw Object.assign(new Error("Operation-aware creation required"), { code: "unsupported" }); 
+            if (keptDir) {
+                // Only a file that passed the check is continued; any other
+                // is left alone.
+                const kept = context.nativeContinuity?.verified === true;
+                if (kept && !query && !existsSync(privateClaudeFile(keptDir, input.backendSessionId))) {
+                    // It went after the check. An empty conversation in its
+                    // place would lose everything without a word.
+                    const gone = new Error("The saved conversation of this private chat is gone");
+                    await refuseKept(gone);
+                    throw gone;
+                }
+                if (!kept && !query) keptDir = undefined;
+                try { await initialize(input.backendSessionId, kept); }
+                catch (error) {
+                    if (kept && error instanceof Error && !("nativeResume" in error)) Object.assign(error, { nativeResume: "not-started" });
+                    throw error;
+                }
+                return nativeId;
+            }
+            const info = context.privateSession ? undefined : await sdk.getSessionInfo(input.backendSessionId, { dir: sdkCwd }); await initialize(input.backendSessionId, Boolean(info)); return nativeId; },
         // The server polls this list for a native title while a first turn runs,
         // so read Claude's persisted title rather than waiting for a result.
         sessions: async () => Promise.all(Object.entries(authority.receipts).map(async ([operationId, id]) => ({
@@ -1493,6 +1647,10 @@ export async function createClaudeRuntime(context: HarnessContext, sdk: Sdk, aut
             createdAt: 0,
             updatedAt: 0,
         }))), history: async () => [],
+        contextBreakdownReady,
+        async contextBreakdown() {
+            return contextBreakdownReady() ? breakdown.read() : undefined;
+        },
         async setAutoCompaction(_sessionId, enabled) {
             desiredAutoCompact = enabled;
             await applyAutoCompact();
@@ -1720,6 +1878,12 @@ export async function createClaudeRuntime(context: HarnessContext, sdk: Sdk, aut
             } finally {
                 removeClaudeMcpConfigFiles(context, protectedMcpConfigFiles);
                 protectedMcpConfigFiles.clear();
+            }
+            // The process is gone: what it left in Claude Code's own folder
+            // comes to the chat. A failure waits for the next server start.
+            if (keptDir && nativeId) {
+                await takeClaudeSideFiles([keptDir], configDir, nativeId).catch((error: unknown) =>
+                    console.warn(`[polyth] side files of private chat ${context.sessionId ?? ""} stay until the next start: ${(error as { code?: unknown }).code ?? "failed"}`));
             }
         },
     };

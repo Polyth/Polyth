@@ -253,7 +253,7 @@ export const en = {
   "judgesui.builtinKeepWarmTitle": "Keep warm",
   "judgesui.builtinKeepWarmDesc": "Keeps an unfinished chat's prompt cache warm through a short pause, so your next message costs less.",
   "judgesui.builtinQuietTitle": "Quiet commands",
-  "judgesui.builtinQuietDesc": "When a command has printed nothing for 9 minutes, keeps it running if it still looks busy (a build, tests, a download) instead of stopping it.",
+  "judgesui.builtinQuietDesc": "When a command has been silent for almost as long as this Space allows, keeps it running if it still looks busy (a build, tests, a download) instead of stopping it.",
   "judgesui.builtinsTitle": "Built-in judges",
   "judgesui.builtinsHint": "Ready-made judges from Polyth. You turn them on and tune them in Settings → Judgment.",
   "judgesui.builtinOn": "On",

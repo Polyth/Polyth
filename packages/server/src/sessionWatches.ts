@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type {
   JsonObject,
   QueueItemDto,
@@ -119,14 +119,18 @@ const dto = (watch: DurableSessionWatch): ServerSessionWatchDto => ({
 
 // Lines of a terminal wake that `observedCompletionWake` reads back.
 const WAKE_HEADER = "A watched Polyth session has terminated.";
+/** The turn ended, the work did not. The watch stays armed for a next turn,
+ *  but work that ends without one (or never ends) reports nothing more. */
+const WAKE_RUNNING_HEADER = "A watched Polyth session ended its turn, but its background work is still running.";
 const WAKE_SESSION = "Session: ";
 const WAKE_COMPLETED = "Result: completed successfully";
 const WAKE_BACKGROUND = "Background work: ";
 const WAKE_STOP_SEQ = "Terminal event seq: ";
 
 /** A wake this module queued for a completed stop of `sourceSessionId` at or
- *  before `throughSeq`. One that carries live background work is never
- *  matched: that note is news the source's messages do not show. */
+ *  before `throughSeq`. One that carries live background work (also in the
+ *  older wording, under WAKE_HEADER) is never matched: that note is news the
+ *  source's messages do not show. */
 const observedCompletionWake = (item: QueueItemDto, sourceSessionId: string, throughSeq: number): boolean => {
   if (item.hiddenUserMessage !== true) return false;
   const lines = item.text.split("\n");
@@ -157,15 +161,24 @@ const messageFor = (
       "Its turn was interrupted, but its work is neither finished nor failed: the person will continue it or stop it. Do not replace, restart or message it, and do not treat its partial result as final; agents cannot continue it. This watch stays armed and reports again when it ends. Meanwhile continue whatever does not depend on it.",
     ].join("\n");
   }
+  if (reason === "completed" && background) {
+    return [
+      WAKE_RUNNING_HEADER,
+      `${WAKE_SESSION}${source.id}`,
+      `Project: ${source.projectId}`,
+      "Result: the turn ended normally",
+      `${WAKE_BACKGROUND}${liveBackgroundWorkNote(background)}`,
+      `${WAKE_STOP_SEQ}${stopSeq}`,
+      "",
+      "Read that session's last message now: if what you asked for is there, continue without waiting. If it is still waiting for that work, it may take another turn when the work ends, and this watch, which stays armed, then reports again. A process left running on purpose (a dev server, a watcher) gives no further report, so do not wait for one.",
+    ].join("\n");
+  }
   const result = reason === "completed" ? WAKE_COMPLETED : `Result: ${reason === "error" ? "failed" : "was aborted"}`;
   return [
     WAKE_HEADER,
     `${WAKE_SESSION}${source.id}`,
     `Project: ${source.projectId}`,
     result,
-    ...(reason === "completed" && background
-      ? [`${WAKE_BACKGROUND}${liveBackgroundWorkNote(background)}. It is not finished: wait for it or check on it before treating the child's result as final.`]
-      : []),
     `${WAKE_STOP_SEQ}${stopSeq}`,
     "",
     "Inspect that session with the Polyth session tools if its result matters, then continue your orchestration task.",
@@ -174,6 +187,14 @@ const messageFor = (
       : []),
   ].join("\n");
 };
+
+/** One wake per end of a session for each chat it wakes: two watches between
+ *  the same chats send the same operation, which admission accepts once. */
+const wakeOperationId = (watch: DurableSessionWatch, seq: number): string =>
+  createHash("sha256")
+    .update(JSON.stringify(["session-watch-wake", watch.sourceSessionId, watch.targetSessionId, seq]))
+    .digest("hex")
+    .replace(/^(.{8})(.{4})(.{4})(.{4})(.{12}).*$/, "$1-$2-$3-$4-$5");
 
 const archivedMessageFor = (source: SessionProjection): string => [
   "A watched Polyth session was archived and will not report.",
@@ -254,7 +275,7 @@ export function createSessionWatchCoordinator(deps: {
   ): Promise<void> => {
     let operationId = watch.pendingSeq === stopSeq ? watch.pendingOperationId : undefined;
     if (!operationId) {
-      operationId = randomUUID();
+      operationId = wakeOperationId(watch, stopSeq);
       const updated = await deps.store.updateSessionWatch(watch.id, {
         cursorSeq: watch.cursorSeq,
         pendingSeq: stopSeq,
@@ -277,7 +298,7 @@ export function createSessionWatchCoordinator(deps: {
   ): Promise<void> => {
     let operationId = watch.pendingSeq === archiveSeq ? watch.pendingOperationId : undefined;
     if (!operationId) {
-      operationId = randomUUID();
+      operationId = wakeOperationId(watch, archiveSeq);
       const updated = await deps.store.updateSessionWatch(watch.id, {
         cursorSeq: watch.cursorSeq,
         pendingSeq: archiveSeq,
@@ -434,13 +455,15 @@ export function createSessionWatchCoordinator(deps: {
           // A wake into a session a person paused would continue it: it waits
           // for the pause to end (kickTarget), in order.
           if (current.delivery === "wake" && target.paused) return;
+          const background = reason === "completed" ? storedBackground(stop.data) : undefined;
           if (current.delivery === "observe") {
             await appendObservation(current, source, reason, stop.seq);
           } else {
-            await wake(current, source, reason, stop.seq, storedBackground(stop.data));
+            await wake(current, source, reason, stop.seq, background);
           }
-          // A pause is not the end: even a one-shot watch stays armed for it.
-          if (reason === "paused") {
+          // Neither a pause nor a turn that left background work running is
+          // the end: even a one-shot watch stays armed for it.
+          if (reason === "paused" || background) {
             await advance(current, stop.seq);
             continue;
           }

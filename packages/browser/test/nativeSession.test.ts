@@ -3,6 +3,10 @@
 // and a person's page keeps its sign-ins in that person's profile only.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createBrowserAgentTool } from "../src/agentTool.ts";
 import { createBrowserService, createFakeDriver, type BrowserDriver, type DriverPage, type FakeWeb } from "../src/index.ts";
 import { EDGE_TRIM, overlayOver, probePoints, stageUnobstructed, nativeWebViewsBridge, NATIVE_PAGE_UNDER, trimEdges } from "../widgets/nativePage.ts";
 
@@ -13,6 +17,9 @@ const web = (): FakeWeb => ({ pages: { [HOME]: { title: "App", text: "welcome ho
 function nativeFake(): { driver: BrowserDriver; opened: Array<{ profileDir?: string }>; show: (state: { shown: boolean; width?: number; height?: number }) => void } {
   const base = createFakeDriver(web());
   const opened: Array<{ profileDir?: string }> = [];
+  // As the Desktop host does it: a shown page has the panel's size, and a size
+  // asked for meanwhile waits until it is parked.
+  let panel: { width: number; height: number } | null = null;
   const listeners = new Set<(state: { shown: boolean; width?: number; height?: number }) => void>();
   const driver: BrowserDriver = {
     engine: "chromium",
@@ -22,6 +29,9 @@ function nativeFake(): { driver: BrowserDriver; opened: Array<{ profileDir?: str
       const page = await base.open(opts);
       const native: DriverPage = Object.assign(Object.create(page) as DriverPage, {
         nativeViewId: `view-${opened.length}`,
+        async layoutViewport() {
+          return panel ? { ...panel, shown: true } : { ...await page.layoutViewport!(), shown: false };
+        },
         onNativeShown(cb: (state: { shown: boolean; width?: number; height?: number }) => void) {
           listeners.add(cb);
           return () => { listeners.delete(cb); };
@@ -31,7 +41,10 @@ function nativeFake(): { driver: BrowserDriver; opened: Array<{ profileDir?: str
     },
     close: () => base.close(),
   };
-  return { driver, opened, show: (state) => { for (const cb of listeners) cb(state); } };
+  return { driver, opened, show: (state) => {
+    panel = state.shown && state.width && state.height ? { width: state.width, height: state.height } : null;
+    for (const cb of listeners) cb(state);
+  } };
 }
 
 const serviceWith = (driver: BrowserDriver, profileDirFor?: (owner: { projectId: string; ownerUserId: string }) => Promise<string | undefined>) =>
@@ -56,6 +69,42 @@ test("a native page names its view and takes the size the window shows it at", a
   fake.show({ shown: false });
   assert.equal(svc.get(session.id)?.viewport.width, 913);
   await svc.closeAll();
+});
+
+test("snapshot, capture and resize report the size the panel gives the page, not the one asked for", async () => {
+  const cwd = await mkdtemp(join(tmpdir(), "polyth-native-size-"));
+  const fake = nativeFake();
+  const svc = serviceWith(fake.driver);
+  const execute = createBrowserAgentTool(svc).execute!;
+  const ctx = { projectId: "p1", sessionId: "chat", cwd };
+  const run = async (action: string, parameters = {}) => JSON.parse((await execute({ action, parameters }, ctx)).output);
+  const kinds: string[] = [];
+  svc.onEvent((event) => { kinds.push(event.kind); });
+  try {
+    const opened = await run("browser.open", { url: HOME, viewport: "desktop" });
+    assert.deepEqual(opened.viewport, { width: 1440, height: 900 });
+    fake.show({ shown: true, width: 715, height: 640 });
+    const panel = { width: 715, height: 640 };
+    const resized = await run("browser.resize", { viewport: "tablet" });
+    assert.deepEqual(resized.viewport, panel);
+    assert.deepEqual(resized.result.requestedViewport, { width: 768, height: 1024 });
+    assert.match(resized.result.note, /shown in the Browser panel.* 715x640 now, not 768x1024.*applies when the panel no longer shows/);
+    assert.deepEqual((await run("browser.snapshot")).viewport, panel);
+    assert.deepEqual((await run("browser.capture")).viewport, panel);
+    const reopened = await run("browser.open", { url: HOME, viewport: "desktop" });
+    assert.deepEqual(reopened.viewport, panel);
+    assert.match(reopened.result.note, /not 1440x900/);
+    // The panel steps back: the size asked for applies, and viewers are told.
+    fake.show({ shown: false, width: 1440, height: 900 });
+    assert.ok(kinds.includes("viewport"));
+    const parked = await run("browser.resize", { viewport: "mobile" });
+    assert.deepEqual(parked.viewport, { width: 390, height: 844 });
+    assert.equal(parked.result, undefined);
+    assert.deepEqual((await run("browser.snapshot")).viewport, { width: 390, height: 844 });
+  } finally {
+    await svc.closeAll();
+    await rm(cwd, { recursive: true, force: true });
+  }
 });
 
 test("a person's native page opens in their own profile; server work keeps nothing", async () => {

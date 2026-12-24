@@ -188,6 +188,26 @@ test("beforeCreate runs once inside the coalesced creation flight", async () => 
     await pool.dispose();
 });
 
+test("a launch without account connectors is the server's answer, asked for every new runtime", async () => {
+    const r = createHarnessRegistry();
+    const launched: Array<true | undefined> = [];
+    const base = provider("a", 0);
+    r.register({ ...base, createRuntime: async (ctx) => { launched.push(ctx.withoutAccountConnectors); return base.createRuntime(ctx); } });
+    const pool = createHarnessPool({
+        registry: r,
+        legacyHarnessId: "a",
+        context: async (projectId, cwd, sessionId) => ({ ...context, projectId, sessionId, cwd: cwd! }),
+        beforeCreate: async (_p, ctx) => ctx.sessionId === "worker" ? { withoutAccountConnectors: true } : undefined,
+    });
+    const projection = { projectId: "p", title: "s", createdAt: 0, updatedAt: 0, status: "idle", resolvedHarnessId: "a" } as Partial<SessionProjection>;
+    await pool.forSession({ ...projection, id: "worker" } as SessionProjection, "/tmp");
+    await pool.forSession({ ...projection, id: "person" } as SessionProjection, "/tmp");
+    await pool.retireSession("worker");
+    await pool.forSession({ ...projection, id: "worker" } as SessionProjection, "/tmp/moved");
+    assert.deepEqual(launched, [true, undefined, true]);
+    await pool.dispose();
+});
+
 test("provider unregister is fenced while a canonical runtime lease still exists", async () => {
     const registry = createHarnessRegistry();
     const registration = registry.register(provider("leased", 0));

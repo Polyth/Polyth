@@ -1,51 +1,10 @@
-/* The context pie's card. Hierarchy comes from type and spacing; the meter and
-   the mode switch are the only shapes. */
+/* The context pie's card. Hierarchy comes from type and spacing; the picture
+   (ContextPicture.css) and the mode switch are the only shapes. */
 .chat-memory {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
   padding: var(--space-2);
-}
-
-.chat-memory-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--space-2);
-}
-
-.chat-memory-head h3 {
-  margin: 0;
-  font-size: var(--font-label);
-  font-weight: 600;
-}
-
-.chat-memory-percent {
-  font-size: var(--font-label);
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-
-.chat-memory-track { position: relative; margin-block: var(--space-1); }
-
-.chat-memory-mark {
-  position: absolute;
-  inset-block: -3px;
-  inline-size: 2px;
-  margin-inline-start: -1px;
-  border-radius: var(--radius-round);
-  background: var(--text);
-  transition: inset-inline-start var(--motion-normal) var(--motion-ease);
-}
-
-.chat-memory-mark[data-reminder="true"] { background: var(--amber); }
-
-.chat-memory-scale {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 0 var(--space-2);
-  font-variant-numeric: tabular-nums;
 }
 
 .chat-memory-say,
@@ -67,11 +26,53 @@
 .chat-memory-modes.seg button { padding-inline: var(--space-1); }
 .chat-memory-modes.seg button[data-refused="true"] { color: var(--faint); }
 
-.chat-memory-actions {
+/* What the agent may have forgotten. */
+.chat-memory-lost {
   display: flex;
-  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding-block-start: var(--space-2);
+  border-block-start: 1px solid var(--surface-divider);
+  color: var(--muted);
+  font-size: var(--font-meta);
+  line-height: var(--font-meta-lh);
+}
+
+.chat-memory-lost p {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+}
+
+.chat-memory-lost strong {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.chat-memory-actions { display: flex; }
+
+.chat-memory-more {
+  display: flex;
   align-items: center;
-  gap: var(--space-1) var(--space-3);
+  justify-content: space-between;
+  min-block-size: max(28px, var(--hit-min));
+  padding: 0;
+  border: 0;
+  border-block-start: 1px solid var(--surface-divider);
+  background: none;
+  color: var(--text-dim);
+  font: inherit;
+  font-size: var(--font-meta);
+  text-align: start;
+  cursor: pointer;
+}
+
+.chat-memory-more .ui-icon { transition: rotate var(--motion-fast) var(--motion-ease); }
+.chat-memory-more[aria-expanded="true"] .ui-icon { rotate: 180deg; }
+
+.chat-memory-details:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
 }
 
 .chat-memory-link {
@@ -101,9 +102,12 @@
   align-items: center;
   justify-content: space-between;
   gap: 0 var(--space-2);
-  padding-block-start: var(--space-2);
-  border-block-start: 1px solid var(--surface-divider);
+  /* Two touch-sized rows meet here: their own height is the gap. */
+  margin-block-start: max(calc(-1 * var(--space-2)), calc(-1 * var(--hit-min)));
 }
+
+/* Package lines carry the popover's own inset; the card already has it. */
+.chat-memory-packages { margin-inline: calc(-1 * var(--space-2)); }
 
 /* Above the composer while a person who compacts by hand is nearly out of room. */
 .chat-memory-reminder {

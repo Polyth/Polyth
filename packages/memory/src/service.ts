@@ -101,6 +101,7 @@ export interface MemoryRuntimeService {
     intent: string;
     workingContext?: string;
     memory?: { read?: "inherit" | "off"; remember?: "inherit" | "off" };
+    explain?: boolean;
   }): Promise<MemoryContribution>;
   checkFence(scope: { spaceId: string; projectId: string; principalId: string }, fence: {
     generation: string;
@@ -626,6 +627,7 @@ export function createMemoryRuntimeService(host: ServerPackageHost, service: Mem
           projectId: memoryScope.projectId,
           intent: input.intent,
           ...(input.workingContext ? { workingContext: [input.workingContext] } : {}),
+          ...(input.explain ? { explain: true } : {}),
         });
         return { ...contribution, requiresMemory };
       } catch (cause) {

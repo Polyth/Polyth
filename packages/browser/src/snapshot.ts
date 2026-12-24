@@ -3,6 +3,7 @@
 import {
   BROWSER_SNAPSHOT_MAX_ELEMENTS,
   type BrowserContextBounds,
+  type BrowserElementState,
   type BrowserPageSnapshot,
   type BrowserSessionDto,
   type BrowserSnapshotElement,
@@ -57,6 +58,20 @@ export async function captureBrowserSnapshot(args: {
     ? redactObservationText(value, { secrets, strictSecrets, maxChars: Number.MAX_SAFE_INTEGER }).slice(0, cap) || undefined
     : undefined;
 
+  const stateOf = (raw: unknown): BrowserElementState | undefined => {
+    const entry = record(raw);
+    if (!entry) return undefined;
+    const state: BrowserElementState = {};
+    if (typeof entry.checked === "boolean" || entry.checked === "mixed") state.checked = entry.checked;
+    for (const key of ["expanded", "disabled", "required", "invalid"] as const) {
+      if (typeof entry[key] === "boolean") state[key] = entry[key];
+    }
+    if (entry.value === "filled" || entry.value === "empty") state.value = entry.value;
+    const selected = clean(entry.selected, 120);
+    if (selected) state.selected = selected;
+    return Object.keys(state).length ? state : undefined;
+  };
+
   const elementOf = (raw: unknown): BrowserSnapshotElement | null => {
     const entry = record(raw);
     if (!entry || typeof entry.tag !== "string" || !TAG_RE.test(entry.tag)) return null;
@@ -72,12 +87,14 @@ export async function captureBrowserSnapshot(args: {
     const role = clean(entry.role, 40);
     const name = clean(entry.name, 120);
     const text = clean(entry.text, 120);
+    const state = stateOf(entry.state);
     return {
       ...(selector ? { selector } : {}),
       tag: entry.tag,
       ...(role ? { role } : {}),
       ...(name ? { name } : {}),
       ...(text ? { text } : {}),
+      ...(state ? { state } : {}),
       bounds,
     };
   };

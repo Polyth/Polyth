@@ -9,7 +9,7 @@ import type { WebNotificationAction, WebNotificationInput, WebNotificationKind }
 import { tr } from "../../../apps/web/src/i18n/index.ts";
 import { ChatIcon, CopyIcon, ExpandIcon, PlayIcon, StopIcon } from "../../../apps/web/src/components/ui/index.ts";
 import type { ActionRunDto } from "../src/actionModel.ts";
-import { terminalPlainText } from "../src/terminalText.ts";
+import { terminalPlainText } from "@polyth/contracts/terminal-text";
 import ActionGlyph from "./ActionGlyph.tsx";
 import { actionHost } from "./host.ts";
 import { StatusPill, useRunOutput } from "./RunSheet.tsx";

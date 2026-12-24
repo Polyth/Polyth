@@ -3,7 +3,7 @@ import { createElement, type ReactNode } from "react";
 import { defineWebPackage } from "@polyth/web-sdk";
 import { CONTEXT_PACKAGE_ID } from "../src/types.ts";
 import { ChatSourcesMarker, ChatSourcesPanel, ChatSourcesSummary, type ChatSourcesKind } from "./ChatSourcesMenu.tsx";
-import { ContextCard } from "./ContextCard.tsx";
+import { ContextCard, ContextShare } from "./ContextCard.tsx";
 import ContextSettingsPage from "./ContextSettingsPage.tsx";
 import { contextStrings } from "./strings.ts";
 
@@ -33,6 +33,14 @@ export default defineWebPackage((host) => () => {
         keywords: ["context", "profile", "project", "harness", "lean"],
         focusTarget: "prompt-context.profiles",
       },
+      {
+        id: "prompt-context.subagents",
+        pageId: CONTEXT_PACKAGE_ID,
+        label: t.shortSubagents,
+        description: t.shortSubagentsHint,
+        keywords: ["subagent", "worker", "delegation", "short", "context", "tokens"],
+        focusTarget: "prompt-context.subagents",
+      },
     ],
   });
   const offCard = host.slots.register({
@@ -48,6 +56,17 @@ export default defineWebPackage((host) => () => {
           if (typeof props.closeCard === "function") props.closeCard();
           host.navigation.openSettingsPage(CONTEXT_PACKAGE_ID);
         }}
+      />
+    ),
+  });
+  const offShare = host.slots.register({
+    id: "prompt-context.share",
+    slot: "composer.context.share",
+    render: (props) => (
+      <ContextShare
+        host={host}
+        sessionId={typeof props.sessionId === "string" ? props.sessionId : null}
+        projectId={typeof props.projectId === "string" ? props.projectId : null}
       />
     ),
   });
@@ -77,5 +96,5 @@ export default defineWebPackage((host) => () => {
     });
   const offTools = chatItem("tools", -20, () => host.ui.icons.plug?.() ?? null);
   const offSkills = chatItem("skills", -10, () => host.ui.icons.book?.() ?? null);
-  return () => { offPage(); offCard(); offTools?.(); offSkills?.(); };
+  return () => { offPage(); offCard(); offShare(); offTools?.(); offSkills?.(); };
 });

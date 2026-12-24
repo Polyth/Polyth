@@ -7,9 +7,11 @@ import type {
   ToolExecutionContext,
 } from "@polyth/contracts";
 import {
-  extractSecureSafeEnvRefs,
   secureSafeEnvRef,
+  VAULT_RUN_SHELLS,
   VAULT_RUN_TOOL_ID,
+  vaultRunRefs,
+  vaultRunShell,
   type VaultRunService,
 } from "./index.ts";
 
@@ -87,22 +89,40 @@ const runText = (value: unknown, field: string, max: number): string => {
   return text;
 };
 
+/** The server a run executes on; an injection seam for tests. */
+export interface VaultRunHost {
+  platform: NodeJS.Platform;
+  env: Readonly<Record<string, string | undefined>>;
+}
+
+/** Which shell runs a command on this server and how a value is written in
+ *  it, for the tool description and the skill. */
+export const vaultRunShellNote = ({ platform, env }: VaultRunHost): string => {
+  if (platform === "win32") {
+    return "It runs in cmd.exe, where a value is %POLYTH_SAFE_X%; `shell` picks powershell or pwsh ($env:POLYTH_SAFE_X) or Git Bash ($POLYTH_SAFE_X) instead.";
+  }
+  const shell = env.SHELL?.trim().split("/").pop();
+  return `It runs in ${shell || "the server account's login shell"}, where a value is $POLYTH_SAFE_X.`;
+};
+
 /** Run one bounded local command with Credential Vault refs resolved for the
  *  session's person. Each key's Vault approval level decides whether a call
  *  needs that person's card; the agent gets only
  *  the redacted output, exit status and flags, never a value or the env. */
 export function createCredentialVaultRunAgentTool(
   resolveRunner: () => VaultRunService | undefined,
+  host: VaultRunHost = process,
 ): AgentCapabilityContribution {
+  const windows = host.platform === "win32";
   return {
     descriptor: {
       id: VAULT_RUN_TOOL_ID,
       kind: "tool",
       owner: "secure-safe",
       scope: "project",
-      revision: "1",
+      revision: "2",
       name: "polyth_credential_vault_run",
-      description: "Run one bounded local command with stored Credential Vault secrets resolved by the server. The command must reference a POLYTH_SAFE_* env ref. Whether a call asks the person depends on the level they gave each key in the Vault (fully safe, safe under Auto-Approve, Full access only, or always ask); the strictest key wins. Only the redacted output, exit code and timeout/truncation flags come back to you; you never receive the value or the environment.",
+      description: `Run one bounded local command with stored Credential Vault secrets in its environment. Name each POLYTH_SAFE_* env ref in the command, or in refs when a script reads it from its environment. ${vaultRunShellNote(host)} Whether a call asks the person depends on the level they gave each key in the Vault (fully safe, safe under Auto-Approve, Full access only, or always ask); the strictest key wins. Only the redacted plain-text output, exit code and timeout/truncation flags come back to you; you never receive the value or the environment.`,
       inputSchema: {
         type: "object",
         additionalProperties: false,
@@ -110,8 +130,16 @@ export function createCredentialVaultRunAgentTool(
         properties: {
           command: {
             type: "string",
-            description: "Bounded local command (≤8000 chars) that contains at least one POLYTH_SAFE_* Credential Vault env ref.",
+            description: "Bounded local command (≤8000 chars).",
           },
+          refs: {
+            type: "array",
+            items: { type: "string" },
+            description: "POLYTH_SAFE_* names the command text does not contain. At least one ref is required here or in the command.",
+          },
+          ...(windows ? {
+            shell: { type: "string", enum: [...VAULT_RUN_SHELLS], description: "Shell that runs the command (default cmd)." },
+          } : {}),
           purpose: { type: "string", description: "One line on what this run is for; shown on the approval card." },
           timeoutSeconds: {
             type: "integer",
@@ -136,7 +164,8 @@ export function createCredentialVaultRunAgentTool(
         || timeoutSeconds < 10 || timeoutSeconds > 600) {
         throw Object.assign(new Error("timeoutSeconds must be an integer between 10 and 600"), { code: "invalid-input" });
       }
-      if (extractSecureSafeEnvRefs(command).length === 0) {
+      const shell = vaultRunShell(input.shell, host.platform);
+      if (vaultRunRefs(command, input.refs).length === 0) {
         throw Object.assign(new Error("no Vault env refs; run it in your own shell"), { code: "invalid-input" });
       }
       if (!context.sessionId) {
@@ -154,6 +183,8 @@ export function createCredentialVaultRunAgentTool(
         sessionId: context.sessionId,
         projectId: context.projectId,
         command,
+        ...(input.refs === undefined ? {} : { refs: input.refs as string[] }),
+        ...(shell ? { shell } : {}),
         purpose,
         ...(context.actorUserId ? { actorUserId: context.actorUserId } : {}),
         timeoutMs: timeoutSeconds * 1_000,
@@ -250,7 +281,7 @@ export function createCredentialVaultRequestAgentTool(): AgentCapabilityContribu
             status: "saved",
             handle: result.handle ?? handle,
             envRef,
-            next: `Use $${envRef} with polyth_credential_vault_run (the person approves the card); for Browser sign-in use polyth_browser_fill_from_vault. You never receive the value.`,
+            next: `Use ${envRef} with polyth_credential_vault_run (the person approves the card); for Browser sign-in use polyth_browser_fill_from_vault. You never receive the value.`,
           }
         : {
             status: "dismissed",

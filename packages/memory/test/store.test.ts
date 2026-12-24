@@ -37,6 +37,11 @@ test("natural-language recall ranks matching terms and excludes other projects a
   store.create(foreign, { projectId: foreign.projectId, title: "Foreign", body: "SQLite WAL", lifecycle: "active" });
   const recalled = store.recall(scope, { projectId: scope.projectId, intent: "Please fix the SQLite WAL connection after a restart" });
   assert.deepEqual(recalled.selected.map((item) => item.memoryId), [wanted.memoryId]);
+  // A chat that starts without the memory policy reads what the block is in the block.
+  const explained = store.recall(scope, { projectId: scope.projectId, intent: "Please fix the SQLite WAL connection", explain: true }).modelVisibleText!;
+  assert.match(explained, /^<polyth-project-memory>\nProject notes .*memory_get.*personal/);
+  assert.ok(explained.endsWith(recalled.modelVisibleText!.replace("<polyth-project-memory>\n", "")), "the notes themselves are the same");
+  assert.equal(store.recall(scope, { projectId: scope.projectId, intent: "unrelated zebra", explain: true }).modelVisibleText, undefined);
   assert.equal(store.recall(scope, { projectId: scope.projectId, intent: "unrelated zebra" }).status, "empty");
   db.close();
 });

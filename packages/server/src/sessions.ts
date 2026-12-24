@@ -25,7 +25,7 @@ import {
 } from "./streamCoalesce.ts";
 import type {
   AgentProfile, AgentRuntime, AttachmentRef, AutoAcceptSetting, CanonicalEventInput, ChildSnapshotResult, ClientMutationStatusDto, ClientSettingsDto, ContextWindowState, CreateSessionInput, DeliveryMode, ProjectPresentationSettingsDto,
-  Disposable, DurableOperation, HarnessRelayCause, HarnessRelayPolicy, HarnessSelection, HarnessTransition, ForkDraft, ForkResult, JsonObject, ModelRef, MutationOutcome, NotificationRecord, ResumeTurnOptions,
+  Disposable, DurableOperation, HarnessRecoveryLimits, HarnessRelayCause, HarnessRelayPolicy, HarnessSelection, HarnessTransition, ForkDraft, ForkResult, JsonObject, ModelRef, MutationOutcome, NativeResumeFailure, NotificationRecord, ResumeTurnOptions,
   PersistedRuntimeBinding,
   ModelDescriptor, PackageDescriptorDto, QueueItemDto, RateLimitRetry, RateLimitRetryHint, RuntimeBackgroundTask, RuntimeEvent,
   RuntimeEpochTransitionResult, TurnResumeCancelledData,
@@ -97,7 +97,7 @@ import { guardrailsForUser } from "./accountGuardrails.ts";
 import type { ProjectService } from "@polyth/contracts";
 import { directConversationKey, directPeoplePair } from "./directConversation.ts";
 import { compactionDue, compactionDueForNextModel, effectiveCompactionPreference, parseCompactionPreference, type CompactionPreference } from "@polyth/contracts/compaction-policy";
-import { extractSecureSafeEnvRefs, runWithSecureSafeSpace, VAULT_RUN_TOOL_ID } from "@polyth/credential-vault";
+import { extractSecureSafeEnvRefs, runWithSecureSafeSpace, VAULT_RUN_TOOL_ID, vaultRunRefs, vaultRunShell, type VaultRunShell } from "@polyth/credential-vault";
 import { redactSecrets } from "@polyth/plugins";
 import type { SessionStartStep, WorkspaceCheckpointService } from "@polyth/plugins";
 import type { RewindFilesOutcome, RewindFilesPreview, RewindFilesUnavailableReason, RewindRestorePreview } from "@polyth/contracts";
@@ -134,6 +134,7 @@ import {
   resolveModelSelection,
   titleFromPrompt,
 } from "@polyth/harness-runtime";
+import { processActivityVerdict, type ProcessActivity, type ProcessActivitySample } from "@polyth/harness-runtime/process-activity";
 import type { ApprovalDefaultsService, AutoAcceptLevel, AutoAcceptStore, PermissionService } from "@polyth/permissions";
 import { explicitAutoAcceptSetting, withScopeCheckReason, type PermissionScopeCheck, type ScopeCheckOutcome } from "@polyth/permissions";
 import {
@@ -148,10 +149,12 @@ import {
   isContextFreeNativeCommand,
   latestCompactionSummary,
   normalizeCompactionSummary,
+  memoryShortened,
   selectConfirmedEpochRecoveryEvents,
   pendingPackageContext,
   pendingPersonMessageAttachments,
   planRuntimeEpochRecovery,
+  resolveEpochRecoveryLimits,
   runtimeEpochRecoveryPending,
   recoveredUserText,
   unrestoredCompactionSeq,
@@ -172,6 +175,7 @@ import {
   restartRecoveredOperationIds as restartRecoveredOperationIdsOf,
 } from "./operationAdmission.ts";
 import { buildPermissionPreview, PERMISSION_ALLOWED_SCOPES } from "./permissionPreview.ts";
+import { secretRunOutput } from "./secretRunOutput.ts";
 import {
   foreignRoomAttachment, isChatInboxPath, MAX_TURN_ATTACHMENTS, mergeAttachmentInputs, roomChatDirectory,
   sanitizeAttachments,
@@ -202,6 +206,7 @@ import {
 } from "./sessionWorkspace.ts";
 import { autoAcceptFlags, canonicalRuntimeEvent, delegatedPermissionPrompt, freshBackendSessionOperation, incompleteContinueOperationId, isStreamingRuntimeObservation, observationIngestionInput, observationMatchesCurrentBinding, openCodeQuestionReply, openRequestCount, polythAgentToolName, runtimeRequestMissing, runtimeWakeOperationId, secureSafeKind, toolWatchdogKey } from "./sessions/runtimeEvents.ts";
 import { answeredWork, clipWaitText, delegatedChildHasWork, delegatedChildRecordedFailure, factsEpochRecoveryPending, factsPendingContextPressure, forkableProjection, hasPersistedStoppedTurn, launchSelectionMatches, needsDelegatedSettlement, openTurnFromEvents, retryChainAnchorSeq, rolledBackFiles, stateComparison, turnCancelled, withWaits } from "./sessions/facts.ts";
+import { isDelegatedWorker, whileCreatingWorker } from "./delegatedWorker.ts";
 import { activeSpaceMemberIds, conversationContextBlock, conversationStartFromEvent, dialogueThrough, isConversation, personName, sessionSeedPrompt } from "./sessions/conversations.ts";
 import { assertIsolationExecutable, materializationLogText, projectMoveContext, releaseVanishedRow, releasedExecutionOf, releasedTargetBranch, sourceExecutionReleased, workspaceManifestContext } from "./sessions/workspace.ts";
 import { isMutationOutcome, knownRejection, outcomeError } from "./sessions/outcomes.ts";
@@ -306,6 +311,7 @@ const toolTimeoutContinuePrompt = (
   active: { tool: string; input: JsonObject },
   limit: string,
   cause: "silence" | "hard-limit" = "silence",
+  idle = "",
 ): string => {
   const command = typeof active.input.command === "string" ? active.input.command : undefined;
   const stopped = command
@@ -313,7 +319,7 @@ const toolTimeoutContinuePrompt = (
     : "";
   return [
     cause === "silence"
-      ? `[polyth] Tool watchdog: your \`${active.tool}\` call was stopped after ${limit} without output, so that run is incomplete and its output was discarded.${stopped}`
+      ? `[polyth] Tool watchdog: your \`${active.tool}\` call was stopped after ${limit} without output${idle}, so that run is incomplete and its output was discarded.${stopped}`
       : `[polyth] Tool watchdog: your \`${active.tool}\` call was stopped at the ${limit} hard execution limit, so that run is incomplete and its output was discarded.${stopped}`,
     "Everything you already did — your reasoning, earlier tool results, and the files you read — is intact, and this turn continues from exactly there. Do not repeat that call. Run long commands in the background (the harness's background option, or `nohup … > file 2>&1 &`) and check on them, or continue with bounded work: read one file at a time and cap piped output. If the deliverable is already complete, write it and finish.",
   ].join("\n\n");
@@ -655,6 +661,10 @@ export interface RuntimeEpochSessionService extends RestartSafetySessionService 
   runVaultCommand(input: {
     sessionId: string;
     command: string;
+    /** Refs the command does not name; the run uses the union of both. */
+    refs?: readonly string[];
+    /** A Windows shell other than `cmd`. */
+    shell?: VaultRunShell;
     purpose: string;
     actorUserId?: string;
     timeoutMs: number;
@@ -867,6 +877,8 @@ export interface MemoryRuntimeService {
     intent: string;
     workingContext?: string;
     memory?: MemoryNarrowing;
+    /** Say in the block what it is: the chat has no memory instructions. */
+    explain?: boolean;
   }): Promise<MemoryRuntimeContribution> | MemoryRuntimeContribution;
   checkFence(scope: { spaceId: string; projectId: string; principalId: string }, fence: {
     generation: string;
@@ -1092,6 +1104,9 @@ export function createSessionService(deps: {
     /** Set when this target's behavior text is shorter than the global one. */
     effective?: { revision: string; digest: string };
   }>;
+  /** True when this chat's agent can read the chat's own history with the
+   *  `polyth` tool (`session.messages`) and nobody has to approve it. */
+  ownHistoryReachable?: (sessionId: string, harnessId: string) => Promise<boolean>;
   /** Guarded local/remote read of a workspace-root AGENTS.md. Missing returns
    * null; malformed, oversized, or escaping files reject before admission. */
   workspaceInstructions?: {
@@ -1123,8 +1138,10 @@ export function createSessionService(deps: {
   /** Drop volatile provisioning state after the canonical session is gone. */
   onSessionReleased?: (info: { sessionId: string; projectId: string; cwd: string }) => void | Promise<void>;
   /** The canonical session was permanently deleted (never fired for archive
-   * or runtime release). Owners of per-session bookkeeping drop it here. */
-  onSessionDeleted?: (sessionId: string) => void | Promise<void>;
+   * or runtime release). Owners of per-session bookkeeping and files drop them
+   * here: the rows are gone, the tombstone is written and the chat's own
+   * runtime was retired. `projection` is the chat as it last was. */
+  onSessionDeleted?: (sessionId: string, projection: SessionProjection) => void | Promise<void>;
   /** Package-owned destructive resource cleanup performed under the canonical
    * session lock before its durable rows are removed. The callback may request
    * verified release only for the exact cwd it is about to delete. */
@@ -1165,6 +1182,8 @@ export function createSessionService(deps: {
   personHome?: (userId: string | undefined, spaceId: string | undefined) => string | undefined;
   /** Bounded composer-shell executor backed by @polyth/terminal. */
   shell?: {
+    /** Where it runs commands; absent = this process's platform. */
+    platform?: NodeJS.Platform;
     run(
       input: {
         projectId: string;
@@ -1172,6 +1191,8 @@ export function createSessionService(deps: {
         cmd: string;
         /** Resolved Credential Vault values for this one local bounded run. */
         secureEnv?: Readonly<Record<string, string>>;
+        /** A Windows shell other than `cmd`, by name. */
+        shellName?: VaultRunShell;
         /** People separation: the acting person's private home (`personHome`). */
         personHome?: string;
       },
@@ -1276,6 +1297,16 @@ export function createSessionService(deps: {
   /** How long a call is quiet before `notify.toolQuiet` hears it, once per
    *  quiet stretch. Defaults to one minute before the silence stop. */
   toolQuietNoticeMs?: number;
+  /** Each Space's own silence limit, for a silence that began at `since`.
+   *  Read for every quiet stretch, so a change needs no restart. */
+  toolSilence?: { limitMs(spaceId: string | undefined, since: number): number };
+  /** The processes the runtime's tool calls started since `since`: numbers
+   *  only. Undefined when they cannot be read (another machine, no
+   *  permission); the silence stop then works as if there were no check. */
+  toolActivity?: { sample(runtime: AgentRuntime, since: number): Promise<ProcessActivitySample | undefined> };
+  /** Time between two samples, and from the quiet notice to the silence stop.
+   *  Defaults to one minute. */
+  toolActivityGapMs?: number;
   /** How long a permission request and the queue head behind it may both
    *  wait before the request is declined so the queue can move. Defaults to
    *  fifteen minutes; 0 never declines. */
@@ -1309,6 +1340,8 @@ export function createSessionService(deps: {
   /** Harness registry lookup for static features on idle sessions. */
   harnesses?: {
     staticFeatures(harnessId: string): RuntimeCapabilities | undefined;
+    /** `HarnessProvider.recoveryLimits`, unbounded: the caller bounds it. */
+    recoveryLimits?(harnessId: string): HarnessRecoveryLimits | undefined;
     /** Product name for the harness, used in user-facing refusals. */
     displayName?(harnessId: string): string | undefined;
     /** The Relay policy of a harness whose descriptor declares `relay`;
@@ -1749,13 +1782,31 @@ export function createSessionService(deps: {
   const pausedToolWatchdogs = new Set<string>();
   /** Calls a person marked `tool/keep-running`: no silence stop, ceiling only. */
   const keptToolCalls = new Set<string>();
-  /** The quiet notice comes this long into a silence; 0 or past the stop: never. */
-  const TOOL_QUIET_NOTICE_MS = Math.floor(deps.toolQuietNoticeMs ?? Math.max(0, TOOL_EXECUTION_TIMEOUT_MS - 60_000));
-  /** Per call, the `lastActivityAt` whose quiet stretch was already announced. */
+  const TOOL_ACTIVITY_GAP_MS = Math.max(1, Math.floor(deps.toolActivityGapMs ?? 60_000));
+  /** A process table that takes longer than this counts as unreadable. */
+  const TOOL_ACTIVITY_TIMEOUT_MS = 10_000;
+  /** Per call, the `windowFrom` whose quiet stretch was already announced. */
   const toolQuietNoticed = new Map<string, number>();
-  // Per-call clock: when it started and when a runtime event last carried its
-  // id. Survives a request pause so the hard ceiling is not reset by waiting.
-  const toolWatchdogClocks = new Map<string, { startedAt: number; lastActivityAt: number; ceilingNotBefore: number }>();
+  // Per-call clock: when it started, when a runtime event last carried its id,
+  // when its current silence window began (later than that activity once its
+  // processes were seen working), and how long it has waited for a person,
+  // which moves its hard ceiling.
+  type ToolClock = { startedAt: number; lastActivityAt: number; windowFrom: number; ceilingNotBefore: number; pausedMs: number };
+  const toolWatchdogClocks = new Map<string, ToolClock>();
+  type ToolActivityCheck = Pick<ProcessActivity, "verdict" | "processes"> & { idleMs?: number };
+  /** The samples of a call's current silence window, taken one after another. */
+  const toolActivityChecks = new Map<string, {
+    windowFrom: number; sample?: ProcessActivitySample; idleSince?: number; flight: Promise<ToolActivityCheck>;
+  }>();
+  /** The Space of each session with a watched call, for its silence limit. */
+  const toolSessionSpaces = new Map<string, string | undefined>();
+  const rememberToolSpace = async (sessionId: string): Promise<void> => {
+    if (deps.toolSilence && !toolSessionSpaces.has(sessionId)) {
+      toolSessionSpaces.set(sessionId, (await store.projection(sessionId))?.spaceId);
+    }
+  };
+  const toolSilenceLimitMs = (sessionId: string, since: number): number =>
+    deps.toolSilence?.limitMs(toolSessionSpaces.get(sessionId), since) ?? TOOL_EXECUTION_TIMEOUT_MS;
   /** After a server restart the hard ceiling never fires sooner than this long
    *  after start, so reconciliation and epoch recovery settle first. */
   const TOOL_REHYDRATE_GRACE_MS = Math.max(0, deps.toolRehydrateGraceMs ?? 60_000);
@@ -1768,6 +1819,7 @@ export function createSessionService(deps: {
     keptToolCalls.delete(key);
     toolWatchdogClocks.delete(key);
     toolQuietNoticed.delete(key);
+    toolActivityChecks.delete(key);
   };
   const clearSessionToolWatchdogs = (sessionId: string): void => {
     for (const [key, timer] of toolWatchdogs) {
@@ -1787,6 +1839,10 @@ export function createSessionService(deps: {
     for (const key of toolQuietNoticed.keys()) {
       if (key.startsWith(`${sessionId}\0`)) toolQuietNoticed.delete(key);
     }
+    for (const key of toolActivityChecks.keys()) {
+      if (key.startsWith(`${sessionId}\0`)) toolActivityChecks.delete(key);
+    }
+    toolSessionSpaces.delete(sessionId);
   };
   type ActiveTool = { tool: string; input: JsonObject; startedAt: number };
   /** One replay step: a turn boundary ends every call still running. */
@@ -1812,66 +1868,188 @@ export function createSessionService(deps: {
     return active;
   };
   /** Arm (or re-arm) the silence watchdog for one call. The call is stopped
-   *  after TOOL_EXECUTION_TIMEOUT_MS without activity, or at the hard ceiling
-   *  from its start, whichever comes first. A harness that never repeats a
-   *  call-bearing event is therefore stopped ten minutes after it started. */
+   *  after its Space's silence limit without activity, or at the hard ceiling
+   *  from its start (time spent waiting for a person excluded), whichever
+   *  comes first. A harness that never repeats a call-bearing event is
+   *  therefore stopped that long after the start, unless its processes work. */
   function armToolWatchdog(
     sessionId: string,
     callId: string,
     startedAt = Date.now(),
     lastActivityAt = startedAt,
     ceilingNotBefore?: number,
+    pausedMs?: number,
   ): void {
     if (serviceDisposed || TOOL_EXECUTION_TIMEOUT_MS <= 0) return;
     const key = toolWatchdogKey(sessionId, callId);
     ceilingNotBefore ??= toolWatchdogClocks.get(key)?.ceilingNotBefore ?? 0;
+    pausedMs ??= toolWatchdogClocks.get(key)?.pausedMs ?? 0;
+    pausedToolWatchdogs.delete(key);
+    toolWatchdogClocks.set(key, { startedAt, lastActivityAt, windowFrom: lastActivityAt, ceilingNotBefore, pausedMs });
+    scheduleToolWatchdog(sessionId, callId);
+  }
+  /** When each step of a call's current silence window is due. */
+  const toolWatchdogPlan = (sessionId: string, key: string, clock: ToolClock) => {
+    const { windowFrom } = clock;
+    const limitMs = toolSilenceLimitMs(sessionId, windowFrom);
+    const ceiling = Math.max(clock.startedAt + clock.pausedMs + TOOL_EXECUTION_HARD_LIMIT_MS, clock.ceilingNotBefore);
+    // A kept call has no silence stop: only the hard ceiling remains.
+    const silenceStop = keptToolCalls.has(key) ? Number.POSITIVE_INFINITY : windowFrom + limitMs;
+    // Another window past the ceiling would change nothing.
+    const checksActivity = Boolean(deps.toolActivity) && silenceStop < ceiling;
+    const noticeMs = Math.floor(deps.toolQuietNoticeMs ?? limitMs - TOOL_ACTIVITY_GAP_MS);
+    const noticeAt = (checksActivity || deps.notify?.toolQuiet) && noticeMs > 0 && noticeMs < limitMs
+      && silenceStop <= ceiling && toolQuietNoticed.get(key) !== windowFrom
+      ? windowFrom + noticeMs
+      : Number.POSITIVE_INFINITY;
+    const firstSampleAt = checksActivity && noticeMs > TOOL_ACTIVITY_GAP_MS
+      && toolActivityChecks.get(key)?.windowFrom !== windowFrom
+      ? windowFrom + noticeMs - TOOL_ACTIVITY_GAP_MS
+      : Number.POSITIVE_INFINITY;
+    return { limitMs, ceiling, silenceStop, checksActivity, noticeAt, firstSampleAt };
+  };
+  function scheduleToolWatchdog(sessionId: string, callId: string): void {
+    const key = toolWatchdogKey(sessionId, callId);
     const pending = toolWatchdogs.get(key);
     if (pending) clearTimeout(pending);
     toolWatchdogs.delete(key);
-    pausedToolWatchdogs.delete(key);
-    toolWatchdogClocks.set(key, { startedAt, lastActivityAt, ceilingNotBefore });
-    const schedule = (): void => {
-      const clock = toolWatchdogClocks.get(key);
-      if (!clock) return;
-      const ceiling = Math.max(clock.startedAt + TOOL_EXECUTION_HARD_LIMIT_MS, clock.ceilingNotBefore);
-      // A kept call has no silence stop: only the hard ceiling remains.
-      const kept = keptToolCalls.has(key);
-      const silenceStop = clock.lastActivityAt + TOOL_EXECUTION_TIMEOUT_MS;
-      const deadline = kept ? ceiling : Math.min(silenceStop, ceiling);
-      // The same timer wakes once earlier for the quiet notice, so every path
-      // that clears the watchdog clears the notice too.
-      const noticeAt = !kept && deps.notify?.toolQuiet && TOOL_QUIET_NOTICE_MS > 0
-        && TOOL_QUIET_NOTICE_MS < TOOL_EXECUTION_TIMEOUT_MS && silenceStop <= ceiling
-        && toolQuietNoticed.get(key) !== clock.lastActivityAt
-        ? clock.lastActivityAt + TOOL_QUIET_NOTICE_MS
-        : Number.POSITIVE_INFINITY;
-      const timer = setTimeout(() => {
-        toolWatchdogs.delete(key);
-        const current = toolWatchdogClocks.get(key);
-        if (!current) return;
-        const now = Date.now();
-        const quietFor = now - current.lastActivityAt;
-        const silent = !keptToolCalls.has(key) && quietFor >= TOOL_EXECUTION_TIMEOUT_MS;
-        const capped = now - current.startedAt >= TOOL_EXECUTION_HARD_LIMIT_MS && now >= current.ceilingNotBefore;
-        if (!silent && !capped && !keptToolCalls.has(key) && deps.notify?.toolQuiet
-          && TOOL_QUIET_NOTICE_MS > 0 && quietFor >= TOOL_QUIET_NOTICE_MS
-          && toolQuietNoticed.get(key) !== current.lastActivityAt) {
-          toolQuietNoticed.set(key, current.lastActivityAt);
-          void announceToolQuiet(sessionId, callId, { startedAt: current.startedAt, lastActivityAt: current.lastActivityAt });
-        }
-        // Timers can fire a hair early; activity may also have landed meanwhile.
-        if (!silent && !capped) {
-          schedule();
-          return;
-        }
-        void stopTimedOutTool(sessionId, callId, silent ? "silence" : "hard-limit").catch((error) => {
-          console.error(`[polyth] failed to stop timed-out tool ${callId} in ${sessionId}`, error);
-        });
-      }, Math.max(0, Math.min(deadline, noticeAt) - Date.now()));
-      timer.unref?.();
-      toolWatchdogs.set(key, timer);
-    };
-    schedule();
+    const clock = toolWatchdogClocks.get(key);
+    if (!clock || serviceDisposed) return;
+    // One timer wakes for every step, so whatever clears the watchdog clears
+    // the samples and the quiet notice too.
+    const plan = toolWatchdogPlan(sessionId, key, clock);
+    const wakeAt = Math.min(plan.silenceStop, plan.ceiling, plan.noticeAt, plan.firstSampleAt);
+    const timer = setTimeout(() => {
+      toolWatchdogs.delete(key);
+      wakeToolWatchdog(sessionId, callId, key);
+    }, Math.max(0, wakeAt - Date.now()));
+    timer.unref?.();
+    toolWatchdogs.set(key, timer);
+  }
+  function wakeToolWatchdog(sessionId: string, callId: string, key: string): void {
+    const clock = toolWatchdogClocks.get(key);
+    if (!clock) return;
+    const now = Date.now();
+    const plan = toolWatchdogPlan(sessionId, key, clock);
+    const silent = now >= plan.silenceStop;
+    const capped = now >= plan.ceiling;
+    // Timers can fire a hair early; activity may also have landed meanwhile.
+    if (!silent && !capped) {
+      if (now >= plan.noticeAt) {
+        toolQuietNoticed.set(key, clock.windowFrom);
+        void hearQuietTool(sessionId, callId, key, { ...clock }, plan.checksActivity);
+      } else if (now >= plan.firstSampleAt) {
+        void checkToolActivity(sessionId, key, clock);
+      }
+      scheduleToolWatchdog(sessionId, callId);
+      return;
+    }
+    const stop = silent && !capped && plan.checksActivity
+      ? settleSilentTool(sessionId, callId, key, clock)
+      : stopTimedOutTool(sessionId, callId, silent ? "silence" : "hard-limit");
+    void stop.catch((error) => {
+      console.error(`[polyth] failed to stop timed-out tool ${callId} in ${sessionId}`, error);
+    });
+  }
+  /** The processes this call started, or undefined when that cannot be told.
+   *  Only the session's own runtime is ever read, and not while another chat
+   *  shares it: that chat's processes would pass for this call's. */
+  const sampleToolProcesses = async (sessionId: string, since: number): Promise<ProcessActivitySample | undefined> => {
+    const runtime = sessionRuntime.get(sessionId);
+    if (!runtime || !deps.toolActivity) return undefined;
+    for (const [otherId, wired] of sessionRuntime) {
+      if (otherId !== sessionId && wired === runtime
+        && (turnActive(otherId) || (sessionLastActivity.get(otherId) ?? 0) >= since)) return undefined;
+    }
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      return await Promise.race([
+        deps.toolActivity.sample(runtime, since),
+        new Promise<undefined>((resolve) => {
+          timer = setTimeout(() => resolve(undefined), TOOL_ACTIVITY_TIMEOUT_MS);
+          timer.unref?.();
+        }),
+      ]);
+    } catch {
+      return undefined;
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+  /** Take the window's next sample and compare it with the one before. Runs
+   *  outside the session lock. */
+  const checkToolActivity = (sessionId: string, key: string, clock: ToolClock): Promise<ToolActivityCheck> => {
+    const { windowFrom, startedAt } = clock;
+    const known = toolActivityChecks.get(key);
+    const check = known?.windowFrom === windowFrom
+      ? known
+      : { windowFrom, flight: Promise.resolve<ToolActivityCheck>({ verdict: "unknown", processes: 0 }) } as NonNullable<typeof known>;
+    toolActivityChecks.set(key, check);
+    check.flight = check.flight.then(async (): Promise<ToolActivityCheck> => {
+      const before = check.sample;
+      const sample = await sampleToolProcesses(sessionId, startedAt);
+      check.sample = sample;
+      const activity = before && sample ? processActivityVerdict(before, sample) : undefined;
+      check.idleSince = activity?.verdict === "idle" ? check.idleSince ?? before!.at : undefined;
+      return {
+        verdict: activity?.verdict ?? "unknown",
+        processes: activity?.processes ?? 0,
+        ...(check.idleSince !== undefined && sample ? { idleMs: sample.at - check.idleSince } : {}),
+      };
+    });
+    return check.flight;
+  };
+  /** A call is about to reach its silence limit: look at its processes first,
+   *  and only when they do not show work let a package (the optional judge)
+   *  hear about it. */
+  async function hearQuietTool(sessionId: string, callId: string, key: string, clock: ToolClock, checksActivity: boolean): Promise<void> {
+    if (checksActivity) {
+      const activity = await checkToolActivity(sessionId, key, clock);
+      if (activity.verdict === "working") await extendWorkingTool(sessionId, callId, key, clock.windowFrom, activity.processes);
+      if (toolWatchdogClocks.get(key)?.windowFrom !== clock.windowFrom || pausedToolWatchdogs.has(key)) return;
+    }
+    if (deps.notify?.toolQuiet) await announceToolQuiet(sessionId, callId, clock);
+  }
+  /** The silence limit is reached: one last look before the stop. */
+  async function settleSilentTool(sessionId: string, callId: string, key: string, clock: ToolClock): Promise<void> {
+    const { windowFrom } = clock;
+    // Holds the call's place while its processes are read, so an answer, a
+    // Keep running or the end of the turn is seen exactly as while it waited.
+    const holder = setTimeout(() => {}, 2 * TOOL_ACTIVITY_TIMEOUT_MS);
+    holder.unref?.();
+    toolWatchdogs.set(key, holder);
+    const activity = await checkToolActivity(sessionId, key, clock);
+    if (activity.verdict === "working" && toolWatchdogs.get(key) === holder) {
+      await extendWorkingTool(sessionId, callId, key, windowFrom, activity.processes);
+    }
+    if (serviceDisposed || toolWatchdogs.get(key) !== holder) return;
+    if (toolWatchdogClocks.get(key)?.windowFrom !== windowFrom) {
+      scheduleToolWatchdog(sessionId, callId);
+      return;
+    }
+    clearTimeout(holder);
+    toolWatchdogs.delete(key);
+    await stopTimedOutTool(sessionId, callId, "silence", true, activity.idleMs);
+  }
+  /** Its processes are working: give the call another silence window, up to
+   *  the hard ceiling, and record why. */
+  async function extendWorkingTool(sessionId: string, callId: string, key: string, windowFrom: number, processes: number): Promise<void> {
+    try {
+      await withSessionLock(sessionId, async () => {
+        const waiting = (): ToolClock | undefined => {
+          const clock = toolWatchdogClocks.get(key);
+          return !serviceDisposed && clock?.windowFrom === windowFrom && toolWatchdogs.has(key) && !keptToolCalls.has(key) ? clock : undefined;
+        };
+        if (!waiting() || !(await currentTurnActiveTools(sessionId)).has(callId)) return;
+        await appendAndBroadcast(sessionId, TOOL_KEEP_RUNNING_EVENT, { callId, via: "activity", processes }, { ignorable: true });
+        const clock = waiting();
+        if (!clock) return;
+        clock.windowFrom = Date.now();
+        scheduleToolWatchdog(sessionId, callId);
+      });
+    } catch (error) {
+      console.error(`[polyth] could not extend working tool ${callId} in ${sessionId}`, error);
+    }
   }
   /** Tell listeners an open call went quiet (see `notify.toolQuiet`). The
    *  call's name comes from the current turn; a call that already ended,
@@ -1879,7 +2057,7 @@ export function createSessionService(deps: {
   async function announceToolQuiet(
     sessionId: string,
     callId: string,
-    clock: { startedAt: number; lastActivityAt: number },
+    clock: ToolClock,
   ): Promise<void> {
     try {
       const call = (await currentTurnActiveTools(sessionId)).get(callId);
@@ -1891,7 +2069,7 @@ export function createSessionService(deps: {
         tool: call.tool,
         startedAt: clock.startedAt,
         quietSince: clock.lastActivityAt,
-        stopsAt: clock.lastActivityAt + TOOL_EXECUTION_TIMEOUT_MS,
+        stopsAt: clock.windowFrom + toolSilenceLimitMs(sessionId, clock.windowFrom),
       });
     } catch (error) {
       console.error(`[polyth] tool quiet notice failed for ${callId} in ${sessionId}`, error);
@@ -1903,19 +2081,55 @@ export function createSessionService(deps: {
   const noteToolActivity = (sessionId: string, callId: string): boolean => {
     const clock = toolWatchdogClocks.get(toolWatchdogKey(sessionId, callId));
     if (!clock) return false;
-    clock.lastActivityAt = Date.now();
+    clock.lastActivityAt = clock.windowFrom = Date.now();
     return true;
   };
+  /** Whether this request is the one the call waits on. */
+  const requestHoldsTool = (sessionId: string, callId: string, tool: string, request: SessionEvent): boolean =>
+    (typeof request.data.sourceSessionId !== "string" || request.data.sourceSessionId === sessionId)
+    && (request.data.requestId === callId
+      || request.data.tool === callId
+      || ((request.data.permission === "package-tool" || request.data.origin === "agent-tool")
+        && typeof request.data.tool === "string"
+        && polythAgentToolName(tool) === request.data.tool)
+      || (request.type !== "permission/requested" && tool === "question"));
   const toolAwaitingRequest = (sessionId: string, callId: string, tool: string, facts: LogFacts): boolean =>
     [facts.openPermissions, facts.openQuestions, facts.openSecrets].some((requests) =>
-      [...requests].some(([requestId, request]) =>
-        (typeof request.data.sourceSessionId !== "string" || request.data.sourceSessionId === sessionId)
-        && (requestId === callId
-          || request.data.tool === callId
-          || ((request.data.permission === "package-tool" || request.data.origin === "agent-tool")
-            && typeof request.data.tool === "string"
-            && polythAgentToolName(tool) === request.data.tool)
-          || (request.type !== "permission/requested" && tool === "question"))));
+      [...requests.values()].some((request) => requestHoldsTool(sessionId, callId, tool, request)));
+
+  const TOOL_WAIT_EVENT_TYPES = [
+    "permission/requested", "permission/resolved", "permission/expired",
+    "question/asked", "question/answered", "question/expired",
+    "secret/requested", "secret/resolved", "secret/expired",
+  ] as const;
+  /** The current turn's request and answer events, through the indexed read. */
+  const currentTurnWaitEvents = async (sessionId: string): Promise<SessionEvent[]> => {
+    const { turnBoundarySeq, seq } = await logFacts(sessionId);
+    if (store.eventsOfTypes) return typedEventsBetween(sessionId, TOOL_WAIT_EVENT_TYPES, turnBoundarySeq, seq);
+    const types = new Set<string>(TOOL_WAIT_EVENT_TYPES);
+    return (await store.events(sessionId, turnBoundarySeq)).filter((event) => types.has(event.type));
+  };
+  /** How long one call has waited for a person until now. Read from the log, so
+   *  a restart changes nothing; waits that overlap count once. */
+  const toolPausedMs = (
+    sessionId: string, callId: string, tool: string, startedAt: number, events: readonly SessionEvent[],
+  ): number => {
+    const open = new Set<string>();
+    let since = 0;
+    let total = 0;
+    for (const event of events) {
+      const id = `${event.type.slice(0, event.type.indexOf("/"))}:${String(event.data.requestId)}`;
+      const at = Math.max(event.time, startedAt);
+      if (event.type.endsWith("/requested") || event.type === "question/asked") {
+        if (!requestHoldsTool(sessionId, callId, tool, event)) continue;
+        if (open.size === 0) since = at;
+        open.add(id);
+      } else if (open.delete(id) && open.size === 0) {
+        total += Math.max(0, at - since);
+      }
+    }
+    return open.size > 0 ? total + Math.max(0, Date.now() - since) : total;
+  };
 
   // Human response time is not tool execution time. Only this session's own
   // requests pause the associated tools; a mirrored child card or unrelated
@@ -1927,6 +2141,9 @@ export function createSessionService(deps: {
     const prefix = `${sessionId}\0`;
     const watched = new Set([...toolWatchdogs.keys(), ...pausedToolWatchdogs].filter((key) => key.startsWith(prefix)));
     if (!watched.size) return;
+    const waits = [...pausedToolWatchdogs].some((key) => key.startsWith(prefix))
+      ? await currentTurnWaitEvents(sessionId)
+      : [];
     const facts = await logFacts(sessionId);
     const active = await currentTurnActiveTools(sessionId);
     if (serviceDisposed) return;
@@ -1941,8 +2158,10 @@ export function createSessionService(deps: {
         toolWatchdogs.delete(key);
         pausedToolWatchdogs.add(key);
       } else if (pausedToolWatchdogs.delete(key)) {
-        // Human latency is not tool silence, but it does not extend the ceiling.
-        armToolWatchdog(sessionId, callId, toolWatchdogClocks.get(key)?.startedAt ?? Date.now(), Date.now());
+        // Human latency is neither silence nor execution: the silence window
+        // starts again and the ceiling moves by exactly the time waited.
+        const startedAt = toolWatchdogClocks.get(key)?.startedAt ?? call.startedAt;
+        armToolWatchdog(sessionId, callId, startedAt, Date.now(), undefined, toolPausedMs(sessionId, callId, call.tool, startedAt, waits));
       }
     }
   };
@@ -1951,8 +2170,12 @@ export function createSessionService(deps: {
     if (event.type === "tool/started" || (event.type === "tool/call" && event.status === "running")) {
       // A repeat of an armed call (input refinement, status update) is activity,
       // not a new call: it must not restart the hard-ceiling clock.
-      if (!pausedToolWatchdogs.has(toolWatchdogKey(sessionId, event.callId)) && noteToolActivity(sessionId, event.callId)) return;
-      armToolWatchdog(sessionId, event.callId, toolWatchdogClocks.get(toolWatchdogKey(sessionId, event.callId))?.startedAt);
+      // A paused one stays paused until its request closes.
+      if (!noteToolActivity(sessionId, event.callId)) {
+        await rememberToolSpace(sessionId);
+        armToolWatchdog(sessionId, event.callId);
+      }
+      else if (!pausedToolWatchdogs.has(toolWatchdogKey(sessionId, event.callId))) return;
       await syncToolWatchdogsForRequests(sessionId);
     } else if (event.type === "tool/result" || event.type === "tool/error") {
       clearToolWatchdog(sessionId, event.callId);
@@ -4037,6 +4260,7 @@ export function createSessionService(deps: {
     effectiveListSettings,
     vaultRunPermission,
     vaultRunMetadata,
+    vaultRunKeysLine,
     automaticPermissionResolution,
   } = createApprovalPolicy({
     deps,
@@ -4969,6 +5193,7 @@ export function createSessionService(deps: {
       attachmentSupport,
       remote,
       materializeAvailable: materialize,
+      ...(rt?.contextBreakdownReady?.() ? { contextBreakdown: true as const } : {}),
     };
   };
 
@@ -7674,32 +7899,57 @@ export function createSessionService(deps: {
       }
       // Validate/persist the durable endpoint binding before the facade is
       // allowed to register an existing backend ID in its in-memory map.
-      try {
-        await runtimeBinding(rt, attachedProjection, cwd);
-      } catch (error) {
-        if (await markOwnedEpochPending(sessionId, attachedProjection, rt, error)) {
-          throw Object.assign(
-            new Error("runtime replacement is pending a durable epoch transition"),
-            { code: "epoch-pending" },
-          );
+      const bindEndpoint = async (candidate: AgentRuntime): Promise<void> => {
+        try {
+          await runtimeBinding(candidate, attachedProjection, cwd);
+        } catch (error) {
+          if (await markOwnedEpochPending(sessionId, attachedProjection, candidate, error)) {
+            throw Object.assign(
+              new Error("runtime replacement is pending a durable epoch transition"),
+              { code: "epoch-pending" },
+            );
+          }
+          throw error;
         }
-        throw error;
-      }
+      };
+      const attach = (candidate: AgentRuntime): Promise<unknown> => boundedRuntimeAwait(
+        candidate.ensureSession({
+          projectId: attachedProjection.projectId,
+          title: attachedProjection.title,
+          titleSource: attachedProjection.titleSource,
+          sessionId,
+          cwd,
+          backendSessionId: attachedProjection.backendSessionId,
+          ...(attachedProjection.model ? { model: attachedProjection.model } : {}),
+          ...(attachedProjection.agent ? { agent: attachedProjection.agent } : {}),
+        }),
+        `reattach:${sessionId}`,
+      );
+      await bindEndpoint(rt);
       try {
-        await boundedRuntimeAwait(
-          rt.ensureSession({
-            projectId: attachedProjection.projectId,
-            title: attachedProjection.title,
-            titleSource: attachedProjection.titleSource,
-            sessionId,
-            cwd,
-            backendSessionId: attachedProjection.backendSessionId,
-            ...(attachedProjection.model ? { model: attachedProjection.model } : {}),
-            ...(attachedProjection.agent ? { agent: attachedProjection.agent } : {}),
-          }),
-          `reattach:${sessionId}`,
-        );
+        try {
+          await attach(rt);
+        } catch (error) {
+          const { nativeResume } = error as NativeResumeFailure;
+          if (!nativeResume) throw error;
+          // Its process is gone and took no turn: this runtime is of no use.
+          await runtimes.retireSession?.(sessionId);
+          if (nativeResume !== "refused") throw error;
+          // The harness will not continue this native session, and its proof
+          // has ended: a new runtime is bound as one that starts over, which
+          // takes the usual epoch path with the retelling. If the proof could
+          // not be ended, this second try is the last.
+          rt = await runtimeFor(attachedProjection, cwd);
+          const renewed = await (rt as ReliabilityRuntime).endpoint?.();
+          if (renewed) rememberEndpoint(rt, renewed);
+          attachedProjection = (await store.projection(sessionId)) ?? attachedProjection;
+          await bindEndpoint(rt);
+          await attach(rt);
+        }
       } catch (error) {
+        if ((error as { code?: unknown }).code === "epoch-pending") throw error;
+        // Nothing started, so nothing is unknown: the next message tries again.
+        if ((error as NativeResumeFailure).nativeResume === "not-started") throw error;
         await updateProjectionQuietly(sessionId, { status: "unknown" });
         const failure = error instanceof Error ? error : new Error(String(error));
         const details = failure as Error & {
@@ -7968,18 +8218,22 @@ export function createSessionService(deps: {
 
   /** The one bounded local execution used by the person's composer shell and
    *  the agent's Credential Vault run tool: resolve only the env refs the
-   *  command names, run once, and redact every known value from the captured
-   *  output. Audit stays in the resolver (handle names only). */
+   *  command names (`envRefs` when the caller already has the full set), run
+   *  once, and redact every known value from the captured output. Output of a
+   *  run that carries values is plain text. Audit stays in the resolver
+   *  (handle names only). */
   const runBoundedShellCommand = async (input: {
     proj: SessionProjection;
     project: NonNullable<Awaited<ReturnType<typeof projects.get>>>;
     command: string;
+    envRefs?: readonly string[];
+    shellName?: VaultRunShell;
     actorUserId?: string;
     timeoutMs?: number;
     maxOutputBytes?: number;
   }): Promise<BoundedShellRun> => {
     if (!deps.shell) throw Object.assign(new Error("composer shell unavailable"), { code: "unsupported" });
-    const envRefs = extractSecureSafeEnvRefs(input.command);
+    const envRefs = input.envRefs ?? extractSecureSafeEnvRefs(input.command);
     if (envRefs.length > 0 && input.project.remote) {
       throw Object.assign(
         new Error("Credential Vault env refs are supported only by local bounded shell runs"),
@@ -8016,6 +8270,7 @@ export function createSessionService(deps: {
       cwd: await executionCwd(input.proj, input.project),
       cmd: input.command,
       ...(secureEnv ? { secureEnv } : {}),
+      ...(input.shellName ? { shellName: input.shellName } : {}),
       ...(personHome ? { personHome } : {}),
     }, { timeoutMs: input.timeoutMs ?? 120_000, maxOutputBytes: input.maxOutputBytes ?? 64 * 1_024 });
     const suffix = result.timedOut
@@ -8023,8 +8278,11 @@ export function createSessionService(deps: {
       : result.truncated
         ? "\n[earlier output truncated]"
         : "";
+    const redact = (text: string) => deps.secureSafe?.redact?.(text) ?? text;
     return {
-      output: deps.secureSafe?.redact?.(`${result.output}${suffix}`) ?? `${result.output}${suffix}`,
+      output: secureEnv
+        ? `${secretRunOutput(result.output, secureEnv, redact, result.truncated)}${suffix}`
+        : redact(`${result.output}${suffix}`),
       exitCode: result.exitCode,
       timedOut: result.timedOut,
       truncated: result.truncated,
@@ -9254,7 +9512,9 @@ export function createSessionService(deps: {
     sessionId: string,
     events: readonly SessionEvent[],
     includeWorkflow: boolean,
-    includeRestored = false,
+    // `inspect`: diagnostics may recompute a restored plan, but must not load a
+    // model catalog, so an unmeasured window reads as unknown there.
+    { inspect: includeRestored = false, model: turnModel }: { inspect?: boolean; model?: ModelRef | undefined } = {},
   ) => {
     if (!events.some((event) => event.type === "runtime/epoch-replaced" || event.type === "session/snapshot-imported")) return null;
     const operations = await durable.operations(sessionId);
@@ -9279,9 +9539,28 @@ export function createSessionService(deps: {
       : undefined;
     const safeWorkspace = workspace ? JSON.parse(JSON.stringify(workspace, (_key, value) => typeof value === "string" ? sanitize(value) : value)) as typeof workspace : undefined;
     const safeWorkflow = workflow ? JSON.parse(JSON.stringify(workflow, (_key, value) => typeof value === "string" ? sanitize(value) : value)) as typeof workflow : undefined;
+    const harnessId = proj?.resolvedHarnessId;
+    const wanted = harnessId ? deps.harnesses?.recoveryLimits?.(harnessId) : undefined;
+    let contextTokens: number | undefined;
+    if (wanted) {
+      const model = turnModel ?? proj?.model;
+      // Capacity belongs to the model, so what the replaced leg measured holds.
+      const state = runtimeFeatureState.get(sessionId);
+      if (state?.contextWindow?.harnessId === harnessId && modelRouteKey(state?.contextWindowModel) === modelRouteKey(model)) {
+        contextTokens = state?.contextWindow?.limitTokens;
+      }
+      if (contextTokens === undefined && model && !includeRestored) {
+        contextTokens = await deps.modelContextLimit?.(model, harnessId).catch(() => undefined);
+      }
+    }
+    const ownHistory = harnessId && deps.ownHistoryReachable
+      ? await deps.ownHistoryReachable(sessionId, harnessId).catch(() => false)
+      : false;
     return planRuntimeEpochRecovery({
       events,
       sanitize,
+      limits: resolveEpochRecoveryLimits(wanted, contextTokens),
+      ...(ownHistory ? { historySessionId: sessionId } : {}),
       ...(safeWorkspace ? { workspace: safeWorkspace } : {}),
       operations,
       heldQueueIds,
@@ -9906,6 +10185,7 @@ export function createSessionService(deps: {
       sessionId,
       recoveryEvents,
       decoration === null,
+      { model },
     );
     const contextWindow = projectionContextWindow(sessionId, proj);
     const pendingPressure = contextFree
@@ -10144,7 +10424,11 @@ export function createSessionService(deps: {
         : undefined;
       if (!recorded) {
         const spaceId = proj.spaceId ?? (await projects.get(proj.projectId))?.spaceId;
-        const block = spaceId ? turnPeopleBlock(spaceId, sessionId, turnAuthor) : undefined;
+        // An agent wrote this turn to its worker: naming a speaker would make
+        // the packet the person's words. Who may read is decided elsewhere.
+        const byAgent = isDelegatedWorker(proj)
+          && (!turnAuthor || turnAuthor.via !== undefined || Boolean((message?.data as { sentBySessionId?: unknown } | undefined)?.sentBySessionId));
+        const block = spaceId && !byAgent ? turnPeopleBlock(spaceId, sessionId, turnAuthor) : undefined;
         if (block) {
           await appendAndBroadcast(sessionId, "context/people-prepared", {
             operationId: operation.operationId,
@@ -10255,6 +10539,8 @@ export function createSessionService(deps: {
           sessionId,
           operationId: operation.operationId,
           intent: text,
+          // A worker starts without the memory policy, so its block explains itself.
+          ...(isDelegatedWorker(proj) ? { explain: true } : {}),
           ...(recoveryContext ? { workingContext: recoveryContext } : {}),
           ...(input.memory ? { memory: input.memory } : {}),
         });
@@ -11074,7 +11360,12 @@ export function createSessionService(deps: {
         resetOperationId = reset.operationId;
         await transitionRuntimeEpochUnderLock(sessionId, runtime, {
           resetOperationId: reset.operationId,
-          reason: "owned runtime authority changed; restoring confirmed canonical history",
+          // The recovery text names the reason (REPLACED_BECAUSE in recovery.ts).
+          // A private leg Polyth kept a file for was bound as `verified`; it
+          // is here because that file did not check out.
+          reason: projection.privateSession && oldBinding.continuity !== "verified"
+            ? "private session ended with its process; restoring confirmed canonical history"
+            : "owned runtime authority changed; restoring confirmed canonical history",
           authorityDisposition: sameAuthority
             ? { kind: "unknown-session-replaced" }
             : {
@@ -11479,6 +11770,8 @@ export function createSessionService(deps: {
     callId: string,
     cause: "silence" | "hard-limit" = "silence",
     epochHandoff = true,
+    /** How long the call's processes were watched and did nothing. */
+    idleMs?: number,
   ): Promise<void> {
     const continuation = await withSessionLock(sessionId, async (): Promise<
       { text: string } | { epoch: true } | undefined
@@ -11493,18 +11786,23 @@ export function createSessionService(deps: {
         await syncToolWatchdogsForRequests(sessionId);
         return undefined;
       }
-      const limitMs = cause === "silence" ? TOOL_EXECUTION_TIMEOUT_MS : TOOL_EXECUTION_HARD_LIMIT_MS;
-      const duration = limitMs >= 60_000
-        ? `${Math.round(limitMs / 60_000)} minutes`
-        : `${limitMs}ms`;
+      const limitMs = cause === "silence"
+        ? toolSilenceLimitMs(sessionId, toolWatchdogClocks.get(toolWatchdogKey(sessionId, callId))?.windowFrom ?? Date.now())
+        : TOOL_EXECUTION_HARD_LIMIT_MS;
+      const span = (ms: number): string => {
+        const minutes = Math.round(ms / 60_000);
+        return ms < 60_000 ? `${ms}ms` : minutes === 1 ? "minute" : `${minutes} minutes`;
+      };
+      const duration = span(limitMs);
+      const idle = idleMs === undefined ? "" : `, and its processes showed no activity in the last ${span(idleMs)}`;
       const allowed = (toolTimeoutContinues.get(sessionId) ?? 0) < TOOL_TIMEOUT_CONTINUE_LIMIT;
-      const text = allowed ? toolTimeoutContinuePrompt(active, duration, cause) : undefined;
+      const text = allowed ? toolTimeoutContinuePrompt(active, duration, cause, idle) : undefined;
       if (text) toolTimeoutContinues.set(sessionId, (toolTimeoutContinues.get(sessionId) ?? 0) + 1);
       const kind = await abortTurnUnderLock(
         sessionId,
         "tool-timeout",
         cause === "silence"
-          ? `${active.tool} was stopped after ${duration} without output. Run long commands in the background (the harness's background option, or \`nohup … > file 2>&1 &\`) and check on them instead of waiting.`
+          ? `${active.tool} was stopped after ${duration} without output${idle}. Run long commands in the background (the harness's background option, or \`nohup … > file 2>&1 &\`) and check on them instead of waiting.`
           : `${active.tool} was stopped at the ${duration} hard execution limit. Run long commands in the background and check on them instead of waiting.`,
         text ? "tool-watchdog" : undefined,
         callId,
@@ -11535,7 +11833,7 @@ export function createSessionService(deps: {
       await recoverOwnedEpochIfPending(sessionId);
       if (serviceDisposed || deps.isShuttingDown?.()) return;
       if ((await currentTurnActiveTools(sessionId)).has(callId)) {
-        await stopTimedOutTool(sessionId, callId, cause, false);
+        await stopTimedOutTool(sessionId, callId, cause, false, idleMs);
       }
       return;
     }
@@ -13793,7 +14091,8 @@ export function createSessionService(deps: {
     // A start replies before any runtime exists: its provisioning flight makes
     // this check instead (`checkLaunchModel`).
     if (input.agent && !input.model && !start) {
-      rt = await acquireSpawnRuntime(sessionId, { id: sessionId, projectId: project.id, title: input.title ?? "New session", status: "idle", createdAt: now, updatedAt: now, harness: input.harness }, cwd);
+      const acquire = () => acquireSpawnRuntime(sessionId, { id: sessionId, projectId: project.id, title: input.title ?? "New session", status: "idle", createdAt: now, updatedAt: now, harness: input.harness }, cwd);
+      rt = await (input.delegated && input.parentId ? whileCreatingWorker(sessionId, acquire) : acquire());
       await requireLaunchModelForAutoAgent(rt, input.agent, input.model);
     }
     // A subagent/fork child starts under the nearest parent's policy,
@@ -13811,7 +14110,7 @@ export function createSessionService(deps: {
       // Tenancy is inherited from the owning project — the one place a
       // session's Space is decided. No caller can pass it in.
       ...(project.spaceId ? { spaceId: project.spaceId } : {}),
-      ...(input.parentId ? { parentId: input.parentId } : {}),
+      ...(input.parentId ? { parentId: input.parentId, ...(input.delegated === true ? { delegated: true as const } : {}) } : {}),
       // Delegated work acts for whoever ran the parent's turn when it was
       // spawned, not for whoever writes to the parent later.
       ...(parent?.actor ? { actor: { ...parent.actor, via: "delegation" as const } }
@@ -14346,6 +14645,7 @@ export function createSessionService(deps: {
             tool: input.toolName,
             preview: withScopeCheckReason(buildPermissionPreview({
               ...request,
+              always: vaultRunKeysLine(request),
               workspaceRoots: await permissionWorkspaceRoots(await store.projection(projection.id)),
             }), scopeOutcome) as unknown as JsonObject,
             // A Vault run card is answered once. It reaches a person only
@@ -14535,7 +14835,7 @@ export function createSessionService(deps: {
         const cwd = await executionCwd(projection, project);
         const targetHarnessId = await runtimes.resolve(projection, cwd, selection);
         if (targetHarnessId === projection.resolvedHarnessId) {
-          await commitHarnessIntent(sessionId, { harness: selection }, "harness/selection-changed", { selection: { ...selection } });
+          await commitHarnessIntent(sessionId, { harness: selection }, "harness/selection-changed", { selection: { ...selection }, resolvedHarnessId: targetHarnessId });
           return (await store.projection(sessionId))!;
         }
         // A Relay hand-over for a rate limit keeps the pending resume: the same
@@ -14883,7 +15183,7 @@ export function createSessionService(deps: {
             ...(firstTurn.command ? { command: firstTurn.command } : {}),
             ...(firstTurn.autoTitle === true ? { autoTitle: true } : {}),
             clientOperationId: turnKey,
-          }, author ? { author } : undefined);
+          }, { ...(author ? { author } : {}), ...(admission?.bySessionId ? { bySessionId: admission.bySessionId } : {}) });
           result = sent.turnId ? { id: sessionId, turnId: sent.turnId } : { id: sessionId, queueId: sent.queueId ?? turnKey };
         } catch (error) {
           await failNewRow(error);
@@ -16735,7 +17035,7 @@ export function createSessionService(deps: {
       // Validate under the session lock, but run outside it: the command may
       // take minutes, and Stop/abort and the turn's own events need the lock.
       // ponytail: Stop does not kill the command; it ends at its own timeout.
-      const { proj, project, cmd, space } = await withSessionLock(input.sessionId, async () => {
+      const { proj, project, cmd, envRefs, shellName, space } = await withSessionLock(input.sessionId, async () => {
         if (agentBetaEnabled()) {
           throw Object.assign(new Error(AGENT_BETA_READ_ONLY_MESSAGE), { code: "forbidden" });
         }
@@ -16752,7 +17052,10 @@ export function createSessionService(deps: {
         if (!cmd || cmd.length > 8_000 || cmd.includes("\0")) {
           throw Object.assign(new Error("shell command required (\u22648000 chars)"), { code: "invalid-input" });
         }
-        if (extractSecureSafeEnvRefs(cmd).length === 0) {
+        // The same union the approval card showed and was judged by.
+        const envRefs = vaultRunRefs(cmd, input.refs);
+        const shellName = vaultRunShell(input.shell, deps.shell.platform);
+        if (envRefs.length === 0) {
           throw Object.assign(new Error("no Vault env refs; run it in your own shell"), { code: "invalid-input" });
         }
         if (permissions.evaluate("shell", [cmd], proj.projectId, proj.id) === "deny") {
@@ -16768,12 +17071,14 @@ export function createSessionService(deps: {
           spaceId: proj.spaceId ?? project.spaceId,
           ...(input.actorUserId ? { actorUserId: input.actorUserId } : {}),
         });
-        return { proj, project, cmd, space };
+        return { proj, project, cmd, envRefs, shellName, space };
       });
       const run = () => runBoundedShellCommand({
         proj,
         project,
         command: cmd,
+        envRefs,
+        ...(shellName ? { shellName } : {}),
         ...(input.actorUserId ? { actorUserId: input.actorUserId } : {}),
         timeoutMs: input.timeoutMs,
       });
@@ -17100,7 +17405,7 @@ export function createSessionService(deps: {
           // Provisioning cleanup must not revive a deleted session.
         }
         try {
-          await deps.onSessionDeleted?.(sessionId);
+          await deps.onSessionDeleted?.(sessionId, proj);
         } catch {
           // Bookkeeping left behind is only stale; the session is gone either way.
         }
@@ -18321,6 +18626,16 @@ export function createSessionService(deps: {
       }
       return resolveRuntimeFeatures(sessionId, p);
     },
+    async contextBreakdown(sessionId) {
+      if (!await store.projection(sessionId)) throw Object.assign(new Error("session not found"), { code: "not-found" });
+      // The attached runtime only: looking at the card must not start a process.
+      const runtime = sessionRuntime.get(sessionId);
+      return await runtime?.contextBreakdown?.(sessionId).catch(() => undefined) ?? null;
+    },
+    async memoryShortened(sessionId) {
+      if (!await store.projection(sessionId)) throw Object.assign(new Error("session not found"), { code: "not-found" });
+      return memoryShortened(store, sessionId);
+    },
     async replayPage(sessionId, afterSeq, highWater) {
       const latest = await store.latestSeq(sessionId);
       const boundary = highWater === undefined ? latest : Math.min(highWater, latest);
@@ -18349,7 +18664,7 @@ export function createSessionService(deps: {
       const heldForReview = queue.filter((item) => item.heldForReview).length;
       const attached = sessionRuntime.get(sessionId);
       const endpoint = attached ? attachedEndpoint.get(attached) : undefined;
-      const plan = complete ? await runtimeEpochRecoveryPlan(sessionId, events, true, true) : null;
+      const plan = complete ? await runtimeEpochRecoveryPlan(sessionId, events, true, { inspect: true }) : null;
       const restored = events.some((event) => {
         if (event.type !== "user/message") return false;
         const metadata = (event.data as {
@@ -18876,15 +19191,19 @@ export function createSessionService(deps: {
       if (activeTools.size > 0) {
         // Typed read: boot must not replay a whole long log per working chat.
         for (const event of await eventsOfTypeList(row.id, [TOOL_KEEP_RUNNING_EVENT])) {
-          const kept = event.type === TOOL_KEEP_RUNNING_EVENT ? (event.data as { callId?: unknown }).callId : undefined;
+          // The process check gives one window, not a pass to the ceiling.
+          const kept = event.type === TOOL_KEEP_RUNNING_EVENT && event.data.via !== "activity" ? event.data.callId : undefined;
           if (typeof kept === "string" && activeTools.has(kept)) keptToolCalls.add(toolWatchdogKey(row.id, kept));
         }
       }
+      const waits = activeTools.size > 0 ? await currentTurnWaitEvents(row.id) : [];
+      if (activeTools.size > 0) await rememberToolSpace(row.id);
       for (const [callId, active] of activeTools) {
         // Activity is not persisted and the runtime may have outlived the
-        // restart: the silence window restarts now, the ceiling gets a grace.
+        // restart: the silence window restarts now, the ceiling gets a grace
+        // and still excludes the time the call waited for a person.
         const now = Date.now();
-        armToolWatchdog(row.id, callId, active.startedAt, now, now + TOOL_REHYDRATE_GRACE_MS);
+        armToolWatchdog(row.id, callId, active.startedAt, now, now + TOOL_REHYDRATE_GRACE_MS, toolPausedMs(row.id, callId, active.tool, active.startedAt, waits));
       }
       await syncToolWatchdogsForRequests(row.id);
     }

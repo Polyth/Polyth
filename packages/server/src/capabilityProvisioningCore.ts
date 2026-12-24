@@ -3,7 +3,7 @@
 import { createHash as createDigest } from "node:crypto";
 import { chmodSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { atomicWriteSync, redactSecrets, type ContextSourceReport } from "@polyth/plugins";
+import { atomicWriteSync, redactSecrets, type ContextSourceReport, type ContextSourceScope } from "@polyth/plugins";
 import type {
   AgentCapabilityContributionRegistry,
   AgentCapabilityDescriptor,
@@ -32,7 +32,7 @@ import {
   setCapabilityLaunchSink,
   setCapabilityReceiptSink,
 } from "@polyth/harness-runtime";
-import type { BehaviorSection, BehaviorService } from "./behavior.ts";
+import type { BehaviorAudience, BehaviorSection, BehaviorService } from "./behavior.ts";
 import {
   contextSourceReport,
   MORE_TOOLS_ID,
@@ -75,6 +75,9 @@ export interface CapabilityProvisioningController {
   reconcileSpace(space: { spaceId: string }): Promise<HarnessCapabilityStatusDto[]>;
   reconcileAllActiveTargets(): Promise<HarnessCapabilityStatusDto[]>;
   status(context: HarnessContext, harnessId?: string): HarnessCapabilityStatusDto[];
+  /** Whether the harness was given this tool: in its own list, or behind
+   *  `polyth_more_tools`. False while its delivery waits or has failed. */
+  toolReachable(context: HarnessContext, harnessId: string, toolId: string): Promise<boolean>;
   /** What a target receives after the context-source policy; name the
    *  harness when the policy may differ by harness. */
   desired(context: HarnessContext, harnessId?: string): Promise<AgentCapabilityDescriptor[]>;
@@ -113,6 +116,10 @@ export interface CapabilityProvisioningController {
    *  session, tools, or for a remote leg. Read after `reconcile` of the same
    *  harness, which writes the grant file. */
   launchEnv(context: HarnessContext, harnessId: string): HarnessLaunchEnv | undefined;
+  /** Whether this chat's runtime starts without the connectors `harnessId`
+   *  loads from the person's account (`HarnessContext.withoutAccountConnectors`).
+   *  The chat's text says the same. */
+  withoutAccountConnectors(context: HarnessContext, harnessId: string): Promise<boolean>;
   dispose(): void;
 }
 
@@ -336,7 +343,10 @@ export function createCapabilityProvisioningController(opts: {
   contributionAllowed?: (owner: string, context: HarnessContext) => boolean;
   /** The context-source policy (`CONTEXT_SOURCES`). Absent or without an
    *  installed policy, every source is delivered. */
-  contextSources?: Pick<ContextSourceStates, "section" | "capability" | "active">;
+  contextSources?: Pick<ContextSourceStates, "section" | "capability" | "accountConnectors" | "active">;
+  /** Whether the server recorded this chat as a delegated worker. Asked on
+   *  every projection, so a restart or a new runtime gets the same answer. */
+  delegatedWorker?: (sessionId: string) => Promise<boolean>;
   /** Generic physical-runtime restart hook. Shared code never chooses a harness. */
   onCapabilityRestartRequired?: (input: {
     context: HarnessContext;
@@ -668,18 +678,39 @@ export function createCapabilityProvisioningController(opts: {
   type ToolDescriptor = Extract<AgentCapabilityDescriptor, { kind: "tool" }>;
   const sortDescriptors = <T extends AgentCapabilityDescriptor>(descriptors: T[]): T[] =>
     descriptors.sort((a, b) => rankId(a.id).localeCompare(rankId(b.id)) || a.id.localeCompare(b.id));
-  const sourceScope = (context: HarnessContext, harnessId?: string) => ({
+  /** A runtime several chats share delivers one text to all of them, so a
+   *  worker there gets what every chat gets. */
+  const isWorker = async (context: HarnessContext, harnessId?: string): Promise<boolean> => {
+    if (!context.sessionId || !await opts.delegatedWorker?.(context.sessionId)) return false;
+    const provider = opts.harnesses.providers().find((item) => item.descriptor.id === harnessId);
+    try {
+      return (await provider?.provisioner?.support(context))?.targetLifetime !== "physical-runtime";
+    } catch {
+      return true;
+    }
+  };
+  const sourceScope = async (context: HarnessContext, harnessId?: string): Promise<ContextSourceScope> => ({
     spaceId: context.spaceId,
     projectId: context.projectId,
     ...(harnessId ? { harnessId } : {}),
     ...(context.sessionId ? { sessionId: context.sessionId } : {}),
+    ...(await isWorker(context, harnessId) ? { worker: true as const } : {}),
   });
-  /** Which behavior sections a target keeps; undefined while no policy is set,
-   *  so the unfiltered path stays exactly the global text. */
-  const keepSection = (context: HarnessContext, harnessId?: string): ((section: BehaviorSection) => boolean) | undefined => {
+  /** The account connectors this target starts without, by the harness's own
+   *  name for them. */
+  const missingConnectors = (scope: ContextSourceScope): string | undefined => {
+    if (!scope.worker || opts.contextSources?.accountConnectors(scope) !== false) return undefined;
+    return opts.harnesses.providers().find((item) => item.descriptor.id === scope.harnessId)?.descriptor.accountConnectors;
+  };
+  const audienceOf = (scope: ContextSourceScope): BehaviorAudience => {
+    const connectors = missingConnectors(scope);
+    return { spaceId: scope.spaceId, ...(scope.worker ? { worker: true } : {}), ...(connectors ? { missingConnectors: connectors } : {}) };
+  };
+  /** Which behavior sections a target keeps; undefined while nothing filters
+   *  it, so the unfiltered path stays exactly the global text. */
+  const keepSection = (scope: ContextSourceScope): ((section: BehaviorSection) => boolean) | undefined => {
     const sources = opts.contextSources;
-    if (!sources?.active()) return undefined;
-    const scope = sourceScope(context, harnessId);
+    if (!sources || (!sources.active() && !scope.worker)) return undefined;
     return (section) => sources.section(section, scope) !== "off";
   };
   /** Lazy tools reach the model through one stand-in tool. */
@@ -708,7 +739,8 @@ export function createCapabilityProvisioningController(opts: {
     harnessId?: string,
   ): Promise<{ all: AgentCapabilityDescriptor[]; items: AgentCapabilityDescriptor[]; lazy: ToolDescriptor[] }> => {
     const descriptors: AgentCapabilityDescriptor[] = [];
-    const text = await opts.behavior.effectiveText(keepSection(context, harnessId));
+    const scope = await sourceScope(context, harnessId);
+    const text = await opts.behavior.effectiveText(keepSection(scope), audienceOf(scope));
     descriptors.push({
       id: instructionId,
       kind: "instruction",
@@ -759,8 +791,7 @@ export function createCapabilityProvisioningController(opts: {
       descriptor.owner === "polyth" || opts.contributionAllowed?.(descriptor.owner, context) !== false));
     const all = sortDescriptors(descriptors);
     const sources = opts.contextSources;
-    if (!sources?.active()) return { all, items: all, lazy: [] };
-    const scope = sourceScope(context, harnessId);
+    if (!sources || (!sources.active() && !scope.worker)) return { all, items: all, lazy: [] };
     const items: AgentCapabilityDescriptor[] = [];
     const lazy: ToolDescriptor[] = [];
     for (const descriptor of all) {
@@ -1266,12 +1297,14 @@ export function createCapabilityProvisioningController(opts: {
   };
 
   const instructionState = async (context: HarnessContext, harnessId?: string): Promise<InstructionProvisionState> => {
-    const keep = keepSection(context, harnessId);
-    const text = await opts.behavior.effectiveText(keep);
+    const scope = await sourceScope(context, harnessId);
+    const keep = keepSection(scope);
+    const text = await opts.behavior.effectiveText(keep, audienceOf(scope));
     const desiredRevision = capabilityRevision(text);
-    // Only a text the policy actually shortened gets its own identity; the
-    // global one is the behavior service's.
-    const effective = keep && text !== await opts.behavior.effectiveText()
+    // Only a text that differs (shortened by the policy, or stating this
+    // Space's own silence limit) gets its own identity; the global one is the
+    // behavior service's.
+    const effective = text !== await opts.behavior.effectiveText()
       ? (() => {
         const digest = createDigest("sha256").update(text, "utf8").digest("hex");
         return { revision: digest.slice(0, 12), digest };
@@ -1321,11 +1354,12 @@ export function createCapabilityProvisioningController(opts: {
       }
     }
     const states = opts.contextSources;
+    const scope = await sourceScope(context, harnessId);
     return contextSourceReport({
-      sections: await opts.behavior.sections(),
+      sections: await opts.behavior.sections(audienceOf(scope)),
       descriptors: parts.all.filter((item) =>
         item.id !== instructionId && (!provider || targetsHarness(item, provider.descriptor))),
-      scope: sourceScope(context, harnessId),
+      scope,
       states: {
         section: (section, scope) => states?.section(section, scope) ?? "on",
         capability: (descriptor, scope) => states?.capability(descriptor, scope) ?? "on",
@@ -1361,6 +1395,28 @@ export function createCapabilityProvisioningController(opts: {
     return out;
   };
 
+  const status: CapabilityProvisioningController["status"] = (context, harnessId) => {
+    return opts.harnesses.providers()
+      .filter((provider) => !harnessId || provider.descriptor.id === harnessId)
+      .map((provider) => {
+        const row = statuses.find((item) => {
+          if (item.target.spaceId !== context.spaceId || item.target.harnessId !== provider.descriptor.id
+            || item.target.projectId !== context.projectId || item.target.cwd !== context.cwd) return false;
+          const lifetime = [...remembered.values()].find((entry) => entry.harnessId === provider.descriptor.id)?.lifetime
+            ?? (item.target.sessionId ? "session" : "physical-runtime");
+          if (lifetime === "physical-runtime") return !item.target.sessionId;
+          if (context.sessionId) return item.target.sessionId === context.sessionId;
+          return !item.target.sessionId;
+        });
+        return {
+          harnessId: provider.descriptor.id,
+          desiredRevision: row?.desiredRevision ?? "",
+          records: (row?.records ?? []).map(honestRecord),
+          ...(row?.target ? { target: row.target } : {}),
+        };
+      });
+  };
+
   return {
     reconcile,
     async reconcileAll(context) {
@@ -1380,26 +1436,14 @@ export function createCapabilityProvisioningController(opts: {
     reconcileAllActiveTargets() {
       return reconcileRemembered(() => true);
     },
-    status(context, harnessId) {
-      return opts.harnesses.providers()
-        .filter((provider) => !harnessId || provider.descriptor.id === harnessId)
-        .map((provider) => {
-          const row = statuses.find((item) => {
-            if (item.target.spaceId !== context.spaceId || item.target.harnessId !== provider.descriptor.id
-              || item.target.projectId !== context.projectId || item.target.cwd !== context.cwd) return false;
-            const lifetime = [...remembered.values()].find((entry) => entry.harnessId === provider.descriptor.id)?.lifetime
-              ?? (item.target.sessionId ? "session" : "physical-runtime");
-            if (lifetime === "physical-runtime") return !item.target.sessionId;
-            if (context.sessionId) return item.target.sessionId === context.sessionId;
-            return !item.target.sessionId;
-          });
-          return {
-            harnessId: provider.descriptor.id,
-            desiredRevision: row?.desiredRevision ?? "",
-            records: (row?.records ?? []).map(honestRecord),
-            ...(row?.target ? { target: row.target } : {}),
-          };
-        });
+    status,
+    async toolReachable(context, harnessId, toolId) {
+      const records = status(context, harnessId)[0]?.records ?? [];
+      const given = (id: string) => records.some((row) => row.capabilityId === id && row.kind === "tool"
+        && (row.status === "applied" || row.status === "unverifiable"));
+      if (given(toolId)) return true;
+      return given(MORE_TOOLS_ID)
+        && (await desiredParts(context, undefined, harnessId)).lazy.some((tool) => tool.id === toolId);
     },
     desired: (context, harnessId) => desired(context, undefined, harnessId),
     contextReport,
@@ -1422,6 +1466,8 @@ export function createCapabilityProvisioningController(opts: {
       personalMcpSessions.delete(`${spaceId}:${sessionId}`);
     },
     instructionState,
+    withoutAccountConnectors: async (context, harnessId) =>
+      missingConnectors(await sourceScope(context, harnessId)) !== undefined,
     launchEnv(context, harnessId) {
       if (!shellBin || !context.sessionId || context.remote) return undefined;
       const file = grantFileFor(context.spaceId, context.sessionId, harnessId);

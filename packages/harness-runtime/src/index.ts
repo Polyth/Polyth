@@ -19,6 +19,7 @@ export {
 export { releaseHarnessProcessExecution } from "./processAuthority.ts";
 export { createStdioRpc, type RpcPeer } from "./rpc.ts";
 export { withLaunchEnv, withLaunchSandboxPaths } from "./launchEnv.ts";
+export { withFreshPath } from "@polyth/kernel/windows-path";
 export { recordedNativeContinuity } from "./nativeContinuity.ts";
 export {
   acknowledgeCapabilityApplication,
@@ -97,7 +98,6 @@ import type {
     HarnessAvailabilityState,
     HarnessContext,
     HarnessDescriptor,
-    HarnessLaunchEnv,
     HarnessProbe,
     HarnessProvider,
     HarnessRegistry,
@@ -136,8 +136,10 @@ export type HarnessPreferences = Record<string, {
 export const privateSessionsOn = (descriptor: Pick<HarnessDescriptor, "privateSessions">, preference: HarnessPreferences[string] | undefined): boolean =>
     descriptor.privateSessions === true && preference?.privateSessions === true;
 /** The snapshot's view of the preference; absent for a harness without support. */
-const privateSessionsPolicy = (descriptor: Pick<HarnessDescriptor, "privateSessions">, preference: HarnessPreferences[string] | undefined): { privateSessions?: boolean } =>
-    descriptor.privateSessions === true ? { privateSessions: preference?.privateSessions === true } : {};
+const privateSessionsPolicy = (descriptor: Pick<HarnessDescriptor, "privateSessions" | "keepsPrivateHistory">, preference: HarnessPreferences[string] | undefined): { privateSessions?: boolean; keepsPrivateHistory?: true } =>
+    descriptor.privateSessions === true
+        ? { privateSessions: preference?.privateSessions === true, ...(descriptor.keepsPrivateHistory ? { keepsPrivateHistory: true as const } : {}) }
+        : {};
 /** A Space's title and color for one harness, laid over its descriptor. */
 export function harnessAppearance(descriptor: Pick<HarnessDescriptor, "name">, preference: HarnessPreferences[string] | undefined): { name: string; defaultName?: string; color?: string } {
     const title = typeof preference?.title === "string" ? preference.title.trim() : "";
@@ -199,6 +201,7 @@ export function createHarnessRegistry(options: {
         if (options.refusesProject?.(context.projectId)) throw harnessError("not-found", "project not found");
     };
     let policy: (context: HarnessContext) => Promise<HarnessPreferences> = async () => ({});
+    let privateHistory: ((context: HarnessContext, harnessId: string) => Promise<string | undefined>) | undefined;
     let nativeResume: ((projection: SessionProjection, harnessId: string) => Promise<HarnessContext["nativeContinuity"]>) | undefined;
     const providers = new Map<string, HarnessProvider>();
     const unregistering = new Set<HarnessProvider>();
@@ -683,6 +686,15 @@ export function createHarnessRegistry(options: {
                 return projection.backendSessionId ? { verified: false, nativeSessionId: projection.backendSessionId } : undefined;
             }
         },
+        /** Set by the harness-runtime package while it is enabled: where a
+         *  private chat's native conversation is kept. */
+        configurePrivateHistory(open: ((context: HarnessContext, harnessId: string) => Promise<string | undefined>) | undefined) { privateHistory = open; },
+        async privateHistoryDir(context: HarnessContext, harnessId: string): Promise<string | undefined> {
+            if (!context.privateSession || context.remote || !context.sessionId || !context.space) return undefined;
+            if (providers.get(harnessId)?.descriptor.keepsPrivateHistory !== true) return undefined;
+            // Without the folder the chat runs as a private one that is not kept.
+            return privateHistory?.(context, harnessId).catch(() => undefined);
+        },
         async privateSessions(context: HarnessContext, harnessId: string) {
             admit(context);
             const provider = providers.get(harnessId);
@@ -853,7 +865,7 @@ export function createHarnessPool(options: {
     legacyHarnessId: string;
     /** Runs before a new runtime is constructed. Provisioning uses this hook;
      *  what it returns is added to the context `createRuntime` receives. */
-    beforeCreate?: (provider: HarnessProvider, context: HarnessContext) => Promise<void | { launchEnv?: HarnessLaunchEnv }>;
+    beforeCreate?: (provider: HarnessProvider, context: HarnessContext) => Promise<void | Pick<HarnessContext, "launchEnv" | "withoutAccountConnectors">>;
     /** Physical owners can refine factory reuse with per-acquisition evidence. */
     acquisitionInfo?: (provider: HarnessProvider, context: HarnessContext, runtime: AgentRuntime) => RuntimeAcquisitionInfo | undefined;
     /** Physical owner may retain a shared runtime with other bindings/executions. */
@@ -948,7 +960,7 @@ export function createHarnessPool(options: {
                 if (options.registry.get(provider.descriptor.id) !== provider)
                     throw harnessError("runtime-unavailable", `Harness ${provider.descriptor.id} is no longer registered`);
                 const runtime = enforceDelegation(await provider.createRuntime(
-                    prepared?.launchEnv ? { ...context, launchEnv: prepared.launchEnv } : context,
+                    prepared ? { ...context, ...prepared } : context,
                 ));
                 if (disposals.has(runtime)) {
                     throw harnessError("runtime-unavailable", "Provider returned a released runtime");
@@ -1065,7 +1077,12 @@ export function createHarnessPool(options: {
             const launchContext = async (provider: HarnessProvider): Promise<HarnessContext> => {
                 const base = await sessionContext(provider);
                 const nativeContinuity = await options.registry.prepareNativeResume?.(projection, provider.descriptor.id);
-                return nativeContinuity ? { ...base, nativeContinuity } : base;
+                const privateHistoryDir = await options.registry.privateHistoryDir?.(base, provider.descriptor.id);
+                return {
+                    ...base,
+                    ...(nativeContinuity ? { nativeContinuity } : {}),
+                    ...(privateHistoryDir ? { privateHistoryDir } : {}),
+                };
             };
             const existingId = targetHarnessId ?? projection.resolvedHarnessId
                 ?? (projection.backendSessionId ? options.legacyHarnessId : undefined);

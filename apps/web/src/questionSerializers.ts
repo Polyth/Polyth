@@ -2,7 +2,7 @@
 // Runtimes deliver loosely-shaped question objects; the stepper renders the
 // normalized QuestionItem form. Serializers never include hidden permission
 // or session metadata, or internal event envelope fields.
-import type { JsonObject, QuestionItem, QuestionOption } from "@polyth/contracts";
+import { questionPreview, type JsonObject, type QuestionItem, type QuestionOption } from "@polyth/contracts";
 import { tr } from "./i18n/index.ts";
 
 export type AnswerMap = Record<string, string | string[]>;
@@ -15,10 +15,12 @@ function normalizeOption(raw: unknown): QuestionOption | null {
     const o = raw as JsonObject;
     const value = str(o.value) ?? str(o.id) ?? str(o.label);
     if (!value) return null;
+    const preview = questionPreview(o.preview);
     return {
       value,
       label: str(o.label) ?? value,
       ...(str(o.description) ? { description: str(o.description)! } : {}),
+      ...(preview ? { preview } : {}),
     };
   }
   return null;
@@ -156,6 +158,15 @@ export function firstInvalidStep(items: QuestionItem[], answers: AnswerMap): num
   return -1;
 }
 
+/** A preview as the Markdown it is rendered from. A mockup drawn in plain
+ *  characters means its columns, which Markdown would run together, so one that
+ *  brings no code fence of its own gets one. */
+export function previewMarkdown(text: string): string {
+  if (/^[ \t]*(?:```|~~~)/m.test(text) || /^[ \t]*\|?[ \t]*:?-{3,}:?[ \t]*\|/m.test(text)) return text;
+  const drawn = /[\u2500-\u259f]/.test(text) || /^[ \t]*\+[-=+]{2,}/m.test(text) || (text.includes("\n") && /\S {3,}\S/.test(text));
+  return drawn ? `\`\`\`\n${text}\n\`\`\`` : text;
+}
+
 const mdEscape = (s: string): string => s.replace(/([\\`*_[\]])/g, "\\$1");
 
 /** Copy as Markdown: heading, prompt, options with selected markers, answers. */
@@ -170,6 +181,7 @@ export function questionsToMarkdown(items: QuestionItem[], answers: AnswerMap): 
       for (const o of item.options) {
         const mark = selected.has(o.value) ? "x" : " ";
         lines.push(`- [${mark}] ${mdEscape(o.label)}${o.description ? ` — ${mdEscape(o.description)}` : ""}`);
+        if (o.preview) lines.push("", ...previewMarkdown(o.preview).split("\n").map((line) => line && `  ${line}`), "");
       }
       const other = [...selected].filter((v) => !item.options!.some((o) => o.value === v));
       for (const v of other) lines.push(`- [x] Other: ${mdEscape(v)}`);

@@ -24,6 +24,15 @@ test("shouldRefreshRuntimeFeatures tracks nativeCommandsRevision", () => {
   assert.equal(shouldRefreshRuntimeFeatures(next, next, true), false);
 });
 
+test("shouldRefreshRuntimeFeatures asks once when a turn ends, not while it runs", () => {
+  const working = base({ status: "working" });
+  assert.equal(shouldRefreshRuntimeFeatures(working, base(), true), true);
+  assert.equal(shouldRefreshRuntimeFeatures(working, base({ status: "failed" }), true), true);
+  assert.equal(shouldRefreshRuntimeFeatures(base(), working, true), false);
+  assert.equal(shouldRefreshRuntimeFeatures(working, base({ status: "working", updatedAt: 9 }), true), false);
+  assert.equal(shouldRefreshRuntimeFeatures(base(), base({ updatedAt: 9 }), true), false);
+});
+
 test("shouldRefreshRuntimeFeatures tracks live context telemetry", () => {
   const previous = base();
   const reported = base({

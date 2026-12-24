@@ -9,6 +9,7 @@ import { expandChatMentions } from "./composer/chatMentionDraft.ts";
 import { acknowledgeDraftRevision, draftWireKey, loadScopedDraftRecord, recordLocalDraftEdit, scopedDraftCacheKey, trackOutboundDraftWrite } from "./draftRecord.ts";
 import { clientPersistenceScope } from "./reliabilityContext.ts";
 import type { PersistenceScope } from "./clientPersistence.ts";
+import { withoutQuestionCalls } from "./askedText.ts";
 import type { ActionGrouping, ThinkingDisplayMode } from "./uiPrefs.ts";
 import { stripRecoveryContextBlocks } from "./recoveryDisplay.ts";
 import { normalizeQuestions, questionsToMarkdown, type AnswerMap } from "./questionSerializers.ts";
@@ -414,14 +415,16 @@ function isVisibleTextAnswer(item: ActivityItem): item is AssistantMsg {
  * rows. Tools and task deltas stay together; reasoning becomes a quiet divider
  * and visible text followed by later activity remains a reading surface in its
  * own right. In activity mode, reasoning stays inside the technical block and
- * is omitted when there is no technical work. Ungrouped mode returns the
- * display rows unchanged. This is display-only derivation over already-recorded
+ * is omitted when there is no technical work. A question stands for the call
+ * that asked it (`askedText.ts`). Ungrouped mode returns the other display rows
+ * unchanged. This is display-only derivation over already-recorded
  * events. */
 export function groupActivity(
   messages: RenderMessage[],
   thinkingDisplayMode: ThinkingDisplayMode = "collapsed",
   actionGrouping: ActionGrouping = "grouped",
 ): Array<RenderMessage | ActivityGroup> {
+  messages = withoutQuestionCalls(messages);
   if (actionGrouping === "ungrouped") return messages;
   const out: Array<RenderMessage | ActivityGroup> = [];
   let segment: ActivityItem[] = [];

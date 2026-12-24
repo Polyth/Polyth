@@ -10,6 +10,7 @@
     "./inherited-env": "./src/inheritedEnv.ts",
     "./person-env": "./src/personEnv.ts",
     "./person-sandbox": "./src/personSandbox.ts",
-    "./chromium-executable": "./src/chromiumExecutable.ts"
+    "./chromium-executable": "./src/chromiumExecutable.ts",
+    "./windows-path": "./src/windowsPath.ts"
   }
 }

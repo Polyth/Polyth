@@ -1,3 +1,4 @@
+import { trackRuntimeProcess } from "./processActivity.ts";
 import { spawn, spawnSync, type ChildProcess, type SpawnOptions } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { accessSync, closeSync, constants, existsSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
@@ -735,6 +736,7 @@ export async function createProcessAuthority(
                     child.kill("SIGKILL");
             };
             gate.on("error", failGate);
+            trackRuntimeProcess(state.authorityId, state.generation, child);
             state.pid = child.pid;
             state.startTime = child.pid ? identity(child.pid) : undefined;
             try {

@@ -250,7 +250,7 @@ export const bg: JudgmentJudgesMessages = {
   "judgesui.builtinKeepWarmTitle": "Запазване на кеша топъл",
   "judgesui.builtinKeepWarmDesc": "Поддържа кеша на подканата на недовършен чат топъл през кратка пауза, за да струва следващото ви съобщение по-малко.",
   "judgesui.builtinQuietTitle": "Тихи команди",
-  "judgesui.builtinQuietDesc": "Когато команда не е отпечатала нищо в продължение на 9 минути, я оставя да работи, ако още изглежда заета (компилация, тестове, изтегляне), вместо да я спре.",
+  "judgesui.builtinQuietDesc": "Когато команда мълчи почти толкова, колкото позволява този Space, я оставя да работи, ако още изглежда заета (компилация, тестове, изтегляне), вместо да я спре.",
   "judgesui.builtinsTitle": "Вградени съдии",
   "judgesui.builtinsHint": "Готови съдии от Polyth. Включвате ги и ги настройвате в Настройки → Judgment.",
   "judgesui.builtinOn": "Включен",

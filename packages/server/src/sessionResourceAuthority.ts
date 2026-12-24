@@ -933,7 +933,7 @@ export function canonicalSessionService(
     "rewind", "clearRewind", "previewRewindFiles", "previewRewindRestore", "runShell", "compact", "replySecret", "rename", "requestAutomaticTitle", "organize",
     "queueList", "queueEditStart", "queueEdit", "queueSendNow", "queueEditCancel", "queueReorder", "queueRemove",
     "pinContext", "unpinContext", "autoAcceptGet", "autoAcceptSet", "confirmBorrowedRuntimeEpoch",
-    "saveDraft", "markRead", "postPersonMessage", "decidePersonAccess", "decideChatRequest", "setPersonMute", "runtimeFeatures", "renameWorktreeBranch", "patchIsolation", "rebindWorkspace",
+    "saveDraft", "markRead", "postPersonMessage", "decidePersonAccess", "decideChatRequest", "setPersonMute", "runtimeFeatures", "contextBreakdown", "memoryShortened", "renameWorktreeBranch", "patchIsolation", "rebindWorkspace",
     "switchHarness", "cancelHarnessSwitch", "restartRuntime", "updateWorkspace", "patchWorkspace", "withWorkspaceMutation",
   ]);
   // A person's own way out of a chat (archive it for themselves, restore it,

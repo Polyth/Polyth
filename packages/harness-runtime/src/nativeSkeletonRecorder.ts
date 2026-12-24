@@ -97,6 +97,12 @@ const CONTINUITY_NEUTRAL_EVENT_TYPES: ReadonlySet<string> = new Set([
   "session/pause-ended",
   "session/workspace-updated",
   "session/workspace-execution-released",
+  // A scheduled run's marker: its prompt is a message and a turn of its own.
+  "schedule/run-started",
+  // The person's own terminal beside the chat; its output reaches no model,
+  // and a `claude --resume` in it shows in the transcript's bytes.
+  "terminal/created",
+  "terminal/closed",
   "context/updated",
   "notification/added",
   "task/snapshot",
@@ -125,6 +131,23 @@ const CONTINUITY_NEUTRAL_EVENT_TYPES: ReadonlySet<string> = new Set([
   "package/changed",
 ]);
 
+/** Whether an event since the recorded stop leaves the native session of
+ *  `harnessId` (one id per harness and account) as it was. A harness choice
+ *  does when it resolved to that same harness: the event names the result, or
+ *  an older one pinned the harness itself. An older Auto choice says neither. */
+function continuityNeutral(event: SessionEvent, harnessId: string): boolean {
+  if (CONTINUITY_NEUTRAL_EVENT_TYPES.has(event.type)) return true;
+  if (event.type !== "harness/selection-changed") return false;
+  const { selection, resolvedHarnessId } = event.data as { selection?: { mode?: unknown; harnessId?: unknown } | null; resolvedHarnessId?: unknown };
+  if (resolvedHarnessId !== undefined) return resolvedHarnessId === harnessId;
+  return selection?.mode === "pinned" && selection.harnessId === harnessId;
+}
+
+/** Waits between tries to replace a cursor file another program (a Windows
+ *  virus scanner or indexer) holds open for a moment. */
+const RENAME_RETRY_DELAYS_MS = [10, 25, 50, 100, 200];
+const RENAME_RETRY_CODES: ReadonlySet<unknown> = new Set(["EPERM", "EACCES", "EBUSY"]);
+
 /** Why a new process may not continue a native session. */
 export type NativeContinuityRefusal =
   | "disabled"
@@ -147,15 +170,21 @@ export interface NativeHistoryPolicy {
   /** `auto` (when a Space chose nothing): remove only the copies Polyth will
    *  never read again, an earlier leg's or one whose binding is
    *  `generation-only` (a leg that failed the continuity check, a private or
-   *  remote one, a harness that never continues across processes).
+   *  remote one, a harness that never continues across processes), and the
+   *  current files of private chats beyond `warmBytes`, which no harness
+   *  cleans up.
    *  `polyth`: remove a harness's copy of its own chats once it can rebuild it.
    *  `both`: the harness keeps every copy. */
   mode: "auto" | "polyth" | "both";
   /** Bytes of native transcripts kept on disk for instant resume, most
-   *  recently used first; the rest are rebuilt when a chat resumes. */
+   *  recently used first; the rest are rebuilt when a chat resumes. In
+   *  `auto` only the current files of private chats count. */
   warmBytes: number;
   /** A transcript written more recently than this is never removed. */
   minIdleMs: number;
+  /** The policy file was not understood: `auto` leaves private chats' current
+   *  files alone. */
+  keepPrivate?: true;
 }
 
 export const DEFAULT_NATIVE_HISTORY_POLICY: NativeHistoryPolicy = {
@@ -171,8 +200,12 @@ export interface NativeSkeletonRecorderDeps {
   /** Every canonical event with seq > afterSeq, oldest first, at most `limit`.
    *  Absent means no native session is ever continued in a new process. */
   eventsAfter?(sessionId: string, afterSeq: number, limit: number): Promise<readonly SessionEvent[]>;
-  /** Local transcript file of this harness's native session, if it keeps one here. */
-  transcriptPath(harnessId: string, nativeSessionId: string): Promise<string | undefined>;
+  /** Local transcript file of this harness's native session, if there is one
+   *  here. For a private leg only the file Polyth keeps itself counts. */
+  transcriptPath(harnessId: string, nativeSessionId: string, projection: SessionProjection): Promise<string | undefined>;
+  /** Where the kept file of a private chat belongs now, there or not. Without
+   *  it no private file is removed or rebuilt. */
+  privatePath?(projection: SessionProjection, harnessId: string, nativeSessionId: string): string | undefined;
   /** Whether a transcript line is the harness's own bookkeeping, not
    *  conversation (HarnessProvider.nativeTranscriptBookkeeping). Absent: none is. */
   bookkeepingLine?(harnessId: string, line: string): boolean;
@@ -191,6 +224,9 @@ export interface NativeSkeletonRecorderDeps {
   noteSpace?(spaceId: string): void;
   /** Spaces to sweep. */
   spaceIds?(): Promise<readonly string[]>;
+  /** Whether the store proves this session was deleted for good (its deletion
+   *  tombstone), not merely that no row was found. Absent: nothing is proven. */
+  wasDeleted?(sessionId: string): Promise<boolean>;
   /** Every session, for recording transcripts that predate recording. */
   allProjections?(): Promise<readonly SessionProjection[]>;
   policy?(spaceId: string): Promise<NativeHistoryPolicy>;
@@ -256,6 +292,9 @@ interface Sidecar {
   turnSeq?: number;
   turnAt?: number;
   turnTo?: number;
+  /** This file is never continued again, whatever later turns add: a private
+   *  chat's turn left nothing in it, or the harness refused to resume it. */
+  gap?: true;
   /** When a new process was last allowed to continue this native session;
    *  the sweep leaves it alone for `minIdleMs` after. */
   resumedAt?: number;
@@ -279,6 +318,9 @@ export interface NativeSkeletonRecorder {
    *  `restore`. A session with no native session of that harness yet has
    *  nothing to check. */
   continuity(sessionId: string, harnessId: string): Promise<NativeContinuityVerdict>;
+  /** The harness refused to resume this native session: end its proof for
+   *  good. Rejects when that could not be saved. */
+  endProof(sessionId: string, harnessId: string, nativeSessionId: string): Promise<void>;
   /** Remove harness copies each Space's policy allows (only `spaceIds` when
    *  given); sweeps run one after another. */
   sweep(spaceIds?: readonly string[]): Promise<NativeSweepReport>;
@@ -287,6 +329,10 @@ export interface NativeSkeletonRecorder {
   backfill(options?: { pauseMs?: number; shouldStop?: () => boolean }): Promise<NativeBackfillReport>;
   /** Drop every skeleton of a deleted session. */
   forget(projection: Pick<SessionProjection, "id" | "spaceId">): Promise<void>;
+  /** Drop what a deletion left behind (a crash between the two steps, a Space
+   *  the chat had moved from). Only sessions `wasDeleted` proves deleted; any
+   *  doubt or error keeps the files. Runs even with recording off. */
+  dropDeleted(): Promise<{ removed: number; failed: number }>;
   /** Resolves when queued work has finished. */
   idle(): Promise<void>;
 }
@@ -331,16 +377,20 @@ const message = (error: unknown) => error instanceof Error ? error.message : Str
 /** Session, harness and native ids a skeleton applies to, or why there are none. */
 function nativeOf(projection: SessionProjection | undefined):
   | { readonly projection: SessionProjection & { spaceId: string }; readonly harnessId: string; readonly nativeSessionId: string }
-  | { readonly reason: "no-session" | "private" | "no-native-id" } {
+  | { readonly reason: "no-session" | "no-native-id" } {
   if (!projection?.spaceId || !SAFE_SESSION_ID.test(projection.id)) return { reason: "no-session" };
-  if (projection.privateSession) return { reason: "private" };
   const harnessId = projection.runtimeLeg?.harnessId ?? projection.resolvedHarnessId;
   const nativeSessionId = projection.runtimeLeg?.nativeSessionId ?? projection.backendSessionId;
   if (!harnessId || !nativeSessionId) return { reason: "no-native-id" };
   return { projection: projection as SessionProjection & { spaceId: string }, harnessId, nativeSessionId };
 }
 
-export function createNativeSkeletonRecorder(deps: NativeSkeletonRecorderDeps, options: { enabled?: () => boolean } = {}): NativeSkeletonRecorder {
+export function createNativeSkeletonRecorder(deps: NativeSkeletonRecorderDeps, options: {
+  enabled?: () => boolean;
+  /** Replaces the cursor file; a test's seam for a locked file. */
+  rename?: (from: string, to: string) => Promise<void>;
+} = {}): NativeSkeletonRecorder {
+  const replaceFile = options.rename ?? rename;
   const enabled = options.enabled ?? (() => process.env.POLYTH_NATIVE_SKELETONS?.trim().toLowerCase() !== "off");
   const now = deps.now ?? Date.now;
   const log = deps.log ?? ((text: string, error?: unknown) => console.warn(`[polyth] ${text}`, error ?? ""));
@@ -354,6 +404,17 @@ export function createNativeSkeletonRecorder(deps: NativeSkeletonRecorderDeps, o
     locks.set(sessionId, settled);
     void settled.then(() => { if (locks.get(sessionId) === settled) locks.delete(sessionId); });
     return next;
+  };
+  /** Whole JSON lines. A harness may take a file cut inside a line and glue
+   *  its next record to the stump. */
+  const wholeRecords = (bytes: Buffer): boolean => {
+    if (bytes[bytes.length - 1] !== NEWLINE) return false;
+    try {
+      for (const line of bytes.toString("utf8").split("\n")) if (line) JSON.parse(line);
+      return true;
+    } catch {
+      return false;
+    }
   };
   /** Whole lines, every one of them the harness's own bookkeeping. */
   const bookkeepingOnly = (harnessId: string, bytes: Buffer): boolean => {
@@ -383,8 +444,22 @@ export function createNativeSkeletonRecorder(deps: NativeSkeletonRecorderDeps, o
 
   async function saveSidecar(file: string, sidecar: Sidecar): Promise<void> {
     const temp = `${file}.${process.pid}.tmp`;
-    await writeFile(temp, JSON.stringify(sidecar));
-    await rename(temp, file);
+    try {
+      await writeFile(temp, JSON.stringify(sidecar), { mode: 0o600 });
+      for (let attempt = 0; ; attempt += 1) {
+        try {
+          await replaceFile(temp, file);
+          return;
+        } catch (error) {
+          const delay = RENAME_RETRY_DELAYS_MS[attempt];
+          if (delay === undefined || !RENAME_RETRY_CODES.has((error as { code?: unknown }).code)) throw error;
+          await pause(delay);
+        }
+      }
+    } catch (error) {
+      await rm(temp, { force: true }).catch(() => undefined);
+      throw error;
+    }
   }
 
   /** Every recorded native transcript of one session, with its sidecar. */
@@ -459,7 +534,7 @@ export function createNativeSkeletonRecorder(deps: NativeSkeletonRecorderDeps, o
     const key = sidecarKey(identity);
     const skeleton = join(dir, `${key}.skel`);
     const sidecarFile = join(dir, `${key}.json`);
-    await mkdir(dir, { recursive: true });
+    await mkdir(dir, { recursive: true, mode: 0o700 });
     let sidecar = await loadSidecar(sidecarFile, skeleton, identity);
     if (sidecar.skipped) return { outcome: "skipped", reason: "too-large" };
     const stop = afterTurn ? await lastTurnStop(projection.id, sidecar.turnSeq ?? 0) : undefined;
@@ -491,8 +566,10 @@ export function createNativeSkeletonRecorder(deps: NativeSkeletonRecorderDeps, o
     const tail = size > sidecar.to ? await readRange(identity.path, sidecar.to, size) : Buffer.alloc(0);
     const end = completeLinesEnd(tail);
     if (end === 0) {
-      // A turn that wrote nothing new still moves the recorded stop.
-      if (stop && !restarted) await saveSidecar(sidecarFile, { ...sidecar, ...attribution(sidecar.to) });
+      // A turn that wrote nothing new still moves the recorded stop. In a
+      // private chat it also ends the file's proof: with a full disk the
+      // harness goes on without saving, and nothing else holds that turn.
+      if (stop && !restarted) await saveSidecar(sidecarFile, { ...sidecar, ...attribution(sidecar.to), ...(projection.privateSession && tail.length === 0 ? { gap: true as const } : {}) });
       return { outcome: "skipped", reason: "unchanged" };
     }
     const chunk = tail.subarray(0, end);
@@ -522,7 +599,7 @@ export function createNativeSkeletonRecorder(deps: NativeSkeletonRecorderDeps, o
       }
       const { frame, stats } = encodeSkeletonFrame(chunk.subarray(offset, stop), current.to, index);
       const record = encodeSkeletonRecord(frame);
-      const handle = await open(skeleton, "a");
+      const handle = await open(skeleton, "a", 0o600);
       try {
         await handle.write(record);
       } finally {
@@ -544,8 +621,8 @@ export function createNativeSkeletonRecorder(deps: NativeSkeletonRecorderDeps, o
     if (!enabled()) return { outcome: "skipped", reason: "disabled" };
     const native = nativeOf(await deps.projection(sessionId));
     if ("reason" in native) return { outcome: "skipped", reason: native.reason };
-    const path = await deps.transcriptPath(native.harnessId, native.nativeSessionId);
-    if (!path) return { outcome: "skipped", reason: "no-transcript" };
+    const path = await deps.transcriptPath(native.harnessId, native.nativeSessionId, native.projection);
+    if (!path) return { outcome: "skipped", reason: native.projection.privateSession ? "private" : "no-transcript" };
     return captureFile(native.projection, { harnessId: native.harnessId, nativeSessionId: native.nativeSessionId, path }, true);
   }
 
@@ -559,6 +636,13 @@ export function createNativeSkeletonRecorder(deps: NativeSkeletonRecorderDeps, o
     const { path } = entry.sidecar;
     if (!isAbsolute(path) || !path.endsWith(".jsonl") || path.includes("\0")) return { outcome: "unrecoverable", reason: "invalid path" };
     if (await exists(path)) return { outcome: "present" };
+    if (native.projection.privateSession) {
+      // Only what the sweep removed comes back; a private file somebody else
+      // deleted stays deleted, and the chat is retold.
+      if (entry.sidecar.removedAt === undefined || entry.sidecar.gap) return { outcome: "skipped", reason: "private" };
+      // Never outside the folder that goes with the chat.
+      if (deps.privatePath?.(native.projection, native.harnessId, native.nativeSessionId) !== path) return { outcome: "unrecoverable", reason: "invalid path" };
+    }
     // Polyth would not read it: the next runtime starts a new native session.
     if (unusedByPolyth(native.projection, native.nativeSessionId)) return { outcome: "skipped", reason: "not-reused" };
     // Whoever removed it (a sweep, the harness's own cleanup such as Claude
@@ -601,6 +685,8 @@ export function createNativeSkeletonRecorder(deps: NativeSkeletonRecorderDeps, o
     if (native.harnessId !== harnessId) return { verified: true };
     const binding = native.projection.runtimeBinding;
     if (native.nativeSessionId !== native.projection.backendSessionId) return refuse("leg-mismatch");
+    // The native conversation went with its process: Polyth never had the file.
+    if (native.projection.privateSession && !await deps.transcriptPath(harnessId, native.nativeSessionId, native.projection)) return refuse("private");
     // canRebindPersistedSession refuses such a binding across processes anyway.
     if (binding?.continuity !== "verified" || binding.backendSessionId !== native.nativeSessionId) return refuse("binding-generation-only");
 
@@ -610,18 +696,16 @@ export function createNativeSkeletonRecorder(deps: NativeSkeletonRecorderDeps, o
     const { sidecar } = entry;
     // Bytes nobody can vouch for (a terminal `--resume`, a capture long after
     // the last turn) end the native session's run in Polyth.
-    if (sidecar.turnSeq === undefined || sidecar.turnTo !== sidecar.to) return refuse("unattributed-bytes");
+    if (sidecar.gap || sidecar.turnSeq === undefined || sidecar.turnTo !== sidecar.to) return refuse("unattributed-bytes");
     const info = await stat(sidecar.path).catch(() => undefined);
     if (!info?.isFile() || info.size < sidecar.to) return refuse("transcript-changed", "size");
     // What the harness wrote since must be a late flush of that turn (all of
     // it within the grace of the stop) or only its own bookkeeping, typically
     // written when its process ended.
-    if (
-      info.size > sidecar.to
-      && !(sidecar.turnAt !== undefined && info.mtimeMs <= sidecar.turnAt + TURN_FLUSH_GRACE_MS)
-      && !bookkeepingOnly(harnessId, await readRange(sidecar.path, sidecar.to, info.size))
-    ) {
-      return refuse("transcript-changed", "size");
+    if (info.size > sidecar.to) {
+      const added = await readRange(sidecar.path, sidecar.to, info.size);
+      const flushed = sidecar.turnAt !== undefined && info.mtimeMs <= sidecar.turnAt + TURN_FLUSH_GRACE_MS;
+      if (!(flushed ? wholeRecords(added) : bookkeepingOnly(harnessId, added))) return refuse("transcript-changed", "size");
     }
 
     // Since that turn stopped: no other turn (one cut by a crash included, so
@@ -629,7 +713,7 @@ export function createNativeSkeletonRecorder(deps: NativeSkeletonRecorderDeps, o
     // reset or switch the file would lack.
     const after = await deps.eventsAfter(sessionId, sidecar.turnSeq, MAX_CONTINUITY_EVENTS + 1);
     if (after.length > MAX_CONTINUITY_EVENTS) return refuse("history-changed", "too many events");
-    const changed = after.find((event) => !CONTINUITY_NEUTRAL_EVENT_TYPES.has(event.type));
+    const changed = after.find((event) => !continuityNeutral(event, harnessId));
     if (changed) return refuse("history-changed", changed.type);
 
     // Every byte still matches the checksum recorded for it.
@@ -650,7 +734,11 @@ export function createNativeSkeletonRecorder(deps: NativeSkeletonRecorderDeps, o
     const projection = await deps.projection(sessionId);
     if (!projection || projection.spaceId !== spaceId) return { skip: "orphan" };
     if (!(await deps.ownsNative?.(projection))) return { skip: "imported" };
-    if (onlyUnused && !unusedByPolyth(projection, entry.sidecar.nativeSessionId)) return { skip: "reused" };
+    if (!unusedByPolyth(projection, entry.sidecar.nativeSessionId)) {
+      if (onlyUnused) return { skip: "reused" };
+      // A private file goes only if a restore would put it back.
+      if (projection.privateSession && deps.privatePath?.(projection, entry.sidecar.harnessId, entry.sidecar.nativeSessionId) !== entry.sidecar.path) return { skip: "unverified" };
+    }
     // A runtime was just allowed to continue it and may not hold it open yet.
     if (entry.sidecar.resumedAt !== undefined && now() - entry.sidecar.resumedAt < minIdleMs) return { skip: "recent" };
     const isLive = deps.isLive;
@@ -683,10 +771,10 @@ export function createNativeSkeletonRecorder(deps: NativeSkeletonRecorderDeps, o
     for (const projection of await deps.allProjections()) {
       if (shouldStop()) break;
       const native = nativeOf(projection);
-      if ("reason" in native) continue;
+      if ("reason" in native || native.projection.privateSession) continue;
       report.sessions += 1;
       const recorded = await withSession(projection.id, async () => {
-        const path = await deps.transcriptPath(native.harnessId, native.nativeSessionId);
+        const path = await deps.transcriptPath(native.harnessId, native.nativeSessionId, native.projection);
         if (!path) return false;
         const known = await sidecarsOf(sessionDir(native.projection.spaceId, native.projection.id));
         if (known.some(({ sidecar }) => sidecar.harnessId === native.harnessId && sidecar.path === path)) return false;
@@ -700,6 +788,12 @@ export function createNativeSkeletonRecorder(deps: NativeSkeletonRecorderDeps, o
       if (pauseMs > 0) await pause(pauseMs);
     }
     return report;
+  }
+
+  /** Whether this is the file a private chat may continue. */
+  async function currentPrivate(sessionId: string, nativeSessionId: string): Promise<boolean> {
+    const projection = await deps.projection(sessionId).catch(() => undefined);
+    return projection?.privateSession === true && !unusedByPolyth(projection, nativeSessionId);
   }
 
   async function runSweep(only?: readonly string[]): Promise<NativeSweepReport> {
@@ -731,8 +825,11 @@ export function createNativeSkeletonRecorder(deps: NativeSkeletonRecorderDeps, o
       present.sort((a, b) => b.mtimeMs - a.mtimeMs);
       let warm = 0;
       for (const item of present) {
-        // `auto` keeps nothing warm: what it removes is never read again.
-        const keepWarm = policy.mode === "polyth" && warm + item.size <= policy.warmBytes;
+        // In `auto` the budget is for private chats' current files alone; what
+        // else it removes is never read again.
+        const budgeted = policy.mode === "polyth"
+          || (policy.mode === "auto" && !policy.keepPrivate && await currentPrivate(item.sessionId, item.entry.sidecar.nativeSessionId));
+        const keepWarm = budgeted && warm + item.size <= policy.warmBytes;
         if (policy.mode === "both" || keepWarm) {
           warm += item.size;
           report.keptBytes += item.size;
@@ -740,7 +837,7 @@ export function createNativeSkeletonRecorder(deps: NativeSkeletonRecorderDeps, o
           continue;
         }
         try {
-          const outcome = await withSession(item.sessionId, () => removeOne(spaceId, item.sessionId, item.entry, policy.minIdleMs, openPaths, policy.mode === "auto"));
+          const outcome = await withSession(item.sessionId, () => removeOne(spaceId, item.sessionId, item.entry, policy.minIdleMs, openPaths, !budgeted));
           if ("freed" in outcome) {
             report.removed += outcome.freed > 0 ? 1 : 0;
             report.freedBytes += outcome.freed;
@@ -752,6 +849,28 @@ export function createNativeSkeletonRecorder(deps: NativeSkeletonRecorderDeps, o
           log(`native transcript sweep failed for ${item.sessionId}`, error);
           skip("failed");
           report.keptBytes += item.size;
+        }
+      }
+    }
+    return report;
+  }
+
+  async function runDropDeleted(): Promise<{ removed: number; failed: number }> {
+    const report = { removed: 0, failed: 0 };
+    if (!deps.wasDeleted || !deps.spaceIds) return report;
+    for (const spaceId of await deps.spaceIds()) {
+      let root: string;
+      try { root = deps.storageDir(spaceId); } catch { continue; } // not a Space this server can open now
+      for (const entry of await readdir(root, { withFileTypes: true }).catch(() => [])) {
+        if (!entry.isDirectory() || !SAFE_SESSION_ID.test(entry.name)) continue;
+        try {
+          await withSession(entry.name, async () => {
+            if (!(await deps.wasDeleted!(entry.name))) return;
+            await rm(join(root, entry.name), { recursive: true, force: true });
+            report.removed += 1;
+          });
+        } catch {
+          report.failed += 1;
         }
       }
     }
@@ -785,6 +904,15 @@ export function createNativeSkeletonRecorder(deps: NativeSkeletonRecorderDeps, o
         return { verified: false, reason: "failed", detail: message(error) } as const;
       });
     },
+    endProof(sessionId, harnessId, nativeSessionId) {
+      return withSession(sessionId, async () => {
+        const projection = await deps.projection(sessionId);
+        if (!projection?.spaceId || !SAFE_SESSION_ID.test(sessionId)) return;
+        for (const { file, sidecar } of await sidecarsOf(sessionDir(projection.spaceId, sessionId))) {
+          if (sidecar.harnessId === harnessId && sidecar.nativeSessionId === nativeSessionId) await saveSidecar(file, { ...sidecar, gap: true });
+        }
+      });
+    },
     sweep(spaceIds) {
       const next = sweeps.catch(() => undefined).then(() => runSweep(spaceIds));
       sweeps = next;
@@ -800,6 +928,11 @@ export function createNativeSkeletonRecorder(deps: NativeSkeletonRecorderDeps, o
       await withSession(projection.id, async () => {
         if (await exists(dir)) await rm(dir, { recursive: true, force: true });
       });
+    },
+    dropDeleted() {
+      const next = sweeps.catch(() => undefined).then(runDropDeleted);
+      sweeps = next;
+      return next;
     },
     async idle() {
       await captures.catch(() => undefined);
@@ -828,14 +961,26 @@ export async function openFilePaths(): Promise<ReadonlySet<string> | undefined> 
 }
 
 /** A Space's history policy from `harnesses/history.json`; anything missing
- *  or invalid takes the default (`auto`). */
+ *  or invalid takes the default (`auto`). A file that is there but cannot be
+ *  read, or holds an invalid value, also sets `keepPrivate`. */
 export async function readNativeHistoryPolicy(file: string): Promise<NativeHistoryPolicy> {
-  const raw = await readFile(file, "utf8").then((text) => JSON.parse(text) as Record<string, unknown>, () => ({} as Record<string, unknown>));
-  const count = (value: unknown, floor: number, fallback: number) =>
-    typeof value === "number" && Number.isSafeInteger(value) && value >= floor ? value : fallback;
-  return {
-    mode: raw.mode === "polyth" || raw.mode === "both" ? raw.mode : "auto",
-    warmBytes: count(raw.warmBytes, 0, DEFAULT_NATIVE_HISTORY_POLICY.warmBytes),
-    minIdleMs: count(raw.minIdleMs, 5 * 60 * 1000, DEFAULT_NATIVE_HISTORY_POLICY.minIdleMs),
+  let understood = true;
+  const raw = await readFile(file, "utf8").then((text) => {
+    const value: unknown = JSON.parse(text);
+    if (typeof value !== "object" || value === null || Array.isArray(value)) throw new Error("not an object");
+    return value as Record<string, unknown>;
+  }).catch((error: unknown): Record<string, unknown> => {
+    understood = (error as { code?: unknown }).code === "ENOENT";
+    return {};
+  });
+  const count = (value: unknown, floor: number, fallback: number) => {
+    if (typeof value === "number" && Number.isSafeInteger(value) && value >= floor) return value;
+    if (value !== undefined) understood = false;
+    return fallback;
   };
+  const mode = raw.mode === "polyth" || raw.mode === "both" ? raw.mode : "auto";
+  if (raw.mode !== undefined && raw.mode !== mode) understood = false;
+  const warmBytes = count(raw.warmBytes, 0, DEFAULT_NATIVE_HISTORY_POLICY.warmBytes);
+  const minIdleMs = count(raw.minIdleMs, 5 * 60 * 1000, DEFAULT_NATIVE_HISTORY_POLICY.minIdleMs);
+  return { mode, warmBytes, minIdleMs, ...(mode === "auto" && !understood ? { keepPrivate: true as const } : {}) };
 }

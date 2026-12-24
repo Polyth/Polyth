@@ -453,3 +453,47 @@ test("a background native compaction failure is recorded and releases the queue"
   assert.deepEqual(failed?.data, { strategy: "runtime", error: "Conversation too long to summarize" });
   await f.store.close();
 });
+
+test("what fills the context comes from the attached runtime only, and a failure is no answer", async () => {
+  const f = fixture();
+  const breakdown = { totalTokens: 10, groups: { files: 4, conversation: 3, tools: 1, instructions: 1, memory: 1, other: 0 } };
+  let calls = 0;
+  let ready = true;
+  f.runtime.contextBreakdownReady = () => ready;
+  f.runtime.contextBreakdown = async () => { calls += 1; return breakdown; };
+  const { id } = await f.sessions.create({ projectId: "p" });
+  await f.sessions.send(id, { text: "hello" });
+  assert.equal(calls, 0, "a turn never asks");
+  assert.equal((await f.sessions.runtimeFeatures!(id)).contextBreakdown, true);
+  assert.equal(calls, 0, "saying it is possible does not ask either");
+  assert.deepEqual(await f.sessions.contextBreakdown!(id), breakdown);
+  ready = false;
+  assert.equal("contextBreakdown" in await f.sessions.runtimeFeatures!(id), false);
+  f.runtime.contextBreakdown = async () => { throw new Error("gone"); };
+  assert.equal(await f.sessions.contextBreakdown!(id), null);
+
+  // A stored chat with no live process: no runtime is started for the card.
+  const stored = (await f.store.projection(id))!;
+  await f.store.upsertProjection({ ...stored, id: "stored" });
+  f.runtime.contextBreakdown = async () => { calls += 1; return breakdown; };
+  const before = calls;
+  assert.equal(await f.sessions.contextBreakdown!("stored"), null);
+  assert.equal(calls, before);
+  await assert.rejects(f.sessions.contextBreakdown!("missing"), { code: "not-found" });
+  await f.store.close();
+});
+
+test("shortened memory is counted from the log of the named chat", async () => {
+  const f = fixture();
+  const { id } = await f.sessions.create({ projectId: "p" });
+  assert.deepEqual(await f.sessions.memoryShortened!(id), { count: 0 });
+  await f.sessions.send(id, { text: "hello" });
+  f.emit(id, { type: "session/compacted", backendEventId: "b1" });
+  f.emit(id, { type: "turn/stopped", reason: "completed" });
+  await flush();
+  const answer = await f.sessions.memoryShortened!(id);
+  assert.equal(answer.count, 1);
+  assert.equal(answer.last?.reason, "compacted");
+  await assert.rejects(f.sessions.memoryShortened!("missing"), { code: "not-found" });
+  await f.store.close();
+});

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { randomUUID } from "node:crypto";
-import type { RuntimeEvent } from "@polyth/contracts";
+import { QUESTION_PREVIEW_MAX, type RuntimeEvent } from "@polyth/contracts";
 import type { createProcessAuthority } from "@polyth/harness-runtime";
 import { createClaudeRuntime } from "../src/index.ts";
 import { CLAUDE_QUESTION_DISMISSED, claudeQuestionAnswers, claudeQuestionItems, parseClaudeQuestions } from "../src/questions.ts";
@@ -34,6 +34,21 @@ test("AskUserQuestion input becomes Polyth question items with write-in answers"
     ]);
     assert.equal(parseClaudeQuestions({}), undefined);
     assert.equal(parseClaudeQuestions({ questions: [{ header: "no prompt" }] }), undefined);
+});
+
+test("an option's preview travels with it, bounded, and only as text", () => {
+    const mockup = "  ┌────┐\n  │ A  │\n  └────┘";
+    const ask = (options: unknown[]) => claudeQuestionItems(parseClaudeQuestions({ questions: [{ question: "Which?", options }] })!)[0]!.options as Array<Record<string, unknown>>;
+    assert.deepEqual(ask([{ label: "A", description: "d", preview: `\n${mockup}\n\n` }, { label: "B", preview: "  \n " }, { label: "C", preview: { html: "x" } }]), [
+        { value: "A", label: "A", description: "d", preview: mockup },
+        { value: "B", label: "B" },
+        { value: "C", label: "C" },
+    ], "indentation of the first line is part of a mockup");
+    const long = ask([{ label: "A", preview: "x".repeat(QUESTION_PREVIEW_MAX * 2) }])[0]!.preview as string;
+    assert.ok(long.length <= QUESTION_PREVIEW_MAX && long.endsWith("…"));
+    const many = ask(Array.from({ length: 64 }, (_, index) => ({ label: `o${index}`, preview: "x".repeat(QUESTION_PREVIEW_MAX) })));
+    assert.equal(many.length, 64, "no option is lost");
+    assert.ok(JSON.stringify(many).length < QUESTION_PREVIEW_MAX * 10, "one call cannot fill the log with previews");
 });
 
 test("Polyth answers map to the tool's question-text answers", () => {

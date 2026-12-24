@@ -250,7 +250,7 @@ export const zhCN: JudgmentJudgesMessages = {
   "judgesui.builtinKeepWarmTitle": "保持预热",
   "judgesui.builtinKeepWarmDesc": "在短暂停顿期间保持未完成聊天的提示缓存处于预热状态，让你下一条消息花费更少。",
   "judgesui.builtinQuietTitle": "安静的命令",
-  "judgesui.builtinQuietDesc": "当一条命令已经 9 分钟没有输出时，如果它看起来仍在忙碌（构建、测试、下载），就让它继续运行，而不是停止它。",
+  "judgesui.builtinQuietDesc": "当一条命令的无输出时间快达到此 Space 的上限时，如果它看起来仍在忙碌（构建、测试、下载），就让它继续运行，而不是停止它。",
   "judgesui.builtinsTitle": "内置评审",
   "judgesui.builtinsHint": "Polyth 提供的现成评审。你可以先在“设置 → Judgment”中开启并调整它们。",
   "judgesui.builtinOn": "已开启",

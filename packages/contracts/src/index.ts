@@ -779,7 +779,23 @@ export interface PermissionDelegatedData {
   operationId?: string;
   sourceSessionId?: string;
 }
-export interface QuestionOption { value: string; label: string; description?: string }
+export interface QuestionOption {
+  value: string;
+  label: string;
+  description?: string;
+  /** Markdown the agent wrote to show what this option means: a small mockup,
+   *  a code snippet, a diagram. Untrusted; see `questionPreview`. */
+  preview?: string;
+}
+/** The most characters one option's preview keeps. */
+export const QUESTION_PREVIEW_MAX = 6_000;
+/** An option's preview as a runtime sent it: text only, without the blank
+ *  lines around it (a mockup's own indentation stays), cut at its limit. */
+export function questionPreview(value: unknown): string | undefined {
+  if (typeof value !== "string" || value.trim() === "") return undefined;
+  const text = value.replace(/^(?:[ \t]*\r?\n)+/, "").trimEnd();
+  return text.length > QUESTION_PREVIEW_MAX ? `${text.slice(0, QUESTION_PREVIEW_MAX - 1)}…` : text;
+}
 export interface QuestionItem {
   id: string;
   title?: string;
@@ -1028,17 +1044,21 @@ export function foldSessionWaits(
 
 /** `tool/keep-running`: a person (or, when nobody answered, an enabled
  *  Judgment use) told Polyth that one open call is just slow and silent, so
- *  its silence stop is off (the hard execution ceiling stays).
+ *  its silence stop is off (the hard execution ceiling stays). With
+ *  `via: "activity"` Polyth saw the call's own processes working and gave it
+ *  one more silence window from the event's time; it can repeat.
  *  Polyth-originated: not runtime turn content, not model-visible. Old
  *  reducers ignore the unknown type. */
 export const TOOL_KEEP_RUNNING_EVENT = "tool/keep-running" as const;
 export interface ToolKeepRunningData {
   callId: string;
   byUserId?: string;
-  /** Set when a judge kept it, never by a person's click. */
-  via?: "judge";
+  /** Set when a judge or Polyth's process check kept it, never by a click. */
+  via?: "judge" | "activity";
   /** The Judgment use that decided (with `via: "judge"`). */
   useId?: string;
+  /** How many processes of the call were running (with `via: "activity"`). */
+  processes?: number;
 }
 /** Who may keep a call running, as `keepToolRunning` options: a person's id,
  *  or a server-side judge (`via: "judge"` with its use id). The HTTP route
@@ -1048,6 +1068,24 @@ export interface KeepToolRunningOptions {
   via?: "judge";
   useId?: string;
 }
+
+/** How long a command may stay silent before Polyth stops it, per Space. */
+export const TOOL_SILENCE_MINUTES = [10, 20, 30, 60] as const;
+export type ToolSilenceMinutes = typeof TOOL_SILENCE_MINUTES[number];
+export const DEFAULT_TOOL_SILENCE_MINUTES: ToolSilenceMinutes = 10;
+/** No tool call runs longer than this, whatever the silence limit is. */
+export const TOOL_HARD_LIMIT_MINUTES = 60;
+export interface ToolSilenceLimit {
+  minutes: ToolSilenceMinutes;
+  /** Recent earlier limits, oldest first, each with the time it ended. */
+  earlier?: Array<{ minutes: ToolSilenceMinutes; until: number }>;
+}
+export const isToolSilenceMinutes = (value: unknown): value is ToolSilenceMinutes =>
+  (TOOL_SILENCE_MINUTES as readonly unknown[]).includes(value);
+/** The limit for a silence that began at `since`: the one set at that time, so
+ *  a lower limit never stops a call that is already quiet at once. */
+export const toolSilenceMinutesAt = (limit: ToolSilenceLimit, since: number): ToolSilenceMinutes =>
+  limit.earlier?.find((entry) => since < entry.until)?.minutes ?? limit.minutes;
 
 export interface TurnResumeCancelledData {
   turnId?: string;
@@ -1087,6 +1125,22 @@ export interface ContextWindowState {
   harnessId?: string;
   generation?: number;
 }
+/** What a person can recognise in a context window, biggest differences first.
+ *  `other` is what the harness cannot attribute; it is never folded into a
+ *  named group. */
+export const CONTEXT_GROUPS = ["files", "conversation", "tools", "instructions", "memory", "other"] as const;
+export type ContextGroup = (typeof CONTEXT_GROUPS)[number];
+/** Counts only: no text, names or paths. The groups add up to `totalTokens`. */
+export interface ContextBreakdown {
+  totalTokens: number;
+  groups: Record<ContextGroup, number>;
+}
+/** Why the agent stopped remembering the older messages word for word. */
+export type MemoryShortenedReason = "compacted" | "process" | "copy" | "project" | "agent" | "rewind";
+export interface MemoryShortenedDto {
+  count: number;
+  last?: { at: number; reason: MemoryShortenedReason };
+}
 export interface RuntimeCommandDescriptor {
   id: string;
   name: string;
@@ -1125,6 +1179,8 @@ export interface RuntimeFeaturesDto {
   remote: boolean;
   /** Staged uploads can be copied into the execution root. */
   materializeAvailable: boolean;
+  /** The live runtime can say what fills the context (`AgentRuntime.contextBreakdown`). */
+  contextBreakdown?: true;
 }
 export interface RuntimeCommandSupport {
   discovery: FeatureSupport;
@@ -1909,6 +1965,9 @@ export interface CreateSessionInput {
   /** Internal seam: the automation that starts this session when no person
    * does. HTTP session-create must not accept it. See `SessionProjection.origin`. */
   origin?: SessionOrigin;
+  /** Internal seam: an agent delegates this chat (`agent.spawn`). HTTP
+   * session-create must not accept it. See `SessionProjection.delegated`. */
+  delegated?: true;
   worktreeId?: string;
   /** absolute path of a git worktree; when set the session's runtime uses it as cwd */
   worktreePath?: string;
@@ -3635,6 +3694,11 @@ export interface SessionProjection {
    * creation by trusted server code, never accepted over HTTP and never
    * inherited by forks or delegated children. Absent on ordinary chats. */
   origin?: SessionOrigin;
+  /** An agent opened this chat with `agent.spawn`, so its answer is read by an
+   * agent and it starts with less text. Set once at creation by trusted server
+   * code, always beside `parentId`; a fork does not keep it. A child without
+   * it (`session.create`, a workflow step, a native child) starts in full. */
+  delegated?: true;
   /** Snapshot of this session's repository membership and checkout roots. */
   workspace?: SessionWorkspace;
   /** Absence on legacy sessions is migrated to Auto with the bundled harness. */
@@ -4066,6 +4130,10 @@ export interface SessionService {
   snapshot(sessionId: string): Promise<SessionProjection>;
   /** Live runtime feature surface for composer/settings diagnostics. */
   runtimeFeatures?(sessionId: string): Promise<RuntimeFeaturesDto>;
+  /** What fills the context, from the live runtime only; null when unknown. */
+  contextBreakdown?(sessionId: string): Promise<ContextBreakdown | null>;
+  /** How often the agent lost the exact older messages of this chat. */
+  memoryShortened?(sessionId: string): Promise<MemoryShortenedDto>;
   /** `page` (beforeSeq/limit) selects the newest events in the window so deep
    *  logs hydrate incrementally; implementations may ignore it. */
   events(sessionId: string, afterSeq?: number, page?: EventPage): Promise<SessionEvent[]>;
@@ -4479,6 +4547,9 @@ export interface SessionPersistence {
   copyTo(srcSessionId: string, dstSessionId: string, upToSeq?: number): Promise<void>;
   upsertProjection(p: SessionProjection): Promise<void>;
   projection(sessionId: string): Promise<SessionProjection | undefined>;
+  /** Whether this session was deleted for good (its deletion tombstone), as
+   *  opposed to a row that is only missing. */
+  sessionDeleted?(sessionId: string): Promise<boolean>;
   /** `opts.spaceId` restricts the listing to one tenant. Callers that hold a
    *  SpaceContext must always pass it — it is the indexed, authoritative
    *  filter, not a convenience. */
@@ -5642,11 +5713,19 @@ export interface HarnessDescriptor {
   /** How this harness's CLI is found and installed on a POSIX machine Polyth
    *  reaches over SSH. Absent means it can only be set up there by hand. */
   remoteHost?: HarnessRemoteHostSupport;
+  /** A private session's native conversation is kept by Polyth
+   *  (`HarnessContext.privateHistoryDir`), so a new process continues it
+   *  instead of starting from a retelling. Only with `privateSessions`. */
+  keepsPrivateHistory?: true;
   /** The adapter can run a conversation without the harness saving it to its
    *  own history (`HarnessContext.privateSession`). A Space turns it on per
    *  harness in Harness Settings; absent means every conversation is saved
    *  natively too. */
   privateSessions?: true;
+  /** The tool connectors this harness loads from the person's account by
+   *  itself, as its agent should read them named. Present only when the adapter
+   *  honours `HarnessContext.withoutAccountConnectors`; absent means it has none. */
+  accountConnectors?: string;
   /** The adapter's local process can start inside a separated person's file
    *  sandbox (`HarnessLaunchEnv.sandbox`): its launch goes through
    *  `withLaunchEnv` and the process authority, and it names the folders the
@@ -5857,6 +5936,8 @@ export interface HarnessSnapshot {
     /** New conversations on this harness are private sessions. Present only
      *  when the harness declares `privateSessions`. */
     privateSessions?: boolean;
+    /** `HarnessDescriptor.keepsPrivateHistory`: what the setting's text says. */
+    keepsPrivateHistory?: true;
   };
   setup?: {
     installCommand?: string;
@@ -5952,6 +6033,17 @@ export interface HarnessContext {
    * Polyth's canonical history still keeps it. The runtime pool sets it only
    * for a provider whose descriptor declares `privateSessions`. */
   privateSession?: true;
+  /** With `privateSession`, for a local chat on a harness that declares
+   * `keepsPrivateHistory`: the folder (0700, in the chat's Space, this chat's
+   * and this harness's alone) where the harness writes the conversation as
+   * `<nativeSessionId>.jsonl`. Absent: the native conversation is not kept. */
+  privateHistoryDir?: string;
+  /** Set by the server on the context it hands `createRuntime`: this chat's
+   * processes start without the connectors the harness loads from the person's
+   * account (a delegated worker's short start), whatever the person's own
+   * preference. MCP servers of the person, the project or Polyth are not
+   * these. Only for a descriptor with `accountConnectors`. */
+  withoutAccountConnectors?: true;
   /** Set by the runtime pool on the context it hands `createRuntime`: what a
    * local process launched for this chat adds to its environment so the
    * agent's own shell reaches Polyth's tools (`polyth-tools`). Backends apply
@@ -5969,8 +6061,21 @@ export interface HarnessContext {
    * a new one. Absent: nothing was checked; stay `generation-only`. A provider
    * that cannot reopen its native session in a new process ignores it. */
   nativeContinuity?:
-    | { readonly verified: true }
+    | {
+        readonly verified: true;
+        /** The harness itself refused to continue that native session: end its
+         *  proof for good, so no later runtime tries it again. */
+        endProof?(): Promise<void>;
+      }
     | { readonly verified: false; readonly nativeSessionId: string };
+}
+
+/** What an `ensureSession` rejection may carry when the native session was not
+ *  opened and nothing reached the model. "refused": the harness does not take
+ *  this session, and its proof has ended. "not-started": anything else (a
+ *  missing program, a slow start); the session is as good as it was. */
+export interface NativeResumeFailure {
+  readonly nativeResume?: "refused" | "not-started";
 }
 
 /** See {@link HarnessContext.launchEnv}. */
@@ -6343,8 +6448,20 @@ export interface HarnessVersionStore {
   entry: RegExp;
 }
 
+/** How much canonical history a runtime recovery may retell to one harness. */
+export interface HarnessRecoveryLimits {
+  maxMessages: number;
+  maxChars: number;
+}
+
 export interface HarnessProvider {
   descriptor: HarnessDescriptor;
+  /** The room this harness wants for the retelling a fresh native session gets
+   * when Polyth cannot continue the previous one. The server bounds it by a
+   * fixed ceiling and by the model's context window, and uses its default when
+   * this is absent or the window is unknown. Harness switches, forks, Snapshots
+   * and compaction always use the default. */
+  recoveryLimits?: HarnessRecoveryLimits;
   /** Side-by-side installs of this harness's CLI to prune after an update. */
   versionStore?: HarnessVersionStore;
   /** Ownership of the runtime returned by createRuntime. Session runtimes are
@@ -6370,7 +6487,8 @@ export interface HarnessProvider {
   /** The local file that holds one native session's transcript (Claude Code's
    * `projects/<cwd>/<id>.jsonl`, a Codex rollout, a Pi session file), found
    * from the native session id alone. Undefined when this machine holds none:
-   * a private session, a harness running on a remote host, an unknown id.
+   * a private session (Polyth knows where it keeps those itself), a harness
+   * running on a remote host, an unknown id.
    * Read-only; it never starts a process. Used to record native transcript
    * skeletons (docs/architecture/multi-harness.md#native-transcript-skeletons). */
   nativeTranscriptPath?(nativeSessionId: string): Promise<string | undefined>;
@@ -6381,6 +6499,15 @@ export interface HarnessProvider {
    * (docs/architecture/multi-harness.md#verified-native-continuity). Absent:
    * no line is. */
   nativeTranscriptBookkeeping?(line: string): boolean;
+  /** What this harness leaves outside `HarnessContext.privateHistoryDir` for
+   * the private sessions kept there. Both take such folders, act only on the
+   * native session ids found in them, and are called only when no process runs
+   * those sessions. `settle` moves it into the folder (after a crash; a runtime
+   * does so itself when it ends). `forget` deletes it, before the folder goes. */
+  privateHistory?: {
+    settle(dirs: readonly string[]): Promise<void>;
+    forget(dirs: readonly string[]): Promise<void>;
+  };
   /** Release/fence a persisted execution without constructing a runtime in
    * its workspace. Required for recovery when that workspace vanished. */
   releaseExecution?(context: HarnessContext, binding: RuntimeSessionBinding, operationId: string): Promise<MutationOutcome<ExecutionReleaseProof>>;
@@ -6492,6 +6619,9 @@ export interface HarnessRegistry {
    * transcript that cannot be rebuilt stays missing and the session recovers
    * as it would without one (docs/architecture/multi-harness.md#native-transcript-skeletons). */
   prepareNativeResume?(projection: SessionProjection, harnessId: string): Promise<HarnessContext["nativeContinuity"]>;
+  /** The folder a private chat's runtime gets as
+   * `HarnessContext.privateHistoryDir`; undefined when it is not kept. */
+  privateHistoryDir?(context: HarnessContext, harnessId: string): Promise<string | undefined>;
 }
 export interface RuntimeLeg {
   id: string;
@@ -6812,6 +6942,18 @@ export const createToolProgressThrottle = (
   };
 };
 
+/** Longest `tool/error` text an adapter reports. */
+export const MAX_TOOL_ERROR_CHARS = 8_000;
+const TOOL_ERROR_CUT = "\n[error text truncated]\n";
+/** A failed call's own words for `tool/error`: trimmed and bounded. A long one
+ *  keeps its start and its end, where a command says why it failed. */
+export const boundToolError = (text: string): string => {
+  const trimmed = text.trim();
+  if (trimmed.length <= MAX_TOOL_ERROR_CHARS) return trimmed;
+  const half = Math.floor((MAX_TOOL_ERROR_CHARS - TOOL_ERROR_CUT.length) / 2);
+  return `${trimmed.slice(0, half)}${TOOL_ERROR_CUT}${trimmed.slice(-half)}`;
+};
+
 export const runtimeEventHasTurnContent = (type: string): boolean =>
   RUNTIME_TURN_CONTENT_EVENT_TYPE_SET.has(type);
 
@@ -6873,6 +7015,8 @@ export interface AgentRuntime {
   setProviderAuth?(providerID: string, info: ProviderAuthWrite): Promise<boolean>;
   /** Revoke stored credentials for a provider. */
   removeProviderAuth?(providerID: string): Promise<boolean>;
+  /** Continue the native session `canonical.backendSessionId` names. A runtime
+   *  that knows no turn started may reject with a {@link NativeResumeFailure}. */
   ensureSession(canonical: CreateSessionInput & { sessionId: string; cwd: string }): Promise<string>;
   /** Operation-aware create. The supplied durable ID is used for this one
    * attempt and ambiguity is returned instead of hidden replay. */
@@ -6993,6 +7137,12 @@ export interface AgentRuntime {
    *  Called before every turn and when the person changes their choice, so it
    *  must be cheap when nothing changes. Declared by `autoCompactionSwitch`. */
   setAutoCompaction?(sessionId: string, enabled: boolean): Promise<void>;
+  /** What fills this session's context window. Called only when a person opens
+   *  the context card. It must never start a process or a billed request, and
+   *  answers undefined whenever it cannot tell. */
+  contextBreakdown?(sessionId: string): Promise<ContextBreakdown | undefined>;
+  /** Whether `contextBreakdown` can answer right now. Cheap and synchronous. */
+  contextBreakdownReady?(): boolean;
   /** Request context compaction when the runtime exposes a real API. */
   compact?(sessionId: string, model?: ModelRef): Promise<void>;
   /** `completion: "pending"`: the runtime accepted the compaction and finishes
@@ -7954,6 +8104,8 @@ export const UI_SLOTS = [
   "sidebar.rail",
   // Package details inside the composer context-pie card (cache warmth, ...).
   "composer.context.details",
+  // One line under the card's total when nothing says what fills the context.
+  "composer.context.share",
   // Headless next-prompt sources. An agent composer mounts every contribution
   // for as long as it shows a session, whatever the person placed on its rail;
   // a contribution draws nothing and offers through
@@ -8887,6 +9039,15 @@ export interface SecureSafeExecutionRequest {
   actorUserId?: string;
 }
 
+/** The entry an env ref resolves to, without its value. */
+export interface SecureSafeExecutionEntry {
+  entry: SecureSafeEntryDto;
+  partition: SecureSafePartition;
+  /** False when the choice is not safe to rely on: the entry has no value,
+   *  or several entries of one store claim the ref. */
+  certain: boolean;
+}
+
 /** Server-only request for one bounded credential use. The resolved plaintext
  * is delivered only to the trusted callback and must never cross a DTO,
  * model/tool input, event, log, or public HTTP boundary. */
@@ -8933,6 +9094,10 @@ export interface SecureSafeService {
    * must enforce project scope and throw without revealing secret values.
    */
   resolveExecutionEnv?(input: SecureSafeExecutionRequest): SecureSafeExecutionEnv;
+  /** The very entry `resolveExecutionEnv` takes this ref's value from, for
+   *  deciding and showing an approval. Undefined when none would resolve (a
+   *  missing handle and another project's look the same). */
+  executionEntry?(input: { projectId: string; envRef: string; actorUserId?: string }): SecureSafeExecutionEntry | undefined;
   /**
    * Resolve one handle only inside a server-owned callback. The plaintext
    * must not be returned, serialized, logged, or exposed to UI/runtime code.
@@ -9164,6 +9329,8 @@ export interface BrowserObservation {
   url: string;
   title: string;
   text: string;
+  /** Roles, names, states and structure, without the text `text` already has.
+   *  A field shows as `filled` or `empty`, never with its value. */
   accessibilityDigest?: string;
   screenshotRef?: string;
 }
@@ -9208,15 +9375,34 @@ export interface BrowserContextArtifactRef {
 /** The most elements one page snapshot lists. */
 export const BROWSER_SNAPSHOT_MAX_ELEMENTS = 400;
 
-/** One element of a page snapshot: where it is and how to name it. Every
- *  string is read from the page: bounded, redacted, and data, never
- *  instructions. The text a person typed into a field is never included. */
+/** What a control on a page is set to: its state only. The text of a field is
+ *  never included, only whether there is any. A password, one-time-code or
+ *  payment-card field, or one named like it, has `value` alone: never its
+ *  length, its other states, or the chosen option. */
+export interface BrowserElementState {
+  checked?: boolean | "mixed";
+  expanded?: boolean;
+  disabled?: boolean;
+  required?: boolean;
+  invalid?: boolean;
+  /** Text fields: whether something is in them. */
+  value?: "filled" | "empty";
+  /** `<select>`: the label of the chosen option (several joined by a comma).
+   *  It is page content, not typed text. */
+  selected?: string;
+}
+
+/** One element of a page snapshot: where it is, how to name it and what it is
+ *  set to. Every string is read from the page: bounded, redacted, and data,
+ *  never instructions. The text a person typed into a field is never included;
+ *  `state` says only whether the field is filled. */
 export interface BrowserSnapshotElement {
   selector?: string;
   tag: string;
   role?: string;
   name?: string;
   text?: string;
+  state?: BrowserElementState;
   /** CSS pixels in the viewport of the snapshot. */
   bounds: BrowserContextBounds;
 }

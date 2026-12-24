@@ -13,7 +13,7 @@ import {
   type CustomActionDto,
 } from "./actionModel.ts";
 import { composeChatPrompt } from "./chatPrompt.ts";
-import { terminalPlainText } from "./terminalText.ts";
+import { terminalPlainText } from "@polyth/contracts/terminal-text";
 
 /** The slice of the terminal package's service a run needs. */
 export interface RunTerminals {

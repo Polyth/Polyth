@@ -49,6 +49,19 @@ function countText(text: string, count: number) {
   return <>{before}<b>{count}</b>{after}</>;
 }
 
+/** Controls whose text is shown in the reader's language. Any other control
+ *  keeps the label and description its provider sent. */
+const CONTROL_TEXT: Record<string, { label: string; description: string }> = {
+  "claude-code-reminders": {
+    label: "control.claudeReminders.label",
+    description: "control.claudeReminders.description",
+  },
+};
+const withControlText = (t: SettingsTranslate, control: HarnessControlDescriptor): HarnessControlDescriptor => {
+  const text = Object.hasOwn(CONTROL_TEXT, control.id) ? CONTROL_TEXT[control.id] : undefined;
+  return text ? { ...control, label: t(text.label), description: t(text.description) } : control;
+};
+
 /** One control's row: its copy, the editor and anything that went wrong. */
 function ControlRow({ t, control, error, children }: { t: SettingsTranslate; control: HarnessControlDescriptor; error?: string; children: ReactNode }) {
   return <div className="pkg-harnesses-control" data-autosave-row="">
@@ -567,7 +580,8 @@ function HarnessDetail({
   // A newer release for a copy another app owns: the Runtime tab explains
   // the two ways to get it, so the hero leads there instead of an updater.
   const howToUpdate = Boolean(update?.external && update.available && activeSection !== "runtime" && contributed.some((section) => section.id === "runtime"));
-  const controls = detail.configuration?.controls?.filter((control) => control.placement === "harness-overview" || control.placement === "harness-settings") ?? [];
+  const controls = detail.configuration?.controls?.filter((control) => control.placement === "harness-overview" || control.placement === "harness-settings")
+    .map((control) => withControlText(t, control)) ?? [];
   const features = [...runtimeFacts(detail), ...attachmentFacts(detail)];
   const supported = features.filter((fact) => !fact.unsupported && fact.value !== "Not verified").length;
   const position = autoCandidates(rows).findIndex((candidate) => candidate.identity.id === detail.identity.id) + 1;

@@ -1,6 +1,6 @@
 // Space preferences for one Claude Code harness: whether Claude predicts the
-// next prompt, and whether its own skills are inherited. Polyth owns these;
-// Claude's native settings files are never edited.
+// next prompt, loads the account's connectors and adds its own reminders, and
+// whether its own skills are inherited. Polyth owns these; Claude's native settings files are never edited.
 import { mkdir, readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
@@ -23,6 +23,9 @@ import { DEFAULT_CLAUDE_LAUNCH_PREFERENCES, type ClaudeLaunchPreferences } from 
 
 const PROMPT_SUGGESTIONS_CONTROL = "prompt-suggestions";
 const CLAUDE_AI_CONNECTORS_CONTROL = "claude-ai-connectors";
+/** The settings page shows this control's text in the reader's language
+ *  (`CONTROL_TEXT` in harness-runtime), found by this id. */
+const REMINDERS_CONTROL = "claude-code-reminders";
 
 /** On a local single-user Polyth the host's Claude Code skills are the
  * person's own, so a Space that never chose inherits them (muted ones
@@ -46,16 +49,34 @@ export const nativeSkillsUnsupported = (context: HarnessContext): string | undef
 interface StoredPreferences {
     promptSuggestions: boolean;
     claudeAiConnectors: boolean;
+    reminders: boolean;
 }
 
-/** Both toggles default to on; a missing or damaged file reads as the defaults. */
+/** A function: this module and index.ts import each other. */
+const defaultPreferences = (): StoredPreferences => ({
+    promptSuggestions: DEFAULT_CLAUDE_LAUNCH_PREFERENCES.promptSuggestions,
+    claudeAiConnectors: true,
+    reminders: true,
+});
+
+const TOGGLES: Record<string, { key: keyof StoredPreferences; label: string }> = {
+    [PROMPT_SUGGESTIONS_CONTROL]: { key: "promptSuggestions", label: "Prompt suggestions" },
+    [CLAUDE_AI_CONNECTORS_CONTROL]: { key: "claudeAiConnectors", label: "claude.ai connectors" },
+    [REMINDERS_CONTROL]: { key: "reminders", label: "Claude Code reminders" },
+};
+
+/** Every toggle defaults to on; a missing or damaged file reads as the defaults. */
 async function readPreferences(file: string): Promise<StoredPreferences> {
     try {
-        const value = JSON.parse(await readFile(file, "utf8")) as { promptSuggestions?: unknown; claudeAiConnectors?: unknown } | null;
-        return { promptSuggestions: value?.promptSuggestions !== false, claudeAiConnectors: value?.claudeAiConnectors !== false };
+        const value = JSON.parse(await readFile(file, "utf8")) as Partial<Record<keyof StoredPreferences, unknown>> | null;
+        return {
+            promptSuggestions: value?.promptSuggestions !== false,
+            claudeAiConnectors: value?.claudeAiConnectors !== false,
+            reminders: value?.reminders !== false,
+        };
     }
     catch {
-        return { promptSuggestions: DEFAULT_CLAUDE_LAUNCH_PREFERENCES.promptSuggestions, claudeAiConnectors: true };
+        return defaultPreferences();
     }
 }
 
@@ -64,6 +85,21 @@ function claudeAiConnectorsControl(enabled: boolean): HarnessControlDescriptor {
         id: CLAUDE_AI_CONNECTORS_CONTROL,
         label: "claude.ai connectors",
         description: "Claude Code loads the connectors of the signed-in claude.ai account and lists all of their tools in every chat. Turn this off to keep them out of Polyth chats; MCP servers set up in Polyth are not affected.",
+        kind: "toggle",
+        scope: "harness",
+        placement: "harness-settings",
+        applySemantics: "new-session-only",
+        danger: "none",
+        available: true,
+        value: enabled,
+    };
+}
+
+function remindersControl(enabled: boolean): HarnessControlDescriptor {
+    return {
+        id: REMINDERS_CONTROL,
+        label: "Claude Code reminders",
+        description: "Claude Code sometimes adds its own notes to a chat, for example that the task list has not been used lately or that you have not heard from the agent for a while. Turn this off if they distract the model. A future version of Claude Code may ignore this switch.",
         kind: "toggle",
         scope: "harness",
         placement: "harness-settings",
@@ -105,7 +141,7 @@ export function createClaudePreferences(options: {
 
     const stored = async (context: HarnessContext): Promise<StoredPreferences> => {
         const path = suggestionsFile(context);
-        return path ? readPreferences(path) : { promptSuggestions: DEFAULT_CLAUDE_LAUNCH_PREFERENCES.promptSuggestions, claudeAiConnectors: true };
+        return path ? readPreferences(path) : defaultPreferences();
     };
     const promptSuggestions = async (context: HarnessContext): Promise<boolean> => (await stored(context)).promptSuggestions;
 
@@ -187,20 +223,20 @@ export function createClaudePreferences(options: {
         async controls(context: HarnessContext): Promise<HarnessControlDescriptor[]> {
             if (!suggestionsFile(context)) return [];
             const current = await stored(context);
-            return [promptSuggestionsControl(current.promptSuggestions), claudeAiConnectorsControl(current.claudeAiConnectors)];
+            return [promptSuggestionsControl(current.promptSuggestions), claudeAiConnectorsControl(current.claudeAiConnectors), remindersControl(current.reminders)];
         },
         async applyControl(context: HarnessContext, controlId: string, value: JsonValue): Promise<void> {
-            if (controlId !== PROMPT_SUGGESTIONS_CONTROL && controlId !== CLAUDE_AI_CONNECTORS_CONTROL) {
+            const toggle = Object.hasOwn(TOGGLES, controlId) ? TOGGLES[controlId] : undefined;
+            if (!toggle) {
                 throw Object.assign(new Error(`Unsupported Claude Code control: ${controlId}`), { code: "unsupported" });
             }
             if (typeof value !== "boolean") {
-                const label = controlId === PROMPT_SUGGESTIONS_CONTROL ? "Prompt suggestions" : "claude.ai connectors";
-                throw Object.assign(new Error(`${label} must be on or off`), { code: "invalid-control" });
+                throw Object.assign(new Error(`${toggle.label} must be on or off`), { code: "invalid-control" });
             }
             const path = suggestionsFile(context);
             if (!path) throw Object.assign(new Error("Local Space context required"), { code: "unsupported" });
-            // One file holds both toggles: write the other one back unchanged.
-            const next = { ...await stored(context), [controlId === PROMPT_SUGGESTIONS_CONTROL ? "promptSuggestions" : "claudeAiConnectors"]: value };
+            // One file holds every toggle: write the others back unchanged.
+            const next = { ...await stored(context), [toggle.key]: value };
             await mkdir(dirname(path), { recursive: true });
             await atomicWrite(path, `${JSON.stringify({ version: 1, ...next }, null, 2)}\n`, 0o600);
         },
@@ -215,6 +251,7 @@ export function createClaudePreferences(options: {
                 inheritSkills: policy.inherit,
                 mutedSkills: policy.muted,
                 claudeAiConnectors: current.claudeAiConnectors,
+                reminders: current.reminders,
             };
         },
     };

@@ -52,13 +52,14 @@ test("a remote Claude query spawns the host's CLI over SSH without local credent
       CLAUDE_CONFIG_DIR: "/home/me/.claude-work",
       CLAUDE_CODE_ENTRYPOINT: "sdk-ts",
       CLAUDE_AGENT_SDK_VERSION: "0.3.263",
+      ENABLE_CLAUDEAI_MCP_SERVERS: "false",
     },
     signal: new AbortController().signal,
   });
   assert.deepEqual(launches.at(-1), {
     argv: ["claude", "--output-format", "stream-json"],
     cwd: "/srv/app",
-    env: { CLAUDE_CODE_ENTRYPOINT: "sdk-ts", CLAUDE_AGENT_SDK_VERSION: "0.3.263" },
+    env: { CLAUDE_CODE_ENTRYPOINT: "sdk-ts", CLAUDE_AGENT_SDK_VERSION: "0.3.263", ENABLE_CLAUDEAI_MCP_SERVERS: "false" },
   });
   // The owned spawn hook (process authority) receives the local ssh launch.
   const target = spawned[0] as { command: string; args: string[]; cwd: string };

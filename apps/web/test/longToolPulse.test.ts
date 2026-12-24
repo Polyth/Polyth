@@ -13,8 +13,9 @@ register("./tsxHooks.mjs", import.meta.url);
 
 const { SyncClient } = await import("../src/sync.ts");
 const progress = await import("../src/toolProgress.ts");
-const { toolPulseState, ToolPulseLine, ToolPulseInline, ToolKeepRunning, TOOL_SILENCE_HINT_MS } = await import("../src/components/ToolPulse.tsx");
-const { toolAwaiting } = await import("../src/toolAwaiting.ts");
+const { toolPulseState, ToolPulseLine, ToolPulseInline, ToolKeepRunning } = await import("../src/components/ToolPulse.tsx");
+const { toolAwaiting, toolTiming } = await import("../src/toolAwaiting.ts");
+const { publishToolSilence, resetToolSilenceForTest } = await import("../src/toolSilence.ts");
 const { applyEvents } = await import("../src/store.ts");
 const { default: TurnIncompleteNotice, continueIncompleteTurn, CONTINUE_PROMPT } = await import("../src/components/TurnIncompleteNotice.tsx");
 const { buildModel } = await import("../src/reduce.ts");
@@ -101,8 +102,8 @@ test("pulse state: elapsed only without frames, last output after one, the stop 
   assert.equal(seen.nearStop, false);
 
   // Without frames the server counts quiet from the start.
-  assert.equal(toolPulseState(start + TOOL_SILENCE_HINT_MS - 1, start).nearStop, false);
-  assert.equal(toolPulseState(start + TOOL_SILENCE_HINT_MS, start).nearStop, true);
+  assert.equal(toolPulseState(start + 8 * 60_000 - 1, start).nearStop, false);
+  assert.equal(toolPulseState(start + 8 * 60_000, start).nearStop, true);
   // With frames, from the newest receipt.
   const quiet = toolPulseState(start + 530_000, start, start + 25_000);
   assert.equal(quiet.quietMs, 505_000);
@@ -133,7 +134,7 @@ test("the running row says only what it saw", () => {
     assert.match(line, /No output for 8m 25s/);
     // Who stops it and on what condition, in place (not only in the tooltip).
     assert.match(line, /Polyth stops it in 1m 35s unless it prints something/);
-    assert.match(line, /title="Polyth stops a command after 10 minutes with no output\."/);
+    assert.match(line, /title="Polyth stops a command after 10 minutes with no output, unless its processes are still working\."/);
     assert.doesNotMatch(line, /tool-pulse-dot|[Qq]uiet/, "no dot, and no second word for silence");
     const inlineQuiet = renderToStaticMarkup(createElement(ToolPulseInline, quiet));
     assert.match(inlineQuiet, />8m 50s</);
@@ -328,8 +329,8 @@ test("waiting on a person: no auto-stop countdown, no Keep running, the wait sai
   // Near the hard ceiling too: the server holds that clock while it waits.
   const late = { ...props, startedAt: now - 55 * 60_000 };
   assert.doesNotMatch(renderToStaticMarkup(createElement(ToolPulseInline, late)), /auto-stop/);
-  // Answered: the ordinary countdown returns.
-  applyEvents([ev(4, "permission/resolved", { requestId: "pkg_w", reply: "once" }, "sw", now)]);
+  // Answered: a fresh silence window, whose countdown returns when it runs out.
+  applyEvents([ev(4, "permission/resolved", { requestId: "pkg_w", reply: "once" }, "sw", now - 9 * 60_000)]);
   assert.match(renderToStaticMarkup(createElement(ToolPulseInline, props)), /auto-stop in/);
 });
 
@@ -356,4 +357,76 @@ test("tool/keep-running marks the running call; old or unknown calls are ignored
   assert.equal(judgedTool.keptBy, "judge", "the first keep wins; a later person keep is a no-op on the server too");
   const before = buildModel([ev(1, "user/message", { text: "go" }), ev(2, "tool/started", { callId: "c1", tool: "bash", input: {} })]);
   assert.equal((before.messages.find((m) => m.kind === "tool") as { keptRunning?: boolean }).keptRunning, undefined);
+});
+
+const MIN = 60_000;
+
+test("time spent waiting for a person moves the shown stop time, overlapping waits once", () => {
+  const events = [
+    ev(1, "turn/started", { turnId: "t" }, "s1", 0),
+    ev(2, "tool/started", { callId: "c1", tool: "bash", input: {} }, "s1", 0),
+    ev(3, "permission/requested", { requestId: "a", permission: "bash", patterns: [], tool: "c1" }, "s1", 1 * MIN),
+    ev(4, "permission/requested", { requestId: "b", permission: "bash", patterns: [], tool: "c1" }, "s1", 5 * MIN),
+    ev(5, "permission/requested", { requestId: "other", permission: "bash", patterns: [], tool: "c2" }, "s1", 5 * MIN),
+    ev(6, "permission/requested", { requestId: "child", permission: "bash", patterns: [], tool: "c1", sourceSessionId: "kid" }, "s1", 5 * MIN),
+    ev(7, "permission/resolved", { requestId: "a", reply: "once" }, "s1", 11 * MIN),
+    ev(8, "permission/resolved", { requestId: "b", reply: "once" }, "s1", 21 * MIN),
+    ev(9, "permission/requested", { requestId: "c", permission: "bash", patterns: [], tool: "c1" }, "s1", 30 * MIN),
+    ev(10, "permission/expired", { requestId: "c" }, "s1", 35 * MIN),
+    ev(11, "permission/resolved", { requestId: "other", reply: "once" }, "s1", 50 * MIN),
+  ];
+  assert.deepEqual(toolTiming(events, "s1", "c1", 0), { pausedMs: 25 * MIN, resumedAt: 35 * MIN });
+  assert.deepEqual(toolTiming(events, "s1", "c3", 0), { pausedMs: 0 });
+  // The ceiling is 60 minutes of the call's own time: at 85 minutes, not 60.
+  const timing = toolTiming(events, "s1", "c1", 0);
+  const at = (minute: number, limitMs?: number) => toolPulseState(minute * MIN, 0, undefined, false, null, { ...timing, ...(limitMs ? { limitMs } : {}) });
+  assert.equal(at(56, 60 * MIN).nearCeiling, false);
+  assert.equal(at(80, 60 * MIN).nearCeiling, true);
+  assert.equal(at(80, 60 * MIN).ceilingInMs, 5 * MIN);
+  // The answer restarts the silence window too.
+  assert.equal(at(42).nearStop, false);
+  assert.equal(at(44).nearStop, true);
+  assert.equal(at(44).stopsInMs, 1 * MIN);
+});
+
+test("the countdown uses the Space's silence limit, and the one a running silence began with", () => {
+  resetToolSilenceForTest();
+  progress.clearToolProgress();
+  const now = 100 * MIN;
+  withNow(now, () => {
+    const props = { sessionId: "s1", callId: "c1", startedAt: now - 9 * MIN };
+    publishToolSilence({ minutes: 30 });
+    assert.equal(renderToStaticMarkup(createElement(ToolPulseLine, props)), "", "nine minutes are nothing under a 30 minute limit");
+    const late = renderToStaticMarkup(createElement(ToolPulseLine, { ...props, startedAt: now - 29 * MIN }));
+    assert.match(late, /Polyth stops it in 1m unless it finishes/);
+    assert.match(late, /after 30 minutes with no output/);
+    // Lowered to ten five minutes ago: this silence began under thirty.
+    publishToolSilence({ minutes: 10, earlier: [{ minutes: 30, until: now - 5 * MIN }] });
+    assert.equal(renderToStaticMarkup(createElement(ToolPulseLine, props)), "");
+    assert.match(renderToStaticMarkup(createElement(ToolPulseLine, { ...props, startedAt: now - 4 * MIN - 1 })), /^$/);
+  });
+  resetToolSilenceForTest();
+});
+
+test("a call Polyth saw working says so and counts its new window, never as a person's keep", () => {
+  progress.clearToolProgress();
+  const now = Date.now();
+  const startedAt = now - 12 * MIN;
+  const log = (extendedAt: number, session: string) => [
+    ev(1, "turn/started", { turnId: "t1" }, session, startedAt),
+    ev(2, "tool/started", { callId: "c1", tool: "bash", input: {} }, session, startedAt),
+    ev(3, "tool/keep-running", { callId: "c1", via: "activity", processes: 4 }, session, extendedAt),
+  ];
+  applyEvents(log(now - 3 * MIN, "sx"));
+  const props = { sessionId: "sx", callId: "c1", startedAt };
+  assert.match(renderToStaticMarkup(createElement(ToolPulseLine, props)), />Still working, so it was not stopped</);
+  assert.match(renderToStaticMarkup(createElement(ToolPulseInline, props)), />12m<.*>still working</);
+  assert.equal(renderToStaticMarkup(createElement(ToolKeepRunning, { ...props, onKept: () => {} })), "");
+  // Its new window runs out too: the countdown and its action are back.
+  applyEvents(log(now - 9 * MIN, "sy"));
+  const again = renderToStaticMarkup(createElement(ToolPulseLine, { ...props, sessionId: "sy" }));
+  assert.match(again, /Polyth stops it in 1m unless it finishes/);
+  assert.match(again, /tool-pulse-keep/);
+  const model = buildModel([ev(0, "user/message", { text: "go" }), ...log(now, "sx")]);
+  assert.equal((model.messages.find((m) => m.kind === "tool") as { keptRunning?: boolean }).keptRunning, undefined);
 });

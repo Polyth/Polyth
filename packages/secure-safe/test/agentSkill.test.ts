@@ -8,8 +8,8 @@ import {
   serverServiceKey,
   type ServerPackageHost,
 } from "@polyth/plugins";
-import { SECURE_SAFE_PACKAGE_ID, secureSafeSkill } from "../src/agentSkill.ts";
-import { secureSafeBehaviorSection, vaultRunApprovalMetadata } from "../src/index.ts";
+import { SECURE_SAFE_PACKAGE_ID, secureSafeSkill, secureSafeSkillFor } from "../src/agentSkill.ts";
+import { secureSafeBehaviorSection, vaultRunApprovalMetadata, vaultRunRefs } from "../src/index.ts";
 import { createCredentialVaultListAgentTool, createCredentialVaultRequestAgentTool, createCredentialVaultRunAgentTool } from "../src/agentTool.ts";
 import registerPackage from "../src/serverEntry.ts";
 
@@ -268,4 +268,87 @@ test("Credential Vault run tool fails closed without a runner or a canonical ses
     missingSession.execute!({ command: "echo $POLYTH_SAFE_KEY", purpose: "x" }, { ...toolContext, sessionId: "" }),
     (error: { code?: string }) => error.code === "unavailable",
   );
+});
+
+const recordingRunner = () => {
+  const asked: Array<Record<string, unknown>> = [];
+  return {
+    asked,
+    resolve: () => ({
+      run: async (input: unknown) => {
+        asked.push(input as Record<string, unknown>);
+        return { output: "", exitCode: 0, timedOut: false, truncated: false, handles: [] };
+      },
+    }),
+  };
+};
+const invalid = (pattern: RegExp) => (error: { code?: string; message?: string }) =>
+  error.code === "invalid-input" && pattern.test(error.message ?? "");
+
+test("a ref named only in `refs` runs, and the card names the union of both", async () => {
+  const runner = recordingRunner();
+  const tool = createCredentialVaultRunAgentTool(runner.resolve, { platform: "linux", env: {} });
+  await tool.execute!({ command: "node deploy.js", refs: ["POLYTH_SAFE_KEY"], purpose: "x" }, toolContext);
+  assert.deepEqual(runner.asked[0]?.refs, ["POLYTH_SAFE_KEY"]);
+
+  assert.deepEqual(vaultRunRefs("a $POLYTH_SAFE_A", ["POLYTH_SAFE_B", "POLYTH_SAFE_A"]), ["POLYTH_SAFE_A", "POLYTH_SAFE_B"]);
+  assert.deepEqual(
+    vaultRunApprovalMetadata({ command: "a $POLYTH_SAFE_A", refs: ["POLYTH_SAFE_B"], purpose: "x" }, "/w", "linux").handles,
+    ["POLYTH_SAFE_A", "POLYTH_SAFE_B"],
+  );
+});
+
+test("a malformed ref is refused by the tool and by the card's summary alike", async () => {
+  const runner = recordingRunner();
+  const tool = createCredentialVaultRunAgentTool(runner.resolve, { platform: "linux", env: {} });
+  for (const refs of ["POLYTH_SAFE_KEY", ["PATH"], ["POLYTH_SAFE_lower"], [7], ["POLYTH_SAFE_A B"], [`POLYTH_SAFE_${"A".repeat(200)}`]]) {
+    const input = { command: "echo $POLYTH_SAFE_KEY", refs, purpose: "x" };
+    await assert.rejects(tool.execute!(input, toolContext), invalid(/refs/));
+    assert.throws(() => vaultRunApprovalMetadata(input, "/w", "linux"), invalid(/refs/));
+  }
+  await assert.rejects(tool.execute!({ command: "echo hi", refs: [], purpose: "x" }, toolContext), invalid(/no Vault env refs/));
+  assert.equal(runner.asked.length, 0);
+});
+
+test("`shell` is a Windows choice: passed on and shown there, refused elsewhere", async () => {
+  const runner = recordingRunner();
+  const windows = createCredentialVaultRunAgentTool(runner.resolve, { platform: "win32", env: {} });
+  const input = { command: "echo $POLYTH_SAFE_KEY", purpose: "x" };
+  await windows.execute!({ ...input, shell: "bash" }, toolContext);
+  await windows.execute!({ ...input, shell: "cmd" }, toolContext);
+  await windows.execute!(input, toolContext);
+  assert.deepEqual(runner.asked.map((row) => row.shell), ["bash", undefined, undefined]);
+  await assert.rejects(windows.execute!({ ...input, shell: "C:\\evil\\bash.exe" }, toolContext), invalid(/shell must be one of/));
+
+  const linux = createCredentialVaultRunAgentTool(runner.resolve, { platform: "linux", env: {} });
+  await assert.rejects(linux.execute!({ ...input, shell: "bash" }, toolContext), invalid(/only on Windows/));
+  assert.equal(runner.asked.length, 3);
+
+  assert.equal(vaultRunApprovalMetadata({ ...input, shell: "pwsh" }, "/w", "win32").shell, "pwsh");
+  assert.equal("shell" in vaultRunApprovalMetadata({ ...input, shell: "cmd" }, "/w", "win32"), false);
+  assert.throws(() => vaultRunApprovalMetadata({ ...input, shell: "pwsh" }, "/w", "linux"), invalid(/only on Windows/));
+});
+
+test("the tool and the skill state this server's shell and how a value is written there", () => {
+  const describe = (platform: NodeJS.Platform, env: Record<string, string> = {}) => {
+    const { descriptor } = createCredentialVaultRunAgentTool(() => undefined, { platform, env });
+    assert.ok(descriptor.kind === "tool");
+    return descriptor;
+  };
+  const windows = describe("win32");
+  assert.match(windows.description, /cmd\.exe.*%POLYTH_SAFE_X%/);
+  assert.match(windows.description, /\$env:POLYTH_SAFE_X/);
+  assert.ok("shell" in (windows.inputSchema.properties as object));
+  const linux = describe("linux", { SHELL: "/usr/bin/zsh" });
+  assert.match(linux.description, /zsh.*\$POLYTH_SAFE_X/);
+  assert.equal("shell" in (linux.inputSchema.properties as object), false);
+
+  const instructions = (platform: NodeJS.Platform) => {
+    const { descriptor } = secureSafeSkillFor({ platform, env: {} });
+    assert.ok(descriptor.kind === "skill");
+    return descriptor.instructions;
+  };
+  assert.match(instructions("win32"), /cmd\.exe.*%POLYTH_SAFE_X%/);
+  assert.match(instructions("linux"), /login shell.*\$POLYTH_SAFE_X/);
+  assert.match(instructions("linux"), /refs/);
 });

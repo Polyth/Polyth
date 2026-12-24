@@ -7,6 +7,7 @@ import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createWindowsPath, useWindowsPathForTest } from "@polyth/kernel/windows-path";
 import {
   createPortableHarnessAuthority,
   nodeModeSpawnOptions,
@@ -30,11 +31,38 @@ const fakeJobs = (released = true) => {
   return { jobs, asked };
 };
 
+/** A registry that names one folder this server's own PATH lacks. */
+const newFolder = async () => {
+  const path = createWindowsPath({
+    platform: "win32", env: { SystemRoot: "C:\\Windows" },
+    read: async () => "    Path    REG_SZ    C:\\Added Later",
+  });
+  await path.refresh();
+  return useWindowsPathForTest(path);
+};
+
 /** An authority whose executor started and was then lost in a crash. */
 const crashed = async (file: string, jobs: WindowsJobController | null) => {
   const authority = await createPortableHarnessAuthority(file, false, jobs);
   return { authority, state: JSON.parse(readFileSync(file, "utf8")) as { containment?: { job: string }; released: boolean } };
 };
+
+test("a started process gets the PATH entries Windows gained since the server started, after its own", async () => {
+  const root = directory();
+  const restore = await newFolder();
+  try {
+    for (const env of [{ PATH: "C:\\tools;/usr/bin", KEPT: "1" }, undefined]) {
+      const authority = await createPortableHarnessAuthority(join(root, `path-${env ? "own" : "inherited"}.json`), false, null);
+      const child = authority.spawn(process.execPath, ["-e", "process.stdout.write(JSON.stringify([process.env.PATH, process.env.KEPT ?? null]))"], env ? { env } : {});
+      const output = await new Promise<string>((done) => { let text = ""; child.stdout!.on("data", (chunk) => { text += chunk; }); child.on("close", () => done(text)); });
+      assert.deepEqual(JSON.parse(output), [`${env?.PATH ?? process.env.PATH};C:\\Added Later`, env ? "1" : process.env.KEPT ?? null]);
+      await authority.close();
+    }
+  } finally {
+    restore();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
 
 test("a crashed execution recorded without any boundary stays fenced until reboot", async () => {
   const root = directory();

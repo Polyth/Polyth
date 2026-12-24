@@ -82,6 +82,8 @@ const ROW_LINE = 44;
 let tallPrompt = "";
 /** How tall an open question is. */
 let questionHeight = 0;
+/** Where the prompt bookmark floating over the top of the view ends. */
+let bookmarkBottom = 0;
 const scrollTops = new WeakMap<object, number>();
 // What the scrollport gains when the status dock leaves or the composer gets
 // shorter (the conversation surface stays), and what the keyboard takes from
@@ -189,6 +191,7 @@ Object.defineProperty(proto, "getBoundingClientRect", {
   configurable: true,
   value(this: HTMLElement) {
     if (this.classList.contains("timeline")) return rect(0, viewportHeight(this));
+    if (this.classList.contains("prompt-island")) return rect(0, bookmarkBottom);
     const timeline = this.parentElement;
     if (timeline?.classList.contains("timeline")) {
       const { tops, contentBottom } = layout(timeline);
@@ -2087,8 +2090,28 @@ test("from far up the chat a sent prompt, and a press on Jump to latest, come in
   }
 });
 
-for (const [height, name] of [[700, "taller than the view opens at its start"], [300, "that fits rests on the composer edge"]] as const) {
-  test(`a question ${name}`, async () => {
+/** The reported order: tools, a text, then
+ *  the question about it with the call that asks it. */
+async function askAbout(text: string, height: number) {
+  const t = await mountTimeline({ seed: ({ turn }) => [...turn(1, "History one."), ...turn(2, "History two.")] });
+  await t.wait(20);
+  await t.send("Show me variants.",
+    ["tool/call", { callId: "r1", tool: "Read", input: {} }], ["tool/result", { callId: "r1", tool: "Read", output: "ok" }],
+    ["assistant/message", { partId: "proposal", text }]);
+  await t.wait(20);
+  const el = t.timeline();
+  const last = (selector: string) => [...el.querySelectorAll<HTMLElement>(`:scope > ${selector}`)].at(-1)!;
+  const proposal = last(".msg.assistant");
+  questionHeight = height;
+  await t.push(t.event("tool/call", { callId: "que", tool: "AskUserQuestion", input: {} }));
+  await t.push(t.event("question/asked", {
+    requestId: "que", questions: [{ id: "db", prompt: "Which variant?", options: [{ value: "a", label: "A" }] }],
+  }));
+  return { t, el, last, proposal, card: () => last(".question-open"), jump: () => el.parentElement!.querySelector(".jump-latest") !== null };
+}
+
+for (const [height, name] of [[700, "taller than the view"], [300, "that fits"]] as const) {
+  test(`a question ${name} under a long answer shows its beginning and leaves the end of the answer in view`, async () => {
     const { t, last } = await mountLongAnswer();
     questionHeight = height;
     try {
@@ -2096,14 +2119,99 @@ for (const [height, name] of [[700, "taller than the view opens at its start"], 
         requestId: "que", questions: [{ id: "db", prompt: "Which database?", options: [{ value: "pg", label: "Postgres" }] }],
       }));
       const card = last(".question-open").getBoundingClientRect();
-      if (height > REST_LINE) assert.equal(card.top, PROMPT_TOP, "the reader begins at the question, not at its buttons");
-      else assert.equal(card.bottom, REST_LINE);
+      assert.ok(card.top < REST_LINE - 100 && card.top > REST_LINE / 2, `the question begins low in the view (${card.top})`);
     } finally {
       questionHeight = 0;
       await t.cleanup();
     }
   });
 }
+
+test("a question that fits with its text opens below it and moves nothing", async () => {
+  const { t, card } = await askAbout("Which one do you like?", 300);
+  try {
+    assert.equal(t.promptTop(), PROMPT_TOP);
+    assert.ok(card().getBoundingClientRect().bottom <= REST_LINE);
+  } finally {
+    questionHeight = 0;
+    await t.cleanup();
+  }
+});
+
+test("Jump to latest goes to the end of an open question", async () => {
+  const { t, el, card } = await askAbout(LONG.repeat(2), 420);
+  try {
+    await act(async () => { el.parentElement!.querySelector<HTMLButtonElement>(".jump-latest")!.click(); });
+    assert.equal(card().getBoundingClientRect().bottom, REST_LINE);
+    assert.equal(el.parentElement!.querySelector(".jump-latest") === null, true);
+  } finally {
+    questionHeight = 0;
+    await t.cleanup();
+  }
+});
+
+test("an opening question never pushes the text it is about out of view, and the view follows again once it is answered", async () => {
+  const { t, el, proposal, card, jump } = await askAbout(LONG.repeat(2), 420);
+  try {
+    assert.equal(el.querySelectorAll(":scope > .activity-group").length, 1, "the asking call is no step of its own");
+    assert.equal(proposal.nextElementSibling === card(), true, "the text stands directly above the card");
+    assert.equal(proposal.classList.contains("progress-update"), false, "and reads like an answer");
+    assert.equal(proposal.getBoundingClientRect().top, PROMPT_TOP, "its first line stands at the top");
+    assert.ok(card().getBoundingClientRect().top < REST_LINE);
+    assert.ok(jump(), "the rest of the card is one press away");
+    // Another commit pulls nothing.
+    await t.push(t.event("tool/output", { callId: "que", tool: "AskUserQuestion", output: "" }));
+    assert.equal(proposal.getBoundingClientRect().top, PROMPT_TOP);
+
+    await t.push(t.event("question/answered", { requestId: "que", answers: { db: "a" } }));
+    assert.equal(proposal.classList.contains("progress-update"), false);
+    await t.push(t.event("assistant/message", { partId: "next", text: LONG.repeat(6) }));
+    assert.equal(jump(), false, "the view follows the work that goes on");
+  } finally {
+    questionHeight = 0;
+    await t.cleanup();
+  }
+});
+
+test("the text a question is about begins below the floating prompt bookmark", async () => {
+  bookmarkBottom = 40;
+  const { t, el, proposal } = await askAbout(LONG.repeat(2), 420);
+  try {
+    assert.ok(el.closest(".timeline-viewport")!.querySelector(".prompt-island"), "the bookmark is there");
+    assert.equal(proposal.getBoundingClientRect().top, PROMPT_TOP + 40);
+  } finally {
+    questionHeight = 0;
+    bookmarkBottom = 0;
+    await t.cleanup();
+  }
+});
+
+test("a picture that arrives after the question opened does not push the text out either", async () => {
+  const { t, proposal, card } = await askAbout(LONG, 340);
+  try {
+    assert.equal(card().getBoundingClientRect().bottom <= REST_LINE, true, "both fit at first");
+    // The model grows a row by 40px; the card grows for the rest.
+    await act(async () => { questionHeight = 480; proposal.classList.add("test-late-growth"); });
+    await t.push(t.event("tool/output", { callId: "que", tool: "AskUserQuestion", output: "" }));
+    assert.equal(proposal.getBoundingClientRect().top, PROMPT_TOP);
+  } finally {
+    questionHeight = 0;
+    await t.cleanup();
+  }
+});
+
+test("a reader who went up the history while a question waits is not pulled down by its answer", async () => {
+  const { t, el } = await askAbout(LONG.repeat(2), 420);
+  try {
+    await t.scrollUpTo(40);
+    await t.push(t.event("question/answered", { requestId: "que", answers: { db: "a" } }),
+      t.event("assistant/message", { partId: "next", text: LONG.repeat(6) }));
+    assert.equal(el.scrollTop, 40);
+  } finally {
+    questionHeight = 0;
+    await t.cleanup();
+  }
+});
 
 // A long session renders a sliding window of its newest rows (timelineWindow.ts):
 // every row a live turn adds unmounts the oldest one, far above the reader.

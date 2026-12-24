@@ -3373,7 +3373,7 @@ host.slots.register({
   `model`, `resolvedHarnessId`, `thinking`, `harnessSelection`, `sessionId`,
   `projectId`, `spaceId`). The row only mounts with the model/effort chips, so
   a contribution must render `null` when the route is not its concern. `ContextPie.tsx`
-  mounts `composer.context.details` inside its card; `Header.tsx` and
+  mounts `composer.context.details` and `composer.context.share` inside its card; `Header.tsx` and
   `MobileSessionHeader.tsx` mount `session.header.status` through
   `SessionHeaderStatus.tsx` inside the shared session status control's button
   (on the desktop before its chevron; on the phone inline before the title text, like a
@@ -4470,22 +4470,54 @@ value of the same context awaits fresh telemetry. A new unsent chat has no
 pie. Its accessible name and tooltip carry
 percent and tokens; activation opens `ChatMemoryCard` ("Chat memory") in an
 anchored `Popover`, which is the only way to read the numbers on touch. It speaks
-in plain words: the share, a meter with a mark where Polyth itself will compact or
-remind (Auto has none, because no harness says when it really compacts), one
-sentence on what will happen, the Earlier / Auto / Manual switch for this chat, a
-hint, a Compact now button that runs the same path as `/compact` (disabled while
-the session works), a "How does this work?" disclosure, and whether the chat
-follows the person's default (link to Settings → Sessions → Long conversations)
-or has its own choice (link back to the default). A harness that cannot switch its
-own compaction off keeps Manual tappable, marked `aria-disabled`, so a touch can
-still read why. The rules live in [architecture](architecture.md) under Chat
-memory. Without a session it falls back to the shared `ContextUsageCard` (also
-used by the session overview). Below the card it says when the agent was asked to
-delegate (the model's `contextPressureLevel`, from the server's context-pressure
-stamp) and mounts the `composer.context.details` slot (Usage fills it with the
-session's cache warmth and the re-write a cooled cache costs; the `keep-warm`
-package adds its own **Keep warm** row, order 11, for 30 min–8 h or the
-automatic period; see the Usage and Keep warm READMEs). A manual chat from 75% gets one
+in plain words, in this order:
+
+- the breakdown picture, `ContextPicture`, the only component that draws it: the
+  share, one bar with a mark where Polyth itself will compact or remind (Auto has
+  none, because no harness says when it really compacts), the used and total
+  tokens, and one row per kind of content (files and command output, tools,
+  conversation, instructions, memory and skills, other) plus free space. The rows
+  always add up to the total shown; what the agent cannot name goes to **Other**.
+  Every row has its name and number, so colour is never the only carrier;
+- "Earlier messages were shortened N times" with the time and reason of the last
+  one, when it ever happened. The reminder to repeat what matters appears only
+  after a loss (the agent restarted, the chat moved to another copy or project,
+  another agent took over), not after an ordinary compaction;
+- a **Compact now** button that runs the same path as `/compact` (disabled while
+  the session works);
+- one closed **More** row (`.chat-memory-more`) with everything else: one sentence
+  on what will happen, the Earlier / Auto / Manual switch for this chat and its
+  hint, a "How does this work?" disclosure, whether the chat follows the person's
+  default (link to Settings → Sessions → Long conversations) or has its own choice
+  (link back to the default), whether the agent was asked to delegate (the model's
+  `contextPressureLevel`, from the server's context-pressure stamp), and the
+  `composer.context.details` slot (Usage fills it with the session's cache warmth
+  and the re-write a cooled cache costs; the `keep-warm` package adds its own
+  **Keep warm** row, order 11, for 30 min–8 h or the automatic period; see the
+  Usage and Keep warm READMEs).
+
+A harness that cannot switch its own compaction off keeps Manual tappable, marked
+`aria-disabled`, so a touch can still read why. The rules live in
+[architecture](architecture.md) under Chat memory. With the row closed the phone
+card does not scroll in any state.
+
+The breakdown (`GET /api/harnesses/sessions/:id/context-breakdown`, numbers and
+fixed group ids only) is requested when the card opens and the chat's features
+report `contextBreakdown`; every other reading stays on the cheap summary. The
+Claude adapter reports it only for a live process on Anthropic's own API with a
+subscription sign-in, where counting is not a billed request, and keeps one answer
+until the next turn ends or the chat is compacted. A process learns that it may count from the limits message of its
+first turn, so the client loads the chat's features again when a turn ends
+(`shouldRefreshRuntimeFeatures`): a chat opened before its first turn, or before a
+restart, shows the breakdown after that turn without a reload. The rows keep their place while
+it loads. Without it (another agent, no live process, an error or a timeout) the
+card shows the total alone, and mounts the `composer.context.share` slot, where
+Prompt context says how much of it Polyth added. The shortened count
+(`GET …/memory-shortened`, `memoryShortened` in `@polyth/session`) reads only the
+marks in the chat's log, never the whole history.
+
+Without a session it falls back to the shared `ContextUsageCard` (also
+used by the session overview). A manual chat from 75% gets one
 `ChatMemoryReminder` row above the composer (Compact now, Continue in a new chat),
 never a toast. A turn stopped with code `context-full` opens the same row in any mode
 with its own sentence, and suppresses the generic failure notice, whose Retry could
@@ -4499,7 +4531,8 @@ it, or continue in a new chat, before you send." with both actions. Unknown
 usage or an unknown window says nothing. The model picker says it before the
 pick: with `usage` passed, every unselected row that the same rule flags
 carries an amber "Chat won't fit" tag beside its name, styled like "Not connected" (`chatOverflowsModel` in
-`packages/models/widgets/chatFit.ts`); the row stays selectable. Focus returns to the pie on close only when the pie
+`packages/models/widgets/chatFit.ts`); the row stays selectable. A keyboard press on the pie moves focus to the
+card's first action. Focus returns to the pie on close only when the pie
 held focus, so a tap while the phone editor is focused keeps the keyboard and
 the engaged composer. The resting phone row keeps the pie right after Add
 (the model line dissolves with `display: contents` and only the pie stays).
@@ -4844,6 +4877,9 @@ Further cases of the same rule:
   `session.timeline.after`, an open question) rests on the composer edge and
   pushes the rows up only as far as it needs; answered, it gives the place
   back. It never counts as transcript, so it neither uses up nor ends a hold.
+  A question that does not fit below the text it is about stops where that text
+  begins (`timelineAskScroll`), clear of the prompt bookmark; right under its
+  prompt, the text keeps the prompt above it.
 - A jump to a prompt (the bookmark, the navigator) puts it where a sent one
   goes; any other target stands in the middle, with what led to it above.
 - What a reader opens unfolds below the control they pressed, which stays
@@ -5057,15 +5093,26 @@ Reduced motion skips the hold and still suppresses the blank fade. Pinned by
 the point it was asked (`QuestionCards.tsx`, rendered by `Timeline`), not a dock
 between the timeline and the composer. It lives in the one timeline scrollport
 at its full height — no internal scroll box or height cap — and its action
-footer is `position: sticky` to the scrollport's bottom edge while any part of
-the card is in view. Like a pending approval it is a trailing card, not a lift
+footer is `position: sticky` just above what floats over the scrollport's bottom
+edge (`--question-rest`) while any part of the card is in view. Like a pending approval it is a trailing card, not a lift
 row (`TIMELINE_LIFT_ROW_SELECTOR` excludes `.question-open`): it hangs from the
-tail toward the composer, and a question taller than the reading area
-opens once at its start (the reader is detached from the tail, so Jump to latest
-appears, lifted clear of the sticky footer). Sending shows progress on the
+tail toward the composer. The text before it is what it asks about, so that text
+reads as an answer directly above the card, before and after the answer
+(`askedText.ts`): in full ink, with the asking tool's own call shown by the
+question's row and not as a step. Real work between the two leaves it a quiet
+progress update, unless it is the only text since the person's message. The same
+ink holds while a permission, plan or secret request waits. A question that
+cannot stand whole below its text shows its beginning there, and Jump to latest
+(lifted clear of the sticky footer) goes to its end. Sending shows progress on the
 pressed button and a failed send stays in the card as an inline error;
 Cmd/Ctrl+Enter moves to the next step or submits. Choosing "Other" reveals its
 text field; a ticked-but-empty Other is neither a valid answer nor sent.
+An option may carry a `preview`: untrusted Markdown, bounded by
+`questionPreview` in the contracts and drawn by the chat's own Markdown
+(`QuestionPreview.tsx`). From 600px of card width a single-choice question shows
+the focused, else the chosen, option's preview beside the options; narrower, it
+opens under its option, and a multi-select always keeps each preview under its
+option. The answered record keeps the chosen option's preview.
 
 **Agent request cards:** whatever an agent asks of the person in the chat
 reads as one family. A Credential Vault request (`packages/secure-safe`,

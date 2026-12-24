@@ -474,6 +474,8 @@ test("private sessions show only for a harness that supports them and save from 
     const toggle = () => view.container.querySelector<HTMLButtonElement>('button[role="switch"][aria-label="Private sessions on Claude Code"]');
     assert.equal(toggle()?.getAttribute("aria-checked"), "false");
     assert.match(view.container.textContent ?? "", /Claude Code saves nothing to its own history/);
+    assert.match(view.container.textContent ?? "", /continues from a shortened retelling of the chat and can forget details/, "the hint says what privacy costs");
+    assert.match(view.container.textContent ?? "", /helps new conversations only/);
     await act(async () => { toggle()!.click(); });
     await flush();
     const saves = requests.filter((request) => request.method === "PUT" && request.path === "/api/harnesses/claude/private-sessions");
@@ -554,6 +556,31 @@ test("a list change made elsewhere is merged with this one and both are kept", a
     assert.deepEqual(writes[1], { preferences: { cursor: { enabled: false, priority: 0 }, codex: { enabled: true, priority: 10 } }, expectedRevision: 1 });
     assert.equal(view.container.querySelector('button[role="switch"][aria-label="Allow Cursor for new conversations"]')?.getAttribute("aria-checked"), "false");
     assert.deepEqual([...view.container.querySelectorAll(".pkg-harnesses-row strong")].map((node) => node.textContent), ["Cursor", "Codex"]);
+  } finally {
+    await view.unmount();
+  }
+});
+
+test("the Claude Code reminders switch shows its text in the active language, other controls keep the provider's", async () => {
+  const control = (id: string) => ({
+    id, label: `provider ${id}`, description: `about ${id}`, kind: "toggle", scope: "harness", placement: "harness-settings",
+    applySemantics: "new-session-only", available: true, value: true,
+  });
+  controlRecords.set("harness", { values: { "claude-code-reminders": true, other: true }, revision: 0 });
+  const claude = row("claude", 0, { identity: { id: "claude", name: "Claude Code", integration: "Agent SDK" } });
+  claude.configuration = { controls: [control("claude-code-reminders"), control("other")] } as HarnessSnapshot["configuration"];
+  const view = await mountSettings([claude], "settings-reminders", [], { itemId: "claude" });
+  try {
+    await saved();
+    const text = view.container.textContent ?? "";
+    assert.ok(text.includes(enMessages["harnessruntime.settings.control.claudeReminders.description"]));
+    assert.match(text, /future version of Claude Code may ignore this switch/);
+    assert.ok(!text.includes("provider claude-code-reminders"));
+    assert.ok(text.includes("provider other") && text.includes("about other"));
+    await act(async () => { view.container.querySelector<HTMLButtonElement>('button[role="switch"][aria-label="Claude Code reminders"]')!.click(); });
+    await saved();
+    const write = requests.findLast((request) => request.method === "PUT" && request.path.includes("/controls?"));
+    assert.deepEqual(write?.body, { values: { "claude-code-reminders": false, other: true }, expectedRevision: 0 });
   } finally {
     await view.unmount();
   }

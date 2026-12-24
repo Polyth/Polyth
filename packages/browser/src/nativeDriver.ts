@@ -7,7 +7,8 @@
 import type { BrowserColorScheme, BrowserTarget, JsonObject } from "@polyth/contracts";
 import type { NativeWebView, NativeWebViewHost, NativeWebViewGoneReason } from "@polyth/plugins";
 import type { BrowserDriver, DriverFrame, DriverNav, DriverPage, DriverPageEvent } from "./driver.ts";
-import { describeHit } from "./pageProbe.ts";
+import { accessibilityOutline } from "./axOutline.ts";
+import { coveredBy, CoveredError, describeHit, pageRectHit, type RectHit } from "./pageProbe.ts";
 import { redactUrl } from "./redact.ts";
 
 // ---------------------------------------------------------------------------
@@ -42,21 +43,6 @@ function pageFindByText(a: { text: string; exact?: boolean }): Element | null {
 
 function pageQuerySelector(a: { selector: string }): Element | null {
   return document.querySelector(a.selector);
-}
-
-function pageRectHit(this: Element): { x: number; y: number; width: number; height: number; hit: boolean; visible: boolean } {
-  const r = this.getBoundingClientRect();
-  const left = Math.max(r.left, 0);
-  const top = Math.max(r.top, 0);
-  const right = Math.min(r.right, window.innerWidth);
-  const bottom = Math.min(r.bottom, window.innerHeight);
-  const x = (left + right) / 2;
-  const y = (top + bottom) / 2;
-  const style = getComputedStyle(this);
-  const visible = r.width > 0 && r.height > 0 && style.visibility !== "hidden" && style.display !== "none";
-  const top_ = visible && right > left && bottom > top ? document.elementFromPoint(x, y) : null;
-  const hit = Boolean(top_ && (top_ === this || this.contains(top_) || top_.contains(this) && (this as HTMLElement).tagName === "LABEL"));
-  return { x, y, width: r.width, height: r.height, hit, visible };
 }
 
 function pageBox(this: Element): { x: number; y: number; width: number; height: number } {
@@ -370,7 +356,7 @@ async function buildPage(
     /target (page, context or browser )?(has been )?closed|session closed|detached|no target with given id|not attached|view is gone|websocket is not open/i
       .test(String((error as Error | undefined)?.message ?? error ?? ""));
   const wrapError = (error: unknown): Error => {
-    if (closed || gone || isClosedMessage(error)) return contextClosedError();
+    if (closed || gone || !(error instanceof CoveredError) && isClosedMessage(error)) return contextClosedError();
     return error instanceof Error ? error : new Error(String(error));
   };
 
@@ -498,16 +484,21 @@ async function buildPage(
   const actionable = async (target: Exclude<BrowserTarget, { point: unknown }>, needHit: boolean): Promise<{ objectId: string; x: number; y: number }> => {
     const deadline = Date.now() + ACTION_TIMEOUT_MS;
     let reason = "element not found";
+    let covered = false;
     for (;;) {
       ensureOpen();
       const objectId = await resolveOnce(target);
       if (objectId) {
         try { await call("DOM.scrollIntoViewIfNeeded", { objectId }); } catch { /* detached or not scrollable */ }
-        const box = await callOn<{ x: number; y: number; hit: boolean; visible: boolean } | undefined>(objectId, pageRectHit).catch(() => undefined);
+        const box = await callOn<RectHit | undefined>(objectId, pageRectHit).catch(() => undefined);
         if (box?.visible && (box.hit || !needHit)) return { objectId, x: box.x, y: box.y };
-        reason = box?.visible ? "element is covered by another element" : "element is not visible";
+        covered = box?.visible === true;
+        reason = box?.visible ? coveredBy(box) : "element is not visible";
       }
-      if (Date.now() >= deadline) throw new Error(`Timeout ${ACTION_TIMEOUT_MS}ms exceeded: ${reason} (${describeTarget(target)})`);
+      if (Date.now() >= deadline) {
+        const message = `Timeout ${ACTION_TIMEOUT_MS}ms exceeded: ${reason} (${describeTarget(target)})`;
+        throw covered ? new CoveredError(message) : new Error(message);
+      }
       await sleep(50);
     }
   };
@@ -720,6 +711,9 @@ async function buildPage(
 
   // -- metrics --------------------------------------------------------------
 
+  const readSize = (timeoutMs: number) =>
+    evaluate<{ w: number; h: number }>(() => ({ w: window.innerWidth, h: window.innerHeight }), undefined, timeoutMs);
+
   // The host sizes the view: the window that shows it, or the parked size
   // while none does. The page never emulates a size or a pixel ratio, so it
   // always paints at the screen's real ratio (an emulated ratio of 1 drew a
@@ -731,7 +725,7 @@ async function buildPage(
     // screenshot or observation sees the size that was asked for.
     const deadline = Date.now() + 1_500;
     while (!closed && !gone && !view.shown() && Date.now() < deadline) {
-      const v = await evaluate<{ w: number; h: number }>(() => ({ w: window.innerWidth, h: window.innerHeight }), undefined, 1_000)
+      const v = await readSize(1_000)
         .catch(() => null);
       if (!v || (v.w === viewport.width && v.h === viewport.height)) return;
       await new Promise((resolve) => setTimeout(resolve, 50));
@@ -750,7 +744,7 @@ async function buildPage(
       if (shown) resizedWhileShown = false;
       else if (!resizedWhileShown) {
         try {
-          const v = await evaluate<{ w: number; h: number }>(() => ({ w: window.innerWidth, h: window.innerHeight }), undefined, 3_000);
+          const v = await readSize(3_000);
           if (v.w > 0 && v.h > 0) viewport = { width: v.w, height: v.h };
         } catch { /* keep the last known size */ }
       }
@@ -771,7 +765,7 @@ async function buildPage(
             // report the size once two reads agree.
             let last: { w: number; h: number } | null = null;
             for (let i = 0; i < 10 && !closed; i++) {
-              const v = await evaluate<{ w: number; h: number }>(() => ({ w: window.innerWidth, h: window.innerHeight }), undefined, 1_000)
+              const v = await readSize(1_000)
                 .catch(() => null);
               if (!v) break;
               if (last && last.w === v.w && last.h === v.h) break;
@@ -779,6 +773,10 @@ async function buildPage(
               await new Promise((resolve) => setTimeout(resolve, 100));
             }
             if (last) size = { width: last.w, height: last.h };
+          } else {
+            // A size asked for while it was shown applies only now.
+            const v = await readSize(1_000).catch(() => null);
+            if (v && v.w > 0 && v.h > 0) size = { width: v.w, height: v.h };
           }
           if (!closed) cb({ shown, ...size });
         })();
@@ -1015,15 +1013,30 @@ async function buildPage(
         throw wrapError(error);
       }
     },
-    async observe(selector) {
+    async layoutViewport() {
+      await shownApply;
+      const size = await readSize(3_000);
+      return { width: size.w, height: size.h, shown: view.shown() };
+    },
+    async observe(selector, options) {
       try {
         ensureOpen();
         await refreshTitle();
         // innerText excludes input values, so passwords cannot leak this way.
         const text = await evaluate<string>(pageInnerText, selector ? { selector } : {}).catch(() => "");
         let digest = "";
-        try { digest = await accessibilityDigest(selector); } catch { /* AX unavailable */ }
-        return { url: lastUrl, title: lastTitle, text, accessibilityDigest: digest.slice(0, 4000) };
+        try {
+          const rootObjectId = selector ? await evaluateRef(pageQuerySelector, { selector }) : null;
+          if (!selector || rootObjectId) {
+            digest = await accessibilityOutline(call, {
+              ...(rootObjectId ? { rootObjectId } : {}),
+              text, pageUrl: lastUrl, objectGroup: OBJECT_GROUP,
+              ...(options?.maxAccessibilityChars ? { maxChars: options.maxAccessibilityChars } : {}),
+            });
+          }
+        } catch { /* AX unavailable */ }
+        releaseObjects();
+        return { url: lastUrl, title: lastTitle, text, accessibilityDigest: digest };
       } catch (error) {
         throw wrapError(error);
       }
@@ -1052,8 +1065,6 @@ async function buildPage(
     },
   };
 
-  /** Role/name outline from the AX tree. Never reads `value` and never descends
-   *  into text-entry controls, so typed or password text cannot appear. */
   const captureWithRetry = async (clip?: { x: number; y: number; width: number; height: number }): Promise<{ data: Uint8Array; mime: string }> => {
     const deadline = Date.now() + 2_000;
     for (;;) {
@@ -1065,46 +1076,6 @@ async function buildPage(
         await new Promise((resolve) => setTimeout(resolve, 100));
       }
     }
-  };
-
-  const accessibilityDigest = async (selector?: string): Promise<string> => {
-    const tree = asRecord(await call("Accessibility.getFullAXTree"));
-    const nodes = (tree.nodes ?? []) as Array<Record<string, any>>;
-    const byId = new Map<string, Record<string, any>>();
-    for (const node of nodes) byId.set(String(node.nodeId), node);
-    let rootNode: Record<string, any> | undefined = nodes[0];
-    if (selector) {
-      const objectId = await evaluateRef(pageQuerySelector, { selector });
-      if (!objectId) return "";
-      const described = asRecord(await call("DOM.describeNode", { objectId }));
-      releaseObjects();
-      rootNode = nodes.find((n) => n.backendDOMNodeId === described.node?.backendNodeId);
-    }
-    if (!rootNode) return "";
-    const inputRoles = new Set(["textbox", "searchbox", "combobox", "spinbutton", "textField"]);
-    const hidden = new Set(["generic", "none", "presentation", "InlineTextBox", "LineBreak", "ignored"]);
-    const lines: string[] = [];
-    let size = 0;
-    const walk = (node: Record<string, any>, depth: number): void => {
-      if (size > 4_000 || depth > 40) return;
-      const role = String(node.role?.value ?? "");
-      let nextDepth = depth;
-      if (!node.ignored && !hidden.has(role)) {
-        const name = normalizeName(String(node.name?.value ?? "")).slice(0, 200);
-        const label = role === "RootWebArea" ? "document" : role === "StaticText" ? "text" : role;
-        const line = `${"  ".repeat(depth)}- ${label}${name ? ` ${JSON.stringify(name)}` : ""}`;
-        lines.push(line);
-        size += line.length + 1;
-        nextDepth = depth + 1;
-        if (inputRoles.has(role)) return;
-      }
-      for (const childId of (node.childIds ?? []) as string[]) {
-        const child = byId.get(String(childId));
-        if (child) walk(child, nextDepth);
-      }
-    };
-    walk(rootNode, 0);
-    return lines.join("\n");
   };
 
   try {

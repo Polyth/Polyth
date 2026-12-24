@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert";
-import type { JsonObject } from "@polyth/contracts";
+import { QUESTION_PREVIEW_MAX, type JsonObject } from "@polyth/contracts";
 import {
-  answerText, answerValid, firstInvalidStep, normalizeQuestions, questionAnswerDraft, questionsToJson, questionsToMarkdown,
+  answerText, answerValid, firstInvalidStep, normalizeQuestions, previewMarkdown, questionAnswerDraft, questionsToJson, questionsToMarkdown,
 } from "../src/questionSerializers.ts";
 
 test("normalize: loose runtime shapes become typed items", () => {
@@ -171,4 +171,25 @@ test("rewound answers seed the composer with each question quoted above its answ
     questionAnswerDraft(items, answers),
     "> Which database?\nPostgres\n\n> Stack\n> Languages?\n> Pick any\nTypeScript, rust\n\n> Anything else?\nKeep it small",
   );
+});
+
+test("normalize: an option keeps its preview as bounded text", () => {
+  const [item] = normalizeQuestions([{ prompt: "Which?", options: [
+    { label: "A", preview: "```\n+--+\n```" }, { label: "B", preview: " \n" }, { label: "C", preview: ["x"] },
+    { label: "D", preview: "y".repeat(QUESTION_PREVIEW_MAX + 1) },
+  ] }] as JsonObject[]);
+  assert.deepEqual(item!.options!.slice(0, 3), [{ value: "A", label: "A", preview: "```\n+--+\n```" }, { value: "B", label: "B" }, { value: "C", label: "C" }]);
+  assert.equal(item!.options![3]!.preview!.length, QUESTION_PREVIEW_MAX);
+  assert.match(questionsToMarkdown([item!], { q1: "A" }), /- \[x\] A\n\n {2}```\n {2}\+--\+\n {2}```\n/, "a copy carries the preview under its option");
+  assert.equal(JSON.parse(questionsToJson("r", [item!], {})).questions[0].options[0].preview, "```\n+--+\n```");
+});
+
+test("a mockup drawn in characters keeps its columns; Markdown stays Markdown", () => {
+  const drawn = "┌────┐\n│ A  │\n└────┘";
+  assert.equal(previewMarkdown(drawn), `\`\`\`\n${drawn}\n\`\`\``);
+  assert.equal(previewMarkdown("+----+\n| Hi |\n+----+"), "```\n+----+\n| Hi |\n+----+\n```");
+  assert.equal(previewMarkdown("Name    Size\nlogo    12"), "```\nName    Size\nlogo    12\n```");
+  for (const markdown of ["**Bold** words", "- one\n- two", "| a | b |\n|---|---|\n| 1   | 2 |", `Before\n\n\`\`\`ts\nconst a  = 1;\n\`\`\``]) {
+    assert.equal(previewMarkdown(markdown), markdown);
+  }
 });

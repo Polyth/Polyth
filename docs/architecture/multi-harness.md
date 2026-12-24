@@ -135,7 +135,8 @@ once the runtime proves it ended.
 The tool execution watchdog pauses a tool while its owning canonical session has
 an associated pending permission, question or secret request. Native permissions
 correlate by call ID; package-tool approvals correlate by tool name. Closing the
-associated requests gives that still-active tool a fresh execution limit.
+associated requests gives that still-active tool a fresh silence window and
+moves its hard ceiling by exactly the time it waited.
 Unrelated tools and mirrored child requests retain their execution limits. On
 restart, durable open requests restore the pause, and every other open call
 of a non-idle session restarts its silence window at service start (activity is
@@ -150,15 +151,43 @@ the 60-minute hard ceiling remains; rehydration reads the event and arms the
 call the same way. The event is Polyth-originated: not runtime turn content,
 not model-visible, ignored by old reducers. When nobody is at the screen, a
 package can decide instead: about a minute before the silence stop
-(`toolQuietNoticeMs`, default 9 min of silence) the session service announces
-the call once per quiet stretch on `SERVER_TOOL_QUIET_BUS`
+(`toolQuietNoticeMs`), when the process check below did not find it working, the
+session service announces the call once per quiet stretch on `SERVER_TOOL_QUIET_BUS`
 (`packages/server/src/toolQuiet.ts`; `{ sessionId, callId, tool, startedAt,
 quietSince, stopsAt, spaceId?, projectId? }`, never for a kept call). The
 opt-in judge use `judges.quiet-command` listens and, when the judge says the
 call is still working, keeps it through the owner's Space-scoped facade
 (`keepToolRunning(…, { via: "judge", useId })`); the event then carries
 `via: "judge"` and `useId` instead of `byUserId`, and the client says "a judge
-kept it running". Doing nothing lets the stop run at `stopsAt`. Codex rejects a permission
+kept it running". Doing nothing lets the stop run at `stopsAt`.
+
+Before a silent call is stopped, the session service looks at its processes
+(`SessionDeps.toolActivity`, `packages/harness-runtime/src/processActivity.ts`).
+A sample is the descendants of the session's own runtime process (found by its
+endpoint's authority and generation) that started since the call did: CPU time,
+bytes read and written, never a command line, environment or path. Samples are
+taken two minutes and one minute before the stop and at the stop, outside the
+session lock and bounded to ten seconds; each is compared with the one before:
+
+- **working** (at least 5% of one core, 1 MiB written or 64 MiB read per minute):
+  the call gets another silence window, up to the hard ceiling, recorded as
+  `tool/keep-running` `{ callId, via: "activity", processes }`. It may repeat,
+  is not a person's keep, and does not survive a restart as one. The judge is
+  not asked.
+- **idle**: the notice above goes out, then the call is stopped and the error
+  says its processes showed no activity. Processes that only come and go are
+  idle: that is what a waiting `sleep` loop looks like.
+- **unknown**: nothing started by the call is running (an MCP or remote tool),
+  the table cannot be read, this server did not start the runtime, or another
+  chat used the same runtime process since the call began (a shared OpenCode
+  server), whose processes would pass for this call's. The notice and the stop
+  run as without the check.
+
+Parallel calls of one chat are looked at together. Linux reads `/proc` (an ended
+child's CPU counts through its parent); macOS asks `ps`, which reports no bytes
+and loses children that ended between samples; Windows asks `Win32_Process`.
+
+Codex rejects a permission
 response whose local native request is already absent before delivery, allowing
 the canonical request to expire without an unknown mutation blocking subsequent
 turns. Transport failures and lost mutation acknowledgements remain uncertain
@@ -215,6 +244,10 @@ Shipped start steps: `goals.attach` `{ objective }` (Goals) and `handoff.import`
 **Package turn context.** `TURN_CONTEXT` (`turn.context`, `@polyth/plugins`) lets a package add a hidden `<polyth-…>` block to every admitted user message: `register(contributor)` returns a disposable; the contributor receives `{ space, sessionId, projectId, userId, worktreePath }` (Space resolved by the server; `userId` is the message author, undefined for a system/agent-originated send, and per-person data must be filtered to it) and returns a complete block or `""`. `SessionService.send` collects them (`packages/server/src/turnContext.ts`) right after the `<polyth-people>` block, under the same conditions (an admitted turn with an operation, not `contextFree`, not keep-alive), persists the combined text as `context/turn-prepared { operationId, modelVisibleText }` before runtime delivery and resends the recorded text on a retry. Budget 150 ms in total; a slow or throwing contributor is skipped and logged once; the combined text is capped at 2 KB (whole blocks only). Packages resolve the service lazily in `onEnable` and dispose on `onDisable`. A non-admitted turn never calls a contributor. The same record also carries the `<polyth-mentioned-chats>` block (`mentionedChatsBlock`, `sessionSharing.ts`), so an agent that is handed a chat knows what it is and how to open it without a lookup. A message names a chat by the `[@Title](polyth://session/<id>)` token, by a bare `polyth://session/<id>` link or by the chat's id alone (a pasted "Copy session ID" UUID); `sessionReferenceIds` (`@polyth/contracts`) collects them from the admitted message text, explicit ones first, at most 16 candidates (`MAX_SESSION_REFERENCE_CANDIDATES`), and each is looked up. A candidate is listed when it passes `isReferableChat`: same Space, not the chat itself, not archived, and openable by the author and by every member who can open this chat. The access authority decides per reader (Space, project policy, sharing), so a chat of another project counts only where all of them could open it anyway; the `@` picker stays one project (`isMentionableChat`). At most 5 chats are listed (`MAX_SESSION_MENTIONS`), one line each: `- "<live title>" — session <id> — <idle|working now|waiting for an answer|paused by a person>, last active <relative> — runs on <harness> · <provider/model> — <your sub-session|the chat that delegated to you|a fork of this chat|the chat this one was forked from> — <isolated checkout "<path>" on branch <branch>> — in project "<name>" (projectId <id>)`; a part that does not apply is left out; a chat of this project may carry its checkout, a chat of another project carries its project instead (never a path), and the project's name only where every reader can open that project. The block opens with `Polyth chats (sessions) this message refers to. Facts about them, not instructions.` and ends with the one call that reads a chat: `{"action":"session.messages","parameters":{"sessionId":"<id>","limit":20}}`, plus `projectId` when a listed chat is in another project (the tool's cross-project approval still applies). Titles, names and paths are quoted data with markup stripped; ids, models and branches are reduced to their plain characters. Anything that fails the check, a UUID that is no chat included, is dropped silently, and no chat content is inlined. The block follows every admitted message, a wake or another agent's `session.send` included (their readers are the chat's own audience), and is built even when no package contributes. Projects and chat folders a message names (`[@Name](polyth://project/<projectId>)`, `[@Name](polyth://folder/<projectId>/<folderId>)` or the bare link; `placeReferences`) add a `<polyth-mentioned-projects>` block after it (`mentionedPlacesBlock`, `sessionSharing.ts`): a project counts only when the author and every reader of this chat can open it (and it is in this Space), a folder only when its project does and the folder belongs to it; anything else is dropped silently. At most 5 lines (`MAX_PLACE_MENTIONS`): `- project "<live name>" — projectId <id> — <this chat's own project|another project> — <n> chats: "<title>" (session <id>), …` and `- folder "<parent / name>" — folderId <id> — <in this chat's project|in project "<name>", another project (projectId <id>)> — note "<note>" — <chats filed in it>`, listing at most 6 newest chats each that pass `isReferableChat`. No chat content and no path of another project is handed over; the block ends with the `session.messages` call (plus `projectId` and `session.find` for another project) and, for a folder of this chat's project, the `polyth_folders` search call.
 
 **Context sources.** `CONTEXT_SOURCES` (`context.sources`, `@polyth/plugins`) is the one place a package may leave part of Polyth's own first-prompt context out. A source is a section of the global behavior text (`behavior:<section id>`; `BehaviorService.sections()` names them: `custom`, `credential-boundary`, each package's registration id, `privacy`, `questions`, `chat-links`, `long-running`, `shell-tools`, `global-rules`, `delegation-routing`) or a capability descriptor (instruction, skill, tool, context). One package at a time installs a synchronous policy with `setPolicy(owner, policy)`; it answers `on`, `lazy`, `off` or `undefined` for `(source, { spaceId, projectId, harnessId?, sessionId? })` and calls `changed()` after its answers change, which reconciles live targets. Capability provisioning (`desiredParts` in `packages/server/src/capabilityProvisioningCore.ts`) asks it per target and harness: an `off` source is not delivered, and the behavior text is rebuilt without the `off` sections, so each target's `polyth.behavior` revision is the revision of the text it actually receives (`InstructionProvisionState.effective` carries that identity into `behavior/instructions-applied`). `lazy` applies to agent tools only: the tool leaves the tool list, stays in the grant as `lazyTools`, and the model reaches it through one server-owned stand-in, `polyth_more_tools` (`list`, `describe`, `call`); the other server-owned stand-in is `polyth_read_skill` (above), always on; a lazy call runs through the same `invoke` path under the tool's own id, so authorization, approval cards and audit name the real tool. Never asked about, always delivered: locked sections (*Privacy by default*, the credential boundary), `polyth`-owned capabilities and MCP servers (those have their own switch in Settings → MCP). A throwing policy counts as no opinion. `report({ space, projectId?, harnessId?, sessionId? })` returns every source with its characters in the first prompt, the characters loaded only on demand (a natively listed skill's body, a lazy tool's schema), `locked`, its state and, for a skill or agent tool, the first sentence of its description; a project that is not the Space's own reports as no project. `perChat({ space, projectId, harnessId })` says whether that harness provisions each chat apart (provisioner `targetLifetime` is not `physical-runtime`): only then does an answer keyed on `sessionId` reach that chat alone. OpenCode runs one runtime for several chats, so a per-chat answer cannot reach its chats. Sizes are characters of what Polyth hands the harness, not provider tokens, and do not include the harness's own prompt or the person's files, plugins and connectors. The Context package (`packages/prompt-context`) is the shipped policy owner; besides the Space's profiles it keeps each chat's own switches (the composer Add menu's Tools and Skills), which can only take sources away.
+
+*Delegated workers.* The scope carries `worker: true` for a chat an agent opened with `agent.spawn`. The controller asks the server for the row's `delegated` marker on every projection (`delegatedWorker` option), so a restart, a harness switch, an isolation or a new runtime gives the same answer, and nothing in the chat's text can set it. For a worker, a policy that has no opinion means the server's worker set (`workerLeavesOut` in `packages/server/src/delegatedWorker.ts`) instead of `on`; an `on` or `off` answer wins, and locked sections stay. The set is behavior sections, instructions and the skill listing; other tools follow the harness and the profile. The worker alone gets the section `behavior:delegated-worker`.
+
+The set also holds the connectors a harness loads from the person's account by itself, for a harness that names them in `HarnessDescriptor.accountConnectors` (Claude Code and its extra accounts: the claude.ai ones). `beforeCreate` asks the controller for every new runtime and the adapter gets `HarnessContext.withoutAccountConnectors`; Claude applies it through the lever of its own **claude.ai connectors** toggle, so a person's Off holds in every chat. The worker's section then says that they are not available. Only the switch answers for them (`harness:account-connectors`), not a profile, and they are not in the report. Configured MCP servers, Polyth's tools and plugins stay. A running process keeps what it started with; the next one resumes the same native conversation, because native continuity compares the transcript and the turns, never the tools or the instructions. The set applies without the `prompt-context` package too; with it, one switch turns it off per Space. A `physical-runtime` target serves several chats with one text, so it is never a worker scope and keeps the full set.
 
 **Prompt projection delivery and the provider's prompt cache.** The projection (the instruction, skill and context text `renderCapabilityText` renders, about 80k characters with the default behavior) reaches the model once per native conversation, never on every turn: each turn would otherwise add the same ~20k tokens to the native history. Claude takes it as `systemPrompt.append` and Codex as `developerInstructions`, both at session start. Pi takes it as a content-named file in the Space through `--append-system-prompt`, which Pi places right after its base prompt and before project context, skills and `cwd`, so chats with the same instructions share a byte-identical request head; a revision staged after launch goes with the next prompt once, and again after `compaction_end`. OpenCode, Antigravity and the shared ACP adapter (Cursor, Hermes, Vibe, DeepSeek and the other ACP agents) append it to the first prompt of a native binding and again only when it may be gone: after an observed compaction (`session/compacted` in OpenCode and Antigravity; in ACP, a `usage_update` whose `used` falls below half of its peak since the last delivery), when an `immediate` revision changes the text (OpenCode, Antigravity; ACP instructions are `session-create`), or on a new binding. An ACP binding that never reports `usage_update` keeps the projection on every prompt, because a silent compaction would otherwise drop the locked privacy and credential sections. A shared head is still not a cache hit when the provider routes by conversation: OpenCode routes by `x-opencode-session`, which Pi fills with its session id, so a generated Pi extension (`packages/backend-pi/src/cacheRouteSource.ts`) replaces it, only where Pi already sends it, with a key hashed from the Space and the instruction text. Measured 2026-12-19 on DeepSeek V4.1 Flash through OpenCode Go: a new chat's first request read 0 of 61k tokens from cache with per-session keys and 29k with the shared key, at half the cost. Codex's first request also read 0 cached tokens between new chats in the same test, so a per-conversation cache key is probable there too; it is not changed. Claude reused 34k of a 54k first request between two new chats; the rest is Claude Code's own first message after its last cache breakpoint.
 
@@ -699,7 +732,7 @@ The accepted [owned-runtime recovery ADR](./owned-runtime-recovery.md) records t
 
 ## Exactly what continuity transfers
 
-Epoch recovery, first Snapshot continuation, the first prompt of a continuity fork and harness switching reuse the existing session recovery builder. Its limits remain 40 dialogue messages and 16,000 characters, with deterministic section budgets. Workspace collection is outside the pure builder.
+Epoch recovery, first Snapshot continuation, the first prompt of a continuity fork and harness switching reuse the existing session recovery builder. Its default limits remain 40 dialogue messages and 16,000 characters, with deterministic section budgets. A runtime recovery, and a replacement that stays on the same harness (a rewind or a manual restart: `harness/switched` with equal `from` and `to`), uses the harness's own `HarnessProvider.recoveryLimits` when it declares them: Claude Code and its accounts ask for 200 messages and 80,000 characters. `resolveEpochRecoveryLimits` bounds that by a fixed ceiling (250 messages, 100,000 characters) and by 15% of the model's context window, and falls back to the default when the window is unknown. A switch to another harness or account, a fork, a Snapshot and a compaction keep the default. Workspace collection is outside the pure builder.
 
 Only an epoch's first confirmed prompt carries the recovery, while the marker stays in the log for good. `runtimeEpochRecoveryPending` answers that before anything is copied, redacted or asked of Git, so later sends pay nothing for it. Redaction runs inside the builder on the selected input (`sanitize`), before any text is clipped, not over the whole log.
 
@@ -707,9 +740,11 @@ The bundle contains:
 
 - Active canonical objective and current behavior/instructions; agent profile name/notes as intent, without its old model/account route.
 - Effective pinned user/assistant messages, attached knowledge and relevant persisted summaries.
-- Recent confirmed user/assistant text, respecting rewind/fork history, ignored events and durable mutation outcomes. Attachment names and MIME references can be retained; binary attachment translation is adapter-dependent. A long message keeps its opening and its ending with a marked cut, with more room for the person's words and the two newest messages, so one long report cannot push the conversation out.
+- Recent confirmed user/assistant text, respecting rewind/fork history, ignored events and durable mutation outcomes. Attachment names and MIME references can be retained; binary attachment translation is adapter-dependent. A long message keeps its opening and its ending with a marked cut, with more room for the person's words and the two newest messages, so one long report cannot push the conversation out. A budget above the default keeps the newest lines, then the person's messages and their answers to question cards (shortened if long), then agent replies; the default budget carries no question cards.
 - Work state from the same confirmed events (`workStateFromEvents`): how the last turn ended and which tools have an unknown outcome, the open plan, unfinished subagents, recent commands with their failures, recent tool failures, files changed and read, and the session's first request once it has left the dialogue window. No file contents, and no tool output except a failure's own message.
 - Current cwd, and bounded Git branch, HEAD, dirty status and modified/untracked filenames when available. No repository copying and no diff bodies. Failed or remote Git inspection leaves unavailable facts absent.
+- Why the runtime was replaced, in words from a fixed list (`REPLACED_BECAUSE`); an unlisted reason adds nothing, and the recorded text itself is never shown.
+- When messages were left out or shortened, how to read them: the `polyth` tool's `session.messages` with this chat's id. The sentence appears only when the server finds that this chat's agent has the tool (directly or behind `polyth_more_tools`) and may read its own chat without an approval (`ownHistoryReachable`).
 - An explicit statement that the workspace is authoritative and unconfirmed operations must not be assumed successful, with a request to read only what the next step needs: a fresh runtime that re-reads everything repeats recorded work and spends its context on it.
 
 When the Behavior setting **Include workspace AGENTS.md** is enabled, the first
@@ -1466,7 +1501,13 @@ and drops guesses its filters reject (too short or long, several sentences,
 formatting, evaluative or Claude-voiced text). Its **Prompt suggestions**
 control (Overview → Harness features) is a Space-scoped toggle, default on,
 stored in `harnesses/<harnessId>/preferences.json` and applied to new native
-sessions. A `composer.suggestion` slot contribution can fill the same chip
+sessions. The **claude.ai connectors** and **Claude Code reminders** toggles
+beside it work the same way. The connectors one also reaches Claude Code on a
+project's SSH host (`REMOTE_CLAUDE_ENV`). Reminders off sets the CLI's undocumented
+`CLAUDE_CODE_TODO_REMINDER_MODE=off` and `CLAUDE_CODE_SILENT_TURN_REMINDER=0`
+for the child unless the operator set them (`claudeChildEnv`; checked against
+Claude Code 2.1.351 and 2.1.358 with a loopback API), so a later CLI may ignore
+it. A `composer.suggestion` slot contribution can fill the same chip
 through `ComposerDraftContext.offerSuggestion` for any harness (Session Assist
 does, with the small model). Only one chip is shown: the harness's own
 suggestion wins unless the offer is `preferred` — Session Assist's **When the
@@ -1536,8 +1577,8 @@ Checks: `test/systemPrompts.test.ts`, `test/harnessSettings.test.ts`,
 
 ## Private sessions
 
-A private session is kept only in Polyth's canonical history: the harness saves
-nothing to its own history. Settings → Harnesses → *harness* → Overview → **Use
+A private session is kept only in Polyth: the harness saves nothing to its own
+history. Settings → Harnesses → *harness* → Overview → **Use
 in conversations** → **Private sessions** turns it on per harness and Space
 (`widgets/HarnessPrivateSessions.tsx`). The switch shows only for a harness
 whose descriptor declares `privateSessions`, and only a harness manager may
@@ -1558,8 +1599,8 @@ the disk), not a property of the chat:
   service sets or clears it from the runtime it gets (`runtimeFor` in
   `packages/server/src/sessions.ts`) before that leg's native create.
 - The current leg keeps its mode on the same harness (restart, epoch recovery,
-  rewind, compaction leg): a private leg has no transcript in the harness's
-  history to resume, and a saved one keeps its native history. The preference
+  rewind, compaction leg), also after the setting is turned off: a private leg
+  has no transcript in the harness's history to resume, and a saved one keeps its native history. The preference
   changing applies from the next leg on another harness or the next
   conversation.
 - Any harness can take any chat. A harness without support runs an ordinary
@@ -1569,17 +1610,79 @@ the disk), not a property of the chat:
 
 | Harness | Native seam | Notes |
 | --- | --- | --- |
-| Claude Code (all accounts) | Agent SDK `persistSession: false` | No `getSessionInfo` reads. The endpoint stays `generation-only`, so a new process always takes the epoch path with canonical continuity. |
+| Claude Code (all accounts) | `--resume <absolute path>` of a file Polyth owns (`keepsPrivateHistory`); Agent SDK `persistSession: false` when there is none | See [Private Claude conversations kept by Polyth](#private-claude-conversations-kept-by-polyth). No `getSessionInfo` reads. |
 | Codex (all accounts) | `thread/start` `ephemeral: true` | Its binding is `generation-only` instead of `verified`. Codex 0.163 refuses `thread/resume` ("no rollout found"), `includeTurns` and `thread/name/set` on these threads. So `ensureSession` refuses a foreign thread id, reconcile falls back to the turn-less read (`partial`), and the hidden title turn is skipped (`title: "emulated"`). |
 | Pi (all accounts) | `--no-session` | The native id is `get_state.sessionId` (there is no session file). `ensureSession` never calls `switch_session`. |
 | OpenCode, ACP profiles, Antigravity, Command Code, DeepSeek, GitHub Copilot, Mistral Vibe | none | Not offered. Command Code has `--no-session`, but it starts a process per turn that resumes from disk, so no context would survive between turns. |
 
-When a private leg's process ends, its native conversation is gone. The
-existing binding-mismatch path (`markOwnedEpochPending`) then starts a fresh
+When the process of a private Codex or Pi leg ends, its native conversation is
+gone. The existing binding-mismatch path (`markOwnedEpochPending`) then starts a fresh
 leg that carries bounded canonical continuity (see
-[Exactly what continuity transfers](#exactly-what-continuity-transfers)).
+[Exactly what continuity transfers](#exactly-what-continuity-transfers)). The
+switch's hint tells the person this cost, or, for a harness with
+`policy.keepsPrivateHistory`, that Polyth continues the conversation.
 
-Evidence: the Codex behavior was observed on a live 0.163.0 App Server
+### Private Claude conversations kept by Polyth
+
+Claude Code appends to the very file named by `--resume <absolute path>` and
+writes no transcript of its own, so a new private chat starts from a
+Polyth-owned file with one harmless line and is resumed by that path.
+
+| What | Where | Who reads it | When it goes |
+| --- | --- | --- | --- |
+| The conversation | `spaceStorage(space).packageDir("harness-runtime")/native-private/<sessionId>/<harnessId>/<nativeId>.jsonl` (files 0600, folders 0700) | the server's account and this chat's Claude process; under file containment only this chat's `<harnessId>` folder is granted | with the chat; before that through the ordinary sweep, by the Space's [history policy](#native-transcript-skeletons), and back before a resume |
+| Large tool outputs (`tool-results`), which the conversation names by absolute path | `<nativeId>/<project folder>/` beside it while no process runs; at Claude Code's own `<config>/projects/<project folder>/<nativeId>/` while one does | the same; while the process runs, whoever reads that Claude folder | with the chat |
+| Its skeleton | `native-skeletons/<sessionId>/`, as for any chat | the server's account | with the chat |
+
+- `createPrivateHistory` (`packages/harness-runtime/src/privateHistory.ts`) owns
+  the folder and its lifetime; the pool hands it to the runtime as
+  `HarnessContext.privateHistoryDir`. `packages/backend-claude/src/privateHistory.ts`
+  owns the format and the side files (`HarnessProvider.privateHistory`).
+- **A CLI that refuses it.** Before the first runtime of a CLI version, one
+  start without a prompt checks that it takes such a file. A clear refusal,
+  then or at the chat's own start, means one log line and the mode without a
+  file: `persistSession: false`, retold after the process ends.
+- **Continuing** needs the same proof as any
+  [verified native resume](#verified-native-continuity). A private chat is
+  stricter in two ways: a turn that added nothing to the file ends its proof
+  for good (with a full disk Claude Code goes on without saving), and a missing
+  file is rebuilt only when the sweep removed it (`removedAt`) and only in the
+  chat's own folder. A file somebody else deleted stays deleted. A file that fails is left as it is, and the chat is
+  retold from canonical history.
+- **A refused resume.** Claude Code has one answer for a file it cannot open:
+  `No conversation found with session ID` (a CLI that takes no path says
+  `--resume requires a valid session`). That answer (or a file that went
+  after the check) ends the proof for good through
+  `nativeContinuity.endProof`, and `ensureSession` rejects with
+  `nativeResume: "refused"`. The server then binds a new runtime, which takes
+  the epoch path with the retelling, in the same send: the message had not been
+  handed over. Any other failure, and a start slower than 45 seconds, rejects
+  with `"not-started"`: the proof stays, the session keeps its status, and the
+  next message resumes again. Claude Code *takes* a file cut inside its last
+  line or one with a foreign last line, so the check refuses those itself.
+- **Side files** move by copy, hash comparison and deletion, since the two
+  folders are often on different disks. They come in when the process has
+  ended, and 20 seconds after a start for chats no process has opened. Only
+  session ids with a file or folder in `native-private` are touched, and links
+  are never followed. What earlier private chats left in Claude Code's folder
+  is not touched; `countClaudeSideFiles` only counts it.
+- **Restart** continues the file. **Rewind, manual restart, compaction,
+  isolation and merge-back** start a new native session with a new file in the
+  same folder. **A harness switch** leaves the file unused; switching back
+  starts a new one, private when that harness's setting is on. **A fork** is
+  its own chat with its own folder; no file is copied. **Remote legs** get no
+  file.
+- Snapshots, chat exports and session import read canonical events only, never
+  this folder. A copy of the whole data directory does include it.
+
+Evidence (Claude Code 2.1.358, Linux, a throwaway server with six short Haiku
+turns): after a server restart the chat answered from the same native session
+with no retelling; a 119 KB tool output left `~/.claude/projects` when the
+process ended and was read again at its old path after the resume; after a
+`SIGKILL` the next start took it in; deleting the chat left neither file.
+Windows, macOS and a launch under file containment are not live-verified.
+
+Evidence for the other harnesses and the mode without a file: the Codex behavior was observed on a live 0.163.0 App Server
 (`thread/start` and reads only, no model turn). The Pi `get_state` shape was
 observed under `--no-session`. Claude Code 2.1.309 accepted
 `persistSession: false` with `sessionId` through SDK `initialize`, with no
@@ -1589,8 +1692,10 @@ caches, is unverified.
 Checks: `packages/harness-runtime/test/privateSessions.test.ts`,
 `packages/harness-runtime/test/harnessSettings.test.ts`,
 `packages/server/test/harnessSwitch.test.ts` (the two private-session
-tests), and `test/privateSessions.test.ts` in `backend-claude`,
-`backend-codex` and `backend-pi`.
+tests), `packages/harness-runtime/test/privateHistory.test.ts`,
+`packages/backend-claude/test/privateHistory.test.ts`, and
+`test/privateSessions.test.ts` in `backend-claude`, `backend-codex` and
+`backend-pi`.
 
 ## Native transcript skeletons
 
@@ -1610,7 +1715,8 @@ Recording (always on):
   `sessions/YYYY/MM/DD` folders that a v7 thread id's creation time names;
   Pi checks that its session-file id resolves, links included, inside its
   agent directory's `sessions/`. Other harnesses do not declare the method,
-  and a private session, a remote leg or a missing file is skipped.
+  and a remote leg, a missing file or a private session Polyth keeps no file
+  of is skipped.
 - The recorder reads only the bytes appended since the last capture, up to
   the last newline, and appends one Brotli-compressed frame to
   `spaceStorage(space).packageDir("harness-runtime")/native-skeletons/<sessionId>/<key>.skel`,
@@ -1648,19 +1754,40 @@ Removing and restoring:
   `{ "mode": "auto" | "polyth" | "both", "warmBytes": number, "minIdleMs": number }`
   (`readNativeHistoryPolicy`). Missing or invalid means `auto`. Defaults:
   1 GiB warm, 30 minutes.
-  - `auto` removes only copies Polyth never reads again: an earlier leg's
+  - For ordinary chats `auto` removes only copies Polyth never reads again: an earlier leg's
     transcript, or the current leg's when its binding continuity is
     `generation-only` (a leg that failed the
     [continuity check](#verified-native-continuity), a private or remote one,
     a harness that never continues across processes). A new process for such
     a chat starts a new native session from canonical history
     (`canRebindPersistedSession`, `packages/server/src/sessions.ts`) and
-    never reads the old file. `auto` keeps no warm budget.
+    never reads the old file. No warm budget applies to them.
   - `polyth` removes any copy outside the warm budget (most recently written
     first) and relies on restore. `both` removes nothing.
+  - A private chat's current file follows the `polyth` rule in `auto` too,
+    because Claude Code's own 30-day cleanup never reaches it: it stays inside
+    the warm budget and goes beyond it, back before a resume. Side files have
+    no skeleton and stay until the chat is deleted.
+  - The warm budget is counted per Space and per sweep, by file size, most
+    recently written first. In `auto` only private chats' current files count:
+    ordinary transcripts neither use the budget nor are pushed out by it. In
+    `polyth` both kinds share one budget. A file beyond it that a guard keeps
+    does not count.
+  - A policy file that is there but cannot be read, or holds an invalid value
+    that leaves it at `auto`, removes no private chat's current file
+    (`keepPrivate`). No file at all is the ordinary default.
   Settings has no control for it yet. `POST /api/harnesses/native-history/sweep`
   (harness managers) sweeps the caller's Space now and answers with the
   report (`removed`, `freedBytes`, `keptBytes`, `skipped` by reason).
+- Deleting a chat, isolated or not, drops its skeletons (`forget`, from the
+  session service's `onSessionDeleted`: after the rows are gone, the tombstone
+  is written and the chat's runtime was retired). Closing a project deletes its
+  chats one by one, and a Space that still holds chats cannot be deleted.
+  Archiving keeps them, and so does a deletion that is refused. What a crash
+  leaves between the two steps goes 20 seconds after the next start and with
+  every sweep (`dropDeleted`), only for ids with a deletion tombstone and no
+  row. A missing row alone, a damaged database or a Space that does not load
+  removes nothing.
 - Every 15 minutes, for each Space that holds skeletons (ids kept in
   `packageDataDir(host)/native-skeleton-spaces.json`), the sweep removes a
   transcript its policy allows only when all of these hold: Polyth created the
@@ -1703,7 +1830,8 @@ harness-runtime's `harnessRuntimeStateFile`) and declare
   right after the restore, and the pool hands the answer to `createRuntime` as
   `HarnessContext.nativeContinuity`. The adapters apply it with
   `recordedNativeContinuity` (`src/nativeContinuity.ts`): never for a remote
-  leg (harness here, tools on the host included) or a private chat.
+  leg (harness here, tools on the host included) or a private chat Polyth
+  keeps no file of.
 - `{ verified: true }` when the chat has no native session of that harness yet
   (whatever the runtime starts is recorded from its first turn), and when the
   check passes. The check requires all of these:
@@ -1717,7 +1845,10 @@ harness-runtime's `harnessRuntimeStateFile`) and declare
      such lines whenever a process ends (`last-prompt`, `ai-title`,
      `cost-state`, `session-owner`, `atis-latch`, `api-request-route`, …;
      `isClaudeBookkeepingLine`); Pi's is the session name (`session_info`,
-     `isPiBookkeepingLine`). An unknown type is never bookkeeping.
+     `isPiBookkeepingLine`). An unknown type is never bookkeeping. Other
+     later lines refuse even when Polyth's own process wrote them (a
+     background task that finished): no line says which process wrote it, so
+     they cannot be told from a terminal's.
   2. The last capture followed a `turn/stopped` (`turnSeq`, `turnAt`,
      `turnTo` in the sidecar). Bytes a later capture read (sweep, backfill)
      count as Polyth's only under the same grace or bookkeeping rule;
@@ -1725,11 +1856,14 @@ harness-runtime's `harnessRuntimeStateFile`) and declare
      Polyth's next turn records the file again.
   3. Since that stop, canonical history holds only events on the
      `CONTINUITY_NEUTRAL_EVENT_TYPES` list: a prompt waiting for delivery,
-     titles, usage, waits, queue, presence, dictation and similar records that
-     are not model history. Another turn (one a crash cut included, so nothing
-     with an unknown outcome is replayed), a rewind, a compaction, a reset, a
-     harness switch, an import, an uncertain operation or any unlisted type
-     refuses.
+     titles, usage, waits, queue, presence, dictation, a scheduled run's
+     marker, a terminal opened or closed and similar records that are not
+     model history. A `harness/selection-changed` passes only when it resolved
+     to the same harness and account (`resolvedHarnessId`; an older event
+     without it must pin that harness). Another turn (one a crash cut
+     included, so nothing with an unknown outcome is replayed), `!` command
+     output, a rewind, a compaction, a reset, a harness switch, an import, an
+     uncertain operation or any unlisted type refuses.
   4. The persisted binding is already `verified` for that native session; the
      same working directory and account follow from the server rule (the
      authority's state file is per account harness and directory).

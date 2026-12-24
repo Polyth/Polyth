@@ -108,13 +108,17 @@ export default function Popover({
   // yield to an editor holding the software keyboard (the composer).
   useEffect(() => {
     if (!open) return;
-    if (initialFocus) focusUnlessKeyboardHeld(surfaceRef.current?.querySelector<HTMLElement>(initialFocus));
     const anchor = anchorRef.current;
     return () => {
       const target = restoreFocusRef?.current ?? anchor;
       if (restoreFocus && target?.isConnected) focusUnlessKeyboardHeld(target);
     };
-  }, [open, initialFocus, restoreFocus, anchorRef, restoreFocusRef]);
+  }, [open, restoreFocus, anchorRef, restoreFocusRef]);
+  // The surface is hidden until it is placed, and a hidden element takes no focus.
+  useEffect(() => {
+    if (!open || !position.ready || !initialFocus) return;
+    focusUnlessKeyboardHeld(surfaceRef.current?.querySelector<HTMLElement>(initialFocus));
+  }, [open, position.ready, initialFocus]);
 
   if (!open || typeof document === "undefined") return null;
 

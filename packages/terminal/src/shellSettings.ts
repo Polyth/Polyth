@@ -11,9 +11,11 @@ import { access, readFile, realpath } from "node:fs/promises";
 import { basename, delimiter, isAbsolute, join, win32 } from "node:path";
 import type { SpaceStorage } from "@polyth/contracts";
 import { atomicWriteSync } from "@polyth/plugins";
-import { resolveLoginShell } from "./index.ts";
+import { resolveLoginShell, type BoundedShellName } from "./index.ts";
 
 export const AUTO_SHELL = "auto";
+
+const BOUNDED_SHELLS: readonly BoundedShellName[] = ["cmd", "powershell", "pwsh", "bash"];
 
 interface TerminalShellOption {
   /** Absolute path that is spawned. */
@@ -70,6 +72,16 @@ export interface ShellDiscoveryDeps {
   autoShell?: string;
 }
 
+/** Git Bash: the path Claude Code is told to use, then the installer's
+ *  standard locations. `bin\\bash.exe` sets up Git's own PATH. */
+const gitBashPaths = (env: Readonly<Record<string, string | undefined>>): string[] => {
+  const roots = [env.ProgramFiles, env.ProgramW6432, env["ProgramFiles(x86)"], env.LOCALAPPDATA && win32.join(env.LOCALAPPDATA, "Programs")];
+  return [
+    env.CLAUDE_CODE_GIT_BASH_PATH?.trim(),
+    ...roots.map((root) => root?.trim() && win32.join(root.trim(), "Git", "bin", "bash.exe")),
+  ].filter((path): path is string => !!path && win32.isAbsolute(path) && win32.basename(path).toLowerCase() === "bash.exe");
+};
+
 /** Shells installed on this host, deduplicated by their real file (usrmerge
  *  lists /bin/bash and /usr/bin/bash for one binary). The auto shell is always
  *  included when it exists, even if /etc/shells omits it. */
@@ -88,6 +100,7 @@ export async function listAvailableShells(deps: ShellDiscoveryDeps = {}): Promis
     for (const exe of ["pwsh.exe", "powershell.exe", "cmd.exe", "bash.exe"]) {
       for (const dir of dirs) candidates.push(win32.join(dir, exe));
     }
+    candidates.push(...gitBashPaths(env));
   } else {
     let listed = "";
     try {
@@ -122,6 +135,45 @@ export async function listAvailableShells(deps: ShellDiscoveryDeps = {}): Promis
     shells.push({ path, name });
   }
   return shells;
+}
+
+/** Windows' own bash.exe (System32, or the Store alias) starts WSL, which does
+ *  not receive the environment of the process that starts it. */
+const isWslBash = (path: string): boolean =>
+  /\\(system32|syswow64|sysnative|windowsapps)\\([^\\]+\\)*bash\.exe$/i.test(win32.normalize(path));
+
+/** The installed executable for a bounded run's named Windows shell, or
+ *  undefined for `cmd`, the default. Only a name is accepted; when that shell
+ *  is not installed the error lists the ones that are. */
+export async function resolveBoundedShell(
+  name: BoundedShellName,
+  deps: ShellDiscoveryDeps = {},
+): Promise<string | undefined> {
+  if ((deps.platform ?? process.platform) !== "win32") {
+    throw Object.assign(new Error("a shell can be chosen only on Windows"), { code: "invalid-input" });
+  }
+  if (!BOUNDED_SHELLS.includes(name)) {
+    throw Object.assign(new Error(`shell must be one of ${BOUNDED_SHELLS.join(", ")}`), { code: "invalid-input" });
+  }
+  if (name === "cmd") return undefined;
+  const real = deps.realpath ?? ((path: string) => realpath(path));
+  const usable: TerminalShellOption[] = [];
+  for (const option of await listAvailableShells(deps)) {
+    // A relative PATH entry would resolve inside whatever folder this is.
+    if (!win32.isAbsolute(option.path)) continue;
+    if (isWslBash(option.path) || isWslBash(await real(option.path).catch(() => option.path))) continue;
+    usable.push({ ...option, name: option.name.toLowerCase() });
+  }
+  const matches = usable.filter((option) => option.name === name);
+  const preferred = name === "bash"
+    ? gitBashPaths(deps.env ?? process.env)
+      .map((path) => matches.find((option) => option.path.toLowerCase() === path.toLowerCase()))
+      .find((option) => option !== undefined)
+    : undefined;
+  const found = preferred ?? matches[0];
+  if (found) return found.path;
+  const installed = BOUNDED_SHELLS.filter((shell) => usable.some((option) => option.name === shell));
+  throw Object.assign(new Error(`${name} is not installed on this server; installed: ${installed.join(", ") || "none"}`), { code: "unsupported" });
 }
 
 const settingsPath = (storage: SpaceStorage): string =>

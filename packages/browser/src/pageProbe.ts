@@ -1,10 +1,11 @@
 // The one page-side script both engines evaluate: the hit test, the region
 // query and the page snapshot's element list share its selector and role rules.
-// It must stay self-contained: engines serialize this function into the page.
+// Each function must stay self-contained: engines serialize it into the page.
 
-/** Page-side hit-test / focus inspect, or with `snapshot` the visible elements
- *  of the top document. */
-export function describeHit(args: { x?: number; y?: number; preferFocus?: boolean; focusedOnly?: boolean; region?: { x: number; y: number; width: number; height: number }; snapshot?: { max: number } }): Record<string, unknown> {
+/** Page-side hit-test / focus inspect, with `snapshot` the visible elements of
+ *  the top document, or with `state` one element's `BrowserElementState` (and
+ *  `sensitive` for a field that says no more than filled or empty). */
+export function describeHit(args: { x?: number; y?: number; preferFocus?: boolean; focusedOnly?: boolean; region?: { x: number; y: number; width: number; height: number }; snapshot?: { max: number }; state?: Element }): Record<string, unknown> {
   const quote = (value: string) =>
     typeof CSS !== "undefined" && typeof CSS.escape === "function"
       ? CSS.escape(value)
@@ -59,6 +60,51 @@ export function describeHit(args: { x?: number; y?: number; preferFocus?: boolea
         ? ((element.getAttribute("type") ?? "text") === "checkbox" ? "checkbox" : "textbox")
         : implicitRole[tag]);
   };
+  // What a control is set to. Never what a person typed, nor how long it is.
+  const stateOf = (node: Element): Record<string, unknown> => {
+    const attribute = (key: string) => (node.getAttribute(key) ?? "").trim().toLowerCase();
+    const matches = (selector: string) => { try { return node.matches(selector); } catch { return false; } };
+    const tag = node.tagName.toLowerCase();
+    const type = tag === "input" ? (node as HTMLInputElement).type : "";
+    const role = attribute("role");
+    const plain = tag === "input" && ["button", "submit", "reset", "image", "hidden", "range", "color", "checkbox", "radio"].includes(type);
+    const field = tag === "input" || tag === "textarea" || tag === "select"
+      || (node as HTMLElement).isContentEditable === true || role === "textbox" || role === "searchbox";
+    let value: "filled" | "empty" | undefined;
+    if (tag === "input" && !plain) {
+      const input = node as HTMLInputElement;
+      // A half-typed number or date reads as "" but is there.
+      value = input.value || input.validity?.badInput ? "filled" : "empty";
+    } else if (tag === "textarea") value = (node as HTMLTextAreaElement).value ? "filled" : "empty";
+    else if (field && tag !== "input" && tag !== "select") value = (node.textContent ?? "").trim() ? "filled" : "empty";
+    if (field && !plain) {
+      const words = ["name", "id", "aria-label", "placeholder"].map(attribute)
+        .concat(Array.from((node as HTMLInputElement).labels ?? []).map((label) => (label.textContent ?? "").slice(0, 300).toLowerCase())).join(" ");
+      if (type === "password"
+        || /(^|\s)(one-time-code|current-password|new-password|cc-[a-z-]+)(\s|$)/.test(attribute("autocomplete"))
+        || /passw|passcode|secret|\bpin\b|\botp\b|one.?time.?code|\bcv[vc]\d?\b|card.?(number|expir)|security.?(code|answer)|\bssn\b/.test(words)) {
+        return { ...(value ? { value } : {}), sensitive: true };
+      }
+    }
+    const out: Record<string, unknown> = {};
+    if (type === "checkbox" || type === "radio") {
+      out.checked = type === "checkbox" && (node as HTMLInputElement).indeterminate ? "mixed" : (node as HTMLInputElement).checked;
+    } else if (["true", "false", "mixed"].includes(attribute("aria-checked"))) {
+      out.checked = attribute("aria-checked") === "mixed" ? "mixed" : attribute("aria-checked") === "true";
+    }
+    if (["true", "false"].includes(attribute("aria-expanded"))) out.expanded = attribute("aria-expanded") === "true";
+    else if (tag === "summary" && node.parentElement?.tagName === "DETAILS") out.expanded = (node.parentElement as HTMLDetailsElement).open;
+    if (matches(":disabled") || attribute("aria-disabled") === "true") out.disabled = true;
+    if ((node as HTMLInputElement).required === true || attribute("aria-required") === "true") out.required = true;
+    if ((attribute("aria-invalid") && attribute("aria-invalid") !== "false") || matches(":user-invalid")) out.invalid = true;
+    if (value) out.value = value;
+    if (tag === "select") {
+      const chosen = Array.from((node as HTMLSelectElement).selectedOptions).slice(0, 20)
+        .map((option) => (option.label || option.text).replace(/\s+/g, " ").trim()).filter(Boolean).join(", ");
+      if (chosen) out.selected = chosen.slice(0, 2_000);
+    }
+    return out;
+  };
   const describe = (element: Element | null): Record<string, unknown> => {
     if (!(element instanceof Element) || element === document.body || element === document.documentElement) {
       return {};
@@ -103,6 +149,7 @@ export function describeHit(args: { x?: number; y?: number; preferFocus?: boolea
       attributes,
     };
   };
+  if (args.state) return stateOf(args.state);
   if (args.snapshot) {
     const max = args.snapshot.max;
     const scroll = { x: Math.round(window.scrollX), y: Math.round(window.scrollY) };
@@ -192,6 +239,7 @@ export function describeHit(args: { x?: number; y?: number; preferFocus?: boolea
       const tag = node.tagName.toLowerCase();
       const role = roleFor(node, tag);
       const name = nameFor(node, field, role);
+      const { sensitive: _sensitive, ...state } = stateOf(node);
       const left = Math.round(Math.max(0, rect.left));
       const top = Math.round(Math.max(0, rect.top));
       return {
@@ -200,6 +248,7 @@ export function describeHit(args: { x?: number; y?: number; preferFocus?: boolea
         ...(role ? { role } : {}),
         ...(name ? { name } : {}),
         ...(text ? { text } : {}),
+        ...(Object.keys(state).length ? { state } : {}),
         bounds: {
           x: left,
           y: top,
@@ -245,3 +294,92 @@ export function describeHit(args: { x?: number; y?: number; preferFocus?: boolea
     : (args.preferFocus && focusedEditable ? active : (hit ?? active));
   return describe(element);
 }
+
+export interface CoverPart { tag: string; selector: string; role: string; name: string }
+export interface RectHit {
+  x: number; y: number; width: number; height: number; hit: boolean; visible: boolean;
+  cover?: CoverPart & { container?: CoverPart & { kind: "dialog" | "overlay" } };
+}
+
+/** Whether a click at the middle of the element's visible part reaches it, and
+ *  what lies over it when not. Runs with the element as `this` or as `node`. */
+export function pageRectHit(this: unknown, node?: Element): RectHit {
+  const self = node instanceof Element ? node : this as Element;
+  const r = self.getBoundingClientRect();
+  const left = Math.max(r.left, 0);
+  const top = Math.max(r.top, 0);
+  const right = Math.min(r.right, window.innerWidth);
+  const bottom = Math.min(r.bottom, window.innerHeight);
+  const x = (left + right) / 2;
+  const y = (top + bottom) / 2;
+  const style = getComputedStyle(self);
+  const visible = r.width > 0 && r.height > 0 && style.visibility !== "hidden" && style.display !== "none";
+  const over = visible && right > left && bottom > top ? document.elementFromPoint(x, y) : null;
+  const hit = Boolean(over && (over === self || self.contains(over) || over.contains(self) && (self as HTMLElement).tagName === "LABEL"));
+  const out: RectHit = { x, y, width: r.width, height: r.height, hit, visible };
+  if (hit || !over) return out;
+  // Page text: short, one line, and never what a person typed.
+  const short = (value: string) => {
+    const line = value.replace(/[\p{C}\s]+/gu, " ").trim();
+    if (line.length <= 60) return line;
+    const head = line.slice(0, 61);
+    const space = head.lastIndexOf(" ");
+    // Half of a word could be half of a secret that redaction then misses.
+    return space > 0 ? `${head.slice(0, space)}…` : /^[\x21-\x7e]+$/.test(head) ? "" : `${line.slice(0, 60)}…`;
+  };
+  const typed = (el: Element) => (el as HTMLElement).isContentEditable === true
+    || el.matches('input, textarea, select, script, style, noscript, template, [role="textbox"], [role="searchbox"], [role="combobox"]');
+  const textOf = (root: Element): string => {
+    let text = "";
+    let budget = 300;
+    const walk = (at: Node) => {
+      if (budget <= 0 || text.length > 200) return;
+      budget -= 1;
+      if (at.nodeType === 3) text += ` ${at.nodeValue ?? ""}`;
+      else if (at instanceof Element && !typed(at)) for (const child of Array.from(at.childNodes)) walk(child);
+    };
+    walk(root);
+    return text;
+  };
+  const describe = (el: Element) => {
+    const word = (value: string | null) => (value ?? "").replace(/[^\p{L}\p{N}_-]/gu, "").slice(0, 40);
+    const tag = word(el.tagName.toLowerCase());
+    const testId = word(el.getAttribute("data-testid"));
+    const classes = Array.from(el.classList).slice(0, 2).map((name) => word(name)).filter(Boolean);
+    const labelledBy = (el.getAttribute("aria-labelledby") ?? "").split(/\s+/)
+      .map((id) => { const label = id ? document.getElementById(id) : null; return label ? textOf(label) : ""; }).join(" ").trim();
+    const implicit: Record<string, string> = { a: "link", button: "button", dialog: "dialog", img: "img", nav: "navigation", iframe: "frame" };
+    return {
+      tag,
+      selector: word(el.id) ? `#${word(el.id)}` : testId ? `[data-testid="${testId}"]` : classes.map((name) => `.${name}`).join(""),
+      role: word(el.getAttribute("role")) || (implicit[tag] ?? ""),
+      name: short(el.getAttribute("aria-label") || labelledBy || el.getAttribute("alt") || el.getAttribute("title") || textOf(el)),
+    };
+  };
+  out.cover = describe(over);
+  const dialogs = 'dialog, [role="dialog"], [role="alertdialog"], [aria-modal="true"]';
+  let overlay: Element | null = null;
+  // Only what the element itself is not inside says why it cannot be reached.
+  for (let at: Element | null = over; at && !at.contains(self); at = at.parentElement) {
+    if (at.matches(dialogs)) {
+      if (at !== over) out.cover.container = { kind: "dialog", ...describe(at) };
+      return out;
+    }
+    if (["fixed", "sticky"].includes(getComputedStyle(at).position)) overlay = at;
+  }
+  if (overlay && overlay !== over) out.cover.container = { kind: "overlay", ...describe(overlay) };
+  return out;
+}
+
+/** Built from page text, so its words must not be read as an engine failure. */
+export class CoveredError extends Error {}
+
+const coverPart = (part: CoverPart): string =>
+  `<${part.tag}>${part.selector ? ` ${part.selector}` : ""}${part.role ? ` role=${part.role}` : ""}${part.name ? ` ${JSON.stringify(part.name)}` : ""}`;
+
+export const coveredBy = (box: RectHit): string => {
+  const { cover } = box;
+  if (!cover) return "element is covered by another element";
+  const inside = cover.container ? `, inside ${cover.container.kind} ${coverPart(cover.container)}` : "";
+  return `element is covered by another element: ${coverPart(cover)}${inside}, at point (${Math.round(box.x)}, ${Math.round(box.y)})`;
+};

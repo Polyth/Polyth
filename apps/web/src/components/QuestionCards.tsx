@@ -5,8 +5,8 @@
 // only on the final valid step. Draft answers live in a module-level map so
 // navigation, remounts, and reconnects never lose them. Once answered,
 // declined or expired, QuestionRecord takes over the same row.
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { withoutSessionLinks, type JsonObject, type QuestionItem } from "@polyth/contracts";
+import { Fragment, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
+import { withoutSessionLinks, type JsonObject, type QuestionItem, type QuestionOption } from "@polyth/contracts";
 import { api } from "@polyth/session/web-api";
 import type { QuestionMsg } from "../reduce.ts";
 import {
@@ -14,6 +14,7 @@ import {
   type AnswerMap,
 } from "../questionSerializers.ts";
 import { TextWithChats } from "../markdown.tsx";
+import QuestionPreview, { type QuestionResourceContext } from "./QuestionPreview.tsx";
 import QuestionRecord from "./QuestionRecord.tsx";
 import AdaptiveTextInput, { type TextInputHandle } from "./input/AdaptiveTextInput.tsx";
 import { announce } from "./a11y/live.tsx";
@@ -33,6 +34,9 @@ import {
   MarkdownIcon,
 } from "./ui/index.ts";
 
+/** "Other" among the option values; no runtime sends an empty one. */
+const OTHER_OPTION = "";
+
 // Draft answers survive card remounts (tab switches, WS reconnect replays).
 const drafts = new Map<string, AnswerMap>();
 
@@ -44,10 +48,13 @@ function copyQuestions(text: string, what: string): void {
   });
 }
 
-function OptionField({ item, answer, onChange }: {
+const hasPreview = (option: QuestionOption): option is QuestionOption & { preview: string } => option.preview !== undefined;
+
+function OptionField({ item, answer, onChange, resourceContext }: {
   item: QuestionItem;
   answer: string | string[] | undefined;
   onChange: (a: string | string[]) => void;
+  resourceContext?: QuestionResourceContext;
 }) {
   const groupName = useId();
   const otherInput = useRef<TextInputHandle>(null);
@@ -57,6 +64,20 @@ function OptionField({ item, answer, onChange }: {
   const selected = new Set(Array.isArray(answer) ? answer : answer !== undefined ? [answer] : []);
   const otherValue = [...selected].find((v) => !options.some((o) => o.value === v));
   const otherOn = otherValue !== undefined;
+
+  // One choice shows one preview beside the options: the option last focused,
+  // else the chosen one, else the first that has any, so it is plain that there
+  // is something to see. On a narrow card it opens under its option instead and
+  // stays open, so choosing the next one moves nothing under the finger. Many
+  // choices keep every preview under its option.
+  const previews = options.some(hasPreview);
+  const beside = previews && !multi;
+  const [focused, setFocused] = useState<string | null>(null);
+  const chosen = otherOn ? OTHER_OPTION : options.find((o) => selected.has(o.value))?.value;
+  const active = beside ? focused ?? chosen ?? options.find(hasPreview)!.value : null;
+  const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
+  if (active !== null && !opened.has(active)) setOpened(new Set([...opened, active]));
+  const activeHasNone = beside && !options.some((o) => o.value === active && hasPreview(o));
 
   // Choosing "Other" is a request to type: the field appears with the caret.
   useEffect(() => {
@@ -87,12 +108,20 @@ function OptionField({ item, answer, onChange }: {
       role={multi ? "group" : "radiogroup"}
       aria-label={withoutSessionLinks(item.prompt)}
       data-kind={multi ? "multi" : "single"}
+      {...(beside ? {
+        "data-previews": "",
+        style: { "--question-rows": options.length + (item.allowOther ? otherOn ? 2 : 1 : 0) } as CSSProperties,
+      } : {})}
     >
-      {options.map((o) => {
+      {options.map((o, index) => {
         const on = selected.has(o.value);
+        const previewId = hasPreview(o) && (multi || opened.has(o.value)) ? `${groupName}-preview-${index}` : undefined;
         return (
-          <label key={o.value} className={`question-option${on ? " selected" : ""}`}>
+          <Fragment key={o.value}>
+          <label className={`question-option${on ? " selected" : ""}`}>
             <input
+              {...(previewId ? { "aria-details": previewId } : {})}
+              {...(beside ? { onFocus: () => setFocused(o.value) } : {})}
               type={multi ? "checkbox" : "radio"}
               name={groupName}
               checked={on}
@@ -107,6 +136,10 @@ function OptionField({ item, answer, onChange }: {
               {o.description && <span className="question-option-desc ui-meta"><TextWithChats text={o.description} /></span>}
             </span>
           </label>
+          {previewId && hasPreview(o) && (
+            <QuestionPreview option={o} id={previewId} active={o.value === active} resourceContext={resourceContext} />
+          )}
+          </Fragment>
         );
       })}
       {item.allowOther && (
@@ -115,6 +148,7 @@ function OptionField({ item, answer, onChange }: {
             type={multi ? "checkbox" : "radio"}
             name={groupName}
             checked={otherOn}
+            {...(beside ? { onFocus: () => setFocused(OTHER_OPTION) } : {})}
             onChange={(e) => {
               if (multi && !e.target.checked) {
                 onChange([...selected].filter((v) => options.some((o) => o.value === v)));
@@ -145,17 +179,20 @@ function OptionField({ item, answer, onChange }: {
           onTextChange={setOther}
         />
       )}
+      {activeHasNone && <div className="question-preview-none ui-meta" aria-hidden="true">{tr("questioncards.noPreview")}</div>}
     </div>
   );
 }
 
 /** The open question, rendered as its own timeline row. */
-export default function QuestionPrompt({ m, sessionId, entering = false, leaving = false }: {
+export default function QuestionPrompt({ m, sessionId, entering = false, leaving = false, resourceContext }: {
   m: QuestionMsg;
   /** The session whose log holds the ask (a subagent mirror included). */
   sessionId: string;
   entering?: boolean;
   leaving?: boolean;
+  /** Where an option preview's own files are read from. */
+  resourceContext?: QuestionResourceContext;
 }) {
   const id = useId();
   const cardRef = useRef<HTMLElement>(null);
@@ -374,6 +411,7 @@ export default function QuestionPrompt({ m, sessionId, entering = false, leaving
               item={item}
               answer={answers[item.id]}
               onChange={(a) => setAnswer(item.id, a)}
+              resourceContext={resourceContext}
             />
           )}
         </div>

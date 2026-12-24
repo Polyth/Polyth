@@ -1698,6 +1698,70 @@ test("stable owned authority recovers after a generation bump without killing th
   }
 });
 
+test("a runtime recovery uses the harness's own limits, bounded by the model's window, and says why and where the rest is", async () => {
+  const endpoint: RuntimeEndpoint = {
+    authorityId: "owned:stable",
+    continuity: "generation-only",
+    generation: 2,
+    url: "http://runtime.invalid",
+    location: { directory: "/project" },
+    control: { kind: "owned", instanceToken: "stable-instance" },
+    config: { kind: "read-only" },
+    authentication: { kind: "none" },
+  };
+  const recover = async (options: { limits?: boolean; window?: number; reachable?: boolean; private?: boolean; kept?: boolean }) => {
+    const { dir, store, project, sessions } = harness(borrowedConfirmRuntime(endpoint, []), "polyth-epoch-limits-", {
+      harnesses: {
+        staticFeatures: () => undefined,
+        recoveryLimits: (id) => options.limits && id === "roomy" ? { maxMessages: 200, maxChars: 80_000 } : undefined,
+      },
+      modelContextLimit: async (model, id) => model.modelID === "m" && id === "roomy" ? options.window : undefined,
+      ownHistoryReachable: async () => options.reachable === true,
+    });
+    const sessionId = "session-limits";
+    try {
+      const projection = projectionFor(project, endpoint, sessionId, "backend-old", "owned:stable");
+      projection.runtimeControl = "owned";
+      projection.resolvedHarnessId = "roomy";
+      projection.model = { providerID: "p", modelID: "m" };
+      if (options.private) projection.privateSession = true;
+      projection.runtimeBinding = { ...projection.runtimeBinding!, generation: 1, continuity: options.kept ? "verified" : "generation-only" };
+      await store.upsertProjection(projection);
+      for (let i = 0; i < 60; i += 1) {
+        await store.append(sessionId, "user/message", { text: i === 2 ? "OLD-DECISION: two languages" : `ask ${i}` });
+        await store.append(sessionId, "assistant/message", { text: `report ${i} ${"r".repeat(2_500)}` });
+      }
+      await sessions.send(sessionId, { text: "go on" });
+      const sent = (await store.events(sessionId)).findLast((event) => event.type === "user/message")!;
+      return (sent.data as { recoveryContext?: string }).recoveryContext ?? "";
+    } finally {
+      await store.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+
+  const [roomy, unknownWindow, plain, hidden, kept] = await Promise.all([
+    recover({ limits: true, window: 200_000, reachable: true }),
+    recover({ limits: true }),
+    recover({ window: 200_000, reachable: true }),
+    recover({ private: true }),
+    recover({ private: true, kept: true }),
+  ]);
+  assert.match(roomy, /OLD-DECISION/);
+  assert.ok(roomy.length > 60_000 && roomy.length <= 80_000, `${roomy.length}`);
+  assert.match(roomy, /native history could not be verified/);
+  assert.match(roomy, /session\.messages.*"session-limits"/);
+  for (const text of [unknownWindow, plain, hidden]) {
+    assert.ok(text.length > 0 && text.length <= 16_000, `${text.length}`);
+    assert.doesNotMatch(text, /OLD-DECISION/);
+  }
+  assert.match(plain, /session\.messages/);
+  assert.doesNotMatch(unknownWindow, /session\.messages/);
+  assert.match(hidden, /private native session is not kept/);
+  assert.match(kept, /native history could not be verified/, "Polyth kept its file, and the check failed");
+  assert.doesNotMatch(kept, /is not kept/);
+});
+
 /** An epoch-pending owned session whose fresh leg's first turn is confirmed
  *  only when the test says so. Mocked timers start inside that call, so the
  *  admission bound is the only timer the test moves. */
@@ -2328,3 +2392,100 @@ function queuedCount(events: Awaited<ReturnType<ReturnType<typeof createStore>["
 function deliveredQueue(events: Awaited<ReturnType<ReturnType<typeof createStore>["events"]>>): number {
   return events.filter((event) => event.type === "queue/dispatched").length;
 }
+
+/** An owned harness whose native session can be continued by a new process:
+ *  each runtime is one generation, and the check decides what it promises. */
+const resumable = (attempt: (n: number, end: () => void) => void) => {
+  const state = { proven: true, generation: 1, resumes: 0, retired: 0, submitted: [] as Array<{ text: string; retold: boolean }> };
+  let current: AgentRuntime | undefined;
+  const create = (): AgentRuntime => {
+    const submitted: string[] = [];
+    const old = !state.proven;
+    let fresh = false;
+    const generation = ++state.generation;
+    const endpoint = (): RuntimeEndpoint => ({
+      authorityId: "owned:stable", continuity: old && !fresh ? "generation-only" : "verified", generation,
+      url: "http://runtime.invalid", location: { directory: "/project" },
+      control: { kind: "owned", instanceToken: "i" }, config: { kind: "read-only" }, authentication: { kind: "none" },
+    });
+    const base = borrowedConfirmRuntime(endpoint(), submitted);
+    return {
+      ...base,
+      endpoint: async () => endpoint(),
+      ensureSession: async (input) => {
+        if (input.backendSessionId === "backend-old") attempt(++state.resumes, () => { state.proven = false; });
+        return input.backendSessionId!;
+      },
+      resetSessionOperation: async (input, operationId) => { fresh = true; state.proven = true; return base.resetSessionOperation!(input, operationId); },
+      startTurnOperation: async (request) => {
+        state.submitted.push({ text: request.text, retold: /REMEMBER-ME/.test(JSON.stringify(request)) });
+        return { kind: "confirmed", value: {} };
+      },
+    };
+  };
+  return { state, pool: { forProject: async () => current ??= create(), retireSession: async () => { state.retired += 1; current = undefined; } } };
+};
+const resumeFailure = (nativeResume: "refused" | "not-started") => Object.assign(new Error("claude exited with code 1"), { nativeResume });
+
+const withResumable = async (
+  attempt: Parameters<typeof resumable>[0],
+  run: (f: ReturnType<typeof harness> & { state: ReturnType<typeof resumable>["state"]; sessionId: string }) => Promise<void>,
+) => {
+  const fake = resumable(attempt);
+  const f = harness(await fake.pool.forProject(), "polyth-resume-", { runtimes: fake.pool as never });
+  const sessionId = "session-resume";
+  try {
+    const endpoint = (await (await fake.pool.forProject()).endpoint!())!;
+    const projection = projectionFor(f.project, endpoint, sessionId, "backend-old");
+    projection.status = "idle";
+    projection.runtimeControl = "owned";
+    projection.privateSession = true;
+    projection.runtimeBinding = { ...projection.runtimeBinding!, generation: 1 };
+    await f.store.upsertProjection(projection);
+    await f.store.append(sessionId, "user/message", { text: "REMEMBER-ME" });
+    await f.store.append(sessionId, "assistant/message", { text: "ok" });
+    await run({ ...f, state: fake.state, sessionId });
+  } finally {
+    await f.store.close();
+    rmSync(f.dir, { recursive: true, force: true });
+  }
+};
+
+test("a refused resume goes on from one retelling in the same send, and the next message is an ordinary one", async () => {
+  await withResumable((_n, end) => { end(); throw resumeFailure("refused"); }, async ({ sessions, store, state, sessionId }) => {
+    await sessions.send(sessionId, { text: "go on" });
+    await waitFor(() => state.submitted.length === 1);
+    assert.deepEqual(state.submitted, [{ text: state.submitted[0]!.text, retold: true }]);
+    assert.equal(state.resumes, 1, "the refused file is not tried again");
+    const epochs = async () => (await store.events(sessionId)).filter((event) => event.type === "runtime/epoch-replaced").length;
+    assert.equal(await epochs(), 1);
+    await store.append(sessionId, "turn/stopped", { reason: "completed" });
+    await sessions.send(sessionId, { text: "and again" });
+    await waitFor(async () => state.submitted.length === 2 || (await store.queueList(sessionId)).length > 0);
+    assert.equal(await epochs(), 1);
+    assert.equal(state.resumes, 1);
+  });
+});
+
+test("a resume that failed for another reason keeps the native session: the next message continues it", async () => {
+  await withResumable((n) => { if (n === 1) throw resumeFailure("not-started"); }, async ({ sessions, store, state, sessionId }) => {
+    await assert.rejects(sessions.send(sessionId, { text: "go on" }), /exited with code 1/);
+    assert.equal(state.submitted.length, 0);
+    assert.equal(state.retired, 1, "the dead runtime is not reused");
+    assert.equal((await store.projection(sessionId))?.status, "idle", "nothing was started, so nothing is unknown");
+    await sessions.send(sessionId, { text: "go on" });
+    await waitFor(() => state.submitted.length === 1);
+    assert.equal(state.submitted[0]!.retold, false);
+    assert.equal(state.resumes, 2);
+    assert.equal((await store.projection(sessionId))?.backendSessionId, "backend-old");
+    assert.ok(!(await store.events(sessionId)).some((event) => event.type === "runtime/epoch-replaced"));
+  });
+});
+
+test("a refusal whose proof could not be ended is tried once more, never forever", async () => {
+  await withResumable(() => { throw resumeFailure("refused"); }, async ({ sessions, state, sessionId }) => {
+    await assert.rejects(sessions.send(sessionId, { text: "go on" }));
+    assert.equal(state.resumes, 2);
+    assert.equal(state.submitted.length, 0);
+  });
+});

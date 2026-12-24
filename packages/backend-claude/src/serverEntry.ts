@@ -20,9 +20,11 @@ import { claudeAuthFingerprint, createClaudeRuntime, discoverClaudeModels, inval
 import { openRemoteHandsSession } from "./remoteHands.ts";
 import { claudeAgentToolsTimeoutMs, gateClaudeAgentTools, hasPolythAgentToolsMcp } from "./mcpReadiness.ts";
 import { createClaudeNativePlugins } from "./nativePlugins.ts";
+import { claudeCliVersion } from "./discovery.ts";
 import { claudeConfigDir, createClaudePreferences, nativeSkillsUnsupported } from "./preferences.ts";
 import { createClaudeProvisioner } from "./provisioner.ts";
 import { createClaudeSmallModelRunner } from "./smallModel.ts";
+import { claudeAcceptsPrivateFile, forgetClaudeSideFiles, takeClaudeSideFiles } from "./privateHistory.ts";
 import { claudeProjectsDir, findClaudeTranscript, isClaudeBookkeepingLine, listClaudeSessions, readClaudeSession } from "./history.ts";
 const exec = promisify(execFile);
 const windowsShim = (command: string) => process.platform === "win32" && /\.(?:cmd|bat)$/i.test(command);
@@ -114,8 +116,9 @@ export const claudeRemoteWorkspace = (input: {
     },
 });
 
-/** SDK protocol markers only; local credentials and config never travel. */
-const REMOTE_CLAUDE_ENV = /^(?:CLAUDE_CODE_ENTRYPOINT|CLAUDE_AGENT_SDK_[A-Z0-9_]+)$/;
+/** SDK protocol markers and the claude.ai connectors switch only; local
+ *  credentials and config never travel. */
+const REMOTE_CLAUDE_ENV = /^(?:CLAUDE_CODE_ENTRYPOINT|ENABLE_CLAUDEAI_MCP_SERVERS|CLAUDE_AGENT_SDK_[A-Z0-9_]+)$/;
 const NATIVE_SESSION_ID = /^[A-Za-z0-9][A-Za-z0-9-]{0,127}$/;
 
 /** The SDK's spawn request, re-aimed at the remote host over SSH. */
@@ -252,7 +255,7 @@ const claudeAccountStatus = async (account?: ResolvedHarnessAccount): Promise<Ha
  *  transcripts. */
 export function createClaudeProvider(host: ServerPackageHost, account?: ResolvedHarnessAccount): HarnessProvider {
     const harnessId = account ? account.harnessId : "claude";
-    const projectsDir = account ? join(account.dir, "projects") : claudeProjectsDir();
+    const projectsDir = () => claudeProjectsDir(account?.dir);
     const resolveBinary = async () => {
         const resolved = await resolveClaudeBinary();
         return { command: resolved.command, sdkCommand: resolved.sdkCommand, env: { ...resolved.env, ...accountEnv(account) } };
@@ -322,14 +325,21 @@ export function createClaudeProvider(host: ServerPackageHost, account?: Resolved
         nativeTranscriptPath: async (nativeSessionId) => {
             const known = transcripts.get(nativeSessionId);
             if (known && await stat(known).then((info) => info.isFile(), () => false)) return known;
-            const found = await findClaudeTranscript(nativeSessionId, projectsDir);
+            const found = await findClaudeTranscript(nativeSessionId, projectsDir());
             if (found) transcripts.set(nativeSessionId, found);
             else transcripts.delete(nativeSessionId);
             return found;
         },
         nativeTranscriptBookkeeping: isClaudeBookkeepingLine,
-        // Private sessions run with the SDK's `persistSession: false`.
-        descriptor: { id: harnessId, name: "Claude Code", integration: "Agent SDK", priority: 0, setupUrl: "https://code.claude.com/docs/en/setup", installCommand: vendorScriptInstallCommand(CLAUDE_INSTALLER, process.platform), signInCommand: "claude auth login", updateCommand: ["claude", "update"], releaseSource: { kind: "npm", package: "@anthropic-ai/claude-code" }, remoteHost: { binary: CLAUDE_REMOTE_BINARY, installCommand: vendorScriptInstallCommand(CLAUDE_INSTALLER), signInCommand: "claude auth login", ...(account ? {} : { sessions: true, localPlacement: true }) }, privateSessions: true, personSandbox: true },
+        privateHistory: {
+            settle: (dirs) => takeClaudeSideFiles(dirs, claudeConfigDir(account?.dir)),
+            forget: (dirs) => forgetClaudeSideFiles(dirs, claudeConfigDir(account?.dir)),
+        },
+        // About 20k tokens: a tenth of the smallest current Claude window.
+        recoveryLimits: { maxMessages: 200, maxChars: 80_000 },
+        // A private session resumes a file Polyth keeps, or runs with the
+        // SDK's `persistSession: false`.
+        descriptor: { id: harnessId, name: "Claude Code", integration: "Agent SDK", priority: 0, setupUrl: "https://code.claude.com/docs/en/setup", installCommand: vendorScriptInstallCommand(CLAUDE_INSTALLER, process.platform), signInCommand: "claude auth login", updateCommand: ["claude", "update"], releaseSource: { kind: "npm", package: "@anthropic-ai/claude-code" }, remoteHost: { binary: CLAUDE_REMOTE_BINARY, installCommand: vendorScriptInstallCommand(CLAUDE_INSTALLER), signInCommand: "claude auth login", ...(account ? {} : { sessions: true, localPlacement: true }) }, privateSessions: true, keepsPrivateHistory: true, accountConnectors: "claude.ai connectors (mail, calendar and so on)", personSandbox: true },
         // SDK-hosted sessions do not guarantee a semantic native title. The
         // canonical layer should therefore publish its fallback immediately;
         // an explicit customTitle event may still refine it later.
@@ -475,6 +485,15 @@ export function createClaudeProvider(host: ServerPackageHost, account?: Resolved
                 }
             }
             const { command, sdkCommand, env } = await resolveBinary();
+            if (context.privateHistoryDir) {
+                const version = (await claudeCliVersion(command))?.join(".") ?? "unknown";
+                if (!await claudeAcceptsPrivateFile(command, version, env)) {
+                    // As before Polyth kept such chats: private, and retold
+                    // once its process ends.
+                    console.warn(`[polyth] Claude Code ${version} does not accept a conversation file from Polyth; private chat ${context.sessionId ?? ""} is not kept`);
+                    context = { ...context, privateHistoryDir: undefined };
+                }
+            }
             // A stable id across processes lets a checked native session
             // continue in the next one (HarnessContext.nativeContinuity).
             const authority = await createHarnessProcessAuthority(stateFile(context), true);
@@ -532,11 +551,11 @@ export function createClaudeProvider(host: ServerPackageHost, account?: Resolved
         source: {
             async list(context) {
                 if (context.remote) return [];
-                return listClaudeSessions(context.cwd, projectsDir);
+                return listClaudeSessions(context.cwd, projectsDir());
             },
             read: (context, ref) => {
                 if (context.remote) throw Object.assign(new Error("Local execution only"), { code: "unsupported" });
-                return readClaudeSession(context, ref, projectsDir);
+                return readClaudeSession(context, ref, projectsDir());
             },
         },
     };

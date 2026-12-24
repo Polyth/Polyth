@@ -27,7 +27,7 @@ import { MORE_TOOLS_ID, READ_SKILL_ID, readMoreToolsRequest, readSkillRequest, t
 export const AGENT_TOOLS_MCP_NAME = "polyth-agent-tools";
 export const AGENT_TOOLS_PATH = "/internal/agent-tools";
 export const AGENT_TOOLS_MCP_PATH = `${AGENT_TOOLS_PATH}/mcp`;
-const POLYTH_SESSION_CONTROL_TOOL_ID = "harness-runtime.polyth-control";
+export const POLYTH_SESSION_CONTROL_TOOL_ID = "harness-runtime.polyth-control";
 
 interface AgentToolBinding {
   id: string;
@@ -436,7 +436,14 @@ export function createAgentToolBridge(opts: {
     let called = input;
     let note = "";
     for (const subject of polythSessionAuthorizationSubjects(descriptor, scopedGrant, input)) {
-      const answer = await authorize(subject, scopedGrant, signal, input);
+      let answer: AgentToolAuthz | OutgoingAnswer;
+      try {
+        answer = await authorize(subject, scopedGrant, signal, input);
+      } catch (error) {
+        // Input nobody can be asked about: say what is wrong with it.
+        if ((error as { code?: unknown }).code !== "invalid-input") throw error;
+        return fail(400, "tool-failed", (error as Error).message);
+      }
       if (typeof answer === "object" && answer.verdict === "deny") {
         return fail(409, "asked-to-change", reviseByPersonNote(descriptor.name, answer.words));
       }

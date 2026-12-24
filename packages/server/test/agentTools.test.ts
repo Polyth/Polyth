@@ -564,3 +564,38 @@ test("a tool runs for the person the session currently acts for, read at call ti
   await bridge.route(rc as never);
   assert.deepEqual(seen, ["usr_ann", "usr_bea", undefined]);
 });
+
+test("input the authorizer refuses to put to a person comes back as a clear tool error", async () => {
+  const registry = createCapabilityContributionRegistry();
+  let ran = false;
+  registry.register("example-feature", {
+    descriptor: {
+      id: "example-feature.run", kind: "tool", owner: "example-feature", scope: "space", revision: "1",
+      name: "run", description: "run", inputSchema: { type: "object", properties: {} }, trust: "credentialed", mutating: true,
+    },
+    execute: async () => { ran = true; return { output: "" }; },
+  });
+  let refusal: Error = Object.assign(new Error("refs must contain only POLYTH_SAFE_* names"), { code: "invalid-input" });
+  const bridge = createAgentToolBridge({
+    executor: (id) => registry.executor(id),
+    contribution: (id) => registry.contribution(id),
+    authorize: () => { throw refusal; },
+  });
+  const descriptor = registry.list()[0]!.descriptor as Extract<import("@polyth/contracts").AgentCapabilityDescriptor, { kind: "tool" }>;
+  const grant = bridge.mint({ spaceId: "space-a", projectId: "project-a", sessionId: "session-a", cwd: "/workspace/a", tools: [descriptor] });
+  let answer: unknown;
+  const call = () => bridge.route({
+    path: AGENT_TOOLS_MCP_PATH,
+    method: "POST",
+    ingress: { kind: "public-http", listenerId: "public", loopback: true, secure: false },
+    req: { headers: { authorization: `Bearer ${grant.token}` } },
+    body: async () => ({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "run", arguments: {} } }),
+    json: (_code: number, value: unknown) => { answer = value; },
+  } as never);
+  await call();
+  assert.match(JSON.stringify(answer), /refs must contain only/);
+  assert.equal(ran, false);
+  refusal = new Error("broken");
+  await call().catch(() => undefined);
+  assert.equal(ran, false, "any other failure still runs nothing");
+});

@@ -675,10 +675,13 @@ export const personOwned = (item: Pick<MemoryRecordDto, "pinned" | "authoredBy" 
 /** One recalled note as the model reads it: a short handle, then its title and
  * either the whole note or its opening lines. */
 type RecalledNote = MemoryContribution["selected"][number] & { handle: string };
-const memoryEnvelope = (items: readonly RecalledNote[]): string => {
+/** What the memory policy says about the block, for a chat that starts without it. */
+const RECALL_EXPLAINED = "Project notes that may bear on this turn; ignore one that does not apply. A shortened note gives its full size: read it with memory_get and its [id]. Never copy a note labelled personal anywhere others can read.";
+const memoryEnvelope = (items: readonly RecalledNote[], explain = false): string => {
   if (!items.length) return "";
   return [
     "<polyth-project-memory>",
+    ...(explain ? [RECALL_EXPLAINED] : []),
     ...items.map((item) => `[${item.handle}${recordLabel(item)}] ${item.text}`),
     "</polyth-project-memory>",
   ].join("\n");
@@ -1577,7 +1580,7 @@ export function createMemoryStore(db: DatabaseSync, expectedSpaceId?: string, no
         if (selected.length >= maxRecords) continue;
         const reason = item.pinned ? "pinned" : (degraded ? "bounded-lexical-fallback" : "fts");
         const note = (text: string, truncated: boolean): RecalledNote => ({ memoryId: item.id, revision: item.revision, digest: digest(json(item)), reason, text, handle: shortId(scope, item.id), ...(truncated ? { truncated: true } : {}), ...(item.layer === "person" ? { layer: item.layer } : {}), ...(item.about ? { about: item.about } : {}), ...(item.freshness === "needs-review" ? { stale: true as const } : {}) });
-        const fits = (candidate: RecalledNote): boolean => bytes(memoryEnvelope([...selected, candidate])) <= maxBytes;
+        const fits = (candidate: RecalledNote): boolean => bytes(memoryEnvelope([...selected, candidate], input.explain)) <= maxBytes;
         const whole = note(`${item.title}\n${item.body.trim()}`, false);
         if (bytes(item.title) + bytes(item.body) <= RECALL_INLINE_BYTES && fits(whole)) { selected.push(whole); continue; }
         // The opening, shortened until it fits what is left of the budget.
@@ -1586,7 +1589,7 @@ export function createMemoryStore(db: DatabaseSync, expectedSpaceId?: string, no
           if (fits(opening)) { selected.push(opening); break; }
         }
       }
-      const modelVisibleText = selected.length ? memoryEnvelope(selected) : undefined;
+      const modelVisibleText = selected.length ? memoryEnvelope(selected, input.explain) : undefined;
       noteUse(selected.map((note) => note.memoryId));
       const status = selected.length ? (degraded ? "degraded" : "selected") : (degraded ? "degraded" : "empty");
       return { status, ...(modelVisibleText ? { modelVisibleText } : {}), selected: selected.map(({ handle: _handle, ...note }) => note), omittedCount: Math.max(0, considered - selected.length), estimate: { bytes: bytes(modelVisibleText ?? ""), estimated: true }, dataRevision: String((db.prepare("SELECT data_revision FROM memory_meta WHERE space_id=?").get(scope.spaceId) as { data_revision?: number } | undefined)?.data_revision ?? 0), settingsRevision: policy.settingsRevision, generation: policy.generation, digest: digest(modelVisibleText ?? `${status}:${policy.generation}`), reasons: [degraded ? "fts-unavailable" : "fts"] };

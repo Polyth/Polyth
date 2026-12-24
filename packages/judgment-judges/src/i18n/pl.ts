@@ -250,7 +250,7 @@ export const pl: JudgmentJudgesMessages = {
   "judgesui.builtinKeepWarmTitle": "Utrzymuj ciepło",
   "judgesui.builtinKeepWarmDesc": "Utrzymuje ciepły cache promptu niedokończonego czatu przez krótką przerwę, dzięki czemu Twoja następna wiadomość kosztuje mniej.",
   "judgesui.builtinQuietTitle": "Ciche polecenia",
-  "judgesui.builtinQuietDesc": "Gdy polecenie nie wypisuje nic przez 9 minut, pozwala mu działać dalej, jeśli wciąż wygląda na zajęte (build, testy, pobieranie), zamiast je zatrzymywać.",
+  "judgesui.builtinQuietDesc": "Gdy polecenie milczy prawie tak długo, jak pozwala ten Space, pozwala mu działać dalej, jeśli wciąż wygląda na zajęte (build, testy, pobieranie), zamiast je zatrzymywać.",
   "judgesui.builtinsTitle": "Wbudowani sędziowie",
   "judgesui.builtinsHint": "Gotowi sędziowie od Polyth. Włączasz ich i dostrajasz w Ustawienia → Judgment.",
   "judgesui.builtinOn": "Włączony",

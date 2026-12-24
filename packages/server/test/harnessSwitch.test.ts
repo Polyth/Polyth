@@ -1625,6 +1625,21 @@ test("canonical dialogue added outside the active native leg forces a fresh leg 
   f.engines.at(-1)!.complete(); await f.idle(id); await f.close();
 });
 
+test("a choice that stays on the same harness records which harness it resolved to", async () => {
+  // The native continuity check reads it: Auto names no harness itself.
+  const f = fixture(); const { id } = await f.sessions.create({ projectId: "p" });
+  await f.sessions.send(id, { text: "A1" }); f.engines[0]!.complete();
+  await f.idle(id);
+  const harnessId = (await f.store.projection(id))!.resolvedHarnessId!;
+  await f.sessions.switchHarness!(id, { mode: "pinned", harnessId });
+  await f.sessions.switchHarness!(id, { mode: "auto" });
+  assert.deepEqual((await f.store.events(id)).filter((event) => event.type === "harness/selection-changed").map((event) => event.data), [
+    { selection: { mode: "pinned", harnessId }, resolvedHarnessId: harnessId },
+    { selection: { mode: "auto" }, resolvedHarnessId: harnessId },
+  ]);
+  await f.close();
+});
+
 test("a same-harness refresh on a replaced shared runtime recovers a fresh epoch instead of failing every send", async (t) => {
   const dir = await mkdtemp(join(tmpdir(), "harness-epoch-shared-"));
   const f = fixture(join(dir, "events.db"));

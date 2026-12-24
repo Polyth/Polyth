@@ -7,6 +7,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import type { RemoteHost } from "@polyth/contracts";
+import { createWindowsPath, useWindowsPathForTest } from "@polyth/kernel/windows-path";
 import {
   createReplayBuffer,
   createTerminalService,
@@ -276,6 +277,24 @@ test("run times out a long command", async () => {
   );
   assert.equal(result.timedOut, true);
   assert.equal(t.list("p").length, 0);
+});
+
+test("a terminal and a bounded run get the PATH entries Windows gained since the server started", async () => {
+  const path = createWindowsPath({
+    platform: "win32", env: { SystemRoot: "C:\\Windows" },
+    read: async () => "    Path    REG_EXPAND_SZ    %SystemRoot%\\Added",
+  });
+  await path.refresh();
+  const restore = useWindowsPathForTest(path);
+  try {
+    const t = createTerminalService({ forcePipe: true });
+    services.push(t);
+    const inherited = await t.run({ projectId: "p", cwd, cmd: 'printf %s "$PATH"' }, { timeoutMs: 5_000, maxOutputBytes: 16_384 });
+    // A login shell's own profile may add folders around it.
+    assert.ok(inherited.output.includes(";C:\\Windows\\Added"), inherited.output);
+  } finally {
+    restore();
+  }
 });
 
 test("checkout cleanup remains blocked after an uncontained shell exits", async () => {
@@ -626,4 +645,30 @@ test("a run for a separated person starts inside their file sandbox, or not at a
   } finally {
     if (saved === undefined) delete process.env.HOME; else process.env.HOME = saved;
   }
+});
+
+test("a run that carries secrets uses pipes, sees end of input and keeps its last output", { skip: process.platform === "win32" }, async () => {
+  const t = newService();
+  const secureEnv = { POLYTH_SAFE_KEY: "fake-value" };
+  const run = (cmd: string) => t.run({ projectId: "p", cwd, cmd, secureEnv }, { timeoutMs: 10_000, maxOutputBytes: 512 * 1024 });
+  assert.equal((await run("test -t 1 && echo tty || echo pipe; cat; echo done")).output, "pipe\ndone\n");
+  // The exit event can precede the last chunks of a pipe; none may be lost.
+  assert.equal((await run("head -c 300000 /dev/zero | tr '\\0' x")).output.length, 300_000);
+  assert.equal((await run("exit 7")).exitCode, 7);
+  // A background child that keeps the pipe open does not hold the run.
+  const started = Date.now();
+  await run("sleep 8 & echo started");
+  assert.ok(Date.now() - started < 5_000);
+});
+
+test("a run without secrets still gets a terminal", { skip: !hasRealPty() }, async () => {
+  const result = await newService().run({ projectId: "p", cwd, cmd: "test -t 1 && echo tty || echo pipe" }, { timeoutMs: 10_000 });
+  assert.equal(result.output, "tty\n");
+});
+
+test("a named shell off Windows is refused before anything starts", { skip: process.platform === "win32" }, async () => {
+  await assert.rejects(
+    newService().run({ projectId: "p", cwd, cmd: "true", shellName: "bash" }),
+    (cause: Error & { code?: string }) => cause.code === "invalid-input" && /only on Windows/.test(cause.message),
+  );
 });

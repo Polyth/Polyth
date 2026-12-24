@@ -3,14 +3,16 @@
 // policy is consulted where the context is assembled (capability provisioning);
 // this module only decides and measures, it never delivers anything.
 import type { AgentCapabilityDescriptor, Disposable } from "@polyth/contracts";
-import type {
-  ContextSourcePolicy,
-  ContextSourceRef,
-  ContextSourceReport,
-  ContextSourceScope,
-  ContextSourceState,
+import {
+  ACCOUNT_CONNECTORS_SOURCE_ID,
+  type ContextSourcePolicy,
+  type ContextSourceRef,
+  type ContextSourceReport,
+  type ContextSourceScope,
+  type ContextSourceState,
 } from "@polyth/plugins";
 import type { BehaviorSection } from "./behavior.ts";
+import { workerLeavesOut } from "./delegatedWorker.ts";
 
 type ToolDescriptor = Extract<AgentCapabilityDescriptor, { kind: "tool" }>;
 
@@ -37,7 +39,11 @@ export interface ContextSourceStates {
   section(section: BehaviorSection, scope: ContextSourceScope): ContextSourceState;
   /** `lazy` only for an agent tool. */
   capability(descriptor: AgentCapabilityDescriptor, scope: ContextSourceScope): ContextSourceState;
-  /** Whether any policy is installed (nothing is filtered without one). */
+  /** Whether the harness may load its own connectors from the person's
+   *  account. Only a delegated worker starts without them. */
+  accountConnectors(scope: ContextSourceScope): boolean;
+  /** Whether any policy is installed (without one only a delegated worker's
+   *  set is filtered). */
   active(): boolean;
   setPolicy(owner: string, policy: ContextSourcePolicy): Disposable;
 }
@@ -47,11 +53,15 @@ export function createContextSourceStates(
 ): ContextSourceStates {
   let installed: { owner: string; policy: ContextSourcePolicy } | undefined;
   let warned = false;
-  const ask = (ref: ContextSourceRef, scope: ContextSourceScope): ContextSourceState => {
-    if (!installed) return "on";
+  // The policy's own answer wins, `on` included; without one a delegated
+  // worker gets the shorter set and every other chat everything.
+  const ask = (ref: ContextSourceRef, scope: ContextSourceScope): ContextSourceState =>
+    answer(ref, scope) ?? (scope.worker && workerLeavesOut(ref) ? "off" : "on");
+  const answer = (ref: ContextSourceRef, scope: ContextSourceScope): ContextSourceState | undefined => {
+    if (!installed) return undefined;
     try {
       const state = installed.policy(ref, scope);
-      return state === "off" || state === "lazy" ? state : "on";
+      return state === "off" || state === "lazy" || state === "on" ? state : undefined;
     } catch (error) {
       // Leaving context out is an optimization; a broken policy must not cost
       // a chat its instructions or tools.
@@ -59,7 +69,7 @@ export function createContextSourceStates(
         warned = true;
         log("[polyth] context source policy failed; sources stay on", error);
       }
-      return "on";
+      return undefined;
     }
   };
   return {
@@ -72,6 +82,8 @@ export function createContextSourceStates(
       const state = ask({ id: descriptor.id, kind: descriptor.kind, owner: descriptor.owner }, scope);
       return state === "lazy" && descriptor.kind !== "tool" ? "on" : state;
     },
+    accountConnectors: (scope) => !scope.worker
+      || ask({ id: ACCOUNT_CONNECTORS_SOURCE_ID, kind: "context", owner: "polyth" }, scope) !== "off",
     active: () => installed !== undefined,
     setPolicy(owner, policy) {
       if (installed) {

@@ -4,7 +4,7 @@
 // over. The answer is a turn of the person's own, so it carries the prompt's
 // actions: copy, and Revert & edit, which rewinds to the answer and returns it
 // to the composer.
-import { useMemo } from "react";
+import { useId, useMemo } from "react";
 import type { QuestionMsg } from "../reduce.ts";
 import {
   answerText,
@@ -28,6 +28,7 @@ import { copyText } from "../utils.ts";
 import { setUiError, useStore } from "../store.ts";
 import { useTimelineProjectId, useTimelineSessionId } from "../timelineSession.ts";
 import { tr } from "../i18n/index.ts";
+import QuestionPreview, { type QuestionResourceContext } from "./QuestionPreview.tsx";
 import MessageActionBar, { useActionConfirmation, type MessageActionDef } from "./MessageActionBar.tsx";
 import { MESSAGE_ACTION_ICONS, messageActionName } from "./messageActionCatalog.ts";
 
@@ -117,7 +118,7 @@ function AnswerActions({ m, answerTime, markdown, json, announce, onRevert, reve
   );
 }
 
-export default function QuestionRecord({ m, entering = false, leaving = false, answerLeaving = false, announce, onRevert, revert }: {
+export default function QuestionRecord({ m, entering = false, leaving = false, answerLeaving = false, announce, onRevert, revert, resourceContext }: {
   m: QuestionMsg;
   entering?: boolean;
   leaving?: boolean;
@@ -127,7 +128,9 @@ export default function QuestionRecord({ m, entering = false, leaving = false, a
   announce?: (text: string, anchor?: ActionAnnounceAnchor) => void;
   onRevert?: (message: QuestionMsg) => void;
   revert?: ActionAvailability;
+  resourceContext?: QuestionResourceContext;
 }) {
+  const id = useId();
   const items = useMemo(() => normalizeQuestions(m.questions), [m.questions]);
   const answers = (m.answers ?? {}) as AnswerMap;
   const motion = `${entering ? " timeline-row-enter" : ""}${leaving ? " rewind-leaving" : ""}`;
@@ -150,6 +153,10 @@ export default function QuestionRecord({ m, entering = false, leaving = false, a
               <div key={item.id} className="question-record-item" dir="auto">
                 {item.title && <div className="question-record-title">{number}<TextWithChats text={item.title} /></div>}
                 <div className="question-record-prompt">{item.title ? "" : number}<TextWithChats text={item.prompt} /></div>
+                {/* What the chosen option looked like; the rest is history. */}
+                {showAnswer && item.options?.map((option, at) => option.preview && [answers[item.id]].flat().includes(option.value)
+                  ? <QuestionPreview key={option.value} option={{ ...option, preview: option.preview }} id={`${id}-${index}-${at}`} active resourceContext={resourceContext} />
+                  : null)}
               </div>
             );
           })}

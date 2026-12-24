@@ -38,7 +38,7 @@ const VIEWPORTS = {
 } as const;
 
 const DESCRIPTION =
-  "Open, read, and interact with a page in Polyth's controlled in-app browser. Each canonical session owns its own tabs. browser.open reuses the first tab by default; pass newTab=true to open another, or browserSessionId to target a tab returned by the tool. Use browser.open first, then browser.snapshot before clicking or typing. The browser is an isolated session-scoped Chromium context, not the user's personal browser. If a saved Credential Vault handle can satisfy a form field, use the dedicated polyth_browser_fill_from_vault tool; the first fill requires explicit user approval, and a user may choose Always allow for this exact Space/project/handle/origin so later fills can proceed automatically. The value is never revealed to the model. After any Credential Vault fill, do not call browser.capture or request an agent screenshot in that browser session: screenshots are blocked to protect sensitive page content. Continue with browser.snapshot for redacted text and accessibility; the user can view pixels in the live Browser activity. Do not retry a blocked screenshot. After a generic MCP error or timeout, do not blindly repeat a mutating browser action; reconcile once with a read-only browser.snapshot, then stop and report if the result remains uncertain. If sign-in, consent, or another human-only step cannot use the Vault flow, ask the user to open the Browser activity for this session, choose Take control, complete the step directly while agent control is paused, return control to the agent, and reply when it is ready. Never request credentials in chat or enter them with browser.type.";
+  "Open, read, and interact with a page in Polyth's controlled in-app browser. Each canonical session owns its own tabs. browser.open reuses the first tab by default; pass newTab=true to open another, or browserSessionId to target a tab returned by the tool. Use browser.open first, then browser.snapshot before clicking or typing; a snapshot with selector covers only that part and is cheaper. The browser is an isolated session-scoped Chromium context, not the user's personal browser. If a saved Credential Vault handle can satisfy a form field, use the dedicated polyth_browser_fill_from_vault tool; the first fill requires explicit user approval, and a user may choose Always allow for this exact Space/project/handle/origin so later fills can proceed automatically. The value is never revealed to the model. After any Credential Vault fill, do not call browser.capture or request an agent screenshot in that browser session: screenshots are blocked to protect sensitive page content. Continue with browser.snapshot for redacted text and accessibility; the user can view pixels in the live Browser activity. Do not retry a blocked screenshot. After a generic MCP error or timeout, do not blindly repeat a mutating browser action; reconcile once with a read-only browser.snapshot, then stop and report if the result remains uncertain. If sign-in, consent, or another human-only step cannot use the Vault flow, ask the user to open the Browser activity for this session, choose Take control, complete the step directly while agent control is paused, return control to the agent, and reply when it is ready. Never request credentials in chat or enter them with browser.type.";
 
 const SCREENSHOT_BLOCKED_AFTER_VAULT =
   "Agent screenshots are disabled after a Credential Vault fill in this browser session. Use browser.snapshot for redacted text and accessibility.";
@@ -50,7 +50,7 @@ export const browserSkill: AgentCapabilityContribution = {
     kind: "skill",
     owner: "browser",
     scope: "deployment",
-    revision: "3",
+    revision: "4",
     name: "polyth-browser",
     title: "Polyth browser",
     description: "Use Polyth's embedded browser to open, inspect, interact with, or capture a web page in any project.",
@@ -76,6 +76,7 @@ const inputSchema: JsonObject = {
         browserSessionId: { type: "string", description: "Target tab returned by this tool; must belong to the calling canonical session." },
         newTab: { type: "boolean", description: "browser.open only: create a separate tab instead of reusing the default." },
         selector: { type: "string", description: "CSS selector returned by browser.snapshot" },
+        maxChars: { type: "integer", minimum: 200, maximum: 20000, description: "browser.snapshot only: page text limit" },
         text: { type: "string", description: "Visible label for browser.click" },
         exact: { type: "boolean" },
         value: { type: "string", writeOnly: true, description: "Text for browser.type (omitted from Polyth tool history)" },
@@ -210,10 +211,11 @@ export function createBrowserAgentTool(
       }
       if (ctx.signal?.aborted) throw Object.assign(new Error("browser action aborted"), { code: "aborted" });
       if (browser.agentPaused(session.id)) throw Object.assign(new Error("agent control is paused for this browser session"), { code: "agent-paused" });
-      if (existing && nextViewport) session = (await browser.action(session.id, { kind: "resize", viewport: nextViewport }, "agent")).session;
+      let resized: JsonObject | undefined;
+      if (existing && nextViewport) ({ session, result: resized } = await browser.action(session.id, { kind: "resize", viewport: nextViewport }, "agent"));
       if (existing && nextScheme) session = (await browser.action(session.id, { kind: "color-scheme", colorScheme: nextScheme }, "agent")).session;
       session = await browser.navigate(session.id, url.toString(), "agent");
-      return { output: JSON.stringify(publicSession(session)), metadata: { action } };
+      return { output: JSON.stringify({ ...publicSession(session), ...(resized ? { result: resized } : {}) }), metadata: { action } };
     }
 
     if (!session) throw invalid("No controlled browser is open for this session. Call browser.open first.");
@@ -222,11 +224,18 @@ export function createBrowserAgentTool(
 
     if (action === "browser.snapshot") {
       const selector = text(parameters.selector);
-      const observation = await browser.observe(session.id, { actor: "agent", ...(selector ? { selector } : {}) });
+      const maxChars = parameters.maxChars;
+      if (maxChars !== undefined && (typeof maxChars !== "number" || !Number.isFinite(maxChars))) throw invalid("maxChars must be a number");
+      const observation = await browser.observe(session.id, {
+        actor: "agent",
+        ...(selector ? { selector } : {}),
+        ...(maxChars !== undefined ? { maxChars } : {}),
+      });
       const errors = browser.console(session.id).filter((entry) => entry.level === "error").slice(-20).map((entry) => entry.message);
       return {
         output: JSON.stringify({
           ...publicSession(browser.get(session.id) ?? session),
+          viewport: observation.viewport,
           text: observation.text,
           accessibility: observation.accessibilityDigest ?? "",
           ...(selector ? { selector } : {}),
@@ -279,6 +288,7 @@ export function createBrowserAgentTool(
       return {
         output: JSON.stringify({
           ...publicSession(browser.get(session.id) ?? session),
+          viewport: observation.viewport,
           path,
           mime: observation.screenshot.mime,
           hint: `Write ![](${path}) in your reply to show this image to the user.`,
@@ -332,7 +342,7 @@ export function createBrowserAgentTool(
       kind: "tool",
       owner: "browser",
       scope: "project",
-      revision: "4",
+      revision: "5",
       name: "polyth_browser",
       description: DESCRIPTION,
       inputSchema,

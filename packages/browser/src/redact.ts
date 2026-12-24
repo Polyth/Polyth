@@ -8,6 +8,8 @@ export interface RedactOptions {
    * redaction, these are stripped even when shorter than four characters. */
   strictSecrets?: ReadonlyArray<string>;
   maxChars?: number;
+  /** Say how many characters a cut left out. */
+  countCut?: boolean;
 }
 
 const PATTERNS: ReadonlyArray<RegExp> = [
@@ -49,7 +51,7 @@ export function redactObservationText(text: string, opts: RedactOptions = {}): s
     }
   }
   const cap = opts.maxChars ?? 20_000;
-  if (out.length > cap) out = `${out.slice(0, cap)}\n…[truncated]`;
+  if (out.length > cap) out = `${out.slice(0, cap)}\n…[${opts.countCut ? `${out.length - cap} more characters left out` : "truncated"}]`;
   return out;
 }
 

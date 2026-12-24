@@ -12,7 +12,7 @@ import { createStore } from "@polyth/session";
 import type { AgentRuntime, Project, ProjectService, RuntimeEvent } from "@polyth/contracts";
 import { createApprovalDefaultsService, createAutoAcceptStore, type ApprovalDefaultsService, type PermissionRule, type PermissionScopeCheck, type PermissionService } from "@polyth/permissions";
 import { createSessionService, GUARDED_SPACE_AUTO_APPROVE_MESSAGE, type Broadcaster } from "../src/sessions.ts";
-import { VAULT_RUN_TOOL_ID } from "@polyth/credential-vault";
+import { secureSafeEnvRef, VAULT_RUN_TOOL_ID } from "@polyth/credential-vault";
 import { BEHAVIOR_UPDATE_TOOL_ID, behaviorUpdateApprovalMetadata } from "../src/behaviorTools.ts";
 
 type Emit = (sessionId: string, ev: RuntimeEvent) => void;
@@ -108,7 +108,12 @@ function harness(opts: {
     autoAccept: createAutoAcceptStore(join(dir, "auto-accept.json")),
     ...(opts.approvalDefaults ? { approvalDefaults: opts.approvalDefaults } : {}),
     ...(opts.permissionScopeCheck ? { permissionScopeCheck: () => opts.permissionScopeCheck } : {}),
-    ...(opts.vault ? { secureSafe: { list: () => opts.vault, listFor: () => opts.vault } as never } : {}),
+    ...(opts.vault ? { secureSafe: {
+      executionEntry: ({ envRef }: { envRef: string }) => {
+        const entry = opts.vault!.find(({ handle }) => secureSafeEnvRef(handle) === envRef);
+        return entry && { entry, partition: "space", certain: true };
+      },
+    } as never } : {}),
     notify: {
       attention: (sessionId, kind) => attention.push({ sessionId, kind }),
       turnStopped: (sessionId, reason) => stopped.push({ sessionId, reason }),

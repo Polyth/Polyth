@@ -250,7 +250,7 @@ export const uk: JudgmentJudgesMessages = {
   "judgesui.builtinKeepWarmTitle": "Тримати теплим",
   "judgesui.builtinKeepWarmDesc": "Підтримує кеш промпту незавершеного чату протягом короткої паузи, щоб ваше наступне повідомлення коштувало менше.",
   "judgesui.builtinQuietTitle": "Тихі команди",
-  "judgesui.builtinQuietDesc": "Коли команда 9 хвилин нічого не виводить, але досі схожа на роботу (збірка, тести, завантаження), не зупиняє її, а дає працювати далі.",
+  "judgesui.builtinQuietDesc": "Коли команда мовчить майже стільки, скільки дозволяє цей Space, але досі схожа на роботу (збірка, тести, завантаження), не зупиняє її, а дає працювати далі.",
   "judgesui.builtinsTitle": "Вбудовані судді",
   "judgesui.builtinsHint": "Готові судді від Polyth. Вмикаються й налаштовуються в «Налаштування → Judgment».",
   "judgesui.builtinOn": "Увімкнено",

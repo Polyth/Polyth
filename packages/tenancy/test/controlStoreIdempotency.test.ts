@@ -58,3 +58,13 @@ test("delete replay succeeds after the resource is gone without a second audit",
   assert.equal(control.get("SELECT 1 FROM spaces WHERE id=?", space.id), undefined);
   assert.equal(control.get<{n:number}>("SELECT count(*) AS n FROM audit_events WHERE action='space.deleted' AND resource_id=?", space.id)?.n, 1);
 });
+
+test("a Space that holds a chat cannot be deleted, so its chats' files never lose their owner", (t) => {
+  const { control, store } = fixture(t);
+  const space = store.createSpace({ name: "In use", ownerId: "usr_owner" });
+  control.transaction(() => control.run(
+    `INSERT INTO resources(id,kind,org_id,space_id,owner_principal_id,created_by,visibility,lifecycle,created_at_ms,updated_at_ms)
+     VALUES('ses_1','session','org_main',?,'usr_owner','usr_owner','space','active',1,1)`, space.id));
+  assert.throws(() => store.deleteSpace("usr_owner", space.id), /FOREIGN KEY/i);
+  assert.ok(control.get("SELECT 1 FROM spaces WHERE id=?", space.id), "nothing was removed");
+});

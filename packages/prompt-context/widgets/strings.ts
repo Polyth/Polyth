@@ -20,12 +20,19 @@ const en = {
   full: "Full",
   effective: "Chats here use the {profile} profile.",
 
+  sectionSubagents: "Subagents",
+  shortSubagents: "Shorter start for subagents",
+  shortSubagentsHint: "A chat another agent opens starts without the instructions meant for a person. On Claude it also has no claude.ai connectors (mail, calendar).",
+
   sectionSize: "Size",
   inPrompt: "In the first prompt",
   onDemand: "Loaded on demand",
   keptOut: "Kept out",
   tokens: "≈ {count} tokens",
   sizeHint: "Estimated at four characters per token. This is Polyth's part only: the harness's own prompt and tools, your instruction files, plugins and connectors are not included.",
+  connectors: "claude.ai connectors",
+  connectorsHint: "Claude Code loads them itself. You can turn them off in its settings.",
+  connectorsOpen: "Open Claude Code settings",
 
   sectionProfile: "Profile",
   editing: "Edit profile",
@@ -63,6 +70,7 @@ const en = {
   cardEstimate: "≈ {count} tokens in the first prompt",
   cardProfile: "{profile} profile",
   cardOpen: "Context settings",
+  cardOwn: "Of this, Polyth adds",
 
   chatTools: "Tools",
   chatSkills: "Skills",
@@ -110,12 +118,19 @@ const uk: Partial<ContextStrings> = {
   full: "Повний",
   effective: "Чати тут використовують профіль «{profile}».",
 
+  sectionSubagents: "Субагенти",
+  shortSubagents: "Коротший старт для субагентів",
+  shortSubagentsHint: "Чат, який відкрив інший агент, починається без інструкцій для людини. У Claude він також не має конекторів claude.ai (пошта, календар).",
+
   sectionSize: "Розмір",
   inPrompt: "У першому промпті",
   onDemand: "На вимогу",
   keptOut: "Не надсилається",
   tokens: "≈ {count} токенів",
   sizeHint: "Оцінка: чотири символи на токен. Це лише частина Polyth: власний промпт та інструменти харнеса, ваші файли інструкцій, плагіни й конектори сюди не входять.",
+  connectors: "Конектори claude.ai",
+  connectorsHint: "Claude Code завантажує їх сам. Вимкнути їх можна в його налаштуваннях.",
+  connectorsOpen: "Відкрити налаштування Claude Code",
 
   sectionProfile: "Профіль",
   editing: "Редагувати профіль",
@@ -152,6 +167,7 @@ const uk: Partial<ContextStrings> = {
   cardEstimate: "≈ {count} токенів у першому промпті",
   cardProfile: "Профіль «{profile}»",
   cardOpen: "Налаштування контексту",
+  cardOwn: "З них додає Polyth",
 
   chatTools: "Інструменти",
   chatSkills: "Скіли",

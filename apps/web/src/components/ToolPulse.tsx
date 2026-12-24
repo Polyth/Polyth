@@ -1,35 +1,39 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { DEFAULT_TOOL_SILENCE_MINUTES, TOOL_HARD_LIMIT_MINUTES, type ToolSilenceLimit } from "@polyth/contracts";
 import { api } from "@polyth/session/web-api";
 import { fmtDuration } from "../format.ts";
 import { tr } from "../i18n/index.ts";
 import { getState, subscribeStore } from "../store.ts";
-import { toolAwaiting, type ToolAwaiting } from "../toolAwaiting.ts";
+import { toolAwaiting, toolTiming, type ToolAwaiting, type ToolTiming } from "../toolAwaiting.ts";
 import { useToolLastOutputAt } from "../toolProgress.ts";
+import { toolSilenceLimitMs, useToolSilence } from "../toolSilence.ts";
 import { Button } from "./ui/index.ts";
 import "./ToolPulse.css";
 
-/** The server's silence watchdog stops a tool call after this long without
- *  activity (packages/server/src/sessions.ts); on harnesses without progress
- *  signals that is counted from the call's start. */
-export const TOOL_SILENCE_STOP_MS = 10 * 60_000;
-/** From here on (the last two minutes), a call says when Polyth will stop it. */
-export const TOOL_SILENCE_HINT_MS = 8 * 60_000;
-
+/** A call says when Polyth will stop it for its last two silent minutes. */
+const TOOL_SILENCE_HINT_BEFORE_MS = 2 * 60_000;
 /** The server's hard ceiling: no command runs longer, kept or not. */
-export const TOOL_HARD_STOP_MS = 60 * 60_000;
-/** From here on every call says when the ceiling stops it. */
-export const TOOL_HARD_HINT_MS = 50 * 60_000;
+const TOOL_HARD_STOP_MS = TOOL_HARD_LIMIT_MINUTES * 60_000;
+/** For this long before it, every call says when the ceiling stops it. */
+const TOOL_HARD_HINT_BEFORE_MS = 10 * 60_000;
 
 interface ToolPulseState {
   elapsedMs: number;
   /** Only when a progress frame was received; never inferred. */
   lastOutputAgoMs?: number;
   quietMs: number;
+  /** The silence limit this call is under. */
+  limitMs: number;
+  /** Until the silence stop, and until the hard ceiling. */
+  stopsInMs: number;
+  ceilingInMs: number;
   /** The silence countdown is showing: quiet long enough and not kept. */
   nearStop: boolean;
   /** The person told Polyth to keep this call running through silence. */
   kept: boolean;
-  /** Close to the hard ceiling (from 50 minutes after the start). */
+  /** Polyth saw its processes working and gave it another silence window. */
+  working: boolean;
+  /** Close to the hard ceiling (its last ten minutes). */
   nearCeiling: boolean;
   /** A person's card for this call is open: the server stops neither clock
    *  while it waits, so no countdown and no Keep running. */
@@ -37,26 +41,43 @@ interface ToolPulseState {
 }
 
 /** Pure reading of one running call. `lastOutputAt` is this client's receipt
- *  time of the newest `tool/progress` frame. */
-export function toolPulseState(now: number, startedAt: number, lastOutputAt?: number, kept = false, awaiting: ToolAwaiting | null = null): ToolPulseState {
+ *  time of the newest `tool/progress` frame. The two stop times follow the
+ *  server's: silence counts from the last output, answer or process check, and
+ *  the ceiling leaves out the time the call waited for a person. */
+export function toolPulseState(
+  now: number, startedAt: number, lastOutputAt?: number, kept = false, awaiting: ToolAwaiting | null = null,
+  { pausedMs, resumedAt, extendedAt, limit, limitMs }: Partial<ToolTiming> & { limit?: ToolSilenceLimit; limitMs?: number } = {},
+): ToolPulseState {
   const elapsedMs = Math.max(0, now - startedAt);
   const lastOutputAgoMs = lastOutputAt === undefined ? undefined : Math.max(0, now - lastOutputAt);
-  const quietMs = lastOutputAgoMs ?? elapsedMs;
+  const windowFrom = Math.max(startedAt, lastOutputAt ?? 0, resumedAt ?? 0, extendedAt ?? 0);
+  const silenceMs = limitMs ?? toolSilenceLimitMs(limit ?? { minutes: DEFAULT_TOOL_SILENCE_MINUTES }, windowFrom);
+  const stopsInMs = Math.max(0, windowFrom + silenceMs - now);
+  const ceilingInMs = Math.max(0, startedAt + (pausedMs ?? 0) + TOOL_HARD_STOP_MS - now);
   return {
     elapsedMs,
     ...(lastOutputAgoMs === undefined ? {} : { lastOutputAgoMs }),
-    quietMs,
-    nearStop: !awaiting && !kept && quietMs >= TOOL_SILENCE_HINT_MS,
+    quietMs: lastOutputAgoMs ?? elapsedMs,
+    limitMs: silenceMs,
+    stopsInMs,
+    ceilingInMs,
+    nearStop: !awaiting && !kept && stopsInMs <= TOOL_SILENCE_HINT_BEFORE_MS,
     kept,
-    nearCeiling: !awaiting && elapsedMs >= TOOL_HARD_HINT_MS,
+    working: !kept && extendedAt !== undefined && windowFrom === extendedAt,
+    nearCeiling: !awaiting && ceilingInMs <= TOOL_HARD_HINT_BEFORE_MS,
     ...(awaiting ? { awaiting } : {}),
   };
 }
 
-/** What this call waits for from a person, from the session's cached events. */
-function useToolAwaiting(sessionId: string | null | undefined, callId: string): ToolAwaiting | null {
-  const read = () => toolAwaiting(sessionId ? getState().events[sessionId] : undefined, sessionId, callId);
-  return useSyncExternalStore(subscribeStore, read, read);
+/** What this call waits for from a person and how long it has waited, from
+ *  the session's cached events; a string, so unrelated events do not render. */
+function useToolWait(sessionId: string | null | undefined, callId: string, startedAt: number): { awaiting: ToolAwaiting | null; timing: ToolTiming } {
+  const read = () => {
+    const events = sessionId ? getState().events[sessionId] : undefined;
+    return JSON.stringify({ awaiting: toolAwaiting(events, sessionId, callId), timing: toolTiming(events, sessionId, callId, startedAt) });
+  };
+  const wait = useSyncExternalStore(subscribeStore, read, read);
+  return useMemo(() => JSON.parse(wait) as { awaiting: ToolAwaiting | null; timing: ToolTiming }, [wait]);
 }
 
 function useNow(active: boolean): number {
@@ -73,9 +94,10 @@ function useNow(active: boolean): number {
 /** Live state of a running call, ticking once a second while `running`. */
 function useToolPulse(sessionId: string | null | undefined, callId: string, startedAt: number, running: boolean, kept = false): ToolPulseState | null {
   const lastOutputAt = useToolLastOutputAt(sessionId, callId);
-  const awaiting = useToolAwaiting(sessionId, callId);
+  const { awaiting, timing } = useToolWait(sessionId, callId, startedAt);
+  const limit = useToolSilence(running);
   const now = useNow(running);
-  return running ? toolPulseState(now, startedAt, lastOutputAt, kept, awaiting) : null;
+  return running ? toolPulseState(now, startedAt, lastOutputAt, kept, awaiting, { ...timing, limit }) : null;
 }
 
 const awaitingInline = (awaiting: ToolAwaiting) =>
@@ -84,10 +106,12 @@ const awaitingInline = (awaiting: ToolAwaiting) =>
 const lastOutputText = (ms: number) => tr("execution.pulseLastOutput", { ago: fmtDuration(ms) });
 const lastOutputLine = (ms: number) => tr("execution.pulseLastOutputLine", { ago: fmtDuration(ms) });
 /** Whole seconds left before the watchdog stops the call. */
-const stopsIn = (pulse: ToolPulseState) => fmtDuration(Math.max(0, TOOL_SILENCE_STOP_MS - pulse.quietMs));
+const stopsIn = (pulse: ToolPulseState) => fmtDuration(pulse.stopsInMs);
 
 /** Whole seconds left before the hard ceiling stops the call. */
-const ceilingIn = (pulse: ToolPulseState) => fmtDuration(Math.max(0, TOOL_HARD_STOP_MS - pulse.elapsedMs));
+const ceilingIn = (pulse: ToolPulseState) => fmtDuration(pulse.ceilingInMs);
+
+const stopHint = (pulse: ToolPulseState) => tr("execution.pulseStopHint", { minutes: pulse.limitMs / 60_000 });
 
 /** The Keep running request. Its button vanishes once `tool/keep-running`
  *  arrives, so `onKept` hands focus on (only after this client pressed it). */
@@ -123,7 +147,7 @@ export function ToolPulseLine({ sessionId, callId, startedAt, kept = false, kept
   const pulse = useToolPulse(sessionId, callId, startedAt, true, kept);
   const lineRef = useRef<HTMLDivElement>(null);
   const { keep, busy, failed } = useKeepRunning(sessionId, callId, kept, () => lineRef.current?.focus());
-  if (!pulse || (pulse.lastOutputAgoMs === undefined && !pulse.nearStop && !pulse.kept && !pulse.nearCeiling && !pulse.awaiting)) return null;
+  if (!pulse || (pulse.lastOutputAgoMs === undefined && !pulse.nearStop && !pulse.kept && !pulse.working && !pulse.nearCeiling && !pulse.awaiting)) return null;
   if (pulse.awaiting) {
     // The open card above is the action; the server holds both clocks.
     return (
@@ -148,6 +172,13 @@ export function ToolPulseLine({ sessionId, callId, startedAt, kept = false, kept
       </div>
     );
   }
+  if (pulse.working && !pulse.nearStop) {
+    return (
+      <div className="tool-pulse">
+        <span className="tool-pulse-text" role="status">{tr("execution.pulseWorking")}</span>
+      </div>
+    );
+  }
   if (!pulse.nearStop) {
     return <div className="tool-pulse"><span className="tool-pulse-text">{lastOutputLine(pulse.lastOutputAgoMs!)}</span></div>;
   }
@@ -157,7 +188,7 @@ export function ToolPulseLine({ sessionId, callId, startedAt, kept = false, kept
     ? tr("execution.pulseStopsInLine", { duration: stopsIn(pulse) })
     : tr("execution.pulseStopsInQuiet", { duration: stopsIn(pulse) });
   return (
-    <div className="tool-pulse tool-pulse--stopping" ref={lineRef} tabIndex={-1} title={tr("execution.pulseStopHint")}>
+    <div className="tool-pulse tool-pulse--stopping" ref={lineRef} tabIndex={-1} title={stopHint(pulse)}>
       <span className="tool-pulse-text">
         {pulse.lastOutputAgoMs !== undefined
           ? <>{tr("execution.pulseNoOutput", { duration: fmtDuration(pulse.lastOutputAgoMs) })}<span aria-hidden="true"> · </span></>
@@ -213,7 +244,7 @@ export function ToolPulseInline({ sessionId, callId, startedAt, kept = false, ke
   return (
     <span
       className={`tool-pulse-inline${pulse.nearStop || pulse.nearCeiling ? " tool-pulse--stopping" : ""}`}
-      title={pulse.nearStop ? tr("execution.pulseStopHint") : undefined}
+      title={pulse.nearStop ? stopHint(pulse) : undefined}
     >
       <span className="tool-pulse-part">{fmtDuration(pulse.elapsedMs)}</span>
       {pulse.awaiting
@@ -224,6 +255,8 @@ export function ToolPulseInline({ sessionId, callId, startedAt, kept = false, ke
         ? <span className="tool-pulse-part">{tr(keptBy === "judge" ? "execution.pulseKeptByJudgeInline" : "execution.pulseKeptInline")}</span>
         : pulse.nearStop
         ? <span className="tool-pulse-part tool-pulse-stop">{tr("execution.pulseStopsIn", { duration: stopsIn(pulse) })}</span>
+        : pulse.working
+        ? <span className="tool-pulse-part">{tr("execution.pulseWorkingInline")}</span>
         : pulse.lastOutputAgoMs !== undefined
           ? <span className="tool-pulse-part">{lastOutputText(pulse.lastOutputAgoMs)}</span>
           : null}

@@ -43,6 +43,7 @@ let revision = 1;
 /** A new server record: a newer revision, so an open document adopts it. */
 const serve = (next: Defaults) => { defaults = next; revision += 1; };
 let autoAccept: Record<string, AutoAccept> = {};
+let silence = { minutes: 10, revision: 0 };
 const writes: Array<{ method: string; path: string; body: Record<string, unknown> }> = [];
 
 const json = (value: unknown, status = 200) =>
@@ -61,6 +62,13 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
       revision += 1;
     }
     return json({ ...defaults, revision });
+  }
+  if (url.pathname === "/api/permissions/tool-silence") {
+    if (method === "PUT") {
+      writes.push({ method, path: url.pathname, body });
+      silence = { ...silence, minutes: body.minutes as number, revision: silence.revision + 1 };
+    }
+    return json({ ...silence, canEdit: defaults.canEdit });
   }
   const project = url.pathname.match(/^\/api\/permissions\/defaults\/projects\/([^/]+)$/);
   if (project && method === "PUT") {
@@ -427,4 +435,27 @@ test("a chat with its own level goes back to its default, asking first when that
   } finally {
     await view.unmount();
   }
+});
+
+test("the silence limit autosaves for its owner and is only read by a member", async () => {
+  serve({ level: "off", projects: {}, canEdit: true });
+  const view = await mount(createElement(PermissionsSettingsPage));
+  await settle();
+  const row = () => view.container.querySelector<HTMLElement>('[data-settings-item="permissions.toolSilence"]')!;
+  const trigger = row().querySelector<HTMLButtonElement>("button")!;
+  assert.match(trigger.textContent ?? "", /10 minutes/);
+  await click(trigger);
+  const option = [...doc.querySelectorAll<HTMLElement>('[role="option"], [role="menuitemradio"]')].find((item) => item.textContent?.includes("30 minutes"))!;
+  await click(option);
+  await settle();
+  assert.deepEqual(lastWrite(), { minutes: 30, expectedRevision: 0 });
+  assert.match(row().textContent ?? "", /30 minutes/);
+  await view.unmount();
+  serve({ ...defaults, canEdit: false });
+  const member = await mount(createElement(PermissionsSettingsPage));
+  await settle();
+  const shown = member.container.querySelector<HTMLElement>('[data-settings-item="permissions.toolSilence"]')!;
+  assert.match(shown.textContent ?? "", /30 minutes/);
+  assert.equal(shown.querySelectorAll("button").length, 0);
+  await member.unmount();
 });

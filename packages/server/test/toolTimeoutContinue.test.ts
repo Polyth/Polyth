@@ -15,7 +15,7 @@ import type {
   RuntimeObservation, RuntimeSessionBinding, RuntimeSnapshot,
 } from "@polyth/contracts";
 import type { PermissionService } from "@polyth/permissions";
-import { createSessionService, type Broadcaster } from "../src/sessions.ts";
+import { createSessionService, type Broadcaster, type SessionDeps } from "../src/sessions.ts";
 
 const flush = (ms = 20) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -34,6 +34,8 @@ const harness = (options: {
   continueLimit?: number; dir?: string; reconcileRetryDelaysMs?: number[];
   toolExecutionTimeoutMs?: number; toolExecutionHardLimitMs?: number; toolRehydrateGraceMs?: number;
   toolQuietNoticeMs?: number; requestQueueHoldMs?: number; quietTurnCheckMs?: number;
+  toolSilence?: SessionDeps["toolSilence"]; toolActivity?: SessionDeps["toolActivity"]; toolActivityGapMs?: number;
+  spaceId?: string;
 } = {}) => {
   const listeners = new Set<(sessionId: string, event: RuntimeEvent) => void>();
   const observers = new Set<(sessionId: string, observation: RuntimeObservation) => void>();
@@ -97,7 +99,7 @@ const harness = (options: {
 
   const dir = options.dir ?? mkdtempSync(join(tmpdir(), "polyth-tool-timeout-"));
   const store = createStore(join(dir, "s.db"));
-  const project: Project = { id: "p1", spaceId: "space-a", path: dir, name: "p", createdAt: 1 };
+  const project: Project = { id: "p1", spaceId: options.spaceId ?? "space-a", path: dir, name: "p", createdAt: 1 };
   const projects: ProjectService = {
     list: async () => [project],
     get: async (id) => (id === "p1" ? project : undefined),
@@ -120,6 +122,9 @@ const harness = (options: {
     runtimes: { forProject: async () => runtime },
     toolExecutionTimeoutMs: options.toolExecutionTimeoutMs ?? 30,
     ...(options.toolExecutionHardLimitMs === undefined ? {} : { toolExecutionHardLimitMs: options.toolExecutionHardLimitMs }),
+    ...(options.toolSilence ? { toolSilence: options.toolSilence } : {}),
+    ...(options.toolActivity ? { toolActivity: options.toolActivity } : {}),
+    ...(options.toolActivityGapMs === undefined ? {} : { toolActivityGapMs: options.toolActivityGapMs }),
     ...(options.toolRehydrateGraceMs === undefined ? {} : { toolRehydrateGraceMs: options.toolRehydrateGraceMs }),
     ...(options.toolQuietNoticeMs === undefined ? {} : {
       toolQuietNoticeMs: options.toolQuietNoticeMs,
@@ -683,6 +688,129 @@ test("a rehydrated call past its hard ceiling fires only after the grace", async
   assert.ok(Date.now() - bootedAt >= 590);
 });
 
+const waitForEvent = (h: ReturnType<typeof harness>, id: string, type: string, count = 1) =>
+  waitFor(async () => (await h.store.events(id)).filter((event) => event.type === type).length >= count);
+
+const askQuestion = (h: ReturnType<typeof harness>, id: string, requestId: string) => h.emit(id, {
+  type: "question/asked", requestId, questions: [{ question: "Which one?", options: [{ label: "A" }] }],
+} as unknown as RuntimeEvent);
+
+/** Sends activity for one call until the watchdog stops the turn. */
+const chatterUntilStopped = async (h: ReturnType<typeof harness>, id: string, callId: string, tool: string) => {
+  const from = Date.now();
+  while (h.aborted.length === 0 && Date.now() - from < 5_000) {
+    await flush(25);
+    h.emit(id, { type: "tool/progress", callId, at: Date.now() });
+  }
+  return Date.now() - from;
+};
+
+test("an answer given after the hard limit reaches the runtime; the call's own time is then still capped", async (t) => {
+  const h = harness({ continueLimit: 0, toolExecutionTimeoutMs: 300, toolExecutionHardLimitMs: 600 });
+  t.after(() => { h.sessions.dispose(); return h.store.close(); });
+  const replies: string[] = [];
+  h.runtime.replyQuestion = async (_sessionId, requestId) => { replies.push(requestId); };
+  const { id } = await h.sessions.create({ projectId: "p1", title: "Late answer" });
+  await h.sessions.send(id, { text: "ask me" });
+  h.emit(id, { type: "tool/started", callId: "ask", tool: "question", input: {} });
+  askQuestion(h, id, "q1");
+  await waitForEvent(h, id, "question/asked");
+  await flush(900);
+  await h.sessions.replyQuestion(id, "q1", [["A"]]);
+  await flush(150);
+  assert.deepEqual(h.aborted, [], "the person's time is not the call's time");
+  assert.deepEqual(replies, ["q1"], "the answer reaches the runtime");
+  const ran = await chatterUntilStopped(h, id, "ask", "question");
+  assert.equal(h.aborted.length, 1, "the call's own execution is still capped");
+  assert.ok(ran >= 300 && ran < 2_000, `stopped after its own hard limit, not a new unlimited window (${ran}ms)`);
+  await waitFor(async () => (await toolErrors(h.store, id, "ask")).length === 1);
+  assert.match(String((await toolErrors(h.store, id, "ask"))[0]!.data.error), /hard execution limit/);
+});
+
+test("several waits add up, for a kept call too", async (t) => {
+  const h = harness({ continueLimit: 0, toolExecutionTimeoutMs: 300, toolExecutionHardLimitMs: 700 });
+  t.after(() => { h.sessions.dispose(); return h.store.close(); });
+  const { id } = await h.sessions.create({ projectId: "p1", title: "Two waits" });
+  await h.sessions.send(id, { text: "inspect" });
+  h.emit(id, { type: "tool/started", callId: "tool", tool: "shell", input: {} });
+  await waitForEvent(h, id, "tool/started");
+  await h.sessions.keepToolRunning!(id, "tool");
+  const startedAt = Date.now();
+  for (const [index, requestId] of ["first", "second"].entries()) {
+    h.emit(id, { type: "permission/requested", requestId, permission: "bash", patterns: ["ls"], tool: "tool" });
+    await waitForEvent(h, id, "permission/requested", index + 1);
+    // A repeated start while the call waits must not start its clock either.
+    h.emit(id, { type: "tool/started", callId: "tool", tool: "shell", input: {} });
+    await flush(500);
+    await h.sessions.replyPermission(id, requestId, "once");
+    await flush(100);
+    assert.deepEqual(h.aborted, [], `still running after wait ${index + 1}`);
+  }
+  await waitFor(() => h.aborted.length === 1);
+  assert.ok(Date.now() - startedAt >= 1_600, "the ceiling moved by both waits");
+  await waitFor(async () => (await toolErrors(h.store, id, "tool")).length === 1);
+  assert.match(String((await toolErrors(h.store, id, "tool"))[0]!.data.error), /hard execution limit/);
+});
+
+test("another call's wait and a mirrored child card do not move a call's ceiling", async (t) => {
+  const h = harness({ continueLimit: 0, toolExecutionTimeoutMs: 300, toolExecutionHardLimitMs: 600 });
+  t.after(() => { h.sessions.dispose(); return h.store.close(); });
+  const { id } = await h.sessions.create({ projectId: "p1", title: "Unrelated waits" });
+  const child = await h.sessions.create({ projectId: "p1", title: "Child", parentId: id });
+  await h.sessions.send(id, { text: "inspect" });
+  h.emit(id, { type: "tool/started", callId: "runaway", tool: "shell", input: {} });
+  h.emit(id, { type: "tool/started", callId: "other", tool: "shell", input: {} });
+  h.emit(id, { type: "permission/requested", requestId: "ask-other", permission: "bash", patterns: ["ls"], tool: "other" });
+  await waitForEvent(h, id, "permission/requested");
+  await h.store.append(id, "permission/requested", {
+    requestId: "child-approval", permission: "bash", patterns: ["ls"], tool: "runaway", sourceSessionId: child.id,
+  });
+  const ran = await chatterUntilStopped(h, id, "runaway", "shell");
+  assert.ok(ran < 1_500, `the runaway call kept its ceiling (${ran}ms)`);
+  await waitFor(async () => (await toolErrors(h.store, id, "runaway")).length === 1);
+  assert.match(String((await toolErrors(h.store, id, "runaway"))[0]!.data.error), /hard execution limit/);
+});
+
+test("a wait answered before a restart does not count toward the rehydrated ceiling", async (t) => {
+  const first = harness({ continueLimit: 0, toolExecutionTimeoutMs: 600_000 });
+  const { id } = await first.sessions.create({ projectId: "p1", title: "Answered, then restarted" });
+  await first.sessions.send(id, { text: "inspect" });
+  first.emit(id, { type: "tool/started", callId: "tool", tool: "shell", input: {} });
+  first.emit(id, { type: "permission/requested", requestId: "ask", permission: "bash", patterns: ["ls"], tool: "tool" });
+  await waitForEvent(first, id, "permission/requested");
+  await flush(1_500);
+  await first.sessions.replyPermission(id, "ask", "once");
+  const bootedAt = Date.now();
+  const restored = await restartedRunning(first, {
+    continueLimit: 0, toolExecutionTimeoutMs: 1_200, toolExecutionHardLimitMs: 1_200, toolRehydrateGraceMs: 0,
+  });
+  t.after(() => { restored.sessions.dispose(); return restored.store.close(); });
+  await flush(400);
+  assert.deepEqual(restored.aborted, [], "the past wait is not execution time");
+  await waitFor(() => restored.aborted.length === 1);
+  assert.ok(Date.now() - bootedAt < 2_000, "its own time is still capped");
+});
+
+test("a request open across a restart stays paused and its whole wait is excluded", async (t) => {
+  const first = harness({ continueLimit: 0, toolExecutionTimeoutMs: 600_000 });
+  const { id } = await first.sessions.create({ projectId: "p1", title: "Open across restart" });
+  await first.sessions.send(id, { text: "inspect" });
+  first.emit(id, { type: "tool/started", callId: "tool", tool: "shell", input: {} });
+  first.emit(id, { type: "permission/requested", requestId: "ask", permission: "bash", patterns: ["ls"], tool: "tool" });
+  await waitForEvent(first, id, "permission/requested");
+  await flush(900);
+  const restored = await restartedRunning(first, {
+    continueLimit: 0, toolExecutionTimeoutMs: 800, toolExecutionHardLimitMs: 800, toolRehydrateGraceMs: 0,
+  });
+  t.after(() => { restored.sessions.dispose(); return restored.store.close(); });
+  await flush(300);
+  assert.deepEqual(restored.aborted, [], "an open request stays paused");
+  await restored.sessions.replyPermission(id, "ask", "once");
+  await flush(250);
+  assert.deepEqual(restored.aborted, [], "the answer is not thrown away");
+  await waitFor(() => restored.aborted.length === 1);
+});
+
 const keepEvents = async (store: ReturnType<typeof createStore>, id: string) =>
   (await store.events(id)).filter((event) => event.type === "tool/keep-running");
 
@@ -862,4 +990,168 @@ test("a turn left open behind an expired request is checked with the runtime, so
   await waitFor(async () => (await eventsOf(h, id, "permission/expired")).length === 1);
   // The harness never reports the turn's end; asked, it says it is idle.
   await waitFor(() => h.startedTexts.includes("wake"));
+});
+
+// ---- Is it hung? The process check before the silence stop -------------------
+
+/** A sampler whose one process uses `share` of a core between two samples. */
+const sampler = (share: number | (() => number), processes = 1) => {
+  const calls: Array<{ runtime: AgentRuntime; since: number }> = [];
+  let cpuMs = 0;
+  let last = Date.now();
+  return {
+    calls,
+    sample: async (runtime: AgentRuntime, since: number) => {
+      calls.push({ runtime, since });
+      const at = Date.now();
+      cpuMs += (at - last) * (typeof share === "function" ? share() : share);
+      last = at;
+      return { at, childCpu: true, processes: Array.from({ length: processes }, (_, index) => ({ id: `${index}`, cpuMs })) };
+    },
+  };
+};
+const keptEvents = async (store: ReturnType<typeof createStore>, id: string) =>
+  (await store.events(id)).filter((event) => event.type === "tool/keep-running");
+const quietCall = async (h: ReturnType<typeof harness>, parentId?: string) => {
+  const { id } = await h.sessions.create({ projectId: "p1", title: "Quiet", ...(parentId ? { parentId } : {}) });
+  await h.sessions.send(id, { text: "run the tests" });
+  h.emit(id, { type: "tool/started", callId: "tool", tool: "shell", input: { command: "npm test" } });
+  await waitForEvent(h, id, "tool/started");
+  return id;
+};
+
+test("a silent call whose processes work gets another window, is recorded, and still ends at the ceiling", async (t) => {
+  const activity = sampler(0.9, 3);
+  const h = harness({ continueLimit: 0, toolExecutionTimeoutMs: 400, toolExecutionHardLimitMs: 1_500, toolQuietNoticeMs: 300, toolActivityGapMs: 100, toolActivity: activity });
+  t.after(() => { h.sessions.dispose(); return h.store.close(); });
+  const startedAt = Date.now();
+  const id = await quietCall(h);
+  await flush(900);
+  assert.deepEqual(h.aborted, [], "a working call outlives its silence limit");
+  await waitFor(() => h.aborted.length === 1);
+  assert.ok(Date.now() - startedAt >= 1_450, "only the ceiling stopped it");
+  await waitFor(async () => (await toolErrors(h.store, id, "tool")).length === 1);
+  assert.match(String((await toolErrors(h.store, id, "tool"))[0]!.data.error), /hard execution limit/);
+  const kept = await keptEvents(h.store, id);
+  assert.ok(kept.length >= 2, "each further window is recorded");
+  assert.deepEqual(kept[0]!.data, { callId: "tool", via: "activity", processes: 3 }, "the verdict and a count, nothing about the process");
+  assert.equal(h.quiet.length, 0, "a judge is not asked about a working call");
+  assert.ok(activity.calls.every((call) => call.runtime === h.runtime));
+});
+
+test("a silent call whose processes do nothing is stopped at the limit, and the agent is told", async (t) => {
+  const h = harness({ toolExecutionTimeoutMs: 400, toolQuietNoticeMs: 300, toolActivityGapMs: 100, toolActivity: sampler(0.01) });
+  t.after(() => { h.sessions.dispose(); return h.store.close(); });
+  const startedAt = Date.now();
+  const id = await quietCall(h);
+  await waitFor(() => h.aborted.length === 1);
+  assert.ok(Date.now() - startedAt < 1_000);
+  await waitFor(async () => (await toolErrors(h.store, id, "tool")).length === 1);
+  assert.match(String((await toolErrors(h.store, id, "tool"))[0]!.data.error), /after 400ms without output, and its processes showed no activity in the last \d+ms/);
+  assert.equal((await keptEvents(h.store, id)).length, 0);
+  assert.equal(h.quiet.length, 1, "the judge may still be asked about an idle call");
+  await waitFor(() => h.startedTexts.length === 2);
+  assert.match(h.startedTexts[1]!, /its processes showed no activity/);
+});
+
+test("nothing to look at changes nothing: no process, a failing or a hanging sampler", async () => {
+  const samplers: Array<NonNullable<SessionDeps["toolActivity"]>> = [
+    sampler(0.9, 0),
+    { sample: async () => undefined },
+    { sample: async () => { throw new Error("not allowed"); } },
+  ];
+  for (const toolActivity of samplers) {
+    const h = harness({ continueLimit: 0, toolExecutionTimeoutMs: 300, toolQuietNoticeMs: 200, toolActivityGapMs: 80, toolActivity });
+    try {
+      const id = await quietCall(h);
+      await waitFor(() => h.aborted.length === 1);
+      await waitFor(async () => (await toolErrors(h.store, id, "tool")).length === 1);
+      const error = String((await toolErrors(h.store, id, "tool"))[0]!.data.error);
+      assert.match(error, /after 300ms without output\. Run long/);
+      assert.equal(h.quiet.length, 1);
+      assert.equal((await keptEvents(h.store, id)).length, 0);
+    } finally {
+      h.sessions.dispose();
+      await h.store.close();
+    }
+  }
+});
+
+test("a call that goes quiet for good after working is stopped one window later", async (t) => {
+  let share = 0.9;
+  const h = harness({ continueLimit: 0, toolExecutionTimeoutMs: 400, toolExecutionHardLimitMs: 10_000, toolQuietNoticeMs: 300, toolActivityGapMs: 100, toolActivity: sampler(() => share) });
+  t.after(() => { h.sessions.dispose(); return h.store.close(); });
+  const id = await quietCall(h);
+  await waitFor(async () => (await keptEvents(h.store, id)).length === 1);
+  share = 0;
+  await waitFor(() => h.aborted.length === 1);
+  assert.equal((await keptEvents(h.store, id)).length, 1);
+});
+
+test("a child session nobody watches is checked the same way", async (t) => {
+  const h = harness({ continueLimit: 0, toolExecutionTimeoutMs: 400, toolExecutionHardLimitMs: 10_000, toolQuietNoticeMs: 300, toolActivityGapMs: 100, toolActivity: sampler(0.9) });
+  t.after(() => { h.sessions.dispose(); return h.store.close(); });
+  const parent = await h.sessions.create({ projectId: "p1", title: "Parent" });
+  const id = await quietCall(h, parent.id);
+  await flush(700);
+  assert.deepEqual(h.aborted, []);
+  assert.ok((await keptEvents(h.store, id)).length >= 1);
+});
+
+test("a runtime another chat is using is never sampled for this one", async (t) => {
+  const activity = sampler(0.9);
+  const h = harness({ continueLimit: 0, toolExecutionTimeoutMs: 300, toolQuietNoticeMs: 200, toolActivityGapMs: 80, toolActivity: activity });
+  t.after(() => { h.sessions.dispose(); return h.store.close(); });
+  const other = await h.sessions.create({ projectId: "p1", title: "Busy neighbour" });
+  await h.sessions.send(other.id, { text: "work" });
+  await quietCall(h);
+  await waitFor(() => h.aborted.length === 1);
+  assert.equal(activity.calls.length, 0, "its processes could be the other chat's");
+});
+
+test("a question while the processes are being looked at pauses the call instead of stopping it", async (t) => {
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  let looks = 0;
+  const h = harness({ continueLimit: 0, toolExecutionTimeoutMs: 300, toolQuietNoticeMs: 200, toolActivityGapMs: 80,
+    toolActivity: { sample: async () => { looks += 1; if (looks === 3) await gate; return undefined; } } });
+  t.after(() => { release(); h.sessions.dispose(); return h.store.close(); });
+  const id = await quietCall(h);
+  await waitFor(() => looks === 3);
+  h.emit(id, { type: "permission/requested", requestId: "ask", permission: "bash", patterns: ["ls"], tool: "tool" });
+  await waitForEvent(h, id, "permission/requested");
+  release();
+  await flush(400);
+  assert.deepEqual(h.aborted, []);
+});
+
+test("a window the process check gave does not outlive a restart as a person's Keep running", async (t) => {
+  const first = harness({ continueLimit: 0, toolExecutionTimeoutMs: 400, toolQuietNoticeMs: 300, toolActivityGapMs: 100, toolExecutionHardLimitMs: 600_000, toolActivity: sampler(0.9) });
+  const id = await quietCall(first);
+  await waitFor(async () => (await keptEvents(first.store, id)).length === 1);
+  const restored = await restartedRunning(first, { continueLimit: 0, toolExecutionTimeoutMs: 300, toolExecutionHardLimitMs: 600_000 });
+  t.after(() => { restored.sessions.dispose(); return restored.store.close(); });
+  await waitFor(() => restored.aborted.length === 1);
+});
+
+test("the Space's silence limit applies without a restart, and another Space's does not", async () => {
+  const limits: Record<string, number> = { "space-a": 200, "space-b": 5_000 };
+  const toolSilence = { limitMs: (spaceId: string | undefined) => limits[spaceId ?? ""] ?? 5_000 };
+  const a = harness({ continueLimit: 0, toolSilence });
+  const b = harness({ continueLimit: 0, toolSilence, spaceId: "space-b" });
+  try {
+    const stopped = await quietCall(a);
+    const other = await quietCall(b);
+    await waitFor(() => a.aborted.length === 1);
+    await waitFor(async () => (await toolErrors(a.store, stopped, "tool")).length === 1);
+    assert.match(String((await toolErrors(a.store, stopped, "tool"))[0]!.data.error), /after 200ms without output/, "the message states the real limit");
+    limits["space-a"] = 5_000;
+    await quietCall(a);
+    await flush(500);
+    assert.equal(a.aborted.length, 1, "the next call has the new limit");
+    assert.deepEqual(b.aborted, []);
+    assert.equal((await toolErrors(b.store, other, "tool")).length, 0);
+  } finally {
+    for (const h of [a, b]) { h.sessions.dispose(); await h.store.close(); }
+  }
 });

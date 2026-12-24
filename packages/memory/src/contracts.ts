@@ -184,6 +184,8 @@ export interface MemoryRecallInput {
   maxRecords?: number;
   maxBytes?: number;
   maxTokens?: number;
+  /** Start the block with what it is, for a chat without the memory policy. */
+  explain?: boolean;
 }
 
 export interface MemorySelectedItem {

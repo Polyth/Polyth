@@ -2,7 +2,7 @@
 // colours from the theme's terminal tokens, progress lines collapsed, and the
 // view pinned to the newest line until the reader scrolls up.
 import { useEffect, useLayoutEffect, useMemo, useRef, type CSSProperties } from "react";
-import { terminalLines, type AnsiSegment } from "../src/terminalText.ts";
+import { terminalLines, type AnsiSegment } from "@polyth/contracts/terminal-text";
 
 const segmentClass = (segment: AnsiSegment): string => {
   const classes: string[] = [];

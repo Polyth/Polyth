@@ -5,7 +5,8 @@
 // rewritten lines. This is a deliberately small line emulator — enough for
 // build, test and deploy logs — not a full-screen terminal. Pure and
 // browser-safe: the server uses the plain text for chat hand-offs, the web
-// renders the styled segments.
+// renders the styled segments. `terminalLogText` is the lossless variant for
+// output that is redacted afterwards.
 
 export interface AnsiStyle {
   /** 0-15 palette slot, or a literal `rgb()` from 256-color/true-color output. */
@@ -97,6 +98,90 @@ function applySgr(current: AnsiStyle, params: number[]): AnsiStyle {
   return next;
 }
 
+/** Where the escape sequence at `start` (an ESC) ends, or -1 when the text
+ *  stops before it does. */
+function escapeEnd(text: string, start: number): number {
+  const next = text[start + 1];
+  if (next === undefined) return -1;
+  if (next === "[") {
+    // CSI: parameter bytes, intermediate bytes, one final byte.
+    let j = start + 2;
+    while (j < text.length && /[0-9;:?<=>!]/.test(text[j]!)) j += 1;
+    while (j < text.length && /[ -/]/.test(text[j]!)) j += 1;
+    if (j >= text.length) return -1;
+    // Anything but a final byte aborts the sequence and stands on its own.
+    return /[@-~]/.test(text[j]!) ? j + 1 : j;
+  }
+  if (next === "]" || next === "P" || next === "_" || next === "^") {
+    // OSC/DCS/APC/PM strings end with BEL or ST (ESC \); any other escape
+    // aborts them.
+    let j = start + 2;
+    while (j < text.length && text[j] !== "\x07" && text[j] !== "\x1b") j += 1;
+    if (j >= text.length) return -1;
+    return text[j] === "\x07" ? j + 1 : text[j + 1] === "\\" ? j + 2 : j;
+  }
+  // Two- and three-byte escapes (charset selection, keypad modes, …).
+  return Math.min(text.length, start + (next === "(" || next === ")" || next === "#" || next === "%" ? 3 : 2));
+}
+
+/**
+ * Terminal output as a plain log: every escape sequence and control character
+ * removed, tabs and newlines kept, and of a line rewritten with carriage
+ * returns only its last version. Unlike the line emulator below it never
+ * overwrites one text with part of another, pads or cuts, so text that was
+ * already redacted stays redacted and long lines stay whole.
+ */
+export function terminalLogText(raw: string): string {
+  return stripTerminalControls(raw)
+    .replace(/\r\n/g, "\n")
+    .split("\n")
+    .map((line) => line.includes("\r") ? line.split("\r").findLast((part) => part !== "") ?? "" : line)
+    .join("\n");
+}
+
+/** Remove escape sequences and control characters; tab, newline and carriage
+ *  return stay, so whatever the sequences split is joined again. */
+export function stripTerminalControls(raw: string): string {
+  return visibleRanges(raw).map(([from, to]) => raw.slice(from, to)).join("");
+}
+
+/** The `[from, to)` parts of `raw` that `stripTerminalControls` keeps. */
+export function visibleRanges(raw: string): Array<[from: number, to: number]> {
+  const kept: Array<[number, number]> = [];
+  let from = 0;
+  let i = 0;
+  while (i < raw.length) {
+    const code = raw.charCodeAt(i);
+    const control = (code < 0x20 && code !== 0x09 && code !== 0x0a && code !== 0x0d) || (code >= 0x7f && code <= 0x9f);
+    if (!control) { i += 1; continue; }
+    if (i > from) kept.push([from, i]);
+    const end = code === 0x1b ? escapeEnd(raw, i) : i + 1;
+    // An unfinished sequence loses its introducer, never the text after it.
+    i = end < 0 ? Math.min(raw.length, i + 2) : end;
+    from = i;
+  }
+  if (raw.length > from) kept.push([from, raw.length]);
+  return kept;
+}
+
+/** How much of the start of `raw`, cut at an arbitrary point, may be the rest
+ *  of an escape sequence that began before the cut. */
+export function partialEscapeLength(raw: string): number {
+  let longest = 0;
+  for (const before of ["\x1b", "\x1b[", "\x1b]"]) {
+    const text = before + raw;
+    const end = escapeEnd(text, 0);
+    // A control string counts only when it is properly closed: an ordinary
+    // colour code further on does not make the text before it a title.
+    if (before === "\x1b]" && text[end - 1] !== "\x07" && text[end - 1] !== "\\") continue;
+    // The next sequence is whole: it is not part of the cut one.
+    const next = text.indexOf("\x1b", before.length);
+    const own = next >= 0 && next < end && text[next + 1] !== "\\" ? next : end;
+    longest = Math.max(longest, own - before.length);
+  }
+  return longest;
+}
+
 /**
  * Emulate the line-oriented subset of a terminal: printable text, newlines,
  * carriage returns, backspace, tabs, SGR styling, cursor movement within and
@@ -136,15 +221,11 @@ export function terminalLines(raw: string): AnsiLine[] {
     const ch = text[i]!;
     const code = ch.charCodeAt(0);
     if (ch === "\x1b") {
-      const next = text[i + 1];
-      if (next === "[") {
-        // CSI: parameter bytes, intermediate bytes, one final byte.
-        let j = i + 2;
-        while (j < text.length && /[0-9;:?<=>!]/.test(text[j]!)) j += 1;
-        while (j < text.length && /[ -/]/.test(text[j]!)) j += 1;
-        if (j >= text.length) break; // an unfinished sequence at the end of a chunk
-        const final = text[j]!;
-        const rawParams = text.slice(i + 2, j);
+      const end = escapeEnd(text, i);
+      if (end < 0) break; // an unfinished sequence at the end of a chunk
+      if (text[i + 1] === "[") {
+        const final = text[end - 1]!;
+        const rawParams = text.slice(i + 2, end - 1);
         const params = rawParams.startsWith("?") ? [] : rawParams.split(/[;:]/).map((part) => part === "" ? 0 : Number(part)).filter((part) => Number.isFinite(part));
         const n = Math.max(1, params[0] ?? 1);
         if (final === "m" && !rawParams.startsWith("?")) style = applySgr(style, rawParams === "" ? [] : params);
@@ -160,19 +241,8 @@ export function terminalLines(raw: string): AnsiLine[] {
         else if (final === "C") col = Math.min(MAX_COLUMNS, col + n);
         else if (final === "D") col = Math.max(0, col - n);
         else if (final === "G") col = Math.max(0, Math.min(MAX_COLUMNS, n - 1));
-        i = j + 1;
-        continue;
       }
-      if (next === "]" || next === "P" || next === "_" || next === "^") {
-        // OSC/DCS/APC/PM strings end with BEL or ST (ESC \).
-        let j = i + 2;
-        while (j < text.length && text[j] !== "\x07" && !(text[j] === "\x1b" && text[j + 1] === "\\")) j += 1;
-        if (j >= text.length) break;
-        i = text[j] === "\x07" ? j + 1 : j + 2;
-        continue;
-      }
-      // Two- and three-byte escapes (charset selection, keypad modes, …).
-      i += next === "(" || next === ")" || next === "#" || next === "%" ? 3 : 2;
+      i = end;
       continue;
     }
     if (ch === "\n") newline();

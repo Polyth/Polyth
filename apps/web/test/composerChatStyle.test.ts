@@ -367,7 +367,7 @@ test("assistant identity panel renders once per turn, after the turn completes",
   // lines right above the block that just arrived under it.
   // Timeline marks it (`progress-update`): a sibling :has() re-matched on
   // every row insertion and could restyle late on older touch WebKit.
-  assert.match(timeline, /progress=\{r\.kind === "assistant" && nextRowIsActivity\(chronologicalRows, index\)\}/);
+  assert.match(timeline, /progress=\{r\.kind === "assistant" && !askedTexts\.has\(r\.id\) && nextRowIsActivity\(chronologicalRows, index\)\}/);
   assert.doesNotMatch(progress, /:has\(\+/);
   const progressRule = /\.timeline\s*>\s*\.msg\.assistant\.progress-update\s*>\s*\.bubble\s*\{([^}]*)\}/.exec(progress)?.[1] ?? "";
   assert.match(progressRule, /color:\s*var\(--text-dim\);/);

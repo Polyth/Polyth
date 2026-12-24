@@ -124,6 +124,11 @@ export interface VaultRunRequest {
   sessionId: string;
   projectId: string;
   command: string;
+  /** Env refs the command does not name itself, for a script that reads its
+   *  own environment. The run uses the union (`vaultRunRefs`). */
+  refs?: readonly string[];
+  /** A Windows shell other than `cmd` (`vaultRunShell`). */
+  shell?: VaultRunShell;
   purpose: string;
   actorUserId?: string;
   timeoutMs: number;
@@ -147,6 +152,7 @@ export interface VaultRunService {
 export const secureSafeEnvRef = (handle: string): string =>
   `POLYTH_SAFE_${handle.toUpperCase().replace(/[^A-Z0-9]/g, "_")}`;
 
+const MAX_ENV_REFS = 64;
 const ENV_REF = /^POLYTH_SAFE_[A-Z][A-Z0-9_]*$/;
 
 /** Extract only reserved Credential Vault references from a command or script
@@ -158,12 +164,56 @@ export function extractSecureSafeEnvRefs(text: string): string[] {
   return [...refs];
 }
 
-/** Bounded argument summary for the approval card: the command, the refs it
- *  names (never a value), the stated purpose and the working directory. */
-export function vaultRunApprovalMetadata(input: JsonObject, cwd: string): JsonObject {
+/** Longest ref a valid handle (64 characters) can produce. */
+const MAX_ENV_REF = "POLYTH_SAFE_".length + 64;
+
+/** The one set of Vault refs a run uses: those its command names plus the
+ *  explicit `refs`. The approval card, the approval level, value resolution
+ *  and the audit all take it from here, so a ref given only in `refs` can
+ *  never run unseen or at a lower level. A malformed name is refused. */
+export function vaultRunRefs(command: string, refs?: unknown): string[] {
+  if (refs !== undefined && !Array.isArray(refs)) {
+    throw error("invalid-input", "refs must be an array of POLYTH_SAFE_* names");
+  }
+  const explicit: unknown[] = refs ?? [];
+  if (!explicit.every((ref): ref is string => typeof ref === "string" && ref.length <= MAX_ENV_REF && ENV_REF.test(ref))) {
+    throw error("invalid-input", "refs must contain only POLYTH_SAFE_* names, as polyth_credential_vault_list returns them in envRef");
+  }
+  const union = [...new Set([...extractSecureSafeEnvRefs(command), ...explicit])];
+  if (union.length > MAX_ENV_REFS) throw error("invalid-input", "too many Credential Vault references");
+  return union;
+}
+
+export const VAULT_RUN_SHELLS = ["cmd", "powershell", "pwsh", "bash"] as const;
+export type VaultRunShell = (typeof VAULT_RUN_SHELLS)[number];
+
+/** The non-default shell a run asks for; undefined means the default. Only
+ *  Windows has a choice, and only by name: a path is never accepted. */
+export function vaultRunShell(
+  value: unknown,
+  platform: NodeJS.Platform = process.platform,
+): Exclude<VaultRunShell, "cmd"> | undefined {
+  if (value === undefined) return undefined;
+  if (platform !== "win32") {
+    throw error("invalid-input", "shell can be chosen only on Windows; leave it out on this server");
+  }
+  const shell = VAULT_RUN_SHELLS.find((name) => name === value);
+  if (!shell) throw error("invalid-input", `shell must be one of ${VAULT_RUN_SHELLS.join(", ")}`);
+  return shell === "cmd" ? undefined : shell;
+}
+
+/** Bounded argument summary for the approval card: the command, every ref it
+ *  uses (never a value), a non-default shell, the stated purpose and the
+ *  working directory. Refuses what the run itself would refuse. */
+export function vaultRunApprovalMetadata(
+  input: JsonObject,
+  cwd: string,
+  platform: NodeJS.Platform = process.platform,
+): JsonObject {
   const command = typeof input.command === "string" ? input.command.trim() : "";
   const purpose = typeof input.purpose === "string" ? input.purpose.trim() : "";
-  return { command, handles: extractSecureSafeEnvRefs(command), purpose, cwd };
+  const shell = vaultRunShell(input.shell, platform);
+  return { command, handles: vaultRunRefs(command, input.refs), ...(shell ? { shell } : {}), purpose, cwd };
 }
 
 const requiredText = (value: unknown, field: string, max: number): string => {
@@ -448,6 +498,18 @@ export function createSecureSafeService(opts: SecureSafeOptions): SecureSafeServ
     await use(resolved.value);
   };
 
+  /** The one selection of the entry behind an env ref: the acting person's own
+   *  first, then this store's; a project entry only in its project. Resolution,
+   *  the approval level and the card's names all use it. */
+  const executionEntry: NonNullable<SecureSafeService["executionEntry"]> = ({ projectId, envRef, actorUserId }) => {
+    const own = personalFor(actorUserId)?.executionEntry?.({ projectId, envRef });
+    if (own) return { ...own, partition: "personal" };
+    const matches = entries.filter((entry) => secureSafeEnvRef(entry.handle) === envRef
+      && (entry.scope !== "project" || entry.projectId === projectId));
+    const entry = matches[0];
+    return entry && { entry: { ...entry }, partition: "space", certain: matches.length === 1 && !!secrets[entry.id] };
+  };
+
   const resolveExecutionEnv = (input: SecureSafeExecutionRequest): SecureSafeExecutionEnv => {
     if (!input || typeof input.projectId !== "string" || !input.projectId.trim()) {
       throw error("invalid-input", "projectId is required");
@@ -456,7 +518,7 @@ export function createSecureSafeService(opts: SecureSafeOptions): SecureSafeServ
       throw error("invalid-input", "envRefs must be an array");
     }
     const refs = [...new Set(input.envRefs)];
-    if (refs.length > 64) throw error("invalid-input", "too many Credential Vault references");
+    if (refs.length > MAX_ENV_REFS) throw error("invalid-input", "too many Credential Vault references");
     const personal = personalFor(input.actorUserId);
     const env: Record<string, string> = {};
     const handles: string[] = [];
@@ -464,22 +526,20 @@ export function createSecureSafeService(opts: SecureSafeOptions): SecureSafeServ
       if (typeof ref !== "string" || !ENV_REF.test(ref)) {
         throw error("invalid-input", "Credential Vault env reference is invalid");
       }
-      if (personal?.resolveExecutionEnv) {
-        try {
-          const own = personal.resolveExecutionEnv({ projectId: input.projectId, envRefs: [ref] });
-          env[ref] = own.env[ref]!;
-          handles.push(...own.handles);
-          continue;
-        } catch (cause) {
-          if (!missing(cause)) throw cause;
-        }
-      }
-      const entry = entries.find((candidate) => secureSafeEnvRef(candidate.handle) === ref);
+      const found = executionEntry({ projectId: input.projectId, envRef: ref, ...(input.actorUserId ? { actorUserId: input.actorUserId } : {}) });
       // A project mismatch is deliberately indistinguishable from a missing
       // handle so the resolver cannot become a cross-project existence oracle.
-      if (!entry || (entry.scope === "project" && entry.projectId !== input.projectId)) {
-        throw error("not-found", "Credential Vault handle not found");
+      if (!found) throw error("not-found", `Credential Vault handle not found: ${ref}`);
+      if (found.partition === "personal") {
+        // Only that store holds the value; one without a value fails here and
+        // never borrows the Space's.
+        const own = personal?.resolveExecutionEnv?.({ projectId: input.projectId, envRefs: [ref] });
+        if (!own) throw error("unavailable", "Credential Vault value is unavailable");
+        env[ref] = own.env[ref]!;
+        handles.push(...own.handles);
+        continue;
       }
+      const { entry } = found;
       const value = secrets[entry.id];
       if (typeof value !== "string" || !value) {
         throw error("unavailable", "Credential Vault value is unavailable");
@@ -506,6 +566,7 @@ export function createSecureSafeService(opts: SecureSafeOptions): SecureSafeServ
       }
       return resolved;
     },
+    executionEntry,
     useCredential,
     list: () => entries.map((entry) => ({ ...entry })),
     manifest: () => manifestFor(entries),
@@ -606,6 +667,7 @@ export function createSecureSafeService(opts: SecureSafeOptions): SecureSafeServ
       }
       return resolved;
     },
+    executionEntry: (input) => selected().executionEntry?.(input),
     async useCredential(input, use) {
       const safe = selected();
       if (!safe.useCredential) {

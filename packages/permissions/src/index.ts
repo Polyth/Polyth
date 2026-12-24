@@ -51,6 +51,7 @@ export {
   type ApprovalDefaultsState,
   type ApprovalLevel,
 } from "./approvalDefaults.ts";
+export { createToolSilenceService, type ToolSilenceService, type ToolSilenceState } from "./toolSilence.ts";
 
 export type RuleAction = "allow" | "deny" | "ask";
 export interface PermissionRule {

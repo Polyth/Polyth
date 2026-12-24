@@ -244,6 +244,13 @@ export default defineWebPackage((host) => () => {
         description: tr("permissionbanner.projectsHint"),
         keywords: ["project", "auto-approve", "full access", "trust", "approval"],
         focusTarget: "permissions.projects",
+      }, {
+        id: "permissions.toolSilence",
+        pageId: "permissions",
+        label: tr("permissionbanner.toolSilenceLabel"),
+        description: tr("permissionbanner.toolSilenceHint"),
+        keywords: ["timeout", "time limit", "silent", "quiet", "hung", "stuck", "minutes", "command", "tool", "keep running", "stop"],
+        focusTarget: "permissions.toolSilence",
       }],
     }),
     host.projectSettings.register({

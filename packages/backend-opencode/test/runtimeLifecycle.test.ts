@@ -9,6 +9,7 @@ import { PassThrough } from "node:stream";
 import { test } from "node:test";
 import { spawn as realSpawn } from "node:child_process";
 import type { ChildProcess, spawn as nodeSpawn } from "node:child_process";
+import { createWindowsPath, useWindowsPathForTest } from "@polyth/kernel/windows-path";
 import type {
   AgentRuntime,
   OpenCodeTransport,
@@ -163,6 +164,11 @@ test("owned local runtimes require and export exact isolated writable DB paths",
   const newerGlobalBytes = "newer OpenCode schema that Polyth must never open";
   await writeFile(globalDb, newerGlobalBytes, { mode: 0o600 });
   process.env.OPENCODE_DB = globalDb;
+  const windowsPath = createWindowsPath({
+    platform: "win32", env: { SystemRoot: "C:\\Windows" }, read: async () => "    Path    REG_SZ    C:\\Added",
+  });
+  await windowsPath.refresh();
+  const restoreWindowsPath = useWindowsPathForTest(windowsPath);
   try {
     for (const [projectId, cwd, runtimeDir, port] of [
       ["project-a", worktreeA, runtimeA, 43101],
@@ -221,6 +227,7 @@ test("owned local runtimes require and export exact isolated writable DB paths",
       [join(runtimeA, "opencode.db"), join(runtimeB, "opencode.db")],
     );
     assert.equal(new Set(environments.map((env) => env.OPENCODE_DB)).size, 2);
+    assert.ok(environments.every((env) => env.PATH?.endsWith(";C:\\Added")), "PATH entries Windows gained reach the child");
     assert.ok(environments.every((env) =>
       env.OPENCODE_CONFIG_DIR === join(directory, "config")));
     assert.ok(environments.every((env) =>
@@ -231,6 +238,7 @@ test("owned local runtimes require and export exact isolated writable DB paths",
       "an ambient global DB modified by another OpenCode version must remain untouched",
     );
   } finally {
+    restoreWindowsPath();
     if (previousGlobalDb === undefined) delete process.env.OPENCODE_DB;
     else process.env.OPENCODE_DB = previousGlobalDb;
     await Promise.all(leases.map((lease) => lease.dispose()));

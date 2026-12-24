@@ -907,6 +907,62 @@ test("Claude turns a dropped model connection into a bounded request retry, not 
     assert.match(stop.error ?? "", /ECONNRESET/);
     await rt.dispose();
 });
+test("a failed Claude tool reports the real error text, bounded", async () => {
+    let input: AsyncIterator<any>;
+    let push: (message: any) => void = () => { };
+    let closed = false;
+    const sdk = { query(args: any) {
+            input = args.prompt[Symbol.asyncIterator]();
+            const pending: any[] = [];
+            let wake: (() => void) | undefined;
+            push = m => { pending.push(m); wake?.(); };
+            return { async *[Symbol.asyncIterator]() { while (!closed) {
+                    if (!pending.length)
+                        await new Promise<void>(r => wake = r);
+                    while (pending.length)
+                        yield pending.shift();
+                } }, initializationResult: async () => ({}), supportedModels: async () => [], setModel: async () => { }, interrupt: async () => { }, close() { closed = true; wake?.(); } } as any;
+        }, getSessionInfo: async () => undefined, getSessionMessages: async () => [] };
+    const authority = { authorityId: "owned", generation: 1, receipts: {}, releasedAuthorities: [], spawn() { throw new Error("no"); }, receipt: async () => { }, close: async () => { } } as Awaited<ReturnType<typeof createProcessAuthority>>;
+    const rt = await createClaudeRuntime(context, sdk, authority);
+    const events: RuntimeEvent[] = [];
+    rt.onEvent((_sid, e) => events.push(e));
+    await rt.createSessionOperation!({ projectId: "p", sessionId: "canonical", title: "x", cwd: "/tmp" }, randomUUID());
+    const op = randomUUID();
+    const admission = rt.startTurnOperation!({ sessionId: "canonical", text: "plan it" }, op);
+    await input!.next();
+    const long = `Exit code 1\n${"x".repeat(40_000)}\nthe last line says why`;
+    const cases: Array<[string, unknown, string]> = [
+        ["plain", "  Exit code 1\nerror TS2322: Type mismatch\n", "Exit code 1\nerror TS2322: Type mismatch"],
+        ["wrapped", "<tool_use_error>File has not been read yet.</tool_use_error>", "File has not been read yet."],
+        ["blocks", [{ type: "text", text: "first" }, { type: "image", source: {} }, { type: "text", text: "second" }], "first\nsecond"],
+        ["image", [{ type: "image", source: {} }], "Tool failed"],
+        ["blank", " \n", "Tool failed"],
+        ["empty-wrapper", "<tool_use_error></tool_use_error>", "Tool failed"],
+        ["missing", undefined, "Tool failed"],
+        ["denied", "The user doesn't want to proceed with this tool use.", "The user doesn't want to proceed with this tool use."],
+    ];
+    push({ type: "assistant", uuid: randomUUID(), parent_tool_use_id: null, message: { content: [...cases.map(([id]) => id), "long", "fine"].map((id) => ({ type: "tool_use", id, name: "Bash", input: { command: "x" } })) } });
+    assert.equal((await admission).kind, "confirmed");
+    push({ type: "user", uuid: randomUUID(), parent_tool_use_id: null, message: { role: "user", content: [
+        ...cases.map(([id, content]) => ({ type: "tool_result", tool_use_id: id, is_error: true, content })),
+        { type: "tool_result", tool_use_id: "long", is_error: true, content: long },
+        { type: "tool_result", tool_use_id: "fine", content: "<tool_use_error>quoted output</tool_use_error>" },
+    ] } });
+    push({ type: "result", is_error: false });
+    await new Promise(r => setImmediate(r));
+    const errors = new Map(events.flatMap((event) => event.type === "tool/error" ? [[event.callId, event.error] as const] : []));
+    for (const [id, , expected] of cases) assert.equal(errors.get(id), expected, id);
+    const bounded = errors.get("long") ?? "";
+    assert.ok(bounded.length <= 8_000, `bounded (${bounded.length})`);
+    assert.match(bounded, /^Exit code 1\n/);
+    assert.match(bounded, /the last line says why$/, "a command's error usually ends its output");
+    const fine = events.find((event) => event.type === "tool/result" && event.callId === "fine");
+    assert.equal(fine?.type === "tool/result" ? fine.output : undefined, "<tool_use_error>quoted output</tool_use_error>", "a success is untouched");
+    closed = true;
+    await rt.dispose?.();
+});
+
 test("Claude TodoWrite publishes a canonical task snapshot beside the admitted tool call", async () => {
     let input: AsyncIterator<any>;
     let push: (message: any) => void = () => { };
@@ -986,6 +1042,17 @@ test("claudeChildEnv keeps claude.ai connectors out only when the Space turned t
         "an operator's explicit value wins");
 });
 
+test("claudeChildEnv silences Claude Code's own reminders only when the Space turned them off", () => {
+    const names = ["CLAUDE_CODE_TODO_REMINDER_MODE", "CLAUDE_CODE_SILENT_TURN_REMINDER"] as const;
+    const read = (env: Record<string, string | undefined>) => names.map((name) => env[name]);
+    assert.deepEqual(read(claudeChildEnv({ PATH: "/bin" })), [undefined, undefined]);
+    assert.deepEqual(read(claudeChildEnv({ PATH: "/bin" }, { reminders: true })), [undefined, undefined]);
+    assert.deepEqual(read(claudeChildEnv({ PATH: "/bin" }, { reminders: false })), ["off", "0"]);
+    assert.deepEqual(read(claudeChildEnv({ CLAUDE_CODE_TODO_REMINDER_MODE: "baseline" }, { reminders: false })), ["baseline", "0"],
+        "an operator's explicit value wins, each variable on its own");
+    assert.deepEqual(read(claudeChildEnv({ CLAUDE_CODE_SILENT_TURN_REMINDER: "1" }, { reminders: false })), ["off", "1"]);
+});
+
 /** A fake `claude` whose `--version` answer can be pinned, failed or logged. */
 async function fakeClaudeCli(
     t: { after(fn: () => void | Promise<void>): void },
@@ -1062,6 +1129,7 @@ test("no MCP servers means no delivery option and no version probe", async (t) =
     assert.equal(options.mcpServers, undefined);
     assert.equal(options.mcpServersDelivery, undefined);
     assert.equal(options.pluginDelivery, "initialize", "no plugins and no servers keep today's default");
+    assert.deepEqual(options.toolConfig, { askUserQuestion: { previewFormat: "markdown" } }, "without it Claude writes no option previews");
     assert.equal(await readFile(log, "utf8").then(() => true, () => false), false, "the CLI was never probed");
 });
 

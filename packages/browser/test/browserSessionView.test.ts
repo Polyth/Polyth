@@ -209,6 +209,30 @@ test("a navigation event shows the committed URL even if the follow-up read is s
   } finally { await view.unmount(); }
 });
 
+test("a size that applies after the panel stepped back reaches the size fields", async () => {
+  localStorage.clear();
+  const shown = { ...tab("a", "one"), viewportMode: "custom" as const, viewport: { ...tab("a", "one").viewport, width: 715, height: 640 } };
+  api.browserList = async () => [shown];
+  api.browserCapability = async () => ({ available: true, engine: "fake" });
+  let reads = 0;
+  api.browserGet = async () => { reads += 1; return { ...shown, viewport: { ...shown.viewport, width: 390, height: 844 } }; };
+  const view = await mount("one");
+  const sizes = () => [...document.querySelectorAll<HTMLInputElement>(".browser-size-fields input")].map((input) => input.value);
+  const press = (find: () => HTMLElement | null | undefined) => act(async () => { const node = find(); assert.ok(node); node.click(); });
+  try {
+    await press(() => view.container.querySelector<HTMLElement>('button[aria-label="More"]'));
+    await press(() => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((item) => item.textContent?.includes("Developer tools")));
+    await press(() => [...document.querySelectorAll<HTMLElement>('[role="tab"]')].find((item) => item.textContent === "Device"));
+    assert.deepEqual(sizes(), ["715", "640"]);
+    await act(async () => {
+      latestSocket().onmessage?.({ data: JSON.stringify({ type: "browser/event", event: { kind: "viewport" } }) });
+    });
+    await wait(0);
+    assert.equal(reads, 1);
+    assert.deepEqual(sizes(), ["390", "844"]);
+  } finally { await view.unmount(); }
+});
+
 test("the tab list refreshes on this chat's browser facts instead of polling", async () => {
   localStorage.clear();
   const tabs = [tab("a", "one")];

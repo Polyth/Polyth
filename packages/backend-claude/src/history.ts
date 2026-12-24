@@ -1,6 +1,5 @@
 import { createReadStream, existsSync } from "node:fs";
 import { readdir, stat } from "node:fs/promises";
-import { homedir } from "node:os";
 import { join, resolve, sep } from "node:path";
 import { createInterface } from "node:readline";
 import { claudeConfigDir } from "./preferences.ts";
@@ -11,8 +10,11 @@ import type { SourceRecord, SourceSession } from "@polyth/contracts";
  * transcript directly; the Agent SDK is not started for an import listing. */
 const MAX_LISTED = 100;
 
-export const claudeProjectsDir = (): string =>
-    process.env.POLYTH_CLAUDE_PROJECTS_DIR?.trim() || join(homedir(), ".claude", "projects");
+/** Where a Claude Code process Polyth launches now keeps its transcripts: under
+ * the account's directory, else the `CLAUDE_CONFIG_DIR` it inherits from the
+ * server, else `~/.claude`. Read on each use, as each launch does. */
+export const claudeProjectsDir = (accountDir?: string): string =>
+    (accountDir ? undefined : process.env.POLYTH_CLAUDE_PROJECTS_DIR?.trim()) || join(claudeConfigDir(accountDir), "projects");
 
 /** Claude Code replaces every non-alphanumeric cwd character with `-`. */
 export function claudeProjectDir(cwd: string, projectsDir = claudeProjectsDir()): string {

@@ -34,7 +34,7 @@ export default function HarnessPrivateSessions({ host, detail, canManage }: { ho
   };
 
   return <>
-    <Row label={t("label")} hint={canManage ? t("hint", { name }) : host.ui.locale.translate("harnessruntime.settings.ownerOnly")}>
+    <Row label={t("label")} hint={canManage ? t(detail.policy.keepsPrivateHistory ? "hintKept" : "hint", { name }) : host.ui.locale.translate("harnessruntime.settings.ownerOnly")}>
       <Switch label={t("switch", { name })} checked={enabled} disabled={busy || !canManage} onChange={(value) => void save(value)} />
     </Row>
     {error && <Notice tone="error" role="alert">{error}</Notice>}

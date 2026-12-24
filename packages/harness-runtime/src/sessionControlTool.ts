@@ -74,6 +74,7 @@ const DESCRIPTION =
   "Control canonical Polyth sessions. "
   + "Polyth owns delegation: never use a harness-native Agent, Task, task, agent, invoke_subagent or equivalent; use agent.spawn (a canonical child of the caller with a durable parentId). "
   + "Call agent.models once before agent.spawn: it ranks the user's favorite and most-used harness/model pairs (live-catalog names) with quota headroom, then other models (ask first). Pass the chosen row's harnessId and model exactly. "
+  + "A Claude Code child normally starts without the claude.ai connectors (mail, calendar): do such work yourself. "
   + "session.create files the chat under you; standalone=true makes it the project's own chat, no parent, for the person to steer. "
   + "If your work waits on a chat you create, pass watchCaller=true (or session.watch): nothing else wakes you; your chat shows what it waits for. "
   + "An automation's session (Polyth Agent run, monitoring chat) has no subagents: agent.spawn and session.create there open a standalone chat in the project's list, isolated when asked, merged by the person from its isolation card (agent.merge n/a). "
@@ -718,6 +719,8 @@ export function registerPolythSessionControl(
           projectId: targetProjectId,
           title: sessionTitle,
           ...(parentId ? { parentId } : {}),
+          // Its reader is this agent: the server starts it with less text.
+          ...(parentId && action === "agent.spawn" ? { delegated: true as const } : {}),
           ...(selection ? { harness: selection } : {}),
           ...(selectedModel ? { model: selectedModel } : {}),
           ...(agent ? { agent } : {}),
@@ -731,8 +734,10 @@ export function registerPolythSessionControl(
         // A visible chat that must be isolated is created at rest, isolated,
         // and only then given its prompt, as session.isolate needs it idle.
         const isolateVisible = visibleOnly && mode === "isolated";
+        // An agent writes a worker's first message, not the person it acts for.
+        const admission = action === "agent.spawn" && !visibleOnly && ctx.sessionId ? { bySessionId: ctx.sessionId } : undefined;
         const started = !delegated && !isolateVisible && prompt !== undefined && scoped.sessions.start
-          ? await scoped.sessions.start({ ...fields, start: { firstTurn: { text: prompt } } })
+          ? await scoped.sessions.start({ ...fields, start: { firstTurn: { text: prompt } } }, admission)
           : undefined;
         const ref = delegated ? { id: delegated.id } : started ?? await scoped.sessions.create(fields);
         const visibleIsolation = isolateVisible
@@ -766,7 +771,7 @@ export function registerPolythSessionControl(
             text: prompt,
             ...(selectedModel ? { model: selectedModel } : {}),
             ...(agent ? { agent } : {}),
-          });
+          }, admission);
         }
         const created = await scoped.sessions.snapshot(ref.id);
         return {

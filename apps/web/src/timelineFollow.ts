@@ -184,6 +184,38 @@ export function timelineReveal(tail: {
   return Math.max(0, shown - tail.scroll - tail.port);
 }
 
+/** An open question at the end of the transcript, in content pixels. */
+export interface TimelineAsk {
+  /** Scroll that puts the text it is about (or the card, without one) at the
+   *  top of the reading area. */
+  start: number;
+  /** The card. */
+  top: number;
+  height: number;
+}
+
+/** How much of the reading area a question may take from a text too tall to
+ *  stand above it whole: its title, its words and its pinned buttons. */
+const TIMELINE_ASK_RATIO = 0.3;
+
+/** Where a view that follows the tail rests while a question is open. A card
+ *  that fits below its text rests on the composer edge as any other. A taller
+ *  one stops where that text begins, so nobody is asked about something they
+ *  cannot see; under a text taller than the view it shows its own beginning.
+ *  A view that already stands further down is never taken back. */
+export function timelineAskScroll(tail: {
+  /** Where the tail would rest, and where the view stands. */
+  rest: number;
+  stood: number;
+  port: number;
+  reading: number;
+  ask: TimelineAsk | null;
+}): number {
+  if (tail.ask === null) return tail.rest;
+  const shown = Math.min(tail.ask.height, Math.max(0, tail.reading) * TIMELINE_ASK_RATIO);
+  return Math.max(0, Math.min(tail.rest, Math.max(tail.stood, tail.ask.start, tail.ask.top + shown - tail.port)));
+}
+
 interface TimelineFollowSample {
   scrollTop: number;
   previousScrollTop: number;

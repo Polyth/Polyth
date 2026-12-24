@@ -3,6 +3,7 @@ import { fmtTokens } from "../format.ts";
 import { tr } from "../i18n/index.ts";
 import { contextTone, formatContextPercent, type ContextGauge } from "../reduce.ts";
 import { contextUsageLabel } from "../sessionMetrics.ts";
+import { loadMemoryShortened } from "../contextCard.ts";
 import type { ChatMemoryState } from "../chatMemory.ts";
 import type { CompactionPreference } from "@polyth/contracts/compaction-policy";
 import ChatMemoryCard from "./ChatMemoryCard.tsx";
@@ -64,10 +65,10 @@ function ContextPieGlyph({ gauge }: { gauge: ContextGauge }) {
  *  dims while the last known value awaits fresh telemetry, and shows a dashed
  *  empty ring when the window limit is unknown or nothing is measured yet.
  *  Activation opens the shared context card — the only way to read the exact
- *  numbers on touch, where a tooltip never appears. The card also says when
- *  the agent was asked to delegate (`pressureLevel`), hosts package details
- *  such as cache warmth (`composer.context.details`) and offers compaction
- *  when the harness supports it. */
+ *  numbers on touch, where a tooltip never appears. The card also offers
+ *  compaction when the harness supports it; under its "More" row it says when
+ *  the agent was asked to delegate (`pressureLevel`) and hosts package details
+ *  such as cache warmth (`composer.context.details`). */
 export default function ContextPie({ gauge, phone = false, sessionId, projectId, privateChat, pressureLevel, compact, memory }: {
   gauge: ContextGaugeDisplay | null;
   phone?: boolean;
@@ -87,12 +88,25 @@ export default function ContextPie({ gauge, phone = false, sessionId, projectId,
   // focus back to the pie on close would blur the editor and collapse the
   // composer. Only a trigger that held focus itself gets it back.
   const [restoreFocus, setRestoreFocus] = useState(false);
+  // The card is drawn at the end of the page, so Tab from the pie would never
+  // reach it: a keyboard or screen-reader press moves focus to its first action.
+  const [fromKeyboard, setFromKeyboard] = useState(false);
   const visible = contextPieVisible(gauge);
   // A session without a gauge takes its open card with it; it must not pop
   // back open with the next one.
   if (!visible && open) setOpen(false);
   if (!visible) return null;
   const label = contextPieLabel(gauge);
+  const details = (
+    <>
+      {pressureLevel !== undefined && (
+        <p className="composer-context-note ui-meta">
+          {tr("context.delegationHint", { percent: `${Math.round(pressureLevel * 100)}%` })}
+        </p>
+      )}
+      <SlotHost slot="composer.context.details" context={{ sessionId: sessionId ?? null, projectId: projectId ?? null, closeCard: () => setOpen(false), ...(privateChat === undefined ? {} : { privateChat }) }} />
+    </>
+  );
   return (
     <>
       <button
@@ -106,9 +120,12 @@ export default function ContextPie({ gauge, phone = false, sessionId, projectId,
         aria-label={label}
         aria-haspopup="dialog"
         aria-expanded={open}
-        onClick={() => {
+        // The press asks first, so the card opens with its last lines known.
+        onPointerDown={() => { if (!open && memory && sessionId) void loadMemoryShortened(sessionId); }}
+        onClick={(event) => {
           if (open) { setOpen(false); return; }
           setRestoreFocus(document.activeElement === triggerRef.current);
+          setFromKeyboard(event.detail === 0);
           setOpen(true);
         }}
       >
@@ -123,18 +140,17 @@ export default function ContextPie({ gauge, phone = false, sessionId, projectId,
           align="start"
           compact={phone}
           restoreFocus={restoreFocus}
+          {...(fromKeyboard ? { initialFocus: "button:not(:disabled)" } : {})}
           ariaLabel={tr("chatmemory.title")}
           className="composer-context-pop"
         >
           {memory && sessionId
-            ? <ChatMemoryCard sessionId={sessionId} gauge={gauge} state={memory.state} personDefault={memory.personDefault} compact={compact} />
-            : <ContextUsageCard gauge={gauge} />}
-          {pressureLevel !== undefined && (
-            <p className="composer-context-note ui-meta">
-              {tr("context.delegationHint", { percent: `${Math.round(pressureLevel * 100)}%` })}
-            </p>
-          )}
-          <SlotHost slot="composer.context.details" context={{ sessionId: sessionId ?? null, projectId: projectId ?? null, closeCard: () => setOpen(false), ...(privateChat === undefined ? {} : { privateChat }) }} />
+            ? (
+              <ChatMemoryCard sessionId={sessionId} projectId={projectId} gauge={gauge} state={memory.state} personDefault={memory.personDefault} compact={compact}>
+                {details}
+              </ChatMemoryCard>
+            )
+            : <><ContextUsageCard gauge={gauge} />{details}</>}
           {compact && !(memory && sessionId) && (
             <Button
               type="button"

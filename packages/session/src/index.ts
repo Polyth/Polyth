@@ -73,16 +73,22 @@ import type {
   SaidSearchPage,
   SaidSearchQuery,
   MemoryNarrowing,
+  HarnessRecoveryLimits,
   SnapshotIngestionInput,
   SnapshotIngestionResult,
   WorkspaceLabel,
 } from "@polyth/contracts";
 import {
+  EPOCH_RECOVERY_MAX_CHARS,
   activeObjectiveFromEvents,
   attachedKnowledge,
   buildRuntimeEpochRecoveryContext,
   compactionSummariesFromEvents,
   dialogueFromMessages,
+  personTexts,
+  replacedBecause,
+  replacedOnSameHarness,
+  withQuestionCards,
   workStateFromEvents,
 } from "./recovery.ts";
 import { effectiveHistory, recoveredUserText } from "./history.ts";
@@ -362,6 +368,7 @@ export {
   type PendingPackageContextItem,
 } from "./packageContext.ts";
 export { latestCompletedExchange, type CompletedExchange } from "./nextAction.ts";
+export { memoryShortened } from "./memoryShortened.ts";
 
 export { stripDenseContent } from "./denseContent.ts";
 
@@ -381,6 +388,7 @@ export {
   COMPACTION_RECOVERY_BUDGET_SHARE,
   COMPACTION_RECOVERY_NOTE_LINES,
   EPOCH_RECOVERY_BUDGET_SHARE,
+  EPOCH_RECOVERY_CEILING,
   EPOCH_RECOVERY_MAX_CHARS,
   EPOCH_RECOVERY_MAX_MESSAGES,
   EPOCH_RECOVERY_NOTE_LINES,
@@ -391,6 +399,7 @@ export {
   dialogueFromMessages,
   escapeRecoveryText,
   formatRecoveryDialogueLine,
+  resolveEpochRecoveryLimits,
   workStateFromEvents,
 } from "./recovery.ts";
 export type {
@@ -4579,6 +4588,8 @@ export function createStore(dbPath: string): Store {
     return Promise.resolve(row ? rowToTombstone(row) : undefined);
   }
 
+  const sessionDeleted = (sessionId: string): Promise<boolean> => Promise.resolve(tombstoneRow(sessionId) !== undefined);
+
   function hasDeletionTombstone(binding: DeletionTombstoneBinding): Promise<boolean> {
     const row = prep(
       `SELECT 1 AS one FROM deletion_tombstones
@@ -5984,6 +5995,7 @@ export function createStore(dbPath: string): Store {
     settleReconciliation,
     prepareSessionDeletion,
     deletionTombstone,
+    sessionDeleted,
     hasDeletionTombstone,
     retireDeletionTombstone,
     deleteSession,
@@ -6315,6 +6327,13 @@ export interface PlanRuntimeEpochRecoveryInput {
   includeRestored?: boolean;
   /** Removes secrets the host knows about from what the recovery text selects. */
   sanitize?: (text: string) => string;
+  /** The target harness's budget (`resolveEpochRecoveryLimits`). Only a runtime
+   *  recovery and a replacement on the same harness (rewind, manual restart) use
+   *  it: real switches, forks, Snapshots and compaction keep the default. */
+  limits?: HarnessRecoveryLimits;
+  /** This chat's id, when its agent can read its own history with the `polyth`
+   *  tool without an approval; the block then says how. */
+  historySessionId?: string;
   workflow?: {
     objective?: string;
     pinned?: readonly PinnedMessageContext[];
@@ -6325,12 +6344,17 @@ export interface PlanRuntimeEpochRecoveryInput {
 
 const UNSAFE_TURN_STATES = new Set(["prepared", "executing", "unknown", "fenced"]);
 
+const isQuestionCard = (event: SessionEvent): boolean =>
+  event.type === "question/asked" || event.type === "question/answered";
+
 /** Confirmed, rewind-effective events that may feed epoch recovery. */
 export function selectConfirmedEpochRecoveryEvents(input: {
   events: readonly SessionEvent[];
   operations: readonly DurableOperation[];
   heldQueueIds?: ReadonlySet<string>;
   markerSeq: number;
+  /** Keep `question/*` events, which the dialogue otherwise never carries. */
+  questionCards?: boolean;
 }): SessionEvent[] {
   const heldQueueIds = input.heldQueueIds ?? new Set<string>();
   const epochMarkers = input.events.filter((event) => event.type === "runtime/epoch-replaced");
@@ -6400,7 +6424,7 @@ export function selectConfirmedEpochRecoveryEvents(input: {
       const owner = operationByOwnerSeq.get(event.seq);
       return !owner || owner.state === "confirmed";
     })
-    .filter((event) => event.type !== "question/asked" && event.type !== "question/answered")
+    .filter((event) => input.questionCards === true || !isQuestionCard(event))
     .map((event) => {
       if (event.type !== "user/message") return event;
       const {
@@ -6462,12 +6486,25 @@ export function planRuntimeEpochRecovery(
   if (!input.includeRestored && !runtimeEpochRecoveryPending(input.events, input.operations)) return null;
 
   const includeWorkflow = input.includeWorkflow !== false;
-  const safeEvents = selectConfirmedEpochRecoveryEvents({
+  // A Polyth compaction records its summary right after the fresh leg it
+  // started; that summary already folds in every earlier one.
+  const compaction = snapshot ? undefined : polythCompactionForEpoch(input.events, marker.seq);
+  const after = input.events.filter((event) => event.seq > marker.seq);
+  const switched = marker.data.reason === "harness-switch" && !replacedOnSameHarness(marker, after);
+  const limits = snapshot || compaction || switched ? undefined : input.limits;
+  const large = limits !== undefined && limits.maxChars > EPOCH_RECOVERY_MAX_CHARS;
+  const confirmed = selectConfirmedEpochRecoveryEvents({
     events: input.events,
     operations: input.operations,
     heldQueueIds: input.heldQueueIds,
     markerSeq: marker.seq,
+    questionCards: large,
   });
+  const safeEvents = large ? confirmed.filter((event) => !isQuestionCard(event)) : confirmed;
+  const spoken = large ? withQuestionCards(confirmed) : safeEvents;
+  const because = snapshot || compaction
+    ? undefined
+    : replacedBecause(marker, after);
   const safeSeqs = new Set(safeEvents.map((event) => event.seq));
   const objective = includeWorkflow
     ? (input.workflow?.objective?.trim() || activeObjectiveFromEvents(safeEvents) || undefined)
@@ -6476,14 +6513,13 @@ export function planRuntimeEpochRecovery(
     ? (input.workflow?.pinned ?? activePinnedMessages(safeEvents))
       .filter((pin) => safeSeqs.has(pin.sourceEventSeq))
     : [];
-  // A Polyth compaction records its summary right after the fresh leg it
-  // started; that summary already folds in every earlier one.
-  const compaction = snapshot ? undefined : polythCompactionForEpoch(input.events, marker.seq);
   const built = buildRuntimeEpochRecoveryContext({
     epoch,
     markerSeq: marker.seq,
-    ...(snapshot ? { reason: marker.data.mode === "fork" ? "fork" as const : "snapshot" as const, workspace: input.workspace } : compaction ? { reason: "compaction" as const, workspace: input.workspace } : marker.data.reason === "harness-switch" ? { reason: "harness-switch" as const, workspace: input.workspace } : {}),
-    dialogue: dialogueFromMessages(deriveMessages(safeEvents)),
+    ...(snapshot ? { reason: marker.data.mode === "fork" ? "fork" as const : "snapshot" as const, workspace: input.workspace } : compaction ? { reason: "compaction" as const, workspace: input.workspace } : marker.data.reason === "harness-switch" ? { reason: switched ? "harness-switch" as const : "harness-restart" as const, workspace: input.workspace } : {}),
+    dialogue: dialogueFromMessages(deriveMessages(spoken), large ? personTexts(spoken) : undefined),
+    ...(because ? { replacedBecause: because } : {}),
+    ...(input.historySessionId ? { historySessionId: input.historySessionId } : {}),
     ...(objective ? { objective } : {}),
     pinned,
     ...(input.workflow?.behavior ? { behavior: input.workflow.behavior } : {}),
@@ -6491,7 +6527,7 @@ export function planRuntimeEpochRecovery(
     knowledge: attachedKnowledge(safeEvents),
     summaries: compaction ? [compaction.summary] : compactionSummariesFromEvents(safeEvents),
     work: workStateFromEvents(safeEvents),
-  }, input.sanitize ? { sanitize: input.sanitize } : {});
+  }, { ...(input.sanitize ? { sanitize: input.sanitize } : {}), ...(limits ? { limits } : {}) });
   return {
     epoch,
     markerSeq: marker.seq,

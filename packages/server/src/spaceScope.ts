@@ -397,6 +397,8 @@ function scopeSessions(
   }
   assign("debug", bySession(base.debug));
   assign("runtimeFeatures", bySession(base.runtimeFeatures));
+  assign("contextBreakdown", bySession(base.contextBreakdown));
+  assign("memoryShortened", bySession(base.memoryShortened));
   assign("compact", bySession(base.compact));
   if (base.replySecret) {
     const replySecret = base.replySecret.bind(base);
@@ -510,7 +512,10 @@ function scopeSessions(
       const project = await projects.get(input.projectId);
       if (!project) throw Object.assign(new Error("project not found"), { code: "not-found" });
       const author = admittedAuthor(ctx, admission?.author, people?.directory);
-      return start({ ...input, start: withoutPrivatePreset(input.start) }, author ? { author } : {});
+      return start({ ...input, start: withoutPrivatePreset(input.start) }, {
+        ...(author ? { author } : {}),
+        ...(admission?.bySessionId ? { bySessionId: admission.bySessionId } : {}),
+      });
     });
   }
   if (base.startSessionFromConversation) {

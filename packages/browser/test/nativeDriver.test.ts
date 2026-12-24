@@ -329,10 +329,14 @@ test("resize, device scale factor and color scheme emulation; a shown view keeps
     assert.equal(shown[0]!.shown, true);
     assert.equal(typeof shown[0]!.width, "number");
     await page.resize({ width: 300, height: 300 });
-    assert.notEqual((await dump(page, events)).w, 300);
+    state = await dump(page, events);
+    assert.notEqual(state.w, 300);
+    assert.deepEqual(await page.layoutViewport!(), { width: state.w, height: state.h, shown: true });
     view.setShown(false);
     await until(() => shown.length === 2);
     assert.equal((await dump(page, events)).w, 300);
+    assert.deepEqual(shown[1], { shown: false, width: 300, height: 300 });
+    assert.deepEqual(await page.layoutViewport!(), { width: 300, height: 300, shown: false });
     // Without a request while shown, stepping back keeps the size the window
     // gave the page (the host parks it at that size): no reflow behind a menu.
     view.setShown(true);

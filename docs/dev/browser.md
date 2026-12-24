@@ -44,12 +44,22 @@ The list names host ports, so it follows host execution (`mayListLocalServers`):
 
 Paired devices reach the three routes through the Browser capability (`BROWSER_REMOTE_ACCESS`).
 
+## What the agent tool reports
+
+`viewport` in every `polyth_browser` result is the size the page is laid out at when the action runs. A page shown in the Desktop panel has the panel's size: `browser.resize` then answers with that size and a note, and the size asked for applies once the panel steps back (the `viewport` runtime event tells viewers to re-read the session).
+
+`browser.snapshot` returns the page text and an outline of roles, names, states and link paths (`src/axOutline.ts`, one implementation for both engines, at most 4,000 characters) that leaves out text the page text already has and never holds a field's value. `selector` narrows both parts, `maxChars` (200 to 20,000) limits them, and a cut says how much it left out.
+
+A click on a covered element fails with the covering element, its dialog or overlay, and the point tried (`coveredBy` in `src/pageProbe.ts`): short, single-line, quoted page text.
+
 ## Page snapshots and page actions
 
 `POST /api/browser/sessions/:id/snapshot` with `{ id }` (at most 100 characters) answers `{ snapshot }`, a `BrowserPageSnapshot`: one JPEG of the viewport and the elements on it, read on the tab's queue, plus URL (redacted like a context URL), title, viewport, scroll offset and frame revision. A page that scrolls between the element read and the screenshot is captured once more and the second result is kept. The route passes the same gates as `/context`: the tab must be visible to the caller (Space project and chat, and its owner), chat tabs are refused, and paired devices need `browserUse`. It appends no session event and is not model-visible; the screenshot is an ordinary draft artifact. The package-level control actions and the agent tool do not call it.
 
 Elements come from the page script the hit test uses (`src/pageProbe.ts`, so selectors follow one rule): visible elements of the top document that a person would point at, from at most 10,000 body nodes, at most `BROWSER_SNAPSHOT_MAX_ELEMENTS`, largest boxes dropped first, in document order. Each has a selector, tag, role, name, the element's own text (120 characters) and its bounds clipped to the viewport. Shadow roots and frames are not entered.
 
-Typed text is omitted: `value` is never read; inputs, textareas, selects, `[contenteditable]` and `textbox`/`searchbox`/`combobox` roles have no `text` and take a `name` only from `aria-label`, `aria-labelledby`, a label, `title` or `placeholder`; nothing inside an editable region, textarea, select or textbox is listed or contributes to another element's name. An editor that draws typed text into ordinary elements is not recognised. The script sends strings up to 2,000 characters so the server redacts known secrets before cutting them. After a Vault secret was used on a tab, its snapshots have elements and no screenshot.
+Typed text is omitted: `value` is read only to say `filled` or `empty`; inputs, textareas, selects, `[contenteditable]` and `textbox`/`searchbox`/`combobox` roles have no `text` and take a `name` only from `aria-label`, `aria-labelledby`, a label, `title` or `placeholder`; nothing inside an editable region, textarea, select or textbox is listed or contributes to another element's name. An editor that draws typed text into ordinary elements is not recognised. The script sends strings up to 2,000 characters so the server redacts known secrets before cutting them. After a Vault secret was used on a tab, its snapshots have elements and no screenshot.
+
+`state` (`BrowserElementState`) says what a control is set to: checked, expanded, disabled, required, invalid, `filled`/`empty`, and a `<select>`'s chosen label. A password, one-time-code or `cc-*` field, or one named like it, gives `filled`/`empty` alone.
 
 The toolbar renders the `browser.page.actions` slot beside Add context while there is a frame, with `{ projectId, sessionId, page, compact }`. `sessionId` is null for an unsaved chat, `compact` means icons only, and `page` is a `WebPageHandle` for the shown tab (`widgets/pageHandle.ts`) whose `snapshot()` calls the route and rejects with a message for the person. A contribution's full-screen dialog makes a native Desktop page step back to frames through the ordinary overlay rule above.

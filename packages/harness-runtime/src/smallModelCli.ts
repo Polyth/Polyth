@@ -9,6 +9,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { withFreshPath } from "@polyth/kernel/windows-path";
 import type { ModelRef, SmallModelCompletionRequest, SmallModelCompletionResult } from "@polyth/contracts";
 
 /** Utility output is short by design; anything larger is a provider failure. */
@@ -156,7 +157,7 @@ export function createSmallModelCliRunner(options: SmallModelCliOptions): SmallM
         try {
           child = spawnProcess(shell ? `"${options.command}"` : options.command, invocation.args.map(quote), {
             cwd: options.cwd,
-            env: options.env ?? process.env,
+            env: withFreshPath(options.env ?? process.env),
             stdio: ["pipe", "pipe", "pipe"],
             windowsHide: true,
             shell,

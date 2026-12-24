@@ -117,6 +117,14 @@ function host(): ServerPackageHost {
             if (!session) throw Object.assign(new Error("not found"), { code: "not-found" });
             return session;
           },
+          async contextBreakdown(id: string) {
+            if (!sessions.has(id)) throw Object.assign(new Error("not found"), { code: "not-found" });
+            return null;
+          },
+          async memoryShortened(id: string) {
+            if (!sessions.has(id)) throw Object.assign(new Error("not found"), { code: "not-found" });
+            return { count: 2, last: { at: 5, reason: "process" } };
+          },
         },
       };
     },
@@ -167,4 +175,19 @@ test("prompt prefix route rejects session/project and session/harness mismatches
     () => request("http://localhost/api/harnesses/prompt-prefix-diagnostics?projectId=p1&sessionId=s1&harnessId=claude"),
     (error: unknown) => (error as { code?: string }).code === "invalid-input",
   );
+});
+
+test("the context card's two reads go through the Space's own sessions", async () => {
+  const read = async (path: string, method = "GET") => {
+    let payload: unknown;
+    const handled = await harnessRoutes(host())({
+      path, method, url: new URL(`http://localhost${path}`), space,
+      json(_status: number, body: unknown) { payload = body; },
+    } as unknown as RouteRequest);
+    return { handled, payload };
+  };
+  assert.deepEqual(await read("/api/harnesses/sessions/s1/context-breakdown"), { handled: true, payload: null });
+  assert.deepEqual(await read("/api/harnesses/sessions/s1/memory-shortened"), { handled: true, payload: { count: 2, last: { at: 5, reason: "process" } } });
+  await assert.rejects(read("/api/harnesses/sessions/other/memory-shortened"), { code: "not-found" });
+  await assert.rejects(read("/api/harnesses/sessions/other/context-breakdown"), { code: "not-found" });
 });

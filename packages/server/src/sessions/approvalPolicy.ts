@@ -3,7 +3,7 @@ import type { AutoAcceptLevel } from "@polyth/permissions";
 import { assessPermissionRisk, autoApproveMayAnswer, explicitAutoAcceptSetting, isSessionPlanPermission, resolveAutoAcceptLevel, scopeCheckMayAnswer } from "@polyth/permissions";
 import type { ApprovalDefaultsService } from "@polyth/permissions";
 import { DEFAULT_SECURE_SAFE_APPROVAL, type AutoAcceptSetting, type JsonObject, type SecureSafeApproval, type SecureSafeService, type SessionPersistence, type SessionProjection, type SpaceContext } from "@polyth/contracts";
-import { runWithSecureSafeSpace, secureSafeEnvRef, VAULT_RUN_TOOL_ID } from "@polyth/credential-vault";
+import { runWithSecureSafeSpace, VAULT_RUN_TOOL_ID } from "@polyth/credential-vault";
 import { alwaysAsksPerson, personApprovedToolOf } from "./personApprovedTools.ts";
 import { agentBetaBlocksPermission } from "@polyth/harness-runtime";
 import { buildPermissionPreview } from "../permissionPreview.ts";
@@ -201,54 +201,61 @@ export function createApprovalPolicy(input: ApprovalPolicyDeps) {
   };
 
   const VAULT_APPROVAL_RANK: Record<SecureSafeApproval, number> = { safe: 0, auto: 1, full: 2, always: 3 };
-  /** The strictest level among the keys the command names, as the acting
-   *  person resolves them (their own entries first, then the Space's). No
-   *  key, or one the Vault does not know, asks every time. */
-  const vaultRunApproval = (request: PermissionDecisionInput, projection: SessionProjection | null | undefined): SecureSafeApproval => {
-    const names = Array.isArray(request.metadata?.handles)
-      ? request.metadata.handles.filter((name): name is string => typeof name === "string" && name.length > 0)
-      : [];
-    if (names.length === 0) return "always";
-    let entries: Array<{ handle: string; approval?: SecureSafeApproval }> = [];
+  /** The entry whose value a run of this session would use for `envRef`,
+   *  chosen by the Vault's own resolver. Undefined when none would resolve or
+   *  the lookup fails. */
+  const vaultRunEntry = (projection: SessionProjection | null | undefined, envRef: string) => {
+    if (!projection) return undefined;
+    const actorUserId = projection.actor?.userId;
     try {
-      entries = readSessionVault(projection, () =>
-        deps.secureSafe?.listFor?.(projection?.actor?.userId) ?? deps.secureSafe?.list() ?? []);
+      return readSessionVault(projection, () => deps.secureSafe?.executionEntry?.({
+        projectId: projection.projectId,
+        envRef,
+        ...(actorUserId ? { actorUserId } : {}),
+      }));
     } catch {
-      return "always";
+      return undefined;
     }
+  };
+
+  /** The strictest level among the entries a run would use. No ref, or one
+   *  without a certain entry or a known level, asks every time. */
+  const vaultRunApproval = (request: PermissionDecisionInput, projection: SessionProjection | null | undefined): SecureSafeApproval => {
+    const refs = request.metadata?.envRefs;
+    if (!Array.isArray(refs) || refs.length === 0) return "always";
     let strictest: SecureSafeApproval = "safe";
-    for (const name of names) {
-      const entry = entries.find((candidate) => candidate.handle === name || secureSafeEnvRef(candidate.handle) === name);
-      const stored = entry?.approval ?? DEFAULT_SECURE_SAFE_APPROVAL;
-      // An unknown key, or a level this server does not know, asks.
-      const level: SecureSafeApproval = entry && Object.hasOwn(VAULT_APPROVAL_RANK, stored) ? stored : "always";
+    for (const ref of refs) {
+      const found = typeof ref === "string" ? vaultRunEntry(projection, ref) : undefined;
+      const stored = found?.entry.approval ?? DEFAULT_SECURE_SAFE_APPROVAL;
+      const level: SecureSafeApproval = found?.certain && Object.hasOwn(VAULT_APPROVAL_RANK, stored) ? stored : "always";
       if (VAULT_APPROVAL_RANK[level] > VAULT_APPROVAL_RANK[strictest]) strictest = level;
     }
     return strictest;
   };
 
-  /** The card names handles, not env refs, when the acting person's or the
-   *  Space's entries resolve them. Unknown refs stay as their bounded names. */
+  /** The card names handles, not env refs, for the entries the run would use;
+   *  a ref nothing resolves stays as its bounded name. `envRefs` keeps what is
+   *  judged apart from what is shown, also when a waiting card is re-judged. */
   const vaultRunMetadata = (
     projection: SessionProjection,
     metadata: JsonObject,
   ): JsonObject => {
-    const refs = Array.isArray(metadata.handles)
+    const envRefs = Array.isArray(metadata.handles)
       ? metadata.handles.filter((ref): ref is string => typeof ref === "string")
       : [];
-    let entries: Array<{ handle: string }> = [];
-    try {
-      entries = readSessionVault(projection, () =>
-        deps.secureSafe?.listFor?.(projection.actor?.userId) ?? deps.secureSafe?.list() ?? []);
-    } catch {
-      entries = [];
-    }
     return {
       ...metadata,
-      handles: refs.map((ref) =>
-        entries.find((entry) => secureSafeEnvRef(entry.handle) === ref)?.handle ?? ref),
+      envRefs,
+      handles: envRefs.map((ref) => vaultRunEntry(projection, ref)?.entry.handle ?? ref),
     };
   };
+
+  /** Every key a Vault run uses, whole: one may be named only in `refs`, or
+   *  past the point where the card cuts a long command. */
+  const vaultRunKeysLine = (request: PermissionDecisionInput): string[] =>
+    vaultRunPermission(request) && Array.isArray(request.metadata?.handles) && request.metadata.handles.length > 0
+      ? [`vault keys: ${request.metadata.handles.join(", ")}`]
+      : [];
 
   /** The same assessment labels the preview and gates Auto-Approve, so a card
    *  always shows why Auto-Approve left it for a person. */
@@ -325,7 +332,7 @@ export function createApprovalPolicy(input: ApprovalPolicyDeps) {
     if (scope.outcome) return scope.outcome;
     const check = deps.permissionScopeCheck?.();
     if (!check) return undefined;
-    const preview = buildPermissionPreview({ ...request, workspaceRoots: await permissionWorkspaceRoots(projection ?? undefined) });
+    const preview = buildPermissionPreview({ ...request, always: vaultRunKeysLine(request), workspaceRoots: await permissionWorkspaceRoots(projection ?? undefined) });
     const outcome = await check.review({ sessionId, level, request: {
       permission: request.permission,
       ...(request.tool ? { tool: request.tool } : {}),
@@ -346,6 +353,7 @@ export function createApprovalPolicy(input: ApprovalPolicyDeps) {
     effectiveListSettings,
     vaultRunPermission,
     vaultRunMetadata,
+    vaultRunKeysLine,
     automaticPermissionResolution,
   };
 }

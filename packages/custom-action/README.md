@@ -76,7 +76,7 @@ permission check, and the server's run route does not require it.
   that stays until it is closed and raises no separate host notice. Closing
   it marks the run seen. The window and the panel widget keep the run sheet.
 - **Run sheet** — live output with terminal colours, carriage-return
-  progress collapsed (`src/terminalText.ts`), Stop, Run again, Copy, Open chat,
+  progress collapsed (`@polyth/contracts/terminal-text`), Stop, Run again, Copy, Open chat,
   and *Ask an agent* (a new-chat draft holding the framed output).
 
 ## One launcher per action

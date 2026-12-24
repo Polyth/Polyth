@@ -61,6 +61,24 @@ keeps `full` too: its first request carries no `tools` array, because Codex
 defers MCP tools through its own `tool_search`. The first save
 stores the default like any other policy, so a Space can edit or unassign it.
 
+## Subagents
+
+A chat another agent opened (`agent.spawn`, `scope.worker`) starts with a shorter
+text the server chooses (`packages/server/src/delegatedWorker.ts`). The switch
+**Shorter start for subagents** turns that off for the Space: `subagentStart:
+"full"` in the policy; the default is not stored. Only Space admins change it.
+
+The same switch keeps the claude.ai connectors out of a subagent's chat on Claude
+Code, extra accounts included. No profile rule answers for them. Connectors the
+person turned off in Claude Code's own settings stay off whatever the switch says.
+
+The Space's own rules still answer first (`subagentRule` in `src/subagents.ts`):
+`off` stays off, and an `on` rule of the profile that answers for the project,
+harness or Space keeps a source in a subagent's chat. The `on` rules shipped with
+**Tools on demand** keep everyday tools listed and do not count as such a wish
+for text. In a profile, a package's "All of …" row writes an explicit `on`; a
+single source set back to On only drops its rule.
+
 The policy is one file per Space, `policy.json` in the package's Space
 directory. Reading is open to Space members; saving needs the Space admin role
 and the revision that was read.
@@ -99,7 +117,8 @@ The measured first request covers everything the provider received, including
 what Polyth does not own: the harness's own system prompt and tools, and the
 person's instruction files, plugins and connectors. The per-source sizes cover
 only Polyth's part and are characters, with tokens estimated at four characters
-each.
+each. When Claude Code is installed, the Size section links to its harness
+settings, where the claude.ai connectors are switched off.
 
 ## Limits
 

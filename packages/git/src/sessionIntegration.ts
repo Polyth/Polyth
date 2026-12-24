@@ -2779,7 +2779,7 @@ export function createIsolationService(deps: IsolationIntegrationDeps) {
       const createInput: CreateSessionInput = {
         id: sessionId,
         projectId: project.id,
-        ...(delegatedBy ? { parentId: delegatedBy.id } : {}),
+        ...(delegatedBy ? { parentId: delegatedBy.id, delegated: true as const } : {}),
         ...(input.purpose ? { purpose: input.purpose } : {}),
         ...(input.harness ? { harness: input.harness } : {}),
         ...(input.title ? { title: input.title } : {}),

@@ -230,6 +230,9 @@ export function createFakeDriver(web: FakeWeb): BrowserDriver {
             text: (p.text ?? "").slice(0, 4_000),
           };
         },
+        async layoutViewport() {
+          return { ...viewport };
+        },
         async observe(): Promise<DriverObservation> {
           const url = nav().url;
           const p = pageOf(url);

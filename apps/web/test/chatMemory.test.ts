@@ -39,6 +39,8 @@ async function mount(element: ReturnType<typeof createElement>) {
     text: () => host.textContent ?? "",
     button: (label: string) => [...host.querySelectorAll("button")].find((node) => node.textContent === label),
     host,
+    /** The choice of when to compact waits under the card's one folded row. */
+    more: () => act(async () => { (host.querySelector(".chat-memory-more") as unknown as HTMLElement).click(); }),
     async click(label: string) {
       const button = [...host.querySelectorAll("button")].find((node) => node.textContent === label);
       assert.ok(button !== undefined, `button ${label}`);
@@ -102,6 +104,7 @@ test("the card says what will happen, in plain words, and saves a pick for this 
   }));
   try {
     assert.match(card.text(), new RegExp(tr("chatmemory.title")));
+    await card.more();
     assert.ok(card.text().includes(tr("chatmemory.sayAuto")));
     assert.equal(card.host.querySelector(".chat-memory-mark") === null, true, "auto promises no point on the bar");
     assert.ok(card.text().includes(tr("chatmemory.scopeDefault")));
@@ -122,6 +125,7 @@ test("manual on a harness that keeps compacting explains itself instead of savin
     personDefault: { mode: "auto" },
   }));
   try {
+    await card.more();
     assert.equal(card.button(tr("chatmemory.modeManual"))?.getAttribute("aria-disabled"), "true");
     await card.click(tr("chatmemory.modeManual"));
     assert.deepEqual(spy.calls, []);
@@ -142,6 +146,7 @@ test("a chat with its own choice can go back to the default", async () => {
     personDefault: { mode: "auto" },
   }));
   try {
+    await card.more();
     assert.ok(card.text().includes(tr("chatmemory.sayTarget", { percent: "60%" })));
     assert.ok(card.text().includes(tr("chatmemory.scopeChat")));
     await card.click(tr("chatmemory.useDefault"));
@@ -260,5 +265,36 @@ test("the default is chosen in Settings, where it can also be found by search", 
   } finally {
     updateSettings({ compactionDefault: { mode: "auto" } });
     await section.unmount();
+  }
+});
+
+test("the pie opened from the keyboard moves focus into the card; a press leaves it alone", async () => {
+  const { default: ContextPie } = await import("../src/components/ContextPie.tsx");
+  const pie = await mount(createElement(ContextPie, { gauge: { ...gauge }, compact: { pending: false, disabled: false, run: () => {} } }));
+  let restoreFocus = () => {};
+  try {
+    const trigger = pie.host.querySelector("button") as unknown as HTMLElement;
+    const press = (detail: number) => act(async () => {
+      trigger.dispatchEvent(new dom.MouseEvent("click", { bubbles: true, detail }) as unknown as Event);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    // A browser gives no focus to a surface that is still hidden for placement.
+    const focus = dom.HTMLElement.prototype.focus;
+    dom.HTMLElement.prototype.focus = function (this: InstanceType<typeof dom.HTMLElement>, ...args) {
+      const surface = this.closest(".ui-popover") as unknown as HTMLElement | null;
+      if (surface?.style.visibility !== "hidden") focus.apply(this, args);
+    };
+    restoreFocus = () => { dom.HTMLElement.prototype.focus = focus; };
+    trigger.focus();
+    await press(1);
+    assert.equal(dom.document.activeElement === (trigger as unknown), true, "a press keeps focus where it was");
+    await press(1);
+    await press(0);
+    assert.equal(!!dom.document.activeElement?.closest(".composer-context-pop"), true, "Enter lands on the card's first action");
+    await press(0);
+    assert.equal(dom.document.activeElement === (trigger as unknown), true, "closing hands focus back");
+  } finally {
+    restoreFocus();
+    await pie.unmount();
   }
 });

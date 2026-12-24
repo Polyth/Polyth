@@ -21,6 +21,7 @@ import {
   reasoningHead,
   reasoningPreview,
   reasoningTail,
+  toolErrorIsCancellation,
 } from "../src/execution.ts";
 import { mcpResultBodies, mcpResultValue } from "../src/toolCallView.ts";
 import type { TaskActivityMsg, ToolMsg } from "../src/reduce.ts";
@@ -41,6 +42,14 @@ const tool = (patch: Partial<ToolMsg> = {}): ToolMsg => ({
   time: 1_000,
   finishTime: 1_420,
   ...patch,
+});
+
+test("a command's output does not turn its failure into a cancellation", () => {
+  assert.equal(toolErrorIsCancellation("Canceled because another tool exceeded its execution safety limit."), true);
+  assert.equal(toolErrorIsCancellation("shell was stopped after 10 minutes without output."), true);
+  assert.equal(toolErrorIsCancellation("Exit code 1\nserver stopped\n1 test aborted"), false);
+  assert.equal(toolErrorIsCancellation("Tool failed"), false);
+  assert.equal(toolErrorIsCancellation(undefined), false);
 });
 
 test("file summaries keep the filename primary and make project paths relative", () => {

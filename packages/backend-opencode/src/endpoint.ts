@@ -1,4 +1,5 @@
-import { acknowledgeCapabilityApplication, agentBetaEnabled, captureCapabilityLaunch, createProcessAuthority, releaseCapabilityLaunch, workspaceUnavailableError } from "@polyth/harness-runtime";
+import { acknowledgeCapabilityApplication, agentBetaEnabled, captureCapabilityLaunch, createProcessAuthority, releaseCapabilityLaunch, withFreshPath, workspaceUnavailableError } from "@polyth/harness-runtime";
+import { trackRuntimeProcess } from "@polyth/harness-runtime/process-activity";
 import { spawn, type ChildProcess } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import {
@@ -725,6 +726,9 @@ const startLocalChildOnce = async (
   // the same truncated PATH that hid the CLI itself, so the child would start
   // and then fail every tool call. Hand it the widened PATH discovery built.
   env.PATH = await openCodeChildSearchPath(runtime.binary.executablePath);
+  // Outside Linux this child does not go through the process authority, which
+  // does this for every other harness.
+  env = withFreshPath(env);
   const configDir = options.configDir ?? options.dataDir;
   if (configDir) env.OPENCODE_CONFIG_DIR = configDir;
   env.OPENCODE_DB = runtime.dbPath;
@@ -784,6 +788,8 @@ const startLocalChildOnce = async (
         stdio: ["ignore", "pipe", "pipe"],
       },
     );
+    // The process authority records its own child; this one has none.
+    if (!options.spawn && !authority) trackRuntimeProcess(incarnation.authorityId, incarnation.generation, child);
     // A failed spawn arrives as an `error` event; unheard, it is an uncaught
     // exception that takes down the server process (or the Electron main).
     // A spawned child has a pid; a later error (a failed kill) is only reported.

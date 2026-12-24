@@ -5,7 +5,8 @@
 import type { BrowserTarget, JsonObject } from "@polyth/contracts";
 import type { BrowserDriver, DriverFrame, DriverNav, DriverPage, DriverPageEvent } from "./driver.ts";
 import { isInternalBrowserUrl } from "./policy.ts";
-import { describeHit } from "./pageProbe.ts";
+import { accessibilityOutline } from "./axOutline.ts";
+import { coveredBy, CoveredError, describeHit, pageRectHit } from "./pageProbe.ts";
 import { redactUrl } from "./redact.ts";
 
 // The locator is the kernel's, shared with layout tests of other packages;
@@ -23,7 +24,12 @@ export const playwrightBundledChromium = async (): Promise<string | undefined> =
 export const findChromiumExecutable = (env: NodeJS.ProcessEnv = process.env): Promise<string | null> =>
   locateChromium(env, playwrightBundledChromium);
 
-export function createChromiumDriver(executablePath: string): BrowserDriver {
+/** Under the service's own action limit, so a click that is refused still says
+ *  why instead of ending as a bare timeout. */
+const CLICK_TIMEOUT_MS = 18_000;
+
+export function createChromiumDriver(executablePath: string, driverOptions: { clickTimeoutMs?: number } = {}): BrowserDriver {
+  const clickTimeoutMs = driverOptions.clickTimeoutMs ?? CLICK_TIMEOUT_MS;
   // Lazy import: the package loads and typechecks even where playwright-core
   // is pruned; the driver is only constructed when an executable exists.
   let browserP: Promise<import("playwright-core").Browser> | null = null;
@@ -271,7 +277,7 @@ export function createChromiumDriver(executablePath: string): BrowserDriver {
       };
 
       const wrapContextError = (error: unknown): Error => {
-        if (isContextClosed(error)) {
+        if (!(error instanceof CoveredError) && isContextClosed(error)) {
           return Object.assign(new Error("browser context has closed"), { code: "context-closed" });
         }
         return error as Error;
@@ -291,6 +297,31 @@ export function createChromiumDriver(executablePath: string): BrowserDriver {
           }).first();
         }
         return null;
+      };
+
+      // Not Playwright's ariaSnapshot: it prints what fields hold, passwords too.
+      const outline = async (root: ReturnType<typeof page.locator> | null, text: string, maxChars?: number): Promise<string> => {
+        const session = await context.newCDPSession(page);
+        const key = "__polythOutlineRoot";
+        try {
+          let rootObjectId: string | undefined;
+          if (root) {
+            // The one way from a Playwright locator to a DevTools object.
+            await root.evaluate((node, name) => { (globalThis as Record<string, unknown>)[name] = node; }, key, { timeout: 2_000 });
+            const held = await session.send("Runtime.evaluate", {
+              expression: `(() => { const node = globalThis.${key}; delete globalThis.${key}; return node; })()`, objectGroup: "polyth-outline",
+            });
+            rootObjectId = held.result.objectId;
+            if (!rootObjectId) return "";
+          }
+          return await accessibilityOutline(session.send.bind(session) as Parameters<typeof accessibilityOutline>[0], {
+            ...(rootObjectId ? { rootObjectId } : {}),
+            text, pageUrl: page.url(), objectGroup: "polyth-outline", ...(maxChars ? { maxChars } : {}),
+          });
+        } finally {
+          // Ends the session's object group with it.
+          await session.detach().catch(() => {});
+        }
       };
 
       const driverPage: DriverPage = {
@@ -344,7 +375,16 @@ export function createChromiumDriver(executablePath: string): BrowserDriver {
         async click(target) {
           try {
             const loc = locate(target);
-            if (loc) { await loc.click(); }
+            if (loc) {
+              await loc.click({ timeout: clickTimeoutMs }).catch(async (error: unknown) => {
+                // Playwright names the covering tag deep in a log that also
+                // quotes field values; say it first, and say only that.
+                if (!/intercepts pointer events/.test(String(error))) throw error;
+                const box = await loc.evaluate(pageRectHit, undefined, { timeout: 1_000 }).catch(() => null);
+                if (!box?.cover) throw error;
+                throw new CoveredError(`Timeout ${clickTimeoutMs}ms exceeded: ${coveredBy(box)}`);
+              });
+            }
             else if ("point" in target) { await page.mouse.click(target.point.x, target.point.y); }
             await refreshTitle();
             return await page.evaluate(describeHit, { focusedOnly: true }) as JsonObject;
@@ -587,16 +627,15 @@ export function createChromiumDriver(executablePath: string): BrowserDriver {
             text: string;
           };
         },
-        async observe(selector) {
+        async layoutViewport() {
+          return await page.evaluate(() => ({ width: window.innerWidth, height: window.innerHeight }));
+        },
+        async observe(selector, options) {
           await refreshTitle();
           // innerText excludes input values, so passwords cannot leak this way.
           const root = selector ? page.locator(selector).first() : page.locator("body");
           const text = await root.innerText().catch(() => "");
-          let ax = "";
-          try {
-            ax = await root.ariaSnapshot();
-          } catch { /* aria snapshot unsupported/failed */ }
-          return { url: page.url(), title: lastTitle, text, accessibilityDigest: ax.slice(0, 4000) };
+          return { url: page.url(), title: lastTitle, text, accessibilityDigest: await outline(selector ? root : null, text, options?.maxAccessibilityChars).catch(() => "") };
         },
         current: nav,
         onEvent(cb) {

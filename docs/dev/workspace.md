@@ -1014,7 +1014,11 @@ Homebrew paths on macOS and Linux), and only then the bare name. This keeps a
 folder that has `.git` from being reported as *not a Git repository*, `gh` or
 `glab` from looking missing, and an SSH remote from looking unusable, on a
 machine where the tool is installed but absent from `PATH`. A harness child
-launched by Polyth also receives the resolved Git and OpenSSH directories.
+launched by Polyth also receives the resolved Git and OpenSSH directories. On
+Windows a harness, a terminal and a bounded command also get, after the
+server's own entries, the folders added to the system or user PATH since the
+server started (`withFreshPath` in `@polyth/kernel/windows-path`: a cached
+background registry read that a launch never waits for).
 
 ### Branch changes and checkout moves
 

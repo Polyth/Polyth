@@ -316,3 +316,29 @@ test("browser captures cannot follow a project-controlled screenshot directory s
     assert.deepEqual(await readdir(outside), []);
   } finally { await browser.closeAll(); await rm(cwd, { recursive: true, force: true }); await rm(outside, { recursive: true, force: true }); }
 });
+
+test("a snapshot takes maxChars, says how much it left out, and tells selector is cheaper", async () => {
+  const body = "word ".repeat(6_000);
+  const browser = createBrowserService({
+    driver: createFakeDriver({ pages: { [HOME]: { title: "Home", text: body } } }),
+    allowedOrigins: () => ["http://127.0.0.1:5173"],
+  });
+  const tool = createBrowserAgentTool(browser);
+  const ctx = { projectId: "p", sessionId: "s", cwd: process.cwd() };
+  const read = async (parameters = {}) => JSON.parse((await tool.execute!({ action: "browser.snapshot", parameters }, ctx)).output).text as string;
+  try {
+    await tool.execute!({ action: "browser.open", parameters: { url: HOME } }, ctx);
+    assert.equal(await read(), `${body.slice(0, 20_000)}\n…[10000 more characters left out]`);
+    assert.equal(await read({ maxChars: 1_000 }), `${body.slice(0, 1_000)}\n…[29000 more characters left out]`);
+    // Bounded both ways.
+    assert.match(await read({ maxChars: 1 }), /\[29800 more/);
+    assert.match(await read({ maxChars: 1e9 }), /\[10000 more/);
+    await assert.rejects(read({ maxChars: "all" }), /maxChars must be a number/);
+  } finally { await browser.closeAll(); }
+  const { descriptor } = tool;
+  assert.ok(descriptor.kind === "tool");
+  assert.match(descriptor.description, /snapshot with selector covers only that part and is cheaper/);
+  // Every chat pays for these two.
+  assert.ok(descriptor.description.length <= 1_700, String(descriptor.description.length));
+  assert.ok(JSON.stringify(descriptor.inputSchema).length <= 1_500);
+});

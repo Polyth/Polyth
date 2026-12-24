@@ -38,12 +38,16 @@ export function buildPermissionPreview(input: {
   metadata?: JsonObject;
   tool?: string;
   workspaceRoots?: readonly string[];
+  /** Server-written lines the person must always see whole: never cut,
+   *  redacted or dropped for the line limit. Names only, never values. */
+  always?: readonly string[];
 }): PermissionPreview {
   const lines: string[] = [];
   for (const p of input.patterns) {
     if (lines.length >= MAX_LINES) break;
     lines.push(clip(redactPreviewText(p)));
   }
+  lines.push(...(input.always ?? []));
   if (input.metadata) {
     for (const [key, value] of Object.entries(input.metadata)) {
       if (lines.length >= MAX_LINES) break;

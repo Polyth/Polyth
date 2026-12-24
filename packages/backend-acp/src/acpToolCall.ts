@@ -1,4 +1,5 @@
 import type { JsonObject, JsonValue, RuntimeEvent } from "@polyth/contracts";
+import { boundToolError } from "@polyth/contracts";
 import { isTodoToolName } from "@polyth/todos";
 
 export interface AcpToolCallState {
@@ -356,9 +357,7 @@ export function formatAcpToolOutput(state: AcpToolCallState): { text: string; in
 }
 
 function extractFailureMessage(state: AcpToolCallState): string {
-    const { text } = formatAcpToolOutput(state);
-    if (text) return text.split(/\r?\n/)[0] ?? text;
-    return "Tool failed";
+    return boundToolError(formatAcpToolOutput(state).text) || "Tool failed";
 }
 
 function maybeEmitToolStarted(

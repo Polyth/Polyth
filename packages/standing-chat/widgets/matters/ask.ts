@@ -5,12 +5,13 @@ import type { PendingPermission } from "../../../../apps/web/src/reduce.ts";
 const MOST = 4;
 const SHORT = 48;
 
-/** One question whose few short answers can be buttons: a press is the answer. */
+/** One question whose few short answers can be buttons: a press is the answer.
+ *  Options with something to look at need the card. */
 export function quickQuestion(items: readonly QuestionItem[]): QuestionItem | null {
   const [item] = items;
   const options = item?.options ?? [];
   return items.length === 1 && item!.type === "single" && options.length > 0 && options.length <= MOST
-    && options.every(({ label }) => label.length <= SHORT) ? item! : null;
+    && options.every(({ label, preview }) => label.length <= SHORT && !preview) ? item! : null;
 }
 
 export { wholeAnswer } from "../../src/answers.ts";

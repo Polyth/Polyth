@@ -8,7 +8,7 @@ import { bindPackageServices, createServerServiceRegistry, serverServiceKey, typ
 import { createHarnessPool, createHarnessRegistry, type HarnessPreferences } from "../src/index.ts";
 import { harnessRoutes } from "../src/serverEntry.ts";
 
-const context = { spaceId: "s", projectId: "p", cwd: "/tmp" };
+const context = { spaceId: "s", space: { spaceId: "s" } as SpaceContext, projectId: "p", cwd: "/tmp" };
 const session = (over: Partial<SessionProjection> = {}): SessionProjection =>
     ({ id: "session", projectId: "p", title: "t", createdAt: 0, updatedAt: 0, status: "idle", ...over }) as SessionProjection;
 
@@ -99,6 +99,29 @@ test("the current private leg resumes private; a leg on another harness follows 
     setPreferences({ claude: { privateSessions: true } });
     const fromLocal = session({ resolvedHarnessId: "local", backendSessionId: "native-2" });
     assert.equal((await pool.forSession(fromLocal, "/tmp", "claude")).privateSession, true);
+    await pool.dispose();
+});
+
+test("only a private chat on a harness that keeps them gets a folder for its conversation, never a remote one", async () => {
+    const { registry, pool, launched } = setup({ claude: { privateSessions: true }, keeps: { privateSessions: true } });
+    const keeps = provider("keeps", 5, true, launched);
+    registry.register({ ...keeps, descriptor: { ...keeps.descriptor, keepsPrivateHistory: true } });
+    const asked: string[] = [];
+    registry.configurePrivateHistory(async (launch, harnessId) => { asked.push(`${launch.sessionId} ${harnessId}`); return `/kept/${launch.sessionId}/${harnessId}`; });
+    await pool.forSession(session({ id: "a" }), "/tmp", "keeps");
+    assert.equal(launched.at(-1)?.privateHistoryDir, "/kept/a/keeps");
+    await pool.forSession(session({ id: "b" }), "/tmp", "claude");
+    assert.equal(launched.at(-1)?.privateSession, true);
+    assert.equal(launched.at(-1)?.privateHistoryDir, undefined);
+    assert.deepEqual(asked, ["a keeps"]);
+    const launch = { ...context, sessionId: "a", privateSession: true };
+    assert.equal(await registry.privateHistoryDir({ ...launch, remote: true }, "keeps"), undefined);
+    assert.equal(await registry.privateHistoryDir({ ...launch, privateSession: false }, "keeps"), undefined);
+    registry.configurePrivateHistory(async () => { throw new Error("disk"); });
+    assert.equal(await registry.privateHistoryDir(launch, "keeps"), undefined, "the chat still starts");
+    const rows = await registry.snapshots(context);
+    assert.equal(rows.find((row) => row.identity.id === "keeps")?.policy.keepsPrivateHistory, true);
+    assert.equal("keepsPrivateHistory" in rows.find((row) => row.identity.id === "claude")!.policy, false);
     await pool.dispose();
 });
 

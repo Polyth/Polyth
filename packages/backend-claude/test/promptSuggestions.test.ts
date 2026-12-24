@@ -14,7 +14,8 @@ const flush = async () => {
     for (let i = 0; i < 5; i++) await new Promise<void>((resolve) => setImmediate(resolve));
 };
 
-async function openRuntime(preferences?: ClaudeLaunchPreferences) {
+async function openRuntime(preferences?: ClaudeLaunchPreferences, launch: Partial<HarnessContext> = {}) {
+    const spawned: Array<Record<string, string | undefined>> = [];
     let input!: AsyncIterator<any>;
     let push: (message: any) => void = () => {};
     let closed = false;
@@ -48,15 +49,20 @@ async function openRuntime(preferences?: ClaudeLaunchPreferences) {
         generation: 1,
         receipts,
         releasedAuthorities: [],
-        spawn() { throw new Error("SDK fake does not spawn"); },
+        spawn(_command: string, _args: string[], options: { env: Record<string, string | undefined> }) { spawned.push(options.env); throw new Error("SDK fake does not spawn"); },
         receipt: async (operationId: string, id: string) => { receipts[operationId] = id; },
         close: async () => { closed = true; },
-    } as Awaited<ReturnType<typeof createProcessAuthority>>;
-    const runtime = await createClaudeRuntime(context, sdk, authority, preferences ? { launchPreferences: async () => preferences } : {});
+    } as unknown as Awaited<ReturnType<typeof createProcessAuthority>>;
+    const runtime = await createClaudeRuntime({ ...context, ...launch }, sdk, authority, preferences ? { launchPreferences: async () => preferences } : {});
     const events: RuntimeEvent[] = [];
     runtime.onEvent((_sid, event) => events.push(event));
     await runtime.createSessionOperation!({ projectId: "p", sessionId: "canonical", title: "x", cwd: "/tmp" }, "create");
-    return { runtime, events, push: (message: any) => push(message), input: () => input, options: () => options };
+    return { runtime, events, push: (message: any) => push(message), input: () => input, options: () => options,
+        /** The environment the CLI process would get. */
+        launchEnv() {
+            assert.throws(() => (options.spawnClaudeCodeProcess as (input: object) => unknown)({ command: "claude", args: [], cwd: "/tmp", env: { PATH: "/bin" } }), /does not spawn/);
+            return spawned.at(-1)!;
+        } };
 }
 
 test("Claude asks for prompt suggestions and forwards the post-turn suggestion as a presentation hint", async () => {
@@ -141,22 +147,28 @@ test("Claude native skill discovery lists project, user and enabled plugin skill
         await prefs.skills.update(ctx, { inherit: true });
         const muted = await prefs.skills.update(ctx, { skill: { name: "pdf", enabled: false } });
         assert.deepEqual(muted.skills.map((skill) => [skill.name, skill.enabled]), [["deploy", true], ["pdf", false], ["tools:lint", true]]);
-        assert.deepEqual(await prefs.launch(ctx), { promptSuggestions: true, inheritSkills: true, mutedSkills: ["pdf"], claudeAiConnectors: true });
+        assert.deepEqual(await prefs.launch(ctx), { promptSuggestions: true, inheritSkills: true, mutedSkills: ["pdf"], claudeAiConnectors: true, reminders: true });
 
         await prefs.applyControl(ctx, "prompt-suggestions", false);
         assert.equal((await prefs.launch(ctx)).promptSuggestions, false);
         assert.deepEqual((await prefs.controls(ctx)).map((control) => [control.id, control.value]),
-            [["prompt-suggestions", false], ["claude-ai-connectors", true]]);
+            [["prompt-suggestions", false], ["claude-ai-connectors", true], ["claude-code-reminders", true]]);
         await assert.rejects(prefs.applyControl(ctx, "prompt-suggestions", "yes"), /on or off/);
 
-        // The two toggles share one file: changing one keeps the other.
+        // The toggles share one file: changing one keeps the others.
         await prefs.applyControl(ctx, "claude-ai-connectors", false);
         assert.deepEqual((await prefs.controls(ctx)).map((control) => [control.id, control.value]),
-            [["prompt-suggestions", false], ["claude-ai-connectors", false]]);
+            [["prompt-suggestions", false], ["claude-ai-connectors", false], ["claude-code-reminders", true]]);
         assert.equal((await prefs.launch(ctx)).claudeAiConnectors, false);
         await prefs.applyControl(ctx, "prompt-suggestions", true);
         assert.equal((await prefs.launch(ctx)).claudeAiConnectors, false);
         await assert.rejects(prefs.applyControl(ctx, "claude-ai-connectors", 0), /on or off/);
+        await prefs.applyControl(ctx, "claude-code-reminders", false);
+        assert.equal((await prefs.launch(ctx)).reminders, false);
+        assert.equal((await prefs.launch(ctx)).claudeAiConnectors, false, "the other toggles are kept");
+        await prefs.applyControl(ctx, "claude-ai-connectors", true);
+        assert.equal((await prefs.launch(ctx)).reminders, false);
+        await assert.rejects(prefs.applyControl(ctx, "claude-code-reminders", "off"), /Claude Code reminders must be on or off/);
         await assert.rejects(prefs.applyControl(ctx, "other", true), { code: "unsupported" });
 
         const shared = { ...ctx, space: { spaceId: "s", deployment: "self-hosted-shared" } } as unknown as HarnessContext;
@@ -168,4 +180,29 @@ test("Claude native skill discovery lists project, user and enabled plugin skill
     } finally {
         await rm(root, { recursive: true, force: true });
     }
+});
+
+test("a launch the server starts without account connectors turns them off; the person's own Off holds either way", async () => {
+    const on: ClaudeLaunchPreferences = { promptSuggestions: true, inheritSkills: false, mutedSkills: [], claudeAiConnectors: true };
+    const off = { ...on, claudeAiConnectors: false };
+    for (const [preferences, launch, expected] of [
+        [on, {}, undefined],
+        [undefined, {}, undefined],
+        [on, { withoutAccountConnectors: true }, "false"],
+        [undefined, { withoutAccountConnectors: true }, "false"],
+        [off, {}, "false"],
+        [off, { withoutAccountConnectors: true }, "false"],
+    ] as const) {
+        const f = await openRuntime(preferences, launch);
+        try {
+            assert.equal(f.launchEnv().ENABLE_CLAUDEAI_MCP_SERVERS, expected, JSON.stringify([preferences?.claudeAiConnectors, launch]));
+            assert.equal(f.options().env, undefined);
+        } finally { await f.runtime.dispose(); }
+    }
+    // Claude Code on the project's SSH host gets only the environment the SDK
+    // options carry: the local process there is ssh.
+    const remote = await openRuntime(on, { remote: true, withoutAccountConnectors: true });
+    try {
+        assert.deepEqual(remote.options().env, { ENABLE_CLAUDEAI_MCP_SERVERS: "false" });
+    } finally { await remote.runtime.dispose(); }
 });

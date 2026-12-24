@@ -13,6 +13,7 @@ import {
   Section,
   Seg,
   SettingsConflictNote,
+  Toggle,
   useSettingsDocument,
 } from "../../../apps/web/src/components/settings/parts.tsx";
 import {
@@ -37,15 +38,21 @@ import {
   withSourceRule,
   type OwnerGroup,
 } from "./model.ts";
+import ClaudeConnectorsRow from "./ClaudeConnectorsRow.tsx";
 import { compactCount, contextStrings, fill, ownerName, type ContextStrings } from "./strings.ts";
 
 /** The policy plus the read-only fact whether this person may change it. */
-type PolicyRecord = Pick<ContextPolicyDoc, "profiles" | "assignments"> & { canManage: boolean };
+type PolicyRecord = Pick<ContextPolicyDoc, "profiles" | "assignments"> & { shortSubagents: boolean; canManage: boolean };
 
 const api = createApiTransport();
 
 const record = (answer: ContextPolicySnapshot) => ({
-  value: { profiles: answer.policy.profiles, assignments: answer.policy.assignments, canManage: answer.canManage },
+  value: {
+    profiles: answer.policy.profiles,
+    assignments: answer.policy.assignments,
+    shortSubagents: answer.policy.subagentStart !== "full",
+    canManage: answer.canManage,
+  },
   revision: answer.policy.revision,
 });
 
@@ -54,13 +61,13 @@ let currentLocale: () => string = () => "en";
 const policySpec = defineSettingsDocument<PolicyRecord>({
   id: "context.policy",
   load: async () => record(await api.get<ContextPolicySnapshot>(CONTEXT_POLICY_PATH)),
-  save: async ({ profiles, assignments }, expectedRevision) => record(await api.put<ContextPolicySnapshot>(CONTEXT_POLICY_PATH, {
-    policy: { profiles, assignments },
+  save: async ({ profiles, assignments, shortSubagents }, expectedRevision) => record(await api.put<ContextPolicySnapshot>(CONTEXT_POLICY_PATH, {
+    policy: { profiles, assignments, ...(shortSubagents ? {} : { subagentStart: "full" as const }) },
     expectedRevision,
   })),
   labels: () => {
     const t = contextStrings(currentLocale());
-    return { profiles: t.sectionProfile, assignments: t.sectionScope };
+    return { profiles: t.sectionProfile, assignments: t.sectionScope, shortSubagents: t.sectionSubagents };
   },
 });
 
@@ -231,6 +238,17 @@ export default function ContextSettingsPage({ host }: { host: WebPackageHost }) 
         <p className="context-settings__note ui-meta">{fill(t.effective, { profile: profileName(effective?.id) })}</p>
       </Section>
 
+      <Section title={t.sectionSubagents} itemId="prompt-context.subagents">
+        <Row label={t.shortSubagents} hint={t.shortSubagentsHint}>
+          <Toggle
+            label={t.shortSubagents}
+            on={draft.shortSubagents}
+            disabled={!canManage}
+            onChange={(shortSubagents) => doc.set({ shortSubagents })}
+          />
+        </Row>
+      </Section>
+
       <Section title={t.sectionProfile}>
         <Row label={t.editing}>
           <div className="context-settings__actions">
@@ -240,13 +258,12 @@ export default function ContextSettingsPage({ host }: { host: WebPackageHost }) 
               onChange={setEditId}
               options={profileOptions}
             />
-            <Button size="sm" variant="ghost" disabled={!canManage || policy.profiles.length >= MAX_PROFILES} onClick={create}>
+            <Button size="sm" disabled={!canManage || policy.profiles.length >= MAX_PROFILES} onClick={create}>
               {t.newProfile}
             </Button>
             {edited ? (
               <Button
                 size="sm"
-                variant="ghost"
                 disabled={!canManage}
                 onClick={() => { save(removeProfile(policy, edited.id)); setEditId(null); }}
               >
@@ -287,6 +304,7 @@ export default function ContextSettingsPage({ host }: { host: WebPackageHost }) 
           <li><span className="context-settings__swatch" data-part="demand" aria-hidden="true" />{t.onDemand}<strong>{tokens(t, total.deferredChars)}</strong></li>
           <li><span className="context-settings__swatch" data-part="out" aria-hidden="true" />{t.keptOut}<strong>{tokens(t, total.savedChars)}</strong></li>
         </ul>
+        <ClaudeConnectorsRow host={host} />
       </Section>
 
       <Section title={t.sectionSources} hint={t.sourcesHint} itemId="prompt-context.sources">

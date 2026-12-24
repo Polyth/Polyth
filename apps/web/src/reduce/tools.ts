@@ -93,8 +93,10 @@ export function reduceTools(model: RenderModel, ev: SessionEvent, { d }: ReduceC
     }
     case "tool/keep-running": {
       // Polyth-originated, not model-visible; an unknown call is ignored.
+      // One more window after a process check is not a keep: the pulse line
+      // reads it from the events (toolAwaiting.ts).
       const t = findTool(model, str(d, "callId") ?? "");
-      if (t && !t.keptRunning) {
+      if (t && !t.keptRunning && d.via !== "activity") {
         t.keptRunning = true;
         if (d.via === "judge") t.keptBy = "judge";
         touch(t);

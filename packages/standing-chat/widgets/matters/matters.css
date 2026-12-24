@@ -81,6 +81,7 @@
 .matter .question-open { margin: 0; padding: 0; }
 .matter .question-card { padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
 .matter .question-head { display: none; }
+.matter .question-actions::after { content: none; }
 .matter .question-actions { position: static; margin: 0; padding: 0; border: 0; background: none; }
 
 /* ==== where a matter once stood =========================================== */

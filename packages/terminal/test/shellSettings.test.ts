@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import type { ProjectService, SessionService, SpaceStorage } from "@polyth/contracts";
 import { localShellCommand, type TerminalService } from "../src/index.ts";
 import { terminalRoutes, TERMINAL_REMOTE_ACCESS } from "../src/serverEntry.ts";
-import { listAvailableShells, type ShellDiscoveryDeps } from "../src/shellSettings.ts";
+import { listAvailableShells, resolveBoundedShell, type ShellDiscoveryDeps } from "../src/shellSettings.ts";
 
 const installed = new Set(["/bin/bash", "/usr/bin/bash", "/usr/bin/zsh", "/usr/bin/fish", "/bin/sh"]);
 const discovery: ShellDiscoveryDeps = {
@@ -146,4 +146,52 @@ test("remote projects ignore the local shell choice", async () => {
 test("paired-device policy covers the shell setting routes", () => {
   const rules = TERMINAL_REMOTE_ACCESS.http.filter((rule) => rule.path === "/api/terminals/shell");
   assert.deepEqual(rules.map((rule) => [rule.methods, rule.mutation]), [[["GET"], false], [["PUT"], true]]);
+});
+
+const windowsHost = (files: string[], env: Record<string, string> = {}): ShellDiscoveryDeps => {
+  const present = new Set(["C:\\Windows\\System32\\cmd.exe", ...files].map((path) => path.toLowerCase()));
+  return {
+    platform: "win32",
+    env: {
+      COMSPEC: "C:\\Windows\\System32\\cmd.exe",
+      PATH: "C:\\Windows\\System32;C:\\Windows\\System32\\WindowsPowerShell\\v1.0;C:\\Tools",
+      ProgramFiles: "C:\\Program Files",
+      LOCALAPPDATA: "C:\\Users\\u\\AppData\\Local",
+      ...env,
+    },
+    isExecutable: async (path) => present.has(path.toLowerCase()),
+    realpath: async (path) => path,
+  };
+};
+const POWERSHELL = "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe";
+const WSL_BASH = "C:\\Windows\\System32\\bash.exe";
+const GIT_BASH = "C:\\Program Files\\Git\\bin\\bash.exe";
+
+test("a named Windows shell resolves to an installed executable, Git Bash included", async () => {
+  const host = windowsHost([POWERSHELL, WSL_BASH, GIT_BASH, "C:\\Tools\\bash.exe"]);
+  assert.equal(await resolveBoundedShell("cmd", host), undefined);
+  assert.equal(await resolveBoundedShell("powershell", host), POWERSHELL);
+  assert.equal(await resolveBoundedShell("bash", host), GIT_BASH);
+  assert.deepEqual(localShellCommand("echo $X", "win32", {}, null, GIT_BASH), { file: GIT_BASH, args: ["-c", "echo $X"] });
+
+  const perUser = "C:\\Users\\u\\AppData\\Local\\Programs\\Git\\bin\\bash.exe";
+  assert.equal(await resolveBoundedShell("bash", windowsHost([perUser])), perUser);
+  const custom = "D:\\Git\\bin\\bash.exe";
+  assert.equal(await resolveBoundedShell("bash", windowsHost([custom, GIT_BASH], { CLAUDE_CODE_GIT_BASH_PATH: custom })), custom);
+  assert.ok((await listAvailableShells(windowsHost([GIT_BASH]))).some((shell) => shell.path === GIT_BASH), "the terminal setting offers it too");
+});
+
+test("WSL's bash is never used, and a missing shell names the installed ones", async () => {
+  const store = "C:\\Users\\u\\AppData\\Local\\Microsoft\\WindowsApps";
+  const host = windowsHost([POWERSHELL, WSL_BASH, `${store}\\bash.exe`], { CLAUDE_CODE_GIT_BASH_PATH: WSL_BASH });
+  host.env = { ...host.env, PATH: `${host.env!.PATH};${store}` };
+  for (const name of ["bash", "pwsh"] as const) {
+    await assert.rejects(resolveBoundedShell(name, host), (error: Error & { code?: string }) =>
+      error.code === "unsupported" && /installed: cmd, powershell$/.test(error.message));
+  }
+  // A link elsewhere that points at WSL's bash is WSL's bash.
+  const linked = { ...windowsHost(["C:\\Tools\\bash.exe"]), realpath: async (path: string) => path === "C:\\Tools\\bash.exe" ? WSL_BASH : path };
+  await assert.rejects(resolveBoundedShell("bash", linked), { code: "unsupported" });
+  await assert.rejects(resolveBoundedShell("C:\\evil.exe" as never, host), { code: "invalid-input" });
+  await assert.rejects(resolveBoundedShell("bash", discovery), { code: "invalid-input" });
 });

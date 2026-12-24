@@ -141,10 +141,15 @@ export interface BrowserCreateInput {
 export interface BrowserObserveOptions {
   includeScreenshot?: boolean;
   selector?: string;
+  /** Longest page text, within the service's own limit; the accessibility part
+   *  is held to it too. */
+  maxChars?: number;
   actor?: "user" | "agent";
 }
 
 export interface ObservationWithShot extends BrowserObservation {
+  /** The size the page was laid out at when it was read (CSS px). */
+  viewport: { width: number; height: number };
   screenshot?: { data: Uint8Array; mime: string };
 }
 
@@ -239,6 +244,7 @@ interface SessionState {
 }
 
 const err = (code: string, message: string): Error => Object.assign(new Error(message), { code });
+const MIN_OBSERVATION_CHARS = 200;
 const SETTLED_PROMISE = Symbol("browser-operation-settled");
 type TimeoutAwarePromise<T> = Promise<T> & { [SETTLED_PROMISE]?: Promise<void> };
 
@@ -442,6 +448,22 @@ export function createBrowserService(opts: BrowserServiceOptions): BrowserServic
     s.dto.title = safeSessionText(s, cur.title, 500);
   };
 
+  /** The size the page really has. A Desktop page shown in a panel has the
+   *  panel's size, whatever was asked for; an engine that cannot tell keeps
+   *  the last known one. */
+  const syncViewport = async (s: SessionState): Promise<{ width: number; height: number; shown?: boolean } | null> => {
+    if (!s.page.layoutViewport) return null;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const size = await Promise.race([
+      s.page.layoutViewport().catch(() => null),
+      new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), 3_000); timer.unref?.(); }),
+    ]);
+    clearTimeout(timer);
+    if (!size || !(size.width > 0) || !(size.height > 0)) return null;
+    s.dto.viewport = { ...s.dto.viewport, width: size.width, height: size.height };
+    return size;
+  };
+
   /** Serialize user+agent work on one session; a shared queue is what makes
    *  "user and agent operate the same context" safe. Agent work re-checks
    *  pause immediately before execution so Take control is authoritative. */
@@ -642,9 +664,13 @@ export function createBrowserService(opts: BrowserServiceOptions): BrowserServic
       // A window showing the live page decides its size, as a browser window
       // does: the session reports what the page really has.
       const disposeNativeShown = page.onNativeShown?.((state) => {
-        if (!state.shown || !state.width || !state.height) return;
+        if (!state.width || !state.height) return;
+        const changed = s.dto.viewport.width !== state.width || s.dto.viewport.height !== state.height;
         s.dto.viewport = { ...s.dto.viewport, width: state.width, height: state.height };
-        s.dto.viewportMode = "responsive";
+        if (state.shown) s.dto.viewportMode = "responsive";
+        // A size asked for while it was shown has just applied: a viewer that
+        // was told the panel's size maps its clicks by the new one.
+        else if (changed) emit({ browserSessionId: id, kind: "viewport" });
       }) ?? (() => {});
       const disposePageEvents = page.onEvent((ev: DriverPageEvent) => {
         // A main-frame navigation commits before goto() resolves. Sync first so
@@ -768,6 +794,7 @@ export function createBrowserService(opts: BrowserServiceOptions): BrowserServic
           await withTimeout(s, s.page.goto(decision.url), actionTimeoutMs, "navigate");
           syncNav(s);
           await captureFrame(s);
+          await syncViewport(s);
           return { ...s.dto };
         }, { actionKind: "navigate" }), actor, expectedPauseGeneration);
       } catch (failure) {
@@ -872,6 +899,13 @@ export function createBrowserService(opts: BrowserServiceOptions): BrowserServic
               };
               await s.page.resize(viewport);
               s.dto.viewport = { ...s.dto.viewport, ...viewport };
+              const actual = await syncViewport(s);
+              if (actual?.shown && (actual.width !== viewport.width || actual.height !== viewport.height)) {
+                result = {
+                  requestedViewport: viewport,
+                  note: `The page is shown in the Browser panel, which decides its size: it is ${actual.width}x${actual.height} now, not ${viewport.width}x${viewport.height}. The requested size applies when the panel no longer shows the page.`,
+                };
+              }
               if (actor === "agent") {
                 // Agent viewport choices remain fixed unless the action
                 // explicitly asks for responsive behavior.
@@ -900,6 +934,7 @@ export function createBrowserService(opts: BrowserServiceOptions): BrowserServic
         // Pointing is read-only. Keeping the revision stable means the returned
         // element geometry still describes the frame the user clicked.
         if (action.kind !== "point") await captureFrame(s);
+        await syncViewport(s);
         return { actionId, session: { ...s.dto }, ...(result ? { result } : {}) };
         }, { actionId, actionKind: action.kind }), actor, expectedPauseGeneration);
       } catch (failure) {
@@ -958,26 +993,33 @@ export function createBrowserService(opts: BrowserServiceOptions): BrowserServic
             "Agent screenshots are disabled after a Credential Vault fill in this browser session",
           );
         }
+        const cap = opts.maxObservationChars ?? 20_000;
+        const maxText = o.maxChars === undefined ? cap : Math.max(MIN_OBSERVATION_CHARS, Math.min(Math.floor(o.maxChars), cap));
         out = await enqueue(s, async () => {
-        const raw = await withTimeout(s, s.page.observe(o.selector), actionTimeoutMs, "observe");
+        const raw = await withTimeout(s, s.page.observe(o.selector, { maxAccessibilityChars: Math.min(maxText, 4_000) }), actionTimeoutMs, "observe");
         const observed: ObservationWithShot = {
           url: safeSessionText(s, raw.url),
           title: safeSessionText(s, raw.title, 500),
           text: redactObservationText(raw.text, {
             secrets: opts.secrets ?? [],
             strictSecrets: strictSecretsOf(s),
-            maxChars: opts.maxObservationChars ?? 20_000,
+            maxChars: maxText,
+            countCut: true,
           }),
           accessibilityDigest: redactObservationText(raw.accessibilityDigest, {
             secrets: opts.secrets ?? [],
             strictSecrets: strictSecretsOf(s),
-            maxChars: 4_000,
+            maxChars: Math.min(maxText, 4_000),
+            countCut: true,
           }),
+          viewport: { width: s.dto.viewport.width, height: s.dto.viewport.height },
         };
         if (o.includeScreenshot) {
           const shot = await s.page.screenshot();
           observed.screenshot = shot;
         }
+        await syncViewport(s);
+        observed.viewport = { width: s.dto.viewport.width, height: s.dto.viewport.height };
         return observed;
         });
       } catch (failure) {
@@ -1017,8 +1059,9 @@ export function createBrowserService(opts: BrowserServiceOptions): BrowserServic
 
     async captureSnapshot(id, input, artifacts) {
       const s = stateOf(id);
-      return enqueue(s, async () =>
-        captureBrowserSnapshot({
+      return enqueue(s, async () => {
+        await syncViewport(s);
+        return captureBrowserSnapshot({
           id: input.id,
           session: s.dto,
           page: s.page,
@@ -1027,7 +1070,8 @@ export function createBrowserService(opts: BrowserServiceOptions): BrowserServic
           strictSecrets: strictSecretsOf(s),
           // The same rule as captureContext: after a Vault fill, no pixels.
           allowScreenshot: s.secrets.size === 0,
-        }));
+        });
+      });
     },
 
     close: doClose,

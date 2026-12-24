@@ -250,7 +250,7 @@ export const es: JudgmentJudgesMessages = {
   "judgesui.builtinKeepWarmTitle": "Mantener caliente",
   "judgesui.builtinKeepWarmDesc": "Mantiene caliente la caché de prompt de un chat sin terminar durante una pausa breve, para que tu siguiente mensaje cueste menos.",
   "judgesui.builtinQuietTitle": "Comandos silenciosos",
-  "judgesui.builtinQuietDesc": "Cuando un comando lleva 9 minutos sin imprimir nada, lo deja seguir si aún parece ocupado (una compilación, tests, una descarga) en vez de detenerlo.",
+  "judgesui.builtinQuietDesc": "Cuando un comando está a punto de alcanzar el límite de silencio de este Space, lo deja seguir si aún parece ocupado (una compilación, tests, una descarga) en vez de detenerlo.",
   "judgesui.builtinsTitle": "Jueces integrados",
   "judgesui.builtinsHint": "Jueces ya listos de Polyth. Los activas y los ajustas en Ajustes → Judgment.",
   "judgesui.builtinOn": "Activado",

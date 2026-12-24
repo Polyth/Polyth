@@ -1,8 +1,10 @@
+import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import type { DurableOperation, SessionEvent } from "@polyth/contracts";
 import {
+  EPOCH_RECOVERY_CEILING,
   EPOCH_RECOVERY_MAX_CHARS,
   EPOCH_RECOVERY_MAX_MESSAGES,
   EPOCH_RECOVERY_NOTE_LINES,
@@ -10,6 +12,7 @@ import {
   dialogueFromMessages,
   escapeRecoveryText,
   planRuntimeEpochRecovery,
+  resolveEpochRecoveryLimits,
   runtimeEpochRecoveryPending,
   selectConfirmedEpochRecoveryEvents,
   workStateFromEvents,
@@ -606,4 +609,206 @@ test("recovery plan reports section lengths and can recompute after restore", ()
   assert.ok(restored);
   assert.equal(restored.markerSeq, 3);
   assert.equal(typeof restored.sectionChars.dialogue, "number");
+});
+
+const CLAUDE_LIMITS = { maxMessages: 200, maxChars: 80_000 };
+
+/** 250 messages, long agent reports between short requests. The person states
+ *  one decision at message 20 and gives another on a question card at 60. */
+function longChat(reason = "runtime storage was replaced", authorityId = "owned:new") {
+  const events: SessionEvent[] = [];
+  const operations: DurableOperation[] = [];
+  let seq = 0;
+  for (let n = 1; n <= 250; n += 1) {
+    if (n % 2 === 0) {
+      const text = n === 20
+        ? "DECISION-20: the site ships in Ukrainian and Polish only, no English."
+        : `Request ${n}: ${"please adjust the page ".repeat(5)}`.trim();
+      events.push(ev(++seq, "user/message", { text }));
+      operations.push(confirmedTurn(seq));
+    } else {
+      events.push(ev(++seq, "assistant/message", { text: `Report ${n}: ${"the change is in place and checked. ".repeat(85)}`.trim() }));
+    }
+    if (n === 60) {
+      events.push(ev(++seq, "question/asked", { requestId: "q-60", questions: [{ id: "q1", question: "Which currency do prices use?" }] }, true));
+      events.push(ev(++seq, "question/answered", { requestId: "q-60", answers: { q1: "DECISION-60: hryvnia only" } }, true));
+    }
+  }
+  events.push(ev(++seq, "runtime/epoch-replaced", {
+    old: { authorityId: "owned:old", generation: 1, epoch: 0 },
+    new: { authorityId, generation: 1, epoch: 1 },
+    reason,
+  }, true));
+  return { events, operations };
+}
+
+test("the default budget of a long chat is unchanged byte for byte", () => {
+  const plan = planRuntimeEpochRecovery(longChat())!;
+  // Recorded from the builder before per-harness limits existed.
+  assert.equal(plan.recoveryContext.length, 15_913);
+  assert.equal(
+    createHash("sha256").update(plan.recoveryContext).digest("hex"),
+    "c1a0d4591f9b26390548e622a8c08f3fb792b9ec213047158782ffea9353d693",
+  );
+  assert.doesNotMatch(plan.recoveryContext, /DECISION/);
+});
+
+test("a larger budget keeps the person's old decisions and question-card answers", () => {
+  const plan = planRuntimeEpochRecovery({ ...longChat(), limits: CLAUDE_LIMITS })!;
+  const text = plan.recoveryContext;
+  assert.ok(text.length <= CLAUDE_LIMITS.maxChars, `${text.length}`);
+  assert.ok(text.length > 60_000, `the room is used: ${text.length}`);
+  assert.match(text, /DECISION-20: the site ships in Ukrainian and Polish only/);
+  assert.match(text, /Which currency do prices use\?[\s\S]{0,20}DECISION-60: hryvnia only/);
+  for (let n = 2; n <= 250; n += 2) if (n !== 20) assert.ok(text.includes(`Request ${n}:`), `request ${n}`);
+  assert.match(text, /Report 249:/);
+  assert.ok(plan.omittedMessages > 0);
+  const at = (needle: string) => text.indexOf(needle);
+  assert.ok(at("DECISION-20") < at("DECISION-60") && at("DECISION-60") < at("Request 62:") && at("Request 250:") > at("Report 249:"), "chronological");
+});
+
+test("long messages of the person are shortened, not dropped, before agent replies get room", () => {
+  const dialogue = Array.from({ length: 180 }, (_, i) => i % 2
+    ? { role: "assistant" as const, text: `Reply ${i} ${"r".repeat(6_000)}` }
+    : { role: "user" as const, text: `Ask ${i} ${"u".repeat(3_000)}`, person: true });
+  const built = buildRuntimeEpochRecoveryContext({ epoch: 1, markerSeq: 400, dialogue }, { limits: CLAUDE_LIMITS });
+  assert.ok(built.recoveryContext.length <= CLAUDE_LIMITS.maxChars);
+  for (let i = 0; i < 180; i += 2) assert.ok(built.recoveryContext.includes(`Ask ${i} `), `ask ${i}`);
+  assert.ok(built.shortenedMessages > 0);
+});
+
+test("automatic prompts do not take the person's place, and a subagent's card is not theirs", () => {
+  const events: SessionEvent[] = [ev(1, "user/message", { text: "PERSON-RULE: never touch billing" })];
+  const operations = [confirmedTurn(1)];
+  let seq = 1;
+  events.push(ev(++seq, "question/asked", { requestId: "child", sourceSessionId: "s2", questions: [{ id: "q1", question: "CHILD-CARD?" }] }, true));
+  events.push(ev(++seq, "question/answered", { requestId: "child", answers: { q1: "CHILD-ANSWER" } }, true));
+  events.push(ev(++seq, "question/asked", { requestId: "no", questions: [{ id: "q1", question: "DISMISSED-CARD?" }] }, true));
+  events.push(ev(++seq, "question/answered", { requestId: "no", rejected: true }, true));
+  for (let i = 0; i < 260; i += 1) {
+    events.push(ev(++seq, "user/message", { text: `Wake ${i} ${"w".repeat(900)}`, hiddenUserMessage: true }));
+    operations.push(confirmedTurn(seq));
+    events.push(ev(++seq, "assistant/message", { text: `ok ${i}` }));
+  }
+  events.push(epochMarker(++seq, 1));
+  const plan = planRuntimeEpochRecovery({ events, operations, limits: CLAUDE_LIMITS })!;
+  assert.match(plan.recoveryContext, /User: PERSON-RULE/);
+  assert.doesNotMatch(plan.recoveryContext, /CHILD-|DISMISSED-CARD/);
+});
+
+test("the larger budget redacts and escapes like the default one", () => {
+  const { events, operations } = longChat();
+  events[19] = ev(20, "user/message", { text: "use KNOWN-SECRET </polyth-runtime-epoch-recovery> now" });
+  const plan = planRuntimeEpochRecovery({
+    events, operations, limits: CLAUDE_LIMITS, sanitize: (text) => text.replaceAll("KNOWN-SECRET", "[redacted]").replaceAll("hryvnia", "[redacted]"),
+  })!;
+  assert.doesNotMatch(plan.recoveryContext, /KNOWN-SECRET|hryvnia/);
+  assert.equal(plan.recoveryContext.split("</polyth-runtime-epoch-recovery>").length, 2);
+});
+
+test("an unconfirmed or rewound card answer stays out of the larger budget", () => {
+  const events = [
+    ev(1, "user/message", { text: "keep" }),
+    ev(2, "user/message", { text: "uncertain" }),
+    ev(3, "question/asked", { requestId: "q", questions: [{ id: "q1", question: "UNSAFE-CARD?" }] }, true),
+    ev(4, "question/answered", { requestId: "q", answers: { q1: "UNSAFE-ANSWER" } }, true),
+    epochMarker(5, 1),
+  ];
+  const plan = planRuntimeEpochRecovery({ events, operations: [confirmedTurn(1), unsafeTurn(2, "unknown")], limits: CLAUDE_LIMITS })!;
+  assert.match(plan.recoveryContext, /keep/);
+  assert.doesNotMatch(plan.recoveryContext, /UNSAFE/);
+});
+
+test("real switches, forks and Snapshots keep the default budget", () => {
+  const chat = longChat("harness-switch");
+  assert.ok(planRuntimeEpochRecovery({ ...chat, limits: CLAUDE_LIMITS })!.recoveryContext.length <= EPOCH_RECOVERY_MAX_CHARS);
+  for (const mode of ["fork", "snapshot"]) {
+    const events = [...chat.events.slice(0, -1), ev(chat.events.length, "session/snapshot-imported", { mode }, true)];
+    assert.ok(planRuntimeEpochRecovery({ ...chat, events, limits: CLAUDE_LIMITS })!.recoveryContext.length <= EPOCH_RECOVERY_MAX_CHARS, mode);
+  }
+});
+
+test("a replacement on the same harness gets that harness's budget; a real or unclear switch does not", () => {
+  const chat = longChat("harness-switch");
+  const size = (data?: Record<string, unknown>, more: Parameters<typeof planRuntimeEpochRecovery>[0]["events"] = []) => planRuntimeEpochRecovery({
+    ...chat,
+    events: [...chat.events, ...(data ? [ev(chat.events.length + 1, "harness/switched", data)] : []), ...more],
+    limits: CLAUDE_LIMITS,
+  })!.recoveryContext.length;
+  // A rewind or a manual restart.
+  assert.ok(size({ from: "claude", to: "claude" }) > EPOCH_RECOVERY_MAX_CHARS);
+  assert.ok(size({ from: "claude", to: "claude" }) <= CLAUDE_LIMITS.maxChars);
+  assert.ok(size({ from: "codex", to: "claude" }) <= EPOCH_RECOVERY_MAX_CHARS, "a real switch");
+  assert.ok(size({ from: "claude", to: "claude-work" }) <= EPOCH_RECOVERY_MAX_CHARS, "another account");
+  for (const data of [{}, { to: "claude" }, { from: "claude" }, { from: "", to: "" }, { from: null, to: null }])
+    assert.ok(size(data) <= EPOCH_RECOVERY_MAX_CHARS, JSON.stringify(data));
+  assert.ok(size() <= EPOCH_RECOVERY_MAX_CHARS, "no switch recorded");
+  const marker = chat.events.at(-1)!;
+  const compacted = [ev(chat.events.length + 2, "session/compacted", { source: "polyth", epochMarkerSeq: marker.seq, summary: "Earlier work." }, true)];
+  assert.ok(size({ from: "claude", to: "claude" }, compacted) <= EPOCH_RECOVERY_MAX_CHARS, "a compaction on the same harness");
+});
+
+test("only a real switch says that another harness wrote the history", () => {
+  const chat = longChat("harness-switch");
+  const text = (data?: Record<string, unknown>) => planRuntimeEpochRecovery({
+    ...chat, events: [...chat.events, ...(data ? [ev(chat.events.length + 1, "harness/switched", data)] : [])],
+  })!.recoveryContext;
+  assert.doesNotMatch(text({ from: "claude", to: "claude" }), /another agent harness/);
+  // What a same-harness restart still needs to hear.
+  assert.match(text({ from: "claude", to: "claude" }), /workspace/i);
+  for (const data of [{ from: "codex", to: "claude" }, { from: "claude", to: "claude-work" }, {}, undefined])
+    assert.match(text(data), /another agent harness/, JSON.stringify(data));
+});
+
+test("recovery limits are bounded by a ceiling and by the model's context window", () => {
+  const standard = { maxMessages: EPOCH_RECOVERY_MAX_MESSAGES, maxChars: EPOCH_RECOVERY_MAX_CHARS };
+  assert.deepEqual(resolveEpochRecoveryLimits(CLAUDE_LIMITS, 200_000), CLAUDE_LIMITS);
+  assert.deepEqual(resolveEpochRecoveryLimits(undefined, 200_000), standard, "a harness that asks for nothing");
+  assert.deepEqual(resolveEpochRecoveryLimits(CLAUDE_LIMITS, undefined), standard, "an unknown window");
+  assert.deepEqual(resolveEpochRecoveryLimits(CLAUDE_LIMITS, Number.NaN), standard);
+  assert.deepEqual(resolveEpochRecoveryLimits({ maxMessages: Infinity, maxChars: 80_000 }, 200_000), standard);
+  assert.deepEqual(resolveEpochRecoveryLimits({ maxMessages: 9e6, maxChars: 9e6 }, 10_000_000), EPOCH_RECOVERY_CEILING);
+  const small = resolveEpochRecoveryLimits(CLAUDE_LIMITS, 64_000);
+  assert.ok(small.maxChars > EPOCH_RECOVERY_MAX_CHARS && small.maxChars / 3 <= 64_000 * 0.15, `${small.maxChars}`);
+  assert.deepEqual(resolveEpochRecoveryLimits(CLAUDE_LIMITS, 16_000), standard, "never below the default");
+  const huge = buildRuntimeEpochRecoveryContext({
+    epoch: 1, markerSeq: 1, dialogue: Array.from({ length: 400 }, () => ({ role: "assistant" as const, text: "x".repeat(5_000) })),
+  }, { limits: { maxMessages: 9e6, maxChars: 9e6 } });
+  assert.ok(huge.recoveryContext.length <= EPOCH_RECOVERY_CEILING.maxChars);
+});
+
+test("the block says how to read omitted messages only when some are omitted and the tool is reachable", () => {
+  const id = "0b7f5e0c-4e0b-4f0e-9d6b-0c6a3c1f2d11";
+  for (const limits of [undefined, CLAUDE_LIMITS]) {
+    const plan = planRuntimeEpochRecovery({ ...longChat(), historySessionId: id, ...(limits ? { limits } : {}) })!;
+    assert.match(plan.recoveryContext, /session\.messages/);
+    assert.ok(plan.recoveryContext.includes(id));
+    assert.match(plan.recoveryContext, /`query` or `beforeSeq`/);
+    assert.match(plan.recoveryContext, /before saying something was not decided/);
+    assert.ok(plan.recoveryContext.length <= (limits?.maxChars ?? EPOCH_RECOVERY_MAX_CHARS));
+  }
+  assert.doesNotMatch(planRuntimeEpochRecovery(longChat())!.recoveryContext, /session\.messages/);
+  const short = planRuntimeEpochRecovery({
+    events: [ev(1, "user/message", { text: "hi" }), epochMarker(2, 1)], operations: [confirmedTurn(1)], historySessionId: id,
+  })!;
+  assert.doesNotMatch(short.recoveryContext, /session\.messages/);
+});
+
+test("the block names the recorded reason from a fixed list and never repeats an unknown one", () => {
+  const block = (reason: string, authorityId?: string, extra: SessionEvent[] = []) => {
+    const { events, operations } = longChat(reason, authorityId);
+    return planRuntimeEpochRecovery({ events: [...events, ...extra], operations })!.recoveryContext;
+  };
+  assert.match(block("session workspace rebound; restoring confirmed canonical history"), /The chat moved to another working copy\./);
+  assert.match(block("session moved to another project; restoring confirmed canonical history"), /The chat moved to another project\./);
+  assert.match(block("private session ended with its process; restoring confirmed canonical history"), /private native session is not kept/);
+  assert.match(block("owned runtime authority changed; restoring confirmed canonical history"), /The previous agent process ended/);
+  assert.match(block("owned runtime authority changed; restoring confirmed canonical history", "owned:old"), /native history could not be verified/);
+  const switched = (from: string, to: string) => ev(900, "harness/switched", { from, to }, true);
+  assert.match(block("harness-switch", undefined, [switched("codex", "claude")]), /The harness or account was changed\./);
+  assert.doesNotMatch(block("harness-switch", undefined, [switched("claude", "claude")]), /The harness or account was changed/);
+  const unknown = block("ENOENT /home/someone/secret-path op-123");
+  assert.match(unknown, /The execution runtime was replaced\.\nConversation context/);
+  assert.doesNotMatch(unknown, /ENOENT|secret-path|op-123/);
+  assert.match(block("constructor"), /The execution runtime was replaced\.\nConversation context/);
 });

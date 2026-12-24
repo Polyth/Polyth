@@ -57,3 +57,30 @@ export function ContextCard({ host, sessionId, projectId, onOpen }: {
     </div>
   );
 }
+
+/** Polyth's own part, for a chat whose agent reports only the total. The line
+ *  keeps its place while the number loads. */
+export function ContextShare({ host, sessionId, projectId }: { host: WebPackageHost; sessionId: string | null; projectId: string | null }) {
+  const t = contextStrings(host.ui.locale.get());
+  const [own, setOwn] = useState<number | null | undefined>(undefined);
+  const harnessId = sessionId ? host.sessions.get(sessionId)?.resolvedHarnessId ?? null : null;
+  useEffect(() => {
+    let live = true;
+    const query = new URLSearchParams();
+    if (projectId) query.set("projectId", projectId);
+    if (harnessId) query.set("harnessId", harnessId);
+    if (sessionId) query.set("sessionId", sessionId);
+    setOwn(undefined);
+    void api.get<ContextReport>(`${CONTEXT_REPORT_PATH}?${query}`)
+      .then((report) => { if (live) setOwn(approxTokens(report.totals.chars)); })
+      .catch(() => { if (live) setOwn(null); });
+    return () => { live = false; };
+  }, [sessionId, projectId, harnessId]);
+  if (own === null) return null;
+  return (
+    <div className="context-share" aria-busy={own === undefined || undefined}>
+      <span>{t.cardOwn}</span>
+      <b>{own === undefined ? "…" : `≈ ${compactCount(own)}`}</b>
+    </div>
+  );
+}

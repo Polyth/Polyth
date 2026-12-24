@@ -186,3 +186,24 @@ test("the sending agent chat is stamped from admission, never from request input
   assert.equal(await stamp(forgedChat.id), undefined);
   assert.equal(await stamp(agentChat.id), "parent-chat");
 });
+
+test("a worker's turn written by an agent carries no people block; a person writing there gets it", async (t) => {
+  const f = fixture(t);
+  const parent = await f.sessions.create({ projectId: "p", title: "Lead" });
+  const child = await f.sessions.create({ projectId: "p", title: "Worker", parentId: parent.id, delegated: true });
+  f.openResource(child.id, "inherit");
+  await f.sessions.send(child.id, { text: "Do the task", clientOperationId: "op-1" }, { author: OLIA, bySessionId: parent.id });
+  assert.doesNotMatch(f.requests[0]!.text, /<polyth-people>/, "the lead's packet is not the person speaking");
+  assert.equal((await f.store.events(child.id)).some((event) => event.type === "context/people-prepared"), false);
+
+  // An ordinary chat keeps the block whoever writes: who reads it still matters there.
+  const plain = await f.sessions.create({ projectId: "p", title: "Plain" });
+  f.openResource(plain.id, "inherit");
+  await f.sessions.send(plain.id, { text: "Hello", clientOperationId: "op-2" }, { author: OLIA, bySessionId: parent.id });
+  assert.match(f.requests.at(-1)!.text, /<polyth-people>/);
+
+  const own = await f.sessions.create({ projectId: "p", title: "Worker 2", parentId: parent.id, delegated: true });
+  f.openResource(own.id, "inherit");
+  await f.sessions.send(own.id, { text: "Як справи?", clientOperationId: "op-3" }, { author: OLIA });
+  assert.match(f.requests.at(-1)!.text, /Speaking now: "Оля"/);
+});

@@ -14,6 +14,7 @@
     "./installers": "./src/installers.ts",
     "./native-plugins": "./src/nativePlugins.ts",
     "./native-skills": "./src/nativeSkills.ts",
+    "./process-activity": "./src/processActivity.ts",
     "./process-authority": "./src/processAuthority.ts",
     "./remote-host": "./src/remoteHost.ts",
     "./remote-workspace": "./src/remoteWorkspace.ts",

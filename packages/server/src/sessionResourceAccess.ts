@@ -24,7 +24,7 @@ import { rowForReader, rowsForReader, sessionAccess } from "./sessionSharing.ts"
 const METHOD_ACCESS: Readonly<Record<string, SessionAccessLevel>> = {
   snapshot: "view", events: "view", replayPage: "view", activate: "view", debug: "view",
   clientMutationStatus: "view", queueList: "view", autoAcceptGet: "view", memoryPolicyGet: "view",
-  runtimeFeatures: "view", saveDraft: "view", markRead: "view", fork: "view", markPersonalContext: "manage",
+  runtimeFeatures: "view", contextBreakdown: "view", memoryShortened: "view", saveDraft: "view", markRead: "view", fork: "view", markPersonalContext: "manage",
   postPersonMessage: "view", mentionCandidates: "view", chatMentionCandidates: "view", setPersonMute: "view",
   setPersonArchived: "view", leave: "view",
   decidePersonAccess: "manage", decideChatRequest: "manage",

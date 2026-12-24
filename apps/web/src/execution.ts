@@ -961,6 +961,14 @@ export function readFragment(output: string): { code: string; startLine: number 
   return { code: numbered.map((match) => match[2]).join("\n"), startLine: Number(numbered[0]![1]) };
 }
 
+/** Whether a failed call was cut short rather than failing by itself. Only the
+ *  first line says so: the rest may be a command's output, where the same words
+ *  mean nothing about the call. */
+export function toolErrorIsCancellation(error: string | undefined): boolean {
+  const first = (error ?? "").split("\n", 1)[0]!;
+  return /cancel(?:led|ed)|aborted|stopped|interrupted/i.test(first);
+}
+
 export function outputLineCount(output: string): number {
   return lineCount(output);
 }

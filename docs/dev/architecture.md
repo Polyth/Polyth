@@ -273,8 +273,15 @@ starts Node or OpenCode. See `docs/mobile/architecture.md`.
   recovery legitimately re-derives a turn Polyth had lost — fencing it would
   drop recovered work. Closing that gap needs a recovery-aware admission rule,
   not a blanket refusal.
-  Tool watchdog: one tool call with no observed activity for
-  `toolExecutionTimeoutMs` (default ten minutes) is stopped; "activity" is any
+  Tool watchdog: one tool call with no observed activity for its Space's
+  silence limit is stopped, unless its own processes are seen working
+  ([process check](../architecture/multi-harness.md)). The limit is 10 (default),
+  20, 30 or 60 minutes: `GET/PUT /api/permissions/tool-silence` (Settings →
+  Permissions; any Space member reads it, the instance owner changes it, only a
+  person raises it), stored in the Space's `tool-silence.json` and read for every
+  silence through the `permissions.tool-silence` service, so a change needs no
+  restart. A silence keeps the limit it began with (`toolSilenceMinutesAt` in
+  `@polyth/contracts`, shared with the client's countdown). "Activity" is any
   runtime event carrying the call's id after `tool/started` (a repeated
   `tool/started` or `tool/call{running}`, as ACP and OpenCode emit for input and
   status updates) or a `tool/progress{callId, at}`. `tool/progress` is the
@@ -289,15 +296,15 @@ starts Node or OpenCode. See `docs/mobile/architecture.md`.
   `Broadcaster.toolProgress` to the WS subscribers of that session
   (`{type:"tool/progress", sessionId, callId, at}`, best effort, skipped for a
   backed-up reader). Antigravity and Pi are not mapped (no per-call progress notification is
-  consumed or verifiable in this repo), so they are still ten minutes from start.
+  consumed or verifiable in this repo), so their silence counts from the start.
   A call that keeps showing activity still ends at
   `toolExecutionHardLimitMs` (default sixty minutes) from its start; a harness
-  that never repeats a call event is stopped ten minutes after the start. No
-  adapter other than those above streams output as call events, so for such a harness this
-  is still ten minutes from start. Human approval waits pause the clock but do
-  not extend the ceiling. The error says the call was stopped without output
+  that never repeats a call event is stopped at the silence limit after the start, as with every adapter
+  not named above. Time a call waits for a person (approval,
+  question, secret) counts toward neither limit: the ceiling moves by exactly that time. The error says the call was stopped without output
   and to run long commands in the background; the server-owned global behaviour
-  (`longRunningWorkBehaviorSection`) tells every harness the same. A hung tool is never left running, and its abort is
+  (`longRunningWorkBehavior`) tells every harness the same with the Space's own
+  limit; a chat keeps the text its harness process started with. A hung tool is never left running, and its abort is
   journaled as `turn-abort` with `turn/abort-requested{reason:"tool-timeout",
   source:"tool-watchdog"}` plus a model-visible `tool/error`. Other tools
   canceled with that turn receive a separate cancellation error; only the
@@ -1460,7 +1467,7 @@ the widget placement slots (`workspace.header/left/main/right/bottom/floating`,
 `widget.catalog`, `widget.settings`), and the fine-grained toolbar areas
 (`app.header.leading/center`, `app.statusbar.leading/trailing`,
 `workspace.rail`, `sidebar.toolbar`,
-`composer.meta/pending`, `composer.config`, `composer.context.details`, `session.footer`, `session.empty.widgets`,
+`composer.meta/pending`, `composer.config`, `composer.context.details`, `composer.context.share`, `session.footer`, `session.empty.widgets`,
 `project.create.options`, `settings.users.invite.notice`,
 `settings.spaces.sections`).
 `settings.users.invite.methods` is a data-only slot for ways of connecting a

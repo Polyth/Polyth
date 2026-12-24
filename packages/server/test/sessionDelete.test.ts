@@ -442,3 +442,48 @@ test("isolation deletion preserves the session when release proof names another 
   assert.equal(cleanupReached, false, "filesystem cleanup cannot follow mismatched release proof");
   assert.ok(await store.projection(id), "canonical history remains when cleanup admission fails");
 });
+
+test("a deleted chat's own files go after it is gone for good, isolated or not", async () => {
+  const fake = fakeRuntime();
+  const dropped: string[] = [];
+  const order: string[] = [];
+  const { sessions, store } = makeService(fake, undefined, async () => {}, {
+    forProject: async () => fake.rt,
+    retireSession: async (sessionId) => { order.push(`released ${sessionId}`); },
+  }, {
+    onSessionDeleted: async (sessionId, projection) => {
+      assert.equal(await store.projection(sessionId), undefined, "the chat is durably gone first");
+      assert.ok(await store.deletionTombstone(sessionId), "a crash here still leaves proof of the deletion");
+      assert.equal(await store.sessionDeleted(sessionId), true);
+      assert.equal(await store.sessionDeleted("ses_never_seen"), false);
+      order.push(`files ${sessionId}`);
+      dropped.push(`${projection.spaceId}/${projection.id}`);
+    },
+  });
+  const plain = await sessions.create({ projectId: "p1", title: "plain" });
+  const child = await sessions.create({ projectId: "p1", title: "child" });
+  const isolated = await sessions.create({ projectId: "p1", title: "isolated" });
+  for (const [id, over] of [[plain.id, {}], [child.id, { parentId: plain.id }], [isolated.id, { isolation: { kind: "directory" } }]] as const) {
+    await store.upsertProjection({ ...(await store.projection(id))!, spaceId: "space-a", ...over } as SessionProjection);
+  }
+  await sessions.send(plain.id, { text: "still working" });
+  await flush();
+  await sessions.archive(child.id);
+  assert.deepEqual(dropped, [], "an archived chat keeps its files");
+  for (const { id } of [plain, child, isolated]) await sessions.delete!(id);
+  assert.deepEqual(dropped, [plain, child, isolated].map(({ id }) => `space-a/${id}`));
+  assert.deepEqual(order.slice(0, 2), [`released ${plain.id}`, `files ${plain.id}`], "a running chat's process is released first");
+});
+
+test("a chat whose isolation cleanup is refused stays, with its files", async () => {
+  const fake = fakeRuntime();
+  const dropped: string[] = [];
+  const { sessions, store } = makeService(fake, undefined, async () => { throw new Error("checkout is not ours"); }, undefined, {
+    onSessionDeleted: (sessionId) => { dropped.push(sessionId); },
+  });
+  const { id } = await sessions.create({ projectId: "p1", title: "T" });
+  await store.upsertProjection({ ...(await store.projection(id))!, isolation: { kind: "directory" } } as unknown as SessionProjection);
+  await assert.rejects(sessions.delete!(id), /not ours/);
+  assert.ok(await store.projection(id));
+  assert.deepEqual(dropped, []);
+});

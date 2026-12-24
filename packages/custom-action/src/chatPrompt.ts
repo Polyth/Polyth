@@ -2,7 +2,7 @@
 // instructions plus the command result as clearly framed data. Pure and
 // browser-safe so the "Ask an agent" draft and the server hand-off agree.
 import type { ActionRunStatus } from "./actionModel.ts";
-import { terminalPlainText } from "./terminalText.ts";
+import { terminalPlainText } from "@polyth/contracts/terminal-text";
 
 /** Where the person wants the output block inside their instructions. */
 export const OUTPUT_PLACEHOLDER = "{{output}}";

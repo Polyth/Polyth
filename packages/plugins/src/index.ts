@@ -78,6 +78,8 @@ export {
   SERVER_BEHAVIOR_SECTIONS,
   TURN_CONTEXT,
   CONTEXT_SOURCES,
+  ACCOUNT_CONNECTORS_SOURCE_ID,
+  DELEGATED_WORKER_SOURCE_ID,
   serverServiceKey,
   type AppendEventOptions,
   type DiscoveredServerPackage,
