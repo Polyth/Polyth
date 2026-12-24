@@ -140,9 +140,9 @@ export class RunArchive {
     this.file = new RunsFile(file, "[agents] the archive of older runs cannot be used; only the newest are shown");
   }
 
-  /** Keep a run with its lines, or replace the copy that is there. */
-  put(agentId: string, run: ScheduleRunRecord): void {
-    this.file.use(true, undefined, (db) => {
+  /** Keep a run with its lines, or replace the copy that is there. False when it could not be written. */
+  put(agentId: string, run: ScheduleRunRecord): boolean {
+    return this.file.use(true, false, (db) => {
       db.exec("BEGIN IMMEDIATE");
       try {
         this.file.sql("INSERT OR REPLACE INTO runs (agent_id, run_id, data) VALUES (?, ?, ?)").run(agentId, run.runId, JSON.stringify(run));
@@ -152,6 +152,7 @@ export class RunArchive {
             .run(agentId, id, runId, kind, at, text || null, words || null, gist ?? null, weight);
         }
         db.exec("COMMIT");
+        return true;
       } catch (error) {
         db.exec("ROLLBACK");
         throw error;
