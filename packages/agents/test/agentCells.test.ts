@@ -48,6 +48,32 @@ test("close moves open to closed once and keeps the first reason", (t) => {
   assert.equal(cells.get("a1", "missing"), undefined);
 });
 
+test("open adds a cell that is not there and leaves one that is", (t) => {
+  const cells = storeAt(t);
+  assert.deepEqual([...cells.sessionIds("a1")!], []);
+  cells.open("a1", "s1", 10);
+  assert.deepEqual([cells.get("a1", "s1")!.state, cells.get("a1", "s1")!.movedAt], ["open", 10]);
+  cells.close("a1", "s1", 20, "idle");
+  cells.open("a1", "s1", 30);
+  assert.deepEqual([cells.get("a1", "s1")!.state, cells.get("a1", "s1")!.movedAt], ["closed", 10]);
+  assert.deepEqual([...cells.sessionIds("a1")!], ["s1"]);
+});
+
+test("a digest can be put off without an attempt, and a call given back", (t) => {
+  const cells = storeAt(t);
+  cells.touch("a1", "s1", 10);
+  cells.digestLater("a1", "s1", 50);
+  assert.equal(cells.get("a1", "s1")!.digestNextAt, undefined, "an open cell has none to put off");
+  cells.close("a1", "s1", 20, "idle");
+  cells.digestLater("a1", "s1", 50);
+  assert.deepEqual([cells.get("a1", "s1")!.digestAttempts, cells.get("a1", "s1")!.digestNextAt], [0, 50]);
+  cells.refund("a1", "2026-12-24");
+  assert.equal(cells.spend("a1", "2026-12-24", 1), true);
+  assert.equal(cells.spend("a1", "2026-12-24", 1), false);
+  cells.refund("a1", "2026-12-24");
+  assert.equal(cells.spend("a1", "2026-12-24", 1), true);
+});
+
 test("a run that continues a closed cell opens it again", (t) => {
   const cells = storeAt(t);
   cells.touch("a1", "s1", 10);

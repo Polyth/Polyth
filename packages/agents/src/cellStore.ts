@@ -85,6 +85,16 @@ export class CellStore {
     ).get(agentId, sessionId, at, at, usedTokens ?? null)!));
   }
 
+  /** Add an open cell for a session that has none; one that is there stays as it is. */
+  open(agentId: string, sessionId: string, at: number): void {
+    this.file.use(true, undefined, () => {
+      this.file.sql(
+        `INSERT INTO cells (agent_id, session_id, state, opened_at, moved_at) VALUES (?1, ?2, 'open', ?3, ?3)
+         ON CONFLICT DO NOTHING`,
+      ).run(agentId, sessionId, at);
+    });
+  }
+
   /** Close an open cell; it is due for its digest at once. */
   close(agentId: string, sessionId: string, at: number, reason: string): void {
     this.file.use(false, undefined, () => {
@@ -133,6 +143,22 @@ export class CellStore {
     });
   }
 
+  /** Try a closed cell again later, without counting an attempt. */
+  digestLater(agentId: string, sessionId: string, nextAt: number): void {
+    this.file.use(false, undefined, () => {
+      this.file.sql("UPDATE cells SET digest_next_at = ? WHERE agent_id = ? AND session_id = ? AND state = 'closed'")
+        .run(nextAt, agentId, sessionId);
+    });
+  }
+
+  /** The sessions that have a cell, in any state; undefined when the file could not be read now. */
+  sessionIds(agentId: string): ReadonlySet<string> | undefined {
+    if (this.file.missing) return new Set();
+    return this.file.use(false, undefined, () => new Set(
+      this.file.sql("SELECT session_id FROM cells WHERE agent_id = ?").all(agentId).map((row) => String(row.session_id)),
+    ));
+  }
+
   get(agentId: string, sessionId: string): AgentCell | undefined {
     return this.file.use(false, undefined, () => {
       const row = this.file.sql("SELECT * FROM cells WHERE agent_id = ? AND session_id = ?").get(agentId, sessionId);
@@ -162,6 +188,13 @@ export class CellStore {
       `INSERT INTO cell_budget (agent_id, day, calls) SELECT ?1, ?2, 1 WHERE ?3 > 0
        ON CONFLICT (agent_id, day) DO UPDATE SET calls = calls + 1 WHERE calls < ?3`,
     ).run(agentId, day, max).changes === 1);
+  }
+
+  /** Give back a call that was taken and not made. */
+  refund(agentId: string, day: string): void {
+    this.file.use(false, undefined, () => {
+      this.file.sql("UPDATE cell_budget SET calls = calls - 1 WHERE agent_id = ? AND day = ? AND calls > 0").run(agentId, day);
+    });
   }
 
   /** Add sessions from before there were cells; one that has a row keeps it. Returns how many were added. */

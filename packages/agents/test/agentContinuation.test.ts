@@ -902,13 +902,14 @@ async function host(t: { after(fn: () => void): void }) {
   };
   const services = new Map<string, unknown>();
   // The small model of automatic conversations: what it answers, and what it was asked.
-  const topic: { answer: string | Error; calls: Array<Record<string, unknown>> } = { answer: '{"same": true}', calls: [] };
+  const topic: { answer: string | Error; calls: Array<Record<string, unknown>>; held?: Promise<void> } = { answer: '{"same": true}', calls: [] };
   const fake = {
     pluginId: "agents",
     smallModel: () => ({ providerID: "prov", modelID: "small" }),
     runtimes: { forProject: async () => ({}) },
     smallModelComplete: async (_runtime: unknown, opts: Record<string, unknown>) => {
       topic.calls.push(opts);
+      await topic.held;
       if (topic.answer instanceof Error) throw topic.answer;
       return { text: topic.answer, providerID: "prov", modelID: "small", inputTruncated: false, transport: "direct", latencyMs: 1 };
     },
@@ -983,7 +984,7 @@ async function host(t: { after(fn: () => void): void }) {
   /** The record of agent sessions, beside the Space's document. */
   const cells = new CellStore(join(dir, "spc", "packages", "agents", "runs.sqlite"));
   t.after(() => cells.release());
-  return { agents, sent, states, replies, call, say, followUp, settled, hold, release, until, chat, origins, topic, cells };
+  return { agents, sent, states, replies, call, say, followUp, settled, hold, release, until, chat, origins, topic, cells, disable: () => pkg.onDisable!() };
 }
 
 const fresh = (agents: ScheduleService, over: Record<string, unknown> = {}) => agents.create({
@@ -1571,6 +1572,65 @@ test("the record of sessions follows the runs, and the package's own timer has c
   agents.remove(agent.id);
   assert.equal(cells.get(agent.id, "ses1"), undefined);
   assert.ok(cells.get(rolling.id, "ses4"));
+});
+
+test("librarian ticks do not overlap, agents take turns, and none works once the package stops", async (t) => {
+  const minutely: Array<() => void> = [];
+  const real = globalThis.setInterval;
+  t.mock.method(globalThis, "setInterval", ((work: () => void, ms: number) => {
+    if (ms === 60_000) minutely.push(work);
+    return real(work, ms);
+  }) as never);
+  const { agents, say, topic, cells, until, disable } = await host(t);
+  const pause = () => new Promise((resolve) => setTimeout(resolve, 50));
+  const minute = () => { for (const work of minutely) work(); };
+  const ids: string[] = [];
+  for (let i = 0; i < 3; i += 1) {
+    const agent = fresh(agents, { ownerUserId: "u" });
+    ids.push(agent.id);
+    await say(agent.id, `Question ${i}`);
+    await say(agent.id, "Something else", { continuation: "new" });
+  }
+  const digested = () => ids.filter((id) => [...cells.sessionIds(id)!].some((session) => cells.get(id, session)!.capsuleSource === "model")).length;
+  topic.answer = JSON.stringify({ capsule: "Digest.", threads: [], facts: [], keywords: [] });
+  let go!: () => void;
+  topic.held = new Promise((resolve) => { go = resolve; });
+  minute();
+  await until(() => topic.calls.length === 1);
+  minute();
+  await pause();
+  assert.equal(topic.calls.length, 1, "the tick still at work is the only one");
+  go();
+  await until(() => digested() === 1);
+  await pause();
+
+  topic.held = new Promise((resolve) => { go = resolve; });
+  minute();
+  await until(() => topic.calls.length === 2);
+  assert.notEqual(topic.calls[0]!.prompt, topic.calls[1]!.prompt);
+  await disable();
+  go();
+  await pause();
+  minute();
+  await pause();
+  assert.deepEqual([topic.calls.length, digested()], [2, 1]);
+});
+
+test("without a direct small model a conversation's digest waits, unspent", async (t) => {
+  const minutely: Array<() => void> = [];
+  const real = globalThis.setInterval;
+  t.mock.method(globalThis, "setInterval", ((work: () => void, ms: number) => {
+    if (ms === 60_000) minutely.push(work);
+    return real(work, ms);
+  }) as never);
+  const { agents, say, topic, cells, until } = await host(t);
+  const agent = fresh(agents, { ownerUserId: "u" });
+  await say(agent.id, "Book the train");
+  await say(agent.id, "Something else", { continuation: "new" });
+  topic.answer = Object.assign(new Error("runtime has no direct small-model completion"), { code: "unsupported" });
+  for (const work of minutely) work();
+  await until(() => cells.get(agent.id, "ses1")!.digestNextAt! > Date.now() + HOUR / 2);
+  assert.equal(cells.get(agent.id, "ses1")!.digestAttempts, 0);
 });
 
 test("an agent with conversations chosen by the person never asks the small model", async (t) => {
