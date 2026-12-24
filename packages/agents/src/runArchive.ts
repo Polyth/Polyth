@@ -1,6 +1,6 @@
 // The runs an agent's document no longer holds, beside it in one SQLite file
-// per Space. It is only read for the past: a damaged or locked file is logged
-// once, and the agent goes on with its document alone.
+// per Space. It is only read for the past: a damaged file is logged once, and
+// the agent goes on with its document alone.
 import { existsSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DatabaseSync, type StatementSync } from "node:sqlite";
@@ -52,8 +52,7 @@ export function ensureRunsSchema(db: DatabaseSync): void {
   }
 }
 
-/** A handle of its own on the file, which the run archive and the cell store share. */
-export function openRunsFile(file: string): DatabaseSync {
+function openRunsFile(file: string): DatabaseSync {
   mkdirSync(dirname(file), { recursive: true });
   const db = new DatabaseSync(file);
   try {
@@ -66,26 +65,90 @@ export function openRunsFile(file: string): DatabaseSync {
   return db;
 }
 
-/** Files already reported as unusable: several handles may share one. */
-const reported = new Set<string>();
+/** Another connection holds the file (SQLITE_BUSY or SQLITE_LOCKED, extended codes included). */
+const isLocked = (error: unknown): boolean => {
+  const code = (error as { errcode?: unknown } | null)?.errcode;
+  return typeof code === "number" && ((code & 0xff) === 5 || (code & 0xff) === 6);
+};
 
-export class RunArchive {
+/** What was already said of a file: several handles may share one. */
+const reportedLocked = new Set<string>();
+const reportedBroken = new Set<string>();
+
+/**
+ * One store's own handle on the file, and how all of them bear its faults: no
+ * call ever throws. A lock costs the call that met it; any other fault stops
+ * this handle until it is released.
+ */
+export class RunsFile {
   private readonly file: string;
+  private readonly unusable: string;
   private db: DatabaseSync | null = null;
   private broken = false;
   private readonly statements = new Map<string, StatementSync>();
 
-  constructor(file: string) { this.file = file; }
+  /** `unusable` is what to log when the file cannot be used: what is lost without it. */
+  constructor(file: string, unusable: string) {
+    this.file = file;
+    this.unusable = unusable;
+  }
+
+  /** Do the work, or give `nothing`. Reading makes no file: an agent with a short past has none. */
+  use<T>(writes: boolean, nothing: T, work: (db: DatabaseSync) => T): T {
+    if (this.broken || (!writes && !this.db && !existsSync(this.file))) return nothing;
+    try {
+      return work(this.db ??= openRunsFile(this.file));
+    } catch (error) {
+      if (isLocked(error)) {
+        if (!reportedLocked.has(this.file)) {
+          reportedLocked.add(this.file);
+          console.warn("[agents] the file of older runs and agent sessions was locked; a read or write of it was skipped", error);
+        }
+        return nothing;
+      }
+      this.release();
+      this.broken = true;
+      const report = `${this.unusable}\n${this.file}`;
+      if (!reportedBroken.has(report)) {
+        reportedBroken.add(report);
+        console.warn(this.unusable, error);
+      }
+      return nothing;
+    }
+  }
+
+  /** A prepared statement, kept; only inside `use`. */
+  sql(text: string): StatementSync {
+    let statement = this.statements.get(text);
+    if (!statement) this.statements.set(text, statement = this.db!.prepare(text));
+    return statement;
+  }
+
+  /** Let go of the file; the next use opens it again. */
+  release(): void {
+    this.statements.clear();
+    try { this.db?.close(); } catch { /* closing never stops a shutdown */ }
+    this.db = null;
+    this.broken = false;
+  }
+}
+
+export class RunArchive {
+  private readonly file: RunsFile;
+
+  constructor(file: string) {
+    this.file = new RunsFile(file, "[agents] the archive of older runs cannot be used; only the newest are shown");
+  }
 
   /** Keep a run with its lines, or replace the copy that is there. */
   put(agentId: string, run: ScheduleRunRecord): void {
-    this.use(true, undefined, (db) => {
+    this.file.use(true, undefined, (db) => {
       db.exec("BEGIN IMMEDIATE");
       try {
-        this.sql("INSERT OR REPLACE INTO runs (agent_id, run_id, data) VALUES (?, ?, ?)").run(agentId, run.runId, JSON.stringify(run));
-        this.sql("DELETE FROM lines WHERE agent_id = ? AND run_id = ?").run(agentId, run.runId);
+        this.file.sql("INSERT OR REPLACE INTO runs (agent_id, run_id, data) VALUES (?, ?, ?)").run(agentId, run.runId, JSON.stringify(run));
+        this.file.sql("DELETE FROM lines WHERE agent_id = ? AND run_id = ?").run(agentId, run.runId);
         for (const { id, runId, kind, at, text, words, gist, weight } of runLines(run)) {
-          this.sql("INSERT INTO lines (agent_id, id, run_id, kind, at, text, words, gist, weight) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+          this.file.sql("INSERT INTO lines (agent_id, id, run_id, kind, at, text, words, gist, weight) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
             .run(agentId, id, runId, kind, at, text || null, words || null, gist ?? null, weight);
         }
         db.exec("COMMIT");
@@ -97,15 +160,15 @@ export class RunArchive {
   }
 
   get(agentId: string, runId: string): ScheduleRunRecord | undefined {
-    return this.use(false, undefined, () => {
-      const row = this.sql("SELECT data FROM runs WHERE agent_id = ? AND run_id = ?").get(agentId, runId);
+    return this.file.use(false, undefined, () => {
+      const row = this.file.sql("SELECT data FROM runs WHERE agent_id = ? AND run_id = ?").get(agentId, runId);
       return row ? JSON.parse(String(row.data)) as ScheduleRunRecord : undefined;
     });
   }
 
   /** Lines with from <= at < to, oldest first; only those with words when they are searched. */
   lines(agentId: string, from: number, to: number, worded = false): RunLine[] {
-    return this.use(false, [], () => this.sql(
+    return this.file.use(false, [], () => this.file.sql(
       `SELECT id, run_id, kind, at, text, words, gist, weight FROM lines
        WHERE agent_id = ? AND at >= ? AND at < ?${worded ? " AND (words IS NOT NULL OR text IS NOT NULL)" : ""} ORDER BY at, id`,
     ).all(agentId, from, to).map((row): RunLine => ({
@@ -122,53 +185,26 @@ export class RunArchive {
 
   /** The whole runs that have a line there. */
   runs(agentId: string, from: number, to: number): ScheduleRunRecord[] {
-    return this.use(false, [], () => this.sql(
+    return this.file.use(false, [], () => this.file.sql(
       "SELECT data FROM runs WHERE agent_id = ?1 AND run_id IN (SELECT run_id FROM lines WHERE agent_id = ?1 AND at >= ?2 AND at < ?3)",
     ).all(agentId, from, to).map((row) => JSON.parse(String(row.data)) as ScheduleRunRecord));
   }
 
   /** When the oldest line was written. */
   oldest(agentId: string): number | null {
-    return this.use(false, null, () => {
-      const at = this.sql("SELECT MIN(at) AS at FROM lines WHERE agent_id = ?").get(agentId)?.at;
+    return this.file.use(false, null, () => {
+      const at = this.file.sql("SELECT MIN(at) AS at FROM lines WHERE agent_id = ?").get(agentId)?.at;
       return typeof at === "number" ? at : null;
     });
   }
 
   deleteAgent(agentId: string): void {
-    this.use(false, undefined, () => {
-      this.sql("DELETE FROM lines WHERE agent_id = ?").run(agentId);
-      this.sql("DELETE FROM runs WHERE agent_id = ?").run(agentId);
+    this.file.use(false, undefined, () => {
+      this.file.sql("DELETE FROM lines WHERE agent_id = ?").run(agentId);
+      this.file.sql("DELETE FROM runs WHERE agent_id = ?").run(agentId);
     });
   }
 
   /** Let go of the file; the next use opens it again. */
-  close(): void {
-    this.statements.clear();
-    try { this.db?.close(); } catch { /* closing never stops a shutdown */ }
-    this.db = null;
-    this.broken = false;
-  }
-
-  /** Reading makes no file: an agent with a short past has none. */
-  private use<T>(writes: boolean, nothing: T, work: (db: DatabaseSync) => T): T {
-    if (this.broken || (!writes && !this.db && !existsSync(this.file))) return nothing;
-    try {
-      return work(this.db ??= openRunsFile(this.file));
-    } catch (error) {
-      this.close();
-      this.broken = true;
-      if (!reported.has(this.file)) {
-        reported.add(this.file);
-        console.warn("[agents] the archive of older runs cannot be used; only the newest are shown", error);
-      }
-      return nothing;
-    }
-  }
-
-  private sql(text: string): StatementSync {
-    let statement = this.statements.get(text);
-    if (!statement) this.statements.set(text, statement = this.db!.prepare(text));
-    return statement;
-  }
+  close(): void { this.file.release(); }
 }

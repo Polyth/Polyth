@@ -186,6 +186,7 @@ test("a runs.sqlite written before cells existed is migrated in place", (t) => {
 
   const db = new DatabaseSync(file);
   t.after(() => db.close());
+  assert.equal(db.prepare("PRAGMA user_version").get()!.user_version, RUNS_SCHEMA_VERSION, "opening the store set it");
   ensureRunsSchema(db);
   assert.equal(db.prepare("PRAGMA user_version").get()!.user_version, RUNS_SCHEMA_VERSION);
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM runs").get()!.n, 1);
@@ -215,7 +216,7 @@ test("a damaged file leaves the store empty instead of throwing", (t) => {
   assert.equal(warn.mock.callCount(), 1, "said once for the file");
 });
 
-test("a locked file leaves the store empty instead of throwing", (t) => {
+test("a file locked while it is opened leaves the store empty until it is free", (t) => {
   const file = runsFile(t);
   const other = new DatabaseSync(file);
   t.after(() => other.close());
@@ -225,9 +226,51 @@ test("a locked file leaves the store empty instead of throwing", (t) => {
   const cells = storeAt(t, file);
   assertEmpty(cells);
   other.exec("ROLLBACK");
-  cells.release();
   cells.touch("a1", "s1", 1);
-  assert.equal(cells.get("a1", "s1")?.state, "open", "let go, it opens the file again");
+  assert.equal(cells.get("a1", "s1")?.state, "open");
+});
+
+test("a lock costs only the calls made under it, in both stores", (t) => {
+  const file = runsFile(t);
+  const run = (runId: string) => ({ runId, status: "ok", startedAt: 1 }) as unknown as ScheduleRunRecord;
+  const cells = storeAt(t, file);
+  const archive = new RunArchive(file);
+  t.after(() => archive.close());
+  cells.touch("a1", "s1", 1);
+  archive.put("a1", run("r1"));
+  const other = new DatabaseSync(file);
+  t.after(() => other.close());
+  const warn = t.mock.method(console, "warn", () => {});
+
+  other.exec("BEGIN IMMEDIATE");
+  assert.equal(cells.spend("a1", "2026-12-24", 20), false);
+  assert.equal(cells.backfill("a1", [{ sessionId: "s2", openedAt: 1, movedAt: 1 }]), 0);
+  archive.put("a1", run("r2"));
+  assert.equal(cells.get("a1", "s1")?.state, "open", "reading goes on under the lock");
+  assert.equal(archive.get("a1", "r1")?.runId, "r1");
+  assert.equal(warn.mock.callCount(), 1, "said once for the file");
+  other.exec("ROLLBACK");
+
+  assert.equal(cells.spend("a1", "2026-12-24", 20), true);
+  assert.equal(cells.backfill("a1", [{ sessionId: "s2", openedAt: 1, movedAt: 1 }]), 1);
+  archive.put("a1", run("r2"));
+  assert.equal(archive.get("a1", "r2")?.runId, "r2");
+});
+
+test("a digest that cannot be read is absent, and the store goes on", (t) => {
+  const file = runsFile(t);
+  const cells = storeAt(t, file);
+  cells.touch("a1", "s1", 1);
+  cells.setCapsule("a1", "s1", "Capsule", "model", { digest });
+  const db = new DatabaseSync(file);
+  t.after(() => db.close());
+  for (const bad of ["{ cut off", "null"]) {
+    db.prepare("UPDATE cells SET digest = ?").run(bad);
+    const cell = cells.get("a1", "s1");
+    assert.deepEqual([cell?.capsule, cell?.digest], ["Capsule", undefined], bad);
+  }
+  assert.equal(cells.touch("a1", "s2", 2).state, "open");
+  assert.equal(cells.get("a1", "s2")?.state, "open");
 });
 
 test("reading makes no file", (t) => {
