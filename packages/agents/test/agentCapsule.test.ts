@@ -1,0 +1,62 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { CAPSULE_LIMIT, capsuleFromRuns, needsModelDigest, runsBySession } from "../src/agentCapsule.ts";
+import type { ScheduleRunRecord } from "../src/index.ts";
+
+const T = Date.UTC(2026, 11, 24, 10, 15);
+const MIN = 60_000;
+const run = (n: number, extra: Partial<ScheduleRunRecord> = {}): ScheduleRunRecord =>
+  ({ runId: `r${n}`, sessionId: "s1", startedAt: T + n * MIN, status: "ok", headline: `Report ${n}`, ...extra });
+
+test("a capsule lists the cell's exchanges oldest first with the person's words", () => {
+  const newer = run(1, { input: "and  the\nflights?", summary: "Booked." });
+  assert.equal(capsuleFromRuns([newer, run(0)]), [
+    "- 2026-12-24 10:15 · Report 0",
+    "- 2026-12-24 10:16 · person: “and the flights?” · Report 1 — Booked.",
+  ].join("\n"));
+});
+
+test("a capsule clips the person's words to 200 characters and uses the given zone", () => {
+  const text = capsuleFromRuns([run(0, { input: "x".repeat(500) })], "Europe/Kyiv")!;
+  assert.ok(text.startsWith("- 2026-12-24 12:15 · "));
+  assert.ok(text.includes(`“${"x".repeat(199)}…”`));
+});
+
+test("quiet, skipped and running runs leave no capsule", () => {
+  const silent = [run(0, { signal: "quiet" }), run(1, { status: "skipped" }), run(2, { status: "running" })];
+  assert.equal(capsuleFromRuns(silent), undefined);
+  assert.equal(capsuleFromRuns([]), undefined);
+});
+
+test("a long cell keeps its newest exchanges and says how many earlier ones it dropped", () => {
+  const runs = Array.from({ length: 30 }, (_, n) => run(n, { summary: "word ".repeat(30) }));
+  const text = capsuleFromRuns(runs)!;
+  assert.ok(text.length <= CAPSULE_LIMIT);
+  const [first, ...lines] = text.split("\n");
+  assert.equal(first, `… (${30 - lines.length} earlier exchanges)`);
+  assert.ok(lines.at(-1)!.includes("Report 29"));
+});
+
+test("a capsule never exceeds its limit, even when one exchange does", () => {
+  assert.equal(capsuleFromRuns([run(0, { summary: "y".repeat(900) })], undefined, 100)!.length, 100);
+});
+
+test("open needs close the capsule", () => {
+  const asked = run(0, { needs: [{ text: "Approve the\nbudget" }, { text: "Pick a date" }] });
+  const settled = run(1, { needs: [{ text: "Pick a date", done: { at: T, by: "user" } }] });
+  const lines = capsuleFromRuns([asked, settled])!.split("\n");
+  assert.equal(lines.length, 3);
+  assert.equal(lines.at(-1), "Still open: Approve the budget");
+});
+
+test("a single scheduled run needs no model digest; a reply from the person does", () => {
+  assert.equal(needsModelDigest([run(0)]), false);
+  assert.equal(needsModelDigest([run(0), run(1, { signal: "quiet" })]), false);
+  assert.equal(needsModelDigest([run(0), run(1)]), true);
+  assert.equal(needsModelDigest([run(0, { input: "why?" })]), true);
+});
+
+test("history is grouped by session, leaving out runs without one", () => {
+  const groups = runsBySession([run(0), run(1, { sessionId: "s2" }), run(2), run(3, { sessionId: undefined })]);
+  assert.deepEqual([...groups].map(([id, runs]) => [id, runs.map((r) => r.runId)]), [["s1", ["r0", "r2"]], ["s2", ["r1"]]]);
+});
