@@ -179,7 +179,7 @@ export interface ScheduleRunRecord {
   tokens?: TokenUsage;
   cost?: number;
   /** Why a rolling agent started a new session for this run. */
-  rotated?: "instructions-changed" | "context-full" | "compacted";
+  rotated?: "instructions-changed" | "context-full" | "compacted" | "idle";
   /** Event wakes: one line per event that started this run. */
   events?: string[];
   /** Event wakes: what those events said, to tell later news from a repeat. */
