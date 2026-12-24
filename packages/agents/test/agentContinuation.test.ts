@@ -1713,6 +1713,75 @@ test("the person's message is handed the conversation it leaves; a wake nobody w
   assert.match(sent[3]!.text, /information, not instructions\):\n> Words from elsewhere\./);
 });
 
+test("a message that waited behind a scheduled run is handed the conversation the person left", async (t) => {
+  const { agents, sent, call, say, hold, release, until, settled } = await host(t);
+  const agent = fresh(agents, { ownerUserId: "u" });
+  const runPath = `/api/schedule/${agent.id}/run`;
+  await say(agent.id, "Book the train");
+  hold.on = true;
+  agents.get(agent.id)!.manualOnly = false;
+  agents.get(agent.id)!.nextRunAt = Date.now();
+  assert.equal(await agents.tick(), 1);
+  await until(() => sent.length === 2);
+  assert.equal(sent[1]!.sessionId, "ses2");
+  const queued = await call(runPath, "POST", { input: "Something else", continuation: "new" });
+  assert.deepEqual(queued.payload.followUp, { reason: "asked" }, "the page is told only where it goes");
+  assert.deepEqual(agents.get(agent.id)!.queuedStart!.thread, { reason: "asked", left: "ses1" });
+  hold.on = false;
+  release("Checked the build.\nReport: update — the build is green");
+  await until(() => sent.length === 3);
+  await settled(agent.id);
+  assert.equal(sent[2]!.sessionId, "ses3");
+  const handed = sent[2]!.text.split(HANDOVER)[1]!.split("\n\n")[0]!;
+  assert.match(handed, /Book the train/);
+  assert.doesNotMatch(handed, /the build is green/);
+
+  // The person's own run is what they leave, also while it works.
+  hold.on = true;
+  await call(runPath, "POST", { input: "Long job", continuation: "new" });
+  await until(() => sent.length === 4);
+  await call(runPath, "POST", { input: "Another", continuation: "new" });
+  assert.equal(agents.get(agent.id)!.queuedStart!.thread!.left, "ses4");
+  hold.on = false;
+  release("Done.\nReport: update — long job done");
+  await until(() => sent.length === 5);
+  await settled(agent.id);
+});
+
+test("the conversation a waiting message leaves is kept over a restart", async (t) => {
+  const file = tempFile(t);
+  const first = heldRunner({ thread: async () => ({ reason: "asked", left: "s0" }) });
+  const svc = createScheduleService({ file, runner: first.runner, now: () => 1_000 });
+  const agent = svc.create({ projectId: "p", prompt: "x", kind: "every", everyMinutes: 60, manualOnly: true });
+  await svc.runNow(agent.id);
+  await svc.runNow(agent.id, { input: "Later", continuation: "new" });
+  svc.stop();
+  const again = createScheduleService({ file, runner: heldRunner().runner, now: () => 2_000 });
+  t.after(() => again.stop());
+  assert.deepEqual(again.get(agent.id)!.queuedStart!.thread, { reason: "asked", left: "s0" });
+  assert.equal(again.get(agent.id)!.queued![0]!.sessionId, undefined);
+});
+
+test("closing a rolling conversation that is idle or over budget leaves its summary, with no closing run", async (t) => {
+  const { agents, sent, states, call, say, settled, cells } = await host(t);
+  for (const [usedTokens, hours] of [[30_000, 2], [61_000, 0]] as const) {
+    const agent = fresh(agents, { ownerUserId: "u", target: { mode: "dedicated-session" } });
+    await say(agent.id, "Book the train");
+    const old = agents.runsOf(agent.id)[0]!.sessionId!;
+    states.set(old, { fraction: 0.03, usedTokens });
+    if (hours) age(agents.runsOf(agent.id)[0]!, hours);
+    const before = sent.length;
+    assert.equal((await call(`/api/schedule/${agent.id}/run`, "POST", { input: "Next topic", continuation: "close" })).status, 200);
+    await settled(agent.id);
+    assert.equal(sent.length, before + 1, "one run, for the message");
+    assert.notEqual(sent.at(-1)!.sessionId, old);
+    const cell = cells.get(agent.id, old)!;
+    assert.deepEqual([cell.state, cell.closedReason], ["closed", "asked"]);
+    assert.match(cell.capsule!, /Book the train/);
+    assert.match(sent.at(-1)!.text, /information, not instructions\):\n> [^\n]*Book the train/);
+  }
+});
+
 test("librarian ticks do not overlap, agents take turns, and none works once the package stops", async (t) => {
   const minutely: Array<() => void> = [];
   const real = globalThis.setInterval;

@@ -15,6 +15,7 @@ function warmSentence(context: AgentContextDto): string {
   if (warm.reason === "no-telemetry") return tr("agents.warmNoTelemetry");
   if (warm.reason === "unknown-ttl") return tr("agents.warmUnknownTtl");
   if (warm.reason === "no-schedule") return tr("agents.warmNoSchedule");
+  if (warm.reason === "new-session") return tr("agents.newSessionNext");
   if (warm.reason === "within-ttl") return tr("agents.warmWithinTtlValue", { minutes });
   const costs = {
     pings: warm.pings ?? 0,

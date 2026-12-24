@@ -151,6 +151,9 @@ export interface ThreadTarget {
   /** When that exchange last moved. */
   at?: number;
   reason?: AgentFreshReason;
+  /** With a `reason`: the conversation the person leaves. Only the handover
+   *  of the new one reads it. */
+  left?: string;
   /** The person chose exactly this session to resume: its health is checked
    *  when the run starts, but not the follow-up window, the instructions key
    *  or the occupancy (see `ThreadInput.resume`). */

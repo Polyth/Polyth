@@ -902,7 +902,12 @@ function restoreQueuedStart(raw: unknown): RunStart | undefined {
         ...(typeof savedThread.at === "number" && Number.isFinite(savedThread.at) ? { at: savedThread.at } : {}),
         ...(savedThread.resume === true ? { resume: true } : {}),
       }
-      : FRESH_REASONS.includes(savedThread.reason as AgentFreshReason) ? { reason: savedThread.reason as AgentFreshReason } : undefined;
+      : FRESH_REASONS.includes(savedThread.reason as AgentFreshReason)
+        ? {
+          reason: savedThread.reason as AgentFreshReason,
+          ...(typeof savedThread.left === "string" && savedThread.left ? { left: savedThread.left } : {}),
+        }
+        : undefined;
   const chainDepth = saved.chainDepth;
   const messages = restoreMessages(saved.messages);
   return {

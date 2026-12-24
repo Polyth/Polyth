@@ -919,7 +919,7 @@ export interface AgentContextDto {
     lastActivityAt: number | null;
   };
   warm: {
-    reason: "off" | "not-rolling" | "no-schedule" | "no-telemetry" | "unknown-ttl" | "within-ttl" | "too-far" | "wait" | "due";
+    reason: "off" | "not-rolling" | "no-schedule" | "no-telemetry" | "unknown-ttl" | "new-session" | "within-ttl" | "too-far" | "wait" | "due";
     ttlMs?: number;
     pings?: number;
     pingCost?: number;
