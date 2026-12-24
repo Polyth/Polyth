@@ -69,6 +69,8 @@ export interface CoachPath {
   regularity: { last30: Regularity; month: Regularity; bestWeekday: number | null };
   month: MonthMap;
   practices: PracticeWeekRow[];
+  /** Steps finished from Monday on. */
+  finished: { id: string; goalId?: string; dateKey: string }[];
 }
 
 const SERIES_MAX = 120;
@@ -95,12 +97,16 @@ export function buildPath(store: CoachStore, now: number, goalId?: string): Coac
       projection: projectionOf(measure, entries, now, snapshot.timeZone),
     };
   }
+  const { today, timeZone } = snapshot;
+  const monday = shiftLocalDate(today, -((today.weekDay + 6) % 7), timeZone);
+  const week = { start: localDayWindow(monday, timeZone).start, end: localDayWindow(today, timeZone).end };
   return {
-    date: snapshot.today.key,
+    date: today.key,
     goal: pathGoalOut,
     regularity: regularityFacts(snapshot),
     month: monthMap(snapshot),
     practices: practicesWeek(snapshot),
+    finished: store.listDoneBetween(week, LIMIT).map(({ id, goalId: of, completedAt }) => ({ id, ...(of ? { goalId: of } : {}), dateKey: localDateAt(completedAt!, timeZone).key })),
   };
 }
 

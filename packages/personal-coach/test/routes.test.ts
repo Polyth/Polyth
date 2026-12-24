@@ -207,6 +207,24 @@ test("routine and check-in routes stay model-free", async () => {
   h.close();
 });
 
+test("a practice is edited by hand: its length too, and a practice of one timed step is as long as that step", async () => {
+  const h = harness();
+  const ctx = space("space");
+  await invoke(h.route, ctx, "/api/personal-coach/routines", "GET");
+  const store = [...h.stores.values()][0]!;
+  const read = store.createRoutine({ title: "Reading", cadence: { kind: "daily" }, preferredMinuteOfDay: 510, minutes: 20, steps: [{ title: "Without the phone", minutes: 20 }] });
+  const patch = async (id: string, input: Record<string, unknown>) => (await invoke(h.route, ctx, `/api/personal-coach/routines/${id}`, "PATCH", input)).value as { title: string; cadence: unknown; preferredMinuteOfDay?: number; minutes?: number; steps?: { minutes?: number }[] };
+  const next = await patch(read.id, { title: "Morning reading", cadence: { kind: "weekly", days: [6, 0] }, preferredMinuteOfDay: 480, minutes: 30 });
+  assert.deepEqual([next.title, next.cadence, next.preferredMinuteOfDay, next.minutes, next.steps?.[0]?.minutes], ["Morning reading", { kind: "weekly", days: [0, 6] }, 480, 30, 30]);
+  const bare = await patch(read.id, { preferredMinuteOfDay: null, minutes: null });
+  assert.deepEqual([bare.preferredMinuteOfDay, bare.minutes, bare.steps?.[0]?.minutes], [undefined, undefined, 30]);
+  const several = store.createRoutine({ title: "Exercise", cadence: { kind: "daily" }, minutes: 20, steps: [{ title: "Warm up", minutes: 5 }, { title: "Squats", reps: 12 }] });
+  assert.deepEqual((await patch(several.id, { minutes: 25 })).steps?.map(({ minutes }) => minutes), [5, undefined]);
+  await assert.rejects(() => patch(read.id, { minutes: 0 }), (cause: Error & { code?: string }) => cause.code === "invalid-input");
+  await assert.rejects(() => patch(read.id, { cadence: { kind: "weekly", days: [] } }), (cause: Error & { code?: string }) => cause.code === "invalid-input");
+  h.close();
+});
+
 test("unrelated routes are not claimed", async () => {
   const h = harness();
   const handled = await h.route({

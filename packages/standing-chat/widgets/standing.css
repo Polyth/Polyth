@@ -131,8 +131,14 @@
 /* Another page of the same counterpart: a path, what is known about the person. */
 .standing-page { display: flex; flex-direction: column; gap: var(--space-6); padding-block: var(--space-4) var(--space-6); }
 .standing-topic { display: flex; flex-direction: column; gap: var(--space-3); min-inline-size: 0; }
-.standing-topic-name { display: flex; align-items: center; gap: var(--space-3); margin: 0; color: var(--text-dim); font-size: var(--standing-small); font-weight: 600; line-height: var(--font-meta-lh); }
-.standing-topic-name::after { content: ""; flex: 1; min-inline-size: var(--space-4); block-size: 1px; background: var(--borderless-edge); }
+.standing-topic-head { display: flex; flex-wrap: wrap; align-items: end; justify-content: end; gap: var(--space-1) var(--space-4); padding-block-end: var(--space-3); background: var(--standing-hair) 0 100% / 100% 1px; }
+/* Large words in a narrow place send what stands beside them under them. */
+.standing-topic-head > :first-child { flex: 1 1 calc(var(--font-response) * 10); min-inline-size: 0; }
+/* Above the words under it at every text size, and never above the page's own title. */
+.standing-topic-head h2 { margin: 0; font-size: clamp(var(--font-heading), calc(var(--font-response) * 1.2), var(--font-title)); font-weight: 600; letter-spacing: -0.01em; line-height: 1.3; }
+.standing-topic-head p { margin: 0; color: var(--text-dim); font-size: var(--font-response); line-height: 1.45; text-wrap: pretty; }
+/* Lines bring their own distance. */
+.standing-topic-head + :is(.standing-folds, .standing-lines) { margin-block-start: calc(var(--space-3) * -1); }
 
 /* ==== time ================================================================ */
 /* Today can stand at the top of the view however little it holds, alone or under
@@ -175,16 +181,16 @@
   line-height: 1.4;
   text-align: start;
 }
-.standing-fold > span { display: grid; gap: 0 var(--space-5); min-inline-size: 0; }
-.standing-fold b { color: var(--text); font-weight: 600; }
-.standing-fold span > span { text-wrap: pretty; }
+.standing-fold-words { display: grid; gap: 0 var(--space-5); min-inline-size: 0; }
+.standing-fold-words > b { color: var(--text); font-weight: 600; }
+.standing-fold-words > span { text-wrap: pretty; }
 /* A stretch of silence is a fact, not an entry: quieter than the days around it. */
-.standing-fold[data-quiet] b { color: var(--text-dim); font-weight: 400; }
+.standing-fold[data-quiet] > .standing-fold-words > b { color: var(--text-dim); font-weight: 400; }
 .standing-fold > svg { color: var(--muted); }
 .standing-fold[data-standing-date] { padding-block: 0; }
-.standing-fold[data-standing-date] > span { display: flex; align-items: center; gap: var(--space-3); }
-.standing-fold[data-standing-date] > span::after { content: ""; flex: 1; block-size: 1px; background: var(--borderless-edge); }
-.standing-fold[data-standing-date] b { color: inherit; }
+.standing-fold[data-standing-date] > .standing-fold-words { display: flex; align-items: center; gap: var(--space-3); }
+.standing-fold[data-standing-date] > .standing-fold-words::after { content: ""; flex: 1; block-size: 1px; background: var(--borderless-edge); }
+.standing-fold[data-standing-date] > .standing-fold-words > b { color: inherit; }
 .standing-open { display: flex; flex-direction: column; padding-block-end: var(--space-5); }
 
 /* ==== rhythm: the only distances in the stream ============================ */
@@ -528,6 +534,6 @@
   [data-views] > .standing-id { grid-column: 1; }
   .standing-main:has(+ .standing-side) { --page-lane-inline-end: 0px; }
   /* Dates in one column, what happened in the other. */
-  .standing-main .standing-fold:not([data-standing-date]) > span { grid-template-columns: 14rem minmax(0, 1fr); }
+  .standing-main .standing-fold:not([data-standing-date]) > .standing-fold-words { grid-template-columns: 14rem minmax(0, 1fr); }
   .standing-line > div { grid-template-columns: 14rem minmax(0, 1fr); }
 }

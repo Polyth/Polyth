@@ -1,6 +1,6 @@
 import { noLoad } from "./holds.ts";
 import { buildCoachHome, localDateAt, shiftLocalDate } from "./home.ts";
-import type { CoachCommitment, CoachEvent, CoachPracticeResult, CoachStore } from "./index.ts";
+import type { CoachCommitment, CoachEvent, CoachPracticeResult, CoachRoutine, CoachStore } from "./index.ts";
 import { weekHeadline } from "./weeks.ts";
 import { resultItem, resultMeasure } from "./results.ts";
 import { isAboutGuardTopic } from "./about.ts";
@@ -27,6 +27,16 @@ const commitmentFact = (item: CoachCommitment & { held?: { reason: string; since
   ...(item.held ? { held: item.held } : {}),
 });
 
+const practiceFact = (practice: CoachRoutine) => ({
+  id: practice.id,
+  goalId: practice.goalId,
+  title: clip(practice.title, 240),
+  cadence: practice.cadence,
+  preferredMinuteOfDay: practice.preferredMinuteOfDay,
+  minutes: practice.minutes,
+  steps: practice.steps?.map((step) => ({ title: clip(step.title, 80), minutes: step.minutes, sets: step.sets, reps: step.reps, unit: step.unit })),
+  easy: practice.easy,
+});
 
 const RECENT_RESULT_DAYS = 7;
 const RECENT_RESULTS_MAX = 20;
@@ -176,18 +186,13 @@ export function buildCoachContext(
       total: home.today.total,
       actions: home.today.actions.map(commitmentFact),
       routines: home.today.routines.map((due) => ({
-        id: due.routine.id,
-        goalId: due.routine.goalId,
-        title: clip(due.routine.title, 240),
-        cadence: due.routine.cadence,
-        preferredMinuteOfDay: due.routine.preferredMinuteOfDay,
-        minutes: due.routine.minutes,
-        steps: due.routine.steps?.map((step) => ({ title: clip(step.title, 80), minutes: step.minutes, sets: step.sets, reps: step.reps, unit: step.unit })),
-        easy: due.routine.easy,
+        ...practiceFact(due.routine),
         status: due.status ?? "open",
         ...(due.held ? { held: due.held } : {}),
       })),
     },
+    // The rest of the person's practices: with today's, all there are. One of them is changed, never doubled.
+    otherPractices: store.listRoutines("active").filter(({ id }) => !home.today.routines.some((due) => due.routine.id === id)).map(practiceFact),
     // Resting because of health, also on days the practice is not due.
     held: home.held,
     attention: {
@@ -230,8 +235,10 @@ export function buildCoachContext(
   if (text.length <= maxChars) return text;
 
   // Drop least-useful historical context before touching current state.
+  const otherPractices = state.otherPractices.map(({ steps: _steps, easy: _easy, ...practice }) => practice);
   const reduced = {
     ...state,
+    otherPractices,
     about: { ...state.about, known: state.about.known.slice(0, 10) },
     recentResults: state.recentResults.slice(0, RECENT_RESULTS_REDUCED),
     recentEvents: state.recentEvents.slice(0, 6),
@@ -264,6 +271,7 @@ export function buildCoachContext(
       measure: goal.measure,
     })),
     today: state.today,
+    otherPractices,
   };
   text = JSON.stringify(minimal);
   if (text.length <= maxChars) return text;

@@ -79,19 +79,29 @@ week or chats screen.
 - **The model reads the hold first.** While strong pain or a warning sign stands,
   `noLoadUntil` and its rule stand at the head of everything it is given: the
   state before each message, `coach_read_context` in every size, a matter's facts.
-- **Path** (`PathPage.tsx`, parts in `widgets/path/`, model in `pathModel.ts`,
-  `path.css`): the goal and its measure, what comes next, the practices, the marks
-  on the way, all goals. Status is always a shape, never colour or a border alone,
-  so borderless mode keeps it (`borderlessShapes.test.ts`).
+- **Path** (`PathPage.tsx`, parts in `widgets/path/`, models in `pathModel.ts` and
+  `weekModel.ts`, `path.css`): the goal with where its pace leads and its chart, what
+  the coach suggests, one week, the other goals. The week (`WeekPart.tsx`) holds
+  everything done for the goal once: practices by their hour, then steps by their
+  day, what names no goal under way under the main one. Each has seven marks under
+  one line of letters: full is done, a ring is ahead, a dot is a planned day without
+  it, nothing is a free day. The line under the heading counts what is done of what
+  is planned and says what comes next; what was missed is neither counted nor told.
+  A practice opens to its steps and is changed there (`PracticeForm.tsx`; only what
+  is different is sent), taken out (`archived`) or talked over. What is finished or
+  taken out keeps its place, with the way back, until the page is left. Status is
+  always a shape, never colour or a border alone, so borderless mode keeps it
+  (`borderlessShapes.test.ts`).
 - **About me** (`AboutPage.tsx`, parts in `widgets/about/`): see *About the person*.
 - **The beginning** (`beginning.tsx`, `beginning/PlanEntry.tsx`): with
   `onboardingState` not complete there is only the conversation. The set words of
   `src/lines/` ask for the goal, minutes, time of day and health; the plan the
   coach then makes stands in the stream and is started there
   (`POST /plan/start` with the displayed proposal ids).
-- **Suggestions.** Accepted, refused or discussed where they stand. One that
-  another took the place of carries `replacedBy`, reads "Replaced by a newer one."
-  and has no buttons (see *Plan, intake and rhythm*).
+- **Suggestions.** Accepted, refused or discussed where they stand. One about a
+  practice the person has lists what will be different and what it was
+  (`practiceChangeLines`). One that another took the place of carries `replacedBy`,
+  reads "Replaced by a newer one." and has no buttons (see *Plan, intake and rhythm*).
 - **Sheets** (`CoachSheets.tsx`): reminders, calendars, something to do by hand,
   a page for a doctor, `Earlier chats` (`ChatsList.tsx`, `GET /conversations`
   without the coach thread and without matters).
@@ -412,8 +422,29 @@ project-scoped like the rest.
 The propose tools take `replaces`, the id of a waiting suggestion (`not-found` for
 an unknown one, `conflict` for a decided one). Once the plan has begun, a goal or
 practice suggested again under the same title replaces the waiting one by itself;
-tasks and plan changes do not. The older one becomes `expired` with `replacedBy`,
-and accepting it answers `conflict`.
+tasks and plan changes do not. A newer change of the same practice always does. The
+older one becomes `expired` with `replacedBy`, and accepting it answers `conflict`.
+
+**A practice that changes** (`src/practiceChange.ts`). It changes where it stands, so
+what was done stays with it.
+
+- `PATCH /routines/:id` takes `title`, `cadence`, `preferredMinuteOfDay` and `minutes`
+  (`null` clears either), `goalId` and `status`. A practice of one timed step is as
+  long as that step, so a new length is the step's too; the length of several timed
+  steps is changed with them.
+- `earlier` (`coach_routines.earlier_json`, `{ cadence, until }`, at most 40) keeps the
+  rhythms it had. A day is judged by the one that stood then: a later change makes no
+  earlier day planned or free. "Every N days" counts from the day it was chosen. The
+  schema version stays: an older server leaves the column alone.
+- `coach_propose_routine_change` makes a `routine-change` suggestion: `change` holds only
+  what will be different, `insteadOf` the practices it takes the place of, `end` says that
+  it leaves the plan. `was` is never stored: while the suggestion waits it is read from
+  the practice as it is. When its practices have left the plan and nothing is left to
+  change, it becomes `expired`.
+- `coach_propose_routine` refuses (`conflict`, with the ids) a practice under a name the
+  person already has or at the same time of a shared day, unless `another: true`.
+  `coach_read_context` carries `otherPractices`, with `today.routines` all the active
+  ones, and `BEHAVIOR` tells the coach to look through them first.
 
 ## About the person (schema v13)
 
@@ -663,12 +694,15 @@ and `phrase {id, text} | null`.
 
 **Path.** `GET /path?projectId=[&goalId=]` returns `goal` (the first active goal with a measure, or
 `goalId`; `null` without one): `measure`, `current`, `progressPct`, `series` (≤120 entries),
-`milestones`, `projection`; plus `regularity`, `month` (heat map) and `practices` (last 7 days per
-routine). A foreign or unknown project, or a `goalId` that is not in that project, is `not-found`.
+`milestones`, `projection`; plus `regularity`, `month` (heat map), `practices` and `finished` (tasks
+completed from Monday on). Each of `practices` has `days` (the last seven, by rhythm alone), `week`
+(Monday to Sunday of this week; a day it rests for health is not due) and `next` (the nearest day it is
+still for, today included; `null` while it rests until better). A foreign or unknown project, or a
+`goalId` that is not in that project, is `not-found`.
 
 | Fact | Rule |
 |---|---|
-| Day state | The `home.week` rule (`classifyDay`): no due items `rest`, all done `done`, some `partial`, today with none `open`, an earlier day with none `missed`; after today `future`. Due = routines due by cadence (not before they existed) + planned commitments; done = routine occurrences + completed commitments. |
+| Day state | The `home.week` rule (`classifyDay`): no due items `rest`, all done `done`, some `partial`, today with none `open`, an earlier day with none `missed`; after today `future`. Due = routines due by the cadence of that day (not before they existed) + planned commitments; done = routine occurrences + completed commitments. |
 | Regularity | Share of planned days with any practice (`done` or `partial`) over the last 30 days and over the calendar month so far; a day counts once it is over or already practiced (today still open is left out); `null` with no planned day. |
 | Best weekday | Over the last 56 days, only when the first planned day is ≥21 days ago and a weekday has ≥3 planned days; highest practiced share, ties to the later weekday (Monday first). |
 | Milestones | 25/50/75/100 % of the way from baseline to target, each with the first measure entry that crossed it (later regress does not undo it). Works for decreasing goals; 1e-9 tolerance for decimals; none when baseline = target. |

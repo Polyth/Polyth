@@ -18,5 +18,3 @@
 :where(.standing[data-kind="coach"] .coach-untold) > .standing-act { min-block-size: max(var(--control-h-sm), var(--hit-min)); font-size: var(--font-response); font-weight: 400; }
 :where(.standing[data-kind="coach"] .coach-untold) > .standing-act::after { inset: 0; }
 :where(.standing[data-kind="coach"]) .coach-choice { display: flex; flex-wrap: wrap; gap: var(--space-2); }
-/* Chosen is weight and a thicker ring in ink: the accent is kept for what to do now. */
-:where(.standing[data-kind="coach"] .coach-choice) > [aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--text); font-weight: 600; }

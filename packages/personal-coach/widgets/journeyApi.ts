@@ -3,7 +3,7 @@ import { createCoachAboutApi, type CoachAboutApi } from "./aboutApi.ts";
 import { createCoachTalkApi, type CoachTalkApi } from "./talkApi.ts";
 import type {
   CoachApi, CoachCalendarDayDto, CoachGoalMeasureDto, CoachMeasureEntryDto, CoachPlanStartDto, CoachCommitmentDto, CoachConversationsDto, CoachGoalDto,
-  CoachProposalDto, CoachRoutineDto,
+  CoachProposalDto, CoachRoutineDto, CoachRoutinePatch,
 } from "./api.ts";
 
 export type { CoachSessionOptions, CoachSessionReply } from "./api.ts";
@@ -41,6 +41,7 @@ export interface CoachJourneyApi extends CoachApi {
   conversations(): Promise<CoachConversationsDto>;
   calendarEvents(day?: string): Promise<CoachCalendarDayDto>;
   routines(): Promise<CoachRoutineDto[]>;
+  updateRoutine(id: string, patch: CoachRoutinePatch): Promise<CoachRoutineDto>;
   proposals(): Promise<CoachProposalDto[]>;
   /** What the coach knows about the person. */
   about: CoachAboutApi;
@@ -95,6 +96,7 @@ export function createCoachJourneyApi(
     routines: async () => (await api.get<{ routines: CoachRoutineDto[] }>(
       "/api/personal-coach/routines?status=active",
     )).routines,
+    updateRoutine: (id, patch) => api.patch<CoachRoutineDto>(`/api/personal-coach/routines/${encodeURIComponent(id)}`, patch),
     proposals: async () => (await api.get<{ proposals: CoachProposalDto[] }>("/api/personal-coach/proposals?status=pending")).proposals,
     about: createCoachAboutApi(api),
     talk: createCoachTalkApi(api),

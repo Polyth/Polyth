@@ -180,29 +180,48 @@ export function monthMap(snapshot: FactsSnapshot): MonthMap {
   return { month: first.key.slice(0, 7), days };
 }
 
+export interface PracticeDay { dateKey: string; due: boolean; done: boolean; skipped: boolean }
+
 export interface PracticeWeekRow {
   routineId: string;
   title: string;
-  days: { dateKey: string; due: boolean; done: boolean; skipped: boolean }[];
+  /** The last seven days, by rhythm alone. */
+  days: PracticeDay[];
+  /** Monday to Sunday of this week; a day it rests for the sake of health is not due. */
+  week: PracticeDay[];
+  /** The nearest day it is still for, today included; null while it rests. */
+  next: string | null;
 }
 
-/** Per active routine and per day of the last seven: due by cadence, done, skipped. */
+/** Per active routine: what each of the last seven days and of this week's days holds, and when it is next. */
 export function practicesWeek(snapshot: FactsSnapshot): PracticeWeekRow[] {
-  const days = [-6, -5, -4, -3, -2, -1, 0].map((d) => shiftLocalDate(snapshot.today, d, snapshot.timeZone));
+  const { today, timeZone, holds = [] } = snapshot;
+  const span = (from: number): LocalDate[] => Array.from({ length: 7 }, (_, index) => shiftLocalDate(today, from + index, timeZone));
+  const [last, week] = [span(-6), span(-((today.weekDay + 6) % 7))];
   const status = new Map(snapshot.occurrences.map((o) => [`${o.routineId}|${o.dateKey}`, o.status] as const));
-  return snapshot.routines.map((routine) => ({
-    routineId: routine.id,
-    title: routine.title,
-    days: days.map((day) => {
+  return snapshot.routines.map((routine) => {
+    const mine = holds.filter(({ itemId }) => itemId === routine.id);
+    const rests = (day: LocalDate): boolean => mine.some((hold) => holdAppliesOn(hold, day.key));
+    const on = (day: LocalDate): PracticeDay => {
       const s = status.get(`${routine.id}|${day.key}`);
-      return {
-        dateKey: day.key,
-        due: routineDueOn(routine, day, snapshot.timeZone),
-        done: s === "done",
-        skipped: s === "skipped",
-      };
-    }),
-  }));
+      return { dateKey: day.key, due: routineDueOn(routine, day, timeZone), done: s === "done", skipped: s === "skipped" };
+    };
+    const next = (): string | null => {
+      if (mine.some((hold) => hold.scope === "until_better" && holdAppliesOn(hold, today.key))) return null;
+      const far = routine.cadence.kind === "interval" ? routine.cadence.everyDays : 7;
+      for (let ahead = 0; ahead <= far; ahead++) {
+        const day = shiftLocalDate(today, ahead, timeZone);
+        const { due, done, skipped } = on(day);
+        if (due && !done && !skipped && !rests(day)) return day.key;
+      }
+      return null;
+    };
+    return {
+      routineId: routine.id, title: routine.title, days: last.map(on),
+      week: week.map((day) => { const facts = on(day); return { ...facts, due: facts.due && !rests(day) }; }),
+      next: next(),
+    };
+  });
 }
 
 // --- goal: progress, milestones, projection ------------------------------------

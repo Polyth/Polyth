@@ -1,18 +1,18 @@
-// Шлях: where the goal leads, what comes next, the practices, the marks on the way, all goals.
+// Шлях: where the goal leads, one week of everything done for it, the other goals.
 import { useMemo, useState, type ReactNode } from "react";
 import { StandingAct, StandingMishap, StandingWait } from "@polyth/standing-chat/widgets";
 import type { CoachProposalDto } from "./api.ts";
 import { coachLocalDateKey } from "./coachTime.ts";
 import type { CoachPageProps } from "./pages.ts";
 import { GoalPart } from "./path/GoalPart.tsx";
-import { GoalsPart, MilesPart } from "./path/GoalsPart.tsx";
-import { NextPart } from "./path/NextPart.tsx";
+import { GoalsPart } from "./path/GoalsPart.tsx";
 import { OfferPart } from "./path/OfferPart.tsx";
-import { PracticesPart } from "./path/PracticesPart.tsx";
 import { usePath } from "./path/usePath.ts";
-import { heldItems, nextLines } from "./pathModel.ts";
+import { WeekPart } from "./path/WeekPart.tsx";
+import { heldItems } from "./pathModel.ts";
 import { useCoach } from "./store.ts";
 import { t } from "./strings.ts";
+import { weekPlan } from "./weekModel.ts";
 
 export function PathPage(props: CoachPageProps): ReactNode {
   const path = usePath(props);
@@ -22,29 +22,28 @@ export function PathPage(props: CoachPageProps): ReactNode {
   const today = home?.date ?? coachLocalDateKey(Date.now(), timeZone);
   const [answered, setAnswered] = useState<ReadonlyArray<{ proposal: CoachProposalDto; how: "accepted" | "rejected" }>>([]);
   const held = useMemo(() => heldItems(home), [home]);
-  const lines = useMemo(() => (data ? nextLines({ tasks: data.tasks, routines: data.routines, home, held, today, timeZone }) : []), [data, home, held, today, timeZone]);
+  const source = useMemo(() => data && { ...data, held, today, timeZone }, [data, held, today, timeZone]);
+  const plan = useMemo(() => source && weekPlan(source, goal), [source, goal]);
 
-  if (!data) {
+  if (!data || !source || !plan) {
     return path.failed
       ? <StandingMishap actions={<StandingAct onClick={() => void path.reload()}>{t("coach.path.retry")}</StandingAct>}>{t("coach.path.loadFailed2")}</StandingMishap>
       : <div aria-busy="true"><StandingWait lines={6} /></div>;
   }
   const waiting = data.proposals.filter(({ id, status }) => status === "pending" && !answered.some(({ proposal }) => proposal.id === id));
   const offers = [...answered.map(({ proposal, how }) => ({ proposal, how })), ...waiting.map((proposal) => ({ proposal, how: undefined }))];
+  const goals = <GoalsPart path={path} source={source} props={props} />;
   return (
     <>
-      {goal && <GoalPart key={goal.id} path={path} goal={goal} held={held} today={today} timeZone={timeZone} props={props} />}
-      {!goal && <GoalsPart path={path} props={props} />}
+      {goal ? <GoalPart key={`goal:${goal.id}`} path={path} goal={goal} held={held} today={today} timeZone={timeZone} props={props} /> : goals}
       {offers.map(({ proposal, how }) => (
         <OfferPart
           key={proposal.id} proposal={proposal} {...(how ? { answered: how } : {})} path={path} timeZone={timeZone} props={props}
           onAnswered={(item, result) => setAnswered((now) => [...now, { proposal: item, how: result }])}
         />
       ))}
-      {(goal || !!lines.length) && <NextPart path={path} lines={lines} goal={goal} today={today} timeZone={timeZone} props={props} />}
-      {(goal || !!data.routines.length) && <PracticesPart today={today} routines={data.routines} held={held} props={props} />}
-      {goal?.measure && path.way && <MilesPart way={path.way} props={props} />}
-      {goal && <GoalsPart path={path} props={props} />}
+      {(goal || !!plan.rows.length) && <WeekPart key={`week:${goal?.id ?? ""}`} path={path} plan={plan} goal={goal} today={today} timeZone={timeZone} props={props} />}
+      {goal && goals}
     </>
   );
 }

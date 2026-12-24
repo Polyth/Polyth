@@ -4,9 +4,10 @@ import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { JsonObject } from "@polyth/contracts";
 import {
-  unwrap, checkProposalPractice, parseEasy, parseMeasure, parseMinutes, parseSteps, readJson,
-  type CoachEasyVersion, type CoachGoalMeasure, type CoachMeasureEntry, type CoachStep,
+  unwrap, checkProposalPractice, earlierRhythms, parseCadence, parseEarlier, parseEasy, parseMeasure, parseMinutes, parseSteps, readJson,
+  stepsForLength, type CoachEarlierRhythm, type CoachEasyVersion, type CoachGoalMeasure, type CoachMeasureEntry, type CoachStep,
 } from "./practice.ts";
+import { dropMootChanges } from "./practiceChange.ts";
 import type { CoachIntake } from "./intake.ts";
 import type { CoachFeel, CoachRunAmount, CoachRunOutcome } from "./runReply.ts";
 import { maybeCheer } from "./cheers.ts";
@@ -57,7 +58,8 @@ export type CoachRoutineStatus = "active" | "paused" | "archived";
 export type CoachReflectionKind = "note" | "daily" | "weekly";
 export type CoachInsightConfidence = "low" | "medium" | "high";
 export type CoachInsightStatus = "candidate" | "accepted" | "rejected" | "expired";
-export type CoachProposalType = "goal" | "commitment" | "routine" | "plan-change";
+/** `routine-change`: about a practice the person already has (`practiceChange.ts`). */
+export type CoachProposalType = "goal" | "commitment" | "routine" | "routine-change" | "plan-change";
 export type CoachProposalStatus = "pending" | "accepted" | "rejected" | "expired";
 export type CoachSource = "user" | "agent" | "import";
 
@@ -168,6 +170,8 @@ export interface CoachRoutine {
   steps?: CoachStep[];
   easy?: CoachEasyVersion;
   status: CoachRoutineStatus;
+  /** Rhythms it had before this one, oldest first: a day is judged by the one that stood then. */
+  earlier?: CoachEarlierRhythm[];
   createdAt: number;
   updatedAt: number;
 }
@@ -712,7 +716,8 @@ export interface CoachStore {
   setInsightStatus(id: string, status: CoachInsightStatus): CoachInsight;
 
   /** `replaces`: a pending suggestion this one is the new version of. Once the
-   *  plan is agreed, a goal or a routine offered again under its own name is too. */
+   *  plan is agreed, a goal or a routine offered again under its own name is too,
+   *  and so is another change of the same practice. */
   createProposal(input: { type: CoachProposalType; payload: JsonObject; reason?: string; sourceSessionId?: string; replaces?: string }): CoachProposal;
   listProposals(status?: CoachProposalStatus): CoachProposal[];
   countProposals(status: CoachProposalStatus): number;
@@ -781,20 +786,6 @@ const validateJsonObject = (value: JsonObject): JsonObject => {
     throw err("invalid-input", "payload must be JSON-serializable");
   }
   return value;
-};
-
-const validateCadence = (value: CoachRoutineCadence): CoachRoutineCadence => {
-  if (!value || typeof value !== "object") throw err("invalid-input", "cadence is required");
-  if (value.kind === "daily") return { kind: "daily" };
-  if (value.kind === "interval") {
-    return { kind: "interval", everyDays: intRange(value.everyDays, "everyDays", 1, 365) };
-  }
-  if (value.kind === "weekly") {
-    if (!Array.isArray(value.days) || value.days.length === 0) throw err("invalid-input", "weekly cadence needs at least one day");
-    const days = [...new Set(value.days.map((day) => intRange(day, "day", 0, 6)))].sort((a, b) => a - b);
-    return { kind: "weekly", days };
-  }
-  throw err("invalid-input", "unsupported cadence kind");
 };
 
 const DATE_KEY = /^\d{4}-\d{2}-\d{2}$/;
@@ -938,6 +929,7 @@ interface RoutineRow {
   minutes: number | null;
   steps_json: string | null;
   easy_json: string | null;
+  earlier_json: string | null;
   status: string;
   created_at: number;
   updated_at: number;
@@ -1045,8 +1037,12 @@ const stepsEasyOf = (r: { steps_json: string | null; easy_json: string | null })
   const easy = readJson(r.easy_json, parseEasy);
   return { ...(steps && steps.length > 0 ? { steps } : {}), ...(easy ? { easy } : {}) };
 };
+const earlierOf = (r: { earlier_json: string | null }): { earlier?: CoachEarlierRhythm[] } => {
+  const earlier = readJson(r.earlier_json, parseEarlier);
+  return earlier?.length ? { earlier } : {};
+};
 const commitmentOf = (r: CommitmentRow): CoachCommitment => ({ id: r.id, ...(r.goal_id ? { goalId: r.goal_id } : {}), title: r.title, status: r.status as CoachCommitmentStatus, ...(r.planned_for !== null ? { plannedFor: Number(r.planned_for) } : {}), ...(r.due_at !== null ? { dueAt: Number(r.due_at) } : {}), ...(r.estimate_minutes !== null ? { estimateMinutes: Number(r.estimate_minutes) } : {}), source: r.source as CoachSource, ...(r.source_session_id ? { sourceSessionId: r.source_session_id } : {}), ...(r.completed_at !== null ? { completedAt: Number(r.completed_at) } : {}), ...(r.last_reason ? { lastReason: r.last_reason } : {}), ...stepsEasyOf(r), reminder: reminderOf(r), createdAt: Number(r.created_at), updatedAt: Number(r.updated_at) });
-const routineOf = (r: RoutineRow): CoachRoutine => ({ id: r.id, ...(r.goal_id ? { goalId: r.goal_id } : {}), title: r.title, cadence: JSON.parse(r.cadence) as CoachRoutineCadence, ...(r.preferred_minute_of_day !== null ? { preferredMinuteOfDay: Number(r.preferred_minute_of_day) } : {}), ...(r.minutes !== null && r.minutes !== undefined ? { minutes: Number(r.minutes) } : {}), ...stepsEasyOf(r), status: r.status as CoachRoutineStatus, createdAt: Number(r.created_at), updatedAt: Number(r.updated_at) });
+const routineOf = (r: RoutineRow): CoachRoutine => ({ id: r.id, ...(r.goal_id ? { goalId: r.goal_id } : {}), title: r.title, cadence: JSON.parse(r.cadence) as CoachRoutineCadence, ...(r.preferred_minute_of_day !== null ? { preferredMinuteOfDay: Number(r.preferred_minute_of_day) } : {}), ...(r.minutes !== null && r.minutes !== undefined ? { minutes: Number(r.minutes) } : {}), ...stepsEasyOf(r), status: r.status as CoachRoutineStatus, ...earlierOf(r), createdAt: Number(r.created_at), updatedAt: Number(r.updated_at) });
 const checkInOf = (r: CheckInRow): CoachCheckIn => ({ id: r.id, kind: r.kind === "mood" ? "mood" : "full", energy: Number(r.energy), focus: Number(r.focus), ...(r.note ? { note: r.note } : {}), createdAt: Number(r.created_at) });
 const reflectionOf = (r: ReflectionRow): CoachReflection => ({ id: r.id, kind: r.kind as CoachReflectionKind, text: r.text, ...(r.source_session_id ? { sourceSessionId: r.source_session_id } : {}), createdAt: Number(r.created_at) });
 const insightOf = (r: InsightRow): CoachInsight => ({ id: r.id, statement: r.statement, confidence: r.confidence as CoachInsightConfidence, evidence: JSON.parse(r.evidence) as CoachInsightEvidence[], status: r.status as CoachInsightStatus, createdAt: Number(r.created_at), updatedAt: Number(r.updated_at) });
@@ -1743,6 +1739,8 @@ export function createCoachStore(file: string, opts: { now?: () => number } = {}
   }
   // Added to version 14 before its release: a store that was at 14 already gets it here, or "It hurts a lot" would hold nothing.
   addColumn("coach_holds", "whole", "INTEGER NOT NULL DEFAULT 0");
+  // The rhythms a practice had before. An older server leaves the column alone, so the version stays.
+  addColumn("coach_routines", "earlier_json", "TEXT");
 
   let depth = 0;
   /** One inside another is a savepoint: what fails there takes back only its own changes. */
@@ -2841,7 +2839,7 @@ export function createCoachStore(file: string, opts: { now?: () => number } = {}
       ensureGoal(input.goalId);
       const id = randomUUID();
       const title = requiredText(input.title, "title");
-      const cadence = validateCadence(input.cadence);
+      const cadence = unwrap(parseCadence(input.cadence));
       const preferred = input.preferredMinuteOfDay === undefined ? undefined : intRange(input.preferredMinuteOfDay, "preferredMinuteOfDay", 0, 1439);
       const minutes = optionalMinutes(input.minutes);
       const steps = optionalSteps(input.steps);
@@ -2857,15 +2855,17 @@ export function createCoachStore(file: string, opts: { now?: () => number } = {}
       const goalId = patch.goalId === undefined ? current.goalId : patch.goalId ?? undefined;
       ensureGoal(goalId);
       const title = patch.title === undefined ? current.title : requiredText(patch.title, "title");
-      const cadence = patch.cadence === undefined ? current.cadence : validateCadence(patch.cadence);
+      const cadence = patch.cadence === undefined ? current.cadence : unwrap(parseCadence(patch.cadence));
       const preferred = patch.preferredMinuteOfDay === undefined ? current.preferredMinuteOfDay : patch.preferredMinuteOfDay === null ? undefined : intRange(patch.preferredMinuteOfDay, "preferredMinuteOfDay", 0, 1439);
       const status = patch.status === undefined ? current.status : enumValue(patch.status, "status", ["active", "paused", "archived"] as const);
       const minutes = patch.minutes === undefined ? current.minutes : optionalMinutes(patch.minutes);
-      const steps = patch.steps === undefined ? current.steps : optionalSteps(patch.steps);
+      const steps = patch.steps !== undefined ? optionalSteps(patch.steps)
+        : patch.minutes !== undefined ? stepsForLength(current.steps, minutes) : current.steps;
       const easy = patch.easy === undefined ? current.easy : optionalEasy(patch.easy);
       return mutate("routine.updated", "routine", id, {}, (at) => {
-        db.prepare("UPDATE coach_routines SET goal_id = ?, title = ?, cadence = ?, preferred_minute_of_day = ?, minutes = ?, steps_json = ?, easy_json = ?, status = ?, updated_at = ? WHERE id = ?")
-          .run(goalId ?? null, title, JSON.stringify(cadence), preferred ?? null, minutes ?? null, jsonOrNull(steps), jsonOrNull(easy), status, at, id);
+        db.prepare("UPDATE coach_routines SET goal_id = ?, title = ?, cadence = ?, preferred_minute_of_day = ?, minutes = ?, steps_json = ?, easy_json = ?, earlier_json = ?, status = ?, updated_at = ? WHERE id = ?")
+          .run(goalId ?? null, title, JSON.stringify(cadence), preferred ?? null, minutes ?? null, jsonOrNull(steps), jsonOrNull(easy), jsonOrNull(earlierRhythms(current, cadence, at)), status, at, id);
+        if (status !== "active") dropMootChanges(db, at, (proposalId) => appendEvent("proposal.status-changed", "proposal", proposalId, { status: "expired" }, at));
         return routineOf(mustRoutine(id));
       });
     },
@@ -3005,7 +3005,7 @@ export function createCoachStore(file: string, opts: { now?: () => number } = {}
 
     createProposal(input) {
       const id = randomUUID();
-      const type = enumValue(input.type, "type", ["goal", "commitment", "routine", "plan-change"] as const);
+      const type = enumValue(input.type, "type", ["goal", "commitment", "routine", "routine-change", "plan-change"] as const);
       const payload = validateJsonObject(input.payload);
       const practiceError = checkProposalPractice(type, payload);
       if (practiceError) throw practiceError;
@@ -3016,9 +3016,10 @@ export function createCoachStore(file: string, opts: { now?: () => number } = {}
       if (replaces && !before) throw err("not-found", "the suggestion to replace was not found");
       if (before && before.status !== "pending") throw err("conflict", `the suggestion to replace is already ${before.status}`);
       const nameOf = (value: JsonObject): string => (typeof value.title === "string" ? value.title.trim().toLowerCase() : "");
-      const again = (type === "goal" || type === "routine") && nameOf(payload) && store.profile().onboardingState === "complete"
-        ? store.listProposals("pending").filter((one) => one.type === type && nameOf(one.payload) === nameOf(payload)).map((one) => one.id)
-        : [];
+      const agreed = store.profile().onboardingState === "complete";
+      const again = store.listProposals("pending").filter((one) => one.type === type && (type === "routine-change"
+        ? one.payload.routineId === payload.routineId
+        : (type === "goal" || type === "routine") && agreed && nameOf(payload) !== "" && nameOf(one.payload) === nameOf(payload))).map((one) => one.id);
       return mutate("proposal.created", "proposal", id, { type }, (at) => {
         db.prepare("INSERT INTO coach_proposals (id, type, payload, reason, status, source_session_id, created_at, updated_at) VALUES (?, ?, ?, ?, 'pending', ?, ?, ?)")
           .run(id, type, JSON.stringify(payload), reason ?? null, sourceSessionId ?? null, at, at);

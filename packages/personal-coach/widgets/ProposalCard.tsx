@@ -3,6 +3,7 @@ import type { SessionEvent } from "@polyth/contracts";
 import type { CoachApi, CoachProposalApplicationDto, CoachProposalDto } from "./api.ts";
 import { formatClock, formatEstimate, formatWhen, type CoachUi } from "./parts.tsx";
 import { cadenceLabel } from "./planModel.ts";
+import { practiceChangeLines } from "./practiceText.ts";
 import type { CoachClient } from "./store.ts";
 import { t } from "./strings.ts";
 
@@ -40,6 +41,7 @@ function changeLines(proposal: CoachProposalDto, timeZone?: string): string[] {
     const at = formatClock(num("preferredMinuteOfDay"));
     lines.push([t("coach.proposal.change.routine"), cadence, at].filter(Boolean).join(" · "));
   }
+  if (proposal.type === "routine-change") lines.push(...practiceChangeLines(payload));
   if (proposal.type === "commitment") {
     const when = formatWhen(num("dueAt") ?? num("plannedFor"), timeZone);
     const estimate = formatEstimate(num("estimateMinutes"));

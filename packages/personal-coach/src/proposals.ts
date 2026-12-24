@@ -7,7 +7,8 @@ import type {
   CoachProposalType,
   CoachRoutineCadence,
 } from "./index.ts";
-import { parseEasy, parseMeasure, parseMinutes, parseSteps } from "./practice.ts";
+import { earlierRhythms, parseCadence, parseEarlier, parseEasy, parseMeasure, parseMinutes, parseSteps, readJson, stepsForLength } from "./practice.ts";
+import { dropMootChanges, readPracticeFacts, type PracticeChange, type PracticeFacts } from "./practiceChange.ts";
 
 type CoachProposalApplicationType = "goal" | "commitment" | "routine" | "plan";
 
@@ -71,6 +72,18 @@ interface ApplicationRow {
   applied_at: number;
 }
 
+interface RoutineRow {
+  id: string;
+  title: string;
+  cadence: string;
+  preferred_minute_of_day: number | null;
+  minutes: number | null;
+  steps_json: string | null;
+  easy_json: string | null;
+  earlier_json: string | null;
+  status: string;
+}
+
 interface PlanRow {
   id: string;
   goal_id: string | null;
@@ -129,18 +142,6 @@ const object = (value: unknown, name: string): JsonObject => {
   return value as JsonObject;
 };
 
-const cadence = (value: unknown): CoachRoutineCadence => {
-  const raw = object(value, "cadence");
-  if (raw.kind === "daily") return { kind: "daily" };
-  if (raw.kind === "interval") return { kind: "interval", everyDays: integer(raw.everyDays, "everyDays", 1, 365) };
-  if (raw.kind === "weekly") {
-    if (!Array.isArray(raw.days) || raw.days.length === 0) throw fail("invalid-input", "weekly cadence needs days");
-    const days = [...new Set(raw.days.map((day) => integer(day, "day", 0, 6)))].sort((a, b) => a - b);
-    return { kind: "weekly", days };
-  }
-  throw fail("invalid-input", "unsupported cadence kind");
-};
-
 const proposalOf = (row: ProposalRow): CoachProposal => ({
   id: row.id,
   type: row.type as CoachProposalType,
@@ -158,6 +159,15 @@ const applicationOf = (row: ApplicationRow | undefined): CoachProposalApplicatio
   id: row.entity_id,
   appliedAt: Number(row.applied_at),
 }) : undefined;
+
+const factsOf = (row: RoutineRow): PracticeFacts => ({
+  title: row.title,
+  cadence: JSON.parse(row.cadence) as CoachRoutineCadence,
+  preferredMinuteOfDay: row.preferred_minute_of_day,
+  minutes: row.minutes,
+  steps: readJson(row.steps_json, parseSteps) ?? null,
+  easy: readJson(row.easy_json, parseEasy) ?? null,
+});
 
 const planOf = (row: PlanRow): CoachPlan => ({
   id: row.id,
@@ -200,6 +210,23 @@ export function createCoachProposalReviewStore(file: string, opts: { now?: () =>
     const row = proposalRow(id);
     if (!row) throw fail("not-found", "proposal not found");
     return row;
+  };
+  const routineRow = (id: string): RoutineRow | undefined =>
+    db.prepare("SELECT * FROM coach_routines WHERE id = ?").get(id) as unknown as RoutineRow | undefined;
+  /** A change that waits is told from the practices as they are now: the person may have changed them meanwhile. */
+  const told = (proposal: CoachProposal): CoachProposal => {
+    if (proposal.type !== "routine-change" || proposal.status !== "pending") return proposal;
+    const { was: _, ...payload } = proposal.payload as unknown as PracticeChange;
+    const row = routineRow(payload.routineId);
+    if (!row) return proposal;
+    const facts = factsOf(row);
+    const next: PracticeChange = {
+      ...payload,
+      title: row.title,
+      ...(payload.change ? { was: Object.fromEntries(Object.keys(payload.change).map((key) => [key, facts[key as keyof PracticeFacts]])) } : {}),
+      ...(payload.insteadOf ? { insteadOf: payload.insteadOf.flatMap(({ id }) => { const other = routineRow(id); return other?.status === "active" ? [{ id, title: other.title }] : []; }) } : {}),
+    };
+    return { ...proposal, payload: next as unknown as JsonObject };
   };
   const application = (id: string): CoachProposalApplication | undefined => applicationOf(
     db.prepare("SELECT entity_type, entity_id, applied_at FROM coach_proposal_applications WHERE proposal_id = ?")
@@ -267,7 +294,7 @@ export function createCoachProposalReviewStore(file: string, opts: { now?: () =>
     const goalId = optionalText(payload.goalId, "goalId", 200);
     if (goalId) requireGoal(goalId);
     const title = requiredText(payload.title, "title", 240);
-    const schedule = cadence(payload.cadence);
+    const schedule = need(parseCadence(payload.cadence));
     const preferred = payload.preferredMinuteOfDay === undefined
       ? undefined
       : integer(payload.preferredMinuteOfDay, "preferredMinuteOfDay", 0, 1439);
@@ -278,6 +305,29 @@ export function createCoachProposalReviewStore(file: string, opts: { now?: () =>
       .run(id, goalId ?? null, title, JSON.stringify(schedule), preferred ?? null, minutes ?? null, steps, easy, at, at);
     audit("routine.created", "routine", id, { title, proposalId: row.id }, at);
     return { type: "routine", id, appliedAt: at };
+  };
+
+  /** The practice changes where it stands, or leaves the plan: what was done stays with it. */
+  const changeRoutine = (row: ProposalRow, payload: JsonObject, at: number): CoachProposalApplication => {
+    const { routineId, change = {}, end, insteadOf = [] } = payload as unknown as PracticeChange;
+    const current = routineRow(requiredText(routineId, "routineId", 200));
+    if (!current) throw fail("not-found", "practice not found");
+    if (current.status !== "active") throw fail("conflict", "the practice is no longer in the plan");
+    const asked = readPracticeFacts(change as Record<string, unknown>);
+    const before = factsOf(current);
+    const next = { ...before, ...asked };
+    const steps = asked.steps === undefined && asked.minutes ? stepsForLength(before.steps ?? undefined, asked.minutes) ?? null : next.steps;
+    const json = (value: unknown): string | null => (value === null ? null : JSON.stringify(value));
+    const earlier = earlierRhythms({ cadence: before.cadence, earlier: readJson(current.earlier_json, parseEarlier) }, next.cadence, at) ?? null;
+    db.prepare("UPDATE coach_routines SET title = ?, cadence = ?, preferred_minute_of_day = ?, minutes = ?, steps_json = ?, easy_json = ?, earlier_json = ?, status = ?, updated_at = ? WHERE id = ?")
+      .run(next.title, JSON.stringify(next.cadence), next.preferredMinuteOfDay, next.minutes, json(steps), json(next.easy), json(earlier), end ? "archived" : "active", at, routineId);
+    audit("routine.updated", "routine", routineId, { proposalId: row.id, ...(end ? { status: "archived" } : {}) }, at);
+    for (const { id } of insteadOf) {
+      if (id === routineId || routineRow(id)?.status !== "active") continue;
+      db.prepare("UPDATE coach_routines SET status = 'archived', updated_at = ? WHERE id = ?").run(at, id);
+      audit("routine.updated", "routine", id, { proposalId: row.id, status: "archived" }, at);
+    }
+    return { type: "routine", id: routineId, appliedAt: at };
   };
 
   const applyPlanChange = (row: ProposalRow, payload: JsonObject, at: number): CoachProposalApplication => {
@@ -310,6 +360,7 @@ export function createCoachProposalReviewStore(file: string, opts: { now?: () =>
     if (row.type === "goal") return createGoal(row, payload, at);
     if (row.type === "commitment") return createCommitment(row, payload, at);
     if (row.type === "routine") return createRoutine(row, payload, at);
+    if (row.type === "routine-change") return changeRoutine(row, payload, at);
     if (row.type === "plan-change") return applyPlanChange(row, payload, at);
     throw fail("invalid-input", `unsupported proposal type ${row.type}`);
   };
@@ -331,6 +382,9 @@ export function createCoachProposalReviewStore(file: string, opts: { now?: () =>
       status: target,
       ...(applied ? { application: { type: applied.type, id: applied.id } } : {}),
     }, at);
+    if (applied && row.type === "routine-change") {
+      dropMootChanges(db, at, (other) => audit("proposal.status-changed", "proposal", other, { status: "expired" }, at));
+    }
     bumpRevision();
     return {
       proposal: proposalOf(requireProposal(id)),
@@ -341,14 +395,14 @@ export function createCoachProposalReviewStore(file: string, opts: { now?: () =>
   return {
     getProposal(id) {
       const row = proposalRow(id);
-      return row ? proposalOf(row) : undefined;
+      return row ? told(proposalOf(row)) : undefined;
     },
     listProposals(status, limit = 100) {
       const bounded = integer(limit, "limit", 1, 500);
       const rows = (status
         ? db.prepare("SELECT * FROM coach_proposals WHERE status = ? ORDER BY updated_at DESC LIMIT ?").all(status, bounded)
         : db.prepare("SELECT * FROM coach_proposals ORDER BY updated_at DESC LIMIT ?").all(bounded)) as unknown as ProposalRow[];
-      return rows.map(proposalOf);
+      return rows.map((row) => told(proposalOf(row)));
     },
     accept: (id) => decide(id, "accepted"),
     reject: (id) => decide(id, "rejected"),

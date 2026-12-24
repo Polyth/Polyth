@@ -1,7 +1,7 @@
 // The first plan as one entry: the goal, what is done and when, and one button.
 import { StandingAct, StandingLine, StandingLines, StandingOffer, useStanding, type StandingEntryProps } from "@polyth/standing-chat/widgets";
 import { coachLocalDateKey } from "../coachTime.ts";
-import { rhythmText } from "../path/PracticesPart.tsx";
+import { rhythmText } from "../practiceText.ts";
 import { useWork } from "../stream/act.ts";
 import { useCoachStream } from "../stream/context.ts";
 import { NotDone } from "../stream/said.tsx";

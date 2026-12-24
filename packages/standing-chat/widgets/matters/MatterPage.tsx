@@ -430,7 +430,7 @@ export function MatterPage({ item, matters, among, returns, onReturned, back, be
         <div className="matter-way">
           {steps.length > 1 && (
             <button type="button" className="standing-fold" aria-expanded={way} aria-controls={way ? `${region}-way` : undefined} onClick={() => setWay(!way)}>
-              <span><b>{tr("standing.page.way")}</b>{!way && <span>{tr("standing.page.steps", { count: steps.length })}</span>}</span>
+              <span className="standing-fold-words"><b>{tr("standing.page.way")}</b>{!way && <span>{tr("standing.page.steps", { count: steps.length })}</span>}</span>
               <Icon icon={way ? ChevronDownIcon : ChevronRightIcon} size="sm" />
             </button>
           )}

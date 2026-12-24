@@ -8,6 +8,7 @@ import type {
   CoachOccurrenceStatus,
   CoachProfile,
   CoachRoutine,
+  CoachRoutineCadence,
   CoachStore,
 } from "./index.ts";
 import { activeHoldFor, heldToday, heldView, type CoachHeldEntry } from "./holds.ts";
@@ -253,13 +254,23 @@ export function routineDueOn(routine: CoachRoutine, date: LocalDate, timeZone: s
     && date.ordinal >= localDateAt(routine.createdAt, timeZone).ordinal;
 }
 
+/** The rhythm that stood on a day, and when it began: a later change makes no earlier day planned or free. */
+function rhythmOn({ cadence, earlier = [], createdAt }: CoachRoutine, day: LocalDate, timeZone: string): { cadence: CoachRoutineCadence; since: number } {
+  let since = createdAt;
+  for (const former of earlier) {
+    if (day.ordinal < localDateAt(former.until, timeZone).ordinal) return { cadence: former.cadence, since };
+    since = former.until;
+  }
+  return { cadence, since };
+}
+
 function dueToday(routine: CoachRoutine, today: LocalDate, timeZone: string): boolean {
   if (routine.status !== "active") return false;
-  if (routine.cadence.kind === "daily") return true;
-  if (routine.cadence.kind === "weekly") return routine.cadence.days.includes(today.weekDay);
-  const created = localDateAt(routine.createdAt, timeZone);
-  const elapsed = Math.max(0, today.ordinal - created.ordinal);
-  return elapsed % routine.cadence.everyDays === 0;
+  const { cadence, since } = rhythmOn(routine, today, timeZone);
+  if (cadence.kind === "daily") return true;
+  if (cadence.kind === "weekly") return cadence.days.includes(today.weekDay);
+  const elapsed = Math.max(0, today.ordinal - localDateAt(since, timeZone).ordinal);
+  return elapsed % cadence.everyDays === 0;
 }
 
 /** The one rule for a past or current day's state, shared by the week strip and the month map. */

@@ -15,6 +15,7 @@ import {
   isAboutTopic,
 } from "./about.ts";
 import { isCoachTimeZone, localDateAt, localDayWindow, routineDueOn } from "./home.ts";
+import { practiceChangeOf, practicesBeside, readPracticeFacts } from "./practiceChange.ts";
 
 export const BEHAVIOR = `You are the person's coach inside Polyth Personal Coach. Lead them: know their starting point, keep one clear plan, say what to do today and how, follow up when something slips, and show real progress.
 
@@ -26,7 +27,8 @@ Rules:
 - The coach may have written first: recentOutreach in the context lists what was sent in the last 7 days (after a skip, an easy-later reminder, after silence) and what the person pressed. If they reply to such a message, acknowledge it naturally with no guilt, offer the smallest version of the practice, and keep regularity over streaks. Never repeat the message or count days of silence at them.
 - Show progress only with real numbers the person logged or completed; never invent scores. Consistency over streaks: a miss resets nothing; after a miss help them not miss twice, offering the easy version first. Celebrate specific wins in one line.
 - Never mark a commitment complete unless the user explicitly states it is complete or directly asks you to mark it complete.
-- Strategic changes to goals, commitments, or routines that you initiate must be created as proposals rather than silently applied. Use coach_propose_routine for anything the user wants to repeat on a schedule; there is no opaque "plan patch".
+- Strategic changes to goals, commitments, or routines that you initiate must be created as proposals rather than silently applied. Use coach_propose_routine for anything new the user wants to repeat on a schedule; there is no opaque "plan patch".
+- The person's practices are today.routines and otherPractices in the context. Look through them before you suggest a practice: one they already have is changed, merged with another or ended with coach_propose_routine_change, and never doubled by a new one beside it. Two that do the same thing become one.
 - A user-explicit low-risk operation such as "mark X done", "move X to tomorrow", a check-in, or a reflection may use the corresponding deterministic tool directly.
 - Insights are hypotheses. Tie them to evidence and allow the user to disagree.
 - Ask only questions that materially change the plan. Avoid turning every interaction into a questionnaire.
@@ -107,6 +109,13 @@ export function registerCoachCapabilities(input: {
     }
   };
 
+  /** Why it is suggested, instead of what, and where. */
+  const proposedIn = (value: JsonObject, ctx: ToolExecutionContext) => ({
+    ...(optionalString(value.replaces) ? { replaces: optionalString(value.replaces)! } : {}),
+    ...(optionalString(value.reason) ? { reason: optionalString(value.reason)! } : {}),
+    ...(ctx.sessionId ? { sourceSessionId: ctx.sessionId } : {}),
+  });
+
   const proposalOutput = async (proposal: CoachProposal, ctx: ToolExecutionContext) => {
     await input.onProposalCreated?.(proposal, ctx);
     return jsonOutput(proposal, { entityId: proposal.id });
@@ -120,7 +129,7 @@ export function registerCoachCapabilities(input: {
       scope: "project",
       spaceId: space.spaceId,
       projectId,
-      revision: "7",
+      revision: "8",
       title: "Personal Coach behavior",
       text: BEHAVIOR,
     },
@@ -159,7 +168,7 @@ export function registerCoachCapabilities(input: {
 
   tool(
     "coach_read_context",
-    "Read the current bounded Personal Coach state: preferences, what the coach knows about the person (about), active goals, today, recent check-ins, accepted insights, reflections, and recent activity.",
+    "Read the current bounded Personal Coach state: preferences, what the coach knows about the person (about), active goals, today, the person's other practices, recent check-ins, accepted insights, reflections, and recent activity.",
     objectSchema({}),
     false,
     async (_value, ctx, store) => {
@@ -525,9 +534,7 @@ export function registerCoachCapabilities(input: {
       const proposal = store.createProposal({
         type: "goal",
         payload,
-        ...(optionalString(value.replaces) ? { replaces: optionalString(value.replaces)! } : {}),
-        ...(optionalString(value.reason) ? { reason: optionalString(value.reason)! } : {}),
-        ...(ctx.sessionId ? { sourceSessionId: ctx.sessionId } : {}),
+        ...proposedIn(value, ctx),
       });
       return proposalOutput(proposal, ctx);
     },
@@ -570,9 +577,7 @@ export function registerCoachCapabilities(input: {
       const proposal = store.createProposal({
         type: "commitment",
         payload,
-        ...(optionalString(value.replaces) ? { replaces: optionalString(value.replaces)! } : {}),
-        ...(optionalString(value.reason) ? { reason: optionalString(value.reason)! } : {}),
-        ...(ctx.sessionId ? { sourceSessionId: ctx.sessionId } : {}),
+        ...proposedIn(value, ctx),
       });
       return proposalOutput(proposal, ctx);
     },
@@ -580,7 +585,7 @@ export function registerCoachCapabilities(input: {
 
   tool(
     "coach_propose_routine",
-    "Create a pending routine proposal — a repeating commitment such as a weekday morning workout. The routine only exists once the user approves the proposal.",
+    "Create a pending routine proposal — a new repeating commitment such as a weekday morning workout. The routine only exists once the user approves the proposal. Never for a practice the person already has: that one is changed with coach_propose_routine_change.",
     objectSchema({
       title: text("What the user repeats, phrased as they said it"),
       cadence: {
@@ -599,6 +604,7 @@ export function registerCoachCapabilities(input: {
         description: "Optional easy version for a low-energy day: {\"minutes\":5,\"summary\":\"Walk around the block\"}",
       },
       goalId: text("Optional goal this routine serves"),
+      another: { type: "boolean", description: "true only after you were told that the person already has a practice of this name or at this time, and this really is one more beside it" },
       reason: text("Why this routine is appropriate now"),
       replaces: text("Optional id of your earlier pending proposal this one is the new version of; that one is then shown as replaced"),
     }, ["title", "cadence"]),
@@ -616,12 +622,43 @@ export function registerCoachCapabilities(input: {
       if (value.minutes !== undefined && value.minutes !== null) payload.minutes = value.minutes as number;
       if (value.steps !== undefined && value.steps !== null) payload.steps = value.steps as JsonObject[];
       if (value.easy !== undefined && value.easy !== null) payload.easy = value.easy as JsonObject;
+      const beside = value.another === true ? [] : practicesBeside(store.listRoutines("active"), readPracticeFacts(payload));
+      if (beside.length) {
+        throw Object.assign(new Error(`The person already has a practice of this name or at this time: ${beside.map((one) => `"${one.title}" (${one.id})`).join(", ")}. `
+          + "To change it, or to put this in its place, use coach_propose_routine_change. If this really is one more practice, send it again with another: true."), { code: "conflict" });
+      }
       const proposal = store.createProposal({
         type: "routine",
         payload,
-        ...(optionalString(value.replaces) ? { replaces: optionalString(value.replaces)! } : {}),
-        ...(optionalString(value.reason) ? { reason: optionalString(value.reason)! } : {}),
-        ...(ctx.sessionId ? { sourceSessionId: ctx.sessionId } : {}),
+        ...proposedIn(value, ctx),
+      });
+      return proposalOutput(proposal, ctx);
+    },
+  );
+
+  const orNone = (type: string, description: string): JsonObject => ({ type: [type, "null"], description });
+  tool(
+    "coach_propose_routine_change",
+    "Create a pending suggestion about a practice the person already has: change its name, days, time, length, steps or easy version, let it take the place of other practices, or end it. Use it whenever your idea is about an existing practice; two practices that do the same thing become one. Send only what will be different: the rest stays, and so does everything already done. Nothing changes until the person approves.",
+    objectSchema({
+      routineId: text("Id of the practice, from today.routines or otherPractices in the context"),
+      title: text("Optional new name"),
+      cadence: { type: "object", description: "Optional new days: {\"kind\":\"daily\"}, {\"kind\":\"weekly\",\"days\":[1,2,3,4,5]} with Sunday=0, or {\"kind\":\"interval\",\"everyDays\":3}" },
+      preferredMinuteOfDay: orNone("number", "Optional new local time of day as minutes after midnight; null for no set time"),
+      minutes: orNone("number", "Optional new length in minutes, 1-600; null for none"),
+      steps: { type: "array", description: "Optional whole new list of steps, in the form coach_propose_routine takes; a step left under its name keeps its cue; [] for no steps", items: { type: "object" } },
+      easy: orNone("object", "Optional new easy version, {\"minutes\":5,\"summary\":\"Walk around the block\"}; null for none"),
+      insteadOf: { type: "array", description: "Optional ids of other existing practices this one takes the place of; they leave the plan when the person approves", items: { type: "string" } },
+      end: { type: "boolean", description: "true when the practice should leave the plan; then send no other change" },
+      reason: text("Why, in the person's language; they read it on the suggestion"),
+      replaces: text("Optional id of your earlier pending proposal this one is the new version of; that one is then shown as replaced"),
+    }, ["routineId"]),
+    true,
+    async (value, ctx, store) => {
+      const proposal = store.createProposal({
+        type: "routine-change",
+        payload: practiceChangeOf(store.getRoutine, value) as unknown as JsonObject,
+        ...proposedIn(value, ctx),
       });
       return proposalOutput(proposal, ctx);
     },

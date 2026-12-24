@@ -12,7 +12,7 @@ const space = (spaceId: string): SpaceContext => ({
   spaceId, spaceSlug: spaceId, userId: "user", role: "owner", deployment: "local-trusted", storageDir: `/tmp/${spaceId}`,
 });
 
-function harness(now: () => number = Date.now) {
+function harness(now: () => number = Date.now, clock?: () => number) {
   const root = mkdtempSync(join(tmpdir(), "polyth-coach-path-"));
   const stores = new Map<string, CoachStore>();
   const coachProject = async (_c: SpaceContext, projectId: unknown): Promise<{ id: string }> => {
@@ -25,7 +25,7 @@ function harness(now: () => number = Date.now) {
     const { id } = await coachProject(ctx, projectId);
     const key = `${ctx.spaceId}/${id}`;
     let store = stores.get(key);
-    if (!store) { store = createCoachStore(join(root, ctx.spaceId, id, "coach.db")); stores.set(key, store); }
+    if (!store) { store = createCoachStore(join(root, ctx.spaceId, id, "coach.db"), clock ? { now: clock } : {}); stores.set(key, store); }
     return store;
   };
   return {
@@ -78,6 +78,21 @@ test("path without a goal still answers regularity, month and practices", async 
   assert.equal(out.regularity.last30.pct, null);
   assert.ok(out.month.days.length >= 28);
   assert.deepEqual(out.practices, []);
+  h.close();
+});
+
+test("path names the steps finished this week, each with its day", async () => {
+  let now = Date.parse("2026-12-20T09:00:00Z"); // the Sunday before
+  const h = harness(() => now, () => now);
+  const store = await h.store(space("space-a"));
+  const goal = store.createGoal({ title: "Read" });
+  const done = (title: string, goalId?: string) => store.completeCommitment(store.createCommitment({ title, ...(goalId ? { goalId } : {}) }).id).id;
+  done("Last week", goal.id);
+  now = Date.parse("2026-12-22T09:00:00Z");
+  const [mine, free] = [done("Choose a book", goal.id), done("Call")];
+  now = Date.parse("2026-12-23T09:00:00Z");
+  const { finished } = await get(h.route, space("space-a"), "/api/personal-coach/path");
+  assert.deepEqual(new Set(finished.map(JSON.stringify)), new Set([{ id: mine, goalId: goal.id, dateKey: "2026-12-22" }, { id: free, dateKey: "2026-12-22" }].map((one) => JSON.stringify(one))));
   h.close();
 });
 

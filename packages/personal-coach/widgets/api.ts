@@ -68,6 +68,8 @@ export interface CoachProjectionDto {
   reason: "too-few-entries" | "too-short-span" | "no-trend" | "away-from-target" | "reached" | "too-far" | null;
 }
 
+export interface CoachPracticeDayDto { dateKey: string; due: boolean; done: boolean; skipped: boolean }
+
 /** `GET /api/personal-coach/path`. */
 export interface CoachPathDto {
   date: string;
@@ -86,8 +88,14 @@ export interface CoachPathDto {
   practices: {
     routineId: string;
     title: string;
-    days: { dateKey: string; due: boolean; done: boolean; skipped: boolean }[];
+    days: CoachPracticeDayDto[];
+    /** Monday to Sunday of this week, days ahead included. Absent from an older server, as the two below. */
+    week?: CoachPracticeDayDto[];
+    /** The nearest day it is still for; null while it rests. */
+    next?: string | null;
   }[];
+  /** Steps finished since Monday. */
+  finished?: { id: string; goalId?: string; dateKey: string }[];
 }
 
 export interface CoachPlanStartDto {
@@ -247,6 +255,16 @@ export interface CoachRoutineDto {
   minutes?: number;
   steps?: CoachStepDto[];
   easy?: CoachEasyVersionDto;
+  createdAt?: number;
+}
+
+/** `null` takes the hour or the length away; "archived" takes the practice out of the plan. */
+export interface CoachRoutinePatch {
+  title?: string;
+  cadence?: CoachRoutineDto["cadence"];
+  preferredMinuteOfDay?: number | null;
+  minutes?: number | null;
+  status?: CoachRoutineDto["status"];
 }
 
 export interface CoachCheckInDto {
@@ -270,7 +288,7 @@ export interface CoachInsightDto {
 
 export interface CoachProposalDto {
   id: string;
-  type: "goal" | "commitment" | "routine" | "plan-change";
+  type: "goal" | "commitment" | "routine" | "routine-change" | "plan-change";
   payload: Record<string, unknown>;
   reason?: string;
   status: "pending" | "accepted" | "rejected" | "expired";

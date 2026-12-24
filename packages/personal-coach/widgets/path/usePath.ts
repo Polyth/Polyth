@@ -5,12 +5,15 @@ import type { CoachCommitmentDto, CoachGoalDto, CoachPathDto, CoachProposalDto, 
 import type { CoachPageProps } from "../pages.ts";
 import { mainGoal } from "../pathModel.ts";
 import { useCoach } from "../store.ts";
+import type { WeekSource } from "../weekModel.ts";
 
 export interface PathData {
   goals: CoachGoalDto[];
   tasks: CoachCommitmentDto[];
   routines: CoachRoutineDto[];
   proposals: CoachProposalDto[];
+  /** What each day of this week holds, for every goal. */
+  week: WeekSource["week"];
   /** Null when it could not be read: then no date is promised either. */
   about: CoachAboutDto | null;
 }
@@ -38,41 +41,54 @@ export function usePath({ api, client, changed }: CoachPageProps): PathState {
   const [way, setWay] = useState<{ id: string; goal: CoachPathDto["goal"]; failed: boolean } | null>(null);
   const live = useRef(true);
   const turn = useRef(0);
+  const latest = useRef<Promise<void>>(undefined);
   useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
 
   const goal = data?.goals.find(({ id }) => id === picked) ?? mainGoal(data?.goals ?? []);
   const shown = useRef(goal?.id);
   shown.current = goal?.id;
 
-  const readWay = useCallback(async (id: string): Promise<void> => {
-    try {
-      if (!api.path) throw new Error("this server has no path");
-      const next = await api.path(id);
-      if (live.current && shown.current === id) setWay({ id, goal: next.goal, failed: false });
-    } catch { if (live.current && shown.current === id) setWay((now) => (now?.id === id && now.goal ? now : { id, goal: null, failed: true })); }
+  const readPath = useCallback(async (id?: string): Promise<CoachPathDto> => {
+    if (!api.path) throw new Error("this server has no path");
+    return api.path(id);
   }, [api]);
-  const reload = useCallback(async (): Promise<void> => {
+  const readWay = useCallback(async (id: string): Promise<void> => {
+    const next = await readPath(id).then((path) => ({ id, goal: path.goal, failed: false }), () => ({ id, goal: null, failed: true }));
+    if (live.current && shown.current === id) setWay(next);
+  }, [readPath]);
+  const reload = useCallback((): Promise<void> => {
     const mine = turn.current += 1;
-    try {
-      const [goals, tasks, routines, proposals, about] = await Promise.all([
-        api.goals(), api.commitments(), api.routines(), api.proposals(), api.about.read().catch(() => null), client.ensureLoaded(),
-      ]);
-      if (!live.current || mine !== turn.current) return;
-      setFailed(false);
-      setData({ goals, tasks, routines, proposals, about });
-      if (shown.current && goals.some(({ id }) => id === shown.current)) void readWay(shown.current);
-    } catch { if (live.current && mine === turn.current) setFailed(true); }
-  }, [api, client, readWay]);
+    const id = shown.current;
+    const read = async (): Promise<void> => {
+      try {
+        const [goals, tasks, routines, proposals, about, path] = await Promise.all([
+          api.goals(), api.commitments(), api.routines(), api.proposals(), api.about.read().catch(() => null),
+          // After a fresh start the goal it showed is no longer there: the week is read without it.
+          id ? readPath(id).catch(() => readPath()) : readPath(), client.ensureLoaded(),
+        ]);
+        // Read once more meanwhile: that answer is the newer one, and worth the wait.
+        if (mine !== turn.current) return latest.current;
+        if (!live.current) return;
+        setFailed(false);
+        setData({ goals, tasks, routines, proposals, about, week: path });
+        const of = path.goal?.id ?? id;
+        if (of && shown.current === id) setWay({ id: of, goal: path.goal, failed: false });
+      } catch { if (live.current && mine === turn.current) setFailed(true); }
+    };
+    latest.current = read();
+    return latest.current;
+  }, [api, client, readPath]);
   useEffect(() => { void reload(); }, [reload, revision]);
 
-  const goalId = goal?.id;
-  const measured = !!goal?.measure;
-  useEffect(() => { if (goalId && measured) void readWay(goalId); }, [goalId, measured, readWay]);
+  // Another goal than the one that was read with the rest.
+  const other = goal?.measure && way?.id !== goal.id ? goal.id : null;
+  useEffect(() => { if (other) void readWay(other); }, [other, readWay]);
 
+  const known = way?.id === goal?.id ? way : null;
   return {
     data, failed, goal, pick, reload,
-    way: way?.id === goalId ? way?.goal ?? null : null,
-    wayFailed: way?.id === goalId && !!way?.failed,
+    way: known?.goal ?? null,
+    wayFailed: !!known?.failed,
     revise: (change) => setData((now) => now && { ...now, goals: now.goals.map(change) }),
     async run(work) {
       await work();

@@ -1,18 +1,71 @@
-/* Шлях: the goal and its way, then lines. The base draws the lines; here is only what it lacks. */
+/* Шлях: the goal and its way, one week, the other goals. The base draws headings and lines; here is only what it lacks. */
 :where(.standing[data-kind="coach"]) .coach-path-goal { display: flex; flex-direction: column; gap: var(--space-3); min-inline-size: 0; }
 :where(.standing[data-kind="coach"]) .coach-path-title { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: var(--space-3); }
 :where(.standing[data-kind="coach"] .coach-path-title) h2 { overflow-wrap: anywhere; }
 :where(.standing[data-kind="coach"] .coach-path-title) h2:focus { outline: none; }
 /* The mark itself ends where the lines end. */
 :where(.standing[data-kind="coach"]) .coach-more { margin-inline-end: calc((var(--control-h-lg) - var(--icon-md)) / -2); color: var(--muted); }
-:where(.standing[data-kind="coach"]) .coach-path-held { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-5); padding-block-end: var(--space-3); }
-:where(.standing[data-kind="coach"] .coach-path-held) p { margin: 0; color: var(--text-dim); font-size: var(--font-response); line-height: 1.45; text-wrap: pretty; }
-:where(.standing[data-kind="coach"]) .coach-path-practice { display: flex; flex-direction: column; gap: var(--space-2); }
-:where(.standing[data-kind="coach"]) .coach-path-day { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-5); padding-block: var(--space-2); }
-:where(.standing[data-kind="coach"]) .coach-path-open { padding-block: var(--space-2); }
+/* Where the pace leads: the one thing the drawing under it cannot say. */
+:where(.standing[data-kind="coach"]) .coach-goes { max-inline-size: var(--standing-prose); margin: 0; color: var(--text); font-size: var(--font-response); line-height: var(--font-response-lh); text-wrap: pretty; }
+/* The line kept for a picked day is the space above the drawing. */
+:where(.standing[data-kind="coach"] .coach-path-goal) > .coach-chart { margin-block-start: calc(var(--space-3) * -1); }
+/* What to do, beside what is nearest. */
+:where(.standing[data-kind="coach"]) .coach-way-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-5); margin-block-start: var(--space-2); }
+:where(.standing[data-kind="coach"] .coach-way-foot) > .standing-acts { margin: 0; }
+
+/* Monday to Sunday: the letters once, the marks of every row under them. */
+:where(.standing[data-kind="coach"]) .coach-week { --coach-day: max(var(--space-5), calc(var(--standing-small) * 1.6)); }
+:where(.standing[data-kind="coach"]) .coach-week-days { display: grid; grid-template-columns: repeat(7, var(--coach-day)); align-items: center; justify-items: center; }
+:where(.standing[data-kind="coach"] .standing-topic-head) > .coach-week-days { margin-inline-end: calc(var(--icon-sm) + var(--space-3)); }
+:where(.standing[data-kind="coach"] .coach-week-days) > span { color: var(--muted); font-size: var(--standing-small); line-height: 1.6; white-space: nowrap; }
+:where(.standing[data-kind="coach"] .coach-week-days) > [data-today] { color: var(--text); font-weight: 600; }
+/* Full is done, a ring is ahead, a dot is a day that was not done: told apart by shape. */
+:where(.standing[data-kind="coach"] .coach-week-days) > i { inline-size: var(--space-3); block-size: var(--space-3); border-radius: var(--radius-circle); }
+:where(.standing[data-kind="coach"] .coach-week-days) > [data-mark="done"] { background: var(--text); }
+:where(.standing[data-kind="coach"] .coach-week-days) > [data-mark="ahead"] { box-shadow: inset 0 0 0 1.5px var(--standing-ring); }
+:where(.standing[data-kind="coach"] .coach-week-days) > [data-mark="ahead"][data-now] { box-shadow: inset 0 0 0 2px var(--text); }
+:where(.standing[data-kind="coach"] .coach-week-days) > [data-mark="open"] { inline-size: var(--space-1); block-size: var(--space-1); background: var(--muted); }
+
+/* One kind of row for everything: its name, what about it, its days, its action at the end. */
+:where(.standing[data-kind="coach"]) .coach-week-cell { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 var(--space-4); padding-block: var(--space-1); }
+:where(.standing[data-kind="coach"] .coach-week-cell) > b { color: var(--text); font-size: var(--font-response); font-weight: 500; line-height: 1.4; overflow-wrap: anywhere; text-wrap: pretty; }
+:where(.standing[data-kind="coach"] .coach-week-cell) > span { grid-column: 1; color: var(--text-dim); font-size: var(--standing-small); line-height: 1.5; text-wrap: pretty; }
+:where(.standing[data-kind="coach"] .coach-week-cell) > .coach-week-days { grid-area: 1 / 2 / span 2; }
+:where(.standing[data-kind="coach"]) .coach-week-step { display: grid; grid-template-columns: minmax(0, 1fr) var(--icon-sm); align-items: center; gap: var(--space-3); padding-block: var(--space-2); }
+:where(.standing[data-kind="coach"] .coach-week-step) > .coach-more { justify-self: end; margin-block: calc(var(--space-3) * -1); }
+/* What can be done with a row that is closed. */
+:where(.standing[data-kind="coach"]) .coach-week-held { padding-block-end: var(--space-3); }
+:where(.standing[data-kind="coach"]) .coach-week-foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-2) var(--space-5); }
+:where(.standing[data-kind="coach"] .standing-folds) > .coach-week-foot { padding-block-start: var(--space-4); }
+:where(.standing[data-kind="coach"] .standing-folds) > .coach-week-foot:not(:last-child) { padding-block-end: var(--space-4); }
+:where(.standing[data-kind="coach"] .coach-week-foot) > .standing-edit { flex: 1; }
+/* The plus itself begins where the names begin. */
+:where(.standing[data-kind="coach"]) :where(.coach-week-foot, .coach-path-stack > .standing-acts) > .standing-act > svg { margin-inline-start: calc(var(--space-1) * -1); }
+:where(.standing[data-kind="coach"]) .coach-path-stack { display: flex; flex-direction: column; gap: var(--space-2); }
+:where(.standing[data-kind="coach"]) .coach-path-day { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-5); padding-block-end: var(--space-3); }
+:where(.standing[data-kind="coach"]) .coach-path-open { padding-block: var(--space-3); }
+
 /* Several words changed at once, one under another; the numbers side by side. */
 :where(.standing[data-kind="coach"]) .coach-form { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-4) var(--space-3); max-inline-size: var(--standing-prose); }
 :where(.standing[data-kind="coach"] .coach-form) > * { grid-column: 1 / -1; }
-:where(.standing[data-kind="coach"]) .coach-form-field:is([data-field="from"], [data-field="to"], [data-field="unit"]) { grid-column: span 1; }
+:where(.standing[data-kind="coach"]) .coach-form-field:is([data-field="from"], [data-field="to"], [data-field="unit"], [data-field="time"], [data-field="minutes"]) { grid-column: span 1; }
 :where(.standing[data-kind="coach"]) .coach-form-field { display: flex; flex-direction: column; justify-content: end; gap: var(--space-1); min-inline-size: 0; }
 :where(.standing[data-kind="coach"] .coach-form-field) > span { color: var(--text-dim); font-size: var(--standing-small); }
+/* It grows with its words. */
+:where(.standing[data-kind="coach"] .coach-form-field) > .ui-textarea { resize: none; }
+/* Seven days in one line at any width; a rhythm without days of its own stands under them. */
+:where(.standing[data-kind="coach"]) .coach-weekdays { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: var(--space-1); max-inline-size: 24rem; }
+:where(.standing[data-kind="coach"] .coach-weekdays) > .standing-reply { min-inline-size: 0; max-inline-size: none; padding-inline: 0; color: var(--text-dim); }
+:where(.standing[data-kind="coach"] .coach-weekdays) > .standing-reply:nth-child(n + 8) { grid-column: 1 / -1; justify-self: start; padding-inline: var(--space-3); }
+:where(.standing[data-kind="coach"] .coach-weekdays) > .standing-reply[aria-pressed="true"] { color: var(--text); }
+
+@container standing (max-width: 36rem) {
+  :where(.standing[data-kind="coach"]) .coach-week { --coach-day: max(var(--icon-lg), calc(var(--standing-small) * 1.6)); }
+  /* The name takes the width; the days stand beside what is about it, or under it where the words are large. */
+  :where(.standing[data-kind="coach"]) .coach-week-cell { display: flex; flex-wrap: wrap; justify-content: end; }
+  :where(.standing[data-kind="coach"] .coach-week-cell) > b { flex: 1 0 100%; }
+  :where(.standing[data-kind="coach"] .coach-week-cell) > span { flex: 1 1 calc(var(--standing-small) * 10); min-inline-size: 0; }
+  :where(.standing[data-kind="coach"] .coach-week-cell) > .coach-week-days { flex: none; min-block-size: calc(var(--standing-small) * 1.5); }
+  /* An hour needs more room than a number. */
+  :where(.standing[data-kind="coach"]) .coach-practice-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

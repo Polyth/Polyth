@@ -202,7 +202,9 @@ Compose these before drawing anything new; that is what makes variants one hand.
 | `StandingRecord` | Something set down: icon, words, quiet actions. `row` for a line of a list |
 | `StandingOffer` | One thing to decide or to start; answered, it keeps its words and place |
 | `StandingReplies` | The person's unsaid words, under a question |
-| `StandingFolds` > `li` > `StandingFold` | Lines that open in place |
+| `StandingFolds` > `li` > `StandingFold` | Lines that open in place; `whole` is a line the variant draws itself |
+| `StandingGo` | A line like them that leads elsewhere |
+| `StandingTopic` | A part of a page: its name, what it comes to (`gist`), what it holds |
 | `StandingAct`, `StandingLink` | An action in words; words that lead somewhere |
 | `StandingMishap`, `StandingWait` | What went wrong, where it did; words on their way |
 | `StandingTurn`, `StandingLong` | One message of the counterpart as a bubble with its line under it; a long one folded to its beginning |

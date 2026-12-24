@@ -150,10 +150,12 @@ export const StandingWait = ({ lines = 3 }: { lines?: number }) => (
 
 /** One line that opens in place: a stretch of time, a set of checks, the rest
  *  of the day. The line under the finger stays under it. */
-export function StandingFold({ title, gist, children, defaultOpen = false, open: controlled, onToggle, busy, quiet, ...line }: {
-  title: ReactNode;
+export function StandingFold({ title, gist, whole, children, defaultOpen = false, open: controlled, onToggle, busy, quiet, ...line }: {
+  title?: ReactNode;
   /** What made it different; gone while it is open, for its content says it. */
   gist?: ReactNode;
+  /** The variant's own line in place of both; it stays as it is while open. */
+  whole?: ReactNode;
   children?: ReactNode;
   defaultOpen?: boolean;
   open?: boolean;
@@ -178,7 +180,7 @@ export function StandingFold({ title, gist, children, defaultOpen = false, open:
           if (onToggle) onToggle(); else setOwn(!own);
         }}
       >
-        <span><b>{title}</b>{gist && !open && <span>{gist}</span>}</span>
+        {whole ?? <span className="standing-fold-words"><b>{title}</b>{gist && !open && <span>{gist}</span>}</span>}
         <Icon icon={open ? ChevronDownIcon : ChevronRightIcon} size="sm" />
       </button>
       {(open || busy) && <div className="standing-open" id={region}>{busy && !open ? <StandingWait /> : children}</div>}
@@ -186,17 +188,38 @@ export function StandingFold({ title, gist, children, defaultOpen = false, open:
   );
 }
 
+/** A line like them that leads elsewhere instead: to another goal, to a whole report. */
+export const StandingGo = ({ children, ...rest }: ComponentProps<"button">) => (
+  <button type="button" className="standing-fold" {...rest}>
+    {children}
+    <Icon icon={ChevronRightIcon} size="sm" />
+  </button>
+);
+
 /** Folds under one another, parted by hairlines. */
 export const StandingFolds = ({ children, label }: { children: ReactNode; label?: string }) => (
   <ul className="standing-folds" aria-label={label}>{children}</ul>
 );
 
-/** A part of a page of lines: its name, a hairline, what it holds. */
-export function StandingTopic({ title, children, className }: { title: ReactNode; children: ReactNode; className?: string }) {
+/** A part of a page: its name, what it comes to, and what it holds under a hairline. */
+export function StandingTopic({ title, gist, aside, children, className }: {
+  title: ReactNode;
+  gist?: ReactNode;
+  /** At the end of the name's line. */
+  aside?: ReactNode;
+  children: ReactNode;
+  className?: string;
+}) {
   const name = useId();
   return (
     <section className={`standing-topic${className ? ` ${className}` : ""}`} aria-labelledby={name}>
-      <h2 className="standing-topic-name"><span id={name}>{title}</span></h2>
+      <div className="standing-topic-head">
+        <div>
+          <h2 id={name}>{title}</h2>
+          {gist && <p>{gist}</p>}
+        </div>
+        {aside}
+      </div>
       {children}
     </section>
   );

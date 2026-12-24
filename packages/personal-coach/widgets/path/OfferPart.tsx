@@ -4,8 +4,8 @@ import type { CoachProposalDto } from "../api.ts";
 import { coachLocalDateKey } from "../coachTime.ts";
 import { useLabels } from "../MeasureChart.tsx";
 import type { CoachPageProps } from "../pages.ts";
+import { practiceChangeLines, rhythmText } from "../practiceText.ts";
 import { t } from "../strings.ts";
-import { rhythmText } from "./PracticesPart.tsx";
 import type { PathState } from "./usePath.ts";
 
 const words = (value: unknown): string => (typeof value === "string" ? value.trim() : "");
@@ -28,6 +28,7 @@ export function OfferPart({ proposal, answered, path, timeZone, props, onAnswere
   const at = [payload.dueAt, payload.plannedFor].find((value): value is number => typeof value === "number");
   // Said in words, never as raw data: an answer needs to know what it changes.
   const what = type === "routine" ? rhythmText(payload) : type === "goal" ? words(payload.desiredOutcome) : type === "commitment" ? (at === undefined ? t("coach.path.offer.noDate") : labels.heading(coachLocalDateKey(at, timeZone))) : "";
+  const changes = type === "routine-change" ? practiceChangeLines(payload) : [];
   const decide = async (how: "accepted" | "rejected"): Promise<void> => {
     setBusy(true); setFailed(false);
     try {
@@ -50,6 +51,7 @@ export function OfferPart({ proposal, answered, path, timeZone, props, onAnswere
       )}
     >
       {!answered && what && <p className="standing-note">{what}</p>}
+      {!answered && !!changes.length && <ul className="coach-changes">{changes.map((line) => <li key={line}>{line}</li>)}</ul>}
       {failed && <StandingMishap>{t("coach.path.failed")}</StandingMishap>}
     </StandingOffer>
   );

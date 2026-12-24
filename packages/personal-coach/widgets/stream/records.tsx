@@ -9,6 +9,7 @@ import type { CoachFeel, CoachProposalDto, CoachRunOffer } from "../api.ts";
 import { MeasureLog } from "../MeasureLog.tsx";
 import { formatClock, formatWhen } from "../parts.tsx";
 import { practiceView, stepAmount } from "../planModel.ts";
+import { practiceChangeLines } from "../practiceText.ts";
 import { offerProposal, offerReason } from "../runCopy.ts";
 import { t, tn } from "../strings.ts";
 import { useWork } from "./act.ts";
@@ -155,6 +156,7 @@ function proposalLines({ type, payload }: CoachProposalDto, timeZone: string): s
       ...view.steps.map((step) => [step.title, stepAmount(step)].filter(Boolean).join(", ")),
     ].filter(Boolean);
   }
+  if (type === "routine-change") return practiceChangeLines(payload);
   if (type === "commitment") return [formatWhen(number("dueAt") ?? number("plannedFor"), timeZone) ?? t("coach.stream.proposal.noDate")];
   return [text(type === "goal" ? "desiredOutcome" : "summary")].filter((line): line is string => !!line);
 }

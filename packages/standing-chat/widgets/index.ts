@@ -6,8 +6,8 @@ export { standingSource, type StandingQuery, type StandingRequest, type Standing
 export { useStanding, useStandingOptional, type StandingContextValue } from "./context.ts";
 export { StandingSaid, StandingYou } from "./words.tsx";
 export {
-  StandingAct, StandingEdit, StandingFold, StandingFolds, StandingIcon, StandingLine, StandingLines, StandingLink, StandingMishap, StandingOffer,
-  StandingRecord, StandingReplies, StandingTopic, StandingUnder, StandingWait, type StandingAnswer,
+  StandingAct, StandingEdit, StandingFold, StandingFolds, StandingGo, StandingIcon, StandingLine, StandingLines, StandingLink, StandingMishap,
+  StandingOffer, StandingRecord, StandingReplies, StandingTopic, StandingUnder, StandingWait, type StandingAnswer,
 } from "./pieces.tsx";
 export { useEntryPress } from "./press.ts";
 export { StandingLong, StandingTurn } from "./turn.tsx";

@@ -52,17 +52,6 @@ const queryEnum = <T extends string>(value: string | null, name: string, allowed
   return value as T;
 };
 
-const cadenceOf = (raw: unknown): CoachRoutineCadence => {
-  const value = raw as Record<string, unknown> | undefined;
-  if (!value || typeof value !== "object") throw invalid("cadence is required");
-  if (value.kind === "daily") return { kind: "daily" };
-  if (value.kind === "weekly") {
-    return { kind: "weekly", days: Array.isArray(value.days) ? value.days.map(Number) : [] };
-  }
-  if (value.kind === "interval") return { kind: "interval", everyDays: Number(value.everyDays) };
-  throw invalid("unsupported cadence kind");
-};
-
 /** The one line about the day ("Один рядок про день"). */
 export const DAY_REFLECTION_MAX = 280;
 
@@ -279,7 +268,7 @@ export function personalCoachRoutes(service: CoachStoreResolver, now: () => numb
       json(200, store.createRoutine({
         ...(optionalString(input.goalId) ? { goalId: optionalString(input.goalId)! } : {}),
         title: String(input.title ?? ""),
-        cadence: cadenceOf(input.cadence),
+        cadence: input.cadence as CoachRoutineCadence,
         ...(input.preferredMinuteOfDay !== undefined
           ? { preferredMinuteOfDay: Number(input.preferredMinuteOfDay) }
           : {}),
@@ -325,10 +314,11 @@ export function personalCoachRoutes(service: CoachStoreResolver, now: () => numb
       json(200, store.updateRoutine(decodeURIComponent(match[1]!), {
         ...(input.goalId !== undefined ? { goalId: input.goalId === null ? null : String(input.goalId) } : {}),
         ...(input.title !== undefined ? { title: String(input.title) } : {}),
-        ...(input.cadence !== undefined ? { cadence: cadenceOf(input.cadence) } : {}),
+        ...(input.cadence !== undefined ? { cadence: input.cadence as CoachRoutineCadence } : {}),
         ...(input.preferredMinuteOfDay !== undefined
           ? { preferredMinuteOfDay: input.preferredMinuteOfDay === null ? null : Number(input.preferredMinuteOfDay) }
           : {}),
+        ...(input.minutes !== undefined ? { minutes: input.minutes } : {}),
         ...(input.status !== undefined ? { status: String(input.status) as CoachRoutineStatus } : {}),
       }));
       return true;

@@ -152,6 +152,49 @@ test("this week lists due, done and skipped per routine and day", () => {
   assert.equal(row!.days.find((d) => d.dateKey === "2026-12-18")!.skipped, true);
 });
 
+test("this week runs from Monday to Sunday, days ahead included, and knows the next day", () => {
+  const thursday = "2026-12-17T12:00:00Z";
+  const week = (one: CoachRoutine, more: Partial<FactsSnapshot> = {}, now = thursday) => practicesWeek({ ...snapshot({ now, routines: [one], done: [["a", "2026-12-14"]] }), ...more })[0]!;
+  const due = (row: ReturnType<typeof week>) => row.week.filter((d) => d.due).map((d) => d.dateKey.slice(-2)).join(" ");
+  const weekdays = week(routine("a", "2026-01-01T00:00:00Z", { kind: "weekly", days: [1, 4, 0] }));
+  assert.deepEqual([weekdays.week[0]!.dateKey, weekdays.week[6]!.dateKey], ["2026-12-14", "2026-12-20"]);
+  assert.equal(due(weekdays), "14 17 20");
+  assert.equal(weekdays.week[0]!.done, true);
+  assert.equal(weekdays.next, "2026-12-17", "today is still open");
+  // The server alone knows where an interval began.
+  const everyThird = week(routine("a", "2026-12-15T09:00:00Z", { kind: "interval", everyDays: 3 }));
+  assert.equal(due(everyThird), "15 18");
+  assert.equal(everyThird.next, "2026-12-18");
+  const answered = week(routine("a", "2026-01-01T00:00:00Z", { kind: "weekly", days: [4] }), { occurrences: [{ routineId: "a", dateKey: "2026-12-17", status: "skipped" }] });
+  assert.equal(answered.next, "2026-12-24");
+  assert.equal(week(routine("a", "2026-01-01T00:00:00Z"), {}, "2026-12-20T12:00:00Z").week[0]!.dateKey, "2026-12-14", "Sunday ends the week");
+});
+
+test("another rhythm does not reach back: days before it are judged by the one that stood then", () => {
+  const wednesday = at("2026-12-16T10:00:00Z");
+  const due = (cadence: CoachRoutine["cadence"], earlier: CoachRoutine["earlier"]) => {
+    const one = { ...routine("a", "2026-01-01T00:00:00Z", cadence), ...(earlier ? { earlier } : {}) };
+    return practicesWeek(snapshot({ now: "2026-12-17T12:00:00Z", routines: [one] }))[0]!.week.filter((d) => d.due).map((d) => d.dateKey.slice(-2)).join(" ");
+  };
+  const monday = { kind: "weekly" as const, days: [1] };
+  assert.equal(due({ kind: "daily" }, [{ cadence: monday, until: wednesday }]), "14 16 17 18 19 20", "Tuesday was never planned");
+  assert.equal(due(monday, [{ cadence: { kind: "daily" }, until: wednesday }]), "14 15", "and what was planned stays so");
+  assert.equal(due({ kind: "interval", everyDays: 3 }, [{ cadence: monday, until: wednesday }]), "14 16 19", "an interval begins with the change");
+  const twice = [{ cadence: monday, until: at("2026-12-15T09:00:00Z") }, { cadence: { kind: "daily" as const }, until: wednesday }];
+  assert.equal(due({ kind: "weekly", days: [6] }, twice), "14 15 19");
+});
+
+test("a day it rests for the sake of health is neither due nor next", () => {
+  const daily = routine("a", "2026-01-01T00:00:00Z");
+  const hold = (scope: "today" | "until_better", dateKey: string) => [{ id: "h", itemId: "a", scope, reason: "knee", dateKey, createdAt: 0 }] as unknown as FactsSnapshot["holds"];
+  const of = (holds: FactsSnapshot["holds"]) => practicesWeek({ ...snapshot({ now: "2026-12-17T12:00:00Z", routines: [daily] }), ...(holds ? { holds } : {}) })[0]!;
+  const today = of(hold("today", "2026-12-17"));
+  assert.deepEqual([today.week[3]!.due, today.week[4]!.due, today.next], [false, true, "2026-12-18"]);
+  const until = of(hold("until_better", "2026-12-16"));
+  assert.deepEqual(until.week.map((d) => d.due), [true, true, false, false, false, false, false]);
+  assert.equal(until.next, null);
+});
+
 const entries = (rows: Array<[string, number]>) => rows.map(([iso, value]) => ({ at: at(iso), value }));
 
 test("milestones for an increasing goal carry the first crossing date", () => {

@@ -55,6 +55,9 @@
 :where(.standing[data-kind="coach"]) .coach-row-form > .standing-acts { flex: 1 0 100%; }
 :where(.standing[data-kind="coach"]) .coach-today .standing-open > * + * { margin-block-start: var(--space-3); }
 
+/* Chosen is weight and a thicker ring in ink: the accent is kept for what to do now. */
+:where(.standing[data-kind="coach"]) .standing-reply[aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--text); font-weight: 600; }
+
 /* ==== a suggestion looked into ============================================ */
 :where(.standing[data-kind="coach"]) .coach-changes { margin: 0; padding: 0; color: var(--text); font-size: var(--font-response); line-height: var(--font-response-lh); list-style: none; }
 

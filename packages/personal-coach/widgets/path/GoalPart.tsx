@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import type { WebMenuEntry } from "@polyth/web-sdk";
-import { StandingAct, StandingMishap, StandingRecord, StandingWait } from "@polyth/standing-chat/widgets";
+import { StandingAct, StandingLine, StandingLines, StandingLink, StandingMishap, StandingRecord, StandingWait } from "@polyth/standing-chat/widgets";
 import type { CoachGoalDto, CoachHeldDto } from "../api.ts";
 import { coachLocalDateKey } from "../coachTime.ts";
 import { crossedMark, type Mark } from "../celebrate.ts";
@@ -8,7 +8,7 @@ import { MeasureChart, useLabels } from "../MeasureChart.tsx";
 import { MeasureLog } from "../MeasureLog.tsx";
 import { byDay, measured } from "../measureModel.ts";
 import type { CoachPageProps } from "../pages.ts";
-import { leadsTo, type Leads } from "../pathModel.ts";
+import { leadsTo, milestoneRows, type Leads } from "../pathModel.ts";
 import { measureProgress } from "../planModel.ts";
 import { t } from "../strings.ts";
 import { useFocusBack } from "../useFocusBack.ts";
@@ -19,8 +19,25 @@ import type { PathState } from "./usePath.ts";
 import { oneStop } from "../../src/sentence.ts";
 import { oneEnd } from "./waits.ts";
 
-export const MILE = { 25: "coach.path.mile.quarter", 50: "coach.path.mile.half", 75: "coach.path.mile.most", 100: "coach.path.mile.whole" } as const;
+const MILE = { 25: "coach.path.mile.quarter", 50: "coach.path.mile.half", 75: "coach.path.mile.most", 100: "coach.path.mile.whole" } as const;
 const bare = (text: string): string => text.trim().replace(/[.!…]+$/, "");
+
+/** All the marks on the way; a reached one leads to its day. */
+function Marks({ way, open }: { way: NonNullable<PathState["way"]>; open: CoachPageProps["open"] }): ReactNode {
+  const labels = useLabels();
+  return (
+    <StandingLines label={t("coach.path.milestones")}>
+      {milestoneRows(way).map(({ pct, value, reached, dateKey }) => {
+        const name = t(MILE[pct as keyof typeof MILE] ?? MILE[100]);
+        return (
+          <StandingLine key={pct} name={measured(value, way.measure.unit)}>
+            {reached && dateKey ? <StandingLink onClick={() => open({ day: dateKey })}>{t("coach.path.mile.on", { name, date: labels.date(dateKey) })}</StandingLink> : name}
+          </StandingLine>
+        );
+      })}
+    </StandingLines>
+  );
+}
 
 /** The goal the page is about now: its words, its way, and what can be done with it. */
 export function GoalPart({ path, goal, held, today, timeZone, props }: {
@@ -36,6 +53,7 @@ export function GoalPart({ path, goal, held, today, timeZone, props }: {
   const { Button } = ui;
   const [mode, setMode] = useState<null | "log" | "title" | "measure">(() => (hasUnsaved(goal.id) ? "title" : null));
   const [failed, setFailed] = useState(false);
+  const [marks, setMarks] = useState(false);
   const [logged, setLogged] = useState<{ value: number; mark: Mark | null } | null>(null);
   const { measure } = goal;
   const way = path.way;
@@ -69,17 +87,20 @@ export function GoalPart({ path, goal, held, today, timeZone, props }: {
 
   const main = goal.priority === 3;
   const active = goal.status === "active";
+  const several = (path.data?.goals ?? []).filter(({ status }) => status === "active").length > 1;
   const entries: WebMenuEntry[] = [
     { id: "edit", label: t("coach.path.edit"), onSelect: () => setMode("title") },
     { id: "discuss", label: t("coach.path.discuss"), onSelect: () => props.write({ text: t("coach.path.aboutGoal", { title: goal.title }) }) },
+    ...(active && !measure ? [{ id: "measure", label: t("coach.path.addMeasure"), onSelect: () => setMode("measure") }] : []),
     "separator",
     ...(active ? [{ id: "main", label: t(main ? "coach.path.clearMain" : "coach.path.makeMain"), onSelect: () => setMain(!main) }] : []),
     active ? { id: "pause", label: t("coach.path.pause"), onSelect: () => setStatus("paused") } : { id: "resume", label: t("coach.path.resume"), onSelect: () => setStatus("active") },
     ...(goal.status === "completed" ? [] : [{ id: "complete", label: t("coach.path.complete"), onSelect: () => setStatus("completed") }]),
     ...(goal.status === "cancelled" ? [] : [{ id: "archive", label: t("coach.path.archive"), onSelect: () => setStatus("cancelled") }]),
   ];
+  // Said only when it tells something: which of several it is, by when, or that it rests.
   const kicker = goal.status === "paused" ? t("coach.path.paused") : goal.status === "completed" ? t("coach.path.reachedGoal") : goal.status === "cancelled" ? t("coach.path.archived")
-    : until ? t("coach.path.goalUntil", { date: labels.date(until) }) : t(main ? "coach.path.goalNow" : "coach.path.goalOther");
+    : until ? t("coach.path.goalUntil", { date: labels.date(until) }) : main && several ? t("coach.path.goalNow") : null;
 
   if (mode === "title" || mode === "measure") return <GoalForm goal={goal} ui={ui} focus={mode} onSave={save} onClose={rest} />;
 
@@ -93,19 +114,21 @@ export function GoalPart({ path, goal, held, today, timeZone, props }: {
         reason: bare(leads.reason).replace(/^./, (first) => first.toLocaleLowerCase()), date: leads.reviewOn ? labels.date(leads.reviewOn) : "",
       }))
         : t(`coach.path.leads.${leads.kind}`);
+  const nearest = way?.current == null ? undefined : milestoneRows(way).find(({ next }) => next);
+  const about = goal.why || goal.desiredOutcome;
   const [first, last] = [points[0], points[points.length - 1]];
   return (
     <section className="coach-path-goal" aria-labelledby="coach-path-goal">
       <div className="coach-path-title">
         <div>
-          <p className="standing-kicker">{kicker}</p>
+          {kicker && <p className="standing-kicker">{kicker}</p>}
           <h2 className="standing-big" id="coach-path-goal" tabIndex={-1}>{goal.title}</h2>
         </div>
         <More ui={ui} label={t("coach.path.more", { title: goal.title })} title={goal.title} entries={entries} />
       </div>
-      {goal.why && <p className="standing-note">{goal.why}</p>}
-      {goal.desiredOutcome && <p className="standing-note">{goal.desiredOutcome}</p>}
+      {about && <p className="standing-note">{about}</p>}
       {failed && <StandingMishap>{t("coach.path.failed")}</StandingMishap>}
+      {sentence && <p className="coach-goes">{sentence}</p>}
       {measure && first && last && (
         <MeasureChart
           points={points} {...(unit ? { unit } : {})} target={measure.target} {...(until ? { until } : {})}
@@ -118,8 +141,6 @@ export function GoalPart({ path, goal, held, today, timeZone, props }: {
         ? <StandingMishap actions={<StandingAct onClick={() => void path.reload()}>{t("coach.path.retry")}</StandingAct>}>{t("coach.path.loadFailed2")}</StandingMishap>
         : <StandingWait lines={4} />)}
       {measure && way && !points.length && <p className="standing-note">{t("coach.path.noResults")}</p>}
-      {sentence && <p className="standing-note">{sentence}</p>}
-      {!measure && active && <p className="standing-note">{t("coach.path.noMeasure")}</p>}
       {logged && mode !== "log" && (
         <div role="status">
           <StandingRecord icon={DoneIcon}>
@@ -128,14 +149,22 @@ export function GoalPart({ path, goal, held, today, timeZone, props }: {
         </div>
       )}
       {measure && mode === "log" && <MeasureLog goal={{ id: goal.id, title: goal.title, measure }} onSave={log} onCancel={rest} />}
-      {active && mode !== "log" && (
-        <div className="standing-acts">
-          {leads?.kind === "reached" && <Button variant="quiet" onClick={() => setStatus("completed")}>{t("coach.path.complete")}</Button>}
-          {measure
-            ? <Button variant="quiet" onClick={() => { setLogged(null); setMode("log"); }}>{t("coach.path.log")}</Button>
-            : <Button variant="quiet" onClick={() => setMode("measure")}>{t("coach.path.addMeasure")}</Button>}
+      {measure && mode !== "log" && (
+        <div className="coach-way-foot">
+          {active && (
+            <div className="standing-acts">
+              {leads?.kind === "reached" && <Button variant="quiet" onClick={() => setStatus("completed")}>{t("coach.path.complete")}</Button>}
+              <Button variant="quiet" onClick={() => { setLogged(null); setMode("log"); }}>{t("coach.path.log")}</Button>
+            </div>
+          )}
+          {!!way?.milestones.length && (
+            <StandingLink aria-expanded={marks} onClick={() => setMarks(!marks)}>
+              {nearest ? t("coach.path.mile.next", { value: measured(nearest.value, unit), left: t("coach.path.mile.left", { left: measured(Math.abs(nearest.value - way.current!)) }) }) : t("coach.path.milestones")}
+            </StandingLink>
+          )}
         </div>
       )}
+      {marks && way && mode !== "log" && <Marks way={way} open={props.open} />}
     </section>
   );
 }
