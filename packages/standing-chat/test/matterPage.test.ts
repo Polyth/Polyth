@@ -24,7 +24,7 @@ const { act, createElement } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { setLocale } = await import("../../../apps/web/src/i18n/index.ts");
 const { setSessions } = await import("../../../apps/web/src/store.ts");
-const { createStandingStream, Standing } = await import("../widgets/index.ts");
+const { createStandingStream, factWords, Standing } = await import("../widgets/index.ts");
 const { isMeant, REPLACED_MS } = await import("../widgets/matters/press.tsx");
 const { midSentence, permissionWords, quickQuestion, wholeAnswer } = await import("../widgets/matters/ask.ts");
 const { matterSteps, matterTalk } = await import("../widgets/matters/chat.ts");
@@ -347,7 +347,17 @@ test("questions and permissions in the words of a matter", () => {
   for (const title of ["mail_send", "mcp::mail", "curl https://x.example/a", "Bash"]) assert.equal(wants(title).title, null, title);
   assert.deepEqual(wants("Send the letter", ["To: Ann", "as it is"]).facts, [{ name: "To", value: "Ann" }, { value: "as it is" }]);
   assert.deepEqual(wants("Send the letter").facts, [{ value: "raw" }], "what is asked for is never hidden");
+  assert.deepEqual(wants("Send the letter", ["To: \t Ann"]).facts, [{ name: "To", value: "Ann" }]);
   assert.deepEqual([midSentence("Send it"), midSentence("PDF now")], ["send it", "PDF now"]);
+});
+
+test("each person stands on a line of their own, however long the list", () => {
+  const to = (value: string) => factWords({ key: "to", value } as never);
+  assert.equal(to("Ann <ann@example.com>, bob@example.com, c@example.com"), "Ann <ann@example.com>\nbob@example.com\nc@example.com");
+  const started = performance.now();
+  const run = "@".repeat(200_000);
+  assert.equal(to(run), run);
+  assert.ok(performance.now() - started < 2_000);
 });
 
 test("the talk keeps the last words of a turn, the steps one line each", () => {

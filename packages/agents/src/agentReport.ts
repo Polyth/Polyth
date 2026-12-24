@@ -70,26 +70,32 @@ const URL_LIMIT = 500;
 /** The notebook a person and an agent share; every run reads it. */
 export const NOTEBOOK_LIMIT = 6_000;
 
+// One leading space, not a run of them: every use trims what it splits off, and
+// a run would be read again from each of its spaces.
+const DASH = /\s[—–-]\s+/;
+/** How much of a line is read as protocol. Every value taken from it is cut far
+ *  shorter; the body keeps the whole line. */
+const PROTOCOL_LINE_LIMIT = 2_000;
 // Markdown decoration a model may wrap around the keyword: "**Report:** …",
 // "> Report: …", "- Report: …".
 const DECOR = "[\\s>*_`~-]*";
-const REPORT_LINE = new RegExp(`^${DECOR}report${DECOR}:${DECOR}(quiet|update|alert)\\b${DECOR}(?:[—–:|·-]+\\s*)?(.*)$`, "i");
-const REMEMBER_LINE = new RegExp(`^${DECOR}remember${DECOR}:${DECOR}(.+)$`, "i");
+const REPORT_LINE = new RegExp(`^${DECOR}report${DECOR}:${DECOR}(quiet|update|alert)\\b${DECOR}(?:[—–:|·-]+\\s*)?(.*)$`, "is");
+const REMEMBER_LINE = new RegExp(`^${DECOR}remember${DECOR}:${DECOR}(.+)$`, "is");
 // "Needs you: …" is the person's own to-do; "Needs your OK: …" asks for a yes
 // or no the agent then acts on (group 1 says which).
-const NEEDS_LINE = new RegExp(`^${DECOR}needs[ \\t]+you(r[ \\t]+(?:ok|okay|approval|decision))?${DECOR}:${DECOR}(.+)$`, "i");
+const NEEDS_LINE = new RegExp(`^${DECOR}needs[ \\t]+you(r[ \\t]+(?:ok|okay|approval|decision))?${DECOR}:${DECOR}(.+)$`, "is");
 // "Asks you: <question> — <answer> | <answer>"; "Asks you (several):" lets more
 // than one be chosen (group 1).
-const ASKS_LINE = new RegExp(`^${DECOR}asks[ \\t]+you(?:[ \\t]*[(,][ \\t]*(several|many|multiple)[ \\t]*\\)?)?${DECOR}:${DECOR}(.+)$`, "i");
-const RESOLVED_LINE = new RegExp(`^${DECOR}resolved${DECOR}:${DECOR}(.+)$`, "i");
+const ASKS_LINE = new RegExp(`^${DECOR}asks[ \\t]+you(?:[ \\t]*[(,][ \\t]*(several|many|multiple)[ \\t]*\\)?)?${DECOR}:${DECOR}(.+)$`, "is");
+const RESOLVED_LINE = new RegExp(`^${DECOR}resolved${DECOR}:${DECOR}(.+)$`, "is");
 export const RESOLVED_PER_RUN = 6;
-const NEXT_WAKE_LINE = new RegExp(`^${DECOR}next[ \\t]+wake${DECOR}:${DECOR}(.+)$`, "i");
+const NEXT_WAKE_LINE = new RegExp(`^${DECOR}next[ \\t]+wake${DECOR}:${DECOR}(.+)$`, "is");
 export const NEXT_WAKE_LINE_LIMIT = 500;
 export const NEXT_WAKE_PER_RUN = 3;
 // Only spaces after the colon: decoration there may be the path's own first
 // character ("Artifact: _out/report.md"); `unwrapArtifactRef` takes off the
 // Markdown around the ref instead.
-const ARTIFACT_LINE = new RegExp(`^${DECOR}artifacts?${DECOR}:\\s*(.+)$`, "i");
+const ARTIFACT_LINE = new RegExp(`^${DECOR}artifacts?${DECOR}:\\s*(.+)$`, "is");
 export const ARTIFACTS_PER_REPORT = 12;
 export const RUN_ARTIFACT_LIMIT = 24;
 export const ARTIFACT_FILE_REF_LIMIT = 512;
@@ -125,7 +131,7 @@ function parseNeed(raw: string, decision = false): AgentNeed | undefined {
       text = text.replace(found[0], "");
     }
   }
-  const parts = text.split(/\s+[—–]\s+|\s+-\s+/).map((part) => part.trim()).filter((part) => part && !/^[—–:|·-]+$/.test(part));
+  const parts = text.split(DASH).map((part) => part.trim()).filter((part) => part && !/^[—–:|·-]+$/.test(part));
   const what = clean(parts[0] ?? "", NEED_TEXT_LIMIT);
   if (!what) return undefined;
   const detail = clean(parts.slice(1).join(" — "), NEED_DETAIL_LIMIT);
@@ -139,7 +145,7 @@ function parseNeed(raw: string, decision = false): AgentNeed | undefined {
 
 /** "<question> — <answer> | <answer> | <answer>"; the answers are optional. */
 function parseQuestion(raw: string, many: boolean): AgentNeed | undefined {
-  const parts = raw.split(/\s+[—–]\s+|\s+-\s+/);
+  const parts = raw.split(DASH);
   const last = parts.length > 1 && parts.at(-1)!.includes("|") ? parts.pop()! : "";
   const text = clean(parts[0] ?? "", NEED_TEXT_LIMIT);
   if (!text) return undefined;
@@ -258,7 +264,8 @@ export function parseAgentReport(text: string | undefined, options?: { projectRo
   const resolved: string[] = [];
   const nextWake: string[] = [];
   const artifacts: AgentRunArtifact[] = [];
-  lines.forEach((line, index) => {
+  lines.forEach((whole, index) => {
+    const line = whole.slice(0, PROTOCOL_LINE_LIMIT);
     if (FENCE.test(line)) {
       fenced = !fenced;
       return;
@@ -298,7 +305,7 @@ export function parseAgentReport(text: string | undefined, options?: { projectRo
     if (settled) {
       protocolAt.add(index);
       // Only the request's own words: a reason after a dash is commentary.
-      const value = clean(settled[1]!.split(/\s+[—–]\s+/)[0] ?? "", NEED_TEXT_LIMIT);
+      const value = clean(settled[1]!.split(/\s[—–]\s+/)[0] ?? "", NEED_TEXT_LIMIT);
       if (value && resolved.length < RESOLVED_PER_RUN && !resolved.includes(value)) resolved.push(value);
       return;
     }
@@ -312,7 +319,7 @@ export function parseAgentReport(text: string | undefined, options?: { projectRo
     const listed = ARTIFACT_LINE.exec(line);
     if (listed) {
       protocolAt.add(index);
-      const parts = listed[1]!.trim().split(/\s+[—–]\s+|\s+-\s+/);
+      const parts = listed[1]!.trim().split(DASH);
       const ref = safeArtifactRef(unwrapArtifactRef(parts[0] ?? ""), projectRoot);
       if (!ref || artifacts.length >= ARTIFACTS_PER_REPORT || artifacts.some((known) => known.ref === ref.ref)) return;
       const title = clean(parts.slice(1).join(" — "), ARTIFACT_TITLE_LIMIT);

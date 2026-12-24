@@ -36,8 +36,8 @@ export function permissionWords(request: PendingPermission): PermissionWords {
     title: named ? title : null,
     // Every line is there: what is asked for is never shortened.
     facts: lines.map((line) => line.trim()).filter((line) => line && line !== title).map((line) => {
-      const [, name, value] = /^([\p{L}][\p{L}\p{N} _-]{0,28}):\s+(.+)$/su.exec(line) ?? [];
-      return name ? { name, value: value! } : { value: line };
+      const [, name, value] = /^([\p{L}][\p{L}\p{N} _-]{0,28}):\s(.+)$/su.exec(line) ?? [];
+      return name ? { name, value: value!.trim() } : { value: line };
     }),
     risky: preview?.risk === "high" || !!preview?.reasons?.length,
   };
