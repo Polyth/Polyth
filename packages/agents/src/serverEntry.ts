@@ -42,7 +42,7 @@ import { checkWakeScript, runWakeScript, scriptEvents } from "./agentScript.ts";
 import { RunArchive, archiveFileFor } from "./runArchive.ts";
 import { CellStore } from "./cellStore.ts";
 import { DIGEST_MAX_OUTPUT_TOKENS, DIGEST_RESPONSE_SCHEMA } from "./agentDigest.ts";
-import { createLibrarian, type AgentHandover, type Librarian } from "./agentLibrarian.ts";
+import { createLibrarian, keepsCells, type AgentHandover, type Librarian } from "./agentLibrarian.ts";
 import { createAgentBook } from "./book.ts";
 import { createAgentMatters } from "./agentMatters.ts";
 import { lastReportOf } from "./agentHold.ts";
@@ -109,11 +109,15 @@ import {
   contextModeOf,
   exchangeAt,
   followUpRun,
+  DEFAULT_CELL_BUDGET_TOKENS,
   FOLLOW_UP_WINDOW_MS,
+  idleLimit,
   threadDecision,
   type AgentContinuation,
   type AgentFreshReason,
+  type ThreadCandidate,
   type ThreadDecision,
+  type ThreadInput,
   type ThreadSession,
   type ThreadTarget,
   type TopicVerdict,
@@ -364,7 +368,10 @@ export interface AgentThreadChoice {
   /** `rollingKeyOf(task)` now. */
   currentKey: string;
   /** The session the run could continue, when there is one. */
-  candidate?: { sessionId: string; at: number; key?: string };
+  candidate?: ThreadCandidate;
+  /** How long after its last exchange that session is continued by itself
+   *  (`idleLimit`); undefined: however long. */
+  idleAfterMs?: number;
   /** Fresh agents: the run the person's message follows up. */
   run?: ScheduleRunRecord;
 }
@@ -394,6 +401,7 @@ export async function chooseThread(
         sessionId: task.lastSessionId,
         at: last ? exchangeAt(last) : task.lastRunAt ?? 0,
         ...(task.rollingKey ? { key: task.rollingKey } : {}),
+        ...(last?.status === "running" ? { running: true } : {}),
       };
     }
   } else if (input.fixed) {
@@ -412,10 +420,17 @@ export async function chooseThread(
   } else if (input.personal) {
     // Only the person's words follow up a fresh agent's run; nothing else reads a session.
     run = followUpRun(task.history?.filter((record) => record.runId !== input.excludeRunId));
-    if (run?.sessionId) candidate = { sessionId: run.sessionId, at: exchangeAt(run), ...(run.key ? { key: run.key } : {}) };
+    if (run?.sessionId) {
+      candidate = {
+        sessionId: run.sessionId,
+        at: exchangeAt(run),
+        ...(run.key ? { key: run.key } : {}),
+        ...(run.status === "running" ? { running: true } : {}),
+      };
+    }
   }
   const session = candidate ? await sessionOf(task, candidate.sessionId) : undefined;
-  const decision = threadDecision({
+  const thread: ThreadInput = {
     mode,
     continuation,
     personal: input.personal,
@@ -428,8 +443,17 @@ export async function chooseThread(
     ...(mode === "rolling" && task.whenFull ? { whenFull: task.whenFull } : {}),
     ...(resume ? { resume: true } : {}),
     ...(input.followUpWindowMs !== undefined ? { followUpWindowMs: input.followUpWindowMs } : {}),
-  });
-  return { decision, currentKey, ...(candidate ? { candidate } : {}), ...(run ? { run } : {}) };
+    // Only a session that leaves a summary may be left early.
+    ...(keepsCells(task) ? { cellBudgetTokens: DEFAULT_CELL_BUDGET_TOKENS } : {}),
+  };
+  const idleAfterMs = idleLimit(thread);
+  return {
+    decision: threadDecision(thread),
+    currentKey,
+    ...(candidate ? { candidate } : {}),
+    ...(idleAfterMs !== undefined ? { idleAfterMs } : {}),
+    ...(run ? { run } : {}),
+  };
 }
 
 /** Where the person's message would go now, as a waiting message keeps it
@@ -475,10 +499,10 @@ export async function agentFollowUp(task: ScheduleTask, sessionOf: ThreadSession
     const sessionId = task.target?.sessionId ?? task.sessionId;
     return sessionId ? { sessionId, until: null } : { reason: "unavailable" };
   }
-  const { decision, candidate } = await chooseThread(task, { continuation: "auto", personal: true, now }, sessionOf);
+  const { decision, candidate, idleAfterMs } = await chooseThread(task, { continuation: "auto", personal: true, now }, sessionOf);
   if (!decision.continue) return { reason: decision.reason };
   const at = candidate?.at ?? now;
-  return { sessionId: decision.sessionId, at, until: mode === "new-session-per-run" ? at + FOLLOW_UP_WINDOW_MS : null };
+  return { sessionId: decision.sessionId, at, until: idleAfterMs !== undefined ? at + idleAfterMs : null };
 }
 
 export function scheduleRoutes(deps: {
@@ -1431,7 +1455,9 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
         const choice = await chooseThread(task, {
           continuation: automatic ? "auto" : wake.continuation ?? "auto", personal, now: wake.at, excludeRunId: runId,
           ...(wake.thread && !automatic ? { fixed: wake.thread } : {}),
-          ...(automatic ? { followUpWindowMs: AUTO_RECALL_WINDOW_MS } : {}),
+          // An agent whose sessions leave a summary goes on from that past the
+          // ordinary window, so no older session is offered to the topic check.
+          ...(automatic && !keepsCells(task) ? { followUpWindowMs: AUTO_RECALL_WINDOW_MS } : {}),
         }, threadSessionOf);
         if (automatic && personal && choice.decision.continue && choice.candidate) {
           const verdict = await topicVerdict(task, choice.decision.sessionId, wake.input ?? "", runId);
@@ -1472,7 +1498,8 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
           if (personal) answered = choice.candidate?.sessionId;
           if (mode === "dedicated-session") {
             rollingKey = currentKey;
-            if (decision.reason === "instructions-changed" || decision.reason === "context-full" || decision.reason === "compacted") {
+            if (decision.reason === "instructions-changed" || decision.reason === "context-full"
+              || decision.reason === "compacted" || decision.reason === "idle") {
               rotated = decision.reason;
             }
           }

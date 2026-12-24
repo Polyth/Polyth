@@ -42,10 +42,15 @@ export interface LibrarianDeps {
   now(): number;
 }
 
+/** Agents whose sessions are recorded and summarised: one owner, not a loop
+ *  file, not a chosen session. */
+export const keepsCells = (task: Pick<ScheduleTask, "ownerUserId" | "source" | "target" | "sessionId">): boolean =>
+  Boolean(task.ownerUserId) && task.source !== "loop-file" && contextModeOf(task) !== "existing-session";
+
 export interface AgentHandover { sessionId: string; capsule: string; threads: string[]; at: number }
 
 export interface Librarian {
-  /** One owner, not a loop file, not a chosen session. Nothing is done for any other agent. */
+  /** `keepsCells`. Nothing is done for any other agent. */
   eligible(task: ScheduleTask): boolean;
   /** A run starts in `sessionId`. `closing` names the session it leaves, with why. Never throws. */
   runStarted(task: ScheduleTask, sessionId: string, at: number, closing?: { sessionId: string; reason: string }): void;
@@ -79,9 +84,7 @@ export function createLibrarian(deps: LibrarianDeps): Librarian {
   const asking = new Map<string, Promise<void>>();
   let stopped = false;
 
-  const eligible = (task: ScheduleTask): boolean =>
-    Boolean(task.ownerUserId) && task.source !== "loop-file" && contextModeOf(task) !== "existing-session";
-  const serves = (task: ScheduleTask): boolean => !stopped && !removed.has(task.id) && eligible(task);
+  const serves = (task: ScheduleTask): boolean => !stopped && !removed.has(task.id) && keepsCells(task);
   const askingKey = (cell: AgentCell): string => JSON.stringify([cell.agentId, cell.sessionId]);
 
   /** Cells for the sessions that have none, once per process: done when the
@@ -274,7 +277,7 @@ export function createLibrarian(deps: LibrarianDeps): Librarian {
   };
 
   return {
-    eligible,
+    eligible: keepsCells,
 
     runStarted(task, sessionId, at, closing) {
       if (!serves(task)) return;
