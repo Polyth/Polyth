@@ -1286,6 +1286,11 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
     return result.text;
   };
 
+  /** The document's runs and the archived ones; the document's copy of a run wins. */
+  const withArchived = (kept: readonly ScheduleRunRecord[], older: readonly ScheduleRunRecord[]): ScheduleRunRecord[] => {
+    const here = new Set(kept.map((run) => run.runId));
+    return [...kept, ...older.filter((run) => !here.has(run.runId))];
+  };
   // One librarian beside each Space's document, over the file its run archive is in.
   const librarians = new Map<string, { cells: CellStore; librarian: Librarian }>();
   const librarianOf = (task: ScheduleTask): Librarian => {
@@ -1295,14 +1300,11 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
       const cells = new CellStore(file);
       const librarian = createLibrarian({
         cells,
-        runsOf: (agent, sessionId) => {
-          const kept = (agent.history ?? []).filter((run) => sessionId === undefined || run.sessionId === sessionId);
-          const here = new Set(kept.map((run) => run.runId));
-          const archive = archiveAt(file);
-          const older = sessionId === undefined
-            ? archive.runs(agent.id, 0, Number.MAX_SAFE_INTEGER)
-            : archive.bySession(agent.id, sessionId);
-          return [...kept, ...older.filter((run) => !here.has(run.runId))];
+        runsOf: (agent, sessionId) =>
+          withArchived((agent.history ?? []).filter((run) => run.sessionId === sessionId), archiveAt(file).bySession(agent.id, sessionId)),
+        allRuns: (agent) => {
+          const older = archiveAt(file).all(agent.id);
+          return { runs: withArchived(agent.history ?? [], older ?? []), whole: older !== undefined };
         },
         complete: (agent, systemPrompt, prompt, timeoutMs) => askSmallModel(agent, {
           systemPrompt,

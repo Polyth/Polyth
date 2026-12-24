@@ -1188,6 +1188,10 @@ export interface ScheduleService {
 }
 
 const HISTORY_LIMIT = 50;
+/** Runs past the limit stay in the document while the archive cannot take
+ *  them, up to this many. Past it the oldest are lost: with an archive that is
+ *  damaged for good, the document would otherwise grow with every run. */
+const HISTORY_CEILING = 200;
 /** How long after a run settled without a report its session is still read
  *  for one, and how often. */
 const LATE_REPORT_MS = 24 * 60 * 60_000;
@@ -1868,10 +1872,14 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
     const next = [rec, ...(t.history ?? [])];
     let kept = 0;
     // In the archive before the document without them is saved; one it could
-    // not take stays here and is offered again with the next run.
-    t.history = next.filter((run, index) => index < HISTORY_LIMIT
-      || (unsettled(run) && (kept += 1) <= HISTORY_LIMIT)
-      || !archiveOf(t).put(t.id, run));
+    // not take stays here and is offered again with the next run. After one
+    // refusal the rest are not offered now: each may wait for the same lock.
+    let taking = true;
+    t.history = next.filter((run, index) => {
+      if (index < HISTORY_LIMIT || (unsettled(run) && (kept += 1) <= HISTORY_LIMIT)) return true;
+      taking = taking && archiveOf(t).put(t.id, run);
+      return !taking && index < HISTORY_CEILING;
+    });
   };
 
   /** Notes from a run's report go into the notebook. A rolling session that
