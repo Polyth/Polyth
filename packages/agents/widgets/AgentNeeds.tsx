@@ -2,9 +2,11 @@
 // on the person's side: a yes or no it then acts on, a question, or something
 // only they can do. A pressed answer goes out as their words.
 import { useState, useSyncExternalStore } from "react";
+import { SESSION_MENTION_SCHEME } from "@polyth/contracts";
 import type { StandingEntryDto } from "@polyth/contracts/standing";
 import type { ScheduleRunDto } from "@polyth/session/web-api";
 import { tr } from "../../../apps/web/src/i18n/index.ts";
+import { SessionChatChip, TextWithChats } from "../../../apps/web/src/markdown.tsx";
 import { ExternalLinkIcon, Icon, UndoIcon } from "../../../apps/web/src/components/ui/index.ts";
 import { StandingIcon, StandingReplies, StandingUnder, useStanding, type StandingAnswer } from "@polyth/standing-chat/widgets";
 import { isToday } from "./agentDates.ts";
@@ -13,6 +15,7 @@ import { needKey, useAgentPage } from "./agentPage.tsx";
 export type RunNeed = NonNullable<ScheduleRunDto["needs"]>[number];
 
 const webLink = (url: string | undefined): string | undefined => (url && /^https?:\/\/[^\s]+$/i.test(url) ? url : undefined);
+const chatLink = (url: string | undefined): string | undefined => (url?.startsWith(SESSION_MENTION_SCHEME) ? url.slice(SESSION_MENTION_SCHEME.length) : undefined);
 
 /** The request as it stands now: the page knows an answer before the stream is read again. */
 export function useNeeds(run: ScheduleRunDto): RunNeed[] {
@@ -23,10 +26,12 @@ export function useNeeds(run: ScheduleRunDto): RunNeed[] {
 /** What it asks, inside a bubble. */
 export function NeedWords({ need, id }: { need: RunNeed; /** By which the page leads to it. */ id: string }) {
   const link = webLink(need.url);
+  const chat = chatLink(need.url);
   return (
     <div className="standing-ask" data-holds={id}>
-      <p dir="auto">{need.text}</p>
-      {need.detail && <p className="standing-ask-why" dir="auto">{need.detail}</p>}
+      <p dir="auto"><TextWithChats text={need.text} /></p>
+      {need.detail && <p className="standing-ask-why" dir="auto"><TextWithChats text={need.detail} /></p>}
+      {chat && <p><SessionChatChip sessionId={chat} /></p>}
       {link && (
         <a className="standing-file" href={link} target="_blank" rel="noopener noreferrer">
           <Icon icon={ExternalLinkIcon} size="sm" /><span>{/\/pull\/\d+/.test(link) ? tr("agents.openPr") : tr("agents.openLink")}</span>

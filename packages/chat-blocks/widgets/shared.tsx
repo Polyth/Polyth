@@ -2,12 +2,13 @@
 // mark, media with a monogram fallback, the problems panel and the Markdown
 // URL policy.
 import { createContext, useContext, useState, type ReactNode } from "react";
+import { SESSION_MENTION_SCHEME } from "@polyth/contracts";
 import type { MarkdownFenceContext, WebPackageHost } from "@polyth/web-sdk";
-import { Button, CheckIcon, CodeIcon, Icon, IconButton, RefreshIcon, WarningIcon, ZoomInIcon } from "../../../apps/web/src/components/ui/index.ts";
+import { Button, ChatIcon, CheckIcon, CodeIcon, ExternalLinkIcon, Icon, IconButton, RefreshIcon, WarningIcon, ZoomInIcon } from "../../../apps/web/src/components/ui/index.ts";
 import type { ChatBlockProblem } from "../src/parse.ts";
 import CopyButton from "../../../apps/web/src/components/CopyButton.tsx";
 import ImageLightbox, { type MarkdownImage } from "../../../apps/web/src/markdown/ImageLightbox.tsx";
-import { sanitizeLinkHref, workspaceImageSrc } from "../../../apps/web/src/markdown.tsx";
+import { ChatLink, sanitizeLinkHref, TextWithChats, workspaceImageSrc } from "../../../apps/web/src/markdown.tsx";
 import { fill, type ChatBlockStrings } from "./strings.ts";
 
 interface BlockTools {
@@ -26,7 +27,7 @@ export function BlockHead({ title, count, children }: { title: string; count?: s
   const tools = useContext(ToolsContext)!;
   return (
     <header className="chat-block-head">
-      {title && <span className="chat-block-title">{title}</span>}
+      {title && <span className="chat-block-title"><TextWithChats text={title} /></span>}
       {count && <span className="chat-block-count">{count}</span>}
       <div className="chat-block-tools">
         {children}
@@ -61,7 +62,7 @@ export function imageUrl(
   });
 }
 
-export const safeLink = (link: string | undefined): string | null => {
+const safeLink = (link: string | undefined): string | null => {
   if (!link) return null;
   const href = sanitizeLinkHref(link);
   return href && /^(https?:|mailto:)/i.test(href) ? href : null;
@@ -70,21 +71,49 @@ export const safeLink = (link: string | undefined): string | null => {
 // An http(s) URL in running text, without the sentence punctuation after it.
 const INLINE_URL_RE = /https?:\/\/[^\s<>"'`]+[^\s<>"'`.,;:!?)\]}»]/gi;
 
-/** Running cell text: `code` spans and http(s) URLs become code and links;
- *  everything else stays literal. A URL shows without its scheme. */
+const leadsToChat = (link: string | undefined): link is string => link?.startsWith(SESSION_MENTION_SCHEME) ?? false;
+
+/** The link of an item: a web address opens in a new tab, a chat opens here.
+ *  `otherwise` where there is none, or its chat is not the reader's to open. */
+export function ItemLink({ link, className, label, children, otherwise = null }: {
+  link: string | undefined; className: string; label?: string; children?: ReactNode; otherwise?: ReactNode;
+}) {
+  if (leadsToChat(link)) {
+    return (
+      <ChatLink sessionId={link.slice(SESSION_MENTION_SCHEME.length)} className={className} {...(label ? { label } : {})} otherwise={otherwise}>
+        {children}
+      </ChatLink>
+    );
+  }
+  const href = safeLink(link);
+  if (!href) return otherwise;
+  return <a className={className} href={href} target="_blank" rel="noopener noreferrer" aria-label={label}>{children}</a>;
+}
+
+/** The link of an item whose own press does something else, in its corner. */
+export function CornerLink({ link, label }: { link: string | undefined; label: string }) {
+  return (
+    <ItemLink link={link} className="chat-block-open" label={label}>
+      <Icon icon={leadsToChat(link) ? ChatIcon : ExternalLinkIcon} size="sm" />
+    </ItemLink>
+  );
+}
+
+/** Running cell text: chats, `code` spans and http(s) URLs become chips, code
+ *  and links; everything else stays literal. A URL shows without its scheme. */
 export function InlineText({ text }: { text: string }) {
   const parts = text.split(/(`[^`]+`)/g).filter(Boolean);
   const out: ReactNode[] = [];
   parts.forEach((part, i) => {
     if (part.length > 2 && part.startsWith("`") && part.endsWith("`")) {
-      out.push(<code key={i}>{part.slice(1, -1)}</code>);
+      out.push(<TextWithChats key={i} text={part.slice(1, -1)} code />);
       return;
     }
     let last = 0;
     for (const m of part.matchAll(INLINE_URL_RE)) {
       const href = safeLink(m[0]);
       if (!href) continue;
-      if (m.index > last) out.push(part.slice(last, m.index));
+      if (m.index > last) out.push(<TextWithChats key={`${i}-${last}-text`} text={part.slice(last, m.index)} />);
       out.push(
         <a key={`${i}-${m.index}`} className="chat-block-inline-link" href={href} target="_blank" rel="noopener noreferrer" title={m[0]}>
           {m[0].replace(/^https?:\/\/(?:www\.)?/i, "").replace(/\/$/, "")}
@@ -92,7 +121,7 @@ export function InlineText({ text }: { text: string }) {
       );
       last = m.index + m[0].length;
     }
-    if (last < part.length) out.push(part.slice(last));
+    if (last < part.length) out.push(<TextWithChats key={`${i}-${last}-text`} text={part.slice(last)} />);
   });
   return <>{out}</>;
 }

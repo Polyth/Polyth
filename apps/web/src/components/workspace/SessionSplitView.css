@@ -106,6 +106,8 @@ body:not(.desktop-app)[data-shell-layout="bare"] .app:not(:has(> .header[data-sh
   50% { opacity: 0.45; transform: scale(0.82); }
 }
 
+/* The way back from the focused chat keeps its own height in this taller row. */
+.session-split-header > .session-back--bar { align-self: center; }
 .session-split-title {
   font-size: var(--font-label);
   font-weight: 600;

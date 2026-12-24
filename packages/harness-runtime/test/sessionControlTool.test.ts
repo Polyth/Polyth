@@ -234,6 +234,9 @@ test("polyth tool can discover projects and autonomously orchestrate canonical c
     },
   }, toolContext);
   assert.match(created.output, /Fix mobile navigation/);
+  const linkOf = (output: string): string => (JSON.parse(output) as { session: { link: string } }).session.link;
+  assert.equal(linkOf(created.output), "[@Fix mobile navigation](polyth://session/spawned-p1)",
+    "a result about one chat hands the agent the link that names it to the person");
   assert.deepEqual(created.metadata, {
     action: "agent.spawn",
     projectId: "p1",
@@ -317,6 +320,7 @@ test("polyth tool can discover projects and autonomously orchestrate canonical c
   assert.equal(agents.parentSessionId, "caller");
   assert.equal(agents.agents.length, 1);
   assert.equal(agents.agents.every((agent) => agent.parentId === "caller"), true);
+  assert.equal(agents.agents.some((agent) => "link" in agent), false, "a list holds the id and the title once");
 
   const debug = JSON.parse((await execute!({
     action: "session.debug",
@@ -367,12 +371,13 @@ test("polyth tool can discover projects and autonomously orchestrate canonical c
     parameters: { projectId: "p2" },
   }, toolContext)).output) as { sessions: Array<{ id: string }> };
   assert.deepEqual(new Set(externalList.sessions.map((row) => row.id)), new Set(["other-project", "spawned-p2"]));
+  assert.equal(externalList.sessions.some((row) => "link" in row), false);
 
   const externalGet = await execute!({
     action: "session.get",
     parameters: { projectId: "p2", sessionId: "other-project" },
   }, toolContext);
-  assert.match(externalGet.output, /Foreign/);
+  assert.equal(linkOf(externalGet.output), "[@Foreign](polyth://session/other-project)");
 
   await assert.rejects(
     () => execute!({ action: "session.get", parameters: { sessionId: "other-project" } }, toolContext),

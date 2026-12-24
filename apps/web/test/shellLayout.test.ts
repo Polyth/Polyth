@@ -225,6 +225,15 @@ test("a docked group with nothing on it is not a bar, but is one while a launche
   assert.match(drag, /if \(box\.width === 0 && box\.height === 0\) return null;/);
 });
 
+test("without a title the bare line stands only for a way back, and takes its room only then", async () => {
+  const css = (await read("../src/shellLayout.css")).replace(/\/\*[^]*?\*\//g, "").replace(/\s+/g, " ");
+  const bare = 'body[data-shell-layout="bare"] .app';
+  // A package may own Back, so the header cannot tell an empty line itself.
+  assert.ok(css.includes(`${bare} > .header[data-shell-bar="back"]:not(:has(.session-back)) { display: none; }`));
+  assert.ok(css.includes(`${bare}:is(:has(> .header[data-shell-bar="title"]), :has(> .header[data-shell-bar="back"] .session-back)) { --shell-bar-block: calc(var(--shell-bar-top) + var(--shell-bar-h)); }`));
+  assert.ok(css.includes(`${bare} { --shell-bar-h: var(--control-h); --shell-bar-block: 0px; }`), "any other chat reaches the top");
+});
+
 test("two chats side by side leave no empty bare line above their titles", async () => {
   const base = { title: true, splitPresented: false, remote: false };
   assert.equal(bareBarShown(base), true, "a single chat's title draws the line");

@@ -107,7 +107,7 @@ export default function AgentContextPanel({ task, host }: { task: ScheduleTaskDt
             </p>
             <div className="agent-context-actions">
               {host && (
-                <Button size="sm" variant="ghost" iconStart={ChatIcon} onClick={() => void host.conversation.openSession(session.id)}>
+                <Button size="sm" variant="ghost" iconStart={ChatIcon} onClick={() => void host.conversation.openSession(session.id, { back: true })}>
                   {tr("agents.openSession")}
                 </Button>
               )}

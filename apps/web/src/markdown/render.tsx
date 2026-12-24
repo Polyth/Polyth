@@ -3,7 +3,7 @@ import ResourceLink from "../components/ResourceLink.tsx";
 // Shared sanitized Markdown renderer. One code path for chat bubbles,
 // multirun/fusion output and file preview: parse (pure AST) → sanitize URLs →
 // render. Rich leaves (mermaid/math/json tree/galleries) mount lazily.
-import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { parseMarkdown, collectImages, holdBackStreamingTail, splitFrontmatter, type Block, type Inline, type TableAlign } from "./parse.ts";
 import { sanitizeLinkHref, isVideoSource } from "./sanitize.ts";
 import { workspaceImageSrc } from "./imageSource.ts";
@@ -13,10 +13,12 @@ import { findFileRefs, isLocalLinkHref, parseFileLinkHref, parseWholeFileRef, ty
 import { workspaceFileRoots } from "../resources/resolveFile.ts";
 import { openSession } from "../init.ts";
 import { GUIDE_LINK_RE, getGuideLinkVersion, hasGuideLink, openGuideLink, subscribeGuideLinks } from "../guideSpotlight.ts";
-import { chatRuns, useReferencedChat, type ChatRun, type ReferencedChat } from "../sessionRefs.ts";
+import { formatAppUrl } from "../router.ts";
+import { chatOfAddress } from "../sessionLink.ts";
+import { chatRuns, useChatBeginning, useReferencedChat, type ChatRun, type ReferencedChat } from "../sessionRefs.ts";
 import { activateProject, getState, useStore } from "../store.ts";
 import { revealContainer, useSessionContainers } from "../sessionContainers.ts";
-import { placeReferences, type PlaceReference } from "@polyth/contracts";
+import { isSessionUuid, placeReferences, type PlaceReference } from "@polyth/contracts";
 import { getUiSettings } from "../uiPrefs.ts";
 import CopyButton from "../components/CopyButton.tsx";
 import Mermaid from "./Mermaid.tsx";
@@ -98,14 +100,15 @@ function MarkdownFileLink({ href, children }: { href: string; children: ReactNod
 
 /** One chat reference of running text (`chatRuns`) as its chip. */
 export function ChatRunChip({ run, asCode = false }: { run: ChatRun & { chat: NonNullable<ChatRun["chat"]> }; asCode?: boolean }) {
-  return run.chat.kind === "mention"
-    ? <SessionChatChip sessionId={run.chat.id} />
-    : <ChatIdText sessionId={run.chat.id} text={run.text} asCode={asCode} explicit={run.chat.kind === "link"} />;
+  if (run.chat.kind === "mention") return <SessionChatChip sessionId={run.chat.id} />;
+  if (run.chat.kind === "short") return <ShortChatIdText beginning={run.chat.id} text={run.text} asCode={asCode} />;
+  return <ChatIdText sessionId={run.chat.id} text={run.text} asCode={asCode} explicit={run.chat.kind === "link"} />;
 }
 
-/** A run of plain text with the chats it names drawn as chips: a chat id that
- *  stands alone in prose, or a code span that is nothing but one. Whether such
- *  an id is a chat is `ChatIdText`'s question; anything else stays as written. */
+/** A run of plain text with the chats it names drawn as chips: a chat id, whole
+ *  or shortened, that stands alone in prose, or a code span that is nothing but
+ *  one. Whether such an id is a chat is the chip's question; anything else
+ *  stays as written. */
 function textWithChatIds(text: string, key: string, asCode: boolean): ReactNode[] {
   const plain = (value: string, k: string) => asCode ? <code key={k}>{value}</code> : <span key={k}>{value}</span>;
   const runs = chatRuns(text);
@@ -123,6 +126,12 @@ function textWithChatIds(text: string, key: string, asCode: boolean): ReactNode[
     ? <ChatRunChip key={`${key}-c${n}`} run={{ text: run.text, chat: run.chat }} />
     : run.place ? <PlaceChip key={`${key}-l${n}`} place={run.place} />
       : <span key={`${key}-p${n}`}>{run.text}</span>);
+}
+
+/** Plain words with the chats they name drawn as chips: a headline, a request
+ *  or a table cell, which are no Markdown. `code`: the words are a code span. */
+export function TextWithChats({ text, code = false }: { text: string; code?: boolean }) {
+  return <>{textWithChatIds(text, "words", code)}</>;
 }
 
 /** Text (and code-span) runs get conservative file-reference linkification,
@@ -209,6 +218,27 @@ function renderBareUrl(text: string): ReactNode {
   return <><span className="md-link-scheme">{m[1]}</span>{m[2]}</>;
 }
 
+/** A link that names nothing of the app's own: a file of the workspace, or an
+ *  address the browser opens. */
+function renderPlainLink(n: Extract<Inline, { kind: "link" }>, k: string, fileContext?: FileReferenceContext): ReactNode {
+  const label = (): ReactNode[] => renderInline(n.children, k, false, fileContext);
+  if (isLocalLinkHref(n.href)) {
+    // An image inside would put its gallery button inside the file
+    // button (nested controls): such a link keeps only its content.
+    return n.children.some((child) => child.kind === "image")
+      ? <span key={k}>{label()}</span>
+      : <MarkdownFileLink key={k} href={n.href}>{label()}</MarkdownFileLink>;
+  }
+  const href = sanitizeLinkHref(n.href);
+  if (href === null) return <span key={k}>{label()}</span>;
+  const bare = bareUrlText(n);
+  return (
+    <a key={k} className={bare ? "md-link md-link-url" : "md-link"} href={href} target="_blank" rel="noopener noreferrer">
+      {bare ? renderBareUrl(bare) : label()}
+    </a>
+  );
+}
+
 function renderInline(nodes: Inline[], keyBase: string, linkify = true, fileContext?: FileReferenceContext): ReactNode[] {
   const out: ReactNode[] = [];
   nodes.forEach((n, i) => {
@@ -242,30 +272,17 @@ function renderInline(nodes: Inline[], keyBase: string, linkify = true, fileCont
           out.push(<PlaceChip key={k} place={place} />);
           break;
         }
+        const addressed = chatOfAddress(n.href.trim());
+        if (addressed && isSessionUuid(addressed)) {
+          out.push(<ChatAddressLink key={k} sessionId={addressed.toLowerCase()} href={n.href.trim()}>{renderPlainLink(n, k, fileContext)}</ChatAddressLink>);
+          break;
+        }
         const guideId = GUIDE_LINK_RE.exec(n.href.trim())?.[1];
         if (guideId) {
           out.push(<GuideLinkChip key={k} id={guideId}>{renderInline(n.children, k, false, fileContext)}</GuideLinkChip>);
           break;
         }
-        if (isLocalLinkHref(n.href)) {
-          // An image inside would put its gallery button inside the file
-          // button (nested controls): such a link keeps only its content.
-          const label = renderInline(n.children, k, false, fileContext);
-          out.push(n.children.some((child) => child.kind === "image")
-            ? <span key={k}>{label}</span>
-            : <MarkdownFileLink key={k} href={n.href}>{label}</MarkdownFileLink>);
-          break;
-        }
-        const href = sanitizeLinkHref(n.href);
-        if (href === null) out.push(<span key={k}>{renderInline(n.children, k, false, fileContext)}</span>);
-        else {
-          const bare = bareUrlText(n);
-          out.push(
-            <a key={k} className={bare ? "md-link md-link-url" : "md-link"} href={href} target="_blank" rel="noopener noreferrer">
-              {bare ? renderBareUrl(bare) : renderInline(n.children, k, false, fileContext)}
-            </a>,
-          );
-        }
+        out.push(renderPlainLink(n, k, fileContext));
         break;
       }
       case "image":
@@ -531,27 +548,51 @@ function bareVideoAutolink(inline: Inline[]): string | null {
 /** A bare video URL paragraph: the player plus its small caption link. */
 const SESSION_LINK_RE = /^polyth:\/\/session\/([A-Za-z0-9_-]{1,80})$/;
 
-/** The pill of a chat the reader can open: its live title, a mark while it is
- *  working or waiting for an answer, and a click that opens it (in whichever
- *  project it lives). */
+/** The first word of a title, when it is short enough to keep on one line with
+ *  the glyph before it. */
+const TITLE_LEAD = /^\S{1,24}(?!\S)/;
+
+const chatTitle = (chat: ReferencedChat): string => chat.title || tr("composer.chats.untitled");
+
+/** What makes an anchor lead to a chat: its address, for the browser's own ways
+ *  to open a link, and a plain click that opens the chat here, in whichever
+ *  project it lives, with Back to where it was pressed. The tooltip says what a
+ *  click does and whether the chat is busy. */
+function chatAnchor(chat: ReferencedChat) {
+  const open = tr("notify.people.open", { chat: chatTitle(chat) });
+  const state = chat.status === "working" ? tr("sessionStatus.working") : chat.status === "waiting" ? tr("sessionStatus.waitingForYou") : "";
+  return {
+    href: formatAppUrl(chat.projectId, chat.id),
+    title: state ? `${open} \u00b7 ${state}` : open,
+    onClick: (event: ReactMouseEvent) => {
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      void openSession(chat.id, { back: true }).catch(() => undefined);
+    },
+  };
+}
+
+/** The pill of a chat the reader can open, with its live title. A link, not a
+ *  button: a long title wraps with the sentence instead of breaking it. The
+ *  glyph tells it from a person's name (same pill family). */
 function ChatPill({ chat }: { chat: ReferencedChat }) {
-  const title = chat.title || tr("composer.chats.untitled");
-  const state = chat.status === "working" ? "working" : chat.status === "waiting" ? "waiting" : undefined;
-  const open = tr("notify.people.open", { chat: title });
-  const stateLabel = state === "working" ? tr("sessionStatus.working") : state === "waiting" ? tr("sessionStatus.waitingForYou") : "";
+  const title = chatTitle(chat);
+  const lead = TITLE_LEAD.exec(title)?.[0] ?? "";
   return (
-    // The glyph tells a chat link from a person's name (same pill family);
-    // the tooltip says what a click does and whether the chat is busy.
-    <button
-      type="button"
-      className="chat-mention"
-      title={stateLabel ? `${open} \u00b7 ${stateLabel}` : open}
-      onClick={() => { void openSession(chat.id).catch(() => undefined); }}
-    >
-      <Icon icon={ChatIcon} size="sm" className="chat-mention-icon" />
-      {title}
-    </button>
+    <a className="chat-mention" dir="auto" {...chatAnchor(chat)}>
+      <span className="chat-mention-lead"><Icon icon={ChatIcon} size="sm" className="chat-mention-icon" />{lead}</span>
+      {title.slice(lead.length)}
+    </a>
   );
+}
+
+/** Any words or picture as the link to a chat; `otherwise` for a reader who
+ *  cannot open it. */
+export function ChatLink({ sessionId, className, label, children, otherwise = null }: {
+  sessionId: string; className?: string; label?: string; children?: ReactNode; otherwise?: ReactNode;
+}) {
+  const chat = useReferencedChat(sessionId, true);
+  return chat ? <a className={className} aria-label={label} {...chatAnchor(chat)}>{children}</a> : otherwise;
 }
 
 /** `[Show me](polyth://guide/<id>)`: a pill that opens the visual guide a
@@ -616,19 +657,45 @@ export function PlaceChip({ place }: { place: PlaceReference }) {
   );
 }
 
+/** A chat a text names without a mention, as its chip; the text stays exactly
+ *  as written when there is no such chat for this reader, or when it is the
+ *  chat being read. */
+function ChatOrText({ chat, text, asCode }: { chat: ReferencedChat | null | undefined; text: string; asCode: boolean }) {
+  const reading = useReadingChat();
+  if (!chat || chat.id === reading) return asCode ? <code>{text}</code> : <span>{text}</span>;
+  return <ChatPill chat={chat} />;
+}
+
+/** The chat this document belongs to: a link to it would lead nowhere. */
+function useReadingChat(): string | null | undefined {
+  const doc = useContext(DocContext);
+  return doc.resourceContext ? doc.resourceContext.sessionId : doc.sessionId;
+}
+
 /** A chat id (or a bare `polyth://session/<id>` link) written out in running
- *  text. It becomes the chat's chip only when it names a chat the reader can
- *  open and that is not the chat being read; otherwise the text stays exactly
- *  as written, for a UUID may be anything. A bare id is answered from the
- *  reader's own list alone; the explicit link may read the chat once. */
+ *  text: its chat's chip, or the text, for a UUID may be anything. A bare id is
+ *  answered from the reader's own list alone; the explicit link may read the
+ *  chat once. */
 export function ChatIdText({ sessionId, text, asCode = false, explicit = false }: {
   sessionId: string; text: string; asCode?: boolean; explicit?: boolean;
 }) {
-  const doc = useContext(DocContext);
-  const reading = doc.resourceContext ? doc.resourceContext.sessionId : doc.sessionId;
-  const chat = useReferencedChat(sessionId, explicit);
-  if (!chat || chat.id === reading) return asCode ? <code>{text}</code> : <span>{text}</span>;
-  return <ChatPill chat={chat} />;
+  return <ChatOrText chat={useReferencedChat(sessionId, explicit)} text={text} asCode={asCode} />;
+}
+
+/** The beginning of a chat id, the way agents shorten one (`79fe0324`): the
+ *  chip of the one chat in the reader's list it can mean, else the text. */
+function ShortChatIdText({ beginning, text, asCode }: { beginning: string; text: string; asCode: boolean }) {
+  return <ChatOrText chat={useChatBeginning(beginning)} text={text} asCode={asCode} />;
+}
+
+/** A chat by its address ("Copy link"): its chip, else the link as written. An
+ *  address of this very page's server may read the chat once; the id in any
+ *  other is looked up in the reader's list alone. */
+function ChatAddressLink({ sessionId, href, children }: { sessionId: string; href: string; children: ReactNode }) {
+  const own = href.startsWith("/") || (typeof location !== "undefined" && href.startsWith(`${location.origin}/`));
+  const chat = useReferencedChat(sessionId, own);
+  const reading = useReadingChat();
+  return chat && chat.id !== reading ? <ChatPill chat={chat} /> : children;
 }
 
 function VideoAutolink({ href }: { href: string }) {

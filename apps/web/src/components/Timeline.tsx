@@ -1407,7 +1407,7 @@ function ConversationStartedView({ m }: { m: ConversationStartedMsg }) {
       <button
         type="button"
         className="conversation-started-card"
-        onClick={() => { void openSession(m.sessionId).catch(() => { /* the row stays a readable card */ }); }}
+        onClick={() => { void openSession(m.sessionId, { back: true }).catch(() => { /* the row stays a readable card */ }); }}
       >
         <span className="conversation-started-icon" aria-hidden="true"><UiIcon icon={BotIcon} size="sm" /></span>
         <span className="conversation-started-copy">

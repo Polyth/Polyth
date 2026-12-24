@@ -60,6 +60,8 @@ test("unsafe refs are dropped silently", () => {
     "Artifact: ftp://example.com/file.txt",
     "Artifact: javascript:alert(1)",
     "Artifact: mailto:someone@example.com",
+    "Artifact: polyth://session/79fe0324-6787-4b1e-9c55-1d2e3f4a5b6c",
+    "Artifact: [@Fix - rounding](polyth://session/79fe0324-6787-4b1e-9c55-1d2e3f4a5b6c) — the chat that fixed it",
     "Artifact: docs/missing-title.md",
   ].join("\n"));
   assert.deepEqual(report.artifacts, [{ kind: "file", ref: "docs/missing-title.md", source: "agent" }]);

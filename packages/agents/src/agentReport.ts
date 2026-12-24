@@ -3,6 +3,7 @@
 // headline; `Remember:` lines are durable notes the agent keeps in its
 // notebook. Pure and browser-safe: the server parses settled runs with it and
 // the editor's preview shows the same instructions the agent receives.
+import { SESSION_MENTION_SCHEME, sessionReferences, withoutSessionLinks } from "@polyth/contracts";
 import type { AgentRunArtifact } from "./index.ts";
 
 /** quiet: nothing worth the person's time (filed silently); update: worth
@@ -31,7 +32,8 @@ export interface AgentNeed {
   many?: boolean;
   /** Why, or what to do. */
   detail?: string;
-  /** Where to do it (http/https only). */
+  /** Where to do it: a web address (http/https), or the chat it is about
+   *  (`polyth://session/<id>`). */
   url?: string;
   /** Settled: the person marked it done or answered it (`answer`), or a
    *  later report of the agent said it no longer waits (`Resolved:`). */
@@ -98,22 +100,57 @@ const ARTIFACT_TITLE_LIMIT = 120;
 const FENCE = /^\s*(```|~~~)/;
 const LINK = /<?\bhttps?:\/\/[^\s<>()]+>?/i;
 
-const clean = (text: string, limit: number): string => {
+/** The links to chats in a line; an id alone may be anything. */
+const chatLinks = (line: string) => sessionReferences(line).filter(({ kind }) => kind !== "id");
+
+/** The address of the first chat a line links to. */
+const chatAddress = (line: string): string | undefined => {
+  const [link] = chatLinks(line);
+  return link && `${SESSION_MENTION_SCHEME}${link.id}`;
+};
+
+/** Whether a part of a line says anything beside its links to chats. */
+const saysMore = (part: string): boolean =>
+  /[\p{L}\p{N}]/u.test(chatLinks(part).reduceRight((rest, { from, to }) => rest.slice(0, from) + rest.slice(to), part));
+
+const DASH = /\s+[—–]\s+|\s+-\s+/g;
+
+/** A line cut at its dashes; one inside a chat's title cuts nothing. */
+function dashParts(line: string, dash = DASH): string[] {
+  const links = chatLinks(line);
+  const parts: string[] = [];
+  let at = 0;
+  for (const cut of line.matchAll(dash)) {
+    if (links.some(({ from, to }) => cut.index >= from && cut.index < to)) continue;
+    parts.push(line.slice(at, cut.index));
+    at = cut.index + cut[0].length;
+  }
+  return [...parts, line.slice(at)];
+}
+
+/** One bounded line of a note the agent reads again: a chat's link stays, for
+ *  the title alone would not lead back to the chat. */
+const cleanNote = (text: string, limit: number): string => {
   const plain = text.replace(/[*_`]+/g, "").replace(/\s+/g, " ").trim();
   if (plain.length <= limit) return plain;
-  // Cut between words, and never leave an operator or a dash hanging
-  // ("… to parentId ===…").
-  const cut = plain.slice(0, limit - 1);
+  // Cut between words, never inside a chat's link, and never leave an
+  // operator or a dash hanging ("… to parentId ===…").
+  const split = chatLinks(plain).find(({ from, to }) => from > 0 && from < limit - 1 && to > limit - 1);
+  const cut = plain.slice(0, split?.from ?? limit - 1);
   const space = cut.lastIndexOf(" ");
   const words = space >= limit * 0.7 ? cut.slice(0, space) : cut;
   return `${words.replace(/[\s,;:=<>!&|+([{–—-]+$/u, "") || words.trimEnd()}…`;
 };
 
+/** One bounded line of plain words, for the person. */
+const clean = (text: string, limit: number): string => cleanNote(withoutSessionLinks(text), limit);
+
 /** "<what> — <why> — <link>": the link may stand anywhere, or be a
- *  Markdown link around the words. */
+ *  Markdown link around the words. A web address goes before a chat's. */
 function parseNeed(raw: string, decision = false): AgentNeed | undefined {
   let text = raw;
-  let url: string | undefined;
+  const chat = chatAddress(raw);
+  let url = chat;
   const markdown = /\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/i.exec(text);
   if (markdown) {
     url = markdown[2];
@@ -125,10 +162,14 @@ function parseNeed(raw: string, decision = false): AgentNeed | undefined {
       text = text.replace(found[0], "");
     }
   }
-  const parts = text.split(/\s+[—–]\s+|\s+-\s+/).map((part) => part.trim()).filter((part) => part && !/^[—–:|·-]+$/.test(part));
+  // An address taken out of the middle leaves its dash behind.
+  const parts = dashParts(text).map((part) => part.replace(/^\s*[—–-]\s+/, "").trim()).filter((part) => !/^[—–:|·-]*$/.test(withoutSessionLinks(part)));
   const what = clean(parts[0] ?? "", NEED_TEXT_LIMIT);
   if (!what) return undefined;
-  const detail = clean(parts.slice(1).join(" — "), NEED_DETAIL_LIMIT);
+  // The page draws the link by the chat's title: a part that is only the link
+  // would say it twice.
+  const why = parts.slice(1).filter((part) => url !== chat || saysMore(part));
+  const detail = clean(why.join(" — "), NEED_DETAIL_LIMIT);
   return {
     text: what,
     ...(decision ? { kind: "decision" as const } : {}),
@@ -139,15 +180,17 @@ function parseNeed(raw: string, decision = false): AgentNeed | undefined {
 
 /** "<question> — <answer> | <answer> | <answer>"; the answers are optional. */
 function parseQuestion(raw: string, many: boolean): AgentNeed | undefined {
-  const parts = raw.split(/\s+[—–]\s+|\s+-\s+/);
+  const parts = dashParts(raw);
   const last = parts.length > 1 && parts.at(-1)!.includes("|") ? parts.pop()! : "";
   const text = clean(parts[0] ?? "", NEED_TEXT_LIMIT);
   if (!text) return undefined;
   const detail = clean(parts.slice(1).join(" — "), NEED_DETAIL_LIMIT);
+  const chat = chatAddress(raw);
   const options = [...new Set(last.split("|").map((option) => clean(option, NEED_OPTION_LIMIT)).filter(Boolean))].slice(0, NEED_OPTIONS);
   return {
     text, kind: "question",
     ...(detail ? { detail } : {}),
+    ...(chat ? { url: chat } : {}),
     ...(options.length > 1 ? { options, ...(many ? { many: true } : {}) } : {}),
   };
 }
@@ -163,8 +206,9 @@ const posixRoot = (root: string | undefined): string | undefined => {
 export function safeArtifactPath(raw: string, projectRoot?: string): string | undefined {
   let value = raw.trim().replaceAll("\\", "/");
   if (!value || value.includes("\0") || value.includes("\n")) return undefined;
-  // A scheme is a link or a virtual path, never a file of the project.
-  if (/^[a-z][a-z0-9+.-]*:/i.test(value)) return undefined;
+  // A scheme is a link (bare or in Markdown) or a virtual path, never a file
+  // of the project.
+  if (/^[a-z][a-z0-9+.-]*:/i.test(value) || value.includes("://")) return undefined;
   if (value.startsWith("/") || /^[A-Za-z]:\//.test(value)) {
     const root = posixRoot(projectRoot);
     if (!root || !value.startsWith(`${root}/`)) return undefined;
@@ -276,7 +320,7 @@ export function parseAgentReport(text: string | undefined, options?: { projectRo
     const note = REMEMBER_LINE.exec(line);
     if (note) {
       protocolAt.add(index);
-      const value = clean(note[1]!, REMEMBER_LINE_LIMIT);
+      const value = cleanNote(note[1]!, REMEMBER_LINE_LIMIT);
       if (value && remember.length < REMEMBER_PER_RUN && !remember.includes(value)) remember.push(value);
       return;
     }
@@ -298,21 +342,21 @@ export function parseAgentReport(text: string | undefined, options?: { projectRo
     if (settled) {
       protocolAt.add(index);
       // Only the request's own words: a reason after a dash is commentary.
-      const value = clean(settled[1]!.split(/\s+[—–]\s+/)[0] ?? "", NEED_TEXT_LIMIT);
+      const value = clean(dashParts(settled[1]!, /\s+[—–]\s+/g)[0] ?? "", NEED_TEXT_LIMIT);
       if (value && resolved.length < RESOLVED_PER_RUN && !resolved.includes(value)) resolved.push(value);
       return;
     }
     const later = NEXT_WAKE_LINE.exec(line);
     if (later) {
       protocolAt.add(index);
-      const value = clean(later[1]!, NEXT_WAKE_LINE_LIMIT);
+      const value = cleanNote(later[1]!, NEXT_WAKE_LINE_LIMIT);
       if (value && nextWake.length < NEXT_WAKE_PER_RUN && !nextWake.includes(value)) nextWake.push(value);
       return;
     }
     const listed = ARTIFACT_LINE.exec(line);
     if (listed) {
       protocolAt.add(index);
-      const parts = listed[1]!.trim().split(/\s+[—–]\s+|\s+-\s+/);
+      const parts = dashParts(listed[1]!.trim());
       const ref = safeArtifactRef(unwrapArtifactRef(parts[0] ?? ""), projectRoot);
       if (!ref || artifacts.length >= ARTIFACTS_PER_REPORT || artifacts.some((known) => known.ref === ref.ref)) return;
       const title = clean(parts.slice(1).join(" — "), ARTIFACT_TITLE_LIMIT);
@@ -502,7 +546,7 @@ export const REPORT_INSTRUCTIONS = [
   "- quiet: nothing new that deserves the user's time; the run is filed silently.",
   "- update: a result worth reading.",
   "- alert: something needs the user's attention soon.",
-  "For anything only the user can do themselves (a review, a sign-in, a test on a real device), add a line \"Needs you: <what> — <why or what to do> — <link>\" (the link is optional). It stays on your page as the user's to-do until they mark it done or you close it, so ask once, name the exact action, and never use it for something you can do yourself.",
+  "For anything only the user can do themselves (a review, a sign-in, a test on a real device), add a line \"Needs you: <what> — <why or what to do> — <link>\" (the link is optional: a web address, or the link of the chat it is about). It stays on your page as the user's to-do until they mark it done or you close it, so ask once, name the exact action, and never use it for something you can do yourself.",
   "When you only wait for the user's yes or no and will then do the work yourself (a risky upgrade, an irreversible or outward-facing step), write it as \"Needs your OK: <what you will do once they agree> — <why it needs them> — <link>\" instead: the user answers with one tap and you are woken with their answer. Never use it for something the user has to do themselves.",
   "When you cannot go on without the user's answer in words, ask one short question with a line \"Asks you: <question> — <answer> | <answer>\": two to five short answers they can press, or none when only they know it; write \"Asks you (several):\" when more than one may be chosen. You are woken with what they said. Do not repeat the question in the message.",
   "When a request you made earlier no longer waits (the user did it, or it stopped mattering), close it with a line \"Resolved: <the same words>\".",

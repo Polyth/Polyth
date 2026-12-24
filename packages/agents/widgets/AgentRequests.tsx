@@ -3,10 +3,11 @@
 // those cannot carry whole is the product's own card in the same place. Typed
 // words are an answer to a question and never a permission.
 import { useRef, useState } from "react";
-import type { JsonObject } from "@polyth/contracts";
+import { withoutSessionLinks, type JsonObject } from "@polyth/contracts";
 import { api, type ScheduleRunDto, type ScheduleTaskDto } from "@polyth/session/web-api";
 import { tr } from "../../../apps/web/src/i18n/index.ts";
 import { guardedMayAllow, guardedMayAlways, useGuardrails } from "../../../apps/web/src/guardrails.ts";
+import { TextWithChats } from "../../../apps/web/src/markdown.tsx";
 import { ExternalLinkIcon } from "../../../apps/web/src/components/ui/index.ts";
 import {
   permissionWords, quickAsk, StandingForm, StandingIcon, StandingMishap, StandingReplies, StandingTurn, StandingUnder, StandingWait, StandingYou, useChatLog, useNow, useStanding,
@@ -62,11 +63,11 @@ export function RequestView({ entry }: StandingEntryProps) {
     if (asked && !quick) return <StandingForm question={asked} sessionId={sessionId} />;
     return (
       <>
-        <StandingTurn entry={entry} text={quick?.prompt ?? request.title} label={label} always {...(answered ? {} : { note })}><p dir="auto">{quick?.prompt ?? request.title}</p></StandingTurn>
+        <StandingTurn entry={entry} text={quick?.prompt ?? request.title} label={label} always {...(answered ? {} : { note })}><p dir="auto"><TextWithChats text={quick?.prompt ?? request.title} /></p></StandingTurn>
         {quick && !answered && (
           <StandingReplies
             own={false}
-            answers={quick.options!.map(({ value, label: words }, index): StandingAnswer => ({ id: value, label: words, main: index === 0 }))}
+            answers={quick.options!.map(({ value, label: words }, index): StandingAnswer => ({ id: value, label: withoutSessionLinks(words), main: index === 0 }))}
             onAnswer={({ id, label: words }) => send(words, api.answerQuestion(sessionId, requestId, { [quick.id]: id } as JsonObject))}
           />
         )}

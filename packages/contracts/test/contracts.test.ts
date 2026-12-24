@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { createToolProgressThrottle, cap, errorBodyText, isolationBlocksUserMutation, isUiSlot, MODEL_VISIBLE_TYPES, RUNTIME_TURN_CONTENT_EVENT_TYPES, runtimeBatchAdmitsTurnContent, runtimeEventHasTurnContent, UI_SLOTS } from "@polyth/contracts";
+import { createToolProgressThrottle, cap, errorBodyText, isolationBlocksUserMutation, isUiSlot, MODEL_VISIBLE_TYPES, RUNTIME_TURN_CONTENT_EVENT_TYPES, runtimeBatchAdmitsTurnContent, runtimeEventHasTurnContent, sessionReferences, shortSessionReferences, UI_SLOTS, withoutSessionLinks } from "@polyth/contracts";
 import type {
   BrowserAction,
   DeliveryMode,
@@ -219,4 +219,31 @@ test("tool/progress throttle admits one event per call per window and is a turn-
   throttle.forget("b");
   assert.equal(throttle.take("b", 2_001), true);
   assert.equal(runtimeEventHasTurnContent("tool/progress"), true);
+});
+
+test("a chat's link is found as an agent writes it by hand, and leaves its title where no link can be", () => {
+  const link = "polyth://session/79fe0324-6787-4b1e-9c55-1d2e3f4a5b6c";
+  const long = "A title longer than a token made by Polyth would carry, ".repeat(3).trim();
+  const written = [`[@Fix rounding](${link})`, `[Fix rounding](${link})`, `[@${long}](${link})`, link, `<${link}>`];
+  assert.deepEqual(sessionReferences(written.join(" and ")).map(({ from, to }) => written.join(" and ").slice(from, to)), written);
+  assert.deepEqual(written.map(withoutSessionLinks), ["Fix rounding", "Fix rounding", long, "", ""]);
+  // Only the link's own brackets are its label.
+  assert.equal(withoutSessionLinks(`[x] [draft [@Fix](${link})] merged`), "[x] [draft Fix] merged");
+  for (const text of ["no links", "[docs](https://example.com)", "79fe0324-6787-4b1e-9c55-1d2e3f4a5b6c", "<b>", "[@Olia](polyth://user/u1)"]) {
+    assert.equal(withoutSessionLinks(text), text);
+  }
+});
+
+test("a shortened chat id is found where it stands alone, in the form ids are stored", () => {
+  const found = (text: string) => shortSessionReferences(text).map(({ id, from, to }) => [id, text.slice(from, to)]);
+  assert.deepEqual(found("see 79fe0324, (79FE0324-6787) and \u201c79fe03246787\u201d."), [
+    ["79fe0324", "79fe0324"], ["79fe0324-6787", "79FE0324-6787"], ["79fe0324-6787", "79fe03246787"],
+  ]);
+  // The ellipsis that stands for the rest of it goes with it.
+  assert.deepEqual(found("79fe0324\u2026 or 79fe0324..."), [["79fe0324", "79fe0324\u2026"], ["79fe0324", "79fe0324..."]]);
+  for (const text of [
+    "79fe0324-6787-4b1e-9c55-1d2e3f4a5b6c", "79fe032", "79fe03241", "79fe0324-67871", "x79fe0324", "79fe0324_a", "#79fe0324", "id=79fe0324",
+    "/w/79fe0324/a", "polyth/isolate/79fe03246787", "79fe0324.log", "https://example.com/79fe0324", "polyth://session/79fe0324",
+  ]) assert.deepEqual(found(text), [], text);
+  assert.equal(shortSessionReferences("79fe0324 ".repeat(5), 2).length, 2);
 });

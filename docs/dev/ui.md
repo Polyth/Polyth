@@ -1381,25 +1381,49 @@ Contract and server rules: [Spaces §14.8](../architecture/spaces-and-tenancy.md
   composer's own list covers a record that could not hold them yet. An older
   client shows the raw tokens. The timeline renders it as a chip
   (`SessionChatChip`, `markdown/render.tsx`) with the LIVE title when the
-  reader's own chat list contains the chat (click opens it; a chat glyph tells
-  it from a person's name and the tooltip says "Open <title>"); a chat of
+  reader's own chat list contains the chat; a chat glyph tells it from a
+  person's name, and the tooltip says "Open <title>" and adds "Working" /
+  "Waiting for you" while the chat's agent works or waits for an answer. The
+  chip is a link with the chat's address (`a.chat-mention`), so a long title
+  wraps with the sentence around it and the browser's own ways to open a link
+  (Ctrl-click, middle click) work; a plain click opens the chat here with a way
+  back (below). A chat of
   another project is not in that list, so the chip reads it once as the reader
   (`useReferencedChat`, `sessionRefs.ts`: `GET /api/sessions/:id`, at most four
   at a time, the answer kept for the page's life) and opens it in its own
   project. Anyone who cannot open the chat sees a plain "a chat", no title, no
-  link. While the chat's agent works, or waits for an answer, a small light
-  closes the pill (ink while working, amber while waiting) and the tooltip adds
-  "Working" / "Waiting for you". Accepted trade-off: the label inside the
+  link. Accepted trade-off: the label inside the
   token and the raw text still contain the title the author saw at send time.
+  Agents are told to name a chat by that token, never by an id or a branch (the
+  `chat-links` section of the global behavior text).
+- **A chat opened by a link leads back.** A chat's chip wherever it is drawn,
+  the card of a chat that a message started, *Open* in a tool call, the row of
+  what another chat sent, a task's chat and the chats an agent's page opens
+  pass `openSession(id, { back: true })`: the place on screen (the page with its
+  resource, else the open chat) is noted as that chat's origin, and the chat's
+  header leads with Back to it (`SessionBack.tsx`, §4.1). A delegated child
+  needs none of it: its Back is the parent chat, however it was opened. A chat
+  chosen from a list, a tab, the palette or a notification was not left for
+  another, so opening one that way clears its origin. The browser's own Back,
+  the other pane of a split view and a restored chat leave origins as they are
+  (`back: "keep"`). Back to a chat spends the origin, so two chats that name
+  each other never loop. Back to a page takes the browser's own step when the
+  page's history entry is the one before, which also returns what the page
+  noted there; the browser's Back from such a chat leads to the page too.
+  Origins (`sessionOrigins.ts`) are presentation state of one tab
+  (`sessionStorage`, never an event, never sent): they survive a reload, a
+  second window starts with none, and a Space switch forgets them. Pinned by
+  `apps/web/test/sessionOrigins.test.ts`.
 - **A chat's id is that chat**: every chat menu has one copy row,
   `sessionCopyTarget` (`apps/web/src/sessionLink.ts`): "Copy chat link" gives
   the chat's `/p/<project>/s/<chat>` address, and only a page with no web
   address (a native shell's own scheme) gets "Copy session ID", a bare UUID.
   The two are never offered side by side, since both name the same chat
   wherever they are pasted. People and agents pass such ids around. One scanner finds every way a text names a
-  chat (`sessionReferences`, `@polyth/contracts`): the mention token, a bare
-  `polyth://session/<id>` link, and a UUID that is not glued into a longer
-  word; `standalone` says whether it is a word of its own or sits inside a
+  chat (`sessionReferences`, `@polyth/contracts`): the mention token (also as
+  an agent types it by hand, without the `@` or with a longer title), a bare
+  `polyth://session/<id>` link, in angle brackets too, and a UUID that is not
+  glued into a longer word; `standalone` says whether it is a word of its own or sits inside a
   path, an address, a query or a file name. Four places act on it:
   - **Pasting into the composer** (`composer/sessionPaste.ts`,
     `linkPastedChatsRef` in `Composer.tsx`). A paste that is nothing but
@@ -1454,9 +1478,22 @@ Contract and server rules: [Spaces §14.8](../architecture/spaces-and-tenancy.md
     `chatRuns`) when the reader's own list holds the chat and it is not the
     chat being read. It never asks the server (a UUID may be anything) and an
     id that is no chat of the reader's stays as written, as does one inside a
-    path, an address, a file name, a longer code span or a code block. Person
+    path, an address, a file name, a longer code span or a code block. The
+    beginning of an id, the way agents and logs shorten one
+    (`shortSessionReferences`: 8 characters, or the 12 that name an isolated
+    workspace, with or without an ellipsis), becomes the chip too, but only
+    when exactly one chat of that list begins with it, for a commit or a date
+    has the same shape. So does a Markdown link whose address is a chat's
+    ("Copy chat link", `chatOfAddress`); only an address of the page's own
+    server may ask for the chat once. Person
     messages draw the token and a bare id the same way; before, a chat mention
     in a message to people showed its raw token.
+  - **Words that are no Markdown** (what an agent asks for, a question card, a
+    ` ```ui ` block) go through `TextWithChats`, which draws the same chips.
+    Where no link can be (a button, an answer to press, a picture's caption, an
+    accessible name, a notification) the link's own title stands in its place
+    (`withoutSessionLinks`, `@polyth/contracts`): never a raw token. A ui row
+    whose link is a chat opens it here, with the way back (`ChatLink`).
   The agent gets the same recognition on the server, whatever the composer
   did: the `<polyth-mentioned-chats>` block
   ([multi-harness](../architecture/multi-harness.md), "Package turn context")
@@ -3343,7 +3380,9 @@ host.slots.register({
   overview; a click on a plain glyph still does; both lead the title with Back from the chat
   (`SessionBack.tsx`, the `ui/SessionBackButton.tsx` control: a quiet
   `header-control` pill before the desktop title, an icon button before the
-  menu in the phone's leading island). A delegated child (subagent, workflow
+  menu in the phone's leading island). A chat a link opened goes Back to the
+  chat or package page the link was pressed in (`sessionOrigins.ts`). Without
+  one, a delegated child (subagent, workflow
   unit) goes Back to its parent chat when that chat is in the person's list;
   any other chat mounts `session.header.back` (context: `sessionId`,
   `presentation` `bar`|`island`), where the package that owns the session
@@ -3696,7 +3735,8 @@ and the session-kind block in `workbench/profileNavigation.ts`; pinned by
 `apps/web/test/sessionKinds.test.ts`. Creative Studio is the reference. The Agents package reaches those sessions instead from the agent's
 menus (a Conversations drill-in) and its conversation's heads, and leads the
 header of its own session in Chat with Back to the agent's page
-(`session.header.back`: the host Back with the agent's mark and name); a
+(`session.header.back`: the host Back with the agent's mark and name), as does
+any other chat a link on that page opened (`PageDefinition.back`, §4.3); a
 working agent's row shows its own glyph with a travelling arc rather than the
 chat spinner.
 A session an automation started without a person carries
@@ -6678,6 +6718,14 @@ that opens the navigator). Rules, pinned by `apps/web/test/packagePages.test.ts`
 - While a page is open the shell header shows no chat title or session
   status, the phone header renders no chat floats, and the navigators mark no
   chat row current.
+- A chat the page opens passes
+  `host.conversation.openSession(id, { back: true })`, and its header leads Back
+  to the page with the resource it showed. `PageDefinition.back`
+  (`PageBackProps`: `resource`, `presentation` `bar`|`island`, `onBack`) draws
+  that control for a page that shows one of many things and can name it, with
+  the host's `SessionBackButton` (`AgentPageBack`: the agent's mark and name);
+  without it, or when it fails, the host draws Back to the page's `title`. An
+  older host ignores both.
 - `host.store.getSnapshot().activePage` reports the open page; disposing a
   package's registration closes its open page.
 - A project made from a template (`host.projectTemplates`, see §3.4) opens on
@@ -6734,7 +6782,11 @@ that width.
   person does themselves, answered only with Done; `Needs your OK:` is a yes or
   no the agent then acts on (`kind: "decision"`); `Asks you:` is a question
   (`kind: "question"`) with up to five short answers to press, several at once
-  with `Asks you (several):`, or none, and typed words answer it. A request kept
+  with `Asks you (several):`, or none, and typed words answer it. A request may
+  name the chat it is about by that chat's link: the words keep its title and
+  the chip under them opens it (`AgentNeed.url`, a web address or
+  `polyth://session/<id>`); a chat named by its id is the chip in the words. A
+  request kept
   before they were told apart counts as the person's own. An answer to the last
   two is the person's message: it settles the request with the answer kept on it
   (`done.answer`) and wakes the agent. One that is refused opens the request
@@ -6835,7 +6887,8 @@ live in `apps/web/src/sessionSplit.ts` (pure, tested by
 - **One title per pane.** While the pair is on screen the host publishes
   `setSessionSplitPresented(true)` and the shell header drops its chat title
   (`DesktopSessionStatus` renders only its overview); the focused pane's
-  title is the button that opens that overview. In the `bare` layout a
+  title is the button that opens that overview, and that pane's header leads
+  with Back when its chat has one. In the `bare` layout a
   resting title leaves the line over the chat nothing to show, so it reserves
   no room (`bareBarShown` in `shellLayout.ts`; a remote computer still keeps
   it) and the overview stays mounted without it; the
@@ -6915,7 +6968,8 @@ and presence live in `apps/web/src/secondWindow.ts` (pure parts tested by
   whose chat is open in a chat window (`.session-place-mark`). Presentation
   only: no SessionEvent, no runtime.
 - **The main window's preferences stay its own.** A second window starts
-  with a copy of its opener's `sessionStorage`: it ignores a copied split, and
+  with a copy of its opener's `sessionStorage`: it ignores a copied split and
+  the copied ways back, and
   `isSecondaryWindow()` stops it writing navigation hints, restored
   navigation, the active view, pane and workbench layout.
 - **Desktop.** The shell answers a same-origin `window.open` with a `window=`
@@ -8219,7 +8273,10 @@ actions plus the account at the foot of the navigator (`start`), where the
 docked Settings stands in for the rail's own gear — one Settings button. It
 also starts with the bare chat title hidden (`shellTitle: "hidden"`): no top
 bar and no title line over the conversation, the active chat being named by
-its navigator row; Settings → Appearance puts the title back. A
+its navigator row; Settings → Appearance puts the title back. A chat with a way
+Back (§4.1) still gets that line, holding Back alone (`data-shell-bar="back"`);
+only `shellLayout.css` can tell that a package drew none, and then the line is
+gone. A
 saved record without these fields keeps the window it was built with
 (`classic`, actions `end`, the title over the chat). Docked groups are the
 bar's own components (`CapabilityNav`, `HeaderActionsRail`, `UserMenu`)
@@ -8328,6 +8385,10 @@ was shown.
   that profile's remembered session (`undefined` before first entry, `null`
   for a fresh unsaved chat). Internal layout-only profiles are not activated
   through this public compatibility command.
+- `host.conversation.openSession(sessionId, { back? })` shows a chat. `back:
+  true` is for a link in a message or on a page: the chat's header then leads
+  Back to the page or chat on screen now. Leave it out where the chat is chosen
+  from a list.
 - `host.conversation.send(sessionId, text, { delivery? })` targets an explicit
   canonical session without changing the visible profile. Use it only for an
   explicit user action such as a cross-profile handoff, or voice mode talking

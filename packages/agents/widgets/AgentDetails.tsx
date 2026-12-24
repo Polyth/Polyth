@@ -5,6 +5,7 @@ import { useState, type ReactNode } from "react";
 import type { StandingEntryDto } from "@polyth/contracts/standing";
 import type { ScheduleRunDto } from "@polyth/session/web-api";
 import { tr } from "../../../apps/web/src/i18n/index.ts";
+import { TextWithChats } from "../../../apps/web/src/markdown.tsx";
 import { CheckIcon, ChevronRightIcon, ClockIcon, Icon, RedoIcon } from "../../../apps/web/src/components/ui/index.ts";
 import { AgentFileRow, runFiles } from "./AgentFiles.tsx";
 import { shortDuration } from "./agentLive.ts";
@@ -79,7 +80,7 @@ export function AgentDetails({ entry }: { entry: StandingEntryDto }) {
       )}
       {notes.length > 0 && (
         <Fold label={tr("agents.rememberedValue", { count: notes.length })}>
-          {notes.map((note) => <li key={note}><Icon icon={CheckIcon} size="sm" /><span>{note}</span></li>)}
+          {notes.map((note) => <li key={note}><Icon icon={CheckIcon} size="sm" /><span><TextWithChats text={note} /></span></li>)}
         </Fold>
       )}
     </div>

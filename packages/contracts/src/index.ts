@@ -2326,7 +2326,9 @@ export interface ChatMentionCandidateDto {
 export const SESSION_MENTION_SCHEME = "polyth://session/" as const;
 /** Most chats one message may reference; the rest are ignored. */
 export const MAX_SESSION_MENTIONS = 5;
-const SESSION_MENTION_TOKEN = /\[@[^\]\n]{0,80}\]\(polyth:\/\/session\/([A-Za-z0-9_-]{1,80})\)/g;
+// Written by hand (an agent's answer, a paste) it may lack the "@" or carry a
+// longer title than `sessionMentionToken` gives it.
+const SESSION_MENTION_TOKEN = /\[@?[^[\]\n]{0,200}\]\(polyth:\/\/session\/([A-Za-z0-9_-]{1,80})\)/g;
 
 /** The token for one chat; the label cannot close or nest the link. */
 export function sessionMentionToken(sessionId: string, title: string): string {
@@ -2418,10 +2420,12 @@ export function sessionReferences(text: string, limit: number = MAX_SESSION_REFE
     }
     if (found.length < max) {
       for (const match of text.matchAll(SESSION_BARE_LINK)) {
-        const from = match.index;
-        const to = from + match[0].length;
+        let from = match.index;
+        let to = from + match[0].length;
         // An id that runs on past 80 characters is no id of ours.
         if (idChar(text[to]) || covered(from, to)) continue;
+        // Markdown's `<address>` is one link, its brackets included.
+        if (text[from - 1] === "<" && text[to] === ">") { from -= 1; to += 1; }
         const id = match[1]!;
         found.push({ id: isSessionUuid(id) ? id.toLowerCase() : id, from, to, kind: "link", standalone: standsAlone(text, from, to) });
         if (found.length >= max) break;
@@ -2438,6 +2442,45 @@ export function sessionReferences(text: string, limit: number = MAX_SESSION_REFE
     }
   }
   return found.sort((a, b) => a.from - b.from);
+}
+
+/** The same words for a place that holds no link (a headline, a button, a
+ *  notification): of a chat's link its title stays, as written there, and of a
+ *  bare address nothing. A chat named by its id alone stays as written. */
+export function withoutSessionLinks(text: string): string {
+  if (!text.includes(SESSION_MENTION_SCHEME)) return text;
+  let words = "";
+  let at = 0;
+  for (const { kind, from, to } of sessionReferences(text)) {
+    if (kind === "id") continue;
+    const link = text.slice(from, to);
+    words += text.slice(at, from) + (kind === "mention" ? link.slice(link[1] === "@" ? 2 : 1, link.indexOf("](")) : "");
+    at = to;
+  }
+  return words + text.slice(at);
+}
+
+/** The first 8 characters of a chat id, or the first 12 with or without the
+ *  hyphen between them (an isolated workspace is named by those 12), and the
+ *  ellipsis that may stand for the rest. */
+const SHORT_SESSION_ID = /([0-9a-fA-F]{8})(?:-?([0-9a-fA-F]{4}))?(\u2026|\.{3})?/g;
+
+/** Words of a text shaped like the beginning of a chat id, the way agents and
+ *  logs shorten one, in reading order; `id` is that beginning as ids are
+ *  stored. Commits, dates and colours have the same shape, so such a word only
+ *  MAY be a chat: a surface draws it as one when exactly one chat of the
+ *  reader's own list begins with it, and never asks the server. Whole ids are
+ *  `sessionReferences`' business and are not returned. Linear in the text. */
+export function shortSessionReferences(text: string, limit: number = MAX_SESSION_REFERENCE_CANDIDATES): Array<Pick<SessionReference, "id" | "from" | "to">> {
+  const found: Array<Pick<SessionReference, "id" | "from" | "to">> = [];
+  for (const match of text.matchAll(SHORT_SESSION_ID)) {
+    if (found.length >= limit) break;
+    const from = match.index;
+    const to = from + match[0].length;
+    if (idChar(text[from - 1]) || (!match[3] && idChar(text[to])) || !standsAlone(text, from, to)) continue;
+    found.push({ id: (match[2] ? `${match[1]}-${match[2]}` : match[1]!).toLowerCase(), from, to });
+  }
+  return found;
 }
 
 /** Ids a text may name as chats, without duplicates, at most `limit`: first the
@@ -7877,8 +7920,9 @@ export const UI_SLOTS = [
   // Back from the open chat to the package page that owns it (an agent's
   // session goes back to its agent). Context: sessionId and presentation
   // ("bar" before the desktop title, "island" beside the phone menu). Render
-  // the host `SessionBackButton` or nothing; the host draws a delegated
-  // child's Back to its parent itself and then mounts no contribution.
+  // the host `SessionBackButton` or nothing; the host itself draws Back to
+  // where a link opened the chat from, and a delegated child's Back to its
+  // parent, and then mounts no contribution.
   "session.header.back",
   "sidebar.footer",
   // `composer.voice`: the mic of a composer with one field, beside its Send.

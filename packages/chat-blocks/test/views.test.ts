@@ -6,6 +6,7 @@ import {
   niceCeil,
   chatBlockMarkdown,
   formMessage,
+  inPlainWords,
   parseChatBlock,
   sourcePath,
   withRecords,
@@ -99,6 +100,30 @@ test("media keeps image rows with captions and links", () => {
     ["https://x.example/b.webp", "", undefined],
   ]);
   assert.equal(d.invalid.length, 1);
+});
+
+test("a chat's link is a row's link in the link's own place, and words anywhere else", () => {
+  const chat = "polyth://session/79fe0324-6787-4b1e-9c55-1d2e3f4a5b6c";
+  const link = `[@Fix rounding](${chat})`;
+  const d = doc([
+    "list Chats",
+    `- | Rounding | 3 files | idle | ok | ${link}`,
+    `- Rounding | ${chat}`,
+    // Its title would be lost here.
+    `- To review | ${link}`,
+    `- ${link} | 3 files`,
+    "- 79fe0324-6787-4b1e-9c55-1d2e3f4a5b6c",
+  ].join("\n"));
+  assert.deepEqual(d.items.map((item) => [item.title, item.subtitle, item.link]), [
+    ["Rounding", "3 files", chat],
+    ["Rounding", undefined, chat],
+    ["To review", link, undefined],
+    [link, "3 files", undefined],
+    ["79fe0324-6787-4b1e-9c55-1d2e3f4a5b6c", undefined, undefined],
+  ]);
+  assert.deepEqual(doc(`media Shots\n- a.png | Home | ${link}\n- b.png | Home | see ${chat}`).items.map((item) => item.link), [chat, undefined]);
+  const plain = inPlainWords(doc(`choice ${link}?\n- Merge ${link} | after ${link}`));
+  assert.deepEqual([plain.title, plain.items[0]!.title, plain.items[0]!.subtitle], ["Fix rounding?", "Merge Fix rounding", "after Fix rounding"]);
 });
 
 test("from= accepts project data files only", () => {

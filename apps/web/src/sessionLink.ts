@@ -35,3 +35,31 @@ export function parseSessionLink(link: string): { projectId: string; sessionId: 
   const { projectId, sessionId } = parseAppUrl(url.pathname, url.search);
   return projectId && sessionId ? { projectId, sessionId } : null;
 }
+
+const ADDRESS = /^[a-z][a-z0-9+.-]*:\/\//i;
+const CHAT_IN_PATH = /(?:^|\/)p\/[^/]+\/s\/([^/]+)\/?$/;
+
+/** The chat id in an address that can name a chat: a web address of this app
+ *  (on any host and under any base path, or its bare `/p/…/s/…` path), or one
+ *  of the scheme links the same chat opens with (`polyth://open/p/…/s/…`,
+ *  `polyth://open?session=…`). Whether there is such a chat is the caller's
+ *  question. */
+export function chatOfAddress(address: string): string | undefined {
+  const path = address.startsWith("/p/");
+  if (!path && !ADDRESS.test(address)) return undefined;
+  let url: URL;
+  try {
+    url = new URL(path ? `polyth://open${address}` : address);
+  } catch {
+    return undefined;
+  }
+  const named = url.searchParams.get("session");
+  if (named) return named;
+  const match = CHAT_IN_PATH.exec(url.pathname);
+  if (!match) return undefined;
+  try {
+    return decodeURIComponent(match[1]!);
+  } catch {
+    return undefined;
+  }
+}

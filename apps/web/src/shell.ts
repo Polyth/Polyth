@@ -162,7 +162,7 @@ export function installShell(): void {
     when: () => splitViewAvailable() && splitOtherSessionId() !== null,
     run: () => {
       const other = splitOtherSessionId();
-      if (other) void openSession(other).then(focusComposer);
+      if (other) void openSession(other, { back: "keep" }).then(focusComposer);
     },
   });
   registerCommand({

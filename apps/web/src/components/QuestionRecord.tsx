@@ -22,6 +22,7 @@ import {
   type ActionAvailability,
 } from "../messageActions.ts";
 import type { UserMessageActionId } from "../messageActionLayout.ts";
+import { TextWithChats } from "../markdown.tsx";
 import { useUiSettings } from "../uiPrefs.ts";
 import { copyText } from "../utils.ts";
 import { setUiError, useStore } from "../store.ts";
@@ -147,8 +148,8 @@ export default function QuestionRecord({ m, entering = false, leaving = false, a
             const number = items.length > 1 ? `${index + 1}. ` : "";
             return (
               <div key={item.id} className="question-record-item" dir="auto">
-                {item.title && <div className="question-record-title">{number}{item.title}</div>}
-                <div className="question-record-prompt">{item.title ? "" : number}{item.prompt}</div>
+                {item.title && <div className="question-record-title">{number}<TextWithChats text={item.title} /></div>}
+                <div className="question-record-prompt">{item.title ? "" : number}<TextWithChats text={item.prompt} /></div>
               </div>
             );
           })}
@@ -168,11 +169,11 @@ export default function QuestionRecord({ m, entering = false, leaving = false, a
               return items.length > 1
                 ? (
                     <div key={item.id} className="question-answer-line">
-                      <span className="question-answer-prompt ui-meta">{index + 1}. {item.title ?? item.prompt}</span>
-                      <span className="question-answer-text">{text}</span>
+                      <span className="question-answer-prompt ui-meta">{index + 1}. <TextWithChats text={item.title ?? item.prompt} /></span>
+                      <span className="question-answer-text"><TextWithChats text={text} /></span>
                     </div>
                   )
-                : <div key={item.id} className="question-answer-text">{text}</div>;
+                : <div key={item.id} className="question-answer-text"><TextWithChats text={text} /></div>;
             })}
           </div>
           {announce && (

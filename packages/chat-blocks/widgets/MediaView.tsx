@@ -4,9 +4,9 @@
 import { useState } from "react";
 import type { MarkdownFenceContext } from "@polyth/web-sdk";
 import type { ChatBlockDoc } from "../src/parse.ts";
-import { Button, ExternalLinkIcon, Icon, ZoomInIcon } from "../../../apps/web/src/components/ui/index.ts";
+import { Button, Icon, ZoomInIcon } from "../../../apps/web/src/components/ui/index.ts";
 import ImageLightbox from "../../../apps/web/src/markdown/ImageLightbox.tsx";
-import { BlockHead, Mark, Media, imageUrl, mediaRatio, safeLink, usePaging } from "./shared.tsx";
+import { BlockHead, CornerLink, Mark, Media, imageUrl, mediaRatio, usePaging } from "./shared.tsx";
 import { fill, type ChatBlockStrings } from "./strings.ts";
 
 const MEDIA_PREVIEW = 12;
@@ -34,7 +34,6 @@ export default function MediaView({ doc, t, context, selected, toggle, locked, s
       <BlockHead title={doc.title} count={doc.items.length > 1 ? String(doc.items.length) : undefined} />
       <ul className="chat-block-gallery" style={ratio ? { ["--chat-block-media-ratio" as string]: ratio } : undefined}>
         {tiles.slice(0, paging.visible).map(({ item, src }) => {
-          const href = safeLink(item.link);
           const isSelected = selected.has(item.index);
           const name = item.title || fill(t.imageN, { n: item.index + 1 });
           return (
@@ -62,11 +61,7 @@ export default function MediaView({ doc, t, context, selected, toggle, locked, s
               ) : (
                 <button type="button" className="chat-block-hit" aria-label={fill(t.view, { title: name })} disabled={!src} onClick={() => openAt(item.index)} />
               )}
-              {href && doc.pick === "none" && (
-                <a className="chat-block-open" href={href} target="_blank" rel="noopener noreferrer" aria-label={fill(t.open, { title: name })}>
-                  <Icon icon={ExternalLinkIcon} size="sm" />
-                </a>
-              )}
+              {doc.pick === "none" && <CornerLink link={item.link} label={fill(t.open, { title: name })} />}
             </li>
           );
         })}

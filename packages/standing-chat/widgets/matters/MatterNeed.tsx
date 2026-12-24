@@ -3,7 +3,7 @@
 // one. A permission says what will happen in plain words. Whatever asks more
 // is the product's own card. A chat is fed only while its need is on screen.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
-import type { JsonObject, QuestionItem } from "@polyth/contracts";
+import { withoutSessionLinks, type JsonObject, type QuestionItem } from "@polyth/contracts";
 import { api } from "@polyth/session/web-api";
 import { answerLaterKey, isDeferred, openAnswerLater, useAnswerLaterVersion } from "@polyth/web-sdk/answer-later";
 import { useBackgroundSessionFeed } from "../../../../apps/web/src/backgroundSessionFeed.ts";
@@ -11,6 +11,7 @@ import { normalizeQuestions } from "../../../../apps/web/src/questionSerializers
 import type { PendingPermission } from "../../../../apps/web/src/reduce.ts";
 import { useSessionModel } from "../../../../apps/web/src/store.ts";
 import { tr } from "../../../../apps/web/src/i18n/index.ts";
+import { TextWithChats } from "../../../../apps/web/src/markdown.tsx";
 import QuestionPrompt from "../../../../apps/web/src/components/QuestionCards.tsx";
 import SlotHost from "../../../../apps/web/src/components/slots/SlotHost.ts";
 import { Button } from "../../../../apps/web/src/components/ui/index.ts";
@@ -59,13 +60,13 @@ function QuickAnswers({ item, matters, question, asks, onSent }: { item: MatterI
   const options = asks.options!;
   return (
     <>
-      <p className="matter-ask" dir="auto">{asks.prompt}</p>
+      <p className="matter-ask" dir="auto"><TextWithChats text={asks.prompt} /></p>
       <div className="matter-answers" role="group" aria-label={tr("standing.answers")} data-rows={options.some(({ description }) => description) || undefined}>
         {options.map(({ value, label, description }) => (
           <PressButton
             key={value} press={`${id}:${question.requestId}:${value}`}
             onPress={() => onSent(label, api.answerQuestion(sessionId, question.requestId, { [asks.id]: value } as JsonObject))}
-          ><span dir="auto">{label}</span>{description && <small dir="auto">{description}</small>}</PressButton>
+          ><span dir="auto">{withoutSessionLinks(label)}</span>{description && <small dir="auto">{withoutSessionLinks(description)}</small>}</PressButton>
         ))}
       </div>
       <PressAct className="matter-own" press={`${id}:words`} onPress={() => matters.speak(item)}>{tr("standing.matter.ownWords")}</PressAct>

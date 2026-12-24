@@ -3,8 +3,10 @@
 // selection happen here at zero token cost. Only an explicit click on a
 // button sends a short user message back.
 import { useMemo, useState, type ReactNode } from "react";
+import { withoutSessionLinks } from "@polyth/contracts";
 import type { MarkdownFenceContext, MarkdownFenceRendererProps, WebPackageHost } from "@polyth/web-sdk";
 import { Button, CheckIcon, CodeIcon, GridViewIcon, IconButton, ListViewIcon, Notice } from "../../../apps/web/src/components/ui/index.ts";
+import { TextWithChats } from "../../../apps/web/src/markdown.tsx";
 import {
   CHAT_BLOCK_VIEWS,
   actionMessage,
@@ -12,6 +14,7 @@ import {
   blockActions,
   chatBlockMarkdown,
   formMessage,
+  inPlainWords,
   parseChatBlock,
   problemsMessage,
   selectionLabels,
@@ -126,11 +129,11 @@ function ChatBlockFrame({ doc, t, asText, setAsText, source, reload, children }:
 }) {
   const markdown = useMemo(() => chatBlockMarkdown(doc), [doc]);
   return (
-    <section className={`chat-block chat-block--${doc.view}`} aria-label={doc.title || undefined}>
+    <section className={`chat-block chat-block--${doc.view}`} aria-label={withoutSessionLinks(doc.title) || undefined}>
       {asText ? (
         <>
           <header className="chat-block-head">
-            {doc.title && <span className="chat-block-title">{doc.title}</span>}
+            {doc.title && <span className="chat-block-title"><TextWithChats text={doc.title} /></span>}
             <div className="chat-block-tools">
               <IconButton icon={CodeIcon} label={t.showView} size="sm" pressed onClick={() => setAsText(false)} />
             </div>
@@ -220,6 +223,9 @@ function ChatBlockBody({ doc, t, host, context, streaming, locale }: {
   const pickedSuffix = doc.pick === "many" && selected.size > 0 ? fill(t.selectedCount, { count: selected.size }) : "";
   const loadedNote = doc.loaded?.truncated ? fill(t.fileTruncated, { shown: doc.items.length, total: doc.loaded.total }) : "";
 
+  // Cards, lists, tables and steps draw a chat's link as its chip; the words
+  // of these views stand where no link can be.
+  const plain = useMemo(() => inPlainWords(doc), [doc]);
   const missing = doc.view === "form" ? missingFields(doc, values) : [];
   const invalid = doc.view === "form" ? invalidFields(doc, values) : [];
 
@@ -248,16 +254,16 @@ function ChatBlockBody({ doc, t, host, context, streaming, locale }: {
       body = <TableView doc={doc} t={t} />;
       break;
     case "stats":
-      body = <><BlockHead title={doc.title} /><StatsView doc={doc} streaming={streaming} /></>;
+      body = <><BlockHead title={doc.title} /><StatsView doc={plain} streaming={streaming} /></>;
       break;
     case "choice":
-      body = <><BlockHead title={doc.title} /><ChoiceView doc={doc} selected={selected} toggle={toggle} locked={locked} /></>;
+      body = <><BlockHead title={doc.title} /><ChoiceView doc={plain} selected={selected} toggle={toggle} locked={locked} /></>;
       break;
     case "chart":
-      body = <ChartView doc={doc} t={t} locale={locale} />;
+      body = <ChartView doc={plain} t={t} locale={locale} />;
       break;
     case "compare":
-      body = <CompareView doc={doc} t={t} context={context} selected={selected} toggle={toggle} locked={locked} />;
+      body = <CompareView doc={plain} t={t} context={context} selected={selected} toggle={toggle} locked={locked} />;
       break;
     case "form":
       body = <FormView doc={doc} t={t} values={values} setValue={setValue} locked={locked} invalid={invalid} />;
@@ -266,7 +272,7 @@ function ChatBlockBody({ doc, t, host, context, streaming, locale }: {
       body = <StepsView doc={doc} t={t} streaming={streaming} />;
       break;
     case "media":
-      body = <MediaView doc={doc} t={t} context={context} selected={selected} toggle={toggle} locked={locked} streaming={streaming} />;
+      body = <MediaView doc={plain} t={t} context={context} selected={selected} toggle={toggle} locked={locked} streaming={streaming} />;
       break;
   }
 
@@ -296,7 +302,7 @@ function ChatBlockBody({ doc, t, host, context, streaming, locale }: {
     <>
       {body}
       {loadedNote && <p className="chat-block-sub chat-block-notes">{loadedNote}</p>}
-      {doc.notes.length > 0 && <p className="chat-block-sub chat-block-notes">{doc.notes.join("\n")}</p>}
+      {doc.notes.length > 0 && <p className="chat-block-sub chat-block-notes"><TextWithChats text={doc.notes.join("\n")} /></p>}
       {doc.problems.length > 0 && !streaming && (
         <ProblemsPanel
           problems={doc.problems}
@@ -310,7 +316,7 @@ function ChatBlockBody({ doc, t, host, context, streaming, locale }: {
         <footer className="chat-block-actions">
           <span className={`chat-block-actions-note${locked ? " is-done" : ""}`} role="status">
             {locked
-              ? <><CheckIcon strokeWidth={2.5} aria-hidden="true" /><span className="chat-block-sent-label">{t.sentTo}</span><span className="chat-block-sent-text" title={sent}>· {sent}</span></>
+              ? <><CheckIcon strokeWidth={2.5} aria-hidden="true" /><span className="chat-block-sent-label">{t.sentTo}</span><span className="chat-block-sent-text" title={withoutSessionLinks(sent)}>· {withoutSessionLinks(sent)}</span></>
               : note}
           </span>
           {!locked && actions.length > 0 && (
@@ -322,10 +328,10 @@ function ChatBlockBody({ doc, t, host, context, streaming, locale }: {
                   variant={index === actions.length - 1 ? "primary" : "quiet"}
                   disabled={sending || blocked(action)}
                   busy={sending}
-                  title={messageFor(action)}
+                  title={withoutSessionLinks(messageFor(action))}
                   onClick={() => { void deliver(messageFor(action)); }}
                 >
-                  {action.label}
+                  {withoutSessionLinks(action.label)}
                 </Button>
               ))}
             </div>

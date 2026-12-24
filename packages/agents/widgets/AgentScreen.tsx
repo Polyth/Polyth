@@ -499,7 +499,8 @@ export default function AgentScreen({
     setAsk(!off && verdict === "down" ? run.runId : null);
     void rate(run.runId, off ? null : verdict, undefined, at);
   };
-  const openSession = (sessionId: string) => { void host?.conversation.openSession(sessionId); };
+  // Whatever chat the page opens leads Back to it.
+  const openSession = (sessionId: string) => { void host?.conversation.openSession(sessionId, { back: true }); };
   const [file, setFile] = useState<OpenedFile | null>(null);
   const showFile: AgentPageValue["showFile"] = (artifact, run, from) => setFile({ artifact, run, from });
   const openFile: AgentPageValue["openFile"] = (artifact, run) => {
@@ -599,7 +600,7 @@ export default function AgentScreen({
 
   const projectRoot = useStore((state) => state.projectRegistry.projects.find((project) => project.id === agent.projectId)?.path ?? null);
   const doing = running ? stepDoing(running, projectRoot) : "";
-  const openMatter = useCallback((sessionId: string) => { void host?.conversation.openSession(sessionId); }, [host]);
+  const openMatter = useCallback((sessionId: string) => { void host?.conversation.openSession(sessionId, { back: true }); }, [host]);
   const talk = useMemo<StandingProps["talk"]>(() => ({
     sessionId: running?.sessionId ?? agent.lastSessionId ?? null,
     live: [],

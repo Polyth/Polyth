@@ -1,7 +1,8 @@
-// Back from a chat to where it belongs: a delegated child's parent chat, or
-// the package page that owns the session (an agent's page). Every caller
-// draws the same control. The host draws the parent's (SessionBack.tsx);
-// a package draws its own through the `session.header.back` slot.
+// Back from a chat: to the chat or package page a link opened it from, or to
+// where it belongs, a delegated child's parent chat or the page that owns the
+// session (an agent's). Every caller draws the same control. The host draws
+// the chats' (SessionBack.tsx); a package draws its page's, through
+// `PageDefinition.back` or the `session.header.back` slot.
 import type { ReactNode } from "react";
 import { tr } from "../../i18n/index.ts";
 import Icon from "./Icon.tsx";

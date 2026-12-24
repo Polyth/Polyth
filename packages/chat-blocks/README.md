@@ -72,15 +72,26 @@ language without a renderer shows only the body in the host's code frame.
 
 Image and link are optional: a first field that is an http(s) URL or a
 project-relative image path is the image (anything with another scheme is not);
-a last field that is an http(s) URL is the link. An absolute path that lies
-inside a checkout of the block's workspace is read as that checkout's relative
-path (`workspaceImageSrc`); any other absolute path shows no picture.
+a last field that is an http(s) URL is the link, and so is a chat's
+(`polyth://session/<id>`, or its whole link `[@Title](polyth://session/<id>)` in
+the link's own place, since anywhere else that names the chat in the row's
+words). A web link opens in a new tab, a chat opens here with a way back. An
+absolute path that lies inside a checkout of the block's workspace is read as
+that checkout's relative path (`workspaceImageSrc`); any other absolute path
+shows no picture.
 `tone=success|warning|danger|info|accent|neutral` anywhere in a row colours its
 badge. `id=<key>` (up to 80 characters, no spaces or bars) anywhere in a cards,
 list, choice or media row gives it a stable id: a click names the item as
 `Title (#key)`, so the agent does not have to match titles. Options: `pick=one|many` (cards, list, choice, media, compare),
 `sort=value|-value|title` (cards/list) or a column name (table), `send=draft`
 (clicks fill the composer instead of sending).
+
+A chat's link inside a title, a cell or a caption is drawn as that chat's chip
+(`TextWithChats`). Where a link cannot be (buttons, choices, badges, charts,
+picture captions, accessible names) its title stands in its place
+(`inPlainWords`, `withoutSessionLinks`); the message a click sends keeps the
+link, so the agent still knows which chat was meant. A form is shown as
+written.
 
 Inline limits: 200 rows, 12 fields, 6 buttons, 600 characters per field.
 

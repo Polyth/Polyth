@@ -11,6 +11,8 @@
 // renderer loads it (see records.ts) and feeds the records through
 // `withRecords`, which reuses the same per-view row builders.
 
+import { SESSION_MENTION_SCHEME, sessionReferences, withoutSessionLinks } from "@polyth/contracts";
+
 export const CHAT_BLOCK_VIEWS = ["cards", "list", "table", "stats", "choice", "chart", "compare", "form", "steps", "media"] as const;
 export type ChatBlockView = typeof CHAT_BLOCK_VIEWS[number];
 
@@ -162,6 +164,11 @@ const SOURCE_EXT_RE = /\.(?:json|jsonl|ndjson|csv|tsv)$/i;
 const clamp = (text: string): string => (text.length > CHAT_BLOCK_MAX_TEXT ? `${text.slice(0, CHAT_BLOCK_MAX_TEXT - 1)}…` : text);
 
 const isUrl = (value: string): boolean => /^https?:\/\/\S+$/i.test(value);
+/** The address of the chat a field is the link of, and nothing else. */
+const chatAddress = (value: string): string | undefined => {
+  const [link] = sessionReferences(value, 1);
+  return link && link.kind !== "id" && link.from === 0 && link.to === value.length ? `${SESSION_MENTION_SCHEME}${link.id}` : undefined;
+};
 /** An image field is an http(s) URL or a project-relative path to an image. */
 export const looksLikeImage = (value: string): boolean =>
   isUrl(value)
@@ -290,9 +297,12 @@ function mediaItem(index: number, selected: boolean, raw: string[]): ChatBlockIt
     image = fields[0] || undefined;
     start = 1;
   }
-  if (end - start > 1 && isUrl(fields[end - 1]!)) {
-    link = fields[end - 1];
-    end -= 1;
+  if (end - start > 1) {
+    const last = fields[end - 1]!;
+    // A chat's link carries its title, so it is words of the row unless it
+    // stands in the link's own place.
+    link = isUrl(last) ? last : last.startsWith("[") && end - start < 5 ? undefined : chatAddress(last);
+    if (link) end -= 1;
   }
   const [title = "", subtitle, value, badge] = fields.slice(start, end);
   if (!title && !image) return null;
@@ -314,15 +324,16 @@ function mediaItem(index: number, selected: boolean, raw: string[]): ChatBlockIt
 /** media: image | caption | link. */
 function galleryItem(index: number, raw: string[]): ChatBlockItem | null {
   const { fields, id } = rowOptions(raw);
-  const [image = "", caption = "", link] = fields;
+  const [image = "", caption = "", target = ""] = fields;
   if (!looksLikeImage(image)) return null;
+  const link = isUrl(target) ? target : chatAddress(target);
   return {
     index,
     selected: false,
     image,
     title: caption,
     cells: raw,
-    ...(link && isUrl(link) ? { link } : {}),
+    ...(link ? { link } : {}),
     ...(id ? { id } : {}),
   };
 }
@@ -1093,6 +1104,25 @@ export function formMessage(
   return prefix ? `${prefix} — ${body}` : body;
 }
 
+/** The block for a view whose words stand in a button, a chart or a picture,
+ *  where no link can be: of a chat's link its title stays. */
+export function inPlainWords(doc: ChatBlockDoc): ChatBlockDoc {
+  return {
+    ...doc,
+    title: withoutSessionLinks(doc.title),
+    columns: doc.columns.map(withoutSessionLinks),
+    series: doc.series.map(withoutSessionLinks),
+    items: doc.items.map((item) => ({
+      ...item,
+      title: withoutSessionLinks(item.title),
+      cells: item.cells.map(withoutSessionLinks),
+      ...(item.subtitle ? { subtitle: withoutSessionLinks(item.subtitle) } : {}),
+      ...(item.value ? { value: withoutSessionLinks(item.value) } : {}),
+      ...(item.badge ? { badge: withoutSessionLinks(item.badge) } : {}),
+    })),
+  };
+}
+
 const STEP_MARK: Readonly<Record<StepStatus, string>> = { done: "[x]", doing: "[~]", todo: "[ ]", fail: "[!]", skip: "[-]" };
 
 /** A plain Markdown rendering of the block for copy and non-Polyth readers. */
@@ -1128,7 +1158,7 @@ export function chatBlockMarkdown(doc: ChatBlockDoc): string {
       break;
     default:
       for (const item of doc.items) {
-        const title = item.link ? `[${item.title}](${item.link})` : item.title;
+        const title = item.link ? `[${withoutSessionLinks(item.title)}](${item.link})` : item.title;
         const parts = [doc.view === "stats" ? `${title}: **${item.value ?? ""}**` : `**${title}**`];
         if (doc.view !== "stats" && item.value) parts.push(item.value);
         if (item.badge) parts.push(item.badge);

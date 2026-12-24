@@ -1539,6 +1539,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
         if (!outcome) continue;
         events.push({
           id: stop.id, kind: "session", at: stop.time, projectId, outcome,
+          sessionId: projection.id,
           ...(owner ? { sourceAgentId: owner.agentId } : {}), chainDepth: owner?.chainDepth ?? 0,
           fields: {
             title: projection.title ?? "",
@@ -1821,6 +1822,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
       at: Date.now(),
       projectId: projection.projectId,
       outcome: OUTCOME[reason],
+      sessionId,
       ...(owner ? { sourceAgentId: owner.agentId } : {}),
       chainDepth: owner?.chainDepth ?? 0,
       fields: {

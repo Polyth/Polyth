@@ -12,7 +12,7 @@ import type {
 } from "@polyth/contracts";
 import {
   isolationBlocksUserMutation, liveBackgroundWork, liveBackgroundWorkNote, parseSessionFind, resolveModelSelection, sessionFindSummaryQuery,
-  sessionFindText,
+  sessionFindText, sessionMentionToken,
 } from "@polyth/contracts";
 import {
   SERVER_DELEGATION_POLICY,
@@ -109,12 +109,12 @@ export const polythSessionsSkill = {
     kind: "skill" as const,
     owner: "harness-runtime",
     scope: "deployment" as const,
-    revision: "13",
+    revision: "14",
     name: "polyth-sessions",
     title: "Polyth sessions",
     description: "Orchestrate Polyth sessions and delegated subagents in any project.",
     instructions: `Use the available polyth tool (its harness may prefix the name) to work with canonical Polyth sessions. This is a Polyth product capability — available in every project and not dependent on project-specific skill installs. The tool's own description lists its actions, isolation and delivery rules; they are not repeated here.
-For delegated/subagent work, always use agent.spawn (title + optional prompt/harness). To choose the worker, call agent.models first — one cheap call returning ranked lines "N. ★ <harness> <provider>/<model> (<what an alias runs>) · <turns>t/<sessions>s · quota NN%" plus one quota line per source. Models are named as each harness's live catalog lists them (Claude Code takes alias rows such as anthropic/opus, not the concrete claude-… id it reports), and models a harness no longer offers are left out. After the ranked list, "Other models the enabled harnesses offer" names every model that is neither starred nor recently used, per harness (pass harnessId for that harness's full list): you can see everything, but when the ranked list has nothing usable or nothing fit for the task, propose one of those and ask the person before spawning it. Skip BLOCKED/UNAVAILABLE rows, prefer favorites with headroom, pass over a row whose shown failure share is about 30% or more while another row fits, match model strength to the task, and pass harnessId plus model {providerID, modelID} exactly as listed — never an id from memory or another harness. When the person set a routing policy (Settings → Orchestration), the output starts with "Routing policy": classify the work by its roles and use the model it names for that role; it takes precedence over the ranked list, its "never delegate to" models are left out of the list, and its concurrency limits apply. Optional parameters: harnessId (one harness), limit (rows, default 12), windowDays (default 30). Never invoke a harness-native Agent, Task, task, agent, invoke_subagent, or equivalent delegation tool. agent.spawn creates a canonical child Polyth Session with parentId set to the calling Session, so nested delegation remains a real session tree. In a session an automation started (a Polyth Agent's run, a monitoring chat) there are no subagents: agent.spawn and session.create open a standalone chat in the project's session list instead, isolated when asked, and the person reviews and merges it from its isolation card. Drive children with session.send / session.debug / session.messages. To find chats by state, label, isolation or error, use session.find with one query line (e.g. "is:failed is:top since:7d", "is:isolated iso:merge-ready", "label:bug text:\"rate limit\""); its rows are one line each. For asynchronous delegation, prefer agent.spawn with watchCaller=true so the calling session is woken exactly once when the child completes, fails, or aborts (a person pausing it also wakes you, as "paused", and the watch stays armed until it ends; only that person can continue it); use session.watch for other event-driven links and never poll session.get in a loop. Brief a child with facts, not the repository: goal and done-when, the locations you already found, what to read, allowed write paths, one check, when to stop, a short report format; tell it to bound command output and read line ranges. Do not redo a child's search; check only what your decision rests on. Send findings back to the same child (session.send), two rounds at most, then take over or use a stronger model. Report findings via the peer observation skill instead of copying full transcripts. Respect cross-project approvals and Space isolation; never assume access to another project without an explicit grant.
+For delegated/subagent work, always use agent.spawn (title + optional prompt/harness). To choose the worker, call agent.models first — one cheap call returning ranked lines "N. ★ <harness> <provider>/<model> (<what an alias runs>) · <turns>t/<sessions>s · quota NN%" plus one quota line per source. Models are named as each harness's live catalog lists them (Claude Code takes alias rows such as anthropic/opus, not the concrete claude-… id it reports), and models a harness no longer offers are left out. After the ranked list, "Other models the enabled harnesses offer" names every model that is neither starred nor recently used, per harness (pass harnessId for that harness's full list): you can see everything, but when the ranked list has nothing usable or nothing fit for the task, propose one of those and ask the person before spawning it. Skip BLOCKED/UNAVAILABLE rows, prefer favorites with headroom, pass over a row whose shown failure share is about 30% or more while another row fits, match model strength to the task, and pass harnessId plus model {providerID, modelID} exactly as listed — never an id from memory or another harness. When the person set a routing policy (Settings → Orchestration), the output starts with "Routing policy": classify the work by its roles and use the model it names for that role; it takes precedence over the ranked list, its "never delegate to" models are left out of the list, and its concurrency limits apply. Optional parameters: harnessId (one harness), limit (rows, default 12), windowDays (default 30). Never invoke a harness-native Agent, Task, task, agent, invoke_subagent, or equivalent delegation tool. agent.spawn creates a canonical child Polyth Session with parentId set to the calling Session, so nested delegation remains a real session tree. In a session an automation started (a Polyth Agent's run, a monitoring chat) there are no subagents: agent.spawn and session.create open a standalone chat in the project's session list instead, isolated when asked, and the person reviews and merges it from its isolation card. Drive children with session.send / session.debug / session.messages. To find chats by state, label, isolation or error, use session.find with one query line (e.g. "is:failed is:top since:7d", "is:isolated iso:merge-ready", "label:bug text:\"rate limit\""); its rows are one line each. For asynchronous delegation, prefer agent.spawn with watchCaller=true so the calling session is woken exactly once when the child completes, fails, or aborts (a person pausing it also wakes you, as "paused", and the watch stays armed until it ends; only that person can continue it); use session.watch for other event-driven links and never poll session.get in a loop. Brief a child with facts, not the repository: goal and done-when, the locations you already found, what to read, allowed write paths, one check, when to stop, a short report format; tell it to bound command output and read line ranges. Do not redo a child's search; check only what your decision rests on. Send findings back to the same child (session.send), two rounds at most, then take over or use a stronger model. Report findings via the peer observation skill instead of copying full transcripts. When you tell the person about a chat, name it by the "link" of its result, never by a bare or shortened id. Respect cross-project approvals and Space isolation; never assume access to another project without an explicit grant.
 Messaging another chat (session.send with sessionId + text) — pick parameters.delivery by urgency:
 - queue (default): the chat finishes what it is doing first; your message waits behind its current turn and anything queued before it. Use it for ordinary follow-ups, answers and new work.
 - interrupt: stop the chat's running turn now and run your message next. Use it when the running work is wrong, obsolete or blocking you. Partial work from the stopped turn stays in history.
@@ -403,7 +403,8 @@ const backgroundNoteFields = (session: SessionProjection): JsonObject => {
   return work ? { backgroundWork: liveBackgroundWorkNote(work) } : {};
 };
 
-const publicSession = (session: SessionProjection): JsonObject => ({
+/** One chat of a list. */
+const sessionRow = (session: SessionProjection): JsonObject => ({
   id: session.id,
   projectId: session.projectId,
   title: session.title,
@@ -419,6 +420,13 @@ const publicSession = (session: SessionProjection): JsonObject => ({
   ...(session.paused ? { paused: true } : {}),
   // Idle, but background work it started is still running.
   ...(session.status === "idle" ? backgroundNoteFields(session) : {}),
+});
+
+/** The one chat a result is about: with the link that names it to a person. A
+ *  list leaves the link out, its rows hold the id and title to write one. */
+const publicSession = (session: SessionProjection): JsonObject => ({
+  ...sessionRow(session),
+  link: sessionMentionToken(session.id, session.title),
 });
 
 const diagnosticEvent = (type: string): boolean =>
@@ -631,7 +639,7 @@ export function registerPolythSessionControl(
               project: publicProject(targetProject),
               total: rows.length,
               returned: listed.length,
-              sessions: listed.map(publicSession),
+              sessions: listed.map(sessionRow),
             }),
             metadata: { action, projectId: targetProjectId },
           };
@@ -642,7 +650,7 @@ export function registerPolythSessionControl(
           .map((child) => [child.sessionId, child] as const));
         const agents = rows.map((session) => {
           const child = delegated.get(session.id);
-          return { ...publicSession(session), workspace: child ? publicDelegation(child) : { mode: "shared" } };
+          return { ...sessionRow(session), workspace: child ? publicDelegation(child) : { mode: "shared" } };
         });
         return {
           output: rowsJson({

@@ -25,6 +25,8 @@ export interface AgentEvent {
   target?: { agentId: string; triggerId: string };
   /** Agent whose run produced the event (its own session or its run). */
   sourceAgentId?: string;
+  /** Session events: the chat itself, so the agent it wakes can link to it. */
+  sessionId?: string;
   /** Chain depth of that run; 0 when no agent was involved. */
   chainDepth: number;
   /** Filterable, displayable facts. Values are data, never instructions. */

@@ -6,13 +6,14 @@
 // navigation, remounts, and reconnects never lose them. Once answered,
 // declined or expired, QuestionRecord takes over the same row.
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import type { JsonObject, QuestionItem } from "@polyth/contracts";
+import { withoutSessionLinks, type JsonObject, type QuestionItem } from "@polyth/contracts";
 import { api } from "@polyth/session/web-api";
 import type { QuestionMsg } from "../reduce.ts";
 import {
   answersForSubmit, answerText, answerValid, firstInvalidStep, isOtherLike, normalizeQuestions, questionsToJson, questionsToMarkdown,
   type AnswerMap,
 } from "../questionSerializers.ts";
+import { TextWithChats } from "../markdown.tsx";
 import QuestionRecord from "./QuestionRecord.tsx";
 import AdaptiveTextInput, { type TextInputHandle } from "./input/AdaptiveTextInput.tsx";
 import { announce } from "./a11y/live.tsx";
@@ -84,7 +85,7 @@ function OptionField({ item, answer, onChange }: {
     <div
       className="question-options"
       role={multi ? "group" : "radiogroup"}
-      aria-label={item.prompt}
+      aria-label={withoutSessionLinks(item.prompt)}
       data-kind={multi ? "multi" : "single"}
     >
       {options.map((o) => {
@@ -101,8 +102,9 @@ function OptionField({ item, answer, onChange }: {
               {multi && <Icon icon={CheckIcon} size="sm" />}
             </span>
             <span className="question-option-copy" dir="auto">
-              <span className="question-option-label">{o.label}</span>
-              {o.description && <span className="question-option-desc ui-meta">{o.description}</span>}
+              {/* A press on the label chooses it, so it holds no link of its own. */}
+              <span className="question-option-label">{withoutSessionLinks(o.label)}</span>
+              {o.description && <span className="question-option-desc ui-meta"><TextWithChats text={o.description} /></span>}
             </span>
           </label>
         );
@@ -324,7 +326,7 @@ export default function QuestionPrompt({ m, sessionId, entering = false, leaving
                   role="tab"
                   aria-selected={i === step}
                   aria-controls={`${id}-panel`}
-                  aria-label={`${i + 1}. ${it.title ?? it.prompt}`}
+                  aria-label={`${i + 1}. ${withoutSessionLinks(it.title ?? it.prompt)}`}
                   tabIndex={i === step ? 0 : -1}
                   className={`question-tab${i === step ? " active" : ""}${done ? " done" : ""}`}
                   onClick={() => setStepState(i)}
@@ -351,9 +353,9 @@ export default function QuestionPrompt({ m, sessionId, entering = false, leaving
           role={multiStep ? "tabpanel" : undefined}
           aria-labelledby={multiStep ? `${id}-tab-${step}` : undefined}
         >
-          {item.title && <div className="question-item-title" dir="auto">{item.title}</div>}
+          {item.title && <div className="question-item-title" dir="auto"><TextWithChats text={item.title} /></div>}
           <div className="question-prompt" dir="auto">
-            {item.prompt}
+            <TextWithChats text={item.prompt} />
             {!item.required && <span className="question-optional ui-meta"> {tr("questioncards.optional")}</span>}
           </div>
           {item.type === "text" ? (
@@ -363,7 +365,7 @@ export default function QuestionPrompt({ m, sessionId, entering = false, leaving
               rows={2}
               className="ui-textarea question-answer-input"
               placeholder={tr("questioncards.answer")}
-              ariaLabel={item.prompt}
+              ariaLabel={withoutSessionLinks(item.prompt)}
               onTextChange={(t) => setAnswer(item.id, t)}
             />
           ) : (

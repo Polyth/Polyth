@@ -10,6 +10,7 @@ import {
 } from "../../../apps/web/src/components/ui/index.ts";
 import { AGENT_ICONS, AgentMark } from "./AgentGlyph.tsx";
 import { budgetWords, type AgentIconId } from "../src/agentPrompt.ts";
+import { headlineFrom } from "../src/agentReport.ts";
 import { TemplateGrid } from "./AgentTemplates.tsx";
 import { agentLive, isScheduledMessage, type AgentLive } from "./agentLive.ts";
 import { statusLine } from "./agentText.ts";
@@ -24,7 +25,7 @@ function Row({ host, agent, live }: { host?: WebPackageHost; agent: ScheduleTask
   const now = useNow(live.phase === "working");
   const report = live.lastReport;
   const line = report
-    ? (report.headline ?? (report.error ? budgetWords(report.error) : report.summary?.split("\n")[0]))
+    ? (report.headline ?? (report.error ? budgetWords(report.error) : headlineFrom(report.summary ?? "")))
     : agent.description;
   return (
     <li className="agents-home-row" data-phase={live.phase} data-unread={live.unread > 0 || undefined}>

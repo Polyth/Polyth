@@ -15,6 +15,7 @@
 // A chat row dragged from the navigator onto the composer is the same paste
 // without the clipboard (`droppedChatInsert`).
 import { sessionReferences } from "@polyth/contracts";
+import { chatOfAddress } from "../sessionLink.ts";
 import { chatMentionLabel, type ChatMentionRef } from "./chatMentionDraft.ts";
 import { composerMode, fencedSpans } from "./language.ts";
 
@@ -45,31 +46,6 @@ function wordAround(text: string, from: number, to: number): { start: number; en
   let end = to;
   while (end < text.length && !space(text[end])) end += 1;
   return { start, end };
-}
-
-/** An address that can name a chat: a web address of this app (on any host
- *  and under any base path), or one of the scheme links the same chat opens
- *  with (`polyth://open/p/…/s/…`, `polyth://open?session=…`). */
-const ADDRESS = /^[a-z][a-z0-9+.-]*:\/\//i;
-const CHAT_IN_PATH = /(?:^|\/)p\/[^/]+\/s\/([^/]+)\/?$/;
-
-function chatOfAddress(word: string): string | undefined {
-  if (!ADDRESS.test(word)) return undefined;
-  let url: URL;
-  try {
-    url = new URL(word);
-  } catch {
-    return undefined;
-  }
-  const named = url.searchParams.get("session");
-  if (named) return named;
-  const match = CHAT_IN_PATH.exec(url.pathname);
-  if (!match) return undefined;
-  try {
-    return decodeURIComponent(match[1]!);
-  } catch {
-    return undefined;
-  }
 }
 
 /** Every chat a text names in a way a person reads as one thing: a mention

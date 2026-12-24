@@ -29,6 +29,7 @@ import { getRailPrefs, setRailLastOpen } from "./railPrefs.ts";
 import { loadActiveView, saveActiveView } from "./viewPrefs.ts";
 import { isWorkspaceSurface, listSurfaces } from "./surfaces.ts";
 import { isSecondaryWindow, windowRole } from "./secondWindow.ts";
+import { loadSessionOrigins, saveSessionOrigins, type SessionOrigin, type SessionOrigins } from "./sessionOrigins.ts";
 import { getPage, pagesVersion, subscribePages } from "./pages.ts";
 import {
   getWorkspacePanePrefs,
@@ -251,6 +252,7 @@ function saveNavigationHint(key: "polyth.activeProjectId" | "polyth.activeSessio
 export function forgetNavigationHints(): void {
   saveNavigationHint("polyth.activeProjectId", "");
   saveNavigationHint("polyth.activeSessionId", "");
+  saveSessionOrigins({});
 }
 
 export async function hydrateClientNavigation(): Promise<RestoredClientNavigation | null> {
@@ -903,6 +905,8 @@ export interface AppState {
    *  navigator). Presentation-only navigation: `activeSessionId` keeps the
    *  chat the canvas returns to, and nothing here enters canonical history. */
   activePage: ActivePage | null;
+  /** Where links opened chats from (sessionOrigins.ts). */
+  sessionOrigins: SessionOrigins;
   gitBranch: string;
   settings: PolythSettings;
   uiError: string | null;
@@ -973,6 +977,7 @@ let state: AppState = {
   openingSessionId: null,
   activeView: loadActiveView(), // the selected view survives reload
   activePage: null,
+  sessionOrigins: loadSessionOrigins(),
   gitBranch: "",
   settings: loadSettings(),
   uiError: null,
@@ -1325,6 +1330,7 @@ export function enterSpace(spaceId: string, projects: readonly Project[], projec
   setClientReliabilitySpace(target?.spaceId ?? spaceId);
   setClientReliabilityProject(targetId);
   saveNavigationHint("polyth.activeProjectId", targetId ?? "");
+  saveSessionOrigins({});
   set({
     projectRegistry,
     sessions: [],
@@ -1336,6 +1342,7 @@ export function enterSpace(spaceId: string, projects: readonly Project[], projec
     activeSessionId: null,
     openingSessionId: null,
     activePage: null,
+    sessionOrigins: {},
     gitBranch: "",
     overlay: null,
     worktreeSessionRequest: null,
@@ -2630,6 +2637,15 @@ export function openPage(pageId: string, resource: string | null = null, options
 export function useOpenPage(): ActivePage | null {
   useSyncExternalStore(subscribePages, pagesVersion);
   return useStore((s) => s.activePage !== null && getPage(s.activePage.pageId) ? s.activePage : null);
+}
+
+/** Note where a link opened a chat from; null when it was opened otherwise. */
+export function setSessionOrigin(sessionId: string, origin: SessionOrigin | null): void {
+  if (!origin && !state.sessionOrigins[sessionId]) return;
+  const { [sessionId]: _left, ...others } = state.sessionOrigins;
+  const sessionOrigins = origin ? { ...others, [sessionId]: origin } : others;
+  saveSessionOrigins(sessionOrigins);
+  set({ sessionOrigins });
 }
 
 /** Return the canvas to Chat. */

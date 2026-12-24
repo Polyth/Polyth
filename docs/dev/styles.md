@@ -1099,7 +1099,7 @@ headers:
 | Attribute | Values | Meaning |
 | --- | --- | --- |
 | `data-shell-layout` | `classic` · `columns` · `bare` | `classic` is the composition in `styles.css`; nothing in the layout layer applies to it. A fresh install is `bare` with flush columns (the Polyth theme); a saved record without the field stays `classic`. |
-| `data-shell-bar` | `spread` · `island` | `columns`/`bare` only. The bar between the columns as a full-width slab or one centred capsule. |
+| `data-shell-bar` | `spread` · `island` | `columns`/`bare` only. The bar between the columns as a full-width slab or one centred capsule. The `.header` carries the attribute too; in `bare` it says what the line over the chat holds: `title`, or `back` when the title is hidden and only the way Back may show (no line at all without a `.session-back` in it). |
 | `data-shell-floating` | `true` · `false` | `columns`/`bare` only. Columns inset from the window edges by `--shell-edge` with surface radii. |
 
 The geometry is one layer, `apps/web/src/shellLayout.css`, imported after the

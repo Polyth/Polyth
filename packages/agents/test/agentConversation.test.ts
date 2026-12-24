@@ -34,12 +34,13 @@ register("./tsxHooks.mjs", import.meta.url);
 
 const { act, createElement } = await import("react");
 const { createRoot } = await import("react-dom/client");
-const { activateProject, applyProjectUpsert, beginProjectListRequest, getState, publishProjectList } = await import("../../../apps/web/src/store.ts");
+const { activateProject, applyProjectUpsert, beginProjectListRequest, getState, publishProjectList, setSessions } = await import("../../../apps/web/src/store.ts");
 const { answerStanding } = await import("./fakeStanding.ts");
 const { default: AgentsPage } = await import("../widgets/AgentsPage.tsx");
-const { default: AgentSessionChip } = await import("../widgets/AgentSessionChip.tsx");
+const { default: AgentSessionChip, AgentPageBack } = await import("../widgets/AgentSessionChip.tsx");
 const { agentConversations } = await import("../widgets/agentThreads.ts");
 const { resetAgentStreams } = await import("../widgets/agentStanding.ts");
+const { parseAgentReport } = await import("../src/agentReport.ts");
 
 const delay = (ms = 0) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -189,6 +190,7 @@ function fakeServer(tasks: ScheduleTaskDto[]) {
 function fakeHost(projections: Record<string, Partial<SessionProjection>> = {}) {
   const opened: Array<{ pageId: string; resource: string | null }> = [];
   const sessions: string[] = [];
+  const withBack: string[] = [];
   const host = {
     ui: { Slot: () => null },
     store: { subscribe: () => () => {}, getSnapshot: () => ({ activePage: null }) },
@@ -196,13 +198,13 @@ function fakeHost(projections: Record<string, Partial<SessionProjection>> = {}) 
       openPage: (pageId: string, resource?: string | null) => { opened.push({ pageId, resource: resource ?? null }); return true; },
       closePage: () => {},
     },
-    conversation: { openSession: async (id: string) => { sessions.push(id); } },
+    conversation: { openSession: async (id: string, options?: { back?: boolean }) => { sessions.push(id); if (options?.back) withBack.push(id); } },
     sessions: {
       get: (id: string) => projections[id] as SessionProjection | undefined,
       subscribe: () => () => {},
     },
   } as unknown as WebPackageHost;
-  return { host, opened, sessions };
+  return { host, opened, sessions, withBack };
 }
 
 const answered = () => watcher({
@@ -553,7 +555,7 @@ test("what waits for the person stands in the report that asked; its details tel
     ],
   });
   fakeServer([task]);
-  const { host, sessions } = fakeHost();
+  const { host, sessions, withBack } = fakeHost();
   const view = await mounted(createElement(AgentsPage, { host, resource: "agent-w" }));
   await act(async () => { await delay(200); });
   const feed = view.container.querySelector(".standing-scroll")!;
@@ -586,6 +588,7 @@ test("what waits for the person stands in the report that asked; its details tel
   assert.doesNotMatch(about.textContent ?? "", /tokens|\$|Usage/);
   await act(async () => { [...about.querySelectorAll<HTMLButtonElement>(".ui-menu-item")].find((button) => button.textContent === "Open full chat")!.click(); await delay(10); });
   assert.deepEqual(sessions, ["s-3"], "the report opens the run's session");
+  assert.deepEqual(withBack, ["s-3"], "which leads back to this page");
   assert.equal(document.querySelector(".standing-about"), null, "and the details are put away");
   await view.unmount();
 });
@@ -610,6 +613,66 @@ test("a run that waits for its background work says so, never a finished report"
   assert.equal(view.container.querySelectorAll(".standing-report").length, 0, "no report before it reports");
   assert.match(view.container.querySelector(".standing-status")!.textContent ?? "", /^Working…$/);
   await view.unmount();
+});
+test("the chats an agent names are links with the chat's title, in its words and in what it asks", async () => {
+  resetRegistry();
+  localStorage.clear();
+  const fix = "79fe0324-6787-4b1e-9c55-1d2e3f4a5b6c";
+  setSessions("pr-home", [{ id: fix, projectId: "pr-home", title: "Fix rounding at checkout", status: "idle", createdAt: 1, updatedAt: 1 }]);
+  const report = parseAgentReport([
+    "Session `79fe0324` on `polyth/isolate/79fe03246787` is ready.",
+    `Needs you: Review the diff and merge — the checks pass — [@Fix rounding](polyth://session/${fix})`,
+    `Remember: [@Fix rounding](polyth://session/${fix}) waits for a review`,
+    "Report: update — 79fe0324 is ready",
+  ].join("\n"));
+  fakeServer([watcher({
+    seenAt: now,
+    history: [run({
+      runId: "r3", ago: HOUR, sessionId: "s-3", signal: "update", summary: report.body,
+      headline: report.headline!, needs: report.needs, remembered: report.remember,
+    })],
+  })]);
+  const { host } = fakeHost();
+  const view = await mounted(createElement(AgentsPage, { host, resource: "agent-w" }));
+  await act(async () => { await delay(200); });
+  const names = (root: ParentNode) => [...root.querySelectorAll("a.chat-mention")].map((chip) => chip.textContent);
+  const feed = view.container.querySelector(".standing-scroll")!;
+  assert.equal(feed.querySelector(".standing-headline")!.textContent, "Fix rounding at checkout is ready");
+  const block = feed.querySelector<HTMLElement>('[data-run="r3"]')!;
+  assert.match(block.textContent ?? "", /Session Fix rounding at checkout on polyth\/isolate\/79fe03246787 is ready\./, "a branch is a branch");
+  const ask = block.querySelector(".standing-ask")!;
+  assert.deepEqual([...ask.children].map((line) => line.textContent), ["Review the diff and merge", "the checks pass", "Fix rounding at checkout"]);
+  assert.deepEqual(names(ask), ["Fix rounding at checkout"]);
+  const about = await openAbout(turnWith(feed, "is ready"));
+  const remembered = [...about.querySelectorAll<HTMLButtonElement>("button.standing-about-line")].find((button) => /Remembered: 1/.test(button.textContent ?? ""))!;
+  await act(async () => { remembered.click(); await delay(10); });
+  assert.match(about.textContent ?? "", /Fix rounding at checkout waits for a review/);
+  assert.deepEqual(names(about), ["Fix rounding at checkout"]);
+  await view.unmount();
+  setSessions("pr-home", []);
+});
+test("a chat opened from an agent's page leads Back to that agent; the list of agents by its own name", async () => {
+  resetRegistry();
+  fakeServer([answered()]);
+  let backs = 0;
+  const back = (resource: string | null, presentation: "bar" | "island") => mounted(createElement(AgentPageBack, { resource, presentation, onBack: () => { backs += 1; } }));
+  const agent = await back("agent-w", "bar");
+  await act(async () => { await delay(30); });
+  const button = agent.container.querySelector<HTMLButtonElement>(".session-back--bar")!;
+  assert.equal(button.getAttribute("aria-label"), "Back to Watcher");
+  assert.ok(button.querySelector(".agent-mark"));
+  await act(async () => { button.click(); });
+  assert.equal(backs, 1, "the host shows the page as it was");
+  await agent.unmount();
+  const phone = await back("agent-w", "island");
+  assert.equal(phone.container.querySelector(".session-back--island")?.getAttribute("aria-label"), "Back to Watcher");
+  await phone.unmount();
+  // The list, or an agent that is no more.
+  for (const resource of [null, "agent-gone"]) {
+    const home = await back(resource, "bar");
+    assert.equal(home.container.querySelector(".session-back")?.getAttribute("aria-label"), "Back to Agents");
+    await home.unmount();
+  }
 });
 test("an agent's session opened in Chat leads its header with Back to the agent; an ordinary chat shows nothing", async () => {
   resetRegistry();

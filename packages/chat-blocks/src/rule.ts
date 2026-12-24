@@ -43,6 +43,7 @@ First line: \`<view> <title> · key=value · key=value\` (options may also trail
 \`- a | b | c\` one row; \`\\|\` is a literal bar; empty fields keep their position.
 \`- [x] …\` preselected row. \`> Label\` button sends "Label: selected titles". \`> Label = text {sel}\` sends the text with {sel} replaced.
 Any other line is a caption. A field \`tone=success|warning|danger|info|accent|neutral\` colours that row's badge. A field \`id=<key>\` (no spaces) gives a cards, list, choice or media row a stable id: clicks then name it "Title (#key)", so you need not match titles.
+A chat is named by its link, \`[@Title](polyth://session/<id>)\`, in any field but a form's; as the link of a card, a list row or a picture it opens that chat.
 Limits: 200 rows, 12 fields, 6 buttons, 600 characters per field.
 
 VIEWS
@@ -87,7 +88,7 @@ export const chatBlocksSkill: AgentCapabilityContribution = {
     kind: "skill",
     owner: CHAT_BLOCKS_PACKAGE_ID,
     scope: "deployment",
-    revision: "3",
+    revision: "4",
     name: CHAT_BLOCKS_SKILL_NAME,
     title: "Polyth chat blocks",
     description: "Full ```ui fence syntax and the ```page HTML fence: cards, list, table, stats, choice, chart, compare, form, steps, media and from= data files.",

@@ -350,7 +350,7 @@ export const webPackageHost: WebPackageHost = {
     startNewSession: (projectId, seed) => {
       startNewSession(projectId, seed);
     },
-    openSession,
+    openSession: (sessionId, options) => openSession(sessionId, options?.back === true ? { back: true } : {}),
     View: ConversationView,
     registerSelectionAction: registerConversationSelectionAction,
     openConversationStart: (request) => {

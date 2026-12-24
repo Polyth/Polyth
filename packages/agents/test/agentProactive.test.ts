@@ -24,7 +24,7 @@ import {
   type ScheduleTask,
 } from "../src/index.ts";
 import { parseAgentFile, serializeAgentFile } from "../src/agentFile.ts";
-import { clipReport, REPORT_INSTRUCTIONS, REPORT_REMINDER, withoutOpenFence } from "../src/agentReport.ts";
+import { clipReport, headlineFrom, REPORT_INSTRUCTIONS, REPORT_REMINDER, withoutOpenFence } from "../src/agentReport.ts";
 import { budgetExceeded, budgetWords } from "../src/agentPrompt.ts";
 
 function tempFile(t: { after(fn: () => void): void }): string {
@@ -123,6 +123,57 @@ test("Needs your OK lines are decisions the agent acts on; Needs you lines stay 
     { text: "Try the nightly on a real phone" },
   ]);
   assert.doesNotMatch(report.body, /Electron 46|alert #172|real phone/);
+});
+
+const CHAT = "polyth://session/79fe0324-6787-4b1e-9c55-1d2e3f4a5b6c";
+const chatLink = (title: string): string => `[@${title}](${CHAT})`;
+
+test("a request about a chat leads to it, and its words stay plain", () => {
+  const report = parseAgentReport([
+    "Two fixes are ready.",
+    `Needs you: Review the diff and merge — the checks pass — ${chatLink("Fix rounding — checkout")}`,
+    `Needs your OK: Merge ${chatLink("Fix rounding")} into devel — CI is green`,
+    `**Needs you:** ${chatLink("Fix servers - older ones")} — look at it on a phone`,
+    `Resolved: Merge ${chatLink("Fix cart — again")} into main — you did it`,
+    `Report: update — ${chatLink("Fix rounding")} is ready`,
+  ].join("\n"));
+  assert.deepEqual(report.needs, [
+    { text: "Review the diff and merge", detail: "the checks pass", url: CHAT },
+    { text: "Merge Fix rounding into devel", kind: "decision", detail: "CI is green", url: CHAT },
+    { text: "Fix servers - older ones", detail: "look at it on a phone", url: CHAT },
+  ]);
+  assert.deepEqual(report.resolved, ["Merge Fix cart — again into main"], "a dash in a chat's title is no reason");
+  assert.equal(report.headline, "Fix rounding is ready");
+  assert.equal(report.body, "Two fixes are ready.");
+  assert.match(REPORT_INSTRUCTIONS, /the link of the chat it is about/);
+
+  assert.deepEqual(parseAgentReport([
+    `Needs you: Approve the pull request — https://github.com/acme/app/pull/7 — ${chatLink("Fix login")}`,
+    `Needs you: Look at the staging run — <${CHAT}>`,
+    `Asks you: Which goes first, ${chatLink("Fix rounding")} or the other? — The first | The other`,
+  ].join("\n")).needs, [
+    { text: "Approve the pull request", detail: "Fix login", url: "https://github.com/acme/app/pull/7" },
+    { text: "Look at the staging run", url: CHAT },
+    { text: "Which goes first, Fix rounding or the other?", kind: "question", url: CHAT, options: ["The first", "The other"] },
+  ], "a web address is where to do it; the chat it names stays in words");
+  assert.deepEqual(parseAgentReport(`Needs you: ${CHAT}`).needs, [], "a link alone asks for nothing");
+});
+
+test("what the agent reads again keeps the chat's link, whole or not at all", () => {
+  const note = `${chatLink("Fix rounding")} waits for a review`;
+  const report = parseAgentReport([`Remember: **${note}**`, `Next wake: see whether ${note}`].join("\n"));
+  assert.deepEqual(report.remember, [note]);
+  assert.deepEqual(report.nextWake, [`see whether ${note}`]);
+  // Wherever the limit falls, the note ends before the link or after it.
+  for (let words = 40; words < 70; words += 1) {
+    const [kept] = parseAgentReport(`Remember: ${"word ".repeat(words)}${note}`).remember;
+    assert.ok(kept!.length <= 300 && /^(word )+/.test(kept!));
+    if (kept!.includes("polyth:") || kept!.includes("[@")) assert.ok(kept!.includes(chatLink("Fix rounding")), kept);
+  }
+});
+
+test("a report without a headline of its own is headed by plain words", () => {
+  assert.equal(headlineFrom(`${chatLink("Fix rounding")} is merged.\n\nMore.`), "Fix rounding is merged.");
 });
 
 test("Asks you lines are questions with answers to press; without any only the person's words answer", () => {

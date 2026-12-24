@@ -36,14 +36,16 @@ body[data-shell-layout="columns"][data-shell-bar="island"] .app {
   --shell-bar-block: calc(var(--shell-bar-top) + var(--shell-bar-h) + var(--space-2));
 }
 /* Bare keeps only a quiet title line over the chat, and only while the title
-   (or a remote computer's note) is shown; without it the workspace reaches the top. */
+   (or a remote computer's note) is shown, or the chat has a way back; without
+   it the workspace reaches the top. */
 body[data-shell-layout="bare"] .app {
   --shell-bar-h: var(--control-h);
   --shell-bar-block: 0px;
 }
-body[data-shell-layout="bare"] .app:has(> .header[data-shell-bar="title"]) {
+body[data-shell-layout="bare"] .app:is(:has(> .header[data-shell-bar="title"]), :has(> .header[data-shell-bar="back"] .session-back)) {
   --shell-bar-block: calc(var(--shell-bar-top) + var(--shell-bar-h));
 }
+body[data-shell-layout="bare"] .app > .header[data-shell-bar="back"]:not(:has(.session-back)) { display: none; }
 
 /* ---- the bar, laid over the workspace top ---------------------------------- */
 /* The bar spans the workspace and stops short of the idle launcher strip

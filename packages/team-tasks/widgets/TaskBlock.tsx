@@ -152,7 +152,7 @@ export default function TaskBlock({ host, event }: { host: WebPackageHost; event
               <Button size="sm" variant="primary" onClick={start}>{tr("teamtasks.start")}</Button>
             )}
             {actions.openChat && (
-              <Button size="sm" variant="quiet" onClick={() => void host.conversation.openSession(task.sessionId!)}>
+              <Button size="sm" variant="quiet" onClick={() => void host.conversation.openSession(task.sessionId!, { back: true })}>
                 {tr("teamtasks.openChat")}
               </Button>
             )}

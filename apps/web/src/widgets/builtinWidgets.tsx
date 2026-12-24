@@ -79,7 +79,7 @@ export function ChatSessionTabs({ projectId }: { projectId: string | null }) {
       value={activeSessionId ?? ""}
       onChange={(id) => {
         if (id === activeSessionId) return;
-        void openSession(id, { showChat: false })
+        void openSession(id, { showChat: false, back: false })
           .catch((error) => setUiError(friendlyError(tr("common.error"), error)));
       }}
     />

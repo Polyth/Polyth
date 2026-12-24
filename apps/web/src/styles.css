@@ -23650,22 +23650,31 @@ body.desktop-app .lock-screen {
   color: var(--person-tone);
 }
 /* A chat referenced from a message: a quiet inline pill that opens it; a chat
-   the reader cannot open is the same pill without the link affordance. */
+   the reader cannot open is the same pill without the link affordance. A chat's
+   pill is a link and wraps with the sentence, each line of it a whole pill; a
+   project's, a folder's and a guide's are buttons, which wrap as a box, so
+   their words are kept at the start instead of a button's centre. */
 .chat-mention {
   display: inline;
   margin: 0;
   padding: 0 .3em;
   border: 0;
   border-radius: calc(4px * var(--corner-radius-scale));
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
   background: var(--accent-wash);
   color: var(--accent-text);
   font: inherit;
   font-weight: 550;
-  /* A <button> centres its label by default; a pill too long for the rest of
-     its line wraps as a box, and its words read as the sentence's own. */
   text-align: start;
+  text-decoration: none;
+  /* A long press belongs to the message under it, not to the system's own
+     preview of a link that leads nowhere outside the app. */
+  -webkit-touch-callout: none;
   cursor: pointer;
 }
+/* The glyph never ends a line without a word of the title. */
+.chat-mention-lead { white-space: nowrap; }
 .chat-mention:not(.chat-mention-plain) .chat-mention-icon {
   width: .95em;
   height: .95em;

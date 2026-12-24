@@ -618,8 +618,12 @@ export default function Header() {
   // reserves no room above the panes (their titles take its place).
   const bareBar = shell.layout === "bare"
     && bareBarShown({ title: showTitle, splitPresented, remote: onRemoteDesktopSurface() });
+  // A hidden title takes no way back with it: the line then holds Back alone,
+  // for a chat that has one. A package may own it (SessionBack.tsx), so only
+  // the styles can tell an empty line, and draw none (shellLayout.css).
+  const bareBack = shell.layout === "bare" && session !== null && !showTitle && !splitPresented;
   const island = shell.layout === "columns" && shell.barStyle === "island";
-  useShellBarFrame(occupancy.headerRef, fullHeight && (shell.layout !== "bare" || bareBar));
+  useShellBarFrame(occupancy.headerRef, fullHeight && (shell.layout !== "bare" || bareBar || bareBack));
   const sessionStatusContribution = session ? (
     <SessionHeaderStatus context={{ projectId: project?.id ?? null, sessionId: session.id, workspaceMode }} />
   ) : null;
@@ -669,6 +673,11 @@ export default function Header() {
           ].filter(Boolean).join(" · ") || undefined}
         />
       )}
+      {bareBack && session && (
+        <div className="desktop-session-status">
+          <div className="desktop-session-status-row"><SessionBack sessionId={session.id} presentation="bar" /></div>
+        </div>
+      )}
       {compact && chatSurface && !session && (
         <div className="header-compact-title">
           <strong>{soloPersonal ? tr("sidebar.newChat") : projectName || tr("header.polyth")}</strong>
@@ -689,7 +698,7 @@ export default function Header() {
   );
 
   // Without a bare line the overview still answers the focused pane's title.
-  if (shell.layout === "bare" && !bareBar) {
+  if (shell.layout === "bare" && !bareBar && !bareBack) {
     return <>{windowControls}{splitPresented && session && <DesktopSessionStatus showTrigger={false} />}</>;
   }
 
@@ -716,8 +725,9 @@ export default function Header() {
         ref={occupancy.headerRef}
         className={`header${compact ? " header-compact" : ""}${chatSurface ? " header-chat" : ""}`}
         // Which bar the full-height layouts draw (shellLayout.ts): spread
-        // across the gap between the columns, one island, or the bare title.
-        data-shell-bar={fullHeight ? (shell.layout === "bare" ? "title" : shell.barStyle) : undefined}
+        // across the gap between the columns, one island, the bare title, or
+        // Back alone while that title is hidden.
+        data-shell-bar={fullHeight ? (shell.layout !== "bare" ? shell.barStyle : bareBar ? "title" : "back") : undefined}
         // The rail carries the surface choice itself, not just <body>, so the
         // shared glass material rules can skip it entirely when the user asked
         // for a floating rail. See the top-rail-surface block in styles.css.

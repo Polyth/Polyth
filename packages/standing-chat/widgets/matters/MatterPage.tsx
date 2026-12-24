@@ -5,7 +5,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 import { api } from "@polyth/session/web-api";
 import { isLiveStatus, useBackgroundSessionFeed } from "../../../../apps/web/src/backgroundSessionFeed.ts";
 import { tr } from "../../../../apps/web/src/i18n/index.ts";
-import { MarkdownDoc } from "../../../../apps/web/src/markdown.tsx";
+import { MarkdownDoc, TextWithChats } from "../../../../apps/web/src/markdown.tsx";
 import { primaryPointerIsFine } from "../../../../apps/web/src/responsiveShell.ts";
 import { lastSeq, useSessionModel, useStore } from "../../../../apps/web/src/store.ts";
 import { copyText } from "../../../../apps/web/src/utils.ts";
@@ -407,7 +407,7 @@ export function MatterPage({ item, matters, among, returns, onReturned, back, be
             <MatterNeed item={item} matters={matters} seen onAct={act} onAsking={setAsking} onRefused={onRefused} onPage onSay={saying ? undefined : say} onHeard={hear} />
           </div>
         )}
-        {picks && !(matter.line && matter.line.length <= ONE_LINE) && <p className="matter-ask" dir="auto">{String(pending.kind === "question" ? pending.questions[0]!.question ?? pending.questions[0]!.prompt ?? "" : "")}</p>}
+        {picks && !(matter.line && matter.line.length <= ONE_LINE) && <p className="matter-ask" dir="auto"><TextWithChats text={String(pending.kind === "question" ? pending.questions[0]!.question ?? pending.questions[0]!.prompt ?? "" : "")} /></p>}
 
         {(asked || talk.length > 0 || underway.length > 0) && (
           <div className="matter-talk">

@@ -88,7 +88,7 @@ function SessionCard({ body }: { body: Extract<McpBody, { kind: "session" }> }) 
         {(body.status || body.detail) && <span>{[body.status, body.detail].filter(Boolean).join(" · ")}</span>}
       </span>
       {known && body.sessionId && (
-        <button type="button" onClick={() => void openSession(body.sessionId!).catch((error) =>
+        <button type="button" onClick={() => void openSession(body.sessionId!, { back: true }).catch((error) =>
           setUiError(error instanceof Error ? error.message : String(error)))}>
           {tr("toolcall.open")} <Icon.chevronRight />
         </button>

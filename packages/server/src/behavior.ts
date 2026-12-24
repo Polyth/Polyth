@@ -80,6 +80,13 @@ export const questionsBehaviorSection = `## Questions
 
 When the person must choose (options, risky or irreversible step), ask with your question tool (AskUserQuestion, question), not in prose.`;
 
+/** Server-owned default for every agent in every harness: another chat is
+ *  named by the link the chat view draws as its live title
+ *  (`sessionMentionToken`), not by an id nobody can read or open. */
+export const chatLinksBehaviorSection = `## Links to chats
+
+When you tell the person about a Polyth chat (session), name it by a link they can open: \`[@Title](polyth://session/<full session id>)\`. It shows as the chat's current title. Never name one by a bare or shortened id or by its \`polyth/isolate/…\` branch.`;
+
 /** Server-owned default for every agent in every harness: the tool watchdog
  *  stops a call that shows no output, so long work must run in the background. */
 export const longRunningWorkBehaviorSection = `## Long-running commands
@@ -151,6 +158,7 @@ export function createBehaviorService(opts: {
       ...(opts.sections?.() ?? []),
       serverSection("privacy", privacyBehaviorSection, true),
       serverSection("questions", questionsBehaviorSection),
+      serverSection("chat-links", chatLinksBehaviorSection),
       serverSection("long-running", longRunningWorkBehaviorSection),
       serverSection("shell-tools", shellToolsBehaviorSection),
       serverSection("global-rules", globalRulesBehaviorSection),

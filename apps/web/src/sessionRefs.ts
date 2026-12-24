@@ -1,38 +1,47 @@
 // Chats a message names (`[@Title](polyth://session/<id>)`, a bare link, a bare
-// id). The reader's own chat list is already filtered to what they may open,
-// so a chat found there shows its live row. A chat of another project is not in
-// that list: an explicit mention reads it once, as the reader, and remembers
-// the answer for the page's life. A chat the reader cannot open answers
-// nothing, exactly like an id nobody has.
+// id, whole or shortened). The reader's own chat list is already filtered to
+// what they may open, so a chat found there shows its live row. A chat of
+// another project is not in that list: an explicit mention reads it once, as the
+// reader, and remembers the answer for the page's life. A chat the reader cannot
+// open answers nothing, exactly like an id nobody has.
 import { useEffect, useSyncExternalStore } from "react";
-import { placeReferences, SESSION_MENTION_SCHEME, sessionReferences, type PlaceReference, type SessionProjection, type SessionReferenceKind } from "@polyth/contracts";
+import { placeReferences, sessionReferences, shortSessionReferences, type PlaceReference, type SessionProjection, type SessionReferenceKind } from "@polyth/contracts";
 import { api } from "@polyth/session/web-api";
 import { activeBrowserAccountId } from "./accountStorage.ts";
 import { useStore } from "./store.ts";
 
 /** What a chip needs of a chat. */
-export type ReferencedChat = Pick<SessionProjection, "id" | "projectId" | "title" | "status">;
+export type ReferencedChat = Pick<SessionProjection, "id" | "projectId" | "title" | "titleSource" | "status">;
 
-/** A stretch of running text, or one chat, project or folder reference in it. */
+/** A stretch of running text, or one chat, project or folder reference in it.
+ *  `short`: `id` is only the beginning of a chat's id. */
 export interface ChatRun {
   text: string;
-  chat?: { id: string; kind: SessionReferenceKind };
+  chat?: { id: string; kind: SessionReferenceKind | "short" };
   place?: PlaceReference;
 }
 
+/** Every chat id, whole or shortened, begins with these. */
+const ID_START = /[0-9a-fA-F]{8}/;
+
 /** Running text cut at the chats it names: a mention token, a bare
  *  `polyth://session/<id>` link, or a chat id that stands alone (never one
- *  inside a path, an address or a file name). Whether a bare id is a chat at
- *  all is the chip's question; this only finds where one could be. */
+ *  inside a path, an address or a file name), whole or shortened. Whether a
+ *  bare id is a chat at all is the chip's question; this only finds where one
+ *  could be. */
 export function chatRuns(text: string): ChatRun[] {
-  // A UUID is 36 characters; most runs are ruled out before any scan.
-  if (text.length < 36 && !text.includes(SESSION_MENTION_SCHEME) && !text.includes("polyth://")) return [{ text }];
+  // Most runs are ruled out before any scan.
+  if (!text.includes("polyth://") && !ID_START.test(text)) return [{ text }];
   // Projects and folders first: the ids inside their links are no chats.
   const places = placeReferences(text, 32);
   const refs: Array<{ from: number; to: number; run: Omit<ChatRun, "text"> }> = places.map((place) => ({ from: place.from, to: place.to, run: { place } }));
   for (const ref of sessionReferences(text, 32)) {
     if (!ref.standalone || places.some((place) => ref.from < place.to && ref.to > place.from)) continue;
     refs.push({ from: ref.from, to: ref.to, run: { chat: { id: ref.id, kind: ref.kind } } });
+  }
+  for (const ref of shortSessionReferences(text)) {
+    if (refs.some((other) => ref.from < other.to && ref.to > other.from)) continue;
+    refs.push({ from: ref.from, to: ref.to, run: { chat: { id: ref.id, kind: "short" } } });
   }
   if (refs.length === 0) return [{ text }];
   refs.sort((a, b) => a.from - b.from);
@@ -59,6 +68,32 @@ function listedChat(sessions: readonly SessionProjection[], id: string): Session
     indexes.set(sessions, index);
   }
   return index.get(id);
+}
+
+const beginnings = new WeakMap<readonly SessionProjection[], Map<string, SessionProjection[]>>();
+
+/** The one chat of the reader's list whose id begins like that; none when two
+ *  do, for then the word names neither. */
+function listedChatBeginning(sessions: readonly SessionProjection[], beginning: string): SessionProjection | undefined {
+  let index = beginnings.get(sessions);
+  if (!index) {
+    index = new Map();
+    for (const session of sessions) {
+      const key = session.id.slice(0, 8);
+      const row = index.get(key);
+      if (row) row.push(session);
+      else index.set(key, [session]);
+    }
+    beginnings.set(sessions, index);
+  }
+  const found = index.get(beginning.slice(0, 8))?.filter((session) => session.id.startsWith(beginning)) ?? [];
+  return found.length === 1 ? found[0] : undefined;
+}
+
+/** A chat by the beginning of its id (`79fe0324`), from the reader's own list
+ *  alone: such a word may as well be a commit, so the server is never asked. */
+export function useChatBeginning(beginning: string): ReferencedChat | null {
+  return useStore((state) => listedChatBeginning(state.sessions, beginning)) ?? null;
 }
 
 const MAX_IN_FLIGHT = 4;
@@ -96,7 +131,7 @@ function pump(): void {
     const id = idOf(key);
     void api.getSession(id)
       .then((row) => settle(key, row?.id === id && row.status !== "archived"
-        ? { id: row.id, projectId: row.projectId, title: row.title, status: row.status }
+        ? { id: row.id, projectId: row.projectId, title: row.title, titleSource: row.titleSource, status: row.status }
         : null))
       .catch(() => settle(key, null))
       .finally(() => {

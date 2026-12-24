@@ -580,6 +580,17 @@ export interface PageComponentProps {
   projectHome?: boolean;
 }
 
+/** Props of a page's own Back control (`PageDefinition.back`). */
+export interface PageBackProps {
+  /** What the page showed when a link on it opened the chat. */
+  resource: string | null;
+  /** "bar": a quiet pill before the chat title (desktop and tablet).
+   * "island": an icon button in the phone's leading island. */
+  presentation: "bar" | "island";
+  /** Shows the page again as it was. */
+  onBack(): void;
+}
+
 /** A package page: content that takes Chat's place in the main canvas, the
  * way a chat opens from the navigator (an agent's own screen). The host owns
  * the canvas, navigation in and out and failure isolation; the page owns
@@ -594,6 +605,11 @@ export interface PageDefinition {
   /** Accessible name of the canvas while the page is shown. */
   title: string;
   component: (props: PageComponentProps) => ReactNode;
+  /** The Back control of a chat a link on this page opened
+   * (`conversation.openSession(id, { back: true })`), for a page that shows one
+   * of many things and can name it: the host's `SessionBackButton` with the
+   * agent's name and mark. Without it the host draws Back to `title`. */
+  back?: (props: PageBackProps) => ReactNode;
 }
 
 /** A ready-made kind of project the creation wizard offers. The server side
@@ -2422,7 +2438,10 @@ export interface WebPackageHost {
      * window open. For "Go to message" after an insert. Optional for older hosts. */
     revealComposer?(): void;
     startNewSession(projectId: string, seed?: ConversationSeed): void;
-    openSession(sessionId: string): Promise<void>;
+    /** Show a chat. `back: true` is for a link in a message or on a page: the
+     * chat's header then leads Back to the page or chat on screen now. Leave it
+     * out where the chat is chosen from a list; an older host ignores it. */
+    openSession(sessionId: string, options?: { back?: boolean }): Promise<void>;
     /** The host's own conversation (its timeline and a composer) for one session,
      * filling its container; the package owns height and any sheet. Reading
      * follows `openSession`: a session that is absent or not the reader's shows

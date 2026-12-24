@@ -2,9 +2,10 @@
 // reports and asks, checks that found nothing, the person's words that wait
 // their turn, and the notices of the page itself.
 import { useEffect, useState } from "react";
+import { withoutSessionLinks } from "@polyth/contracts";
 import type { ScheduleRunDto } from "@polyth/session/web-api";
 import { tr } from "../../../apps/web/src/i18n/index.ts";
-import { MarkdownDoc } from "../../../apps/web/src/markdown.tsx";
+import { MarkdownDoc, TextWithChats } from "../../../apps/web/src/markdown.tsx";
 import {
   ArrowUpIcon, ClockIcon, CloseIcon, EditIcon, Icon, RedoIcon, ThumbsDownIcon, ThumbsUpIcon,
 } from "../../../apps/web/src/components/ui/index.ts";
@@ -26,7 +27,7 @@ import { formatWake } from "./agentTime.ts";
 import { isToday, timeOf } from "./agentDates.ts";
 
 const plainWords = (text: string): string =>
-  text.replace(/^#+\s*/, "").replace(/[*_`]+/g, "").replace(/\s+/g, " ").trim();
+  withoutSessionLinks(text).replace(/^#+\s*/, "").replace(/[*_`]+/g, "").replace(/\s+/g, " ").trim();
 
 /** Words as the page shows them: a report kept before reports were cut whole
  *  may end inside a code block, so it ends where its last whole part does. */
@@ -103,7 +104,7 @@ function ReportEntry({ entry }: StandingEntryProps) {
     <div className="standing-exchange" data-run={run.runId}>
       {(!nothingSaid || !!only) && (
         <StandingTurn {...turn} text={text} className="standing-report" {...(failed && run.stopped ? { note: tr("agents.stoppedByYou") } : goesOn ? { note: goesOn } : {})}>
-          {title && <p className="standing-headline" dir="auto">{title}</p>}
+          {title && <p className="standing-headline" dir="auto"><TextWithChats text={title} /></p>}
           {body && (
             <StandingLong long={isLong(body)}>
               <div className="bubble" dir="auto">
@@ -213,7 +214,7 @@ function NoteView({ entry }: StandingEntryProps) {
     : tr("agents.noteReadLater");
   const text = data.text ?? entry.text ?? "";
   const drop = data.noteId && <StandingIcon icon={CloseIcon} label={tr("agents.noteDrop")} onClick={() => void dropWakeNote(agent, data.noteId!)} />;
-  if (data.by === "agent") return <p className="standing-service"><Icon icon={ClockIcon} size="sm" /><span>{when}: {text}</span>{drop}</p>;
+  if (data.by === "agent") return <p className="standing-service"><Icon icon={ClockIcon} size="sm" /><span>{when}: <TextWithChats text={text} /></span>{drop}</p>;
   return (
     <div className="standing-waits">
       <StandingYou entry={{ ...entry, text }} under={<StandingUnder side="you"><span><Icon icon={ClockIcon} size="sm" />{when}</span>{drop}</StandingUnder>} />

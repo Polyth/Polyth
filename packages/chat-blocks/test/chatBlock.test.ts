@@ -22,6 +22,7 @@ after(async () => { await dom.happyDOM.close(); });
 const { act, createElement } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { default: ChatBlock } = await import("../widgets/ChatBlock.tsx");
+const { setSessions } = await import("../../../apps/web/src/store.ts");
 
 interface Calls { sent: Array<[string, string]>; inserted: string[] }
 
@@ -174,6 +175,50 @@ test("a choice sends the question with the picked answer; Send waits for a pick"
   await click(buttonByText(container, "Send"));
   await flush();
   assert.deepEqual(calls.sent, [["s1", "How do we update? — Everything"]]);
+});
+
+const CHAT = "79fe0324-6787-4b1e-9c55-1d2e3f4a5b6c";
+const chatLink = `[@Old title](polyth://session/${CHAT})`;
+const listed = () => setSessions("p1", [{ id: CHAT, projectId: "p1", title: "Live title", status: "idle", createdAt: 1, updatedAt: 1 }] as never);
+
+test("a chat named by its link is its chip in a row, a cell and a step, and words where a press means something else", async () => {
+  listed();
+  for (const text of [
+    `table T\n- Chat | Files\n- ${chatLink} merged | 3`,
+    `list T\n- ${chatLink} | 3 files`,
+    `cards T · pick=one\n- Review | ${chatLink} waits`,
+    `steps T\n- done | Merge ${chatLink} | 3 files`,
+    `stats T\n- Files | 3\nfrom ${chatLink}`,
+  ]) {
+    const { container } = await mount(text);
+    const chips = [...container.querySelectorAll("a.chat-mention")];
+    assert.deepEqual(chips.map((chip) => [chip.textContent, chip.getAttribute("href")]), [["Live title", `/p/p1/s/${CHAT}`]], text);
+    assert.ok(!container.textContent!.includes("polyth:"), text);
+  }
+  const { container, calls } = await mount(`choice Merge which?\n- ${chatLink} | 3 files\n- None`);
+  assert.equal(container.querySelector(".chat-block-choice-label")?.textContent, "Old title");
+  assert.equal(container.querySelector("button a"), null);
+  await click(container.querySelector(".chat-block-choice"));
+  await click(buttonByText(container, "Send"));
+  // The agent is told which chat; the person reads its title.
+  assert.deepEqual(calls.sent, [["s1", `Merge which? — ${chatLink}`]]);
+  assert.match(container.querySelector(".chat-block-sent-text")!.textContent!, /Merge which\? — Old title$/);
+});
+
+test("a row whose link is a chat opens it in this window, for a reader who can", async () => {
+  listed();
+  for (const [text, selector] of [
+    [`cards T\n- | Rounding | 3 files | | | polyth://session/${CHAT}`, "a.chat-block-hit"],
+    [`cards T · pick=one\n- | Rounding | 3 files | | | polyth://session/${CHAT}`, "a.chat-block-open"],
+    [`list T\n- Rounding | polyth://session/${CHAT}`, "a.chat-block-row-title"],
+  ] as const) {
+    const { container } = await mount(text);
+    const link = container.querySelector(selector);
+    assert.deepEqual([link?.getAttribute("href"), link?.getAttribute("target")], [`/p/p1/s/${CHAT}`, null], text);
+  }
+  const { container } = await mount("list T\n- Rounding | polyth://session/not-mine");
+  assert.equal(container.querySelector("a"), null);
+  assert.equal(container.querySelector(".chat-block-row-title")?.textContent, "Rounding");
 });
 
 test("table sorts numerically, filters locally and folds long results", async () => {

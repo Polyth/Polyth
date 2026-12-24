@@ -1,19 +1,20 @@
 // The phase-one views: cards, list, table, stats and choice. Long collections
 // (usually from a `from=` file) render a page at a time.
 import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { withoutSessionLinks } from "@polyth/contracts";
 import type { MarkdownFenceContext } from "@polyth/web-sdk";
 import {
   ArrowDownIcon,
   ArrowUpIcon,
   Badge,
   Button,
-  ExternalLinkIcon,
   Icon,
   SortIcon,
   TextInput,
 } from "../../../apps/web/src/components/ui/index.ts";
+import { TextWithChats } from "../../../apps/web/src/markdown.tsx";
 import { deltaDirection, numericValue, type ChatBlockDoc, type ChatBlockItem } from "../src/parse.ts";
-import { BlockHead, InlineText, Mark, Media, imageUrl, isCompactValue, mediaRatio, safeLink, useBlockGallery, usePaging } from "./shared.tsx";
+import { BlockHead, CornerLink, InlineText, ItemLink, Mark, Media, imageUrl, isCompactValue, mediaRatio, useBlockGallery, usePaging } from "./shared.tsx";
 import { fill, type ChatBlockStrings } from "./strings.ts";
 
 const TABLE_PREVIEW_ROWS = 10;
@@ -62,14 +63,14 @@ export function CardsView({ doc, items: all, selected, toggle, t, context, strea
   const paging = usePaging(all.length, COLLECTION_PREVIEW, COLLECTION_STEP);
   const items = all.slice(0, paging.visible);
   const ratio = mediaRatio(doc.options.ratio);
-  const gallery = useBlockGallery(items.map((item) => ({ src: imageUrl(item.image, context), title: item.title })));
+  const gallery = useBlockGallery(items.map((item) => ({ src: imageUrl(item.image, context), title: withoutSessionLinks(item.title) })));
   // One card with an image gives every card a media area, so the grid stays even.
   const withMedia = Boolean(ratio) || items.some((item) => item.image);
   return (
     <>
     <ul className="chat-block-cards" style={ratio ? { ["--chat-block-media-ratio" as string]: ratio } : undefined}>
       {items.map((item) => {
-        const href = safeLink(item.link);
+        const name = withoutSessionLinks(item.title);
         const isSelected = selected.has(item.index);
         const src = imageUrl(item.image, context);
         return (
@@ -77,8 +78,8 @@ export function CardsView({ doc, items: all, selected, toggle, t, context, strea
             {withMedia && (
               <Media
                 src={src}
-                title={item.title}
-                {...(src ? { onOpen: () => gallery.open(src), openLabel: fill(t.view, { title: item.title }) } : {})}
+                title={name}
+                {...(src ? { onOpen: () => gallery.open(src), openLabel: fill(t.view, { title: name }) } : {})}
               />
             )}
             {doc.pick !== "none" ? (
@@ -88,27 +89,21 @@ export function CardsView({ doc, items: all, selected, toggle, t, context, strea
                   className="chat-block-hit"
                   role={doc.pick === "one" ? "radio" : "checkbox"}
                   aria-checked={isSelected}
-                  aria-label={fill(t.select, { title: item.title })}
+                  aria-label={fill(t.select, { title: name })}
                   disabled={locked}
                   onClick={() => toggle(item.index)}
                 />
                 <Mark />
-                {href && (
-                  <a className="chat-block-open" href={href} target="_blank" rel="noopener noreferrer" aria-label={fill(t.open, { title: item.title })}>
-                    <Icon icon={ExternalLinkIcon} size="sm" />
-                  </a>
-                )}
+                <CornerLink link={item.link} label={fill(t.open, { title: name })} />
               </>
-            ) : href ? (
-              <a className="chat-block-hit" href={href} target="_blank" rel="noopener noreferrer" aria-label={fill(t.open, { title: item.title })} />
-            ) : null}
+            ) : <ItemLink link={item.link} className="chat-block-hit" label={fill(t.open, { title: name })} />}
             <div className="chat-block-card-body">
-              <span className="chat-block-card-title">{item.title}</span>
-              {item.subtitle && <span className="chat-block-sub">{item.subtitle}</span>}
+              <span className="chat-block-card-title"><TextWithChats text={item.title} /></span>
+              {item.subtitle && <span className="chat-block-sub"><TextWithChats text={item.subtitle} /></span>}
               {(item.value || item.badge) && (
                 <div className="chat-block-card-foot">
-                  {item.value && <span className={`chat-block-value${isCompactValue(item.value) ? "" : " is-long"}`}>{item.value}</span>}
-                  {item.badge && <Badge tone={item.tone ?? "neutral"}>{item.badge}</Badge>}
+                  {item.value && <span className={`chat-block-value${isCompactValue(item.value) ? "" : " is-long"}`}><TextWithChats text={item.value} /></span>}
+                  {item.badge && <Badge tone={item.tone ?? "neutral"}>{withoutSessionLinks(item.badge)}</Badge>}
                 </div>
               )}
             </div>
@@ -127,12 +122,12 @@ export function ListView({ doc, items: all, selected, toggle, t, context, stream
   const paging = usePaging(all.length, COLLECTION_PREVIEW, COLLECTION_STEP);
   const items = all.slice(0, paging.visible);
   const anyImage = items.some((item) => item.image);
-  const gallery = useBlockGallery(items.map((item) => ({ src: imageUrl(item.image, context), title: item.title })));
+  const gallery = useBlockGallery(items.map((item) => ({ src: imageUrl(item.image, context), title: withoutSessionLinks(item.title) })));
   return (
     <>
     <ul className="chat-block-list">
       {items.map((item) => {
-        const href = safeLink(item.link);
+        const name = withoutSessionLinks(item.title);
         const isSelected = selected.has(item.index);
         const src = imageUrl(item.image, context);
         // A short value sits at the row's end; running text reads in the body
@@ -143,23 +138,27 @@ export function ListView({ doc, items: all, selected, toggle, t, context, stream
             {anyImage && (
               <Media
                 src={src}
-                title={item.title}
+                title={name}
                 className="chat-block-thumb"
                 openMode="cover"
-                {...(src ? { onOpen: () => gallery.open(src), openLabel: fill(t.view, { title: item.title }) } : {})}
+                {...(src ? { onOpen: () => gallery.open(src), openLabel: fill(t.view, { title: name }) } : {})}
               />
             )}
             <div className="chat-block-row-main">
-              {href
-                ? <a className="chat-block-link chat-block-row-title" href={href} target="_blank" rel="noopener noreferrer">{item.title}</a>
-                : <span className="chat-block-row-title">{item.title}</span>}
-              {item.subtitle && <span className="chat-block-sub">{item.subtitle}</span>}
-              {item.value && !compact && <span className="chat-block-row-note">{item.value}</span>}
+              <ItemLink
+                link={item.link}
+                className="chat-block-link chat-block-row-title"
+                otherwise={<span className="chat-block-row-title"><TextWithChats text={item.title} /></span>}
+              >
+                {name}
+              </ItemLink>
+              {item.subtitle && <span className="chat-block-sub"><TextWithChats text={item.subtitle} /></span>}
+              {item.value && !compact && <span className="chat-block-row-note"><TextWithChats text={item.value} /></span>}
             </div>
             {((item.value && compact) || item.badge) && (
               <div className="chat-block-row-end">
                 {item.value && compact && <span className="chat-block-value">{item.value}</span>}
-                {item.badge && <Badge tone={item.tone ?? "neutral"}>{item.badge}</Badge>}
+                {item.badge && <Badge tone={item.tone ?? "neutral"}>{withoutSessionLinks(item.badge)}</Badge>}
               </div>
             )}
             {doc.pick !== "none" && <Mark />}
@@ -169,7 +168,7 @@ export function ListView({ doc, items: all, selected, toggle, t, context, stream
                 className="chat-block-hit"
                 role={doc.pick === "one" ? "radio" : "checkbox"}
                 aria-checked={isSelected}
-                aria-label={fill(t.select, { title: item.title })}
+                aria-label={fill(t.select, { title: name })}
                 disabled={locked}
                 onClick={() => toggle(item.index)}
               />
@@ -214,7 +213,7 @@ export function TableView({ doc, t }: { doc: ChatBlockDoc; t: ChatBlockStrings }
 
   const rows = useMemo(() => {
     const needle = query.trim().toLowerCase();
-    const filtered = needle ? doc.items.filter((item) => item.cells.some((cell) => cell.toLowerCase().includes(needle))) : doc.items;
+    const filtered = needle ? doc.items.filter((item) => item.cells.some((cell) => withoutSessionLinks(cell).toLowerCase().includes(needle))) : doc.items;
     if (!sort) return filtered;
     return [...filtered].sort((a, b) => {
       const av = a.cells[sort.col] ?? "";
@@ -309,7 +308,7 @@ export function TableView({ doc, t }: { doc: ChatBlockDoc; t: ChatBlockStrings }
       <div
         ref={wrapRef}
         className={`chat-block-table-wrap${scrollable ? " is-scrollable" : ""}`}
-        {...(doc.title ? { role: "region", tabIndex: 0, "aria-label": doc.title } : scrollable ? { tabIndex: 0 } : {})}
+        {...(doc.title ? { role: "region", tabIndex: 0, "aria-label": withoutSessionLinks(doc.title) } : scrollable ? { tabIndex: 0 } : {})}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={endDrag}

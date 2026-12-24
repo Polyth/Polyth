@@ -59,12 +59,12 @@ const log: Record<string, SessionEvent[]> = {
   chat: [event(2, "person/message", { text: "Fix login please", author: { userId: "ann" }, mentions: [] }), created],
 };
 const starts: ConversationStartRequest[] = [];
-const opened: string[] = [];
+const opened: Array<[string, unknown]> = [];
 const host = {
   sessions: { events: (id: string) => log[id] ?? [], subscribe: () => () => {}, get: () => undefined },
   conversation: {
     openConversationStart: (request: ConversationStartRequest) => { starts.push(request); return true; },
-    openSession: async (id: string) => { opened.push(id); },
+    openSession: async (id: string, options?: unknown) => { opened.push([id, options]); },
   },
   errors: { friendly: (action: string) => action },
 } as unknown as WebPackageHost;
@@ -110,7 +110,7 @@ test("the builder sees the block and starts it with the task prefilled", async (
   // The stored answer replaces the card from history at once.
   assert.deepEqual(view.buttons(), ["Open task chat", "Move to…"]);
   await view.press("Open task chat");
-  assert.deepEqual(opened, ["agent"]);
+  assert.deepEqual(opened, [["agent", { back: true }]], "with Back to the chat the task stands in");
   await view.unmount();
 });
 

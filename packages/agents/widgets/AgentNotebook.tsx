@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import type { ScheduleTaskDto } from "@polyth/session/web-api";
 import { getLocale, tr } from "../../../apps/web/src/i18n/index.ts";
 import { Button, Icon, Notice, Textarea, ThumbsDownIcon, ThumbsUpIcon } from "../../../apps/web/src/components/ui/index.ts";
-import { NOTEBOOK_LIMIT } from "../src/agentReport.ts";
+import { headlineFrom, NOTEBOOK_LIMIT } from "../src/agentReport.ts";
 import { formatWake } from "./agentTime.ts";
 
 /** What the agent remembers between conversations: its own "Remember:" notes
@@ -82,7 +82,7 @@ export default function AgentNotebook({ task, onSave }: {
               <li key={run.runId} data-verdict={run.feedback!.verdict}>
                 <Icon icon={run.feedback!.verdict === "up" ? ThumbsUpIcon : ThumbsDownIcon} size="sm" />
                 <span className="agent-feedback-what">
-                  <strong>{run.headline ?? run.summary?.split("\n")[0] ?? tr("agents.runOk")}</strong>
+                  <strong>{run.headline ?? headlineFrom(run.summary ?? "") ?? tr("agents.runOk")}</strong>
                   {run.feedback!.note && <span>“{run.feedback!.note}”</span>}
                 </span>
                 <span className="agent-feedback-when">

@@ -188,7 +188,7 @@ export default function SessionWaitsLine({ waits, idle }: {
             className="session-waits-row"
             title={detail}
             aria-label={tr("sessionwaits.open", { text: lead.text })}
-            onClick={() => void openSession(lead.sourceSessionId!)}
+            onClick={() => void openSession(lead.sourceSessionId!, { back: true })}
           >
             {body}
           </button>
@@ -240,7 +240,7 @@ export default function SessionWaitsLine({ waits, idle }: {
                       type="button"
                       className="session-waits-row"
                       aria-label={tr("sessionwaits.open", { text: text.text })}
-                      onClick={() => void openSession(text.sourceSessionId!)}
+                      onClick={() => void openSession(text.sourceSessionId!, { back: true })}
                     >
                       {inner}
                     </button>

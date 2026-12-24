@@ -28,8 +28,8 @@ const chats: ChatMentionCandidateDto[] = [
 ];
 
 const { chatMentionOptions, mentionAndFileAutocomplete, groupAutocompleteOptions } = await import("../src/composer/discovery.ts");
-const { setSessions } = await import("../src/store.ts");
-const { SessionChatChip, renderMarkdown } = await import("../src/markdown/render.tsx");
+const { activateSession, getState, setSessions } = await import("../src/store.ts");
+const { SessionChatChip, TextWithChats, renderMarkdown } = await import("../src/markdown/render.tsx");
 const { chatRuns, resetReferencedChatReads } = await import("../src/sessionRefs.ts");
 const { api } = await import("@polyth/session/web-api");
 const { tr } = await import("../src/i18n/index.ts");
@@ -54,6 +54,8 @@ api.getSession = (async (id: string) => {
   return row;
 }) as typeof api.getSession;
 const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 15)); });
+// Opening a chat reads its history; an empty one is enough here.
+globalThis.fetch = (async () => new Response("[]", { status: 200, headers: { "content-type": "application/json" } })) as typeof fetch;
 
 test("the picker lists chats newest first, matched by title, inserting @Title (the send writes the token)", () => {
   assert.deepEqual(chatMentionOptions(chats, "").map((o) => o.chat?.sessionId), ["s-other", "s-new", "s-old"]);
@@ -96,11 +98,12 @@ test.beforeEach(async () => {
   reads.length = 0;
 });
 
-test("a viewer who can open the chat sees its live title as a button; anyone else a plain \"a chat\"", async () => {
+test("a viewer who can open the chat sees its live title as a link; anyone else a plain \"a chat\"", async () => {
   setSessions("p", [row("s-ok", "Live title")]);
   const allowed = await mount(createElement(SessionChatChip, { sessionId: "s-ok" }));
-  const button = allowed.querySelector("button.chat-mention");
-  assert.equal(button?.textContent, "Live title");
+  const link = allowed.querySelector("a.chat-mention");
+  assert.equal(link?.textContent, "Live title");
+  assert.equal(link?.getAttribute("href"), "/p/p/s/s-ok");
   const denied = await mount(createElement(SessionChatChip, { sessionId: "s-hidden" }));
   assert.equal(denied.innerHTML, `<span class="chat-mention chat-mention-plain">${tr("timeline.chatMention.unavailable")}</span>`);
   // The one read of it as the reader is refused: it stays "a chat".
@@ -113,7 +116,7 @@ test("a token in message text renders the chip and never the embedded label for 
   const box = await mount(createElement("div", null, renderMarkdown(
     "see [@Stale label](polyth://session/s-ok) and [@Secret plans](polyth://session/s-hidden)", "m1", {},
   )));
-  assert.match(box.innerHTML, />Live title</);
+  assert.equal(box.textContent, `see Live title and ${tr("timeline.chatMention.unavailable")}`);
   assert.ok(!box.innerHTML.includes("Stale label") && !box.innerHTML.includes("Secret plans"));
   assert.ok(box.innerHTML.includes(tr("timeline.chatMention.unavailable")));
 });
@@ -127,7 +130,7 @@ test("a chat named by its id reads as that chat; a UUID that is no chat of mine 
   const box = await mount(createElement("div", null, renderMarkdown(
     `Look at ${TAX}, then \`${BILL}\` and (${TAX.toUpperCase()}). Not mine: ${NONE}.`, "m3", {},
   )));
-  const chips = [...box.querySelectorAll("button.chat-mention")].map((chip) => chip.textContent);
+  const chips = [...box.querySelectorAll("a.chat-mention")].map((chip) => chip.textContent);
   assert.deepEqual(chips, ["Tax rounding bug", "Billing export", "Tax rounding bug"], "prose, a whole code span, and capitals");
   assert.ok(!box.textContent!.includes(TAX) && !box.textContent!.includes(BILL), "the id gives way to the title");
   assert.ok(box.textContent!.includes(`Not mine: ${NONE}.`), "an unknown UUID is text, not \"a chat\"");
@@ -155,11 +158,11 @@ test("the chat being read is not a link to itself", async () => {
   const box = await mount(createElement("div", null, renderMarkdown(
     `this chat is ${TAX}, the other is ${BILL}`, "m6", { resourceContext: { projectId: "p", sessionId: TAX } },
   )));
-  assert.deepEqual([...box.querySelectorAll("button.chat-mention")].map((chip) => chip.textContent), ["Billing export"]);
+  assert.deepEqual([...box.querySelectorAll("a.chat-mention")].map((chip) => chip.textContent), ["Billing export"]);
   assert.ok(box.textContent!.includes(`this chat is ${TAX}`));
 });
 
-test("the pill says when its chat is working or waiting, in words too", async () => {
+test("the tooltip says what a click does and whether the chat is working or waiting", async () => {
   setSessions("p", [
     { ...row("s-work", "Refactor"), status: "working" } as SessionProjection,
     { ...row("s-wait", "Deploy"), status: "waiting" } as SessionProjection,
@@ -169,15 +172,130 @@ test("the pill says when its chat is working or waiting, in words too", async ()
     createElement(SessionChatChip, { sessionId: "s-work" }),
     createElement(SessionChatChip, { sessionId: "s-wait" }),
     createElement(SessionChatChip, { sessionId: "s-idle" })));
-  const [work, wait, idle] = [...box.querySelectorAll("button.chat-mention")];
-  assert.equal(work!.getAttribute("data-state"), "working");
-  assert.equal(work!.querySelectorAll(".chat-mention-state").length, 1);
-  assert.equal(work!.getAttribute("title"), `${tr("notify.people.open", { chat: "Refactor" })} \u00b7 ${tr("sessionStatus.working")}`);
-  assert.equal(wait!.getAttribute("data-state"), "waiting");
-  assert.equal(wait!.getAttribute("title"), `${tr("notify.people.open", { chat: "Deploy" })} \u00b7 ${tr("sessionStatus.waitingForYou")}`);
-  assert.equal(idle!.hasAttribute("data-state"), false);
-  assert.equal(idle!.querySelectorAll(".chat-mention-state").length, 0);
-  assert.equal(work!.textContent, "Refactor", "the light is not text");
+  assert.deepEqual([...box.querySelectorAll("a.chat-mention")].map((chip) => chip.getAttribute("title")), [
+    `${tr("notify.people.open", { chat: "Refactor" })} \u00b7 ${tr("sessionStatus.working")}`,
+    `${tr("notify.people.open", { chat: "Deploy" })} \u00b7 ${tr("sessionStatus.waitingForYou")}`,
+    tr("notify.people.open", { chat: "Done" }),
+  ]);
+});
+
+const names = (box: HTMLElement): Array<string | null> => [...box.querySelectorAll("a.chat-mention")].map((chip) => chip.textContent);
+const drawn = (text: string, key: string, doc: Parameters<typeof renderMarkdown>[2] = {}) =>
+  mount(createElement("div", null, renderMarkdown(text, key, doc)));
+
+test("a shortened id reads as the one chat of the reader's list it can mean", async () => {
+  setSessions("p", [row(TAX, "Tax rounding bug"), row(BILL, "Billing export")]);
+  // The way agents write one: the first 8 characters, often as code; an
+  // isolated workspace is named by the first 12, with or without the hyphen.
+  const box = await drawn("Session `4e5ec855` waits for 9B2F6C1E-7D34, see 9b2f6c1e7d34 and 4e5ec855\u2026", "s1");
+  assert.deepEqual(names(box), ["Tax rounding bug", "Billing export", "Billing export", "Tax rounding bug"]);
+  assert.ok(!/4e5ec855|9b2f6c1e/i.test(box.textContent!), "the shortened id gives way to the title");
+  // A commit, a date and a longer hash have the same shape and stay as written.
+  const commit = await drawn("Commit `0badc0de` of 20261224, not `4e5ec8551`", "s2");
+  assert.deepEqual(names(commit), []);
+  assert.equal(commit.textContent, "Commit 0badc0de of 20261224, not 4e5ec8551");
+  await settle();
+  assert.deepEqual(reads, [], "such a word never asks the server");
+});
+
+test("a shortened id that could mean two chats names neither, until it says enough", async () => {
+  const twin = "4e5ec855-9999-4e3f-b3a3-28b86aa486e8";
+  setSessions("p", [row(TAX, "Tax rounding bug"), row(twin, "Tax export")]);
+  const box = await drawn("4e5ec855 or 4e5ec855-9999", "s3");
+  assert.deepEqual(names(box), ["Tax export"]);
+  assert.equal(box.textContent, "4e5ec855 or Tax export");
+});
+
+test("a shortened id inside a branch, a path, a file name or longer code is left alone", async () => {
+  setSessions("p", [row(TAX, "Tax rounding bug")]);
+  const box = await drawn([
+    "`polyth/isolate/4e5ec85528a1`", "/data/4e5ec855/src", "4e5ec855.jsonl", "https://example.com/4e5ec855", "`git show 4e5ec855`",
+  ].join(" \u00b7 "), "s4");
+  assert.deepEqual(names(box), []);
+  // Nor does the chat being read link to itself.
+  const own = await drawn("this is 4e5ec855", "s5", { resourceContext: { projectId: "p", sessionId: TAX } });
+  assert.equal(own.textContent, "this is 4e5ec855");
+  assert.deepEqual(names(own), []);
+});
+
+test("a chat's address reads as the chat, however its link is worded; any other address stays a link", async () => {
+  setSessions("p", [row(TAX, "Tax rounding bug")]);
+  const box = await drawn([
+    `http://localhost/p/p/s/${TAX}`, `[the fix](https://polyth.example.org/p/other/s/${TAX})`, `[here](/p/p/s/${TAX})`,
+  ].join(" \u00b7 "), "a1");
+  assert.deepEqual(names(box), ["Tax rounding bug", "Tax rounding bug", "Tax rounding bug"]);
+  await settle();
+  assert.deepEqual(reads, []);
+  // Another server's chat is not this reader's: the address opens as before.
+  const other = await drawn(`[the fix](https://polyth.example.org/p/x/s/${NONE})`, "a2");
+  await settle();
+  assert.deepEqual(names(other), []);
+  assert.equal(other.querySelector("a.md-link")?.getAttribute("href"), `https://polyth.example.org/p/x/s/${NONE}`);
+  assert.deepEqual(reads, [], "and its id is never sent to this one");
+  // An address of this very server is as explicit as a mention: read once.
+  const mine = await drawn(`http://localhost/p/x/s/${NONE}`, "a3");
+  await settle();
+  assert.deepEqual(reads, [NONE]);
+  assert.equal(mine.querySelector("a.md-link")?.textContent, `http://localhost/p/x/s/${NONE}`);
+});
+
+test("plain words that are no Markdown name chats the same way", async () => {
+  setSessions("p", [row(TAX, "Tax rounding bug")]);
+  const box = await mount(createElement("p", null, createElement(TextWithChats, { text: `Merge [@Old](polyth://session/${TAX}) *today*, see 4e5ec855` })));
+  assert.equal(box.textContent, "Merge Tax rounding bug *today*, see Tax rounding bug");
+  assert.equal(names(box).length, 2);
+});
+
+test("an agent's question links to the chats it names; an option is a choice, so it names them in words", async () => {
+  const { default: QuestionPrompt } = await import("../src/components/QuestionCards.tsx");
+  setSessions("p", [row("s-ok", "Live title")]);
+  const link = "[@Old title](polyth://session/s-ok)";
+  const m = {
+    kind: "question" as const, id: "question-1", eventSeq: 1, requestId: "r1", status: "pending" as const, time: 1,
+    questions: [{ id: "a", prompt: `Merge ${link}?`, type: "single", options: [
+      { label: `Merge ${link}`, value: "yes", description: `${link} is green` }, { label: "Wait", value: "no" },
+    ] }],
+  };
+  const texts = (box: HTMLElement, selector: string) => [...box.querySelectorAll(selector)].map((node) => node.textContent);
+  const open = await mount(createElement(QuestionPrompt, { m: m as never, sessionId: "s-asks" }));
+  assert.match(open.querySelector(".question-prompt")!.textContent!, /^Merge Live title\?/);
+  assert.deepEqual(texts(open, ".question-option-label").slice(0, 2), ["Merge Old title", "Wait"]);
+  assert.deepEqual(texts(open, "a.chat-mention"), ["Live title", "Live title"]);
+  assert.equal(open.querySelector(".question-option-label a"), null);
+  assert.equal(open.querySelector(".question-options")!.getAttribute("aria-label"), "Merge Old title?");
+  assert.ok(!open.innerHTML.includes("polyth:"));
+  const { default: QuestionRecord } = await import("../src/components/QuestionRecord.tsx");
+  const answered = { ...m, status: "answered" as const, answers: { a: "yes" }, answeredSeq: 2 };
+  const kept = await mount(createElement(QuestionRecord, { m: answered as never }));
+  assert.deepEqual(texts(kept, ".question-record-prompt"), ["Merge Live title?"]);
+  assert.deepEqual(texts(kept, ".question-answer-text"), ["Merge Live title"]);
+});
+
+test("a click opens the chat with Back to the one being read; the browser keeps its own ways to open a link", async () => {
+  setSessions("p", [row(TAX, "Tax rounding bug"), row(BILL, "Billing export")]);
+  served = { [TAX]: row(TAX, "Tax rounding bug") };
+  await act(async () => { activateSession(BILL); });
+  const box = await drawn(`see [@x](polyth://session/${TAX})`, "c1");
+  const link = box.querySelector("a.chat-mention")!;
+  const press = (init: MouseEventInit): boolean => {
+    const event = new dom.MouseEvent("click", { bubbles: true, cancelable: true, ...init } as never);
+    link.dispatchEvent(event as never);
+    return event.defaultPrevented;
+  };
+  // Stopped here, or the test page would follow the link.
+  box.addEventListener("click", (event) => event.preventDefault());
+  let taken = false;
+  dom.document.body.addEventListener("click", () => { taken = true; }, { capture: true, once: true });
+  await act(async () => { press({ ctrlKey: true }); });
+  assert.equal(taken, true);
+  assert.equal(getState().sessionOrigins[TAX], undefined, "a new tab leaves this one alone");
+  assert.equal(getState().openingSessionId, null);
+  await act(async () => { press({}); });
+  await settle();
+  assert.equal(getState().activeSessionId, TAX);
+  assert.deepEqual(getState().sessionOrigins[TAX], { kind: "session", sessionId: BILL });
+  await act(async () => { activateSession(null); });
+  served = {};
 });
 
 test("a mention of a chat in another project is read once as the reader and then shows its title", async () => {
@@ -189,20 +307,20 @@ test("a mention of a chat in another project is read once as the reader and then
   const box = await mount(createElement("div", null, renderMarkdown(text, "m7", {})));
   await settle();
   assert.deepEqual([...reads].sort(), ["s-denied", "s-elsewhere"], "both reads are out");
-  assert.equal(box.querySelectorAll("button.chat-mention").length, 0, "nothing is claimed before the read answers");
+  assert.equal(box.querySelectorAll("a.chat-mention").length, 0, "nothing is claimed before the read answers");
   assert.equal(box.querySelectorAll(".chat-mention-plain").length, 3, "until then a mention is \"a chat\"");
   assert.ok(box.textContent!.includes("or polyth://session/s-elsewhere"), "and the bare link stays as written");
   assert.ok(!box.innerHTML.includes("Old"));
   answerHeldReads();
   await settle();
-  assert.deepEqual([...box.querySelectorAll("button.chat-mention")].map((chip) => chip.textContent), ["Shop sync", "Shop sync", "Shop sync"]);
+  assert.deepEqual([...box.querySelectorAll("a.chat-mention")].map((chip) => chip.textContent), ["Shop sync", "Shop sync", "Shop sync"]);
   assert.equal(box.querySelectorAll(".chat-mention-plain").length, 1, "a chat the reader cannot open stays \"a chat\"");
   assert.ok(!box.innerHTML.includes("Old"));
   assert.deepEqual([...reads].sort(), ["s-denied", "s-elsewhere"], "one read per chat, however often it is named");
   // The answer is remembered: a second message asks nothing.
   const again = await mount(createElement("div", null, renderMarkdown("[@y](polyth://session/s-elsewhere) [@z](polyth://session/s-denied)", "m8", {})));
   await settle();
-  assert.equal(again.querySelectorAll("button.chat-mention").length, 1);
+  assert.equal(again.querySelectorAll("a.chat-mention").length, 1);
   assert.equal(reads.length, 2);
   served = {};
 });
@@ -214,6 +332,10 @@ test("running text is cut at the chats it names, tokens included", () => {
     { text: "a " }, { text: token, chat: { id: TAX, kind: "mention" } },
     { text: " b " }, { text: BILL, chat: { id: BILL, kind: "id" } }, { text: "." },
   ]);
+  assert.deepEqual(chatRuns(`a ${token}, 9B2F6C1E.`), [
+    { text: "a " }, { text: token, chat: { id: TAX, kind: "mention" } },
+    { text: ", " }, { text: "9B2F6C1E", chat: { id: "9b2f6c1e", kind: "short" } }, { text: "." },
+  ], "a shortened id is marked as only a beginning, and never found inside a whole one");
   assert.deepEqual(chatRuns(`x/${TAX}`), [{ text: `x/${TAX}` }], "an id inside a path is not cut out");
 });
 

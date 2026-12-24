@@ -422,8 +422,8 @@
   gap: 1px;
   min-width: 0;
 }
-/* The title link stays clickable above a row-wide pick target. */
-.chat-block-row .chat-block-link { position: relative; z-index: 2; }
+/* A link in a row stays clickable above a row-wide pick target. */
+.chat-block-row :is(.chat-block-link, .chat-mention) { position: relative; z-index: 2; }
 /* Titles are often paths or commands: wrap them whole, never clip them. */
 .chat-block-row-title {
   display: block;

@@ -47,6 +47,9 @@ import {
 import { initPluginBridge } from "./pluginBridge.ts";
 import { installExternalCapabilityDrag } from "./dnd.ts";
 import { reconcilePackage } from "./packages/reconcile.ts";
+import { getPage } from "./pages.ts";
+import { projectHomeNavigator } from "./projectNavigator.ts";
+import type { SessionOrigin } from "./sessionOrigins.ts";
 import { tr } from "./i18n/index.ts";
 import { desktopBridge, onServerHostSurface } from "./desktopBridge.ts";
 import { clearSendFailure, reportSendFailure } from "./sendFailure.ts";
@@ -801,6 +804,45 @@ const historyDepth = (): number => {
   return value?.polyth === true && typeof value.depth === "number" ? Math.max(0, value.depth) : 0;
 };
 
+/** Where the person is, as a place a chat opened from here can lead Back to:
+ *  the page on screen (a project's home page counts), else the open chat. */
+function placeNow(): SessionOrigin | null {
+  const { activePage, activeProjectId: projectId, activeSessionId, projectRegistry } = store.getState();
+  const page = activePage
+    ?? (activeSessionId === null ? projectHomeNavigator(projectRegistry.projects.find((project) => project.id === projectId)) : undefined);
+  if (page && getPage(page.pageId)) {
+    return { kind: "page", pageId: page.pageId, resource: activePage?.resource ?? null, projectId, depth: historyDepth() };
+  }
+  return activeSessionId ? { kind: "session", sessionId: activeSessionId } : null;
+}
+
+const openOriginPage = (origin: Extract<SessionOrigin, { kind: "page" }>): boolean =>
+  store.openPage(origin.pageId, origin.resource, origin.projectId ? { projectId: origin.projectId } : {});
+
+/** A browser that does not go back answers nothing; then nothing is waited for. */
+const HISTORY_BACK_MS = 400;
+
+/** Back in a chat's header: to the page or chat a link opened it from. */
+export function returnFromSession(sessionId: string): void {
+  const origin = store.getState().sessionOrigins[sessionId];
+  if (origin?.kind === "session") {
+    // Spent, so going back between two chats that name each other ends.
+    store.setSessionOrigin(sessionId, null);
+    void openSession(origin.sessionId, { back: "keep" })
+      .catch((error: unknown) => store.setUiError(friendlyError(tr("common.error"), error)));
+    return;
+  }
+  if (!origin) return;
+  if (origin.depth !== historyDepth() - 1) { openOriginPage(origin); return; }
+  // The page's own entry is the one before this: going there (popstate below)
+  // also brings back what the page noted on it, such as an open matter.
+  history.back();
+  setTimeout(() => {
+    const now = store.getState();
+    if (now.activePage === null && now.activeSessionId === sessionId) openOriginPage(origin);
+  }, HISTORY_BACK_MS);
+}
+
 /** Align the address bar with the store. Boot uses replaceState (no junk
  *  history entry); user-driven switches push so Back works. Skips when the
  *  URL already matches — popstate navigation never double-pushes. */
@@ -863,8 +905,16 @@ function startUrlSync(): void {
   window.addEventListener("popstate", () => {
     const loc = parseAppUrl(location.pathname, location.search);
     const s = store.getState();
+    // A page has no address of its own: its entry holds the chat under it. Back
+    // from a chat a link on the page opened leads to the page again.
+    const from = s.activePage === null && s.activeSessionId ? s.sessionOrigins[s.activeSessionId] : undefined;
+    if (from?.kind === "page" && from.depth === historyDepth() && openOriginPage(from)) {
+      if (!loc.sessionId) store.activateSession(null);
+      else if (loc.sessionId !== s.activeSessionId) void openSession(loc.sessionId, { showChat: false }).catch(() => {});
+      return;
+    }
     if (loc.sessionId && loc.sessionId !== s.activeSessionId) {
-      void openSession(loc.sessionId).catch(() => {});
+      void openSession(loc.sessionId, { back: "keep" }).catch(() => {});
     } else if (!loc.sessionId) {
       if (loc.projectId && loc.projectId !== s.activeProjectId) store.activateProject(loc.projectId);
       else if (!loc.projectId && s.activeSessionId) store.activateSession(null);
@@ -2076,9 +2126,22 @@ export async function openSession(
      *  non-pinned workspace windows close while pinned windows remain. Boot
      *  restoration passes false so the pinned companion stays visible. */
     showChat?: boolean;
+    /** Where the chat's header leads Back to. `true`: to the place this was
+     *  called from, for a link in a message or on a page. "keep": where it
+     *  already does, for the browser's own Back, the other pane of a split and
+     *  restoring a chat (the default with `showChat: false`). Otherwise
+     *  nowhere: a chat chosen from a list was not left for another. */
+    back?: boolean | "keep";
   } = {},
 ): Promise<void> {
   const generation = ++openSessionGeneration;
+  const back = opts.back ?? (opts.showChat === false ? "keep" : false);
+  const place = back === true ? placeNow() : null;
+  const onScreen = store.getState().activePage === null ? store.getState().activeSessionId : null;
+  const noteOrigin = (id: string): void => {
+    // The chat on screen, asked for again, was not left.
+    if (back !== "keep" && id !== onScreen) store.setSessionOrigin(id, place);
+  };
   // A chat opened by the person replaces a page (an agent) at once, so the
   // loading row shows where the chat will be.
   if (opts.showChat !== false) store.closePage();
@@ -2087,6 +2150,7 @@ export async function openSession(
     session.id === sessionId || session.backendSessionId === sessionId,
   );
   const cachedSessionId = cachedSession?.id ?? sessionId;
+  noteOrigin(cachedSessionId);
   // The events entry can be LRU-evicted while the id stays in hydratedSessions;
   // an evicted session re-hydrates exactly like a first open.
   const cachedEvents = before.events[cachedSessionId];
@@ -2170,6 +2234,7 @@ export async function openSession(
       .catch(() => ({ ok: false as const }));
     const [session, initialTail] = await Promise.all([sessionPromise, tailPromise]);
     const resolvedSessionId = session.id;
+    if (resolvedSessionId !== cachedSessionId) noteOrigin(resolvedSessionId);
     if (resolvedSessionId !== sessionId || !initialTail.ok) {
       await requestSessionTail(resolvedSessionId, true);
     }

@@ -10,7 +10,7 @@ import { onPackageIntent } from "@polyth/web-sdk/package-intents";
 import AgentsPage from "./AgentsPage.tsx";
 import AgentNavSection, { type AgentNavContext } from "./AgentNavSection.tsx";
 import MakeAgentAction from "./MakeAgentAction.tsx";
-import AgentSessionChip from "./AgentSessionChip.tsx";
+import AgentSessionChip, { AgentPageBack } from "./AgentSessionChip.tsx";
 import AgentFutureApproval, { type PolicyEffect } from "./AgentFutureApproval.tsx";
 import { bindAgentsHost } from "./agentsStore.ts";
 import { agentProjectStatusSource } from "./agentProjectStatus.ts";
@@ -26,6 +26,7 @@ export default defineWebPackage((host) => () => {
       id: AGENTS_PAGE_ID,
       title: tr("agents.navSection"),
       component: ({ resource }) => createElement(AgentsPage, { host, resource }),
+      back: (props) => createElement(AgentPageBack, props),
     })] : []),
     host.capabilities.register({
       id: "schedule",

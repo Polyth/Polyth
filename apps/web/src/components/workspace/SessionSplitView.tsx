@@ -21,6 +21,7 @@ import {
   type ReactNode,
 } from "react";
 import type { SessionProjection } from "@polyth/contracts";
+import SessionBack from "../SessionBack.tsx";
 import Timeline from "../Timeline.tsx";
 import { focusComposer, setUiError, useSessionModel, useStore } from "../../store.ts";
 import { useBackgroundSessionFeed } from "../../backgroundSessionFeed.ts";
@@ -90,9 +91,10 @@ function sessionTitleOf(session: SessionProjection | undefined, sessionId: strin
   return displaySessionTitle(session ? sessionDisplayTitle(session) : "", sessionId);
 }
 
-/** Focus a chat shown in split view: it becomes the active chat in place. */
+/** Focus a chat shown in split view: it becomes the active chat in place, and
+ *  keeps the way back it had. */
 function focusSplitSession(sessionId: string): void {
-  void openSession(sessionId)
+  void openSession(sessionId, { back: "keep" })
     .then(() => {
       // A pointer user meets a ready composer; touch keeps its keyboard down.
       if (typeof matchMedia === "function" && matchMedia("(pointer: fine)").matches) focusComposer();
@@ -127,6 +129,7 @@ function SplitPaneHeader({ sessionId, focused, onClose, onPopOut }: {
   const title = sessionTitleOf(session, sessionId);
   return (
     <header className="session-split-header" data-focused={focused ? "true" : undefined}>
+      {focused && sessionId && <SessionBack sessionId={sessionId} presentation="bar" />}
       <span
         className="session-split-status"
         data-tone={status ? statusTone(status.kind) : "idle"}
@@ -513,7 +516,7 @@ export default function SessionSplitHost({ focused }: { focused: ReactNode }) {
       return;
     }
     // The companion takes focus in its place, then the split closes around it.
-    void openSession(other)
+    void openSession(other, { back: "keep" })
       .catch((error: unknown) => setUiError(friendlyError(tr("common.error"), error)))
       .finally(() => closeSessionSplit());
   };
