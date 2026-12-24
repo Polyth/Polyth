@@ -40,6 +40,9 @@ import {
 } from "@polyth/plugins";
 import { checkWakeScript, runWakeScript, scriptEvents } from "./agentScript.ts";
 import { RunArchive, archiveFileFor } from "./runArchive.ts";
+import { CellStore } from "./cellStore.ts";
+import { DIGEST_MAX_OUTPUT_TOKENS, DIGEST_RESPONSE_SCHEMA } from "./agentDigest.ts";
+import { createLibrarian, type Librarian } from "./agentLibrarian.ts";
 import { createAgentBook } from "./book.ts";
 import { createAgentMatters } from "./agentMatters.ts";
 import { lastReportOf } from "./agentHold.ts";
@@ -103,6 +106,7 @@ import {
 import {
   AUTO_RECALL_WINDOW_MS,
   autoThreadDecision,
+  contextModeOf,
   exchangeAt,
   followUpRun,
   FOLLOW_UP_WINDOW_MS,
@@ -346,8 +350,10 @@ const validZone = (zone: unknown): string => {
   }
 };
 
-const contextModeOf = (task: Pick<ScheduleTask, "target" | "sessionId">): ScheduleTarget["mode"] =>
-  task.target?.mode ?? (task.sessionId ? "existing-session" : "new-session-per-run");
+/** A run that starts anew for one of these reasons leaves the session it could have continued. */
+const LEAVING: ReadonlySet<AgentFreshReason> = new Set<AgentFreshReason>([
+  "asked", "context-full", "compacted", "instructions-changed", "topic-changed", "idle", "closed",
+]);
 
 /** Reads a session a run might continue: undefined when it is gone or is
  *  not in the agent's project and Space. */
@@ -1262,6 +1268,83 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
     if (refusal) throw refusal;
   };
 
+  /** One direct completion on the small model of the agent's owner; undefined without its project. */
+  const askSmallModel = async (
+    task: ScheduleTask,
+    request: { systemPrompt: string; prompt: string; maxOutputTokens: number; timeoutMs: number; responseSchema: JsonObject; purpose: string },
+  ): Promise<string | undefined> => {
+    const project = await host.projects.get(task.projectId);
+    if (!project) return undefined;
+    const model = host.smallModel(task.ownerUserId);
+    const runtime = await host.runtimes.forProject(task.projectId, project.path, model?.harnessId);
+    const result = await host.smallModelComplete(runtime, {
+      cwd: project.path,
+      ...request,
+      ...(model ? { model } : {}),
+      requireDirect: true,
+    });
+    return result.text;
+  };
+
+  // One librarian beside each Space's document, over the file its run archive is in.
+  const librarians = new Map<string, { cells: CellStore; librarian: Librarian }>();
+  const librarianOf = (task: ScheduleTask): Librarian => {
+    const file = archiveFileFor(documentOf(task));
+    let entry = librarians.get(file);
+    if (!entry) {
+      const cells = new CellStore(file);
+      const librarian = createLibrarian({
+        cells,
+        runsOf: (agent, sessionId) => {
+          const kept = (agent.history ?? []).filter((run) => sessionId === undefined || run.sessionId === sessionId);
+          const here = new Set(kept.map((run) => run.runId));
+          const archive = archiveAt(file);
+          const older = sessionId === undefined
+            ? archive.runs(agent.id, 0, Number.MAX_SAFE_INTEGER)
+            : archive.bySession(agent.id, sessionId);
+          return [...kept, ...older.filter((run) => !here.has(run.runId))];
+        },
+        complete: (agent, systemPrompt, prompt, timeoutMs) => askSmallModel(agent, {
+          systemPrompt,
+          prompt,
+          maxOutputTokens: DIGEST_MAX_OUTPUT_TOKENS,
+          timeoutMs,
+          responseSchema: DIGEST_RESPONSE_SCHEMA as unknown as JsonObject,
+          purpose: "agent-cell-digest",
+        }),
+        now: () => Date.now(),
+      });
+      entry = { cells, librarian };
+      librarians.set(file, entry);
+    }
+    return entry.librarian;
+  };
+  let librarianTimer: ReturnType<typeof setInterval> | null = null;
+  let librarianBusy = false;
+  /** The agent the last tick asked the model for: the next one starts after it, so each has its turn. */
+  let lastAsked = "";
+  const librarianTick = async (): Promise<void> => {
+    if (librarianBusy || !schedule) return;
+    librarianBusy = true;
+    try {
+      const agents = schedule.list().sort((a, b) => (a.id < b.id ? -1 : 1));
+      const turn = [...agents.filter((task) => task.id > lastAsked), ...agents.filter((task) => task.id <= lastAsked)];
+      let asked = false;
+      for (const { id } of turn) {
+        // The agent may be deleted, or the package stopped, during a model call.
+        const task = librarianTimer ? schedule.get(id) : undefined;
+        if (task && await librarianOf(task).tick([task], !asked)) {
+          asked = true;
+          lastAsked = id;
+        }
+      }
+    } catch (error) {
+      console.warn("[schedule] librarian tick failed", error instanceof Error ? error.message : error);
+    } finally {
+      librarianBusy = false;
+    }
+  };
+
   /** Automatic conversations: does the person's message stay on the subject
    *  of `sessionId`? One direct small-model completion (never an agent turn:
    *  the excerpt quotes agent output); anything but a clear answer is
@@ -1271,22 +1354,14 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
     const prompt = topicPrompt(message, runs);
     if (!prompt) return "unknown";
     try {
-      const project = await host.projects.get(task.projectId);
-      if (!project) return "unknown";
-      const model = host.smallModel(task.ownerUserId);
-      const runtime = await host.runtimes.forProject(task.projectId, project.path, model?.harnessId);
-      const result = await host.smallModelComplete(runtime, {
-        cwd: project.path,
+      return parseTopicVerdict(await askSmallModel(task, {
         systemPrompt: TOPIC_SYSTEM_PROMPT,
         prompt,
-        ...(model ? { model } : {}),
         maxOutputTokens: TOPIC_MAX_OUTPUT_TOKENS,
         timeoutMs: TOPIC_TIMEOUT_MS,
         responseSchema: TOPIC_RESPONSE_SCHEMA as unknown as JsonObject,
         purpose: "agent-conversation-topic",
-        requireDirect: true,
-      });
-      return parseTopicVerdict(result.text);
+      }));
     } catch (error) {
       console.warn("[schedule] conversation topic check failed", error instanceof Error ? error.message : error);
       return "unknown";
@@ -1314,6 +1389,8 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
       let fresh: AgentFreshReason | undefined;
       // Set when a fresh agent continues an older session than its newest one.
       let followedAt: number | undefined;
+      // The session this run could have gone on in and did not.
+      let left: { sessionId: string; reason: AgentFreshReason } | undefined;
       if (mode === "existing-session") {
         sessionId = task.target?.sessionId ?? task.sessionId;
         if (!sessionId || !(await host.store.projection(sessionId))) throw Object.assign(new Error("target session no longer exists"), { code: "not-found" });
@@ -1352,6 +1429,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
             const sessions = await systemSessionsForSession(host, sessionId);
             if (!sessions.compact) {
               // The harness cannot compact: fall back to a new session.
+              left = { sessionId, reason: "context-full" };
               sessionId = undefined;
               continuing = false;
               continued = false;
@@ -1366,6 +1444,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
             }
           }
         } else {
+          if (choice.candidate && LEAVING.has(decision.reason)) left = { sessionId: choice.candidate.sessionId, reason: decision.reason };
           if (mode === "dedicated-session") {
             rollingKey = currentKey;
             if (decision.reason === "instructions-changed" || decision.reason === "context-full" || decision.reason === "compacted") {
@@ -1408,6 +1487,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
         ...(task.title ? { taskTitle: task.title } : {}),
         ...(task.source === "loop-file" ? { source: "loop-file", ...(task.loopId ? { loopId: task.loopId } : {}) } : {}),
       }, { ignorable: true, producerPlugin: host.pluginId });
+      librarianOf(task).runStarted(task, sessionId, wake.at, left);
       // A continuing session already holds the notebook unless the person
       // changed it since; a new session always starts with it. The revision
       // the agent last sent tracks its newest session; for an older one any
@@ -1876,7 +1956,10 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
           file: join(dataDir, "schedule.json"),
           spaceFile,
           archiveFor: archiveAt,
-          onRemoved: matters.removed,
+          onRemoved: (task) => {
+            librarianOf(task).agentRemoved(task.id);
+            matters.removed(task);
+          },
           spaceIds: [...new Set(projectSpaces.values())],
           spaceOf: (projectId) => projectSpaces.get(projectId),
           runner,
@@ -1931,6 +2014,9 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
       if (loopTimer) { clearInterval(loopTimer); loopTimer = null; }
       loopTimer = setInterval(() => { void loopSync(); void matters.remind(); }, 60_000);
       loopTimer.unref?.();
+      if (librarianTimer) clearInterval(librarianTimer);
+      librarianTimer = setInterval(() => { void librarianTick(); }, 60_000);
+      librarianTimer.unref?.();
       const registry = host.services.get(serverServiceKey<AgentCapabilityContributionRegistry>("harness.capabilities"));
       if (registry && capabilities.length === 0) {
         capabilities = [registry.register(AGENTS_PACKAGE_ID, agentsSkill), registry.register(AGENTS_PACKAGE_ID, agentsTool), ...matters.tools.map((tool) => registry.register(AGENTS_PACKAGE_ID, tool))];
@@ -1960,6 +2046,13 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
       stopPresses?.();
       stopPresses = null;
       schedule?.stop();
+      if (librarianTimer) clearInterval(librarianTimer);
+      librarianTimer = null;
+      for (const { cells, librarian } of librarians.values()) {
+        librarian.stop();
+        cells.release();
+      }
+      librarians.clear();
       for (const archive of runArchives.values()) archive.close();
       runArchives.clear();
       if (loopTimer) clearInterval(loopTimer);

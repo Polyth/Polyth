@@ -65,7 +65,8 @@ export function formatWhen(at: number, timeZone: string | undefined): string {
   }
 }
 
-const zoneOf = (task: Pick<ScheduleTask, "cadence"> & { heartbeat?: ScheduleTask["heartbeat"] }): string | undefined =>
+/** The time zone an agent keeps, when it names one. */
+export const zoneOf = (task: Pick<ScheduleTask, "cadence"> & { heartbeat?: ScheduleTask["heartbeat"] }): string | undefined =>
   task.cadence?.kind === "cron" ? task.cadence.timeZone : task.heartbeat?.timeZone;
 
 /** Finished runs with something to say, newest first, excluding the current

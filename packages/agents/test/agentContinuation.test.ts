@@ -36,6 +36,7 @@ import {
 } from "../src/index.ts";
 import registerPackage, { chooseThread, scheduleRoutes, type ThreadSessionReader } from "../src/serverEntry.ts";
 import type { ThreadSession } from "../src/agentThread.ts";
+import { CellStore } from "../src/cellStore.ts";
 import { parseTopicVerdict, topicPrompt } from "../src/agentTopic.ts";
 
 const HOUR = 60 * 60_000;
@@ -979,7 +980,10 @@ async function host(t: { after(fn: () => void): void }) {
   const release = (text: string) => holding.shift()!(text);
   /** An ordinary chat in the project, not one of an agent's sessions. */
   const chat = (id: string) => { logs.set(id, []); };
-  return { agents, sent, states, replies, call, say, followUp, settled, hold, release, until, chat, origins, topic };
+  /** The record of agent sessions, beside the Space's document. */
+  const cells = new CellStore(join(dir, "spc", "packages", "agents", "runs.sqlite"));
+  t.after(() => cells.release());
+  return { agents, sent, states, replies, call, say, followUp, settled, hold, release, until, chat, origins, topic, cells };
 }
 
 const fresh = (agents: ScheduleService, over: Record<string, unknown> = {}) => agents.create({
@@ -1527,6 +1531,46 @@ test("automatic conversations: the run asks the small model, follows its verdict
   agents.update(agent.id, { conversations: "manual" });
   assert.equal(agents.get(agent.id)!.conversations, undefined, "manual is the default and is not stored");
   assert.throws(() => agents.update(agent.id, { conversations: "sometimes" as never }), /manual or auto/);
+});
+
+test("the record of sessions follows the runs, and the package's own timer has conversations summarised", async (t) => {
+  const minutely: Array<() => void> = [];
+  const real = globalThis.setInterval;
+  t.mock.method(globalThis, "setInterval", ((work: () => void, ms: number) => {
+    if (ms === 60_000) minutely.push(work);
+    return real(work, ms);
+  }) as never);
+  const { agents, states, say, topic, cells, until } = await host(t);
+  const agent = fresh(agents, { ownerUserId: "u" });
+  await say(agent.id, "Book the train");
+  assert.equal(cells.get(agent.id, "ses1")!.state, "open");
+  await say(agent.id, "Something else", { continuation: "new" });
+  const left = cells.get(agent.id, "ses1")!;
+  assert.deepEqual([left.state, left.closedReason, left.capsuleSource], ["closed", "asked", "runs"]);
+  assert.match(left.capsule!, /Book the train/);
+  assert.equal(cells.get(agent.id, "ses2")!.state, "open");
+
+  topic.answer = JSON.stringify({ capsule: "The train is booked.", threads: [], facts: [], keywords: [] });
+  for (const work of minutely) work();
+  await until(() => cells.get(agent.id, "ses1")!.state === "digested");
+  assert.equal(cells.get(agent.id, "ses1")!.capsule, "The train is booked.");
+  assert.deepEqual(topic.calls.map((call) => [call.purpose, call.requireDirect, call.maxOutputTokens]), [["agent-cell-digest", true, 700]]);
+
+  // The harness cannot compact: the full session is the one left.
+  const rolling = fresh(agents, { ownerUserId: "u", target: { mode: "dedicated-session" }, whenFull: "compact" });
+  await say(rolling.id, "First");
+  states.set("ses3", { fraction: 0.95 });
+  await say(rolling.id, "Second");
+  assert.equal(cells.get(rolling.id, "ses3")!.closedReason, "context-full");
+  assert.equal(cells.get(rolling.id, "ses4")!.state, "open");
+
+  const ownerless = fresh(agents);
+  await say(ownerless.id, "Hello");
+  assert.equal(cells.get(ownerless.id, "ses5"), undefined);
+
+  agents.remove(agent.id);
+  assert.equal(cells.get(agent.id, "ses1"), undefined);
+  assert.ok(cells.get(rolling.id, "ses4"));
 });
 
 test("an agent with conversations chosen by the person never asks the small model", async (t) => {

@@ -4,6 +4,11 @@
 import type { ContextWindowState } from "@polyth/contracts";
 import { DEFAULT_ROTATE_AT } from "./agentPrompt.ts";
 import { AGENT_SESSION_PURPOSE } from "./agentSession.ts";
+import type { ScheduleTarget, ScheduleTask } from "./index.ts";
+
+/** Where an agent's runs go: a session of their own, an ongoing one, or a chosen one. */
+export const contextModeOf = (task: Pick<ScheduleTask, "target" | "sessionId">): ScheduleTarget["mode"] =>
+  task.target?.mode ?? (task.sessionId ? "existing-session" : "new-session-per-run");
 
 /** Characters one message to an agent keeps (longer text is cut). The
  *  composer sends no more than this. */
