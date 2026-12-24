@@ -604,7 +604,7 @@ function useComposerLocation(session: SessionProjection | null, readLiveText?: (
     // veil until its label is final instead of letting it change width later.
     // A label already known (the last launch's, shown while git answers) is
     // what the chip reads meanwhile, so it needs no hold.
-    const releaseLaunch = branchRef.current ? () => undefined : holdLaunchReveal();
+    const releaseLaunch = branchRef.current ? () => undefined : holdLaunchReveal("branches");
     let cancelRetry = (): void => undefined;
     void Promise.all([api.listWorktrees(projectId), api.gitBranches(projectId, sessionId)])
       .then(([nextWorktrees, nextBranches]) => {

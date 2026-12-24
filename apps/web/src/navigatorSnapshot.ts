@@ -93,6 +93,11 @@ export function decodeNavigatorSnapshot(raw: string | null): NavigatorSnapshot |
   return { v: 1, savedAt: value.savedAt, spaceId: value.spaceId, projects, projectId: value.projectId as string | null, sessions, branch };
 }
 
+/** Brings the record into memory, so the paint that reads it waits for nothing. */
+export async function warmNavigatorSnapshot(scope: PersistenceScope): Promise<string | null> {
+  return hydrateClientRecord(KIND, scope).catch(() => null);
+}
+
 export async function readNavigatorSnapshot(scope: PersistenceScope): Promise<NavigatorSnapshot | null> {
   try {
     return decodeNavigatorSnapshot(await hydrateClientRecord(KIND, scope));

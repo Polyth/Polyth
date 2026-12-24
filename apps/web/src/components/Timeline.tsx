@@ -66,12 +66,14 @@ import {
   LOW_RESOURCE_TIMELINE_WINDOW,
   TIMELINE_AUTO_CHUNK,
   TIMELINE_CHUNK,
+  TIMELINE_FILL_MS,
   TIMELINE_HEAD_KEYS,
   grownLimit,
   heldWindowStart,
   locateWindowHead,
   initialTimelineWindow,
   limitToInclude,
+  openingWindow,
   windowStart,
 } from "../timelineWindow.ts";
 import {
@@ -110,6 +112,7 @@ import { registerTimelineForecast } from "../timelineForecast.ts";
 import {
   adoptTimelineLift,
   captureTimelineLiftRows,
+  noteTimelineShift,
   playTimelineLeap,
   playTimelineLift,
   TIMELINE_LIFT_MIN_PX,
@@ -122,6 +125,7 @@ import {
 import { timelineVisibleArea } from "../timelineVisibleArea.ts";
 import { useTimelineStripLane } from "../timelineStripLane.ts";
 import { claimTimelineMotion } from "../timelineMotionClaims.ts";
+import { getShellMode } from "../responsiveShell.ts";
 import {
   beginRestoreMotion,
   cancelRewindMotion,
@@ -2499,10 +2503,15 @@ export default function Timeline({
   const observedEchoes = useRef<{ sessionId: string | null; ids: readonly string[] }>({ sessionId, ids: [] });
   const slotVersion = useSlotVersion();
   // Timeline windowing: only the last `limit` rows render (see timelineWindow.ts).
-  const initialLimit = initialTimelineWindow(
+  const fullWindow = initialTimelineWindow(
     typeof document !== "undefined" && document.body.dataset.desktopLowResource === "true",
   );
+  const initialLimit = openingWindow(fullWindow, getShellMode() === "phone");
   const [limit, setLimit] = useState(initialLimit);
+  // A phone's chat still stands on its opening rows, with the rest of its
+  // window to follow (fillWindowStep); the ids are that window's first rows.
+  const [opening, setOpening] = useState(initialLimit < fullWindow);
+  const openingHead = useRef<readonly string[] | null>(null);
   // The last committed window — its first rows, where it started and whether
   // it held history that landed above it — read by the next render
   // (heldWindowStart). A reveal rewrites it and bumps the revision.
@@ -2512,6 +2521,9 @@ export default function Timeline({
   // row (assigned each render below, next to the window), one task after the
   // scroll or commit that asked, so a burst of scroll events asks once.
   const revealEarlierStep = useRef<() => void>(() => {});
+  // Mounts the next rows of a phone's window after its opening ones (assigned
+  // each render below).
+  const fillWindowStep = useRef<() => void>(() => {});
   const revealEarlierTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const revealEarlierSoon = useCallback(() => {
     if (revealEarlierTimer.current !== null) return;
@@ -2687,6 +2699,8 @@ export default function Timeline({
     paintEpoch.current += 1;
     setAnchorSession(sessionId);
     setLimit(initialLimit);
+    setOpening(initialLimit < fullWindow);
+    openingHead.current = null;
     const stored = sessionId !== null ? loadTimelineAnchor(sessionId) : null;
     restoreRef.current = stored !== null && !stored.atBottom ? stored : null;
     following.current = stored?.atBottom ?? true;
@@ -2810,6 +2824,7 @@ export default function Timeline({
   // moves with it and no pixel does. Returns the shift; the caller owns the
   // scroll.
   const absorbLayoutAbove = useCallback((shift: number) => {
+    if (ref.current) noteTimelineShift(ref.current, shift);
     const hold = tailHold.current;
     if (hold !== null) tailHold.current = { ...hold, scroll: Math.max(0, hold.scroll + shift) };
     const settled = settledGeometry.current;
@@ -4000,6 +4015,10 @@ export default function Timeline({
       start,
       held: windowHeld,
     };
+    if (opening && openingHead.current === null && rows.length > 0) {
+      const head = windowStart(rows.length, fullWindow);
+      openingHead.current = rows.slice(head, head + TIMELINE_HEAD_KEYS).map((row) => row.id);
+    }
   });
   const timelineEventTypes = new Set(listSlots("session.timeline.event").flatMap((item) => {
     const value = item.meta?.eventTypes;
@@ -4070,6 +4089,8 @@ export default function Timeline({
   const revealHadFocus = useRef(false);
   // The first row before a reveal: rows mounted above it are the prepend.
   const revealFirstRow = useRef<Element | null>(null);
+  // This reveal fills a phone's window (fillWindowStep).
+  const fillReveal = useRef(false);
   // Render the last `next` rows (never fewer than now): the window's new first
   // row is held, so history that lands later cannot pull more rows in.
   const growWindow = (next: number) => {
@@ -4082,6 +4103,12 @@ export default function Timeline({
     };
     setLimit((current) => Math.max(current, rows.length - nextStart));
     setWindowRevision((revision) => revision + 1);
+  };
+  // How many rows must render to show row `index`. One the opening rows leave
+  // out brings the whole window with it: it stands among what led to it.
+  const limitToShow = (index: number): number => {
+    const next = limitToInclude(rows.length, windowLimit, index);
+    return opening && next !== windowLimit ? Math.max(next, Math.min(rows.length, fullWindow)) : next;
   };
   // Where a jump lands. A prompt goes where a sent one does: to the top of the
   // reading area, its answer below it, gliding there like any other move. Any
@@ -4112,6 +4139,8 @@ export default function Timeline({
     const el = ref.current;
     const a = anchor.current;
     anchor.current = null;
+    const byTouch = touchActive.current || touchReader || fillReveal.current;
+    fillReveal.current = false;
     if (el && a) {
       // The rows above the reader grew by what was revealed. The reader's
       // anchor row measures it (the extent, when there is none, may include
@@ -4119,7 +4148,8 @@ export default function Timeline({
       // engine's held geometry moves with it, so a later lift starts from the
       // pixels the reader saw rather than from this unpainted layout.
       //
-      // For a reader who scrolls by touch the rows mount held instead
+      // For a reader who scrolls by touch, and on a phone that fills its
+      // window before any touch, the rows mount held instead
       // (holdUnderTouch), with or without a finger down right now: this
       // commit can take long enough for the next swipe to have begun,
       // and touch WebKit, which scrolls off the main thread, reports neither
@@ -4127,7 +4157,7 @@ export default function Timeline({
       // would then land in the new gesture and be dropped, leaving the reader
       // a whole chunk of history above where they were. The gesture state is
       // re-entered so the hold is folded at a confirmed rest (armTouchRest).
-      if ((touchActive.current || touchReader) && holdUnderTouch(el)) {
+      if (byTouch && holdUnderTouch(el)) {
         noteScroll(`reveal rows=${el.childElementCount} held${signedPx(touchHold.current)}${touchActive.current ? " under touch" : ""}`);
         if (!touchActive.current) {
           touchActive.current = true;
@@ -4226,6 +4256,31 @@ export default function Timeline({
   useEffect(() => {
     if (start > 0) revealEarlierSoon();
   });
+  // The rest of a phone's window, a chunk at a time, once the chat is on
+  // screen: never behind the launch veil, under a finger or a running lift.
+  // It ends on the row the whole window would have opened on, so history that
+  // landed above since stays held as in any window.
+  fillWindowStep.current = () => {
+    const el = ref.current;
+    if (!el || el.clientHeight <= 0 || document.documentElement.hasAttribute("data-launch")) return;
+    if (touchActive.current || anchor.current !== null || timelineLiftRunning(el)) return;
+    const head = locateWindowHead(rows.map((row) => row.id), openingHead.current ?? []) ?? start;
+    const target = Math.max(head, windowStart(rows.length, fullWindow));
+    const next = Math.max(target, start - TIMELINE_AUTO_CHUNK);
+    if (next < start) {
+      fillReveal.current = true;
+      reveal(rows.length - next);
+    }
+    if (next > target) return;
+    setOpening(false);
+    setLimit((current) => Math.max(current, fullWindow));
+  };
+  const filling = opening && rows.length > 0;
+  useEffect(() => {
+    if (!filling) return;
+    const timer = setInterval(() => fillWindowStep.current(), TIMELINE_FILL_MS);
+    return () => clearInterval(timer);
+  }, [filling, sessionId]);
   useEffect(() => () => {
     if (revealEarlierTimer.current !== null) clearTimeout(revealEarlierTimer.current);
   }, []);
@@ -4242,7 +4297,7 @@ export default function Timeline({
     if (node === null) {
       const index = rows.findIndex((r) => r.kind !== "activity" && r.id === a.id);
       if (index >= 0) {
-        const next = limitToInclude(rows.length, windowLimit, index);
+        const next = limitToShow(index);
         if (next !== windowLimit) {
           growWindow(next);
           return; // retry after the window grows
@@ -4260,8 +4315,17 @@ export default function Timeline({
       }
       return;
     }
-    restoreRef.current = null;
     const restoreDelta = restoreScrollDelta(el, node, a);
+    // Too little above it on a phone's opening rows: it could not stand where
+    // it stood, or the next rows would be asked for at once.
+    if (opening && start > 0 && el.scrollTop + restoreDelta <= el.clientHeight) {
+      const next = limitToShow(Math.max(0, rows.length - fullWindow));
+      if (next !== windowLimit) {
+        growWindow(next);
+        return; // retry after the window grows
+      }
+    }
+    restoreRef.current = null;
     if (Math.abs(restoreDelta) >= 16) noteScroll(`restore saved row st${signedPx(restoreDelta)}${touchActive.current ? " under touch" : ""}`);
     el.scrollTop += restoreDelta;
     captureReaderAnchor(el);
@@ -4269,7 +4333,7 @@ export default function Timeline({
   const jump = (id: string, opts?: JumpOptions) => {
     stopFollowing();
     const index = rows.findIndex((r) => r.kind !== "activity" && r.id === id);
-    const next = limitToInclude(rows.length, windowLimit, index);
+    const next = limitToShow(index);
     if (next !== windowLimit) {
       pendingJump.current = id;
       pendingJumpFocus.current = opts?.focus === true;
@@ -4303,7 +4367,7 @@ export default function Timeline({
       if (revealHistoryLoaded && !canLoadOlder) { request.finish(false); setExternalReveal(null); }
       return;
     }
-    const next = limitToInclude(rows.length, windowLimit, revealTargetIndex);
+    const next = limitToShow(revealTargetIndex);
     if (next !== windowLimit) { growWindow(next); return; }
     const target = rows[revealTargetIndex]!;
     const node = conversationRowNode(ref.current, rows, target.id);

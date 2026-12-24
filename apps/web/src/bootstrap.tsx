@@ -7,7 +7,7 @@ import { Button } from "./components/ui/index.ts";
 import { POLYTH_MARK_SRC } from "./brandAsset.ts";
 import { tr } from "./i18n/index.ts";
 import { consumeAuthPrefetch } from "./authPrefetch.ts";
-import { firstScreenRestored, init, navigateBackInApp, openNativeAppPath, setSyncForeground } from "./init.ts";
+import { firstScreenRestored, init, navigateBackInApp, openNativeAppPath, readLaunchRecords, setSyncForeground } from "./init.ts";
 import { flushClientPersistence } from "./clientPersistence.ts";
 import { clientAccountPersistenceScope, initializeClientReliabilityContext } from "./reliabilityContext.ts";
 import { hydrateNavigatorState } from "./navigatorState.ts";
@@ -83,6 +83,7 @@ import { startAppIcon } from "./appIcon.ts";
 import { installLiveActivity } from "./nativeLiveActivity.ts";
 import { isClientSettingsSettled, restoreRememberedLook, subscribeClientSettingsSettled } from "./settingsSync.ts";
 import { launchVeil, reloadBehindVeil } from "./launchVeil.ts";
+import { askForFirstScreenFonts } from "./launchFonts.ts";
 import { installClientDiagnostics } from "./clientDiagnostics/sources.ts";
 import {
   noteLaunchHydrated,
@@ -197,29 +198,62 @@ installShell();
 installNativeConnectionCommands();
 installCommandSlotBridge();
 
-// No package, private REST preload or WebSocket is admitted until the server
-// proves both canonical identity and a fully started application runtime.
-let booted = false;
-const bootOnce = (): void => {
-  if (booted) return;
-  booted = true;
+// No package runs, no private answer is used and no WebSocket is adopted until
+// the server proves both canonical identity and a fully started application
+// runtime. What the launch asked for ahead of that (main.tsx `headStart`) waits
+// unread until here.
+let hydration: Promise<void> | null = null;
+const startOnce = (): Promise<void> => {
+  if (hydration) return hydration;
   startAppIcon();
-  void bootPackages().catch((error: unknown) =>
-    console.error("[polyth] web package boot failed", error)).finally(noteLaunchPackagesSettled);
   // A tapped notification's chat is looked up while the launch loads, so the
   // launch lands on it instead of the remembered one.
   startNativePushOpen();
   const hydrated = init();
+  return hydration = hydrated;
+};
+/** The restored screen is a chat and nothing else, as on a phone. */
+const chatFillsTheScreen = (): boolean => {
+  const current = getState();
+  return getShellMode() === "phone"
+    && current.activeSessionId !== null
+    && current.activePage === null
+    && !getMobileWorkspaceNavigationSnapshot().homeOpen
+    && !packageLayerPresented(current);
+};
+const noteRestored = (): void => noteLaunchHydrated({ chat: chatFillsTheScreen() });
+let booted = false;
+const bootOnce = (): void => {
+  if (booted) return;
+  booted = true;
+  void bootPackages().catch((error: unknown) =>
+    console.error("[polyth] web package boot failed", error)).finally(noteLaunchPackagesSettled);
+  const hydrated = startOnce();
   // The veil lifts on the first restored screen, the remembered navigator's
   // included; what follows waits for the server's own answer.
-  void firstScreenRestored().catch(() => undefined).finally(noteLaunchHydrated);
+  void firstScreenRestored().catch(() => undefined).finally(noteRestored);
   void hydrated.then(openPendingNativePushAfterHydration).catch(() => undefined).finally(() => {
-    noteLaunchHydrated();
+    noteRestored();
     // After hydration, so the first Live Activity snapshot sees real
     // projections instead of ending one a previous process left for the same work.
     void installLiveActivity().catch(() => undefined);
     void autoEnableNativePush().catch(() => undefined);
   });
+};
+
+/** How long the first render behind the launch veil waits for the remembered
+ *  chat. Its records are read and, on a link that is up, its answers are in, so
+ *  it takes a few milliseconds; past this the chat follows on its own. */
+const FIRST_SCREEN_WAIT_MS = 150;
+/** The records are local. A store that hangs must not hold the launch. */
+const LAUNCH_RECORDS_WAIT_MS = 1_500;
+/** Waits for `work` to end, whichever way, at most `ms`. */
+const atMost = (ms: number, work: Promise<unknown>): Promise<unknown> => {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return Promise.race([
+    work.catch(() => undefined),
+    new Promise((resolve) => { timer = setTimeout(resolve, ms); }),
+  ]).finally(() => clearTimeout(timer));
 };
 
 // Taken before anything renders, so the code leaves the address bar at once.
@@ -265,8 +299,12 @@ function Root() {
           // The same goes for the look: theme and wallpaper of the last launch,
           // so the first frame is not the default one (settingsSync.ts).
           const lookRestored = restoreCustomWallpaper().then(() => restoreRememberedLook()).catch(() => false);
+          const recordsRead = atMost(LAUNCH_RECORDS_WAIT_MS, readLaunchRecords().then((shown) => {
+            if (launchVeil.active) askForFirstScreenFonts(shown);
+          }));
           await hydrateNavigatorState(clientAccountPersistenceScope());
           markLaunch("navigator-state");
+          await recordsRead;
           if (await lookRestored) noteLaunchLookRestored();
           // The claim is a call into the native app; the reconcile is round
           // trips to the server. Only a launch that landed with a tap needs
@@ -280,6 +318,13 @@ function Root() {
           if (cancelled || invalidated) return;
           // A tapped chat's reads go out ahead of the launch's own.
           await headStartNativePushOpen().catch(() => undefined);
+          if (cancelled || invalidated) return;
+          // Behind the veil the first render can wait for what it will show:
+          // the workspace used to render without its chat, and again with it.
+          if (launchVeil.active) {
+            startOnce();
+            await atMost(FIRST_SCREEN_WAIT_MS, firstScreenRestored());
+          }
         }
         if (!cancelled && !invalidated) setPhase(nextPhase);
       })

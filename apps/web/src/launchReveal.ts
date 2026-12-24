@@ -32,12 +32,25 @@ export interface LaunchProgress {
   holds: number;
   /** Last structural or text change inside the app root. */
   lastChangeAt: number;
+  /** When the last thing waited for arrived: a hold's read, the settings, the
+   *  packages. Null before the first one. */
+  clearedAt: number | null;
+  /** The first screen is a restored chat on a phone, which it fills. The
+   *  widgets, the recent chats and the branch chip are a fresh chat's; a
+   *  composer button a package adds fades in on its own (MobileComposerRail).
+   *  Waiting for them kept the finished chat behind the veil. */
+  chat?: boolean;
 }
 
 export const LAUNCH_REVEAL_TIMING = {
   /** The screen must stop changing for this long before it is shown: six
    *  frames, enough to tell a finished screen from a pause between renders. */
   quietMs: 100,
+  /** With everything the first screen depends on in place, wait this long at
+   *  most for it to stop changing. What still changes then is a badge, a count
+   *  or a label: each answer used to restart the wait, and a launch that gets
+   *  its answers one by one sat finished behind the veil for up to 0.7 s. */
+  quietCapMs: 250,
   /** Sign-in, setup and error screens show at the latest this long after they commit. */
   phaseCapMs: 600,
   /** Packages may add composer buttons and hero widgets this long after the
@@ -50,8 +63,10 @@ export const LAUNCH_REVEAL_TIMING = {
   /** With a remembered look on screen, how long after hydration the settings
    *  answer may still hold the veil. Without one the hold runs to settledCapMs. */
   settingsGraceMs: 600,
-  /** Critical first-screen reads may finish this long after hydration. */
-  holdsGraceMs: 1_600,
+  /** Critical first-screen reads may finish this long after hydration. The
+   *  chat itself is on screen by then; what they add is a label, the row list
+   *  or the final font, not worth more than a glance at the mark. */
+  holdsGraceMs: 600,
   /** After hydration, show whatever is there by now. */
   settledCapMs: 3_200,
   /** Never keep a document behind the veil longer than this. */
@@ -63,7 +78,7 @@ export const LAUNCH_REVEAL_TIMING = {
 type LaunchRevealTiming = typeof LAUNCH_REVEAL_TIMING;
 
 type LaunchRevealDecision =
-  | { reveal: true; reason: "phase" | "settled" | "settle-cap" | "hard-cap" }
+  | { reveal: true; reason: "phase" | "settled" | "changing" | "settle-cap" | "hard-cap" }
   | { reveal: false; wakeAt: number };
 
 export function decideLaunchReveal(
@@ -96,7 +111,7 @@ export function decideLaunchReveal(
     }
   }
   const packagesGraceEnds = progress.committedAt + timing.packagesGraceMs;
-  if (!progress.packagesSettled && now < packagesGraceEnds) {
+  if (!progress.packagesSettled && !progress.chat && now < packagesGraceEnds) {
     blocked = true;
     wakes.push(packagesGraceEnds);
   }
@@ -106,9 +121,11 @@ export function decideLaunchReveal(
   }
   if (blocked) return { reveal: false, wakeAt: Math.min(...wakes) };
 
+  const inPlaceAt = Math.max(progress.committedAt, progress.hydratedAt, progress.clearedAt ?? 0);
   const quietAt = Math.max(progress.lastChangeAt, progress.committedAt, progress.hydratedAt) + timing.quietMs;
   if (now >= quietAt) return { reveal: true, reason: "settled" };
-  return { reveal: false, wakeAt: Math.min(quietAt, ...wakes) };
+  if (now >= inPlaceAt + timing.quietCapMs) return { reveal: true, reason: "changing" };
+  return { reveal: false, wakeAt: Math.min(quietAt, inPlaceAt + timing.quietCapMs, ...wakes) };
 }
 
 // ---- controller ---------------------------------------------------------------
@@ -121,8 +138,12 @@ const progress: LaunchProgress = {
   packagesSettled: false,
   holds: 0,
   lastChangeAt: 0,
+  clearedAt: null,
 };
-const holds = new Set<symbol>();
+const holds = new Map<symbol, LaunchHold>();
+/** Whether the first screen waits for it at all (`LaunchProgress.chat`). */
+const awaited = (what: LaunchHold | "packages"): boolean => !progress.chat || what === "fonts";
+const heldBy = (): number => [...holds.values()].filter(awaited).length;
 /** Streaming transcript text and live status lines keep changing for as long
  *  as a turn runs: content arriving, not a screen still assembling. */
 const LIVE_CONTENT = ".timeline, [aria-live]";
@@ -190,7 +211,7 @@ function reveal(): void {
 function evaluate(): void {
   if (revealed) return;
   const at = now();
-  const decision = decideLaunchReveal({ ...progress, holds: holds.size }, at);
+  const decision = decideLaunchReveal({ ...progress, holds: heldBy() }, at);
   if (decision.reveal) {
     trace(`reveal:${decision.reason}`, {
       hydratedAt: progress.hydratedAt === null ? null : Math.round(progress.hydratedAt),
@@ -249,16 +270,18 @@ export function noteLaunchPhase(phase: LaunchBootPhase): void {
   evaluate();
 }
 
-/** Projects are listed and the initial session or fresh chat is restored. */
-export function noteLaunchHydrated(): void {
+/** Projects are listed and the initial session or fresh chat is restored.
+ *  `chat`: that is a chat, on a phone (`LaunchProgress.chat`). */
+export function noteLaunchHydrated(screen: { chat?: boolean } = {}): void {
   if (progress.hydratedAt !== null) return;
   progress.hydratedAt = now();
+  progress.chat = screen.chat === true;
   trace("hydrated");
   // The first screen's text is laid out by now: a web font still loading
   // would reflow it right after the reveal.
   const fonts = typeof document !== "undefined" ? (document as Document & { fonts?: FontFaceSet }).fonts : undefined;
   if (!revealed && fonts?.status === "loading") {
-    const release = holdLaunchReveal();
+    const release = holdLaunchReveal("fonts");
     void fonts.ready.then(release, release);
   }
   evaluate();
@@ -267,6 +290,7 @@ export function noteLaunchHydrated(): void {
 export function noteLaunchSettingsSettled(): void {
   if (progress.settingsSettled) return;
   progress.settingsSettled = true;
+  progress.clearedAt = now();
   trace("settings");
   evaluate();
 }
@@ -281,23 +305,29 @@ export function noteLaunchLookRestored(): void {
 export function noteLaunchPackagesSettled(): void {
   if (progress.packagesSettled) return;
   progress.packagesSettled = true;
+  if (awaited("packages")) progress.clearedAt = now();
   trace("packages");
   evaluate();
 }
+
+/** What a hold waits for. The launch's record names it (`hold:branch`,
+ *  `release:branch`), so a veil that came off late says what kept it. */
+type LaunchHold = "branch" | "branches" | "chats" | "fonts";
 
 /**
  * Keep the veil while a read the first screen depends on is in flight (for
  * example the branch label of the fresh-chat composer). Bounded by the
  * reveal's grace and caps; returns the release.
  */
-export function holdLaunchReveal(): () => void {
+export function holdLaunchReveal(what: LaunchHold): () => void {
   if (revealed) return () => undefined;
-  const token = Symbol("launch-hold");
-  holds.add(token);
-  trace("hold", { holds: holds.size });
+  const token = Symbol(what);
+  holds.set(token, what);
+  trace(`hold:${what}`, { holds: holds.size });
   return () => {
     if (!holds.delete(token)) return;
-    trace("release", { holds: holds.size });
+    if (awaited(what)) progress.clearedAt = now();
+    trace(`release:${what}`, { holds: holds.size });
     evaluate();
   };
 }
@@ -319,5 +349,7 @@ export function resetLaunchRevealForTest(): void {
     packagesSettled: false,
     holds: 0,
     lastChangeAt: 0,
+    clearedAt: null,
+    chat: false,
   } satisfies LaunchProgress);
 }

@@ -36,6 +36,7 @@ const ready = (patch: Partial<LaunchProgress> = {}): LaunchProgress => ({
   packagesSettled: true,
   holds: 0,
   lastChangeAt: 1_000,
+  clearedAt: null,
   ...patch,
 });
 
@@ -54,6 +55,38 @@ test("the veil waits for the session, the synced theme, packages and critical re
   assert.deepEqual(packages, { reveal: false, wakeAt: 1_000 + T.packagesGraceMs });
   const held = decideLaunchReveal(ready({ holds: 1 }), 1_500);
   assert.deepEqual(held, { reveal: false, wakeAt: 1_000 + T.holdsGraceMs });
+});
+
+test("a restored chat fills a phone's screen: it waits for no package and no list", () => {
+  const chat = ready({ chat: true, packagesSettled: false, committedAt: 990 });
+  assert.deepEqual(decideLaunchReveal(chat, 1_000 + T.quietMs), { reveal: true, reason: "settled" });
+  assert.equal(decideLaunchReveal({ ...chat, chat: false }, 1_000 + T.quietMs).reveal, false, "a fresh chat's screen has their widgets on it");
+  // Its look and what is set in type on it still count.
+  assert.equal(decideLaunchReveal({ ...chat, settingsSettled: false }, 1_000 + T.quietMs).reveal, false);
+  assert.equal(decideLaunchReveal({ ...chat, holds: 1 }, 1_000 + T.quietMs).reveal, false);
+});
+
+test("the controller holds a restored chat for its fonts only", async (t) => {
+  t.after(resetLaunchRevealForTest);
+  mountRoot();
+  let clock = 300;
+  const { veil, calls } = fakeVeil();
+  startLaunchReveal({ veil, clock: () => clock });
+  noteLaunchPhase("ready");
+  noteLaunchSettingsSettled();
+  const releaseChats = holdLaunchReveal("chats");
+  holdLaunchReveal("branch");
+  const releaseFonts = holdLaunchReveal("fonts");
+  clock = 320;
+  noteLaunchHydrated({ chat: true });
+  clock = 320 + T.quietMs + 1;
+  await settle();
+  assert.deepEqual(calls, [], "its text would be laid out again");
+  clock = 460;
+  releaseFonts();
+  await settle();
+  assert.deepEqual(calls, [["lift"]], "the recent chats and the branch belong to a fresh chat's screen");
+  releaseChats();
 });
 
 test("packages get their time from when the workspace committed, not once more after a late first screen", () => {
@@ -143,7 +176,7 @@ test("a critical read keeps the veil until it lands", async (t) => {
   const { veil, calls } = fakeVeil();
   startLaunchReveal({ veil, clock: () => clock });
   noteLaunchPhase("ready");
-  const release = holdLaunchReveal();
+  const release = holdLaunchReveal("branch");
   clock = 900;
   noteLaunchHydrated();
   noteLaunchSettingsSettled();
@@ -177,6 +210,38 @@ test("arriving content restarts the quiet window", async (t) => {
   clock = 1_000 + T.quietMs + 1;
   await settle();
   assert.deepEqual(calls, [["lift"]]);
+});
+
+test("a finished screen that small updates keep touching is shown soon anyway", async (t) => {
+  t.after(resetLaunchRevealForTest);
+  const root = mountRoot();
+  let clock = 300;
+  const { veil, calls } = fakeVeil();
+  startLaunchReveal({ veil, clock: () => clock });
+  noteLaunchPhase("ready");
+  noteLaunchSettingsSettled();
+  noteLaunchPackagesSettled();
+  clock = 900;
+  noteLaunchHydrated();
+  // A badge, a label, a count: something changes every few frames.
+  for (; clock < 900 + T.quietCapMs; clock += T.quietMs / 2) {
+    root.append(document.createElement("i"));
+    await settle();
+    assert.deepEqual(calls, [], `${clock - 900} ms after the first screen was restored`);
+  }
+  root.append(document.createElement("i"));
+  await settle();
+  assert.deepEqual(calls, [["lift"]]);
+});
+
+test("the wait for a quiet screen starts when the last read it depends on lands", () => {
+  const changing = { lastChangeAt: 2_000, clearedAt: 1_900 };
+  assert.deepEqual(decideLaunchReveal(ready(changing), 2_010), { reveal: false, wakeAt: 2_000 + T.quietMs });
+  assert.deepEqual(
+    decideLaunchReveal(ready({ lastChangeAt: 1_900 + T.quietCapMs - 5, clearedAt: 1_900 }), 1_900 + T.quietCapMs),
+    { reveal: true, reason: "changing" },
+  );
+  assert.equal(decideLaunchReveal(ready({ holds: 1, clearedAt: 1_100 }), 1_100 + T.quietCapMs).reveal, false, "a hold is not a small update");
 });
 
 test("a streaming transcript does not count as a screen still assembling", async (t) => {
@@ -217,7 +282,7 @@ test("without a veil (desktop) nothing is held or lifted", async (t) => {
   mountRoot();
   const { veil, calls } = fakeVeil();
   startLaunchReveal({ veil: { ...veil, active: false }, clock: () => 100 });
-  const release = holdLaunchReveal();
+  const release = holdLaunchReveal("branch");
   noteLaunchPhase("ready");
   noteLaunchHydrated();
   release();

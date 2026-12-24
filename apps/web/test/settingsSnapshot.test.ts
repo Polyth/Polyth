@@ -353,7 +353,7 @@ test("the launch veil holds for settings only a bounded grace when a look was re
   assert.equal(T.settingsGraceMs, 600);
   const progress = {
     phase: "ready" as const, committedAt: 100, hydratedAt: 500, settingsSettled: false, lookRestored: false,
-    packagesSettled: true, holds: 0, lastChangeAt: 500,
+    packagesSettled: true, holds: 0, lastChangeAt: 500, clearedAt: null,
   };
   // Without a restored look the hold is unchanged: up to the settle cap.
   assert.equal(decideLaunchReveal(progress, 500 + T.settingsGraceMs + 50).reveal, false);
@@ -365,7 +365,7 @@ test("the launch veil holds for settings only a bounded grace when a look was re
   assert.equal(decideLaunchReveal(restored, 500 + T.settingsGraceMs).reveal, true);
   assert.equal(decideLaunchReveal({ ...restored, settingsSettled: true, lastChangeAt: 0 }, 700).reveal, true, "an answer inside the grace releases it");
   // The other holds and caps stay.
-  assert.equal(decideLaunchReveal({ ...restored, holds: 1 }, 500 + T.settingsGraceMs + 50).reveal, false);
+  assert.equal(decideLaunchReveal({ ...restored, settingsSettled: true, holds: 1 }, 500 + T.holdsGraceMs - 1).reveal, false);
   assert.equal(decideLaunchReveal({ ...restored, hydratedAt: null }, 5_000).reveal, false);
 });
 

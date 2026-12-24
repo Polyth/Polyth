@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { SessionEvent } from "@polyth/contracts";
-import { SyncClient } from "../src/sync.ts";
+import { dialRetryDelays, SyncClient } from "../src/sync.ts";
 
 class FakeSocket {
   readyState = 0;
@@ -676,6 +676,49 @@ test("the first retry after a settled connection can go at once; the ladder then
   sockets[2]!.ended();
   assert.equal(timers[2]!.delay, 10);
   client.close();
+});
+
+/** A page whose `/ws` is refused until `listensAt`, on a clock of its own:
+ *  when each dial went out, the last one being the one that opened. */
+function dialsUntil(listensAt: number, ownDevice: boolean, random: number): number[] {
+  const dials: number[] = [];
+  const timers: Array<{ at: number; run: () => void } | null> = [];
+  let now = 0;
+  let socket = new FakeSocket();
+  const client = new SyncClient({
+    ...dialRetryDelays(ownDevice),
+    now: () => now,
+    random: () => random,
+    setTimeout: (run, ms) => { timers.push({ at: now + ms, run }); return timers.length as never; },
+    clearTimeout: (id) => { timers[(id as unknown as number) - 1] = null; },
+    webSocket: () => { dials.push(now); socket = new FakeSocket(); return socket; },
+  });
+  client.connect("ws://127.0.0.1:1/ws");
+  while (now < listensAt) {
+    socket.ended();
+    const next = timers.findLastIndex((timer) => timer !== null);
+    const { at, run } = timers[next]!;
+    timers[next] = null;
+    now = at;
+    run();
+  }
+  socket.open();
+  assert.equal(client.getStatus(), "connected");
+  client.close();
+  return dials;
+}
+
+test("a page served on this device is back within a moment of its listener, without polling it", () => {
+  for (const random of [0, 0.5, 0.999]) {
+    // iOS took the listener of a suspended app; the native layer binds the same
+    // port again about this long after the return.
+    const back = dialsUntil(80, true, random).at(-1)!;
+    assert.ok(back <= 200, `connected ${back} ms after the return (jitter ${random})`);
+    const minute = dialsUntil(60_000, true, random);
+    assert.ok(minute.length <= 130, `${minute.length} dials in a minute without a listener (jitter ${random})`);
+    // Over a network a refusal says nothing of the kind: that ladder stays.
+    assert.ok(dialsUntil(80, false, random).at(-1)! >= 250);
+  }
 });
 
 test("a Space switch drops the old Space's socket: restart dials afresh, or closes it while dialing must wait", () => {

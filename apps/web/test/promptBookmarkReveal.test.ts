@@ -184,6 +184,7 @@ Object.assign(dom.HTMLElement.prototype, {
 const { act, createElement, createRef } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const PromptBookmark = (await import("../src/components/PromptBookmark.tsx")).default;
+const { noteTimelineShift } = await import("../src/timelineLift.ts");
 after(() => dom.happyDOM.abort());
 
 const SECTIONS = [
@@ -306,6 +307,23 @@ test("the island tucks away while the chat scrolls down and drops back in on the
     assert.equal(shown(), false);
     await scrollTo(t.scroller, { p1: [-622, -562], p2: [578, 638] }, 322);
     assert.equal(shown(), true, "the first move back up brings it out");
+  } finally { await t.cleanup(); }
+});
+
+test("rows mounted or taken away above the reader leave the island as it was", async () => {
+  rows.set("p1", { top: -300, bottom: -240 });
+  rows.set("p2", { top: 900, bottom: 960 });
+  const t = await mount("island");
+  try {
+    assert.equal(shown(), true);
+    noteTimelineShift(t.scroller, 400);
+    await scrollTo(t.scroller, {}, 400);
+    assert.equal(shown(), true, "older rows mounted: the offset moved, the reader did not");
+    await scrollTo(t.scroller, { p1: [-330, -270], p2: [870, 930] }, 430);
+    assert.equal(shown(), false, "reading on from there tucks it away");
+    noteTimelineShift(t.scroller, -200);
+    await scrollTo(t.scroller, {}, 230);
+    assert.equal(shown(), false, "the oldest rows unmounted: that is no look back either");
   } finally { await t.cleanup(); }
 });
 

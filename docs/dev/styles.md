@@ -1798,11 +1798,18 @@ to, not with `!important` or an id-strength trick.
 
 - **`base`**, everything by default. The build (`hostCssPlugin` in
   `apps/web/buildConfig.ts`) wraps every stylesheet bundled into `main.css`
-  in it, and `attachPackageStyles` imports every package stylesheet into it
-  (`@import url(…) layer(base)`), so host and package rules keep among
-  themselves the order and specificity they always had. A package stylesheet
-  outside the layers would beat every host rule, the looks included. The boot
-  veil in `index.html` stays outside; it styles only `.polyth-launch`.
+  in it, and `attachPackageStyles` puts every package stylesheet into it, so
+  host and package rules keep among themselves the order and specificity they
+  always had. The sheets are fetched as text, and all that have come join the
+  page in one step with the next package that installs: an `@import` for each
+  made the browser style and lay out the whole page again at every arrival,
+  eight times in one launch. A package waits at most 0.4 s for its own text and
+  then joins by `@import url(…) layer(base)`. So does a stylesheet whose text
+  would not mean the same inside the layer: an address relative to the file, an
+  `@import` of its own, a `}` too many, which would end the layer early. A
+  package stylesheet outside the layers would beat every host rule, the looks
+  included. The boot veil in `index.html` stays outside; it styles only
+  `.polyth-launch`.
 - **`appearance`**, what repaints a component whatever its own rules say:
   the window-wide Appearance settings, Transparency (the glass material,
   `body[data-glass]`) and Borderless (`body[data-hide-borders]`), and the

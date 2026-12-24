@@ -1240,7 +1240,8 @@ ignored by the web reducer (never crash).
   (`static/visible`, `35/35`); a Markdown link to a local path (absolute,
   relative, `file://`) opens in Project files, never as a browser address (see
   `docs/dev/workspace.md`); L13: windowed rendering via `timelineWindow.ts` —
-  long sessions render only the last 150 rows as a suffix window, "Show earlier"
+  long sessions render only the last 150 rows as a suffix window (a phone opens
+  on 40 and fills the rest once the chat is shown), "Show earlier"
   reveals anchored, prompt jumps grow the window; the prompt-navigator rail gains a
   hover-preview card with the bounded full prompt; `SelectionMenu` floats over
   transcript selections with Quote in reply / New session from selection / Copy

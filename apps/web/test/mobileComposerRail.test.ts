@@ -57,6 +57,7 @@ const { default: MobileComposerRail, MobileComposerEditEntry, MOBILE_RAIL_HOLD_M
 const { registerWidget } = await import("../src/widgets/catalog.ts");
 const { getWidgetLayout } = await import("../src/widgets/widgetLayout.ts");
 const { setActiveBrowserAccount } = await import("../src/accountStorage.ts");
+const { awaitListingClaims, settleListingClaims } = await import("../src/sessionListing.ts");
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 after(() => dom.happyDOM.abort());
 
@@ -181,6 +182,42 @@ test("an idle phone composer rests as one row and keeps every launcher mounted",
     await act(async () => root.unmount());
     container.remove();
     offOne(); offTwo();
+  }
+});
+
+test("the resting row's launcher shows once every package has joined, not one after another", async () => {
+  localStorage.clear();
+  const join = (id: string, order: number) => registerWidget({
+    id, pluginId: "test", title: id, description: id, kind: "mini-widget" as const,
+    defaultSlot: "composer.leading" as const, supportedSlots: ["composer.leading" as const],
+    defaultVisible: true, order, render: () => createElement("button", null, id),
+  });
+  const { root, container } = host();
+  const quick = () => container.querySelector<HTMLElement>('[data-resting="quick"]')?.dataset.launcherId ?? null;
+  const left: Array<() => void> = [];
+  try {
+    awaitListingClaims();
+    await act(async () => root.render(createElement(MobileComposerRail, {
+      storageKey: mobileRailKey("space-join", "project-join"), context: {},
+      add: createElement("button", null, "Add"), primary: createElement("button", null, "Send"),
+      resting: true, editing: false, onEditingChange() {},
+    })));
+    await act(async () => { left.push(join("join.mic", 5)); });
+    assert.equal(quick(), null, "the mic is not the one that stays");
+    await act(async () => { left.push(join("join.shield", 40)); });
+    assert.equal(quick(), null);
+    await act(async () => settleListingClaims());
+    assert.equal(quick(), "widget:join.shield");
+    // A row the person arranged names its buttons: each shows as it joins.
+    await act(async () => writeMobileRail(mobileRailKey("space-join", "project-join"), { start: ["host:add"], end: [], compact: { start: ["host:add"], end: ["widget:join.mic"] } }));
+    await act(async () => awaitListingClaims());
+    assert.equal(quick(), "widget:join.mic");
+  } finally {
+    settleListingClaims();
+    writeMobileRail(mobileRailKey("space-join", "project-join"), null);
+    for (const off of left) off();
+    await act(async () => root.unmount());
+    container.remove();
   }
 });
 

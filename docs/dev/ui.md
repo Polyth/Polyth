@@ -662,7 +662,10 @@ prompt until the prompt comes back.
   way counts: offsets are clamped to the scroll range, so a rubber-band
   overscroll and its return move nothing, and an offset that went up while
   still resting on the end (the content got shorter) is not a look back, so
-  reaching the end of the chat never drops a tucked island back in. A prompt
+  reaching the end of the chat never drops a tucked island back in. Offset the
+  transcript wrote itself, for rows that mounted or left above the reader, is
+  no way of theirs either: `timelineShift` (`timelineLift.ts`) says how much of
+  it there is, and the island takes it out. A prompt
   that has just gone up past the line still surfaces while tucked, once the
   reader holds still for `SURFACE_AFTER_REST_MS` (360ms,
   `surfaceScrollIntent`; travel restarts, so reading on tucks it again); only
@@ -4506,7 +4509,9 @@ buttons beside Send · Send/Stop. Until the person arranges that row (the
 `compact` record below) it shows Add before the editor and, beside Send, the
 launcher the engaged rail shows nearest Send (the last one of the run beside
 Send, else the last one of the leading run's unscrolled part, else its first
-launcher besides Add). The resting row measures the engaged lane count from
+launcher besides Add). While packages still join after a page load, that one
+is not known yet and its place stays empty, so no launcher shows only to be
+replaced by the next. The resting row measures the engaged lane count from
 the card, so both states agree before the composer has ever been engaged. The
 model line and other launchers are hidden with CSS, not unmounted, so a
 control in use (an active dictation) survives engagement; a resting button
@@ -4934,7 +4939,13 @@ only a reload or remount restores a saved reading position (`timelineAnchor.ts`;
 if that row is gone, the tail; a saved row older than the opening window is
 restored when its history lands, unless the reader has scrolled by hand
 meanwhile, which drops it). Apart from the surface's one reveal, no lift,
-entrance or fade for rows already in the log. The background
+entrance or fade for rows already in the log. On a phone the first frame has
+only the newest 40 rows (`PHONE_OPENING_ROWS`), several screens of them, because
+mounting the whole window was the longest single task of a launch. The rest of
+the window follows by itself, 30 rows per `TIMELINE_FILL_MS` (600 ms), never
+behind the launch veil, under a finger or during a glide, and lands held like
+any reveal. A saved position, a jump or a link to a row above the opening rows
+brings the whole window at once. The background
 backfill (2,000-event pages up to 4,000) then lands above without changing what is rendered: the suffix window
 keeps its first row (`heldWindowStart`, located again by its first rows' ids
 when history merges into it, `locateWindowHead` in `timelineWindow.ts`), so

@@ -24,7 +24,7 @@ import { promptRailInset, promptRowLabel, RAIL_EDGE_GAP, RAIL_PANEL_ROWS } from 
 import type { ReadingPosition } from "../conversationPassage.ts";
 import { motionIsReduced } from "../motionPresence.ts";
 import { promptGap } from "../timelineFollow.ts";
-import { timelineLiftRunning } from "../timelineLift.ts";
+import { timelineLiftRunning, timelineShift } from "../timelineLift.ts";
 import { timelineVisibleArea } from "../timelineVisibleArea.ts";
 import { useSessionPrompts } from "../useSessionPrompts.ts";
 import { useTimelineProjectId } from "../timelineSession.ts";
@@ -331,6 +331,8 @@ export default function PromptBookmark({ sessionId, spaceId, revision, prompt, m
     let carried = false;
     /** Where the reader was when the prompt they read on from went up. */
     let holdFrom: number | null = null;
+    /** How much of the offset is the transcript's own layout, not their way. */
+    let shift = timelineShift(scroller);
     let height = scroller.scrollHeight;
     const measure = () => {
       frame = 0;
@@ -348,6 +350,12 @@ export default function PromptBookmark({ sessionId, spaceId, revision, prompt, m
       const maxTop = scrollHeight - scroller.clientHeight;
       const grew = scrollHeight > height;
       height = scrollHeight;
+      const shifted = timelineShift(scroller) - shift;
+      if (shifted !== 0) {
+        shift += shifted;
+        intentRef.current = { ...intentRef.current, top: intentRef.current.top + shifted };
+        if (holdFrom !== null) holdFrom += shifted;
+      }
       const moved = Math.min(Math.max(0, top), Math.max(0, maxTop)) !== intentRef.current.top;
       if (moved) carried = grew && top >= maxTop - 1;
       let handedOver = false;

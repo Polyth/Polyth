@@ -1,6 +1,7 @@
 // Cold-boot waterfall fix: auth status and locale loading start in parallel,
 // while the authenticated account namespace is restored before the app graph
 // evaluates account-scoped browser preferences.
+import { takeEarlyRead } from "@polyth/contracts/early-reads";
 import { resetGuardrails } from "./guardrails.ts";
 import { validateAuthStatus, type BrowserAuthStatus } from "./authBootstrap.ts";
 import { fetchAuthStatus } from "./authClient.ts";
@@ -48,8 +49,9 @@ export function prefetchAuthStatus(): Promise<BrowserAuthStatus> {
   if (inflight) return inflight;
   // Those scopes resolve identity through the Space gateway. Ask it alongside
   // the status instead of one round trip later; other scopes drop the answer.
+  // The phone app's launch has already asked (launchReads.ts).
   const spaces = typeof location !== "undefined" && isLoopbackShellOrigin(location)
-    ? fetch("/api/spaces").catch(() => null)
+    ? (takeEarlyRead("/api/spaces") ?? fetch("/api/spaces")).catch(() => null)
     : null;
   inflight = (async () => {
     if (hasPendingProviderCallback()) {

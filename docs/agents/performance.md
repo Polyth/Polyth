@@ -147,6 +147,25 @@ store's route stubbed, settings answer delayed 2 s, single runs) the veil starts
 lifting at 2230 ms with the remembered look instead of 3423 ms. Not
 device-verified.
 
+The Link connect itself, over the public relays (2026-12-24): the real client
+process dials a real host from the same server, so the times are those of the
+relay and the handshake, not of a phone's radio. Medians [range]:
+
+| Case | Before | After |
+| --- | --- | --- |
+| The pairing names the relay near the host, and the host's home has moved to one on another continent (n=10 each) | 1742 ms [1708–1811] | 206 ms [164–254] |
+| Another phone stands still in the middle of its handshake | 30.0 s | no wait |
+| The pairing names a relay the host has left | 1315 ms, and again at every launch | 1315 ms once, then 232 ms [222–693] (n=5) |
+| The network is back after a stretch without it | 7.8–16.5 s | 0.48–0.62 s |
+
+The first row is a host 11 ms away from a relay that does not answer its UDP
+probe ([The host's relay](../architecture/polyth-link.md#the-hosts-relay)). It
+is often at home there when it starts, moves away half a minute later and comes
+back only for moments, so a bench that dials at once sees nothing wrong. A dial
+through the far home itself took 460 ms, against 98 ms through the near relay once
+the host holds it. The launch records of one iPhone fit the first row: a connect
+of 160–274 ms until 2026-12-21 and of 1180–1822 ms since. Not device-verified.
+
 Traps: Playwright contexts keep the HTTP cache in memory and drop entries for
 responses still loading when a page closes — let the warm-up load finish
 (≥ 12 s through the proxy). The Resource Timing buffer holds 250 entries, so a
@@ -199,13 +218,14 @@ connection hub was on screen).
 | `link.runtimeStartedAt` | The Link client started in this process: the earliest instant the record knows |
 | `link.connectStartedAt` → `identityLoadedAt` → `endpointBoundAt` → `linkConnectedAt` → `helloAt` → `proxyBoundAt` | The connect, phase by phase |
 | `link.portReused`, `link.path` | The page kept its origin from the last launch; `direct` or `relay` |
-| `link.prestart`, `link.openAskedAt` | The shell started the connect with its process, so `runtimeStartedAt` is within a few ms of process start and the span to `at` is the whole native launch; when the connection screen asked for a link that was already up. `openAskedAt` well after `proxyBoundAt` is a link that stood ready (the screen was the slower one); within a few ms of it, the screen was waiting for the handshake; no `openAskedAt`, the screen dialed for itself (no server remembered, or the launch connect failed) |
+| `link.prestart`, `link.openAskedAt` | The shell started the connect with its process, so `runtimeStartedAt` is within a few ms of process start and the span to `at` is the whole native launch; when the connection screen asked for a link that was already up. `openAskedAt` well after `proxyBoundAt` is a link that stood ready (the screen was the slower one); within a few ms of it, the screen was waiting for the handshake; no `openAskedAt`, the screen dialed for itself (no server remembered, or the launch connect failed). iPhone apps built before 2026-12-24 never have it: the shell asked for the app's state too early and always got `.background` |
 | `link.earlyOpen` | The bundled page went straight to this page without rendering the connection screen (a plain cold launch with a launch session). The origin is then served before the link exists: `proxyBoundAt` precedes `linkConnectedAt` and `helloAt`, and those two are positive offsets when the page started before the handshake finished. `helloAt` minus `marks.script` is how long the page waited for the link; without `earlyOpen` on a cold launch the connection screen was loaded first (not a plain launch, no session yet, or an older app build) |
 | `marks.script` | The entry chunk ran |
 | `marks.native-ready`, `auth`, `app-graph` | Native launch state read; auth status answered; the app graph evaluated |
 | `marks.client-context`, `navigator-state`, `push-ready` | The serial reads before the first render (`bootstrap.tsx`) |
 | `marks.ws-open`, `synced:session`, `synced:sessions` | The socket and its catch-up receipts |
-| `marks.hydrated`, `settings`, `look`, `packages`, `reveal:<reason>` | The reveal's conditions (`launchReveal.ts`) |
+| `marks.hydrated`, `settings`, `look`, `packages`, `reveal:<reason>` | The reveal's conditions (`launchReveal.ts`). `reveal:changing`: everything was in place, but the screen had not stopped changing for 250 ms |
+| `marks.hold:<what>`, `release:<what>` | A read the first screen waited for (`branch`, `branches`, `chats`, `fonts`) and its end |
 | `marks.revealed`, `veil-gone` | The veil started to lift; its exit finished |
 | `info.resources`, `resourcesCached`, `transferBytes` | Requests of the launch, how many the HTTP cache answered, bytes that crossed the wire |
 | `info.resourcesLive`, `liveBytes` | Requests to `/api/`, `/ws` and `/__polyth/`, which are answered live every time, and their bytes: on the phone this is what crossed the tunnel (the proxy's own `/__polyth/` answers aside) |
@@ -259,6 +279,32 @@ Process start to the Link runtime's start is in none of them: the runtime
 started only when the connection screen first called the plugin. The veil's
 exit took 0.50–0.73 s (median 0.52 s) of every launch, and the push reconcile
 held the first render for a median of 47 ms, up to 0.95 s.
+
+The page's own part of a phone launch, before and after the launch work of
+2026-12-24. Workload: headless Chromium as a phone (390×844, touch), a warm
+launch that reopens a chat of 60 turns on agent-beta with 40 chats, through a
+real Link client and host with 25 ms added each way, the page served by the
+client as in the app; builds alternated, three batches of 7 launches each, 4-CPU
+ARM host at load 2–6; ms after navigation, medians [range]:
+
+| Milestone | Before | After |
+| --- | --- | --- |
+| The veil lifts and the chat is there | 2770 [2206–3588] | 1477 [1304–1805] |
+| Launches whose veil lifted without the chat | 9 of 21 | 0 of 21 |
+| First rows of the chat in the page | 2465 [2063–3542] | 1307 [1175–1632] |
+| Longest main-thread task | 944 [703–1621] | 489 [457–584] |
+| Main-thread long tasks, sum | 2034 [1331–2616] | 774 [641–989] |
+
+What it was made of, in the order of its cost: a remembered chat that came back
+late or not at all, because activating its project rewrote the record of the last
+place before anything had read it; the whole 150-row window mounted at once; a
+veil that waited for packages and lists which do not change an open chat; a full
+style and layout pass for each package stylesheet; local records queued behind the
+server's answers. `phase:ready` is later in the new build (1282 against 791 ms)
+and that is no regression: the workspace renders once with its chat instead of
+twice. Of what is left, about 0.45 s is evaluating the app graph and 0.5 s the
+first full render on this host. Not device-verified: on that iPhone the page part
+of the last 14 launches before the change took 1.3–3.4 s.
 
 ## Notification tap to chat
 

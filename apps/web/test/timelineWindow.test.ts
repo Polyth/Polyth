@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import {
   LOW_RESOURCE_TIMELINE_WINDOW,
+  PHONE_OPENING_ROWS,
   TIMELINE_CHUNK,
   TIMELINE_WINDOW,
   grownLimit,
@@ -13,6 +14,7 @@ import {
   hiddenCount,
   initialTimelineWindow,
   limitToInclude,
+  openingWindow,
   locateWindowHead,
   windowStart,
 } from "../src/timelineWindow.ts";
@@ -56,6 +58,13 @@ test("low-resource mode halves the initial mounted chat window without changing 
   assert.equal(LOW_RESOURCE_TIMELINE_WINDOW, 75);
   assert.equal(windowStart(1_000, initialTimelineWindow(true)), 925);
   assert.equal(grownLimit(1_000, initialTimelineWindow(true)), 225);
+});
+
+test("a phone opens a chat on fewer rows than its window holds, never on more", () => {
+  assert.equal(openingWindow(TIMELINE_WINDOW, false), TIMELINE_WINDOW);
+  assert.equal(openingWindow(TIMELINE_WINDOW, true), PHONE_OPENING_ROWS);
+  assert.ok(PHONE_OPENING_ROWS < LOW_RESOURCE_TIMELINE_WINDOW);
+  assert.equal(openingWindow(20, true), 20);
 });
 
 test("grownLimit grows by a chunk and caps at everything", () => {

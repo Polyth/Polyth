@@ -197,7 +197,9 @@ loading is shown in between.
 
   The decision is `hubPresentation` in `apps/mobile/src/connectionUi.ts`.
 - **Workspace reveal.** `apps/web/src/launchReveal.ts` lifts the veil once,
-  when all of these hold:
+  when all of these hold. A phone that reopens a chat has its whole first screen
+  once that chat is in place, so it skips the packages and the first-screen
+  reads; a fresh chat, a page and a wider window wait for them too:
   - the projects and the restored session or fresh chat are in place —
     painted from the remembered navigator when there is one (see
     [Connecting and reconnecting](../architecture/session-reading.md#connecting-and-reconnecting)),
@@ -206,16 +208,20 @@ loading is shown in between.
     look was restored (below), they get up to 0.6 s after hydration, so a slow
     link shows the workspace in the person's look instead of holding the veil,
     and an ordinary link still reveals with the server's answer in place;
-  - the web packages have booted (they get up to 0.6 s from the moment the
+  - the web packages have booted (they get up to 0.45 s from the moment the
     workspace committed, which is when they start loading; a composer
     launcher that arrives later fades in). The time is not counted again from
     hydration: a first screen that took long to restore, such as the chat of
     a tapped notification, has already given the packages theirs;
   - first-screen reads have landed: the branch label, the composer's
-    worktrees and recent chats (`holdLaunchReveal`, up to 1.6 s after
+    worktrees and recent chats (`holdLaunchReveal`, up to 0.6 s after
     hydration). A read whose answer is already on screen from the last
     launch (the remembered branch label, remembered rows) does not hold;
-  - the DOM has been still for 160 ms.
+  - the fonts of the text on screen are loaded. The faces of the opened chat
+    are asked for as soon as its record is read (`launchFonts.ts`), not when
+    the first layout meets their letters;
+  - the DOM has been still for 100 ms, or 250 ms have passed since the last
+    thing waited for arrived.
 
   Sign-in, setup and the unreachable-server card show as soon as they stop
   changing, after at most 0.6 s.
@@ -228,11 +234,13 @@ loading is shown in between.
     instead.
   - While the veil is up each milestone is a User Timing mark
     (`polyth:launch:phase:<name>`, `hydrated`, `settings`, `look`, `packages`,
-    `hold`, `release`, `reveal:<reason>` with the time the screen last
-    changed), so `performance.getEntriesByType("mark")` shows which condition
-    cleared last when a reveal came late.
+    `hold:<what>`, `release:<what>`, `reveal:<reason>` with the time the screen
+    last changed), so `performance.getEntriesByType("mark")` shows which
+    condition cleared last when a reveal came late.
 - After the reveal, a composer launcher that a package registers late fades
   in (`data-arrived` in `MobileComposerRail`) instead of popping into the row.
+  The resting row's one launcher comes when every package has joined, so it
+  never shows a button only to replace it.
   The project registry's loading state uses the same transparent canvas as
   the fresh-chat screen, not an opaque phone stage.
 - Desktop browsers (fine pointer, wider than 620 px) remove the veil before

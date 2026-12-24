@@ -347,6 +347,11 @@ test("enabled activation imports once, runs factory and installer, and binds own
   assert.equal(host.capabilityIds.length, 0);
 });
 
+const cssFetch = (css = ".sample { color: red }") => (async () => new Response(css)) as unknown as typeof fetch;
+const stylesOf = (dom: InstanceType<typeof Window>): Array<string | undefined> =>
+  ([...dom.document.querySelectorAll("style[data-polyth-web-package-style]")] as unknown as HTMLStyleElement[])
+    .map((style) => style.dataset.polythWebPackageStyle);
+
 test("activation attaches CSS before the factory publishes contributions", async () => {
   const dom = new Window({ url: "http://localhost/" });
   const order: string[] = [];
@@ -378,18 +383,103 @@ test("disable after CSS attach removes exactly that activation's styles", async 
   const first = attachPackageStyles(
     sampleAsset({ styles: ["/packages/sample/entry.css"] }),
     dom.document as unknown as Document,
+    cssFetch(),
   );
   const second = attachPackageStyles(
     { id: "other", module: "/packages/other/entry.js", styles: ["/packages/other/entry.css"] },
     dom.document as unknown as Document,
+    cssFetch(),
   );
-  assert.equal(dom.document.querySelectorAll("style[data-polyth-web-package-style]").length, 2);
-  first();
-  const leftover = [...dom.document.querySelectorAll("style[data-polyth-web-package-style]")] as unknown as HTMLStyleElement[];
-  assert.equal(leftover.length, 1);
-  assert.equal(leftover[0]!.dataset.polythWebPackageStyle, "other:/packages/other/entry.css");
-  second();
-  assert.equal(dom.document.querySelectorAll("style[data-polyth-web-package-style]").length, 0);
+  await Promise.all([first.loaded, second.loaded]);
+  second.show();
+  assert.deepEqual(stylesOf(dom), ["sample:/packages/sample/entry.css", "other:/packages/other/entry.css"]);
+  first.remove();
+  assert.deepEqual(stylesOf(dom), ["other:/packages/other/entry.css"]);
+  second.remove();
+  assert.deepEqual(stylesOf(dom), []);
+});
+
+// Every stylesheet that joins a page has the browser match the whole document
+// against its rules again, and one that arrives through an `@import` also resets
+// the page's fonts and lays every text out anew. A launch activates dozens of
+// packages: landing one by one, their styles laid a long chat out eight times.
+test("the stylesheets of packages activated together join the page in one step, as text", async () => {
+  const dom = new Window({ url: "http://localhost/" });
+  const documentRef = dom.document as unknown as Document;
+  const answers = new Map<string, () => void>();
+  const fetchCss = (async (url: string) => {
+    await new Promise<void>((resolve) => { answers.set(url, resolve); });
+    return new Response(`.${url.split("/")[2]} { color: red }`);
+  }) as typeof fetch;
+  const installs: Array<() => void> = [];
+  const start = (id: string) => activate({ id, module: `/packages/${id}/entry.js`, styles: [`/packages/${id}/entry.css`] }, {
+    document: documentRef,
+    fetch: fetchCss,
+    importModule: async () => ({ default: () => () => () => {} }),
+    scheduleInstall: (run) => { installs.push(run); },
+  });
+  const running = [start("alpha"), start("beta"), start("gamma")];
+  while (answers.size < 3) await new Promise((resolve) => setTimeout(resolve, 0));
+  answers.get("/packages/beta/entry.css")!();
+  while (installs.length < 1) await new Promise((resolve) => setTimeout(resolve, 0));
+  answers.get("/packages/alpha/entry.css")!();
+  while (installs.length < 2) await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.deepEqual(stylesOf(dom), [], "nothing joins before an install needs it");
+  installs[0]!();
+  assert.deepEqual(stylesOf(dom), ["alpha:/packages/alpha/entry.css", "beta:/packages/beta/entry.css"],
+    "the first install takes every stylesheet that is here, in the packages' order");
+  const text = (dom.document.querySelector("style[data-polyth-web-package-style]") as unknown as HTMLStyleElement).textContent ?? "";
+  assert.match(text, /^\s*@layer base, appearance, looks;/);
+  assert.match(text, /@layer base \{\.alpha \{ color: red \}/);
+  assert.doesNotMatch(text, /@import/);
+  answers.get("/packages/gamma/entry.css")!();
+  while (installs.length < 3) await new Promise((resolve) => setTimeout(resolve, 0));
+  for (const run of installs.slice(1)) run();
+  await Promise.all(running);
+  assert.equal(stylesOf(dom).at(-1), "gamma:/packages/gamma/entry.css", "a later one joins with its own package");
+});
+
+// As text it must mean what it means imported into `base`: anything that would
+// not is imported by its address, as every package stylesheet used to be.
+test("a stylesheet joins as text only where that means the same as its import", async () => {
+  const byAddress = (url: string) => `${CSS_LAYER_ORDER}\n@import url("${url}") layer(base);`;
+  const cases: Array<[css: string, inPage: boolean]> = [
+    [".a { background: url(./mark.png) }", false],
+    [".a { background: url('mark.png') }", false],
+    [".a { background: image-set(\"mark.png\" 1x) }", false],
+    ["@import \"other.css\"; .a { color: red }", false],
+    ["@namespace svg url(http://www.w3.org/2000/svg); svg|a { color: red }", false],
+    // A brace too many would end the layer and leave the rest above the host's rules.
+    [".a { color: red } } .b { color: red }", false],
+    // Its own `@layer base` is a layer inside the page's `base`, not that one.
+    ["@property --a { syntax: '*'; inherits: false } @layer base { .a { color: red } }", false],
+    ["@layer base, utilities; @layer base { .a { color: red } } @layer utilities { .a { color: blue } }", true],
+    ["@layer looks { .a { color: red } }", true],
+    [".a { background: url(data:image/png;base64,AA==) }", true],
+    [".a { background: url(\"/assets/mark.png\"); mask: url(#m) }", true],
+  ];
+  for (const [css, inPage] of cases) {
+    const dom = new Window({ url: "http://localhost/" });
+    const styles = attachPackageStyles(sampleAsset({ styles: ["/packages/sample/entry.css"] }), dom.document as unknown as Document, cssFetch(css));
+    await styles.loaded;
+    styles.show();
+    const text = (dom.document.querySelector("style") as unknown as HTMLStyleElement).textContent ?? "";
+    if (inPage) assert.equal(text, `${CSS_LAYER_ORDER}\n@layer base {${css}\n}\n`, css);
+    else assert.equal(text, byAddress("/packages/sample/entry.css"), css);
+    styles.remove();
+  }
+});
+
+test("a stylesheet that is late does not hold its package back", async () => {
+  const dom = new Window({ url: "http://localhost/" });
+  const startedAt = Date.now();
+  await activate(sampleAsset({ styles: ["/packages/sample/entry.css"] }), {
+    document: dom.document as unknown as Document,
+    fetch: (() => new Promise(() => {})) as unknown as typeof fetch,
+    importModule: async () => ({ default: () => () => () => {} }),
+  });
+  assert.ok(Date.now() - startedAt < 1_500);
+  assert.match((dom.document.querySelector("style") as unknown as HTMLStyleElement).textContent ?? "", /@import url\("\/packages\/sample\/entry\.css"\)/);
 });
 
 test("failed activation cleans styles and does not leave contributions", async () => {
@@ -502,7 +592,7 @@ test("an activation cancelled while it waits for its install publishes nothing a
     scheduleInstall: (run) => { install = run; },
   });
   while (!install) await new Promise((resolve) => setTimeout(resolve, 0));
-  assert.equal(documentRef.querySelectorAll("style[data-polyth-web-package-style]").length, 1);
+  assert.equal(documentRef.querySelectorAll("style[data-polyth-web-package-style]").length, 0, "styles join with the install");
   current.value = false;
   install();
   await loading;

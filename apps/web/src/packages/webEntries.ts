@@ -3,7 +3,8 @@ import type {
   WebPackageHost,
   WebPackageInstaller,
 } from "@polyth/web-sdk";
-import { CSS_LAYER_ORDER } from "../cssLayers.ts";
+import { takeEarlyRead } from "@polyth/contracts/early-reads";
+import { CSS_LAYER_ORDER, layerStylesheet } from "../cssLayers.ts";
 
 export interface WebPackageAsset {
   id: string;
@@ -75,7 +76,8 @@ const viaHostApi = (options: WebEntryLoaderOptions): boolean =>
 const hostApiUrl = (url: string): string => url.replace(/^\/packages\//, HOST_API_ASSETS);
 
 async function fetchManifest(fetchImpl: typeof fetch, url: string): Promise<WebPackageAsset[]> {
-  const response = await fetchImpl(url);
+  // The launch may have asked for the mirror's list already (launchReads.ts).
+  const response = await takeEarlyRead(url) ?? await fetchImpl(url);
   if (!response.ok) {
     throw new Error(`web package manifest failed: HTTP ${response.status}`);
   }
@@ -119,35 +121,130 @@ export async function loadWebPackageCatalog(
   return mergePackageCatalogs(bundled, mirrored);
 }
 
-/** Attach the stylesheets owned by this activation, each imported into the
- *  `base` cascade layer with the host's own (src/cssLayers.ts): a package
- *  stylesheet outside the layers would beat every host rule, the looks
- *  included. The disposer removes exactly those elements, never another
- *  activation's. */
+/** How long a package whose module is here waits for its own stylesheets. Both
+ *  are asked for together and the stylesheet is the smaller file. */
+const STYLES_GRACE_MS = 400;
+
+/** One package stylesheet that is not on the page yet. */
+interface WaitingStylesheet {
+  element: HTMLStyleElement;
+  css: string;
+  ready: boolean;
+}
+
+/** In the order their packages were activated. */
+const waitingStylesheets = new Set<WaitingStylesheet>();
+
+interface PackageStyles {
+  /** Their text is here, or is known not to come. */
+  loaded: Promise<void>;
+  /** Put them on the page, and with them every other package's that is here. */
+  show(): void;
+  /** Take exactly these off the page, never another activation's. */
+  remove(): void;
+}
+
+/** Whether every block of the text ends inside it. A `}` too many, which a file
+ *  of its own simply drops, would end the layer around the text and leave the
+ *  rest of its rules above every host rule. */
+function closesItself(css: string): boolean {
+  let open = 0;
+  for (let i = 0; i < css.length; i++) {
+    const c = css.charCodeAt(i);
+    if (c === 0x7b) open++;
+    else if (c === 0x7d && --open < 0) return false;
+  }
+  return open === 0;
+}
+
+/** The stylesheet as text of the `base` layer. Null when the text would not
+ *  mean there what the file means imported into that layer. */
+function layeredText(css: string): string | null {
+  if (/@(?:import|namespace)\b|image-set\(/i.test(css) || !closesItself(css)) return null;
+  for (const [, target] of css.matchAll(/url\(\s*["']?([^"')\s]*)/gi)) {
+    if (!/^(?:data:|https?:|\/|#)/i.test(target!)) return null;
+  }
+  // These stay at the top level, and few stylesheets have one. A `@layer` block
+  // would stay there with them, but a package's own layers belong inside `base`.
+  if (/@(?:charset|property|font-face)\b/i.test(css)) {
+    return /@layer\b/i.test(css) ? null : layerStylesheet(css, "base");
+  }
+  return `${CSS_LAYER_ORDER}\n@layer base {${css}\n}\n`;
+}
+
+/** The stylesheets owned by one activation, in the `base` cascade layer with
+ *  the host's own (src/cssLayers.ts): a package stylesheet outside the layers
+ *  would beat every host rule, the looks included.
+ *
+ *  They join the page as text and together. For every stylesheet that joins, an
+ *  engine matches the whole document against its rules again (WebKit whenever
+ *  the sheet has a layer), and one that arrives through an `@import` also
+ *  resets the page's fonts, which lays every text out anew. A launch activates
+ *  dozens of packages: arriving one by one, their stylesheets cost it more than
+ *  the chat it was drawing. */
 export function attachPackageStyles(
   asset: WebPackageAsset,
   documentRef: Document | undefined,
-): () => void {
-  if (!documentRef) return () => undefined;
-  const links: HTMLStyleElement[] = [];
-  for (const href of asset.styles) {
-    const link = documentRef.createElement("style");
-    link.textContent = `${CSS_LAYER_ORDER}\n@import url("${href.replace(/[\\"]/g, "\\$&")}") layer(base);`;
-    link.dataset.polythWebPackageStyle = `${asset.id}:${href}`;
-    documentRef.head.appendChild(link);
-    links.push(link);
+  fetchImpl: typeof fetch = globalThis.fetch,
+): PackageStyles {
+  const own: WaitingStylesheet[] = [];
+  const reads: Promise<void>[] = [];
+  for (const href of documentRef ? asset.styles : []) {
+    const element = documentRef!.createElement("style");
+    element.dataset.polythWebPackageStyle = `${asset.id}:${href}`;
+    // By its own address, unless its text is here in time.
+    const sheet: WaitingStylesheet = {
+      element,
+      css: `${CSS_LAYER_ORDER}\n@import url("${href.replace(/[\\"]/g, "\\$&")}") layer(base);`,
+      ready: false,
+    };
+    own.push(sheet);
+    waitingStylesheets.add(sheet);
+    reads.push((async () => {
+      try {
+        const response = await fetchImpl(href);
+        if (response.ok) sheet.css = layeredText(await response.text()) ?? sheet.css;
+      } catch {
+        // The page asks for it by its address instead.
+      }
+      sheet.ready = true;
+    })());
   }
-  let removed = false;
-  return () => {
-    if (removed) return;
-    removed = true;
-    for (const link of links) link.remove();
+  return {
+    loaded: Promise.all(reads).then(() => undefined),
+    show() {
+      for (const sheet of own) sheet.ready = true;
+      for (const sheet of waitingStylesheets) {
+        if (!sheet.ready) continue;
+        waitingStylesheets.delete(sheet);
+        sheet.element.textContent = sheet.css;
+        sheet.element.ownerDocument.head.appendChild(sheet.element);
+      }
+    },
+    remove() {
+      for (const sheet of own) {
+        waitingStylesheets.delete(sheet);
+        sheet.element.remove();
+      }
+    },
   };
 }
 
+/** Settles with `work`, or after `ms`. */
+function within(work: Promise<void>, ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, ms);
+    void work.then(() => {
+      clearTimeout(timer);
+      resolve();
+    });
+  });
+}
+
 /**
- * Activate one enabled package: attach CSS, import the module, create an
- * activation scope, invoke factory then installer, publish contributions.
+ * Activate one enabled package: import the module and read its CSS, then, in
+ * one step, attach the CSS, create an activation scope, invoke factory then
+ * installer, publish contributions.
  * Cancelled or failed attempts dispose any partial CSS and registrations.
  */
 export async function activateWebPackage(
@@ -161,7 +258,7 @@ export async function activateWebPackage(
 
   if (!options.isCurrent()) return empty;
 
-  const detachStyles = attachPackageStyles(asset, documentRef);
+  const styles = attachPackageStyles(asset, documentRef, options.fetch);
   let scope: { host: WebPackageHost; dispose(): void } | null = null;
   let cleanup: (() => void) | undefined;
 
@@ -170,7 +267,7 @@ export async function activateWebPackage(
     cleanup = undefined;
     scope?.dispose();
     scope = null;
-    detachStyles();
+    styles.remove();
   };
 
   try {
@@ -179,6 +276,7 @@ export async function activateWebPackage(
       return empty;
     }
     const loaded = await importModule(asset.module) as { default?: unknown };
+    await within(styles.loaded, STYLES_GRACE_MS);
     const install = (): PackageActivationHandle => {
       if (!options.isCurrent()) {
         dispose();
@@ -187,6 +285,7 @@ export async function activateWebPackage(
       if (typeof loaded.default !== "function") {
         throw new Error(`web entry for "${asset.id}" must default-export a package factory`);
       }
+      styles.show();
       scope = options.createActivation(asset.id);
       const installer = (loaded.default as WebPackageEntry)(scope.host);
       if (typeof installer !== "function") {

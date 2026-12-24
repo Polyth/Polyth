@@ -115,6 +115,20 @@ export interface SyncClientOptions {
   settledRetryDelayMs?: number;
 }
 
+/**
+ * The delays between dials of `/ws`. A page served on this device (`ownDevice`:
+ * by a Polyth Link proxy or this computer's own server) dials a loopback port.
+ * A refusal there costs no network and means "not listening for the moment":
+ * iOS took the listener of a suspended app and the native layer binds the same
+ * port again within ~100 ms, or the server is starting. So it asks again almost
+ * at once and never waits longer than a second. A proxy whose tunnel is down
+ * holds the dial itself, so this does not poll the server through it.
+ * Any other page keeps the ordinary ladder.
+ */
+export function dialRetryDelays(ownDevice: boolean): Pick<SyncClientOptions, "baseDelayMs" | "maxDelayMs"> {
+  return ownDevice ? { baseDelayMs: 60, maxDelayMs: 1_000 } : {};
+}
+
 /** Legacy test seam only. SyncClient deliberately does not use this: its
  * cursor map is the authoritative replay dedupe. Keep this helper bounded for
  * older consumers until they can be removed without a public test break. */

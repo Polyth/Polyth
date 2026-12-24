@@ -1,7 +1,7 @@
 // Bootstrapping + user actions: REST load, WS wiring, session lifecycle.
 import { api, errorCodeOf, sessionFetch } from "@polyth/session/web-api";
 import { deliverPackageIntent } from "@polyth/web-sdk/package-intents";
-import { SyncClient, type SyncFreshness, type SyncStatus } from "./sync.ts";
+import { dialRetryDelays, SyncClient, type SyncClientOptions, type SyncFreshness, type SyncStatus } from "./sync.ts";
 import { setSyncDiagnosticsSource } from "./clientDiagnostics/snapshot.ts";
 import { installDevicePresence } from "./devicePresence.ts";
 import { adoptPreconnectedSync, adoptedSocketOpenBefore, syncSocketUrl } from "./syncPreconnect.ts";
@@ -23,6 +23,7 @@ import { resolveActiveProjectId, shouldRefreshProjectsOnSyncOpen } from "./proje
 import { claimPersonalProjectAttempt } from "./personalProject.ts";
 import { projectIsolationLevel } from "@polyth/contracts";
 import { creationModelAndAgent } from "./creationDefaults.ts";
+import { dropEarlyReads } from "@polyth/contracts/early-reads";
 import { CONNECTION_RESTORED_EVENT, setConnectionGate } from "@polyth/contracts/transport-retry";
 import type { AttachmentRef, HarnessSelection, JsonObject, ManagedProjectInput, NotificationRecord, ModelRef, Project, ProjectCloneInput, ProjectDefaults, ProjectPatch, ResumeTurnOptions, SessionDeleteOptions, SessionCreationSharing, SessionEvent, SessionProjection, SessionStartRequest, StartSessionResult, StartWorktreeSessionInput } from "@polyth/contracts";
 import { suggestWorktreeBranch, temporaryWorktreeBranch } from "./worktreeSessions.ts";
@@ -65,8 +66,9 @@ import { reconcileInterruptedFirstSend } from "./interruptedFirstSend.ts";
 import { isNativeMobile, isPolythLinkLoopbackOrigin } from "@polyth/mobile/runtime";
 import { isLinkClientPage, returnToConnectionHub } from "./nativeConnections.ts";
 import { createLinkProxyWatch, type LinkProxyWatch, type ProxyProbeResult } from "./linkProxyWatch.ts";
-import { loadScopedDraftRecord, scopedDraftCacheKey, updateScopedDraftRecord, type ScopedDraftRecord } from "./draftRecord.ts";
-import { clientPersistenceScope, persistenceScopeIsCurrent } from "./reliabilityContext.ts";
+import { hydrateScopedDraftRecord, loadScopedDraftRecord, scopedDraftCacheKey, updateScopedDraftRecord, type ScopedDraftRecord } from "./draftRecord.ts";
+import { warmNavigatorSnapshot } from "./navigatorSnapshot.ts";
+import { clientAccountPersistenceScope, clientPersistenceScope, persistenceScopeIsCurrent } from "./reliabilityContext.ts";
 import {
   forgetRememberedBranch,
   markProjectListAnswered,
@@ -776,7 +778,7 @@ function fetchBranch(projectId: string, sessionId: string | null): void {
     store.setGitBranch(remembered);
     branchLabelOwner = owner;
   }
-  const releaseLaunch = remembered ? () => undefined : holdLaunchReveal();
+  const releaseLaunch = remembered ? () => undefined : holdLaunchReveal("branch");
   void api.gitStatus(projectId, sessionId ?? undefined)
     .then((st) => {
       forgetRememberedBranch(owner.projectId, owner.scope);
@@ -967,6 +969,28 @@ export function subscribeSyncScope(client: SyncScopeClient): () => void {
 let bootReadsAt: number | null = null;
 let bootSettingsSearch: string | null = null;
 let firstScreen: Promise<void> | null = null;
+/** The project and chat the last launch left open. Read before this one
+ *  activates a project: activating one writes the record anew, without a chat. */
+let launchNavigation: Promise<store.RestoredClientNavigation | null> | null = null;
+
+/** Read what the first screen is restored from (the navigator, what was open
+ *  last and the draft in it), together and ahead of the boot's own reads. On
+ *  the phone each is a request to the app's loopback, and behind those reads it
+ *  waited for one of the page's six connections like any other. Resolves to the
+ *  navigator's record as text, or null. */
+export async function readLaunchRecords(): Promise<string | null> {
+  const snapshot = warmNavigatorSnapshot(clientAccountPersistenceScope());
+  launchNavigation ??= store.hydrateClientNavigation();
+  const left = await launchNavigation;
+  if (left) {
+    const { projectId, sessionId, spaceId } = left;
+    // The record's own Space: the page learns it when it activates the project.
+    const scope = { ...clientPersistenceScope({ projectId, ...(sessionId ? { sessionId } : {}) }), spaceId };
+    await (sessionId ? hydrateScopedDraftRecord(sessionId, scope) : store.hydrateNewSessionDraft(projectId, scope))
+      .catch(() => undefined);
+  }
+  return snapshot;
+}
 
 /** Settles once the first screen is restored — from the remembered navigator
  *  when there is one, else from the server's answer. init()'s own promise still
@@ -1255,7 +1279,9 @@ export async function enterSpaceInPlace(change: SpaceSwitch): Promise<void> {
   const wasInChat = store.getState().activeSessionId !== null;
   const latestWanted = change.landing === "open" && sessionId === null && projectId !== null && wasInChat;
   const known = spaceZoneProjects(change.to);
-  // The server is in the new Space already: plain reads answer from it.
+  // The server is in the new Space already: plain reads answer from it, and
+  // what the launch read ahead belongs to the one being left.
+  dropEarlyReads();
   const [projects, latestPage] = await Promise.all([
     known && known.length > 0 ? Promise.resolve(known) : api.listProjects().catch(() => known ?? []),
     latestWanted ? api.listSessionSummaries({ projectId: projectId!, limit: 50 }).catch(() => null) : Promise.resolve(null),
@@ -1352,17 +1378,10 @@ async function restoreBootSelection(): Promise<void> {
     catch { return null; }
   })();
 
-  // Do not leave a ready project registry project-less while waiting for
-  // native/account-scoped persistence. The URL/local synchronous selection
-  // is already authoritative enough to mount Git/Terminal/Files/Browser;
-  // account-scoped navigation can refine the choice when it arrives.
-  const immediate = resolveActiveProjectId(projects, {
-    urlProjectId: fromUrl.projectId ?? null,
-    localSavedProjectId,
-  });
-  if (immediate) store.activateProject(immediate);
-
-  const restoredNavigation = await store.hydrateClientNavigation();
+  // Read ahead of the boot (readLaunchRecords), so a ready project registry
+  // does not stand project-less here for it.
+  launchNavigation ??= store.hydrateClientNavigation();
+  const restoredNavigation = await launchNavigation;
   const expectedProjectId = fromUrl.projectId
     ?? restoredNavigation?.projectId
     ?? localSavedProjectId;
@@ -1403,7 +1422,9 @@ async function restoreBootSelection(): Promise<void> {
       ? restoredNavigation.sessionId
       : undefined;
     if (savedSession) {
-      await openSession(savedSession, { showChat: false }).catch(() => {});
+      // Activating the project may have the workbench lane open the chat it
+      // remembers, most often this one: one open is enough.
+      await (openUnderWay(savedSession) ?? openSession(savedSession, { showChat: false })).catch(() => {});
     } else {
       const restored = await store.hydrateNewSessionDraft(initial);
       if (restored) store.startNewSession(initial, restored);
@@ -1567,8 +1588,9 @@ function backgroundGraceMs(): number {
   return phoneLike ? 30_000 : 15 * 60_000;
 }
 
-function startSync(): void {
-  sync = new SyncClient({
+/** What the page's one socket runs with. */
+export function syncClientOptions(): SyncClientOptions {
+  return {
     manualAcknowledgement: true,
     syncReceipts: true,
     refreshSessionIds: () => sessionIdsToRefresh(store.getState().sessions),
@@ -1578,11 +1600,12 @@ function startSync(): void {
     resumeProbeMs: 2_000,
     connectTimeoutMs: 8_000,
     settledRetryDelayMs: 0,
-    // This computer's own server (Desktop) is a loopback in the same app: a
-    // refused dial means it is starting or busy, so retry soon rather than
-    // climbing the network backoff ladder to 5 s.
-    ...(onServerHostSurface() ? { maxDelayMs: 1_000 } : {}),
-  });
+    ...dialRetryDelays(onServerHostSurface() || isPolythLinkLoopbackOrigin(location.origin)),
+  };
+}
+
+function startSync(): void {
+  sync = new SyncClient(syncClientOptions());
   sync.setRetryHints({
     online: typeof navigator === "undefined" || navigator.onLine !== false,
     foreground: typeof document === "undefined" || document.visibilityState !== "hidden",
@@ -2119,22 +2142,36 @@ export async function focusSession(sessionId: string): Promise<void> {
   await openSession(sessionId);
 }
 
-export async function openSession(
-  sessionId: string,
-  opts: {
-    /** User-driven switches (default) land in the session's chat view;
-     *  non-pinned workspace windows close while pinned windows remain. Boot
-     *  restoration passes false so the pinned companion stays visible. */
-    showChat?: boolean;
-    /** Where the chat's header leads Back to. `true`: to the place this was
-     *  called from, for a link in a message or on a page. "keep": where it
-     *  already does, for the browser's own Back, the other pane of a split and
-     *  restoring a chat (the default with `showChat: false`). Otherwise
-     *  nowhere: a chat chosen from a list was not left for another. */
-    back?: boolean | "keep";
-  } = {},
-): Promise<void> {
+interface OpenSessionOptions {
+  /** User-driven switches (default) land in the session's chat view;
+   *  non-pinned workspace windows close while pinned windows remain. Boot
+   *  restoration passes false so the pinned companion stays visible. */
+  showChat?: boolean;
+  /** Where the chat's header leads Back to. `true`: to the place this was
+   *  called from, for a link in a message or on a page. "keep": where it
+   *  already does, for the browser's own Back, the other pane of a split and
+   *  restoring a chat (the default with `showChat: false`). Otherwise
+   *  nowhere: a chat chosen from a list was not left for another. */
+  back?: boolean | "keep";
+}
+
+let latestOpen: { sessionId: string; generation: number; done: Promise<void> } | null = null;
+
+/** The open of this chat that owns navigation now, if it is still running. */
+function openUnderWay(sessionId: string): Promise<void> | null {
+  return latestOpen?.sessionId === sessionId && latestOpen.generation === openSessionGeneration ? latestOpen.done : null;
+}
+
+export async function openSession(sessionId: string, opts: OpenSessionOptions = {}): Promise<void> {
   const generation = ++openSessionGeneration;
+  const done = runOpenSession(sessionId, opts, generation);
+  const open = latestOpen = { sessionId, generation, done };
+  const settle = () => { if (latestOpen === open) latestOpen = null; };
+  done.then(settle, settle);
+  return done;
+}
+
+async function runOpenSession(sessionId: string, opts: OpenSessionOptions, generation: number): Promise<void> {
   const back = opts.back ?? (opts.showChat === false ? "keep" : false);
   const place = back === true ? placeNow() : null;
   const onScreen = store.getState().activePage === null ? store.getState().activeSessionId : null;
@@ -2323,7 +2360,7 @@ async function readSessionList(projectId: string): Promise<void> {
   // waits for it instead of showing the list grow in — unless rows are on
   // screen already (the remembered navigator), which the answer then updates.
   const rowsShown = store.getState().sessions.some((session) => session.projectId === projectId);
-  const releaseLaunch = rowsShown ? () => undefined : holdLaunchReveal();
+  const releaseLaunch = rowsShown ? () => undefined : holdLaunchReveal("chats");
   const epoch = spaceEpoch;
   try {
     // Pinned chats are read on their own: the recency page holds only the

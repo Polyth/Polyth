@@ -8,6 +8,7 @@ import { prefetchAuthStatus } from "./authPrefetch.ts";
 import { markLaunch, startLaunchTimeline } from "./launchTimeline.ts";
 import { notePageLeave, startPageLife } from "./pageLife.ts";
 import { authBootstrapPhase } from "./authBootstrap.ts";
+import { startLaunchReads } from "./launchReads.ts";
 import { preconnectSync, syncSocketUrl } from "./syncPreconnect.ts";
 import { installBuildFreshnessWatcher } from "./buildFreshness.ts";
 import { installInputModality } from "./inputModality.ts";
@@ -142,16 +143,25 @@ if (desktopBridge()?.surface === "hub") {
   // The phone app's shell is served by its local Link proxy, which has no auth
   // status to inline, so reading it costs a full tunnel round trip. The proxy
   // serves this page only to a paired device with a valid session, so the
-  // socket is dialed in parallel with that read. If the installation turns
-  // out not to be ready, the server refuses the upgrade or nobody adopts the
-  // socket, and init() dials afresh (adoptPreconnectedSync drops a failed one).
-  if (isNativeMobile()) preconnectSync(syncSocketUrl());
+  // socket is dialed, and the first screen's reads are sent, in parallel with
+  // that read. If the installation turns out not to be ready, the server
+  // refuses them: init() dials afresh (adoptPreconnectedSync drops a failed
+  // socket) and an early read without an answer is never used.
+  const native = isNativeMobile();
+  const headStart = (): void => {
+    preconnectSync(syncSocketUrl());
+    startLaunchReads();
+  };
+  if (native) headStart();
   const authStatus = prefetchAuthStatus();
-  // A ready, authorized installation dials /ws now, while the app graph below
-  // still loads and evaluates; init() adopts the socket (syncPreconnect.ts).
-  void authStatus.then((status) => {
-    if (authBootstrapPhase(status) === "ready") preconnectSync(syncSocketUrl());
-  }).catch(() => undefined);
+  // Elsewhere a ready, authorized installation gets the same head start now,
+  // while the app graph below still loads and evaluates; init() adopts the
+  // socket (syncPreconnect.ts) and the app's own reads take the answers.
+  if (!native) {
+    void authStatus.then((status) => {
+      if (authBootstrapPhase(status) === "ready") headStart();
+    }).catch(() => undefined);
+  }
   await ensureLocale(getLocaleSnapshot());
   await authStatus.catch(() => undefined);
   markLaunch("auth");

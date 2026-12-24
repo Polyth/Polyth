@@ -97,3 +97,19 @@ test("the sync subscription re-sends only when the connection scope changes", as
     client.close();
   }
 });
+
+test("only a page served on this device redials its socket at the short delays", async () => {
+  const { dialRetryDelays } = await import("../src/sync.ts");
+  const { syncClientOptions } = await import("../src/init.ts");
+  const delays = (url: string): { baseDelayMs?: number; maxDelayMs?: number } => {
+    Object.defineProperty(globalThis, "location", { value: new URL(url), configurable: true });
+    const { baseDelayMs, maxDelayMs } = syncClientOptions();
+    return { baseDelayMs, maxDelayMs };
+  };
+  try {
+    assert.deepEqual(delays("http://127.0.0.1:41873/"), dialRetryDelays(true), "a Polyth Link proxy");
+    assert.deepEqual(delays("https://polyth.example/"), { baseDelayMs: undefined, maxDelayMs: undefined });
+  } finally {
+    Reflect.deleteProperty(globalThis, "location");
+  }
+});

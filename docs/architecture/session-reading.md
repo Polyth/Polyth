@@ -144,6 +144,16 @@ catch-up (`apps/web/src/sync.ts`, `syncPreconnect.ts`, `init.ts`):
   registers a socket for broadcasts at the handshake, so when the adopted
   socket was open before boot read settings, project presentation and the
   inbox, the first `open` skips re-reading them.
+- **Early reads.** At the same moment `launchReads.ts` sends the reads the first
+  screen will ask for, three at a time in the order they are needed: the
+  reopened chat, the settings, the projects, the package list. The code that
+  asks for them later takes the answers (`@polyth/contracts/early-reads`, inside
+  `fetchWithReadRetry`), so no caller changes. They only save time: an answer is
+  handed out once (a few for a moment, to the parts of a launch that repeat
+  them), one that failed or that nobody asked for is forgotten, a change sent to
+  the resource drops it, and a move to another Space drops them all. The
+  addresses must be the app's own to the letter; `launchReads.test.ts` runs the
+  app's reads against the list.
 - **Early subscription.** Until the store restores its selection, the client
   subscribes to the navigator of the project it will most likely open (URL,
   then last active). The rows arrive with the socket instead of after the
@@ -158,6 +168,10 @@ catch-up (`apps/web/src/sync.ts`, `syncPreconnect.ts`, `init.ts`):
 - **Stalled and dropped sockets.** A handshake not open after 8 s is abandoned
   for a fresh one. The first retry after a connection that had settled (5 s)
   goes at once; the jittered backoff ladder starts from its base after that.
+  A page served on this device (a Link proxy, this computer's own server) starts
+  the ladder at 60 ms and stops it at 1 s (`dialRetryDelays`): there a refusal
+  means the port is not listening for the moment, as when iOS took the listener
+  of a suspended app, and asking again costs no network.
 - **Remembered navigator.** The project list, the open project's newest 50
   rows plus pinned rows (summary fields only, `summary: true`, never archived
   rows, transcripts or detail) and the checkout's branch label are kept per
@@ -173,6 +187,14 @@ catch-up (`apps/web/src/sync.ts`, `syncPreconnect.ts`, `init.ts`):
   not know, a known different Space, or a registry that already answered skips
   it. The snapshot is saved only after the server's own list answered, a few
   seconds behind changes and at once on `pagehide`/hidden.
+- **Local records first.** The snapshot, the last place (`restored-navigation`)
+  and that chat's draft are read together, right after the account is known and
+  before the reads of the launch (`readLaunchRecords`): on a phone they share the
+  page's six connections with the server's answers, and used to wait behind
+  them. The place is read before any project is activated, because activating
+  one rewrites the record without its chat. While the launch veil is up the
+  first render waits up to 150 ms for the restored screen, so the workspace
+  renders once, with its chat.
 - **Single reads.** A navigator that shows a project joins a summaries read
   already on its way (`ensureSessionsListed`); post-mutation callers still
   read again. Guardrails and limits come from one `/api/auth/me`; header and

@@ -5,6 +5,7 @@
 // fine. A read can simply ask again; the first attempt usually only hit the
 // dead socket. Reads only: GET/HEAD are safe to repeat, while a mutation
 // without a response has an unknown outcome and must never be replayed here.
+import { dropEarlyReads, takeEarlyRead } from "./earlyReads.ts";
 
 /** Backoff between attempts after a network failure; its length bounds retries. */
 export const READ_RETRY_DELAYS_MS: readonly number[] = [250, 1_000, 3_000];
@@ -105,6 +106,21 @@ function untilPageReachable(signal?: AbortSignal | null): Promise<void> {
   });
 }
 
+/** What the launch already asked for (earlyReads.ts), when this is the same
+ *  plain question. The caller's own deadline still ends the wait. */
+function earlyAnswer(method: string, input: RequestInfo | URL, init?: RequestInit): Promise<Response | undefined> | undefined {
+  if (method !== "GET" || typeof input !== "string" || init?.headers) return undefined;
+  const answer = takeEarlyRead(input);
+  const signal = init?.signal;
+  if (!answer || !signal) return answer;
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) return reject(abortError(signal));
+    const onAbort = (): void => reject(abortError(signal));
+    signal.addEventListener("abort", onAbort, { once: true });
+    void answer.then(resolve).finally(() => signal.removeEventListener("abort", onAbort));
+  });
+}
+
 /**
  * `fetch`, except a GET/HEAD that fails before any HTTP response is retried a
  * bounded number of times once the page can reach the network again. HTTP
@@ -117,7 +133,13 @@ export async function fetchWithReadRetry(
   options: ReadRetryOptions = {},
 ): Promise<Response> {
   const method = methodOf(input, init);
-  if (method !== "GET" && method !== "HEAD") return fetchImpl(input, init);
+  if (method !== "GET" && method !== "HEAD") {
+    if (typeof input === "string") dropEarlyReads(input);
+    return fetchImpl(input, init);
+  }
+  const early = earlyAnswer(method, input, init);
+  const answered = early && await early;
+  if (answered) return answered;
   const delays = options.delaysMs ?? READ_RETRY_DELAYS_MS;
   const sleep = options.sleep ?? defaultSleep;
   const wait = options.untilReachable ?? untilReachable;

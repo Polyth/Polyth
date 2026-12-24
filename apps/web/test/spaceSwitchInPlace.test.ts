@@ -119,6 +119,7 @@ const { refreshSpaceZones } = await import("../src/spaceZones.ts");
 const { enterSpaceInPlace } = await import("../src/init.ts");
 const { default: Sidebar } = await import("../src/components/Sidebar.tsx");
 const { default: MobileNavigator } = await import("../src/components/mobile/MobileNavigator.tsx");
+const { startEarlyReads } = await import("@polyth/contracts/early-reads");
 
 const MouseEventCtor = (dom as unknown as { MouseEvent: typeof MouseEvent }).MouseEvent;
 const settle = (ms = 30) => act(async () => { await new Promise((resolve) => setTimeout(resolve, ms)); });
@@ -206,6 +207,19 @@ test("tree: opening another Space's project moves only the open project; nothing
     assert.deepEqual(treeReading(), before, "back home, still the same list");
     assert.equal(store.getState().activeProjectId, "alpha");
     assert.ok(store.getState().sessions.some((chat) => chat.id === "a1"), "Home's chats come back at once");
+  } finally {
+    await unmount();
+  }
+});
+
+test("the project list the launch read ahead in one Space never lands in the next", async () => {
+  shellWidth = 1400;
+  setSidebarViewMode("tree");
+  const unmount = await boot();
+  try {
+    startEarlyReads([{ path: "/api/projects?iconRefs=1" }]);
+    await openAndSettle("gamma");
+    assert.deepEqual(store.getState().projectRegistry.projects.map((row) => row.id).sort(), ["delta", "gamma"]);
   } finally {
     await unmount();
   }

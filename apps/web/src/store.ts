@@ -666,8 +666,11 @@ function saveNewSessionDraft(intent: NewSessionIntent): void {
  * It only reads and returns a captured recovery candidate. `startNewSession`
  * promotes that candidate after its scope/identity fence, and also enters
  * this same path when no synchronous native cache exists. */
-export async function hydrateNewSessionDraft(projectId: string): Promise<(NewSessionIntent & { recovery?: HydratedNewSessionRecovery }) | null> {
-  const targetScope = newSessionPersistenceScope(projectId);
+export async function hydrateNewSessionDraft(
+  projectId: string,
+  capturedScope?: PersistenceScope,
+): Promise<(NewSessionIntent & { recovery?: HydratedNewSessionRecovery }) | null> {
+  const targetScope = newSessionPersistenceScope(projectId, capturedScope);
   const [raw, draftRecord] = await Promise.all([
     hydrateClientRecord(NEW_SESSION_DRAFT, targetScope),
     hydrateScopedDraftRecord(null, targetScope),

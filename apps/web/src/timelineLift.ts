@@ -365,3 +365,15 @@ export function timelineLiftRunning(timeline: HTMLElement, selector?: string): b
   }
   return false;
 }
+
+/** Scroll offset that carried no row: what mounted, grew or went above the
+ *  reader, which Timeline.tsx answers with as much scroll so that no pixel
+ *  moves (absorbLayoutAbove). Whoever reads the reader's way from the offset
+ *  takes this out of it. */
+const timelineShifts = new WeakMap<HTMLElement, number>();
+export function timelineShift(timeline: HTMLElement): number {
+  return timelineShifts.get(timeline) ?? 0;
+}
+export function noteTimelineShift(timeline: HTMLElement, by: number): void {
+  timelineShifts.set(timeline, timelineShift(timeline) + by);
+}

@@ -1,4 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
+import { listingClaimsPending, subscribeSessionListing } from "../../sessionListing.ts";
 import { listSlots, type SlotItem } from "../../slots.ts";
 import { useWidgetCatalog, widgetIsAvailable } from "../../widgets/catalog.ts";
 import { setWidgetConfig, updateWidgetLayout, useWidgetLayout } from "../../widgets/widgetLayout.ts";
@@ -93,6 +94,8 @@ export default function MobileComposerRail({ storageKey, context, add, primary, 
   const widgets = useWidgetCatalog();
   const layout = useWidgetLayout();
   useSlotVersion();
+  // Packages still joining after a page load bring launchers one by one.
+  const joining = useSyncExternalStore(subscribeSessionListing, listingClaimsPending, listingClaimsPending);
   const raw = useMobileRail(storageKey);
   const rail = useRef<HTMLDivElement>(null);
   const launchers = useRef<HTMLDivElement>(null);
@@ -177,12 +180,13 @@ export default function MobileComposerRail({ storageKey, context, add, primary, 
   // a control in use (a dictation in progress) survives the state change.
   // Until the person arranges the resting row it keeps Add and the launcher
   // the engaged rail shows nearest Send: the last beside Send, else the last
-  // on the unscrolled leading run.
+  // on the unscrolled leading run. Which one that is shows once they have all
+  // joined: chosen sooner, the next would replace it under a reaching finger.
   const quick = (id: string) => id !== "host:add";
   const restingQuick = end.findLast(quick) ?? start.slice(0, Math.max(1, columns - 1 - end.length)).findLast(quick) ?? start.find(quick);
   const compactDefault: MobileRailRuns = {
     start: start.includes("host:add") || end.includes("host:add") ? ["host:add"] : [],
-    end: restingQuick ? [restingQuick] : [],
+    end: restingQuick && !joining ? [restingQuick] : [],
   };
   const compactArrangement = arrangement.compact ?? compactDefault;
   const compactPresented = preview?.view === "compact" ? preview.runs : compactArrangement;

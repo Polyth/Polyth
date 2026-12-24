@@ -45,6 +45,21 @@ Object.defineProperty(globalThis, "navigator", { value: dom.navigator, configura
 Object.defineProperty(globalThis, "localStorage", { value: dom.localStorage, configurable: true });
 Object.defineProperty(globalThis, "sessionStorage", { value: dom.sessionStorage, configurable: true });
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+// A media query list matches when any of its queries does; happy-dom wants all
+// of them, which no viewport can give the phone shell's.
+const matchOne = dom.matchMedia.bind(dom);
+Object.defineProperty(dom, "matchMedia", {
+  configurable: true,
+  value: (media: string) => {
+    const queries = media.split(",").map((query) => matchOne(query));
+    return {
+      media,
+      get matches() { return queries.some((query) => query.matches); },
+      addEventListener() {},
+      removeEventListener() {},
+    };
+  },
+});
 // Per spec, `toggle(token, force)` that changes nothing writes no attribute and
 // queues no mutation; happy-dom queues one, which would loop the timeline's
 // class observer through every refresh.
@@ -256,6 +271,10 @@ const { drainComposerReplacement } = await import("../src/composerInsert.ts");
 const { getUiSettings, setUiSettings } = await import("../src/uiPrefs.ts");
 const { loadOlderEvents } = await import("../src/init.ts");
 const { registerSlot } = await import("../src/slots.ts");
+const { PHONE_OPENING_ROWS, TIMELINE_FILL_MS } = await import("../src/timelineWindow.ts");
+const { restoreScrollDelta } = await import("../src/timelineAnchor.ts");
+const { timelineShift } = await import("../src/timelineLift.ts");
+const { requestConversationReveal } = await import("../src/conversationReveal.ts");
 
 // As in styles.css, the surface publishes its tail clearance (the bottom
 // runway without the blank below a prompt) as the scroller's bottom scroll
@@ -1010,6 +1029,152 @@ test("held history is revealed a chunk at a time as the reader scrolls up to it,
     await t.wait(40);
     assert.ok(rows().length > count, "the earlier rows were revealed");
     assert.equal(reading.getBoundingClientRect().top, top, "the reader's row stayed where they read it");
+  } finally {
+    await t.cleanup();
+  }
+});
+
+const longChat = (turns: number) => ({ turn }: SeedTools) =>
+  Array.from({ length: turns }, (_, n) => turn(n + 1, `Prompt ${n + 1}.`)).flat();
+
+async function onPhone(run: () => Promise<void>): Promise<void> {
+  const { innerWidth: width, innerHeight: height } = dom;
+  dom.happyDOM.setViewport({ width: 390, height: 844 });
+  try {
+    await run();
+  } finally {
+    dom.happyDOM.setViewport({ width, height });
+  }
+}
+
+test("a phone opens a long chat on the rows near its tail; the rest of its window follows without moving them", async () => {
+  await onPhone(async () => {
+    const t = await mountTimeline({ seed: longChat(35) });
+    try {
+      const el = t.timeline();
+      const rows = () => [...el.querySelectorAll<HTMLElement>(":scope > .msg")];
+      assert.equal(rows().length, PHONE_OPENING_ROWS, "only a few screens mount with the chat");
+      assert.equal(el.scrollTop, t.maxScrollTop(), "which rests on its tail");
+      const visible = rows().filter((row) => row.getBoundingClientRect().bottom > 0);
+      const tops = visible.map((row) => row.getBoundingClientRect().top);
+      const before = recorded.length;
+      const [offset, shift] = [el.scrollTop, timelineShift(el)];
+      await t.wait(TIMELINE_FILL_MS + 120);
+      assert.equal(rows().length, 70, "the rest of the window mounted by itself");
+      assert.deepEqual(visible.map((row) => row.getBoundingClientRect().top), tops, "no row the reader sees moved");
+      assert.equal(el.scrollTop, t.maxScrollTop());
+      await t.wait(300);
+      assert.deepEqual(visible.map((row) => row.getBoundingClientRect().top), tops, "nor once the scroll position has taken them in");
+      assert.ok(el.scrollTop > offset);
+      assert.equal(timelineShift(el) - shift, el.scrollTop - offset, "which is no way of the reader's");
+      assert.equal(recorded.slice(before).filter((animation) => Number.isFinite(travel(animation))).length, 0, "nothing glides");
+      // From here on it is the window every chat has: the live turn grows it.
+      await t.push(...t.turn(36, "One more."));
+      assert.equal(rows().length, 72);
+    } finally {
+      await t.cleanup();
+    }
+  });
+});
+
+test("a finger on the chat holds the rest of the window back until it rests", async () => {
+  await onPhone(async () => {
+    const t = await mountTimeline({ seed: longChat(35) });
+    try {
+      const el = t.timeline();
+      const count = () => el.querySelectorAll(":scope > .msg").length;
+      const touch = (type: string) => {
+        const event = new dom.Event(type, { bubbles: true });
+        Object.assign(event, { touches: type === "touchend" ? [] : [{ clientY: 300 }], changedTouches: [{ clientY: 300 }] });
+        el.dispatchEvent(event as unknown as Event);
+      };
+      await act(async () => { touch("touchstart"); });
+      await t.wait(TIMELINE_FILL_MS + 120);
+      assert.equal(count(), PHONE_OPENING_ROWS, "nothing mounts under the finger");
+      await act(async () => { touch("touchend"); });
+      await t.wait(TIMELINE_FILL_MS + 400);
+      assert.equal(count(), 70);
+    } finally {
+      await t.cleanup();
+    }
+  });
+});
+
+test("history that lands on a phone's opening window stays held once that window is filled", async () => {
+  await onPhone(async () => {
+    let older: SessionEvent[] = [];
+    const t = await mountTimeline({
+      seed: ({ turn }) => {
+        older = Array.from({ length: 10 }, (_, n) => turn(100 + n, `Older ${n}.`)).flat();
+        return Array.from({ length: 25 }, (_, n) => turn(n + 1, `Prompt ${n + 1}.`)).flat();
+      },
+    });
+    try {
+      const count = () => t.timeline().querySelectorAll(":scope > .msg").length;
+      assert.equal(count(), PHONE_OPENING_ROWS);
+      await act(async () => { applyEvents(older); });
+      await t.push();
+      await t.wait(TIMELINE_FILL_MS * 2 + 120);
+      assert.equal(count(), 50, "the window the chat opened with, not the history above it");
+    } finally {
+      await t.cleanup();
+    }
+  });
+});
+
+test("a phone opens a chat left mid-way where it was left, on as many rows as that takes", async () => {
+  await onPhone(async () => {
+    for (const [prompt, count] of [[33, PHONE_OPENING_ROWS], [17, 70], [5, 70]] as const) {
+      let left = { id: "", offset: 120, atBottom: false };
+      const t = await mountTimeline({
+        seed: longChat(35),
+        anchor: (seeded) => (left = { ...left, id: seeded[(prompt - 1) * 4]!.id }),
+      });
+      try {
+        const el = t.timeline();
+        const row = el.querySelector<HTMLElement>(`[data-msg-id="${left.id}"]`)!;
+        assert.equal(el.querySelectorAll(":scope > .msg").length, count, `left at prompt ${prompt}`);
+        assert.equal(restoreScrollDelta(el, row, left), 0, "its row stands where it stood");
+        await t.wait(TIMELINE_FILL_MS + 400);
+        assert.equal(el.querySelectorAll(":scope > .msg").length, 70);
+        assert.equal(restoreScrollDelta(el, row, left), 0, "and still does once the window is filled");
+      } finally {
+        await t.cleanup();
+      }
+    }
+  });
+});
+
+test("a jump to a message above a phone's opening rows brings the whole window with it", async () => {
+  await onPhone(async () => {
+    let target: SessionEvent | undefined;
+    const t = await mountTimeline({
+      seed: (tools) => {
+        const events = longChat(35)(tools);
+        target = events[(10 - 1) * 4];
+        return events;
+      },
+    });
+    try {
+      const el = t.timeline();
+      assert.equal(el.querySelector(`[data-msg-id="${target!.id}"]`), null, "it is not among the opening rows");
+      let revealed: Promise<boolean> | undefined;
+      await act(async () => { revealed = requestConversationReveal(target!.sessionId, target!.seq, { focus: false }); });
+      assert.equal(await revealed, true);
+      assert.equal(el.querySelectorAll(":scope > .msg").length, 70);
+      const top = el.querySelector(`[data-msg-id="${target!.id}"]`)!.getBoundingClientRect().top;
+      assert.ok(top >= 0 && top < VIEW_HEIGHT / 2, `the prompt stands at the top of the view: ${top}`);
+      assert.ok(el.scrollTop > VIEW_HEIGHT, "with what led to it above");
+    } finally {
+      await t.cleanup();
+    }
+  });
+});
+
+test("a wide window opens a long chat with its whole window", async () => {
+  const t = await mountTimeline({ seed: longChat(35) });
+  try {
+    assert.equal(t.timeline().querySelectorAll(":scope > .msg").length, 70);
   } finally {
     await t.cleanup();
   }
