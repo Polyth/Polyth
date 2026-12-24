@@ -1434,6 +1434,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
         ...(route > 0 ? { backup: route } : {}),
         sessionId,
         markerSeq: marker.seq,
+        promptBytes: Buffer.byteLength(text, "utf8"),
         ...(!continuing || notebookChanged ? { notebookRev } : {}),
         ...(rollingKey ? { rollingKey } : {}),
         ...(rotated ? { rotated } : {}),
