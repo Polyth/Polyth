@@ -80,3 +80,36 @@ test("the status that leads to a request is one line, short on a phone, and the 
     }
   } finally { await browser.close(); }
 });
+
+test("a long message keeps its words inside the bubble, and a wide table scrolls within it", async (t) => {
+  const { findChromium } = await import("../../../apps/web/test/chromium.ts");
+  const executablePath = await findChromium();
+  if (!executablePath) { t.skip("no Chromium"); return; }
+  const { chromium } = await import("playwright-core");
+  const css = await styles();
+  const cell = (text: string) => `<td><span class="md-cell">${text}</span></td>`;
+  const row = `<tr>${cell("#205, #206")}${cell("Search excerpts and the phone number check")}${cell("Slow on long runs of spaces in untrusted text")}${cell("A bounded pattern")}</tr>`;
+  const fixture = (cut: boolean) => `<div style="block-size:700px"><div class="standing" data-bubbles><div class="standing-body"><div class="standing-main"><div class="standing-scroll"><div class="standing-column standing-stream">
+    <div class="standing-turn"><div class="msg assistant standing-balloon"><div class="standing-long" ${cut ? "data-cut" : ""}><div class="bubble">
+      <p class="md-para">${"Everything is fixed and nothing broke on the way. ".repeat(6)}</p>
+      <div class="md-table-scroll"><table class="md-table"><tbody>${row.repeat(3)}</tbody></table></div>
+    </div></div></div></div>
+  </div></div></div></div></div></div>`;
+  const browser = await chromium.launch({ executablePath, headless: true });
+  try {
+    const page = await browser.newPage();
+    for (const width of [390, 1000]) for (const cut of [true, false]) {
+      await page.setViewportSize({ width, height: 800 });
+      await page.setContent(`<!doctype html><html><head><style>${css}</style></head><body>${fixture(cut)}</body></html>`);
+      const seen = await page.evaluate(() => {
+        const right = (selector: string) => document.querySelector(selector)!.getBoundingClientRect().right;
+        const table = document.querySelector(".md-table-scroll")!;
+        return { bubble: right(".standing-balloon"), words: right(".md-para"), table: right(".md-table-scroll"), scrolls: table.scrollWidth > table.clientWidth };
+      });
+      const where = `${width}px, ${cut ? "its beginning" : "all of it"}`;
+      assert.ok(seen.words <= seen.bubble, `${where}: the words end ${seen.words - seen.bubble}px past the bubble`);
+      assert.ok(seen.table <= seen.bubble, `${where}: the table ends ${seen.table - seen.bubble}px past the bubble`);
+      if (width === 390) assert.ok(seen.scrolls, `${where}: the rest of the table is a swipe away`);
+    }
+  } finally { await browser.close(); }
+});

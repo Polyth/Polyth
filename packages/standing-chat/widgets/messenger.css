@@ -179,6 +179,8 @@
   .standing-beside { display: flex; }
   .standing-turn:hover > .standing-beside, .standing-beside:focus-within, .standing-balloon[data-picked] ~ .standing-beside { opacity: 1; }
 }
+/* As wide as the bubble at most: a wide table inside scrolls, it does not stretch the words around it. */
+.standing-long { max-inline-size: 100%; }
 .standing-long[data-cut] { max-block-size: 24rem; overflow: hidden; mask-image: linear-gradient(#000 calc(100% - 5rem), transparent); }
 .standing-long-more { margin-block-start: var(--space-1); }
 
