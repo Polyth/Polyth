@@ -468,8 +468,15 @@ export async function messageThread(
     const sessionId = task.target?.sessionId ?? task.sessionId;
     return sessionId ? { sessionId } : { reason: "unavailable" };
   }
-  const { decision, candidate } = await chooseThread(task, { continuation, personal: true, now }, sessionOf);
-  if (!decision.continue) return { reason: decision.reason };
+  const { decision, candidate, run } = await chooseThread(task, { continuation, personal: true, now }, sessionOf);
+  if (!decision.continue) {
+    // A wake still at work that nobody wrote to is not what the person was
+    // in: they leave the exchange before it.
+    const written = (record: ScheduleRunRecord): boolean => record.status !== "running" || Boolean(record.input || record.attachments?.length);
+    const before = run && !written(run) ? followUpRun(task.history?.filter(written)) : undefined;
+    const left = before?.sessionId ?? candidate?.sessionId;
+    return { reason: decision.reason, ...(left ? { left } : {}) };
+  }
   return {
     sessionId: decision.sessionId,
     ...(candidate?.key ? { key: candidate.key } : {}),
@@ -1495,7 +1502,8 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
           }
         } else {
           if (choice.candidate && LEAVING.has(decision.reason)) left = { sessionId: choice.candidate.sessionId, reason: decision.reason };
-          if (personal) answered = choice.candidate?.sessionId;
+          // A waiting message promised a new conversation has no candidate: it kept what it leaves.
+          if (personal) answered = choice.candidate?.sessionId ?? wake.thread?.left;
           if (mode === "dedicated-session") {
             rollingKey = currentKey;
             if (decision.reason === "instructions-changed" || decision.reason === "context-full"
@@ -1826,7 +1834,12 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
     const plan = planWarm(input, Date.now());
     // Only an agent the lifetime matters for pays for reading its session's log.
     if (!projection || plan.reason === "off" || plan.reason === "not-rolling" || plan.reason === "no-telemetry") return plan;
-    return planWarm({ ...input, ttlMs: await sessionTtlMs(projection) }, Date.now());
+    // What the run at the next wake will decide. The quiet time counts from
+    // the last exchange: a keep-alive is none. An agent without a cell budget
+    // is planned for as before.
+    const reused = input.nextRunAt === null || !keepsCells(task)
+      || (await chooseThread(task, { continuation: "auto", personal: false, now: Math.max(input.nextRunAt, Date.now()) }, threadSessionOf)).decision.continue;
+    return planWarm({ ...input, ttlMs: await sessionTtlMs(projection), reused }, Date.now());
   };
   /** Send keep-alives that the plan says pay for themselves. */
   const keepWarm = async (): Promise<void> => {
