@@ -97,7 +97,7 @@ test("a report keeps eight Remember lines, the number the closing prompt asks fo
 });
 
 test("a new session's prompt puts the notebook before the wake line", () => {
-  const text = composeAgentPrompt({ prompt: "Charter.", history: [], notebook: "- likes tea" }, { trigger: "manual", at: 0 }, { continuing: false });
+  const text = composeAgentPrompt({ prompt: "Charter.", cadence: { kind: "every", everyMinutes: 60 }, history: [], notebook: "- likes tea" }, { trigger: "manual", at: 0 }, { continuing: false });
   assert.ok(text.indexOf("- likes tea") < text.indexOf("Wake:"));
   assert.ok(text.startsWith("Charter."));
 });
