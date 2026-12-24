@@ -1867,10 +1867,11 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
   const pushHistory = (t: ScheduleTask, rec: ScheduleRunRecord): void => {
     const next = [rec, ...(t.history ?? [])];
     let kept = 0;
-    t.history = next.filter((run, index) => index < HISTORY_LIMIT || (unsettled(run) && (kept += 1) <= HISTORY_LIMIT));
-    // In the archive before the document without them is saved.
-    const here = new Set(t.history);
-    for (const run of next) if (!here.has(run)) archiveOf(t).put(t.id, run);
+    // In the archive before the document without them is saved; one it could
+    // not take stays here and is offered again with the next run.
+    t.history = next.filter((run, index) => index < HISTORY_LIMIT
+      || (unsettled(run) && (kept += 1) <= HISTORY_LIMIT)
+      || !archiveOf(t).put(t.id, run));
   };
 
   /** Notes from a run's report go into the notebook. A rolling session that
