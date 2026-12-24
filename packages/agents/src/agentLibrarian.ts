@@ -5,7 +5,7 @@
 //
 // The store answers with an empty value when its file is locked, so nothing
 // here takes one for proof that something is not there.
-import { capsuleFromRuns, needsModelDigest, runsBySession } from "./agentCapsule.ts";
+import { CAPSULE_LIMIT, capsuleFromRuns, needsModelDigest, newestReport, runsBySession } from "./agentCapsule.ts";
 import { DIGEST_SYSTEM_PROMPT, DIGEST_TIMEOUT_MS, digestPrompt, parseDigest } from "./agentDigest.ts";
 import { zoneOf } from "./agentPrompt.ts";
 import { FOLLOW_UP_WINDOW_MS, contextModeOf, exchangeAt } from "./agentThread.ts";
@@ -47,7 +47,14 @@ export interface LibrarianDeps {
 export const keepsCells = (task: Pick<ScheduleTask, "ownerUserId" | "source" | "target" | "sessionId">): boolean =>
   Boolean(task.ownerUserId) && task.source !== "loop-file" && contextModeOf(task) !== "existing-session";
 
-export interface AgentHandover { sessionId: string; capsule: string; threads: string[]; at: number }
+export interface AgentHandover {
+  sessionId: string;
+  capsule: string;
+  threads: string[];
+  at: number;
+  /** The newest report of the conversation the person's message leaves; the capsule only names it. */
+  report?: string;
+}
 
 export interface Librarian {
   /** `keepsCells`. Nothing is done for any other agent. */
@@ -58,8 +65,9 @@ export interface Librarian {
    *  settled turn, which is now if it has none yet. Never throws. */
   baseline(task: ScheduleTask, sessionId: string, usedTokens: number | undefined): number | undefined;
   /** What the agent's last conversation, or the one `prefer` names, hands to a
-   *  new session, still open or not. `wait`: try the model first for a closed
-   *  one (a person is waiting). */
+   *  new session, still open or not. `wait`: a person wrote and is waiting, so
+   *  try the model first for a closed one, and quote the newest report of the
+   *  conversation `prefer` names: their message may answer it. */
   handover(task: ScheduleTask, exceptSessionId: string, prefer?: string, wait?: boolean): Promise<AgentHandover | undefined>;
   /** Close idle cells, digest one due cell, backfill once per agent: at most
    *  one model call and one agent's backfill, less what `share` has used up. */
@@ -235,16 +243,18 @@ export function createLibrarian(deps: LibrarianDeps): Librarian {
     return call;
   };
 
-  /** What a cell hands over; undefined when it has nothing to say. */
-  const handoverFrom = async (task: ScheduleTask, cell: AgentCell, wait: boolean): Promise<AgentHandover | undefined> => {
+  /** What a cell hands over; undefined when it has nothing to say. `quote`: with its newest report. */
+  const handoverFrom = async (task: ScheduleTask, cell: AgentCell, wait: boolean, quote: boolean): Promise<AgentHandover | undefined> => {
     const { sessionId } = cell;
     // The newest runs are in the document.
     const exchanges = (task.history ?? []).filter((run) => run.sessionId === sessionId);
     const at = exchanges.length ? lastMoved(exchanges) : cell.movedAt;
     if (cell.state === "open") {
       // It may still go on: told from its runs as they are now, and not stored.
-      const capsule = capsuleFromRuns(deps.runsOf(task, sessionId).runs, zoneOf(task));
-      return capsule ? { sessionId, capsule, threads: [], at } : undefined;
+      const { runs } = deps.runsOf(task, sessionId);
+      const report = quote ? newestReport(runs) : undefined;
+      const capsule = capsuleFromRuns(runs, zoneOf(task), CAPSULE_LIMIT, report?.runId);
+      return capsule ? { sessionId, capsule, threads: [], at, ...(report ? { report: report.text } : {}) } : undefined;
     }
     let told = cell;
     if (wait && cell.state === "closed") {
@@ -256,7 +266,15 @@ export function createLibrarian(deps: LibrarianDeps): Librarian {
     if (!told.capsule || told.state === "forgotten") return undefined;
     // A summary from the runs may be newer than the digest beside it.
     const threads = told.capsuleSource === "model" ? told.digest?.threads ?? [] : [];
-    return { sessionId, capsule: told.capsule, threads: threads.filter((thread) => thread.open).map((thread) => thread.text), at };
+    const handover = { sessionId, capsule: told.capsule, threads: threads.filter((thread) => thread.open).map((thread) => thread.text), at };
+    if (!quote) return handover;
+    const { runs, whole } = deps.runsOf(task, sessionId);
+    const report = newestReport(runs);
+    if (!report) return handover;
+    // The same words are not paid for twice. A model's summary has its own, and
+    // without the archive's answer the stored one may know more.
+    const short = told.capsuleSource !== "model" && whole ? capsuleFromRuns(runs, zoneOf(task), CAPSULE_LIMIT, report.runId) : undefined;
+    return { ...handover, capsule: short ?? handover.capsule, report: report.text };
   };
 
   /** One agent's part of a tick. */
@@ -320,7 +338,7 @@ export function createLibrarian(deps: LibrarianDeps): Librarian {
           ? [named, ...recent.filter((cell) => cell.sessionId !== named.sessionId)].slice(0, HANDOVER_CELLS)
           : recent;
         for (const cell of from) {
-          const handover = await handoverFrom(task, cell, wait);
+          const handover = await handoverFrom(task, cell, wait, wait && cell.sessionId === prefer);
           if (handover) return handover;
         }
         return undefined;

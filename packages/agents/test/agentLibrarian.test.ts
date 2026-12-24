@@ -238,6 +238,28 @@ test("an open cell of quiet runs hands over what the one before it left, no more
   assert.equal(model.calls.length, 0);
 });
 
+test("only the person's message gets the newest report of the conversation it leaves, and it is not told twice", async (t) => {
+  const { clock, cells, librarian, model } = library(t);
+  const task = agentOf([run("r2", "s2", START + MINUTE, { summary: "Other." }), run("r1", "s1", START, { summary: "Item one.\nItem two." })]);
+  librarian.runStarted(task, "s1", START);
+  librarian.runStarted(task, "s2", clock.now += MINUTE, { sessionId: "s1", reason: "idle" });
+  librarian.runStarted(task, "s3", clock.now += MINUTE, { sessionId: "s2", reason: "idle" });
+  const handed = (await librarian.handover(task, "s3", "s1", true))!;
+  assert.equal(handed.report, "Report r1\nItem one.\nItem two.");
+  assert.match(handed.capsule, /report quoted below/);
+  assert.doesNotMatch(handed.capsule, /Item one/);
+  assert.match(cells.get("a1", "s1")!.capsule!, /Item one/, "the stored summary keeps it");
+  assert.equal((await librarian.handover(task, "s3", "s1"))!.report, undefined, "nobody wrote");
+  assert.equal((await librarian.handover(task, "s3", undefined, true))!.report, undefined, "not a conversation they left");
+  assert.equal((await librarian.handover(task, "s3", "missing", true))!.report, undefined, "from another conversation");
+  task.history!.unshift(said("r3", "s1", clock.now, "And three?"));
+  librarian.runStarted(task, "s1", clock.now);
+  librarian.runStarted(task, "s4", clock.now += MINUTE, { sessionId: "s1", reason: "asked" });
+  const told = (await librarian.handover(task, "s4", "s1", true))!;
+  assert.deepEqual([told.capsule, told.report], ["From the model", "Report r3"], "beside a model's summary too");
+  assert.equal(model.calls.length, 1);
+});
+
 test("handover with wait asks the model first", async (t) => {
   const { librarian, model, task } = leftConversation(t);
   assert.match((await librarian.handover(task, "s2"))!.capsule, /Book the train/, "without it nobody waits");
