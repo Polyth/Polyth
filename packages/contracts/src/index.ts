@@ -7989,6 +7989,11 @@ export const UI_SLOTS = [
   // sessionId, and requestIds the page knows are open. Renders nothing when no
   // request needs a person.
   "session.permission.requests",
+  // The credential form of one chosen session, for the same pages: the vault's
+  // own protected form, so a value never passes through the page. Context:
+  // sessionId, and requestIds to show only those (all open ones without it).
+  // Renders nothing when no form is open.
+  "session.secret.requests",
   "settings.harness.detail",
   "settings.packages.content",
   "session.footer",

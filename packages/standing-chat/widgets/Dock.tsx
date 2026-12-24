@@ -60,6 +60,7 @@ export function StandingDock({ latest, news, onLatest, awaited, away, talk, card
           </div>
         )}
         {!!talk.permissions.length && <SlotHost slot="session.permission.requests" context={{ sessionId: talk.sessionId, requestIds: talk.permissions }} />}
+        {!!talk.secrets.length && <SlotHost slot="session.secret.requests" context={{ sessionId: talk.sessionId, requestIds: talk.secrets }} />}
         {talk.sessionId && talk.questions.map((question) => <QuestionPrompt key={question.id} m={question} sessionId={talk.sessionId!} />)}
         {cards}
         <div className="standing-compose">

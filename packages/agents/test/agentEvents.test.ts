@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { SessionEvent } from "@polyth/contracts";
+import type { SessionEvent, SessionService } from "@polyth/contracts";
+import { answerForNobody } from "../src/runSettlement.ts";
 import {
   composeAgentPrompt,
   createScheduleService,
@@ -11,6 +12,7 @@ import {
   triggerMatches,
   validateTrigger,
   type AgentEvent,
+  type AgentWaitingRequest,
   type AgentWake,
   type ScheduleRunner,
   type ScheduleRunSettlement,
@@ -241,6 +243,41 @@ test("settlement reports waiting approvals and applies the timeout once", async 
   assert.equal((await result).status, "ok");
   assert.deepEqual(waiting, [["r1:bash · rm -rf build"], []]);
   assert.deepEqual(timedOut, ["r1"], "the timeout acts once");
+});
+
+test("settlement reports a credential form as waiting, and it leaves when it is saved or expires", async () => {
+  const ev = (seq: number, type: string, data: Record<string, unknown>): SessionEvent =>
+    ({ seq, time: seq, type, data, sessionId: "s", id: `e${seq}` }) as unknown as SessionEvent;
+  const pages: SessionEvent[][] = [
+    [ev(2, "turn/started", {}), ev(3, "secret/requested", { requestId: "k1", handle: "nightly-token", label: "Nightly token", purpose: "Publish", origin: "agent-tool" })],
+    [ev(4, "secret/resolved", { requestId: "k1", action: "saved", handle: "nightly-token" })],
+    [ev(5, "secret/requested", { requestId: "k2", handle: "other-token" })],
+    [ev(6, "secret/expired", { requestId: "k2" }), ev(7, "turn/stopped", { reason: "completed" })],
+  ];
+  const log: SessionEvent[] = [...pages.shift()!];
+  const waiting: string[][] = [];
+  const result = await settleScheduledRun({ sessionId: "s", markerSeq: 1, startedAt: 0 }, {
+    signal: new AbortController().signal,
+    now: () => 0,
+    events: async (_id, after) => log.filter((event) => event.seq > after),
+    sleep: async () => { log.push(...(pages.shift() ?? [])); },
+    onWaiting: (list) => waiting.push(list.map((item) => `${item.kind}:${item.requestId}:${item.title}`)),
+  });
+  assert.equal(result.status, "ok");
+  assert.deepEqual(waiting, [["secret:k1:Nightly token"], [], ["secret:k2:other-token"], []]);
+});
+
+test("a request nobody answered in time: a permission is denied, a credential form dismissed, a question stops the run", async () => {
+  const done: string[] = [];
+  const sessions = {
+    replyPermission: async (id: string, requestId: string, reply: string) => { done.push(`permission ${id} ${requestId} ${reply}`); },
+    replySecret: async (id: string, requestId: string, reply: { action: string }) => { done.push(`secret ${id} ${requestId} ${reply.action}`); },
+    abort: async (id: string) => { done.push(`abort ${id}`); },
+  } as unknown as SessionService;
+  const request = (kind: AgentWaitingRequest["kind"]): AgentWaitingRequest => ({ requestId: "r", kind, title: "", since: 0 });
+  for (const kind of ["permission", "secret", "question"] as const) await answerForNobody(sessions, "s", request(kind), "reject");
+  for (const kind of ["permission", "secret"] as const) await answerForNobody(sessions, "s", request(kind), "stop");
+  assert.deepEqual(done, ["permission s r reject", "secret s r dismiss", "abort s", "abort s", "abort s"]);
 });
 
 test("through the package: a failed session in the project wakes the agent, its own sessions do not, and the preview counts wakes", async (t) => {

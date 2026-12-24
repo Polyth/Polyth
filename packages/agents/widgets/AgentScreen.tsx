@@ -613,6 +613,7 @@ export default function AgentScreen({
     ended: null,
     permissions: [],
     questions: [],
+    secrets: [],
     warm: () => undefined,
     stop: async () => { await stopAgent(agentRef.current); },
   }), [agent.lastSessionId, blocked, doing, live.waiting.length, running]);

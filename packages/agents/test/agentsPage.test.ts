@@ -714,6 +714,33 @@ test("a question waits in the talk and is answered in its session", async () => 
   await view.unmount();
 });
 
+test("a credential form stands in the talk where the run asked for it", async (t) => {
+  resetRegistry();
+  seedProject("ag-key", "Key");
+  activateProject("ag-key");
+  fakeServer([{
+    ...taskFor("ag-key", "Release nightly."),
+    id: "agent-key", title: "Releaser", runs: 1,
+    history: [{
+      runId: "r1", startedAt: Date.now() - 60_000, status: "running" as const, sessionId: "ses-key",
+      waiting: [{ requestId: "k-1", kind: "secret" as const, title: "Nightly token", since: Date.now() - 30_000 }],
+    }],
+  }]);
+  const page = agentsPage("agent-key");
+  const view = await mounted(page.element);
+  t.after(() => view.unmount());
+  await act(async () => { await delay(30); });
+  const row = view.container.querySelector('.standing-row[data-kind="request"]')!;
+  assert.ok(row.querySelector(".standing-card"), "it stands where the run asked");
+  const asked = page.slots.filter((entry) => entry.slot === "session.secret.requests");
+  assert.ok(asked.length > 0, "the host mounts the vault's own form");
+  assert.deepEqual(asked.at(-1)!.context, { sessionId: "ses-key", requestIds: ["k-1"] });
+  assert.equal(page.slots.some((entry) => entry.slot === "session.permission.requests"), false, "a form is not a permission");
+  assert.match(view.container.querySelector(".standing-status")!.textContent ?? "", /^Waiting for you$/);
+  await act(async () => { buttonNamed(row, "Open session")!.click(); await delay(10); });
+  assert.deepEqual(page.sessions, ["ses-key"]);
+});
+
 test("pausing an agent shows Paused at once and restores it when the server refuses", async () => {
   resetRegistry();
   seedProject("ag-pause", "Pause");

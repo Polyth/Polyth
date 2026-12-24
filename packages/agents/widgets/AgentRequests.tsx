@@ -1,7 +1,8 @@
 // What a run at work waits for, as the last thing it said: a permission in the
 // words of what it would do, or a question with its short answers. Anything
-// those cannot carry whole is the product's own card in the same place. Typed
-// words are an answer to a question and never a permission.
+// those cannot carry whole is the product's own card in the same place, and so
+// is the form for a key. Typed words are an answer to a question, never a
+// permission and never a key.
 import { useRef, useState } from "react";
 import { withoutSessionLinks, type JsonObject } from "@polyth/contracts";
 import { api, type ScheduleRunDto, type ScheduleTaskDto } from "@polyth/session/web-api";
@@ -55,6 +56,17 @@ export function RequestView({ entry }: StandingEntryProps) {
   const note = waitLine(agent, request, now || Date.now());
   const label = `${tr(request.kind === "question" ? "agents.requestQuestion" : "agents.requestPermission")}, ${labels.time(entry.at)}`;
   const mishap = failed && <StandingMishap>{tr("standing.notSent")}</StandingMishap>;
+  const card = (slot: "session.permission.requests" | "session.secret.requests") => (
+    <>
+      {host && <div className="standing-card"><host.ui.Slot slot={slot} context={{ sessionId, requestIds: [requestId] }} /></div>}
+      <StandingUnder>{note && <span className="standing-under-note">{note}</span>}<StandingIcon icon={ExternalLinkIcon} label={tr("agents.openSession")} onClick={() => openSession(sessionId)} /></StandingUnder>
+    </>
+  );
+
+  if (request.kind === "secret") {
+    // Saved or dismissed: the run says so itself, a moment later.
+    return model.secrets.find((one) => one.requestId === requestId)?.status === "resolved" ? null : card("session.secret.requests");
+  }
 
   if (request.kind === "question") {
     const question = model.messages.find((message) => message.kind === "question" && message.requestId === requestId);
@@ -81,14 +93,7 @@ export function RequestView({ entry }: StandingEntryProps) {
   if (!known && feed === "loading") return <StandingWait lines={2} />;
   if (known?.status === "resolved" || answered) return known ? <><Asked words={permissionWords(known)} entry={entry} label={label} />{mine}</> : null;
   // A letter, somebody else's request or one that may not be answered here: the whole card says more than a line can.
-  if (!known || known.outgoing || known.sourceSessionId || known.delegated || !guardedMayAllow(guardrails)) {
-    return (
-      <>
-        {host && <div className="standing-card"><host.ui.Slot slot="session.permission.requests" context={{ sessionId, requestIds: [requestId] }} /></div>}
-        <StandingUnder>{note && <span className="standing-under-note">{note}</span>}<StandingIcon icon={ExternalLinkIcon} label={tr("agents.openSession")} onClick={() => openSession(sessionId)} /></StandingUnder>
-      </>
-    );
-  }
+  if (!known || known.outgoing || known.sourceSessionId || known.delegated || !guardedMayAllow(guardrails)) return card("session.permission.requests");
   const words = permissionWords(known);
   // "Always" is this very thing in this project, and only where that is one thing.
   const always = !known.manual && !words.risky && known.patterns.length > 0 && !known.patterns.some((pattern) => pattern.trim() === "*")

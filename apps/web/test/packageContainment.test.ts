@@ -160,6 +160,10 @@ const GENERIC_SHELL_IMPORTS = new Set([
   "review/anchors.ts",
   "selectionActions.ts",
   "sessionActivity.ts",
+  // The open requests of one chosen session, over `init.ts` and `store.ts`: the
+  // packages that own a kind of request (permissions, Credential Vault) fill
+  // their slot from it outside the session's timeline.
+  "sessionRequests.ts",
   "settings.ts",
   "sessionStatusPopover.ts",
   "store.ts",

@@ -685,8 +685,9 @@ export interface ScheduleRunDto {
   /** Event wakes: one line per event that started this run. */
   events?: string[];
   chainDepth?: number;
-  /** Approval requests in this run's session that wait for a person. */
-  waiting?: Array<{ requestId: string; kind: "permission" | "question"; title: string; since: number }>;
+  /** Requests in this run's session that wait for a person; `secret` is a
+   *  credential form, whose title is the key's name. */
+  waiting?: Array<{ requestId: string; kind: "permission" | "question" | "secret"; title: string; since: number }>;
   /** Letters and invitations it asked to let out, oldest first: `id` stays
    *  while one is rewritten, `request` is what it stands behind now. */
   letters?: AgentRunLetterDto[];

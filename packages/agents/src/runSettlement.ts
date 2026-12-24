@@ -8,12 +8,12 @@
 // run then waits, bounded, for that work to wake the agent (a hidden user
 // message), and the turns it wakes are the run's too. Its report is the
 // final message of the last of them.
-import type { JsonObject, SessionEvent, TokenUsage } from "@polyth/contracts";
+import type { JsonObject, SessionEvent, SessionService, TokenUsage } from "@polyth/contracts";
 import { extractChangedFiles } from "@polyth/contracts/tool-edits";
 import { parseAgentReport, safeArtifactPath } from "./agentReport.ts";
 import { createRunLetters } from "./runLetters.ts";
 import type {
-  AgentBackgroundWait, AgentRunActivity, AgentRunArtifact, AgentRunCause, AgentRunMoment, AgentWaitingRequest,
+  AgentApprovalPolicy, AgentBackgroundWait, AgentRunActivity, AgentRunArtifact, AgentRunCause, AgentRunMoment, AgentWaitingRequest,
   ScheduleRunRecord, ScheduleRunSettlement,
 } from "./index.ts";
 
@@ -189,8 +189,11 @@ const routeFailed = (event: SessionEvent): boolean => {
 const REQUEST_OPENED: Record<string, AgentWaitingRequest["kind"]> = {
   "permission/requested": "permission",
   "question/asked": "question",
+  "secret/requested": "secret",
 };
-const REQUEST_CLOSED = new Set(["permission/resolved", "permission/expired", "question/answered", "question/expired"]);
+const REQUEST_CLOSED = new Set([
+  "permission/resolved", "permission/expired", "question/answered", "question/expired", "secret/resolved", "secret/expired",
+]);
 
 function requestTitle(event: SessionEvent): string {
   const data = (event.data ?? {}) as JsonObject;
@@ -198,8 +201,24 @@ function requestTitle(event: SessionEvent): string {
     const patterns = Array.isArray(data.patterns) ? data.patterns.filter((item) => typeof item === "string").slice(0, 3) : [];
     return [String(data.permission ?? data.tool ?? "permission"), ...patterns].join(" · ").slice(0, 200);
   }
+  if (event.type === "secret/requested") return String(data.label || data.handle || "credential").slice(0, 200);
   const first = Array.isArray(data.questions) ? data.questions[0] as JsonObject | undefined : undefined;
   return String(first?.question ?? first?.header ?? "question").slice(0, 200);
+}
+
+/** What a request that nobody answered in time comes to, as the agent's
+ *  approval policy says. A permission is denied and a credential form is
+ *  dismissed, and the run goes on; a question cannot be "denied" on the
+ *  person's behalf, so it stops the run. */
+export async function answerForNobody(
+  sessions: Pick<SessionService, "replyPermission" | "replySecret" | "abort">,
+  sessionId: string,
+  { kind, requestId }: AgentWaitingRequest,
+  onTimeout: AgentApprovalPolicy["onTimeout"],
+): Promise<void> {
+  if (onTimeout === "reject" && kind === "permission") await sessions.replyPermission(sessionId, requestId, "reject");
+  else if (onTimeout === "reject" && kind === "secret" && sessions.replySecret) await sessions.replySecret(sessionId, requestId, { action: "dismiss" });
+  else await sessions.abort(sessionId, { source: "agent-approval-timeout" });
 }
 
 const DEFAULT_MAX_RUN_MS = 24 * 60 * 60_000;

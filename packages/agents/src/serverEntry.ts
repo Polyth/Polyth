@@ -44,6 +44,7 @@ import { createAgentBook } from "./book.ts";
 import { createAgentMatters } from "./agentMatters.ts";
 import { lastReportOf } from "./agentHold.ts";
 import { openNeeds } from "./agentReport.ts";
+import { answerForNobody } from "./runSettlement.ts";
 import { cacheTelemetry, KEEP_ALIVE_PROMPT, planWarm, runCacheStats } from "./agentCache.ts";
 import { promptLayers } from "./agentPrompt.ts";
 import { DRAFT_SYSTEM_PROMPT, draftPrompt, parseAgentDraft, type AgentDraft } from "./agentDraft.ts";
@@ -1493,13 +1494,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
         approvalTimeoutMs: task.approvals.timeoutMinutes * 60_000,
         onApprovalTimeout: async (request) => {
           const sessionId = run.sessionId!;
-          const sessions = await systemSessionsForSession(host, sessionId);
-          // A question cannot be "denied" on the person's behalf; it stops the run.
-          if (task.approvals!.onTimeout === "reject" && request.kind === "permission") {
-            await sessions.replyPermission(sessionId, request.requestId, "reject");
-          } else {
-            await sessions.abort(sessionId, { source: "agent-approval-timeout" });
-          }
+          await answerForNobody(await systemSessionsForSession(host, sessionId), sessionId, request, task.approvals!.onTimeout);
         },
       } : {}),
     }),

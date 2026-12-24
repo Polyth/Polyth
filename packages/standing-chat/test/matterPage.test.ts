@@ -101,7 +101,7 @@ async function open(t: { after(work: () => unknown): void }, matters: StandingMa
       },
     },
   });
-  const talk = { sessionId: null, live: [], working: false, writing: null, since: null, ended: null, permissions: [], questions: [], warm() {}, stop: async () => undefined };
+  const talk = { sessionId: null, live: [], working: false, writing: null, since: null, ended: null, permissions: [], questions: [], secrets: [], warm() {}, stop: async () => undefined };
   const container = document.createElement("div");
   document.body.appendChild(container);
   const root = createRoot(container);
@@ -490,7 +490,7 @@ test("while one reads up the field stays whole and what is worth going to are pi
   const box = document.createElement("div");
   document.body.appendChild(box);
   const root = createRoot(box);
-  const talk = { questions: [], permissions: [], sessionId: null };
+  const talk = { questions: [], permissions: [], secrets: [], sessionId: null };
   const draw = (latest: boolean, news = 0, awaited: string | null = null) => act(async () => {
     root.render(createElement(StandingProvider, { value: { acting: still, compose() {}, stream: still } } as never, createElement(StandingDock, {
       latest, news, onLatest: () => gone.push("latest"), awaited: awaited ? { label: awaited, onGo: () => gone.push("awaited") } : null,

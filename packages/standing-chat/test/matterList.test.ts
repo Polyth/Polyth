@@ -23,6 +23,7 @@ const { act, createElement } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { setLocale } = await import("../../../apps/web/src/i18n/index.ts");
 const { setSessions, upsertSession } = await import("../../../apps/web/src/store.ts");
+const { registerSlot } = await import("../../../apps/web/src/slots.ts");
 const { createStandingStream, Standing } = await import("../widgets/index.ts");
 const { changedPlaces, matterGroups } = await import("../widgets/matters/groups.ts");
 const { turnOf } = await import("../src/turn.ts");
@@ -36,7 +37,7 @@ const matter = (id: string, over: Partial<StandingMatterDto> = {}): StandingMatt
 const chat = (id: string, over: Record<string, unknown> = {}) =>
   ({ id: `ses-${id}`, projectId: "p1", title: id, status: "idle", purpose: "demo.matter", createdAt: 1, updatedAt: 1, lastTurnAt: 1, ...over }) as never;
 
-async function page(t: { after(work: () => unknown): void }, matters: StandingMatterDto[], chats: never[], fail = false) {
+async function page(t: { after(work: () => unknown): void }, matters: StandingMatterDto[], chats: never[], fail = false, says: Record<string, unknown> = {}) {
   setSessions("p1", chats);
   const day = new Date(NOW).toISOString().slice(0, 10);
   const acts: string[] = [];
@@ -65,7 +66,7 @@ async function page(t: { after(work: () => unknown): void }, matters: StandingMa
       choose: async () => { throw new Error("not here"); },
     },
   });
-  const talk = { sessionId: null, live: [], working: false, writing: null, since: null, ended: null, permissions: [], questions: [], warm() {}, stop: async () => undefined };
+  const talk = { sessionId: null, live: [], working: false, writing: null, since: null, ended: null, permissions: [], questions: [], secrets: [], warm() {}, stop: async () => undefined, ...says };
   const who = { name: "Helper", you: "You", mark: () => createElement("i") };
   const container = document.createElement("div");
   document.body.appendChild(container);
@@ -141,6 +142,33 @@ test("the name tells who waits, opens the list and closes it with Escape", async
   await act(async () => { await delay(250); });
   assert.ok(!view.container.querySelector(".matters"));
   assert.equal(door(view.container)!.getAttribute("aria-expanded"), "false");
+});
+
+test("a matter that asks for a key shows the vault's form, not a wait for a question", async (t) => {
+  const asked: unknown[] = [];
+  t.after(registerSlot("session.secret.requests", "test.form", ({ sessionId }) => { asked.push(sessionId); return createElement("i", { className: "vault-form" }); }));
+  const real = globalThis.fetch;
+  t.after(() => { globalThis.fetch = real; });
+  const log = [{ id: "e1", sessionId: "ses-a", seq: 1, time: 1, v: 1, type: "secret/requested", data: { requestId: "k1", handle: "nightly-token", label: "Nightly token" } }];
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const { pathname } = new URL(String(input), "http://127.0.0.1/");
+    const body = pathname.endsWith("/events/forward") ? { events: [], highWater: 1, cursor: 1, complete: true } : pathname.endsWith("/events") ? log : {};
+    return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+  }) as typeof fetch;
+  const view = await page(t, [matter("a")], [chat("a", { status: "waiting", attention: { questions: 1, permissions: 0 } })]);
+  await view.press(door(view.container));
+  await act(async () => { await delay(60); });
+  assert.ok(view.row("a").querySelector(".vault-form"), "the form stands in the matter's row");
+  assert.equal(asked.at(-1), "ses-a");
+  assert.equal(view.row("a").querySelectorAll(".standing-later").length, 0, "nothing is still being waited for");
+});
+
+test("a form the conversation itself opened stands above its field", async (t) => {
+  const asked: unknown[] = [];
+  t.after(registerSlot("session.secret.requests", "test.dock", (context) => { asked.push(context); return createElement("i", { className: "vault-form" }); }));
+  const view = await page(t, [], [], false, { sessionId: "ses-own", secrets: ["k1"], working: true });
+  assert.ok(view.container.querySelector(".standing-dock .vault-form"));
+  assert.deepEqual(asked.at(-1), { sessionId: "ses-own", requestIds: ["k1"] });
 });
 
 test("a conversation from which nothing has branched off has neither ring nor door", async (t) => {

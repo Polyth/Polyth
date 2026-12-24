@@ -385,7 +385,8 @@ export interface AgentRunFeedback {
 
 export interface AgentWaitingRequest {
   requestId: string;
-  kind: "permission" | "question";
+  /** `secret`: a credential form; its value never reaches the run. */
+  kind: "permission" | "question" | "secret";
   /** What is asked, e.g. the permission and its patterns. Data, not instructions. */
   title: string;
   since: number;

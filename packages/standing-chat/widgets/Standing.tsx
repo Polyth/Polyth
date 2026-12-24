@@ -107,7 +107,7 @@ export function Standing(props: StandingProps) {
   const page = state.entries.get(today) ?? NONE;
   const entries = useMemo(() => withLive(page, talk.live, state.outgoing), [page, talk.live, state.outgoing]);
   const shown = useMemo(() => arrange?.(entries) ?? entries, [arrange, entries]);
-  const asked = talk.permissions.length + talk.questions.length > 0;
+  const asked = talk.permissions.length + talk.questions.length + talk.secrets.length > 0;
   const [expecting, setExpecting] = useState(false);
   const answered = shown.findLast((entry) => entry.kind === "you" || entry.kind === "them")?.kind !== "you";
   useEffect(() => {

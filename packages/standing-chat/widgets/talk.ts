@@ -45,6 +45,8 @@ export interface StandingTalk {
   /** Requests that wait for the person, for the host's own cards. */
   permissions: readonly string[];
   questions: readonly StandingQuestion[];
+  /** Forms for a key that are open: the vault's own, for the host to mount. */
+  secrets: readonly string[];
   /** Have the live log at hand: words are about to go out. */
   warm(): void;
   stop(): Promise<void>;
@@ -106,6 +108,7 @@ export function useStandingTalk(stream: StandingStream, sessionId: string | null
     ended,
     permissions: model.permissions.filter((request) => request.status === "pending").map((request) => request.requestId),
     questions: model.messages.filter((message): message is StandingQuestion => message.kind === "question" && message.status === "pending"),
+    secrets: model.secrets.filter(({ status }) => status === "pending").map(({ requestId }) => requestId),
     warm,
     stop,
   };

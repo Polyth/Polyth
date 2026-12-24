@@ -82,7 +82,7 @@ async function open(t: { after(work: () => unknown): void }, id: string, begin: 
       edit: async () => { throw new Error("not here"); }, choose: async () => { throw new Error("not here"); },
     },
   });
-  const talk = { sessionId: null, live: [], working: false, writing: null, since: null, ended: null, permissions: [], questions: [], warm() {}, stop: async () => undefined };
+  const talk = { sessionId: null, live: [], working: false, writing: null, since: null, ended: null, permissions: [], questions: [], secrets: [], warm() {}, stop: async () => undefined };
   const container = document.createElement("div");
   document.body.appendChild(container);
   const root = createRoot(container);

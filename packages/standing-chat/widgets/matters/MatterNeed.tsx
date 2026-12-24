@@ -85,11 +85,15 @@ function Questions({ item, matters, fed, onAsking, onRefused }: AskProps) {
   }
   const [sent, setSent] = useState<{ request: string; answer: string } | null>(null);
   const questions = kept.current.filter(({ requestId }) => requestId !== sent?.request);
+  // The chat counts a form for a key among its questions: the form is the vault's own.
+  const keptForm = useRef(false);
+  if (fed && feed === "ready") keptForm.current = model.secrets.some(({ status }) => status === "pending");
+  const form = !questions.length && keptForm.current;
   const asked = useRef(false);
-  if (questions.length) asked.current = true;
+  if (questions.length || form) asked.current = true;
   useAnswerLaterVersion();
   const later = questions.map(({ requestId }) => answerLaterKey("question", sessionId, requestId)).filter(isDeferred);
-  useAsking(questions.length > later.length ? "asks" : asked.current && !questions.length ? "answered" : "no", questions.length ? undefined : sent?.answer, onAsking);
+  useAsking(form || questions.length > later.length ? "asks" : asked.current && !questions.length ? "answered" : "no", questions.length ? undefined : sent?.answer, onAsking);
   if (later.length && later.length === questions.length) {
     return <div className="matter-acts"><Button variant="primary" onClick={() => openAnswerLater(later)}>{tr("standing.matter.answer")}</Button></div>;
   }
@@ -107,6 +111,7 @@ function Questions({ item, matters, fed, onAsking, onRefused }: AskProps) {
     }
     return questions.map((question) => <QuestionPrompt key={question.id} m={question} sessionId={sessionId} />);
   }
+  if (form) return <SlotHost slot="session.secret.requests" context={{ sessionId }} />;
   // Answered here: the line changes with the next word from its chat.
   if (asked.current) return null;
   if (feed === "failed") return <Unread onOpen={() => matters.chat(item)} />;

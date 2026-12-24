@@ -394,7 +394,7 @@ export default function CoachPage({ entry, ui, friendlyError, openSettings, open
   const reminders = useReminders(api, friendlyError, whole);
   const chats = useConversations(api, sheet === "chats");
   const question = openQuestion(said);
-  const asks = voice.questions.length + voice.permissions.length > 0 || (!!question && question.id === said.findLast(({ kind }) => kind !== "fact")?.id);
+  const asks = voice.questions.length + voice.permissions.length + voice.secrets.length > 0 || (!!question && question.id === said.findLast(({ kind }) => kind !== "fact")?.id);
   const recent = useMemo(() => [...state.entries].sort(([a], [b]) => (a < b ? -1 : 1)).flatMap(([, entries]) => entries), [state.entries]);
   // Blank words hold the place until the day and the hours are read.
   const unread = !failed && (!home || (!reminders.data && !reminders.failed));

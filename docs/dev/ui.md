@@ -3357,7 +3357,13 @@ host.slots.register({
   that same card with the same decisions, never a card of its own. The socket
   follows only the active chat, so the contribution reads the session's events
   through `refreshBackgroundSession` while it is mounted; the Agents
-  conversation is the current host.
+  conversation is the current host. A credential form follows the same rule in
+  its own slot, `session.secret.requests` (context: `sessionId`, and `requestIds`
+  to show only those): Credential Vault mounts the chat's own form there, so the
+  value goes to the vault and never through the page. A page that tells of a
+  session's requests must mount both, or a run that asks for a key looks busy
+  forever. Both contributions read the session through `useSessionRequests`
+  (`apps/web/src/sessionRequests.ts`).
   `Composer.tsx` mounts `composer.leading`,
   `composer.trailing`, `composer.meta`, `composer.pending`; `Composer.tsx`
   also mounts `composer.config` on the quiet configuration row beside the model
