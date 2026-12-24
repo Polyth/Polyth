@@ -301,6 +301,16 @@ test("a damaged archive never stops runs or the page and is reported once", asyn
   assert.equal(warn.mock.callCount(), 1);
 });
 
+test("a document whose archive never takes a run keeps the newest 200", async (t) => {
+  const file = join(root(t), "schedule.json");
+  writeFileSync(archiveFileFor(file), "not a sqlite database at all");
+  t.mock.method(console, "warn", () => {});
+  const { svc, agent, runAt } = agentWithClock(file);
+  for (let i = 0; i < 260; i += 1) await runAt(10_000 + i * 1_000);
+  const { history } = svc.get(agent.id)!;
+  assert.deepEqual([history!.length, history![0]!.startedAt, history!.at(-1)!.startedAt], [200, 269_000, 70_000]);
+});
+
 test("a person without access to the agent gets 404 from the standing routes", async (t) => {
   const dir = root(t);
   const project: Project = { id: "prj", path: join(dir, "project"), name: "P", createdAt: 1, spaceId: "spc_a" };

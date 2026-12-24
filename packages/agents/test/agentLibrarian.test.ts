@@ -31,11 +31,12 @@ const answer = (capsule: string) => JSON.stringify({
 });
 
 /** The librarian over a real store, with a clock and a small model the test holds. */
-function library(t: TestContext) {
+function library(t: TestContext, archiveName = "runs.sqlite") {
   const dir = mkdtempSync(join(tmpdir(), "polyth-agent-librarian-"));
   const file = archiveFileFor(join(dir, "schedule.json"));
   const cells = new CellStore(file);
-  const archive = new RunArchive(file);
+  const archiveFile = join(dir, archiveName);
+  const archive = new RunArchive(archiveFile);
   t.after(() => { cells.release(); archive.close(); rmSync(dir, { recursive: true, force: true }); });
   const clock = { now: START };
   const model = {
@@ -44,9 +45,12 @@ function library(t: TestContext) {
   };
   const librarian = createLibrarian({
     cells,
-    runsOf: (task, sessionId) => sessionId === undefined
-      ? [...(task.history ?? []), ...archive.runs(task.id, 0, Number.MAX_SAFE_INTEGER)]
-      : [...(task.history ?? []).filter((item) => item.sessionId === sessionId), ...archive.bySession(task.id, sessionId)],
+    runsOf: (task, sessionId) =>
+      [...(task.history ?? []).filter((item) => item.sessionId === sessionId), ...archive.bySession(task.id, sessionId)],
+    allRuns: (task) => {
+      const older = archive.all(task.id);
+      return { runs: [...(task.history ?? []), ...(older ?? [])], whole: older !== undefined };
+    },
     complete: async (task, system, prompt, timeoutMs) => {
       model.calls.push({ agentId: task.id, system, prompt, timeoutMs });
       return model.reply();
@@ -54,7 +58,7 @@ function library(t: TestContext) {
     now: () => clock.now,
   });
   t.after(() => librarian.stop());
-  return { file, cells, archive, clock, model, librarian };
+  return { file, archiveFile, cells, archive, clock, model, librarian };
 }
 
 /** A conversation the agent has just left for `s2`. */
@@ -181,6 +185,41 @@ test("handover prefers the named session, else the newest cell with a capsule", 
   assert.equal((await librarian.handover(task, "s3", "missing"))!.sessionId, "s2");
 });
 
+test("a scheduled agent's next run starts from the report of the one before, still open", async (t) => {
+  const { cells, clock, librarian, model } = library(t);
+  const task = agentOf([]);
+  librarian.runStarted(task, "s1", START);
+  task.history = [run("r1", "s1", START)];
+  librarian.runStarted(task, "s2", clock.now += 60 * MINUTE);
+  const handed = (await librarian.handover(task, "s2", undefined, true))!;
+  assert.deepEqual([handed.sessionId, handed.threads, handed.at], ["s1", [], START]);
+  assert.match(handed.capsule, /Report r1/);
+  const cell = cells.get("a1", "s1")!;
+  assert.deepEqual([cell.state, cell.capsule], ["open", undefined], "nothing is stored of a conversation that may go on");
+
+  // Also one the person spoke in, which would merit the model once closed.
+  task.history.unshift(said("r2", "s2", clock.now, "Book the train"));
+  librarian.runStarted(task, "s3", clock.now += 60 * MINUTE);
+  assert.match((await librarian.handover(task, "s3", undefined, true))!.capsule, /Book the train/);
+  assert.match((await librarian.handover(task, "s3", "s1", true))!.capsule, /Report r1/, "a named one wins");
+  assert.equal(model.calls.length, 0);
+});
+
+test("an open cell of quiet runs hands over what the one before it left, no more than three cells back", async (t) => {
+  const { clock, librarian, model, task } = leftConversation(t);
+  const quiet = (id: string) => {
+    task.history!.unshift(run(`q-${id}`, id, clock.now, { signal: "quiet" }));
+    librarian.runStarted(task, id, clock.now += MINUTE);
+  };
+  quiet("s2");
+  assert.equal((await librarian.handover(task, "now"))!.sessionId, "s1");
+  quiet("s3");
+  assert.equal((await librarian.handover(task, "now"))!.sessionId, "s1");
+  quiet("s4");
+  assert.equal(await librarian.handover(task, "now"), undefined);
+  assert.equal(model.calls.length, 0);
+});
+
 test("handover with wait asks the model first", async (t) => {
   const { librarian, model, task } = leftConversation(t);
   assert.match((await librarian.handover(task, "s2"))!.capsule, /Book the train/, "without it nobody waits");
@@ -252,6 +291,28 @@ test("an agent with history and no cells is backfilled once, with no model call"
   assert.equal(cells.get("a1", "s4"), undefined, "once");
 });
 
+test("backfill is not done until the archive could be read too", async (t) => {
+  // The archive in a file of its own, so that only it is locked.
+  const { archiveFile, cells, archive, librarian, model } = library(t, "older.sqlite");
+  t.mock.method(console, "warn", () => {});
+  const task = agentOf([said("r2", "s2", START, "Newer")]);
+  archive.put("a1", said("r1", "s1", START - MINUTE, "Older"));
+  archive.close();
+  const other = new DatabaseSync(archiveFile);
+  t.after(() => { if (other.isOpen) other.close(); });
+  // In WAL mode only an exclusive holder keeps readers out.
+  other.exec("PRAGMA locking_mode = EXCLUSIVE; BEGIN IMMEDIATE; COMMIT;");
+  assert.equal(archive.all("a1"), undefined, "a read that did not happen is not an empty archive");
+  await librarian.tick([task]);
+  assert.ok(cells.get("a1", "s2"));
+  assert.equal(cells.get("a1", "s1"), undefined);
+
+  other.close();
+  await librarian.tick([task]);
+  assert.match(cells.get("a1", "s1")!.capsule!, /Older/);
+  assert.equal(model.calls.length, 0);
+});
+
 test("an agent's first run with cells still knows the session it leaves", async (t) => {
   const { clock, librarian } = library(t);
   const task = agentOf([said("r1", "s1", START, "Before there were cells")]);
@@ -290,7 +351,7 @@ test("runStarted never throws into a run", (t) => {
   const cells = library(t).cells;
   const warn = t.mock.method(console, "warn", () => {});
   const librarian = createLibrarian({
-    cells, runsOf: () => { throw new Error("unreadable"); }, complete: async () => undefined, now: () => START,
+    cells, runsOf: () => { throw new Error("unreadable"); }, allRuns: () => { throw new Error("unreadable"); }, complete: async () => undefined, now: () => START,
   });
   librarian.runStarted(agentOf(), "s2", START, { sessionId: "s1", reason: "asked" });
   assert.match(String(warn.mock.calls[0]!.arguments[0]), /^\[schedule\] librarian /);
@@ -336,4 +397,6 @@ test("the archive finds a session's runs", (t) => {
   archive.put("a1", run("r2", "s2", START));
   archive.put("a2", run("r3", "s1", START));
   assert.deepEqual(archive.bySession("a1", "s1").map((item) => item.runId), ["r1"]);
+  assert.deepEqual(archive.all("a1")!.map((item) => item.runId), ["r1", "r2"]);
+  assert.deepEqual(archive.all("a3"), []);
 });

@@ -93,9 +93,12 @@ export class RunsFile {
     this.unusable = unusable;
   }
 
+  /** There is no file yet, so there is nothing in it. */
+  get missing(): boolean { return !this.db && !existsSync(this.file); }
+
   /** Do the work, or give `nothing`. Reading makes no file: an agent with a short past has none. */
   use<T>(writes: boolean, nothing: T, work: (db: DatabaseSync) => T): T {
-    if (this.broken || (!writes && !this.db && !existsSync(this.file))) return nothing;
+    if (this.broken || (!writes && this.missing)) return nothing;
     try {
       return work(this.db ??= openRunsFile(this.file));
     } catch (error) {
@@ -189,6 +192,13 @@ export class RunArchive {
     return this.file.use(false, [], () => this.file.sql(
       "SELECT data FROM runs WHERE agent_id = ?1 AND run_id IN (SELECT run_id FROM lines WHERE agent_id = ?1 AND at >= ?2 AND at < ?3)",
     ).all(agentId, from, to).map((row) => JSON.parse(String(row.data)) as ScheduleRunRecord));
+  }
+
+  /** Every archived run; undefined when the file could not be read now. */
+  all(agentId: string): ScheduleRunRecord[] | undefined {
+    if (this.file.missing) return [];
+    return this.file.use(false, undefined, () => this.file.sql("SELECT data FROM runs WHERE agent_id = ?")
+      .all(agentId).map((row) => JSON.parse(String(row.data)) as ScheduleRunRecord));
   }
 
   /** The archived runs of one session. */

@@ -140,15 +140,12 @@ export class CellStore {
     });
   }
 
-  /** The cell that moved last and has something to hand over. */
-  latestWithCapsule(agentId: string, exceptSessionId?: string): AgentCell | undefined {
-    return this.file.use(false, undefined, () => {
-      const row = this.file.sql(
-        `SELECT * FROM cells WHERE agent_id = ? AND state <> 'forgotten' AND capsule <> '' AND session_id IS NOT ?
-         ORDER BY moved_at DESC, opened_at DESC LIMIT 1`,
-      ).get(agentId, exceptSessionId ?? null);
-      return row && cellOf(row);
-    });
+  /** The cells that moved last, newest first, in any state but forgotten. */
+  recent(agentId: string, limit: number, exceptSessionId?: string): AgentCell[] {
+    return this.file.use(false, [], () => this.file.sql(
+      `SELECT * FROM cells WHERE agent_id = ? AND state <> 'forgotten' AND session_id IS NOT ?
+       ORDER BY moved_at DESC, opened_at DESC LIMIT ?`,
+    ).all(agentId, exceptSessionId ?? null, limit).map(cellOf));
   }
 
   /** Closed cells whose digest may be tried now, the longest waiting first. */

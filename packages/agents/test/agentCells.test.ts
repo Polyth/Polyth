@@ -112,7 +112,7 @@ test("setCapsule finishes a closed cell only when it is done, and never changes 
   assert.deepEqual([cells.get("a1", "s2")!.state, cells.get("a1", "s2")!.capsule], ["forgotten", undefined]);
 });
 
-test("latestWithCapsule skips forgotten cells and the named session", (t) => {
+test("recent gives the cells that moved last, without forgotten ones and the named session", (t) => {
   const file = runsFile(t);
   const cells = storeAt(t, file);
   for (const [id, at] of [["old", 10], ["middle", 20], ["gone", 30], ["current", 40]] as const) {
@@ -121,9 +121,10 @@ test("latestWithCapsule skips forgotten cells and the named session", (t) => {
   }
   cells.touch("a1", "bare", 50);
   setState(file, "gone", "forgotten");
-  assert.equal(cells.latestWithCapsule("a1")?.sessionId, "current");
-  assert.equal(cells.latestWithCapsule("a1", "current")?.sessionId, "middle");
-  assert.equal(cells.latestWithCapsule("a2"), undefined);
+  const recent = (limit: number, except?: string) => cells.recent("a1", limit, except).map((cell) => cell.sessionId);
+  assert.deepEqual(recent(9), ["bare", "current", "middle", "old"], "whatever their state, with or without a capsule");
+  assert.deepEqual(recent(2, "current"), ["bare", "middle"]);
+  assert.deepEqual(cells.recent("a2", 9), []);
 });
 
 test("dueForDigest gives closed cells whose time has come, up to the limit", (t) => {
@@ -277,7 +278,7 @@ test("reading makes no file", (t) => {
   const file = runsFile(t);
   const cells = storeAt(t, file);
   assert.equal(cells.get("a1", "s1"), undefined);
-  assert.equal(cells.latestWithCapsule("a1"), undefined);
+  assert.deepEqual(cells.recent("a1", 3), []);
   assert.equal(existsSync(file), false);
 });
 
@@ -334,7 +335,7 @@ function assertEmpty(cells: CellStore): void {
   cells.removeAgent("a1");
   assert.deepEqual(cells.closeIdle("a1", 100, 1, none), []);
   assert.equal(cells.get("a1", "s1"), undefined);
-  assert.equal(cells.latestWithCapsule("a1"), undefined);
+  assert.deepEqual(cells.recent("a1", 3), []);
   assert.deepEqual(cells.dueForDigest("a1", 100, 5), []);
   assert.equal(cells.spend("a1", "2026-12-24", 20), false);
   assert.equal(cells.backfill("a1", [{ sessionId: "s1", openedAt: 1, movedAt: 1 }]), 0);
