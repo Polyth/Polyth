@@ -2,7 +2,7 @@
 // worth keeping. Pure and browser-safe; the server sends the prompt
 // (`host.smallModelComplete`) and reads the answer with `parseDigest`.
 import { CAPSULE_LIMIT, cellExchanges } from "./agentCapsule.ts";
-import { clip, formatWhen, noteText } from "./agentPrompt.ts";
+import { clip, formatWhen, noteText, oneLine } from "./agentPrompt.ts";
 import type { ScheduleRunRecord } from "./index.ts";
 
 export const DIGEST_MAX_OUTPUT_TOKENS = 700;
@@ -59,7 +59,7 @@ export const DIGEST_RESPONSE_SCHEMA = {
 } as const;
 
 /** One line of quoted text that cannot close the block around it. */
-const quote = (text: string, max: number): string => clip(text.replace(/`{3,}/g, "'").replace(/\s+/g, " ").trim(), max);
+const quote = (text: string, max: number): string => clip(oneLine(text.replace(/`{3,}/g, "'")), max);
 
 /** The prompt for the runs of one session, any order. Undefined when there is nothing to digest. */
 export function digestPrompt(runs: readonly ScheduleRunRecord[], timeZone?: string): string | undefined {
@@ -121,7 +121,7 @@ export function parseDigest(text: string | undefined): CellDigest | undefined {
   return {
     capsule: clip(capsule.trim(), CAPSULE_LIMIT),
     threads: threads
-      .map((thread) => ({ text: clip(thread.text.trim(), THREAD_CHARS), open: thread.open }))
+      .map((thread) => ({ text: clip(oneLine(thread.text), THREAD_CHARS), open: thread.open }))
       .filter((thread) => thread.text)
       .slice(0, THREADS),
     facts: filled(facts).slice(0, FACTS).map((fact) => clip(fact, FACT_CHARS)),
