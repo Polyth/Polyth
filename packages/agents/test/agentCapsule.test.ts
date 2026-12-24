@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { CAPSULE_LIMIT, capsuleFromRuns, needsModelDigest, runsBySession } from "../src/agentCapsule.ts";
+import { CAPSULE_LIMIT, capsuleFromRuns, cellExchanges, needsModelDigest, runsBySession } from "../src/agentCapsule.ts";
 import type { ScheduleRunRecord } from "../src/index.ts";
 
 const T = Date.UTC(2026, 11, 24, 10, 15);
@@ -59,4 +59,34 @@ test("a single scheduled run needs no model digest; a reply from the person does
 test("history is grouped by session, leaving out runs without one", () => {
   const groups = runsBySession([run(0), run(1, { sessionId: "s2" }), run(2), run(3, { sessionId: undefined })]);
   assert.deepEqual([...groups].map(([id, runs]) => [id, runs.map((r) => r.runId)]), [["s1", ["r0", "r2"]], ["s2", ["r1"]]]);
+});
+
+test("a failed run keeps the person's words and says there was no answer", () => {
+  const failed = run(0, { status: "failed", headline: undefined, input: "still there?" });
+  assert.equal(capsuleFromRuns([failed]), "- 2026-12-24 10:15 · person: “still there?” · no answer (failed)");
+});
+
+test("a cell's exchanges are the runs with the person's words or a report, oldest first", () => {
+  const runs = [
+    run(5, { headline: undefined, input: "hm" }),
+    run(4, { headline: undefined, input: "  " }),
+    run(3, { status: "skipped", input: "skip" }),
+    run(2, { status: "running", input: "run" }),
+    run(1, { signal: "quiet" }),
+    run(0),
+  ];
+  assert.deepEqual(cellExchanges(runs).map((r) => r.runId), ["r0", "r5"]);
+  assert.equal(needsModelDigest([run(0, { signal: "quiet", input: "ok" })]), true);
+});
+
+test("long needs are clipped, at most three, and leave room for the newest exchange", () => {
+  const needs = ["a", "b", "c", "d"].map((letter) => ({ text: letter.repeat(600) }));
+  const runs = Array.from({ length: 10 }, (_, n) => run(n, { summary: "word ".repeat(60), ...(n === 9 ? { needs } : {}) }));
+  const text = capsuleFromRuns(runs)!;
+  const open = text.split("\n").filter((line) => line.startsWith("Still open: "));
+  assert.equal(open.length, 3);
+  assert.equal(open[0], `Still open: ${"a".repeat(159)}…`);
+  assert.ok(text.includes("Report 9"));
+  assert.ok(text.length <= CAPSULE_LIMIT);
+  assert.ok(text.endsWith(open[2]!));
 });
