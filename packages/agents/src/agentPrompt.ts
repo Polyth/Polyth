@@ -48,10 +48,10 @@ export const DEFAULT_ROTATE_AT = 0.6;
 /** Rough token count for previews and budgets shown as estimates. */
 export const estimateTokens = (text: string): number => Math.ceil(text.length / 4);
 
-const clip = (text: string, max: number): string =>
+export const clip = (text: string, max: number): string =>
   text.length <= max ? text : `${text.slice(0, max - 1).trimEnd()}…`;
 
-function formatWhen(at: number, timeZone: string | undefined): string {
+export function formatWhen(at: number, timeZone: string | undefined): string {
   const zone = timeZone || "UTC";
   try {
     const parts = new Intl.DateTimeFormat("en-CA", {
@@ -100,7 +100,7 @@ function wakeNoteLine(note: Pick<AgentWakeNote, "text" | "at" | "by">, zone: str
   return `${note.text} (${note.by === "user" ? "from the user" : "you noted it at the user's request"}, ${when})`;
 }
 
-function noteText(run: ScheduleRunRecord): string {
+export function noteText(run: ScheduleRunRecord): string {
   const summary = run.summary?.replace(/\s+/g, " ").trim() ?? "";
   const text = run.headline && !summary.startsWith(run.headline) ? `${run.headline}${summary ? ` — ${summary}` : ""}` : summary || run.headline!;
   return clip(text, JOURNAL_NOTE_CHARS);
