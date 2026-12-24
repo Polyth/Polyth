@@ -24,6 +24,7 @@ export { default as Progress, type ProgressProps } from "./Progress.tsx";
 export { default as Skeleton, type SkeletonProps } from "./Skeleton.tsx";
 export { default as VisuallyHidden } from "./VisuallyHidden.tsx";
 export { default as Tabs, TabPanel, tabId, tabPanelId, type TabsProps, type TabItem, type TabPanelProps } from "./Tabs.tsx";
+export { useSidePage, type SidePage, type SidePageOptions } from "./useSidePage.ts";
 export { default as Tooltip, type TooltipProps } from "./Tooltip.tsx";
 export { default as Popover, type PopoverProps } from "./Popover.tsx";
 export { default as Menu, type MenuProps, type MenuEntry, type MenuAction, type MenuHeading, type MenuTriggerProps, type MenuSelectContext, type MenuSecondaryAction } from "./Menu.tsx";

@@ -23,6 +23,10 @@ When it wakes
 - Events: a chat finishing, another agent's run, a webhook, or an integration (GitHub, Monitoring, Start…). An optional wake script decides run or skip before any model runs.
 - On demand: Run now, or write to it on its page.
 
+What it does
+- Planner (swipe left on its page, or the clock in its header): the next wake, the week and the day. A task there goes to the next wake, once.
+- Always looks after: things with no date, listed in the planner. Every wake brings the list, so the charter stays short. Tell the agent "keep an eye on…" and it adds one itself.
+
 Keep it cheap
 - Fresh memory starts every run clean; rolling memory continues one conversation and rotates when it fills.
 - Budget: runs, tokens or cost per day. Pause after repeated failures.

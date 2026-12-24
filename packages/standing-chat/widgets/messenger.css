@@ -25,6 +25,9 @@
 .standing-view[data-marked]::before { content: ""; position: absolute; inline-size: 4px; block-size: 4px; border-radius: var(--radius-circle); background: var(--text); }
 .standing-head-inner[data-views="icons"] .standing-view[aria-current="page"]::after { inset-block-end: calc(50% - var(--icon-lg) / 2 - 7px); inset-inline-start: calc(50% - 2px); }
 .standing-view[data-marked]::before { inset-block-start: calc(50% - var(--icon-lg) / 2 - 2px); inset-inline-end: calc(50% - var(--icon-lg) / 2 - 2px); inline-size: 6px; block-size: 6px; background: var(--accent); }
+/* Something in a view from the menu is not kept yet: the same dot on the menu's sign. */
+.standing-actions[data-marked] { position: relative; }
+.standing-actions[data-marked]::after { content: ""; position: absolute; inset-block-start: calc(50% - var(--icon-lg) / 2 - 2px); inset-inline-end: calc(max(var(--control-h), var(--hit-min)) / 2 - var(--icon-lg) / 2 - 2px); inline-size: 6px; block-size: 6px; border-radius: var(--radius-circle); background: var(--accent); pointer-events: none; }
 .standing-head-inner[data-views="icons"] .standing-status:not([data-leads]) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .standing-head-inner[data-views="icons"] .standing-name { -webkit-line-clamp: 1; }
 

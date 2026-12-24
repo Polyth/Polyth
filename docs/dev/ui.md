@@ -6362,9 +6362,16 @@ host.surfaces.register({
     (`visibilitychange`/`pagehide`), or a new touch while the old one is gone
     — springs the layer home instead of stranding the claim.
   - *Owners and extent:* `data-owns-swipe` keeps a swipe from every surface
-    around the owner, never from the owner's own swipe (the toast). `extent`
-    measures a layer narrower than the screen (the tablet drawer) against its
-    own width for travel, commit and settle.
+    around the owner, never from the owner's own swipe (the toast). With
+    `data-owns-edge` beside it the owner keeps a swipe from the screen edge as
+    well, in its own direction. `extent` measures a layer narrower than the
+    screen (the tablet drawer) against its own width for travel, commit and
+    settle.
+  - *Two pages side by side* (`components/ui/useSidePage.ts`): a page and the
+    one beside it, toward the inline end, move together under the finger like a
+    pager; an agent's conversation and its planner do. The pair owns its
+    direction, edge included, so the shell's swipe comes one step later:
+    conversation, planner, Workspace, and back the same way to the Navigator.
   - *Tablet drawer* (compact shell, `Sidebar.tsx`): the same grammar as the
     Navigator — pulled in from the inline-start edge, put away toward it,
     released into the drawer's own transition for the rest of the travel. The
@@ -6764,6 +6771,38 @@ that opens the navigator). Rules, pinned by `apps/web/test/packagePages.test.ts`
   The Agents page adds it to its frame inset (`--agents-frame-*`,
   `packages/agents/widgets/styles.css`), so the column stays centred like a
   chat's until the lane would cut it.
+
+#### The planner beside an agent's conversation
+
+The head of an agent's page has two signs: the conversation and the planner
+(`packages/agents/widgets/AgentPlan.tsx`). Memory and Settings are views of the
+same page too, opened from the three dots (`tucked` in `StandingViews`): their
+name then stands under the agent's, and unsaved settings put a dot on the menu.
+The planner is the view `beside` the conversation: it lies over it, so the
+reader's place and a begun message stay, and on a phone a swipe leads there and
+back.
+
+It shows the next wake with the tasks set aside for it (`nextWake`; they can be
+added and taken back there), the schedule's own fields, the next seven days, and
+one day at a time: what the agent's wakes brought, where the day stands now, and
+what is still to come. "All agents" tells the same for every agent of the Space,
+with the soonest wake in the card. What wakes an agent on a day is decided in
+`widgets/agentPlan.ts` (DOM-free, `packages/agents/test/agentPlan.test.ts`): more
+than four wakes in a day are one line, light checks are told by their active
+hours, and an answer to the person's words is conversation, not a planned task.
+Cron runs come from `POST /api/schedule/preview` with `until`, counted by the
+same path that fires them.
+
+Under the card stands what the agent **always looks after**
+(`ScheduleTask.duties`, rules in `packages/agents/src/agentDuties.ts`, page in
+`widgets/AgentDuties.tsx`): things with no date and no end, kept out of the
+charter. A press on one opens its words, and only there can it be taken off the
+list. The whole list goes with every wake of the agent's own (schedule,
+heartbeat, event, Run now), which decides what is due; a conversation with the
+person only names it, and a list that was emptied is said to be empty once. The
+agent changes the list itself with `Look after:` and `Let go:` lines, only in a
+run that carries the person's words, and `polyth_agents` sets it as `duties`.
+The list wakes nobody: an agent that never wakes by itself says so there.
 
 #### What waits for the person on an agent's page
 

@@ -15,7 +15,7 @@ export function cadenceOfTask(task: ScheduleTaskDto): PlannerCadence | null {
 
 /** `m h * * *`: once a day. It stays the cron it was written as (a no-op
  *  save must not rewrite it), but reads like the planner's own daily time. */
-function dailyClock(expression: string): { hour: number; minute: number } | null {
+export function dailyClock(expression: string): { hour: number; minute: number } | null {
   const match = /^(\d{1,2})\s+(\d{1,2})\s+\*\s+\*\s+\*$/.exec(expression.trim());
   if (!match) return null;
   const minute = Number(match[1]);

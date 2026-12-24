@@ -153,6 +153,27 @@ export async function dropWakeNote(agent: ScheduleTaskDto, noteId: string): Prom
   }
 }
 
+/** Give the agent something to look after all the time. */
+export async function addDuty(agent: ScheduleTaskDto, text: string): Promise<boolean> {
+  try {
+    putAgent(await api.scheduleDutyAdd(agent.id, text));
+    return true;
+  } catch (cause) {
+    return fail(cause);
+  }
+}
+
+/** Put it in other words; null takes it off the list. */
+export async function changeDuty(agent: ScheduleTaskDto, dutyId: string, text: string | null): Promise<boolean> {
+  const duties = (agent.duties ?? []).flatMap((duty) => (duty.id !== dutyId ? duty : text === null ? [] : { ...duty, text }));
+  try {
+    await optimistic(agent.id, { duties }, () => (text === null ? api.scheduleDutyDrop(agent.id, dutyId) : api.scheduleDutyChange(agent.id, dutyId, text)));
+    return true;
+  } catch (cause) {
+    return fail(cause);
+  }
+}
+
 export async function stopAgent(agent: ScheduleTaskDto): Promise<boolean> {
   try {
     await api.scheduleStop(agent.id);

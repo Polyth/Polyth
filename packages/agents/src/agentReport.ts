@@ -55,6 +55,10 @@ export interface AgentReport {
   /** What the person asked to have done at the agent's next wake rather than
    *  now, in the order written (`Next wake:` lines). */
   nextWake: string[];
+  /** What the person asked it to look after from now on (`Look after:`) and
+   *  what no longer needs it (`Let go:`), in the order written. */
+  lookAfter: string[];
+  letGo: string[];
   /** What the run produced that the person may open (`Artifact:` lines), in
    *  the order written, deduped by ref and bounded. */
   artifacts: AgentRunArtifact[];
@@ -88,6 +92,10 @@ export const RESOLVED_PER_RUN = 6;
 const NEXT_WAKE_LINE = new RegExp(`^${DECOR}next[ \\t]+wake${DECOR}:${DECOR}(.+)$`, "i");
 export const NEXT_WAKE_LINE_LIMIT = 500;
 export const NEXT_WAKE_PER_RUN = 3;
+// "Look after: …" / "Let go: …" (group 1 or 2 says which).
+const DUTY_LINE = new RegExp(`^${DECOR}(?:(look[ \\t]+after)|(let[ \\t]+go))${DECOR}:${DECOR}(.+)$`, "i");
+export const DUTY_LINE_LIMIT = 500;
+export const DUTIES_PER_RUN = 5;
 // Only spaces after the colon: decoration there may be the path's own first
 // character ("Artifact: _out/report.md"); `unwrapArtifactRef` takes off the
 // Markdown around the ref instead.
@@ -301,6 +309,8 @@ export function parseAgentReport(text: string | undefined, options?: { projectRo
   const needs: AgentNeed[] = [];
   const resolved: string[] = [];
   const nextWake: string[] = [];
+  const lookAfter: string[] = [];
+  const letGo: string[] = [];
   const artifacts: AgentRunArtifact[] = [];
   lines.forEach((line, index) => {
     if (FENCE.test(line)) {
@@ -353,6 +363,14 @@ export function parseAgentReport(text: string | undefined, options?: { projectRo
       if (value && nextWake.length < NEXT_WAKE_PER_RUN && !nextWake.includes(value)) nextWake.push(value);
       return;
     }
+    const duty = DUTY_LINE.exec(line);
+    if (duty) {
+      protocolAt.add(index);
+      const list = duty[1] ? lookAfter : letGo;
+      const value = clean(duty[3]!, DUTY_LINE_LIMIT);
+      if (value && list.length < DUTIES_PER_RUN && !list.includes(value)) list.push(value);
+      return;
+    }
     const listed = ARTIFACT_LINE.exec(line);
     if (listed) {
       protocolAt.add(index);
@@ -376,6 +394,8 @@ export function parseAgentReport(text: string | undefined, options?: { projectRo
     needs,
     resolved,
     nextWake,
+    lookAfter,
+    letGo,
     artifacts,
   };
 }
@@ -537,6 +557,11 @@ export function appendToNotebook(
 export const NEXT_WAKE_INSTRUCTION =
   "When the user asks for something to be done at your next wake (next run, next time) rather than now, do not do it in this run: add a line \"Next wake: <what to do, complete and in your own words>\" and say it is set aside. Polyth hands it to your next wake once.";
 
+/** How "keep an eye on X from now on" joins what the agent always looks
+ *  after. Only a run that carries the person's words may change the list. */
+export const DUTY_INSTRUCTION =
+  "When the user asks you to look after something from now on, with no particular day (keep an eye on it, always make sure of it), add a line \"Look after: <what, complete and in your own words>\": it stays on your page and every wake of yours brings it back to you, so do not also Remember it. When the user no longer wants one of them, add a line \"Let go: <the same words>\".";
+
 /** The protocol, as the agent reads it at the end of a new session's prompt. */
 export const REPORT_INSTRUCTIONS = [
   "Finish your final message with one line:",
@@ -554,9 +579,10 @@ export const REPORT_INSTRUCTIONS = [
   "For anything later runs should know (a preference, a decision, a state to track), add a line \"Remember: <note>\". Keep notes short; they go into your notebook.",
   "List what you produced that the person may want to open with a line \"Artifact: <project-relative path or http(s) link> — <short title, optional>\".",
   "List only what the person would open (deliverables: a draft, a report file, a PR or issue link), not every file touched.",
+  DUTY_INSTRUCTION,
   NEXT_WAKE_INSTRUCTION,
 ].join("\n");
 
 /** The same protocol, as a reminder in a continuing session. */
 export const REPORT_REMINDER =
-  "Write the message as a short chat message to the user: the result first, plain sentences, no headings or step log. Finish with \"Report: quiet|update|alert — <headline>\" (shown above your message: do not restate it there; only in your final message, not while background work you wait for runs); add \"Remember: <note>\" lines for anything later runs should know, \"Needs you: <what> — <why> — <link>\" lines for what only the user can do themselves, \"Needs your OK: <what you will do> — <why> — <link>\" lines for a yes or no you then act on, \"Asks you: <question> — <answer> | <answer>\" for a question you cannot go on without, and \"Resolved: <the same words>\" for an earlier request that no longer waits; list what the person would open as \"Artifact: <path or link> — <title>\" (deliverables only, not every file touched); when the user asks for something at your next wake rather than now, do not do it now: add \"Next wake: <what to do>\".";
+  "Write the message as a short chat message to the user: the result first, plain sentences, no headings or step log. Finish with \"Report: quiet|update|alert — <headline>\" (shown above your message: do not restate it there; only in your final message, not while background work you wait for runs); add \"Remember: <note>\" lines for anything later runs should know, \"Needs you: <what> — <why> — <link>\" lines for what only the user can do themselves, \"Needs your OK: <what you will do> — <why> — <link>\" lines for a yes or no you then act on, \"Asks you: <question> — <answer> | <answer>\" for a question you cannot go on without, and \"Resolved: <the same words>\" for an earlier request that no longer waits; list what the person would open as \"Artifact: <path or link> — <title>\" (deliverables only, not every file touched); when the user asks for something at your next wake rather than now, do not do it now: add \"Next wake: <what to do>\"; when they ask you to look after something from now on, add \"Look after: <what>\", and \"Let go: <the same words>\" once they no longer want it.";

@@ -49,8 +49,18 @@ export interface StandingViews {
   label: string;
   /** The first one is the conversation itself. */
   /** With an icon for each they stand in the name's own line, named to a pointer and a screen reader. */
-  items: ReadonlyArray<{ id: string; label: string; icon?: LucideIcon; /** Something in it is not kept yet. */ marked?: boolean }>;
+  items: ReadonlyArray<{
+    id: string; label: string; icon?: LucideIcon;
+    /** Something in it is not kept yet. */
+    marked?: boolean;
+    /** Opened now and then: it stands in the head's menu, not in the line. */
+    tucked?: boolean;
+    /** Said under its name in the menu. */
+    detail?: string;
+  }>;
   current: string;
+  /** The view that stands beside the conversation: on a phone a swipe leads there and back. */
+  beside?: string;
   onChange(id: string): void;
   /** The page of any other view. */
   render(id: string): ReactNode;

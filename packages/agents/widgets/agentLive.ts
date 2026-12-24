@@ -29,7 +29,7 @@ export interface AgentLive {
 
 /** A run that says something: an update, an alert, a failure, or an older
  *  completed run with an answer. Quiet checks and skips say nothing. */
-function isReport(run: ScheduleRunDto): boolean {
+export function isReport(run: ScheduleRunDto): boolean {
   if (run.stopped && run.status !== "ok") return false;
   if (run.status === "failed") return true;
   if (run.status !== "ok") return false;

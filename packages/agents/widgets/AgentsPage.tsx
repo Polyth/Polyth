@@ -325,6 +325,7 @@ export default function AgentsPage({ host, resource }: { host?: WebPackageHost; 
           && (agent as ScheduleTaskDto & { trustState?: string }).trustState === "trusted-current-version"
           ? { onConvert: () => void writeFile(agent, "convert") } : {})}
         settingsDirty={dirty}
+        eventSources={sources}
         settings={(
           <AgentEditor
             draft={settings.draft}

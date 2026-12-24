@@ -767,6 +767,16 @@ export interface AgentWakeNoteDto {
   runId?: string;
 }
 
+/** Something the agent looks after all the time: no day, never done. Every
+ *  wake of its own carries the list. */
+export interface AgentDutyDto {
+  id: string;
+  text: string;
+  at: number;
+  by: "user" | "agent";
+  runId?: string;
+}
+
 /** What the person asked for with a message: `auto` lets the agent judge;
  *  `continue` goes on in the current conversation (or the one named by
  *  `sessionId`); `new` starts a new one; `close` first has the agent write
@@ -1030,6 +1040,8 @@ export interface ScheduleTaskDto extends AgentFieldsDto {
   queuedHeld?: boolean;
   /** Owner view only: requests set aside for the next wake, oldest first. */
   nextWake?: AgentWakeNoteDto[];
+  /** Owner view only: what it looks after all the time, oldest first. */
+  duties?: AgentDutyDto[];
 }
 export interface ScheduleLoopErrorDto {
   path: string;
@@ -2196,6 +2208,13 @@ export const api = {
       `/api/schedule/${encodeURIComponent(id)}/next-wake/${encodeURIComponent(noteId)}`,
       { method: "DELETE" },
     ),
+  /** Something the agent looks after all the time: add, put in other words, take off. */
+  scheduleDutyAdd: (id: string, text: string) =>
+    jfetch<ScheduleTaskDto>(`/api/schedule/${encodeURIComponent(id)}/duties`, json("POST", { text })),
+  scheduleDutyChange: (id: string, dutyId: string, text: string) =>
+    jfetch<ScheduleTaskDto>(`/api/schedule/${encodeURIComponent(id)}/duties/${encodeURIComponent(dutyId)}`, json("PATCH", { text })),
+  scheduleDutyDrop: (id: string, dutyId: string) =>
+    jfetch<ScheduleTaskDto>(`/api/schedule/${encodeURIComponent(id)}/duties/${encodeURIComponent(dutyId)}`, { method: "DELETE" }),
   scheduleContext: (id: string) => jfetch<AgentContextDto>(`/api/schedule/${encodeURIComponent(id)}/context`),
   scheduleContextAction: (id: string, action: "new-session" | "compact") =>
     jfetch<unknown>(`/api/schedule/${encodeURIComponent(id)}/context`, json("POST", { action })),
@@ -2209,8 +2228,9 @@ export const api = {
     jfetch<AgentTriggerPreviewDto>(`/api/schedule/trigger-preview`, json("POST", input)),
   scheduleDraft: (input: { projectId: string; description?: string; sessionId?: string; timeZone: string }) =>
     jfetch<AgentDraftDto>(`/api/schedule/draft`, json("POST", input)),
-  schedulePreview: (cadence: ScheduleCadenceDto, count = 5) =>
-    jfetch<{ runs: number[]; description: string }>(`/api/schedule/preview`, json("POST", { cadence, count })),
+  /** The next `count` runs; with `until`, every run up to that moment. */
+  schedulePreview: (cadence: ScheduleCadenceDto, count = 5, until?: number) =>
+    jfetch<{ runs: number[]; description: string }>(`/api/schedule/preview`, json("POST", { cadence, count, ...(until !== undefined ? { until } : {}) })),
   scheduleRuns: (id: string, limit = 50) =>
     jfetch<ScheduleRunDto[]>(`/api/schedule/${encodeURIComponent(id)}/runs?limit=${limit}`),
   scheduleSeen: (id: string, at?: number) =>

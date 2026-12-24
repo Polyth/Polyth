@@ -156,7 +156,7 @@ export function bindAgentsHost(next: WebPackageHost): () => void {
 // ---- opening an agent's page on a tab ------------------------------------------
 
 /** The agent's page shows its conversation, its memory or its settings. */
-export type AgentTab = "conversation" | "memory" | "settings";
+export type AgentTab = "conversation" | "plan" | "memory" | "settings";
 
 /** `matter`: the one of its matters to go to, or the list of them. */
 export interface AgentPageRequest { agentId: string; tab?: AgentTab; matter?: { id: string } | "list" }

@@ -303,6 +303,26 @@ test("a one-way swipe owner keeps only its own direction", () => {
   }
 });
 
+test("an owner of the edge keeps a swipe that starts there too, in its own direction only", () => {
+  page('<div data-owns-swipe="toward-start" data-owns-edge=""><span id="beside">page</span></div><div data-owns-swipe="toward-start"><span id="plain">row</span></div>');
+  const toStart = controller("toward-start");
+  const toEnd = controller("toward-end");
+  try {
+    drag(el("beside"), WIDTH - 4, WIDTH - 400);
+    touch("touchend", el("beside"));
+    assert.equal(toStart.begins, 0, "its neighbour comes from that edge");
+    drag(el("beside"), 4, 400);
+    touch("touchend", el("beside"));
+    assert.equal(toEnd.begins, 1, "the other edge still navigates");
+    drag(el("plain"), WIDTH - 4, WIDTH - 400);
+    touch("touchend", el("plain"));
+    assert.equal(toStart.begins, 1, "an owner that does not say so leaves the edge to the shell");
+  } finally {
+    toStart.detach();
+    toEnd.detach();
+  }
+});
+
 test("one swipe at a time, declined claims and disabled states leave the touch alone", () => {
   page();
   const first = controller("toward-end");

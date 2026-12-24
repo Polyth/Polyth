@@ -33,6 +33,7 @@ const BellOff = createIcon("bell-off", nodes.BellOff);
 const Bookmark = createIcon("bookmark", nodes.Bookmark);
 const BookOpen = createIcon("book-open", nodes.BookOpen);
 const Bot = createIcon("bot", nodes.Bot);
+const InfinityLoop = createIcon("infinity", nodes.Infinity);
 const Braces = createIcon("braces", nodes.Braces, ["curly-braces"]);
 const BrainCircuit = createIcon("brain-circuit", nodes.BrainCircuit);
 const Bug = createIcon("bug", nodes.Bug);
@@ -487,6 +488,8 @@ export {
   Route as RouteIcon,
   // Identity marks a person picks for their own custom actions.
   Zap as ZapIcon,
+  // What goes on without a date or an end.
+  InfinityLoop as AlwaysIcon,
   Rocket as RocketIcon,
   Hammer as BuildIcon,
   Wrench as WrenchIcon,

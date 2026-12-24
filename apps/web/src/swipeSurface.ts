@@ -55,14 +55,16 @@ export const SWIPE_OPT_OUT = "[data-no-edge-swipe]";
  * A subtree that owns horizontal swipes that start inside it (a row with swipe
  * actions, a carousel, a toast that is swiped away). An empty value owns both
  * directions; `toward-end` or `toward-start` owns only that one, leaving the
- * other to the shell. A swipe from the screen edge still navigates. An owner
- * keeps the swipe from every surface around it, never from its own swipe.
+ * other to the shell. A swipe from the screen edge still navigates, unless the
+ * owner says `data-owns-edge` too: a page whose neighbour comes from that edge.
+ * An owner keeps the swipe from every surface around it, never from its own swipe.
  */
 const SWIPE_OWNER = "[data-owns-swipe]";
+const EDGE_OWNER = "[data-owns-swipe][data-owns-edge]";
 
 /** Whether the nearest swipe owner around `target`, inside `surface`, keeps a swipe in `direction`. */
-function ownerKeeps(target: Element, surface: Element, direction: InlineDirection): boolean {
-  const owner = target.closest(SWIPE_OWNER);
+function ownerKeeps(target: Element, surface: Element, direction: InlineDirection, edge: boolean): boolean {
+  const owner = target.closest(edge ? EDGE_OWNER : SWIPE_OWNER);
   if (!owner || owner === surface || owner.contains(surface)) return false;
   const owns = owner.getAttribute("data-owns-swipe");
   return !owns || owns === direction;
@@ -759,12 +761,13 @@ export function attachSwipeSurface(options: SwipeSurfaceOptions, doc: Document =
     const rtl = root.dir === "rtl" || win.getComputedStyle(root).direction === "rtl";
     const w = root.clientWidth || win.innerWidth;
     const edge = isSwipeEdgeStart(touch.clientX, w, rtl, options.direction);
+    if (ownerKeeps(target, surface, options.direction, edge)) return;
     if (!edge) {
       // Away from the edge a swipe has to leave room for everything else a
       // horizontal touch can mean: editing text, a row's own swipe actions,
       // extending a selection.
       if (options.zone() !== "surface") return;
-      if (ownerKeeps(target, surface, options.direction) || target.closest(EDITABLE) || selectingText(win)) return;
+      if (target.closest(EDITABLE) || selectingText(win)) return;
     }
     const extent = options.extent?.();
     startInfo = { rtl, width: extent && extent > 0 ? Math.min(extent, w) : w, target, edge };

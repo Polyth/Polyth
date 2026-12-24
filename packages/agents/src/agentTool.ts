@@ -95,6 +95,7 @@ const inputSchema: JsonObject = {
       description: "create: rolling (default) keeps one conversation that remembers earlier runs; fresh restarts each run from charter+notebook. Heartbeat needs rolling.",
     },
     notebook: { type: "string", description: "create/update: facts it starts from and keeps current (preferences, constraints)." },
+    duties: { type: "array", items: { type: "string" }, description: "create/update: what it looks after all the time, with no date, one text each; every wake carries the list, so keep it out of the charter. Update replaces all (`get` shows them); [] clears." },
     notify: { type: "string", enum: [...NOTIFY], description: "create/update: when a run notifies (default alerts)." },
     enabled: { type: "boolean", description: "create/update: false pauses (default true)." },
     eventTriggers: {
@@ -156,7 +157,7 @@ export const agentsSkill: AgentCapabilityContribution = {
 When the user asks to create, make or set up an agent "in Polyth" (any language, for example "створи агента в Політі", "агент Політу"), or describes a persistent assistant or persona with a name, make a Polyth Agent with ${AGENTS_TOOL_NAME} action "create". This is not a delegated child session (agent.spawn), not a harness agent file (.opencode/agents, .claude/agents) and not a persona written into AGENTS.md; do not substitute those.
 Before creating: call ${AGENTS_TOOL_NAME} action "list" so you do not duplicate an agent of the same name (update it instead). Write the charter to the agent in the second person from everything the user said — its name, role, character and tone, what it watches, how and when it asks questions, what it suggests, its boundaries — and keep the user's language. Put facts it should start from (preferences, constraints, known context from memory or this chat) in the notebook, not the charter. Choose a fitting icon and colour.
 When to wake: use the schedule or heartbeat the user asked for. A proactive companion that checks in "sometimes" or "if we have not talked for a while" fits a heartbeat with daytime active hours (for example every 240 minutes, 09:00–21:00) in the user's time zone; ask for the time zone if you cannot tell it. When the agent should react to something happening — new commits, issues, pull requests, comments, discussions or releases in a GitHub repository, a Monitoring alert, a chat of the project finishing, another agent's run — give it eventTriggers instead of polling on a heartbeat: action "list" names the event sources with their types and filter fields (GitHub watches the repository of a "repo equals owner/name" filter). With no timing at all, create it on demand only and say how to add a schedule later. Keep rolling memory unless the user wants every run to start fresh.
-After creating, report the agent's name and id and that it is on the Agents page; wake it with action "run" only when the user asks. When the user wants an agent to do something at its next wake (next run, next time) rather than now, use action "next-wake" with that request as the message: it waits on the agent's page and its next wake that is not a conversation carries it once. Change an existing agent with action "update" (only the fields to change). Agents defined by a repository file (.agents/agents/*.md) are changed by editing that file.`,
+After creating, report the agent's name and id and that it is on the Agents page; wake it with action "run" only when the user asks. When the user wants an agent to do something at its next wake (next run, next time) rather than now, use action "next-wake" with that request as the message: it waits on the agent's page and its next wake that is not a conversation carries it once. When the user wants an agent to look after something from now on, with no date, put it in "duties" rather than the charter. Change an existing agent with action "update" (only the fields to change). Agents defined by a repository file (.agents/agents/*.md) are changed by editing that file.`,
   },
 };
 
@@ -212,6 +213,7 @@ function fieldsOf(input: JsonObject): Partial<ScheduleTaskInput> {
     out.notify = input.notify as AgentNotifyPolicy;
   }
   if (typeof input.notebook === "string") out.notebook = input.notebook;
+  if (input.duties !== undefined) out.duties = input.duties;
   if (typeof input.enabled === "boolean") out.enabled = input.enabled;
   if (input.heartbeat !== undefined) out.heartbeat = input.heartbeat;
   if (input.eventTriggers !== undefined) {
@@ -291,6 +293,7 @@ export function createAgentsTool(deps: AgentsToolDeps): AgentCapabilityContribut
           summary(task),
           `Charter:\n${task.prompt}`,
           task.notebook ? `Notebook:\n${task.notebook}` : "Notebook: empty",
+          ...(task.duties?.length ? [`Always looks after:\n${task.duties.map((duty) => `- ${duty.text}`).join("\n")}`] : []),
           ...(task.nextWake?.length ? [`For the next wake:\n${task.nextWake.map((note) => `- ${note.text}`).join("\n")}`] : []),
           ...(task.eventTriggers?.length
             ? [`Event wakes:\n${task.eventTriggers.map(({ tokenHash: _hash, ...trigger }: AgentEventTrigger & { tokenHash?: string }) => `- ${JSON.stringify(trigger)}`).join("\n")}`]
@@ -331,7 +334,9 @@ export function createAgentsTool(deps: AgentsToolDeps): AgentCapabilityContribut
 
     const task = await agentOf(space, input, "own");
     if (action === "update") {
-      if (task.source === "loop-file") throw Object.assign(new Error(`This agent is defined by ${task.sourcePath ?? "a repository file"}; edit that file instead`), { code: "conflict" });
+      // What it looks after is its own state; the rest of a file agent is the file.
+      const ownState = Object.keys(input).every((key) => ["action", "agentId", "projectId", "duties"].includes(key));
+      if (task.source === "loop-file" && !ownState) throw Object.assign(new Error(`This agent is defined by ${task.sourcePath ?? "a repository file"}; edit that file instead`), { code: "conflict" });
       const fields = fieldsOf(input);
       const patch: Partial<ScheduleTaskInput> = { ...fields, spaceId: space.spaceId };
       if (input.schedule === null) patch.manualOnly = true;

@@ -180,12 +180,12 @@ async function showAdvanced(root: ParentNode): Promise<void> {
   if (toggle.getAttribute("aria-checked") !== "true") await act(async () => { toggle.click(); await delay(10); });
 }
 
-/** An agent's Memory or Settings: the page's own view tabs. */
+/** An agent's Memory or Settings: views of its page, opened from the three dots. */
 async function openAgentPart(root: ParentNode, name: string): Promise<void> {
-  const tab = [...root.querySelectorAll<HTMLButtonElement>(".standing-view")]
-    .find((item) => item.getAttribute("aria-label") === name)!;
-  assert.ok(tab, `the ${name} view tab is on the page`);
-  await act(async () => { tab.click(); await delay(30); });
+  await act(async () => { root.querySelector<HTMLButtonElement>('.standing-actions button[aria-label="More"]')!.click(); await delay(20); });
+  const item = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((candidate) => candidate.textContent?.startsWith(name))!;
+  assert.ok(item, `the page's menu offers ${name}`);
+  await act(async () => { item.click(); await delay(30); });
 }
 
 function typeInto(field: HTMLInputElement | HTMLTextAreaElement, value: string): void {
@@ -790,9 +790,7 @@ test("a webhook wake shows its URL once after saving, and integration sources ar
 
   await act(async () => { buttonNamed(view.container, "Activate")!.click(); await delay(40); });
   // The new agent's page opens on Settings so the one-time URL is in view.
-  const settings = [...view.container.querySelectorAll<HTMLButtonElement>(".standing-view")]
-    .find((item) => item.getAttribute("aria-label") === "Settings")!;
-  assert.equal(settings.getAttribute("aria-current"), "page", "the page opens on Settings");
+  assert.equal(view.container.querySelector(".standing-status")?.textContent, "Settings", "the page opens on Settings");
   assert.ok(view.container.querySelector(".agent-section[data-section=wakes] .agent-hook"), "the one-time URL is on the page");
   const hook = view.container.querySelector(".agent-hook")!;
   assert.match(hook.querySelector("code")!.textContent ?? "", /\/hooks\/schedule\/tok_x{40}$/);

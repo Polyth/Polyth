@@ -788,7 +788,7 @@ export function scheduleRoutes(deps: {
       const input = await body();
       const cadence = cadenceOf(input.cadence);
       if (!cadence) { json(400, { error: "invalid-input", message: "cadence is required" }); return true; }
-      json(200, deps.schedule.preview(cadence, input.count !== undefined ? Number(input.count) : 5));
+      json(200, deps.schedule.preview(cadence, input.count !== undefined ? Number(input.count) : 5, typeof input.until === "number" ? input.until : undefined));
       return true;
     }
     if (path === "/api/schedule/loops" && method === "GET") {
@@ -912,6 +912,27 @@ export function scheduleRoutes(deps: {
       json(200, await view(deps.schedule.setFeedback(task.id, feedbackMatch[2]!, verdict === null
         ? null
         : { verdict, ...(typeof input.note === "string" ? { note: input.note } : {}) })));
+      return true;
+    }
+
+    // What the agent looks after all the time: the owner's, like its notebook.
+    const dutyMatch = path.match(/^\/api\/schedule\/([^/]+)\/duties(?:\/([^/]+))?$/);
+    if (dutyMatch && (dutyMatch[2] ? method === "PATCH" || method === "DELETE" : method === "POST")) {
+      const task = await allowedTask(dutyMatch[1]!);
+      if (task === null) return true;
+      if (!task) { json(404, { error: "not-found" }); return true; }
+      try {
+        const words = method === "DELETE" ? "" : (await body().catch(() => ({} as Record<string, unknown>))).text;
+        const text = typeof words === "string" ? words : "";
+        json(200, await view(method === "POST" ? deps.schedule.addDuty(task.id, text)
+          : method === "PATCH" ? deps.schedule.changeDuty(task.id, dutyMatch[2]!, text)
+            : deps.schedule.dropDuty(task.id, dutyMatch[2]!)));
+      } catch (error) {
+        const code = (error as { code?: unknown })?.code;
+        const status = code === "invalid-input" ? 400 : code === "not-found" ? 404 : undefined;
+        if (!status) throw error;
+        json(status, { error: code, message: error instanceof Error ? error.message : String(error) });
+      }
       return true;
     }
 

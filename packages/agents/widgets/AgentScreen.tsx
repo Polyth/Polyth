@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { AttachmentRef, JsonObject } from "@polyth/contracts";
 import type { StandingEntryDto } from "@polyth/contracts/standing";
-import type { ScheduleRunDto, ScheduleTaskDto } from "@polyth/session/web-api";
+import type { AgentEventSourceDto, ScheduleRunDto, ScheduleTaskDto } from "@polyth/session/web-api";
 import { api } from "@polyth/session/web-api";
 import type { WebPackageHost } from "@polyth/web-sdk";
 import { dayOf } from "@polyth/standing-chat";
@@ -15,7 +15,7 @@ import { useElementWidth } from "../../../apps/web/src/useElementWidth.ts";
 import { setUiSettings, useUiSettings } from "../../../apps/web/src/uiPrefs.ts";
 import {
   CalendarIcon, ChatIcon, ClockIcon, CloseIcon, CopyIcon, DeleteIcon, DownloadIcon, EditIcon, ExternalLinkIcon, FileIcon, IconButton, MailIcon,
-  NewChatIcon, NotebookIcon, Notice, PauseIcon, PlayIcon, ReplyIcon, SettingsIcon, SuccessIcon, ThumbsDownIcon, ThumbsUpIcon, ViewOptionsIcon, promptAlert, type LucideIcon, type MenuEntry,
+  NewChatIcon, NotebookIcon, Notice, ScheduleIcon, PauseIcon, PlayIcon, ReplyIcon, SettingsIcon, SuccessIcon, ThumbsDownIcon, ThumbsUpIcon, ViewOptionsIcon, promptAlert, type LucideIcon, type MenuEntry,
 } from "../../../apps/web/src/components/ui/index.ts";
 import { optimistic, onAgentPageRequest, putAgent, takeAgentPageRequest, type AgentTab } from "./agentsStore.ts";
 import {
@@ -33,6 +33,7 @@ import { AgentStandingMark } from "./AgentGlyph.tsx";
 import AgentArtifacts from "./AgentArtifacts.tsx";
 import { AgentFile, type OpenedFile } from "./AgentFile.tsx";
 import AgentNotebook from "./AgentNotebook.tsx";
+import AgentPlan from "./AgentPlan.tsx";
 import AgentContextPanel from "./AgentContextPanel.tsx";
 import { NavigatorButton } from "./PageBar.tsx";
 import { AgentDetails } from "./AgentDetails.tsx";
@@ -75,8 +76,10 @@ function lastReport(days: ReadonlyMap<string, readonly StandingEntryDto[]>): str
   return null;
 }
 
-/** The agent's page: one standing conversation, with its memory and settings
- *  as the other views of the same page. */
+const NO_SOURCES: readonly AgentEventSourceDto[] = [];
+
+/** The agent's page: one standing conversation with the planner beside it.
+ *  Its memory and settings are views of the same page, opened from the menu. */
 export default function AgentScreen({
   host,
   agent,
@@ -87,6 +90,7 @@ export default function AgentScreen({
   onConvert,
   settings,
   settingsDirty,
+  eventSources = NO_SOURCES,
 }: {
   host?: WebPackageHost;
   agent: ScheduleTaskDto;
@@ -97,6 +101,8 @@ export default function AgentScreen({
   onConvert?: () => void;
   settings: ReactNode;
   settingsDirty: boolean;
+  /** What integrations can wake it, for their names. */
+  eventSources?: readonly AgentEventSourceDto[];
 }) {
   const name = agentName(agent);
   const live = agentLive(agent);
@@ -431,15 +437,25 @@ export default function AgentScreen({
     label: tr("agents.tabs"),
     items: [
       { id: "conversation", label: tr("agents.conversation"), icon: ChatIcon },
-      { id: "memory", label: tr("agents.memory"), icon: NotebookIcon },
-      { id: "settings", label: tr("agents.settings"), icon: SettingsIcon, ...(settingsDirty ? { marked: true } : {}) },
+      { id: "plan", label: tr("agents.plan"), icon: ScheduleIcon },
+      { id: "memory", label: tr("agents.memory"), icon: NotebookIcon, tucked: true },
+      { id: "settings", label: tr("agents.settings"), icon: SettingsIcon, tucked: true, ...(settingsDirty ? { marked: true, detail: tr("agents.unsavedChanges") } : {}) },
     ],
     current: tab,
+    beside: "plan",
     onChange: (id: string) => {
       setTab(id as AgentTab);
       if (id !== "conversation") setMaterialsOpen(false);
     },
     render: (id: string) => {
+      if (id === "plan") {
+        return (
+          <AgentPlan
+            key={agent.id} agent={agent} {...(host ? { host } : {})} sources={eventSources} blocked={blocked} settingsDirty={settingsDirty}
+            onSettings={() => setTab("settings")} onRun={jumpTo}
+          />
+        );
+      }
       if (id === "memory") {
         return (
           <>
@@ -461,7 +477,7 @@ export default function AgentScreen({
       }
       return null;
     },
-  }), [agent, host, settings, settingsDirty, tab]);
+  }), [agent, blocked, host, jumpTo, settings, settingsDirty, eventSources, tab]);
 
   const side = sideShown ? {
     title: tr("agents.artifacts"),

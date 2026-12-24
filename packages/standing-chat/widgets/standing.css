@@ -106,6 +106,16 @@
 
 .standing-body { position: relative; display: flex; flex: 1 1 auto; min-block-size: 0; }
 .standing-main { position: relative; display: flex; flex: 1 1 auto; flex-direction: column; min-inline-size: 0; }
+/* The conversation, and the view beside it that lies over it. Under it the
+   conversation keeps its place; both are in sight while a swipe moves them. */
+.standing-talk { position: relative; display: flex; flex: 1 1 auto; flex-direction: column; min-block-size: 0; min-inline-size: 0; }
+.standing-talk[inert] { visibility: hidden; }
+.standing-main[data-moving] > .standing-talk { visibility: visible; }
+.standing-main[data-moving] > :is(.standing-talk, .standing-side-page) { will-change: transform; }
+.standing-side-page { position: absolute; inset: 0; z-index: 1; background: var(--standing-surface); }
+.standing-side-page > .standing-column { animation: standing-side-page-in var(--motion-normal) var(--motion-ease); }
+@keyframes standing-side-page-in { from { opacity: 0; transform: translateX(calc(var(--space-3) * var(--standing-side-sign, 1))); } }
+[dir="rtl"] .standing-side-page { --standing-side-sign: -1; }
 .standing-scroll {
   flex: 1 1 auto;
   container: standing-scroll / size;

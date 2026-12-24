@@ -1,0 +1,112 @@
+/* The planner beside the conversation. Every line is a step of light, not a
+   border, so it stands with interface borders hidden too. */
+.standing[data-kind="agent"] .agent-plan {
+  --plan-edge: var(--borderless-edge);
+  --plan-hit: max(var(--control-h), var(--hit-min));
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  min-inline-size: 0;
+}
+.agent-plan :where(h2, h3, p, ul, ol) { margin: 0; padding: 0; list-style: none; }
+.agent-plan :where(h3) { color: var(--muted); font-size: var(--font-meta); font-weight: 600; line-height: var(--font-meta-lh); }
+.agent-plan :where(h3)::first-letter { text-transform: uppercase; }
+.agent-plan-scope { align-self: center; }
+
+/* ---- the next wake and what it is to do ----------------------------------- */
+.agent-plan-next { display: flex; flex-direction: column; padding: var(--space-4); border-radius: var(--radius-surface); background: var(--surface-overlay-hover); }
+.agent-plan-next-head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--space-2) var(--space-3); }
+.agent-plan-dial { --plan-tint: var(--accent); position: relative; display: grid; place-items: center; inline-size: 48px; block-size: 48px; color: var(--text); }
+.agent-plan-dial > svg:first-child { position: absolute; inset: 0; inline-size: 100%; block-size: 100%; fill: none; stroke: var(--plan-edge); stroke-width: 2.5; transform: rotate(-90deg); }
+.agent-plan-dial [data-share] { stroke: var(--plan-tint); stroke-linecap: round; transition: stroke-dasharray var(--motion-surface) var(--motion-ease); }
+.agent-plan-dial[data-working] > svg:first-child { animation: agent-plan-turn 1.3s linear infinite; }
+@keyframes agent-plan-turn { from { transform: rotate(-90deg); } to { transform: rotate(270deg); } }
+.agent-plan-when { min-inline-size: 0; }
+.agent-plan-when > h2 { font-size: var(--font-heading); font-weight: 650; letter-spacing: -.015em; line-height: 1.25; text-wrap: balance; }
+.agent-plan-when > :is(h2, p)::first-letter { text-transform: uppercase; }
+.agent-plan-when > p, .agent-plan-who { color: var(--muted); font-size: var(--font-meta); line-height: var(--font-meta-lh); }
+.agent-plan-who { display: block; overflow: hidden; color: var(--text-dim); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.agent-plan-acts { display: flex; flex: none; margin-inline-end: calc(var(--space-2) * -1); }
+.agent-plan-edit { display: flex; flex-direction: column; gap: var(--space-3); padding-block-start: var(--space-4); }
+.agent-plan-edit-acts { display: flex; justify-content: flex-end; gap: var(--space-2); }
+.agent-plan-tasks { margin-block: var(--space-3) calc(var(--space-2) * -1); box-shadow: inset 0 1px var(--plan-edge); padding-block-start: var(--space-2); }
+.agent-plan-tasks li, .agent-plan-tasks form { display: grid; grid-template-columns: 48px minmax(0, 1fr) auto; align-items: center; column-gap: var(--space-3); min-block-size: var(--plan-hit); }
+.agent-plan-tasks li::before { content: ""; justify-self: center; inline-size: 10px; block-size: 10px; border-radius: var(--radius-circle); box-shadow: inset 0 0 0 1.5px var(--text-dim); }
+.agent-plan-tasks li > span { padding-block: var(--space-1); font-size: var(--font-body); line-height: 1.35; overflow-wrap: anywhere; }
+.agent-plan-tasks small { display: block; color: var(--muted); font-size: var(--font-meta); }
+.agent-plan-tasks li > .ui-icon-btn { margin-inline-end: calc(var(--space-2) * -1); color: var(--muted); }
+.agent-plan-tasks form > .ui-icon { justify-self: center; color: var(--muted); }
+.agent-plan-tasks form > input { inline-size: 100%; min-inline-size: 0; min-block-size: var(--plan-hit); padding: 0; border: 0; outline: none; background: none; box-shadow: none; color: var(--text); font: inherit; font-size: max(16px, var(--font-body)); }
+.agent-plan-tasks form > input::placeholder { color: var(--muted); opacity: 1; }
+.agent-plan-tasks form:focus-within > .ui-icon { color: var(--accent-text); }
+
+/* ---- what it always looks after: a press opens the words for change ---------- */
+.agent-plan-always { display: flex; flex-direction: column; }
+.agent-plan-always > ul { padding-block-start: var(--space-1); }
+.agent-plan-always > p { padding-block-start: var(--space-1); color: var(--muted); font-size: var(--font-meta); line-height: var(--font-meta-lh); }
+.agent-plan-always :is(.agent-plan-duty, form) { display: grid; grid-template-columns: 48px minmax(0, 1fr) auto; align-items: center; column-gap: var(--space-3); inline-size: 100%; min-block-size: var(--plan-hit); padding: 0 0 0 var(--space-4); border: 0; border-radius: var(--radius-card); background: none; color: var(--text); font: inherit; text-align: start; }
+[dir="rtl"] .agent-plan-always :is(.agent-plan-duty, form) { padding: 0 var(--space-4) 0 0; }
+.agent-plan-always .ui-icon:first-child { justify-self: center; color: var(--text-dim); }
+.agent-plan-always form > .ui-icon-btn:first-child { justify-self: center; }
+.agent-plan-duty > span { padding-block: var(--space-2); font-size: var(--font-body); line-height: 1.35; overflow-wrap: anywhere; }
+.agent-plan-always textarea { display: block; field-sizing: content; inline-size: 100%; min-inline-size: 0; max-block-size: 12em; padding: var(--space-2) 0; border: 0; outline: none; resize: none; background: none; box-shadow: none; color: var(--text); font: inherit; font-size: max(16px, var(--font-body)); line-height: 1.35; }
+.agent-plan-always textarea::placeholder { color: var(--muted); opacity: 1; }
+.agent-plan-always form:focus-within { background: var(--surface-overlay-hover); }
+.agent-plan-always form:focus-within > .ui-icon { color: var(--accent-text); }
+.agent-plan-duty small { display: block; color: var(--muted); font-size: var(--font-meta); }
+@media (hover: hover) { .agent-plan-duty:hover:where(:not(:disabled)) { background: var(--surface-overlay-hover); } }
+
+/* ---- the week --------------------------------------------------------------- */
+.agent-plan-week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: var(--space-1); }
+.agent-plan-day { display: grid; justify-items: center; gap: 2px; min-inline-size: 0; padding: var(--space-2) 0; border: 0; border-radius: var(--radius-card); background: none; color: var(--text); font: inherit; }
+.agent-plan-day > span { overflow: hidden; max-inline-size: 100%; color: var(--muted); font-size: var(--font-meta); line-height: 1.3; text-transform: capitalize; }
+.agent-plan-day > b { font-size: var(--font-heading); font-variant-numeric: tabular-nums; font-weight: 600; line-height: 1.3; }
+.agent-plan-day > i { display: flex; gap: 3px; block-size: 5px; }
+.agent-plan-day > i > span { inline-size: 5px; block-size: 5px; border-radius: var(--radius-circle); background: var(--plan-tint, var(--accent)); }
+.agent-plan-week[aria-busy] .agent-plan-day > i:empty::before { content: ""; inline-size: 5px; block-size: 5px; border-radius: var(--radius-circle); background: var(--plan-edge); }
+.agent-plan-day:where(:has(> i:empty)) > b { color: var(--muted); font-weight: 500; }
+.agent-plan-day[aria-pressed="true"] { background: var(--surface-overlay-strong); }
+.agent-plan-day[aria-pressed="true"] > :is(span, b) { color: var(--text); }
+@media (hover: hover) { .agent-plan-day:hover:where(:not(:disabled, [aria-pressed="true"])) { background: var(--surface-overlay-hover); } }
+.agent-plan-note { color: var(--muted); font-size: var(--font-meta); }
+
+/* ---- one day: the hour, a sign on the line, and what it is ------------------- */
+.agent-plan-agenda { display: flex; flex-direction: column; gap: var(--space-2); }
+.agent-plan-row, .agent-plan-now { display: grid; grid-template-columns: minmax(48px, max-content) 28px minmax(0, 1fr); align-items: start; column-gap: var(--space-3); }
+.agent-plan-row > time { padding-block-start: 14px; color: var(--muted); font-size: var(--font-meta); font-variant-numeric: tabular-nums; line-height: 20px; white-space: nowrap; }
+.agent-plan-node { --plan-tint: var(--text-dim); display: grid; place-items: center; inline-size: 28px; block-size: 28px; border-radius: var(--radius-circle); background: color-mix(in srgb, var(--plan-tint) 14%, var(--standing-surface)); color: var(--plan-tint); }
+.agent-plan-row > .agent-plan-node { z-index: 1; margin-block-start: 10px; }
+.agent-plan-row::before { content: ""; grid-area: 1 / 2; justify-self: center; inline-size: 2px; block-size: 100%; background: var(--plan-edge); }
+.agent-plan-row:first-child::before { margin-block-start: 24px; block-size: calc(100% - 24px); }
+.agent-plan-row:last-child::before { block-size: 24px; }
+.agent-plan-row:only-child::before { content: none; }
+.agent-plan-row > time { grid-area: 1 / 1; }
+.agent-plan-row > .agent-plan-node { grid-area: 1 / 2; }
+.agent-plan-row > .agent-plan-what { grid-area: 1 / 3; }
+.agent-plan-what { display: grid; min-inline-size: 0; min-block-size: 48px; align-content: center; padding: var(--space-1) var(--space-2); margin-inline: calc(var(--space-2) * -1); border: 0; border-radius: var(--radius-control); background: none; color: var(--text); font: inherit; text-align: start; }
+.agent-plan-what > strong { font-size: var(--font-body); font-weight: 550; line-height: 1.35; overflow-wrap: anywhere; }
+.agent-plan-what > span { color: var(--muted); font-size: var(--font-meta); line-height: var(--font-meta-lh); overflow-wrap: anywhere; }
+.agent-plan-what > :is(strong, span) { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+@media (hover: hover) { button.agent-plan-what:hover:where(:not(:disabled)) { background: var(--surface-overlay-hover); } }
+.agent-plan-row[data-tone="past"] .agent-plan-what > strong { color: var(--text-dim); font-weight: 450; }
+.agent-plan-row[data-tone="failed"] > .agent-plan-node { --plan-tint: var(--danger); }
+.agent-plan-row[data-tone="work"] > .agent-plan-node { --plan-tint: var(--accent); }
+.agent-plan-row[data-tone="ahead"] > time { color: var(--text); font-weight: 600; }
+.agent-plan :is(.agent-plan-node, .agent-plan-dial, .agent-plan-day span)[data-color="blue"] { --plan-tint: var(--blue); }
+.agent-plan :is(.agent-plan-node, .agent-plan-dial, .agent-plan-day span)[data-color="green"] { --plan-tint: var(--green); }
+.agent-plan :is(.agent-plan-node, .agent-plan-dial, .agent-plan-day span)[data-color="amber"] { --plan-tint: var(--amber); }
+.agent-plan :is(.agent-plan-node, .agent-plan-dial, .agent-plan-day span)[data-color="purple"] { --plan-tint: var(--purple); }
+.agent-plan :is(.agent-plan-node, .agent-plan-dial, .agent-plan-day span)[data-color="red"] { --plan-tint: var(--red); }
+/* Where the day stands now. */
+.agent-plan-now { align-items: center; color: var(--accent-text); font-size: var(--font-meta); font-weight: 600; line-height: 20px; }
+.agent-plan-now > time { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.agent-plan-now > span { grid-column: 2 / -1; display: flex; align-items: center; gap: var(--space-2); }
+.agent-plan-now > span::before { content: ""; order: 1; flex: 1 1 auto; block-size: 2px; border-radius: 1px; background: linear-gradient(to right, var(--accent-line), transparent); }
+[dir="rtl"] .agent-plan-now > span::before { background: linear-gradient(to left, var(--accent-line), transparent); }
+.agent-plan-none { display: grid; gap: 2px; padding-block: var(--space-2); color: var(--text-dim); font-size: var(--font-body); }
+.agent-plan-none > span { color: var(--muted); font-size: var(--font-meta); }
+
+/* ---- what has no hour ---------------------------------------------------------- */
+.agent-plan-more { display: flex; flex-direction: column; gap: var(--space-2); }
+.agent-plan-more li { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; align-items: center; column-gap: var(--space-3); min-block-size: var(--plan-hit); font-size: var(--font-body); }
+.agent-plan-more li > .ui-icon { justify-self: center; color: var(--muted); }

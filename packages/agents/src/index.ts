@@ -23,6 +23,7 @@ import type { LoopFileResult } from "./loops.ts";
 import { fallbacksFromFile, fallbacksToFile, type AgentFileSpec } from "./agentFile.ts";
 import { budgetExceeded, failureStreakReached, pendingFeedback, type AgentTrigger, type AgentWake } from "./agentPrompt.ts";
 import { computeNextBeat, validateHeartbeat, type AgentHeartbeat } from "./agentHeartbeat.ts";
+import { addDuty, changeDuty, dropDuty, relayDuties, setDuties, type AgentDuty } from "./agentDuties.ts";
 import { eventMarks, heldNote, holdDecision, repeatedReport, type AgentEventMark } from "./agentHold.ts";
 import {
   openNeeds,
@@ -56,6 +57,7 @@ import { AGENT_INPUT_LIMIT, type AgentContinuation, type AgentConversations, typ
 import { RunArchive, archiveFileFor } from "./runArchive.ts";
 import type { AgentRunLetter } from "./runLetters.ts";
 
+export * from "./agentDuties.ts";
 export * from "./agentEvents.ts";
 export * from "./agentHeartbeat.ts";
 export * from "./agentReport.ts";
@@ -590,6 +592,12 @@ export interface ScheduleTask {
   queuedHeld?: boolean;
   /** Requests set aside for the next wake, oldest first. */
   nextWake?: AgentWakeNote[];
+  /** What it looks after all the time, in the person's order; every wake of
+   *  its own carries the list as it stands. */
+  duties?: AgentDuty[];
+  /** The last conversation or wake was told of duties: once none are left,
+   *  the next one is told that the earlier ones no longer hold. */
+  dutiesTold?: true;
 }
 
 export interface ScheduleTaskInput {
@@ -637,6 +645,8 @@ export interface ScheduleTaskInput {
   heartbeat?: unknown | null;
   /** Replaces the notebook (the person edited it). */
   notebook?: string;
+  /** Replaces what it looks after all the time: a list of texts. Validated. */
+  duties?: unknown;
   notify?: AgentNotifyPolicy;
 }
 
@@ -1033,6 +1043,10 @@ export interface SchedulePreview {
   description: string;
 }
 
+const PREVIEW_COUNT_LIMIT = 100;
+/** A week of runs every five minutes. */
+const PREVIEW_UNTIL_LIMIT = 2_016;
+
 /** Persisted.agents/loops scan diagnostic: survives
  *  list refreshes and restarts until a later scan proves the file valid or
  *  the user explicitly dismisses it. */
@@ -1124,6 +1138,11 @@ export interface ScheduleService {
   setAsideForNextWake(id: string, text: string): ScheduleTask;
   /** The person takes back a request waiting for the next wake. */
   dropWakeNote(id: string, noteId: string): ScheduleTask;
+  /** The person gives the agent something to look after all the time, puts it
+   *  in other words, or takes it off the list. */
+  addDuty(id: string, text: string): ScheduleTask;
+  changeDuty(id: string, dutyId: string, text: string): ScheduleTask;
+  dropDuty(id: string, dutyId: string): ScheduleTask;
   /** The person settles (or reopens) what a report said only they can do. */
   /** Settle (or reopen) a request; `answer` records that the person said
    *  go ahead or declined, rather than did it themselves. */
@@ -1134,7 +1153,8 @@ export interface ScheduleService {
   /** Run everything due; returns how many tasks fired. Timer + tests use this. */
   tick(): Promise<number>;
   /** Next-run preview through the SAME path the executor uses. */
-  preview(cadence: ScheduleCadence, count?: number): SchedulePreview;
+  /** The next `count` runs, or with `until` every run up to that moment (both bounded). */
+  preview(cadence: ScheduleCadence, count?: number, until?: number): SchedulePreview;
   /** Bounded run history, newest first. */
   runsOf(id: string, limit?: number): ScheduleRunRecord[];
   /** Reconcile .agents/loops scan results with managed tasks. An explicit
@@ -1641,6 +1661,11 @@ function writeNotebook(t: ScheduleTask, text: string, at: number): void {
   t.notebookEditedBy = "user";
 }
 
+function writeDuties(t: ScheduleTask, duties: AgentDuty[]): void {
+  if (duties.length) t.duties = duties;
+  else delete t.duties;
+}
+
 export function createScheduleService(opts: ScheduleServiceOptions): ScheduleService {
   const now = opts.now ?? Date.now;
   const tickMs = opts.tickMs ?? 15_000;
@@ -1880,6 +1905,13 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
     else delete rec.setAside;
   };
 
+  /** `Look after:` and `Let go:` lines, under the same rule: only a
+   *  conversation with the person changes what the agent always looks after. */
+  const relay = (task: ScheduleTask, rec: ScheduleRunRecord, said: { lookAfter: string[]; letGo: string[] }): void => {
+    if (!rec.input && !rec.attachments?.length) return;
+    writeDuties(task, relayDuties(task.duties ?? [], said, { runId: rec.runId, at: now(), newId: randomUUID }));
+  };
+
   /** A run's final message, as its record keeps it. The report line, notes
    *  and listed artifacts are protocol, not prose: they are kept apart. */
   const applyReport = (task: ScheduleTask, rec: ScheduleRunRecord, text: string, ok: boolean): void => {
@@ -1910,6 +1942,7 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
     if (ok) {
       remember(task, rec, report.remember);
       setAside(task, rec, report.nextWake);
+      relay(task, rec, report);
       // What the agent says no longer waits is settled wherever it was asked.
       for (const words of report.resolved) {
         for (const run of task.history ?? []) {
@@ -2180,6 +2213,7 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
     const carried = waitingNotes.length && carriesNextWake(task, start) ? waitingNotes : [];
     if (carried.length) wake.nextWake = carried;
     else if (waitingNotes.length && personal(start)) wake.setAside = waitingNotes;
+    const dutiesTold = !!task.duties?.length;
     // Feedback the prompt is about to carry; marked heard once it is admitted.
     const feedbackRuns = pendingFeedback(task.history).map((run) => run.runId);
     if (dequeued) {
@@ -2202,6 +2236,11 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
           if (left.length) task.nextWake = left;
           else delete task.nextWake;
           rec.carried = carried;
+        }
+        // A closing run is only a handover and hears nothing of them.
+        if (!closing) {
+          if (dutiesTold) task.dutiesTold = true;
+          else delete task.dutiesTold;
         }
         if (outcome?.notebookRev !== undefined) task.notebookSentRev = outcome.notebookRev;
         if (outcome?.sessionId) {
@@ -3009,6 +3048,27 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
       save();
       return t;
     },
+    addDuty(id, text) {
+      const t = mustGet(id);
+      writeDuties(t, addDuty(t.duties ?? [], text, { id: randomUUID(), at: now() }));
+      t.updatedAt = now();
+      save();
+      return t;
+    },
+    changeDuty(id, dutyId, text) {
+      const t = mustGet(id);
+      writeDuties(t, changeDuty(t.duties ?? [], dutyId, text));
+      t.updatedAt = now();
+      save();
+      return t;
+    },
+    dropDuty(id, dutyId) {
+      const t = mustGet(id);
+      writeDuties(t, dropDuty(t.duties ?? [], dutyId));
+      t.updatedAt = now();
+      save();
+      return t;
+    },
     subscribed(source) {
       const out = new Map<string, { spaceId: string; projectId: string }>();
       for (const task of tasks) {
@@ -3077,6 +3137,7 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
       mirrorCadence(t);
       assertHeartbeatContext(t);
       if (input.notebook !== undefined) writeNotebook(t, input.notebook, now());
+      if (input.duties !== undefined) writeDuties(t, setDuties([], input.duties, () => ({ id: randomUUID(), at: now() })));
       rearm(t, now());
       tasks.push(t);
       save();
@@ -3084,10 +3145,13 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
     },
     update(id, patch) {
       const t = mustGet(id);
+      // Refused before anything changes.
+      const duties = patch.duties === undefined ? undefined
+        : setDuties(t.duties ?? [], patch.duties, () => ({ id: randomUUID(), at: now() }));
       if (t.source === "loop-file") {
         // The file is the definition: only pausing is local.
-        // The notebook is the agent's own state, not its definition.
-        const local = new Set(["enabled", "spaceId", "projectId", "notebook"]);
+        // The notebook and what it looks after are its own state, not its definition.
+        const local = new Set(["enabled", "spaceId", "projectId", "notebook", "duties"]);
         const edited = Object.entries(patch).some(([key, value]) => value !== undefined && !local.has(key));
         if (edited || (patch.projectId !== undefined && patch.projectId !== t.projectId)) {
           throw err(`this agent is managed by ${t.sourcePath ?? "a repository file"}; edit the file instead`, "conflict");
@@ -3149,6 +3213,7 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
         t.runs = 0; // re-arm one-shots on reschedule
       }
       if (patch.notebook !== undefined) writeNotebook(t, patch.notebook, now());
+      if (duties) writeDuties(t, duties);
       rearm(t, now());
       t.updatedAt = now();
       save();
@@ -3326,18 +3391,21 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
       }
       return fired;
     },
-    preview(cadence, count = 5) {
+    preview(cadence, count = 5, until) {
       const c = cadenceOf({ projectId: "x", prompt: "x", cadence }, minCronMinutes);
+      const upTo = until !== undefined && Number.isFinite(until) ? until : null;
+      const limit = upTo !== null ? PREVIEW_UNTIL_LIMIT : Number.isFinite(count) ? Math.max(1, Math.min(Math.floor(count), PREVIEW_COUNT_LIMIT)) : 5;
+      const within = (runs: number[]) => (upTo === null ? runs : runs.filter((at) => at <= upTo));
       if (c.kind === "at") return { runs: [c.at], description: `Once, at ${new Date(c.at).toISOString()}` };
       if (c.kind === "every") {
         const t0 = now();
         return {
-          runs: Array.from({ length: count }, (_, i) => t0 + (i + 1) * c.everyMinutes * 60_000),
+          runs: within(Array.from({ length: limit }, (_, i) => t0 + (i + 1) * c.everyMinutes * 60_000)),
           description: `Every ${c.everyMinutes} minute${c.everyMinutes === 1 ? "" : "s"}`,
         };
       }
       return {
-        runs: nextRuns(c.expression, c.timeZone, now(), count),
+        runs: nextRuns(c.expression, c.timeZone, now(), limit, upTo ?? undefined),
         description: `${describeCron(c.expression)} (${c.timeZone})`,
       };
     },

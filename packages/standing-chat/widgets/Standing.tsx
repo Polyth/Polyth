@@ -15,7 +15,7 @@ import { useElementWidth } from "../../../apps/web/src/useElementWidth.ts";
 import Sheet from "../../../apps/web/src/components/mobile/Sheet.tsx";
 import type { LeanComposerProps } from "../../../apps/web/src/components/LeanComposer.tsx";
 import { useWindowBack } from "../../../apps/web/src/components/ui/windowBack.ts";
-import { ChevronDownIcon, BranchIcon, CloseIcon, Icon, IconButton, Menu, MoreIcon, ReplyIcon, SearchIcon, type MenuEntry } from "../../../apps/web/src/components/ui/index.ts";
+import { ChevronDownIcon, BranchIcon, CloseIcon, Icon, IconButton, Menu, MoreIcon, ReplyIcon, SearchIcon, useSidePage, type MenuEntry } from "../../../apps/web/src/components/ui/index.ts";
 import { dayOf, shiftDay, startOfDay } from "../src/days.ts";
 import { standingLabels } from "../src/labels.ts";
 import { entryKey, withLive } from "../src/live.ts";
@@ -382,6 +382,17 @@ export function Standing(props: StandingProps) {
 
   // ---- keys ----
   const covered = !!over;
+  // The view beside the conversation lies over it, so the reader's place and the words begun stay.
+  const main = useRef<HTMLDivElement>(null);
+  const talkPage = useRef<HTMLDivElement>(null);
+  const sidePage = useRef<HTMLDivElement>(null);
+  const aside = !!views?.beside && views.current === views.beside;
+  const { moving, owns } = useSidePage({
+    enabled: !!views?.beside && (talking || aside) && !covered && !paged && !listed && !history.open,
+    open: aside,
+    surface: () => main.current, first: () => talkPage.current, side: () => sidePage.current,
+    onChange: (open) => { if (open) views!.onChange(views!.beside!); else toConversation(); },
+  });
   useBackStep(covered, onOverBack);
   const close = useRef<(() => boolean) | null>(null);
   close.current = () => {
@@ -501,10 +512,16 @@ export function Standing(props: StandingProps) {
   // Signs share the name's line: where it is short, search is the menu's first word.
   const signs = !!views?.items.every(({ icon }) => icon);
   const tucked = signs && !beside;
+  const tuckedViews = views?.items.filter((item) => item.tucked) ?? [];
   const entriesOfMenu: readonly MenuEntry[] = [
     ...(tucked ? [{ id: "search", label: historyTitle, icon: SearchIcon, onSelect: () => openHistory() } satisfies MenuEntry] : []),
+    ...tuckedViews.map(({ id, label, icon, detail }): MenuEntry => ({
+      id: `view-${id}`, label, ...(icon ? { icon } : {}), ...(detail ? { detail } : {}), onSelect: () => views!.onChange(id),
+    })),
+    ...(tuckedViews.length && menu?.length ? ["separator" as const] : []),
     ...menu ?? [],
   ];
+  const opened = tuckedViews.find(({ id }) => id === views!.current);
   const working = (talk.working || expecting) && !asked;
   // The live line tells it at the end of today; from anywhere else the name does.
   const doing = working && (!talking || place.endHidden) ? talk.doing ?? thinking : null;
@@ -526,7 +543,8 @@ export function Standing(props: StandingProps) {
   const [listens, setListens] = useState(false);
   const life = offline ? "rest" : working ? (talk.writing !== null || talk.writes ? "write" : "read") : listens ? "listen" : asked || yours > 0 ? "wait" : "rest";
   const hasMatters = !!matters?.items.length;
-  const line = words ?? (hasMatters ? matters!.title : undefined);
+  // A view from the menu has no sign of its own in the head: its name stands under who it is about.
+  const line = opened && !offline && !(waits && status) ? opened.label : words ?? (hasMatters ? matters!.title : undefined);
   const onPage = paged ?? homeward;
   const pageOf = (wide: boolean) => (onPage && wide === beside ? (
     <MatterPage
@@ -575,7 +593,7 @@ export function Standing(props: StandingProps) {
             </div>
             {views && (
               <nav className="standing-views" aria-label={views.label}>
-                {views.items.map(({ id, label, icon, marked }) => (
+                {views.items.filter((item) => !item.tucked).map(({ id, label, icon, marked }) => (
                   <button
                     key={id} type="button" className="standing-view" aria-current={id === views.current ? "page" : undefined} data-marked={marked || undefined}
                     {...(icon ? { "aria-label": label, title: label } : {})} onClick={() => views.onChange(id)}
@@ -583,7 +601,7 @@ export function Standing(props: StandingProps) {
                 ))}
               </nav>
             )}
-            <div className="standing-actions">
+            <div className="standing-actions" data-marked={tuckedViews.some(({ marked }) => marked) || undefined}>
               {!tucked && <IconButton size="lg" icon={SearchIcon} label={historyTitle} aria-expanded={history.open} onClick={() => history.setOpen(!history.open)} />}
               {!!entriesOfMenu.length && (
                 <Menu label={tr("standing.more")} entries={entriesOfMenu} align="end">
@@ -594,9 +612,9 @@ export function Standing(props: StandingProps) {
           </div>
         </header>
         <div className="standing-body" inert={covered || (!!paged && !beside)}>
-          <div className="standing-main widget-conversation" inert={!!panel && !sheet && !beside}>
-            {talking ? (
-              <>
+          <div ref={main} className="standing-main widget-conversation" inert={!!panel && !sheet && !beside} data-moving={moving || undefined} {...owns}>
+            {(talking || aside) && (
+              <div ref={talkPage} className="standing-talk" inert={!talking}>
                 <div className="standing-stage">
                 <div className="standing-under" inert={listed === "open"}>
                 <StandingPane
@@ -616,8 +634,14 @@ export function Standing(props: StandingProps) {
                   awaited={awaits && toAwaited && above && !listed ? { label: awaits.label, onGo: toAwaited } : null}
                   talk={talk} cards={missed ? <>{cards}<StandingMishap>{tr("standing.notSent")}</StandingMishap></> : cards} input={input} entryActions={entryActions} details={details}
                 />
-              </>
-            ) : <div key={views!.current} className="standing-scroll"><div className="standing-column standing-page">{views!.render(views!.current)}</div></div>}
+              </div>
+            )}
+            {(aside || moving) && (
+              <div key="beside" ref={sidePage} className="standing-scroll standing-side-page" inert={!aside}><div className="standing-column standing-page">{views!.render(views!.beside!)}</div></div>
+            )}
+            {!talking && !aside && (
+              <div key={views!.current} className="standing-scroll"><div className="standing-column standing-page">{views!.render(views!.current)}</div></div>
+            )}
           </div>
           {panel && !sheet ? (
             <aside className="standing-side" aria-label={tr("standing.historyTitle")}>

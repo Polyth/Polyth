@@ -124,6 +124,7 @@ function fakeServer(tasks: ScheduleTaskDto[], options: {
     const task = tasks.find((item) => url.includes(`/${item.id}/`)) ?? tasks[0]!;
     if (url.endsWith("/run")) return options.run ? options.run(body) : response(task);
     if (url.endsWith("/stop")) return response({ stopped: 1 });
+    if (url.includes("/duties/") && method === "DELETE") { task.duties = task.duties?.filter((duty) => !url.endsWith(`/${duty.id}`)); return response(task); }
     if (url.endsWith("/seen")) { task.seenAt = Math.max(task.seenAt ?? 0, Number(body.at ?? 0)); return response(task); }
     if (url.endsWith("/feedback")) {
       const id = /runs\/([^/]+)\/feedback/.exec(url)?.[1];
@@ -680,8 +681,108 @@ test("paused, draft and first days show their own end states; an agent of the re
     await act(async () => { replies[0]!.click(); await delay(80); });
     assert.match(String(writes.find((write) => write.url.endsWith("/run"))?.body.input ?? ""), /Check now/);
     assert.equal(box.value, "");
-    await act(async () => { view.container.querySelector<HTMLButtonElement>('.standing-view[aria-label="Settings"]')!.click(); await delay(40); });
+    await openFromMenu(view.container, "Settings");
     assert.match(view.container.querySelector(".agent-settings")!.textContent ?? "", /defined by its file in the repository/);
+  } finally { await view.unmount(); }
+});
+
+/** Memory and Settings stand behind the three dots. */
+async function openFromMenu(container: HTMLElement, name: string): Promise<void> {
+  await act(async () => { container.querySelector<HTMLButtonElement>('.standing-actions button[aria-label="More"]')!.click(); await delay(20); });
+  await act(async () => { [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((item) => item.textContent?.startsWith(name))!.click(); await delay(40); });
+}
+const signs = (container: HTMLElement) => [...container.querySelectorAll<HTMLButtonElement>(".standing-view")];
+
+test("the planner stands beside the conversation: one sign in the head, the conversation kept under it", async () => {
+  resetRegistry();
+  const task = agent({
+    nextWake: [{ id: "n1", text: "Look at the new prices", at: Date.now(), by: "user" }],
+    history: [run({ runId: "r1", ago: 1, signal: "update", trigger: "schedule", headline: "Prices fell", summary: "Body." })],
+  });
+  const writes = fakeServer([task]);
+  const { host } = fakeHost();
+  const view = await mounted(createElement(AgentsPage, { host, resource: task.id }));
+  await act(async () => { await delay(180); });
+  try {
+    assert.deepEqual(signs(view.container).map((sign) => sign.getAttribute("aria-label")), ["Conversation", "Planner"]);
+    const talk = view.container.querySelector(".standing-talk")!;
+    await act(async () => { signs(view.container)[1]!.click(); await delay(60); });
+    const plan = view.container.querySelector(".agent-plan")!;
+    assert.ok(plan, "the planner opens");
+    assert.equal(view.container.querySelector(".standing-talk"), talk, "the conversation is not drawn anew");
+    assert.ok(talk.hasAttribute("inert"), "and cannot be reached under it");
+    assert.equal(plan.querySelectorAll(".agent-plan-day").length, 7);
+    assert.match(plan.querySelector(".agent-plan-tasks li")!.textContent ?? "", /Look at the new prices/);
+    await act(async () => { plan.querySelector<HTMLButtonElement>(".agent-plan-tasks li button")!.click(); await delay(40); });
+    assert.ok(writes.some(({ url }) => url.endsWith("/next-wake/n1")), "a task is taken back");
+    const done = [...plan.querySelectorAll<HTMLButtonElement>("button.agent-plan-what")].find((row) => /Prices fell/.test(row.textContent ?? ""))!;
+    await act(async () => { done.click(); await delay(60); });
+    assert.equal(view.container.querySelector(".agent-plan"), null, "what was done leads to its report");
+    assert.equal(signs(view.container)[0]!.getAttribute("aria-current"), "page");
+    assert.ok(!talk.hasAttribute("inert"));
+  } finally { await view.unmount(); }
+});
+
+test("what the agent always looks after opens for change with a press, and only there can it be taken off", async () => {
+  resetRegistry();
+  localStorage.clear();
+  const duties = [{ id: "d1", text: "Backups run", at: 1, by: "user" as const }, { id: "d2", text: "The site is up", at: 2, by: "agent" as const }];
+  const task = agent({ duties, manualOnly: true, nextRunAt: null });
+  const writes = fakeServer([task]);
+  const { host } = fakeHost();
+  const view = await mounted(createElement(AgentsPage, { host, resource: task.id }));
+  await act(async () => { await delay(180); });
+  try {
+    await act(async () => { signs(view.container)[1]!.click(); await delay(60); });
+    const list = view.container.querySelector(".agent-plan-always")!;
+    const rows = () => [...list.querySelectorAll<HTMLButtonElement>(".agent-plan-duty")];
+    assert.deepEqual(rows().map((row) => row.querySelector("span")!.firstChild!.textContent), ["Backups run", "The site is up"]);
+    assert.match(list.textContent ?? "", /does not wake by itself/, "the list alone wakes nobody");
+    assert.equal(list.querySelector('button[aria-label="Remove “Backups run”"]'), null, "nothing is taken off by a slip");
+
+    await act(async () => { rows()[0]!.click(); await delay(20); });
+    assert.equal(list.querySelector<HTMLTextAreaElement>("li textarea")!.value, "Backups run");
+    await act(async () => { list.querySelector("li textarea")!.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }) as unknown as Event); await delay(20); });
+    assert.equal(rows().length, 2, "Escape leaves the words as they were");
+    await act(async () => { rows()[0]!.click(); await delay(20); });
+    await act(async () => { list.querySelector<HTMLButtonElement>('button[aria-label="Remove “Backups run”"]')!.click(); await delay(40); });
+    assert.deepEqual(writes.filter(({ url }) => url.includes("/duties")).map(({ url }) => url.split("/duties")[1]), ["/d1"]);
+    assert.deepEqual(rows().map((row) => row.querySelector("span")!.firstChild!.textContent), ["The site is up"]);
+  } finally { await view.unmount(); }
+});
+
+test("the week is drawn from an answer that comes after the planner moved between one agent and all", async () => {
+  resetRegistry();
+  localStorage.clear();
+  const tasks = [
+    agent({ id: "agent-standing", cadence: { kind: "cron", expression: "15 7 * * *", timeZone: "UTC" } }),
+    agent({ id: "agent-other", title: "Night watch", cadence: { kind: "cron", expression: "45 3 * * *", timeZone: "UTC" } }),
+  ];
+  fakeServer(tasks);
+  const asked: Array<{ expression: string; until: number; answer(): void }> = [];
+  const others = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (String(input) !== "/api/schedule/preview") return others(input, init);
+    const { cadence, until } = JSON.parse(String(init!.body)) as { cadence: { expression: string }; until: number };
+    return new Promise<Response>((resolve) => {
+      asked.push({ expression: cadence.expression, until, answer: () => resolve(response({ runs: [1, 2, 3].map((day) => until - day * 24 * HOUR + HOUR), description: "" })) });
+    });
+  }) as typeof fetch;
+  const { host } = fakeHost();
+  const view = await mounted(createElement(AgentsPage, { host, resource: "agent-standing" }));
+  await act(async () => { await delay(180); });
+  try {
+    await act(async () => { signs(view.container)[1]!.click(); await delay(60); });
+    const scope = async (name: string) => act(async () => { [...view.container.querySelectorAll<HTMLButtonElement>(".agent-plan button")].find((item) => item.textContent === name)!.click(); await delay(30); });
+    const lastDay = () => [...view.container.querySelectorAll(".agent-plan-day")].at(-1)!;
+    assert.deepEqual(asked.map(({ expression }) => expression), ["15 7 * * *"]);
+    const loading = () => view.container.querySelector(".agent-plan-week")!.hasAttribute("aria-busy");
+    assert.ok(loading(), "the week says its wakes are on their way");
+    await scope("All agents");
+    await scope("This agent");
+    await act(async () => { asked[0]!.answer(); await delay(30); });
+    assert.ok(!loading(), "the first answer is enough");
+    assert.equal(lastDay().querySelectorAll("i > span").length, 1);
   } finally { await view.unmount(); }
 });
 
@@ -701,11 +802,10 @@ test("views open Memory and Settings, remember a requested tab, show the dirty m
   }));
   await act(async () => { await delay(180); });
   try {
-    const memoryTab = [...view.container.querySelectorAll<HTMLButtonElement>(".standing-view")].find((button) => button.getAttribute("aria-label") === "Memory")!;
-    assert.equal(memoryTab.getAttribute("aria-current"), "page", "a request opens the asked view");
-    assert.ok(view.container.querySelector(".agent-memory"));
-    const settingsTab = [...view.container.querySelectorAll<HTMLButtonElement>(".standing-view")].find((button) => button.getAttribute("aria-label") === "Settings")!;
-    await act(async () => { settingsTab.click(); await delay(30); });
+    assert.ok(view.container.querySelector(".agent-memory"), "a request opens the asked view");
+    assert.equal(view.container.querySelector(".standing-status")?.textContent, "Memory", "the head says which view it is");
+    await openFromMenu(view.container, "Settings");
+    assert.equal(view.container.querySelector(".standing-status")?.textContent, "Settings");
     assert.ok(view.container.querySelector(".agent-settings"));
     const conversationTab = [...view.container.querySelectorAll<HTMLButtonElement>(".standing-view")].find((button) => button.getAttribute("aria-label") === "Conversation")!;
     await act(async () => { conversationTab.click(); await delay(30); });
@@ -730,13 +830,12 @@ test("views open Memory and Settings, remember a requested tab, show the dirty m
   }));
   await act(async () => { await delay(150); });
   try {
-    assert.equal(view.container.querySelector(".standing-view[data-marked]")?.getAttribute("aria-label"), "Settings", "unsaved settings are marked on their sign");
+    assert.ok(view.container.querySelector(".standing-actions[data-marked]"), "unsaved settings are marked on the menu they stand in");
     assert.match(view.container.querySelector(".agent-notices")!.textContent ?? "", /Something went wrong/);
     const close = [...view.container.querySelectorAll<HTMLButtonElement>(".agent-notices button")].find((button) => button.getAttribute("aria-label") === "Close")!;
     await act(async () => { close.click(); await delay(10); });
     assert.equal(cleared, 1, "the page error closes");
-    const settingsTab = [...view.container.querySelectorAll<HTMLButtonElement>(".standing-view")].find((button) => button.getAttribute("aria-label") === "Settings")!;
-    await act(async () => { settingsTab.click(); await delay(20); });
+    await openFromMenu(view.container, "Settings");
     assert.match(view.container.querySelector(".agent-settings-dirty-note")?.textContent ?? "", /Unsaved changes/);
   } finally { await view.unmount(); }
 });
@@ -757,7 +856,8 @@ test("materials open from the menu on a phone and an artifact brings the reader 
     await act(async () => { moreButton.click(); await delay(20); });
     const items = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].map((item) => item.textContent ?? "");
     assert.ok(items.some((text) => /Materials/.test(text)), "Materials is offered when the side column has no room");
-    assert.ok(!items.some((text) => /Memory|Settings|Conversation/.test(text)), "the three views are not in the menu");
+    assert.ok(["Memory", "Settings"].every((name) => items.includes(name)), "Memory and Settings are opened from the menu");
+    assert.ok(!items.some((text) => /Conversation|Planner/.test(text)), "the two pages with a sign of their own are not in it");
     const artifacts = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((item) => /Materials/.test(item.textContent ?? ""))!;
     await act(async () => { artifacts.click(); await delay(60); });
     const overlay = view.container.querySelector(".agent-materials-over")!;

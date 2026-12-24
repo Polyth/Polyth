@@ -54,20 +54,23 @@ export function validateCron(
   return { ok: true };
 }
 
-/** Next `count` run instants (epoch ms) after `from`. Spring-forward gaps are
+/** Next `count` run instants (epoch ms) after `from`, none after `until`. Spring-forward gaps are
  *  skipped, fall-back folds fire once at the first occurrence — cron-parser's
  *  zone arithmetic decides, and executor + preview both go through here. */
-export function nextRuns(expression: string, timeZone: string, from: number, count: number): number[] {
+export function nextRuns(expression: string, timeZone: string, from: number, count: number, until?: number): number[] {
   const v = validateCron(expression, timeZone);
   if (!v.ok) throw err(v.error!);
   const it = CronExpressionParser.parse(expression.trim(), { tz: timeZone, currentDate: new Date(from) });
   const out: number[] = [];
-  for (let i = 0; i < Math.min(count, 100); i++) {
+  for (let i = 0; i < (until === undefined ? Math.min(count, 100) : count); i++) {
+    let at: number;
     try {
-      out.push(it.next().getTime());
+      at = it.next().getTime();
     } catch {
       break; // expression has no further occurrences
     }
+    if (until !== undefined && at > until) break;
+    out.push(at);
   }
   return out;
 }

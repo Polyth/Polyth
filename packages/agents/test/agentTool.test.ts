@@ -132,6 +132,18 @@ test("a schedule, updates and wakes go through the owner only", async (t) => {
   assert.match((await call({ action: "get", agentId: id })).output, /For the next wake:\n- Plan Sunday's dinner too/);
   await assert.rejects(call({ action: "next-wake", agentId: id }), /needs a message/);
 
+  // What it always looks after: the whole list at once; what stays keeps its record.
+  await call({ action: "update", agentId: id, duties: ["The fridge is not empty", "Nobody eats alone"] });
+  const kept = service.get(id)!.duties![1]!;
+  await call({ action: "update", agentId: id, duties: ["Nobody eats alone", "Herbs are watered"] });
+  assert.deepEqual(service.get(id)?.duties?.map((duty) => duty.text), ["Nobody eats alone", "Herbs are watered"]);
+  assert.deepEqual(service.get(id)?.duties?.[0], kept);
+  assert.match((await call({ action: "get", agentId: id })).output, /Always looks after:\n- Nobody eats alone\n- Herbs are watered/);
+  await assert.rejects(call({ action: "update", agentId: id, name: "Half", duties: [7] }), /say what to look after/);
+  assert.notEqual(service.get(id)?.title, "Half", "refused before anything changed");
+  await call({ action: "update", agentId: id, duties: [] });
+  assert.equal(service.get(id)?.duties, undefined);
+
   // Another member neither reads, changes nor wakes it; they learn only that it is not theirs to see.
   const bob = { actorUserId: "usr_bob" };
   await assert.rejects(call({ action: "get", agentId: id }, bob), { code: "not-found" });

@@ -220,3 +220,16 @@ test("overlap policy: skip records a skipped run; queue chains; history bounded"
   assert.ok(done, "first run completed ok");
   assert.ok(done!.finishedAt! >= done!.startedAt);
 });
+
+test("a preview up to a moment holds every run until then, and no preview is unbounded", () => {
+  const from = UTC("2026-12-24T08:00:00Z");
+  const svc = createScheduleService({ file: join(mkdtempSync(join(tmpdir(), "polyth-cron-until-")), "schedule.json"), runner: { run: async () => undefined }, now: () => from });
+  const week = from + 7 * 86_400_000;
+  const halfHours = svc.preview({ kind: "cron", expression: "*/30 * * * *", timeZone: "UTC" }, 5, week).runs;
+  assert.equal(halfHours.length, 7 * 48, "more than the hundred a count may ask for");
+  assert.ok(halfHours.every((at) => at > from && at <= week));
+  assert.deepEqual(svc.preview({ kind: "cron", expression: "0 9 1 1 *", timeZone: "UTC" }, 5, week).runs, [], "nothing within the week");
+  assert.equal(svc.preview({ kind: "every", everyMinutes: 60 }, 5, from + 3 * 3_600_000).runs.length, 3);
+  assert.equal(svc.preview({ kind: "every", everyMinutes: 60 }, 1e9).runs.length, 100);
+  assert.equal(svc.preview({ kind: "every", everyMinutes: 60 }, Number.NaN).runs.length, 5);
+});
