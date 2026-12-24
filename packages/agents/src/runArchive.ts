@@ -194,16 +194,19 @@ export class RunArchive {
     ).all(agentId, from, to).map((row) => JSON.parse(String(row.data)) as ScheduleRunRecord));
   }
 
-  /** Every archived run; undefined when the file could not be read now. */
-  all(agentId: string): ScheduleRunRecord[] | undefined {
+  /** Archived runs in the order of their ids, those after `after` (all for ""),
+   *  up to the limit; undefined when the file could not be read now. */
+  page(agentId: string, after: string, limit: number): ScheduleRunRecord[] | undefined {
     if (this.file.missing) return [];
-    return this.file.use(false, undefined, () => this.file.sql("SELECT data FROM runs WHERE agent_id = ?")
-      .all(agentId).map((row) => JSON.parse(String(row.data)) as ScheduleRunRecord));
+    return this.file.use(false, undefined, () => this.file.sql(
+      "SELECT data FROM runs WHERE agent_id = ? AND run_id > ? ORDER BY run_id LIMIT ?",
+    ).all(agentId, after, limit).map((row) => JSON.parse(String(row.data)) as ScheduleRunRecord));
   }
 
-  /** The archived runs of one session. */
-  bySession(agentId: string, sessionId: string): ScheduleRunRecord[] {
-    return this.file.use(false, [], () => this.file.sql(
+  /** The archived runs of one session; undefined when the file could not be read now. */
+  bySession(agentId: string, sessionId: string): ScheduleRunRecord[] | undefined {
+    if (this.file.missing) return [];
+    return this.file.use(false, undefined, () => this.file.sql(
       "SELECT data FROM runs WHERE agent_id = ? AND json_extract(data, '$.sessionId') = ?",
     ).all(agentId, sessionId).map((row) => JSON.parse(String(row.data)) as ScheduleRunRecord));
   }

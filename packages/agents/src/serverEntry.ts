@@ -1286,11 +1286,6 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
     return result.text;
   };
 
-  /** The document's runs and the archived ones; the document's copy of a run wins. */
-  const withArchived = (kept: readonly ScheduleRunRecord[], older: readonly ScheduleRunRecord[]): ScheduleRunRecord[] => {
-    const here = new Set(kept.map((run) => run.runId));
-    return [...kept, ...older.filter((run) => !here.has(run.runId))];
-  };
   // One librarian beside each Space's document, over the file its run archive is in.
   const librarians = new Map<string, { cells: CellStore; librarian: Librarian }>();
   const librarianOf = (task: ScheduleTask): Librarian => {
@@ -1300,20 +1295,30 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
       const cells = new CellStore(file);
       const librarian = createLibrarian({
         cells,
-        runsOf: (agent, sessionId) =>
-          withArchived((agent.history ?? []).filter((run) => run.sessionId === sessionId), archiveAt(file).bySession(agent.id, sessionId)),
-        allRuns: (agent) => {
-          const older = archiveAt(file).all(agent.id);
-          return { runs: withArchived(agent.history ?? [], older ?? []), whole: older !== undefined };
+        // The document's copy of a run wins over the archived one.
+        runsOf: (agent, sessionId) => {
+          const kept = (agent.history ?? []).filter((run) => run.sessionId === sessionId);
+          const here = new Set(kept.map((run) => run.runId));
+          const older = archiveAt(file).bySession(agent.id, sessionId);
+          return { runs: [...kept, ...(older ?? []).filter((run) => !here.has(run.runId))], whole: older !== undefined };
         },
-        complete: (agent, systemPrompt, prompt, timeoutMs) => askSmallModel(agent, {
-          systemPrompt,
-          prompt,
-          maxOutputTokens: DIGEST_MAX_OUTPUT_TOKENS,
-          timeoutMs,
-          responseSchema: DIGEST_RESPONSE_SCHEMA as unknown as JsonObject,
-          purpose: "agent-cell-digest",
-        }),
+        archived: (agent, after, limit) => archiveAt(file).page(agent.id, after, limit),
+        complete: async (agent, systemPrompt, prompt, timeoutMs) => {
+          try {
+            return await askSmallModel(agent, {
+              systemPrompt,
+              prompt,
+              maxOutputTokens: DIGEST_MAX_OUTPUT_TOKENS,
+              timeoutMs,
+              responseSchema: DIGEST_RESPONSE_SCHEMA as unknown as JsonObject,
+              purpose: "agent-cell-digest",
+            });
+          } catch (error) {
+            // The person's model or harness has no direct completion: there is none to ask.
+            if ((error as { code?: unknown } | null)?.code === "unsupported") return undefined;
+            throw error;
+          }
+        },
         now: () => Date.now(),
       });
       entry = { cells, librarian };
@@ -1331,14 +1336,14 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
     try {
       const agents = schedule.list().sort((a, b) => (a.id < b.id ? -1 : 1));
       const turn = [...agents.filter((task) => task.id > lastAsked), ...agents.filter((task) => task.id <= lastAsked)];
-      let asked = false;
+      const share = { ask: true, backfill: true };
       for (const { id } of turn) {
         // The agent may be deleted, or the package stopped, during a model call.
         const task = librarianTimer ? schedule.get(id) : undefined;
-        if (task && await librarianOf(task).tick([task], !asked)) {
-          asked = true;
-          lastAsked = id;
-        }
+        if (!task) continue;
+        const mayAsk = share.ask;
+        await librarianOf(task).tick([task], share);
+        if (mayAsk && !share.ask) lastAsked = id;
       }
     } catch (error) {
       console.warn("[schedule] librarian tick failed", error instanceof Error ? error.message : error);

@@ -17,16 +17,27 @@ export const LIBRARIAN_DAILY_CALLS = 20;
 /** After this many failures the summary from the runs stands. */
 const DIGEST_ATTEMPTS = 6;
 const RETRY_MS = 5 * 60_000;
+/** Without a small model, a conversation's digest is tried again after this. */
+const NO_MODEL_MS = 60 * 60_000;
+/** Runs read, or sessions summarised, before others get their turn on the event loop. */
+const BATCH = 200;
 /** How many conversations back a handover looks for one with something to say. */
 const HANDOVER_CELLS = 3;
+
+/** `whole` is false when the archive could not be read now. */
+export interface KnownRuns { runs: ScheduleRunRecord[]; whole: boolean }
+
+/** What one tick may still do, whoever's turn it is; using it up sets it to false. */
+export interface TickShare { ask: boolean; backfill: boolean }
 
 export interface LibrarianDeps {
   cells: CellStore;
   /** The agent's runs for a session: document history plus the archive. */
-  runsOf(task: ScheduleTask, sessionId: string): ScheduleRunRecord[];
-  /** All the agent's runs. `whole` is false when the archive could not be read now. */
-  allRuns(task: ScheduleTask): { runs: ScheduleRunRecord[]; whole: boolean };
-  /** One small-model completion; throws or returns undefined when unavailable. */
+  runsOf(task: ScheduleTask, sessionId: string): KnownRuns;
+  /** A page of the agent's archived runs in the order of their ids, after that
+   *  id; undefined when the archive could not be read now. */
+  archived(task: ScheduleTask, after: string, limit: number): ScheduleRunRecord[] | undefined;
+  /** One small-model completion; throws when it fails, undefined when there is no small model. */
   complete(task: ScheduleTask, system: string, prompt: string, timeoutMs: number): Promise<string | undefined>;
   now(): number;
 }
@@ -42,9 +53,9 @@ export interface Librarian {
    *  new session, still open or not. `wait`: try the model first for a closed
    *  one (a person is waiting). */
   handover(task: ScheduleTask, exceptSessionId: string, prefer?: string, wait?: boolean): Promise<AgentHandover | undefined>;
-  /** Close idle cells, digest one due cell, backfill once per agent. At most
-   *  one model call, none with `mayAsk` false; true when one was made. */
-  tick(tasks: readonly ScheduleTask[], mayAsk?: boolean): Promise<boolean>;
+  /** Close idle cells, digest one due cell, backfill once per agent: at most
+   *  one model call and one agent's backfill, less what `share` has used up. */
+  tick(tasks: readonly ScheduleTask[], share?: TickShare): Promise<void>;
   agentRemoved(agentId: string): void;
   /** The package stops: an answer still on its way is dropped, so it does not open the file again. */
   stop(): void;
@@ -54,54 +65,100 @@ const warn = (what: string, error: unknown): void =>
   console.warn(`[schedule] librarian ${what}`, error instanceof Error ? error.message : error);
 
 const lastMoved = (runs: readonly ScheduleRunRecord[]): number => Math.max(...runs.map(exchangeAt));
+/** Let the server do other work. */
+const breath = (): Promise<void> => new Promise((resolve) => { setImmediate(resolve); });
 const isRunning = (run: ScheduleRunRecord): boolean => run.status === "running";
 
 export function createLibrarian(deps: LibrarianDeps): Librarian {
   const { cells } = deps;
   const backfilled = new Set<string>();
+  /** Sessions backfilled while the archive could not be read, by agent: summarised again once it can. */
+  const partly = new Map<string, Set<string>>();
+  const removed = new Set<string>();
   /** Model calls under way, by cell: a second caller waits for the same answer. */
   const asking = new Map<string, Promise<void>>();
   let stopped = false;
 
   const eligible = (task: ScheduleTask): boolean =>
     Boolean(task.ownerUserId) && task.source !== "loop-file" && contextModeOf(task) !== "existing-session";
-  const serves = (task: ScheduleTask): boolean => !stopped && eligible(task);
+  const serves = (task: ScheduleTask): boolean => !stopped && !removed.has(task.id) && eligible(task);
   const askingKey = (cell: AgentCell): string => JSON.stringify([cell.agentId, cell.sessionId]);
 
-  /** Cells for the sessions that have none, once per process: done when both
-   *  the document and the archive were read and the cells are there. */
-  const backfill = (task: ScheduleTask): void => {
-    if (backfilled.has(task.id)) return;
-    const { runs: known, whole } = deps.allRuns(task);
-    const sessions = [...runsBySession(known)];
-    if (sessions.length) {
-      cells.backfill(task.id, sessions.map(([sessionId, runs]) => ({
-        sessionId,
-        openedAt: Math.min(...runs.map((run) => run.startedAt)),
-        movedAt: lastMoved(runs),
-        capsule: capsuleFromRuns(runs, zoneOf(task)),
-      })));
-      // One is not there: the file was locked, so it is done another time.
-      if (!sessions.every(([sessionId]) => cells.get(task.id, sessionId))) return;
-      for (const [sessionId, runs] of sessions) if (runs.some(isRunning)) cells.touch(task.id, sessionId, lastMoved(runs));
+  /** Cells for the sessions that have none, once per process: done when the
+   *  cells, the document and the archive were all read and the cells are
+   *  there. Only the timer does this, a batch at a time: an archive can hold
+   *  years of runs. */
+  const backfill = async (task: ScheduleTask, share: TickShare): Promise<void> => {
+    if (!share.backfill || backfilled.has(task.id)) return;
+    const known = cells.sessionIds(task.id);
+    if (!known) return;
+    share.backfill = false;
+    const again = partly.get(task.id) ?? new Set<string>();
+    const wanted = (run: ScheduleRunRecord): boolean =>
+      run.sessionId !== undefined && (!known.has(run.sessionId) || again.has(run.sessionId));
+    // The document first: a run archived meanwhile is in one or the other.
+    const history = [...task.history ?? []];
+    const here = new Set(history.map((run) => run.runId));
+    const runs = history.filter(wanted);
+    let whole = false;
+    for (let after = ""; !whole;) {
+      const page = deps.archived(task, after, BATCH);
+      if (!page) break;
+      for (const run of page) if (wanted(run) && !here.has(run.runId)) runs.push(run);
+      whole = page.length < BATCH;
+      after = page.at(-1)?.runId ?? after;
+      await breath();
+      if (!serves(task)) return;
     }
-    if (whole) backfilled.add(task.id);
+    const sessions = [...runsBySession(runs)];
+    if (!whole) partly.set(task.id, new Set([...again, ...sessions.map(([sessionId]) => sessionId)]));
+    for (let from = 0; from < sessions.length; from += BATCH) {
+      const found = sessions.slice(from, from + BATCH).map(([sessionId, its]) => ({
+        sessionId,
+        openedAt: Math.min(...its.map((run) => run.startedAt)),
+        movedAt: lastMoved(its),
+        capsule: capsuleFromRuns(its, zoneOf(task)),
+      }));
+      cells.backfill(task.id, found);
+      for (const { sessionId, capsule } of found) {
+        if (!capsule || !again.has(sessionId)) continue;
+        const cell = cells.get(task.id, sessionId);
+        if (cell && cell.capsuleSource !== "model") cells.setCapsule(task.id, sessionId, capsule, "runs");
+      }
+      await breath();
+      if (!serves(task)) return;
+    }
+    if (sessions.length) {
+      const now = cells.sessionIds(task.id);
+      // One is not there: the file was locked, so it is done another time.
+      if (!sessions.every(([sessionId]) => now?.has(sessionId))) return;
+      for (const [sessionId, its] of sessions) {
+        if (!known.has(sessionId) && its.some(isRunning)) cells.touch(task.id, sessionId, lastMoved(its));
+      }
+    }
+    if (!whole) return;
+    partly.delete(task.id);
+    backfilled.add(task.id);
   };
 
-  /** Keep what the runs say of a closed cell. `needsModel`: a small model should better it. */
-  const summarise = (task: ScheduleTask, sessionId: string): { runs: ScheduleRunRecord[]; needsModel: boolean } => {
-    const runs = deps.runsOf(task, sessionId);
-    const needsModel = needsModelDigest(runs);
-    // No runs may be a locked archive: the cell keeps what it has and stays due.
-    if (runs.length) cells.setCapsule(task.id, sessionId, capsuleFromRuns(runs, zoneOf(task)) ?? "", "runs", { done: !needsModel });
-    return { runs, needsModel };
+  /** Keep what the runs say of a closed cell. Without the archive's answer it
+   *  stays due. `needsModel`: a small model should better it. */
+  const summarise = (task: ScheduleTask, sessionId: string): KnownRuns & { needsModel: boolean } => {
+    const { runs, whole } = deps.runsOf(task, sessionId);
+    const needsModel = whole && needsModelDigest(runs);
+    if (runs.length) {
+      cells.setCapsule(task.id, sessionId, capsuleFromRuns(runs, zoneOf(task)) ?? "", "runs", { done: whole && !needsModel });
+    }
+    return { runs, whole, needsModel };
   };
 
   /** A run left this session: close its cell, unless another run still works there. */
   const leave = (task: ScheduleTask, sessionId: string, at: number, reason: string): void => {
-    const runs = deps.runsOf(task, sessionId);
+    const { runs } = deps.runsOf(task, sessionId);
     if (runs.some(isRunning)) return;
-    if (!cells.get(task.id, sessionId)) cells.touch(task.id, sessionId, runs.length ? lastMoved(runs) : at);
+    // It may be from before there were cells. Not `touch`: that would open a
+    // cell closed and digested already, and lose its digest.
+    cells.open(task.id, sessionId, runs.length ? lastMoved(runs) : at);
     cells.close(task.id, sessionId, at, reason);
     const cell = cells.get(task.id, sessionId);
     // One closed before this keeps the summary it has.
@@ -115,19 +172,30 @@ export function createLibrarian(deps: LibrarianDeps): Librarian {
     return now?.state === "closed" && now.closedAt === cell.closedAt;
   };
 
-  const failed = (cell: AgentCell): void => {
+  /** Try again later. After the last attempt what the cell has stands, unless
+   *  that was made without the archive (`whole` false). */
+  const failed = (cell: AgentCell, whole = true): void => {
     if (!unmoved(cell)) return;
-    if (cell.digestAttempts + 1 < DIGEST_ATTEMPTS) {
-      cells.digestFailed(cell.agentId, cell.sessionId, deps.now() + RETRY_MS * 2 ** cell.digestAttempts);
+    if (!whole || cell.digestAttempts + 1 < DIGEST_ATTEMPTS) {
+      const wait = RETRY_MS * 2 ** Math.min(cell.digestAttempts, DIGEST_ATTEMPTS - 1);
+      cells.digestFailed(cell.agentId, cell.sessionId, deps.now() + wait);
       return;
     }
     const { capsule = "", capsuleSource = "runs" } = cells.get(cell.agentId, cell.sessionId) ?? cell;
     cells.setCapsule(cell.agentId, cell.sessionId, capsule, capsuleSource, { done: true });
   };
 
-  const ask = async (task: ScheduleTask, cell: AgentCell, prompt: string): Promise<void> => {
+  const ask = async (task: ScheduleTask, cell: AgentCell, prompt: string, day: string): Promise<void> => {
+    /** False when the answer is of no use. */
     const keep = async (): Promise<boolean> => {
-      const digest = parseDigest(await deps.complete(task, DIGEST_SYSTEM_PROMPT, prompt, DIGEST_TIMEOUT_MS));
+      const text = await deps.complete(task, DIGEST_SYSTEM_PROMPT, prompt, DIGEST_TIMEOUT_MS);
+      if (text === undefined) {
+        // There is no small model: nothing was asked, so nothing is counted.
+        if (!stopped) cells.refund(task.id, day);
+        if (unmoved(cell)) cells.digestLater(cell.agentId, cell.sessionId, deps.now() + NO_MODEL_MS);
+        return true;
+      }
+      const digest = parseDigest(text);
       if (digest && unmoved(cell)) cells.setCapsule(cell.agentId, cell.sessionId, digest.capsule, "model", { digest });
       return !!digest;
     };
@@ -136,16 +204,16 @@ export function createLibrarian(deps: LibrarianDeps): Librarian {
       timer = setTimeout(() => resolve(false), DIGEST_TIMEOUT_MS);
       timer.unref?.();
     });
-    let kept = false;
+    let settled = false;
     try {
       // An answer after the timeout is still kept when it comes.
-      kept = await Promise.race([keep(), timeout]);
+      settled = await Promise.race([keep(), timeout]);
     } catch (error) {
       warn("could not have a conversation summarised", error);
     } finally {
       clearTimeout(timer);
     }
-    if (!kept) failed(cell);
+    if (!settled) failed(cell);
   };
 
   /** Have the small model summarise a closed cell. Undefined when the day's calls are used up. */
@@ -156,23 +224,27 @@ export function createLibrarian(deps: LibrarianDeps): Librarian {
     const prompt = digestPrompt(runs, zoneOf(task));
     const day = new Date(deps.now()).toISOString().slice(0, 10);
     if (!prompt || !cells.spend(task.id, day, LIBRARIAN_DAILY_CALLS)) return undefined;
-    const call = ask(task, cell, prompt).finally(() => { asking.delete(key); });
+    const call = ask(task, cell, prompt, day).finally(() => { asking.delete(key); });
     asking.set(key, call);
     return call;
   };
 
   /** What a cell hands over; undefined when it has nothing to say. */
   const handoverFrom = async (task: ScheduleTask, cell: AgentCell, wait: boolean): Promise<AgentHandover | undefined> => {
-    const { sessionId, movedAt: at } = cell;
+    const { sessionId } = cell;
+    // The newest runs are in the document.
+    const exchanges = (task.history ?? []).filter((run) => run.sessionId === sessionId);
+    const at = exchanges.length ? lastMoved(exchanges) : cell.movedAt;
     if (cell.state === "open") {
       // It may still go on: told from its runs as they are now, and not stored.
-      const capsule = capsuleFromRuns(deps.runsOf(task, sessionId), zoneOf(task));
+      const capsule = capsuleFromRuns(deps.runsOf(task, sessionId).runs, zoneOf(task));
       return capsule ? { sessionId, capsule, threads: [], at } : undefined;
     }
     let told = cell;
     if (wait && cell.state === "closed") {
       const { runs, needsModel } = summarise(task, sessionId);
-      if (needsModel) await digest(task, cell, runs);
+      // One that failed lately is not worth the person's wait.
+      if (needsModel && (cell.digestNextAt ?? 0) <= deps.now()) await digest(task, cell, runs);
       told = (stopped ? undefined : cells.get(task.id, sessionId)) ?? cell;
     }
     if (!told.capsule || told.state === "forgotten") return undefined;
@@ -181,19 +253,24 @@ export function createLibrarian(deps: LibrarianDeps): Librarian {
     return { sessionId, capsule: told.capsule, threads: threads.filter((thread) => thread.open).map((thread) => thread.text), at };
   };
 
-  /** One agent's share of a tick. True when the model was asked. */
-  const tend = async (task: ScheduleTask, mayAsk: boolean): Promise<boolean> => {
-    backfill(task);
-    const running = new Set((task.history ?? []).flatMap((run) => (isRunning(run) && run.sessionId ? [run.sessionId] : [])));
-    for (const sessionId of cells.closeIdle(task.id, deps.now(), FOLLOW_UP_WINDOW_MS, running)) summarise(task, sessionId);
-    if (!mayAsk) return false;
-    const [cell] = cells.dueForDigest(task.id, deps.now(), 1);
-    if (!cell || asking.has(askingKey(cell))) return false;
-    const { runs, needsModel } = summarise(task, cell.sessionId);
-    if (!runs.length) failed(cell);
+  /** One agent's part of a tick. */
+  const tend = async (task: ScheduleTask, share: TickShare): Promise<void> => {
+    await backfill(task, share);
+    if (!serves(task)) return;
+    const now = deps.now();
+    // A cell moves when a run starts in it; one whose run ended lately is not idle either.
+    const lively = new Set((task.history ?? []).flatMap((run) =>
+      (run.sessionId && (isRunning(run) || exchangeAt(run) >= now - FOLLOW_UP_WINDOW_MS) ? [run.sessionId] : [])));
+    for (const sessionId of cells.closeIdle(task.id, now, FOLLOW_UP_WINDOW_MS, lively)) summarise(task, sessionId);
+    if (!share.ask) return;
+    const [cell] = cells.dueForDigest(task.id, now, 1);
+    if (!cell || asking.has(askingKey(cell))) return;
+    const { runs, whole, needsModel } = summarise(task, cell.sessionId);
+    if (!whole || !runs.length) failed(cell, whole);
     const call = needsModel ? digest(task, cell, runs) : undefined;
+    if (!call) return;
+    share.ask = false;
     await call;
-    return !!call;
   };
 
   return {
@@ -202,7 +279,6 @@ export function createLibrarian(deps: LibrarianDeps): Librarian {
     runStarted(task, sessionId, at, closing) {
       if (!serves(task)) return;
       const steps: [string, () => void][] = [
-        ["could not record earlier sessions", () => backfill(task)],
         ["could not record a session", () => { cells.touch(task.id, sessionId, at); }],
         ["could not close a session", () => {
           if (closing && closing.sessionId !== sessionId) leave(task, closing.sessionId, at, closing.reason);
@@ -216,7 +292,6 @@ export function createLibrarian(deps: LibrarianDeps): Librarian {
     async handover(task, exceptSessionId, prefer, wait = false) {
       if (!serves(task)) return undefined;
       try {
-        backfill(task);
         const named = prefer && prefer !== exceptSessionId ? cells.get(task.id, prefer) : undefined;
         const recent = cells.recent(task.id, HANDOVER_CELLS, exceptSessionId);
         const from = named && named.state !== "forgotten"
@@ -233,20 +308,23 @@ export function createLibrarian(deps: LibrarianDeps): Librarian {
       }
     },
 
-    async tick(tasks, mayAsk = true) {
-      let asked = false;
+    async tick(tasks, share = { ask: true, backfill: true }) {
       for (const task of tasks) {
         if (!serves(task)) continue;
         try {
-          if (await tend(task, mayAsk && !asked)) asked = true;
+          await tend(task, share);
         } catch (error) {
           warn("could not tend an agent's sessions", error);
         }
+        await breath();
       }
-      return asked;
     },
 
-    agentRemoved: (agentId) => cells.removeAgent(agentId),
+    agentRemoved(agentId) {
+      // A backfill under way must not bring its cells back.
+      removed.add(agentId);
+      cells.removeAgent(agentId);
+    },
     stop() { stopped = true; },
   };
 }
