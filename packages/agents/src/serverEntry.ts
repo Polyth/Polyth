@@ -42,7 +42,7 @@ import { checkWakeScript, runWakeScript, scriptEvents } from "./agentScript.ts";
 import { RunArchive, archiveFileFor } from "./runArchive.ts";
 import { CellStore } from "./cellStore.ts";
 import { DIGEST_MAX_OUTPUT_TOKENS, DIGEST_RESPONSE_SCHEMA } from "./agentDigest.ts";
-import { createLibrarian, type Librarian } from "./agentLibrarian.ts";
+import { createLibrarian, type AgentHandover, type Librarian } from "./agentLibrarian.ts";
 import { createAgentBook } from "./book.ts";
 import { createAgentMatters } from "./agentMatters.ts";
 import { lastReportOf } from "./agentHold.ts";
@@ -1375,6 +1375,17 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
     }
   };
 
+  /** What the agent's previous session leaves the new one. A run goes on
+   *  without it when it cannot be had. */
+  const handoverFor = async (task: ScheduleTask, sessionId: string, prefer: string | undefined, wait: boolean): Promise<AgentHandover | undefined> => {
+    try {
+      return await librarianOf(task).handover(task, sessionId, prefer, wait);
+    } catch (error) {
+      console.warn("[schedule] handover could not be read", error instanceof Error ? error.message : error);
+      return undefined;
+    }
+  };
+
   const runner: ScheduleRunner = {
     thread: (task, continuation, at) => messageThread(task, continuation, threadSessionOf, at),
     run: async (task, runId, wake) => {
@@ -1398,6 +1409,11 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
       let followedAt: number | undefined;
       // The session this run could have gone on in and did not.
       let left: { sessionId: string; reason: AgentFreshReason } | undefined;
+      // The run carries the person's words.
+      let personal = false;
+      // The session the person's message is still about, should this run not go on in it.
+      let sameTopic: string | undefined;
+      let createdSession = false;
       if (mode === "existing-session") {
         sessionId = task.target?.sessionId ?? task.sessionId;
         if (!sessionId || !(await host.store.projection(sessionId))) throw Object.assign(new Error("target session no longer exists"), { code: "not-found" });
@@ -1407,7 +1423,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
         // the exchange it answers while that is recent and healthy. A message
         // that waited for a run carries where it was promised to go, and its
         // words even when it joined an event wake.
-        const personal = Boolean(wake.thread)
+        personal = Boolean(wake.thread)
           || (wake.trigger === "manual" && Boolean(wake.input?.trim() || wake.attachments?.length));
         // Automatic conversations decide when the run starts, not when a
         // waiting message queued: the person was never shown a promise.
@@ -1419,6 +1435,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
         }, threadSessionOf);
         if (automatic && personal && choice.decision.continue && choice.candidate) {
           const verdict = await topicVerdict(task, choice.decision.sessionId, wake.input ?? "", runId);
+          if (verdict === "same") sameTopic = choice.candidate.sessionId;
           choice.decision = autoThreadDecision(choice.decision, {
             lapsed: wake.at - choice.candidate.at > FOLLOW_UP_WINDOW_MS,
             verdict,
@@ -1482,6 +1499,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
         }));
         route = created.route;
         sessionId = created.value.id;
+        createdSession = true;
         matters.runMade(sessionId, task.id);
         sessions = asOwner ?? await systemSessionsForSession(host, sessionId);
       }
@@ -1503,7 +1521,8 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
       const notebookChanged = continuing && (followedAt !== undefined
         ? (task.notebookUpdatedAt ?? 0) > followedAt
         : notebookRev > 0 && task.notebookSentRev !== notebookRev);
-      const text = composeAgentPrompt(task, wake, { continuing, notebookChanged, ...(fresh ? { fresh } : {}) });
+      const handover = createdSession && !wake.closing ? await handoverFor(task, sessionId, sameTopic, personal) : undefined;
+      const text = composeAgentPrompt(task, wake, { continuing, notebookChanged, ...(fresh ? { fresh } : {}), ...(handover ? { handover } : {}) });
       const sender = sessions;
       const target = sessionId;
       // The session validates the files again and hands them to the model.

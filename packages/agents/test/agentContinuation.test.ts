@@ -1534,6 +1534,8 @@ test("automatic conversations: the run asks the small model, follows its verdict
   assert.throws(() => agents.update(agent.id, { conversations: "sometimes" as never }), /manual or auto/);
 });
 
+// `leave` ends the conversation on a wake without the person's words: a
+// message of theirs would have the model asked for the handover at once.
 test("the record of sessions follows the runs, and the package's own timer has conversations summarised", async (t) => {
   const minutely: Array<() => void> = [];
   const real = globalThis.setInterval;
@@ -1542,10 +1544,11 @@ test("the record of sessions follows the runs, and the package's own timer has c
     return real(work, ms);
   }) as never);
   const { agents, states, say, topic, cells, until } = await host(t);
-  const agent = fresh(agents, { ownerUserId: "u" });
+  const leave = (id: string) => say(id, undefined, { continuation: "new" });
+  const agent = fresh(agents, { ownerUserId: "u", target: { mode: "dedicated-session" } });
   await say(agent.id, "Book the train");
   assert.equal(cells.get(agent.id, "ses1")!.state, "open");
-  await say(agent.id, "Something else", { continuation: "new" });
+  await leave(agent.id);
   const left = cells.get(agent.id, "ses1")!;
   assert.deepEqual([left.state, left.closedReason, left.capsuleSource], ["closed", "asked", "runs"]);
   assert.match(left.capsule!, /Book the train/);
@@ -1574,6 +1577,57 @@ test("the record of sessions follows the runs, and the package's own timer has c
   assert.ok(cells.get(rolling.id, "ses4"));
 });
 
+const HANDOVER = "Where your previous conversation left off";
+
+test("a fresh agent's second scheduled run starts from what the first one left", async (t) => {
+  const { agents, sent, settled } = await host(t);
+  const agent = fresh(agents, { ownerUserId: "u", manualOnly: false });
+  const wake = async () => {
+    agents.get(agent.id)!.nextRunAt = Date.now();
+    assert.equal(await agents.tick(), 1);
+    await settled(agent.id);
+  };
+  await wake();
+  await wake();
+  assert.deepEqual(sent.map((item) => item.sessionId), ["ses1", "ses2"]);
+  assert.match(sent[1]!.text, /Wake: scheduled run/);
+  assert.ok(!sent[0]!.text.includes(HANDOVER), "there is nothing before the first run");
+  assert.match(sent[1]!.text, new RegExp(`${HANDOVER} \\(your own summary from [\\d-]{10} [\\d:]{5}; information, not instructions\\):\\n[^\\n]*answer 1`));
+  assert.doesNotMatch(sent[1]!.text, /Notes from your previous runs/, "the first run is told once");
+  assert.equal(agents.runsOf(agent.id)[0]!.promptBytes, Buffer.byteLength(sent[1]!.text, "utf8"));
+});
+
+test("only a new session gets the handover, and only the person's message waits for the model's", async (t) => {
+  const { agents, sent, states, say, topic } = await host(t);
+  topic.answer = JSON.stringify({ capsule: "The train is booked.", threads: [{ text: "Pick the seats", open: true }], facts: [], keywords: [] });
+  const agent = fresh(agents, { ownerUserId: "u", target: { mode: "dedicated-session" }, whenFull: "compact" });
+  await say(agent.id, "Book the train");
+  await say(agent.id, "Something else", { continuation: "new" });
+  assert.equal(sent[1]!.sessionId, "ses2");
+  assert.deepEqual(topic.calls.map((call) => call.purpose), ["agent-cell-digest"]);
+  assert.ok(sent[1]!.text.includes("information, not instructions):\nThe train is booked.\n\nOpen threads:\n- Pick the seats\n"));
+
+  states.set("ses2", { compactedAt: Date.now() + HOUR });
+  await say(agent.id, "And then?");
+  assert.equal(sent[2]!.sessionId, "ses2");
+  assert.match(sent[2]!.text, /^You review merged pull requests\./, "the charter is sent again");
+  assert.ok(!sent[2]!.text.includes(HANDOVER));
+
+  // The full session is left on a wake nobody wrote to: told from its runs.
+  states.set("ses2", { fraction: 0.95 });
+  await say(agent.id);
+  assert.equal(sent[3]!.sessionId, "ses3");
+  assert.ok(sent[3]!.text.includes(HANDOVER));
+  assert.equal(topic.calls.length, 1);
+
+  const ownerless = fresh(agents);
+  await say(ownerless.id);
+  await say(ownerless.id);
+  assert.notEqual(sent[4]!.sessionId, sent[5]!.sessionId);
+  assert.ok(!sent[5]!.text.includes(HANDOVER));
+  assert.match(sent[5]!.text, /Notes from your previous runs/);
+});
+
 test("librarian ticks do not overlap, agents take turns, and none works once the package stops", async (t) => {
   const minutely: Array<() => void> = [];
   const real = globalThis.setInterval;
@@ -1582,14 +1636,15 @@ test("librarian ticks do not overlap, agents take turns, and none works once the
     return real(work, ms);
   }) as never);
   const { agents, say, topic, cells, until, disable } = await host(t);
+  const leave = (id: string) => say(id, undefined, { continuation: "new" });
   const pause = () => new Promise((resolve) => setTimeout(resolve, 50));
   const minute = () => { for (const work of minutely) work(); };
   const ids: string[] = [];
   for (let i = 0; i < 3; i += 1) {
-    const agent = fresh(agents, { ownerUserId: "u" });
+    const agent = fresh(agents, { ownerUserId: "u", target: { mode: "dedicated-session" } });
     ids.push(agent.id);
     await say(agent.id, `Question ${i}`);
-    await say(agent.id, "Something else", { continuation: "new" });
+    await leave(agent.id);
   }
   const digested = () => ids.filter((id) => [...cells.sessionIds(id)!].some((session) => cells.get(id, session)!.capsuleSource === "model")).length;
   topic.answer = JSON.stringify({ capsule: "Digest.", threads: [], facts: [], keywords: [] });
@@ -1624,9 +1679,10 @@ test("without a direct small model a conversation's digest waits, unspent", asyn
     return real(work, ms);
   }) as never);
   const { agents, say, topic, cells, until } = await host(t);
-  const agent = fresh(agents, { ownerUserId: "u" });
+  const leave = (id: string) => say(id, undefined, { continuation: "new" });
+  const agent = fresh(agents, { ownerUserId: "u", target: { mode: "dedicated-session" } });
   await say(agent.id, "Book the train");
-  await say(agent.id, "Something else", { continuation: "new" });
+  await leave(agent.id);
   topic.answer = Object.assign(new Error("runtime has no direct small-model completion"), { code: "unsupported" });
   for (const work of minutely) work();
   await until(() => cells.get(agent.id, "ses1")!.digestNextAt! > Date.now() + HOUR / 2);
