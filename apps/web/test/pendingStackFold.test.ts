@@ -52,6 +52,8 @@ async function fixture(): Promise<string> {
     import Composer from "./components/Composer.tsx";
     import SessionWaitsLine from "./components/SessionWaitsLine.tsx";
     import SubagentActivityDock, { SubagentBranchScope } from "./components/SubagentActivityDock.tsx";
+    import AgentLiveStatusDock from "./components/AgentLiveStatusDock.tsx";
+    import { resolveSessionActivity } from "./sessionActivity.ts";
     import PendingChangesBar from "../../../packages/git/widgets/PendingChangesBar.tsx";
     import * as store from "./store.ts";
     const SID = "s1";
@@ -60,6 +62,9 @@ async function fixture(): Promise<string> {
     const queued = Number(params.get("queue") ?? "2");
     const files = params.get("files") === "1";
     const subagents = params.get("subagents") === "1";
+    // The agent's own turn still runs, and some of its subagents have settled.
+    const live = params.get("live") === "1";
+    const settled = { done: Number(params.get("done") ?? "0"), failed: Number(params.get("failed") ?? "0") };
     let queue = Array.from({ length: queued }, (_, index) => ({
       id: "q" + index, sessionId: SID, position: index, text: index === 0 ? "Run the tests after this and show the diff" : "Second", delivery: "queue", createdAt: index + 1,
     }));
@@ -73,7 +78,9 @@ async function fixture(): Promise<string> {
       const model = store.useActiveModel();
       return h(SubagentBranchScope, { sessionId: SID, model },
         files ? h("span", { className: "placed-mini-widget" }, h(PendingChangesBar)) : null,
-        subagents ? h(SubagentActivityDock) : null);
+        subagents ? live
+          ? h(AgentLiveStatusDock, { activity: resolveSessionActivity(store.getState().sessions.find((row) => row.id === SID), model.turn, []), model })
+          : h(SubagentActivityDock) : null);
     }
     function Dock() {
       const [stack] = useState(() => new PendingStackStore({ defaultFolded: params.get("phone") === "1", motion: () => params.get("motion") === "1" }));
@@ -88,17 +95,23 @@ async function fixture(): Promise<string> {
     store.publishProjectList(ticket, [{ id: "p1", path: "/repo", name: "Repo", createdAt: 0 }]);
     store.activateProject("p1");
     store.setModels([{ providerID: "anthropic", modelID: "opus", name: "Opus", connected: true, harnessId: "claude", context: 200000 }]);
-    const child = (id, title) => ({
-      id, projectId: "p1", parentId: SID, title, status: "working", createdAt: Date.now() - 60_000, updatedAt: Date.now(), lastTurnAt: Date.now() - 60_000,
+    const child = (id, title, status = "working") => ({
+      id, projectId: "p1", parentId: SID, title, status, createdAt: Date.now() - 60_000, updatedAt: Date.now(), lastTurnAt: Date.now() - 60_000,
       attention: { questions: 0, permissions: 0, unread: 0 }, model: OPUS, resolvedHarnessId: "claude",
     });
     store.setSessions("p1", [{
-      id: SID, projectId: "p1", title: "Stack", status: "idle", createdAt: 1, updatedAt: 1, lastTurnAt: 1,
+      id: SID, projectId: "p1", title: "Stack", status: live ? "working" : "idle", createdAt: 1, updatedAt: 1, lastTurnAt: 1,
       attention: { questions: 0, permissions: 0, unread: 0 }, model: OPUS, resolvedHarnessId: "claude",
       promptSuggestion: ${JSON.stringify(SUGGESTION)},
       contextWindow: { limitTokens: 200000, usedTokens: 68000, source: "native", updatedAt: Date.now(), harnessId: "claude" },
-    }, ...(subagents ? [child("c1", "Find the callers"), child("c2", "Run the web tests")] : [])]);
+    }, ...(subagents ? [child("c1", "Find the callers"), child("c2", "Run the web tests"),
+      ...Array.from({ length: settled.done }, (_, index) => child("done" + index, "Settled", "idle")),
+      ...Array.from({ length: settled.failed }, (_, index) => child("failed" + index, "Broken", "failed"))] : [])]);
     store.activateSession(SID);
+    if (live) store.applyEvents([
+      { type: "user/message", data: { text: "Review the patch" } },
+      { type: "turn/started", data: { turnId: "t1", model: OPUS } },
+    ].map((event, index) => ({ id: SID + "-l" + index, sessionId: SID, seq: index + 1, time: Date.now() - 28_000, v: 1, ...event })));
     if (files) {
       let seq = 0;
       const ev = (type, data) => ({ id: SID + "-e" + (++seq), sessionId: SID, seq, time: 1_700_000_000_000 + seq, type, data, v: 1 });
@@ -164,7 +177,8 @@ async function open(query = "", phone = false): Promise<{ page: Page; context: B
   const page = await context.newPage();
   await page.goto(`${ORIGIN}/${query}`);
   await page.waitForFunction(() => (window as unknown as { __ready?: boolean }).__ready === true);
-  await page.waitForSelector(".composer-suggestion", { state: "attached" });
+  // A running turn has no suggestion to wait for.
+  await page.waitForSelector(query.includes("live=1") ? ".subagent-island" : ".composer-suggestion", { state: "attached" });
   return { page, context };
 }
 
@@ -723,5 +737,37 @@ test("a line's own chevron folds that line alone and lights it first; Alt+click 
       "the tab holds its place while lines fold on their own");
   } finally {
     await context.close();
+  }
+});
+
+test("the settled tally stands on the agent's line with its words, time and branch count", { skip: !CHROME }, async () => {
+  for (const [name, query, phone] of [
+    ["phone, first line", "?live=1&subagents=1&done=1&failed=1&waits=0&queue=0", true],
+    ["phone, under another line", "?live=1&subagents=1&done=1&failed=1&queue=0", true],
+    ["desktop", "?live=1&subagents=1&done=1&failed=1&waits=0&queue=0", false],
+  ] as const) {
+    const { page, context } = await open(query, phone);
+    try {
+      await page.waitForSelector(".subagent-island-tally-failed");
+      // Where each part's text stands: its baseline, read off an empty inline
+      // block set after the words.
+      const baselines = await page.evaluate(() => Object.fromEntries([
+        ".agent-status-dock-state", ".agent-status-dock-time", ".subagent-island-tally > span",
+        ".subagent-island-tally-failed", ".subagent-island-fold-count",
+      ].map((selector) => {
+        const host = document.querySelector(`.subagent-island-line ${selector}`)!;
+        const mark = host.appendChild(document.createElement("i"));
+        mark.style.cssText = "display:inline-block;inline-size:0;block-size:0";
+        const { bottom } = mark.getBoundingClientRect();
+        mark.remove();
+        return [selector, bottom];
+      })));
+      const line = baselines[".agent-status-dock-time"]!;
+      for (const [selector, baseline] of Object.entries(baselines)) {
+        assert.ok(Math.abs(baseline - line) <= 1, `${name}: ${selector} stands ${(baseline - line).toFixed(2)}px off the line (${JSON.stringify(baselines)})`);
+      }
+    } finally {
+      await context.close();
+    }
   }
 });

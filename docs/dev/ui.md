@@ -5589,6 +5589,10 @@ Once the agent ends its turn the island keeps an idle line of its own
 so a parent that handed work off never looks idle.
 
 The branch is the list itself, shown at once: no head row and no *Stop all*.
+Before the fold the agent's line keeps a quiet tally (`.subagent-island-tally`,
+`subagentTally.ts`): *n done* and *n failed* count the subagents that settled
+since the person's latest message, on the line's own baseline; *n failed* opens
+the first failed one.
 The agent's own line ends in the branch's fold (`.subagent-island-fold`): the
 branch mark and count, the spine's token for it, then a `--muted` chevron, its
 glyph ending on the trailing column. It folds the list up into the line and
