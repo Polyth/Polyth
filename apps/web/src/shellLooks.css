@@ -155,7 +155,8 @@
      plate (--look-phone-select*, the look's selection by default) and carry
      a bar on its leading edge (--look-select-mark). Launchers are the look's
      tile, widgets its panel card. */
-  --look-phone-layer: color-mix(in srgb, var(--look-float) var(--look-overlay-a), transparent);
+  --look-phone-base: var(--look-float);
+  --look-phone-layer: color-mix(in srgb, var(--look-phone-base) var(--look-overlay-a), transparent);
   --look-phone-layer-blur: var(--look-float-blur);
   --look-phone-select: var(--look-select);
   --look-phone-select-edge: var(--look-select-edge);
@@ -857,8 +858,8 @@ body[data-shell-look]:not([data-shell-look="standard"]) .mobile-navigator {
   background: var(--look-phone-layer);
   backdrop-filter: var(--look-phone-layer-blur);
   /* The pinned header's plate and the bottom line (MobileNavigator.css, one
-     edge) paint the layer itself: it is all but opaque in every look. */
-  --nav-stick-surface: var(--look-phone-layer);
+     edge) paint its colour opaque, or the chats under them show through. */
+  --nav-stick-surface: var(--look-phone-base);
 }
 
 /* The row's fill layer (::before) starts where MobileNavigator.css puts it:
@@ -1318,7 +1319,6 @@ body[data-shell-look="paper"] {
   --look-column-radius: var(--look-float-radius);
   /* Phone (1h): the sheet; the current chat is ink, weight and an ink bar;
      launchers are ink glyphs on the sheet and a widget a ruled passage. */
-  --look-phone-layer: color-mix(in srgb, var(--bg) var(--look-overlay-a), transparent);
   --look-select-mark: var(--text);
   --look-tile: transparent;
   --look-tile-edge: none;
@@ -1536,7 +1536,7 @@ body[data-shell-look="monolith"] {
   /* Phone (1h): the phone layers are the backdrop, and the work on them is
      the sheet: the current chat, every launcher and every widget are raised
      pieces of it. */
-  --look-phone-layer: color-mix(in srgb, var(--look-backdrop) var(--look-overlay-a), transparent);
+  --look-phone-base: var(--look-backdrop);
   --look-phone-select: var(--look-sheet-solid);
   --look-phone-select-edge: var(--look-sheet-shadow);
   --look-list-select: var(--look-select);
@@ -1561,7 +1561,7 @@ body[data-shell-look="monolith"] {
 
 html.light body[data-shell-look="monolith"] {
   --look-ink-quiet: var(--text-dim);
-  --look-backdrop: color-mix(in srgb, var(--bg) 90%, var(--text) 8%);
+  --look-backdrop: color-mix(in srgb, var(--bg), var(--text) 8%);
   --look-sheet-solid: color-mix(in srgb, var(--bg) 70%, white);
   --look-sheet-shadow: 0 0 0 1px var(--look-edge), 0 4px 14px -8px rgba(0, 0, 0, 0.14), 0 1px 2px rgba(0, 0, 0, 0.06);
   --look-float-shadow: 0 10px 28px -16px rgba(0, 0, 0, 0.22);

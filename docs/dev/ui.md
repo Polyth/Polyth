@@ -864,15 +864,17 @@ lag the list, on a throttled CPU included:
   group) rises over the pinned header: a tap there is the header's under
   every motion setting (`mobileNavigatorLayout.test.ts`).
 - The chats pass behind one plate, `.mobile-nav-stick`: a sticky strip
-  rendered before the first project, as tall as a header, under the headers
-  and over the bodies. It paints the sheet's own opaque material
-  (`--nav-stick-surface`; a look paints its phone layer) and fades over the
-  header's own bottom air (`--nav-stick-fade`). A backdrop blur cannot stand
+  rendered before the first project, under the headers and over the bodies.
+  It paints the sheet's own opaque material (`--nav-stick-surface`; a look
+  paints its phone layer's colour, `--look-phone-base`), solid for the whole header so the header's ink is
+  centred in it, and fades out below it (`--nav-stick-fade`). A backdrop blur cannot stand
   in for it: nested in the sheet's own blur it left the rows readable under
-  the header. On a translucent sheet the plate and the bottom line therefore
-  read as quiet bars a shade denser than the sheet. The driver switches the
-  plate off (`data-off`) while no project is pinned, so the sheet shows no
-  bar at rest.
+  the header. On a translucent sheet the plate and the bottom line are
+  therefore a shade denser than the sheet, so each runs on to its edge of the
+  screen: while a header is pinned the toolbar takes the plate's material and
+  drops its rule (`:has(.mobile-nav-stick:not([data-off]))`), and the two are
+  one bar, not a strip under the toolbar. The driver switches the plate off
+  (`data-off`) while no project is pinned, so the sheet shows no bar at rest.
 - The bottom line, `.mobile-nav-next` (`NavigatorNextLine.tsx`), lies over
   the list's last tap of height in the same material. It names the first
   project whose header is still below it; a tap goes there (the project

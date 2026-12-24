@@ -626,3 +626,48 @@ for (const motion of ["", ` data-low-power="true"`, ` data-reduce-animations="tr
     }
   });
 }
+
+// The pinned header and the toolbar above it are one bar: the same material
+// with no edge between them, and the header's ink centred in the solid part.
+// The bar used to start under the toolbar and fade over the header's own
+// bottom air, so it read as a stray strip with its contents sitting low.
+test("a pinned project header sits centred in one bar with the toolbar", { skip: !CHROME }, async () => {
+  assert.ok(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const rows = Array.from({ length: 24 }, (_, i) => session(`Chat ${i + 1}`, "")).join("");
+  await page.setContent(`<!doctype html><html dir="ltr"><head><style>${css}</style><style>html,body{margin:0}.mobile-navigator{position:fixed;inset:0;display:flex;flex-direction:column}*{transition:none!important}</style></head><body>
+    <nav class="mobile-navigator" style="animation:none"><div class="mobile-nav-toolbar" style="animation:none"></div>
+      <div class="mobile-nav-scroll" data-pins="" style="animation:none">
+        <div class="mobile-nav-stick" aria-hidden="true"><i></i></div>
+        ${project("first", "polyth", "", rows)}
+      </div></nav></body></html>`);
+  const bar = await page.evaluate(() => {
+    const toolbar = document.querySelector<HTMLElement>(".mobile-nav-toolbar")!;
+    const scroller = document.querySelector<HTMLElement>(".mobile-nav-scroll")!;
+    const stick = document.querySelector<HTMLElement>(".mobile-nav-stick")!;
+    const plate = stick.querySelector<HTMLElement>("i")!;
+    const head = document.querySelector<HTMLElement>("#first > .mobile-nav-project-head")!;
+    scroller.scrollTop = 140;
+    const box = plate.getBoundingClientRect();
+    const fade = document.createElement("div");
+    fade.style.cssText = "position:absolute;height:var(--nav-stick-fade)";
+    stick.append(fade);
+    const solid = box.height - fade.offsetHeight;
+    fade.remove();
+    const ink = [".project-glyph", ".mobile-nav-project-main", ".mobile-nav-project-action svg"].map((part) => {
+      const r = head.querySelector(part)!.getBoundingClientRect();
+      return r.top + r.height / 2 - box.top;
+    });
+    const pinned = { toolbar: getComputedStyle(toolbar).backgroundColor, rule: getComputedStyle(toolbar, "::after").opacity };
+    const surface = getComputedStyle(plate).backgroundColor;
+    const gap = box.top - toolbar.getBoundingClientRect().bottom;
+    stick.dataset.off = "";
+    return { solid, ink, pinned, surface, gap, head: head.offsetHeight, rest: getComputedStyle(toolbar).backgroundColor };
+  });
+  assert.ok(Math.abs(bar.gap) < 0.5, `the bar runs on from the toolbar (${bar.gap}px)`);
+  assert.equal(bar.pinned.toolbar, bar.surface, "the toolbar paints the plate's material");
+  assert.equal(bar.pinned.rule, "0", "no rule splits the bar");
+  assert.equal(bar.rest, "rgba(0, 0, 0, 0)", "at rest the toolbar is the sheet itself");
+  assert.ok(Math.abs(bar.solid - bar.head) < 0.5, `the solid part is the whole header (${bar.solid} of ${bar.head})`);
+  for (const centre of bar.ink) assert.ok(Math.abs(centre - bar.solid / 2) < 0.5, `ink centred in the bar (${centre} of ${bar.solid})`);
+});

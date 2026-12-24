@@ -1441,15 +1441,17 @@ body[data-desktop-low-resource="true"] .mobile-nav-search {
  * project header is the browser's own `position: sticky` on the list's top
  * line, so nothing follows the scroll from a script and nothing can lag it.
  * The chats under a pinned header pass behind one plate of the sheet's
- * material. On the
- * bottom edge one quiet line names the next project still below the screen
- * (NavigatorNextLine.tsx, navigatorEdge.ts). */
+ * material, which the toolbar above it takes on too, so the two are one bar
+ * from the top of the screen. On the bottom edge one quiet line names the
+ * next project still below the screen (NavigatorNextLine.tsx,
+ * navigatorEdge.ts). */
 .mobile-navigator {
   /* What hides the list under the pinned header and the bottom line: the
      sheet's own opaque material. A blur cannot stand in for it (rows stayed
      readable through a backdrop blur nested in the sheet's own), so on
-     glass the two read as quiet bars a shade denser than the sheet. A look
-     sets its phone layer (shellLooks.css). */
+     glass both are a shade denser than the sheet. Each therefore runs on to
+     its edge of the screen, never a strip with a border of its own. A look
+     sets its phone layer's colour (shellLooks.css). */
   --nav-stick-surface: var(--material-glass-strong);
   /* Soft edge where the list runs under either. */
   --nav-stick-fade: var(--space-2);
@@ -1465,10 +1467,11 @@ body[data-desktop-low-resource="true"] .mobile-nav-search {
 }
 
 /* The plate: one strip that rides the top line from the first project on,
-   under the headers and over their chats. It is as tall as a header and
-   fades out over the header's own bottom air. Before the first project is
-   pinned, and past the last one, nothing is pinned and the driver switches
-   it off (navigatorEdge.ts), so the sheet shows no bar at rest. */
+   under the headers and over their chats. It is solid for the whole header,
+   so the header's ink stands in its middle, and fades out below it, where
+   the chats dissolve. Before the first project is pinned, and past the last
+   one, nothing is pinned and the driver switches it off (navigatorEdge.ts),
+   so the sheet shows no bar at rest. */
 .mobile-nav-stick {
   position: sticky;
   top: calc(-1 * var(--nav-scroll-lead));
@@ -1482,7 +1485,7 @@ body[data-desktop-low-resource="true"] .mobile-nav-search {
   top: 0;
   right: calc(-1 * max(var(--nav-edge), var(--safe-right)));
   left: calc(-1 * max(var(--nav-edge), var(--safe-left)));
-  height: calc(var(--tap) + 4px);
+  height: calc(var(--tap) + 4px + var(--nav-stick-fade));
   background: var(--nav-stick-surface);
   -webkit-mask-image: linear-gradient(#000 calc(100% - var(--nav-stick-fade)), transparent);
   mask-image: linear-gradient(#000 calc(100% - var(--nav-stick-fade)), transparent);
@@ -1490,6 +1493,24 @@ body[data-desktop-low-resource="true"] .mobile-nav-search {
 }
 
 .mobile-nav-stick[data-off] > i {
+  opacity: 0;
+}
+
+/* The toolbar is the bar's upper half while a header is pinned: it takes the
+   plate's material on the plate's own clock and drops the rule between them. */
+.mobile-nav-toolbar {
+  transition: background-color var(--motion-fast) var(--motion-ease);
+}
+
+.mobile-nav-toolbar::after {
+  transition: opacity var(--motion-fast) var(--motion-ease);
+}
+
+.mobile-navigator:has(> .mobile-nav-scroll > .mobile-nav-stick:not([data-off])) > .mobile-nav-toolbar {
+  background-color: var(--nav-stick-surface);
+}
+
+.mobile-navigator:has(> .mobile-nav-scroll > .mobile-nav-stick:not([data-off])) > .mobile-nav-toolbar::after {
   opacity: 0;
 }
 
