@@ -1,11 +1,11 @@
 // A session's handover summary ("capsule"), built from its run records without
 // any model. Pure and browser-safe. The text quotes the person and the agent:
 // whoever puts it into a prompt frames it as data.
-import { clip, formatWhen, journalNotes, noteText } from "./agentPrompt.ts";
+import { CAPSULE_LIMIT, clip, formatWhen, journalNotes, noteText } from "./agentPrompt.ts";
 import { openNeeds } from "./agentReport.ts";
 import type { ScheduleRunRecord } from "./index.ts";
 
-export const CAPSULE_LIMIT = 1200;
+export { CAPSULE_LIMIT };
 const WORDS_LIMIT = 200;
 const NEEDS_SHOWN = 3;
 const NEED_LIMIT = 160;

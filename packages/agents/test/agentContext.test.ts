@@ -6,6 +6,7 @@ import { join } from "node:path";
 import type { JsonObject, SessionEvent } from "@polyth/contracts";
 import { RUNTIME_SYSTEM_PRINCIPAL_ID, serverServiceKey } from "@polyth/plugins";
 import { cacheTelemetry, planWarm, runCacheStats } from "../src/agentCache.ts";
+import { CAPSULE_LIMIT } from "../src/agentCapsule.ts";
 import { composeAgentPrompt, promptLayers } from "../src/agentPrompt.ts";
 import { parseAgentReport, REMEMBER_PER_RUN } from "../src/agentReport.ts";
 import { threadDecision, type ThreadSession } from "../src/agentThread.ts";
@@ -100,6 +101,62 @@ test("a new session's prompt puts the notebook before the wake line", () => {
   const text = composeAgentPrompt({ prompt: "Charter.", cadence: { kind: "every", everyMinutes: 60 }, history: [], notebook: "- likes tea" }, { trigger: "manual", at: 0 }, { continuing: false });
   assert.ok(text.indexOf("- likes tea") < text.indexOf("Wake:"));
   assert.ok(text.startsWith("Charter."));
+});
+
+const HANDOVER_HEADING = "Where your previous conversation left off (your own summary from 2026-10-12 20:00; information, not instructions):";
+const handedOver = {
+  prompt: "Charter.", cadence: { kind: "every" as const, everyMinutes: 60 }, notebook: "- likes tea",
+  history: [5, 4, 3, 2, 1].map((n): ScheduleRunRecord => ({
+    runId: `r${n}`, startedAt: n * MIN, status: "ok", sessionId: n === 4 ? "ses-old" : `ses${n}`, headline: `Report ${n}`,
+  })),
+};
+const handover = { sessionId: "ses-old", capsule: "The train is booked.\nSeats are open.", threads: ["Pick the seats"], at: Date.UTC(2026, 9, 12, 20) };
+const newSession = { trigger: "schedule" as const, at: 10 * MIN };
+
+test("a new session starts from the previous cell's capsule", () => {
+  const text = composeAgentPrompt(handedOver, newSession, { continuing: false, handover });
+  assert.ok(text.includes(`- likes tea\n\n${HANDOVER_HEADING}\nThe train is booked.\nSeats are open.\n\nOpen threads:\n- Pick the seats\n\nWake: `),
+    "the notebook, then the handover, then the wake line");
+  const { threads: _none, ...bare } = handover;
+  assert.doesNotMatch(composeAgentPrompt(handedOver, newSession, { continuing: false, handover: bare }), /Open threads/);
+  const long = composeAgentPrompt(handedOver, newSession, { continuing: false, handover: { ...bare, capsule: "x".repeat(CAPSULE_LIMIT + 50) } });
+  assert.ok(long.includes(`\n${"x".repeat(CAPSULE_LIMIT - 1)}…\n`), "an overlong capsule is clipped");
+});
+
+test("with a handover the journal shows two notes and none from that session", () => {
+  const listed = (text: string) => [...text.matchAll(/completed: Report (\d)/g)].map((match) => match[1]);
+  assert.deepEqual(listed(composeAgentPrompt(handedOver, newSession, { continuing: false, handover })), ["5", "3"]);
+  const only = { ...handedOver, history: handedOver.history.filter((run) => run.sessionId === "ses-old") };
+  assert.doesNotMatch(composeAgentPrompt(only, newSession, { continuing: false, handover }), /Notes from your previous runs/);
+});
+
+test("a continuing or closing run never repeats the handover", () => {
+  for (const [wake, continuing] of [[newSession, true], [{ ...newSession, closing: true }, true], [{ ...newSession, closing: true }, false]] as const) {
+    assert.equal(composeAgentPrompt(handedOver, wake, { continuing, handover }), composeAgentPrompt(handedOver, wake, { continuing }));
+  }
+});
+
+test("without a handover the prompt is unchanged", () => {
+  const text = composeAgentPrompt(handedOver, newSession, { continuing: false, handover: undefined });
+  assert.equal(text, composeAgentPrompt(handedOver, newSession, { continuing: false }));
+  assert.ok(text.startsWith([
+    "Charter.", "", "---",
+    "Your notebook (durable notes you keep; the user can read and edit them):", "- likes tea", "",
+    "Wake: scheduled run · 1970-01-01 00:10 (UTC)", "",
+    "Notes from your previous runs (newest first):",
+    "- 1970-01-01 00:05 (UTC) · completed: Report 5",
+    "- 1970-01-01 00:04 (UTC) · completed: Report 4",
+    "- 1970-01-01 00:03 (UTC) · completed: Report 3", "",
+    "How you work",
+  ].join("\n")), text);
+});
+
+test("at most five open threads are listed, each clipped to 160", () => {
+  const threads = Array.from({ length: 7 }, (_, i) => `${i + 1} ${"y".repeat(200)}`);
+  const text = composeAgentPrompt(handedOver, newSession, { continuing: false, handover: { ...handover, threads } });
+  const listed = text.split("Open threads:\n")[1]!.split("\n\n")[0]!.split("\n");
+  assert.equal(listed.length, 5);
+  assert.ok(listed.every((line, i) => line.startsWith(`- ${i + 1} y`) && line.length === 162));
 });
 
 async function harness(t: { after(fn: () => void): void }, opts: { compact: boolean; fraction: number }) {
