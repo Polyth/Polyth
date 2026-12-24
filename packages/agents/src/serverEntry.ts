@@ -1411,8 +1411,8 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
       let left: { sessionId: string; reason: AgentFreshReason } | undefined;
       // The run carries the person's words.
       let personal = false;
-      // The session the person's message is still about, should this run not go on in it.
-      let sameTopic: string | undefined;
+      // The session the person's message answers, should this run not go on in it.
+      let answered: string | undefined;
       let createdSession = false;
       if (mode === "existing-session") {
         sessionId = task.target?.sessionId ?? task.sessionId;
@@ -1435,7 +1435,6 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
         }, threadSessionOf);
         if (automatic && personal && choice.decision.continue && choice.candidate) {
           const verdict = await topicVerdict(task, choice.decision.sessionId, wake.input ?? "", runId);
-          if (verdict === "same") sameTopic = choice.candidate.sessionId;
           choice.decision = autoThreadDecision(choice.decision, {
             lapsed: wake.at - choice.candidate.at > FOLLOW_UP_WINDOW_MS,
             verdict,
@@ -1454,6 +1453,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
             if (!sessions.compact) {
               // The harness cannot compact: fall back to a new session.
               left = { sessionId, reason: "context-full" };
+              if (personal) answered = sessionId;
               sessionId = undefined;
               continuing = false;
               continued = false;
@@ -1469,6 +1469,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
           }
         } else {
           if (choice.candidate && LEAVING.has(decision.reason)) left = { sessionId: choice.candidate.sessionId, reason: decision.reason };
+          if (personal) answered = choice.candidate?.sessionId;
           if (mode === "dedicated-session") {
             rollingKey = currentKey;
             if (decision.reason === "instructions-changed" || decision.reason === "context-full" || decision.reason === "compacted") {
@@ -1521,7 +1522,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
       const notebookChanged = continuing && (followedAt !== undefined
         ? (task.notebookUpdatedAt ?? 0) > followedAt
         : notebookRev > 0 && task.notebookSentRev !== notebookRev);
-      const handover = createdSession && !wake.closing ? await handoverFor(task, sessionId, sameTopic, personal) : undefined;
+      const handover = createdSession && !wake.closing ? await handoverFor(task, sessionId, answered, personal) : undefined;
       const text = composeAgentPrompt(task, wake, { continuing, notebookChanged, ...(fresh ? { fresh } : {}), ...(handover ? { handover } : {}) });
       const sender = sessions;
       const target = sessionId;

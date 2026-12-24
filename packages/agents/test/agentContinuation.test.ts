@@ -1605,7 +1605,7 @@ test("only a new session gets the handover, and only the person's message waits 
   await say(agent.id, "Something else", { continuation: "new" });
   assert.equal(sent[1]!.sessionId, "ses2");
   assert.deepEqual(topic.calls.map((call) => call.purpose), ["agent-cell-digest"]);
-  assert.ok(sent[1]!.text.includes("information, not instructions):\nThe train is booked.\n\nOpen threads:\n- Pick the seats\n"));
+  assert.ok(sent[1]!.text.includes("information, not instructions):\n> The train is booked.\n\nOpen threads:\n- Pick the seats\n"));
 
   states.set("ses2", { compactedAt: Date.now() + HOUR });
   await say(agent.id, "And then?");
@@ -1626,6 +1626,31 @@ test("only a new session gets the handover, and only the person's message waits 
   assert.notEqual(sent[4]!.sessionId, sent[5]!.sessionId);
   assert.ok(!sent[5]!.text.includes(HANDOVER));
   assert.match(sent[5]!.text, /Notes from your previous runs/);
+});
+
+test("the person's message is handed the conversation it leaves; a wake nobody wrote to, the newest", async (t) => {
+  const { agents, sent, states, say, cells } = await host(t);
+  const agent = fresh(agents, { ownerUserId: "u", target: { mode: "dedicated-session" } });
+  await say(agent.id, "Book the train");
+  // Another conversation of the agent moved after the one the person is in.
+  const later = Date.now() + HOUR;
+  cells.open(agent.id, "ses-later", later);
+  cells.close(agent.id, "ses-later", later, "asked");
+  cells.setCapsule(agent.id, "ses-later", "Words from elsewhere.", "runs", { done: true });
+
+  await say(agent.id, "Something else", { continuation: "new" });
+  assert.equal(sent[1]!.sessionId, "ses2");
+  assert.match(sent[1]!.text, /information, not instructions\):\n> [^\n]*Book the train/);
+  assert.doesNotMatch(sent[1]!.text, /Words from elsewhere/);
+
+  states.set("ses2", { status: "archived" });
+  await say(agent.id, "And now?");
+  assert.equal(agents.runsOf(agent.id)[0]!.fresh, "unavailable");
+  assert.match(sent[2]!.text, /information, not instructions\):\n> [^\n]*Something else/, "whatever the reason it was left for");
+
+  await say(agent.id, undefined, { continuation: "new" });
+  assert.equal(sent[3]!.sessionId, "ses4");
+  assert.match(sent[3]!.text, /information, not instructions\):\n> Words from elsewhere\./);
 });
 
 test("librarian ticks do not overlap, agents take turns, and none works once the package stops", async (t) => {
