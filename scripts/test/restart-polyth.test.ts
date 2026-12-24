@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { assetUrls, DEFAULT_OPTIONS, parseDeploymentEnv, parseRestartArgs, waitUntil } from "../restart-polyth.ts";
+import { assetUrls, DEFAULT_OPTIONS, parseDeploymentEnv, parseRestartArgs, turnWatch, waitUntil } from "../restart-polyth.ts";
 
 test("defaults wait for idle agents, boot-test the tree and never force", () => {
   const parsed = parseRestartArgs([]);
@@ -73,6 +73,39 @@ test("waitUntil with stable restarts the streak on a miss", async () => {
   });
   assert.equal(value, true);
   assert.equal(calls, 4);
+});
+
+test("while a known turn runs, only that turn is asked about", async () => {
+  const running = new Set(["a", "b"]);
+  let lists = 0;
+  const poll = turnWatch(async () => {
+    lists++;
+    return [...running];
+  }, async (id) => running.has(id));
+  assert.deepEqual(await poll(), ["a", "b"]);
+  running.delete("a");
+  assert.deepEqual(await poll(), ["b"]);
+  assert.deepEqual(await poll(), ["b"]);
+  assert.equal(lists, 1);
+  // "c" started while "b" ran: only the list can tell.
+  running.delete("b");
+  running.add("c");
+  assert.deepEqual(await poll(), ["c"]);
+  running.clear();
+  assert.deepEqual(await poll(), []);
+  assert.deepEqual(await poll(), []);
+  assert.equal(lists, 4);
+});
+
+test("a turn the server cannot answer for is looked up in the list", async () => {
+  let listed = ["a"];
+  const poll = turnWatch(async () => listed, async () => {
+    throw new Error("HTTP 404");
+  });
+  assert.deepEqual(await poll(), ["a"]);
+  assert.deepEqual(await poll(), ["a"]);
+  listed = [];
+  assert.deepEqual(await poll(), []);
 });
 
 test("assetUrls lists the page, entry, marker and every package module and style", () => {

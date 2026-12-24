@@ -145,6 +145,29 @@ export async function waitUntil<T>(
   }
 }
 
+/**
+ * The turns that hold the restart, asked as cheaply as the answer allows.
+ * `list` walks every chat and stalls the live server for about half a second,
+ * and a wait can last hours. One turn is enough to keep waiting, so while a
+ * known turn runs only the known ones are asked about. Only `list` can say
+ * that nothing runs.
+ */
+export function turnWatch(
+  list: () => Promise<string[]>,
+  running: (id: string) => Promise<boolean>,
+): () => Promise<string[]> {
+  let known: string[] = [];
+  return async () => {
+    const left: string[] = [];
+    for (const id of known) {
+      // A chat deleted meanwhile has no answer; the list decides.
+      if (await running(id).catch(() => false)) left.push(id);
+    }
+    known = left.length > 0 ? left : await list();
+    return known;
+  };
+}
+
 /** Everything a browser needs to boot the shell: the page, its entry script,
  *  the generation marker and each package module and stylesheet the manifest
  *  lists. A half-written dist is missing at least one of them. */
@@ -415,24 +438,32 @@ async function bootCanary(): Promise<void> {
  *  server needs over 10 s, and three such polls ended the whole wait. */
 const PATIENT_ANSWER_MS = 60_000;
 
+async function getJson<T>(path: string, answerMs: number): Promise<T> {
+  const response = await fetch(`${base}${path}`, { signal: AbortSignal.timeout(answerMs) });
+  if (!response.ok) throw new Error(`${path} answered HTTP ${response.status}`);
+  return await response.json() as T;
+}
+
+/** Whether the server's shutdown would have to wait for this session. A
+ *  question left open with no running turn does not hold the drain. */
+async function turnRuns(id: string, answerMs: number): Promise<boolean> {
+  const { debug } = await getJson<{ debug?: { status?: string; runtime?: { activeTurn?: boolean } } }>(
+    `/api/agent/sessions/${id}/debug`,
+    answerMs,
+  );
+  return debug?.status === "working" || debug?.runtime?.activeTurn === true;
+}
+
 /** Sessions whose turn the server's shutdown would have to wait for. */
 async function activeTurns(answerMs = 10_000): Promise<string[]> {
-  const getJson = async <T>(path: string): Promise<T> => {
-    const response = await fetch(`${base}${path}`, { signal: AbortSignal.timeout(answerMs) });
-    if (!response.ok) throw new Error(`${path} answered HTTP ${response.status}`);
-    return await response.json() as T;
-  };
   const list = async (status: string): Promise<string[]> =>
     (await getJson<{ sessions?: { session: { id: string } }[] }>(
       `/api/agent/sessions?status=${status}&limit=200&recentEvents=0`,
+      answerMs,
     )).sessions?.map((entry) => entry.session.id) ?? [];
   const ids = await list("working");
   for (const id of await list("waiting")) {
-    // A question left open with no running turn does not hold the drain.
-    const { debug } = await getJson<{ debug?: { runtime?: { activeTurn?: boolean } } }>(
-      `/api/agent/sessions/${id}/debug`,
-    );
-    if (debug?.runtime?.activeTurn === true) ids.push(id);
+    if (await turnRuns(id, answerMs)) ids.push(id);
   }
   return ids;
 }
@@ -440,12 +471,13 @@ async function activeTurns(answerMs = 10_000): Promise<string[]> {
 /** Resolves with how long it waited; refuses with the server untouched. */
 async function waitForIdle(maxWaitMs: number): Promise<number> {
   const started = Date.now();
+  const poll = turnWatch(() => activeTurns(PATIENT_ANSWER_MS), (id) => turnRuns(id, PATIENT_ANSWER_MS));
   let last: string[] = [];
   let loggedAt = 0;
   let errors = 0;
   const idle = await waitUntil(async () => {
     try {
-      last = await activeTurns(PATIENT_ANSWER_MS);
+      last = await poll();
       errors = 0;
     } catch (error) {
       // One slow poll is not an answer; three in a row is.
