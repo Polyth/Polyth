@@ -150,6 +150,8 @@ export interface ScheduleRunRecord {
   status: ScheduleRunStatus;
   error?: string;
   sessionId?: string;
+  /** UTF-8 bytes of the composed text the run sent. */
+  promptBytes?: number;
   /** Seq of this run's `schedule/run-started` event; settlement only reads
    *  the target session's events after it. */
   markerSeq?: number;
@@ -931,6 +933,8 @@ export interface ScheduleRunOutcome {
   rotated?: ScheduleRunRecord["rotated"];
   /** Notebook revision the run's prompt carried, when it carried one. */
   notebookRev?: number;
+  /** UTF-8 bytes of the composed text the run sent. */
+  promptBytes?: number;
   /** 1-based backup that admitted the run; absent = the main route. */
   backup?: number;
   /** See the run record's fields of the same names. */
@@ -2247,6 +2251,7 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
           rec.sessionId = outcome.sessionId;
           task.lastSessionId = outcome.sessionId;
         }
+        if (outcome?.promptBytes !== undefined) rec.promptBytes = outcome.promptBytes;
         if (outcome?.markerSeq !== undefined) rec.markerSeq = outcome.markerSeq;
         if (outcome?.queueId) rec.queueId = outcome.queueId;
         if (outcome?.turnId) rec.turnId = outcome.turnId;

@@ -1353,7 +1353,7 @@ test("closing starts a handover run in the old conversation and the message in a
   assert.equal(sent[2]!.displayText, "Now the flaky test");
   assert.match(sent[2]!.text, /^You review merged pull requests/, "a new conversation gets the charter");
   assert.match(sent[2]!.text, /Your notebook[^\n]*\nPrefers short reports\./);
-  assert.match(sent[2]!.text, /The person closed your previous conversation; what matters from it is in your notebook below\./);
+  assert.match(sent[2]!.text, /The person closed your previous conversation; what matters from it is in your notebook\./);
   assert.match(sent[2]!.text, /Input from the user:\nNow the flaky test/);
 
   const closingRun = runs()[1]!;

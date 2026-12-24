@@ -96,6 +96,12 @@ test("a report keeps eight Remember lines, the number the closing prompt asks fo
   assert.equal(REMEMBER_PER_RUN, 8);
 });
 
+test("a new session's prompt puts the notebook before the wake line", () => {
+  const text = composeAgentPrompt({ prompt: "Charter.", history: [], notebook: "- likes tea" }, { trigger: "manual", at: 0 }, { continuing: false });
+  assert.ok(text.indexOf("- likes tea") < text.indexOf("Wake:"));
+  assert.ok(text.startsWith("Charter."));
+});
+
 async function harness(t: { after(fn: () => void): void }, opts: { compact: boolean; fraction: number }) {
   const dir = mkdtempSync(join(tmpdir(), "polyth-agent-context-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -214,6 +220,7 @@ test("a harness that cannot compact falls back to a new session", async (t) => {
   await agents.runNow(agent.id);
   await settled(agent.id);
   assert.deepEqual(sent.map((item) => item.sessionId), ["ses1", "ses2"]);
+  assert.equal(agents.runsOf(agent.id)[0]!.promptBytes, Buffer.byteLength(sent[1]!.text, "utf8"));
   assert.equal(agents.runsOf(agent.id)[0]!.rotated, "context-full");
   await assert.rejects(call(`/api/schedule/${agent.id}/context`, "POST", { action: "compact" }), /cannot compact/);
 });

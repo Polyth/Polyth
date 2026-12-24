@@ -132,7 +132,7 @@ interface ComposeOptions {
 }
 
 /** The one sentence a run that follows a closed conversation starts with. */
-const CLOSED_FRESH_NOTE = "The person closed your previous conversation; what matters from it is in your notebook below.";
+const CLOSED_FRESH_NOTE = "The person closed your previous conversation; what matters from it is in your notebook.";
 
 /** What a closing run is for: nothing but the handover to the next
  *  conversation. */
@@ -153,12 +153,13 @@ export function composeAgentPrompt(
   opts: ComposeOptions,
 ): string {
   const zone = zoneOf(task);
-  const lines = [wakeLine(wake, zone)];
+  const lines: string[] = [];
   const notebook = task.notebook?.trim();
-  if (notebook && (!opts.continuing || opts.notebookChanged)) {
-    lines.push("", opts.continuing
-      ? "Your notebook changed (the user edited it); this is its current text:"
-      : "Your notebook (durable notes you keep; the user can read and edit them):", notebook);
+  // A new session reads what it remembers before what woke it.
+  if (notebook && !opts.continuing) lines.push("Your notebook (durable notes you keep; the user can read and edit them):", notebook, "");
+  lines.push(wakeLine(wake, zone));
+  if (notebook && opts.continuing && opts.notebookChanged) {
+    lines.push("", "Your notebook changed (the user edited it); this is its current text:", notebook);
   } else if (!notebook && opts.continuing && opts.notebookChanged) {
     lines.push("", "The user cleared your notebook; notes you kept before no longer apply.");
   }
