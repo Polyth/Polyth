@@ -27,6 +27,8 @@ const NO_MODEL_MS = 60 * 60_000;
 const BATCH = 200;
 /** How many conversations back a handover looks for one with something to say. */
 const HANDOVER_CELLS = 3;
+/** Of this many newest cells: those no run went on in are not counted. */
+const HANDOVER_LOOK = 20;
 
 /** `whole` is false when the archive could not be read now. */
 export interface KnownRuns { runs: ScheduleRunRecord[]; whole: boolean }
@@ -296,6 +298,22 @@ export function createLibrarian(deps: LibrarianDeps): Librarian {
     return { ...handover, capsule: short ?? handover.capsule, report: report.text };
   };
 
+  /** The newest cells that hold a run. A start that failed leaves its cell
+   *  with none, and must not hide the conversation before it. */
+  const lately = (task: ScheduleTask, exceptSessionId: string): AgentCell[] => {
+    const here = new Set((task.history ?? []).map((run) => run.sessionId));
+    const found: AgentCell[] = [];
+    for (const cell of cells.recent(task.id, HANDOVER_LOOK, exceptSessionId)) {
+      if (found.length === HANDOVER_CELLS) break;
+      if (!cell.capsule && !here.has(cell.sessionId)) {
+        const { runs, whole } = deps.runsOf(task, cell.sessionId);
+        if (whole && !runs.length) continue;
+      }
+      found.push(cell);
+    }
+    return found;
+  };
+
   /** One agent's part of a tick. */
   const tend = async (task: ScheduleTask, share: TickShare): Promise<void> => {
     await backfill(task, share);
@@ -352,7 +370,7 @@ export function createLibrarian(deps: LibrarianDeps): Librarian {
       if (!serves(task)) return undefined;
       try {
         const named = prefer && prefer !== exceptSessionId ? cells.get(task.id, prefer) : undefined;
-        const recent = cells.recent(task.id, HANDOVER_CELLS, exceptSessionId);
+        const recent = lately(task, exceptSessionId);
         const from = named && named.state !== "forgotten"
           ? [named, ...recent.filter((cell) => cell.sessionId !== named.sessionId)].slice(0, HANDOVER_CELLS)
           : recent;

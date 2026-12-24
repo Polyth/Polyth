@@ -238,6 +238,22 @@ test("an open cell of quiet runs hands over what the one before it left, no more
   assert.equal(model.calls.length, 0);
 });
 
+test("starts that failed do not hide the last real conversation", async (t) => {
+  const { clock, librarian } = library(t);
+  const task = agentOf([run("r1", "s1", START)]);
+  librarian.runStarted(task, "s1", START);
+  for (const id of ["f1", "f2", "f3", "f4"]) {
+    librarian.runStarted(task, id, clock.now += MINUTE);
+    // The send was refused, so the run's record names no session.
+    const { sessionId: _, ...failed } = run(`r-${id}`, id, clock.now, { status: "failed", signal: undefined, headline: undefined });
+    task.history!.unshift(failed);
+  }
+  librarian.runStarted(task, "now", clock.now += MINUTE);
+  const handed = (await librarian.handover(task, "now"))!;
+  assert.equal(handed.sessionId, "s1");
+  assert.match(handed.capsule, /Report r1/);
+});
+
 test("only the person's message gets the newest report of the conversation it leaves, and it is not told twice", async (t) => {
   const { clock, cells, librarian, model } = library(t);
   const task = agentOf([run("r2", "s2", START + MINUTE, { summary: "Other." }), run("r1", "s1", START, { summary: "Item one.\nItem two." })]);
