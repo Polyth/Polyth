@@ -59,12 +59,15 @@ struct LiveSession {
     connection_id: String,
     host_endpoint_id: String,
     host_label: String,
-    endpoint: iroh::Endpoint,
+    /// The endpoint the link runs on. `None` while a lost link is redialed: the
+    /// dials own their endpoints then.
+    endpoint: Option<iroh::Endpoint>,
     /// The current transport. `None` while a lost connection is being
     /// re-established; the proxy keeps its origin and waits for the next one.
     link: watch::Sender<Option<Connection>>,
     /// Asks the control loop to prove the current link answers (a foreground
     /// return); a link that stays silent is replaced instead of waited out.
+    /// Also tells a loop that is dialing that its session is over.
     probe: Arc<Notify>,
     proxy: ProxyHandle,
 }
@@ -575,8 +578,9 @@ async fn dispatch(
                 // A status read is how the native shells react to returning to
                 // the foreground: let iroh re-probe paths that went stale while
                 // the app was suspended instead of waiting for an idle timeout.
-                let endpoint = session.endpoint.clone();
-                tokio::spawn(async move { endpoint.network_change().await });
+                if let Some(endpoint) = session.endpoint.clone() {
+                    tokio::spawn(async move { endpoint.network_change().await });
+                }
                 // The connection may have died while suspended without either
                 // side noticing yet: ask the host to answer now.
                 session.probe.notify_one();
@@ -618,12 +622,7 @@ async fn begin_pairing(
     let ticket = parse_pairing_ticket(raw).map_err(|error| error.code())?;
     let mut invite_secret = decode_invite_secret(&ticket).map_err(|error| error.code())?;
     let host_addr = endpoint_addr_from_ticket(&ticket).map_err(|error| error.code())?;
-    let policy = ticket
-        .candidates
-        .first()
-        .map(|candidate| transport_policy(&candidate.policy))
-        .transpose()?
-        .unwrap_or(TransportPolicy::DirectPreferred);
+    let policy = ticket_policy(&ticket)?;
     let identity_path = {
         let guard = state.lock().await;
         guard
@@ -744,6 +743,7 @@ async fn confirm_pairing(
         .pairing
         .remove(id)
         .ok_or(LinkError::PairingInvalid.code())?;
+    let policy = ticket_policy(&attempt.ticket)?;
     let (data_dir, metadata_lock, web_dist) = {
         let guard = state.lock().await;
         (
@@ -815,8 +815,12 @@ async fn confirm_pairing(
                 };
                 let (link, link_rx) = watch::channel(Some(attempt.connection.clone()));
                 let probe = Arc::new(Notify::new());
-                let reconnect_addr = endpoint_addr_from_ticket(&attempt.ticket)
-                    .unwrap_or_else(|_| iroh::EndpointAddr::new(attempt.connection.remote_id()));
+                let route = HostRoute::new(
+                    &attempt.endpoint,
+                    policy,
+                    endpoint_addr_from_ticket(&attempt.ticket)
+                        .unwrap_or_else(|_| iroh::EndpointAddr::new(attempt.connection.remote_id())),
+                );
                 let proxy = start_proxy(
                     link_rx,
                     web_dist,
@@ -844,7 +848,7 @@ async fn confirm_pairing(
                             connection_id: connection_id.clone(),
                             host_endpoint_id: connection_id.clone(),
                             host_label,
-                            endpoint: attempt.endpoint.clone(),
+                            endpoint: Some(attempt.endpoint.clone()),
                             link,
                             probe: probe.clone(),
                             proxy,
@@ -856,14 +860,16 @@ async fn confirm_pairing(
                 }
                 spawn_control_loop(
                     state.clone(),
-                    connection_id.clone(),
                     generation,
-                    attempt.send,
-                    attempt.recv,
-                    attempt.connection,
+                    Link {
+                        endpoint: attempt.endpoint,
+                        connection: attempt.connection,
+                        send: attempt.send,
+                        recv: attempt.recv,
+                        server_label: None,
+                    },
+                    route,
                     proxy_listener,
-                    attempt.endpoint,
-                    reconnect_addr,
                     probe,
                     trace,
                 );
@@ -1033,13 +1039,14 @@ async fn connect_existing(
             .map_err(|_| LinkError::PairingStorageFailed.code())?;
         addr = addr.with_relay_url(url);
     }
+    let route = HostRoute::new(&endpoint, policy, addr.clone());
     if prestart_asked(&params) && mode == ExistingConnectionMode::Active {
         return open_before_link(
             state,
             OriginFirst {
                 id: id.to_string(),
                 endpoint,
-                addr,
+                route,
                 launch,
                 web_dist,
                 data_dir,
@@ -1050,7 +1057,7 @@ async fn connect_existing(
         )
         .await;
     }
-    let connection = dial_host(&endpoint, addr.clone())
+    let connection = dial_host(&endpoint, addr)
         .await
         .map_err(|_| LinkError::TransportUnavailable.code())?;
     mark_launch(&launch, "linkConnectedAt");
@@ -1134,7 +1141,7 @@ async fn connect_existing(
                 connection_id: id.to_string(),
                 host_endpoint_id: id.to_string(),
                 host_label,
-                endpoint: endpoint.clone(),
+                endpoint: Some(endpoint.clone()),
                 link,
                 probe: probe.clone(),
                 proxy,
@@ -1146,14 +1153,16 @@ async fn connect_existing(
     }
     spawn_control_loop(
         state.clone(),
-        id.to_string(),
         generation,
-        send,
-        recv,
-        connection,
+        Link {
+            endpoint,
+            connection,
+            send,
+            recv,
+            server_label: None,
+        },
+        route,
         proxy_listener,
-        endpoint,
-        addr,
         probe,
         trace,
     );
@@ -1184,7 +1193,7 @@ fn launch_marked(launch: &LaunchPhases, phase: &str) -> bool {
 struct OriginFirst {
     id: String,
     endpoint: iroh::Endpoint,
-    addr: iroh::EndpointAddr,
+    route: HostRoute,
     launch: LaunchPhases,
     web_dist: Option<PathBuf>,
     data_dir: PathBuf,
@@ -1209,7 +1218,7 @@ async fn open_before_link(
     let OriginFirst {
         id,
         endpoint,
-        addr,
+        route,
         launch,
         web_dist,
         data_dir,
@@ -1256,7 +1265,7 @@ async fn open_before_link(
                 connection_id: id.clone(),
                 host_endpoint_id: id.clone(),
                 host_label,
-                endpoint: endpoint.clone(),
+                endpoint: None,
                 link,
                 probe: probe.clone(),
                 proxy,
@@ -1268,11 +1277,10 @@ async fn open_before_link(
     }
     tokio::spawn(dial_first_link(
         state,
-        id.clone(),
         generation,
-        proxy_listener,
         endpoint,
-        addr,
+        route,
+        proxy_listener,
         probe,
         trace,
         data_dir,
@@ -1287,80 +1295,47 @@ async fn open_before_link(
 #[allow(clippy::too_many_arguments)]
 async fn dial_first_link(
     state: Arc<Mutex<ClientState>>,
-    connection_id: String,
     generation: u64,
-    proxy_listener: OwnedLoopback,
     endpoint: iroh::Endpoint,
-    addr: iroh::EndpointAddr,
+    route: HostRoute,
+    proxy_listener: OwnedLoopback,
     probe: Arc<Notify>,
     trace: LaunchPhases,
     data_dir: PathBuf,
     metadata_lock: Arc<Mutex<()>>,
 ) {
-    let mut attempt = 0usize;
-    let (connection, send, recv, server_label) = loop {
-        if returned_during(&probe, tokio::time::sleep(reconnect_backoff(attempt)))
-            .await
-            .is_none()
-        {
-            attempt = 0;
-        }
-        attempt += 1;
-        // Disconnected, forgotten or replaced while this was waiting.
-        if !publish_link(&state, &connection_id, generation, None).await {
+    let link = match redial(&state, generation, Some(endpoint), &route, &probe).await {
+        Redialed::Link(link) => link,
+        Redialed::SessionOver => return,
+        Redialed::Rejected { revoked } => {
+            proxy_listener.close();
+            finish_session(state, &route.host_id, generation, revoked).await;
             return;
-        }
-        let dialed = tokio::time::timeout(
-            RECONNECT_ATTEMPT_TIMEOUT,
-            handshake_link(&endpoint, addr.clone(), &connection_id),
-        )
-        .await
-        .unwrap_or(Err(ReconnectFailure::Transient));
-        match dialed {
-            Ok(link) => break link,
-            Err(ReconnectFailure::Transient) => {}
-            Err(ReconnectFailure::Rejected { revoked }) => {
-                proxy_listener.close();
-                finish_session(state, &connection_id, generation, revoked).await;
-                return;
-            }
         }
     };
     mark_launch(&trace, "linkConnectedAt");
-    let transport = path_transport(&connection);
+    let transport = path_transport(&link.connection);
     mark_launch(&trace, "helloAt");
     mark_launch_value(&trace, "path", json!(transport));
     let host_label = {
         let _metadata = metadata_lock.lock().await;
-        mark_metadata_connected(&data_dir, &connection_id, transport, server_label.as_deref()).ok()
+        mark_metadata_connected(&data_dir, &route.host_id, transport, link.server_label.as_deref()).ok()
     };
-    if !publish_link(&state, &connection_id, generation, Some(connection.clone())).await {
-        connection.close(0u32.into(), b"closed");
+    if !publish_link(&state, &route.host_id, generation, Some(&link)).await {
+        link.connection.close(0u32.into(), b"closed");
         return;
     }
     if let Some(host_label) = host_label {
         let mut guard = state.lock().await;
         if let Some(session) = guard
             .sessions
-            .get_mut(&connection_id)
+            .get_mut(&route.host_id)
             .filter(|session| session.generation == generation)
         {
             session.host_label = host_label;
         }
     }
-    spawn_control_loop(
-        state,
-        connection_id,
-        generation,
-        send,
-        recv,
-        connection,
-        proxy_listener,
-        endpoint,
-        addr,
-        probe,
-        trace,
-    );
+    spawn_control_loop(state, generation, link, route, proxy_listener, probe, trace);
 }
 
 /// The page's address for a session that is already open, whether or not its
@@ -1442,6 +1417,16 @@ fn authoritative_orphan(message: &ControlMessage) -> bool {
     )
 }
 
+/// How the invitation lets this device reach the host.
+fn ticket_policy(ticket: &PairingTicket) -> Result<TransportPolicy, &'static str> {
+    ticket
+        .candidates
+        .first()
+        .map_or(Ok(TransportPolicy::DirectPreferred), |candidate| {
+            transport_policy(&candidate.policy)
+        })
+}
+
 fn transport_policy(value: &str) -> Result<TransportPolicy, &'static str> {
     match value {
         "direct-preferred" | "" => Ok(TransportPolicy::DirectPreferred),
@@ -1475,7 +1460,10 @@ async fn close_session(session: LiveSession, reason: &'static [u8]) {
     if let Some(connection) = session.link.send_replace(None) {
         connection.close(0u32.into(), reason);
     }
-    session.endpoint.close().await;
+    session.probe.notify_one();
+    if let Some(endpoint) = session.endpoint {
+        endpoint.close().await;
+    }
 }
 
 /// The loopback port a caller would like the proxy to keep. The port is part of
@@ -2227,8 +2215,170 @@ async fn start_probe(
     })
 }
 
+/// An open link and the endpoint it runs on.
+struct Link {
+    endpoint: iroh::Endpoint,
+    connection: Connection,
+    send: SendStream,
+    recv: RecvStream,
+    /// The server's current name, when the host sent one.
+    server_label: Option<String>,
+}
+
 /// The outcome of one reconnect handshake.
-type Dialed = Result<(Connection, SendStream, RecvStream), ReconnectFailure>;
+type Dialed = Result<Link, ReconnectFailure>;
+
+/// How a session's host is dialed, and as whom.
+#[derive(Clone)]
+struct HostRoute {
+    host_id: String,
+    addr: iroh::EndpointAddr,
+    policy: TransportPolicy,
+    /// This device's key: a fresh endpoint has to be the same device.
+    identity: iroh::SecretKey,
+}
+
+/// When the dials of one attempt start. The first may run on the endpoint that
+/// was there before; every later one has a fresh endpoint of its own.
+///
+/// An endpoint can be stuck in a way no dial on it gets out of. While it opens
+/// its connection to the relay it looks at nothing else, so one begun before
+/// the network was ready holds up everything sent after it: measured on a
+/// network that is back, 8 to 16 s, where a fresh endpoint took 0.5 s. A dial
+/// that is merely slow keeps running beside the later ones, and the first
+/// answer wins.
+const DIAL_STARTS: [Duration; 4] = [
+    Duration::ZERO,
+    Duration::from_secs(1),
+    Duration::from_secs(3),
+    Duration::from_secs(6),
+];
+/// Attempts that get all of `DIAL_STARTS`. A host that has not answered by then
+/// is down, and one dial for each attempt is enough to notice its return.
+const EAGER_ATTEMPTS: usize = 3;
+
+impl HostRoute {
+    fn new(endpoint: &iroh::Endpoint, policy: TransportPolicy, addr: iroh::EndpointAddr) -> Self {
+        Self {
+            host_id: addr.id.to_string(),
+            addr,
+            policy,
+            identity: endpoint.secret_key().clone(),
+        }
+    }
+
+    /// One handshake, on `endpoint` or on a fresh one. A dial that is dropped or
+    /// fails takes its endpoint with it at once. That matters: a relay sends
+    /// what it has for a device to the endpoint that came to it last, so one
+    /// left behind can take the answers meant for the next.
+    async fn dial(self, endpoint: Option<iroh::Endpoint>) -> Dialed {
+        let endpoint = match endpoint {
+            Some(endpoint) => endpoint,
+            None => bind_link_endpoint(self.identity, self.policy)
+                .await
+                .map_err(|_| ReconnectFailure::Transient)?,
+        };
+        let (connection, send, recv, server_label) =
+            handshake_link(&endpoint, self.addr, &self.host_id).await?;
+        Ok(Link {
+            endpoint,
+            connection,
+            send,
+            recv,
+            server_label,
+        })
+    }
+
+    /// One bounded attempt: a dial on `endpoint`, joined at `starts` by dials on
+    /// fresh endpoints until one of them is through.
+    async fn attempt(&self, endpoint: Option<iroh::Endpoint>, starts: &[Duration]) -> Dialed {
+        let mut endpoint = endpoint;
+        let dials = race(starts, || self.clone().dial(endpoint.take()));
+        tokio::time::timeout(RECONNECT_ATTEMPT_TIMEOUT, dials)
+            .await
+            .unwrap_or(Err(ReconnectFailure::Transient))
+    }
+
+    fn dial_spare(&self, endpoint: &iroh::Endpoint) -> tokio::task::JoinHandle<Dialed> {
+        let (route, endpoint) = (self.clone(), endpoint.clone());
+        tokio::spawn(async move { route.attempt(Some(endpoint), &DIAL_STARTS).await })
+    }
+
+    /// Dial through `relays` from now on. False when that changes nothing.
+    fn use_relays(&mut self, relays: &[iroh::RelayUrl]) -> bool {
+        let named: std::collections::BTreeSet<_> = relays.iter().collect();
+        if self.addr.relay_urls().collect::<std::collections::BTreeSet<_>>() == named {
+            return false;
+        }
+        let direct = self.addr.ip_addrs().copied().collect::<Vec<_>>();
+        let mut addr = iroh::EndpointAddr::new(self.addr.id);
+        for relay in relays {
+            addr = addr.with_relay_url(relay.clone());
+        }
+        for address in direct {
+            addr = addr.with_ip_addr(address);
+        }
+        self.addr = addr;
+        true
+    }
+}
+
+/// Runs a dial at each of `starts`, all of them side by side, and returns the
+/// first link. The next one starts early when a dial fails. A host that refuses
+/// has answered, which ends the attempt. Dials that lose are dropped.
+async fn race<T, F>(starts: &[Duration], mut dial: impl FnMut() -> F) -> Result<T, ReconnectFailure>
+where
+    T: Send + 'static,
+    F: std::future::Future<Output = Result<T, ReconnectFailure>> + Send + 'static,
+{
+    let began = tokio::time::Instant::now();
+    let mut starts = starts.iter().map(|after| began + *after);
+    let mut next = starts.next();
+    let mut dials = tokio::task::JoinSet::new();
+    loop {
+        tokio::select! {
+            biased;
+            Some(done) = dials.join_next() => match done {
+                Ok(Ok(link)) => return Ok(link),
+                Ok(Err(refused @ ReconnectFailure::Rejected { .. })) => return Err(refused),
+                Ok(Err(ReconnectFailure::Transient)) | Err(_) => {
+                    if next.is_some() {
+                        next = Some(tokio::time::Instant::now());
+                    }
+                }
+            },
+            _ = tokio::time::sleep_until(next.unwrap_or(began)), if next.is_some() => {
+                dials.spawn(dial());
+                next = starts.next();
+            }
+            else => return Err(ReconnectFailure::Transient),
+        }
+    }
+}
+
+/// The host named the relays it is reached through: dial those from now on,
+/// and at the next launch. The ones in a pairing go stale when the host moves.
+async fn learn_relays(state: &Arc<Mutex<ClientState>>, route: &mut HostRoute, named: &[String]) {
+    if named.is_empty()
+        || !route.policy.allow_public_relays()
+        || polyth_link_core::ticket::validate_relays(named, Limits::v1()).is_err()
+    {
+        return;
+    }
+    let Ok(relays) = named.iter().map(|url| url.parse()).collect::<Result<Vec<_>, _>>() else {
+        return;
+    };
+    if !route.use_relays(&relays) {
+        return;
+    }
+    let (data_dir, metadata_lock) = {
+        let guard = state.lock().await;
+        (guard.data_dir.clone(), guard.metadata_lock.clone())
+    };
+    let _metadata = metadata_lock.lock().await;
+    // The pairing may have been forgotten meanwhile: then there is nothing to keep.
+    let _ = save_relays(&data_dir, &route.host_id, named);
+}
 
 /// A spare connection dialed while the current link was being probed.
 #[derive(Default)]
@@ -2238,12 +2388,16 @@ struct SpareLink {
 }
 
 impl SpareLink {
+    fn is_dialed(&self) -> bool {
+        self.dialing.is_some() || self.ready.is_some()
+    }
+
     fn abort(&mut self) {
         if let Some(handle) = self.dialing.take() {
             handle.abort();
         }
-        if let Some(Ok((connection, _, _))) = self.ready.take() {
-            connection.close(0u32.into(), b"closed");
+        if let Some(Ok(link)) = self.ready.take() {
+            link.connection.close(0u32.into(), b"closed");
         }
     }
 
@@ -2265,33 +2419,15 @@ async fn spare_settled(dialing: &mut Option<tokio::task::JoinHandle<Dialed>>) ->
     }
 }
 
-/// Where a spare connection is dialed.
-struct HedgeTarget<'a> {
-    endpoint: &'a iroh::Endpoint,
-    addr: &'a iroh::EndpointAddr,
-    host_id: &'a str,
-}
-
-impl HedgeTarget<'_> {
-    fn dial(&self) -> tokio::task::JoinHandle<Dialed> {
-        let (endpoint, addr, host_id) = (self.endpoint.clone(), self.addr.clone(), self.host_id.to_string());
-        tokio::spawn(async move {
-            tokio::time::timeout(RECONNECT_ATTEMPT_TIMEOUT, reconnect_link(&endpoint, addr, &host_id))
-                .await
-                .unwrap_or(Err(ReconnectFailure::Transient))
-        })
-    }
-}
-
 async fn serve_control(
-    send: &mut SendStream,
-    recv: &mut RecvStream,
+    state: &Arc<Mutex<ClientState>>,
+    link: &mut Link,
+    route: &mut HostRoute,
     probe: &Notify,
-    connection: &Connection,
-    hedge: &HedgeTarget<'_>,
     spare: &mut SpareLink,
     trace: &LaunchPhases,
 ) -> ControlEnd {
+    let Link { endpoint, connection, send, recv, .. } = link;
     // `ControlReader` keeps a partial frame across the select below.
     let mut reader = ControlReader::new(recv);
     let mut pending: Option<PendingProbe> = None;
@@ -2334,7 +2470,7 @@ async fn serve_control(
                 if let Some(waiting) = pending.as_mut() {
                     waiting.hedged = true;
                     if connection.stats().frame_rx.stream == waiting.stream_frames {
-                        spare.dialing = Some(hedge.dial());
+                        spare.dialing = Some(route.dial_spare(endpoint));
                         mark_launch(trace, "resumeHedgedAt");
                     }
                 }
@@ -2352,7 +2488,7 @@ async fn serve_control(
                         return ControlEnd::Lost;
                     }
                     // The old link spoke meanwhile: keep it.
-                    Ok((link, _, _)) => link.close(0u32.into(), b"closed"),
+                    Ok(link) => link.connection.close(0u32.into(), b"closed"),
                     Err(rejected @ ReconnectFailure::Rejected { .. }) => {
                         spare.ready = Some(Err(rejected));
                         return ControlEnd::Lost;
@@ -2408,17 +2544,19 @@ async fn serve_control(
                 return ControlEnd::Revoked
             }
             Ok(ControlMessage::Shutdown { .. }) => return ControlEnd::Lost,
+            Ok(ControlMessage::HostDescriptorUpdated { relay_urls }) => {
+                learn_relays(state, route, &relay_urls).await;
+            }
             Ok(ControlMessage::ConnectionAccepted { .. })
             | Ok(ControlMessage::GrantRevisionChanged { .. })
-            | Ok(ControlMessage::TransportStatus { .. })
-            | Ok(ControlMessage::HostDescriptorUpdated { .. }) => {}
+            | Ok(ControlMessage::TransportStatus { .. }) => {}
             Ok(_) | Err(_) => return ControlEnd::Lost,
         }
     }
 }
 
 /// Outcome of one reconnect handshake that did not produce a connection.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum ReconnectFailure {
     /// Network-level failure; try again after a backoff.
     Transient,
@@ -2465,18 +2603,6 @@ fn broken_handshake(connection: &Connection) -> ReconnectFailure {
     } else {
         ReconnectFailure::Transient
     }
-}
-
-/// Re-open a trusted connection on the session's existing endpoint. The
-/// endpoint already holds the device key, so no identity secret is needed.
-async fn reconnect_link(
-    endpoint: &iroh::Endpoint,
-    addr: iroh::EndpointAddr,
-    host_id: &str,
-) -> Result<(Connection, SendStream, RecvStream), ReconnectFailure> {
-    handshake_link(endpoint, addr, host_id)
-        .await
-        .map(|(connection, send, recv, _)| (connection, send, recv))
 }
 
 /// The address a dial starts with: the relay alone, when `addr` names both a
@@ -2600,22 +2726,31 @@ async fn handshake_link(
     }
 }
 
-/// Publish `connection` as the session's current link. Returns false when the
-/// session was disconnected, forgotten or replaced meanwhile.
+/// Publish `link` as the session's current one, or that it has none. Returns
+/// false when the session was disconnected, forgotten or replaced meanwhile.
 async fn publish_link(
     state: &Arc<Mutex<ClientState>>,
     connection_id: &str,
     generation: u64,
-    connection: Option<Connection>,
+    link: Option<&Link>,
 ) -> bool {
-    let guard = state.lock().await;
-    match guard.sessions.get(connection_id) {
+    let mut guard = state.lock().await;
+    match guard.sessions.get_mut(connection_id) {
         Some(session) if session.generation == generation => {
-            session.link.send_replace(connection);
+            session.endpoint = link.map(|link| link.endpoint.clone());
+            session.link.send_replace(link.map(|link| link.connection.clone()));
             true
         }
         _ => false,
     }
+}
+
+async fn session_is_open(state: &Arc<Mutex<ClientState>>, connection_id: &str, generation: u64) -> bool {
+    let guard = state.lock().await;
+    guard
+        .sessions
+        .get(connection_id)
+        .is_some_and(|session| session.generation == generation)
 }
 
 /// Wait for a usable link. A connection that has already closed is treated
@@ -2636,116 +2771,126 @@ async fn current_link(
     found.clone().ok_or(LinkError::TransportUnavailable)
 }
 
-#[allow(clippy::too_many_arguments)]
+/// What came of dialing a session's host until something settled it.
+enum Redialed {
+    Link(Link),
+    /// Disconnected, forgotten or replaced while this was dialing.
+    SessionOver,
+    /// The host answered authoritatively: retrying cannot succeed.
+    Rejected { revoked: bool },
+}
+
+/// Dials the session's host until it answers. `endpoint` is the one the lost
+/// link ran on, or the one the launch bound: only the first dial uses it.
+async fn redial(
+    state: &Arc<Mutex<ClientState>>,
+    generation: u64,
+    endpoint: Option<iroh::Endpoint>,
+    route: &HostRoute,
+    probe: &Notify,
+) -> Redialed {
+    let mut endpoint = endpoint;
+    let mut attempt = 0usize;
+    loop {
+        // A status read says the app is on screen again (`status`). The backoff
+        // grew while nobody was looking, through attempts made without a
+        // network: the person does not wait it out.
+        if returned_during(probe, tokio::time::sleep(reconnect_backoff(attempt))).await.is_none() {
+            attempt = 0;
+        }
+        attempt += 1;
+        if !session_is_open(state, &route.host_id, generation).await {
+            return Redialed::SessionOver;
+        }
+        if let Some(endpoint) = &endpoint {
+            endpoint.network_change().await;
+        }
+        let starts = if attempt <= EAGER_ATTEMPTS { &DIAL_STARTS[..] } else { &DIAL_STARTS[..1] };
+        let dial = route.attempt(endpoint.take(), starts);
+        tokio::pin!(dial);
+        let dialing_since = tokio::time::Instant::now();
+        let dialed = loop {
+            match returned_during(probe, &mut dial).await {
+                Some(dialed) => break Some(dialed),
+                // Asked to look up from the dial: the session may be over.
+                None if !session_is_open(state, &route.host_id, generation).await => {
+                    return Redialed::SessionOver;
+                }
+                // The same return ends a handshake begun before it.
+                None if dialing_since.elapsed() >= STALE_DIAL_AFTER => break None,
+                None => {}
+            }
+        };
+        match dialed {
+            Some(Ok(link)) => return Redialed::Link(link),
+            Some(Err(ReconnectFailure::Rejected { revoked })) => return Redialed::Rejected { revoked },
+            Some(Err(ReconnectFailure::Transient)) => {}
+            None => attempt = 0,
+        }
+    }
+}
+
 fn spawn_control_loop(
     state: Arc<Mutex<ClientState>>,
-    connection_id: String,
     generation: u64,
-    mut send: SendStream,
-    mut recv: RecvStream,
-    mut connection: Connection,
+    mut link: Link,
+    mut route: HostRoute,
     proxy_listener: OwnedLoopback,
-    endpoint: iroh::Endpoint,
-    addr: iroh::EndpointAddr,
     probe: Arc<Notify>,
     trace: LaunchPhases,
 ) {
     tokio::spawn(async move {
         let mut spare = SpareLink::default();
         loop {
-            let hedge = HedgeTarget { endpoint: &endpoint, addr: &addr, host_id: &connection_id };
-            if serve_control(&mut send, &mut recv, &probe, &connection, &hedge, &mut spare, &trace)
-                .await
-                == ControlEnd::Revoked
-            {
+            let end = serve_control(&state, &mut link, &mut route, &probe, &mut spare, &trace).await;
+            if end == ControlEnd::Revoked {
                 spare.abort();
                 proxy_listener.close();
-                connection.close(0u32.into(), b"revoked");
-                finish_session(state, &connection_id, generation, true).await;
+                link.connection.close(0u32.into(), b"revoked");
+                finish_session(state, &route.host_id, generation, true).await;
                 return;
             }
+            let Link { endpoint, connection, .. } = link;
             connection.close(0u32.into(), b"closed");
             // Losing the transport is routine on a phone (suspension outlasts
             // the QUIC idle timeout, Wi-Fi/cellular hand-off, host restart).
             // Keep the loopback proxy and its origin/cookie, park requests and
-            // reconnect on the same endpoint so the page never sees a dead
-            // origin. Only an authoritative host answer ends the session.
-            if !publish_link(&state, &connection_id, generation, None).await {
+            // dial again so the page never sees a dead origin. Only an
+            // authoritative host answer ends the session.
+            if !publish_link(&state, &route.host_id, generation, None).await {
                 spare.abort();
                 return;
             }
             // A spare dialed while the old link was silent is already (or
-            // nearly) through its handshake: use it before dialing again.
-            match spare.take().await {
-                Some(Ok((next, next_send, next_recv))) => {
-                    if !publish_link(&state, &connection_id, generation, Some(next.clone())).await {
-                        next.close(0u32.into(), b"closed");
+            // nearly) through its handshake: use it before dialing again. It
+            // has the lost link's endpoint, so nothing dials from that one after it.
+            let (spared, endpoint) = if spare.is_dialed() {
+                drop(endpoint);
+                (spare.take().await, None)
+            } else {
+                (None, Some(endpoint))
+            };
+            let redialed = match spared {
+                Some(Ok(next)) => Redialed::Link(next),
+                Some(Err(ReconnectFailure::Rejected { revoked })) => Redialed::Rejected { revoked },
+                Some(Err(ReconnectFailure::Transient)) | None => {
+                    redial(&state, generation, endpoint, &route, &probe).await
+                }
+            };
+            match redialed {
+                Redialed::Link(next) => {
+                    if !publish_link(&state, &route.host_id, generation, Some(&next)).await {
+                        next.connection.close(0u32.into(), b"closed");
                         return;
                     }
                     mark_launch(&trace, "resumeReplacedAt");
-                    connection = next;
-                    send = next_send;
-                    recv = next_recv;
-                    continue;
+                    link = next;
                 }
-                Some(Err(ReconnectFailure::Rejected { revoked })) => {
+                Redialed::SessionOver => return,
+                Redialed::Rejected { revoked } => {
                     proxy_listener.close();
-                    finish_session(state, &connection_id, generation, revoked).await;
+                    finish_session(state, &route.host_id, generation, revoked).await;
                     return;
-                }
-                Some(Err(ReconnectFailure::Transient)) | None => {}
-            }
-            let mut attempt = 0usize;
-            loop {
-                // A status read says the app is on screen again (`status`).
-                // The backoff grew while nobody was looking, through attempts
-                // made without a network: the person does not wait it out.
-                if returned_during(&probe, tokio::time::sleep(reconnect_backoff(attempt))).await.is_none() {
-                    attempt = 0;
-                }
-                attempt += 1;
-                if !publish_link(&state, &connection_id, generation, None).await {
-                    return;
-                }
-                endpoint.network_change().await;
-                let dial = tokio::time::timeout(
-                    RECONNECT_ATTEMPT_TIMEOUT,
-                    reconnect_link(&endpoint, addr.clone(), &connection_id),
-                );
-                tokio::pin!(dial);
-                let dialing_since = tokio::time::Instant::now();
-                let result = loop {
-                    match returned_during(&probe, &mut dial).await {
-                        Some(result) => break Some(result.unwrap_or(Err(ReconnectFailure::Transient))),
-                        // The same return ends a handshake begun before it.
-                        None if dialing_since.elapsed() >= STALE_DIAL_AFTER => break None,
-                        None => {}
-                    }
-                };
-                let Some(result) = result else {
-                    attempt = 0;
-                    continue;
-                };
-                match result {
-                    Ok((next, next_send, next_recv)) => {
-                        if !publish_link(&state, &connection_id, generation, Some(next.clone()))
-                            .await
-                        {
-                            next.close(0u32.into(), b"closed");
-                            return;
-                        }
-                        mark_launch(&trace, "resumeReplacedAt");
-                        connection = next;
-                        send = next_send;
-                        recv = next_recv;
-                        break;
-                    }
-                    Err(ReconnectFailure::Transient) => {}
-                    Err(ReconnectFailure::Rejected { revoked }) => {
-                        proxy_listener.close();
-                        finish_session(state, &connection_id, generation, revoked).await;
-                        return;
-                    }
                 }
             }
         }
@@ -3520,6 +3665,19 @@ fn mark_metadata_connected(
     Ok(label)
 }
 
+/// Remembers the relays a saved server is dialed through.
+fn save_relays(data_dir: &Path, host_endpoint_id: &str, relays: &[String]) -> Result<(), LinkError> {
+    let path = metadata_path(data_dir);
+    let mut list = read_metadata(&path)?;
+    list.iter_mut()
+        .find(|item| item.get("id").and_then(Value::as_str) == Some(host_endpoint_id))
+        .ok_or(LinkError::DeviceUnknown)?
+        .as_object_mut()
+        .ok_or(LinkError::PairingStorageFailed)?
+        .insert("relayUrls".into(), json!(relays));
+    write_metadata(&path, &list)
+}
+
 /// The name this device shows for a saved server. An empty or blank name
 /// goes back to the server's own name.
 fn rename_metadata(
@@ -3916,6 +4074,10 @@ mod tests {
         /// Accepts and keeps sending data, but answers a Ping past the liveness
         /// deadline: a relay path queueing the Pong behind a photo download.
         Busy,
+        /// Takes the hello and says nothing: a dial that does not get through.
+        Unheard,
+        /// Accepts, then names the relays to dial from now on.
+        AcceptAndName(&'static [&'static str]),
         Revoked,
         /// Closes as revoked without waiting for its message to arrive, the way
         /// a real host answers a revoked device.
@@ -3953,6 +4115,10 @@ mod tests {
                         connection.close(0u32.into(), b"revoked");
                         return;
                     }
+                    if answer == FakeHostAnswer::Unheard {
+                        let _ = connection.closed().await;
+                        return;
+                    }
                     if answer == FakeHostAnswer::Revoked {
                         let _ = write_control(
                             &mut send,
@@ -3974,6 +4140,12 @@ mod tests {
                     )
                     .await
                     .unwrap();
+                    if let FakeHostAnswer::AcceptAndName(relays) = answer {
+                        let relay_urls = relays.iter().map(ToString::to_string).collect();
+                        write_control(&mut send, &ControlMessage::HostDescriptorUpdated { relay_urls })
+                            .await
+                            .unwrap();
+                    }
                     let _ = tx.send(connection.clone());
                     // Keep the control stream open for the connection lifetime
                     // and answer pings like the real host, unless muted.
@@ -3983,7 +4155,7 @@ mod tests {
                         while let Ok(message) = read_control(&mut recv).await {
                             let ControlMessage::Ping { nonce } = message else { continue };
                             match answer {
-                                FakeHostAnswer::Accept => {
+                                FakeHostAnswer::Accept | FakeHostAnswer::AcceptAndName(_) => {
                                     let _ = write_control(&mut send, &ControlMessage::Pong { nonce }).await;
                                 }
                                 FakeHostAnswer::Busy => {
@@ -3997,6 +4169,7 @@ mod tests {
                                     let _ = write_control(&mut send, &ControlMessage::Pong { nonce }).await;
                                 }
                                 FakeHostAnswer::Mute
+                                | FakeHostAnswer::Unheard
                                 | FakeHostAnswer::Revoked
                                 | FakeHostAnswer::RevokedAbruptly => {}
                             }
@@ -4040,6 +4213,14 @@ mod tests {
     }
 
     async fn link_fixture(answers: Vec<FakeHostAnswer>) -> (LinkFixture, tokio::sync::mpsc::UnboundedReceiver<Connection>) {
+        link_fixture_as(TransportPolicy::AirGapped, answers).await
+    }
+
+    /// `policy` is what the pairing allows; the endpoints here never use a relay.
+    async fn link_fixture_as(
+        policy: TransportPolicy,
+        answers: Vec<FakeHostAnswer>,
+    ) -> (LinkFixture, tokio::sync::mpsc::UnboundedReceiver<Connection>) {
         let dir = tempdir().unwrap();
         let host_identity = identity::load_or_create(dir.path().join("host")).unwrap();
         let device_identity = identity::load_or_create(dir.path().join("device")).unwrap();
@@ -4050,13 +4231,18 @@ mod tests {
             .await
             .unwrap();
         let host_id = host.id().to_string();
-        let addr = host.addr();
+        persist_metadata(dir.path(), &host_id, "Desk", None, "pair", "active", Some("phone"))
+            .unwrap();
+        let route = HostRoute::new(&device, policy, host.addr());
         let connections = spawn_fake_host(host, answers);
-        let (connection, send, recv) = reconnect_link(&device, addr.clone(), &host_id)
+        let link = route
+            .clone()
+            .dial(Some(device))
             .await
             .unwrap_or_else(|failure| panic!("initial connect failed: {failure:?}"));
+        let connection = link.connection.clone();
         let state = Arc::new(Mutex::new(new_state(dir.path().to_path_buf(), None)));
-        let (link, link_rx) = watch::channel(Some(connection.clone()));
+        let (published, link_rx) = watch::channel(Some(connection));
         let probe = Arc::new(Notify::new());
         let proxy = start_proxy(
             link_rx,
@@ -4086,8 +4272,8 @@ mod tests {
                     connection_id: host_id.clone(),
                     host_endpoint_id: host_id.clone(),
                     host_label: "Desk".into(),
-                    endpoint: device.clone(),
-                    link,
+                    endpoint: Some(link.endpoint.clone()),
+                    link: published,
                     probe: probe.clone(),
                     proxy,
                 },
@@ -4096,14 +4282,10 @@ mod tests {
         };
         spawn_control_loop(
             state.clone(),
-            host_id.clone(),
             generation,
-            send,
-            recv,
-            connection,
+            link,
+            route,
             proxy_listener,
-            device,
-            addr,
             probe,
             trace,
         );
@@ -4430,6 +4612,80 @@ mod tests {
         assert!(response.ends_with("conn-2"), "{response}");
     }
 
+    /// The device's UDP port as the host sees it: one per endpoint.
+    fn device_port(connection: &Connection) -> u16 {
+        connection
+            .paths()
+            .iter()
+            .find_map(|path| match path.remote_addr() {
+                iroh::TransportAddr::Ip(address) => Some(address.port()),
+                _ => None,
+            })
+            .expect("a direct path")
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_return_does_not_wait_for_a_dial_that_gets_nowhere() {
+        // The spare is dialed from the endpoint that was there when the phone
+        // slept, and nothing it sends is answered.
+        let (fixture, mut connections) = link_fixture(vec![
+            FakeHostAnswer::Mute,
+            FakeHostAnswer::Unheard,
+            FakeHostAnswer::Accept,
+        ])
+        .await;
+        let first = connections.recv().await.unwrap();
+        let trace = session_trace(&fixture).await;
+        mark_launch_value(&trace, TEST_FREEZE_MS, json!(60_000u64));
+        dispatch(
+            fixture.state.clone(),
+            "status",
+            json!({ "connectionId": fixture.host_id }),
+        )
+        .await
+        .unwrap();
+        let next = tokio::time::timeout(RECONNECT_ATTEMPT_TIMEOUT / 2, connections.recv())
+            .await
+            .expect("the return waited for a dial nobody answers")
+            .unwrap();
+        assert_ne!(device_port(&first), device_port(&next), "dialed from the same endpoint again");
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while phase(&trace, "resumeReplacedAt").is_none() {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("the client never moved to the link that answered");
+        let response = proxied_get(fixture.port, &fixture.cookie).await.unwrap();
+        assert!(response.ends_with("conn-3"), "{response}");
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn the_host_names_the_relay_the_next_launch_dials() {
+        let dir = tempdir().unwrap();
+        let saved = |dir: &Path| read_metadata(&metadata_path(dir)).unwrap()[0].clone();
+        persist_metadata(dir.path(), "host-endpoint", "Desk", None, "pair", "active", Some("phone"))
+            .unwrap();
+        save_relays(dir.path(), "host-endpoint", &["https://old.relay.example/".into()]).unwrap();
+        assert_eq!(saved(dir.path())["relayUrls"], json!(["https://old.relay.example/"]));
+
+        let (fixture, mut connections) = link_fixture_as(
+            TransportPolicy::DirectPreferred,
+            vec![FakeHostAnswer::AcceptAndName(&["https://near.relay.example/"])],
+        )
+        .await;
+        let data_dir = fixture._dir.path().to_path_buf();
+        connections.recv().await.unwrap();
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while saved(&data_dir)["relayUrls"] != json!(["https://near.relay.example/"]) {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("the relay the host named is not remembered");
+        assert_eq!(saved(&data_dir)["pairingState"], "active");
+    }
+
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn an_answering_link_survives_a_freeze() {
         // A second answer stands ready: the spare dialed with the Ping may
@@ -4715,8 +4971,8 @@ mod tests {
             state.clone(),
             OriginFirst {
                 id: host_id.clone(),
+                route: HostRoute::new(&device, TransportPolicy::AirGapped, host.addr()),
                 endpoint: device,
-                addr: host.addr(),
                 launch: launch.clone(),
                 web_dist: None,
                 data_dir: dir.path().to_path_buf(),
@@ -5067,6 +5323,83 @@ mod dial_tests {
         assert_eq!(first.id, host_id());
         assert_eq!(first.relay_urls().collect::<Vec<_>>(), vec![&relay]);
         assert_eq!(first.ip_addrs().count(), 0);
+    }
+
+    /// Runs one attempt whose nth dial settles as `dials[n]` says; the outcome,
+    /// when it came, and when each dial started.
+    async fn raced(
+        dials: &[(u64, Result<&'static str, ReconnectFailure>)],
+    ) -> (Result<&'static str, ReconnectFailure>, u128, Vec<u128>) {
+        let asked = tokio::time::Instant::now();
+        let mut started = Vec::new();
+        let mut planned = dials.iter().cloned();
+        let outcome = race(&DIAL_STARTS, || {
+            started.push(asked.elapsed().as_millis());
+            let (after_ms, outcome) = planned.next().expect("one dial too many");
+            async move {
+                tokio::time::sleep(Duration::from_millis(after_ms)).await;
+                outcome
+            }
+        })
+        .await;
+        (outcome, asked.elapsed().as_millis(), started)
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_dial_that_gets_nowhere_is_joined_by_fresh_ones() {
+        const STUCK: (u64, Result<&str, ReconnectFailure>) =
+            (60_000, Err(ReconnectFailure::Transient));
+        // An answer in time: nothing else is dialed.
+        assert_eq!(raced(&[(300, Ok("first"))]).await, (Ok("first"), 300, vec![0]));
+        // Stuck: a fresh dial a second later answers for it.
+        assert_eq!(raced(&[STUCK, (200, Ok("fresh"))]).await, (Ok("fresh"), 1_200, vec![0, 1_000]));
+        // Still no network then: the next one, at its own mark.
+        assert_eq!(
+            raced(&[STUCK, STUCK, (200, Ok("third"))]).await,
+            (Ok("third"), 3_200, vec![0, 1_000, 3_000])
+        );
+        // Slow is not stuck: the first keeps running and may still win.
+        assert_eq!(
+            raced(&[(1_400, Ok("slow")), (900, Ok("fresh"))]).await,
+            (Ok("slow"), 1_400, vec![0, 1_000])
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_failed_dial_is_followed_at_once_and_a_refusal_ends_the_attempt() {
+        const FAILED: Result<&str, ReconnectFailure> = Err(ReconnectFailure::Transient);
+        assert_eq!(
+            raced(&[(50, FAILED), (200, Ok("fresh"))]).await,
+            (Ok("fresh"), 250, vec![0, 50])
+        );
+        // Every dial failed: the backoff between attempts takes over.
+        assert_eq!(
+            raced(&[(50, FAILED), (50, FAILED), (50, FAILED), (50, FAILED)]).await,
+            (FAILED, 200, vec![0, 50, 100, 150])
+        );
+        // The host answered, with a no: asking again changes nothing.
+        assert_eq!(
+            raced(&[(50, Err(ReconnectFailure::Rejected { revoked: true }))]).await,
+            (Err(ReconnectFailure::Rejected { revoked: true }), 50, vec![0])
+        );
+    }
+
+    #[test]
+    fn a_route_takes_the_relays_the_host_names_and_keeps_its_direct_addresses() {
+        let url = |name: &str| -> iroh::RelayUrl { format!("https://{name}.example/").parse().unwrap() };
+        let direct = "192.168.1.200:4433".parse().unwrap();
+        let mut route = HostRoute {
+            host_id: host_id().to_string(),
+            addr: iroh::EndpointAddr::new(host_id()).with_relay_url(url("old")).with_ip_addr(direct),
+            policy: TransportPolicy::DirectPreferred,
+            identity: iroh::SecretKey::from_bytes(&[9u8; 32]),
+        };
+        assert!(!route.use_relays(&[url("old")]), "nothing new");
+        assert!(route.use_relays(&[url("near"), url("home")]));
+        assert_eq!(route.addr.relay_urls().count(), 2);
+        assert!(!route.addr.relay_urls().any(|relay| *relay == url("old")));
+        assert_eq!(route.addr.ip_addrs().collect::<Vec<_>>(), vec![&direct]);
+        assert!(!route.use_relays(&[url("home"), url("near")]), "the order says nothing");
     }
 
     async fn answer(after_ms: u64, outcome: Result<&'static str, &'static str>) -> Result<&'static str, &'static str> {

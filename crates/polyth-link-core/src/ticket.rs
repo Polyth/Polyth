@@ -256,12 +256,7 @@ fn validate_ticket(ticket: &PairingTicket, raw: &Value, limits: Limits) -> Resul
         {
             return Err(LinkError::PairingInvalid);
         }
-        if candidate.relay_urls.len() > limits.relay_urls {
-            return Err(LinkError::PairingInvalid);
-        }
-        for relay in &candidate.relay_urls {
-            validate_relay(relay)?;
-        }
+        validate_relays(&candidate.relay_urls, limits)?;
         if let Some(addrs) = &candidate.direct_addresses {
             if addrs.len() > limits.direct_addresses {
                 return Err(LinkError::PairingInvalid);
@@ -361,6 +356,14 @@ fn valid_endpoint(value: &str) -> bool {
         && value.len() <= 64
         && value.chars().all(|ch| ch.is_ascii_alphanumeric());
     hex || z32
+}
+
+/// Whether a device may dial through `relays`, wherever the list came from.
+pub fn validate_relays(relays: &[String], limits: Limits) -> Result<(), LinkError> {
+    if relays.len() > limits.relay_urls {
+        return Err(LinkError::PairingInvalid);
+    }
+    relays.iter().try_for_each(|relay| validate_relay(relay))
 }
 
 fn validate_relay(url: &str) -> Result<(), LinkError> {

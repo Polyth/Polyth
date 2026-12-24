@@ -274,11 +274,14 @@ last one.
   comes before `linkConnectedAt` and `helloAt`, which may be later than the
   page's own start.
 - The shells start the connect with the process, not with the connection
-  screen. iOS (`AppDelegate`, a launch onto the screen only) and Android (the
+  screen. iOS (`SceneDelegate`, as the scene connects) and Android (the
   plugin's `load`) call `prestart` for the server opened last, with its
   identity from the secure store, on a thread of their own; the handshake then
   runs beside the WebView and the connection screen loading instead of after
-  them. `prestart` is a native-only method of `NativeClient`: it is the same
+  them. On iOS the scene is the first moment that tells a launch onto the
+  screen from one the watch asked for: in `didFinishLaunching` an app with
+  scenes is still `.background` on every launch, so a check there never let
+  the connect start. `prestart` is a native-only method of `NativeClient`: it is the same
   operation as `connect` but answers without the bootstrap address. A second
   `connect` for one connection cancels the first and dials again, so the two
   are tied together in the client: a `connect` that arrives while the launch
@@ -303,6 +306,20 @@ last one.
   moves to a direct path by itself within a round trip, over addresses the two
   ends exchange live. A connection with no relay (air-gapped) dials its direct
   addresses at once, as before.
+- A dial does not depend on one endpoint. An endpoint can be stuck in a way no
+  dial on it gets out of: while it opens its connection to the relay it looks
+  at nothing else, so one begun before the network was ready holds up all that
+  is sent after it (8 to 16 s on a network that is back, against 0.5 s for a
+  fresh endpoint). An attempt therefore starts a dial at each of `DIAL_STARTS`
+  (0, 1, 3 and 6 s), the first on the endpoint that was there and the others
+  each on a fresh one with the same device key; an earlier dial that is merely
+  slow keeps running, and the first answer wins. After `EAGER_ATTEMPTS` (3)
+  the host counts as down and one dial per attempt watches for its return.
+- The relay to dial is the one the host names. It sends
+  `HostDescriptorUpdated` with it on every link, and again when it changes; the
+  client dials it from then on and saves it (`learn_relays`), because the relay
+  in a pairing goes stale when the host moves. Clients that predate this ignore
+  the message.
 - An invitation carries the host's direct addresses without those no other
   device can reach it by (`advertised_direct_addresses`): loopback and
   link-local ones, and on Linux the addresses of container and VM bridges
@@ -351,6 +368,26 @@ last one.
   then `resumeAnsweredAt` (the `Pong`) or `resumeReplacedAt` (the new link was
   published). A second probe within 10 s belongs to the same return and does
   not erase them.
+
+## The host's relay
+
+A device that is not on the host's network reaches it through a public relay, so
+how far that relay is decides both the connect and every round trip.
+
+- **The nearest one is held** (`near_relay.rs`). The transport picks its home
+  relay by the answers to a UDP probe and leaves a relay that does not answer
+  the probe, however near it is: a host 11 ms from such a relay moved its home
+  to another continent. The host measures the TCP round trip to every public
+  relay itself (again every 10 minutes: a laptop travels) and keeps the nearest
+  one connected with one idle connection to a second endpoint of its own
+  process, which can be reached through that relay alone and lets nobody else
+  in. Invitations and `HostDescriptorUpdated` name the relay held; without one
+  they name the transport's home. A host no relay answers asks again after 5 s
+  and then less and less often, down to every 2 minutes. A policy without public
+  relays measures and holds nothing.
+- **Handshakes run side by side** (`accept_devices` in `conn.rs`), at most 32 at
+  a time and 15 s each. They used to run one after the other: one phone put away
+  in the middle of its handshake kept every other device out for 30 s.
 
 ## Host readiness and recovery
 

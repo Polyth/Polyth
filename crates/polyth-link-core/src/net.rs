@@ -36,6 +36,15 @@ pub async fn bind_link_endpoint(
         .map_err(|_| LinkError::TransportUnavailable)
 }
 
+/// The public relays an endpoint bound with `policy` may use.
+pub fn public_relays(policy: TransportPolicy) -> Vec<RelayUrl> {
+    if policy.allow_public_relays() {
+        RelayMode::Default.relay_map().urls()
+    } else {
+        Vec::new()
+    }
+}
+
 pub fn endpoint_addr_from_ticket(ticket: &PairingTicket) -> Result<EndpointAddr, LinkError> {
     let id =
         EndpointId::from_str(&ticket.host.endpoint_id).map_err(|_| LinkError::PairingInvalid)?;

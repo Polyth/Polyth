@@ -30,32 +30,6 @@ use tokio::sync::{broadcast, Mutex};
 
 use crate::{HostState, LiveConnection, TrustedDevice};
 
-pub async fn accept_loop(state: Arc<Mutex<HostState>>, endpoint: iroh::Endpoint) {
-    loop {
-        let incoming = match endpoint.accept().await {
-            Some(incoming) => incoming,
-            None => break,
-        };
-        let connecting = match incoming.accept() {
-            Ok(connecting) => connecting,
-            Err(_) => continue,
-        };
-        let connection = match connecting.await {
-            Ok(connection) => connection,
-            Err(_) => continue,
-        };
-        if connection.alpn() != polyth_link_core::POLYTH_LINK_ALPN.as_bytes() {
-            connection.close(0u32.into(), b"alpn");
-            continue;
-        }
-        let peer = connection.remote_id().to_string();
-        let state = state.clone();
-        tokio::spawn(async move {
-            let _ = handle_connection(state, connection, peer).await;
-        });
-    }
-}
-
 pub async fn handle_connection(
     state: Arc<Mutex<HostState>>,
     connection: Connection,
@@ -429,13 +403,21 @@ async fn trusted_loop(
     http_count: Arc<AtomicUsize>,
     ws_count: Arc<AtomicUsize>,
 ) -> Result<(), LinkError> {
-    let mut events = {
+    let (mut events, mut near_relay) = {
         let guard = state.lock().await;
-        guard.events.subscribe()
+        (guard.events.subscribe(), guard.near_relay.clone())
     };
+    // A device dials the relay it was told last. The one in its pairing goes
+    // stale: the host may have moved since, or the relay may be gone.
+    near_relay.mark_changed();
     let mut control = ControlReader::new(recv);
     loop {
         tokio::select! {
+            relay = crate::near_relay::next(&mut near_relay) => {
+                write_control(&mut send, &ControlMessage::HostDescriptorUpdated {
+                    relay_urls: vec![relay.to_string()],
+                }).await?;
+            }
             incoming = connection.accept_bi() => {
                 let (stream_send, stream_recv) = incoming.map_err(|_| LinkError::TransportProtocolError)?;
                 if stream_recv.is_0rtt() {

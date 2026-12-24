@@ -18,6 +18,7 @@ use tokio::sync::{broadcast, Mutex};
 
 mod conn;
 mod local_ipc;
+mod near_relay;
 
 #[derive(Deserialize)]
 struct RpcRequest {
@@ -58,6 +59,7 @@ pub(crate) struct HostState {
     pub(crate) policy: TransportPolicy,
     pub(crate) policy_path: PathBuf,
     pub(crate) endpoint: Option<Endpoint>,
+    pub(crate) near_relay: near_relay::NearRelay,
     pub(crate) trust: HashMap<String, TrustedDevice>,
     pub(crate) connections: HashMap<String, LiveConnection>,
     pub(crate) ingress_socket: Option<PathBuf>,
@@ -66,6 +68,56 @@ pub(crate) struct HostState {
     /// devices when they connect. Pairing tickets carry their own label.
     pub(crate) label: Option<String>,
     pub(crate) events: broadcast::Sender<Value>,
+}
+
+impl HostState {
+    /// Makes `endpoint` the one devices reach this host by, and returns the one
+    /// it replaces.
+    fn use_endpoint(&mut self, endpoint: Endpoint) -> Option<Endpoint> {
+        self.near_relay = near_relay::hold(
+            endpoint.clone(),
+            polyth_link_core::net::public_relays(self.policy),
+        );
+        self.endpoint.replace(endpoint)
+    }
+
+    /// The relay a device should dial: the near one while it is held, else
+    /// wherever the endpoint is at home.
+    fn relay_to_dial(&self) -> Vec<String> {
+        if !self.policy.allow_public_relays() {
+            return Vec::new();
+        }
+        match self.near_relay.borrow().as_ref() {
+            Some(relay) => vec![relay.to_string()],
+            None => self
+                .endpoint
+                .as_ref()
+                .map(polyth_link_core::net::current_relay_urls)
+                .unwrap_or_default(),
+        }
+    }
+}
+
+#[cfg(test)]
+impl HostState {
+    /// A host that has just started, with its files under `dir`.
+    pub(crate) fn for_test(dir: &Path) -> Arc<Mutex<Self>> {
+        let (events, _) = broadcast::channel(8);
+        Arc::new(Mutex::new(Self {
+            identity: identity::load_or_create(dir.join("identity")).unwrap(),
+            pairing: HostPairing::new(),
+            policy: TransportPolicy::DirectPreferred,
+            policy_path: dir.join("policy.json"),
+            endpoint: None,
+            near_relay: near_relay::none(),
+            trust: HashMap::new(),
+            connections: HashMap::new(),
+            ingress_socket: None,
+            ingress_secret: None,
+            label: None,
+            events,
+        }))
+    }
 }
 
 #[tokio::main]
@@ -142,6 +194,7 @@ async fn serve(data_dir: PathBuf, socket: PathBuf) -> Result<(), String> {
         policy,
         policy_path,
         endpoint: None,
+        near_relay: near_relay::none(),
         trust: HashMap::new(),
         connections: HashMap::new(),
         ingress_socket: None,
@@ -467,10 +520,8 @@ async fn dispatch(
                         .collect()
                 })
                 .unwrap_or_default();
-            if let Some(endpoint) = &state.endpoint {
-                if relays.is_empty() && state.policy.allow_public_relays() {
-                    relays = polyth_link_core::net::current_relay_urls(endpoint);
-                }
+            if relays.is_empty() {
+                relays = state.relay_to_dial();
             }
             let direct = state
                 .endpoint
@@ -764,7 +815,7 @@ async fn dispatch(
             let accept = endpoint.clone();
             {
                 let mut guard = state.lock().await;
-                guard.endpoint = Some(endpoint);
+                guard.use_endpoint(endpoint);
             }
             save_host_policy(&policy_path, TransportPolicy::DirectPreferred);
             tokio::spawn(conn::accept_loop(shared, accept));
@@ -789,18 +840,24 @@ async fn dispatch(
             let accept = endpoint.clone();
             {
                 let mut guard = state.lock().await;
-                guard.endpoint = Some(endpoint);
+                guard.use_endpoint(endpoint);
             }
             tokio::spawn(conn::accept_loop(shared, accept));
             Ok(json!({ "ok": true, "zeroRttDisabled": DISABLE_0RTT, "alpn": POLYTH_LINK_ALPN }))
         }
         "status" => {
             let state = state.lock().await;
-            let relay_urls = state
+            // Every relay the host answers on, the one devices dial in front.
+            let mut relay_urls = state.relay_to_dial();
+            for url in state
                 .endpoint
-                .as_ref()
-                .map(polyth_link_core::net::current_relay_urls)
-                .unwrap_or_default();
+                .iter()
+                .flat_map(polyth_link_core::net::current_relay_urls)
+            {
+                if !relay_urls.contains(&url) {
+                    relay_urls.push(url);
+                }
+            }
             let direct_addresses = state
                 .endpoint
                 .as_ref()
@@ -855,7 +912,7 @@ where
     let accept = endpoint.clone();
     let endpoint_id = staged.endpoint_id();
     let fingerprint = staged.fingerprint();
-    let old_endpoint = guard.endpoint.replace(endpoint);
+    let old_endpoint = guard.use_endpoint(endpoint);
     let live: Vec<_> = std::mem::take(&mut guard.connections)
         .into_values()
         .collect();
@@ -945,22 +1002,8 @@ mod tests {
     async fn identity_rotation_bind_failure_keeps_disk_and_live_identity_aligned() {
         let dir = tempdir().unwrap();
         let path = dir.path().join("identity");
-        let identity = identity::load_or_create(&path).unwrap();
-        let old_id = identity.endpoint_id();
-        let (events, _) = broadcast::channel(8);
-        let state = Arc::new(Mutex::new(HostState {
-            identity,
-            pairing: HostPairing::new(),
-            policy: TransportPolicy::DirectPreferred,
-            policy_path: dir.path().join("policy.json"),
-            endpoint: None,
-            trust: HashMap::new(),
-            connections: HashMap::new(),
-            ingress_socket: None,
-            ingress_secret: None,
-            label: None,
-            events,
-        }));
+        let state = HostState::for_test(dir.path());
+        let old_id = state.lock().await.identity.endpoint_id();
 
         let result = rotate_identity_with(state.clone(), |_, _| async {
             Err(LinkError::TransportUnavailable)
