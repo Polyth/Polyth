@@ -105,8 +105,10 @@ const isThread = (value: unknown): value is CellDigest["threads"][number] =>
   isObject(value) && typeof value.text === "string" && typeof value.open === "boolean";
 const filled = (items: string[]): string[] => items.map((item) => item.trim()).filter(Boolean);
 
-/** The digest in the small model's answer; undefined for anything else. */
-export function parseDigest(text: string | undefined): CellDigest | undefined {
+/** The digest in the small model's answer; undefined for anything else. `clean`
+ *  takes secrets out of each string before it is cut, so none is left in part:
+ *  the server passes `redactContinuity`, which browser code cannot import. */
+export function parseDigest(text: string | undefined, clean = (value: string): string => value): CellDigest | undefined {
   const answer = text?.trim() ?? "";
   let value: unknown;
   try {
@@ -119,12 +121,12 @@ export function parseDigest(text: string | undefined): CellDigest | undefined {
   if (typeof capsule !== "string" || !capsule.trim()) return undefined;
   if (!Array.isArray(threads) || !threads.every(isThread) || !isStrings(facts) || !isStrings(keywords)) return undefined;
   return {
-    capsule: clip(capsule.trim(), CAPSULE_LIMIT),
+    capsule: clip(clean(capsule).trim(), CAPSULE_LIMIT),
     threads: threads
-      .map((thread) => ({ text: clip(oneLine(thread.text), THREAD_CHARS), open: thread.open }))
+      .map((thread) => ({ text: clip(oneLine(clean(thread.text)), THREAD_CHARS), open: thread.open }))
       .filter((thread) => thread.text)
       .slice(0, THREADS),
-    facts: filled(facts).slice(0, FACTS).map((fact) => clip(fact, FACT_CHARS)),
-    keywords: filled(keywords).slice(0, KEYWORDS),
+    facts: filled(facts.map(clean)).slice(0, FACTS).map((fact) => clip(fact, FACT_CHARS)),
+    keywords: filled(keywords.map(clean)).slice(0, KEYWORDS),
   };
 }

@@ -5,6 +5,10 @@
 //
 // The store answers with an empty value when its file is locked, so nothing
 // here takes one for proof that something is not there.
+//
+// Secrets are taken out here, as from a compaction: out of the runs before any
+// text is made of them, and out of the model's answer before it is kept.
+import { redactContinuity } from "@polyth/session";
 import { CAPSULE_LIMIT, capsuleFromRuns, needsModelDigest, newestReport, runsBySession } from "./agentCapsule.ts";
 import { DIGEST_SYSTEM_PROMPT, DIGEST_TIMEOUT_MS, digestPrompt, parseDigest } from "./agentDigest.ts";
 import { zoneOf } from "./agentPrompt.ts";
@@ -85,8 +89,23 @@ const lastMoved = (runs: readonly ScheduleRunRecord[]): number => Math.max(...ru
 const breath = (): Promise<void> => new Promise((resolve) => { setImmediate(resolve); });
 const isRunning = (run: ScheduleRunRecord): boolean => run.status === "running";
 
+const clean = (text: string): string => redactContinuity(text);
+/** The run with no secret in the texts a summary, a digest or a quoted report is made of. */
+const cleanRun = (run: ScheduleRunRecord): ScheduleRunRecord => ({
+  ...run,
+  ...(run.input ? { input: clean(run.input) } : {}),
+  ...(run.headline ? { headline: clean(run.headline) } : {}),
+  ...(run.summary ? { summary: clean(run.summary) } : {}),
+  ...(run.needs ? { needs: run.needs.map((need) => ({ ...need, text: clean(need.text) })) } : {}),
+});
+
 export function createLibrarian(deps: LibrarianDeps): Librarian {
   const { cells } = deps;
+  /** The session's runs, fit to be told of. */
+  const runsOf = (task: ScheduleTask, sessionId: string): KnownRuns => {
+    const { runs, whole } = deps.runsOf(task, sessionId);
+    return { runs: runs.map(cleanRun), whole };
+  };
   const backfilled = new Set<string>();
   /** Sessions backfilled while the archive could not be read, by agent: summarised again once it can. */
   const partly = new Map<string, Set<string>>();
@@ -131,7 +150,7 @@ export function createLibrarian(deps: LibrarianDeps): Librarian {
         sessionId,
         openedAt: Math.min(...its.map((run) => run.startedAt)),
         movedAt: lastMoved(its),
-        capsule: capsuleFromRuns(its, zoneOf(task)),
+        capsule: capsuleFromRuns(its.map(cleanRun), zoneOf(task)),
       }));
       cells.backfill(task.id, found);
       for (const { sessionId, capsule } of found) {
@@ -158,7 +177,7 @@ export function createLibrarian(deps: LibrarianDeps): Librarian {
   /** Keep what the runs say of a closed cell. Without the archive's answer it
    *  stays due. `needsModel`: a small model should better it. */
   const summarise = (task: ScheduleTask, sessionId: string): KnownRuns & { needsModel: boolean } => {
-    const { runs, whole } = deps.runsOf(task, sessionId);
+    const { runs, whole } = runsOf(task, sessionId);
     const needsModel = whole && needsModelDigest(runs);
     if (runs.length) {
       cells.setCapsule(task.id, sessionId, capsuleFromRuns(runs, zoneOf(task)) ?? "", "runs", { done: whole && !needsModel });
@@ -209,7 +228,7 @@ export function createLibrarian(deps: LibrarianDeps): Librarian {
         if (unmoved(cell)) cells.digestLater(cell.agentId, cell.sessionId, deps.now() + NO_MODEL_MS);
         return true;
       }
-      const digest = parseDigest(text);
+      const digest = parseDigest(text, clean);
       if (digest && unmoved(cell)) cells.setCapsule(cell.agentId, cell.sessionId, digest.capsule, "model", { digest });
       return !!digest;
     };
@@ -251,7 +270,7 @@ export function createLibrarian(deps: LibrarianDeps): Librarian {
     const at = exchanges.length ? lastMoved(exchanges) : cell.movedAt;
     if (cell.state === "open") {
       // It may still go on: told from its runs as they are now, and not stored.
-      const { runs } = deps.runsOf(task, sessionId);
+      const { runs } = runsOf(task, sessionId);
       const report = quote ? newestReport(runs) : undefined;
       const capsule = capsuleFromRuns(runs, zoneOf(task), CAPSULE_LIMIT, report?.runId);
       return capsule ? { sessionId, capsule, threads: [], at, ...(report ? { report: report.text } : {}) } : undefined;
@@ -268,7 +287,7 @@ export function createLibrarian(deps: LibrarianDeps): Librarian {
     const threads = told.capsuleSource === "model" ? told.digest?.threads ?? [] : [];
     const handover = { sessionId, capsule: told.capsule, threads: threads.filter((thread) => thread.open).map((thread) => thread.text), at };
     if (!quote) return handover;
-    const { runs, whole } = deps.runsOf(task, sessionId);
+    const { runs, whole } = runsOf(task, sessionId);
     const report = newestReport(runs);
     if (!report) return handover;
     // The same words are not paid for twice. A model's summary has its own, and

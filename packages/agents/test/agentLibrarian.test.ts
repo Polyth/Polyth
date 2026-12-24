@@ -499,6 +499,80 @@ test("runStarted never throws into a run", (t) => {
   assert.equal(cells.get("a1", "s2")!.state, "open", "its own cell does not depend on the one it left");
 });
 
+const KEY = "sk-ant-api03-Zk9wQ2xLm8Rt5VbN";
+const PASSWORD = "hunter2correct";
+const leaks = (value: unknown): string[] => {
+  const text = JSON.stringify(value);
+  return [KEY, "Zk9wQ2xL", PASSWORD].filter((secret) => text.includes(secret));
+};
+/** A conversation whose words, report, headline and need each hold a secret, left for `s2`. */
+function secretConversation(t: TestContext) {
+  const lib = library(t);
+  const task = agentOf([said("r1", "s1", START, `use password=${PASSWORD} for the test site`)]);
+  Object.assign(task.history![0]!, {
+    headline: `Signed in with ${KEY}`,
+    summary: `Set up the site.\nThe key is ${KEY}\npassword: ${PASSWORD}`,
+    needs: [{ text: `Rotate ${KEY}` }],
+  });
+  lib.librarian.runStarted(task, "s1", START);
+  return { ...lib, task };
+}
+
+test("no secret reaches a summary made from the runs, stored or handed over", async (t) => {
+  const { cells, clock, librarian, task } = secretConversation(t);
+  const open = (await librarian.handover(task, "s2"))!;
+  assert.match(open.capsule, /for the test site/);
+  assert.match(open.capsule, /Still open: Rotate \[redacted token\]/);
+  assert.deepEqual(leaks(open), []);
+  librarian.runStarted(task, "s2", clock.now += MINUTE, { sessionId: "s1", reason: "asked" });
+  assert.match(cells.get("a1", "s1")!.capsule!, /password=\[redacted\]/);
+  assert.deepEqual(leaks(cells.get("a1", "s1")), []);
+});
+
+test("no secret reaches a backfilled summary", async (t) => {
+  const { cells, librarian, archive } = library(t);
+  archive.put("a1", said("r1", "s1", START, `use password=${PASSWORD} with ${KEY}`));
+  await librarian.tick([agentOf([])]);
+  assert.match(cells.get("a1", "s1")!.capsule!, /password=\[redacted\]/);
+  assert.deepEqual(leaks(cells.get("a1", "s1")), []);
+});
+
+test("no secret is sent to the small model", async (t) => {
+  const { clock, librarian, model, task } = secretConversation(t);
+  librarian.runStarted(task, "s2", clock.now += MINUTE, { sessionId: "s1", reason: "asked" });
+  await librarian.tick([task]);
+  assert.match(model.calls[0]!.prompt, /for the test site/);
+  assert.deepEqual(leaks(model.calls), []);
+});
+
+test("no secret in the small model's answer is stored or handed over", async (t) => {
+  const { cells, clock, librarian, model, task } = secretConversation(t);
+  // The key stands where the summary is cut: it is cleaned before that.
+  const edge = "x".repeat(1_190);
+  model.reply = async () => JSON.stringify({
+    capsule: `${edge} ${KEY}`,
+    threads: [{ text: `Test password=${PASSWORD}`, open: true }],
+    facts: [`The key is ${KEY}`],
+    keywords: [KEY, "site"],
+  });
+  librarian.runStarted(task, "s2", clock.now += MINUTE, { sessionId: "s1", reason: "asked" });
+  await librarian.tick([task]);
+  const cell = cells.get("a1", "s1")!;
+  assert.equal(cell.capsuleSource, "model");
+  assert.doesNotMatch(cell.capsule!, /sk-/);
+  assert.deepEqual([cell.digest!.threads[0]!.text, cell.digest!.facts, cell.digest!.keywords],
+    ["Test password=[redacted]", ["The key is [redacted token]"], ["[redacted token]", "site"]]);
+  assert.deepEqual(leaks([cell, await librarian.handover(task, "s2", "s1", true)]), []);
+});
+
+test("no secret reaches the quoted report", async (t) => {
+  const { clock, librarian, task } = secretConversation(t);
+  librarian.runStarted(task, "s2", clock.now += MINUTE, { sessionId: "s1", reason: "asked" });
+  const handed = (await librarian.handover(task, "s2", "s1", true))!;
+  assert.equal(handed.report, "Signed in with [redacted token]\nSet up the site.\nThe key is [redacted token]\npassword: [redacted]");
+  assert.deepEqual(leaks(handed), []);
+});
+
 test("a removed agent leaves no cells, and a stopped librarian writes none", async (t) => {
   const { cells, librarian, model, task } = leftConversation(t);
   let end!: (text: string) => void;
