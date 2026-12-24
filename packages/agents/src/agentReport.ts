@@ -66,7 +66,7 @@ export interface AgentReport {
 
 export const HEADLINE_LIMIT = 160;
 export const REMEMBER_LINE_LIMIT = 300;
-export const REMEMBER_PER_RUN = 5;
+export const REMEMBER_PER_RUN = 8;
 export const NEED_TEXT_LIMIT = 120;
 export const NEED_DETAIL_LIMIT = 240;
 export const NEEDS_PER_RUN = 3;
