@@ -191,6 +191,13 @@ export class RunArchive {
     ).all(agentId, from, to).map((row) => JSON.parse(String(row.data)) as ScheduleRunRecord));
   }
 
+  /** The archived runs of one session. */
+  bySession(agentId: string, sessionId: string): ScheduleRunRecord[] {
+    return this.file.use(false, [], () => this.file.sql(
+      "SELECT data FROM runs WHERE agent_id = ? AND json_extract(data, '$.sessionId') = ?",
+    ).all(agentId, sessionId).map((row) => JSON.parse(String(row.data)) as ScheduleRunRecord));
+  }
+
   /** When the oldest line was written. */
   oldest(agentId: string): number | null {
     return this.file.use(false, null, () => {
