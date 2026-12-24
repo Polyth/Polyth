@@ -466,6 +466,14 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
         guard let windowScene = scene as? UIWindowScene else { return }
 
+        // The app is coming onto the screen and is about to open the last
+        // server: start its link now, next to the WebView. This is the first
+        // moment that tells. In didFinishLaunching a scene-based app is still
+        // `.background` on every launch, and a launch that stays there (the
+        // watch woke the app) connects no scene and opens the link only when it
+        // has a request to send.
+        PolythLinkRuntime.shared.prestart()
+
         // Scene-based cold launches surface a notification action here rather
         // than reliably through AppDelegate launch options. Receipt alone is
         // still inert; only this user-selected response records an open.

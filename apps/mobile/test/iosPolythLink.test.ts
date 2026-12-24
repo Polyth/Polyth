@@ -25,15 +25,22 @@ test("iOS App target links libresolv for the Polyth Link static library", async 
 });
 
 // The link's handshake runs beside the WebView and the connection screen
-// loading, not after them: a launch onto the screen starts it from the app
-// delegate. `prestart` in the native client is what lets the screen's own
-// `connect` wait for that attempt; a plain `connect` here would be cancelled
-// and dialed again by the screen's.
-test("iOS starts the last server's link when the app launches onto the screen", async () => {
-  const delegate = await readFile(fileURLToPath(new URL("../ios/App/App/AppDelegate.swift", import.meta.url)), "utf8");
-  const launch = delegate.slice(delegate.indexOf("didFinishLaunchingWithOptions"));
-  assert.match(launch.slice(0, launch.indexOf("return true")),
-    /applicationState != \.background \{\s*PolythLinkRuntime\.shared\.prestart\(\)/);
+// loading, not after them. The scene that connects is what says the app is
+// coming onto the screen: while the app delegate finishes launching, UIKit
+// still reports a scene-based app as `.background`, so a start that asked for
+// anything else there never ran (no launch of six recorded on a phone had it).
+// `prestart` in the native client is what lets the screen's own `connect` wait
+// for that attempt; a plain `connect` here would be cancelled and dialed again
+// by the screen's.
+test("iOS starts the last server's link when its scene connects, before the WebView", async () => {
+  const read = (name: string) => readFile(fileURLToPath(new URL(`../ios/App/App/${name}`, import.meta.url)), "utf8");
+  const [delegate, scenes, info] = await Promise.all([read("AppDelegate.swift"), read("SceneDelegate.swift"), read("Info.plist")]);
+  assert.match(info, /<key>UIApplicationSceneManifest<\/key>/);
+  const connecting = scenes.slice(scenes.indexOf("willConnectTo session"));
+  const start = connecting.indexOf("PolythLinkRuntime.shared.prestart()");
+  assert.ok(start > 0 && start < connecting.indexOf("UIWindow(windowScene:"), "started before the window is built");
+  const launching = delegate.slice(delegate.indexOf("didFinishLaunchingWithOptions"));
+  assert.doesNotMatch(launching.slice(0, launching.indexOf("return true")), /applicationState|prestart\(\)/);
   const prestart = delegate.slice(delegate.indexOf("func prestart()"), delegate.indexOf("var currentConnectionID"));
   assert.match(prestart, /invoke\("prestart", \["connectionId": connectionID\], secret: secret\)/);
   assert.doesNotMatch(prestart, /invoke\("connect"/);

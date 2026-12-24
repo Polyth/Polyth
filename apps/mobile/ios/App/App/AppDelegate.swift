@@ -1608,12 +1608,6 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
                 _ = (relay as AnyObject).perform(start)
             }
         }
-        // A launch onto the screen is about to open the last server: start its
-        // link now, next to the WebView. A background launch (the watch woke the
-        // app) opens the link only when it has a request to send.
-        if application.applicationState != .background {
-            PolythLinkRuntime.shared.prestart()
-        }
         if let payload = launchOptions?[.remoteNotification] as? [AnyHashable: Any] {
             // This launch option is supplied for a user notification action;
             // Polyth does not rely on silent pushes. Persist only this tapped
