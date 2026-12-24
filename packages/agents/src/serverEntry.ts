@@ -390,7 +390,7 @@ export async function chooseThread(
 ): Promise<AgentThreadChoice> {
   const mode = contextModeOf(task) === "dedicated-session" ? "rolling" : "fresh";
   const currentKey = rollingKeyOf(task);
-  let continuation = input.continuation;
+  let waited = false;
   let run: ScheduleRunRecord | undefined;
   let candidate: AgentThreadChoice["candidate"];
   let resume = false;
@@ -414,7 +414,7 @@ export async function chooseThread(
       ...(fixed.key ? { key: fixed.key } : {}),
     };
     // The follow-up window was judged when the message queued, not now.
-    continuation = "continue";
+    waited = true;
     // The person chose this exact session (resuming an older conversation).
     resume = fixed.resume === true;
   } else if (input.personal) {
@@ -432,7 +432,7 @@ export async function chooseThread(
   const session = candidate ? await sessionOf(task, candidate.sessionId) : undefined;
   const thread: ThreadInput = {
     mode,
-    continuation,
+    continuation: input.continuation,
     personal: input.personal,
     now: input.now,
     currentKey,
@@ -442,6 +442,7 @@ export async function chooseThread(
     ...(mode === "rolling" && task.rotateAt !== undefined ? { rotateAt: task.rotateAt } : {}),
     ...(mode === "rolling" && task.whenFull ? { whenFull: task.whenFull } : {}),
     ...(resume ? { resume: true } : {}),
+    ...(waited ? { waited: true } : {}),
     ...(input.followUpWindowMs !== undefined ? { followUpWindowMs: input.followUpWindowMs } : {}),
     // Only a session that leaves a summary may be left early.
     ...(keepsCells(task) ? { cellBudgetTokens: DEFAULT_CELL_BUDGET_TOKENS } : {}),
@@ -1274,7 +1275,10 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
     const projection = await host.store.projection(sessionId);
     if (!projection || projection.projectId !== task.projectId) return undefined;
     if (task.spaceId && projection.spaceId && projection.spaceId !== task.spaceId) return undefined;
-    return projection;
+    // The one reader behind every thread decision, so all of them count
+    // growth from the same baseline.
+    const baseTokens = librarianOf(task).baseline(task, sessionId, projection.contextWindow?.usedTokens);
+    return { ...projection, ...(baseTokens !== undefined ? { baseTokens } : {}) };
   };
 
   /** A route pinned to a signed-out or ended login is refused up front, from

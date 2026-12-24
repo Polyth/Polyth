@@ -22,7 +22,8 @@ export interface AgentCell {
   digest?: CellDigest;
   digestAttempts: number;
   digestNextAt?: number;
-  usedTokens?: number;
+  /** What the session held when it was first measured: its growth counts from here. */
+  baseTokens?: number;
 }
 
 /** A digest that cannot be read is absent: one bad row must not cost the others. */
@@ -50,7 +51,7 @@ const cellOf = (row: Record<string, SQLOutputValue>): AgentCell => {
     ...(digest ? { digest } : {}),
     digestAttempts: Number(row.digest_attempts),
     ...(row.digest_next_at !== null ? { digestNextAt: Number(row.digest_next_at) } : {}),
-    ...(row.used_tokens !== null ? { usedTokens: Number(row.used_tokens) } : {}),
+    ...(row.base_tokens !== null ? { baseTokens: Number(row.base_tokens) } : {}),
   };
 };
 
@@ -66,23 +67,31 @@ export class CellStore {
    * digested cell opens again with its capsule; a forgotten or archived one
    * stays as it is.
    */
-  touch(agentId: string, sessionId: string, at: number, usedTokens?: number): AgentCell {
-    const fresh: AgentCell = {
-      agentId, sessionId, state: "open", openedAt: at, movedAt: at, digestAttempts: 0,
-      ...(usedTokens !== undefined ? { usedTokens } : {}),
-    };
+  touch(agentId: string, sessionId: string, at: number): AgentCell {
+    const fresh: AgentCell = { agentId, sessionId, state: "open", openedAt: at, movedAt: at, digestAttempts: 0 };
     return this.file.use(true, fresh, () => cellOf(this.file.sql(
-      `INSERT INTO cells (agent_id, session_id, state, opened_at, moved_at, used_tokens) VALUES (?, ?, 'open', ?, ?, ?)
+      `INSERT INTO cells (agent_id, session_id, state, opened_at, moved_at) VALUES (?, ?, 'open', ?, ?)
        ON CONFLICT (agent_id, session_id) DO UPDATE SET
          state = CASE WHEN state IN ('closed', 'digested') THEN 'open' ELSE state END,
          closed_at = CASE WHEN state IN ('closed', 'digested') THEN NULL ELSE closed_at END,
          closed_reason = CASE WHEN state IN ('closed', 'digested') THEN NULL ELSE closed_reason END,
          digest_attempts = CASE WHEN state IN ('closed', 'digested') THEN 0 ELSE digest_attempts END,
          digest_next_at = CASE WHEN state IN ('closed', 'digested') THEN NULL ELSE digest_next_at END,
-         moved_at = excluded.moved_at,
-         used_tokens = COALESCE(excluded.used_tokens, used_tokens)
+         moved_at = excluded.moved_at
        RETURNING *`,
-    ).get(agentId, sessionId, at, at, usedTokens ?? null)!));
+    ).get(agentId, sessionId, at, at)!));
+  }
+
+  /** Keep what the session holds now as its baseline, unless it has one. Gives
+   *  the one kept; undefined when there is no cell. */
+  setBase(agentId: string, sessionId: string, tokens: number): number | undefined {
+    return this.file.use(false, undefined, () => {
+      const row = this.file.sql(
+        `UPDATE cells SET base_tokens = COALESCE(base_tokens, ?) WHERE agent_id = ? AND session_id = ?
+         RETURNING base_tokens`,
+      ).get(tokens, agentId, sessionId);
+      return row && Number(row.base_tokens);
+    });
   }
 
   /** Add an open cell for a session that has none; one that is there stays as it is. */

@@ -54,6 +54,9 @@ export interface Librarian {
   eligible(task: ScheduleTask): boolean;
   /** A run starts in `sessionId`. `closing` names the session it leaves, with why. Never throws. */
   runStarted(task: ScheduleTask, sessionId: string, at: number, closing?: { sessionId: string; reason: string }): void;
+  /** The session's baseline: what it held when it was first measured after a
+   *  settled turn, which is now if it has none yet. Never throws. */
+  baseline(task: ScheduleTask, sessionId: string, usedTokens: number | undefined): number | undefined;
   /** What the agent's last conversation, or the one `prefer` names, hands to a
    *  new session, still open or not. `wait`: try the model first for a closed
    *  one (a person is waiting). */
@@ -289,6 +292,22 @@ export function createLibrarian(deps: LibrarianDeps): Librarian {
       ];
       for (const [failure, step] of steps) {
         try { step(); } catch (error) { warn(failure, error); }
+      }
+    },
+
+    baseline(task, sessionId, usedTokens) {
+      if (!serves(task)) return undefined;
+      try {
+        const cell = cells.get(task.id, sessionId);
+        if (!cell || cell.baseTokens !== undefined) return cell?.baseTokens;
+        const settled = (task.history ?? []).some((run) =>
+          run.sessionId === sessionId && !isRunning(run) && run.status !== "skipped");
+        return settled && usedTokens && Number.isFinite(usedTokens)
+          ? cells.setBase(task.id, sessionId, usedTokens)
+          : undefined;
+      } catch (error) {
+        warn("could not measure a session", error);
+        return undefined;
       }
     },
 

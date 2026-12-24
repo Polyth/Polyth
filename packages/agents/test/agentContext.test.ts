@@ -10,6 +10,7 @@ import { CAPSULE_LIMIT } from "../src/agentCapsule.ts";
 import { composeAgentPrompt, promptLayers } from "../src/agentPrompt.ts";
 import { parseAgentReport, REMEMBER_PER_RUN } from "../src/agentReport.ts";
 import { threadDecision, type ThreadSession } from "../src/agentThread.ts";
+import { CellStore } from "../src/cellStore.ts";
 import type { ScheduleRunRecord, ScheduleService, ScheduleTask } from "../src/index.ts";
 import registerPackage from "../src/serverEntry.ts";
 
@@ -240,7 +241,10 @@ async function harness(t: { after(fn: () => void): void }, opts: { compact: bool
     } as never);
     return { status, payload };
   };
-  return { agents, sent, compacted, settled, call };
+  /** The record of agent sessions, beside the Space's document. */
+  const cells = new CellStore(join(dir, "spc", "packages", "agents", "runs.sqlite"));
+  t.after(() => cells.release());
+  return { agents, sent, compacted, settled, call, cells };
 }
 
 test("a full rolling session is compacted when the agent asks for it, and the context route reports it", async (t) => {
@@ -301,10 +305,10 @@ test("a session the next run will leave is not kept warm", async (t) => {
     if (ms === 30_000) timers.push(work);
     return real(work, ms);
   }) as never);
-  /** Pings sent, and the plan, for an agent of 25 000 tokens last heard `quiet` ago whose next wake is `next` away. */
+  /** Pings sent, and the plan, for an agent whose session grew by 24 000 tokens, last heard `quiet` ago whose next wake is `next` away. */
   const tried = async (over: { owner?: boolean; quiet: number; next: number; cacheTtlMs?: number; pinged?: number }) => {
     timers.length = 0;
-    const { agents, sent, settled, call } = await harness(t, {
+    const { agents, sent, settled, call, cells } = await harness(t, {
       compact: false, fraction: 0.125, ...(over.cacheTtlMs ? { cacheTtlMs: over.cacheTtlMs } : {}),
     });
     const agent = agents.create({
@@ -313,6 +317,7 @@ test("a session the next run will leave is not kept warm", async (t) => {
     });
     await agents.runNow(agent.id);
     await settled(agent.id);
+    if (over.owner) cells.setBase(agent.id, "ses1", 1_000);
     const run = agents.runsOf(agent.id)[0]!;
     run.startedAt = run.finishedAt = Date.now() - over.quiet;
     agents.get(agent.id)!.nextRunAt = Date.now() + over.next;

@@ -11,7 +11,7 @@ import { runLines, type RunLine } from "./runEntries.ts";
 export const archiveFileFor = (documentFile: string): string => join(dirname(documentFile), "runs.sqlite");
 
 /** The version of the file's tables; a file from before versions is 0. */
-export const RUNS_SCHEMA_VERSION = 1;
+export const RUNS_SCHEMA_VERSION = 2;
 
 const SCHEMA = `
   CREATE TABLE IF NOT EXISTS runs (
@@ -28,7 +28,7 @@ const SCHEMA = `
     agent_id TEXT NOT NULL, session_id TEXT NOT NULL, state TEXT NOT NULL,
     opened_at INTEGER NOT NULL, moved_at INTEGER NOT NULL, closed_at INTEGER, closed_reason TEXT,
     capsule TEXT, capsule_source TEXT, digest TEXT,
-    digest_attempts INTEGER NOT NULL DEFAULT 0, digest_next_at INTEGER, used_tokens INTEGER,
+    digest_attempts INTEGER NOT NULL DEFAULT 0, digest_next_at INTEGER, base_tokens INTEGER,
     PRIMARY KEY (agent_id, session_id)
   );
   CREATE INDEX IF NOT EXISTS cells_state ON cells (agent_id, state, moved_at);
@@ -38,13 +38,21 @@ const SCHEMA = `
   );
 `;
 
-/** Bring the file to this version, whole or not at all. It only adds tables, so nothing archived is touched. */
+const versionOf = (db: DatabaseSync): number => Number(db.prepare("PRAGMA user_version").get()!.user_version);
+
+/** Bring the file to this version, whole or not at all. It only adds tables
+ *  and renames a column nothing had written, so nothing archived is touched. */
 export function ensureRunsSchema(db: DatabaseSync): void {
-  if (Number(db.prepare("PRAGMA user_version").get()!.user_version) >= RUNS_SCHEMA_VERSION) return;
+  if (versionOf(db) >= RUNS_SCHEMA_VERSION) return;
   db.exec("BEGIN IMMEDIATE");
   try {
-    db.exec(SCHEMA);
-    db.exec(`PRAGMA user_version = ${RUNS_SCHEMA_VERSION}`);
+    // Another handle may have done it while this one waited for the lock.
+    const version = versionOf(db);
+    if (version < RUNS_SCHEMA_VERSION) {
+      if (version === 1) db.exec("ALTER TABLE cells RENAME COLUMN used_tokens TO base_tokens");
+      db.exec(SCHEMA);
+      db.exec(`PRAGMA user_version = ${RUNS_SCHEMA_VERSION}`);
+    }
     db.exec("COMMIT");
   } catch (error) {
     db.exec("ROLLBACK");

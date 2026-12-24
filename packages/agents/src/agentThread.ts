@@ -46,10 +46,13 @@ export type AgentFreshReason =
  *  after that exchange ended; later, the person's words start a new one. */
 export const FOLLOW_UP_WINDOW_MS = 8 * 60 * 60_000;
 
-/** An agent with one owner leaves a session that holds this many tokens,
- *  however large the model's window: the next one starts from its summary. */
+/** An agent with one owner leaves a session that has grown by this many
+ *  tokens, however large the model's window: the next one starts from its
+ *  summary. Growth counts from the session's first measure
+ *  (`ThreadSession.baseTokens`), so what the harness itself puts in every
+ *  session (its prompt, tools, skills) is not held against it. */
 export const DEFAULT_CELL_BUDGET_TOKENS = 60_000;
-/** A session this big is costly to read again once the provider's cache is
+/** A session grown this much is costly to read again once the provider's cache is
  *  gone, so it is left after a shorter quiet time. */
 export const BIG_CELL_TOKENS = 20_000;
 export const BIG_CELL_IDLE_MS = 60 * 60_000;
@@ -136,6 +139,8 @@ export interface ThreadSession {
   /** `AGENT_SESSION_PURPOSE` on the agent's own sessions. */
   purpose?: string;
   contextWindow?: Pick<ContextWindowState, "fraction" | "compaction" | "usedTokens">;
+  /** The `usedTokens` first measured in it; absent: its growth is not known. */
+  baseTokens?: number;
 }
 
 /** Where the person's message waiting for a run in progress goes, fixed when
@@ -199,15 +204,19 @@ export interface ThreadInput {
   resume?: boolean;
   /** A fresh agent's follow-up window (default `FOLLOW_UP_WINDOW_MS`). */
   followUpWindowMs?: number;
+  /** The message waited for a run: its quiet time was judged when it queued. */
+  waited?: boolean;
   /** Agents whose sessions leave a summary for the next one
-   *  (`keepsCells`): the session is full at this many tokens too, and a quiet
-   *  one is left in either mode (see `idleLimit`). Absent: neither rule. */
+   *  (`keepsCells`): the session is full after growing by this many tokens
+   *  too, unless the person asked to continue it, and a quiet one is left in
+   *  either mode (see `idleLimit`). Absent: neither rule. */
   cellBudgetTokens?: number;
 }
 
-const usedTokensOf = (session: ThreadSession | undefined): number => {
-  const used = session?.contextWindow?.usedTokens;
-  return typeof used === "number" && Number.isFinite(used) ? used : 0;
+/** Tokens the session gained since it was first measured; 0 while that is not known. */
+const growthOf = (session: ThreadSession | undefined): number => {
+  const growth = (session?.contextWindow?.usedTokens ?? NaN) - (session?.baseTokens ?? NaN);
+  return Number.isFinite(growth) ? growth : 0;
 };
 
 /** How long after its last exchange a session is still gone on in, unless the
@@ -217,7 +226,7 @@ export function idleLimit(input: Pick<ThreadInput, "mode" | "candidate" | "sessi
   const budgeted = input.cellBudgetTokens !== undefined;
   // One that compacts keeps its one conversation.
   if (rolling && (!budgeted || input.whenFull === "compact")) return undefined;
-  const big = budgeted && !input.candidate?.running && usedTokensOf(input.session) >= BIG_CELL_TOKENS;
+  const big = budgeted && !input.candidate?.running && growthOf(input.session) >= BIG_CELL_TOKENS;
   return big ? BIG_CELL_IDLE_MS : input.followUpWindowMs ?? FOLLOW_UP_WINDOW_MS;
 }
 
@@ -262,9 +271,9 @@ export function threadDecision(input: ThreadInput): ThreadDecision {
   const fraction = window?.fraction;
   const rotateAt = rolling ? input.rotateAt ?? DEFAULT_ROTATE_AT : DEFAULT_ROTATE_AT;
   const full = (typeof fraction === "number" && Number.isFinite(fraction) && fraction >= rotateAt)
-    || (input.cellBudgetTokens !== undefined && usedTokensOf(session) >= input.cellBudgetTokens);
+    || (input.cellBudgetTokens !== undefined && input.continuation !== "continue" && growthOf(session) >= input.cellBudgetTokens);
   if (full && !compacting) return { continue: false, reason: "context-full" };
-  const limit = input.continuation === "auto" && !input.resume ? idleLimit(input) : undefined;
+  const limit = input.continuation === "auto" && !input.resume && !input.waited ? idleLimit(input) : undefined;
   if (limit !== undefined && input.now - candidate.at > limit) {
     return { continue: false, reason: "idle" };
   }
