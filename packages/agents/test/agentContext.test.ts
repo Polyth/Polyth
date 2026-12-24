@@ -7,6 +7,7 @@ import type { JsonObject, SessionEvent } from "@polyth/contracts";
 import { RUNTIME_SYSTEM_PRINCIPAL_ID, serverServiceKey } from "@polyth/plugins";
 import { cacheTelemetry, planWarm, runCacheStats } from "../src/agentCache.ts";
 import { composeAgentPrompt, promptLayers } from "../src/agentPrompt.ts";
+import { parseAgentReport, REMEMBER_PER_RUN } from "../src/agentReport.ts";
 import { threadDecision, type ThreadSession } from "../src/agentThread.ts";
 import type { ScheduleRunRecord, ScheduleService, ScheduleTask } from "../src/index.ts";
 import registerPackage from "../src/serverEntry.ts";
@@ -86,6 +87,13 @@ test("a new session's prompt starts with the same bytes every run, so its prefix
     { trigger: "schedule", at: 1 });
   assert.equal(layers.charter, 8);
   assert.ok(layers.journal > 0 && layers.wake > 0);
+});
+
+test("a report keeps eight Remember lines, the number the closing prompt asks for", () => {
+  const body = Array.from({ length: 10 }, (_, i) => `Remember: fact ${i + 1}`).join("\n") + "\nReport: quiet";
+  const report = parseAgentReport(body);
+  assert.equal(report.remember.length, 8);
+  assert.equal(REMEMBER_PER_RUN, 8);
 });
 
 async function harness(t: { after(fn: () => void): void }, opts: { compact: boolean; fraction: number }) {
