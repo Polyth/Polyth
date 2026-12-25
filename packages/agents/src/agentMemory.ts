@@ -8,10 +8,11 @@
 // run fails because of memory.
 //
 // Secrets are taken out here, so no caller can forget to.
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { readFileSync, rmSync } from "node:fs";
 import { atomicWriteSync } from "@polyth/plugins";
 import { redactContinuity } from "@polyth/session";
+import type { AgentMemoryItemDto, AgentMemoryUnavailableDto } from "@polyth/session/web-api";
 import { keepsCells } from "./agentLibrarian.ts";
 import { sourceName } from "./agentConsolidate.ts";
 import { clip } from "./agentPrompt.ts";
@@ -21,26 +22,31 @@ type AgentLayer = { layer: "agent"; agentId: string };
 type Lifecycle = "candidate" | "active" | "archived" | "superseded" | "forgotten";
 
 interface StoredListItem { id: string; revision: number; tags: string[]; lifecycle: Lifecycle }
-interface StoredRecord extends StoredListItem { title: string; body: string; aliases: string[]; updatedAt: number }
+interface StoredRecord extends StoredListItem { title: string; body: string; aliases: string[]; updatedAt: number; pinned?: boolean; userLocked?: boolean; approvedBy?: { userId: string } }
 
 /** The part of the memory package's store that is used (packages/memory/src/store.ts). */
 export interface AgentMemoryStore {
   getPolicy(scope: unknown): { mode: "auto" | "read-only" | "off" };
-  list(scope: unknown, query: { q?: string; limit?: number; offset?: number }): { items: StoredListItem[] };
+  list(scope: unknown, query: { q?: string; lifecycle?: Lifecycle; limit?: number; offset?: number }): { items: StoredListItem[] };
   search(scope: unknown, query: {
     q: string; limit?: number; accept?: (record: StoredRecord) => boolean; fill?: { limit: number; take: (record: StoredRecord) => boolean };
   }): { items: StoredListItem[] };
   get(scope: unknown, id: string): StoredRecord | undefined;
   shortId(scope: unknown, id: string): string;
   create(scope: unknown, input: {
-    projectId: string; title: string; body: string; category: "observation"; evidence: "inferred";
+    projectId: string; title: string; body: string; category: "observation"; evidence: "inferred" | "user-stated";
     tags: string[]; aliases: string[]; sources: { kind: "session"; sessionId: string }[];
-    lifecycle: "active" | "candidate"; idempotencyKey: string; requestFingerprint: string;
-  }, options: { placement: AgentLayer; authoredBy: { kind: "agent"; agentId: string; sessionId?: string } }): { status: string; message?: string };
+    lifecycle: "active" | "candidate"; userLocked?: boolean; idempotencyKey: string; requestFingerprint: string;
+  }, options: {
+    placement: AgentLayer; approver?: { userId: string };
+    authoredBy: { kind: "agent"; agentId: string; sessionId?: string } | { kind: "person"; userId: string };
+  }): { status: string; message?: string; memoryId?: string };
   update(scope: unknown, input: {
     id: string; projectId: string; expectedRevision: number;
-    patch: { title: string; body: string; tags: string[]; aliases: string[] };
-  }, actor: "agent"): { status: string };
+    patch: { title?: string; body?: string; tags?: string[]; aliases?: string[]; pinned?: boolean };
+  }, actor: "agent" | "user"): { status: string };
+  /** The person's: a record made active takes them as its approver. */
+  review(scope: unknown, id: string, expectedRevision: number, lifecycle: "active", approver: { userId: string }): { status: string };
   /** Folds one of the agent's records away or brings it back, without locking it. */
   standing(scope: unknown, id: string, expectedRevision: number, lifecycle: "active" | "superseded"): { status: string };
   /** The person's own: no agent path leads here. */
@@ -173,6 +179,44 @@ export interface AgentMonth {
   sources: string[];
 }
 
+export interface AgentItemQuery {
+  kind?: AgentMemoryItemDto["kind"];
+  /** Those waiting for the owner, instead of the active ones. */
+  review: boolean;
+  q: string;
+  offset: number;
+  limit: number;
+}
+
+export const AGENT_MEMORY_ACTIONS = ["pin", "unpin", "edit", "forget", "accept", "reject", "close-thread"] as const;
+export interface AgentItemAction {
+  action: typeof AGENT_MEMORY_ACTIONS[number];
+  expectedRevision: number;
+  title?: string;
+  body?: string;
+}
+/** Why an owner's write did nothing. `forgotten`: the store refuses those words. */
+export type AgentWriteRefusal = AgentMemoryUnavailableDto | "not-found" | "conflict" | "invalid" | "forgotten" | "failed";
+
+/** What a conversation left, as its owner may still be shown it. */
+export type SegmentTexts = (cell: {
+  sessionId: string; capsule?: string; digest?: { threads: readonly { text: string }[] };
+}) => { summary?: string; threads: string[] };
+
+/** What the owner's routes use. The caller has checked who asks; `undefined`
+ *  means it failed or there is no memory to read now. */
+export interface AgentMemoryOwner {
+  state(task: ScheduleTask): Promise<"ready" | AgentMemoryUnavailableDto | undefined>;
+  counts(task: ScheduleTask): Promise<{ facts: number; review: number; threads: number } | undefined>;
+  page(task: ScheduleTask, query: AgentItemQuery): Promise<{ items: AgentMemoryItemDto[]; total: number } | undefined>;
+  segmentTexts(task: ScheduleTask): Promise<SegmentTexts | undefined>;
+  /** `userId` is the person asking, as the gateway knows them. Only forget
+   *  works with memory off. */
+  act(task: ScheduleTask, id: string, input: AgentItemAction, userId: string): Promise<{ item?: AgentMemoryItemDto } | AgentWriteRefusal>;
+  /** A fact the person states themselves. */
+  add(task: ScheduleTask, input: { title?: string; body: string }, userId: string): Promise<{ item: AgentMemoryItemDto } | AgentWriteRefusal>;
+}
+
 export interface AgentMemoryDeps {
   service(): AgentMemoryService | undefined;
   /** The Space whose document holds the agent; undefined for one outside any Space. */
@@ -191,6 +235,8 @@ const ALIASES = 12;
 /** Facts looked at for a new session; its characters run out first as a rule. */
 const FACTS_LIMIT = 200;
 const FIND_LIMIT = 8;
+/** A fact the person writes or corrects. */
+const FACT_CHARS = 300;
 const ALIAS_CHARS = 80;
 /** A record cut shorter than this says nothing, so it is left out instead. */
 const LEAST_BYTES = 120;
@@ -223,7 +269,14 @@ const cutBytes = (text: string, max: number): string => {
 const kindOf = (tags: readonly string[]): AgentRecalled["kind"] =>
   tags.includes("kind:episode") || tags.includes("kind:summary") ? "episode" : tags.includes("kind:thread") ? "thread" : "fact";
 
-export function createAgentMemory(deps: AgentMemoryDeps): AgentMemory {
+const itemKind = (tags: readonly string[]): AgentMemoryItemDto["kind"] => {
+  const kind = kindOf(tags);
+  return kind === "episode" ? "summary" : kind;
+};
+/** As the store compares forgotten words. */
+const sameWords = (text: string): string => text.trim().replace(/\s+/g, " ").toLowerCase();
+
+export function createAgentMemory(deps: AgentMemoryDeps): AgentMemory & AgentMemoryOwner {
   let warned = false;
   /** Says that memory failed, once, and never what was being written. */
   const warn = (error: unknown): void => {
@@ -387,7 +440,204 @@ export function createAgentMemory(deps: AgentMemoryDeps): AgentMemory {
     }
   };
 
+  /** For the owner: their memory in any mode but off, where nothing is read. */
+  const owned = (task: ScheduleTask) => open(task, false);
+  const itemOf = (access: Access, id: string): AgentMemoryItemDto | undefined => {
+    const record = access.store.get(access.scope, id);
+    if (!record || (record.lifecycle !== "active" && record.lifecycle !== "candidate")) return undefined;
+    const kind = itemKind(record.tags);
+    const sessionId = valueOf(record.tags, "cell");
+    return {
+      id: record.id, revision: record.revision, kind, title: cleaned(record.title), body: cleaned(record.body),
+      at: record.updatedAt, pinned: record.pinned === true, lifecycle: record.lifecycle,
+      ...(kind === "thread" ? { open: !record.tags.includes("closed") } : {}),
+      ...(sessionId ? { sessionId } : {}),
+      ...(record.tags.includes(SOURCE_DELETED) ? { sourceDeleted: true } : {}),
+    };
+  };
+
+  /** The layer whatever the memory's mode, which forgetting does not ask. */
+  const anyMode = async (task: ScheduleTask) => {
+    const space = serves(task) && !gone.has(task.id) ? deps.spaceOf(task) : undefined;
+    if (!space) return undefined;
+    const access = await deps.service()!.agentAccess(space, task.projectId, task.id);
+    return gone.has(task.id) ? undefined : access;
+  };
+  const committed = (receipt: { status: string }): void => {
+    if (receipt.status !== "committed") throw Object.assign(new Error("not written"), { code: receipt.status });
+  };
+  const refusal = (error: unknown): AgentWriteRefusal => {
+    const { code } = (error ?? {}) as { code?: unknown };
+    if (code === "conflict") return "conflict";
+    warn(error);
+    return "failed";
+  };
+  /** A title and body as they are kept; undefined when nothing is left of them. */
+  const worded = (kind: AgentMemoryItemDto["kind"], input: { title?: string; body?: string }) => {
+    const text = input.body === undefined ? undefined : cleaned(input.body);
+    const body = text === undefined || kind !== "fact" ? text : clip(text, FACT_CHARS);
+    const given = input.title === undefined ? "" : cleaned(input.title).replace(/\s+/g, " ");
+    const title = given || body?.replace(/\s+/g, " ");
+    if (body === "" || title === "") return undefined;
+    return { ...(title ? { title: clip(title, TITLE_LIMIT) } : {}), ...(body ? { body } : {}) };
+  };
+
+  const ownerMemory: AgentMemoryOwner = {
+    async act(task, id, { action, expectedRevision, title, body }, userId) {
+      try {
+        const state = await ownerMemory.state(task);
+        if (!state) return "failed";
+        if (state === "no-owner" || (state !== "ready" && action !== "forget")) return state;
+        const access = await anyMode(task);
+        if (!access) return "failed";
+        const { store, scope } = access;
+        // Only this agent's layer is in the scope, so any other id is unknown.
+        const record = store.get(scope, id);
+        if (!record || (record.lifecycle !== "active" && record.lifecycle !== "candidate")) return "not-found";
+        if (record.revision !== expectedRevision) return "conflict";
+        const kind = itemKind(record.tags);
+        const target = { id: record.id, projectId: scope.projectId, expectedRevision };
+        const update = (patch: Parameters<AgentMemoryStore["update"]>[1]["patch"]): void =>
+          committed(store.update(scope, { ...target, patch }, "user"));
+        const approve = (revision: number): void => committed(store.review(scope, record.id, revision, "active", { userId }));
+        if ((action === "accept" || action === "reject") && record.lifecycle !== "candidate") return "conflict";
+        switch (action) {
+          case "pin": case "unpin": update({ pinned: action === "pin" }); break;
+          case "accept": approve(expectedRevision); break;
+          case "reject": case "forget": committed(store.forget(scope, target)); return {};
+          case "close-thread":
+            if (kind !== "thread") return "invalid";
+            update({ tags: [...record.tags.filter((tag) => tag !== "open" && tag !== "closed"), "closed"] });
+            break;
+          case "edit": {
+            const patch = worded(kind, { title, body });
+            if (!patch) return "invalid";
+            update(patch);
+            // Records who stands behind the new words.
+            if (record.lifecycle === "active") approve(expectedRevision + 1);
+            break;
+          }
+        }
+        const item = itemOf(access, record.id);
+        return item ? { item } : {};
+      } catch (error) {
+        return refusal(error);
+      }
+    },
+
+    async add(task, input, userId) {
+      try {
+        const state = await ownerMemory.state(task);
+        if (!state) return "failed";
+        if (state !== "ready") return state;
+        const access = await anyMode(task);
+        if (!access) return "failed";
+        const { store, scope } = access;
+        // Told, not cut: its source may be a notebook line that is then removed.
+        if (cleaned(input.body).length > FACT_CHARS) return "invalid";
+        const words = worded("fact", input);
+        if (!words?.body || !words.title) return "invalid";
+        const receipt = store.create(scope, {
+          projectId: scope.projectId, title: words.title, body: words.body, category: "observation", evidence: "user-stated",
+          tags: [], aliases: [], sources: [], lifecycle: "active", userLocked: true,
+          idempotencyKey: `person:${task.id}:${randomUUID()}`, requestFingerprint: hash(words.title, words.body),
+        }, { placement: { layer: "agent", agentId: task.id }, authoredBy: { kind: "person", userId }, approver: { userId } });
+        if (receipt.status === "denied" && receipt.message === "forgotten") return "forgotten";
+        if (!receipt.memoryId || (receipt.status !== "committed" && receipt.status !== "duplicate")) throw Object.assign(new Error("not kept"), { code: receipt.status });
+        const kept = store.get(scope, receipt.memoryId);
+        // The same words were there already: they are the person's now.
+        if (kept && (kept.lifecycle !== "active" || !kept.approvedBy)) committed(store.review(scope, kept.id, kept.revision, "active", { userId }));
+        const item = itemOf(access, receipt.memoryId);
+        return item ? { item } : "failed";
+      } catch (error) {
+        return refusal(error);
+      }
+    },
+
+    async state(task) {
+      try {
+        if (!keepsCells(task)) return "no-owner";
+        if (!serves(task) || !deps.spaceOf(task)) return "memory-off";
+        return await owned(task) ? "ready" : "memory-off";
+      } catch (error) {
+        warn(error);
+        return undefined;
+      }
+    },
+
+    async counts(task) {
+      try {
+        const access = await owned(task);
+        if (!access) return undefined;
+        const all = tagged(access, "");
+        const active = all.filter((item) => item.lifecycle === "active");
+        return {
+          facts: active.filter((item) => itemKind(item.tags) === "fact").length,
+          review: all.filter((item) => item.lifecycle === "candidate").length,
+          threads: active.filter((item) => itemKind(item.tags) === "thread" && !item.tags.includes("closed")).length,
+        };
+      } catch (error) {
+        warn(error);
+        return undefined;
+      }
+    },
+
+    async page(task, { kind, review, q, offset, limit }) {
+      try {
+        const access = await owned(task);
+        if (!access) return undefined;
+        const lifecycle = review ? "candidate" : "active";
+        const found = tagged(access, q).filter((item) => item.lifecycle === lifecycle && (!kind || itemKind(item.tags) === kind));
+        return { items: found.slice(offset, offset + limit).flatMap((item) => itemOf(access, item.id) ?? []), total: found.length };
+      } catch (error) {
+        warn(error);
+        return undefined;
+      }
+    },
+
+    async segmentTexts(task) {
+      try {
+        const access = await owned(task);
+        if (!access) return undefined;
+        const forgotten = new Set<string>();
+        /** The episode and thread records of each conversation, forgotten ones too. */
+        const bySession = new Map<string, StoredListItem[]>();
+        for (const item of tagged(access, "")) {
+          if (item.lifecycle === "forgotten") {
+            const record = access.store.get(access.scope, item.id);
+            if (record) forgotten.add(sameWords(record.body));
+          }
+          const sessionId = valueOf(item.tags, "cell");
+          if (sessionId && itemKind(item.tags) !== "fact") bySession.set(sessionId, [...bySession.get(sessionId) ?? [], item]);
+        }
+        const bodies = (items: StoredListItem[]): string[] => items.filter((item) => item.lifecycle !== "forgotten")
+          .flatMap((item) => {
+            const record = access.store.get(access.scope, item.id);
+            return record ? [cleaned(record.body)] : [];
+          });
+        const told = (text: string): boolean => !forgotten.has(sameWords(text));
+        return ({ sessionId, capsule, digest }) => {
+          const records = bySession.get(sessionId) ?? [];
+          // Its records say it as it stands now; the cell only until they are written.
+          const episodes = records.filter((item) => item.tags.includes("kind:episode") && !item.tags.includes("part"));
+          const threads = records.filter((item) => item.tags.includes("kind:thread"));
+          const summary = episodes.length ? bodies(episodes)[0] : capsule && told(capsule) ? cleaned(capsule) : undefined;
+          return {
+            ...(summary ? { summary } : {}),
+            threads: threads.length
+              ? bodies(threads).reverse()
+              : (digest?.threads ?? []).map((thread) => cleaned(thread.text)).filter(told),
+          };
+        };
+      } catch (error) {
+        warn(error);
+        return undefined;
+      }
+    },
+  };
+
   return {
+    ...ownerMemory,
     serves,
 
     async erase(task) {

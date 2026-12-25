@@ -222,6 +222,26 @@ export class CellStore {
     ).all(agentId, exceptSessionId ?? null, limit).map(cellOf));
   }
 
+  /** A page of the agent's conversations, newest first, none of those forgotten.
+   *  Undefined when the file could not be read now. */
+  page(agentId: string, offset: number, limit: number): { cells: AgentCell[]; total: number } | undefined {
+    if (this.file.missing) return { cells: [], total: 0 };
+    return this.file.use(false, undefined, () => ({
+      cells: this.file.sql(
+        `SELECT * FROM cells WHERE agent_id = ? AND state <> 'forgotten'
+         ORDER BY opened_at DESC, session_id LIMIT ? OFFSET ?`,
+      ).all(agentId, limit, offset).map(cellOf),
+      total: Number(this.file.sql("SELECT count(*) AS n FROM cells WHERE agent_id = ? AND state <> 'forgotten'").get(agentId)!.n),
+    }));
+  }
+
+  /** The model calls taken on `day` (YYYY-MM-DD). */
+  spent(agentId: string, day: string): number {
+    return this.file.use(false, 0, () => Number(
+      this.file.sql("SELECT calls FROM cell_budget WHERE agent_id = ? AND day = ?").get(agentId, day)?.calls ?? 0,
+    ));
+  }
+
   /** Closed cells whose digest may be tried now, the longest waiting first. */
   dueForDigest(agentId: string, now: number, limit: number): AgentCell[] {
     return this.file.use(false, [], () => this.file.sql(

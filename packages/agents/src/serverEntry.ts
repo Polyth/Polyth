@@ -43,7 +43,8 @@ import { checkWakeScript, runWakeScript, scriptEvents } from "./agentScript.ts";
 import { RunArchive, archiveFileFor } from "./runArchive.ts";
 import { CellStore } from "./cellStore.ts";
 import { DIGEST_MAX_OUTPUT_TOKENS, DIGEST_RESPONSE_SCHEMA } from "./agentDigest.ts";
-import { createLibrarian, keepsCells, type AgentHandover, type Librarian } from "./agentLibrarian.ts";
+import { createLibrarian, keepsCells, LIBRARIAN_DAILY_CALLS, type AgentHandover, type Librarian } from "./agentLibrarian.ts";
+import type { AgentMemoryOverviewDto, AgentSegmentDto } from "@polyth/session/web-api";
 import { createAgentBook } from "./book.ts";
 import { createAgentMatters } from "./agentMatters.ts";
 import { lastReportOf } from "./agentHold.ts";
@@ -54,7 +55,7 @@ import { redactContinuity } from "@polyth/session";
 import { agentSessionState } from "./agentArchive.ts";
 import { CONSOLIDATE_MAX_OUTPUT_TOKENS, CONSOLIDATE_RESPONSE_SCHEMA } from "./agentConsolidate.ts";
 import { recallTool } from "./agentRecallTool.ts";
-import { createAgentMemory, eraseAgents, recallKey, type AgentMemory, type AgentMemoryService, type AgentRecalled } from "./agentMemory.ts";
+import { AGENT_MEMORY_ACTIONS, createAgentMemory, eraseAgents, recallKey, type AgentItemAction, type AgentWriteRefusal, type AgentMemory, type AgentMemoryOwner, type AgentMemoryService, type AgentRecalled } from "./agentMemory.ts";
 import { promptLayers, RECALL_FACT_CHARS, RECALL_NEW_BYTES, RECALL_NEW_RECORDS, RECALL_NEXT_BYTES, recalledLines, recallQuery, zoneOf, type AgentWake } from "./agentPrompt.ts";
 import { DRAFT_SYSTEM_PROMPT, draftPrompt, parseAgentDraft, type AgentDraft } from "./agentDraft.ts";
 import {
@@ -547,6 +548,22 @@ const withCleanNotes = (task: ScheduleTask): ScheduleTask => ({
   } : {}),
 });
 
+const MEMORY_PAGE_MAX = 50;
+const MEMORY_OFFSET_MAX = 10_000;
+const MEMORY_QUERY_MAX = 200;
+const MEMORY_COST_RUNS = 30;
+const MEMORY_TITLE_MAX = 200;
+const MEMORY_BODY_MAX = 4000;
+const MEMORY_ID = /^[A-Za-z0-9-]{1,64}$/;
+const MEMORY_REFUSALS: Record<AgentWriteRefusal, number> = {
+  "not-found": 404, invalid: 400, conflict: 409, forgotten: 409, "memory-off": 409, "no-owner": 409, failed: 503,
+};
+/** A whole number from the query; undefined when it is given and is not one. */
+const countParam = (url: URL, name: string, fallback: number): number | undefined => {
+  const raw = url.searchParams.get(name);
+  return raw === null ? fallback : /^\d{1,6}$/.test(raw) ? Number(raw) : undefined;
+};
+
 export function scheduleRoutes(deps: {
   schedule: ScheduleService;
   forSpace: ServerPackageHost["forSpace"];
@@ -576,6 +593,11 @@ export function scheduleRoutes(deps: {
   /** Forgets one conversation of an agent (`Librarian.forget`). */
   forget?: Librarian["forget"];
   threadSession?: ThreadSessionReader;
+  /** The owner's side of agent memory, the agent's conversations and how many
+   *  runs each had. Without them the memory routes are unavailable. */
+  memory?: AgentMemoryOwner;
+  cells?: (task: ScheduleTask) => CellStore;
+  sessionRuns?: (task: ScheduleTask, sessionId: string) => number;
 }): RouteHandler {
   const inputOf = (input: Record<string, unknown>): Partial<ScheduleTaskInput> => {
     const model = input.model === null ? null : modelOf(input.model);
@@ -973,6 +995,103 @@ export function scheduleRoutes(deps: {
           message: "It is forgotten, but the conversation was not deleted because it is running. Try again when it has finished.",
         });
       } else json(200, { ok: true, records: forgotten.records });
+      return true;
+    }
+
+    const memoryMatch = path.match(/^\/api\/schedule\/([^/]+)\/memory(?:\/(items|segments))?$/);
+    if (memoryMatch && method === "GET") {
+      const task = await allowedTask(memoryMatch[1]!);
+      if (task === null) return true;
+      if (!task) { json(404, { error: "not-found" }); return true; }
+      // Contents are the owner's alone, whoever else may run the agent.
+      if (keepsCells(task) && task.ownerUserId !== rc.space.userId) { json(403, { error: "forbidden" }); return true; }
+      const { memory, cells } = deps;
+      if (!memory || !cells) { json(503, { error: "unavailable" }); return true; }
+      const part = memoryMatch[2];
+      const offset = countParam(rc.url, "offset", 0);
+      const limit = countParam(rc.url, "limit", 20);
+      const kind = rc.url.searchParams.get("kind") ?? undefined;
+      const review = rc.url.searchParams.get("review") ?? "false";
+      const q = (rc.url.searchParams.get("q") ?? "").trim();
+      if (part && (offset === undefined || offset > MEMORY_OFFSET_MAX || limit === undefined
+        || (kind !== undefined && kind !== "fact" && kind !== "thread" && kind !== "summary")
+        || (review !== "true" && review !== "false") || q.length > MEMORY_QUERY_MAX)) {
+        json(400, { error: "invalid-input", message: "kind, review, q, offset or limit is not valid" });
+        return true;
+      }
+      const page = { offset: offset!, limit: Math.max(1, Math.min(limit!, MEMORY_PAGE_MAX)) };
+      const state = await memory.state(task);
+      if (!state) { json(503, { error: "unavailable" }); return true; }
+      const off = state === "ready" ? undefined : { available: false as const, reason: state };
+      if (part && off) { json(200, { ...off, items: [], total: 0 }); return true; }
+      if (part === "items") {
+        const found = await memory.page(task, { ...(kind ? { kind: kind as "fact" } : {}), review: review === "true", q, ...page });
+        json(found ? 200 : 503, found ?? { error: "unavailable" });
+        return true;
+      }
+      if (part === "segments") {
+        const texts = await memory.segmentTexts(task);
+        const found = cells(task).page(task.id, page.offset, page.limit);
+        if (!texts || !found) { json(503, { error: "unavailable" }); return true; }
+        json(200, {
+          total: found.total,
+          items: found.cells.map((cell): AgentSegmentDto => ({
+            sessionId: cell.sessionId, openedAt: cell.openedAt,
+            ...(cell.closedAt !== undefined ? { closedAt: cell.closedAt } : {}),
+            state: cell.state === "digested" ? "summarised" : cell.state as "open" | "closed" | "archived",
+            ...texts(cell),
+            runs: deps.sessionRuns?.(task, cell.sessionId) ?? 0,
+          })),
+        });
+        return true;
+      }
+      const counts = off ? { facts: 0, review: 0, threads: 0 } : await memory.counts(task);
+      const conversations = off ? { total: 0 } : cells(task).page(task.id, 0, 1);
+      if (!counts || !conversations) { json(503, { error: "unavailable" }); return true; }
+      const chars = task.notebook?.length ?? 0;
+      const runs = [...task.history ?? []].sort((a, b) => a.startedAt - b.startedAt).slice(-MEMORY_COST_RUNS);
+      const overview: AgentMemoryOverviewDto = {
+        available: !off,
+        ...(off ? { reason: off.reason } : {}),
+        core: { chars, tokens: Math.ceil(chars / 4) },
+        counts: { ...counts, segments: conversations.total },
+        costs: {
+          promptBytes: runs.flatMap((run) => run.promptBytes ?? []),
+          recallBytes: runs.flatMap((run) => run.recallBytes ?? []),
+          summaryCallsToday: cells(task).spent(task.id, new Date().toISOString().slice(0, 10)),
+          summaryCallsLimit: LIBRARIAN_DAILY_CALLS,
+        },
+      };
+      json(200, overview);
+      return true;
+    }
+
+    const memoryWrite = path.match(/^\/api\/schedule\/([^/]+)\/memory\/items(?:\/([^/]+))?$/);
+    if (memoryWrite && method === "POST") {
+      const task = await allowedTask(memoryWrite[1]!);
+      if (task === null) return true;
+      if (!task) { json(404, { error: "not-found" }); return true; }
+      // The record is written as the person, so it has to be their own agent.
+      if (keepsCells(task) && task.ownerUserId !== rc.space.userId) { json(403, { error: "forbidden" }); return true; }
+      if (!deps.memory) { json(503, { error: "unavailable" }); return true; }
+      const recordId = memoryWrite[2];
+      const input = await body();
+      const text = (value: unknown, max: number): value is string | undefined =>
+        value === undefined || (typeof value === "string" && value.length <= max);
+      const { title, body: words, action, expectedRevision } = input as Record<string, unknown>;
+      const named = AGENT_MEMORY_ACTIONS.find((name) => name === action);
+      const valid = text(title, MEMORY_TITLE_MAX) && text(words, MEMORY_BODY_MAX) && (recordId === undefined
+        ? Boolean((words as string | undefined)?.trim())
+        : named !== undefined && Number.isSafeInteger(expectedRevision) && (expectedRevision as number) > 0
+          && (named !== "edit" || title !== undefined || words !== undefined));
+      if (!valid) { json(400, { error: "invalid-input", message: "action, expectedRevision, title or body is not valid" }); return true; }
+      if (recordId !== undefined && !MEMORY_ID.test(recordId)) { json(404, { error: "not-found" }); return true; }
+      const worded = { ...(title !== undefined ? { title: title as string } : {}), ...(words !== undefined ? { body: words as string } : {}) };
+      const done = recordId === undefined
+        ? await deps.memory.add(task, worded as { body: string }, rc.space.userId)
+        : await deps.memory.act(task, recordId, { ...worded, action: named!, expectedRevision: expectedRevision as number } satisfies AgentItemAction, rc.space.userId);
+      if (typeof done === "string") json(MEMORY_REFUSALS[done], { error: done === "invalid" ? "invalid-input" : done === "failed" ? "unavailable" : done });
+      else json(200, { ok: true, ...done });
       return true;
     }
 
@@ -1405,6 +1524,14 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
     },
   };
 
+  /** The document's copy of a run wins over the archived one. */
+  const sessionRuns = (agent: ScheduleTask, sessionId: string) => {
+    const kept = (agent.history ?? []).filter((run) => run.sessionId === sessionId);
+    const here = new Set(kept.map((run) => run.runId));
+    const older = archiveAt(archiveFileFor(documentOf(agent))).bySession(agent.id, sessionId);
+    return { runs: [...kept, ...(older ?? []).filter((run) => !here.has(run.runId))], whole: older !== undefined };
+  };
+
   // One librarian beside each Space's document, over the file its run archive is in.
   const librarians = new Map<string, { cells: CellStore; librarian: Librarian }>();
   const librarianEntry = (task: ScheduleTask): { cells: CellStore; librarian: Librarian } => {
@@ -1414,13 +1541,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
       const cells = new CellStore(file);
       const librarian = createLibrarian({
         cells,
-        // The document's copy of a run wins over the archived one.
-        runsOf: (agent, sessionId) => {
-          const kept = (agent.history ?? []).filter((run) => run.sessionId === sessionId);
-          const here = new Set(kept.map((run) => run.runId));
-          const older = archiveAt(file).bySession(agent.id, sessionId);
-          return { runs: [...kept, ...(older ?? []).filter((run) => !here.has(run.runId))], whole: older !== undefined };
-        },
+        runsOf: sessionRuns,
         archived: (agent, after, limit) => archiveAt(file).page(agent.id, after, limit),
         complete: async (agent, systemPrompt, prompt, timeoutMs, job) => {
           try {
@@ -2259,6 +2380,9 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
         stop: stopRuns,
         threadSession: threadSessionOf,
         forget: (task, sessionId, options) => librarianOf(task).forget(task, sessionId, options),
+        memory: agentMemory,
+        cells: (task) => librarianEntry(task).cells,
+        sessionRuns: (task, sessionId) => sessionRuns(task, sessionId).runs.length,
       });
       standing ??= standingRoutes({
         prefix: "/api/agent-standing",
