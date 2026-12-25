@@ -25,7 +25,8 @@ type Lifecycle = "candidate" | "active" | "archived" | "superseded" | "forgotten
 interface StoredListItem { id: string; revision: number; tags: string[]; lifecycle: Lifecycle }
 interface StoredRecord extends StoredListItem { title: string; body: string; aliases: string[]; updatedAt: number; pinned?: boolean; userLocked?: boolean; approvedBy?: { userId: string } }
 
-/** The part of the memory package's store that is used (packages/memory/src/store.ts). */
+/** The part of the memory package's store that is used. Without that package
+ *  an agent keeps its notebook alone. */
 export interface AgentMemoryStore {
   getPolicy(scope: unknown): { mode: "auto" | "read-only" | "off" };
   list(scope: unknown, query: { q?: string; lifecycle?: Lifecycle; limit?: number; offset?: number }): { items: StoredListItem[] };

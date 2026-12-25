@@ -46,6 +46,9 @@
     "cron-parser": "^5.10.7",
     "quickjs-emscripten-core": "^0.32.0"
   },
+  "devDependencies": {
+    "@polyth/memory": "0.1.0"
+  },
   "peerDependencies": {
     "react": "^19.0.0"
   }

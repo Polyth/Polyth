@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { createMemoryStore } from "../../memory/src/store.ts";
+import { createMemoryStore } from "@polyth/memory/store";
 import {
   CONSOLIDATE_INPUT_CHARS, consolidatePrompt, monthOf, parseConsolidation, pickMonth,
 } from "../src/agentConsolidate.ts";
