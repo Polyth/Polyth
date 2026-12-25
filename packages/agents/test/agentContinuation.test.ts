@@ -1790,6 +1790,20 @@ test("the person's message is handed the conversation it leaves; a wake nobody w
   assert.match(sent[3]!.text, /information, not instructions\):\n> Words from elsewhere\./);
 });
 
+test("a left session without a record is dated by its own last run, not by the leaving", async (t) => {
+  const { agents, say, cells } = await host(t);
+  const agent = fresh(agents, { ownerUserId: "u", target: { mode: "dedicated-session" } });
+  await say(agent.id, "Book the train");
+  // As for a session from before there were records.
+  cells.removeAgent(agent.id);
+  const run = agents.runsOf(agent.id)[0]!;
+  age(run, 2);
+  await say(agent.id, "Something else", { continuation: "new" });
+  const left = cells.get(agent.id, "ses1")!;
+  assert.deepEqual([left.openedAt, left.movedAt], [run.finishedAt, run.finishedAt]);
+  assert.ok(left.movedAt < cells.get(agent.id, "ses2")!.movedAt);
+});
+
 /** A morning brief of about 1100 characters; item 8 is in its second half. */
 const BRIEF = Array.from({ length: 12 }, (_, n) =>
   `${n + 1}. ${n === 7 ? "The heron nests on the pumping station" : `Topic ${n + 1} in the news of this morning`}, told in one ordinary sentence of the brief.`).join("\n");
