@@ -34,6 +34,8 @@ test("redactContinuity still redacts real authorization credentials", () => {
     ["bearer 0123456789abcdef", "0123456789abcdef"],
     ["Basic QWxhZGRpbjpvcGVuIHNlc2FtZQ==", "QWxhZGRpbjpvcGVuIHNlc2FtZQ=="],
     ["Bearer abcdefghijklmnopqrstuvwxyz", "abcdefghijklmnopqrstuvwxyz"],
+    ["HTTP_AUTHORIZATION=Bearer abcdefghij", "abcdefghij"],
+    ["PROXY_AUTHORIZATION: Basic abcdefghij", "abcdefghij"],
   ];
   for (const [input, secret] of cases) {
     assert.ok(!redactContinuity(input).includes(secret), `${input} leaked ${secret}`);
