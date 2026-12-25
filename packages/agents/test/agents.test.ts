@@ -375,3 +375,20 @@ test("the draft route stays inside the caller's Space and never drafts from a fo
     conversation: "User: fix the flaky test", timeZone: "UTC", userId: "u",
   });
 });
+
+test("a new agent with one owner manages its conversations unless its input says otherwise", (t) => {
+  const file = tempFile(t);
+  const svc = createScheduleService({ file, runner: scriptedRunner([]).runner, now: () => 0 });
+  const made = (over: Record<string, unknown>) => svc.create({ projectId: "p", prompt: "Watch.", cadence: { kind: "cron", expression: "0 9 * * *", timeZone: "UTC" }, ...over });
+  assert.equal(made({ ownerUserId: "u1" }).conversations, "auto");
+  assert.equal(made({ ownerUserId: "u1", conversations: "manual" }).conversations, undefined);
+  assert.equal(made({}).conversations, undefined);
+  assert.equal(made({ conversations: "auto" }).conversations, "auto");
+  assert.equal(made({ ownerUserId: "u1", sessionId: "s1", target: { mode: "existing-session", sessionId: "s1" } }).conversations, undefined);
+
+  // A stored agent stays as it was, through a load and a later save.
+  const kept = made({ ownerUserId: "u1", conversations: "manual" });
+  const again = createScheduleService({ file, runner: scriptedRunner([]).runner, now: () => 0 });
+  again.update(kept.id, { title: "Renamed" });
+  assert.equal(again.get(kept.id)!.conversations, undefined);
+});

@@ -34,9 +34,11 @@ const clipped = (text: string, limit = 56): string =>
  *  nothing when it has none yet. */
 export function conversationMenuEntries(
   host: WebPackageHost,
-  agent: Pick<ScheduleTaskDto, "history">,
+  agent: Pick<ScheduleTaskDto, "history" | "conversations">,
   onNavigate?: () => void,
 ): MenuEntry[] {
+  // An agent that manages its conversations is one talk: there is none to pick.
+  if (agent.conversations === "auto") return [];
   const conversations = agentConversations(agent);
   if (!conversations.length) return [];
   const now = Date.now();

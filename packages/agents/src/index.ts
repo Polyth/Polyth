@@ -3223,6 +3223,9 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
       };
       const issued = applyAgentFields(t, input);
       if (Object.keys(issued).length) issuedTokens.set(t.id, issued);
+      // A new agent of one person manages its conversations unless told otherwise.
+      // One sent into a chosen session has none to manage.
+      if (input.conversations === undefined && t.ownerUserId && t.target?.mode !== "existing-session") t.conversations = "auto";
       mirrorCadence(t);
       assertHeartbeatContext(t);
       if (input.notebook !== undefined) writeNotebook(t, input.notebook, now());

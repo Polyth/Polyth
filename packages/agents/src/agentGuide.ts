@@ -10,7 +10,7 @@ export const agentsGuide: PackageGuideContribution = {
     uk: "Іменовані агенти, що прокидаються за розкладом, серцебиттям, подіями або на вимогу і ведуть блокнот.",
   },
   keywords: ["agent", "schedule", "heartbeat", "automation", "notebook", "агент", "розклад", "автоматизація", "блокнот"],
-  page: `A Polyth Agent is a named, long-lived assistant of a project. It has a charter (standing instructions), a notebook (what it knows) and a diary of runs.
+  page: `A Polyth Agent is a named, long-lived assistant of a project. It has a charter (standing instructions), a notebook (notes you and it can read and edit), a memory of facts it keeps on its own (project memory on, one owner) and a diary of runs.
 
 Make one
 - Agents row in the navigator or the Agents launcher → New agent. Describe what it should do; Polyth drafts the charter.

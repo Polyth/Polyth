@@ -1,7 +1,7 @@
 // The agent's own entries on the shared stream, both sides in bubbles: what it
 // reports and asks, checks that found nothing, the person's words that wait
 // their turn, and the notices of the page itself.
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ComponentType } from "react";
 import { withoutSessionLinks } from "@polyth/contracts";
 import type { ScheduleRunDto } from "@polyth/session/web-api";
 import { tr } from "../../../apps/web/src/i18n/index.ts";
@@ -15,6 +15,7 @@ import {
 } from "@polyth/standing-chat/widgets";
 import { sameNeed, withoutOpenFence } from "../src/agentReport.ts";
 import { AGENT_INPUT_LIMIT } from "../src/agentThread.ts";
+import { AgentBreak } from "./AgentBreak.tsx";
 import { agentName, dropWakeNote, pauseAgent, runAgent } from "./agentActions.ts";
 import { agentAttention, endedBadly, failureTitle, runCause } from "./agentFailure.ts";
 import { AgentFiles } from "./AgentFiles.tsx";
@@ -301,15 +302,25 @@ function PausedView(_: StandingEntryProps) {
   );
 }
 
+/** An entry that begins a new stretch of the talk has the divider above it. */
+function divided(View: ComponentType<StandingEntryProps>) {
+  return function Divided(props: StandingEntryProps) {
+    const { agent, breakBefore } = useAgentPage();
+    const at = breakBefore(props.entry.id);
+    return <>{at && <AgentBreak agentId={agent.id} at={at} />}<View {...props} /></>;
+  };
+}
+const Report = divided(ReportEntry);
+
 const quiet = { view: QuietView, gathered: QuietChecks, stands: "part" as const, ownTime: true, gathers: true, quiet: true };
 const kinds = {
-  you: { view: YouView },
-  report: { view: ReportEntry, name: tr("agents.reportLabel"), stands: "turn" as const, ownTime: true },
-  failed: { view: ReportEntry, name: tr("agents.failedLabel"), stands: "turn" as const, ownTime: true },
+  you: { view: divided(YouView) },
+  report: { view: Report, name: tr("agents.reportLabel"), stands: "turn" as const, ownTime: true },
+  failed: { view: Report, name: tr("agents.failedLabel"), stands: "turn" as const, ownTime: true },
   request: { view: RequestView, stands: "turn" as const, ownTime: true },
   letter: { view: LetterView, name: tr("agents.letter.name"), stands: "turn" as const, ownTime: true },
   review: { view: ReviewView, stands: "turn" as const, ownTime: true },
-  notice: { view: NoticeView, stands: "turn" as const, ownTime: true },
+  notice: { view: divided(NoticeView), stands: "turn" as const, ownTime: true },
   note: { view: NoteView, name: tr("agents.noteName"), stands: "part" as const },
   paused: { view: PausedView, stands: "turn" as const, ownTime: true },
 };

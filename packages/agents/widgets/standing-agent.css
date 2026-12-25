@@ -172,3 +172,14 @@
   grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) auto;
 }
 .standing[data-kind="agent"] :where(.agent-cache-runs time) { min-inline-size: 0; overflow-wrap: anywhere; }
+
+/* Where the talk went on in a new conversation: a quiet line that opens what
+   the earlier part came to. */
+.standing[data-kind="agent"] :where(.agent-break) { display: flex; flex-direction: column; align-self: stretch; inline-size: 100%; gap: var(--space-2); margin-block-end: var(--space-3); }
+.standing[data-kind="agent"] :where(.agent-break-button) { align-self: stretch; max-inline-size: 100%; block-size: auto; white-space: normal; color: var(--muted); font-size: var(--standing-small); font-weight: 400; }
+.standing[data-kind="agent"] :where(.agent-break-button)::before,
+.standing[data-kind="agent"] :where(.agent-break-button)::after { content: ""; flex: 1; min-inline-size: var(--space-3); block-size: 1px; background: currentColor; opacity: .3; }
+.standing[data-kind="agent"] :where(.agent-break-button .ui-btn-label) { flex: 0 1 auto; white-space: normal; }
+.standing[data-kind="agent"] :where(.agent-break-summary) { padding: var(--space-2) var(--space-3); border-radius: var(--radius-control); background: var(--surface-overlay); color: var(--text); overflow-wrap: anywhere; white-space: pre-line; }
+.standing[data-kind="agent"] :where(.agent-break-summary p) { margin: 0; }
+.standing[data-kind="agent"] :where(.agent-break-title) { color: var(--muted); font-size: var(--standing-small); }

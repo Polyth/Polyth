@@ -112,7 +112,7 @@ export default function AgentContextPanel({ task, host }: { task: ScheduleTaskDt
                   {tr("agents.openSession")}
                 </Button>
               )}
-              {context.mode === "rolling" && (
+              {context.mode === "rolling" && task.conversations !== "auto" && (
                 <Button size="sm" disabled={busy} onClick={() => void act("new-session")}>{tr("agents.startNewSession")}</Button>
               )}
               <Button size="sm" disabled={busy || session.status !== "idle"} onClick={() => void act("compact")}>{tr("agents.compactNow")}</Button>

@@ -125,7 +125,8 @@ export function emptyDraft(projectId: string): AgentDraftState {
     approvalMinutes: 30,
     whenFull: "new-session",
     keepWarm: "off",
-    conversations: "manual",
+    // What a new agent is saved with; a stored one keeps its own (`draftFromTask`).
+    conversations: "auto",
     heartbeatOn: false,
     heartbeatEvery: 30,
     heartbeatAllDay: false,

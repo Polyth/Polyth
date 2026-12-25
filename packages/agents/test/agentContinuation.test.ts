@@ -1168,7 +1168,8 @@ test("what a compaction drops from an agent's session is kept in its memory", as
 
 const fresh = (agents: ScheduleService, over: Record<string, unknown> = {}) => agents.create({
   projectId: "prj", spaceId: "spc", prompt: "You review merged pull requests.", kind: "every", everyMinutes: 60,
-  manualOnly: true, target: { mode: "new-session-per-run" }, ...over,
+  // The person chooses the conversations: what these tests are about.
+  manualOnly: true, target: { mode: "new-session-per-run" }, conversations: "manual", ...over,
 });
 
 /** The exchange ended `hours` ago. */
