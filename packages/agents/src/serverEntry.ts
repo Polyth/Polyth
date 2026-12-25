@@ -1453,7 +1453,9 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
     if (task.history?.some((run) => run.sessionId === left.sessionId && run.status === "running")) return;
     try {
       const { cells } = librarianEntry(task);
-      cells.open(task.id, left.sessionId, at);
+      // A record made only now is dated by the session's own runs, so it does not rank as just used.
+      const ran = (task.history ?? []).filter((run) => run.sessionId === left.sessionId).map((run) => run.finishedAt ?? run.startedAt);
+      cells.open(task.id, left.sessionId, ran.length ? Math.max(...ran) : at);
       cells.close(task.id, left.sessionId, at, left.reason);
     } catch (error) {
       console.warn("[schedule] could not close a session", error instanceof Error ? error.message : error);
