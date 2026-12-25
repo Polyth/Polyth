@@ -73,4 +73,9 @@ export const pl: ChatBlockStrings = {
   pageReset: "Strona próbowała przejść pod inny adres i została przeładowana.",
   pageRun: "Uruchom stronę",
   pageExternal: "Ta strona nie została napisana przez agenta w tym czacie. Po uruchomieniu działa w piaskownicy bez dostępu do sieci.",
+  pageLightTitle: "Wersja lekka",
+  pageLight: "Bez animacji i efektów, bo przy pełnej wersji aplikacja się zamknęła.",
+  pageFull: "Otwórz pełną wersję",
+  pageEndedAppTitle: "Strona jest wstrzymana",
+  pageEndedApp: "Aplikacja zamknęła się nawet przy wersji lekkiej. Strona może być zbyt ciężka dla tego urządzenia.",
 };

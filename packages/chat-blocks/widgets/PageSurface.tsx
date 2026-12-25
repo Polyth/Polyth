@@ -6,6 +6,7 @@
 // The frame grants a page nothing a chat block does not: scripts only, no
 // network, no same-origin, and `polyth.send` goes nowhere here.
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { isTouchDevice } from "./pageGuard.ts";
 import { buildPageDocument, parsePageMessage, type PageMessage } from "../src/page.ts";
 import { MAX_RESETS, PageIframe, docsOf, readPageTheme, usePageThemePush } from "./pageFrame.tsx";
 
@@ -41,7 +42,7 @@ export default function PageSurface({ html, title, storage, persistent, onStorag
   // re-render does not, so the page keeps running.
   const built = useRef<{ html: string; generation: number; persistent: boolean; doc: string } | null>(null);
   if (!built.current || built.current.html !== html || built.current.generation !== generation || built.current.persistent !== persistent) {
-    built.current = { html, generation, persistent, doc: buildPageDocument(html, readPageTheme(), { storage: storageRef.current(), persistent }) };
+    built.current = { html, generation, persistent, doc: buildPageDocument(html, readPageTheme(), { storage: storageRef.current(), persistent, saveMemory: isTouchDevice() }) };
   }
 
   useEffect(() => { setGeneration(0); }, [html]);

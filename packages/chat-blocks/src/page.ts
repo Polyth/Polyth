@@ -96,7 +96,24 @@ export interface PageBridgeOptions {
   storage?: Readonly<Record<string, string>>;
   /** True when the host keeps the map between loads (an installed page). */
   persistent?: boolean;
+  /** Ignore the page's `will-change` (a phone). WebKit gives every box over
+   *  such a layer a full-size bitmap of its own, scaled down or not, and a
+   *  large scaled stage then outgrows what the system lets a web page use. */
+  saveMemory?: boolean;
+  /** The light version, for a page this device could not hold: no animations,
+   *  transitions, backdrop filters or blending, on top of `saveMemory`. Each
+   *  gets its moving or blended box a bitmap of its own while it lasts, so a
+   *  large stage peaks at several times what it needs at rest. */
+  light?: boolean;
 }
+
+// `will-change` is a hint: dropping it changes speed, not what a page draws.
+const SAVE_MEMORY_CSS = "*,*::before,*::after{will-change:auto!important}";
+// An animation still runs, for a millisecond: many pages hide what it brings in,
+// and only its last frame shows it.
+const LIGHT_CSS = "*,*::before,*::after{will-change:auto!important;transition:none!important;"
+  + "animation-duration:1ms!important;animation-delay:0s!important;animation-iteration-count:1!important;"
+  + "-webkit-backdrop-filter:none!important;backdrop-filter:none!important;mix-blend-mode:normal!important}";
 
 // JSON inside a script element: nothing in it may end the element or a line.
 const scriptJson = (value: unknown): string =>
@@ -142,7 +159,8 @@ function pageBridge(options: PageBridgeOptions): string {
 /** The complete srcdoc. The policy comes first, our theme and bridge next,
  *  the agent's content last and untouched (no head surgery). */
 export function buildPageDocument(content: string, theme: PageTheme = DEFAULT_PAGE_THEME, options: PageBridgeOptions = {}): string {
-  return `${PAGE_PREAMBLE}<style id="polyth-theme">${pageThemeCss(theme)}</style><script>${pageBridge(options)}</script>${content}`;
+  const lighter = options.light ? LIGHT_CSS : options.saveMemory ? SAVE_MEMORY_CSS : "";
+  return `${PAGE_PREAMBLE}<style id="polyth-theme">${pageThemeCss(theme)}</style>${lighter && `<style>${lighter}</style>`}<script>${pageBridge(options)}</script>${content}`;
 }
 
 export const pageByteLength = (text: string): number => new TextEncoder().encode(text).length;
