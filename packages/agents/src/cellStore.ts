@@ -6,7 +6,8 @@ import type { CellDigest } from "./agentDigest.ts";
 import { RunsFile } from "./runArchive.ts";
 
 export type CellState = "open" | "closed" | "digested" | "archived" | "forgotten";
-export type CapsuleSource = "runs" | "model";
+/** "runs-partial": backfilled while the archive could not be read, so it is made again. */
+export type CapsuleSource = "runs" | "runs-partial" | "model";
 
 export interface AgentCell {
   agentId: string;
@@ -168,6 +169,15 @@ export class CellStore {
     ));
   }
 
+  /** The sessions whose summary was made without the archive; undefined when the file could not be read now. */
+  partialIds(agentId: string): ReadonlySet<string> | undefined {
+    if (this.file.missing) return new Set();
+    return this.file.use(false, undefined, () => new Set(
+      this.file.sql("SELECT session_id FROM cells WHERE agent_id = ? AND capsule_source = 'runs-partial'")
+        .all(agentId).map((row) => String(row.session_id)),
+    ));
+  }
+
   get(agentId: string, sessionId: string): AgentCell | undefined {
     return this.file.use(false, undefined, () => {
       const row = this.file.sql("SELECT * FROM cells WHERE agent_id = ? AND session_id = ?").get(agentId, sessionId);
@@ -207,16 +217,19 @@ export class CellStore {
   }
 
   /** Add sessions from before there were cells; one that has a row keeps it. Returns how many were added. */
-  backfill(agentId: string, cells: readonly Pick<AgentCell, "sessionId" | "openedAt" | "movedAt" | "capsule">[]): number {
+  backfill(
+    agentId: string,
+    cells: readonly Pick<AgentCell, "sessionId" | "openedAt" | "movedAt" | "capsule" | "capsuleSource">[],
+  ): number {
     return this.file.use(true, 0, (db) => {
       let added = 0;
       db.exec("BEGIN IMMEDIATE");
       try {
-        for (const { sessionId, openedAt, movedAt, capsule } of cells) {
+        for (const { sessionId, openedAt, movedAt, capsule, capsuleSource = capsule ? "runs" : undefined } of cells) {
           added += Number(this.file.sql(
             `INSERT INTO cells (agent_id, session_id, state, opened_at, moved_at, capsule, capsule_source)
              VALUES (?, ?, 'digested', ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
-          ).run(agentId, sessionId, openedAt, movedAt, capsule || null, capsule ? "runs" : null).changes);
+          ).run(agentId, sessionId, openedAt, movedAt, capsule || null, capsuleSource ?? null).changes);
         }
         db.exec("COMMIT");
       } catch (error) {
