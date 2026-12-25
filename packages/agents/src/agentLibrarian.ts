@@ -13,6 +13,7 @@ import { CAPSULE_LIMIT, capsuleFromRuns, needsModelDigest, newestReport, runsByS
 import { DIGEST_SYSTEM_PROMPT, DIGEST_TIMEOUT_MS, digestPrompt, parseDigest } from "./agentDigest.ts";
 import { zoneOf } from "./agentPrompt.ts";
 import { FOLLOW_UP_WINDOW_MS, contextModeOf, exchangeAt } from "./agentThread.ts";
+import type { AgentMemory } from "./agentMemory.ts";
 import type { AgentCell, CellStore } from "./cellStore.ts";
 import type { ScheduleRunRecord, ScheduleTask } from "./index.ts";
 
@@ -47,6 +48,8 @@ export interface LibrarianDeps {
   archived(task: ScheduleTask, after: string, limit: number): ScheduleRunRecord[] | undefined;
   /** One small-model completion; throws when it fails, undefined when there is no small model. */
   complete(task: ScheduleTask, system: string, prompt: string, timeoutMs: number): Promise<string | undefined>;
+  /** The agent's memory, where summaries, threads and facts are kept for recall. */
+  memory?: AgentMemory;
   now(): number;
 }
 

@@ -6,6 +6,7 @@
 // Also: cron cadence with IANA time zones (preview and executor share
 // one code path), explicit run targets with bounded history, overlap policy,
 // and reconciliation of Markdown-managed loops from .agents/loops.
+import type { AgentMemory } from "./agentMemory.ts";
 import { copyFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
@@ -1006,6 +1007,8 @@ export interface ScheduleRunner {
 }
 
 export interface ScheduleServiceOptions {
+  /** Where `Remember:` lines are kept; without it, or for an agent it does not serve, the notebook. */
+  memory?: Pick<AgentMemory, "serves" | "save">;
   /** JSON file path, e.g. `${dataDir}/schedule.json`. With `spaceFile` this
    *  is the legacy shared file: it only keeps tasks whose Space is unknown. */
   file: string;

@@ -50,6 +50,7 @@ import { openNeeds } from "./agentReport.ts";
 import { answerForNobody } from "./runSettlement.ts";
 import { cacheTelemetry, KEEP_ALIVE_PROMPT, planWarm, runCacheStats } from "./agentCache.ts";
 import { redactContinuity } from "@polyth/session";
+import { createAgentMemory, type AgentMemoryService } from "./agentMemory.ts";
 import { promptLayers } from "./agentPrompt.ts";
 import { DRAFT_SYSTEM_PROMPT, draftPrompt, parseAgentDraft, type AgentDraft } from "./agentDraft.ts";
 import {
@@ -1347,6 +1348,12 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
     return result.text;
   };
 
+  // The agent comes from its Space's own document, so its Space and id are the server's word.
+  const agentMemory = createAgentMemory({
+    service: () => host.services.get(serverServiceKey<AgentMemoryService>("memory")),
+    spaceOf: (task) => (task.spaceId ? host.systemSpaceContext(task.spaceId) : undefined),
+  });
+
   // One librarian beside each Space's document, over the file its run archive is in.
   const librarians = new Map<string, { cells: CellStore; librarian: Librarian }>();
   const librarianEntry = (task: ScheduleTask): { cells: CellStore; librarian: Librarian } => {
@@ -1380,6 +1387,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
             throw error;
           }
         },
+        memory: agentMemory,
         now: () => Date.now(),
       });
       entry = { cells, librarian };
@@ -2089,6 +2097,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
           file: join(dataDir, "schedule.json"),
           spaceFile,
           archiveFor: archiveAt,
+          memory: agentMemory,
           onRemoved: (task) => {
             librarianOf(task).agentRemoved(task.id);
             matters.removed(task);
