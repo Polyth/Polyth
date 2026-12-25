@@ -182,8 +182,10 @@ or unauthenticated share link.
   once. If a `Pong` or data arrives first, the client drops the spare. If the
   deadline passes first, the reconnect uses the spare instead of dialing again.
   A link that died during suspension is therefore back after about 0.7 s plus
-  one handshake, not 5 s plus one handshake. A rejection the spare receives
-  (for example, a revoked device) ends the session as usual.
+  one handshake, not 5 s plus one handshake. Data that arrives puts the spare
+  off by another 0.7 s, not for good: it may be the last of what the host sent.
+  A rejection the spare receives (for example, a revoked device) ends the
+  session as usual.
   After a long freeze even those 0.7 s are not waited. The control loop notes
   once a second (`AWAKE_TICK`) that it is running, on the wall clock: a gap
   between two notes is a freeze, which a monotonic clock does not show because
@@ -191,8 +193,11 @@ or unauthenticated share link.
   `FROZEN_LINK_STALE` (30 s, the idle timeout after which both ends close a
   connection) the host has already dropped the link, so the loop sends the
   `Ping` and dials the spare in the same step. It does so with or without a
-  `status` read, so a return the shell did not announce is covered too. A link
-  that does answer keeps its place and the spare is dropped, exactly as above.
+  `status` read, so a return the shell did not announce is covered too. A `Pong`
+  keeps the link in its place and drops the spare, as above. Data does not:
+  what the host sent before it dropped the link was held up on the way and
+  arrives with the return. Taken for an answer, it held two of twelve returns
+  of one phone for 10.1 s, twice the 5 s.
   `status` and `connect` first prove the origin is served: a loopback probe
   must be *accepted by this proxy's accept loop* (a reclaimed iOS listener
   can fail silently, and a bare TCP connect could reach another local
@@ -313,8 +318,11 @@ last one.
   fresh endpoint). An attempt therefore starts a dial at each of `DIAL_STARTS`
   (0, 1, 3 and 6 s), the first on the endpoint that was there and the others
   each on a fresh one with the same device key; an earlier dial that is merely
-  slow keeps running, and the first answer wins. After `EAGER_ATTEMPTS` (3)
-  the host counts as down and one dial per attempt watches for its return.
+  slow keeps running, and the first answer wins. The endpoint of a lost link
+  has often lost its way to the relay as well: a dial from it takes 0.1-0.2 s
+  when it works, so after a freeze or a loss the first fresh one joins at 0.2 s
+  already (`LOST_LINK_STARTS`). After `EAGER_ATTEMPTS` (3) the host counts as
+  down and one dial per attempt watches for its return.
 - The relay to dial is the one the host names. It sends
   `HostDescriptorUpdated` with it on every link, and again when it changes; the
   client dials it from then on and saves it (`learn_relays`), because the relay

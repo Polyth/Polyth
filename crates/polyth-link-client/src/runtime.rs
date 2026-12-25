@@ -1304,7 +1304,7 @@ async fn dial_first_link(
     data_dir: PathBuf,
     metadata_lock: Arc<Mutex<()>>,
 ) {
-    let link = match redial(&state, generation, Some(endpoint), &route, &probe).await {
+    let link = match redial(&state, generation, Some(endpoint), &DIAL_STARTS, &route, &probe).await {
         Redialed::Link(link) => link,
         Redialed::SessionOver => return,
         Redialed::Rejected { revoked } => {
@@ -2187,7 +2187,20 @@ struct PendingProbe {
     stream_frames: u64,
     /// When a still silent link gets a spare connection dialed next to it.
     hedge_at: tokio::time::Instant,
+    /// STREAM frames received when that silence began to count.
+    silent_from: u64,
     hedged: bool,
+    /// This process stood still for `FROZEN_LINK_STALE` before the Ping.
+    frozen: bool,
+}
+
+impl PendingProbe {
+    /// Whether nothing speaks for the link so far. Data does, a Pong may just
+    /// be queued behind it, but not after a freeze: what the host sent before
+    /// it dropped the link was held up on the way and comes in now.
+    fn is_silent(&self, stream_frames: u64) -> bool {
+        self.frozen || stream_frames == self.silent_from
+    }
 }
 
 /// Ask the host to answer now. `hedge_after` is how long the link may stay
@@ -2205,13 +2218,16 @@ async fn start_probe(
     write_control(send, &ControlMessage::Ping { nonce }).await.ok()?;
     mark_resume_probe(trace, frozen_from);
     let now = tokio::time::Instant::now();
+    let stream_frames = connection.stats().frame_rx.stream;
     Some(PendingProbe {
         nonce,
         deadline: now + LIVENESS_TIMEOUT,
         give_up_at: now + LIVENESS_BUSY_LIMIT,
-        stream_frames: connection.stats().frame_rx.stream,
+        stream_frames,
         hedge_at: now + hedge_after,
+        silent_from: stream_frames,
         hedged: false,
+        frozen: frozen_from.is_some(),
     })
 }
 
@@ -2249,6 +2265,18 @@ struct HostRoute {
 /// answer wins.
 const DIAL_STARTS: [Duration; 4] = [
     Duration::ZERO,
+    Duration::from_secs(1),
+    Duration::from_secs(3),
+    Duration::from_secs(6),
+];
+/// The same for the endpoint a lost link ran on, which has often lost its way to
+/// the relay too. Of twelve returns on a phone, the six where it still had one
+/// were through in 0.1-0.2 s and four waited for the fresh dial a second later.
+/// So that one starts as soon as the first can be told to be stuck, and not
+/// before: it takes the relay's answers away from the first when it gets there.
+const LOST_LINK_STARTS: [Duration; 5] = [
+    Duration::ZERO,
+    Duration::from_millis(200),
     Duration::from_secs(1),
     Duration::from_secs(3),
     Duration::from_secs(6),
@@ -2299,9 +2327,9 @@ impl HostRoute {
             .unwrap_or(Err(ReconnectFailure::Transient))
     }
 
-    fn dial_spare(&self, endpoint: &iroh::Endpoint) -> tokio::task::JoinHandle<Dialed> {
+    fn dial_spare(&self, endpoint: &iroh::Endpoint, starts: &'static [Duration]) -> tokio::task::JoinHandle<Dialed> {
         let (route, endpoint) = (self.clone(), endpoint.clone());
-        tokio::spawn(async move { route.attempt(Some(endpoint), &DIAL_STARTS).await })
+        tokio::spawn(async move { route.attempt(Some(endpoint), starts).await })
     }
 
     /// Dial through `relays` from now on. False when that changes nothing.
@@ -2442,18 +2470,11 @@ async fn serve_control(
             // The process stood still for longer than the host keeps an idle
             // connection: dial the spare now, next to the Ping, instead of
             // first waiting out a silence that is already certain. This also
-            // covers a return nobody announced with a status read.
-            match pending.as_mut() {
-                Some(waiting) => {
-                    if !waiting.hedged {
-                        waiting.hedge_at = tokio::time::Instant::now();
-                    }
-                    mark_launch_value(trace, "resumeFrozenFrom", json!(frozen_from));
-                }
-                None => match start_probe(send, connection, Duration::ZERO, Some(frozen_from), trace).await {
-                    Some(probing) => pending = Some(probing),
-                    None => return ControlEnd::Lost,
-                },
+            // covers a return nobody announced with a status read. A Ping from
+            // before the freeze is asked again: its Pong would prove nothing.
+            match start_probe(send, connection, Duration::ZERO, Some(frozen_from), trace).await {
+                Some(probing) => pending = Some(probing),
+                None => return ControlEnd::Lost,
             }
         }
         let deadline = pending.map(|pending| pending.deadline);
@@ -2465,13 +2486,18 @@ async fn serve_control(
             message = reader.read() => message,
             _ = tokio::time::sleep_until(hedge_at.unwrap_or_else(tokio::time::Instant::now)),
                 if hedge_at.is_some() => {
-                // Only a link that has said nothing since the Ping gets a spare:
-                // one still delivering data is alive, just queued behind it.
+                // Only a silent link gets a spare. One still delivering data is
+                // asked again later: the data may have been the last of it.
                 if let Some(waiting) = pending.as_mut() {
-                    waiting.hedged = true;
-                    if connection.stats().frame_rx.stream == waiting.stream_frames {
-                        spare.dialing = Some(route.dial_spare(endpoint));
+                    let frames = connection.stats().frame_rx.stream;
+                    if waiting.is_silent(frames) {
+                        waiting.hedged = true;
+                        let starts = if waiting.frozen { &LOST_LINK_STARTS[..] } else { &DIAL_STARTS[..] };
+                        spare.dialing = Some(route.dial_spare(endpoint, starts));
                         mark_launch(trace, "resumeHedgedAt");
+                    } else {
+                        waiting.silent_from = frames;
+                        waiting.hedge_at = tokio::time::Instant::now() + LIVENESS_HEDGE_AFTER;
                     }
                 }
                 continue;
@@ -2480,7 +2506,7 @@ async fn serve_control(
             _ = tokio::time::sleep(AWAKE_TICK) => continue,
             dialed = spare_settled(&mut spare.dialing), if dialing => {
                 spare.dialing = None;
-                let silent = pending.is_some_and(|waiting| connection.stats().frame_rx.stream == waiting.stream_frames);
+                let silent = pending.is_some_and(|waiting| waiting.is_silent(connection.stats().frame_rx.stream));
                 match dialed {
                     // Still nothing from the old link: move to the spare now.
                     Ok(link) if silent => {
@@ -2781,11 +2807,13 @@ enum Redialed {
 }
 
 /// Dials the session's host until it answers. `endpoint` is the one the lost
-/// link ran on, or the one the launch bound: only the first dial uses it.
+/// link ran on, or the one the launch bound: only the first dial uses it, and
+/// that attempt starts its dials at `first_starts`.
 async fn redial(
     state: &Arc<Mutex<ClientState>>,
     generation: u64,
     endpoint: Option<iroh::Endpoint>,
+    first_starts: &[Duration],
     route: &HostRoute,
     probe: &Notify,
 ) -> Redialed {
@@ -2805,7 +2833,11 @@ async fn redial(
         if let Some(endpoint) = &endpoint {
             endpoint.network_change().await;
         }
-        let starts = if attempt <= EAGER_ATTEMPTS { &DIAL_STARTS[..] } else { &DIAL_STARTS[..1] };
+        let starts = match endpoint {
+            Some(_) => first_starts,
+            None if attempt <= EAGER_ATTEMPTS => &DIAL_STARTS[..],
+            None => &DIAL_STARTS[..1],
+        };
         let dial = route.attempt(endpoint.take(), starts);
         tokio::pin!(dial);
         let dialing_since = tokio::time::Instant::now();
@@ -2874,7 +2906,7 @@ fn spawn_control_loop(
                 Some(Ok(next)) => Redialed::Link(next),
                 Some(Err(ReconnectFailure::Rejected { revoked })) => Redialed::Rejected { revoked },
                 Some(Err(ReconnectFailure::Transient)) | None => {
-                    redial(&state, generation, endpoint, &route, &probe).await
+                    redial(&state, generation, endpoint, &LOST_LINK_STARTS, &route, &probe).await
                 }
             };
             match redialed {
@@ -4074,6 +4106,10 @@ mod tests {
         /// Accepts and keeps sending data, but answers a Ping past the liveness
         /// deadline: a relay path queueing the Pong behind a photo download.
         Busy,
+        /// Accepts and never answers a Ping, but data still comes after one:
+        /// what the host sent before it dropped the link, held up on the way
+        /// while the phone slept.
+        Leftovers,
         /// Takes the hello and says nothing: a dial that does not get through.
         Unheard,
         /// Accepts, then names the relays to dial from now on.
@@ -4167,6 +4203,13 @@ mod tests {
                                         let _ = write_control(&mut send, &traffic).await;
                                     }
                                     let _ = write_control(&mut send, &ControlMessage::Pong { nonce }).await;
+                                }
+                                FakeHostAnswer::Leftovers => {
+                                    for _ in 0..40 {
+                                        let held_up = ControlMessage::Ping { nonce: [7u8; 16] };
+                                        let _ = write_control(&mut send, &held_up).await;
+                                        tokio::time::sleep(Duration::from_millis(5)).await;
+                                    }
                                 }
                                 FakeHostAnswer::Mute
                                 | FakeHostAnswer::Unheard
@@ -4609,7 +4652,8 @@ mod tests {
         .await
         .expect("the replacement is recorded");
         let response = proxied_get(fixture.port, &fixture.cookie).await.unwrap();
-        assert!(response.ends_with("conn-2"), "{response}");
+        // Whichever of the spare's dials was through first, not the dead link.
+        assert!(response.contains("conn-") && !response.ends_with("conn-1"), "{response}");
     }
 
     /// The device's UDP port as the host sees it: one per endpoint.
@@ -4658,6 +4702,88 @@ mod tests {
         .expect("the client never moved to the link that answered");
         let response = proxied_get(fixture.port, &fixture.cookie).await.unwrap();
         assert!(response.ends_with("conn-3"), "{response}");
+    }
+
+    /// Announces a return to the foreground and waits until the client runs on
+    /// another link; how long that took.
+    async fn replaced_after_return(fixture: &LinkFixture, trace: &LaunchPhases) -> Duration {
+        let returned = tokio::time::Instant::now();
+        dispatch(
+            fixture.state.clone(),
+            "status",
+            json!({ "connectionId": fixture.host_id }),
+        )
+        .await
+        .unwrap();
+        tokio::time::timeout(LIVENESS_TIMEOUT * 4, async {
+            while phase(trace, "resumeReplacedAt").is_none() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("the dead link was never replaced");
+        returned.elapsed()
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn data_sent_before_a_long_freeze_does_not_pass_for_an_answer() {
+        let (fixture, mut connections) =
+            link_fixture(vec![FakeHostAnswer::Leftovers, FakeHostAnswer::Accept]).await;
+        connections.recv().await.unwrap();
+        let trace = session_trace(&fixture).await;
+        mark_launch_value(&trace, TEST_FREEZE_MS, json!(60_000u64));
+        let took = replaced_after_return(&fixture, &trace).await;
+        assert!(took < LIVENESS_TIMEOUT, "a dead link passed for a live one for {took:?}");
+        let response = proxied_get(fixture.port, &fixture.cookie).await.unwrap();
+        // Whichever of the spare's dials was through first, not the dead link.
+        assert!(response.contains("conn-") && !response.ends_with("conn-1"), "{response}");
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_link_that_falls_silent_after_some_data_still_gets_its_spare() {
+        // Away for a moment: no freeze to go by, only the silence.
+        let (fixture, mut connections) =
+            link_fixture(vec![FakeHostAnswer::Leftovers, FakeHostAnswer::Accept]).await;
+        connections.recv().await.unwrap();
+        let trace = session_trace(&fixture).await;
+        let took = replaced_after_return(&fixture, &trace).await;
+        assert!(took < LIVENESS_TIMEOUT, "data that had stopped held a dead link for {took:?}");
+        let response = proxied_get(fixture.port, &fixture.cookie).await.unwrap();
+        // Whichever of the spare's dials was through first, not the dead link.
+        assert!(response.contains("conn-") && !response.ends_with("conn-1"), "{response}");
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn the_endpoint_of_a_lost_link_is_joined_by_fresh_ones_sooner() {
+        // Neither it nor the first fresh one gets through. The next one starts
+        // before a launch would dial its third, however slow the machine is.
+        // After a freeze the spare dials, after a loss the redial does.
+        for frozen in [true, false] {
+            let before = if frozen { FakeHostAnswer::Mute } else { FakeHostAnswer::Accept };
+            let (fixture, mut connections) = link_fixture(vec![
+                before,
+                FakeHostAnswer::Unheard,
+                FakeHostAnswer::Unheard,
+                FakeHostAnswer::Accept,
+            ])
+            .await;
+            let first = connections.recv().await.unwrap();
+            let trace = session_trace(&fixture).await;
+            let lost = tokio::time::Instant::now();
+            if frozen {
+                mark_launch_value(&trace, TEST_FREEZE_MS, json!(60_000u64));
+                let returned = json!({ "connectionId": fixture.host_id });
+                dispatch(fixture.state.clone(), "status", returned).await.unwrap();
+            } else {
+                first.close(0u32.into(), b"gone");
+            }
+            tokio::time::timeout(RECONNECT_ATTEMPT_TIMEOUT, connections.recv())
+                .await
+                .expect("the link did not come back")
+                .unwrap();
+            let took = lost.elapsed();
+            assert!(took < DIAL_STARTS[2], "frozen {frozen}: back after {took:?}");
+        }
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -5330,10 +5456,17 @@ mod dial_tests {
     async fn raced(
         dials: &[(u64, Result<&'static str, ReconnectFailure>)],
     ) -> (Result<&'static str, ReconnectFailure>, u128, Vec<u128>) {
+        raced_from(&DIAL_STARTS, dials).await
+    }
+
+    async fn raced_from(
+        starts: &[Duration],
+        dials: &[(u64, Result<&'static str, ReconnectFailure>)],
+    ) -> (Result<&'static str, ReconnectFailure>, u128, Vec<u128>) {
         let asked = tokio::time::Instant::now();
         let mut started = Vec::new();
         let mut planned = dials.iter().cloned();
-        let outcome = race(&DIAL_STARTS, || {
+        let outcome = race(starts, || {
             started.push(asked.elapsed().as_millis());
             let (after_ms, outcome) = planned.next().expect("one dial too many");
             async move {
@@ -5362,6 +5495,18 @@ mod dial_tests {
         assert_eq!(
             raced(&[(1_400, Ok("slow")), (900, Ok("fresh"))]).await,
             (Ok("slow"), 1_400, vec![0, 1_000])
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_endpoint_of_a_lost_link_gets_a_moment_to_itself() {
+        // It still has its way to the relay, which takes up to 0.2 s: a fresh
+        // endpoint would only take the relay's answers away from it.
+        assert_eq!(raced_from(&LOST_LINK_STARTS, &[(190, Ok("old"))]).await, (Ok("old"), 190, vec![0]));
+        // It lost that way: the fresh one is not a second behind.
+        assert_eq!(
+            raced_from(&LOST_LINK_STARTS, &[(60_000, Ok("old")), (350, Ok("fresh"))]).await,
+            (Ok("fresh"), 550, vec![0, 200])
         );
     }
 
