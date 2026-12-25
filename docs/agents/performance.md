@@ -659,6 +659,44 @@ seen in production (the store `list` in `sessions.ts`, people state, JSON and
 compression) was not measured here; production timing after the change is
 not yet measured.
 
+## Full chat list and snapshot replay (2026-12-25)
+
+On a server with 5,066 chats the stall recorder (see "Live server profile")
+named two causes. Each was one synchronous pass with no return to the event
+loop.
+
+**A full `sessions.list()`** held the server for 0.44–0.48 s. Usage reports,
+`agent.models`, checkout statuses, the expired-session cleanup and agent tools
+all ask for one, often several in a row, and awaiting settled promises does not
+return to the event loop, so a row of lists was one stall of seconds.
+
+- `packages/session/src/projectionRows.ts` keeps every chat row parsed for one
+  `session_catalog_revision`, which triggers move with each write to
+  `projections`, whichever connection writes. A changed revision parses only
+  the rows that differ. Rows are shared and frozen; `projections()` returns
+  shallow copies, so copy a nested value before changing it.
+- The resource registry keeps canonical rows for one `ControlPlane.version()`:
+  `total_changes()` for this connection, `data_version` for all others. Access
+  decisions rest on these rows, so never keep them by a weaker sign such as a
+  timer. Neither memory is read or filled inside a transaction.
+- `unreadFor` and `attentionFor` fix their join order (`CROSS JOIN`,
+  `INDEXED BY`). SQLite 3.54 (Node 24, Desktop) planned the old text as a walk
+  over every assistant message for each chat: minutes instead of 28 ms.
+  `personState.test.ts` holds the plan.
+- `sessions.list()` waits for an event-loop turn of its own before it reads
+  (`packages/server/src/eventLoopQueue.ts`), so lists asked for together leave
+  gaps in which others are served.
+
+Isolated server, 5,001 synthetic chats, Node 22: one list over HTTP 479 → 226 ms
+median, its synchronous part before JSON about 370 → 105 ms.
+
+**`ingestSnapshot`** takes in a chat's whole native history again after every
+reconnect, one observation per message part, nearly all of them known. For each
+it parsed the same chat row again and read back events nobody used. A snapshot
+now checks each binding it names once per transaction, and duplicates come back
+without events. 5,000 known observations, about the longest chat there: 235 →
+36 ms.
+
 ## Streaming Markdown: finished blocks are not rendered again (2026-11-17)
 
 `MarkdownDoc` re-parses the whole answer on each streamed flush, and used to
@@ -677,10 +715,12 @@ fresh render. Not timed in a browser.
 `packages/session/src/index.ts` compiles SQL once per connection on the hot
 paths: transaction control (`BEGIN IMMEDIATE`/`COMMIT`/`ROLLBACK`, a cache
 built before migrations) and the queries whose text varies with a list length
-or filter set (`eventsOfTypes`, `attentionFor`, `eventsAtSeqs`, the session
-summary query) through `prepShaped`, a 64-entry LRU. Only `.get()`/`.all()`/
-`.run()` callers use it, never an open iterator; `close()` clears every cache
-before `raw.close()`. `statementReuse.test.ts` counts `prepare` calls.
+or filter set (`eventsOfTypes`, `eventsAtSeqs`, the session summary query)
+through `prepShaped`, a 64-entry LRU. Only `.get()`/`.all()`/`.run()` callers
+use it, never an open iterator; `close()` clears every cache before
+`raw.close()`. `statementReuse.test.ts` counts `prepare` calls. A list that can
+name every chat is passed as one JSON parameter (`json_each(?)`) instead, so
+its text and its plan stay the same.
 
 Synthetic store (300k events, 200 sessions, one 30k-event session; median of
 3 runs in one process, interleaved before/after copies of the same DB):

@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import type { SessionProjection } from "@polyth/contracts";
 import { createStore } from "../src/index.ts";
 
@@ -42,6 +43,59 @@ test("unread counts follow each person's own cursor, else the shared pre-upgrade
     assert.deepEqual(await attention("usr_ann"), []);
     assert.deepEqual(await attention("usr_bea"), ["s"]);
   } finally { await store.close(); }
+});
+
+test("a conversation counts the messages of other people, whether its row is at hand or not", async () => {
+  const store = tmpStore();
+  try {
+    await store.upsertProjection({ ...proj("talk"), purpose: "conversation" });
+    await store.upsertProjection(proj("chat"));
+    for (const id of ["talk", "chat"]) {
+      for (const userId of ["usr_ann", "usr_bea", "usr_bea"]) await store.append(id, "person/message", { text: "hi", author: { userId } });
+    }
+    const unread = () => store.unreadFor(["talk", "chat"], "usr_ann");
+    assert.deepEqual(unread(), { talk: 2 });
+    await store.projections();
+    assert.deepEqual(unread(), { talk: 2 });
+    // The rows read above no longer tell what this chat is.
+    await store.upsertProjection({ ...proj("chat"), purpose: "conversation" });
+    assert.deepEqual(unread(), { talk: 2, chat: 2 });
+    await store.projections();
+    assert.deepEqual(unread(), { talk: 2, chat: 2 });
+    assert.deepEqual(store.unreadFor(["chat"], "usr_ann"), { chat: 2 });
+  } finally { await store.close(); }
+});
+
+// Left to choose, the planner of a newer SQLite started from every assistant
+// message of the database, once for each chat.
+test("unread counts read each chat's own range of messages", async () => {
+  const path = join(mkdtempSync(join(tmpdir(), "polyth-person-")), "s.db");
+  const store = createStore(path);
+  const used = new Set<string>();
+  const { prepare } = DatabaseSync.prototype;
+  DatabaseSync.prototype.prepare = function (this: DatabaseSync, sql: string) {
+    used.add(sql);
+    return prepare.call(this, sql);
+  };
+  try {
+    store.unreadFor(["s"], "usr_ann");
+    await store.attentionFor(["s"]);
+    await store.attentionFor(["s"], "usr_ann");
+  } finally {
+    DatabaseSync.prototype.prepare = prepare;
+    await store.close();
+  }
+  const db = new DatabaseSync(path);
+  try {
+    const plans = [...used].filter((sql) => /\bevents e\b/.test(sql))
+      .map((sql) => (db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all() as Array<{ detail: string }>).map((row) => row.detail));
+    assert.equal(plans.length, 3);
+    for (const plan of plans) {
+      const messages = plan.filter((line) => /^(SCAN|SEARCH) e\b/.test(line));
+      assert.ok(messages.length > 0, plan.join("; "));
+      for (const line of messages) assert.match(line, /^SEARCH e USING .*\(session_id=\? AND .*seq>\?\)$/, plan.join("; "));
+    }
+  } finally { db.close(); }
 });
 
 test("drafts and pins are stored per person and only once chosen", async () => {

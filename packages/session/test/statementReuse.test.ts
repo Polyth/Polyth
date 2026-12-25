@@ -85,20 +85,33 @@ test("many distinct type-list lengths stay within the cache bound and return cor
   }
 });
 
-test("shaped cache is bounded: 200 distinct attention list sizes compile at most once each", async () => {
+test("shaped cache is bounded: 200 distinct chat-list sizes compile at most once each", async () => {
   const { dir, store } = await seeded();
   try {
     const ids = Array.from({ length: 200 }, (_, i) => `none-${i}`);
-    ids[0] = "a";
-    const seen = await compiles(async () => {
-      for (let n = 1; n <= 200; n++) await store.attentionFor(ids.slice(0, n));
-    });
+    const read = (n: number) => store.said({ spaceId: "space-a", sessionIds: ids.slice(0, n) });
+    const seen = await compiles(async () => { for (let n = 1; n <= 200; n++) await read(n); });
     assert.ok(seen.length <= 400, `compiled ${seen.length}`);
     // The oldest shapes were evicted: size 1 recompiles, the newest does not.
-    const again = await compiles(async () => { await store.attentionFor(ids.slice(0, 200)); });
+    const again = await compiles(async () => { await read(200); });
     assert.equal(again.length, 0);
-    const evicted = await compiles(async () => { await store.attentionFor(ids.slice(0, 1)); });
+    const evicted = await compiles(async () => { await read(1); });
     assert.ok(evicted.length > 0, "cache grew past its bound");
+  } finally {
+    await store.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("attention lists of every size share the same statements", async () => {
+  const { dir, store } = await seeded();
+  try {
+    const ids = ["a", "b", ...Array.from({ length: 198 }, (_, i) => `none-${i}`)];
+    await store.attentionFor(ids.slice(0, 1));
+    const seen = await compiles(async () => {
+      for (let n = 2; n <= 200; n++) assert.equal((await store.attentionFor(ids.slice(0, n))).b!.questions, 1);
+    });
+    assert.deepEqual(seen, []);
   } finally {
     await store.close();
     rmSync(dir, { recursive: true, force: true });

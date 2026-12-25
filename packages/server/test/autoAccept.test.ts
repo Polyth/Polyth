@@ -532,6 +532,32 @@ test("approval defaults never answer in a guarded Space or another Space", async
   assert.deepEqual(guarded.fake.permissionReplies, []);
 });
 
+test("a chat list asks for the approval default once per project, not once per chat", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "polyth-aa-list-"));
+  const approvalDefaults = approvalDefaultsIn(dir);
+  approvalDefaults.setProjectLevel("space-a", "p2", "routine", "owner");
+  let asked = 0;
+  let guarded = false;
+  const { sessions, store } = harness({ dir, approvalDefaults, guardedSpace: () => { asked++; return guarded; } });
+  const askedFor = async (chats: number) => {
+    for (let n = 0; n < chats; n++) {
+      for (const projectId of ["p1", "p2"]) {
+        await store.upsertProjection({ id: `${projectId}-${n}`, projectId, spaceId: "space-a", title: "T", status: "idle", createdAt: 1, updatedAt: 1 });
+      }
+    }
+    asked = 0;
+    const listed = await sessions.list();
+    assert.equal(listed.length, chats * 2);
+    for (const chat of listed) assert.equal(chat.autoAccept, !guarded && chat.projectId === "p2", chat.id);
+    return asked;
+  };
+  assert.equal(await askedFor(30), await askedFor(2 + 30));
+  // Nothing is remembered past the list: a Space guarded since shows it at once.
+  guarded = true;
+  await askedFor(32);
+  await store.close();
+});
+
 test("an always reply without a scope is remembered for its session only", async () => {
   const { sessions, fake, rules } = harness();
   const { id } = await sessions.create({ projectId: "p1", title: "T" });

@@ -61,7 +61,8 @@ export interface ResourceRegistry {
   begin(input: BeginResourceProvisioning): { resource: CanonicalResource; provisioning: ResourceProvisioning; replayed: boolean };
   resource(resourceId: string): CanonicalResource | undefined;
   /** The rows of many resources in one read each 500 ids. Ids without a row,
-   *  and ids `resource` would reject as invalid, are absent. */
+   *  and ids `resource` would reject as invalid, are absent. Rows are shared
+   *  between readers and frozen. */
   resourcesByIds(resourceIds: readonly string[]): Map<string, CanonicalResource>;
   active(resourceId: string, scope: { orgId: string; spaceId: string }): CanonicalResource | undefined;
   provisioning(operationId: string): ResourceProvisioning | undefined;
@@ -113,7 +114,7 @@ function revision(value: unknown): number {
 }
 function resource(row: ResourceRow | undefined): CanonicalResource | undefined {
   if (!row) return undefined;
-  return {
+  return Object.freeze({
     id: row.id, kind: row.kind, orgId: row.org_id, spaceId: row.space_id,
     ...(row.parent_id === null ? {} : { parentId: row.parent_id }),
     ...(row.access_parent_id === null ? {} : { accessParentId: row.access_parent_id }),
@@ -121,7 +122,7 @@ function resource(row: ResourceRow | undefined): CanonicalResource | undefined {
     visibility: row.visibility, lifecycle: row.lifecycle,
     accessRevision: row.access_revision, revision: row.revision,
     createdAt: row.created_at_ms, updatedAt: row.updated_at_ms,
-  };
+  });
 }
 function provisioning(row: ProvisioningRow | undefined): ResourceProvisioning | undefined {
   if (!row) return undefined;
@@ -147,6 +148,20 @@ export function createResourceRegistry(control: ControlPlane, opts: { now?: () =
     `SELECT id,kind,org_id,space_id,parent_id,access_parent_id,owner_principal_id,created_by,visibility,lifecycle,
             access_revision,revision,created_at_ms,updated_at_ms FROM resources WHERE id=?`, resourceId,
   );
+  // Every chat list reads all of these rows and every request a few, while they
+  // change rarely. They are kept for exactly the version of the database they
+  // were read from, so an access decision never rests on a row a commit replaced.
+  let kept = new Map<string, CanonicalResource>();
+  let keptVersion: string | undefined;
+  const keptRows = (): Map<string, CanonicalResource> | undefined => {
+    const version = control.version();
+    if (version === undefined) return undefined;
+    if (version !== keptVersion) {
+      kept = new Map();
+      keptVersion = version;
+    }
+    return kept;
+  };
   const provisioningRow = (operationId: string): ProvisioningRow | undefined => control.get<ProvisioningRow>(
     `SELECT operation_id,resource_id,request_digest,state,domain_receipt_digest,created_at_ms,updated_at_ms,revision
        FROM resource_provisioning WHERE operation_id=?`, operationId,
@@ -238,18 +253,32 @@ export function createResourceRegistry(control: ControlPlane, opts: { now?: () =
       });
     },
     resource(resourceId) {
-      return resource(resourceRow(identity(resourceId, 'resource ID')));
+      const id = identity(resourceId, 'resource ID');
+      const rows = keptRows();
+      const found = rows?.get(id) ?? resource(resourceRow(id));
+      if (found) rows?.set(id, found);
+      return found;
     },
     resourcesByIds(resourceIds) {
-      const ids = [...new Set(resourceIds.filter((resourceId) => typeof resourceId === 'string' && IDENTIFIER.test(resourceId)))];
+      const rows = keptRows();
       const out = new Map<string, CanonicalResource>();
+      const ids: string[] = [];
+      for (const resourceId of new Set(resourceIds)) {
+        const known = rows?.get(resourceId);
+        if (known) out.set(resourceId, known);
+        else if (typeof resourceId === 'string' && IDENTIFIER.test(resourceId)) ids.push(resourceId);
+      }
       for (let start = 0; start < ids.length; start += BATCH_READ) {
         for (const row of control.all<ResourceRow>(
           `SELECT id,kind,org_id,space_id,parent_id,access_parent_id,owner_principal_id,created_by,visibility,lifecycle,
                   access_revision,revision,created_at_ms,updated_at_ms
              FROM resources WHERE id IN (SELECT value FROM json_each(?))`,
           JSON.stringify(ids.slice(start, start + BATCH_READ)),
-        )) out.set(row.id, resource(row)!);
+        )) {
+          const found = resource(row)!;
+          out.set(row.id, found);
+          rows?.set(row.id, found);
+        }
       }
       return out;
     },

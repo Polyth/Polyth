@@ -6,7 +6,8 @@ import { randomUUID } from "node:crypto";
 import { resolve } from "node:path";
 import { installWorkspaceReferences, projectionUsesWorkspace, workspaceReferences } from "./workspaceReferences.ts";
 
-import { MODEL_VISIBLE_TYPES, RAIL_STATUS_LIMIT_MAX, RAIL_STATUS_UNREAD_PER_PROJECT, SESSION_FOLDER_NOTE_MAX, SESSION_START_FAILED_EVENT, SESSION_SUMMARY_FIELDS, formatBrowserContextForModel, sessionDraftPreview, clampPromptHistoryLimit, normalizeSessionPerson, stripRecoveryContextBlocks } from "@polyth/contracts";
+import { MODEL_VISIBLE_TYPES, RAIL_STATUS_LIMIT_MAX, RAIL_STATUS_UNREAD_PER_PROJECT, SESSION_FOLDER_NOTE_MAX, SESSION_PURPOSE_CONVERSATION, SESSION_START_FAILED_EVENT, SESSION_SUMMARY_FIELDS, formatBrowserContextForModel, sessionDraftPreview, clampPromptHistoryLimit, normalizeSessionPerson, stripRecoveryContextBlocks } from "@polyth/contracts";
+import { createProjectionRows } from "./projectionRows.ts";
 import { withImmediateTransaction, type SyncOnly } from "./syncTransaction.ts";
 import { REPOSITORY_SCOPE_ID_MAX, sessionRepositoryScope, type SessionRepositoryScope, type SessionWorkspace } from "@polyth/contracts/workspace";
 import type {
@@ -3202,30 +3203,26 @@ export function createStore(dbPath: string): Store {
     } finally { runtimeStorageLeases.delete(lease); }
   }
 
+  const projectionRows = createProjectionRows({
+    inTransaction: () => { assertOpen(); return raw.isTransaction; },
+    revision: () => (prep("SELECT space_id AS s, revision AS r FROM session_catalog_revision ORDER BY space_id")
+      .all() as Array<{ s: string; r: number }>).map(({ s, r }) => `${s}\0${r}`).join("\0"),
+    read: () => prep("SELECT session_id AS id, data FROM projections").all() as Array<{ id: string; data: string }>,
+  });
+
   function projections(
     projectId?: string,
     opts?: { spaceId?: string },
   ): Promise<SessionProjection[]> {
-    // project_id and space_id are generated columns backed by their own
-    // indexes, so scoped listing never json_extracts every row.
     const spaceId = opts?.spaceId;
-    const rows = spaceId === undefined
-      ? (projectId === undefined
-          ? (prep("SELECT data FROM projections").all() as { data: string }[])
-          : (prep("SELECT data FROM projections WHERE project_id = ?")
-              .all(projectId) as { data: string }[]))
-      : (projectId === undefined
-          ? (prep("SELECT data FROM projections WHERE space_id = ?")
-              .all(spaceId) as { data: string }[])
-          : (prep("SELECT data FROM projections WHERE space_id = ? AND project_id = ?")
-              .all(spaceId, projectId) as { data: string }[]));
-    const list = rows.map((r) => JSON.parse(r.data) as SessionProjection);
-    // Defence in depth: the SQL filter and the row contents must agree. A row
-    // whose stored spaceId disagrees with the index is dropped rather than
-    // returned to the wrong tenant.
-    return Promise.resolve(
-      spaceId === undefined ? list : list.filter((p) => p.spaceId === spaceId),
-    );
+    const found: SessionProjection[] = [];
+    // The row itself names its tenant, so no index can return it to another.
+    for (const row of projectionRows.all()) {
+      if (projectId !== undefined && row.projectId !== projectId) continue;
+      if (spaceId !== undefined && row.spaceId !== spaceId) continue;
+      found.push({ ...row });
+    }
+    return Promise.resolve(found);
   }
 
   /** Ids-only scope of a stored workspace snapshot; its paths, branches and
@@ -4236,6 +4233,21 @@ export function createStore(dbPath: string): Store {
   };
 
   const assertObservationFence = (input: ObservationIngestionInput): void => {
+    const tombstone = prep(
+      `SELECT 1 AS one FROM deletion_tombstones
+       WHERE authority_id = ? AND directory = ? AND workspace = ?
+         AND backend_session_id = ? AND retired_at IS NULL`,
+    ).get(
+      input.identity.authorityId,
+      input.identity.location.directory,
+      input.identity.location.workspace ?? "",
+      input.identity.backendSessionId,
+    );
+    if (tombstone) {
+      throw Object.assign(new Error("backend binding is deletion-tombstoned"), {
+        code: "tombstoned",
+      });
+    }
     const projectionRow = prep("SELECT data FROM projections WHERE session_id = ?")
       .get(input.sessionId) as { data: string } | undefined;
     const projection = projectionRow
@@ -4265,8 +4277,26 @@ export function createStore(dbPath: string): Store {
     }
   };
 
+  /** Checks each binding a snapshot names once. The fence reads only the chat
+   *  row, its open reconciliation request and deletion marks; ingesting writes
+   *  none of them, so the answer holds until the transaction ends. */
+  const snapshotFence = () => {
+    const passed = new Set<string>();
+    return (input: ObservationIngestionInput): void => {
+      const { authorityId, generation, location, backendSessionId } = input.identity;
+      const fence = JSON.stringify([
+        input.sessionId, input.reconciliationOrdinal, authorityId, generation,
+        location.directory, location.workspace ?? "", backendSessionId,
+      ]);
+      if (passed.has(fence)) return;
+      assertObservationFence(input);
+      passed.add(fence);
+    };
+  };
+
   const ingestObservationInTransaction = (
     input: ObservationIngestionInput,
+    snapshot?: { assertFence: (input: ObservationIngestionInput) => void },
   ): ObservationIngestionResult => {
     const key: ObservationEntityKey = {
       authorityId: input.identity.authorityId,
@@ -4275,22 +4305,7 @@ export function createStore(dbPath: string): Store {
       artifactKind: input.identity.artifactKind,
       entityId: input.identity.entityId,
     };
-      const tombstone = prep(
-        `SELECT 1 AS one FROM deletion_tombstones
-         WHERE authority_id = ? AND directory = ? AND workspace = ?
-           AND backend_session_id = ? AND retired_at IS NULL`,
-      ).get(
-        input.identity.authorityId,
-        input.identity.location.directory,
-        input.identity.location.workspace ?? "",
-        input.identity.backendSessionId,
-      );
-      if (tombstone) {
-        throw Object.assign(new Error("backend binding is deletion-tombstoned"), {
-          code: "tombstoned",
-        });
-      }
-      assertObservationFence(input);
+      (snapshot?.assertFence ?? assertObservationFence)(input);
 
       const identityArgs = [
         ...entityKeyArgs(key),
@@ -4304,6 +4319,7 @@ export function createStore(dbPath: string): Store {
       ).get(...identityArgs) as { session_id: string; canonical_seqs: string } | undefined;
       if (existing) {
         if (input.cursor) upsertObservationCursor(input.cursor.key, input.cursor.after);
+        if (snapshot) return { kind: "duplicate", events: [] };
         const seqs = JSON.parse(existing.canonical_seqs) as number[];
         const checkpoint = checkpointRow(key);
         return {
@@ -4345,6 +4361,7 @@ export function createStore(dbPath: string): Store {
             Date.now(),
           );
           if (input.cursor) upsertObservationCursor(input.cursor.key, input.cursor.after);
+          if (snapshot) return { kind: "duplicate", events: [] };
           return {
             kind: "duplicate",
             events: latest ? eventsAtSeqs(latest.session_id, seqs) : [],
@@ -4437,9 +4454,10 @@ export function createStore(dbPath: string): Store {
       });
     }
     for (const observation of input.observations) validateObservationInput(observation);
-    return transaction(() => ({
-      observations: input.observations.map(ingestObservationInTransaction),
-    }));
+    return transaction(() => {
+      const snapshot = { assertFence: snapshotFence() };
+      return { observations: input.observations.map((observation) => ingestObservationInTransaction(observation, snapshot)) };
+    });
   }
 
   // ------------------------------------------------------------- reconciliation barrier
@@ -5041,12 +5059,12 @@ export function createStore(dbPath: string): Store {
     for (const id of sessionIds) out[id] = { questions: 0, permissions: 0, unread: 0 };
     // Counters come from the append-maintained attention_open table — a
     // primary-key range count per session instead of replaying event logs.
-    const placeholders = sessionIds.map(() => "?").join(",");
-    const rows = prepShaped(
+    const ids = JSON.stringify(sessionIds);
+    const rows = prep(
         `SELECT session_id, kind, COUNT(*) AS n FROM attention_open
-         WHERE session_id IN (${placeholders}) GROUP BY session_id, kind`,
+         WHERE session_id IN (SELECT value FROM json_each(?)) GROUP BY session_id, kind`,
       )
-      .all(...sessionIds) as Array<{ session_id: string; kind: string; n: number }>;
+      .all(ids) as Array<{ session_id: string; kind: string; n: number }>;
     for (const r of rows) {
       const slot = out[r.session_id];
       if (!slot) continue;
@@ -5060,17 +5078,17 @@ export function createStore(dbPath: string): Store {
       }
       return out;
     }
-    // Unread assistant messages past the read cursor (session_read). The
-    // (session_id, seq) primary key keeps this a per-session range scan.
-    const unreadRows = prepShaped(
-        `SELECT e.session_id, COUNT(*) AS n FROM events e
-         JOIN session_read r ON r.session_id = e.session_id
-         WHERE e.session_id IN (${placeholders})
-           AND e.type = 'assistant/message'
-           AND e.seq > r.seq
-         GROUP BY e.session_id`,
+    // Unread assistant messages past the read cursor (session_read), one
+    // index range per session; see `unreadFor` for the fixed join order.
+    const unreadRows = prep(
+        `SELECT r.session_id, COUNT(*) AS n
+         FROM (SELECT DISTINCT value AS id FROM json_each(?)) s
+         CROSS JOIN session_read r ON r.session_id = s.id
+         CROSS JOIN events e INDEXED BY idx_events_unread
+           ON e.session_id = r.session_id AND e.type = 'assistant/message' AND e.seq > r.seq
+         GROUP BY r.session_id`,
       )
-      .all(...sessionIds) as Array<{ session_id: string; n: number }>;
+      .all(ids) as Array<{ session_id: string; n: number }>;
     for (const r of unreadRows) {
       const slot = out[r.session_id];
       if (slot) slot.unread = Number(r.n);
@@ -5087,35 +5105,45 @@ export function createStore(dbPath: string): Store {
   function unreadFor(sessionIds: readonly string[], personId: string): Record<string, number> {
     const out: Record<string, number> = {};
     if (sessionIds.length === 0 || !personId) return out;
-    // Two branches so the ordinary one keeps using the partial
-    // `idx_events_unread` index; only conversations pay for the projection
-    // purpose check and the `person/message` range (`idx_events_session_type`).
-    const rows = prep(
-      `WITH c AS (
-         SELECT s.value AS session_id, COALESCE(
-           (SELECT p.read_seq FROM session_person_state p
-             WHERE p.session_id = s.value AND p.user_id = ? AND p.read_seq IS NOT NULL),
-           (SELECT r.seq FROM session_read r WHERE r.session_id = s.value)
-         ) AS seq
-         FROM json_each(?) s
-       )
-       SELECT sessionId, SUM(n) AS n FROM (
-         SELECT e.session_id AS sessionId, COUNT(*) AS n FROM events e
-         JOIN c ON c.session_id = e.session_id
-         WHERE c.seq IS NOT NULL AND e.type = 'assistant/message' AND e.seq > c.seq
-         GROUP BY e.session_id
-         UNION ALL
-         SELECT e.session_id AS sessionId, COUNT(*) AS n FROM c
-         JOIN projections pr ON pr.session_id = c.session_id
-           AND json_extract(pr.data, '$.purpose') = 'conversation'
-         JOIN events e ON e.session_id = c.session_id AND e.type = 'person/message'
-           AND e.seq > COALESCE(c.seq, 0)
-         WHERE COALESCE(json_extract(e.data, '$.author.userId'), '') <> ?
-         GROUP BY e.session_id
-       ) GROUP BY sessionId`,
-    ).all(personId, JSON.stringify(sessionIds), personId) as Array<{ sessionId: string; n: number }>;
-    for (const row of rows) out[row.sessionId] = Number(row.n);
+    const add = (rows: unknown): void => {
+      for (const { sessionId, n } of rows as Array<{ sessionId: string; n: number }>) out[sessionId] = (out[sessionId] ?? 0) + Number(n);
+    };
+    // CROSS JOIN fixes the order: chats first, then each chat's own range.
+    // Left to itself, the planner of SQLite 3.54 (Node 24, Desktop) walked
+    // every assistant message of the database for each chat, which took
+    // minutes. MATERIALIZED looks each cursor up once, not at every use.
+    const cursors = `WITH c AS MATERIALIZED (
+      SELECT s.value AS session_id, COALESCE(
+        (SELECT p.read_seq FROM session_person_state p
+          WHERE p.session_id = s.value AND p.user_id = ? AND p.read_seq IS NOT NULL),
+        (SELECT r.seq FROM session_read r WHERE r.session_id = s.value)
+      ) AS seq
+      FROM json_each(?) s
+    )`;
+    add(prep(`${cursors}
+      SELECT e.session_id AS sessionId, COUNT(*) AS n FROM c
+      CROSS JOIN events e INDEXED BY idx_events_unread ON e.session_id = c.session_id
+      WHERE c.seq IS NOT NULL AND e.type = 'assistant/message' AND e.seq > c.seq
+      GROUP BY e.session_id`).all(personId, JSON.stringify(sessionIds)));
+    const conversations = possibleConversations(sessionIds);
+    if (conversations.length > 0) add(prep(`${cursors}
+      SELECT e.session_id AS sessionId, COUNT(*) AS n FROM c
+      CROSS JOIN projections pr ON pr.session_id = c.session_id
+        AND json_extract(pr.data, '$.purpose') = '${SESSION_PURPOSE_CONVERSATION}'
+      CROSS JOIN events e ON e.session_id = c.session_id AND e.type = 'person/message'
+        AND e.seq > COALESCE(c.seq, 0)
+      WHERE COALESCE(json_extract(e.data, '$.author.userId'), '') <> ?
+      GROUP BY e.session_id`).all(personId, JSON.stringify(conversations), personId));
     return out;
+  }
+
+  /** The conversations among these chats when the parsed rows can tell, else
+   *  all of them. Asking the database parses every row for its purpose. */
+  function possibleConversations(sessionIds: readonly string[]): readonly string[] {
+    const rows = projectionRows.current();
+    if (!rows) return sessionIds;
+    const found = new Set(rows.filter((row) => row.purpose === SESSION_PURPOSE_CONVERSATION).map((row) => row.id));
+    return found.size > 0 ? sessionIds.filter((id) => found.has(id)) : [];
   }
 
   /** One person's own view of sessions (v21). Sessions the person never

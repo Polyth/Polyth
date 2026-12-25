@@ -96,6 +96,7 @@ import { canonicalSecurity } from "./runtimeSecurity.ts";
 import { guardrailsForUser } from "./accountGuardrails.ts";
 import type { ProjectService } from "@polyth/contracts";
 import { directConversationKey, directPeoplePair } from "./directConversation.ts";
+import { createEventLoopQueue } from "./eventLoopQueue.ts";
 import { compactionDue, compactionDueForNextModel, effectiveCompactionPreference, parseCompactionPreference, type CompactionPreference } from "@polyth/contracts/compaction-policy";
 import { extractSecureSafeEnvRefs, runWithSecureSafeSpace, VAULT_RUN_TOOL_ID, vaultRunRefs, vaultRunShell, type VaultRunShell } from "@polyth/credential-vault";
 import { redactSecrets } from "@polyth/plugins";
@@ -3054,8 +3055,12 @@ export function createSessionService(deps: {
   // fields a later callback already changed.
   const overlayProjection = (proj: SessionProjection): SessionProjection => {
     const live = runtimeFeatureState.get(proj.id);
-    const { contextWindow: _durableCw, nativeCommandsRevision: _durableNcr, promptSuggestion: _durablePs, ...stored } = proj;
     const suggestion = promptSuggestions.get(proj.id);
+    // Nearly every chat of a list is at rest. Leaving fields out of a copy is
+    // the slow part, so a row with nothing to add or drop is returned as is.
+    if (!live && !suggestion && proj.contextWindow === undefined
+      && proj.nativeCommandsRevision === undefined && proj.promptSuggestion === undefined) return proj;
+    const { contextWindow: _durableCw, nativeCommandsRevision: _durableNcr, promptSuggestion: _durablePs, ...stored } = proj;
     const base: SessionProjection = suggestion ? { ...stored, promptSuggestion: suggestion } : stored;
     if (!live) return base;
     if (proj.resolvedHarnessId && live.harnessId !== proj.resolvedHarnessId) return base;
@@ -14336,6 +14341,7 @@ export function createSessionService(deps: {
     });
   };
 
+  const listTurn = createEventLoopQueue();
   const service: RuntimeEpochSessionService = {
     async summaries(input) {
       if (!store.summaries) throw Object.assign(new Error("session summaries unavailable"), { code: "unsupported" });
@@ -18519,6 +18525,7 @@ export function createSessionService(deps: {
     },
 
     async list(projectId) {
+      await listTurn();
       const projections = await store.projections(projectId);
       // Hide a blank startup remnant: no parent, no imported history, no turn.
       // A row that still owns a draft, a checkout or a package lifecycle is not

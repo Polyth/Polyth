@@ -169,15 +169,30 @@ export function createApprovalPolicy(input: ApprovalPolicyDeps) {
         id = p?.parentId;
       }
     }
-    return rows.map((row) => ({
-      ...row,
-      ...autoAcceptFlags(deps.guardedSpace?.(row.spaceId) ? "off" : resolveAutoAcceptLevel(
-        row.id,
-        (id) => known.get(id)?.spaceId === row.spaceId ? settings.get(id) ?? "inherit" : "off",
-        (id) => known.get(id)?.spaceId === row.spaceId ? known.get(id)?.parentId : undefined,
-        rootAutoAcceptLevel(row.spaceId, row.projectId),
-      )),
-    }));
+    // Both answers are database reads, and thousands of rows share a handful of
+    // Spaces and projects: ask once for each within this pass.
+    const policies = new Map<string, { guarded: boolean; root: AutoAcceptLevel }>();
+    const policyOf = ({ spaceId, projectId }: SessionProjection) => {
+      const key = `${spaceId}\0${projectId}`;
+      let policy = policies.get(key);
+      if (!policy) {
+        policy = { guarded: deps.guardedSpace?.(spaceId) ?? false, root: rootAutoAcceptLevel(spaceId, projectId) };
+        policies.set(key, policy);
+      }
+      return policy;
+    };
+    return rows.map((row) => {
+      const { guarded, root } = policyOf(row);
+      return {
+        ...row,
+        ...autoAcceptFlags(guarded ? "off" : resolveAutoAcceptLevel(
+          row.id,
+          (id) => known.get(id)?.spaceId === row.spaceId ? settings.get(id) ?? "inherit" : "off",
+          (id) => known.get(id)?.spaceId === row.spaceId ? known.get(id)?.parentId : undefined,
+          root,
+        )),
+      };
+    });
   }
 
   /** The Vault run executes a command with stored secrets. Each key carries
