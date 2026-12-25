@@ -947,6 +947,47 @@ test("a step keeps its id and the time it began while its words grow", async () 
 
 interface SessionState { status?: string; fraction?: number; usedTokens?: number; compactedAt?: number }
 
+test("send now leaves a run that is still being admitted alone: its events are delivered", async (t) => {
+  let admit!: () => void;
+  const admitted = new Promise<void>((resolve) => { admit = resolve; });
+  const held = heldRunner({ admit: (n) => n === 1 ? admitted : undefined });
+  // The send follows admission, unless the start was cancelled meanwhile.
+  const sent: AgentWake[] = [];
+  const run = held.runner.run;
+  held.runner.run = async (task, runId, wake, cancel) => {
+    const result = await run(task, runId, wake, cancel);
+    cancel?.throwIfAborted();
+    sent.push(wake);
+    return result;
+  };
+  let clock = 10_000;
+  const svc = createScheduleService({
+    file: tempFile(t), runner: held.runner, now: () => clock, admissionWaitMs: 20,
+    runScript: async () => ({ ok: true, decision: { action: "run" } }),
+  });
+  const agent = svc.create({
+    projectId: "p", prompt: "x", kind: "every", everyMinutes: 60, manualOnly: true, overlapPolicy: "queue",
+    eventTriggers: [{ id: "fails", kind: "session", on: ["failed"], pace: { quietMs: 0, coalesce: "latest", maxPerHour: 60 }, script: "return true" }],
+  });
+  svc.start();
+  t.after(() => svc.stop());
+  svc.dispatchEvent({ id: "e1", kind: "session", at: clock, projectId: "p", outcome: "failed", chainDepth: 0, fields: { title: "Deploy api" } });
+  clock += 1;
+  const flushed = svc.flushEvents();
+  await settle();
+  assert.equal(held.wakes.length, 1, "the event run is being admitted");
+  await svc.runNow(agent.id, { input: "Also check X" });
+  assert.deepEqual(svc.sendQueued(agent.id), [], "no session to abort yet");
+  admit();
+  await flushed;
+  await settle();
+  assert.equal(svc.runsOf(agent.id).find((entry) => entry.trigger === "event")!.stopped, undefined, "not settled as stopped");
+  assert.equal(sent[0]?.events?.length, 1, "the events reach send");
+  await held.finish();
+  assert.equal(sent[1]?.input, "Also check X");
+  await held.finish();
+});
+
 async function host(t: { after(fn: () => void): void }) {
   const dir = mkdtempSync(join(tmpdir(), "polyth-agent-continuation-host-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
