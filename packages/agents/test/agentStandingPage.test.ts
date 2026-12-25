@@ -611,6 +611,21 @@ test("a permission is asked in the talk with its answers; typed words never stan
   } finally { await view.unmount(); }
 });
 
+/** Wait, up to 2 s, until the page shows turns and they have stopped changing. */
+async function settledTurns(container: HTMLElement): Promise<void> {
+  const end = Date.now() + 2_000;
+  let last = "";
+  let since = Date.now();
+  while (Date.now() < end) {
+    await act(async () => { await delay(25); });
+    const shown = [...container.querySelectorAll(".standing-turn")].map((turn) => turn.textContent).join("\n");
+    if (shown !== last) {
+      last = shown;
+      since = Date.now();
+    } else if (shown && Date.now() - since >= 200) return;
+  }
+}
+
 test("why it stopped is said once, in the place of the run it speaks of", async () => {
   resetRegistry();
   const failed = { runId: "r-cut", ago: 10 * MIN, status: "failed" as const, cause: "approval" as const, error: "approval timed out", sessionId: "s-9" };
@@ -618,7 +633,7 @@ test("why it stopped is said once, in the place of the run it speaks of", async 
   const writes = fakeServer([missed]);
   const { host, sessions } = fakeHost();
   let view = await mounted(createElement(AgentsPage, { host, resource: missed.id }));
-  await act(async () => { await delay(180); });
+  await settledTurns(view.container);
   try {
     assert.equal(view.container.querySelectorAll(".standing-turn").length, 1, "one message, not a failure and a notice about it");
     assert.match(view.container.querySelector(".standing-turn")!.textContent ?? "", /There was no answer, so I did not go ahead\./);
@@ -634,7 +649,7 @@ test("why it stopped is said once, in the place of the run it speaks of", async 
   const stopped = agent({ id: "agent-stopped", pauseAfterFailures: 3, tripped: { reason: "failures", message: "3 failed runs", at: now - 9 * MIN }, history: [run({ ...failed, cause: "error", error: "HTTP 503" })] });
   const resumed = fakeServer([stopped]);
   view = await mounted(createElement(AgentsPage, { host, resource: stopped.id }));
-  await act(async () => { await delay(180); });
+  await settledTurns(view.container);
   try {
     assert.equal(view.container.querySelectorAll(".standing-turn").length, 1);
     await act(async () => { buttonNamed(view.container, "Resume")!.click(); await delay(60); });

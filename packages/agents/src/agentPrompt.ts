@@ -354,20 +354,27 @@ interface PromptLayers {
   /** The notebook and journal notes: what the agent remembers. */
   journal: number;
   wake: number;
+  /** The previous session's summary and the report quoted beside it. */
+  handover?: number;
 }
 
 /** Estimated tokens of each part a new session receives. */
 export function promptLayers(
   task: Pick<ScheduleTask, "prompt" | "cadence" | "history"> & Partial<Pick<ScheduleTask, "notebook" | "heartbeat" | "duties">>,
   wake: AgentWake,
+  handover?: ComposeOptions["handover"],
 ): PromptLayers {
   const charter = estimateTokens(task.prompt.trim());
-  const withoutJournal = composeAgentPrompt({ ...task, history: [], notebook: "" }, wake, { continuing: false });
-  const full = composeAgentPrompt(task, wake, { continuing: false });
+  const opts: ComposeOptions = { continuing: false, ...(handover ? { handover } : {}) };
+  const unremembering = { ...task, history: [], notebook: "" };
+  const bare = composeAgentPrompt(unremembering, wake, { continuing: false });
+  const withoutJournal = composeAgentPrompt(unremembering, wake, opts);
+  const full = composeAgentPrompt(task, wake, opts);
   return {
     charter,
     journal: Math.max(0, estimateTokens(full) - estimateTokens(withoutJournal)),
-    wake: Math.max(0, estimateTokens(withoutJournal) - charter),
+    wake: Math.max(0, estimateTokens(bare) - charter),
+    ...(handover ? { handover: estimateTokens(withoutJournal) - estimateTokens(bare) } : {}),
   };
 }
 

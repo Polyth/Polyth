@@ -2031,3 +2031,49 @@ test("an agent with conversations chosen by the person never asks the small mode
   assert.equal(topic.calls.length, 0);
 });
 
+
+test("Stop while a new session waits for its handover settles the run at once", async (t) => {
+  const { agents, sent, topic, call, say, until, origins } = await host(t);
+  const agent = fresh(agents, { ownerUserId: "u", target: { mode: "dedicated-session" } });
+  await say(agent.id, "Book the train");
+  topic.held = new Promise(() => {}); // the model never answers the digest
+  const pressed = call(`/api/schedule/${agent.id}/run`, "POST", { input: "Something else", continuation: "new" });
+  await until(() => topic.calls.length === 1);
+  await call(`/api/schedule/${agent.id}/stop`, "POST");
+  const run = () => agents.runsOf(agent.id)[0]!;
+  for (let i = 0; i < 100 && run().status === "running"; i += 1) await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.deepEqual([run().status, run().stopped, run().cause, run().sessionId], ["failed", true, "person", undefined]);
+  assert.equal(sent.length, 1, "no prompt was sent");
+  assert.equal(origins.size, 1, "no session was created");
+  await pressed;
+});
+
+test("journal notes reach a new session's prompt without their secrets", async (t) => {
+  const { agents, sent, replies, say } = await host(t);
+  const agent = fresh(agents);
+  replies.push("The router takes password=hunter2 and sk-ant-abcdefgh1234 works.\nReport: update — Router checked, password=hunter2");
+  await say(agent.id);
+  await say(agent.id);
+  assert.match(sent[1]!.text, /Notes from your previous runs[^]*Router checked/);
+  assert.doesNotMatch(sent[1]!.text, /hunter2|sk-ant-abcdefgh1234/);
+});
+
+test("a rolling agent's closing run goes into the session it closes, however much it grew", async (t) => {
+  const { agents, sent, states, say, settled, cells } = await host(t);
+  const agent = fresh(agents, { ownerUserId: "u", target: { mode: "dedicated-session" } });
+  await say(agent.id, "First topic");
+  cells.setBase(agent.id, "ses1", OVERHEAD);
+  states.set("ses1", { fraction: 0.1, usedTokens: OVERHEAD + 61_000 });
+  age(agents.runsOf(agent.id)[0]!, 30);
+  // The route does not ask for a closing run of such a conversation; one that
+  // does start (it grew after the route looked) must still go into it.
+  await agents.closeConversation(agent.id, { sessionId: "ses1" });
+  await settled(agent.id);
+  assert.match(sent[1]!.text, /closed this conversation/);
+  assert.equal(sent[1]!.sessionId, "ses1");
+
+  const grown = cellInput(61_000, 30 * HOUR, { mode: "rolling", personal: false, closing: true });
+  assert.deepEqual(threadDecision(grown), { continue: true, sessionId: "s", resendCharter: false });
+  assert.deepEqual(threadDecision({ ...grown, session: { ...cellSession(0), contextWindow: { fraction: 0.9 } } }), FULL,
+    "a full window still stops it");
+});

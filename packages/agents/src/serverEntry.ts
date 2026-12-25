@@ -49,6 +49,7 @@ import { lastReportOf } from "./agentHold.ts";
 import { openNeeds } from "./agentReport.ts";
 import { answerForNobody } from "./runSettlement.ts";
 import { cacheTelemetry, KEEP_ALIVE_PROMPT, planWarm, runCacheStats } from "./agentCache.ts";
+import { redactContinuity } from "@polyth/session";
 import { promptLayers } from "./agentPrompt.ts";
 import { DRAFT_SYSTEM_PROMPT, draftPrompt, parseAgentDraft, type AgentDraft } from "./agentDraft.ts";
 import {
@@ -385,7 +386,7 @@ export interface AgentThreadChoice {
  *  conversation, which may have moved on while the message waited. */
 export async function chooseThread(
   task: ScheduleTask,
-  input: { continuation: AgentContinuation; personal: boolean; now: number; excludeRunId?: string; fixed?: ThreadTarget; followUpWindowMs?: number },
+  input: { continuation: AgentContinuation; personal: boolean; now: number; excludeRunId?: string; fixed?: ThreadTarget; followUpWindowMs?: number; closing?: boolean },
   sessionOf: ThreadSessionReader,
 ): Promise<AgentThreadChoice> {
   const mode = contextModeOf(task) === "dedicated-session" ? "rolling" : "fresh";
@@ -443,6 +444,7 @@ export async function chooseThread(
     ...(mode === "rolling" && task.whenFull ? { whenFull: task.whenFull } : {}),
     ...(resume ? { resume: true } : {}),
     ...(waited ? { waited: true } : {}),
+    ...(input.closing ? { closing: true } : {}),
     ...(input.followUpWindowMs !== undefined ? { followUpWindowMs: input.followUpWindowMs } : {}),
     // Only a session that leaves a summary may be left early.
     ...(keepsCells(task) ? { cellBudgetTokens: DEFAULT_CELL_BUDGET_TOKENS } : {}),
@@ -512,6 +514,28 @@ export async function agentFollowUp(task: ScheduleTask, sessionOf: ThreadSession
   const at = candidate?.at ?? now;
   return { sessionId: decision.sessionId, at, until: idleAfterMs !== undefined ? at + idleAfterMs : null };
 }
+
+/** `work`, unless the run is cancelled first: then it rejects, and whatever
+ *  `work` answers later is ignored. */
+const unlessCancelled = <T>(work: Promise<T>, cancel: AbortSignal | undefined): Promise<T> =>
+  cancel ? new Promise<T>((resolve, reject) => {
+    const stop = (): void => reject(cancel.reason);
+    if (cancel.aborted) stop();
+    else cancel.addEventListener("abort", stop, { once: true });
+    work.then(resolve, reject).finally(() => cancel.removeEventListener("abort", stop));
+  }) : work;
+
+/** The task as a prompt may quote it: its journal notes hold no secrets. */
+const withCleanNotes = (task: ScheduleTask): ScheduleTask => ({
+  ...task,
+  ...(task.history ? {
+    history: task.history.map((run) => ({
+      ...run,
+      ...(run.headline ? { headline: redactContinuity(run.headline) } : {}),
+      ...(run.summary ? { summary: redactContinuity(run.summary) } : {}),
+    })),
+  } : {}),
+});
 
 export function scheduleRoutes(deps: {
   schedule: ScheduleService;
@@ -1323,7 +1347,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
 
   // One librarian beside each Space's document, over the file its run archive is in.
   const librarians = new Map<string, { cells: CellStore; librarian: Librarian }>();
-  const librarianOf = (task: ScheduleTask): Librarian => {
+  const librarianEntry = (task: ScheduleTask): { cells: CellStore; librarian: Librarian } => {
     const file = archiveFileFor(documentOf(task));
     let entry = librarians.get(file);
     if (!entry) {
@@ -1359,8 +1383,9 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
       entry = { cells, librarian };
       librarians.set(file, entry);
     }
-    return entry.librarian;
+    return entry;
   };
+  const librarianOf = (task: ScheduleTask): Librarian => librarianEntry(task).librarian;
   let librarianTimer: ReturnType<typeof setInterval> | null = null;
   let librarianBusy = false;
   /** The agent the last tick asked the model for: the next one starts after it, so each has its turn. */
@@ -1421,9 +1446,23 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
     }
   };
 
+  /** Close the cell of the session a new one leaves, as `runStarted` will,
+   *  before there is a new session: its handover may then ask the model. */
+  const closeLeft = (task: ScheduleTask, left: { sessionId: string; reason: string }, at: number): void => {
+    if (!keepsCells(task)) return;
+    if (task.history?.some((run) => run.sessionId === left.sessionId && run.status === "running")) return;
+    try {
+      const { cells } = librarianEntry(task);
+      cells.open(task.id, left.sessionId, at);
+      cells.close(task.id, left.sessionId, at, left.reason);
+    } catch (error) {
+      console.warn("[schedule] could not close a session", error instanceof Error ? error.message : error);
+    }
+  };
+
   const runner: ScheduleRunner = {
     thread: (task, continuation, at) => messageThread(task, continuation, threadSessionOf, at),
-    run: async (task, runId, wake) => {
+    run: async (task, runId, wake, cancel) => {
       await assertTrusted(task);
       // Resolved before anything runs, so a refused owner leaves no trace.
       const asOwner = await ownerSessions(task);
@@ -1466,6 +1505,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
         const choice = await chooseThread(task, {
           continuation: automatic ? "auto" : wake.continuation ?? "auto", personal, now: wake.at, excludeRunId: runId,
           ...(wake.thread && !automatic ? { fixed: wake.thread } : {}),
+          ...(wake.closing ? { closing: true } : {}),
           // An agent whose sessions leave a summary goes on from that past the
           // ordinary window, so no older session is offered to the topic check.
           ...(automatic && !keepsCells(task) ? { followUpWindowMs: AUTO_RECALL_WINDOW_MS } : {}),
@@ -1520,6 +1560,15 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
         }
       }
 
+      // A person waits for the model's summary of what they leave. It is read
+      // before the new session exists, so that Stop creates and sends nothing.
+      const early = !sessionId && !wake.closing && personal;
+      let handover: AgentHandover | undefined;
+      if (early) {
+        if (left) closeLeft(task, left, wake.at);
+        handover = await unlessCancelled(handoverFor(task, "", answered, true), cancel);
+      }
+      cancel?.throwIfAborted();
       let sessions = asOwner ?? (sessionId ? await systemSessionsForSession(host, sessionId) : await systemSessionsForProject(host, task.projectId));
       const ownSession = !sessionId || mode !== "existing-session";
       if (!sessionId) {
@@ -1561,8 +1610,8 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
       const notebookChanged = continuing && (followedAt !== undefined
         ? (task.notebookUpdatedAt ?? 0) > followedAt
         : notebookRev > 0 && task.notebookSentRev !== notebookRev);
-      const handover = createdSession && !wake.closing ? await handoverFor(task, sessionId, answered, personal) : undefined;
-      const text = composeAgentPrompt(task, wake, { continuing, notebookChanged, ...(fresh ? { fresh } : {}), ...(handover ? { handover } : {}) });
+      if (createdSession && !early && !wake.closing) handover = await handoverFor(task, sessionId, answered, false);
+      const text = composeAgentPrompt(withCleanNotes(task), wake, { continuing, notebookChanged, ...(fresh ? { fresh } : {}), ...(handover ? { handover } : {}) });
       const sender = sessions;
       const target = sessionId;
       // The session validates the files again and hands them to the model.
@@ -1570,12 +1619,15 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
       // The composed wake (charter, notebook, journal, events) is the agent's
       // machinery: the chat shows only what the person wrote, or nothing.
       const displayText = wake.input?.trim() ?? "";
+      cancel?.throwIfAborted();
       const delivered = await withRouteFailover(routes, route, async (execution) => {
         await assertRouteSignedIn(task, execution);
         return sender.send(target, { text, displayText, ...attachments, ...execution, ...profileOf(task) }, scheduleTurnAdmission(task));
       });
       route = delivered.route;
       const sent = delivered.value;
+      // Stopped while the prompt was on its way: the turn it started is ended.
+      if (cancel?.aborted) await sender.abort(target, { source: "agent-stop" });
       return {
         ...(route > 0 ? { backup: route } : {}),
         sessionId,
@@ -1827,10 +1879,14 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
   };
   const warmPlanOf = async (task: ScheduleTask) => {
     const projection = task.lastSessionId ? await host.store.projection(task.lastSessionId) : undefined;
+    // The next thing that wakes it reads the cache: a heartbeat or the run.
+    const wakes = [task.manualOnly ? null : task.nextRunAt, task.heartbeat ? task.nextBeatAt : null]
+      .filter((at): at is number => typeof at === "number");
+    const nextWakeAt = wakes.length ? Math.min(...wakes) : null;
     const input = {
       ...(task.keepWarm ? { keepWarm: task.keepWarm } : {}),
       rolling: rolling(task) && !!projection,
-      nextRunAt: task.manualOnly ? null : task.nextRunAt,
+      nextRunAt: nextWakeAt,
       lastActivityAt: lastActivity(task),
       providerId: projection?.model?.providerID ?? task.model?.providerID,
       telemetry: cacheTelemetry(task.history),
@@ -1871,6 +1927,8 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
       : undefined;
     const window = projection?.contextWindow;
     const plan = await warmPlanOf(task);
+    // What a new session would be handed now, without asking the model.
+    const handover = await handoverFor(task, "", undefined, false);
     return {
       mode: rolling(task) ? "rolling" : task.target?.mode === "existing-session" || task.sessionId ? "session" : "fresh",
       rotateAt: task.rotateAt ?? DEFAULT_ROTATE_AT,
@@ -1885,7 +1943,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
         ...(window?.compaction?.lastAt ? { compactedAt: window.compaction.lastAt } : {}),
         telemetry: window?.source ?? "unknown",
       } : null,
-      layers: promptLayers(task, { trigger: "schedule", at: Date.now() }),
+      layers: promptLayers(task, { trigger: "schedule", at: Date.now() }, handover),
       cache: {
         telemetry: cacheTelemetry(task.history),
         runs: runCacheStats(task.history),

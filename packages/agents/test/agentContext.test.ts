@@ -91,6 +91,22 @@ test("a new session's prompt starts with the same bytes every run, so its prefix
   assert.ok(layers.journal > 0 && layers.wake > 0);
 });
 
+test("the context estimate counts the handover and the report it quotes", () => {
+  const task = { prompt: "You review merged pull requests.", cadence: { kind: "every" as const, everyMinutes: 60 }, history: [] };
+  const wake = { trigger: "schedule" as const, at: 1 };
+  const capsule = "The train is booked. ".repeat(20).trim();
+  const report = "Seats 4 and 5 are free. ".repeat(20).trim();
+  const total = (layers: ReturnType<typeof promptLayers>) => layers.charter + layers.journal + layers.wake + (layers.handover ?? 0);
+  const without = promptLayers(task, wake);
+  const summary = promptLayers(task, wake, { capsule, at: 1, sessionId: "s" });
+  const quoted = promptLayers(task, wake, { capsule, report, at: 1, sessionId: "s" });
+  assert.equal(without.handover, undefined);
+  assert.ok(summary.handover! >= Math.floor(capsule.length / 4));
+  assert.ok(quoted.handover! - summary.handover! >= Math.floor(report.length / 4));
+  assert.equal(total(summary) - total(without), summary.handover);
+  assert.deepEqual([summary.charter, summary.journal, summary.wake], [without.charter, without.journal, without.wake]);
+});
+
 test("a report keeps eight Remember lines, the number the closing prompt asks for", () => {
   const body = Array.from({ length: 10 }, (_, i) => `Remember: fact ${i + 1}`).join("\n") + "\nReport: quiet";
   const report = parseAgentReport(body);
@@ -316,7 +332,7 @@ test("a session the next run will leave is not kept warm", async (t) => {
     return real(work, ms);
   }) as never);
   /** Pings sent, and the plan, for an agent whose session grew by 24 000 tokens, last heard `quiet` ago whose next wake is `next` away. */
-  const tried = async (over: { owner?: boolean; quiet: number; next: number; cacheTtlMs?: number; pinged?: number }) => {
+  const tried = async (over: { owner?: boolean; quiet: number; next: number; cacheTtlMs?: number; pinged?: number; beat?: number; base?: number }) => {
     timers.length = 0;
     const { agents, sent, settled, call, cells } = await harness(t, {
       compact: false, fraction: 0.125, ...(over.cacheTtlMs ? { cacheTtlMs: over.cacheTtlMs } : {}),
@@ -324,13 +340,15 @@ test("a session the next run will leave is not kept warm", async (t) => {
     const agent = agents.create({
       projectId: "prj", spaceId: "spc", prompt: "x", kind: "every", everyMinutes: 60, ...(over.owner ? { ownerUserId: "u" } : {}),
       target: { mode: "dedicated-session" }, keepWarm: "auto",
+      ...(over.beat ? { heartbeat: { everyMinutes: 30, timeZone: "UTC", checklist: "Check the inbox." } } : {}),
     });
     await agents.runNow(agent.id);
     await settled(agent.id);
-    if (over.owner) cells.setBase(agent.id, "ses1", 1_000);
+    if (over.owner) cells.setBase(agent.id, "ses1", over.base ?? 1_000);
     const run = agents.runsOf(agent.id)[0]!;
     run.startedAt = run.finishedAt = Date.now() - over.quiet;
     agents.get(agent.id)!.nextRunAt = Date.now() + over.next;
+    if (over.beat) agents.get(agent.id)!.nextBeatAt = Date.now() + over.beat;
     if (over.pinged !== undefined) agents.recordWarm(agent.id, Date.now() - over.pinged);
     const { payload } = await call(`/api/schedule/${agent.id}/context`, "GET");
     for (const work of timers) work();
@@ -348,4 +366,7 @@ test("a session the next run will leave is not kept warm", async (t) => {
   // Pinged lately, but the last exchange is over an hour old by the next wake.
   const pinged = await tried({ owner: true, quiet: 50 * MIN, pinged: 4.5 * MIN, next: 20 * MIN });
   assert.deepEqual([pinged.pings, pinged.warm.reason], [0, "new-session"], "a keep-alive is not an exchange");
+  // A heartbeat wakes it long before the scheduled run does.
+  const beating = await tried({ owner: true, quiet: 59.5 * MIN, next: 10 * HOUR, beat: 30 * MIN, base: 10_000, cacheTtlMs: HOUR });
+  assert.deepEqual([beating.pings, beating.warm.reason], [1, "due"]);
 });
