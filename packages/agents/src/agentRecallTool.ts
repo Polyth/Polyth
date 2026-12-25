@@ -144,6 +144,10 @@ export function recallTool(deps: RecallToolDeps): AgentCapabilityContribution & 
   return {
     descriptor,
     resolveCapabilities: ({ sessionId, projectId }) => (deps.offered({ sessionId, projectId }) ? [descriptor] : []),
+    // It only reads what is this agent's own and partly in its prompt already, and
+    // nobody is there to answer a card in a run on a schedule. As memory search does.
+    autoApprove: ({ sessionId, projectId }) => sessionId !== undefined && deps.offered({ sessionId, projectId }),
+    answersHarness: true,
     async execute(input: JsonObject, ctx: ToolExecutionContext) {
       const task = deps.taskOf(ctx);
       // It reads for the agent's person: nobody else in its chat is given it.

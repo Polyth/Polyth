@@ -56,6 +56,13 @@ test("it only reads, and only an agent's own chat is offered it", async (t) => {
   assert.equal(tool.descriptor.name, "agent_recall");
   const offered = (sessionId: string) => tool.resolveCapabilities({ spaceId: "s", projectId: "p", cwd: "/", sessionId }).length;
   assert.deepEqual([offered("now"), offered("a-project-chat")], [1, 0]);
+  // A run on a schedule has nobody to answer a card; any other chat still asks.
+  const grant = { spaceId: "s", projectId: "p", cwd: "/" };
+  assert.deepEqual(
+    [await tool.autoApprove?.({ ...grant, sessionId: "now" }), await tool.autoApprove?.({ ...grant, sessionId: "a-project-chat" }), await tool.autoApprove?.(grant)],
+    [true, false, false],
+  );
+  assert.equal(tool.answersHarness, true);
   assert.equal(await call({ query: "x" }, { sessionId: "a-project-chat" }), "Your memory is not available now.");
   assert.equal(await call({ query: "x" }, { actorUserId: "someone-else" }), "Your memory is not available now.");
 });
