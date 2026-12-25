@@ -193,3 +193,31 @@ test("broaden finds a word inside a longer word among the newest messages", asyn
   assert.deepEqual(outside, []);
   await store.close();
 });
+
+test("searchMessages can be limited to named sessions, the broadened passes too", async () => {
+  const store = createStore(freshPath());
+  await store.upsertProjection(proj({ id: "a" }));
+  await store.upsertProjection(proj({ id: "b" }));
+  await store.upsertProjection(proj({ id: "old", status: "archived" }));
+  for (const id of ["a", "b", "old"]) {
+    await store.append(id, "user/message", { text: `the shared keyword of ${id}` });
+    await store.append(id, "user/message", { text: "deploy the OAuthGateway" });
+    await store.append(id, "assistant/message", { text: "then rollback" });
+  }
+  const found = async (opts: Parameters<typeof store.searchMessages>[0]) =>
+    [...new Set((await store.searchMessages(opts)).map((hit) => hit.sessionId))].sort();
+  const broaden = { sessions: 10, scanMessages: 100 };
+  assert.deepEqual(await found({ q: "shared", sessionIds: ["a"] }), ["a"]);
+  assert.deepEqual(await found({ q: "shared", sessionIds: [] }), []);
+  assert.deepEqual(await found({ q: "shared", sessionIds: ["a"], projectId: "p2" }), []);
+  assert.deepEqual(await found({ q: "shared", sessionIds: ["a"], spaceId: "space-b" }), []);
+  // Words spread over a chat, and a word inside a longer one.
+  assert.deepEqual(await found({ q: "deploy rollback", sessionIds: ["a"], broaden }), ["a"]);
+  assert.deepEqual(await found({ q: "gateway", sessionIds: ["a"], broaden }), ["a"]);
+  // An archived chat is still found.
+  assert.deepEqual(await found({ q: "shared", sessionIds: ["old"], spaceId: "space-a", projectId: "p1" }), ["old"]);
+  const ids = Array.from({ length: 201 }, (_, index) => `s${index}`);
+  await assert.rejects(store.searchMessages({ q: "shared", sessionIds: ids }), RangeError);
+  assert.deepEqual(await found({ q: "shared", sessionIds: ids.slice(0, 200) }), []);
+  await store.close();
+});

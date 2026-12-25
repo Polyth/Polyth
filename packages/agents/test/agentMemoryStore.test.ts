@@ -102,6 +102,21 @@ test("the same summary with a repeated keyword makes no new revision", async (t)
   assert.deepEqual(all().map((item) => item.revision), [1]);
 });
 
+test("a record is found and fetched by the short id it is shown with, in the agent's layer only", async (t) => {
+  const { store, base, memory } = real(t);
+  await memory.save(task, [record("The deploy runs on Fridays")]);
+  const [found] = (await memory.find(task, "deploy", 8))!;
+  assert.ok(found!.handle!.length < found!.id.length);
+  assert.equal((await memory.get(task, found!.handle!))!.id, found!.id);
+  store.create(base, {
+    projectId: "p", title: "The deploy of the project", body: "The deploy of the project", category: "observation", evidence: "inferred",
+    tags: [], sources: [], lifecycle: "active", idempotencyKey: "k", requestFingerprint: "f",
+  });
+  const other = store.list(base, { limit: 10 }).items[0]!;
+  assert.equal(await memory.get(task, other.id), undefined);
+  assert.deepEqual((await memory.find(task, "deploy", 8))!.map((item) => item.id), [found!.id]);
+});
+
 /** Two agents' layers over one real store, with erasing that can be made to fail. */
 function erasable(t: TestContext) {
   const db = new DatabaseSync(":memory:");
@@ -134,6 +149,8 @@ test("removing agents erases their layers and cells and nobody else's, and they 
   assert.deepEqual(owners(), ["a3"]);
   assert.equal(await memory.save(agent("a1"), [record("A late report")]), undefined);
   assert.equal(await memory.upsert(agent("a1"), "episode:x", record("A late summary")), undefined);
+  assert.equal(await memory.find(agent("a1"), "note", 8), undefined);
+  assert.equal(await memory.get(agent("a1"), "any"), undefined);
   assert.deepEqual(owners(), ["a3"]);
 });
 

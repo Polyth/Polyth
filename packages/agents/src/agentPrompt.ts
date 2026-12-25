@@ -153,6 +153,8 @@ interface ComposeOptions {
   };
   /** Records of the agent's memory that bear on this run and are new to the session. */
   recalled?: readonly AgentRecalled[];
+  /** The session has the `agent_recall` tool and its memory answers. */
+  recallTool?: boolean;
 }
 
 /** What a run that starts a session is given of the agent's memory: its facts,
@@ -164,6 +166,7 @@ export const RECALL_NEW_BYTES = 2400;
 /** And a later run of the same session, of what that session was not shown. */
 export const RECALL_NEXT_BYTES = 1200;
 const RECALL_QUERY_CHARS = 600;
+export const RECALL_TOOL_LINE = "If you need something from earlier conversations that is not above, search your memory with the agent_recall tool.";
 
 /** The words to search the memory by: the person's, or what woke the agent. */
 export function recallQuery(task: Partial<Pick<ScheduleTask, "duties" | "heartbeat">>, wake: AgentWake): string {
@@ -238,6 +241,7 @@ export function composeAgentPrompt(
 ): string {
   const zone = zoneOf(task);
   const lines: string[] = [];
+  const withTool = (prompt: string): string => (opts.recallTool ? `${prompt}\n\n${RECALL_TOOL_LINE}` : prompt);
   const notebook = task.notebook?.trim();
   // A new session reads what it remembers before what woke it.
   if (notebook && !opts.continuing) lines.push("Your notebook (durable notes you keep; the user can read and edit them):", notebook, "");
@@ -323,13 +327,13 @@ export function composeAgentPrompt(
   if (wake.closing) {
     // Closing is a handover, not a turn of the conversation's own work.
     lines.push("", CLOSING_INSTRUCTIONS);
-    return `${lines.join("\n")}\n\n${REPORT_REMINDER}`;
+    return withTool(`${lines.join("\n")}\n\n${REPORT_REMINDER}`);
   }
   if (opts.continuing) {
     lines.push("", "Continue following your standing instructions from the start of this conversation.", WORKING_REMINDER, REPORT_REMINDER);
-    return lines.join("\n");
+    return withTool(lines.join("\n"));
   }
-  return `${task.prompt.trim()}\n\n---\n${lines.join("\n")}\n\n${WORKING_RULES}\n\n${REPORT_INSTRUCTIONS}`;
+  return withTool(`${task.prompt.trim()}\n\n---\n${lines.join("\n")}\n\n${WORKING_RULES}\n\n${REPORT_INSTRUCTIONS}`);
 }
 
 /** The newest finished run, when it ended without finishing and not by the

@@ -106,6 +106,22 @@ test("the tools are offered in the agent's conversation and in its matters, and 
   assert.deepEqual(offered("just-made"), []);
 });
 
+test("an agent's own tools are for its own conversation and for one being made, never for a matter", async () => {
+  const { call, matters } = rig();
+  const at = (sessionId?: string, projectId = "p") =>
+    matters.conversationTasks({ projectId, ...(sessionId ? { sessionId } : {}) }).map((task) => task.id);
+  const of = (sessionId: string, spaceId = "home") => matters.conversationTask({ sessionId, projectId: "p", spaceId, cwd: "/" })?.id;
+  const own = of("run-chat")!;
+  assert.deepEqual(at("run-chat"), [own]);
+  assert.deepEqual([at("ordinary"), at("run-chat", "other"), of("ordinary"), of("run-chat", "away")], [[], [], undefined, undefined]);
+  await call("start", "run-chat", task);
+  assert.deepEqual([at("matter-chat-1"), of("matter-chat-1")], [[], undefined]);
+  await matters.makingRun("p", async () => {
+    assert.ok(at("just-made").includes(own));
+    assert.deepEqual(at("matter-chat-1"), []);
+  });
+});
+
 test("refused: from a matter, from another project or Space, for another person, from an ordinary chat", async () => {
   const { call, created } = rig();
   await call("start", "run-chat", task);

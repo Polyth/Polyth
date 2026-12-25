@@ -30,6 +30,7 @@ export interface AgentMemoryStore {
     q: string; limit?: number; accept?: (record: StoredRecord) => boolean; fill?: { limit: number; take: (record: StoredRecord) => boolean };
   }): { items: StoredListItem[] };
   get(scope: unknown, id: string): StoredRecord | undefined;
+  shortId(scope: unknown, id: string): string;
   create(scope: unknown, input: {
     projectId: string; title: string; body: string; category: "observation"; evidence: "inferred";
     tags: string[]; aliases: string[]; sources: { kind: "session"; sessionId: string }[];
@@ -68,6 +69,8 @@ export interface AgentRecalled {
   kind: "fact" | "episode" | "thread";
   /** A thread that needs nothing more. */
   closed?: boolean;
+  /** The short id it is shown by (`find` and `get`). */
+  handle?: string;
 }
 
 export interface RecallLimits {
@@ -103,6 +106,10 @@ export interface AgentMemory {
   upsert(task: ScheduleTask, key: string, record: Omit<AgentRecordInput, "key">): Promise<boolean | undefined>;
   /** Active records that bear on `intent`, the best first; empty when none does. */
   recall(task: ScheduleTask, intent: string, limits: RecallLimits): Promise<AgentRecalled[] | undefined>;
+  /** Active records of every kind that bear on `q`, the best first, at most 8. */
+  find(task: ScheduleTask, q: string, limit: number): Promise<AgentRecalled[] | undefined>;
+  /** One active record of the agent's layer, by id or short id. */
+  get(task: ScheduleTask, id: string): Promise<(AgentRecalled & { tags: string[] }) | undefined>;
   /** Delete all this agent keeps, whether or not it may use memory now; it
    *  writes no more. Throws when that failed: it stays listed for
    *  `retryErases`. */
@@ -139,6 +146,7 @@ const TITLE_LIMIT = 80;
 const ALIASES = 12;
 /** Facts looked at for a new session; its characters run out first as a rule. */
 const FACTS_LIMIT = 200;
+const FIND_LIMIT = 8;
 const ALIAS_CHARS = 80;
 /** A record cut shorter than this says nothing, so it is left out instead. */
 const LEAST_BYTES = 120;
@@ -263,6 +271,18 @@ export function createAgentMemory(deps: AgentMemoryDeps): AgentMemory {
     return "kept";
   };
 
+  /** A whole record as `find` and `get` answer with it. */
+  const whole = ({ store, scope }: Access, id: string): (AgentRecalled & { tags: string[] }) | undefined => {
+    const record = store.get(scope, id);
+    if (!record || record.lifecycle !== "active") return undefined;
+    const kind = kindOf(record.tags);
+    return {
+      id: record.id, revision: record.revision, title: record.title, body: cleaned(record.body), at: record.updatedAt, kind,
+      handle: store.shortId(scope, record.id), tags: record.tags,
+      ...(kind === "thread" && record.tags.includes("closed") ? { closed: true } : {}),
+    };
+  };
+
   return {
     serves,
 
@@ -377,6 +397,36 @@ export function createAgentMemory(deps: AgentMemoryDeps): AgentMemory {
           });
         }
         return recalled;
+      } catch (error) {
+        warn(error);
+        return undefined;
+      }
+    },
+
+    async find(task, q, limit) {
+      try {
+        const access = await open(task, false);
+        if (!access) return undefined;
+        if (!q.trim()) return [];
+        const { store, scope } = access;
+        const most = Math.max(1, Math.min(limit, FIND_LIMIT));
+        return store.search(scope, { q: q.trim(), limit: most, accept: (record) => record.lifecycle === "active" }).items
+          .flatMap(({ id }) => {
+            const found = whole(access, id);
+            if (!found) return [];
+            const { tags: _tags, ...record } = found;
+            return [record];
+          }).slice(0, most);
+      } catch (error) {
+        warn(error);
+        return undefined;
+      }
+    },
+
+    async get(task, id) {
+      try {
+        const access = await open(task, false);
+        return access && whole(access, id);
       } catch (error) {
         warn(error);
         return undefined;

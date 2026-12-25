@@ -210,3 +210,23 @@ test("notes on their way when Polyth stops are kept after the restart", async (t
   assert.deepEqual(saved, ["likes tea", "train at nine", "old address"]);
   assert.equal(second.service.get(task.id)!.history![0]!.remembering, undefined);
 });
+
+test("find and get answer with the agent's own active records only", async () => {
+  const { agentMemory, asked, rows } = memory();
+  await agentMemory.save(agent(), Array.from({ length: 10 }, (_, index) => fact(`Fact ${index}`, { sessionId: "ses1", tags: ["kind:episode"] })));
+  rows[0].lifecycle = "candidate";
+  rows[1].lifecycle = "forgotten";
+  asked.length = 0;
+  const found = (await agentMemory.find(agent(), "fact", 50))!;
+  assert.equal(found.length, 8);
+  assert.deepEqual(asked, [[{ spaceId: "s" }, "p", "a1"]]);
+  assert.ok(found.every((item) => item.id !== "m1" && item.id !== "m2" && item.handle === item.id && item.kind === "episode"));
+  assert.deepEqual(await agentMemory.find(agent(), "  ", 8), []);
+  assert.deepEqual((await agentMemory.get(agent(), "m3"))!.tags, ["kind:episode", "cell:ses1"]);
+  for (const id of ["m1", "m2", "nothing"]) assert.equal(await agentMemory.get(agent(), id), undefined);
+  asked.length = 0;
+  const shared = agent({ ownerUserId: undefined });
+  assert.equal(await agentMemory.find(shared, "fact", 8), undefined);
+  assert.equal(await agentMemory.get(shared, "m3"), undefined);
+  assert.deepEqual(asked, []);
+});

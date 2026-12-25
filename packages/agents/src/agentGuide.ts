@@ -29,6 +29,7 @@ What it does
 
 Keep it cheap
 - Fresh memory starts each wake in a new chat; rolling memory continues one and moves on when it fills or, for a personal agent, goes quiet. A personal agent's new chat starts from a summary of the last.
+- With project memory on, a personal agent can search what it kept and reopen a short piece of one of its own earlier chats (the agent_recall tool) when something it needs is not in its prompt.
 - Budget: runs, tokens or cost per day. Pause after repeated failures.
 - Pick a smaller model for routine agents; add backups for when the main route is down.
 

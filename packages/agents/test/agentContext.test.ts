@@ -1,4 +1,5 @@
 import { test } from "node:test";
+import { fakeMemory } from "./fakeMemory.ts";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -7,7 +8,7 @@ import type { JsonObject, SessionEvent } from "@polyth/contracts";
 import { RUNTIME_SYSTEM_PRINCIPAL_ID, serverServiceKey } from "@polyth/plugins";
 import { cacheTelemetry, KEEP_ALIVE_PROMPT, planWarm, runCacheStats } from "../src/agentCache.ts";
 import { CAPSULE_LIMIT, HANDOVER_REPORT_CHARS } from "../src/agentCapsule.ts";
-import { composeAgentPrompt, recallQuery, promptLayers } from "../src/agentPrompt.ts";
+import { composeAgentPrompt, recallQuery, promptLayers, RECALL_TOOL_LINE } from "../src/agentPrompt.ts";
 import { parseAgentReport, REMEMBER_PER_RUN } from "../src/agentReport.ts";
 import { threadDecision, type ThreadSession } from "../src/agentThread.ts";
 import { CellStore } from "../src/cellStore.ts";
@@ -197,7 +198,7 @@ test("at most five open threads are listed, each clipped to 160", () => {
   assert.ok(listed.every((line, i) => line.startsWith(`- ${i + 1} y`) && line.length === 162));
 });
 
-async function harness(t: { after(fn: () => void): void }, opts: { compact: boolean; fraction: number; cacheTtlMs?: number }) {
+async function harness(t: { after(fn: () => void): void }, opts: { compact: boolean; fraction: number; cacheTtlMs?: number; services?: Record<string, unknown> }) {
   const dir = mkdtempSync(join(tmpdir(), "polyth-agent-context-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const project = { id: "prj", path: dir, name: "P", createdAt: 1, spaceId: "spc" };
@@ -223,7 +224,7 @@ async function harness(t: { after(fn: () => void): void }, opts: { compact: bool
     },
     ...(opts.compact ? { async compact(sessionId: string) { compacted.push(sessionId); } } : {}),
   };
-  const services = new Map<string, unknown>();
+  const services = new Map<string, unknown>(Object.entries(opts.services ?? {}).map(([id, value]) => [serverServiceKey(id).id, value]));
   const host = {
     pluginId: "agents",
     deployment: "local-trusted",
@@ -369,6 +370,29 @@ test("a session the next run will leave is not kept warm", async (t) => {
   // A heartbeat wakes it long before the scheduled run does.
   const beating = await tried({ owner: true, quiet: 59.5 * MIN, next: 10 * HOUR, beat: 30 * MIN, base: 10_000, cacheTtlMs: HOUR });
   assert.deepEqual([beating.pings, beating.warm.reason], [1, "due"]);
+});
+
+test("a run is told of the recall tool only when it has the tool and its memory answers", async (t) => {
+  const registry = { register: () => ({ dispose: () => {} }) };
+  const sentWith = async (services: Record<string, unknown>, owner = true) => {
+    const { agents, sent, settled } = await harness(t, { compact: false, fraction: 0.1, services });
+    const agent = agents.create({
+      projectId: "prj", spaceId: "spc", prompt: "Watch.", kind: "every", everyMinutes: 60,
+      target: { mode: "new-session-per-run" }, ...(owner ? { ownerUserId: "u" } : {}),
+    });
+    await agents.runNow(agent.id);
+    await settled(agent.id);
+    return sent[0]!.text;
+  };
+  const memory = fakeMemory().service;
+  const off = fakeMemory({ mode: "off" }).service;
+  assert.ok((await sentWith({ memory, "harness.capabilities": registry })).endsWith(`\n\n${RECALL_TOOL_LINE}`));
+  for (const text of [
+    await sentWith({ "harness.capabilities": registry }),
+    await sentWith({ memory }),
+    await sentWith({ memory: off, "harness.capabilities": registry }),
+    await sentWith({ memory, "harness.capabilities": registry }, false),
+  ]) assert.ok(!text.includes("agent_recall"));
 });
 
 test("records of the memory come after the handover, before the wake, each line quoted", () => {

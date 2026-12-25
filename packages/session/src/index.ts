@@ -152,6 +152,8 @@ export interface MessageSearchOptions {
   /** Only sessions of one project; implies a projection join. */
   projectId?: string;
   role?: "user" | "assistant";
+  /** Only hits from these sessions, at most 200; an empty list finds nothing. */
+  sessionIds?: readonly string[];
   /**
    * When the all-words-in-one-message pass finds fewer than `sessions`
    * chats, also find chats whose messages hold the words between them, then
@@ -5305,14 +5307,17 @@ export function createStore(dbPath: string): Store {
   }
 
   async function searchMessages(opts: MessageSearchOptions): Promise<MessageSearchHit[]> {
+    const only = opts.sessionIds;
+    if (only && only.length > 200) throw new RangeError("searchMessages takes at most 200 sessionIds");
     const terms = searchTerms(opts.q);
-    if (!terms.length) return [];
+    if (!terms.length || only?.length === 0) return [];
     const limit = Math.max(1, Math.min(opts.limit ?? 50, 500));
     const scoped = opts.spaceId !== undefined || opts.projectId !== undefined;
     const scopeJoin = scoped ? "JOIN projections p ON p.session_id = f.session_id" : "";
     const scopeWhere: string[] = [];
     const scopeArgs: Array<string | number> = [];
     if (opts.role) { scopeWhere.push("f.role = ?"); scopeArgs.push(opts.role); }
+    if (only) { scopeWhere.push(`f.session_id IN (${only.map(() => "?").join(",")})`); scopeArgs.push(...only); }
     if (opts.spaceId !== undefined) { scopeWhere.push("p.space_id = ?"); scopeArgs.push(opts.spaceId); }
     if (opts.projectId !== undefined) { scopeWhere.push("p.project_id = ?"); scopeArgs.push(opts.projectId); }
     type FtsRow = { session_id: string; seq: number; role: string; time: number; marked: string; rank: number };

@@ -51,6 +51,7 @@ import { openNeeds } from "./agentReport.ts";
 import { answerForNobody } from "./runSettlement.ts";
 import { cacheTelemetry, KEEP_ALIVE_PROMPT, planWarm, runCacheStats } from "./agentCache.ts";
 import { redactContinuity } from "@polyth/session";
+import { recallTool } from "./agentRecallTool.ts";
 import { createAgentMemory, eraseAgents, recallKey, type AgentMemoryService, type AgentRecalled } from "./agentMemory.ts";
 import { promptLayers, RECALL_FACT_CHARS, RECALL_NEW_BYTES, RECALL_NEW_RECORDS, RECALL_NEXT_BYTES, recalledLines, recallQuery, zoneOf, type AgentWake } from "./agentPrompt.ts";
 import { DRAFT_SYSTEM_PROMPT, draftPrompt, parseAgentDraft, type AgentDraft } from "./agentDraft.ts";
@@ -1468,8 +1469,8 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
    *  since it was last shown any, holds none of them. */
   const recallFor = async (
     task: ScheduleTask, wake: AgentWake, sessionId: string, created: boolean, handedFrom: string | undefined,
-  ): Promise<{ records: AgentRecalled[]; sent(): void }> => {
-    const nothing = { records: [], sent: () => {} };
+  ): Promise<{ records: AgentRecalled[]; answered: boolean; sent(): void }> => {
+    const nothing = { records: [], answered: false, sent: () => {} };
     if (wake.closing || !agentMemory.serves(task)) return nothing;
     try {
       const { cells } = librarianEntry(task);
@@ -1487,9 +1488,11 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
         // Memory is a file here, so this is only for one that hangs.
         new Promise<undefined>((resolve) => { timer = setTimeout(resolve, RECALL_TIMEOUT_MS, undefined); timer.unref?.(); }),
       ]).finally(() => clearTimeout(timer));
-      if (!records?.length) return nothing;
+      if (!records) return nothing;
+      if (!records.length) return { ...nothing, answered: true };
       return {
         records,
+        answered: true,
         sent: () => cells.markShown(task.id, sessionId, records.map(recallKey), Date.now(), anew),
       };
     } catch (error) {
@@ -1682,7 +1685,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
       if (createdSession && !early && !wake.closing) handover = await handoverFor(task, sessionId, answered, false);
       const recalled = await unlessCancelled(recallFor(task, wake, sessionId, createdSession, handover?.sessionId), cancel);
       const text = composeAgentPrompt(withCleanNotes(task), wake, {
-        continuing, notebookChanged, recalled: recalled.records, ...(fresh ? { fresh } : {}), ...(handover ? { handover } : {}),
+        continuing, notebookChanged, recalled: recalled.records, recallTool: recalled.answered && capabilities.length > 0, ...(fresh ? { fresh } : {}), ...(handover ? { handover } : {}),
       });
       const sender = sessions;
       const target = sessionId;
@@ -2228,9 +2231,16 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
       if (librarianTimer) clearInterval(librarianTimer);
       librarianTimer = setInterval(() => { void librarianTick(); }, 60_000);
       librarianTimer.unref?.();
+      const recall = recallTool({
+        taskOf: matters.conversationTask,
+        offered: (context) => matters.conversationTasks(context).some((task) => agentMemory.serves(task)),
+        memory: agentMemory,
+        cells: (task) => librarianEntry(task).cells,
+        store: host.store,
+      });
       const registry = host.services.get(serverServiceKey<AgentCapabilityContributionRegistry>("harness.capabilities"));
       if (registry && capabilities.length === 0) {
-        capabilities = [registry.register(AGENTS_PACKAGE_ID, agentsSkill), registry.register(AGENTS_PACKAGE_ID, agentsTool), ...matters.tools.map((tool) => registry.register(AGENTS_PACKAGE_ID, tool))];
+        capabilities = [registry.register(AGENTS_PACKAGE_ID, agentsSkill), registry.register(AGENTS_PACKAGE_ID, agentsTool), ...matters.tools.map((tool) => registry.register(AGENTS_PACKAGE_ID, tool)), registry.register(AGENTS_PACKAGE_ID, recall)];
       }
       // Its letters wait ten seconds after the press, as those of a matter do.
       purposeRegistration ??= host.services.get(SESSION_PURPOSES)?.register(AGENT_SESSION_PURPOSE, () => "", { holdsOutgoing: true }) ?? null;

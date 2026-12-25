@@ -18,6 +18,7 @@ export function fakeMemory(over: { mode?: "auto" | "read-only" | "off"; broken?:
       return { items: [...matches, ...(fill ? active.filter((row) => !matches.includes(row) && fill.take(row)).reverse().slice(0, fill.limit) : [])] };
     },
     get: (_scope: unknown, id: string) => rows.find((row) => row.id === id),
+    shortId: (_scope: unknown, id: string) => id,
     create(_scope: unknown, input: any, options: any) {
       if (state.broken) throw state.broken;
       creates.push({ input, options });

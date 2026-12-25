@@ -351,6 +351,16 @@ export function createAgentMatters(deps: AgentMattersDeps) {
         try { for (const { sessionId } of storeOf(task).list()) matterChats.set(sessionId, task.id); } catch { /* reported by the store; the agent goes on without them */ }
       }
     },
+    /** The agent whose own conversation (not a matter) a call is made from, in the call's Space and project. */
+    conversationTask: (ctx: ToolExecutionContext): ScheduleTask | null => taskIn(ctx, agentOf(ctx.sessionId)),
+    /** The agents a runtime of this chat may be: its own; any of the project's
+     *  when it is shared or an agent's run is being made. */
+    conversationTasks({ sessionId, projectId }: Pick<HarnessContext, "sessionId" | "projectId">): ScheduleTask[] {
+      const own = sessionId ? agentOf(sessionId) : undefined;
+      const any = !sessionId || (!own && making.run.has(projectId) && !matterChats.has(sessionId));
+      const found = any ? deps.tasks() : own ? [deps.task(own)] : [];
+      return found.filter((task): task is ScheduleTask => task?.projectId === projectId);
+    },
     /** The agent whose matter this chat is. */
     agentOfMatter: (sessionId: string): string | undefined => matterChats.get(sessionId),
     makingRun: <T>(projectId: string, work: () => Promise<T>): Promise<T> => whileMaking("run", projectId, work),
