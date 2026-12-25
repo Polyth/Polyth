@@ -4,6 +4,11 @@
 import type { ContextWindowState } from "@polyth/contracts";
 import { DEFAULT_ROTATE_AT } from "./agentPrompt.ts";
 import { AGENT_SESSION_PURPOSE } from "./agentSession.ts";
+import type { ScheduleTarget, ScheduleTask } from "./index.ts";
+
+/** Where an agent's runs go: a session of their own, an ongoing one, or a chosen one. */
+export const contextModeOf = (task: Pick<ScheduleTask, "target" | "sessionId">): ScheduleTarget["mode"] =>
+  task.target?.mode ?? (task.sessionId ? "existing-session" : "new-session-per-run");
 
 /** Characters one message to an agent keeps (longer text is cut). The
  *  composer sends no more than this. */
@@ -41,6 +46,17 @@ export type AgentFreshReason =
  *  after that exchange ended; later, the person's words start a new one. */
 export const FOLLOW_UP_WINDOW_MS = 8 * 60 * 60_000;
 
+/** An agent with one owner leaves a session that has grown by this many
+ *  tokens, however large the model's window: the next one starts from its
+ *  summary. Growth counts from the session's first measure
+ *  (`ThreadSession.baseTokens`), so what the harness itself puts in every
+ *  session (its prompt, tools, skills) is not held against it. */
+export const DEFAULT_CELL_BUDGET_TOKENS = 60_000;
+/** A session grown this much is costly to read again once the provider's cache is
+ *  gone, so it is left after a shorter quiet time. */
+export const BIG_CELL_TOKENS = 20_000;
+export const BIG_CELL_IDLE_MS = 60 * 60_000;
+
 /** How an agent's conversations are chosen. `manual` (absent): the person
  *  may pick continue, new, close or an older conversation; `auto`: they never
  *  pick, Polyth decides by time, context and a small-model topic check. */
@@ -49,7 +65,8 @@ export type AgentConversations = "manual" | "auto";
 /** Automatic conversations: a quiet conversation may still be continued this
  *  long after it moved, when the small model says the message is on its
  *  subject. Past the ordinary follow-up window, nothing continues without
- *  that yes. */
+ *  that yes. Not for an agent with a cell budget: past that window its next
+ *  session starts from the summary instead. */
 export const AUTO_RECALL_WINDOW_MS = 7 * 24 * 60 * 60_000;
 
 /** What the small model said about a message and the conversation it would
@@ -121,7 +138,9 @@ export interface ThreadSession {
   status?: string;
   /** `AGENT_SESSION_PURPOSE` on the agent's own sessions. */
   purpose?: string;
-  contextWindow?: Pick<ContextWindowState, "fraction" | "compaction">;
+  contextWindow?: Pick<ContextWindowState, "fraction" | "compaction" | "usedTokens">;
+  /** The `usedTokens` first measured in it; absent: its growth is not known. */
+  baseTokens?: number;
 }
 
 /** Where the person's message waiting for a run in progress goes, fixed when
@@ -137,6 +156,9 @@ export interface ThreadTarget {
   /** When that exchange last moved. */
   at?: number;
   reason?: AgentFreshReason;
+  /** With a `reason`: the conversation the person leaves. Only the handover
+   *  of the new one reads it. */
+  left?: string;
   /** The person chose exactly this session to resume: its health is checked
    *  when the run starts, but not the follow-up window, the instructions key
    *  or the occupancy (see `ThreadInput.resume`). */
@@ -148,6 +170,16 @@ export type ThreadDecision =
   | { continue: true; sessionId: string; resendCharter: boolean; compactFirst?: boolean }
   | { continue: false; reason: AgentFreshReason };
 
+/** The session a run could go on in. */
+export interface ThreadCandidate {
+  sessionId: string;
+  /** When its exchange last moved. */
+  at: number;
+  key?: string;
+  /** That exchange's run is still at work. */
+  running?: boolean;
+}
+
 export interface ThreadInput {
   /** `rolling`: one ongoing conversation; `fresh`: a session per run, with
    *  the person's follow-ups continuing the session they answer. */
@@ -158,7 +190,7 @@ export interface ThreadInput {
   now: number;
   /** Rolling: the agent's last session. Fresh: `followUpRun(history)`'s
    *  session, or the one a waiting message was promised (`ThreadTarget`). */
-  candidate?: { sessionId: string; at: number; key?: string };
+  candidate?: ThreadCandidate;
   /** `rollingKeyOf(task)` now. */
   currentKey: string;
   /** The candidate's projection; absent when it no longer exists. */
@@ -172,6 +204,33 @@ export interface ThreadInput {
   resume?: boolean;
   /** A fresh agent's follow-up window (default `FOLLOW_UP_WINDOW_MS`). */
   followUpWindowMs?: number;
+  /** The message waited for a run: its quiet time was judged when it queued. */
+  waited?: boolean;
+  /** Agents whose sessions leave a summary for the next one
+   *  (`keepsCells`): the session is full after growing by this many tokens
+   *  too, unless the person asked to continue it, and a quiet one is left in
+   *  either mode (see `idleLimit`). Absent: neither rule. */
+  cellBudgetTokens?: number;
+  /** The run only closes the candidate: neither the budget nor the idle
+   *  rules send it elsewhere, where there would be nothing to close. */
+  closing?: boolean;
+}
+
+/** Tokens the session gained since it was first measured; 0 while that is not known. */
+const growthOf = (session: ThreadSession | undefined): number => {
+  const growth = (session?.contextWindow?.usedTokens ?? NaN) - (session?.baseTokens ?? NaN);
+  return Number.isFinite(growth) ? growth : 0;
+};
+
+/** How long after its last exchange a session is still gone on in, unless the
+ *  person asks for it; undefined: however long. */
+export function idleLimit(input: Pick<ThreadInput, "mode" | "candidate" | "session" | "whenFull" | "followUpWindowMs" | "cellBudgetTokens">): number | undefined {
+  const rolling = input.mode === "rolling";
+  const budgeted = input.cellBudgetTokens !== undefined;
+  // One that compacts keeps its one conversation.
+  if (rolling && (!budgeted || input.whenFull === "compact")) return undefined;
+  const big = budgeted && !input.candidate?.running && growthOf(input.session) >= BIG_CELL_TOKENS;
+  return big ? BIG_CELL_IDLE_MS : input.followUpWindowMs ?? FOLLOW_UP_WINDOW_MS;
 }
 
 /** Continue a session or start a new one, and why. The same rules serve the
@@ -214,9 +273,11 @@ export function threadDecision(input: ThreadInput): ThreadDecision {
   if (compacted && rolling && !compacting) return { continue: false, reason: "compacted" };
   const fraction = window?.fraction;
   const rotateAt = rolling ? input.rotateAt ?? DEFAULT_ROTATE_AT : DEFAULT_ROTATE_AT;
-  const full = typeof fraction === "number" && Number.isFinite(fraction) && fraction >= rotateAt;
+  const full = (typeof fraction === "number" && Number.isFinite(fraction) && fraction >= rotateAt)
+    || (input.cellBudgetTokens !== undefined && input.continuation !== "continue" && !input.closing && growthOf(session) >= input.cellBudgetTokens);
   if (full && !compacting) return { continue: false, reason: "context-full" };
-  if (!rolling && input.continuation === "auto" && input.now - candidate.at > (input.followUpWindowMs ?? FOLLOW_UP_WINDOW_MS)) {
+  const limit = input.continuation === "auto" && !input.resume && !input.waited && !input.closing ? idleLimit(input) : undefined;
+  if (limit !== undefined && input.now - candidate.at > limit) {
     return { continue: false, reason: "idle" };
   }
   // A compaction may have summarised the charter away: repeat it. A rolling

@@ -459,7 +459,8 @@ test("a new session's prompt still starts with the charter", () => {
     prompt: "You review merged pull requests.", cadence: { kind: "every", everyMinutes: 60 }, history: [], notebook: "- prefers short",
   };
   const text = composeAgentPrompt(task, { trigger: "heartbeat", at: 1 }, { continuing: false });
-  assert.ok(text.startsWith("You review merged pull requests.\n\n---\nWake: heartbeat check"));
+  assert.ok(text.startsWith("You review merged pull requests.\n\n---\nYour notebook"));
+  assert.ok(text.includes("\n- prefers short\n\nWake: heartbeat check"), "the notebook precedes the wake line");
   assert.ok(text.trimEnd().endsWith("Polyth hands it to your next wake once."));
   assert.ok(text.includes("Keep notes short; they go into your notebook."));
 });

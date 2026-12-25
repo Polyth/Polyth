@@ -1,0 +1,708 @@
+import { test, type TestContext } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import type { ScheduleRunRecord, ScheduleTask } from "../src/index.ts";
+import { DIGEST_TIMEOUT_MS } from "../src/agentDigest.ts";
+import { LIBRARIAN_DAILY_CALLS, createLibrarian } from "../src/agentLibrarian.ts";
+import { FOLLOW_UP_WINDOW_MS } from "../src/agentThread.ts";
+import { CellStore } from "../src/cellStore.ts";
+import { RunArchive, archiveFileFor } from "../src/runArchive.ts";
+
+const MINUTE = 60_000;
+const START = Date.UTC(2026, 11, 24, 9);
+const flush = () => new Promise((resolve) => setImmediate(resolve));
+
+const run = (runId: string, sessionId: string, at: number, over: Partial<ScheduleRunRecord> = {}): ScheduleRunRecord => ({
+  runId, sessionId, startedAt: at, finishedAt: at + 1_000, status: "ok", trigger: "schedule",
+  signal: "update", headline: `Report ${runId}`, ...over,
+} as ScheduleRunRecord);
+const said = (runId: string, sessionId: string, at: number, input: string): ScheduleRunRecord =>
+  run(runId, sessionId, at, { input, trigger: "manual" });
+
+const agentOf = (history: ScheduleRunRecord[] = [], over: Partial<ScheduleTask> = {}): ScheduleTask => ({
+  id: "a1", projectId: "p", ownerUserId: "u1", prompt: "Watch.", target: { mode: "new-session-per-run" }, history, ...over,
+} as ScheduleTask);
+
+const answer = (capsule: string) => JSON.stringify({
+  capsule, threads: [{ text: "Reply to Ann", open: true }, { text: "Old matter", open: false }], facts: [], keywords: [],
+});
+
+/** The librarian over a real store, with a clock and a small model the test holds. */
+function library(t: TestContext, archiveName = "runs.sqlite") {
+  const dir = mkdtempSync(join(tmpdir(), "polyth-agent-librarian-"));
+  const file = archiveFileFor(join(dir, "schedule.json"));
+  const cells = new CellStore(file);
+  const archiveFile = join(dir, archiveName);
+  const archive = new RunArchive(archiveFile);
+  t.after(() => { cells.release(); archive.close(); rmSync(dir, { recursive: true, force: true }); });
+  const clock = { now: START };
+  const model = {
+    calls: [] as { agentId: string; system: string; prompt: string; timeoutMs: number }[],
+    reply: async (): Promise<string | undefined> => answer("From the model"),
+  };
+  /** Pages of the archive's whole run list that were read. */
+  const pages = { read: 0 };
+  /** A librarian with nothing remembered, as after a restart. */
+  const start = () => createLibrarian({
+    cells,
+    runsOf: (task, sessionId) => {
+      const older = archive.bySession(task.id, sessionId);
+      return { runs: [...(task.history ?? []).filter((item) => item.sessionId === sessionId), ...(older ?? [])], whole: older !== undefined };
+    },
+    archived: (task, after, limit) => {
+      pages.read += 1;
+      return archive.page(task.id, after, limit);
+    },
+    complete: async (task, system, prompt, timeoutMs) => {
+      model.calls.push({ agentId: task.id, system, prompt, timeoutMs });
+      return model.reply();
+    },
+    now: () => clock.now,
+  });
+  const librarian = start();
+  t.after(() => librarian.stop());
+  return { file, archiveFile, cells, archive, clock, model, pages, librarian, start };
+}
+
+/** Keep everyone else out of a file, readers too: in WAL mode only an exclusive holder does. */
+function lockOut(t: TestContext, file: string): DatabaseSync {
+  const other = new DatabaseSync(file);
+  t.after(() => { if (other.isOpen) other.close(); });
+  other.exec("PRAGMA locking_mode = EXCLUSIVE; BEGIN IMMEDIATE; COMMIT;");
+  return other;
+}
+
+/** A conversation the agent has just left for `s2`. */
+function leftConversation(t: TestContext) {
+  const lib = library(t);
+  const task = agentOf([said("r1", "s1", START, "Book the train")]);
+  lib.librarian.runStarted(task, "s1", START);
+  lib.clock.now = START + MINUTE;
+  lib.librarian.runStarted(task, "s2", lib.clock.now, { sessionId: "s1", reason: "asked" });
+  return { ...lib, task };
+}
+
+test("a run in a new session opens its cell and closes the one it left with a capsule", (t) => {
+  const { cells, model } = leftConversation(t);
+  assert.equal(cells.get("a1", "s2")!.state, "open");
+  const left = cells.get("a1", "s1")!;
+  assert.deepEqual([left.state, left.closedReason, left.capsuleSource], ["closed", "asked", "runs"]);
+  assert.match(left.capsule!, /Book the train/);
+  assert.equal(model.calls.length, 0);
+});
+
+test("a single scheduled run's cell is digested without a model call", async (t) => {
+  const { cells, clock, librarian, model } = library(t);
+  const task = agentOf([run("r1", "s1", START)]);
+  librarian.runStarted(task, "s1", START);
+  // The window counts from the end of the last run, not from its start.
+  clock.now = START + FOLLOW_UP_WINDOW_MS + 1_000;
+  await librarian.tick([task]);
+  assert.equal(cells.get("a1", "s1")!.state, "open");
+  clock.now += 1;
+  await librarian.tick([task]);
+  const cell = cells.get("a1", "s1")!;
+  assert.deepEqual([cell.state, cell.closedReason, cell.capsuleSource], ["digested", "idle", "runs"]);
+  assert.match(cell.capsule!, /Report r1/);
+  assert.equal(model.calls.length, 0);
+});
+
+test("a cell of quiet runs leaves nothing to hand over and asks no model", async (t) => {
+  const { cells, clock, librarian, model } = library(t);
+  const task = agentOf([run("r1", "s1", START, { signal: "quiet" })]);
+  librarian.runStarted(task, "s1", START);
+  librarian.runStarted(task, "s2", clock.now += MINUTE, { sessionId: "s1", reason: "context-full" });
+  assert.equal(cells.get("a1", "s1")!.state, "digested");
+  assert.equal(await librarian.handover(task, "s2", "s1", true), undefined);
+  assert.equal(model.calls.length, 0);
+});
+
+test("a conversation cell is digested by the model and keeps threads", async (t) => {
+  const { cells, librarian, model, task } = leftConversation(t);
+  const share = { ask: true, backfill: true };
+  await librarian.tick([task], share);
+  assert.deepEqual(share, { ask: false, backfill: false }, "what it used up of the tick");
+  const cell = cells.get("a1", "s1")!;
+  assert.deepEqual([cell.state, cell.capsule, cell.capsuleSource], ["digested", "From the model", "model"]);
+  assert.equal(cell.digest!.threads.length, 2);
+  assert.equal(model.calls[0]!.timeoutMs, DIGEST_TIMEOUT_MS);
+  assert.match(model.calls[0]!.prompt, /Book the train/);
+  assert.deepEqual(await librarian.handover(task, "s2"), {
+    sessionId: "s1", capsule: "From the model", threads: ["Reply to Ann"], at: START + 1_000,
+  });
+  await librarian.tick([task]);
+  assert.equal(model.calls.length, 1, "digested once");
+});
+
+test("a failed model call keeps the deterministic capsule and retries later", async (t) => {
+  const { cells, clock, librarian, model, task } = leftConversation(t);
+  model.reply = async () => { throw new Error("no model"); };
+  await librarian.tick([task]);
+  let cell = cells.get("a1", "s1")!;
+  assert.deepEqual([cell.state, cell.capsuleSource, cell.digestAttempts, cell.digestNextAt], ["closed", "runs", 1, clock.now + 5 * MINUTE]);
+  await librarian.tick([task]);
+  assert.equal(model.calls.length, 1, "not before its time");
+
+  model.reply = async () => "Sorry, I cannot do that.";
+  for (const wait of [5, 10, 20, 40, 80]) {
+    clock.now += wait * MINUTE - 1;
+    await librarian.tick([task]);
+    const before: number = model.calls.length;
+    clock.now += 1;
+    await librarian.tick([task]);
+    assert.equal(model.calls.length, before + 1, `tried again after ${wait} minutes`);
+  }
+  cell = cells.get("a1", "s1")!;
+  assert.deepEqual([cell.state, cell.capsuleSource, model.calls.length], ["digested", "runs", 6]);
+  assert.match(cell.capsule!, /Book the train/);
+});
+
+test("the 21st model call of a day is not made", async (t) => {
+  const { cells, clock, librarian, model } = library(t);
+  const history = Array.from({ length: LIBRARIAN_DAILY_CALLS + 1 }, (_, i) => said(`r${i}`, `s${i}`, START + i, `Question ${i}`));
+  const task = agentOf(history);
+  for (const { sessionId, startedAt } of history) {
+    librarian.runStarted(task, sessionId!, startedAt);
+    librarian.runStarted(task, "now", startedAt, { sessionId: sessionId!, reason: "asked" });
+  }
+  clock.now += MINUTE;
+  for (let i = 0; i < LIBRARIAN_DAILY_CALLS + 3; i += 1) await librarian.tick([task]);
+  assert.equal(model.calls.length, LIBRARIAN_DAILY_CALLS);
+  const [left] = cells.dueForDigest("a1", clock.now, 9);
+  assert.deepEqual([left!.capsuleSource, left!.digestAttempts], ["runs", 0]);
+  assert.match((await librarian.handover(task, "now", left!.sessionId, true))!.capsule, /Question/);
+  assert.equal(model.calls.length, LIBRARIAN_DAILY_CALLS);
+
+  clock.now += 24 * 60 * MINUTE;
+  await librarian.tick([task]);
+  assert.equal(model.calls.length, LIBRARIAN_DAILY_CALLS + 1, "the next day it goes on");
+});
+
+test("one tick asks the model once, whatever is due", async (t) => {
+  const { clock, librarian, model } = library(t);
+  const tasks = ["a1", "a2"].map((id) => agentOf([said("r1", "s1", START, "Hello")], { id }));
+  for (const task of tasks) librarian.runStarted(task, "s1", START);
+  clock.now = START + FOLLOW_UP_WINDOW_MS + MINUTE;
+  await librarian.tick(tasks, { ask: false, backfill: true });
+  assert.equal(model.calls.length, 0, "another Space had this tick's call");
+  await librarian.tick(tasks);
+  await librarian.tick(tasks);
+  assert.deepEqual(model.calls.map((call) => call.agentId), ["a1", "a2"]);
+});
+
+test("handover prefers the named session, else the newest cell with a capsule", async (t) => {
+  const { clock, librarian } = library(t);
+  const task = agentOf([run("r2", "s2", START + MINUTE), run("r1", "s1", START)]);
+  librarian.runStarted(task, "s1", START);
+  librarian.runStarted(task, "s2", clock.now += MINUTE, { sessionId: "s1", reason: "idle" });
+  librarian.runStarted(task, "s3", clock.now += MINUTE, { sessionId: "s2", reason: "idle" });
+  assert.equal((await librarian.handover(task, "s3"))!.sessionId, "s2");
+  const named = (await librarian.handover(task, "s3", "s1"))!;
+  assert.deepEqual([named.sessionId, named.threads, named.at], ["s1", [], START + 1_000]);
+  assert.equal((await librarian.handover(task, "s3", "missing"))!.sessionId, "s2");
+});
+
+test("a scheduled agent's next run starts from the report of the one before, still open", async (t) => {
+  const { cells, clock, librarian, model } = library(t);
+  const task = agentOf([]);
+  librarian.runStarted(task, "s1", START);
+  task.history = [run("r1", "s1", START)];
+  librarian.runStarted(task, "s2", clock.now += 60 * MINUTE);
+  const handed = (await librarian.handover(task, "s2", undefined, true))!;
+  assert.deepEqual([handed.sessionId, handed.threads, handed.at], ["s1", [], START + 1_000]);
+  assert.match(handed.capsule, /Report r1/);
+  const cell = cells.get("a1", "s1")!;
+  assert.deepEqual([cell.state, cell.capsule], ["open", undefined], "nothing is stored of a conversation that may go on");
+
+  // Also one the person spoke in, which would merit the model once closed.
+  task.history.unshift(said("r2", "s2", clock.now, "Book the train"));
+  librarian.runStarted(task, "s3", clock.now += 60 * MINUTE);
+  assert.match((await librarian.handover(task, "s3", undefined, true))!.capsule, /Book the train/);
+  assert.match((await librarian.handover(task, "s3", "s1", true))!.capsule, /Report r1/, "a named one wins");
+  assert.equal(model.calls.length, 0);
+});
+
+test("an open cell of quiet runs hands over what the one before it left, no more than three cells back", async (t) => {
+  const { clock, librarian, model, task } = leftConversation(t);
+  const quiet = (id: string) => {
+    task.history!.unshift(run(`q-${id}`, id, clock.now, { signal: "quiet" }));
+    librarian.runStarted(task, id, clock.now += MINUTE);
+  };
+  quiet("s2");
+  assert.equal((await librarian.handover(task, "now"))!.sessionId, "s1");
+  quiet("s3");
+  assert.equal((await librarian.handover(task, "now"))!.sessionId, "s1");
+  quiet("s4");
+  assert.equal(await librarian.handover(task, "now"), undefined);
+  assert.equal(model.calls.length, 0);
+});
+
+test("starts that failed do not hide the last real conversation", async (t) => {
+  const { clock, librarian } = library(t);
+  const task = agentOf([run("r1", "s1", START)]);
+  librarian.runStarted(task, "s1", START);
+  for (const id of ["f1", "f2", "f3", "f4"]) {
+    librarian.runStarted(task, id, clock.now += MINUTE);
+    // The send was refused, so the run's record names no session.
+    const { sessionId: _, ...failed } = run(`r-${id}`, id, clock.now, { status: "failed", signal: undefined, headline: undefined });
+    task.history!.unshift(failed);
+  }
+  librarian.runStarted(task, "now", clock.now += MINUTE);
+  const handed = (await librarian.handover(task, "now"))!;
+  assert.equal(handed.sessionId, "s1");
+  assert.match(handed.capsule, /Report r1/);
+});
+
+test("only the person's message gets the newest report of the conversation it leaves, and it is not told twice", async (t) => {
+  const { clock, cells, librarian, model } = library(t);
+  const task = agentOf([run("r2", "s2", START + MINUTE, { summary: "Other." }), run("r1", "s1", START, { summary: "Item one.\nItem two." })]);
+  librarian.runStarted(task, "s1", START);
+  librarian.runStarted(task, "s2", clock.now += MINUTE, { sessionId: "s1", reason: "idle" });
+  librarian.runStarted(task, "s3", clock.now += MINUTE, { sessionId: "s2", reason: "idle" });
+  const handed = (await librarian.handover(task, "s3", "s1", true))!;
+  assert.equal(handed.report, "Report r1\nItem one.\nItem two.");
+  assert.match(handed.capsule, /report quoted below/);
+  assert.doesNotMatch(handed.capsule, /Item one/);
+  assert.match(cells.get("a1", "s1")!.capsule!, /Item one/, "the stored summary keeps it");
+  assert.equal((await librarian.handover(task, "s3", "s1"))!.report, undefined, "nobody wrote");
+  assert.equal((await librarian.handover(task, "s3", undefined, true))!.report, undefined, "not a conversation they left");
+  assert.equal((await librarian.handover(task, "s3", "missing", true))!.report, undefined, "from another conversation");
+  task.history!.unshift(said("r3", "s1", clock.now, "And three?"));
+  librarian.runStarted(task, "s1", clock.now);
+  librarian.runStarted(task, "s4", clock.now += MINUTE, { sessionId: "s1", reason: "asked" });
+  const told = (await librarian.handover(task, "s4", "s1", true))!;
+  assert.deepEqual([told.capsule, told.report], ["From the model", "Report r3"], "beside a model's summary too");
+  assert.equal(model.calls.length, 1);
+});
+
+test("handover with wait asks the model first", async (t) => {
+  const { librarian, model, task } = leftConversation(t);
+  assert.match((await librarian.handover(task, "s2"))!.capsule, /Book the train/, "without it nobody waits");
+  assert.equal(model.calls.length, 0);
+  assert.equal((await librarian.handover(task, "s2", undefined, true))!.capsule, "From the model");
+});
+
+test("handover with wait returns the deterministic capsule when the model times out", async (t) => {
+  const { cells, librarian, model, task } = leftConversation(t);
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let late!: (text: string) => void;
+  model.reply = () => new Promise((resolve) => { late = resolve; });
+  const waiting = librarian.handover(task, "s2", "s1", true);
+  const ticking = librarian.tick([task]);
+  await flush();
+  assert.equal(model.calls.length, 1, "the tick does not ask a second time for the same cell");
+  t.mock.timers.tick(DIGEST_TIMEOUT_MS);
+  const handed = (await waiting)!;
+  await ticking;
+  assert.match(handed.capsule, /Book the train/);
+  assert.deepEqual(handed.threads, []);
+  assert.deepEqual([cells.get("a1", "s1")!.state, cells.get("a1", "s1")!.digestAttempts], ["closed", 1]);
+  late(answer("Late but good"));
+  await flush();
+  assert.deepEqual([cells.get("a1", "s1")!.state, cells.get("a1", "s1")!.capsule], ["digested", "Late but good"]);
+});
+
+test("a digest under way does not overwrite a conversation that went on", async (t) => {
+  const { cells, clock, librarian, model, task } = leftConversation(t);
+  let end!: (text: string) => void;
+  model.reply = () => new Promise((resolve) => { end = resolve; });
+  const ticking = librarian.tick([task]);
+  await flush();
+  task.history!.unshift(said("r2", "s1", clock.now, "And the hotel"));
+  librarian.runStarted(task, "s1", clock.now += MINUTE);
+  librarian.runStarted(task, "s3", clock.now += MINUTE, { sessionId: "s1", reason: "asked" });
+  end(answer("Without the hotel"));
+  await ticking;
+  const cell = cells.get("a1", "s1")!;
+  assert.deepEqual([cell.state, cell.digestAttempts], ["closed", 0]);
+  assert.match(cell.capsule!, /And the hotel/);
+});
+
+test("two sessions started together both keep their cells open while their runs are running", async (t) => {
+  const { cells, clock, librarian } = library(t);
+  const task = agentOf([
+    run("r2", "s2", START, { status: "running", finishedAt: undefined }),
+    run("r1", "s1", START, { status: "running", finishedAt: undefined }),
+  ]);
+  librarian.runStarted(task, "s1", START);
+  librarian.runStarted(task, "s2", START, { sessionId: "s1", reason: "asked" });
+  clock.now = START + FOLLOW_UP_WINDOW_MS + 1;
+  await librarian.tick([task]);
+  assert.deepEqual(["s1", "s2"].map((id) => cells.get("a1", id)!.state), ["open", "open"]);
+});
+
+test("an agent with history and no cells is backfilled once, with no model call", async (t) => {
+  const { cells, archive, librarian, model } = library(t);
+  const task = agentOf([said("r2", "s2", START, "Newer"), run("r3", "s2", START + MINUTE)]);
+  archive.put("a1", said("r1", "s1", START - MINUTE, "Older"));
+  await librarian.tick([task]);
+  const [old, recent] = ["s1", "s2"].map((id) => cells.get("a1", id)!);
+  assert.deepEqual([old!.state, old!.capsuleSource], ["digested", "runs"]);
+  assert.match(old!.capsule!, /Older/);
+  assert.deepEqual([recent!.openedAt, recent!.movedAt], [START, START + MINUTE + 1_000]);
+  assert.equal(model.calls.length, 0);
+  task.history!.push(run("r4", "s4", START));
+  await librarian.tick([task]);
+  assert.equal(cells.get("a1", "s4"), undefined, "once");
+});
+
+test("backfill is not done until the archive could be read too", async (t) => {
+  // The archive in a file of its own, so that only it is locked.
+  const { archiveFile, cells, archive, librarian, model } = library(t, "older.sqlite");
+  t.mock.method(console, "warn", () => {});
+  const task = agentOf([said("r2", "s2", START, "Newer")]);
+  archive.put("a1", said("r1", "s1", START - MINUTE, "Older"));
+  archive.put("a1", said("r0", "s2", START - MINUTE, "How it began"));
+  archive.close();
+  const other = lockOut(t, archiveFile);
+  assert.equal(archive.page("a1", "", 9), undefined, "a read that did not happen is not an empty archive");
+  await librarian.tick([task]);
+  assert.ok(cells.get("a1", "s2"));
+  assert.equal(cells.get("a1", "s1"), undefined);
+
+  other.close();
+  // The agent that could not be read waits its turn.
+  for (let i = 0; i < 10; i += 1) await librarian.tick([task]);
+  assert.match(cells.get("a1", "s1")!.capsule!, /Older/);
+  assert.match(cells.get("a1", "s2")!.capsule!, /How it began[^]*Newer/, "what was made without the archive is made again");
+  assert.equal(model.calls.length, 0);
+});
+
+test("a summary backfilled without the archive is made again after a restart", async (t) => {
+  const { archiveFile, cells, archive, librarian, model, start } = library(t, "older.sqlite");
+  t.mock.method(console, "warn", () => {});
+  // s3 has nothing to say without the archive.
+  const task = agentOf([said("r2", "s2", START, "Newer"), run("r3", "s3", START, { signal: "quiet" })]);
+  archive.put("a1", said("r0", "s2", START - MINUTE, "How it began"));
+  archive.put("a1", said("r1", "s3", START - MINUTE, "What was asked"));
+  archive.close();
+  const other = lockOut(t, archiveFile);
+  await librarian.tick([task]);
+  const read = () => ["s2", "s3"].map((id) => cells.get("a1", id)!);
+  assert.deepEqual(read().map((cell) => cell.capsuleSource), ["runs-partial", "runs-partial"]);
+  librarian.stop();
+
+  other.close();
+  const restarted = start();
+  t.after(() => restarted.stop());
+  await restarted.tick([task]);
+  const [began, asked] = read();
+  assert.match(began!.capsule!, /How it began[^]*Newer/);
+  assert.match(asked!.capsule!, /What was asked/);
+  assert.deepEqual([began!.capsuleSource, asked!.capsuleSource], ["runs", "runs"]);
+  assert.equal(model.calls.length, 0);
+});
+
+test("an agent whose archive cannot be read does not hold the backfill, and is tried every 10th tick", async (t) => {
+  const { cells, archive, librarian } = library(t);
+  const page = archive.page.bind(archive);
+  const tried: string[] = [];
+  t.mock.method(archive, "page", (agentId: string, after: string, limit: number) => {
+    tried.push(agentId);
+    return agentId === "a1" ? undefined : page(agentId, after, limit);
+  });
+  const [x, y] = ["a1", "a2"].map((id) => agentOf([run("r1", "s1", START)], { id }));
+  // As the server ticks: one agent at a time, all of them sharing what one tick may do.
+  const serverTick = async () => {
+    const share = { ask: true, backfill: true };
+    for (const task of [x!, y!]) await librarian.tick([task], share);
+  };
+  await serverTick();
+  await serverTick();
+  assert.equal(cells.get("a2", "s1")?.state, "digested");
+  for (let i = 2; i < 10; i += 1) await serverTick();
+  assert.deepEqual(tried, ["a1", "a2"], "not again within ten ticks");
+  await serverTick();
+  assert.deepEqual(tried, ["a1", "a2", "a1"]);
+});
+
+test("backfill makes summaries only for sessions without a cell, and lets others work in between", async (t) => {
+  const { cells, archive, librarian, model, pages } = library(t);
+  for (let i = 0; i < 1_000; i += 1) archive.put("a1", run(`r${i}`, `s${i}`, START - i * MINUTE));
+  cells.backfill("a1", Array.from({ length: 990 }, (_, i) => ({ sessionId: `s${i}`, openedAt: 1, movedAt: 1 })));
+  const inserts = t.mock.method(cells, "backfill");
+  const task = agentOf([]);
+  librarian.runStarted(task, "now", START);
+  await librarian.handover(task, "now", undefined, true);
+  assert.equal(pages.read, 0, "a run never waits for the archive's whole list");
+
+  let turns = 0;
+  let turn = setImmediate(function again() { turns += 1; turn = setImmediate(again); });
+  await librarian.tick([task]);
+  clearImmediate(turn);
+  assert.ok(turns >= 5, `the event loop went round ${turns} times`);
+  assert.equal(inserts.mock.calls.reduce((sum, call) => sum + call.arguments[1].length, 0), 10);
+  assert.match(cells.get("a1", "s999")!.capsule!, /Report r999/);
+  assert.equal(cells.get("a1", "s0")!.capsule, undefined, "a cell that is there is left alone");
+  const read = pages.read;
+  await librarian.tick([task]);
+  assert.equal(pages.read, read, "once");
+  assert.equal(model.calls.length, 0);
+});
+
+test("one tick backfills one agent, and an agent removed meanwhile gets nothing back", async (t) => {
+  const { cells, archive, librarian } = library(t);
+  const tasks = ["a1", "a2"].map((id) => agentOf([run("r1", "s1", START)], { id }));
+  await librarian.tick(tasks);
+  assert.deepEqual(["a1", "a2"].map((id) => cells.get(id, "s1")?.state), ["digested", undefined]);
+  await librarian.tick(tasks);
+  assert.equal(cells.get("a2", "s1")!.state, "digested");
+
+  for (let i = 0; i < 250; i += 1) archive.put("a3", run(`r${i}`, `s${i}`, START));
+  const ticking = librarian.tick([agentOf([], { id: "a3" })]);
+  librarian.agentRemoved("a3");
+  await ticking;
+  assert.equal(cells.sessionIds("a3")!.size, 0);
+});
+
+test("a summary made while the archive was locked is not the last word", async (t) => {
+  const { archiveFile, cells, archive, clock, librarian, model } = library(t, "older.sqlite");
+  t.mock.method(console, "warn", () => {});
+  const task = agentOf([run("r2", "s1", START)]);
+  archive.put("a1", said("r1", "s1", START - MINUTE, "How it began"));
+  archive.close();
+  librarian.runStarted(task, "s1", START);
+  const other = lockOut(t, archiveFile);
+  assert.equal(archive.bySession("a1", "s1"), undefined);
+  librarian.runStarted(task, "s2", clock.now += MINUTE, { sessionId: "s1", reason: "asked" });
+  assert.deepEqual([cells.get("a1", "s1")!.state, cells.get("a1", "s1")!.capsuleSource], ["closed", "runs"]);
+  for (let i = 0; i < 7; i += 1) {
+    await librarian.tick([task]);
+    clock.now += 160 * MINUTE;
+  }
+  assert.equal(cells.get("a1", "s1")!.state, "closed", "however long the lock lasts");
+  assert.equal(model.calls.length, 0, "nor is the model asked about half of it");
+  other.close();
+  // The idle s2, which has no runs, is due too: a tick takes one cell.
+  await librarian.tick([task]);
+  await librarian.tick([task]);
+  assert.match(model.calls[0]!.prompt, /How it began/);
+  assert.equal(cells.get("a1", "s1")!.capsule, "From the model");
+});
+
+test("ticks that could not ask the model for a locked archive use up none of its attempts", async (t) => {
+  const { archiveFile, cells, archive, clock, librarian, model } = library(t, "older.sqlite");
+  t.mock.method(console, "warn", () => {});
+  const task = agentOf([said("r1", "s1", START, "Book the train")]);
+  archive.put("a1", run("r0", "s0", START));
+  archive.close();
+  cells.open("a1", "s1", START);
+  cells.close("a1", "s1", START, "asked");
+  const other = lockOut(t, archiveFile);
+  for (let i = 0; i < 5; i += 1) {
+    await librarian.tick([task]);
+    assert.ok(cells.get("a1", "s1")!.digestNextAt! > clock.now, "put off all the same");
+    clock.now += 160 * MINUTE;
+  }
+  assert.equal(model.calls.length, 0);
+  other.close();
+  model.reply = async () => { throw new Error("no model"); };
+  // The backfill that met the lock has its own wait; this one is about the digest.
+  await librarian.tick([task]);
+  const cell = cells.get("a1", "s1")!;
+  assert.deepEqual([model.calls.length, cell.state, cell.digestAttempts], [1, "closed", 1]);
+});
+
+test("without a small model no attempt or call is used up, and it is tried in an hour", async (t) => {
+  const { cells, clock, librarian, model, task } = leftConversation(t);
+  model.reply = async () => undefined;
+  assert.match((await librarian.handover(task, "s2", "s1", true))!.capsule, /Book the train/);
+  const cell = cells.get("a1", "s1")!;
+  assert.deepEqual([cell.state, cell.digestAttempts, cell.digestNextAt], ["closed", 0, clock.now + 60 * MINUTE]);
+  await librarian.handover(task, "s2", "s1", true);
+  await librarian.tick([task]);
+  assert.equal(model.calls.length, 1, "a waiting person does not bring it forward");
+  const day = new Date(clock.now).toISOString().slice(0, 10);
+  assert.equal(cells.spend("a1", day, 1), true, "the day's calls are all there");
+  clock.now += 60 * MINUTE;
+  model.reply = async () => answer("From the model");
+  await librarian.tick([task]);
+  assert.equal(cells.get("a1", "s1")!.capsule, "From the model");
+});
+
+test("a session closed and summarised before the run that leaves it keeps its digest", async (t) => {
+  const { cells, clock, librarian, model, task } = leftConversation(t);
+  await librarian.tick([task]);
+  librarian.runStarted(task, "s3", clock.now += MINUTE, { sessionId: "s1", reason: "idle" });
+  assert.deepEqual([cells.get("a1", "s1")!.state, cells.get("a1", "s1")!.capsule], ["digested", "From the model"]);
+  assert.equal(model.calls.length, 1);
+});
+
+test("a damaged file stops nothing: no handover, no model call, no reading over and over", async (t) => {
+  const { file, clock, librarian, model, pages } = library(t);
+  writeFileSync(file, "not a sqlite database at all");
+  const warn = t.mock.method(console, "warn", () => {});
+  const task = agentOf([said("r1", "s1", START, "Hello")]);
+  librarian.runStarted(task, "s1", START);
+  librarian.runStarted(task, "s2", clock.now += MINUTE, { sessionId: "s1", reason: "asked" });
+  assert.equal(await librarian.handover(task, "s2", "s1", true), undefined);
+  for (let i = 0; i < 3; i += 1) await librarian.tick([task]);
+  assert.deepEqual([model.calls.length, pages.read], [0, 0]);
+  assert.equal(warn.mock.callCount(), 2, "each store says so once");
+});
+
+test("an agent's first run with cells still knows the session it leaves", async (t) => {
+  const { clock, librarian } = library(t);
+  const task = agentOf([said("r1", "s1", START, "Before there were cells")]);
+  librarian.runStarted(task, "s2", clock.now += MINUTE, { sessionId: "s1", reason: "asked" });
+  assert.match((await librarian.handover(task, "s2"))!.capsule, /Before there were cells/);
+});
+
+test("a locked file costs the call that met it, never the run or the capsule", async (t) => {
+  const { file, cells, clock, librarian, model, task } = leftConversation(t);
+  t.mock.method(console, "warn", () => {});
+  const capsule = cells.get("a1", "s1")!.capsule;
+  const other = new DatabaseSync(file);
+  t.after(() => other.close());
+  other.exec("BEGIN IMMEDIATE");
+  librarian.runStarted(task, "s3", clock.now, { sessionId: "s2", reason: "asked" });
+  await librarian.tick([task]);
+  assert.equal(model.calls.length, 0, "no call that cannot be counted");
+  other.exec("COMMIT");
+  assert.equal(cells.get("a1", "s1")!.capsule, capsule);
+  await librarian.tick([task]);
+  assert.equal(cells.get("a1", "s1")!.capsule, "From the model");
+});
+
+test("a closed cell whose runs cannot be read is tried again, not emptied", async (t) => {
+  const { cells, librarian, model, task } = leftConversation(t);
+  const history = task.history;
+  task.history = [];
+  await librarian.tick([task]);
+  const cell = cells.get("a1", "s1")!;
+  assert.deepEqual([cell.state, cell.digestAttempts, model.calls.length], ["closed", 1, 0]);
+  assert.match(cell.capsule!, /Book the train/);
+  task.history = history;
+});
+
+test("runStarted never throws into a run", (t) => {
+  const cells = library(t).cells;
+  const warn = t.mock.method(console, "warn", () => {});
+  const librarian = createLibrarian({
+    cells, runsOf: () => { throw new Error("unreadable"); }, archived: () => { throw new Error("unreadable"); }, complete: async () => undefined, now: () => START,
+  });
+  librarian.runStarted(agentOf(), "s2", START, { sessionId: "s1", reason: "asked" });
+  assert.match(String(warn.mock.calls[0]!.arguments[0]), /^\[schedule\] librarian /);
+  assert.equal(cells.get("a1", "s2")!.state, "open", "its own cell does not depend on the one it left");
+});
+
+const KEY = "sk-ant-api03-Zk9wQ2xLm8Rt5VbN";
+const PASSWORD = "hunter2correct";
+const leaks = (value: unknown): string[] => {
+  const text = JSON.stringify(value);
+  return [KEY, "Zk9wQ2xL", PASSWORD].filter((secret) => text.includes(secret));
+};
+/** A conversation whose words, report, headline and need each hold a secret, left for `s2`. */
+function secretConversation(t: TestContext) {
+  const lib = library(t);
+  const task = agentOf([said("r1", "s1", START, `use password=${PASSWORD} for the test site`)]);
+  Object.assign(task.history![0]!, {
+    headline: `Signed in with ${KEY}`,
+    summary: `Set up the site.\nThe key is ${KEY}\npassword: ${PASSWORD}`,
+    needs: [{ text: `Rotate ${KEY}` }],
+  });
+  lib.librarian.runStarted(task, "s1", START);
+  return { ...lib, task };
+}
+
+test("no secret reaches a summary made from the runs, stored or handed over", async (t) => {
+  const { cells, clock, librarian, task } = secretConversation(t);
+  const open = (await librarian.handover(task, "s2"))!;
+  assert.match(open.capsule, /for the test site/);
+  assert.match(open.capsule, /Still open: Rotate \[redacted token\]/);
+  assert.deepEqual(leaks(open), []);
+  librarian.runStarted(task, "s2", clock.now += MINUTE, { sessionId: "s1", reason: "asked" });
+  assert.match(cells.get("a1", "s1")!.capsule!, /password=\[redacted\]/);
+  assert.deepEqual(leaks(cells.get("a1", "s1")), []);
+});
+
+test("no secret reaches a backfilled summary", async (t) => {
+  const { cells, librarian, archive } = library(t);
+  archive.put("a1", said("r1", "s1", START, `use password=${PASSWORD} with ${KEY}`));
+  await librarian.tick([agentOf([])]);
+  assert.match(cells.get("a1", "s1")!.capsule!, /password=\[redacted\]/);
+  assert.deepEqual(leaks(cells.get("a1", "s1")), []);
+});
+
+test("no secret is sent to the small model", async (t) => {
+  const { clock, librarian, model, task } = secretConversation(t);
+  librarian.runStarted(task, "s2", clock.now += MINUTE, { sessionId: "s1", reason: "asked" });
+  await librarian.tick([task]);
+  assert.match(model.calls[0]!.prompt, /for the test site/);
+  assert.deepEqual(leaks(model.calls), []);
+});
+
+test("no secret in the small model's answer is stored or handed over", async (t) => {
+  const { cells, clock, librarian, model, task } = secretConversation(t);
+  // The key stands where the summary is cut: it is cleaned before that.
+  const edge = "x".repeat(1_190);
+  model.reply = async () => JSON.stringify({
+    capsule: `${edge} ${KEY}`,
+    threads: [{ text: `Test password=${PASSWORD}`, open: true }],
+    facts: [`The key is ${KEY}`],
+    keywords: [KEY, "site"],
+  });
+  librarian.runStarted(task, "s2", clock.now += MINUTE, { sessionId: "s1", reason: "asked" });
+  await librarian.tick([task]);
+  const cell = cells.get("a1", "s1")!;
+  assert.equal(cell.capsuleSource, "model");
+  assert.doesNotMatch(cell.capsule!, /sk-/);
+  assert.deepEqual([cell.digest!.threads[0]!.text, cell.digest!.facts, cell.digest!.keywords],
+    ["Test password=[redacted]", ["The key is [redacted token]"], ["[redacted token]", "site"]]);
+  assert.deepEqual(leaks([cell, await librarian.handover(task, "s2", "s1", true)]), []);
+});
+
+test("no secret reaches the quoted report", async (t) => {
+  const { clock, librarian, task } = secretConversation(t);
+  librarian.runStarted(task, "s2", clock.now += MINUTE, { sessionId: "s1", reason: "asked" });
+  const handed = (await librarian.handover(task, "s2", "s1", true))!;
+  assert.equal(handed.report, "Signed in with [redacted token]\nSet up the site.\nThe key is [redacted token]\npassword: [redacted]");
+  assert.deepEqual(leaks(handed), []);
+});
+
+test("a removed agent leaves no cells, and a stopped librarian writes none", async (t) => {
+  const { cells, librarian, model, task } = leftConversation(t);
+  let end!: (text: string) => void;
+  model.reply = () => new Promise((resolve) => { end = resolve; });
+  const ticking = librarian.tick([task]);
+  await flush();
+  librarian.stop();
+  end(answer("Too late"));
+  await ticking;
+  assert.equal(cells.get("a1", "s1")!.capsuleSource, "runs");
+  librarian.agentRemoved("a1");
+  assert.equal(cells.get("a1", "s1"), undefined);
+});
+
+test("a loop-file agent and an ownerless agent are not eligible", async (t) => {
+  const { cells, librarian, model } = library(t);
+  const history = [said("r1", "s1", START, "Hello")];
+  assert.equal(librarian.eligible(agentOf()), true);
+  for (const task of [
+    agentOf(history, { source: "loop-file" }),
+    agentOf(history, { ownerUserId: undefined }),
+    agentOf(history, { target: { mode: "existing-session", sessionId: "s1" } }),
+    agentOf(history, { target: undefined, sessionId: "s1" }),
+  ]) {
+    assert.equal(librarian.eligible(task), false);
+    librarian.runStarted(task, "s1", START);
+    await librarian.tick([task]);
+    assert.equal(await librarian.handover(task, "s2", "s1", true), undefined);
+  }
+  assert.equal(cells.get("a1", "s1"), undefined);
+  assert.equal(model.calls.length, 0);
+});
+
+test("the archive finds a session's runs", (t) => {
+  const { archive } = library(t);
+  archive.put("a1", run("r1", "s1", START));
+  archive.put("a1", run("r2", "s2", START));
+  archive.put("a2", run("r3", "s1", START));
+  assert.deepEqual(archive.bySession("a1", "s1")!.map((item) => item.runId), ["r1"]);
+  assert.deepEqual(archive.page("a1", "", 1)!.map((item) => item.runId), ["r1"]);
+  assert.deepEqual(archive.page("a1", "r1", 5)!.map((item) => item.runId), ["r2"]);
+  assert.deepEqual([archive.page("a3", "", 5), archive.bySession("a3", "s1")], [[], []]);
+});

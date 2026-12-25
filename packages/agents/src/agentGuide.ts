@@ -28,7 +28,7 @@ What it does
 - Always looks after: things with no date, listed in the planner. Every wake brings the list, so the charter stays short. Tell the agent "keep an eye on…" and it adds one itself.
 
 Keep it cheap
-- Fresh memory starts every run clean; rolling memory continues one conversation and rotates when it fills.
+- Fresh memory starts each wake in a new chat; rolling memory continues one and moves on when it fills or, for a personal agent, goes quiet. A personal agent's new chat starts from a summary of the last.
 - Budget: runs, tokens or cost per day. Pause after repeated failures.
 - Pick a smaller model for routine agents; add backups for when the main route is down.
 

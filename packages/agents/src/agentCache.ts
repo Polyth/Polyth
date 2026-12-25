@@ -52,6 +52,8 @@ const WARM_MARGIN_MS = 60_000;
 
 type WarmReason =
   | "off" | "not-rolling" | "no-schedule" | "no-telemetry" | "unknown-ttl"
+  /** The next wake starts a new session, so this one is not read again. */
+  | "new-session"
   | "within-ttl" | "too-far" | "wait" | "due";
 
 interface WarmPlan {
@@ -79,6 +81,8 @@ export function planWarm(input: {
   /** The session's own cache lifetime when its usage reported or proved one
    *  (Claude Code writes 1 hour); otherwise the provider's documented default. */
   ttlMs?: number | null;
+  /** Whether the run at the next wake goes on in this session (default: yes). */
+  reused?: boolean;
 }, now: number): WarmPlan {
   if (input.keepWarm !== "auto") return { reason: "off" };
   if (!input.rolling) return { reason: "not-rolling" };
@@ -86,6 +90,7 @@ export function planWarm(input: {
   const ttlMs = input.ttlMs || providerCacheTtlMs(input.providerId) || undefined;
   if (!ttlMs) return { reason: "unknown-ttl" };
   if (input.nextRunAt === null || input.lastActivityAt === undefined) return { reason: "no-schedule", ttlMs };
+  if (input.reused === false) return { reason: "new-session", ttlMs };
   const gap = input.nextRunAt - input.lastActivityAt;
   if (gap <= ttlMs) return { reason: "within-ttl", ttlMs };
   const pings = Math.ceil(gap / (ttlMs - WARM_MARGIN_MS)) - 1;

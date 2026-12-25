@@ -40,12 +40,16 @@ import {
 } from "@polyth/plugins";
 import { checkWakeScript, runWakeScript, scriptEvents } from "./agentScript.ts";
 import { RunArchive, archiveFileFor } from "./runArchive.ts";
+import { CellStore } from "./cellStore.ts";
+import { DIGEST_MAX_OUTPUT_TOKENS, DIGEST_RESPONSE_SCHEMA } from "./agentDigest.ts";
+import { createLibrarian, keepsCells, type AgentHandover, type Librarian } from "./agentLibrarian.ts";
 import { createAgentBook } from "./book.ts";
 import { createAgentMatters } from "./agentMatters.ts";
 import { lastReportOf } from "./agentHold.ts";
 import { openNeeds } from "./agentReport.ts";
 import { answerForNobody } from "./runSettlement.ts";
 import { cacheTelemetry, KEEP_ALIVE_PROMPT, planWarm, runCacheStats } from "./agentCache.ts";
+import { redactContinuity } from "@polyth/session";
 import { promptLayers } from "./agentPrompt.ts";
 import { DRAFT_SYSTEM_PROMPT, draftPrompt, parseAgentDraft, type AgentDraft } from "./agentDraft.ts";
 import {
@@ -103,13 +107,18 @@ import {
 import {
   AUTO_RECALL_WINDOW_MS,
   autoThreadDecision,
+  contextModeOf,
   exchangeAt,
   followUpRun,
+  DEFAULT_CELL_BUDGET_TOKENS,
   FOLLOW_UP_WINDOW_MS,
+  idleLimit,
   threadDecision,
   type AgentContinuation,
   type AgentFreshReason,
+  type ThreadCandidate,
   type ThreadDecision,
+  type ThreadInput,
   type ThreadSession,
   type ThreadTarget,
   type TopicVerdict,
@@ -346,8 +355,10 @@ const validZone = (zone: unknown): string => {
   }
 };
 
-const contextModeOf = (task: Pick<ScheduleTask, "target" | "sessionId">): ScheduleTarget["mode"] =>
-  task.target?.mode ?? (task.sessionId ? "existing-session" : "new-session-per-run");
+/** A run that starts anew for one of these reasons leaves the session it could have continued. */
+const LEAVING: ReadonlySet<AgentFreshReason> = new Set<AgentFreshReason>([
+  "asked", "context-full", "compacted", "instructions-changed", "topic-changed", "idle", "closed",
+]);
 
 /** Reads a session a run might continue: undefined when it is gone or is
  *  not in the agent's project and Space. */
@@ -358,7 +369,10 @@ export interface AgentThreadChoice {
   /** `rollingKeyOf(task)` now. */
   currentKey: string;
   /** The session the run could continue, when there is one. */
-  candidate?: { sessionId: string; at: number; key?: string };
+  candidate?: ThreadCandidate;
+  /** How long after its last exchange that session is continued by itself
+   *  (`idleLimit`); undefined: however long. */
+  idleAfterMs?: number;
   /** Fresh agents: the run the person's message follows up. */
   run?: ScheduleRunRecord;
 }
@@ -372,12 +386,12 @@ export interface AgentThreadChoice {
  *  conversation, which may have moved on while the message waited. */
 export async function chooseThread(
   task: ScheduleTask,
-  input: { continuation: AgentContinuation; personal: boolean; now: number; excludeRunId?: string; fixed?: ThreadTarget; followUpWindowMs?: number },
+  input: { continuation: AgentContinuation; personal: boolean; now: number; excludeRunId?: string; fixed?: ThreadTarget; followUpWindowMs?: number; closing?: boolean },
   sessionOf: ThreadSessionReader,
 ): Promise<AgentThreadChoice> {
   const mode = contextModeOf(task) === "dedicated-session" ? "rolling" : "fresh";
   const currentKey = rollingKeyOf(task);
-  let continuation = input.continuation;
+  let waited = false;
   let run: ScheduleRunRecord | undefined;
   let candidate: AgentThreadChoice["candidate"];
   let resume = false;
@@ -388,6 +402,7 @@ export async function chooseThread(
         sessionId: task.lastSessionId,
         at: last ? exchangeAt(last) : task.lastRunAt ?? 0,
         ...(task.rollingKey ? { key: task.rollingKey } : {}),
+        ...(last?.status === "running" ? { running: true } : {}),
       };
     }
   } else if (input.fixed) {
@@ -400,18 +415,25 @@ export async function chooseThread(
       ...(fixed.key ? { key: fixed.key } : {}),
     };
     // The follow-up window was judged when the message queued, not now.
-    continuation = "continue";
+    waited = true;
     // The person chose this exact session (resuming an older conversation).
     resume = fixed.resume === true;
   } else if (input.personal) {
     // Only the person's words follow up a fresh agent's run; nothing else reads a session.
     run = followUpRun(task.history?.filter((record) => record.runId !== input.excludeRunId));
-    if (run?.sessionId) candidate = { sessionId: run.sessionId, at: exchangeAt(run), ...(run.key ? { key: run.key } : {}) };
+    if (run?.sessionId) {
+      candidate = {
+        sessionId: run.sessionId,
+        at: exchangeAt(run),
+        ...(run.key ? { key: run.key } : {}),
+        ...(run.status === "running" ? { running: true } : {}),
+      };
+    }
   }
   const session = candidate ? await sessionOf(task, candidate.sessionId) : undefined;
-  const decision = threadDecision({
+  const thread: ThreadInput = {
     mode,
-    continuation,
+    continuation: input.continuation,
     personal: input.personal,
     now: input.now,
     currentKey,
@@ -421,9 +443,20 @@ export async function chooseThread(
     ...(mode === "rolling" && task.rotateAt !== undefined ? { rotateAt: task.rotateAt } : {}),
     ...(mode === "rolling" && task.whenFull ? { whenFull: task.whenFull } : {}),
     ...(resume ? { resume: true } : {}),
+    ...(waited ? { waited: true } : {}),
+    ...(input.closing ? { closing: true } : {}),
     ...(input.followUpWindowMs !== undefined ? { followUpWindowMs: input.followUpWindowMs } : {}),
-  });
-  return { decision, currentKey, ...(candidate ? { candidate } : {}), ...(run ? { run } : {}) };
+    // Only a session that leaves a summary may be left early.
+    ...(keepsCells(task) ? { cellBudgetTokens: DEFAULT_CELL_BUDGET_TOKENS } : {}),
+  };
+  const idleAfterMs = idleLimit(thread);
+  return {
+    decision: threadDecision(thread),
+    currentKey,
+    ...(candidate ? { candidate } : {}),
+    ...(idleAfterMs !== undefined ? { idleAfterMs } : {}),
+    ...(run ? { run } : {}),
+  };
 }
 
 /** Where the person's message would go now, as a waiting message keeps it
@@ -438,8 +471,15 @@ export async function messageThread(
     const sessionId = task.target?.sessionId ?? task.sessionId;
     return sessionId ? { sessionId } : { reason: "unavailable" };
   }
-  const { decision, candidate } = await chooseThread(task, { continuation, personal: true, now }, sessionOf);
-  if (!decision.continue) return { reason: decision.reason };
+  const { decision, candidate, run } = await chooseThread(task, { continuation, personal: true, now }, sessionOf);
+  if (!decision.continue) {
+    // A wake still at work that nobody wrote to is not what the person was
+    // in: they leave the exchange before it.
+    const written = (record: ScheduleRunRecord): boolean => record.status !== "running" || Boolean(record.input || record.attachments?.length);
+    const before = run && !written(run) ? followUpRun(task.history?.filter(written)) : undefined;
+    const left = before?.sessionId ?? candidate?.sessionId;
+    return { reason: decision.reason, ...(left ? { left } : {}) };
+  }
   return {
     sessionId: decision.sessionId,
     ...(candidate?.key ? { key: candidate.key } : {}),
@@ -469,11 +509,35 @@ export async function agentFollowUp(task: ScheduleTask, sessionOf: ThreadSession
     const sessionId = task.target?.sessionId ?? task.sessionId;
     return sessionId ? { sessionId, until: null } : { reason: "unavailable" };
   }
-  const { decision, candidate } = await chooseThread(task, { continuation: "auto", personal: true, now }, sessionOf);
+  const { decision, candidate, idleAfterMs } = await chooseThread(task, { continuation: "auto", personal: true, now }, sessionOf);
   if (!decision.continue) return { reason: decision.reason };
   const at = candidate?.at ?? now;
-  return { sessionId: decision.sessionId, at, until: mode === "new-session-per-run" ? at + FOLLOW_UP_WINDOW_MS : null };
+  return { sessionId: decision.sessionId, at, until: idleAfterMs !== undefined ? at + idleAfterMs : null };
 }
+
+/** `work`, unless the run is cancelled first: then it rejects, and whatever
+ *  `work` answers later is ignored. */
+const unlessCancelled = <T>(work: Promise<T>, cancel: AbortSignal | undefined): Promise<T> =>
+  cancel ? new Promise<T>((resolve, reject) => {
+    const stop = (): void => reject(cancel.reason);
+    if (cancel.aborted) stop();
+    else cancel.addEventListener("abort", stop, { once: true });
+    work.then(resolve, reject).finally(() => cancel.removeEventListener("abort", stop));
+  }) : work;
+
+/** The task as a prompt may quote it: its journal notes, open questions and run errors hold no secrets. */
+const withCleanNotes = (task: ScheduleTask): ScheduleTask => ({
+  ...task,
+  ...(task.history ? {
+    history: task.history.map((run) => ({
+      ...run,
+      ...(run.headline ? { headline: redactContinuity(run.headline) } : {}),
+      ...(run.summary ? { summary: redactContinuity(run.summary) } : {}),
+      ...(run.error ? { error: redactContinuity(run.error) } : {}),
+      ...(run.needs ? { needs: run.needs.map((need) => ({ ...need, text: redactContinuity(need.text) })) } : {}),
+    })),
+  } : {}),
+});
 
 export function scheduleRoutes(deps: {
   schedule: ScheduleService;
@@ -1237,7 +1301,10 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
     const projection = await host.store.projection(sessionId);
     if (!projection || projection.projectId !== task.projectId) return undefined;
     if (task.spaceId && projection.spaceId && projection.spaceId !== task.spaceId) return undefined;
-    return projection;
+    // The one reader behind every thread decision, so all of them count
+    // growth from the same baseline.
+    const baseTokens = librarianOf(task).baseline(task, sessionId, projection.contextWindow?.usedTokens);
+    return { ...projection, ...(baseTokens !== undefined ? { baseTokens } : {}) };
   };
 
   /** A route pinned to a signed-out or ended login is refused up front, from
@@ -1262,6 +1329,91 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
     if (refusal) throw refusal;
   };
 
+  /** One direct completion on the small model of the agent's owner; undefined without its project. */
+  const askSmallModel = async (
+    task: ScheduleTask,
+    request: { systemPrompt: string; prompt: string; maxOutputTokens: number; timeoutMs: number; responseSchema: JsonObject; purpose: string },
+  ): Promise<string | undefined> => {
+    const project = await host.projects.get(task.projectId);
+    if (!project) return undefined;
+    const model = host.smallModel(task.ownerUserId);
+    const runtime = await host.runtimes.forProject(task.projectId, project.path, model?.harnessId);
+    const result = await host.smallModelComplete(runtime, {
+      cwd: project.path,
+      ...request,
+      ...(model ? { model } : {}),
+      requireDirect: true,
+    });
+    return result.text;
+  };
+
+  // One librarian beside each Space's document, over the file its run archive is in.
+  const librarians = new Map<string, { cells: CellStore; librarian: Librarian }>();
+  const librarianEntry = (task: ScheduleTask): { cells: CellStore; librarian: Librarian } => {
+    const file = archiveFileFor(documentOf(task));
+    let entry = librarians.get(file);
+    if (!entry) {
+      const cells = new CellStore(file);
+      const librarian = createLibrarian({
+        cells,
+        // The document's copy of a run wins over the archived one.
+        runsOf: (agent, sessionId) => {
+          const kept = (agent.history ?? []).filter((run) => run.sessionId === sessionId);
+          const here = new Set(kept.map((run) => run.runId));
+          const older = archiveAt(file).bySession(agent.id, sessionId);
+          return { runs: [...kept, ...(older ?? []).filter((run) => !here.has(run.runId))], whole: older !== undefined };
+        },
+        archived: (agent, after, limit) => archiveAt(file).page(agent.id, after, limit),
+        complete: async (agent, systemPrompt, prompt, timeoutMs) => {
+          try {
+            return await askSmallModel(agent, {
+              systemPrompt,
+              prompt,
+              maxOutputTokens: DIGEST_MAX_OUTPUT_TOKENS,
+              timeoutMs,
+              responseSchema: DIGEST_RESPONSE_SCHEMA as unknown as JsonObject,
+              purpose: "agent-cell-digest",
+            });
+          } catch (error) {
+            // The person's model or harness has no direct completion: there is none to ask.
+            if ((error as { code?: unknown } | null)?.code === "unsupported") return undefined;
+            throw error;
+          }
+        },
+        now: () => Date.now(),
+      });
+      entry = { cells, librarian };
+      librarians.set(file, entry);
+    }
+    return entry;
+  };
+  const librarianOf = (task: ScheduleTask): Librarian => librarianEntry(task).librarian;
+  let librarianTimer: ReturnType<typeof setInterval> | null = null;
+  let librarianBusy = false;
+  /** The agent the last tick asked the model for: the next one starts after it, so each has its turn. */
+  let lastAsked = "";
+  const librarianTick = async (): Promise<void> => {
+    if (librarianBusy || !schedule) return;
+    librarianBusy = true;
+    try {
+      const agents = schedule.list().sort((a, b) => (a.id < b.id ? -1 : 1));
+      const turn = [...agents.filter((task) => task.id > lastAsked), ...agents.filter((task) => task.id <= lastAsked)];
+      const share = { ask: true, backfill: true };
+      for (const { id } of turn) {
+        // The agent may be deleted, or the package stopped, during a model call.
+        const task = librarianTimer ? schedule.get(id) : undefined;
+        if (!task) continue;
+        const mayAsk = share.ask;
+        await librarianOf(task).tick([task], share);
+        if (mayAsk && !share.ask) lastAsked = id;
+      }
+    } catch (error) {
+      console.warn("[schedule] librarian tick failed", error instanceof Error ? error.message : error);
+    } finally {
+      librarianBusy = false;
+    }
+  };
+
   /** Automatic conversations: does the person's message stay on the subject
    *  of `sessionId`? One direct small-model completion (never an agent turn:
    *  the excerpt quotes agent output); anything but a clear answer is
@@ -1271,31 +1423,50 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
     const prompt = topicPrompt(message, runs);
     if (!prompt) return "unknown";
     try {
-      const project = await host.projects.get(task.projectId);
-      if (!project) return "unknown";
-      const model = host.smallModel(task.ownerUserId);
-      const runtime = await host.runtimes.forProject(task.projectId, project.path, model?.harnessId);
-      const result = await host.smallModelComplete(runtime, {
-        cwd: project.path,
+      return parseTopicVerdict(await askSmallModel(task, {
         systemPrompt: TOPIC_SYSTEM_PROMPT,
         prompt,
-        ...(model ? { model } : {}),
         maxOutputTokens: TOPIC_MAX_OUTPUT_TOKENS,
         timeoutMs: TOPIC_TIMEOUT_MS,
         responseSchema: TOPIC_RESPONSE_SCHEMA as unknown as JsonObject,
         purpose: "agent-conversation-topic",
-        requireDirect: true,
-      });
-      return parseTopicVerdict(result.text);
+      }));
     } catch (error) {
       console.warn("[schedule] conversation topic check failed", error instanceof Error ? error.message : error);
       return "unknown";
     }
   };
 
+  /** What the agent's previous session leaves the new one. A run goes on
+   *  without it when it cannot be had. */
+  const handoverFor = async (task: ScheduleTask, sessionId: string, prefer: string | undefined, wait: boolean): Promise<AgentHandover | undefined> => {
+    try {
+      return await librarianOf(task).handover(task, sessionId, prefer, wait);
+    } catch (error) {
+      console.warn("[schedule] handover could not be read", error instanceof Error ? error.message : error);
+      return undefined;
+    }
+  };
+
+  /** Close the cell of the session a new one leaves, as `runStarted` will,
+   *  before there is a new session: its handover may then ask the model. */
+  const closeLeft = (task: ScheduleTask, left: { sessionId: string; reason: string }, at: number): void => {
+    if (!keepsCells(task)) return;
+    if (task.history?.some((run) => run.sessionId === left.sessionId && run.status === "running")) return;
+    try {
+      const { cells } = librarianEntry(task);
+      // A record made only now is dated by the session's own runs, so it does not rank as just used.
+      const ran = (task.history ?? []).filter((run) => run.sessionId === left.sessionId).map((run) => run.finishedAt ?? run.startedAt);
+      cells.open(task.id, left.sessionId, ran.length ? Math.max(...ran) : at);
+      cells.close(task.id, left.sessionId, at, left.reason);
+    } catch (error) {
+      console.warn("[schedule] could not close a session", error instanceof Error ? error.message : error);
+    }
+  };
+
   const runner: ScheduleRunner = {
     thread: (task, continuation, at) => messageThread(task, continuation, threadSessionOf, at),
-    run: async (task, runId, wake) => {
+    run: async (task, runId, wake, cancel) => {
       await assertTrusted(task);
       // Resolved before anything runs, so a refused owner leaves no trace.
       const asOwner = await ownerSessions(task);
@@ -1314,6 +1485,13 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
       let fresh: AgentFreshReason | undefined;
       // Set when a fresh agent continues an older session than its newest one.
       let followedAt: number | undefined;
+      // The session this run could have gone on in and did not.
+      let left: { sessionId: string; reason: AgentFreshReason } | undefined;
+      // The run carries the person's words.
+      let personal = false;
+      // The session the person's message answers, should this run not go on in it.
+      let answered: string | undefined;
+      let createdSession = false;
       if (mode === "existing-session") {
         sessionId = task.target?.sessionId ?? task.sessionId;
         if (!sessionId || !(await host.store.projection(sessionId))) throw Object.assign(new Error("target session no longer exists"), { code: "not-found" });
@@ -1323,7 +1501,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
         // the exchange it answers while that is recent and healthy. A message
         // that waited for a run carries where it was promised to go, and its
         // words even when it joined an event wake.
-        const personal = Boolean(wake.thread)
+        personal = Boolean(wake.thread)
           || (wake.trigger === "manual" && Boolean(wake.input?.trim() || wake.attachments?.length));
         // Automatic conversations decide when the run starts, not when a
         // waiting message queued: the person was never shown a promise.
@@ -1331,7 +1509,10 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
         const choice = await chooseThread(task, {
           continuation: automatic ? "auto" : wake.continuation ?? "auto", personal, now: wake.at, excludeRunId: runId,
           ...(wake.thread && !automatic ? { fixed: wake.thread } : {}),
-          ...(automatic ? { followUpWindowMs: AUTO_RECALL_WINDOW_MS } : {}),
+          ...(wake.closing ? { closing: true } : {}),
+          // An agent whose sessions leave a summary goes on from that past the
+          // ordinary window, so no older session is offered to the topic check.
+          ...(automatic && !keepsCells(task) ? { followUpWindowMs: AUTO_RECALL_WINDOW_MS } : {}),
         }, threadSessionOf);
         if (automatic && personal && choice.decision.continue && choice.candidate) {
           const verdict = await topicVerdict(task, choice.decision.sessionId, wake.input ?? "", runId);
@@ -1352,6 +1533,8 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
             const sessions = await systemSessionsForSession(host, sessionId);
             if (!sessions.compact) {
               // The harness cannot compact: fall back to a new session.
+              left = { sessionId, reason: "context-full" };
+              if (personal) answered = sessionId;
               sessionId = undefined;
               continuing = false;
               continued = false;
@@ -1366,9 +1549,13 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
             }
           }
         } else {
+          if (choice.candidate && LEAVING.has(decision.reason)) left = { sessionId: choice.candidate.sessionId, reason: decision.reason };
+          // A waiting message promised a new conversation has no candidate: it kept what it leaves.
+          if (personal) answered = choice.candidate?.sessionId ?? wake.thread?.left;
           if (mode === "dedicated-session") {
             rollingKey = currentKey;
-            if (decision.reason === "instructions-changed" || decision.reason === "context-full" || decision.reason === "compacted") {
+            if (decision.reason === "instructions-changed" || decision.reason === "context-full"
+              || decision.reason === "compacted" || decision.reason === "idle") {
               rotated = decision.reason;
             }
           }
@@ -1377,6 +1564,15 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
         }
       }
 
+      // A person waits for the model's summary of what they leave. It is read
+      // before the new session exists, so that Stop creates and sends nothing.
+      const early = !sessionId && !wake.closing && personal;
+      let handover: AgentHandover | undefined;
+      if (early) {
+        if (left) closeLeft(task, left, wake.at);
+        handover = await unlessCancelled(handoverFor(task, "", answered, true), cancel);
+      }
+      cancel?.throwIfAborted();
       let sessions = asOwner ?? (sessionId ? await systemSessionsForSession(host, sessionId) : await systemSessionsForProject(host, task.projectId));
       const ownSession = !sessionId || mode !== "existing-session";
       if (!sessionId) {
@@ -1396,6 +1592,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
         }));
         route = created.route;
         sessionId = created.value.id;
+        createdSession = true;
         matters.runMade(sessionId, task.id);
         sessions = asOwner ?? await systemSessionsForSession(host, sessionId);
       }
@@ -1408,6 +1605,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
         ...(task.title ? { taskTitle: task.title } : {}),
         ...(task.source === "loop-file" ? { source: "loop-file", ...(task.loopId ? { loopId: task.loopId } : {}) } : {}),
       }, { ignorable: true, producerPlugin: host.pluginId });
+      librarianOf(task).runStarted(task, sessionId, wake.at, left);
       // A continuing session already holds the notebook unless the person
       // changed it since; a new session always starts with it. The revision
       // the agent last sent tracks its newest session; for an older one any
@@ -1416,7 +1614,8 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
       const notebookChanged = continuing && (followedAt !== undefined
         ? (task.notebookUpdatedAt ?? 0) > followedAt
         : notebookRev > 0 && task.notebookSentRev !== notebookRev);
-      const text = composeAgentPrompt(task, wake, { continuing, notebookChanged, ...(fresh ? { fresh } : {}) });
+      if (createdSession && !early && !wake.closing) handover = await handoverFor(task, sessionId, answered, false);
+      const text = composeAgentPrompt(withCleanNotes(task), wake, { continuing, notebookChanged, ...(fresh ? { fresh } : {}), ...(handover ? { handover } : {}) });
       const sender = sessions;
       const target = sessionId;
       // The session validates the files again and hands them to the model.
@@ -1424,16 +1623,20 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
       // The composed wake (charter, notebook, journal, events) is the agent's
       // machinery: the chat shows only what the person wrote, or nothing.
       const displayText = wake.input?.trim() ?? "";
+      cancel?.throwIfAborted();
       const delivered = await withRouteFailover(routes, route, async (execution) => {
         await assertRouteSignedIn(task, execution);
         return sender.send(target, { text, displayText, ...attachments, ...execution, ...profileOf(task) }, scheduleTurnAdmission(task));
       });
       route = delivered.route;
       const sent = delivered.value;
+      // Stopped while the prompt was on its way: the turn it started is ended.
+      if (cancel?.aborted) await sender.abort(target, { source: "agent-stop" });
       return {
         ...(route > 0 ? { backup: route } : {}),
         sessionId,
         markerSeq: marker.seq,
+        promptBytes: Buffer.byteLength(text, "utf8"),
         ...(!continuing || notebookChanged ? { notebookRev } : {}),
         ...(rollingKey ? { rollingKey } : {}),
         ...(rotated ? { rotated } : {}),
@@ -1680,10 +1883,14 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
   };
   const warmPlanOf = async (task: ScheduleTask) => {
     const projection = task.lastSessionId ? await host.store.projection(task.lastSessionId) : undefined;
+    // The next thing that wakes it reads the cache: a heartbeat or the run.
+    const wakes = [task.manualOnly ? null : task.nextRunAt, task.heartbeat ? task.nextBeatAt : null]
+      .filter((at): at is number => typeof at === "number");
+    const nextWakeAt = wakes.length ? Math.min(...wakes) : null;
     const input = {
       ...(task.keepWarm ? { keepWarm: task.keepWarm } : {}),
       rolling: rolling(task) && !!projection,
-      nextRunAt: task.manualOnly ? null : task.nextRunAt,
+      nextRunAt: nextWakeAt,
       lastActivityAt: lastActivity(task),
       providerId: projection?.model?.providerID ?? task.model?.providerID,
       telemetry: cacheTelemetry(task.history),
@@ -1691,7 +1898,12 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
     const plan = planWarm(input, Date.now());
     // Only an agent the lifetime matters for pays for reading its session's log.
     if (!projection || plan.reason === "off" || plan.reason === "not-rolling" || plan.reason === "no-telemetry") return plan;
-    return planWarm({ ...input, ttlMs: await sessionTtlMs(projection) }, Date.now());
+    // What the run at the next wake will decide. The quiet time counts from
+    // the last exchange: a keep-alive is none. An agent without a cell budget
+    // is planned for as before.
+    const reused = input.nextRunAt === null || !keepsCells(task)
+      || (await chooseThread(task, { continuation: "auto", personal: false, now: Math.max(input.nextRunAt, Date.now()) }, threadSessionOf)).decision.continue;
+    return planWarm({ ...input, ttlMs: await sessionTtlMs(projection), reused }, Date.now());
   };
   /** Send keep-alives that the plan says pay for themselves. */
   const keepWarm = async (): Promise<void> => {
@@ -1719,6 +1931,8 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
       : undefined;
     const window = projection?.contextWindow;
     const plan = await warmPlanOf(task);
+    // What a new session would be handed now, without asking the model.
+    const handover = await handoverFor(task, "", undefined, false);
     return {
       mode: rolling(task) ? "rolling" : task.target?.mode === "existing-session" || task.sessionId ? "session" : "fresh",
       rotateAt: task.rotateAt ?? DEFAULT_ROTATE_AT,
@@ -1733,7 +1947,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
         ...(window?.compaction?.lastAt ? { compactedAt: window.compaction.lastAt } : {}),
         telemetry: window?.source ?? "unknown",
       } : null,
-      layers: promptLayers(task, { trigger: "schedule", at: Date.now() }),
+      layers: promptLayers(task, { trigger: "schedule", at: Date.now() }, handover),
       cache: {
         telemetry: cacheTelemetry(task.history),
         runs: runCacheStats(task.history),
@@ -1875,7 +2089,10 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
           file: join(dataDir, "schedule.json"),
           spaceFile,
           archiveFor: archiveAt,
-          onRemoved: matters.removed,
+          onRemoved: (task) => {
+            librarianOf(task).agentRemoved(task.id);
+            matters.removed(task);
+          },
           spaceIds: [...new Set(projectSpaces.values())],
           spaceOf: (projectId) => projectSpaces.get(projectId),
           runner,
@@ -1930,6 +2147,9 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
       if (loopTimer) { clearInterval(loopTimer); loopTimer = null; }
       loopTimer = setInterval(() => { void loopSync(); void matters.remind(); }, 60_000);
       loopTimer.unref?.();
+      if (librarianTimer) clearInterval(librarianTimer);
+      librarianTimer = setInterval(() => { void librarianTick(); }, 60_000);
+      librarianTimer.unref?.();
       const registry = host.services.get(serverServiceKey<AgentCapabilityContributionRegistry>("harness.capabilities"));
       if (registry && capabilities.length === 0) {
         capabilities = [registry.register(AGENTS_PACKAGE_ID, agentsSkill), registry.register(AGENTS_PACKAGE_ID, agentsTool), ...matters.tools.map((tool) => registry.register(AGENTS_PACKAGE_ID, tool))];
@@ -1959,6 +2179,13 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
       stopPresses?.();
       stopPresses = null;
       schedule?.stop();
+      if (librarianTimer) clearInterval(librarianTimer);
+      librarianTimer = null;
+      for (const { cells, librarian } of librarians.values()) {
+        librarian.stop();
+        cells.release();
+      }
+      librarians.clear();
       for (const archive of runArchives.values()) archive.close();
       runArchives.clear();
       if (loopTimer) clearInterval(loopTimer);

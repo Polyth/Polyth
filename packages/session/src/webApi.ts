@@ -698,7 +698,7 @@ export interface ScheduleRunDto {
   tokens?: TokenUsage;
   cost?: number;
   /** Why a rolling agent started a new session for this run. */
-  rotated?: "instructions-changed" | "context-full" | "compacted";
+  rotated?: "instructions-changed" | "context-full" | "compacted" | "idle";
   /** What the run's report says: quiet (filed silently), update, alert. */
   signal?: AgentSignalDto;
   headline?: string;
@@ -921,7 +921,7 @@ export interface AgentContextDto {
     lastActivityAt: number | null;
   };
   warm: {
-    reason: "off" | "not-rolling" | "no-schedule" | "no-telemetry" | "unknown-ttl" | "within-ttl" | "too-far" | "wait" | "due";
+    reason: "off" | "not-rolling" | "no-schedule" | "no-telemetry" | "unknown-ttl" | "new-session" | "within-ttl" | "too-far" | "wait" | "due";
     ttlMs?: number;
     pings?: number;
     pingCost?: number;
