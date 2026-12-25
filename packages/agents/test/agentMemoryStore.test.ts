@@ -1,9 +1,12 @@
 // The adapter over the memory package's real store: what a fake would only repeat.
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { createMemoryStore } from "../../memory/src/store.ts";
-import { createAgentMemory, recallKey, type AgentMemoryService, type AgentRecordInput } from "../src/agentMemory.ts";
+import { createAgentMemory, eraseAgents, recallKey, type AgentMemoryService, type AgentRecordInput } from "../src/agentMemory.ts";
 import type { ScheduleTask } from "../src/index.ts";
 
 const SESSION = "11111111-2222-3333-4444-555555555555";
@@ -97,4 +100,57 @@ test("the same summary with a repeated keyword makes no new revision", async (t)
     await memory.upsert(task, "episode:S", record("Summary", { tags: ["kind:episode"], aliases: ["dns", " dns ", "x".repeat(100)] }));
   }
   assert.deepEqual(all().map((item) => item.revision), [1]);
+});
+
+/** Two agents' layers over one real store, with erasing that can be made to fail. */
+function erasable(t: TestContext) {
+  const db = new DatabaseSync(":memory:");
+  const dir = mkdtempSync(join(tmpdir(), "agent-erase-"));
+  t.after(() => { db.close(); rmSync(dir, { recursive: true, force: true }); });
+  const store = createMemoryStore(db, "s");
+  const scopeOf = (agentId: string) => ({ spaceId: "s", projectId: "p", principalId: `agent:${agentId}`, layers: [{ layer: "agent" as const, agentId }] });
+  const state = { down: false };
+  const service = {
+    agentAccess: async (_space: unknown, _project: string, agentId: string) => ({ store, scope: scopeOf(agentId) }),
+    eraseAgent: async (_space: unknown, _project: string, agentId: string) => {
+      if (state.down) throw Object.assign(new Error("secret words"), { code: "unavailable" });
+      return store.purgeAgent(scopeOf(agentId), agentId);
+    },
+  } as unknown as AgentMemoryService;
+  /** A new one is what a restart leaves: nothing but the file. */
+  const start = () => createAgentMemory({ service: () => service, spaceOf: () => ({}), erasures: () => join(dir, "erase.json") });
+  const agent = (id: string, ownerUserId = "u") => ({ ...task, id, ownerUserId, spaceId: "s" }) as ScheduleTask;
+  const owners = () => store.agentUpkeepOwners().sort();
+  return { state, start, agent, owners };
+}
+
+test("removing agents erases their layers and cells and nobody else's, and they write no more", async (t) => {
+  const { start, agent, owners } = erasable(t);
+  const memory = start();
+  for (const id of ["a1", "a2", "a3"]) await memory.save(agent(id), [record(`Note of ${id}`, { key: `k:${id}` })]);
+  const cells: string[] = [];
+  await eraseAgents([agent("a1"), agent("a2")], memory, (gone) => cells.push(gone.id));
+  assert.deepEqual(cells, ["a1", "a2"]);
+  assert.deepEqual(owners(), ["a3"]);
+  assert.equal(await memory.save(agent("a1"), [record("A late report")]), undefined);
+  assert.equal(await memory.upsert(agent("a1"), "episode:x", record("A late summary")), undefined);
+  assert.deepEqual(owners(), ["a3"]);
+});
+
+test("an erase that fails is kept without any words and done after a restart", async (t) => {
+  const { state, start, agent, owners } = erasable(t);
+  await start().save(agent("a1"), [record("Private words")]);
+  state.down = true;
+  const lines: unknown[][] = [];
+  const warn = console.warn;
+  console.warn = (...args: unknown[]) => { lines.push(args); };
+  try {
+    await assert.rejects(eraseAgents([agent("a1")], start(), () => {}));
+    await start().retryErases(["s"]);
+  } finally { console.warn = warn; }
+  assert.deepEqual(owners(), ["a1"]);
+  assert.ok(!JSON.stringify(lines).includes("words"));
+  state.down = false;
+  await start().retryErases(["s"]);
+  assert.deepEqual(owners(), []);
 });

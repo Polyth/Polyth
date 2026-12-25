@@ -68,6 +68,9 @@ export interface MemoryService {
   /** The Space's own store, for what belongs to no project: a person's
    * upkeep and the Space's upkeep defaults. */
   spaceStore(space: SpaceContext): Promise<MemoryStore>;
+  /** Delete an agent's layer. `agentId` is the server's own word. It needs
+   * neither the project to exist still nor its memory to be on. */
+  eraseAgent(space: SpaceContext, projectId: string, agentId: string): Promise<number>;
   scope(space: SpaceContext, projectId: string): Promise<{ store: MemoryStore; scope: { spaceId: string; projectId: string; principalId: string } }>;
   /** The layers a chat may reach: its project's, plus its owner's when it is
    * private to them. A private room shares its project's memory. */
@@ -485,6 +488,10 @@ export function createMemoryService(host: ServerPackageHost, source: ScopedMemor
       if (!scoped?.memory) throw error("unavailable", "memory service is unavailable");
       service.harvest?.admit(space, projectId);
       return scoped.memory;
+    },
+    async eraseAgent(space, projectId, agentId) {
+      const store = await service.spaceStore(space);
+      return store.purgeAgent({ spaceId: space.spaceId, projectId, principalId: "system", layers: [{ layer: "agent", agentId }] }, agentId);
     },
     async spaceStore(space) {
       const scoped = source.prepareSpace ? await source.prepareSpace(space) : await source.prepareProject(space, "");

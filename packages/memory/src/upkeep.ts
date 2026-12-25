@@ -45,9 +45,10 @@ interface UpkeepPlanInput {
   /** Notes whose upkeep change a person undid: left as they are. */
   held?: ReadonlySet<string>;
   /** The layer being tidied: a project's (default) or one person's own notes. */
-  layer?: "project" | "person";
+  layer?: "project" | "person" | "agent";
 }
 
+const AGENT_HISTORY = new Set(["kind:episode", "kind:thread", "kind:summary"]);
 const MAX_GROUP = 5;
 /** A recurring log (monitoring alerts) keeps this many newest entries,
  * whatever their age: an agent compares a new alert with the last ones. */
@@ -240,7 +241,11 @@ export function fileReferences(record: Pick<MemoryRecordDto, "title" | "body" | 
 export function planUpkeep(input: UpkeepPlanInput): UpkeepPlan {
   const { settings, now } = input;
   const layer = input.layer ?? "project";
-  const records = input.records.filter((record) => (record.layer ?? "project") === layer && (record.lifecycle === "active" || record.lifecycle === "candidate") && !input.held?.has(record.id));
+  const records = input.records.filter((record) => (record.layer ?? "project") === layer && (record.lifecycle === "active" || record.lifecycle === "candidate") && !input.held?.has(record.id)
+    // An agent's summaries and threads are its history, not notes to tidy.
+    && !(layer === "agent" && record.tags.some((tag) => AGENT_HISTORY.has(tag))));
+  // Upkeep leaves these as they are. In an agent's layer a lock or a pin is enough.
+  const kept = (record: UpkeepRecord) => personOwned(record) || (layer === "agent" && (record.userLocked || record.pinned));
   const changes: UpkeepChange[] = [];
   const touched = new Set<string>();
   const shapes = records.map(shapeOf);
@@ -258,7 +263,7 @@ export function planUpkeep(input: UpkeepPlanInput): UpkeepPlan {
       const members = group.map((index) => records[index]!).sort(keeperOrder);
       const keeper = members[0]!;
       for (const member of members.slice(1)) {
-        if (personOwned(member)) continue;
+        if (kept(member)) continue;
         changes.push({ action: "merged", id: member.id, revision: member.revision, into: keeper.id });
         touched.add(member.id);
       }
@@ -288,7 +293,7 @@ export function planUpkeep(input: UpkeepPlanInput): UpkeepPlan {
   }
 
   for (const record of records) {
-    if (touched.has(record.id) || personOwned(record)) continue;
+    if (touched.has(record.id) || kept(record)) continue;
     if (record.lifecycle === "candidate" && settings.expireCandidatesDays > 0 && now - record.createdAt >= settings.expireCandidatesDays * DAY_MS) {
       changes.push({ action: "expired", id: record.id, revision: record.revision });
       touched.add(record.id);

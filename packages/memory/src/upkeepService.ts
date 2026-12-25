@@ -34,7 +34,7 @@ import type {
 } from "./contracts.ts";
 import { MEMORY_UPKEEP_THRESHOLD_GAP_MS } from "./contracts.ts";
 import { sanitizeHarvestText } from "./extraction.ts";
-import { personalUpkeepScope, spaceUpkeepScope, type MemoryScope, type MemoryStore } from "./store.ts";
+import { agentUpkeepScope, personalUpkeepScope, spaceUpkeepScope, type MemoryScope, type MemoryStore } from "./store.ts";
 import { fileReferences, keeperOrder, planUpkeep, type UpkeepRecord } from "./upkeep.ts";
 import { nextScheduledRun, scheduleChanged } from "./upkeepSchedule.ts";
 import {
@@ -74,7 +74,7 @@ export interface MemoryUpkeepController {
 }
 
 /** Whose notes a run tidies: a project's, or one person's own. */
-type UpkeepTarget = { kind: "project"; projectId: string } | { kind: "person"; userId: string };
+type UpkeepTarget = { kind: "project"; projectId: string } | { kind: "person"; userId: string } | { kind: "agent"; agentId: string; projectId: string };
 
 /** The notes outgrew a limit and grew since the last run, which ended at
  * least an hour ago: notes upkeep may not touch never make it run again. */
@@ -251,6 +251,8 @@ export function createUpkeepController(host: ServerPackageHost, access: UpkeepSt
    * built here from a gateway or store-listed user id, never from input. */
   const open = async (space: SpaceContext, target: UpkeepTarget): Promise<{ store: MemoryStore; scope: MemoryScope }> => {
     if (target.kind === "project") return access.scope(space, target.projectId);
+    // Built from a store-listed agent id, never from input.
+    if (target.kind === "agent") return { store: await access.spaceStore(space), scope: agentUpkeepScope(space.spaceId, target.agentId) };
     if (!target.userId.trim()) throw error("forbidden", "a signed-in person is required");
     return { store: await access.spaceStore(space), scope: personalUpkeepScope(space.spaceId, target.userId) };
   };
@@ -277,7 +279,9 @@ export function createUpkeepController(host: ServerPackageHost, access: UpkeepSt
     const personal = target.kind === "person";
     const key = `${scope.spaceId}:${scope.projectId}`;
     if (running.has(key)) throw refused("busy", personal ? "upkeep of your notes is already running" : "memory upkeep is already running for this project");
-    const policy = personal ? undefined : store.getPolicy(scope);
+    const agent = target.kind === "agent";
+    // An agent's layer follows the memory mode of the project it writes from.
+    const policy = personal ? undefined : store.getPolicy(target.kind === "agent" ? (await access.scope(space, target.projectId)).scope : scope);
     if (policy?.mode === "off") throw refused("memory-off", "project memory is off");
     running.add(key);
     try {
@@ -285,7 +289,7 @@ export function createUpkeepController(host: ServerPackageHost, access: UpkeepSt
       const runId = randomUUID();
       const state = store.upkeepState(scope);
       const settings = state.settings;
-      const project = personal ? undefined : await host.forSpace(space).projects.get(scope.projectId);
+      const project = target.kind !== "project" ? undefined : await host.forSpace(space).projects.get(scope.projectId);
       const local = project && !project.remote && project.path ? project.path : undefined;
       const before = store.upkeepUsage(scope);
       const records = store.upkeepRecords(scope);
@@ -306,7 +310,7 @@ export function createUpkeepController(host: ServerPackageHost, access: UpkeepSt
         const part = planUpkeep({
           records: group, settings, now: startedAt, trackingSince: state.trackingSince,
           ...(pathExists ? { pathExists } : {}),
-          flaggedByUpkeep, held, layer: personal ? "person" : "project",
+          flaggedByUpkeep, held, layer: target.kind,
         });
         plan.changes.push(...part.changes); plan.groups.push(...part.groups); plan.examined += part.examined;
       }
@@ -318,7 +322,8 @@ export function createUpkeepController(host: ServerPackageHost, access: UpkeepSt
         consolidated: 0, modelCalls: 0, modelTokens: 0, pendingGroups: 0,
       };
       const notes = new Set<string>();
-      const modelWanted = Boolean(policy) && (settings.modelConsolidation || settings.modelReview);
+      // Nobody is there to be billed for an agent's tidying: no model is asked.
+      const modelWanted = !agent && Boolean(policy) && (settings.modelConsolidation || settings.modelReview);
       const model = modelWanted && policy ? modelFor(policy, state.modelUser ?? userId) : undefined;
       if (modelWanted && (!model || !project?.path)) notes.add("utility-not-ready");
       const callsLeft = () => !stopped && report.modelCalls < settings.modelCallsPerRun;
@@ -481,6 +486,28 @@ export function createUpkeepController(host: ServerPackageHost, access: UpkeepSt
           }
         } catch {
           // A Space whose store cannot open retries next tick.
+        }
+        // Agents' own layers, under the rules of the project each writes from.
+        try {
+          const space = host.systemSpaceContext(spaceId);
+          const store = await access.spaceStore(space);
+          for (const agentId of store.agentUpkeepOwners()) {
+            if (stopped) break;
+            try {
+              const projectId = store.agentUpkeepProject(agentId);
+              if (!projectId || !await host.forSpace(space).projects.get(projectId)) continue;
+              if (store.getPolicy((await access.scope(space, projectId)).scope).mode === "off") continue;
+              const trigger = dueTrigger(store, agentUpkeepScope(spaceId, agentId), now());
+              if (!trigger) continue;
+              await run(space, { kind: "agent", agentId, projectId }, trigger);
+              ran++;
+            } catch {
+              // One agent failing never stops the others.
+            }
+            await new Promise<void>((resolve) => setImmediate(resolve));
+          }
+        } catch {
+          // As above.
         }
       }
       return ran;

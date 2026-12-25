@@ -9,6 +9,8 @@
 //
 // Secrets are taken out here, so no caller can forget to.
 import { createHash } from "node:crypto";
+import { readFileSync, rmSync } from "node:fs";
+import { atomicWriteSync } from "@polyth/plugins";
 import { redactContinuity } from "@polyth/session";
 import { keepsCells } from "./agentLibrarian.ts";
 import { clip } from "./agentPrompt.ts";
@@ -41,6 +43,7 @@ export interface AgentMemoryStore {
 
 export interface AgentMemoryService {
   agentAccess(space: unknown, projectId: string, agentId: string): Promise<{ store: AgentMemoryStore; scope: { projectId: string } }>;
+  eraseAgent(space: unknown, projectId: string, agentId: string): Promise<number>;
 }
 
 export interface AgentRecordInput {
@@ -100,13 +103,37 @@ export interface AgentMemory {
   upsert(task: ScheduleTask, key: string, record: Omit<AgentRecordInput, "key">): Promise<boolean | undefined>;
   /** Active records that bear on `intent`, the best first; empty when none does. */
   recall(task: ScheduleTask, intent: string, limits: RecallLimits): Promise<AgentRecalled[] | undefined>;
+  /** Delete all this agent keeps, whether or not it may use memory now; it
+   *  writes no more. Throws when that failed: it stays listed for
+   *  `retryErases`. */
+  erase(task: ScheduleTask): Promise<void>;
+  /** Do the erases that failed in these Spaces. Never throws. */
+  retryErases(spaceIds: Iterable<string>): Promise<void>;
+}
+
+/** What removing these agents, or their owner's account, takes with it. Every
+ *  one is tried; throws when any erase failed. */
+export async function eraseAgents(
+  tasks: readonly ScheduleTask[], memory: Pick<AgentMemory, "erase">, forgetCells: (task: ScheduleTask) => void,
+): Promise<void> {
+  const results = await Promise.allSettled(tasks.map(async (task) => {
+    const erased = memory.erase(task);
+    try { forgetCells(task); } finally { await erased; }
+  }));
+  const failed = results.filter((result) => result.status === "rejected").length;
+  if (failed) throw new Error(`${failed} agent(s) could not be erased yet`);
 }
 
 export interface AgentMemoryDeps {
   service(): AgentMemoryService | undefined;
   /** The Space whose document holds the agent; undefined for one outside any Space. */
   spaceOf(task: ScheduleTask): unknown;
+  /** Where a Space's pending erases are kept: ids only, in its own storage.
+   *  Absent: one that fails is not kept over a restart. */
+  erasures?(spaceId: string): string;
 }
+
+interface Erasure { agentId: string; projectId: string }
 
 const TITLE_LIMIT = 80;
 const ALIASES = 12;
@@ -157,10 +184,55 @@ export function createAgentMemory(deps: AgentMemoryDeps): AgentMemory {
   const serves = (task: ScheduleTask): boolean =>
     keepsCells(task) && Boolean(task.projectId) && deps.service() !== undefined;
 
+  /** Agents erased since the start: a late report must not bring them back. */
+  const gone = new Set<string>();
+  /** Those whose erase failed. */
+  const unerased = new Set<string>();
+
+  const pending = (spaceId: string): Erasure[] => {
+    const file = deps.erasures?.(spaceId);
+    if (!file) return [];
+    try { return JSON.parse(readFileSync(file, "utf8")) as Erasure[]; }
+    catch (error) {
+      // An unreadable list is left where it is, not written over.
+      if ((error as { code?: unknown }).code === "ENOENT") return [];
+      throw error;
+    }
+  };
+  /** Lists or unlists one erase. */
+  const listErasure = (spaceId: string, item: Erasure, waiting: boolean): void => {
+    const file = deps.erasures?.(spaceId);
+    if (!file) return;
+    try {
+      const next = pending(spaceId).filter((other) => other.agentId !== item.agentId);
+      if (waiting) next.push(item);
+      if (next.length) atomicWriteSync(file, JSON.stringify(next));
+      else rmSync(file, { force: true });
+    } catch (error) {
+      console.warn("[schedule] the list of memories to erase could not be written:", String((error as { code?: unknown }).code ?? "unknown error"));
+    }
+  };
+  const eraseNow = async (spaceId: string, item: Erasure): Promise<void> => {
+    gone.add(item.agentId);
+    try {
+      const space = deps.spaceOf({ spaceId } as ScheduleTask);
+      const service = deps.service();
+      if (!space || !service) throw Object.assign(new Error("memory is not available"), { code: "unavailable" });
+      await service.eraseAgent(space, item.projectId, item.agentId);
+    } catch (error) {
+      const { code, name } = (error ?? {}) as { code?: unknown; name?: unknown };
+      // Tried every minute until it works, and told of once.
+      if (!unerased.has(item.agentId)) console.warn("[schedule] an agent's memory is not erased yet:", String(code ?? name ?? "unknown error"));
+      unerased.add(item.agentId);
+      throw error;
+    }
+    listErasure(spaceId, item, false);
+  };
+
   /** The agent's own layer, looked up anew each time: never another agent's,
    *  and never one from before memory was turned off. */
   const open = async (task: ScheduleTask, writing: boolean) => {
-    if (!serves(task)) return undefined;
+    if (!serves(task) || gone.has(task.id)) return undefined;
     const space = deps.spaceOf(task);
     if (!space) return undefined;
     const access = await deps.service()!.agentAccess(space, task.projectId, task.id);
@@ -171,7 +243,8 @@ export function createAgentMemory(deps: AgentMemoryDeps): AgentMemory {
 
   const create = ({ store, scope }: Access, task: ScheduleTask, record: AgentRecordInput): "kept" | "refused" => {
     const body = cleaned(record.body);
-    if (!body) return "kept";
+    // Erased while this write was on its way.
+    if (!body || gone.has(task.id)) return "kept";
     const title = clip(cleaned(record.title).replace(/\s+/g, " ") || body.replace(/\s+/g, " "), TITLE_LIMIT);
     const words = hash(title, body, record.lifecycle);
     const receipt = store.create(scope, {
@@ -192,6 +265,26 @@ export function createAgentMemory(deps: AgentMemoryDeps): AgentMemory {
 
   return {
     serves,
+
+    async erase(task) {
+      gone.add(task.id);
+      // Outside a Space, or with no project, nothing was ever kept.
+      if (!task.spaceId || !task.projectId) return;
+      const item = { agentId: task.id, projectId: task.projectId };
+      // Listed first, so a stop in the middle loses nothing.
+      listErasure(task.spaceId, item, true);
+      await eraseNow(task.spaceId, item);
+    },
+
+    async retryErases(spaceIds) {
+      for (const spaceId of spaceIds) {
+        try {
+          for (const item of pending(spaceId)) await eraseNow(spaceId, item).catch(() => undefined);
+        } catch (error) {
+          console.warn("[schedule] the list of memories to erase could not be read:", String((error as { code?: unknown }).code ?? "unknown error"));
+        }
+      }
+    },
 
     async save(task, records) {
       try {
@@ -235,7 +328,7 @@ export function createAgentMemory(deps: AgentMemoryDeps): AgentMemory {
         const tags = tagsOf({ ...record, tags: [...record.tags, tag] });
         const aliases = aliasesOf(record);
         // A new revision is shown to the agent again, so the same words make none.
-        if (!body || JSON.stringify([stored.title, stored.body, stored.tags, stored.aliases]) === JSON.stringify([title, body, tags, aliases])) return true;
+        if (!body || gone.has(task.id) || JSON.stringify([stored.title, stored.body, stored.tags, stored.aliases]) === JSON.stringify([title, body, tags, aliases])) return true;
         store.update(scope, { id: stored.id, projectId: scope.projectId, expectedRevision: stored.revision, patch: { title, body, tags, aliases } }, "agent");
         return true;
       } catch (error) {

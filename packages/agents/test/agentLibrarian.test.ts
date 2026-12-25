@@ -722,6 +722,8 @@ function remembering() {
       return { refused: [], failed: state.saveFails ? records.map((_, index) => index) : [] };
     },
     recall: async () => undefined,
+    erase: async () => {},
+    retryErases: async () => {},
   };
   const of = (key: string) => upserts.filter((item) => item.key === key);
   return { memory, upserts, saved, state, of };

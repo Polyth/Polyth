@@ -3,7 +3,7 @@ import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import type { SpaceContext } from "@polyth/contracts";
 import { MEMORY_UPKEEP_DEFAULTS, type MemoryLayerGrant, type MemoryUpkeepSettings } from "../src/contracts.ts";
-import { createMemoryStore, personalUpkeepScope, type MemoryScope, type MemoryStore, type MemoryWriteOptions } from "../src/store.ts";
+import { agentUpkeepScope, createMemoryStore, personalUpkeepScope, type MemoryScope, type MemoryStore, type MemoryWriteOptions } from "../src/store.ts";
 import { createUpkeepController, thresholdDue, upkeepRoutes } from "../src/upkeepService.ts";
 import { nextScheduledRun, zonedClock } from "../src/upkeepSchedule.ts";
 
@@ -304,5 +304,39 @@ test("routes: personal upkeep is the caller's own, and only members change it", 
     await assert.rejects(call("PUT", "/api/memory/upkeep/defaults", { expectedRevision: "1", patch: {} }, { role: "viewer" }), /member/);
     const overview = await call("GET", "/api/memory/upkeep/overview", {});
     assert.equal((overview.sent as unknown as { projects: unknown[] }).projects.length, 1);
+  } finally { h.close(); }
+});
+
+test("the controller tidies each agent's own layer, under the project it writes from", async () => {
+  const h = harness();
+  try {
+    const of = (agentId: string): MemoryScope => ({ ...scope, layers: [{ layer: "agent", agentId }] });
+    const keep = (agentId: string, title: string, lifecycle: "active" | "candidate" = "active") =>
+      h.store.create(of(agentId), { projectId: scope.projectId, title, body: `${title} is what was noted.`, lifecycle },
+        { placement: { layer: "agent", agentId }, authoredBy: { kind: "agent", agentId } }).memoryId!;
+    const first = keep("agent-1", "Old guess", "candidate");
+    const second = keep("agent-2", "Other guess", "candidate");
+    const shared = h.save("Project candidate", "The project layer is another matter.");
+    assert.deepEqual(h.store.agentUpkeepOwners().sort(), ["agent-1", "agent-2"]);
+    assert.equal(h.store.agentUpkeepProject("agent-1"), scope.projectId);
+    h.clock.at += 31 * DAY;
+    const before = h.store.upkeepRecords(scope).map((record) => record.id);
+    assert.deepEqual(before, [shared], "the project's upkeep never reads an agent's records");
+
+    const off = h.store.getPolicy(scope);
+    h.store.updatePolicy(scope, { projectId: scope.projectId, expectedSettingsRevision: off.settingsRevision, patch: { mode: "off" } });
+    await h.controller.tick();
+    assert.equal(h.store.get(of("agent-1"), first)?.lifecycle, "candidate", "memory off: left alone");
+    const on = h.store.getPolicy(scope);
+    h.store.updatePolicy(scope, { projectId: scope.projectId, expectedSettingsRevision: on.settingsRevision, patch: { mode: "auto" } });
+
+    assert.equal(await h.controller.tick() >= 2, true);
+    assert.equal(h.store.get(of("agent-1"), first)?.lifecycle, "archived");
+    assert.equal(h.store.get(of("agent-2"), second)?.lifecycle, "archived");
+    const mine = agentUpkeepScope(space.spaceId, "agent-1");
+    assert.equal(h.store.upkeepState(mine).lastRun?.expired, 1, "one agent's pass counts only its own records");
+    assert.equal(h.store.upkeepState(mine).lastRun?.modelCalls, 0);
+    assert.equal(h.store.upkeepState(mine).settings.modelReview, false);
+    assert.equal(h.store.get(scope, shared)?.lifecycle, "active");
   } finally { h.close(); }
 });

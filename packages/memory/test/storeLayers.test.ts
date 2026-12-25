@@ -313,3 +313,32 @@ test("search leaves out what the caller does not accept before it cuts the list"
   assert.equal(rest.length, 4);
   assert.ok(rest.every((item) => !shown.has(item.id)));
 });
+
+test("erasing an agent leaves none of its rows, words, history or receipts, also with memory off", () => {
+  const { db, store } = autoStore();
+  const keep = (agentId: string, title: string, key: string) => store.create(granted([{ layer: "agent", agentId }]),
+    { ...record(title, `${title} stays between us`), idempotencyKey: key, requestFingerprint: key },
+    { placement: { layer: "agent", agentId }, authoredBy: { kind: "agent", agentId } }).memoryId!;
+  const mine = keep("agent-1", "Quokka sighting", "op-1");
+  const theirs = keep("agent-2", "Quokka elsewhere", "op-2");
+  const shared = store.create(scope, record("Quokka for everyone")).memoryId!;
+  const own = granted([{ layer: "agent", agentId: "agent-1" }]);
+  store.update(own, { id: mine, projectId: scope.projectId, expectedRevision: 1, patch: { body: "Quokka moved, stays between us" } }, "agent");
+  store.noteUse([mine]);
+  const policy = store.getPolicy(scope);
+  store.updatePolicy(scope, { projectId: scope.projectId, expectedSettingsRevision: policy.settingsRevision, patch: { mode: "off" } });
+
+  assert.equal(store.purgeAgent(own, "agent-1"), 1);
+  assert.equal(store.purgeAgent(own, "agent-1"), 0);
+  const count = (sql: string, ...params: string[]) => Number((db.prepare(sql).get(...params) as { n: number }).n);
+  assert.equal(count("SELECT count(*) AS n FROM memory_records WHERE owner_id=?", "agent-1"), 0);
+  assert.equal(count("SELECT count(*) AS n FROM memory_revisions WHERE record_id=?", mine), 0);
+  assert.equal(count("SELECT count(*) AS n FROM memory_usage WHERE record_id=?", mine), 0);
+  assert.equal(count("SELECT count(*) AS n FROM memory_idempotency WHERE receipt LIKE ?", `%${mine}%`), 0);
+  assert.equal(count("SELECT count(*) AS n FROM memory_upkeep WHERE project_id=?", "@agent:agent-1"), 0);
+  assert.equal(count("SELECT count(*) AS n FROM memory_fts WHERE memory_fts MATCH 'quokka'"), 2, "the word index lost only its one");
+  assert.deepEqual(store.agentUpkeepOwners(), ["agent-2"]);
+  assert.ok(store.get(granted([{ layer: "agent", agentId: "agent-2" }]), theirs));
+  assert.ok(store.get(scope, shared));
+  assert.equal(count("SELECT count(*) AS n FROM memory_idempotency WHERE receipt LIKE ?", `%${theirs}%`), 1);
+});

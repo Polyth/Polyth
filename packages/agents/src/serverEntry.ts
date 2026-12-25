@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { standingRoutes } from "@polyth/standing-chat/server";
 import { lstatSync, mkdirSync, readdirSync, unlinkSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { agentIdFrom, serializeAgentFile } from "./agentFile.ts";
 import { parseAgentDefinition } from "./loops.ts";
 import {
@@ -23,6 +23,7 @@ import {
   localOnlyRemoteAccess,
   packageDataDir,
   serverServiceKey,
+  SERVER_ACCOUNT_REMOVAL_BUS,
   SERVER_TURN_STOPPED_BUS,
   SERVER_VOICE_NOTICES,
   SESSION_ATTENTION_SERVICE,
@@ -50,7 +51,7 @@ import { openNeeds } from "./agentReport.ts";
 import { answerForNobody } from "./runSettlement.ts";
 import { cacheTelemetry, KEEP_ALIVE_PROMPT, planWarm, runCacheStats } from "./agentCache.ts";
 import { redactContinuity } from "@polyth/session";
-import { createAgentMemory, recallKey, type AgentMemoryService, type AgentRecalled } from "./agentMemory.ts";
+import { createAgentMemory, eraseAgents, recallKey, type AgentMemoryService, type AgentRecalled } from "./agentMemory.ts";
 import { promptLayers, RECALL_FACT_CHARS, RECALL_NEW_BYTES, RECALL_NEW_RECORDS, RECALL_NEXT_BYTES, recalledLines, recallQuery, zoneOf, type AgentWake } from "./agentPrompt.ts";
 import { DRAFT_SYSTEM_PROMPT, draftPrompt, parseAgentDraft, type AgentDraft } from "./agentDraft.ts";
 import {
@@ -1355,7 +1356,9 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
   const agentMemory = createAgentMemory({
     service: () => host.services.get(serverServiceKey<AgentMemoryService>("memory")),
     spaceOf: (task) => (task.spaceId ? host.systemSpaceContext(task.spaceId) : undefined),
+    erasures: (spaceId) => join(dirname(spaceFile(spaceId)), "agent-memory-erase.json"),
   });
+  const spaceIds = (): string[] => [...new Set(projectSpaces.values())];
 
   // One librarian beside each Space's document, over the file its run archive is in.
   const librarians = new Map<string, { cells: CellStore; librarian: Librarian }>();
@@ -1407,6 +1410,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
     if (librarianBusy || !schedule) return;
     librarianBusy = true;
     try {
+      await agentMemory.retryErases(spaceIds());
       const agents = schedule.list().sort((a, b) => (a.id < b.id ? -1 : 1));
       const turn = [...agents.filter((task) => task.id > lastAsked), ...agents.filter((task) => task.id <= lastAsked)];
       const share = { ask: true, backfill: true };
@@ -2086,6 +2090,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
   let routes: RouteHandler | null = null;
   let standing: RouteHandler | null = null;
   let stopSubscription: { dispose(): void } | null = null;
+  let accountRemoval: { dispose(): void } | null = null;
   let notificationClaim: ReturnType<NonNullable<ServerSessionAttention["claimTurnNotifications"]>> | null = null;
   let stopPresses: (() => void) | null = null;
   const OUTCOME = { completed: "completed", error: "failed", aborted: "stopped" } as const;
@@ -2157,7 +2162,8 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
           archiveFor: archiveAt,
           memory: agentMemory,
           onRemoved: (task) => {
-            librarianOf(task).agentRemoved(task.id);
+            // A failed erase is listed and tried again.
+            void eraseAgents([task], agentMemory, () => librarianOf(task).agentRemoved(task.id)).catch(() => undefined);
             matters.removed(task);
           },
           spaceIds: [...new Set(projectSpaces.values())],
@@ -2197,6 +2203,11 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
       warmTimer = setInterval(() => { void keepWarm().catch((error) => console.error("[schedule] keep-alive failed", error)); }, 30_000);
       warmTimer.unref?.();
       schedule.start();
+      // An account's agents' memory ends with it, like the notes the memory package holds.
+      accountRemoval?.dispose();
+      accountRemoval = host.services.get(SERVER_ACCOUNT_REMOVAL_BUS)?.subscribe(({ userId }) =>
+        eraseAgents((schedule?.list() ?? []).filter((task) => task.ownerUserId === userId), agentMemory,
+          (task) => librarianOf(task).agentRemoved(task.id))) ?? null;
       stopSubscription?.dispose();
       stopSubscription = host.services.get(SERVER_TURN_STOPPED_BUS)?.subscribe((event) =>
         onTurnStopped(event).catch((error) => console.error("[schedule] session event failed", error))) ?? null;
@@ -2229,6 +2240,8 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
       if (guides && !guideRegistration) guideRegistration = guides.register(agentsGuide);
     },
     async onDisable() {
+      accountRemoval?.dispose();
+      accountRemoval = null;
       for (const capability of capabilities.toReversed()) await capability.dispose();
       capabilities = [];
       await purposeRegistration?.dispose();
