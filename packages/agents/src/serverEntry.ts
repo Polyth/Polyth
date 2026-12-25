@@ -51,8 +51,10 @@ import { openNeeds } from "./agentReport.ts";
 import { answerForNobody } from "./runSettlement.ts";
 import { cacheTelemetry, KEEP_ALIVE_PROMPT, planWarm, runCacheStats } from "./agentCache.ts";
 import { redactContinuity } from "@polyth/session";
+import { agentSessionState } from "./agentArchive.ts";
+import { CONSOLIDATE_MAX_OUTPUT_TOKENS, CONSOLIDATE_RESPONSE_SCHEMA } from "./agentConsolidate.ts";
 import { recallTool } from "./agentRecallTool.ts";
-import { createAgentMemory, eraseAgents, recallKey, type AgentMemoryService, type AgentRecalled } from "./agentMemory.ts";
+import { createAgentMemory, eraseAgents, recallKey, type AgentMemory, type AgentMemoryService, type AgentRecalled } from "./agentMemory.ts";
 import { promptLayers, RECALL_FACT_CHARS, RECALL_NEW_BYTES, RECALL_NEW_RECORDS, RECALL_NEXT_BYTES, recalledLines, recallQuery, zoneOf, type AgentWake } from "./agentPrompt.ts";
 import { DRAFT_SYSTEM_PROMPT, draftPrompt, parseAgentDraft, type AgentDraft } from "./agentDraft.ts";
 import {
@@ -571,6 +573,8 @@ export function scheduleRoutes(deps: {
   /** The read runs use to decide whether to continue a session, so the
    *  owner's `followUp` preview matches them. Default: the caller's own
    *  Space-scoped session snapshot. */
+  /** Forgets one conversation of an agent (`Librarian.forget`). */
+  forget?: Librarian["forget"];
   threadSession?: ThreadSessionReader;
 }): RouteHandler {
   const inputOf = (input: Record<string, unknown>): Partial<ScheduleTaskInput> => {
@@ -949,6 +953,29 @@ export function scheduleRoutes(deps: {
       }
     }
 
+    const forgetMatch = path.match(/^\/api\/schedule\/([^/]+)\/cells\/([^/]{1,128})\/forget$/);
+    if (forgetMatch && method === "POST") {
+      const task = await allowedTask(forgetMatch[1]!);
+      if (task === null) return true;
+      if (!task) { json(404, { error: "not-found" }); return true; }
+      const input = await body();
+      if (input.deleteConversation !== undefined && typeof input.deleteConversation !== "boolean") {
+        json(400, { error: "invalid-input", message: "deleteConversation must be true or false" });
+        return true;
+      }
+      if (!deps.forget) { json(503, { error: "unavailable" }); return true; }
+      const forgotten = await deps.forget(task, forgetMatch[2]!, { deleteConversation: input.deleteConversation === true });
+      if (forgotten === "not-found") json(404, { error: "not-found" });
+      else if (forgotten === "failed") json(503, { error: "unavailable", message: "Not everything was forgotten yet. Try again." });
+      else if (forgotten.running) {
+        json(409, {
+          error: "conversation-running", records: forgotten.records,
+          message: "It is forgotten, but the conversation was not deleted because it is running. Try again when it has finished.",
+        });
+      } else json(200, { ok: true, records: forgotten.records });
+      return true;
+    }
+
     const needMatch = path.match(/^\/api\/schedule\/([^/]+)\/runs\/([^/]+)\/needs\/(\d{1,2})$/);
     if (needMatch && method === "POST") {
       const task = await allowedTask(needMatch[1]!);
@@ -1310,7 +1337,8 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
     // The one reader behind every thread decision, so all of them count
     // growth from the same baseline.
     const baseTokens = librarianOf(task).baseline(task, sessionId, projection.contextWindow?.usedTokens);
-    return { ...projection, ...(baseTokens !== undefined ? { baseTokens } : {}) };
+    const forgotten = librarianEntry(task).cells.get(task.id, sessionId)?.state === "forgotten";
+    return { ...projection, ...(baseTokens !== undefined ? { baseTokens } : {}), ...(forgotten ? { forgotten } : {}) };
   };
 
   /** A route pinned to a signed-out or ended login is refused up front, from
@@ -1361,6 +1389,22 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
   });
   const spaceIds = (): string[] => [...new Set(projectSpaces.values())];
 
+  /** What a run reports of a conversation the person forgot is refused, as forgotten words are. */
+  const reportMemory: AgentMemory = {
+    ...agentMemory,
+    save: async (task, records) => {
+      const { cells } = librarianEntry(task);
+      const forgot = records.map((record) => !!record.sessionId && cells.get(task.id, record.sessionId)?.state === "forgotten");
+      const saved = await agentMemory.save(task, records.filter((_, index) => !forgot[index]));
+      if (!saved) return undefined;
+      const at = records.map((_, index) => index).filter((index) => !forgot[index]);
+      return {
+        refused: [...records.map((_, index) => index).filter((index) => forgot[index]), ...saved.refused.map((index) => at[index]!)],
+        failed: saved.failed.map((index) => at[index]!),
+      };
+    },
+  };
+
   // One librarian beside each Space's document, over the file its run archive is in.
   const librarians = new Map<string, { cells: CellStore; librarian: Librarian }>();
   const librarianEntry = (task: ScheduleTask): { cells: CellStore; librarian: Librarian } => {
@@ -1378,15 +1422,21 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
           return { runs: [...kept, ...(older ?? []).filter((run) => !here.has(run.runId))], whole: older !== undefined };
         },
         archived: (agent, after, limit) => archiveAt(file).page(agent.id, after, limit),
-        complete: async (agent, systemPrompt, prompt, timeoutMs) => {
+        complete: async (agent, systemPrompt, prompt, timeoutMs, job) => {
           try {
             return await askSmallModel(agent, {
               systemPrompt,
               prompt,
-              maxOutputTokens: DIGEST_MAX_OUTPUT_TOKENS,
               timeoutMs,
-              responseSchema: DIGEST_RESPONSE_SCHEMA as unknown as JsonObject,
-              purpose: "agent-cell-digest",
+              ...(job === "month" ? {
+                maxOutputTokens: CONSOLIDATE_MAX_OUTPUT_TOKENS,
+                responseSchema: CONSOLIDATE_RESPONSE_SCHEMA as unknown as JsonObject,
+                purpose: "agent-month-summary",
+              } : {
+                maxOutputTokens: DIGEST_MAX_OUTPUT_TOKENS,
+                responseSchema: DIGEST_RESPONSE_SCHEMA as unknown as JsonObject,
+                purpose: "agent-cell-digest",
+              }),
             });
           } catch (error) {
             // The person's model or harness has no direct completion: there is none to ask.
@@ -1395,6 +1445,20 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
           }
         },
         memory: agentMemory,
+        sessions: {
+          state: async (agent, sessionId) => agentSessionState(agent, sessionId, await host.store.projection(sessionId),
+            async () => await ownerSessions(agent) ?? await systemSessionsForSession(host, sessionId)),
+          archive: async (agent, sessionId) => {
+            const sessions = await ownerSessions(agent) ?? await systemSessionsForSession(host, sessionId);
+            await sessions.archive(sessionId);
+            return true;
+          },
+          delete: async (agent, sessionId) => {
+            const sessions = await ownerSessions(agent) ?? await systemSessionsForSession(host, sessionId);
+            if (!sessions.delete) throw Object.assign(new Error("This session cannot be deleted."), { code: "unsupported" });
+            await sessions.delete(sessionId);
+          },
+        },
         now: () => Date.now(),
       });
       entry = { cells, librarian };
@@ -1414,7 +1478,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
       await agentMemory.retryErases(spaceIds());
       const agents = schedule.list().sort((a, b) => (a.id < b.id ? -1 : 1));
       const turn = [...agents.filter((task) => task.id > lastAsked), ...agents.filter((task) => task.id <= lastAsked)];
-      const share = { ask: true, backfill: true };
+      const share = { ask: true, backfill: true, archive: true };
       for (const { id } of turn) {
         // The agent may be deleted, or the package stopped, during a model call.
         const task = librarianTimer ? schedule.get(id) : undefined;
@@ -1684,7 +1748,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
         : notebookRev > 0 && task.notebookSentRev !== notebookRev);
       if (createdSession && !early && !wake.closing) handover = await handoverFor(task, sessionId, answered, false);
       const recalled = await unlessCancelled(recallFor(task, wake, sessionId, createdSession, handover?.sessionId), cancel);
-      const text = composeAgentPrompt(withCleanNotes(task), wake, {
+      const text = composeAgentPrompt(remembered(withCleanNotes(task)), wake, {
         continuing, notebookChanged, recalled: recalled.records, recallTool: recalled.answered && capabilities.length > 0, ...(fresh ? { fresh } : {}), ...(handover ? { handover } : {}),
       });
       const sender = sessions;
@@ -1864,16 +1928,27 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
     return lines.join("\n\n");
   };
 
-  const scriptInput = (task: ScheduleTask, events: AgentEvent[]) => ({
-    events: scriptEvents(events),
-    agent: {
-      name: task.title ?? "",
-      runsToday: spendInLastDay(task.history, Date.now()).runs,
-      lastRunAt: task.lastRunAt ?? null,
-      waitingFor: openNeeds(task.history, Date.now()).map((need) => need.text),
-      lastReport: lastReportOf(task.history),
-    },
-  });
+  /** The agent with no run of a forgotten conversation: what its own words
+   *  are told from. The person's list of runs is the task's own. */
+  const remembered = (task: ScheduleTask): ScheduleTask => {
+    const forgotten = task.history?.length ? librarianEntry(task).cells.forgottenIds(task.id) : undefined;
+    if (!forgotten?.size) return task;
+    return { ...task, history: task.history!.filter((run) => !run.sessionId || !forgotten.has(run.sessionId)) };
+  };
+
+  const scriptInput = (task: ScheduleTask, events: AgentEvent[]) => {
+    const { history } = remembered(task);
+    return {
+      events: scriptEvents(events),
+      agent: {
+        name: task.title ?? "",
+        runsToday: spendInLastDay(task.history, Date.now()).runs,
+        lastRunAt: task.lastRunAt ?? null,
+        waitingFor: openNeeds(history, Date.now()).map((need) => need.text),
+        lastReport: lastReportOf(history),
+      },
+    };
+  };
 
   // Built on first enable: Space documents can only be located once the
   // canonical project list (and therefore every owning Space) is readable.
@@ -2163,7 +2238,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
           file: join(dataDir, "schedule.json"),
           spaceFile,
           archiveFor: archiveAt,
-          memory: agentMemory,
+          memory: reportMemory,
           onRemoved: (task) => {
             // A failed erase is listed and tried again.
             void eraseAgents([task], agentMemory, () => librarianOf(task).agentRemoved(task.id)).catch(() => undefined);
@@ -2183,6 +2258,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
         checkScript: checkWakeScript,
         stop: stopRuns,
         threadSession: threadSessionOf,
+        forget: (task, sessionId, options) => librarianOf(task).forget(task, sessionId, options),
       });
       standing ??= standingRoutes({
         prefix: "/api/agent-standing",

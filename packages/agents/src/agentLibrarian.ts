@@ -16,6 +16,9 @@ import { createHash } from "node:crypto";
 import { redactContinuity } from "@polyth/session";
 import { CAPSULE_LIMIT, capsuleFromRuns, needsModelDigest, newestReport, runsBySession } from "./agentCapsule.ts";
 import { DIGEST_SYSTEM_PROMPT, DIGEST_TIMEOUT_MS, digestPrompt, factsOf, parseDigest } from "./agentDigest.ts";
+import {
+  CONSOLIDATE_SYSTEM_PROMPT, consolidatePrompt, parseConsolidation, pickMonth, sourceName,
+} from "./agentConsolidate.ts";
 import { clip, zoneOf } from "./agentPrompt.ts";
 import { FOLLOW_UP_WINDOW_MS, contextModeOf, exchangeAt } from "./agentThread.ts";
 import type { AgentMemory } from "./agentMemory.ts";
@@ -46,11 +49,43 @@ const FORMER_THREADS = 20;
 const EPISODE_LIMIT = 1200;
 const THREAD_LIMIT = 160;
 
+/** A conversation is archived this long after it was last moved. */
+export const ARCHIVE_AFTER_MS = 24 * 3_600_000;
+/** How long one with an unanswered question to the person waits. */
+export const OPEN_QUESTION_WAIT_MS = 7 * 86_400_000;
+/** Sessions of one agent archived in a (UTC) day, so that months of old ones
+ *  do not all leave the lists at once. */
+export const ARCHIVE_DAILY_CAP = 30;
+/** A session that was busy, or refused, is left alone this long. */
+const ARCHIVE_RETRY_MS = 60 * 60_000;
+/** Cells looked through for one that can be archived. */
+const ARCHIVE_LOOK = 200;
+/** How often an agent's memory is looked through for a month to fold. */
+const CONSOLIDATE_LOOK_MS = 60 * 60_000;
+
 /** `whole` is false when the archive could not be read now. */
 export interface KnownRuns { runs: ScheduleRunRecord[]; whole: boolean }
 
 /** What one tick may still do, whoever's turn it is; using it up sets it to false. */
-export interface TickShare { ask: boolean; backfill: boolean }
+export interface TickShare { ask: boolean; backfill: boolean; archive?: boolean }
+
+/** What the session service says of an agent's own session now. `lastAt`:
+ *  when anything last happened in it, a restore from the archive included. */
+export type SessionState =
+  | { state: "idle"; lastAt: number }
+  /** `running`: something works in it now, or is about to. */
+  | { state: "busy"; running?: boolean }
+  | { state: "archived" | "gone" };
+
+export interface LibrarianSessions {
+  /** Undefined when it cannot be told, or the session is not one the agents
+   *  package made for this agent: nothing is done with it then. */
+  state(task: ScheduleTask, sessionId: string): Promise<SessionState | undefined>;
+  /** False, or a throw, when it was refused: tried again later. */
+  archive(task: ScheduleTask, sessionId: string): Promise<boolean>;
+  /** Delete the conversation itself; throws when it was not. */
+  delete?(task: ScheduleTask, sessionId: string): Promise<void>;
+}
 
 export interface LibrarianDeps {
   cells: CellStore;
@@ -60,9 +95,11 @@ export interface LibrarianDeps {
    *  id; undefined when the archive could not be read now. */
   archived(task: ScheduleTask, after: string, limit: number): ScheduleRunRecord[] | undefined;
   /** One small-model completion; throws when it fails, undefined when there is no small model. */
-  complete(task: ScheduleTask, system: string, prompt: string, timeoutMs: number): Promise<string | undefined>;
+  complete(task: ScheduleTask, system: string, prompt: string, timeoutMs: number, job?: "month"): Promise<string | undefined>;
   /** The agent's memory, where summaries, threads and facts are kept for recall. */
   memory?: AgentMemory;
+  /** Without it no session is archived. */
+  sessions?: LibrarianSessions;
   now(): number;
 }
 
@@ -98,6 +135,10 @@ export interface Librarian {
   /** Close idle cells, digest one due cell, backfill once per agent: at most
    *  one model call and one agent's backfill, less what `share` has used up. */
   tick(tasks: readonly ScheduleTask[], share?: TickShare): Promise<void>;
+  /** The person forgets a conversation: the caller has checked that they may.
+   *  "not-found": no such conversation of this agent. "failed": to be asked
+   *  again; the conversation is already kept from being written anew. */
+  forget(task: ScheduleTask, sessionId: string, options?: { deleteConversation?: boolean }): Promise<{ records: number; running?: true } | "not-found" | "failed">;
   agentRemoved(agentId: string): void;
   /** The package stops: an answer still on its way is dropped, so it does not open the file again. */
   stop(): void;
@@ -139,6 +180,10 @@ export function createLibrarian(deps: LibrarianDeps): Librarian {
   /** Model calls under way, by cell: a second caller waits for the same answer. */
   const asking = new Map<string, Promise<void>>();
   let stopped = false;
+  /** Cells not to be looked at for archiving before then. */
+  const archiveLater = new Map<string, number>();
+
+  const monthLookedAt = new Map<string, number>();
 
   const serves = (task: ScheduleTask): boolean => !stopped && !removed.has(task.id) && keepsCells(task);
   const askingKey = (cell: Pick<AgentCell, "agentId" | "sessionId">): string => JSON.stringify([cell.agentId, cell.sessionId]);
@@ -212,6 +257,11 @@ export function createLibrarian(deps: LibrarianDeps): Librarian {
     return kept && !saved?.failed.length;
   };
 
+  /** A write that was under way while the person forgot the conversation is taken back. */
+  const sweep = async (task: ScheduleTask, sessionId: string): Promise<void> => {
+    if (!stopped && cells.get(task.id, sessionId)?.state === "forgotten") await deps.memory?.forgetCell(task, sessionId);
+  };
+
   /** Mirror the cell after those already on their way. Nothing waits for it but a tick. */
   const mirror = (task: ScheduleTask, sessionId: string): Promise<void> => {
     if (!serves(task) || !deps.memory?.serves(task)) return Promise.resolve();
@@ -220,6 +270,7 @@ export function createLibrarian(deps: LibrarianDeps): Librarian {
       let done = false;
       try {
         done = await mirrorCell(task, sessionId);
+        await sweep(task, sessionId);
       } catch (error) {
         warn("could not keep a conversation in memory", error);
       }
@@ -467,6 +518,147 @@ export function createLibrarian(deps: LibrarianDeps): Librarian {
     return found;
   };
 
+  /** The agent's newest run in this session asks the person something, and
+   *  they have not written to the agent since. */
+  const unanswered = (task: ScheduleTask, sessionId: string): boolean => {
+    const [asked] = deps.runsOf(task, sessionId).runs.slice().sort((a, b) => b.startedAt - a.startedAt);
+    return !!asked?.needs?.length
+      && !(task.history ?? []).some((run) => run.startedAt > asked.startedAt && !!run.input?.trim());
+  };
+
+  /** Still the cell that was looked at, and its session still nobody's business. */
+  const restful = (task: ScheduleTask, cell: AgentCell): boolean =>
+    serves(task) && task.lastSessionId !== cell.sessionId && task.queuedStart?.thread?.sessionId !== cell.sessionId
+    && !(task.history ?? []).some((run) => run.sessionId === cell.sessionId
+      && (isRunning(run) || exchangeAt(run) > deps.now() - ARCHIVE_AFTER_MS))
+    && cells.get(task.id, cell.sessionId)?.movedAt === cell.movedAt;
+
+  /** Archive one finished conversation of this agent. True when one was tried:
+   *  the tick's one archive is then used up. */
+  const archiveOne = async (task: ScheduleTask): Promise<boolean> => {
+    const sessions = deps.sessions;
+    if (!sessions) return false;
+    const now = deps.now();
+    const day = new Date(now).toISOString().slice(0, 10);
+    for (const cell of cells.dueForArchive(task.id, now, now - ARCHIVE_AFTER_MS, ARCHIVE_LOOK)) {
+      const key = askingKey(cell);
+      if ((archiveLater.get(key) ?? 0) > now || asking.has(key) || !restful(task, cell)) continue;
+      if (now < cell.movedAt + OPEN_QUESTION_WAIT_MS && unanswered(task, cell.sessionId)) continue;
+      archiveLater.set(key, now + ARCHIVE_RETRY_MS);
+      try {
+        // Read last, right before the call: anything may have happened since.
+        const session = await sessions.state(task, cell.sessionId);
+        if (!session || session.state === "busy" || !restful(task, cell)) return false;
+        if (session.state === "idle") {
+          if (session.lastAt > now - ARCHIVE_AFTER_MS) return false;
+          if (!cells.spend(`archive:${task.id}`, day, ARCHIVE_DAILY_CAP)) return false;
+          if (!await sessions.archive(task, cell.sessionId)) {
+            cells.refund(`archive:${task.id}`, day);
+            return true;
+          }
+        }
+        // Its summary outlives it, and says so.
+        if (session.state === "gone" && deps.memory?.serves(task) && !await deps.memory.sourceDeleted(task, cell.sessionId)) return false;
+        if (stopped) return true;
+        cells.archived(task.id, cell.sessionId, deps.now());
+        archiveLater.delete(key);
+        return session.state === "idle";
+      } catch (error) {
+        warn("could not archive a conversation", error);
+        return true;
+      }
+    }
+    return false;
+  };
+
+  /** Retire what an active monthly record already stands for: a crash or a
+   *  failure may have left it. False when one could not be. */
+  const retireFolded = async (task: ScheduleTask, memory: AgentMemory): Promise<boolean> => {
+    const months = await memory.months(task);
+    const episodes = await memory.episodes(task);
+    if (!months || !episodes) return false;
+    const folded = new Set(months.flatMap((month) => (month.active ? month.sources : [])));
+    let all = true;
+    for (const episode of episodes) {
+      if (folded.has(sourceName(episode.sessionId))) all = await memory.retire(task, episode.id, episode.revision) && all;
+    }
+    return all;
+  };
+
+  /** The summaries that may be folded now, dated by their conversations. */
+  const foldable = async (task: ScheduleTask, memory: AgentMemory) => (await memory.episodes(task) ?? []).flatMap((episode) => {
+    const cell = cells.get(task.id, episode.sessionId);
+    return cell && cell.state !== "forgotten" && cell.state !== "open" ? [{ ...episode, at: cell.movedAt }] : [];
+  });
+
+  /** Have the model sum up `items` as one record of `month`, and retire them
+   *  once it is written. `still`: whether they are all to be folded yet. False
+   *  when the day's calls are used up, so nothing was asked. */
+  const fold = async (
+    task: ScheduleTask, memory: AgentMemory, month: string, items: { id: string; revision: number; sessionId: string; at: number; body: string }[],
+    months: readonly { month: string }[], still: () => Promise<boolean>,
+  ): Promise<boolean> => {
+    const day = new Date(deps.now()).toISOString().slice(0, 10);
+    if (!cells.spend(task.id, day, LIBRARIAN_DAILY_CALLS)) return false;
+    const giveBack = (): void => { if (!stopped) cells.refund(task.id, day); };
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let text: string | undefined;
+    try {
+      text = await Promise.race([
+        deps.complete(task, CONSOLIDATE_SYSTEM_PROMPT, consolidatePrompt(month, items), DIGEST_TIMEOUT_MS, "month"),
+        new Promise<never>((_resolve, reject) => {
+          timer = setTimeout(reject, DIGEST_TIMEOUT_MS, new Error("timed out"));
+          timer.unref?.();
+        }),
+      ]);
+    } catch (error) {
+      warn("could not fold old conversations", error);
+      return true;
+    } finally {
+      clearTimeout(timer);
+    }
+    const answer = parseConsolidation(text, clean);
+    if (!answer) {
+      giveBack();
+      return true;
+    }
+    if (!serves(task) || !await still() || !serves(task)) return true;
+    const written = months.filter((item) => item.month === month).length;
+    const key = `month:${month}${written ? `:${written + 1}` : ""}`;
+    const sessionIds = items.map((item) => item.sessionId);
+    if (!await memory.writeMonth(task, key, { month, body: answer.summary, aliases: answer.keywords, sessionIds })) {
+      giveBack();
+      return true;
+    }
+    // One forgotten while it was written takes the month with it.
+    for (const sessionId of sessionIds) await sweep(task, sessionId);
+    for (const item of items) {
+      if (cells.get(task.id, item.sessionId)?.state !== "forgotten") await memory.retire(task, item.id, item.revision);
+    }
+    return true;
+  };
+
+  /** Fold one month of old summaries, at most once a day. */
+  const consolidate = async (task: ScheduleTask, share: TickShare): Promise<void> => {
+    const memory = deps.memory;
+    const now = deps.now();
+    if (!memory?.serves(task) || now - (monthLookedAt.get(task.id) ?? 0) < CONSOLIDATE_LOOK_MS) return;
+    monthLookedAt.set(task.id, now);
+    if (!await retireFolded(task, memory) || !serves(task)) return;
+    const picked = pickMonth(await foldable(task, memory), now, zoneOf(task));
+    const months = picked && await memory.months(task);
+    if (!picked?.items.length || !months || !serves(task)) return;
+    const day = new Date(now).toISOString().slice(0, 10);
+    if (!cells.spend(`month:${task.id}`, day, 1)) return;
+    const asked = await fold(task, memory, picked.month, picked.items, months, async () => {
+      // Asked again now: one may have been forgotten, edited or pinned meanwhile.
+      const still = new Set((await foldable(task, memory)).map((item) => `${item.id}@${item.revision}`));
+      return picked.items.every((item) => still.has(`${item.id}@${item.revision}`));
+    });
+    if (asked) share.ask = false;
+    await retireFolded(task, memory);
+  };
+
   /** One agent's part of a tick. */
   const tend = async (task: ScheduleTask, share: TickShare): Promise<void> => {
     // Not waited for with nothing to do: a model call starts as soon as it can.
@@ -479,15 +671,21 @@ export function createLibrarian(deps: LibrarianDeps): Librarian {
     const lively = new Set((task.history ?? []).flatMap((run) =>
       (run.sessionId && (isRunning(run) || exchangeAt(run) >= now - FOLLOW_UP_WINDOW_MS) ? [run.sessionId] : [])));
     for (const sessionId of cells.closeIdle(task.id, now, FOLLOW_UP_WINDOW_MS, lively)) summarise(task, sessionId);
-    if (!share.ask) return;
+    const archiving = share.archive !== false && await archiveOne(task);
+    if (archiving) share.archive = false;
+    if (!serves(task) || !share.ask) return;
     const [cell] = cells.dueForDigest(task.id, now, 1);
-    if (!cell || asking.has(askingKey(cell))) return;
-    const { runs, whole, needsModel } = summarise(task, cell.sessionId);
-    if (!whole || !runs.length) failed(cell, whole);
-    const call = needsModel ? digest(task, cell, runs) : undefined;
-    if (!call) return;
-    share.ask = false;
-    await call;
+    if (cell && !asking.has(askingKey(cell))) {
+      const { runs, whole, needsModel } = summarise(task, cell.sessionId);
+      if (!whole || !runs.length) failed(cell, whole);
+      const call = needsModel ? digest(task, cell, runs) : undefined;
+      if (call) {
+        share.ask = false;
+        await call;
+      }
+      return;
+    }
+    if (!cell && !archiving) await consolidate(task, share);
   };
 
   return {
@@ -496,7 +694,7 @@ export function createLibrarian(deps: LibrarianDeps): Librarian {
     runStarted(task, sessionId, at, closing) {
       if (!serves(task)) return;
       const steps: [string, () => void][] = [
-        ["could not record a session", () => { cells.touch(task.id, sessionId, at); }],
+        ["could not record a session", () => { cells.reopen(task.id, sessionId); cells.touch(task.id, sessionId, at); }],
         ["could not close a session", () => {
           if (closing && closing.sessionId !== sessionId) leave(task, closing.sessionId, at, closing.reason);
         }],
@@ -550,12 +748,13 @@ export function createLibrarian(deps: LibrarianDeps): Librarian {
         await deps.memory.upsert(task, `episode:${sessionId}:${epochMarkerSeq}`, {
           title: body, body, tags: ["kind:episode", "part"], lifecycle: "active", sessionId,
         });
+        await sweep(task, sessionId);
       } catch (error) {
         warn("could not keep a compaction in memory", error);
       }
     },
 
-    async tick(tasks, share = { ask: true, backfill: true }) {
+    async tick(tasks, share = { ask: true, backfill: true, archive: true }) {
       for (const task of tasks) {
         if (!serves(task)) continue;
         try {
@@ -564,6 +763,47 @@ export function createLibrarian(deps: LibrarianDeps): Librarian {
           warn("could not tend an agent's sessions", error);
         }
         await breath();
+      }
+    },
+
+    async forget(task, sessionId, options = {}) {
+      try {
+        const cell = cells.get(task.id, sessionId);
+        if (!cell) return "not-found";
+        // First, so that nothing under way writes it again.
+        if (!cells.forget(task.id, sessionId)) return "failed";
+        await mirroring.get(askingKey(cell));
+        let records = 0;
+        if (deps.memory) {
+          const gone = await deps.memory.forgetCell(task, sessionId);
+          if (!gone) return "failed";
+          records = gone.records;
+          // Without a model the summaries brought back stand on their own.
+          for (const { month, items } of gone.rebuild) {
+            const months = await deps.memory.months(task);
+            const dated = items.flatMap((item) => {
+              const source = cells.get(task.id, item.sessionId);
+              return source && source.state !== "forgotten" ? [{ ...item, at: source.movedAt }] : [];
+            }).sort((a, b) => a.at - b.at);
+            if (!months || !dated.length) continue;
+            await fold(task, deps.memory, month, dated, months, async () =>
+              dated.every((item) => cells.get(task.id, item.sessionId)?.state !== "forgotten"));
+          }
+        }
+        if (options.deleteConversation) {
+          if (!deps.sessions?.delete) return "failed";
+          const session = await deps.sessions.state(task, sessionId);
+          // Only a session known to be this agent's own is deleted.
+          if (!session) return "failed";
+          // Deleting would cut its turn off: it is left for the person to ask again.
+          if ((session.state === "busy" && session.running)
+            || (task.history ?? []).some((run) => run.sessionId === sessionId && isRunning(run))) return { records, running: true };
+          if (session.state !== "gone") await deps.sessions.delete(task, sessionId);
+        }
+        return { records };
+      } catch (error) {
+        warn("could not forget a conversation", error);
+        return "failed";
       }
     },
 

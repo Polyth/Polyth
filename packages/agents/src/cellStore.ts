@@ -230,6 +230,57 @@ export class CellStore {
     ).all(agentId, now, limit).map(cellOf));
   }
 
+  /**
+   * Cells to archive the session of, the longest quiet first: not moved since
+   * `before`, and with the summary they will keep. A digested one, or one
+   * closed with the summary from its runs whose model call is put off or long
+   * overdue (no small model, or one that keeps failing).
+   */
+  dueForArchive(agentId: string, now: number, before: number, limit: number): AgentCell[] {
+    return this.file.use(false, [], () => this.file.sql(
+      `SELECT * FROM cells WHERE agent_id = ?1 AND moved_at <= ?3 AND (
+         (state = 'digested' AND capsule_source IS NOT 'runs-partial')
+         OR (state = 'closed' AND capsule_source = 'runs' AND capsule <> '' AND (digest_next_at > ?2 OR closed_at <= ?3)))
+       ORDER BY moved_at, session_id LIMIT ?4`,
+    ).all(agentId, now, before, limit).map(cellOf));
+  }
+
+  /** Its session is in the archive, or gone. A forgotten cell stays forgotten. */
+  archived(agentId: string, sessionId: string, at: number): void {
+    this.file.use(false, undefined, () => {
+      this.file.sql(
+        `UPDATE cells SET state = 'archived', closed_at = COALESCE(closed_at, ?), digest_next_at = NULL
+         WHERE agent_id = ? AND session_id = ? AND state IN ('closed', 'digested')`,
+      ).run(at, agentId, sessionId);
+    });
+  }
+
+  /** A run goes on in an archived conversation, so the person restored it. */
+  reopen(agentId: string, sessionId: string): void {
+    this.file.use(false, undefined, () => {
+      this.file.sql(
+        `UPDATE cells SET state = 'open', closed_at = NULL, closed_reason = NULL, digest_attempts = 0
+         WHERE agent_id = ? AND session_id = ? AND state = 'archived'`,
+      ).run(agentId, sessionId);
+    });
+  }
+
+  /** The person forgot this conversation: nothing is kept of it, and no state
+   *  change or summary reaches it again. False when that was not written. */
+  forget(agentId: string, sessionId: string): boolean {
+    return this.file.use(false, false, () => this.file.sql(
+      `UPDATE cells SET state = 'forgotten', capsule = NULL, capsule_source = NULL, digest = NULL, digest_next_at = NULL
+       WHERE agent_id = ? AND session_id = ?`,
+    ).run(agentId, sessionId).changes === 1);
+  }
+
+  /** The conversations of this agent the person forgot. */
+  forgottenIds(agentId: string): ReadonlySet<string> {
+    return this.file.use(false, new Set<string>(), () => new Set(
+      this.file.sql("SELECT session_id FROM cells WHERE agent_id = ? AND state = 'forgotten'").all(agentId).map((row) => String(row.session_id)),
+    ));
+  }
+
   /** Take one of the day's model calls (`day` is YYYY-MM-DD); false when they are used up. */
   spend(agentId: string, day: string, max: number): boolean {
     return this.file.use(true, false, () => this.file.sql(
@@ -272,7 +323,8 @@ export class CellStore {
   removeAgent(agentId: string): void {
     this.file.use(false, undefined, () => {
       this.file.sql("DELETE FROM cells WHERE agent_id = ?").run(agentId);
-      this.file.sql("DELETE FROM cell_budget WHERE agent_id = ?").run(agentId);
+      // Its other daily counts are kept under `<what>:<agent>`.
+      this.file.sql("DELETE FROM cell_budget WHERE agent_id = ?1 OR agent_id IN ('archive:' || ?1, 'month:' || ?1)").run(agentId);
     });
   }
 

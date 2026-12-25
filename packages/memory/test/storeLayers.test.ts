@@ -342,3 +342,24 @@ test("erasing an agent leaves none of its rows, words, history or receipts, also
   assert.ok(store.get(scope, shared));
   assert.equal(count("SELECT count(*) AS n FROM memory_idempotency WHERE receipt LIKE ?", `%${theirs}%`), 1);
 });
+
+test("an agent folds and brings back only its own unlocked, unpinned records, without locking them", () => {
+  const { db, store } = autoStore();
+  const own: MemoryScope = { ...scope, principalId: "agent:agent-1", layers: [{ layer: "agent", agentId: "agent-1" }] };
+  const make = (title: string, extra: Partial<MemoryCreateInput> = {}) =>
+    store.create(own, { ...record(title), ...extra }, { placement: { layer: "agent", agentId: "agent-1" } }).memoryId!;
+  const id = make("Note");
+  assert.throws(() => store.standing(own, id, 7, "superseded"), /changed/);
+  assert.equal(store.standing(own, id, 1, "superseded").status, "committed");
+  assert.equal(store.standing(own, id, 2, "active").status, "committed");
+  assert.deepEqual([store.get(own, id)!.lifecycle, store.get(own, id)!.userLocked], ["active", false]);
+  assert.throws(() => store.standing(own, make("Pinned", { pinned: true }), 1, "superseded"), /pinned/);
+  assert.throws(() => store.standing(own, make("Locked", { userLocked: true }), 1, "superseded"), /locked/);
+  const forgotten = make("Forgotten");
+  store.forget(own, { id: forgotten, projectId: own.projectId, expectedRevision: 1 });
+  assert.throws(() => store.standing(own, forgotten, 2, "active"));
+  assert.throws(() => store.standing({ ...own, principalId: "user-a" }, id, 3, "superseded"), /own/);
+  const shared = store.create(scope, record("Project note")).memoryId!;
+  assert.throws(() => store.standing(scope, shared, 1, "superseded"), /own/);
+  db.close();
+});

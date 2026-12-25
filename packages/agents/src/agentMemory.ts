@@ -13,6 +13,7 @@ import { readFileSync, rmSync } from "node:fs";
 import { atomicWriteSync } from "@polyth/plugins";
 import { redactContinuity } from "@polyth/session";
 import { keepsCells } from "./agentLibrarian.ts";
+import { sourceName } from "./agentConsolidate.ts";
 import { clip } from "./agentPrompt.ts";
 import type { ScheduleTask } from "./index.ts";
 
@@ -25,7 +26,7 @@ interface StoredRecord extends StoredListItem { title: string; body: string; ali
 /** The part of the memory package's store that is used (packages/memory/src/store.ts). */
 export interface AgentMemoryStore {
   getPolicy(scope: unknown): { mode: "auto" | "read-only" | "off" };
-  list(scope: unknown, query: { q?: string; limit?: number }): { items: StoredListItem[] };
+  list(scope: unknown, query: { q?: string; limit?: number; offset?: number }): { items: StoredListItem[] };
   search(scope: unknown, query: {
     q: string; limit?: number; accept?: (record: StoredRecord) => boolean; fill?: { limit: number; take: (record: StoredRecord) => boolean };
   }): { items: StoredListItem[] };
@@ -40,6 +41,10 @@ export interface AgentMemoryStore {
     id: string; projectId: string; expectedRevision: number;
     patch: { title: string; body: string; tags: string[]; aliases: string[] };
   }, actor: "agent"): { status: string };
+  /** Folds one of the agent's records away or brings it back, without locking it. */
+  standing(scope: unknown, id: string, expectedRevision: number, lifecycle: "active" | "superseded"): { status: string };
+  /** The person's own: no agent path leads here. */
+  forget(scope: unknown, input: { id: string; projectId: string; expectedRevision: number }): { status: string };
 }
 
 export interface AgentMemoryService {
@@ -69,6 +74,11 @@ export interface AgentRecalled {
   kind: "fact" | "episode" | "thread";
   /** A thread that needs nothing more. */
   closed?: boolean;
+  /** From `find` and `get`: the conversation it was kept from, or, for a
+   *  monthly summary, its month and `sourceName` of each conversation in it. */
+  sessionId?: string;
+  month?: string;
+  sources?: string[];
   /** The short id it is shown by (`find` and `get`). */
   handle?: string;
 }
@@ -104,6 +114,27 @@ export interface AgentMemory {
    *  nothing is left to do, which includes a record the person forgot, archived
    *  or edited: theirs stands. False when it failed and may be tried again. */
   upsert(task: ScheduleTask, key: string, record: Omit<AgentRecordInput, "key">): Promise<boolean | undefined>;
+  /** Summaries of whole conversations that may be folded into a monthly one:
+   *  active, neither pinned nor edited by the person. */
+  episodes(task: ScheduleTask): Promise<AgentEpisode[] | undefined>;
+  /** The monthly records, in any standing. */
+  months(task: ScheduleTask): Promise<AgentMonth[] | undefined>;
+  /** Write the monthly record `key` names. True only once it can be read back
+   *  and names every one of `sessionIds`. */
+  writeMonth(task: ScheduleTask, key: string, record: {
+    month: string; body: string; aliases: string[]; sessionIds: string[];
+  }): Promise<boolean>;
+  /** For the person: forget every record kept from a conversation and every
+   *  monthly record that holds it, and bring back the other summaries those
+   *  stood for. Also with memory turned off. Undefined when it failed. */
+  forgetCell(task: ScheduleTask, sessionId: string): Promise<{
+    records: number; rebuild: { month: string; items: AgentEpisode[] }[];
+  } | undefined>;
+  /** Mark the summary of a conversation whose text is deleted. False when
+   *  that is to be tried again. */
+  sourceDeleted(task: ScheduleTask, sessionId: string): Promise<boolean>;
+  /** Take a record that another now stands for out of recall. */
+  retire(task: ScheduleTask, id: string, revision: number): Promise<boolean>;
   /** Active records that bear on `intent`, the best first; empty when none does. */
   recall(task: ScheduleTask, intent: string, limits: RecallLimits): Promise<AgentRecalled[] | undefined>;
   /** Active records of every kind that bear on `q`, the best first, at most 8. */
@@ -131,6 +162,17 @@ export async function eraseAgents(
   if (failed) throw new Error(`${failed} agent(s) could not be erased yet`);
 }
 
+export interface AgentEpisode { id: string; revision: number; sessionId: string; body: string }
+export interface AgentMonth {
+  key: string;
+  id: string;
+  revision: number;
+  month: string;
+  active: boolean;
+  /** `sourceName` of each conversation it holds. */
+  sources: string[];
+}
+
 export interface AgentMemoryDeps {
   service(): AgentMemoryService | undefined;
   /** The Space whose document holds the agent; undefined for one outside any Space. */
@@ -140,6 +182,8 @@ export interface AgentMemoryDeps {
   erasures?(spaceId: string): string;
 }
 
+/** The tag of a summary that outlived its conversation. */
+export const SOURCE_DELETED = "source-deleted";
 interface Erasure { agentId: string; projectId: string }
 
 const TITLE_LIMIT = 80;
@@ -177,7 +221,7 @@ const cutBytes = (text: string, max: number): string => {
 };
 
 const kindOf = (tags: readonly string[]): AgentRecalled["kind"] =>
-  tags.includes("kind:episode") ? "episode" : tags.includes("kind:thread") ? "thread" : "fact";
+  tags.includes("kind:episode") || tags.includes("kind:summary") ? "episode" : tags.includes("kind:thread") ? "thread" : "fact";
 
 export function createAgentMemory(deps: AgentMemoryDeps): AgentMemory {
   let warned = false;
@@ -245,6 +289,8 @@ export function createAgentMemory(deps: AgentMemoryDeps): AgentMemory {
     if (!space) return undefined;
     const access = await deps.service()!.agentAccess(space, task.projectId, task.id);
     const { mode } = access.store.getPolicy(access.scope);
+    // Erased while the layer was being opened.
+    if (gone.has(task.id)) return undefined;
     return (writing ? mode === "auto" : mode !== "off") ? access : undefined;
   };
   type Access = NonNullable<Awaited<ReturnType<typeof open>>>;
@@ -276,11 +322,69 @@ export function createAgentMemory(deps: AgentMemoryDeps): AgentMemory {
     const record = store.get(scope, id);
     if (!record || record.lifecycle !== "active") return undefined;
     const kind = kindOf(record.tags);
+    const sessionId = valueOf(record.tags, "cell");
+    const month = record.tags.includes("kind:summary") ? valueOf(record.tags, "month") : undefined;
     return {
       id: record.id, revision: record.revision, title: record.title, body: cleaned(record.body), at: record.updatedAt, kind,
+      ...(sessionId ? { sessionId } : {}), ...(month ? { month, sources: sourcesOf(record.tags) } : {}),
       handle: store.shortId(scope, record.id), tags: record.tags,
       ...(kind === "thread" && record.tags.includes("closed") ? { closed: true } : {}),
     };
+  };
+
+  /** Every record that carries `tag`. */
+  const tagged = ({ store, scope }: Access, tag: string): StoredListItem[] => {
+    const found: StoredListItem[] = [];
+    for (let offset = 0; offset < 5_000; offset += 200) {
+      const { items } = store.list(scope, { q: tag, limit: 200, offset });
+      found.push(...items);
+      if (items.length < 200) break;
+    }
+    return found;
+  };
+  const valueOf = (tags: readonly string[], name: string): string | undefined =>
+    tags.find((tag) => tag.startsWith(`${name}:`))?.slice(name.length + 1);
+  const sourcesOf = (tags: readonly string[]): string[] =>
+    tags.filter((tag) => tag.startsWith("from:")).flatMap((tag) => tag.slice(5).split(","));
+  const monthsOf = (access: Access): AgentMonth[] => tagged(access, "kind:summary")
+    .filter((item) => item.tags.includes("kind:summary"))
+    .map((item) => ({
+      key: valueOf(item.tags, "key") ?? "",
+      id: item.id,
+      revision: item.revision,
+      month: valueOf(item.tags, "month") ?? "",
+      active: item.lifecycle === "active",
+      sources: sourcesOf(item.tags),
+    }));
+
+  const upsert: AgentMemory["upsert"] = async (task, key, record) => {
+    try {
+      const access = await open(task, true);
+      if (!access) return undefined;
+      const { store, scope } = access;
+      const tag = keyTag(key);
+      // Forgotten records are listed too, so one the person forgot is found
+      // here and not written anew in other words.
+      const known = store.list(scope, { q: tag, limit: 200 }).items.filter((item) => item.tags.includes(tag));
+      if (!known.length) {
+        create(access, task, { ...record, tags: [...record.tags, tag], key });
+        return true;
+      }
+      const current = known.find((item) => item.lifecycle === "active" || item.lifecycle === "candidate");
+      const stored = current && store.get(scope, current.id) as (StoredRecord & { userLocked?: boolean }) | undefined;
+      if (!stored || stored.userLocked) return true;
+      const body = cleaned(record.body);
+      const title = clip(cleaned(record.title).replace(/\s+/g, " ") || body.replace(/\s+/g, " "), TITLE_LIMIT);
+      const tags = tagsOf({ ...record, tags: [...record.tags, tag] });
+      const aliases = aliasesOf(record);
+      // A new revision is shown to the agent again, so the same words make none.
+      if (!body || gone.has(task.id) || JSON.stringify([stored.title, stored.body, stored.tags, stored.aliases]) === JSON.stringify([title, body, tags, aliases])) return true;
+      store.update(scope, { id: stored.id, projectId: scope.projectId, expectedRevision: stored.revision, patch: { title, body, tags, aliases } }, "agent");
+      return true;
+    } catch (error) {
+      warn(error);
+      return false;
+    }
   };
 
   return {
@@ -327,30 +431,126 @@ export function createAgentMemory(deps: AgentMemoryDeps): AgentMemory {
       }
     },
 
-    async upsert(task, key, record) {
+    upsert,
+
+    async episodes(task) {
+      try {
+        const access = await open(task, false);
+        if (!access) return undefined;
+        const found: AgentEpisode[] = [];
+        for (const item of tagged(access, "kind:episode")) {
+          const sessionId = valueOf(item.tags, "cell");
+          if (item.lifecycle !== "active" || !sessionId || item.tags.includes("part")) continue;
+          const record = access.store.get(access.scope, item.id) as (StoredRecord & { userLocked?: boolean; pinned?: boolean }) | undefined;
+          if (!record || record.userLocked || record.pinned) continue;
+          found.push({ id: record.id, revision: record.revision, sessionId, body: cleaned(record.body) });
+        }
+        return found;
+      } catch (error) {
+        warn(error);
+        return undefined;
+      }
+    },
+
+    async months(task) {
+      try {
+        const access = await open(task, false);
+        return access && monthsOf(access);
+      } catch (error) {
+        warn(error);
+        return undefined;
+      }
+    },
+
+    async writeMonth(task, key, { month, body, aliases, sessionIds }) {
+      const names = sessionIds.map(sourceName);
+      const tags = ["kind:summary", `month:${month}`];
+      // As many names as a tag holds.
+      for (let from = 0; from < names.length; from += 8) tags.push(`from:${names.slice(from, from + 8).join(",")}`);
+      await upsert(task, key, { title: `Summary of ${month}`, body, tags, aliases, lifecycle: "active" });
       try {
         const access = await open(task, true);
-        if (!access) return undefined;
+        const written = access && monthsOf(access).find((item) => item.key === key && item.active);
+        return !!written && names.every((name) => written.sources.includes(name));
+      } catch (error) {
+        warn(error);
+        return false;
+      }
+    },
+
+    async forgetCell(task, sessionId) {
+      try {
+        const space = task.projectId && deps.spaceOf(task);
+        const service = deps.service();
+        if (!space || !service) return undefined;
+        const access = await service.agentAccess(space, task.projectId, task.id);
+        // Erased meanwhile: there is nothing left to forget or bring back.
+        if (gone.has(task.id)) return { records: 0, rebuild: [] };
         const { store, scope } = access;
-        const tag = keyTag(key);
-        // Forgotten records are listed too, so one the person forgot is found
-        // here and not written anew in other words.
-        const known = store.list(scope, { q: tag, limit: 200 }).items.filter((item) => item.tags.includes(tag));
-        if (!known.length) {
-          create(access, task, { ...record, tags: [...record.tags, tag], key });
-          return true;
+        let records = 0;
+        const forget = (item: { id: string; revision: number }): void => {
+          const { status } = store.forget(scope, { id: item.id, projectId: scope.projectId, expectedRevision: item.revision });
+          if (status !== "committed") throw Object.assign(new Error("not forgotten"), { code: status });
+          records += 1;
+        };
+        const name = sourceName(sessionId);
+        // Forgotten ones too: an earlier try may have stopped before the others were back.
+        const holding = monthsOf(access).filter((month) => month.sources.includes(name));
+        for (const month of holding) if (month.active) forget(month);
+        const tag = cellTag(sessionId);
+        for (const item of tagged(access, tag)) if (item.lifecycle !== "forgotten" && item.tags.includes(tag)) forget(item);
+
+        const held = new Set(monthsOf(access).flatMap((month) => (month.active ? month.sources : [])));
+        const episodes = holding.length ? tagged(access, "kind:episode") : [];
+        const rebuild = holding.map(({ month, sources }) => {
+          const wanted = new Set(sources.filter((source) => source !== name && !held.has(source)));
+          const items: AgentEpisode[] = [];
+          for (const item of episodes) {
+            const from = valueOf(item.tags, "cell");
+            if (!from || item.tags.includes("part") || !wanted.has(sourceName(from))) continue;
+            if (item.lifecycle === "superseded") {
+              // One the person put away is locked, and stays put away.
+              try { store.standing(scope, item.id, item.revision, "active"); }
+              catch (error) { if ((error as { code?: unknown }).code !== "forbidden") throw error; }
+            }
+            const record = store.get(scope, item.id);
+            if (record?.lifecycle === "active") items.push({ id: record.id, revision: record.revision, sessionId: from, body: cleaned(record.body) });
+          }
+          return { month, items };
+        }).filter((group) => group.items.length);
+        return { records, rebuild };
+      } catch (error) {
+        warn(error);
+        return undefined;
+      }
+    },
+
+    async sourceDeleted(task, sessionId) {
+      try {
+        const access = await open(task, true);
+        if (!access) return true;
+        const { store, scope } = access;
+        const tag = cellTag(sessionId);
+        for (const item of tagged(access, tag)) {
+          if (item.lifecycle !== "active" || !item.tags.includes(tag) || !item.tags.includes("kind:episode")
+            || item.tags.includes("part") || item.tags.includes(SOURCE_DELETED)) continue;
+          const record = store.get(scope, item.id);
+          if (!record) continue;
+          const { title, body, aliases } = record;
+          // A refusal is a record that is the person's: theirs stays as it is.
+          store.update(scope, { id: item.id, projectId: scope.projectId, expectedRevision: record.revision, patch: { title, body, aliases, tags: [...record.tags, SOURCE_DELETED] } }, "agent");
         }
-        const current = known.find((item) => item.lifecycle === "active" || item.lifecycle === "candidate");
-        const stored = current && store.get(scope, current.id) as (StoredRecord & { userLocked?: boolean }) | undefined;
-        if (!stored || stored.userLocked) return true;
-        const body = cleaned(record.body);
-        const title = clip(cleaned(record.title).replace(/\s+/g, " ") || body.replace(/\s+/g, " "), TITLE_LIMIT);
-        const tags = tagsOf({ ...record, tags: [...record.tags, tag] });
-        const aliases = aliasesOf(record);
-        // A new revision is shown to the agent again, so the same words make none.
-        if (!body || gone.has(task.id) || JSON.stringify([stored.title, stored.body, stored.tags, stored.aliases]) === JSON.stringify([title, body, tags, aliases])) return true;
-        store.update(scope, { id: stored.id, projectId: scope.projectId, expectedRevision: stored.revision, patch: { title, body, tags, aliases } }, "agent");
         return true;
+      } catch (error) {
+        warn(error);
+        return false;
+      }
+    },
+
+    async retire(task, id, revision) {
+      try {
+        const access = await open(task, true);
+        return access?.store.standing(access.scope, id, revision, "superseded").status === "committed";
       } catch (error) {
         warn(error);
         return false;

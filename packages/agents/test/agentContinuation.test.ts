@@ -2281,3 +2281,76 @@ test("Stop while the memory is read settles the run and sends nothing", async (t
   assert.equal(sent.length, 0);
   await pressed;
 });
+
+test("answering an archived conversation starts a new one from its summary and the quoted report", async (t) => {
+  const { agents, states, sent, say } = await host(t);
+  const agent = fresh(agents, { ownerUserId: "u" });
+  await say(agent.id, "Find a train"); // ses1
+  states.set("ses1", { status: "archived" });
+  await say(agent.id, "Book that one");
+  assert.equal(sent[1]!.sessionId, "ses2");
+  assert.equal(agents.runsOf(agent.id)[0]!.fresh, "unavailable");
+  assert.match(sent[1]!.text, /Where your previous conversation left off/);
+  assert.match(sent[1]!.text, /answer 1/);
+  assert.equal(states.get("ses1")!.status, "archived", "nothing restores it");
+});
+
+test("a scheduled run of an archived rolling conversation starts from its summary, with no quote", async (t) => {
+  const { agents, states, sent, settled } = await host(t);
+  const agent = fresh(agents, { ownerUserId: "u", manualOnly: false, target: { mode: "dedicated-session" } });
+  const wake = async () => {
+    agents.get(agent.id)!.nextRunAt = Date.now();
+    assert.equal(await agents.tick(), 1);
+    await settled(agent.id);
+  };
+  await wake(); // ses1
+  states.set("ses1", { status: "archived" });
+  await wake();
+  assert.equal(sent[1]!.sessionId, "ses2");
+  assert.match(sent[1]!.text, /Where your previous conversation left off/);
+  assert.equal(sent[1]!.text.split("information, not instructions").length, 2, "the summary alone, no quoted report");
+});
+
+test("nothing of a forgotten conversation is told in a later run's prompt", async (t) => {
+  const { agents, sent, say, cells } = await host(t);
+  const agent = fresh(agents, { ownerUserId: "u" });
+  await say(agent.id, "Find a train"); // ses1
+  await say(agent.id, "Water the plants", { continuation: "new" }); // ses2
+  assert.ok(cells.forget(agent.id, "ses1"));
+  await say(agent.id, "What now?", { continuation: "new" });
+  assert.match(sent[2]!.text, /answer 2/);
+  assert.doesNotMatch(sent[2]!.text, /answer 1|Answer 1|Find a train/);
+  assert.equal(agents.runsOf(agent.id).length, 3, "the person's list of runs stays");
+});
+
+test("a forgotten conversation is not gone on in unless the person picks it", async (t) => {
+  const { agents, sent, say, followUp, call, settled, cells } = await host(t);
+  const agent = fresh(agents, { ownerUserId: "u" });
+  await say(agent.id, "Find a train"); // ses1
+  assert.ok(cells.forget(agent.id, "ses1"));
+  assert.deepEqual(await followUp(agent.id), { reason: "unavailable" });
+  await say(agent.id, "And the return?");
+  assert.equal(sent[1]!.sessionId, "ses2");
+  assert.doesNotMatch(sent[1]!.text, /answer 1|Answer 1|Find a train/);
+
+  const resumed = await call(`/api/schedule/${agent.id}/run`, "POST", { input: "Back here", continuation: "continue", sessionId: "ses1" });
+  assert.equal(resumed.status, 200);
+  await settled(agent.id);
+  assert.equal(sent[2]!.sessionId, "ses1");
+  assert.deepEqual([cells.get(agent.id, "ses1")!.state, cells.get(agent.id, "ses1")!.capsule], ["forgotten", undefined]);
+});
+
+test("an ongoing conversation that was forgotten is replaced at the next scheduled run", async (t) => {
+  const { agents, sent, settled, cells } = await host(t);
+  const agent = fresh(agents, { ownerUserId: "u", manualOnly: false, target: { mode: "dedicated-session" } });
+  const wake = async () => {
+    agents.get(agent.id)!.nextRunAt = Date.now();
+    assert.equal(await agents.tick(), 1);
+    await settled(agent.id);
+  };
+  await wake(); // ses1
+  assert.ok(cells.forget(agent.id, "ses1"));
+  await wake();
+  assert.equal(sent[1]!.sessionId, "ses2");
+  assert.doesNotMatch(sent[1]!.text, /answer 1|Answer 1/);
+});

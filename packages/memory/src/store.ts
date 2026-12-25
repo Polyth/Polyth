@@ -191,6 +191,10 @@ export interface MemoryStore {
   /** `approver` is recorded as `approvedBy` when the record becomes active. */
   review(scope: MemoryScope, id: string, expectedRevision: number, lifecycle: Extract<MemoryLifecycle, "active" | "candidate" | "archived" | "superseded">, approver?: { userId: string }): MemoryReceiptDto;
   restore(scope: MemoryScope, id: string, expectedRevision: number, sourceRevision: number): MemoryReceiptDto;
+  /** An agent folding its own records, or bringing them back: `active` to
+   * `superseded` or the other way, in its own layer only. Sets no lock, and
+   * refuses a record that is locked, pinned or forgotten. */
+  standing(scope: MemoryScope, id: string, expectedRevision: number, lifecycle: "active" | "superseded"): MemoryReceiptDto;
   forget(scope: MemoryScope, input: MemoryForgetInput): MemoryReceiptDto;
   clear(scope: MemoryScope, expectedGeneration: string): MemoryReceiptDto;
   recall(scope: MemoryScope, input: MemoryRecallInput): MemoryContribution;
@@ -1558,6 +1562,17 @@ export function createMemoryStore(db: DatabaseSync, expectedSpaceId?: string, no
       const approvedBy = approver && lifecycle === "active" ? { userId: approver.userId, at: now() } : undefined;
       if (approvedBy && (typeof approvedBy.userId !== "string" || !approvedBy.userId.trim() || approvedBy.userId.length > 128)) fail("approver is invalid");
       return updateRecord(scope, { id, projectId: scope.projectId, expectedRevision, patch: { lifecycle } } as MemoryPatchInput, "user", approvedBy);
+    },
+    standing(scope, id, expectedRevision, lifecycle) {
+      assertScope(scope);
+      const row = grantedRow(scope, id) as MemoryRow | undefined;
+      if (!row) fail("memory record not found", "not-found");
+      const loaded = row as MemoryRow;
+      if (loaded.layer !== "agent" || scope.principalId !== `agent:${loaded.owner_id}`) fail("only an agent's own records", "forbidden");
+      if (loaded.pinned === 1) fail("memory record is pinned", "forbidden");
+      const from = lifecycle === "active" ? "superseded" : "active";
+      if (loaded.lifecycle !== from) fail(`memory record is not ${from}`, "conflict");
+      return updateRecord(scope, { id: loaded.id, projectId: scope.projectId, expectedRevision, patch: { lifecycle } } as MemoryPatchInput, "agent");
     },
     restore(scope, id, expectedRevision, sourceRevision) {
       assertScope(scope);

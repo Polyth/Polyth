@@ -171,3 +171,48 @@ test("an erase that fails is kept without any words and done after a restart", a
   await start().retryErases(["s"]);
   assert.deepEqual(owners(), []);
 });
+
+test("summaries brought back after a forget are not locked, and can be folded again", async (t) => {
+  const { store, scope, memory, all } = real(t);
+  const sessions = ["s1", "s2", "s3"];
+  for (const sessionId of sessions) {
+    await memory.upsert(task, `episode:${sessionId}`, { title: sessionId, body: `Note of ${sessionId}`, tags: ["kind:episode"], lifecycle: "active", sessionId });
+  }
+  assert.ok(await memory.writeMonth(task, "month:2026-01", { month: "2026-01", body: "The month", aliases: [], sessionIds: sessions }));
+  for (const item of (await memory.episodes(task))!) assert.ok(await memory.retire(task, item.id, item.revision));
+  assert.deepEqual(await memory.episodes(task), []);
+  // No rebuild follows: the model failed.
+  const gone = (await memory.forgetCell(task, "s1"))!;
+  assert.deepEqual(gone.rebuild.map((group) => group.items.map((item) => item.sessionId).sort()), [["s2", "s3"]]);
+  const back = all().filter((item) => item.lifecycle === "active").map((item) => store.get(scope, item.id)!);
+  assert.deepEqual(back.map((item) => [item.title, item.userLocked]).sort(), [["s2", false], ["s3", false]]);
+  assert.deepEqual((await memory.episodes(task))!.map((item) => item.sessionId).sort(), ["s2", "s3"]);
+});
+
+test("nothing is written, folded or marked for an erased agent, one erased meanwhile included", async (t) => {
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  const store = createMemoryStore(db, "s");
+  const scope = { spaceId: "s", projectId: "p", principalId: "agent:a1", layers: [{ layer: "agent" as const, agentId: "a1" }] };
+  let held: Promise<void> | undefined;
+  const service = {
+    agentAccess: async () => { await held; return { store, scope }; },
+    eraseAgent: async () => 0,
+  } as unknown as AgentMemoryService;
+  const memory = createAgentMemory({ service: () => service, spaceOf: () => ({}) });
+  await memory.upsert(task, "episode:s1", { title: "s1", body: "Note", tags: ["kind:episode"], lifecycle: "active", sessionId: "s1" });
+  const before = store.list(scope, {}).items.map((item) => [item.id, item.revision, item.lifecycle]);
+  const [only] = store.list(scope, {}).items;
+  let release!: () => void;
+  held = new Promise<void>((resolve) => { release = resolve; });
+  const writes = [
+    memory.writeMonth(task, "month:2026-01", { month: "2026-01", body: "The month", aliases: [], sessionIds: ["s1"] }),
+    memory.retire(task, only!.id, only!.revision),
+    memory.sourceDeleted(task, "s1"),
+    memory.forgetCell(task, "s1"),
+  ];
+  await memory.erase({ ...task, spaceId: "s" } as ScheduleTask);
+  release();
+  await Promise.all(writes);
+  assert.deepEqual(store.list(scope, {}).items.map((item) => [item.id, item.revision, item.lifecycle]), before);
+});

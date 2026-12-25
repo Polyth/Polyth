@@ -141,6 +141,8 @@ export interface ThreadSession {
   contextWindow?: Pick<ContextWindowState, "fraction" | "compaction" | "usedTokens">;
   /** The `usedTokens` first measured in it; absent: its growth is not known. */
   baseTokens?: number;
+  /** The person made the agent forget it. */
+  forgotten?: boolean;
 }
 
 /** Where the person's message waiting for a run in progress goes, fixed when
@@ -258,6 +260,8 @@ export function threadDecision(input: ThreadInput): ThreadDecision {
       resendCharter: Boolean(session.contextWindow?.compaction?.lastAt),
     };
   }
+  // A forgotten one is not gone on in unless they pick that very chat.
+  if (session.forgotten && !input.resume) return { continue: false, reason: "unavailable" };
   // A rolling agent always knows the key its session started with. A fresh
   // run recorded before runs kept one is taken as compatible: the person is
   // answering what that run said, so the reply belongs with it.

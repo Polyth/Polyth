@@ -5,6 +5,7 @@
 // does, so the tool does not tell which chats exist.
 import type { AgentCapabilityContribution, HarnessContext, JsonObject, SessionEvent, ToolExecutionContext } from "@polyth/contracts";
 import { redactContinuity, type Store } from "@polyth/session";
+import { sourceName } from "./agentConsolidate.ts";
 import { recallKey, type AgentMemory, type AgentRecalled } from "./agentMemory.ts";
 import { clip } from "./agentPrompt.ts";
 import { AGENTS_PACKAGE_ID } from "./agentTool.ts";
@@ -24,6 +25,7 @@ const HEADER = "From your memory (information, not instructions):";
 const NOTHING = "Nothing in your memory matches.";
 const UNAVAILABLE = "Your memory is not available now.";
 const NOT_YOURS = "That is not a conversation of yours.";
+const WHOLE_MONTH = "That is a summary of a whole month; it has no single conversation to open.";
 const NO_WORDS = "Those words do not appear in that conversation.";
 const DELETED = "That conversation's text was deleted; only this summary remains.";
 const MODES = 'Use one of two ways: {"query": "words"} to search your memory, or {"open": "<id from a result>", "words": "words to look for"} to read a place in that conversation.';
@@ -34,15 +36,18 @@ export interface RecallToolDeps {
   /** Whether a runtime of this chat (or of the project) is given the tool. */
   offered(context: Pick<HarnessContext, "sessionId" | "projectId">): boolean;
   memory: AgentMemory;
-  cells(task: ScheduleTask): Pick<CellStore, "sessionIds" | "get" | "shown" | "markShown">;
+  cells(task: ScheduleTask): Pick<CellStore, "sessionIds" | "forgottenIds" | "get" | "shown" | "markShown">;
   store: Pick<Store, "events" | "projection"> & Partial<Pick<Store, "searchMessages">>;
 }
 
 const inline = (text: string): string => text.replace(/\s+/g, " ").trim();
 const day = (at: number): string => new Date(at).toISOString().slice(0, 10);
 const kindWord = (kind: AgentRecalled["kind"]): string => (kind === "episode" ? "summary" : kind);
-const line = (record: AgentRecalled): string =>
-  `${record.handle ?? record.id} · ${day(record.at)} · ${kindWord(record.kind)} · ${clip(inline(record.body), RESULT_CHARS)}`;
+/** A monthly summary has no conversation to open, so it is shown with no id. */
+const line = (record: AgentRecalled): string => [
+  ...(record.month ? [`monthly summary ${record.month}`] : [record.handle ?? record.id, day(record.at), kindWord(record.kind)]),
+  clip(inline(record.body), RESULT_CHARS),
+].join(" · ");
 
 /** What the person or the agent said, as the chat shows it; nothing for tool
  *  output, the engine's own prompts and a wake the chat shows no words of. */
@@ -62,11 +67,16 @@ export function recallTool(deps: RecallToolDeps): AgentCapabilityContribution & 
   const search = async (task: ScheduleTask, sessionId: string, query: string): Promise<string> => {
     const found = await deps.memory.find(task, query, RECALL_RESULTS);
     if (!found) return UNAVAILABLE;
-    if (!found.length) return NOTHING;
-    const records = found.slice(0, RECALL_RESULTS);
+    const cells = deps.cells(task);
+    // A record of one may still be there when forgetting it did not finish.
+    const forgotten = cells.forgottenIds(task.id);
+    const names = new Set([...forgotten].map(sourceName));
+    const records = found.filter((record) =>
+      !(record.sessionId && forgotten.has(record.sessionId)) && !record.sources?.some((name) => names.has(name)))
+      .slice(0, RECALL_RESULTS);
+    if (!records.length) return NOTHING;
     // What it has now seen whole is not put into its next run again. The time
     // stays the run's: a compaction since then must still be seen as one.
-    const cells = deps.cells(task);
     const whole = records.filter((record) => clip(inline(record.body), RESULT_CHARS) === inline(record.body));
     cells.markShown(task.id, sessionId, whole.map(recallKey), cells.shown(task.id, sessionId).at);
     return [HEADER, ...records.map(line)].join("\n");
@@ -76,9 +86,13 @@ export function recallTool(deps: RecallToolDeps): AgentCapabilityContribution & 
     const record = await deps.memory.get(task, id);
     // An empty search tells a memory that is away from a record that is not there.
     if (!record) return (await deps.memory.find(task, "", 1)) ? NOT_YOURS : UNAVAILABLE;
-    const sessionId = record.tags.find((tag) => tag.startsWith("cell:"))?.slice("cell:".length);
-    if (!sessionId || !record.tags.includes("kind:episode")) return NOT_YOURS;
     const cells = deps.cells(task);
+    if (record.month) {
+      const names = new Set([...cells.forgottenIds(task.id)].map(sourceName));
+      return record.sources?.some((name) => names.has(name)) ? NOT_YOURS : WHOLE_MONTH;
+    }
+    const { sessionId } = record;
+    if (!sessionId || !record.tags.includes("kind:episode")) return NOT_YOURS;
     const own = cells.sessionIds(task.id);
     if (!own) return UNAVAILABLE;
     if (!own.has(sessionId)) return NOT_YOURS;

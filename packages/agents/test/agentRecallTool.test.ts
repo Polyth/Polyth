@@ -155,3 +155,39 @@ test("while the record of sessions cannot be read, nothing is opened and the sea
   assert.equal(await call({ open: id, words: "talk" }), "Your memory is not available now.");
   assert.deepEqual(searched, []);
 });
+
+test("a search leaves out what comes from a forgotten conversation, records still there included", async (t) => {
+  const { call, episode, agentMemory, cells, rows } = await rig(t);
+  await episode("Kept talk", "old1");
+  const id = await episode("Forgotten talk", "old2");
+  await agentMemory.save(task, [{ key: "f", title: "Forgotten talk fact", body: "Forgotten talk fact", tags: [], lifecycle: "active", sessionId: "old2" }]);
+  await agentMemory.writeMonth(task, "month:2026-01", { month: "2026-01", body: "January talk with the forgotten one", aliases: [], sessionIds: ["old2", "old1"] });
+  assert.ok(rows.length >= 4);
+  cells.forget(task.id, "old2");
+  const output = await call({ query: "talk" });
+  assert.match(output, /Kept talk/);
+  assert.doesNotMatch(output, /Forgotten|January/);
+  assert.equal(await call({ open: id, words: "talk" }), REFUSED);
+});
+
+test("an archived conversation is opened; a deleted one says only its summary is left", async (t) => {
+  const { call, episode, chat, store, agentMemory, cells } = await rig(t);
+  await chat("old", { status: "archived" });
+  await store.append("old", "assistant/message", { text: "The rollback is on Friday" });
+  const archived = await episode("About the deploy", "old");
+  cells.close(task.id, "old", 2, "idle");
+  cells.archived(task.id, "old", 3);
+  assert.match(await call({ open: archived, words: "rollback" }), /you: The rollback is on Friday/);
+  const gone = await episode("We agreed on Monday", "deleted");
+  await agentMemory.sourceDeleted(task, "deleted");
+  assert.match(await call({ open: gone, words: "Monday" }), /^That conversation's text was deleted; only this summary remains\./);
+});
+
+test("a monthly record is shown with its month and offers no conversation to open", async (t) => {
+  const { call, agentMemory, rows } = await rig(t);
+  await agentMemory.writeMonth(task, "month:2026-01", { month: "2026-01", body: "January in short", aliases: [], sessionIds: ["a", "b"] });
+  const [, line] = (await call({ query: "january" })).split("\n");
+  assert.equal(line, "monthly summary 2026-01 · January in short");
+  assert.equal(await call({ open: rows.at(-1).id, words: "January" }),
+    "That is a summary of a whole month; it has no single conversation to open.");
+});

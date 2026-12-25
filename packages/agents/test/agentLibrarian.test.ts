@@ -6,7 +6,11 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { ScheduleRunRecord, ScheduleTask } from "../src/index.ts";
 import { DIGEST_TIMEOUT_MS } from "../src/agentDigest.ts";
-import { LIBRARIAN_DAILY_CALLS, createLibrarian } from "../src/agentLibrarian.ts";
+import {
+  ARCHIVE_DAILY_CAP, LIBRARIAN_DAILY_CALLS, OPEN_QUESTION_WAIT_MS, createLibrarian,
+  type LibrarianSessions, type SessionState,
+} from "../src/agentLibrarian.ts";
+import { agentSessionState } from "../src/agentArchive.ts";
 import { FOLLOW_UP_WINDOW_MS } from "../src/agentThread.ts";
 import { CellStore } from "../src/cellStore.ts";
 import type { AgentMemory, AgentRecordInput } from "../src/agentMemory.ts";
@@ -32,7 +36,7 @@ const answer = (capsule: string) => JSON.stringify({
 });
 
 /** The librarian over a real store, with a clock and a small model the test holds. */
-function library(t: TestContext, archiveName = "runs.sqlite", memory?: AgentMemory) {
+function library(t: TestContext, archiveName = "runs.sqlite", memory?: AgentMemory, sessions?: LibrarianSessions) {
   const dir = mkdtempSync(join(tmpdir(), "polyth-agent-librarian-"));
   const file = archiveFileFor(join(dir, "schedule.json"));
   const cells = new CellStore(file);
@@ -62,6 +66,7 @@ function library(t: TestContext, archiveName = "runs.sqlite", memory?: AgentMemo
       return model.reply();
     },
     ...(memory ? { memory } : {}),
+    ...(sessions ? { sessions } : {}),
     now: () => clock.now,
   });
   const librarian = start();
@@ -722,6 +727,12 @@ function remembering() {
       return { refused: [], failed: state.saveFails ? records.map((_, index) => index) : [] };
     },
     recall: async () => undefined,
+    episodes: async () => [],
+    months: async () => [],
+    writeMonth: async () => false,
+    retire: async () => false,
+    forgetCell: async () => ({ records: 0, rebuild: [] }),
+    sourceDeleted: async () => true,
     find: async () => undefined,
     get: async () => undefined,
     erase: async () => {},
@@ -904,4 +915,137 @@ test("each compaction of a session is kept as a part of its own", async (t) => {
   assert.equal(kept.upserts[1]!.body.length, 1200);
   await librarian.compacted(agentOf([], { ownerUserId: undefined }), "s1", "No owner", 3);
   assert.equal(kept.upserts.length, 2);
+});
+
+const HOUR = 60 * MINUTE;
+
+/** Sessions as the session service would answer for them. */
+function sessionsFake() {
+  const fake = {
+    states: new Map<string, SessionState | undefined>(),
+    archived: [] as string[],
+    refuse: false,
+    service: {
+      state: async (_task: ScheduleTask, sessionId: string) =>
+        (fake.states.has(sessionId) ? fake.states.get(sessionId) : { state: "idle", lastAt: START } satisfies SessionState),
+      archive: async (_task: ScheduleTask, sessionId: string) => {
+        if (fake.refuse) throw new Error("no");
+        fake.archived.push(sessionId);
+        return true;
+      },
+    } as LibrarianSessions,
+  };
+  return fake;
+}
+
+/** One finished, digested conversation `s1` started at START. */
+function finished(t: TestContext, history: ScheduleRunRecord[] = [run("r1", "s1", START)], over: Partial<ScheduleTask> = {}) {
+  const sessions = sessionsFake();
+  const kit = library(t, "runs.sqlite", undefined, sessions.service);
+  const task = agentOf(history, over);
+  kit.librarian.runStarted(task, "s1", START);
+  kit.cells.close(task.id, "s1", START, "idle");
+  kit.cells.setCapsule(task.id, "s1", "Summary", "runs", { done: true });
+  const at = async (ms: number) => { kit.clock.now = START + ms; await kit.librarian.tick([task]); };
+  return { ...kit, sessions, task, at };
+}
+const stateOf = (kit: { cells: CellStore }, sessionId = "s1") => kit.cells.get("a1", sessionId)!.state;
+
+test("a summarised session is archived after 24 hours, not before", async (t) => {
+  const kit = finished(t);
+  await kit.at(23 * HOUR);
+  assert.deepEqual([kit.sessions.archived, stateOf(kit)], [[], "digested"]);
+  await kit.at(25 * HOUR);
+  assert.deepEqual([kit.sessions.archived, stateOf(kit)], [["s1"], "archived"]);
+});
+
+test("the current, a busy, a lately restored or a foreign session is not archived", async (t) => {
+  const current = finished(t, [run("r1", "s1", START)], { lastSessionId: "s1" });
+  await current.at(25 * HOUR);
+  assert.deepEqual(current.sessions.archived, []);
+  for (const state of [{ state: "busy" }, { state: "idle", lastAt: START + 24 * HOUR }, undefined] as const) {
+    const kit = finished(t);
+    kit.sessions.states.set("s1", state);
+    await kit.at(25 * HOUR);
+    assert.deepEqual([kit.sessions.archived, stateOf(kit)], [[], "digested"]);
+  }
+});
+
+test("a restored session waits a full day again", async (t) => {
+  const kit = finished(t);
+  kit.sessions.states.set("s1", { state: "idle", lastAt: START + 30 * HOUR });
+  await kit.at(40 * HOUR);
+  assert.deepEqual(kit.sessions.archived, []);
+  await kit.at(55 * HOUR);
+  assert.deepEqual(kit.sessions.archived, ["s1"]);
+  kit.librarian.runStarted(kit.task, "s1", START + 60 * HOUR);
+  assert.equal(stateOf(kit), "open");
+});
+
+test("an open question waits seven days, unless the person wrote since", async (t) => {
+  const asks = run("r1", "s1", START, { needs: [{ text: "Which?", kind: "question" }] });
+  const kit = finished(t, [asks]);
+  await kit.at(25 * HOUR);
+  assert.deepEqual(kit.sessions.archived, []);
+  await kit.at(OPEN_QUESTION_WAIT_MS + MINUTE);
+  assert.deepEqual(kit.sessions.archived, ["s1"]);
+  const answered = finished(t, [said("r2", "s2", START + HOUR, "That one"), asks]);
+  await answered.at(26 * HOUR);
+  assert.deepEqual(answered.sessions.archived, ["s1"]);
+});
+
+test("a refused archive is tried again an hour later", async (t) => {
+  const kit = finished(t);
+  kit.sessions.refuse = true;
+  await kit.at(25 * HOUR);
+  kit.sessions.refuse = false;
+  await kit.at(25 * HOUR + MINUTE);
+  assert.deepEqual([kit.sessions.archived, stateOf(kit)], [[], "digested"]);
+  await kit.at(27 * HOUR);
+  assert.deepEqual(kit.sessions.archived, ["s1"]);
+});
+
+test("closed cells: without a summary never, with one from the runs when the model is put off", async (t) => {
+  const kit = finished(t);
+  for (const sessionId of ["bare", "waiting"]) {
+    kit.cells.touch("a1", sessionId, START);
+    kit.cells.close("a1", sessionId, START, "idle");
+  }
+  kit.cells.setCapsule("a1", "waiting", "From the runs", "runs", { done: false });
+  kit.cells.digestLater("a1", "waiting", START + 30 * 24 * HOUR);
+  kit.cells.digestLater("a1", "bare", START + 30 * 24 * HOUR);
+  for (let minute = 0; minute < 4; minute += 1) await kit.at(25 * HOUR + minute * MINUTE);
+  assert.deepEqual(kit.sessions.archived.sort(), ["s1", "waiting"]);
+  assert.equal(stateOf(kit, "bare"), "closed");
+});
+
+test("one session a tick, a day's cap for each agent, none for an ineligible one", async (t) => {
+  const sessions = sessionsFake();
+  const kit = library(t, "runs.sqlite", undefined, sessions.service);
+  kit.cells.backfill("a1", Array.from({ length: ARCHIVE_DAILY_CAP + 5 }, (_, index) => (
+    { sessionId: `s${index}`, openedAt: START, movedAt: START })));
+  kit.clock.now = START + 25 * HOUR;
+  await kit.librarian.tick([agentOf([], { source: "loop-file" })]);
+  await kit.librarian.tick([agentOf()]);
+  assert.equal(sessions.archived.length, 1);
+  for (let index = 0; index < ARCHIVE_DAILY_CAP + 4; index += 1) await kit.librarian.tick([agentOf()]);
+  assert.equal(sessions.archived.length, ARCHIVE_DAILY_CAP);
+});
+
+test("only this agent's own agent session is told of", async () => {
+  const projection = { id: "s1", projectId: "p", purpose: "agent", status: "idle", updatedAt: 5 } as never;
+  const service = (over: object = {}, maker = "a1") => async () => ({
+    events: async () => [{ type: "schedule/run-started", data: { taskId: maker } }],
+    snapshot: async () => ({ ...(projection as object), ...over }),
+    queueList: async () => [],
+  }) as never;
+  const task = { id: "a1", projectId: "p" } as ScheduleTask;
+  assert.deepEqual(await agentSessionState(task, "s1", projection, service()), { state: "idle", lastAt: 5 });
+  assert.equal(await agentSessionState(task, "s1", projection, service({}, "a2")), undefined);
+  assert.equal(await agentSessionState(task, "s1", { ...(projection as object), purpose: undefined } as never, service()), undefined);
+  assert.deepEqual(await agentSessionState(task, "s1", projection, service({ status: "waiting" })), { state: "busy", running: true });
+  for (const over of [{ attention: { questions: 0, permissions: 1 } }, { pinned: { position: 0 } }]) {
+    assert.deepEqual(await agentSessionState(task, "s1", projection, service(over)), { state: "busy" });
+  }
+  assert.deepEqual(await agentSessionState(task, "s1", undefined, service()), { state: "gone" });
 });
