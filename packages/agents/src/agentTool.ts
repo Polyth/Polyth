@@ -31,6 +31,8 @@ interface AgentsToolDeps {
   access(space: SpaceContext, task: ScheduleTask): "own" | "admin" | "none";
   /** Registered integration event sources (GitHub, Monitoring…). */
   sources?(): AgentEventSourceDescriptor[];
+  /** The notes for the next wake that may be shown; all of them without it. */
+  notes?(task: ScheduleTask): ScheduleTask["nextWake"];
 }
 
 const inputSchema: JsonObject = {
@@ -288,13 +290,14 @@ export function createAgentsTool(deps: AgentsToolDeps): AgentCapabilityContribut
     if (action === "get") {
       const task = await agentOf(space, input, "see");
       if (deps.access(space, task) !== "own") return { output: summary(task) };
+      const notes = deps.notes ? deps.notes(task) : task.nextWake;
       return {
         output: [
           summary(task),
           `Charter:\n${task.prompt}`,
           task.notebook ? `Notebook:\n${task.notebook}` : "Notebook: empty",
           ...(task.duties?.length ? [`Always looks after:\n${task.duties.map((duty) => `- ${duty.text}`).join("\n")}`] : []),
-          ...(task.nextWake?.length ? [`For the next wake:\n${task.nextWake.map((note) => `- ${note.text}`).join("\n")}`] : []),
+          ...(notes?.length ? [`For the next wake:\n${notes.map((note) => `- ${note.text}`).join("\n")}`] : []),
           ...(task.eventTriggers?.length
             ? [`Event wakes:\n${task.eventTriggers.map(({ tokenHash: _hash, ...trigger }: AgentEventTrigger & { tokenHash?: string }) => `- ${JSON.stringify(trigger)}`).join("\n")}`]
             : []),

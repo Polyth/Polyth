@@ -1,7 +1,7 @@
 // The report contract: how a run tells the person what it amounts to. The
 // last `Report:` line of the run's final message carries a signal and a
 // headline; `Remember:` lines are durable notes the agent keeps in its
-// notebook. Pure and browser-safe: the server parses settled runs with it and
+// memory or its notebook. Pure and browser-safe: the server parses settled runs with it and
 // the editor's preview shows the same instructions the agent receives.
 import { SESSION_MENTION_SCHEME, sessionReferences, withoutSessionLinks } from "@polyth/contracts";
 import type { AgentRunArtifact } from "./index.ts";
@@ -66,7 +66,7 @@ export interface AgentReport {
 
 export const HEADLINE_LIMIT = 160;
 export const REMEMBER_LINE_LIMIT = 300;
-export const REMEMBER_PER_RUN = 5;
+export const REMEMBER_PER_RUN = 8;
 export const NEED_TEXT_LIMIT = 120;
 export const NEED_DETAIL_LIMIT = 240;
 export const NEEDS_PER_RUN = 3;
@@ -580,7 +580,7 @@ export const REPORT_INSTRUCTIONS = [
   "When you cannot go on without the user's answer in words, ask one short question with a line \"Asks you: <question> — <answer> | <answer>\": two to five short answers they can press, or none when only they know it; write \"Asks you (several):\" when more than one may be chosen. You are woken with what they said. Do not repeat the question in the message.",
   "When a request you made earlier no longer waits (the user did it, or it stopped mattering), close it with a line \"Resolved: <the same words>\".",
   "If you start background work and end your turn to wait for it, leave out the Report line until the final message: a message without it while that work runs is not your report.",
-  "For anything later runs should know (a preference, a decision, a state to track), add a line \"Remember: <note>\". Keep notes short; they go into your notebook.",
+  "For anything later runs should know (a preference, a decision, a state to track), add a line \"Remember: <note>\". Keep notes short; they are kept for your later runs.",
   "List what you produced that the person may want to open with a line \"Artifact: <project-relative path or http(s) link> — <short title, optional>\".",
   "List only what the person would open (deliverables: a draft, a report file, a PR or issue link), not every file touched.",
   DUTY_INSTRUCTION,

@@ -27,7 +27,15 @@ export function redactContinuity(text: string, secrets: readonly string[] = []):
     text = text.split(secret).join("[redacted]");
   }
   return redactPrivateKeys(text)
-    .replace(/\b(?:Bearer|Basic)\s+[A-Za-z0-9+/_.=:-]+/gi, "[redacted authorization]")
+    .replace(
+      /(authorization["']?\s*[:=]\s*)?(\b(?:Bearer|Basic)\s+([A-Za-z0-9+/_.=:-]+))/gi,
+      (match, header: string | undefined, _schemeAndValue: string, value: string) => {
+        if (header) return `${header}[redacted authorization]`;
+        const looksLikeCredential = value.length >= 24 ||
+          (value.length >= 8 && (/[0-9]/.test(value) || /[a-z][A-Z]/.test(value) || /[+/=_]/.test(value)));
+        return looksLikeCredential ? "[redacted authorization]" : match;
+      },
+    )
     .replace(/\b(?:sk-(?:ant-)?[A-Za-z0-9_-]{8,}|gh[pousr]_[A-Za-z0-9_]{10,}|github_pat_[A-Za-z0-9_]+|eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)\b/g, "[redacted token]")
     .replace(/((?:api[_-]?key|access[_-]?token|refresh[_-]?token|authorization|password|client[_-]?secret)["']?\s*[:=]\s*)(?:"[^"\n]*"|'[^'\n]*'|[^\s,;}]+)/gi, "$1[redacted]");
 }

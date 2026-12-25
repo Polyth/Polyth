@@ -214,7 +214,11 @@ that person's note in one project, without one it is about them everywhere).
 A caller reaches a layer only through `MemoryScope.layers`, a server-minted
 list of grants; without it a scope sees exactly the project layer. Only
 `chatAccess` grants `person` to a chat, and only one private to that person;
-the rules are in [Spaces §14.6](../architecture/spaces-and-tenancy.md). The
+the rules are in [Spaces §14.6](../architecture/spaces-and-tenancy.md). Only
+`agentAccess` grants `agent`, one agent's and nothing beside it, to the agents
+package's server code ([Agents](architecture.md)); no route or tool reaches
+that layer. In it, `create` refuses words the owner made the agent forget
+(`denied`, `forgotten`; case and spacing do not count). The
 generic routes, export and clear stay on the project layer. A person reaches
 their own notes through `/api/memory/personal*`, shown as My notes in Project
 settings → Memory once someone else can open the project or they already hold

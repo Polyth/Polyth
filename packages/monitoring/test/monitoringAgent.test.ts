@@ -144,6 +144,8 @@ test("the Monitoring agent is made once, visible, waking on Monitoring only for 
   assert.equal(input.title, "Моніторинг");
   assert.equal(input.manualOnly, true);
   assert.deepEqual(input.target, { mode: "dedicated-session" });
+  // Not an agent a person made: the person's default does not apply to it.
+  assert.equal(input.conversations, "manual");
   const trigger = (input.eventTriggers as Array<Record<string, unknown>>)[0]!;
   assert.deepEqual([trigger.id, trigger.kind, trigger.source], [RESPONDER_TRIGGER_ID, "integration", "monitoring"]);
   assert.deepEqual(trigger.filters, [{ field: "route", op: "equals", value: "agent" }]);

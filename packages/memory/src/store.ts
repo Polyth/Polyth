@@ -67,6 +67,14 @@ export function personalUpkeepScope(spaceId: string, userId: string): MemoryScop
   return { spaceId, projectId: `${PERSONAL_UPKEEP_KEY}${userId}`, principalId: userId, layers: [{ layer: "person", userId }] };
 }
 
+const AGENT_UPKEEP_KEY = "@agent:";
+
+/** The scope an agent's upkeep runs in: its own layer and nothing else.
+ * `agentId` must come from the store's own list. */
+export function agentUpkeepScope(spaceId: string, agentId: string): MemoryScope {
+  return { spaceId, projectId: `${AGENT_UPKEEP_KEY}${agentId}`, principalId: "system", layers: [{ layer: "agent", agentId }] };
+}
+
 /** A scope for the Space's upkeep rules; it reaches no notes. */
 export function spaceUpkeepScope(spaceId: string, principalId: string): MemoryScope {
   return { spaceId, projectId: UPKEEP_DEFAULTS_KEY, principalId: principalId || "system", layers: [] };
@@ -157,7 +165,15 @@ export interface MemoryStore {
   /** Agent-facing search with recall's semantics: active records only, any
    * query term may match, ranked like recall, policy exclusions applied.
    * `list` keeps the management page's substring filter over every lifecycle. */
-  search(scope: MemoryScope, query: { q: string; limit?: number }): MemoryListPage;
+  search(scope: MemoryScope, query: {
+    q: string; limit?: number;
+    /** Leave a match out before the list is cut, so records the caller already
+     * has neither take a place nor count as used. */
+    accept?: (record: MemoryRecordDto) => boolean;
+    /** After the matches, the newest active records `take` picks, at most
+     * `limit` more: they need no word in common with `q`. */
+    fill?: { limit: number; take: (record: MemoryRecordDto) => boolean };
+  }): MemoryListPage;
   /** `search` over the project layer of several projects of this Space, ranked
    * together. The caller has already checked that the person may open every
    * listed project; a project whose memory is off, or that never enabled it,
@@ -168,11 +184,17 @@ export interface MemoryStore {
   /** The handle agents see for a record: the start of its id, as long as that
    * names one record among those this scope can reach. */
   shortId(scope: MemoryScope, id: string): string;
+  /** In an agent's layer, words its owner made it forget are refused:
+   * `denied`, message `forgotten`; so they are in the agent's own `update`. */
   create(scope: MemoryScope, input: MemoryCreateInput, options?: MemoryWriteOptions): MemoryReceiptDto;
   update(scope: MemoryScope, input: MemoryPatchInput, actor?: "user" | "agent" | "system"): MemoryReceiptDto;
   /** `approver` is recorded as `approvedBy` when the record becomes active. */
   review(scope: MemoryScope, id: string, expectedRevision: number, lifecycle: Extract<MemoryLifecycle, "active" | "candidate" | "archived" | "superseded">, approver?: { userId: string }): MemoryReceiptDto;
   restore(scope: MemoryScope, id: string, expectedRevision: number, sourceRevision: number): MemoryReceiptDto;
+  /** An agent folding its own records, or bringing them back: `active` to
+   * `superseded` or the other way, in its own layer only. Sets no lock, and
+   * refuses a record that is locked, pinned or forgotten. */
+  standing(scope: MemoryScope, id: string, expectedRevision: number, lifecycle: "active" | "superseded"): MemoryReceiptDto;
   forget(scope: MemoryScope, input: MemoryForgetInput): MemoryReceiptDto;
   clear(scope: MemoryScope, expectedGeneration: string): MemoryReceiptDto;
   recall(scope: MemoryScope, input: MemoryRecallInput): MemoryContribution;
@@ -209,6 +231,10 @@ export interface MemoryStore {
   personalBytes(scope: MemoryScope, userId: string): number;
   /** Delete a person's notes in this Space, with their history. */
   purgePerson(scope: MemoryScope, userId: string): number;
+  /** Delete an agent's layer in this Space: its records with their words,
+   * history, use counts, receipts and upkeep. Returns how many records.
+   * Whatever the memory mode says: an erase is not a write. */
+  purgeAgent(scope: MemoryScope, agentId: string): number;
   /** Count an agent's use of notes (recall, search, read). Buffered and
    * written a few seconds later; never a new revision. Best effort. */
   noteUse(ids: readonly string[]): void;
@@ -227,6 +253,11 @@ export interface MemoryStore {
   updateUpkeepDefaults(scope: MemoryScope, expectedRevision: string, patch: Partial<MemoryUpkeepSettings>, at: number): { settings: MemoryUpkeepSettings; revision: string };
   /** People in this Space who have personal upkeep state. */
   personalUpkeepOwners(): string[];
+  /** Agents that own records in this Space. */
+  agentUpkeepOwners(): string[];
+  /** The project an agent last wrote from, whose upkeep rules and memory
+   * mode govern its layer; undefined when not known. */
+  agentUpkeepProject(agentId: string): string | undefined;
   /** `actor` is remembered as the model's owner while a model pass is on.
    * A project that follows the Space's rules takes only its model passes and
    * `ownRules` from the patch; a person, only `included`. */
@@ -335,6 +366,8 @@ interface JobRow {
 
 const MAX = { title: 160, bodyBytes: 8 * 1024, array: 12, sources: 8, tag: 80, path: 512 } as const;
 const MAX_RECALL_RECORDS = 8;
+/** Records `search` may add to its matches for a caller that asks for the newest. */
+const MAX_FILL_RECORDS = 200;
 const MAX_RECALL_BYTES = 6 * 1024;
 const categories = new Set<MemoryCategory>(["decision", "convention", "gotcha", "procedure", "observation"]);
 const lifecycles = new Set<MemoryLifecycle>(["candidate", "active", "archived", "superseded", "forgotten"]);
@@ -529,6 +562,9 @@ const normalizeInput = (input: MemoryCreateInput) => {
     ...(about ? { about } : {}),
   } as const;
 };
+
+/** A body as "the same words": case and spacing do not make a new fact. */
+const sameWords = (body: string): string => body.trim().replace(/\s+/g, " ").toLowerCase();
 
 const storedJson = <T>(raw: string | null | undefined): T | undefined => raw ? parse<T | undefined>(raw, undefined) : undefined;
 
@@ -1136,7 +1172,7 @@ export function createMemoryStore(db: DatabaseSync, expectedSpaceId?: string, no
    * project. A scope that names a person must be exactly the one
    * `personalUpkeepScope` builds, so no other caller reaches their notes. */
   const upkeepPerson = (scope: MemoryScope): string | undefined => {
-    if (!scope.projectId.startsWith("@")) return undefined;
+    if (!scope.projectId.startsWith("@") || scope.projectId.startsWith(AGENT_UPKEEP_KEY)) return undefined;
     const userId = scope.projectId.startsWith(PERSONAL_UPKEEP_KEY) ? scope.projectId.slice(PERSONAL_UPKEEP_KEY.length) : "";
     const grant = scope.layers?.length === 1 ? scope.layers[0] : undefined;
     if (!userId || userId !== scope.principalId || grant?.layer !== "person" || grant.userId !== userId || grant.projectId !== undefined) {
@@ -1145,6 +1181,13 @@ export function createMemoryStore(db: DatabaseSync, expectedSpaceId?: string, no
     return userId;
   };
   /** Model passes need a project folder and runtime; a person's notes have none. */
+  const upkeepAgent = (scope: MemoryScope): string | undefined => {
+    if (!scope.projectId.startsWith(AGENT_UPKEEP_KEY)) return undefined;
+    const agentId = scope.projectId.slice(AGENT_UPKEEP_KEY.length);
+    const grant = scope.layers?.length === 1 ? scope.layers[0] : undefined;
+    if (!agentId || grant?.layer !== "agent" || grant.agentId !== agentId) fail("upkeep scope is invalid", "forbidden");
+    return agentId;
+  };
   const personalSettings = (settings: MemoryUpkeepSettings): MemoryUpkeepSettings =>
     ({ ...settings, modelReview: false, modelConsolidation: false, checkFileReferences: false });
   /** The Space's rules never hold a model pass: those are each project's own. */
@@ -1203,6 +1246,15 @@ export function createMemoryStore(db: DatabaseSync, expectedSpaceId?: string, no
       const included = includedOf(row);
       return { settings: personalSettings(included ? rules : { ...rules, enabled: false, maxNotes: 0, maxKib: 0 }), included, ...base };
     }
+    if (upkeepAgent(scope) !== undefined) {
+      // The rules of the project it writes from, without model or file passes.
+      // Dated titles are not aged: use decides what a fact is worth.
+      const project = storedJson<{ projectId?: string }>(row.settings)?.projectId;
+      const followed = project
+        ? stateOf({ spaceId: scope.spaceId, projectId: project, principalId: scope.principalId }).settings
+        : { ...rules, enabled: false, maxNotes: 0, maxKib: 0 };
+      return { settings: { ...withoutModel(followed), checkFileReferences: false, archiveLogsDays: 0 }, ...base };
+    }
     const own = settingsOfRow(row, MEMORY_UPKEEP_DEFAULTS);
     const ownRules = Number(row.own_rules) === 1;
     const settings = ownRules ? own : { ...rules, modelReview: own.modelReview, modelConsolidation: own.modelConsolidation, modelCallsPerRun: own.modelCallsPerRun };
@@ -1213,6 +1265,8 @@ export function createMemoryStore(db: DatabaseSync, expectedSpaceId?: string, no
    * of the person's own layer, whatever project it is bound to. */
   const upkeepTarget = (scope: MemoryScope, alias = ""): { where: string; params: string[] } => {
     const person = upkeepPerson(scope);
+    const agent = upkeepAgent(scope);
+    if (agent) return { where: `${alias}space_id=? AND ${alias}layer='agent' AND ${alias}owner_id=?`, params: [scope.spaceId, agent] };
     return person
       ? { where: `${alias}space_id=? AND ${alias}layer='person' AND ${alias}owner_id=?`, params: [scope.spaceId, person] }
       : { where: `${alias}space_id=? AND ${alias}project_id=? AND ${alias}layer='project'`, params: [scope.spaceId, scope.projectId] };
@@ -1248,6 +1302,20 @@ export function createMemoryStore(db: DatabaseSync, expectedSpaceId?: string, no
     return true;
   };
 
+  /** Keeps the project an agent writes from: its records name none. */
+  const noteAgentProject = (scope: MemoryScope, agentId: string): void => {
+    const own = agentUpkeepScope(scope.spaceId, agentId);
+    if (storedJson<{ projectId?: string }>(upkeepRow(own).settings)?.projectId === scope.projectId) return;
+    db.prepare("UPDATE memory_upkeep SET settings=? WHERE space_id=? AND project_id=?").run(json({ projectId: scope.projectId }), scope.spaceId, own.projectId);
+  };
+
+  /** The owner made this agent forget these words. */
+  const agentForgot = (spaceId: string, agentId: string, body: string): boolean => {
+    const words = sameWords(body);
+    const forgotten = db.prepare("SELECT body FROM memory_records WHERE space_id=? AND layer='agent' AND owner_id=? AND lifecycle='forgotten'").all(spaceId, agentId) as { body: string }[];
+    return forgotten.some((row) => sameWords(row.body) === words);
+  };
+
   const updateRecord = (scope: MemoryScope, input: MemoryPatchInput, actor: "user" | "agent" | "system", approvedBy?: MemoryApproval): MemoryReceiptDto => {
     assertScope(scope);
     if (input.projectId !== scope.projectId) fail("project scope mismatch", "forbidden");
@@ -1263,6 +1331,9 @@ export function createMemoryStore(db: DatabaseSync, expectedSpaceId?: string, no
     if (patch.lifecycle === "forgotten") fail("use forget to create a memory tombstone");
     const next = normalizeInput({ ...current, ...patch, projectId: scope.projectId, evidence: current.evidence, freshness: patch.freshness ?? current.freshness });
     return tx(db, () => {
+      if (actor === "agent" && loaded.layer === "agent" && agentForgot(scope.spaceId, String(loaded.owner_id), next.body)) {
+        return { operationId: input.idempotencyKey ?? randomUUID(), status: "denied", generation: policyRow(scope).generation, message: "forgotten" };
+      }
       const t = now(); const nextItem: MemoryRecordDto = { ...current, ...next, projectId: current.projectId, revision: current.revision + 1, updatedAt: t, userLocked: actor === "user" ? true : current.userLocked, ...(approvedBy ? { approvedBy } : {}) };
       if (!("about" in next)) delete nextItem.about;
       const result = db.prepare(`UPDATE memory_records SET title=?,body=?,category=?,tags=?,aliases=?,applicability=?,sources=?,lifecycle=?,evidence=?,freshness=?,pinned=?,user_locked=?,revision=?,updated_at=?,approved_by=?,about=? WHERE id=? AND project_id=? AND space_id=? AND revision=?`).run(
@@ -1382,12 +1453,24 @@ export function createMemoryStore(db: DatabaseSync, expectedSpaceId?: string, no
       // Delivery off means no agent may read memory, whatever the caller checked.
       if (policy.mode === "off") return { items: [], total: 0, policy };
       const q = query.q.trim();
-      const matches = rankedActiveRows(scope, q, limit).rows
-        .map(itemFrom)
-        .filter((item) => !excludedByPolicy(item, policy.exclusions));
-      const items = matches.slice(0, limit).map((item) => listItem(item, q));
+      const wanted = (item: MemoryRecordDto): boolean => !excludedByPolicy(item, policy.exclusions) && (query.accept?.(item) ?? true);
+      const matches = rankedActiveRows(scope, q, limit).rows.map(itemFrom).filter(wanted);
+      const chosen = matches.slice(0, limit);
+      if (query.fill) {
+        const have = new Set(chosen.map((item) => item.id));
+        const places = limit + Math.max(0, Math.min(Math.trunc(query.fill.limit) || 0, MAX_FILL_RECORDS));
+        const layers = layerClause(scope);
+        const newest = db.prepare(`SELECT * FROM memory_records WHERE space_id=? AND ${layers.sql} AND lifecycle='active' ORDER BY pinned DESC, updated_at DESC LIMIT ${SUBSTRING_SCAN}`)
+          .iterate(scope.spaceId, ...layers.params) as unknown as Iterable<MemoryRow>;
+        for (const row of newest) {
+          if (chosen.length >= places) break;
+          const item = itemFrom(row);
+          if (!have.has(item.id) && query.fill.take(item) && wanted(item)) chosen.push(item);
+        }
+      }
+      const items = chosen.map((item) => listItem(item, q));
       noteUse(items.map((item) => item.id));
-      return { items, total: matches.length, policy };
+      return { items, total: Math.max(matches.length, items.length), policy };
     },
     searchProjects(scope, query) {
       assertScope(scope);
@@ -1432,16 +1515,32 @@ export function createMemoryStore(db: DatabaseSync, expectedSpaceId?: string, no
       const authoredBy = authorOf(options.authoredBy);
       const approver = options.approver?.userId;
       if (approver !== undefined && (typeof approver !== "string" || !approver.trim() || approver.length > 128)) fail("approver is invalid");
+      if (placement.layer === "agent") noteAgentProject(scope, placement.ownerId);
       const duplicate = ensureIdempotency(scope, input.idempotencyKey, input.requestFingerprint);
       if (duplicate) return duplicate;
       const normalized = normalizeInput(input);
       if (normalized.lifecycle !== "candidate" && normalized.lifecycle !== "active") fail("new memory lifecycle is invalid");
-      const existing = db.prepare("SELECT * FROM memory_records WHERE space_id=? AND project_id=? AND layer=? AND owner_id=? AND title=? AND body=? AND category=? AND lifecycle != 'forgotten'").get(scope.spaceId, placement.projectId, placement.layer, placement.ownerId, normalized.title, normalized.body, normalized.category) as MemoryRow | undefined;
+      const existing = db.prepare("SELECT * FROM memory_records WHERE space_id=? AND project_id=? AND layer=? AND owner_id=? AND title=? AND body=? AND category=? AND lifecycle != 'forgotten' ORDER BY lifecycle='active' DESC").get(scope.spaceId, placement.projectId, placement.layer, placement.ownerId, normalized.title, normalized.body, normalized.category) as MemoryRow | undefined;
+      // An agent told to remember what it only guessed, or had put away, knows it
+      // now: "duplicate" would leave a record nothing recalls. What a person put
+      // away is locked and stays there.
+      if (existing && placement.layer === "agent" && normalized.lifecycle === "active" && existing.lifecycle !== "active" && existing.user_locked !== 1) {
+        return updateRecord(scope, {
+          id: existing.id, projectId: scope.projectId, expectedRevision: Number(existing.revision), patch: { lifecycle: "active" },
+          ...(input.idempotencyKey ? { idempotencyKey: input.idempotencyKey, requestFingerprint: input.requestFingerprint } : {}),
+        }, "agent");
+      }
       return tx(db, () => {
         const policy = policyRow(scope);
         if (existing) {
           const receipt: MemoryReceiptDto = { operationId: input.idempotencyKey ?? randomUUID(), status: "duplicate", memoryId: existing.id, revision: existing.revision, generation: policy.generation, digest: digest(existing.body) };
           saveIdempotency(scope, input.idempotencyKey, input.requestFingerprint, receipt); return receipt;
+        }
+        // An agent writes on its own, so what its owner made it forget would
+        // come back with the next run. Not bound to the idempotency key: once
+        // the owner restores or purges the record, the same call may succeed.
+        if (placement.layer === "agent" && agentForgot(scope.spaceId, placement.ownerId, normalized.body)) {
+          return { operationId: input.idempotencyKey ?? randomUUID(), status: "denied", generation: policy.generation, message: "forgotten" };
         }
         const id = randomUUID(); const t = now();
         const item: MemoryRecordDto = {
@@ -1463,6 +1562,17 @@ export function createMemoryStore(db: DatabaseSync, expectedSpaceId?: string, no
       const approvedBy = approver && lifecycle === "active" ? { userId: approver.userId, at: now() } : undefined;
       if (approvedBy && (typeof approvedBy.userId !== "string" || !approvedBy.userId.trim() || approvedBy.userId.length > 128)) fail("approver is invalid");
       return updateRecord(scope, { id, projectId: scope.projectId, expectedRevision, patch: { lifecycle } } as MemoryPatchInput, "user", approvedBy);
+    },
+    standing(scope, id, expectedRevision, lifecycle) {
+      assertScope(scope);
+      const row = grantedRow(scope, id) as MemoryRow | undefined;
+      if (!row) fail("memory record not found", "not-found");
+      const loaded = row as MemoryRow;
+      if (loaded.layer !== "agent" || scope.principalId !== `agent:${loaded.owner_id}`) fail("only an agent's own records", "forbidden");
+      if (loaded.pinned === 1) fail("memory record is pinned", "forbidden");
+      const from = lifecycle === "active" ? "superseded" : "active";
+      if (loaded.lifecycle !== from) fail(`memory record is not ${from}`, "conflict");
+      return updateRecord(scope, { id: loaded.id, projectId: scope.projectId, expectedRevision, patch: { lifecycle } } as MemoryPatchInput, "agent");
     },
     restore(scope, id, expectedRevision, sourceRevision) {
       assertScope(scope);
@@ -1830,6 +1940,27 @@ export function createMemoryStore(db: DatabaseSync, expectedSpaceId?: string, no
         return rows.length;
       });
     },
+    purgeAgent(scope, agentId) {
+      assertScope(scope); flushUse();
+      return tx(db, () => {
+        const mine = "FROM memory_records WHERE space_id=? AND layer='agent' AND owner_id=?";
+        const rows = db.prepare(`SELECT n, id ${mine}`).all(scope.spaceId, agentId) as Array<{ n: number; id: string }>;
+        // Receipts have no record column; theirs is inside the receipt.
+        db.prepare(`DELETE FROM memory_idempotency WHERE json_extract(receipt, '$.memoryId') IN (SELECT id ${mine})`).run(scope.spaceId, agentId);
+        for (const row of rows) {
+          db.prepare("DELETE FROM memory_fts WHERE rowid=?").run(row.n);
+          db.prepare("DELETE FROM memory_revisions WHERE record_id=?").run(row.id);
+          db.prepare("DELETE FROM memory_usage WHERE record_id=?").run(row.id);
+          db.prepare("DELETE FROM memory_records WHERE n=?").run(row.n);
+        }
+        const upkeep = agentUpkeepScope(scope.spaceId, agentId).projectId;
+        for (const table of ["memory_upkeep", "memory_upkeep_changes", "memory_upkeep_verdicts"]) {
+          db.prepare(`DELETE FROM ${table} WHERE space_id=? AND project_id=?`).run(scope.spaceId, upkeep);
+        }
+        if (rows.length) bump(scope);
+        return rows.length;
+      });
+    },
     noteUse(ids) { noteUse(ids); },
     flushUse() { flushUse(); },
     upkeepState(scope) {
@@ -1870,6 +2001,16 @@ export function createMemoryStore(db: DatabaseSync, expectedSpaceId?: string, no
         }
         return { settings: spaceRules(scope.spaceId), revision: String(defaultsRow(scope.spaceId).revision) };
       });
+    },
+    agentUpkeepOwners() {
+      assertOpen();
+      const rows = db.prepare("SELECT DISTINCT space_id, owner_id FROM memory_records WHERE layer='agent' AND owner_id != ''").all() as Array<{ space_id: string; owner_id: string }>;
+      return rows.filter((row) => !expectedSpaceId || row.space_id === expectedSpaceId).map((row) => row.owner_id);
+    },
+    agentUpkeepProject(agentId) {
+      assertOpen();
+      const row = db.prepare("SELECT settings FROM memory_upkeep WHERE project_id=?").get(`${AGENT_UPKEEP_KEY}${agentId}`) as { settings: string } | undefined;
+      return row ? storedJson<{ projectId?: string }>(row.settings)?.projectId : undefined;
     },
     personalUpkeepOwners() {
       assertOpen();

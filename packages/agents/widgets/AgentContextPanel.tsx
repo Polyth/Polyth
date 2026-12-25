@@ -15,6 +15,7 @@ function warmSentence(context: AgentContextDto): string {
   if (warm.reason === "no-telemetry") return tr("agents.warmNoTelemetry");
   if (warm.reason === "unknown-ttl") return tr("agents.warmUnknownTtl");
   if (warm.reason === "no-schedule") return tr("agents.warmNoSchedule");
+  if (warm.reason === "new-session") return tr("agents.newSessionNext");
   if (warm.reason === "within-ttl") return tr("agents.warmWithinTtlValue", { minutes });
   const costs = {
     pings: warm.pings ?? 0,
@@ -111,7 +112,7 @@ export default function AgentContextPanel({ task, host }: { task: ScheduleTaskDt
                   {tr("agents.openSession")}
                 </Button>
               )}
-              {context.mode === "rolling" && (
+              {context.mode === "rolling" && task.conversations !== "auto" && (
                 <Button size="sm" disabled={busy} onClick={() => void act("new-session")}>{tr("agents.startNewSession")}</Button>
               )}
               <Button size="sm" disabled={busy || session.status !== "idle"} onClick={() => void act("compact")}>{tr("agents.compactNow")}</Button>

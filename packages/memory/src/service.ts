@@ -68,10 +68,16 @@ export interface MemoryService {
   /** The Space's own store, for what belongs to no project: a person's
    * upkeep and the Space's upkeep defaults. */
   spaceStore(space: SpaceContext): Promise<MemoryStore>;
+  /** Delete an agent's layer. `agentId` is the server's own word. It needs
+   * neither the project to exist still nor its memory to be on. */
+  eraseAgent(space: SpaceContext, projectId: string, agentId: string): Promise<number>;
   scope(space: SpaceContext, projectId: string): Promise<{ store: MemoryStore; scope: { spaceId: string; projectId: string; principalId: string } }>;
   /** The layers a chat may reach: its project's, plus its owner's when it is
    * private to them. A private room shares its project's memory. */
   chatAccess(space: SpaceContext, projectId: string, sessionId: string | undefined): Promise<ChatMemoryAccess>;
+  /** One agent's own layer and nothing else. For server code that loaded the
+   * agent from this Space's own document; never pass an id from a request. */
+  agentAccess(space: SpaceContext, projectId: string, agentId: string): Promise<{ store: MemoryStore; scope: ChatMemoryScope }>;
   recall(space: SpaceContext, input: MemoryRecallInput): Promise<MemoryContribution>;
   /** Saves an agent memory; `supersedes` retires outdated agent/system
    * records of the same project (never a person's) in favour of it. */
@@ -483,6 +489,10 @@ export function createMemoryService(host: ServerPackageHost, source: ScopedMemor
       service.harvest?.admit(space, projectId);
       return scoped.memory;
     },
+    async eraseAgent(space, projectId, agentId) {
+      const store = await service.spaceStore(space);
+      return store.purgeAgent({ spaceId: space.spaceId, projectId, principalId: "system", layers: [{ layer: "agent", agentId }] }, agentId);
+    },
     async spaceStore(space) {
       const scoped = source.prepareSpace ? await source.prepareSpace(space) : await source.prepareProject(space, "");
       if (!scoped?.memory) throw error("unavailable", "memory service is unavailable");
@@ -515,6 +525,11 @@ export function createMemoryService(host: ServerPackageHost, source: ScopedMemor
         sharedProject,
         ...(privacy?.othersHere === true ? { othersHere: true } : {}),
       };
+    },
+    async agentAccess(space, projectId, agentId) {
+      if (!agentId.trim() || agentId.length > 128) throw error("invalid-input", "agent id is invalid");
+      const { store, scope } = await service.scope(space, projectId);
+      return { store, scope: { ...scope, principalId: `agent:${agentId}`, layers: [{ layer: "agent", agentId }] } };
     },
     async recall(space, input) {
       const { store, scope } = await service.scope(space, input.projectId);

@@ -58,6 +58,8 @@ export function responderInput(spaceId: string, projectId: string, ownerUserId: 
     // Event wakes only: the cadence is kept but never fires.
     cadence: { kind: "every", everyMinutes: 60 }, manualOnly: true,
     target: { mode: "dedicated-session" }, overlapPolicy: "queue",
+    // Made by the package, not by a person: the person's default is not its.
+    conversations: "manual",
     eventTriggers: [{
       id: RESPONDER_TRIGGER_ID, kind: "integration", source: "monitoring", on: [...MONITORING_EVENT_TYPES],
       filters: [{ field: RESPONDER_ROUTE.field, op: "equals", value: RESPONDER_ROUTE.value }],

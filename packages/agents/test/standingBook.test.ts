@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import type { Project, RouteRequest, SpaceContext } from "@polyth/contracts";
 import { RUNTIME_SYSTEM_PRINCIPAL_ID, serverServiceKey } from "@polyth/plugins";
 import { standingDay, standingSearch, standingContents, type StandingRecord } from "@polyth/standing-chat/server";
@@ -264,6 +265,30 @@ test("search words never contain the charter, tokens, host paths or tool output"
   }
 });
 
+test("a run the locked archive could not take stays in the document until it can", async (t) => {
+  const file = join(root(t), "schedule.json");
+  t.mock.method(console, "warn", () => {});
+  const { svc, agent, runAt } = agentWithClock(file);
+  const first = await runAt(10_000);
+  for (let i = 1; i <= 50; i += 1) await runAt(10_000 + i * 1_000);
+  const archive = new RunArchive(archiveFileFor(file));
+  t.after(() => archive.close());
+  assert.ok(archive.get(agent.id, first));
+  const second = svc.get(agent.id)!.history!.at(-1)!.runId;
+
+  const other = new DatabaseSync(archiveFileFor(file));
+  t.after(() => other.close());
+  other.exec("BEGIN IMMEDIATE");
+  await runAt(90_000);
+  assert.equal(archive.get(agent.id, second), undefined);
+  assert.equal(svc.get(agent.id)!.history!.at(-1)!.runId, second, "nothing else has it");
+  other.exec("COMMIT");
+
+  await runAt(91_000);
+  assert.equal(svc.get(agent.id)!.history!.length, 50);
+  assert.ok(archive.get(agent.id, second), "the next run archives it");
+});
+
 test("a damaged archive never stops runs or the page and is reported once", async (t) => {
   const file = join(root(t), "schedule.json");
   writeFileSync(archiveFileFor(file), "not a sqlite database at all");
@@ -272,8 +297,18 @@ test("a damaged archive never stops runs or the page and is reported once", asyn
   for (let i = 0; i < 55; i += 1) await runAt(10_000 + i * 1_000);
   const book = createAgentBook(svc.get(agent.id)!, { archive: new RunArchive(archiveFileFor(file)) });
   assert.ok((await standingContents(book, emptySessions, 1_000_000)).days.length > 0, "the page opens from the document");
-  assert.equal((await recordsOf(book)).length, 50);
+  assert.equal((await recordsOf(book)).length, 55, "what the archive cannot take stays in the document");
   assert.equal(warn.mock.callCount(), 1);
+});
+
+test("a document whose archive never takes a run keeps the newest 200", async (t) => {
+  const file = join(root(t), "schedule.json");
+  writeFileSync(archiveFileFor(file), "not a sqlite database at all");
+  t.mock.method(console, "warn", () => {});
+  const { svc, agent, runAt } = agentWithClock(file);
+  for (let i = 0; i < 260; i += 1) await runAt(10_000 + i * 1_000);
+  const { history } = svc.get(agent.id)!;
+  assert.deepEqual([history!.length, history![0]!.startedAt, history!.at(-1)!.startedAt], [200, 269_000, 70_000]);
 });
 
 test("a person without access to the agent gets 404 from the standing routes", async (t) => {

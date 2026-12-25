@@ -10,7 +10,9 @@
     "./i18n": "./src/i18n/index.ts",
     "./i18n/*": "./src/i18n/*.ts",
     "./memory-service": "./src/service.ts",
-    "./memory-tools": "./src/tools.ts"
+    "./memory-tools": "./src/tools.ts",
+    "./store": "./src/store.ts",
+    "./upkeep": "./src/upkeep.ts"
   },
   "polyth": {
     "editions": ["workstation"],

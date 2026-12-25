@@ -51,3 +51,47 @@ export function agentConversations(task: Pick<ScheduleTaskDto, "history">, limit
   }
   return [...bySession.values()].sort((a, b) => b.lastAt - a.lastAt).slice(0, limit);
 }
+
+export type SegmentReason = "time" | "size" | "topic" | "instructions" | "asked";
+
+/** Where the talk went on in another session: before this run. */
+export interface SegmentBreak {
+  beforeRunId: string;
+  sessionId: string;
+  previousSessionId: string;
+  reason?: SegmentReason;
+  /** It went back to a session that had already been talked in. */
+  returned?: boolean;
+}
+
+const REASONS: Partial<Record<NonNullable<ScheduleRunDto["fresh"]>, SegmentReason>> = {
+  idle: "time", "context-full": "size", compacted: "size", "topic-changed": "topic",
+  "instructions-changed": "instructions", asked: "asked", closed: "asked",
+};
+
+/** The breaks between the runs `shows` keeps. Why a session began is told by
+ *  its first run, which may be one that shows nothing. */
+export function segmentBreaks(history: readonly ScheduleRunDto[], shows: (run: ScheduleRunDto) => boolean = () => true): SegmentBreak[] {
+  const breaks: SegmentBreak[] = [];
+  const began = new Map<string, ScheduleRunDto>();
+  const shown = new Set<string>();
+  let previous: string | undefined;
+  for (const run of [...history].sort((a, b) => a.startedAt - b.startedAt)) {
+    const { sessionId } = run;
+    if (!sessionId) continue;
+    if (!began.has(sessionId)) began.set(sessionId, run);
+    if (!shows(run)) continue;
+    if (previous && sessionId !== previous) {
+      const returned = shown.has(sessionId);
+      const why = returned ? undefined : began.get(sessionId)!.fresh ?? began.get(sessionId)!.rotated;
+      const reason = why && REASONS[why];
+      breaks.push({
+        beforeRunId: run.runId, sessionId, previousSessionId: previous,
+        ...(reason ? { reason } : {}), ...(returned ? { returned } : {}),
+      });
+    }
+    shown.add(sessionId);
+    previous = sessionId;
+  }
+  return breaks;
+}

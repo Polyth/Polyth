@@ -474,3 +474,29 @@ test("fileEvidence names only files git says were deleted", async () => {
     assert.deepEqual([...evidence], [["a", "src/gone.ts deleted"]]);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
+
+test("the agent layer: candidates expire and duplicate facts merge; summaries, threads and what a person locked stay", () => {
+  const now = 100 * DAY_MS;
+  const agent = (over: Partial<UpkeepRecord>) => record({ layer: "agent", ownerId: "agent-1", ...over });
+  const old = now - 90 * DAY_MS;
+  const same = { title: "Backup window", body: "Backups of the production database run nightly at three." };
+  const plan = planUpkeep({
+    layer: "agent", now, trackingSince: 0, settings: { ...MEMORY_UPKEEP_DEFAULTS, archiveUnusedDays: 30, expireCandidatesDays: 30 },
+    records: [
+      agent({ id: "expired", title: "Maybe", body: "The staging host may move soon.", lifecycle: "candidate", createdAt: now - 31 * DAY_MS }),
+      agent({ id: "young", title: "Perhaps", body: "A second invoice format could appear.", lifecycle: "candidate", createdAt: now - 29 * DAY_MS }),
+      agent({ id: "keeper", ...same, updatedAt: now, uses: 2 }),
+      agent({ id: "copy", ...same, updatedAt: now }),
+      agent({ id: "unused", title: "Office plant", body: "The fern in the lobby wants water on Fridays.", updatedAt: old }),
+      agent({ id: "in-play", title: "Ticket price", body: "Watch the Lviv train fare each morning.", updatedAt: old, lastUsedAt: now - DAY_MS }),
+      agent({ id: "locked", title: "Gate code", body: "Deliveries go through the northern gate only.", updatedAt: old, userLocked: true }),
+      agent({ id: "pinned", title: "Allergy", body: "Never order anything containing walnuts.", updatedAt: old, pinned: true }),
+      ...["kind:episode", "kind:thread", "kind:summary"].flatMap((tag) => [1, 2].map((n) =>
+        agent({ id: `${tag}-${n}`, title: "Session summary", body: "Discussed the release checklist and agreed the order.", tags: [tag], updatedAt: old }))),
+      agent({ id: "candidate-episode", title: "Draft", body: "An unfinished note on the migration.", tags: ["kind:episode"], lifecycle: "candidate", createdAt: old }),
+      record({ id: "project-note", title: "Elsewhere", body: "A project note is not this layer.", updatedAt: old }),
+    ],
+  });
+  assert.deepEqual(plan.changes.map((change) => `${change.action}:${change.id}`).sort(), ["archived:unused", "expired:expired", "merged:copy"]);
+  assert.equal(plan.examined, 8, "summaries and threads are not read at all");
+});

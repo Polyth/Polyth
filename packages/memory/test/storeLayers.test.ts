@@ -275,3 +275,91 @@ test("a harvest lands in the granted layer and purge removes one person's notes 
   assert.equal(store.get(chat, found!.id), undefined);
   assert.equal(store.list(privateChat(taras)).items.filter((item) => item.layer === "person").length, 1);
 });
+
+test("an agent cannot write again what its owner made it forget", () => {
+  const { store } = autoStore();
+  const agent = (agentId: string): MemoryScope => granted([{ layer: "agent", agentId }]);
+  const write = (agentId: string, body: string, key?: string) => store.create(agent(agentId), {
+    ...record("A fact", body), ...(key ? { idempotencyKey: key, requestFingerprint: body } : {}),
+  }, { placement: { layer: "agent", agentId } });
+
+  const first = write("agent-1", "The deploy  runs on Fridays.");
+  assert.equal(first.status, "committed");
+  store.forget(agent("agent-1"), { projectId: scope.projectId, id: first.memoryId!, expectedRevision: 1 });
+
+  const again = write("agent-1", "  the DEPLOY runs\non fridays. ", "again-1");
+  assert.equal(again.status, "denied");
+  assert.equal(again.message, "forgotten");
+  assert.equal(again.memoryId, undefined, "the caller learns nothing about the forgotten record");
+  assert.equal(write("agent-1", "  the DEPLOY runs\non fridays. ", "again-1").status, "denied", "a retry is refused too");
+  assert.equal(store.search(agent("agent-1"), { q: "deploy" }).total, 0);
+
+  assert.equal(write("agent-1", "The deploy runs on Mondays.").status, "committed", "other words are another fact");
+  assert.equal(write("agent-2", "The deploy runs on Fridays.").status, "committed", "another agent forgot nothing");
+
+  // The project layer keeps today's behaviour: people may write a note again.
+  const shared = store.create(scope, record("A fact", "The deploy runs on Fridays."));
+  store.forget(scope, { projectId: scope.projectId, id: shared.memoryId!, expectedRevision: 1 });
+  assert.equal(store.create(scope, record("A fact", "The deploy runs on Fridays.")).status, "committed");
+});
+
+test("search leaves out what the caller does not accept before it cuts the list", () => {
+  const { store } = autoStore();
+  for (let index = 0; index < 12; index++) store.create(scope, record(`Rule ${index}`, `SQLite rule number ${index}.`));
+  const first = store.search(scope, { q: "SQLite rule", limit: 8 }).items;
+  assert.equal(first.length, 8);
+  const shown = new Set(first.map((item) => item.id));
+  const rest = store.search(scope, { q: "SQLite rule", limit: 8, accept: (item) => !shown.has(item.id) }).items;
+  assert.equal(rest.length, 4);
+  assert.ok(rest.every((item) => !shown.has(item.id)));
+});
+
+test("erasing an agent leaves none of its rows, words, history or receipts, also with memory off", () => {
+  const { db, store } = autoStore();
+  const keep = (agentId: string, title: string, key: string) => store.create(granted([{ layer: "agent", agentId }]),
+    { ...record(title, `${title} stays between us`), idempotencyKey: key, requestFingerprint: key },
+    { placement: { layer: "agent", agentId }, authoredBy: { kind: "agent", agentId } }).memoryId!;
+  const mine = keep("agent-1", "Quokka sighting", "op-1");
+  const theirs = keep("agent-2", "Quokka elsewhere", "op-2");
+  const shared = store.create(scope, record("Quokka for everyone")).memoryId!;
+  const own = granted([{ layer: "agent", agentId: "agent-1" }]);
+  store.update(own, { id: mine, projectId: scope.projectId, expectedRevision: 1, patch: { body: "Quokka moved, stays between us" } }, "agent");
+  store.noteUse([mine]);
+  const policy = store.getPolicy(scope);
+  store.updatePolicy(scope, { projectId: scope.projectId, expectedSettingsRevision: policy.settingsRevision, patch: { mode: "off" } });
+
+  assert.equal(store.purgeAgent(own, "agent-1"), 1);
+  assert.equal(store.purgeAgent(own, "agent-1"), 0);
+  const count = (sql: string, ...params: string[]) => Number((db.prepare(sql).get(...params) as { n: number }).n);
+  assert.equal(count("SELECT count(*) AS n FROM memory_records WHERE owner_id=?", "agent-1"), 0);
+  assert.equal(count("SELECT count(*) AS n FROM memory_revisions WHERE record_id=?", mine), 0);
+  assert.equal(count("SELECT count(*) AS n FROM memory_usage WHERE record_id=?", mine), 0);
+  assert.equal(count("SELECT count(*) AS n FROM memory_idempotency WHERE receipt LIKE ?", `%${mine}%`), 0);
+  assert.equal(count("SELECT count(*) AS n FROM memory_upkeep WHERE project_id=?", "@agent:agent-1"), 0);
+  assert.equal(count("SELECT count(*) AS n FROM memory_fts WHERE memory_fts MATCH 'quokka'"), 2, "the word index lost only its one");
+  assert.deepEqual(store.agentUpkeepOwners(), ["agent-2"]);
+  assert.ok(store.get(granted([{ layer: "agent", agentId: "agent-2" }]), theirs));
+  assert.ok(store.get(scope, shared));
+  assert.equal(count("SELECT count(*) AS n FROM memory_idempotency WHERE receipt LIKE ?", `%${theirs}%`), 1);
+});
+
+test("an agent folds and brings back only its own unlocked, unpinned records, without locking them", () => {
+  const { db, store } = autoStore();
+  const own: MemoryScope = { ...scope, principalId: "agent:agent-1", layers: [{ layer: "agent", agentId: "agent-1" }] };
+  const make = (title: string, extra: Partial<MemoryCreateInput> = {}) =>
+    store.create(own, { ...record(title), ...extra }, { placement: { layer: "agent", agentId: "agent-1" } }).memoryId!;
+  const id = make("Note");
+  assert.throws(() => store.standing(own, id, 7, "superseded"), /changed/);
+  assert.equal(store.standing(own, id, 1, "superseded").status, "committed");
+  assert.equal(store.standing(own, id, 2, "active").status, "committed");
+  assert.deepEqual([store.get(own, id)!.lifecycle, store.get(own, id)!.userLocked], ["active", false]);
+  assert.throws(() => store.standing(own, make("Pinned", { pinned: true }), 1, "superseded"), /pinned/);
+  assert.throws(() => store.standing(own, make("Locked", { userLocked: true }), 1, "superseded"), /locked/);
+  const forgotten = make("Forgotten");
+  store.forget(own, { id: forgotten, projectId: own.projectId, expectedRevision: 1 });
+  assert.throws(() => store.standing(own, forgotten, 2, "active"));
+  assert.throws(() => store.standing({ ...own, principalId: "user-a" }, id, 3, "superseded"), /own/);
+  const shared = store.create(scope, record("Project note")).memoryId!;
+  assert.throws(() => store.standing(scope, shared, 1, "superseded"), /own/);
+  db.close();
+});

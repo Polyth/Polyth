@@ -1321,8 +1321,6 @@
   font-size: var(--font-meta);
   font-variant-numeric: tabular-nums;
 }
-.agents-page .agent-memory-feedback,
-.agents-page .agent-memory-context { margin-block-start: var(--space-4); }
 .agents-page .agents-home-glyph .agent-mark { --mark: var(--icon-lg); }
 .agents-page .agent-screen { container: agent-screen / inline-size; }
 .agents-page .agent-section-title { margin: 0; color: var(--text); font-size: var(--font-label); font-weight: 600; }
@@ -1398,3 +1396,80 @@
   font-size: var(--font-meta);
   cursor: pointer;
 }
+
+/* The Memory view: sections of rows. A row's actions stay out of the way of a
+   fine pointer until it is near, and are always there for keys and touch. */
+.agents-page .agent-mem { display: flex; flex-direction: column; gap: var(--space-6); }
+.agents-page .agent-mem-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.agents-page .agent-mem-tools .ui-input { flex: 1 1 16rem; min-width: 0; }
+.agents-page .agent-mem-filter { display: flex; flex-wrap: wrap; gap: var(--space-1); }
+.agents-page .agent-mem-list { display: flex; flex-direction: column; min-width: 0; margin: 0; padding: 0; list-style: none; }
+.agents-page .agent-mem-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding-block: var(--space-2);
+}
+.agents-page .agent-mem-row + .agent-mem-row { border-block-start: 1px solid var(--surface-divider); }
+.agents-page .agent-mem-main { display: flex; flex: 1 1 14rem; flex-direction: column; align-items: flex-start; gap: var(--space-1); min-width: 0; }
+.agents-page .agent-mem-text { max-inline-size: 100%; margin: 0; color: var(--text); overflow-wrap: anywhere; white-space: pre-wrap; }
+.agents-page .agent-mem-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: var(--space-2);
+  max-inline-size: 100%;
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--font-meta);
+  line-height: var(--font-meta-lh);
+  overflow-wrap: anywhere;
+}
+.agents-page .agent-mem-flag { color: var(--text-dim); font-weight: 600; }
+.agents-page .agent-mem-actions, .agents-page .agent-mem-answer { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); }
+@media (hover: hover) and (pointer: fine) {
+  .agents-page .agent-mem-actions { opacity: 0; }
+  .agents-page .agent-mem-row:hover .agent-mem-actions, .agents-page .agent-mem-row:focus-within .agent-mem-actions { opacity: 1; }
+}
+.agents-page .agent-mem-row :where(.agent-mem-source, .agent-mem-expand) {
+  justify-content: flex-start;
+  max-inline-size: 100%;
+  padding-inline: 0;
+  text-align: start;
+}
+.agents-page .agent-mem-source { font-size: var(--font-meta); text-decoration: underline; }
+.agents-page .agent-mem-row .agent-mem-expand { color: var(--text); font-size: inherit; font-weight: 400; }
+.agents-page .agent-mem-expand { min-width: 0; }
+/* A closed disclosure points the way the text reads. */
+.agents-page :where(.agent-mem-expand, .agent-break-button)[aria-expanded="false"]:dir(rtl) svg { transform: scaleX(-1); }
+.agents-page .agent-mem-clip { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agents-page .agent-mem-summary { max-inline-size: 100%; color: var(--text-dim); overflow-wrap: anywhere; white-space: pre-wrap; }
+.agents-page .agent-mem-summary :where(p, ul) { margin-block: 0 var(--space-2); }
+.agents-page .agent-mem-edit { display: flex; flex-direction: column; align-self: stretch; gap: var(--space-2); }
+.agents-page .agent-mem-edit-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-2); }
+.agents-page .agent-mem-more { align-self: flex-start; }
+.agents-page .agent-mem-runs { color: var(--text-dim); font-size: var(--font-meta); }
+.agents-page .agent-mem-series { display: flex; flex-direction: column; gap: var(--space-1); padding-block-start: var(--space-2); }
+.agents-page .agent-mem-series ol {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-variant-numeric: tabular-nums;
+}
+/* The two dialogs stand outside the page. */
+:root .agent-mem-forget, :root .agent-mem-sort { display: flex; flex-direction: column; gap: var(--space-3); overflow-wrap: anywhere; }
+:root .agent-mem-forget p, :root .agent-mem-sort p { margin: 0; }
+:root .agent-mem-sort ul { margin: 0; padding: 0; list-style: none; }
+:root .agent-mem-sort li { padding-block: var(--space-2); }
+:root .agent-mem-sort li + li { border-block-start: 1px solid var(--surface-divider); }
+.agents-page .agent-mem .agent-context-block h3 { font-size: var(--font-meta); }
+@container agent-screen (max-width: 560px) {
+  .agents-page .agent-mem-conversation .agent-mem-main { flex-basis: 100%; }
+}
+
+/* Still the answer to the previous question. */
+.agents-page .agent-mem-list[aria-busy="true"] { opacity: 0.6; }

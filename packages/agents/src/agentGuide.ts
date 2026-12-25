@@ -10,7 +10,7 @@ export const agentsGuide: PackageGuideContribution = {
     uk: "Іменовані агенти, що прокидаються за розкладом, серцебиттям, подіями або на вимогу і ведуть блокнот.",
   },
   keywords: ["agent", "schedule", "heartbeat", "automation", "notebook", "агент", "розклад", "автоматизація", "блокнот"],
-  page: `A Polyth Agent is a named, long-lived assistant of a project. It has a charter (standing instructions), a notebook (what it knows) and a diary of runs.
+  page: `A Polyth Agent is a named, long-lived assistant of a project. It has a charter (standing instructions), a notebook (notes you and it can read and edit), a memory of facts it keeps on its own (project memory on, one owner) and a diary of runs.
 
 Make one
 - Agents row in the navigator or the Agents launcher → New agent. Describe what it should do; Polyth drafts the charter.
@@ -28,7 +28,8 @@ What it does
 - Always looks after: things with no date, listed in the planner. Every wake brings the list, so the charter stays short. Tell the agent "keep an eye on…" and it adds one itself.
 
 Keep it cheap
-- Fresh memory starts every run clean; rolling memory continues one conversation and rotates when it fills.
+- Fresh memory starts each wake in a new chat; rolling memory continues one and moves on when it fills or, for a personal agent, goes quiet. A personal agent's new chat starts from a summary of the last.
+- With project memory on, a personal agent can search what it kept and reopen a short piece of one of its own earlier chats (the agent_recall tool) when something it needs is not in its prompt.
 - Budget: runs, tokens or cost per day. Pause after repeated failures.
 - Pick a smaller model for routine agents; add backups for when the main route is down.
 

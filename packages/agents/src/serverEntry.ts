@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { standingRoutes } from "@polyth/standing-chat/server";
 import { lstatSync, mkdirSync, readdirSync, unlinkSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { agentIdFrom, serializeAgentFile } from "./agentFile.ts";
 import { parseAgentDefinition } from "./loops.ts";
 import {
@@ -23,6 +23,7 @@ import {
   localOnlyRemoteAccess,
   packageDataDir,
   serverServiceKey,
+  SERVER_ACCOUNT_REMOVAL_BUS,
   SERVER_TURN_STOPPED_BUS,
   SERVER_VOICE_NOTICES,
   SESSION_ATTENTION_SERVICE,
@@ -40,13 +41,22 @@ import {
 } from "@polyth/plugins";
 import { checkWakeScript, runWakeScript, scriptEvents } from "./agentScript.ts";
 import { RunArchive, archiveFileFor } from "./runArchive.ts";
+import { CellStore } from "./cellStore.ts";
+import { DIGEST_MAX_OUTPUT_TOKENS, DIGEST_RESPONSE_SCHEMA } from "./agentDigest.ts";
+import { createLibrarian, keepsCells, LIBRARIAN_DAILY_CALLS, type AgentHandover, type Librarian } from "./agentLibrarian.ts";
+import type { AgentMemoryOverviewDto, AgentSegmentDto } from "@polyth/session/web-api";
 import { createAgentBook } from "./book.ts";
 import { createAgentMatters } from "./agentMatters.ts";
 import { lastReportOf } from "./agentHold.ts";
 import { openNeeds } from "./agentReport.ts";
 import { answerForNobody } from "./runSettlement.ts";
 import { cacheTelemetry, KEEP_ALIVE_PROMPT, planWarm, runCacheStats } from "./agentCache.ts";
-import { promptLayers } from "./agentPrompt.ts";
+import { redactContinuity } from "@polyth/session";
+import { agentSessionState } from "./agentArchive.ts";
+import { CONSOLIDATE_MAX_OUTPUT_TOKENS, CONSOLIDATE_RESPONSE_SCHEMA } from "./agentConsolidate.ts";
+import { recallTool } from "./agentRecallTool.ts";
+import { AGENT_MEMORY_ACTIONS, createAgentMemory, eraseAgents, eraseForAccount, recallKey, type AgentItemAction, type AgentWriteRefusal, type AgentMemory, type AgentMemoryOwner, type AgentMemoryService, type AgentRecalled } from "./agentMemory.ts";
+import { promptLayers, RECALL_FACT_CHARS, RECALL_NEW_BYTES, RECALL_NEW_RECORDS, RECALL_NEXT_BYTES, recalledLines, recallQuery, zoneOf, type AgentWake } from "./agentPrompt.ts";
 import { DRAFT_SYSTEM_PROMPT, draftPrompt, parseAgentDraft, type AgentDraft } from "./agentDraft.ts";
 import {
   AGENT_SESSION_PURPOSE,
@@ -103,13 +113,18 @@ import {
 import {
   AUTO_RECALL_WINDOW_MS,
   autoThreadDecision,
+  contextModeOf,
   exchangeAt,
   followUpRun,
+  DEFAULT_CELL_BUDGET_TOKENS,
   FOLLOW_UP_WINDOW_MS,
+  idleLimit,
   threadDecision,
   type AgentContinuation,
   type AgentFreshReason,
+  type ThreadCandidate,
   type ThreadDecision,
+  type ThreadInput,
   type ThreadSession,
   type ThreadTarget,
   type TopicVerdict,
@@ -346,8 +361,10 @@ const validZone = (zone: unknown): string => {
   }
 };
 
-const contextModeOf = (task: Pick<ScheduleTask, "target" | "sessionId">): ScheduleTarget["mode"] =>
-  task.target?.mode ?? (task.sessionId ? "existing-session" : "new-session-per-run");
+/** A run that starts anew for one of these reasons leaves the session it could have continued. */
+const LEAVING: ReadonlySet<AgentFreshReason> = new Set<AgentFreshReason>([
+  "asked", "context-full", "compacted", "instructions-changed", "topic-changed", "idle", "closed",
+]);
 
 /** Reads a session a run might continue: undefined when it is gone or is
  *  not in the agent's project and Space. */
@@ -358,7 +375,10 @@ export interface AgentThreadChoice {
   /** `rollingKeyOf(task)` now. */
   currentKey: string;
   /** The session the run could continue, when there is one. */
-  candidate?: { sessionId: string; at: number; key?: string };
+  candidate?: ThreadCandidate;
+  /** How long after its last exchange that session is continued by itself
+   *  (`idleLimit`); undefined: however long. */
+  idleAfterMs?: number;
   /** Fresh agents: the run the person's message follows up. */
   run?: ScheduleRunRecord;
 }
@@ -372,12 +392,12 @@ export interface AgentThreadChoice {
  *  conversation, which may have moved on while the message waited. */
 export async function chooseThread(
   task: ScheduleTask,
-  input: { continuation: AgentContinuation; personal: boolean; now: number; excludeRunId?: string; fixed?: ThreadTarget; followUpWindowMs?: number },
+  input: { continuation: AgentContinuation; personal: boolean; now: number; excludeRunId?: string; fixed?: ThreadTarget; followUpWindowMs?: number; closing?: boolean },
   sessionOf: ThreadSessionReader,
 ): Promise<AgentThreadChoice> {
   const mode = contextModeOf(task) === "dedicated-session" ? "rolling" : "fresh";
   const currentKey = rollingKeyOf(task);
-  let continuation = input.continuation;
+  let waited = false;
   let run: ScheduleRunRecord | undefined;
   let candidate: AgentThreadChoice["candidate"];
   let resume = false;
@@ -388,6 +408,7 @@ export async function chooseThread(
         sessionId: task.lastSessionId,
         at: last ? exchangeAt(last) : task.lastRunAt ?? 0,
         ...(task.rollingKey ? { key: task.rollingKey } : {}),
+        ...(last?.status === "running" ? { running: true } : {}),
       };
     }
   } else if (input.fixed) {
@@ -400,18 +421,25 @@ export async function chooseThread(
       ...(fixed.key ? { key: fixed.key } : {}),
     };
     // The follow-up window was judged when the message queued, not now.
-    continuation = "continue";
+    waited = true;
     // The person chose this exact session (resuming an older conversation).
     resume = fixed.resume === true;
   } else if (input.personal) {
     // Only the person's words follow up a fresh agent's run; nothing else reads a session.
     run = followUpRun(task.history?.filter((record) => record.runId !== input.excludeRunId));
-    if (run?.sessionId) candidate = { sessionId: run.sessionId, at: exchangeAt(run), ...(run.key ? { key: run.key } : {}) };
+    if (run?.sessionId) {
+      candidate = {
+        sessionId: run.sessionId,
+        at: exchangeAt(run),
+        ...(run.key ? { key: run.key } : {}),
+        ...(run.status === "running" ? { running: true } : {}),
+      };
+    }
   }
   const session = candidate ? await sessionOf(task, candidate.sessionId) : undefined;
-  const decision = threadDecision({
+  const thread: ThreadInput = {
     mode,
-    continuation,
+    continuation: input.continuation,
     personal: input.personal,
     now: input.now,
     currentKey,
@@ -421,9 +449,20 @@ export async function chooseThread(
     ...(mode === "rolling" && task.rotateAt !== undefined ? { rotateAt: task.rotateAt } : {}),
     ...(mode === "rolling" && task.whenFull ? { whenFull: task.whenFull } : {}),
     ...(resume ? { resume: true } : {}),
+    ...(waited ? { waited: true } : {}),
+    ...(input.closing ? { closing: true } : {}),
     ...(input.followUpWindowMs !== undefined ? { followUpWindowMs: input.followUpWindowMs } : {}),
-  });
-  return { decision, currentKey, ...(candidate ? { candidate } : {}), ...(run ? { run } : {}) };
+    // Only a session that leaves a summary may be left early.
+    ...(keepsCells(task) ? { cellBudgetTokens: DEFAULT_CELL_BUDGET_TOKENS } : {}),
+  };
+  const idleAfterMs = idleLimit(thread);
+  return {
+    decision: threadDecision(thread),
+    currentKey,
+    ...(candidate ? { candidate } : {}),
+    ...(idleAfterMs !== undefined ? { idleAfterMs } : {}),
+    ...(run ? { run } : {}),
+  };
 }
 
 /** Where the person's message would go now, as a waiting message keeps it
@@ -438,8 +477,15 @@ export async function messageThread(
     const sessionId = task.target?.sessionId ?? task.sessionId;
     return sessionId ? { sessionId } : { reason: "unavailable" };
   }
-  const { decision, candidate } = await chooseThread(task, { continuation, personal: true, now }, sessionOf);
-  if (!decision.continue) return { reason: decision.reason };
+  const { decision, candidate, run } = await chooseThread(task, { continuation, personal: true, now }, sessionOf);
+  if (!decision.continue) {
+    // A wake still at work that nobody wrote to is not what the person was
+    // in: they leave the exchange before it.
+    const written = (record: ScheduleRunRecord): boolean => record.status !== "running" || Boolean(record.input || record.attachments?.length);
+    const before = run && !written(run) ? followUpRun(task.history?.filter(written)) : undefined;
+    const left = before?.sessionId ?? candidate?.sessionId;
+    return { reason: decision.reason, ...(left ? { left } : {}) };
+  }
   return {
     sessionId: decision.sessionId,
     ...(candidate?.key ? { key: candidate.key } : {}),
@@ -469,11 +515,54 @@ export async function agentFollowUp(task: ScheduleTask, sessionOf: ThreadSession
     const sessionId = task.target?.sessionId ?? task.sessionId;
     return sessionId ? { sessionId, until: null } : { reason: "unavailable" };
   }
-  const { decision, candidate } = await chooseThread(task, { continuation: "auto", personal: true, now }, sessionOf);
+  const { decision, candidate, idleAfterMs } = await chooseThread(task, { continuation: "auto", personal: true, now }, sessionOf);
   if (!decision.continue) return { reason: decision.reason };
   const at = candidate?.at ?? now;
-  return { sessionId: decision.sessionId, at, until: mode === "new-session-per-run" ? at + FOLLOW_UP_WINDOW_MS : null };
+  return { sessionId: decision.sessionId, at, until: idleAfterMs !== undefined ? at + idleAfterMs : null };
 }
+
+/** A run waits this long for its memory at most. */
+const RECALL_TIMEOUT_MS = 3_000;
+
+/** `work`, unless the run is cancelled first: then it rejects, and whatever
+ *  `work` answers later is ignored. */
+const unlessCancelled = <T>(work: Promise<T>, cancel: AbortSignal | undefined): Promise<T> =>
+  cancel ? new Promise<T>((resolve, reject) => {
+    const stop = (): void => reject(cancel.reason);
+    if (cancel.aborted) stop();
+    else cancel.addEventListener("abort", stop, { once: true });
+    work.then(resolve, reject).finally(() => cancel.removeEventListener("abort", stop));
+  }) : work;
+
+/** The task as a prompt may quote it: its journal notes, open questions and run errors hold no secrets. */
+const withCleanNotes = (task: ScheduleTask): ScheduleTask => ({
+  ...task,
+  ...(task.history ? {
+    history: task.history.map((run) => ({
+      ...run,
+      ...(run.headline ? { headline: redactContinuity(run.headline) } : {}),
+      ...(run.summary ? { summary: redactContinuity(run.summary) } : {}),
+      ...(run.error ? { error: redactContinuity(run.error) } : {}),
+      ...(run.needs ? { needs: run.needs.map((need) => ({ ...need, text: redactContinuity(need.text) })) } : {}),
+    })),
+  } : {}),
+});
+
+const MEMORY_PAGE_MAX = 50;
+const MEMORY_OFFSET_MAX = 10_000;
+const MEMORY_QUERY_MAX = 200;
+const MEMORY_COST_RUNS = 30;
+const MEMORY_TITLE_MAX = 200;
+const MEMORY_BODY_MAX = 4000;
+const MEMORY_ID = /^[A-Za-z0-9-]{1,64}$/;
+const MEMORY_REFUSALS: Record<AgentWriteRefusal, number> = {
+  "not-found": 404, invalid: 400, conflict: 409, forgotten: 409, "memory-off": 409, "no-owner": 409, failed: 503,
+};
+/** A whole number from the query; undefined when it is given and is not one. */
+const countParam = (url: URL, name: string, fallback: number): number | undefined => {
+  const raw = url.searchParams.get(name);
+  return raw === null ? fallback : /^\d{1,6}$/.test(raw) ? Number(raw) : undefined;
+};
 
 export function scheduleRoutes(deps: {
   schedule: ScheduleService;
@@ -501,7 +590,14 @@ export function scheduleRoutes(deps: {
   /** The read runs use to decide whether to continue a session, so the
    *  owner's `followUp` preview matches them. Default: the caller's own
    *  Space-scoped session snapshot. */
+  /** Forgets one conversation of an agent (`Librarian.forget`). */
+  forget?: Librarian["forget"];
   threadSession?: ThreadSessionReader;
+  /** The owner's side of agent memory, the agent's conversations and how many
+   *  runs each had. Without them the memory routes are unavailable. */
+  memory?: AgentMemoryOwner;
+  cells?: (task: ScheduleTask) => CellStore;
+  sessionRuns?: (task: ScheduleTask, sessionId: string) => number;
 }): RouteHandler {
   const inputOf = (input: Record<string, unknown>): Partial<ScheduleTaskInput> => {
     const model = input.model === null ? null : modelOf(input.model);
@@ -879,6 +975,139 @@ export function scheduleRoutes(deps: {
       }
     }
 
+    const forgetMatch = path.match(/^\/api\/schedule\/([^/]+)\/cells\/([^/]{1,128})\/forget$/);
+    if (forgetMatch && method === "POST") {
+      const task = await allowedTask(forgetMatch[1]!);
+      if (task === null) return true;
+      if (!task) { json(404, { error: "not-found" }); return true; }
+      const input = await body();
+      if (input.deleteConversation !== undefined && typeof input.deleteConversation !== "boolean") {
+        json(400, { error: "invalid-input", message: "deleteConversation must be true or false" });
+        return true;
+      }
+      if (!deps.forget) { json(503, { error: "unavailable" }); return true; }
+      const forgotten = await deps.forget(task, forgetMatch[2]!, { deleteConversation: input.deleteConversation === true });
+      if (forgotten === "not-found") json(404, { error: "not-found" });
+      else if (forgotten === "failed") json(503, { error: "unavailable", message: "Not everything was forgotten yet. Try again." });
+      else if (forgotten.running) {
+        json(409, {
+          error: "conversation-running", records: forgotten.records,
+          message: "It is forgotten, but the conversation was not deleted because it is running. Try again when it has finished.",
+        });
+      } else json(200, { ok: true, records: forgotten.records });
+      return true;
+    }
+
+    const memoryMatch = path.match(/^\/api\/schedule\/([^/]+)\/memory(?:\/(items|segments))?$/);
+    if (memoryMatch && method === "GET") {
+      const task = await allowedTask(memoryMatch[1]!);
+      if (task === null) return true;
+      if (!task) { json(404, { error: "not-found" }); return true; }
+      // Contents are the owner's alone, whoever else may run the agent.
+      if (keepsCells(task) && task.ownerUserId !== rc.space.userId) { json(403, { error: "forbidden" }); return true; }
+      const { memory, cells } = deps;
+      if (!memory || !cells) { json(503, { error: "unavailable" }); return true; }
+      const part = memoryMatch[2];
+      const offset = countParam(rc.url, "offset", 0);
+      const limit = countParam(rc.url, "limit", 20);
+      const kind = rc.url.searchParams.get("kind") ?? undefined;
+      const review = rc.url.searchParams.get("review") ?? "false";
+      const q = (rc.url.searchParams.get("q") ?? "").trim();
+      if (part && (offset === undefined || offset > MEMORY_OFFSET_MAX || limit === undefined
+        || (kind !== undefined && kind !== "fact" && kind !== "thread" && kind !== "summary")
+        || (review !== "true" && review !== "false") || q.length > MEMORY_QUERY_MAX)) {
+        json(400, { error: "invalid-input", message: "kind, review, q, offset or limit is not valid" });
+        return true;
+      }
+      const page = { offset: offset!, limit: Math.max(1, Math.min(limit!, MEMORY_PAGE_MAX)) };
+      const state = await memory.state(task);
+      if (!state) { json(503, { error: "unavailable" }); return true; }
+      const off = state === "ready" ? undefined : { available: false as const, reason: state };
+      if (part && off) { json(200, { ...off, items: [], total: 0 }); return true; }
+      if (part === "items") {
+        const found = await memory.page(task, { ...(kind ? { kind: kind as "fact" } : {}), review: review === "true", q, ...page, forgotten: cells(task).forgottenIds(task.id) });
+        json(found ? 200 : 503, found ?? { error: "unavailable" });
+        return true;
+      }
+      if (part === "segments") {
+        const only = rc.url.searchParams.get("sessionId");
+        if (only !== null && (!only || only.length > MEMORY_QUERY_MAX)) {
+          json(400, { error: "invalid-input", message: "sessionId is not valid" });
+          return true;
+        }
+        const texts = await memory.segmentTexts(task);
+        // Looked up under this agent alone, so another's session id finds nothing.
+        const one = only === null ? undefined : cells(task).get(task.id, only);
+        const found = only === null ? cells(task).page(task.id, page.offset, page.limit)
+          : one && one.state !== "forgotten" ? { cells: [one], total: 1 } : { cells: [], total: 0 };
+        if (!texts || !found) { json(503, { error: "unavailable" }); return true; }
+        json(200, {
+          total: found.total,
+          items: found.cells.map((cell): AgentSegmentDto => ({
+            sessionId: cell.sessionId, openedAt: cell.openedAt,
+            ...(cell.closedAt !== undefined ? { closedAt: cell.closedAt } : {}),
+            state: cell.state === "digested" ? "summarised" : cell.state as "open" | "closed" | "archived",
+            ...texts(cell),
+            runs: deps.sessionRuns?.(task, cell.sessionId) ?? 0,
+          })),
+        });
+        return true;
+      }
+      const counts = off ? { facts: 0, review: 0, threads: 0 } : await memory.counts(task, cells(task).forgottenIds(task.id));
+      const conversations = off ? { total: 0 } : cells(task).page(task.id, 0, 1);
+      if (!counts || !conversations) { json(503, { error: "unavailable" }); return true; }
+      const chars = task.notebook?.length ?? 0;
+      const history = [...task.history ?? []].sort((a, b) => a.startedAt - b.startedAt);
+      const runs = history.slice(-MEMORY_COST_RUNS);
+      const firstOf = new Map<string, (typeof history)[number]>();
+      for (const run of history) if (run.sessionId && !firstOf.has(run.sessionId)) firstOf.set(run.sessionId, run);
+      // Only a run that began its session sent what a new conversation starts with.
+      const began = runs.filter((run) => !run.continued && (!run.sessionId || firstOf.get(run.sessionId) === run));
+      const overview: AgentMemoryOverviewDto = {
+        available: !off,
+        ...(off ? { reason: off.reason } : {}),
+        core: { chars, tokens: Math.ceil(chars / 4) },
+        counts: { ...counts, segments: conversations.total },
+        costs: {
+          promptBytes: began.flatMap((run) => run.promptBytes ?? []),
+          recallBytes: runs.flatMap((run) => run.recallBytes ?? []),
+          summaryCallsToday: cells(task).spent(task.id, new Date().toISOString().slice(0, 10)),
+          summaryCallsLimit: LIBRARIAN_DAILY_CALLS,
+        },
+      };
+      json(200, overview);
+      return true;
+    }
+
+    const memoryWrite = path.match(/^\/api\/schedule\/([^/]+)\/memory\/items(?:\/([^/]+))?$/);
+    if (memoryWrite && method === "POST") {
+      const task = await allowedTask(memoryWrite[1]!);
+      if (task === null) return true;
+      if (!task) { json(404, { error: "not-found" }); return true; }
+      // The record is written as the person, so it has to be their own agent.
+      if (keepsCells(task) && task.ownerUserId !== rc.space.userId) { json(403, { error: "forbidden" }); return true; }
+      if (!deps.memory || !deps.cells) { json(503, { error: "unavailable" }); return true; }
+      const recordId = memoryWrite[2];
+      const input = await body();
+      const text = (value: unknown, max: number): value is string | undefined =>
+        value === undefined || (typeof value === "string" && value.length <= max);
+      const { title, body: words, action, expectedRevision } = input as Record<string, unknown>;
+      const named = AGENT_MEMORY_ACTIONS.find((name) => name === action);
+      const valid = text(title, MEMORY_TITLE_MAX) && text(words, MEMORY_BODY_MAX) && (recordId === undefined
+        ? Boolean((words as string | undefined)?.trim())
+        : named !== undefined && Number.isSafeInteger(expectedRevision) && (expectedRevision as number) > 0
+          && (named !== "edit" || title !== undefined || words !== undefined));
+      if (!valid) { json(400, { error: "invalid-input", message: "action, expectedRevision, title or body is not valid" }); return true; }
+      if (recordId !== undefined && !MEMORY_ID.test(recordId)) { json(404, { error: "not-found" }); return true; }
+      const worded = { ...(title !== undefined ? { title: title as string } : {}), ...(words !== undefined ? { body: words as string } : {}) };
+      const done = recordId === undefined
+        ? await deps.memory.add(task, worded as { body: string }, rc.space.userId)
+        : await deps.memory.act(task, recordId, { ...worded, action: named!, expectedRevision: expectedRevision as number } satisfies AgentItemAction, rc.space.userId, deps.cells(task).forgottenIds(task.id));
+      if (typeof done === "string") json(MEMORY_REFUSALS[done], { error: done === "invalid" ? "invalid-input" : done === "failed" ? "unavailable" : done });
+      else json(200, { ok: true, ...done });
+      return true;
+    }
+
     const needMatch = path.match(/^\/api\/schedule\/([^/]+)\/runs\/([^/]+)\/needs\/(\d{1,2})$/);
     if (needMatch && method === "POST") {
       const task = await allowedTask(needMatch[1]!);
@@ -1237,7 +1466,11 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
     const projection = await host.store.projection(sessionId);
     if (!projection || projection.projectId !== task.projectId) return undefined;
     if (task.spaceId && projection.spaceId && projection.spaceId !== task.spaceId) return undefined;
-    return projection;
+    // The one reader behind every thread decision, so all of them count
+    // growth from the same baseline.
+    const baseTokens = librarianOf(task).baseline(task, sessionId, projection.contextWindow?.usedTokens);
+    const forgotten = librarianEntry(task).cells.get(task.id, sessionId)?.state === "forgotten";
+    return { ...projection, ...(baseTokens !== undefined ? { baseTokens } : {}), ...(forgotten ? { forgotten } : {}) };
   };
 
   /** A route pinned to a signed-out or ended login is refused up front, from
@@ -1262,6 +1495,139 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
     if (refusal) throw refusal;
   };
 
+  /** One direct completion on the small model of the agent's owner; undefined without its project. */
+  const askSmallModel = async (
+    task: ScheduleTask,
+    request: { systemPrompt: string; prompt: string; maxOutputTokens: number; timeoutMs: number; responseSchema: JsonObject; purpose: string },
+  ): Promise<string | undefined> => {
+    const project = await host.projects.get(task.projectId);
+    if (!project) return undefined;
+    const model = host.smallModel(task.ownerUserId);
+    const runtime = await host.runtimes.forProject(task.projectId, project.path, model?.harnessId);
+    const result = await host.smallModelComplete(runtime, {
+      cwd: project.path,
+      ...request,
+      ...(model ? { model } : {}),
+      requireDirect: true,
+    });
+    return result.text;
+  };
+
+  // The agent comes from its Space's own document, so its Space and id are the server's word.
+  const agentMemory = createAgentMemory({
+    service: () => host.services.get(serverServiceKey<AgentMemoryService>("memory")),
+    spaceOf: (task) => (task.spaceId ? host.systemSpaceContext(task.spaceId) : undefined),
+    erasures: (spaceId) => join(dirname(spaceFile(spaceId)), "agent-memory-erase.json"),
+  });
+  const spaceIds = (): string[] => [...new Set(projectSpaces.values())];
+
+  /** What a run reports of a conversation the person forgot is refused, as forgotten words are. */
+  const reportMemory: AgentMemory = {
+    ...agentMemory,
+    save: async (task, records) => {
+      const { cells } = librarianEntry(task);
+      const forgot = records.map((record) => !!record.sessionId && cells.get(task.id, record.sessionId)?.state === "forgotten");
+      const saved = await agentMemory.save(task, records.filter((_, index) => !forgot[index]));
+      if (!saved) return undefined;
+      const at = records.map((_, index) => index).filter((index) => !forgot[index]);
+      return {
+        refused: [...records.map((_, index) => index).filter((index) => forgot[index]), ...saved.refused.map((index) => at[index]!)],
+        failed: saved.failed.map((index) => at[index]!),
+      };
+    },
+  };
+
+  /** The document's copy of a run wins over the archived one. */
+  const sessionRuns = (agent: ScheduleTask, sessionId: string) => {
+    const kept = (agent.history ?? []).filter((run) => run.sessionId === sessionId);
+    const here = new Set(kept.map((run) => run.runId));
+    const older = archiveAt(archiveFileFor(documentOf(agent))).bySession(agent.id, sessionId);
+    return { runs: [...kept, ...(older ?? []).filter((run) => !here.has(run.runId))], whole: older !== undefined };
+  };
+
+  // One librarian beside each Space's document, over the file its run archive is in.
+  const librarians = new Map<string, { cells: CellStore; librarian: Librarian }>();
+  const librarianEntry = (task: ScheduleTask): { cells: CellStore; librarian: Librarian } => {
+    const file = archiveFileFor(documentOf(task));
+    let entry = librarians.get(file);
+    if (!entry) {
+      const cells = new CellStore(file);
+      const librarian = createLibrarian({
+        cells,
+        runsOf: sessionRuns,
+        archived: (agent, after, limit) => archiveAt(file).page(agent.id, after, limit),
+        complete: async (agent, systemPrompt, prompt, timeoutMs, job) => {
+          try {
+            return await askSmallModel(agent, {
+              systemPrompt,
+              prompt,
+              timeoutMs,
+              ...(job === "month" ? {
+                maxOutputTokens: CONSOLIDATE_MAX_OUTPUT_TOKENS,
+                responseSchema: CONSOLIDATE_RESPONSE_SCHEMA as unknown as JsonObject,
+                purpose: "agent-month-summary",
+              } : {
+                maxOutputTokens: DIGEST_MAX_OUTPUT_TOKENS,
+                responseSchema: DIGEST_RESPONSE_SCHEMA as unknown as JsonObject,
+                purpose: "agent-cell-digest",
+              }),
+            });
+          } catch (error) {
+            // The person's model or harness has no direct completion: there is none to ask.
+            if ((error as { code?: unknown } | null)?.code === "unsupported") return undefined;
+            throw error;
+          }
+        },
+        memory: agentMemory,
+        sessions: {
+          state: async (agent, sessionId) => agentSessionState(agent, sessionId, await host.store.projection(sessionId),
+            async () => await ownerSessions(agent) ?? await systemSessionsForSession(host, sessionId)),
+          archive: async (agent, sessionId) => {
+            const sessions = await ownerSessions(agent) ?? await systemSessionsForSession(host, sessionId);
+            await sessions.archive(sessionId);
+            return true;
+          },
+          delete: async (agent, sessionId) => {
+            const sessions = await ownerSessions(agent) ?? await systemSessionsForSession(host, sessionId);
+            if (!sessions.delete) throw Object.assign(new Error("This session cannot be deleted."), { code: "unsupported" });
+            await sessions.delete(sessionId);
+          },
+        },
+        now: () => Date.now(),
+      });
+      entry = { cells, librarian };
+      librarians.set(file, entry);
+    }
+    return entry;
+  };
+  const librarianOf = (task: ScheduleTask): Librarian => librarianEntry(task).librarian;
+  let librarianTimer: ReturnType<typeof setInterval> | null = null;
+  let librarianBusy = false;
+  /** The agent the last tick asked the model for: the next one starts after it, so each has its turn. */
+  let lastAsked = "";
+  const librarianTick = async (): Promise<void> => {
+    if (librarianBusy || !schedule) return;
+    librarianBusy = true;
+    try {
+      await agentMemory.retryErases(spaceIds());
+      const agents = schedule.list().sort((a, b) => (a.id < b.id ? -1 : 1));
+      const turn = [...agents.filter((task) => task.id > lastAsked), ...agents.filter((task) => task.id <= lastAsked)];
+      const share = { ask: true, backfill: true, archive: true };
+      for (const { id } of turn) {
+        // The agent may be deleted, or the package stopped, during a model call.
+        const task = librarianTimer ? schedule.get(id) : undefined;
+        if (!task) continue;
+        const mayAsk = share.ask;
+        await librarianOf(task).tick([task], share);
+        if (mayAsk && !share.ask) lastAsked = id;
+      }
+    } catch (error) {
+      console.warn("[schedule] librarian tick failed", error instanceof Error ? error.message : error);
+    } finally {
+      librarianBusy = false;
+    }
+  };
+
   /** Automatic conversations: does the person's message stay on the subject
    *  of `sessionId`? One direct small-model completion (never an agent turn:
    *  the excerpt quotes agent output); anything but a clear answer is
@@ -1271,31 +1637,111 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
     const prompt = topicPrompt(message, runs);
     if (!prompt) return "unknown";
     try {
-      const project = await host.projects.get(task.projectId);
-      if (!project) return "unknown";
-      const model = host.smallModel(task.ownerUserId);
-      const runtime = await host.runtimes.forProject(task.projectId, project.path, model?.harnessId);
-      const result = await host.smallModelComplete(runtime, {
-        cwd: project.path,
+      return parseTopicVerdict(await askSmallModel(task, {
         systemPrompt: TOPIC_SYSTEM_PROMPT,
         prompt,
-        ...(model ? { model } : {}),
         maxOutputTokens: TOPIC_MAX_OUTPUT_TOKENS,
         timeoutMs: TOPIC_TIMEOUT_MS,
         responseSchema: TOPIC_RESPONSE_SCHEMA as unknown as JsonObject,
         purpose: "agent-conversation-topic",
-        requireDirect: true,
-      });
-      return parseTopicVerdict(result.text);
+      }));
     } catch (error) {
       console.warn("[schedule] conversation topic check failed", error instanceof Error ? error.message : error);
       return "unknown";
     }
   };
 
+  /** What the agent's previous session leaves the new one. A run goes on
+   *  without it when it cannot be had. */
+  const handoverFor = async (task: ScheduleTask, sessionId: string, prefer: string | undefined, wait: boolean): Promise<AgentHandover | undefined> => {
+    try {
+      return await librarianOf(task).handover(task, sessionId, prefer, wait);
+    } catch (error) {
+      console.warn("[schedule] handover could not be read", error instanceof Error ? error.message : error);
+      return undefined;
+    }
+  };
+
+  /** What the agent's memory gives this run, and the note to make once it was
+   *  sent. A session is shown a record once; one that is new, or was compacted
+   *  since it was last shown any, holds none of them. */
+  const recallFor = async (
+    task: ScheduleTask, wake: AgentWake, sessionId: string, created: boolean, handedFrom: string | undefined,
+  ): Promise<{ records: AgentRecalled[]; answered: boolean; sent(): void }> => {
+    const nothing = { records: [], answered: false, sent: () => {} };
+    if (wake.closing || !agentMemory.serves(task)) return nothing;
+    try {
+      const { cells } = librarianEntry(task);
+      const shown = cells.shown(task.id, sessionId);
+      const compactedAt = created ? undefined : (await host.store.projection(sessionId))?.contextWindow?.compaction?.lastAt;
+      const anew = created || (compactedAt !== undefined && compactedAt > shown.at);
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const records = await Promise.race([
+        agentMemory.recall(task, recallQuery(task, wake), {
+          records: RECALL_NEW_RECORDS,
+          bytes: anew ? RECALL_NEW_BYTES : RECALL_NEXT_BYTES,
+          toldOf: [sessionId, ...(handedFrom ? [handedFrom] : [])],
+          forgotten: cells.forgottenIds(task.id),
+          ...(anew ? { factChars: RECALL_FACT_CHARS } : { sessionId, shown: new Set(shown.keys) }),
+        }),
+        // Memory is a file here, so this is only for one that hangs.
+        new Promise<undefined>((resolve) => { timer = setTimeout(resolve, RECALL_TIMEOUT_MS, undefined); timer.unref?.(); }),
+      ]).finally(() => clearTimeout(timer));
+      if (!records) return nothing;
+      if (!records.length) return { ...nothing, answered: true };
+      return {
+        records,
+        answered: true,
+        sent: () => cells.markShown(task.id, sessionId, records.map(recallKey), Date.now(), anew),
+      };
+    } catch (error) {
+      console.warn("[schedule] memory could not be read for a run", error instanceof Error ? error.name : "unknown error");
+      return nothing;
+    }
+  };
+
+  /** Close the cell of the session a new one leaves, as `runStarted` will,
+   *  before there is a new session: its handover may then ask the model. */
+  const closeLeft = (task: ScheduleTask, left: { sessionId: string; reason: string }, at: number): void => {
+    if (!keepsCells(task) || agentMemory.mark(task)?.erased) return;
+    if (task.history?.some((run) => run.sessionId === left.sessionId && run.status === "running")) return;
+    try {
+      const { cells } = librarianEntry(task);
+      // A record made only now is dated by the session's own runs, so it does not rank as just used.
+      const ran = (task.history ?? []).filter((run) => run.sessionId === left.sessionId).map((run) => run.finishedAt ?? run.startedAt);
+      cells.open(task.id, left.sessionId, ran.length ? Math.max(...ran) : at);
+      cells.close(task.id, left.sessionId, at, left.reason);
+    } catch (error) {
+      console.warn("[schedule] could not close a session", error instanceof Error ? error.message : error);
+    }
+  };
+
+  /** The notes set aside for the next wake, less those a run of a forgotten
+   *  conversation left. */
+  const toldNotes = (task: ScheduleTask, notes: AgentWake["nextWake"]): AgentWake["nextWake"] => {
+    if (!notes?.length) return notes;
+    const forgotten = librarianEntry(task).cells.forgottenIds(task.id);
+    if (!forgotten.size) return notes;
+    const archive = archiveAt(archiveFileFor(documentOf(task)));
+    const runs = new Set([
+      ...(task.history ?? []).filter((run) => run.sessionId && forgotten.has(run.sessionId)),
+      ...[...forgotten].flatMap((sessionId) => archive.bySession(task.id, sessionId) ?? []),
+    ].map((run) => run.runId));
+    return notes.filter((note) => !note.runId || !runs.has(note.runId));
+  };
+
+  const withoutForgottenNotes = (task: ScheduleTask, wake: AgentWake): AgentWake => {
+    if (!wake.nextWake?.length && !wake.setAside?.length) return wake;
+    const { nextWake, setAside, ...rest } = wake;
+    const next = toldNotes(task, nextWake);
+    const aside = toldNotes(task, setAside);
+    return { ...rest, ...(next?.length ? { nextWake: next } : {}), ...(aside?.length ? { setAside: aside } : {}) };
+  };
+
   const runner: ScheduleRunner = {
     thread: (task, continuation, at) => messageThread(task, continuation, threadSessionOf, at),
-    run: async (task, runId, wake) => {
+    run: async (task, runId, asked, cancel) => {
+      const wake = withoutForgottenNotes(task, asked);
       await assertTrusted(task);
       // Resolved before anything runs, so a refused owner leaves no trace.
       const asOwner = await ownerSessions(task);
@@ -1314,6 +1760,13 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
       let fresh: AgentFreshReason | undefined;
       // Set when a fresh agent continues an older session than its newest one.
       let followedAt: number | undefined;
+      // The session this run could have gone on in and did not.
+      let left: { sessionId: string; reason: AgentFreshReason } | undefined;
+      // The run carries the person's words.
+      let personal = false;
+      // The session the person's message answers, should this run not go on in it.
+      let answered: string | undefined;
+      let createdSession = false;
       if (mode === "existing-session") {
         sessionId = task.target?.sessionId ?? task.sessionId;
         if (!sessionId || !(await host.store.projection(sessionId))) throw Object.assign(new Error("target session no longer exists"), { code: "not-found" });
@@ -1323,7 +1776,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
         // the exchange it answers while that is recent and healthy. A message
         // that waited for a run carries where it was promised to go, and its
         // words even when it joined an event wake.
-        const personal = Boolean(wake.thread)
+        personal = Boolean(wake.thread)
           || (wake.trigger === "manual" && Boolean(wake.input?.trim() || wake.attachments?.length));
         // Automatic conversations decide when the run starts, not when a
         // waiting message queued: the person was never shown a promise.
@@ -1331,7 +1784,10 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
         const choice = await chooseThread(task, {
           continuation: automatic ? "auto" : wake.continuation ?? "auto", personal, now: wake.at, excludeRunId: runId,
           ...(wake.thread && !automatic ? { fixed: wake.thread } : {}),
-          ...(automatic ? { followUpWindowMs: AUTO_RECALL_WINDOW_MS } : {}),
+          ...(wake.closing ? { closing: true } : {}),
+          // An agent whose sessions leave a summary goes on from that past the
+          // ordinary window, so no older session is offered to the topic check.
+          ...(automatic && !keepsCells(task) ? { followUpWindowMs: AUTO_RECALL_WINDOW_MS } : {}),
         }, threadSessionOf);
         if (automatic && personal && choice.decision.continue && choice.candidate) {
           const verdict = await topicVerdict(task, choice.decision.sessionId, wake.input ?? "", runId);
@@ -1352,6 +1808,8 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
             const sessions = await systemSessionsForSession(host, sessionId);
             if (!sessions.compact) {
               // The harness cannot compact: fall back to a new session.
+              left = { sessionId, reason: "context-full" };
+              if (personal) answered = sessionId;
               sessionId = undefined;
               continuing = false;
               continued = false;
@@ -1362,13 +1820,32 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
                 rotated = "context-full";
               }
             } else {
+              // What the compaction appends is read after it: the summary it
+              // made of what it drops goes to the agent's memory.
+              const before = keepsCells(task) ? await host.store.latestSeq(sessionId).catch(() => undefined) : undefined;
               await sessions.compact(sessionId);
+              if (before !== undefined) {
+                try {
+                  const appended = (await host.store.events(sessionId, before)).slice(-50);
+                  const data = appended.findLast((event) => event.type === "session/compacted")?.data as
+                    { summary?: unknown; epochMarkerSeq?: unknown } | undefined;
+                  if (typeof data?.summary === "string" && typeof data.epochMarkerSeq === "number") {
+                    void librarianEntry(task).librarian.compacted(task, sessionId, data.summary, data.epochMarkerSeq);
+                  }
+                } catch (error) {
+                  console.warn("[schedule] could not read what a compaction kept", error instanceof Error ? error.message : error);
+                }
+              }
             }
           }
         } else {
+          if (choice.candidate && LEAVING.has(decision.reason)) left = { sessionId: choice.candidate.sessionId, reason: decision.reason };
+          // A waiting message promised a new conversation has no candidate: it kept what it leaves.
+          if (personal) answered = choice.candidate?.sessionId ?? wake.thread?.left;
           if (mode === "dedicated-session") {
             rollingKey = currentKey;
-            if (decision.reason === "instructions-changed" || decision.reason === "context-full" || decision.reason === "compacted") {
+            if (decision.reason === "instructions-changed" || decision.reason === "context-full"
+              || decision.reason === "compacted" || decision.reason === "idle") {
               rotated = decision.reason;
             }
           }
@@ -1377,6 +1854,15 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
         }
       }
 
+      // A person waits for the model's summary of what they leave. It is read
+      // before the new session exists, so that Stop creates and sends nothing.
+      const early = !sessionId && !wake.closing && personal;
+      let handover: AgentHandover | undefined;
+      if (early) {
+        if (left) closeLeft(task, left, wake.at);
+        handover = await unlessCancelled(handoverFor(task, "", answered, true), cancel);
+      }
+      cancel?.throwIfAborted();
       let sessions = asOwner ?? (sessionId ? await systemSessionsForSession(host, sessionId) : await systemSessionsForProject(host, task.projectId));
       const ownSession = !sessionId || mode !== "existing-session";
       if (!sessionId) {
@@ -1396,6 +1882,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
         }));
         route = created.route;
         sessionId = created.value.id;
+        createdSession = true;
         matters.runMade(sessionId, task.id);
         sessions = asOwner ?? await systemSessionsForSession(host, sessionId);
       }
@@ -1408,6 +1895,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
         ...(task.title ? { taskTitle: task.title } : {}),
         ...(task.source === "loop-file" ? { source: "loop-file", ...(task.loopId ? { loopId: task.loopId } : {}) } : {}),
       }, { ignorable: true, producerPlugin: host.pluginId });
+      librarianOf(task).runStarted(task, sessionId, wake.at, left);
       // A continuing session already holds the notebook unless the person
       // changed it since; a new session always starts with it. The revision
       // the agent last sent tracks its newest session; for an older one any
@@ -1416,7 +1904,11 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
       const notebookChanged = continuing && (followedAt !== undefined
         ? (task.notebookUpdatedAt ?? 0) > followedAt
         : notebookRev > 0 && task.notebookSentRev !== notebookRev);
-      const text = composeAgentPrompt(task, wake, { continuing, notebookChanged, ...(fresh ? { fresh } : {}) });
+      if (createdSession && !early && !wake.closing) handover = await handoverFor(task, sessionId, answered, false);
+      const recalled = await unlessCancelled(recallFor(task, wake, sessionId, createdSession, handover?.sessionId), cancel);
+      const text = composeAgentPrompt(remembered(withCleanNotes(task)), wake, {
+        continuing, notebookChanged, recalled: recalled.records, recallTool: recalled.answered && capabilities.length > 0, ...(fresh ? { fresh } : {}), ...(handover ? { handover } : {}),
+      });
       const sender = sessions;
       const target = sessionId;
       // The session validates the files again and hands them to the model.
@@ -1424,16 +1916,22 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
       // The composed wake (charter, notebook, journal, events) is the agent's
       // machinery: the chat shows only what the person wrote, or nothing.
       const displayText = wake.input?.trim() ?? "";
+      cancel?.throwIfAborted();
       const delivered = await withRouteFailover(routes, route, async (execution) => {
         await assertRouteSignedIn(task, execution);
         return sender.send(target, { text, displayText, ...attachments, ...execution, ...profileOf(task) }, scheduleTurnAdmission(task));
       });
       route = delivered.route;
       const sent = delivered.value;
+      recalled.sent();
+      // Stopped while the prompt was on its way: the turn it started is ended.
+      if (cancel?.aborted) await sender.abort(target, { source: "agent-stop" });
       return {
         ...(route > 0 ? { backup: route } : {}),
         sessionId,
         markerSeq: marker.seq,
+        promptBytes: Buffer.byteLength(text, "utf8"),
+        ...(recalled.records.length ? { recallBytes: Buffer.byteLength(recalledLines(recalled.records, zoneOf(task)).join("\n"), "utf8") } : {}),
         ...(!continuing || notebookChanged ? { notebookRev } : {}),
         ...(rollingKey ? { rollingKey } : {}),
         ...(rotated ? { rotated } : {}),
@@ -1588,16 +2086,27 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
     return lines.join("\n\n");
   };
 
-  const scriptInput = (task: ScheduleTask, events: AgentEvent[]) => ({
-    events: scriptEvents(events),
-    agent: {
-      name: task.title ?? "",
-      runsToday: spendInLastDay(task.history, Date.now()).runs,
-      lastRunAt: task.lastRunAt ?? null,
-      waitingFor: openNeeds(task.history, Date.now()).map((need) => need.text),
-      lastReport: lastReportOf(task.history),
-    },
-  });
+  /** The agent with no run of a forgotten conversation: what its own words
+   *  are told from. The person's list of runs is the task's own. */
+  const remembered = (task: ScheduleTask): ScheduleTask => {
+    const forgotten = task.history?.length ? librarianEntry(task).cells.forgottenIds(task.id) : undefined;
+    if (!forgotten?.size) return task;
+    return { ...task, history: task.history!.filter((run) => !run.sessionId || !forgotten.has(run.sessionId)) };
+  };
+
+  const scriptInput = (task: ScheduleTask, events: AgentEvent[]) => {
+    const { history } = remembered(task);
+    return {
+      events: scriptEvents(events),
+      agent: {
+        name: task.title ?? "",
+        runsToday: spendInLastDay(task.history, Date.now()).runs,
+        lastRunAt: task.lastRunAt ?? null,
+        waitingFor: openNeeds(history, Date.now()).map((need) => need.text),
+        lastReport: lastReportOf(history),
+      },
+    };
+  };
 
   // Built on first enable: Space documents can only be located once the
   // canonical project list (and therefore every owning Space) is readable.
@@ -1680,10 +2189,14 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
   };
   const warmPlanOf = async (task: ScheduleTask) => {
     const projection = task.lastSessionId ? await host.store.projection(task.lastSessionId) : undefined;
+    // The next thing that wakes it reads the cache: a heartbeat or the run.
+    const wakes = [task.manualOnly ? null : task.nextRunAt, task.heartbeat ? task.nextBeatAt : null]
+      .filter((at): at is number => typeof at === "number");
+    const nextWakeAt = wakes.length ? Math.min(...wakes) : null;
     const input = {
       ...(task.keepWarm ? { keepWarm: task.keepWarm } : {}),
       rolling: rolling(task) && !!projection,
-      nextRunAt: task.manualOnly ? null : task.nextRunAt,
+      nextRunAt: nextWakeAt,
       lastActivityAt: lastActivity(task),
       providerId: projection?.model?.providerID ?? task.model?.providerID,
       telemetry: cacheTelemetry(task.history),
@@ -1691,7 +2204,12 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
     const plan = planWarm(input, Date.now());
     // Only an agent the lifetime matters for pays for reading its session's log.
     if (!projection || plan.reason === "off" || plan.reason === "not-rolling" || plan.reason === "no-telemetry") return plan;
-    return planWarm({ ...input, ttlMs: await sessionTtlMs(projection) }, Date.now());
+    // What the run at the next wake will decide. The quiet time counts from
+    // the last exchange: a keep-alive is none. An agent without a cell budget
+    // is planned for as before.
+    const reused = input.nextRunAt === null || !keepsCells(task)
+      || (await chooseThread(task, { continuation: "auto", personal: false, now: Math.max(input.nextRunAt, Date.now()) }, threadSessionOf)).decision.continue;
+    return planWarm({ ...input, ttlMs: await sessionTtlMs(projection), reused }, Date.now());
   };
   /** Send keep-alives that the plan says pay for themselves. */
   const keepWarm = async (): Promise<void> => {
@@ -1719,6 +2237,8 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
       : undefined;
     const window = projection?.contextWindow;
     const plan = await warmPlanOf(task);
+    // What a new session would be handed now, without asking the model.
+    const handover = await handoverFor(task, "", undefined, false);
     return {
       mode: rolling(task) ? "rolling" : task.target?.mode === "existing-session" || task.sessionId ? "session" : "fresh",
       rotateAt: task.rotateAt ?? DEFAULT_ROTATE_AT,
@@ -1733,7 +2253,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
         ...(window?.compaction?.lastAt ? { compactedAt: window.compaction.lastAt } : {}),
         telemetry: window?.source ?? "unknown",
       } : null,
-      layers: promptLayers(task, { trigger: "schedule", at: Date.now() }),
+      layers: promptLayers(task, { trigger: "schedule", at: Date.now() }, handover),
       cache: {
         telemetry: cacheTelemetry(task.history),
         runs: runCacheStats(task.history),
@@ -1798,6 +2318,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
     project: (space, projectId) => host.forSpace(space).projects.get(projectId),
     access: scheduleTaskAccess,
     sources: () => [...sources.values()],
+    notes: (task) => toldNotes(task, task.nextWake),
   });
   let capabilities: Disposable[] = [];
   let guideRegistration: Disposable | null = null;
@@ -1806,6 +2327,7 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
   let routes: RouteHandler | null = null;
   let standing: RouteHandler | null = null;
   let stopSubscription: { dispose(): void } | null = null;
+  let accountRemoval: { dispose(): void } | null = null;
   let notificationClaim: ReturnType<NonNullable<ServerSessionAttention["claimTurnNotifications"]>> | null = null;
   let stopPresses: (() => void) | null = null;
   const OUTCOME = { completed: "completed", error: "failed", aborted: "stopped" } as const;
@@ -1875,7 +2397,14 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
           file: join(dataDir, "schedule.json"),
           spaceFile,
           archiveFor: archiveAt,
-          onRemoved: matters.removed,
+          memory: reportMemory,
+          onRemoved: (task) => {
+            // A failed erase is listed and tried again.
+            void eraseAgents([task], agentMemory, () => librarianOf(task).agentRemoved(task.id)).catch(() => undefined);
+            // Its id is not used again.
+            agentMemory.dropMark(task);
+            matters.removed(task);
+          },
           spaceIds: [...new Set(projectSpaces.values())],
           spaceOf: (projectId) => projectSpaces.get(projectId),
           runner,
@@ -1890,6 +2419,10 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
         checkScript: checkWakeScript,
         stop: stopRuns,
         threadSession: threadSessionOf,
+        forget: (task, sessionId, options) => librarianOf(task).forget(task, sessionId, options),
+        memory: agentMemory,
+        cells: (task) => librarianEntry(task).cells,
+        sessionRuns: (task, sessionId) => sessionRuns(task, sessionId).runs.length,
       });
       standing ??= standingRoutes({
         prefix: "/api/agent-standing",
@@ -1913,6 +2446,11 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
       warmTimer = setInterval(() => { void keepWarm().catch((error) => console.error("[schedule] keep-alive failed", error)); }, 30_000);
       warmTimer.unref?.();
       schedule.start();
+      // An account's agents' memory ends with it, like the notes the memory package holds.
+      accountRemoval?.dispose();
+      accountRemoval = host.services.get(SERVER_ACCOUNT_REMOVAL_BUS)?.subscribe(({ userId }) =>
+        eraseForAccount((schedule?.list() ?? []).filter((task) => task.ownerUserId === userId), agentMemory,
+          (task) => librarianOf(task).agentRemoved(task.id, task.ownerUserId))) ?? null;
       stopSubscription?.dispose();
       stopSubscription = host.services.get(SERVER_TURN_STOPPED_BUS)?.subscribe((event) =>
         onTurnStopped(event).catch((error) => console.error("[schedule] session event failed", error))) ?? null;
@@ -1930,9 +2468,19 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
       if (loopTimer) { clearInterval(loopTimer); loopTimer = null; }
       loopTimer = setInterval(() => { void loopSync(); void matters.remind(); }, 60_000);
       loopTimer.unref?.();
+      if (librarianTimer) clearInterval(librarianTimer);
+      librarianTimer = setInterval(() => { void librarianTick(); }, 60_000);
+      librarianTimer.unref?.();
+      const recall = recallTool({
+        taskOf: matters.conversationTask,
+        offered: (context) => matters.conversationTasks(context).some((task) => agentMemory.serves(task)),
+        memory: agentMemory,
+        cells: (task) => librarianEntry(task).cells,
+        store: host.store,
+      });
       const registry = host.services.get(serverServiceKey<AgentCapabilityContributionRegistry>("harness.capabilities"));
       if (registry && capabilities.length === 0) {
-        capabilities = [registry.register(AGENTS_PACKAGE_ID, agentsSkill), registry.register(AGENTS_PACKAGE_ID, agentsTool), ...matters.tools.map((tool) => registry.register(AGENTS_PACKAGE_ID, tool))];
+        capabilities = [registry.register(AGENTS_PACKAGE_ID, agentsSkill), registry.register(AGENTS_PACKAGE_ID, agentsTool), ...matters.tools.map((tool) => registry.register(AGENTS_PACKAGE_ID, tool)), registry.register(AGENTS_PACKAGE_ID, recall)];
       }
       // Its letters wait ten seconds after the press, as those of a matter do.
       purposeRegistration ??= host.services.get(SESSION_PURPOSES)?.register(AGENT_SESSION_PURPOSE, () => "", { holdsOutgoing: true }) ?? null;
@@ -1942,6 +2490,8 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
       if (guides && !guideRegistration) guideRegistration = guides.register(agentsGuide);
     },
     async onDisable() {
+      accountRemoval?.dispose();
+      accountRemoval = null;
       for (const capability of capabilities.toReversed()) await capability.dispose();
       capabilities = [];
       await purposeRegistration?.dispose();
@@ -1959,6 +2509,13 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
       stopPresses?.();
       stopPresses = null;
       schedule?.stop();
+      if (librarianTimer) clearInterval(librarianTimer);
+      librarianTimer = null;
+      for (const { cells, librarian } of librarians.values()) {
+        librarian.stop();
+        cells.release();
+      }
+      librarians.clear();
       for (const archive of runArchives.values()) archive.close();
       runArchives.clear();
       if (loopTimer) clearInterval(loopTimer);

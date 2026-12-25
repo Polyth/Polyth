@@ -240,6 +240,7 @@ test("Start provisions one agent per person in their private folder, with its la
   assert.equal(agent.input.title, "Старт");
   assert.equal(agent.input.icon, "compass");
   assert.deepEqual(agent.input.target, { mode: "new-session-per-run" });
+  assert.equal(agent.input.conversations, "manual", "a package made it, so the person's default does not apply");
   const trigger = (agent.input.eventTriggers as Array<Record<string, unknown>>)[0]!;
   assert.equal(trigger.id, START_TRIGGER_ID);
   assert.equal(trigger.script, START_WAKE_SCRIPT);

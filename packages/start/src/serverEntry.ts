@@ -217,6 +217,8 @@ export default function registerPackage(host: ServerPackageHost): StartServerPac
         manualOnly: true,
         // Every run starts fresh: no history that grows with each digest.
         target: { mode: "new-session-per-run" },
+        // Said, so the default for a person's new agent does not make it continue.
+        conversations: "manual",
         budget: { runsPerDay: 6 },
         notify: "updates",
         eventTriggers: [{

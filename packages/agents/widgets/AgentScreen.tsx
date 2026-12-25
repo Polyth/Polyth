@@ -17,7 +17,7 @@ import {
   CalendarIcon, ChatIcon, ClockIcon, CloseIcon, CopyIcon, DeleteIcon, DownloadIcon, EditIcon, ExternalLinkIcon, FileIcon, IconButton, MailIcon,
   NewChatIcon, NotebookIcon, Notice, ScheduleIcon, PauseIcon, PlayIcon, ReplyIcon, SettingsIcon, SuccessIcon, ThumbsDownIcon, ThumbsUpIcon, ViewOptionsIcon, promptAlert, type LucideIcon, type MenuEntry,
 } from "../../../apps/web/src/components/ui/index.ts";
-import { optimistic, onAgentPageRequest, putAgent, takeAgentPageRequest, type AgentTab } from "./agentsStore.ts";
+import { optimistic, onAgentPageRequest, takeAgentPageRequest, type AgentTab } from "./agentsStore.ts";
 import {
   agentName, deliverAgentMessage, deleteAgent, duplicateAgent, markAgentRead, openAgent, pauseAgent, runAgent,
   changeQueuedMessage, sendQueuedMessages, setAsideForNextWake, stopAgent,
@@ -32,18 +32,18 @@ import { refreshBackgroundSession } from "../../../apps/web/src/init.ts";
 import { AgentStandingMark } from "./AgentGlyph.tsx";
 import AgentArtifacts from "./AgentArtifacts.tsx";
 import { AgentFile, type OpenedFile } from "./AgentFile.tsx";
-import AgentNotebook from "./AgentNotebook.tsx";
+import AgentMemoryTab from "./AgentMemoryTab.tsx";
 import AgentPlan from "./AgentPlan.tsx";
-import AgentContextPanel from "./AgentContextPanel.tsx";
 import { NavigatorButton } from "./PageBar.tsx";
 import { AgentDetails } from "./AgentDetails.tsx";
 import { agentKinds, type QueuedData } from "./AgentStandingEntries.tsx";
-import { continuesInto } from "./agentThreads.ts";
+import { continuesInto, segmentBreaks, type SegmentBreak } from "./agentThreads.ts";
 import { letterEntryId, type LetterData } from "./AgentLetter.tsx";
 import { AgentPageProvider, needKey, useAgentPage, type AgentPageValue, type FeedbackView, type LetterAim } from "./agentPage.tsx";
 import { artifactSources } from "./agentStream.ts";
 import type { NeedAnswer, OpenNeed } from "../src/agentReport.ts";
 import { AGENT_INPUT_LIMIT } from "../src/agentThread.ts";
+import { runKind } from "../src/runEntries.ts";
 import { formatWake } from "./agentTime.ts";
 
 const ASIDE_HIDDEN_KEY = "polyth.agents.artifactsHidden";
@@ -77,6 +77,36 @@ function lastReport(days: ReadonlyMap<string, readonly StandingEntryDto[]>): str
 }
 
 const NO_SOURCES: readonly AgentEventSourceDto[] = [];
+
+function breakEntries(agent: ScheduleTaskDto, read: ReadonlyMap<string, readonly StandingEntryDto[]>): ReadonlyMap<string, SegmentBreak> {
+  const runs = new Map<string, ScheduleRunDto>();
+  for (const entries of read.values()) {
+    for (const { kind, data } of entries) {
+      if (kind === "report" || kind === "failed") runs.set((data as unknown as ScheduleRunDto).runId, data as unknown as ScheduleRunDto);
+    }
+  }
+  for (const run of agent.history ?? []) runs.set(run.runId, run);
+  const outcome = new Map<string, string>();
+  const spoke = (run: ScheduleRunDto) => Boolean(run.input || run.attachments?.length);
+  const breaks = segmentBreaks([...runs.values()], (run) => {
+    const kind = runKind(run as Parameters<typeof runKind>[0]);
+    if (kind) outcome.set(run.runId, kind);
+    return spoke(run) || (!!kind && kind !== "quiet");
+  });
+  // A new session for every run is how some agents work: only a told reason is news there.
+  const perRun = agent.target?.mode === "new-session-per-run";
+  // The divider stands before whatever the run shows first, in the order the entries are read.
+  const first = new Map<string, StandingEntryDto>();
+  for (const entry of [...read.values()].flat().sort((a, b) => a.at - b.at || a.id.localeCompare(b.id))) {
+    const runId = entry.id.slice(0, entry.id.indexOf(":"));
+    if (!first.has(runId)) first.set(runId, entry);
+  }
+  return new Map(breaks.filter((item) => !perRun || item.reason).map((item) => {
+    const run = runs.get(item.beforeRunId)!;
+    // A run not read yet is shown from itself, so its first entry is named here.
+    return [first.get(run.runId)?.id ?? `${run.runId}:${spoke(run) ? "you" : outcome.get(run.runId)}`, item] as const;
+  }));
+}
 
 /** The agent's page: one standing conversation with the planner beside it.
  *  Its memory and settings are views of the same page, opened from the menu. */
@@ -242,7 +272,7 @@ export default function AgentScreen({
     ...(live.phase !== "review" && live.phase !== "draft" && !paused
       ? [{ id: "pause", label: tr("agents.pauseWakes"), icon: PauseIcon, onSelect: () => void pauseAgent(agent, true) } satisfies MenuEntry]
       : []),
-    ...(agent.target?.mode !== "existing-session" && !blocked ? [{
+    ...(agent.target?.mode !== "existing-session" && agent.conversations !== "auto" && !blocked ? [{
       id: "fresh", label: tr("agents.way.freshAction"), icon: NewChatIcon, onSelect: () => { setTab("conversation"); setWay({ to: "fresh" }); },
     } satisfies MenuEntry] : []),
     { id: "checks", label: tr("agents.menu.checks"), icon: ClockIcon, kind: "switch", checked: checks, onSelect: toggleChecks } satisfies MenuEntry,
@@ -457,15 +487,7 @@ export default function AgentScreen({
         );
       }
       if (id === "memory") {
-        return (
-          <>
-            <AgentNotebook task={agent} onSave={async (text) => { putAgent(await api.scheduleUpdate(agent.id, { notebook: text })); }} />
-            <section className="agents-section agent-memory-context" aria-labelledby={`context-${agent.id}`}>
-              <h2 className="agents-section-title" id={`context-${agent.id}`}>{tr("agents.sectionUsage")}</h2>
-              <AgentContextPanel task={agent} {...(host ? { host } : {})} />
-            </section>
-          </>
-        );
+        return <AgentMemoryTab key={agent.id} agent={agent} {...(host ? { host } : {})} />;
       }
       if (id === "settings") {
         return (
@@ -522,7 +544,12 @@ export default function AgentScreen({
   const openFile: AgentPageValue["openFile"] = (artifact, run) => {
     host?.navigation.openResource({ scheme: "file", locator: artifact.ref, projectId: agent.projectId, sessionId: run.sessionId ?? null });
   };
+  // Where the talk went on in a new session, by the entry the divider stands before.
+  // Older days bring their runs with them as they are read.
+  const read = useSyncExternalStore(stream.subscribe, () => stream.getState().entries);
+  const breaks = useMemo(() => breakEntries(agent, read), [agent, read]);
   const page: AgentPageValue = {
+    breakBefore: (entryId) => breaks.get(entryId),
     agent, ...(host ? { host } : {}), live, feedbackOf, ask, setAsk, rate, thumb, openSession, openFile, showFile,
     pressFile: phone ? showFile : openFile, toTalk: () => setMaterialsOpen(false),
     last: lastRun,

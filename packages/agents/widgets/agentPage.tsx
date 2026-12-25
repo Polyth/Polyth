@@ -6,6 +6,7 @@ import type { AgentRunArtifactDto, ScheduleRunDto, ScheduleTaskDto } from "@poly
 import type { WebPackageHost } from "@polyth/web-sdk";
 import type { NeedAnswer, OpenNeed } from "../src/agentReport.ts";
 import type { AgentLive } from "./agentLive.ts";
+import type { SegmentBreak } from "./agentThreads.ts";
 
 export interface FeedbackView {
   verdict: "up" | "down";
@@ -30,6 +31,8 @@ export interface AgentPageValue {
   agent: ScheduleTaskDto;
   host?: WebPackageHost;
   live: AgentLive;
+  /** The break in the talk that stands before this entry, if one does. */
+  breakBefore(entryId: string): SegmentBreak | undefined;
   /** The run whose line stays in sight: the last thing the agent said. */
   last: string | null;
   /** What the page would do now, by its key: the only outline in the accent. */

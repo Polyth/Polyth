@@ -6,6 +6,7 @@
 // Also: cron cadence with IANA time zones (preview and executor share
 // one code path), explicit run targets with bounded history, overlap policy,
 // and reconciliation of Markdown-managed loops from .agents/loops.
+import type { AgentMemory } from "./agentMemory.ts";
 import { copyFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
@@ -150,6 +151,10 @@ export interface ScheduleRunRecord {
   status: ScheduleRunStatus;
   error?: string;
   sessionId?: string;
+  /** UTF-8 bytes of the composed text the run sent. */
+  promptBytes?: number;
+  /** Of those, what came from the agent's memory. */
+  recallBytes?: number;
   /** Seq of this run's `schedule/run-started` event; settlement only reads
    *  the target session's events after it. */
   markerSeq?: number;
@@ -177,7 +182,7 @@ export interface ScheduleRunRecord {
   tokens?: TokenUsage;
   cost?: number;
   /** Why a rolling agent started a new session for this run. */
-  rotated?: "instructions-changed" | "context-full" | "compacted";
+  rotated?: "instructions-changed" | "context-full" | "compacted" | "idle";
   /** Event wakes: one line per event that started this run. */
   events?: string[];
   /** Event wakes: what those events said, to tell later news from a repeat. */
@@ -197,8 +202,11 @@ export interface ScheduleRunRecord {
    *  figures: filed as quiet. `of` is the run that asked before, `signal` the
    *  one this report gave. */
   repeat?: { of: string; signal: "update" | "alert" };
-  /** Notes this run added to the notebook. */
+  /** Notes this run left: in the agent's memory, or in its notebook. */
   remembered?: string[];
+  /** Notes on their way into the memory. Saved with the run, so a restart in
+   *  between loses none of them. */
+  remembering?: string[];
   /** What was set aside for this wake and the run's prompt carried. They
    *  left `ScheduleTask.nextWake` once the run started. */
   carried?: AgentWakeNote[];
@@ -900,7 +908,12 @@ function restoreQueuedStart(raw: unknown): RunStart | undefined {
         ...(typeof savedThread.at === "number" && Number.isFinite(savedThread.at) ? { at: savedThread.at } : {}),
         ...(savedThread.resume === true ? { resume: true } : {}),
       }
-      : FRESH_REASONS.includes(savedThread.reason as AgentFreshReason) ? { reason: savedThread.reason as AgentFreshReason } : undefined;
+      : FRESH_REASONS.includes(savedThread.reason as AgentFreshReason)
+        ? {
+          reason: savedThread.reason as AgentFreshReason,
+          ...(typeof savedThread.left === "string" && savedThread.left ? { left: savedThread.left } : {}),
+        }
+        : undefined;
   const chainDepth = saved.chainDepth;
   const messages = restoreMessages(saved.messages);
   return {
@@ -931,6 +944,9 @@ export interface ScheduleRunOutcome {
   rotated?: ScheduleRunRecord["rotated"];
   /** Notebook revision the run's prompt carried, when it carried one. */
   notebookRev?: number;
+  /** UTF-8 bytes of the composed text the run sent. */
+  promptBytes?: number;
+  recallBytes?: number;
   /** 1-based backup that admitted the run; absent = the main route. */
   backup?: number;
   /** See the run record's fields of the same names. */
@@ -961,7 +977,9 @@ export interface ScheduleRunSettlement {
 export interface ScheduleRunner {
   /** Admit the run (create/choose the session and submit the prompt).
    *  Resolves once the prompt is accepted, not when the agent finishes. */
-  run(task: ScheduleTask, runId: string, wake: AgentWake): Promise<ScheduleRunOutcome | void>;
+  /** `cancel` aborts when the person stops the run before it has a session
+   *  on record: nothing more of it may be created or sent. */
+  run(task: ScheduleTask, runId: string, wake: AgentWake, cancel?: AbortSignal): Promise<ScheduleRunOutcome | void>;
   /** Resolve when the admitted turn has actually stopped. Rejecting after
    *  `signal` aborts leaves the run `running` for the next start() to resume.
    *  Without `settle`, admission is the outcome. */
@@ -995,6 +1013,8 @@ export interface ScheduleRunner {
 }
 
 export interface ScheduleServiceOptions {
+  /** Where `Remember:` lines are kept; without it, or for an agent it does not serve, the notebook. */
+  memory?: Pick<AgentMemory, "serves" | "save">;
   /** JSON file path, e.g. `${dataDir}/schedule.json`. With `spaceFile` this
    *  is the legacy shared file: it only keeps tasks whose Space is unknown. */
   file: string;
@@ -1184,6 +1204,10 @@ export interface ScheduleService {
 }
 
 const HISTORY_LIMIT = 50;
+/** Runs past the limit stay in the document while the archive cannot take
+ *  them, up to this many. Past it the oldest are lost: with an archive that is
+ *  damaged for good, the document would otherwise grow with every run. */
+const HISTORY_CEILING = 200;
 /** How long after a run settled without a report its session is still read
  *  for one, and how often. */
 const LATE_REPORT_MS = 24 * 60 * 60_000;
@@ -1717,6 +1741,8 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
   // messages are saved to wait. `idle`: never started (tests drive tick()).
   let phase: "idle" | "starting" | "running" | "stopped" = "idle";
   const paused = (): boolean => phase === "stopped" || phase === "starting";
+  // run id -> cancels its admission
+  const admitting = new Map<string, AbortController>();
   // run id -> the observe() in progress for it, with the signal it follows
   // (aborted: a stop released it and it is letting go of the run).
   const watching = new Map<string, { signal: AbortSignal; watched: Promise<void> }>();
@@ -1848,7 +1874,7 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
    *  agent has not heard what they said of it: it stays in the document however
    *  many newer ones there are. */
   const unsettled = (run: ScheduleRunRecord): boolean =>
-    run.status === "running" || run.lateReport !== undefined || pendingFeedback([run]).length > 0 || openNeeds([run], now(), 1).length > 0;
+    run.status === "running" || run.lateReport !== undefined || run.remembering !== undefined || pendingFeedback([run]).length > 0 || openNeeds([run], now(), 1).length > 0;
 
   /** A run of any age, to change it: an archived one comes back into the
    *  document, where the agent and the page read what is still to be done. */
@@ -1863,10 +1889,15 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
   const pushHistory = (t: ScheduleTask, rec: ScheduleRunRecord): void => {
     const next = [rec, ...(t.history ?? [])];
     let kept = 0;
-    t.history = next.filter((run, index) => index < HISTORY_LIMIT || (unsettled(run) && (kept += 1) <= HISTORY_LIMIT));
-    // In the archive before the document without them is saved.
-    const here = new Set(t.history);
-    for (const run of next) if (!here.has(run)) archiveOf(t).put(t.id, run);
+    // In the archive before the document without them is saved; one it could
+    // not take stays here and is offered again with the next run. After one
+    // refusal the rest are not offered now: each may wait for the same lock.
+    let taking = true;
+    t.history = next.filter((run, index) => {
+      if (index < HISTORY_LIMIT || (unsettled(run) && (kept += 1) <= HISTORY_LIMIT)) return true;
+      taking = taking && archiveOf(t).put(t.id, run);
+      return !taking && index < HISTORY_CEILING;
+    });
   };
 
   /** Notes from a run's report go into the notebook. A rolling session that
@@ -1883,6 +1914,40 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
     task.notebookEditedBy = "agent";
     if (seen) task.notebookSentRev = task.notebookRev;
     rec.remembered = added;
+  };
+
+  /** Runs whose notes are being kept now. */
+  const keeping = new Set<ScheduleRunRecord>();
+  /** Take a finished run's notes into the agent's memory, or into the notebook
+   *  when there is no memory to take them. Not one the person made it forget:
+   *  that stays out of both. */
+  const keepNotes = async (task: ScheduleTask, rec: ScheduleRunRecord): Promise<void> => {
+    if (!rec.remembering || keeping.has(rec)) return;
+    keeping.add(rec);
+    try {
+      while (rec.remembering) {
+        const notes: string[] = rec.remembering;
+        const result = await opts.memory?.save(task, notes.map((note) => ({
+          key: `remember:${task.id}:${rec.runId}`, title: note, body: note, tags: [], lifecycle: "active" as const,
+          ...(rec.sessionId ? { sessionId: rec.sessionId } : {}),
+        }))).catch(() => undefined);
+        // A stopped service takes them up again at its next start.
+        if (paused() || !tasks.includes(task)) return;
+        // A late report brought other notes meanwhile.
+        if (rec.remembering !== notes) continue;
+        delete rec.remembering;
+        const elsewhere = result ? notes.filter((_, index) => result.failed.includes(index)) : notes;
+        const kept = result ? notes.filter((_, index) => !result.failed.includes(index) && !result.refused.includes(index)) : [];
+        const before = rec.remembered ?? [];
+        delete rec.remembered;
+        remember(task, rec, elsewhere);
+        const all = [...new Set([...before, ...kept, ...(rec.remembered ?? [])])];
+        if (all.length) rec.remembered = all;
+        save();
+      }
+    } finally {
+      keeping.delete(rec);
+    }
   };
 
   /** `Next wake:` lines of a conversation with the person: only a run that
@@ -1940,7 +2005,8 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
       rec.signal = "quiet";
     } else delete rec.repeat;
     if (ok) {
-      remember(task, rec, report.remember);
+      if (report.remember.length && opts.memory?.serves(task)) rec.remembering = report.remember;
+      else remember(task, rec, report.remember);
       setAside(task, rec, report.nextWake);
       relay(task, rec, report);
       // What the agent says no longer waits is settled wherever it was asked.
@@ -2007,6 +2073,7 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
     delete rec.waiting;
     inFlight.delete(rec.runId);
     save();
+    void keepNotes(task, rec);
     // A quiet run reported that nothing happened: it wakes nobody.
     if ((result.status === "ok" || result.status === "failed") && rec.signal !== "quiet") {
       publishRun(task, rec);
@@ -2059,6 +2126,7 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
             if (late.cost !== undefined) rec.cost = late.cost;
           }
           save();
+          void keepNotes(task, rec);
           // The person hears of the real report as of any other; an old
           // record put right once is not news.
           if (adopted && kind === "watch") {
@@ -2139,10 +2207,10 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
   /** Hands the run to its session. A session whose runtime is still being
    *  replaced refuses for a moment and nothing ran, so the same start is
    *  tried again shortly instead of losing the wake until the next one. */
-  const admit = async (task: ScheduleTask, runId: string, wake: AgentWake): Promise<ScheduleRunOutcome | void> => {
+  const admit = async (task: ScheduleTask, runId: string, wake: AgentWake, cancel: AbortSignal): Promise<ScheduleRunOutcome | void> => {
     for (let attempt = 0; ; attempt += 1) {
       try {
-        return await opts.runner.run(task, runId, wake);
+        return await opts.runner.run(task, runId, wake, cancel);
       } catch (error) {
         const delay = startRetryDelays[attempt];
         if (delay === undefined || !startRetryable(error) || paused()) throw error;
@@ -2223,10 +2291,12 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
     }
     pushHistory(task, rec);
     inFlight.add(runId);
+    const cancel = new AbortController();
+    admitting.set(runId, cancel);
     save();
     const admission = (async (): Promise<boolean> => {
       try {
-        const outcome = await admit(executableTask, runId, wake);
+        const outcome = await admit(executableTask, runId, wake, cancel.signal);
         for (const run of task.history ?? []) {
           if (run.feedback && feedbackRuns.includes(run.runId)) run.feedback.delivered = true;
         }
@@ -2247,6 +2317,8 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
           rec.sessionId = outcome.sessionId;
           task.lastSessionId = outcome.sessionId;
         }
+        if (outcome?.promptBytes !== undefined) rec.promptBytes = outcome.promptBytes;
+        if (outcome?.recallBytes !== undefined) rec.recallBytes = outcome.recallBytes;
         if (outcome?.markerSeq !== undefined) rec.markerSeq = outcome.markerSeq;
         if (outcome?.queueId) rec.queueId = outcome.queueId;
         if (outcome?.turnId) rec.turnId = outcome.turnId;
@@ -2265,18 +2337,34 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
         save();
         return true;
       } catch (e) {
-        finish(task, rec, {
+        finish(task, rec, rec.stopped ? { status: "failed", stopped: true } : {
           status: "failed",
           cause: isRouteFailure(e) ? "route" : "start",
           error: e instanceof Error ? e.message : String(e),
         });
         return false;
+      } finally {
+        admitting.delete(runId);
       }
     })();
     return {
       admitted: admission.then(() => {}),
       settled: admission.then((pending) => pending ? observe(task, rec) : undefined),
     };
+  };
+
+  /** Runs still being admitted have no session to abort: their start is
+   *  cancelled instead. A closing run is let finish. True when one was. */
+  const cancelAdmissions = (task: ScheduleTask): boolean => {
+    let any = false;
+    for (const run of task.history ?? []) {
+      const cancel = run.status === "running" && !run.closing ? admitting.get(run.runId) : undefined;
+      if (!cancel || run.sessionId) continue;
+      run.stopped = true;
+      cancel.abort();
+      any = true;
+    }
+    return any;
   };
 
   const track = (taskId: string, run: Promise<void>): void => {
@@ -2959,8 +3047,9 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
       const t = mustGet(id);
       const live = (t.history ?? []).filter((run) => run.status === "running" && run.sessionId);
       for (const run of live) run.stopped = true;
+      const unsent = cancelAdmissions(t);
       if (t.queuedStart) t.queuedHeld = true;
-      if (live.length || t.queuedStart) save();
+      if (live.length || unsent || t.queuedStart) save();
       return live.map((run) => run.sessionId!);
     },
     async changeQueued(id, messageId, text) {
@@ -3134,6 +3223,9 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
       };
       const issued = applyAgentFields(t, input);
       if (Object.keys(issued).length) issuedTokens.set(t.id, issued);
+      // A new agent of one person manages its conversations unless told otherwise.
+      // One sent into a chosen session has none to manage.
+      if (input.conversations === undefined && t.ownerUserId && t.target?.mode !== "existing-session") t.conversations = "auto";
       mirrorCadence(t);
       assertHeartbeatContext(t);
       if (input.notebook !== undefined) writeNotebook(t, input.notebook, now());
@@ -3674,6 +3766,7 @@ export function createScheduleService(opts: ScheduleServiceOptions): ScheduleSer
         // stopped: they wait for the resumed run, or start now. Never
         // dispatched yet, so this sends them once; it replays nothing.
         for (const t of tasks) resumeWaiting(t);
+        for (const t of tasks) for (const rec of [...(t.history ?? [])]) void keepNotes(t, rec);
         armEvents();
         timer = setInterval(() => {
           void this.tick().catch(() => {});

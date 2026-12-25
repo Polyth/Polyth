@@ -698,7 +698,7 @@ export interface ScheduleRunDto {
   tokens?: TokenUsage;
   cost?: number;
   /** Why a rolling agent started a new session for this run. */
-  rotated?: "instructions-changed" | "context-full" | "compacted";
+  rotated?: "instructions-changed" | "context-full" | "compacted" | "idle";
   /** What the run's report says: quiet (filed silently), update, alert. */
   signal?: AgentSignalDto;
   headline?: string;
@@ -771,6 +771,49 @@ export interface AgentWakeNoteDto {
 
 /** Something the agent looks after all the time: no day, never done. Every
  *  wake of its own carries the list. */
+/** One thing an agent keeps, as its owner sees it. `open` is a thread's. */
+export interface AgentMemoryItemDto {
+  id: string;
+  revision: number;
+  kind: "fact" | "thread" | "summary";
+  title: string;
+  body: string;
+  at: number;
+  pinned: boolean;
+  lifecycle: "active" | "candidate";
+  open?: boolean;
+  sessionId?: string;
+  sourceDeleted?: boolean;
+}
+/** Why an agent's memory shows nothing. */
+export type AgentMemoryUnavailableDto = "no-owner" | "memory-off";
+export interface AgentMemoryOverviewDto {
+  available: boolean;
+  reason?: AgentMemoryUnavailableDto;
+  /** The notebook; `tokens` is an estimate. */
+  core: { chars: number; tokens: number };
+  counts: { facts: number; review: number; threads: number; segments: number };
+  costs: { promptBytes: number[]; recallBytes: number[]; summaryCallsToday: number; summaryCallsLimit: number };
+}
+export interface AgentMemoryPageDto<T = AgentMemoryItemDto> {
+  items: T[];
+  total: number;
+  /** Present, and false, only when the memory shows nothing. */
+  available?: false;
+  reason?: AgentMemoryUnavailableDto;
+}
+/** One stretch of an agent's conversation: the sessions it went through. */
+export interface AgentSegmentDto {
+  sessionId: string;
+  openedAt: number;
+  closedAt?: number;
+  state: "open" | "closed" | "summarised" | "archived";
+  summary?: string;
+  threads: string[];
+  runs: number;
+  /** The conversation's own text was deleted. */
+  sourceDeleted?: true;
+}
 export interface AgentDutyDto {
   id: string;
   text: string;
@@ -921,7 +964,7 @@ export interface AgentContextDto {
     lastActivityAt: number | null;
   };
   warm: {
-    reason: "off" | "not-rolling" | "no-schedule" | "no-telemetry" | "unknown-ttl" | "within-ttl" | "too-far" | "wait" | "due";
+    reason: "off" | "not-rolling" | "no-schedule" | "no-telemetry" | "unknown-ttl" | "new-session" | "within-ttl" | "too-far" | "wait" | "due";
     ttlMs?: number;
     pings?: number;
     pingCost?: number;
@@ -2221,6 +2264,20 @@ export const api = {
     jfetch<ScheduleTaskDto>(`/api/schedule/${encodeURIComponent(id)}/duties/${encodeURIComponent(dutyId)}`, json("PATCH", { text })),
   scheduleDutyDrop: (id: string, dutyId: string) =>
     jfetch<ScheduleTaskDto>(`/api/schedule/${encodeURIComponent(id)}/duties/${encodeURIComponent(dutyId)}`, { method: "DELETE" }),
+  agentMemory: (id: string) => jfetch<AgentMemoryOverviewDto>(`/api/schedule/${encodeURIComponent(id)}/memory`),
+  agentMemoryItems: (id: string, query: { kind?: AgentMemoryItemDto["kind"]; review?: boolean; q?: string; offset?: number; limit?: number } = {}) =>
+    jfetch<AgentMemoryPageDto>(`/api/schedule/${encodeURIComponent(id)}/memory/items?${new URLSearchParams(
+      Object.entries(query).flatMap(([name, value]) => value === undefined ? [] : [[name, String(value)]]))}`),
+  agentMemorySegments: (id: string, offset = 0, limit = 20) =>
+    jfetch<AgentMemoryPageDto<AgentSegmentDto>>(`/api/schedule/${encodeURIComponent(id)}/memory/segments?offset=${offset}&limit=${limit}`),
+  agentMemoryAct: (id: string, recordId: string, body: {
+    action: "pin" | "unpin" | "edit" | "forget" | "accept" | "reject" | "close-thread"; expectedRevision: number; title?: string; body?: string;
+  }) => jfetch<{ ok: true; item?: AgentMemoryItemDto }>(`/api/schedule/${encodeURIComponent(id)}/memory/items/${encodeURIComponent(recordId)}`, json("POST", body)),
+  agentMemoryAdd: (id: string, body: { title?: string; body: string }) =>
+    jfetch<{ ok: true; item: AgentMemoryItemDto }>(`/api/schedule/${encodeURIComponent(id)}/memory/items`, json("POST", body)),
+  /** Forget a whole conversation of an agent; the notebook stays. */
+  agentMemoryForgetConversation: (id: string, sessionId: string, deleteConversation: boolean) =>
+    jfetch<{ ok: true; records: number }>(`/api/schedule/${encodeURIComponent(id)}/cells/${encodeURIComponent(sessionId)}/forget`, json("POST", { deleteConversation })),
   scheduleContext: (id: string) => jfetch<AgentContextDto>(`/api/schedule/${encodeURIComponent(id)}/context`),
   scheduleContextAction: (id: string, action: "new-session" | "compact") =>
     jfetch<unknown>(`/api/schedule/${encodeURIComponent(id)}/context`, json("POST", { action })),
