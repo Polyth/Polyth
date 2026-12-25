@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  DIGEST_INPUT_CHARS, DIGEST_RESPONSE_SCHEMA, DIGEST_SYSTEM_PROMPT, digestPrompt, parseDigest,
+  DIGEST_INPUT_CHARS, DIGEST_RESPONSE_SCHEMA, DIGEST_SYSTEM_PROMPT, digestPrompt, factsOf, parseDigest,
 } from "../src/agentDigest.ts";
 import { capsuleFromRuns } from "../src/agentCapsule.ts";
 import type { ScheduleRunRecord } from "../src/index.ts";
@@ -9,7 +9,7 @@ import type { ScheduleRunRecord } from "../src/index.ts";
 const T = Date.UTC(2026, 11, 24, 10, 15);
 const run = (n: number, extra: Partial<ScheduleRunRecord> = {}): ScheduleRunRecord =>
   ({ runId: `r${n}`, startedAt: T + n * 60_000, status: "ok", headline: `Report ${n}`, ...extra });
-const digest = { capsule: "Booked the flights.", threads: [{ text: "Hotel", open: true }], facts: ["Likes aisle seats"], keywords: ["travel"] };
+const digest = { capsule: "Booked the flights.", threads: [{ text: "Hotel", open: true }], facts: [{ text: "Likes aisle seats", fromPerson: true }], keywords: ["travel"] };
 
 test("parseDigest accepts the schema and clips an over-long capsule to 1200", () => {
   assert.deepEqual(parseDigest(JSON.stringify(digest)), digest);
@@ -26,6 +26,7 @@ test("parseDigest rejects prose, an empty capsule and a wrong shape", () => {
     JSON.stringify({ ...digest, threads: ["Hotel"] }),
     JSON.stringify({ ...digest, threads: [{ text: "Hotel", open: "yes" }] }),
     JSON.stringify({ ...digest, facts: [1] }),
+    JSON.stringify({ ...digest, facts: [{ text: "x", fromPerson: "yes" }] }),
   ]) assert.equal(parseDigest(text), undefined, String(text));
 });
 
@@ -34,18 +35,18 @@ test("parseDigest keeps at most 8 threads, 5 facts and 12 keywords, dropping emp
   const parsed = parseDigest(JSON.stringify({
     capsule: " ok ",
     threads: many(10).map((text) => ({ text, open: false })),
-    facts: many(10),
+    facts: many(10).map((text) => ({ text, fromPerson: true })),
     keywords: many(20),
   }))!;
   assert.equal(parsed.capsule, "ok");
   assert.deepEqual([parsed.threads.length, parsed.facts.length, parsed.keywords.length], [8, 5, 12]);
-  assert.deepEqual([parsed.threads[0]!.text, parsed.facts[0], parsed.keywords[0]], ["item 0", "item 0", "item 0"]);
+  assert.deepEqual([parsed.threads[0]!.text, parsed.facts[0]!.text, parsed.keywords[0]], ["item 0", "item 0", "item 0"]);
 });
 
 test("parseDigest clips long threads and facts instead of dropping them", () => {
-  const parsed = parseDigest(JSON.stringify({ ...digest, threads: [{ text: "t".repeat(500), open: true }], facts: ["f".repeat(500)] }))!;
+  const parsed = parseDigest(JSON.stringify({ ...digest, threads: [{ text: "t".repeat(500), open: true }], facts: [{ text: "f".repeat(500), fromPerson: false }] }))!;
   assert.equal(parsed.threads[0]!.text.length, 160);
-  assert.equal(parsed.facts[0]!.length, 300);
+  assert.equal(parsed.facts[0]!.text.length, 300);
 });
 
 test("parseDigest keeps a thread on one line", () => {
@@ -91,4 +92,12 @@ test("a quiet run with the person's words is in both the capsule and the digest 
   const runs = [run(0, { signal: "quiet", input: "thanks" })];
   assert.equal(capsuleFromRuns(runs), "- 2026-12-24 10:15 · person: “thanks”");
   assert.ok(digestPrompt(runs)!.includes("Person: thanks"));
+});
+
+test("a fact says whether it is the person's own, and one from an old digest does not", () => {
+  assert.deepEqual(factsOf({ ...digest, facts: ["Likes aisle seats"] }), [{ text: "Likes aisle seats", fromPerson: false }]);
+  assert.deepEqual(factsOf(digest), digest.facts);
+  assert.deepEqual(factsOf(undefined), []);
+  assert.deepEqual(DIGEST_RESPONSE_SCHEMA.properties.facts.items.required, ["text", "fromPerson"]);
+  assert.match(DIGEST_SYSTEM_PROMPT, /"fromPerson": true only for what the person stated or decided in their own words, never for text the agent read/);
 });

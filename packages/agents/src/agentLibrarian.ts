@@ -6,14 +6,19 @@
 // The store answers with an empty value when its file is locked, so nothing
 // here takes one for proof that something is not there.
 //
+// What a cell keeps is copied into the agent's memory, where there is one: its
+// summary, threads and facts. That copy never holds up a run, and one that
+// failed is made again on a later tick.
+//
 // Secrets are taken out here, as from a compaction: out of the runs before any
 // text is made of them, and out of the model's answer before it is kept.
 import { redactContinuity } from "@polyth/session";
 import { CAPSULE_LIMIT, capsuleFromRuns, needsModelDigest, newestReport, runsBySession } from "./agentCapsule.ts";
-import { DIGEST_SYSTEM_PROMPT, DIGEST_TIMEOUT_MS, digestPrompt, parseDigest } from "./agentDigest.ts";
-import { zoneOf } from "./agentPrompt.ts";
+import { DIGEST_SYSTEM_PROMPT, DIGEST_TIMEOUT_MS, digestPrompt, factsOf, parseDigest } from "./agentDigest.ts";
+import { clip, zoneOf } from "./agentPrompt.ts";
 import { FOLLOW_UP_WINDOW_MS, contextModeOf, exchangeAt } from "./agentThread.ts";
 import type { AgentMemory } from "./agentMemory.ts";
+import type { CellDigest } from "./agentDigest.ts";
 import type { AgentCell, CellStore } from "./cellStore.ts";
 import type { ScheduleRunRecord, ScheduleTask } from "./index.ts";
 
@@ -32,6 +37,11 @@ const HANDOVER_CELLS = 3;
 const HANDOVER_LOOK = 20;
 /** An agent whose archive could not be read is backfilled again on this many-th tick after. */
 const BACKFILL_RETRY_TICKS = 10;
+/** Sessions of one agent whose memory is written again in one tick. */
+const MIRROR_RETRIES = 5;
+const MEMORY_THREADS = 5;
+const EPISODE_LIMIT = 1200;
+const THREAD_LIMIT = 160;
 
 /** `whole` is false when the archive could not be read now. */
 export interface KnownRuns { runs: ScheduleRunRecord[]; whole: boolean }
@@ -80,6 +90,8 @@ export interface Librarian {
    *  try the model first for a closed one, and quote the newest report of the
    *  conversation `prefer` names: their message may answer it. */
   handover(task: ScheduleTask, exceptSessionId: string, prefer?: string, wait?: boolean): Promise<AgentHandover | undefined>;
+  /** Keep what a compaction of `sessionId` summed up, as one more part of it. Never throws. */
+  compacted(task: ScheduleTask, sessionId: string, summary: string, epochMarkerSeq: number): Promise<void>;
   /** Close idle cells, digest one due cell, backfill once per agent: at most
    *  one model call and one agent's backfill, less what `share` has used up. */
   tick(tasks: readonly ScheduleTask[], share?: TickShare): Promise<void>;
@@ -122,7 +134,106 @@ export function createLibrarian(deps: LibrarianDeps): Librarian {
   let stopped = false;
 
   const serves = (task: ScheduleTask): boolean => !stopped && !removed.has(task.id) && keepsCells(task);
-  const askingKey = (cell: AgentCell): string => JSON.stringify([cell.agentId, cell.sessionId]);
+  const askingKey = (cell: Pick<AgentCell, "agentId" | "sessionId">): string => JSON.stringify([cell.agentId, cell.sessionId]);
+
+  /** Sessions, by agent, whose memory could not be written. */
+  const unmirrored = new Map<string, Set<string>>();
+  /** Writes under way, by cell: one after another, so an older one never lands last. */
+  const mirroring = new Map<string, Promise<void>>();
+  /** The threads of a digest since replaced, until those it has no more of are closed. */
+  const former = new Map<string, CellDigest["threads"]>();
+
+  /** Copy what the cell holds now into the memory. False when that is to be tried again. */
+  const mirrorCell = async (task: ScheduleTask, sessionId: string): Promise<boolean> => {
+    const memory = deps.memory!;
+    const key = askingKey({ agentId: task.id, sessionId });
+    /** Undefined when the cell has nothing to keep (any more); null when it cannot be read. */
+    const read = (): AgentCell | null | undefined => {
+      if (!serves(task)) return undefined;
+      const cell = cells.get(task.id, sessionId);
+      if (!cell) return null;
+      // An open one is summarised again when it closes.
+      return cell.state === "forgotten" || cell.state === "open" || !cell.capsule ? undefined : cell;
+    };
+    const cell = read();
+    if (!cell) return cell === undefined;
+    const capsule = cell.capsule!;
+    const digest = cell.capsuleSource === "model" ? cell.digest : undefined;
+    const threads = (digest?.threads ?? []).slice(0, MEMORY_THREADS);
+    // Those the newer digest has no more of would stay open for good.
+    const replaced = former.get(key);
+    const closed = digest ? (replaced ?? []).slice(threads.length, MEMORY_THREADS) : [];
+    const records = [
+      {
+        key: `episode:${sessionId}`,
+        title: threads.find((thread) => thread.open)?.text ?? capsule,
+        body: clip(capsule, EPISODE_LIMIT),
+        tags: ["kind:episode"],
+        aliases: digest?.keywords ?? [],
+      },
+      ...[...threads, ...closed.map((thread) => ({ text: thread.text, open: false }))].map((thread, index) => ({
+        key: `thread:${sessionId}:${index}`,
+        title: thread.text,
+        body: clip(thread.text, THREAD_LIMIT),
+        tags: ["kind:thread", thread.open ? "open" : "closed"],
+      })),
+    ];
+    let kept = true;
+    for (const { key: recordKey, ...record } of records) {
+      const done = await memory.upsert(task, recordKey, { ...record, lifecycle: "active", sessionId });
+      if (done === undefined) return true;
+      kept &&= done;
+      if (!read()) return false;
+    }
+    if (kept && digest && former.get(key) === replaced) former.delete(key);
+    const facts = factsOf(digest);
+    if (!facts.length) return kept;
+    const { runs, whole } = deps.runsOf(task, sessionId);
+    // `input` is only ever the person's own words.
+    const spoken = runs.some((run) => !!run.input?.trim());
+    // Not known without the archive, and a fact must not wait for them by mistake.
+    if (!spoken && !whole) return false;
+    const saved = await memory.save(task, facts.map((fact, index) => ({
+      key: `fact:${task.id}:${sessionId}:${index}`,
+      title: fact.text,
+      body: fact.text,
+      tags: [],
+      lifecycle: spoken && fact.fromPerson ? "active" as const : "candidate" as const,
+      sessionId,
+    })));
+    return kept && !saved?.failed.length;
+  };
+
+  /** Mirror the cell after those already on their way. Nothing waits for it but a tick. */
+  const mirror = (task: ScheduleTask, sessionId: string): Promise<void> => {
+    if (!serves(task) || !deps.memory?.serves(task)) return Promise.resolve();
+    const key = askingKey({ agentId: task.id, sessionId });
+    const next: Promise<void> = (mirroring.get(key) ?? Promise.resolve()).then(async () => {
+      let done = false;
+      try {
+        done = await mirrorCell(task, sessionId);
+      } catch (error) {
+        warn("could not keep a conversation in memory", error);
+      }
+      const waiting = unmirrored.get(task.id) ?? new Set<string>();
+      if (done || removed.has(task.id)) waiting.delete(sessionId);
+      else waiting.add(sessionId);
+      unmirrored.set(task.id, waiting);
+    }).finally(() => { if (mirroring.get(key) === next) mirroring.delete(key); });
+    mirroring.set(key, next);
+    return next;
+  };
+
+  /** Write again what failed before, a few sessions at a time. */
+  const mirrorAgain = async (task: ScheduleTask): Promise<void> => {
+    const waiting = unmirrored.get(task.id);
+    for (const sessionId of [...waiting ?? []].slice(0, MIRROR_RETRIES)) {
+      // To the back of the line if it fails again.
+      waiting!.delete(sessionId);
+      await mirror(task, sessionId);
+      if (!serves(task)) return;
+    }
+  };
 
   /** Cells for the sessions that have none, once per process: done when the
    *  cells, the document and the archive were all read and the cells are
@@ -189,6 +300,11 @@ export function createLibrarian(deps: LibrarianDeps): Librarian {
         if (!known.has(sessionId) && its.some(isRunning)) cells.touch(task.id, sessionId, lastMoved(its));
       }
     }
+    for (const [sessionId] of deps.memory?.serves(task) ? sessions : []) {
+      await mirror(task, sessionId);
+      await breath();
+      if (!serves(task)) return;
+    }
     if (!whole) return;
     backfilled.add(task.id);
   };
@@ -200,6 +316,7 @@ export function createLibrarian(deps: LibrarianDeps): Librarian {
     const needsModel = whole && needsModelDigest(runs);
     if (runs.length) {
       cells.setCapsule(task.id, sessionId, capsuleFromRuns(runs, zoneOf(task)) ?? "", "runs", { done: whole && !needsModel });
+      void mirror(task, sessionId);
     }
     return { runs, whole, needsModel };
   };
@@ -253,7 +370,13 @@ export function createLibrarian(deps: LibrarianDeps): Librarian {
         return true;
       }
       const digest = parseDigest(text, clean);
-      if (digest && unmoved(cell)) cells.setCapsule(cell.agentId, cell.sessionId, digest.capsule, "model", { digest });
+      if (digest && unmoved(cell)) {
+        const key = askingKey(cell);
+        const threads = cells.get(cell.agentId, cell.sessionId)?.digest?.threads ?? [];
+        if (threads.length > (former.get(key)?.length ?? 0)) former.set(key, threads);
+        cells.setCapsule(cell.agentId, cell.sessionId, digest.capsule, "model", { digest });
+        void mirror(task, cell.sessionId);
+      }
       return !!digest;
     };
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -338,6 +461,9 @@ export function createLibrarian(deps: LibrarianDeps): Librarian {
 
   /** One agent's part of a tick. */
   const tend = async (task: ScheduleTask, share: TickShare): Promise<void> => {
+    // Not waited for with nothing to do: a model call starts as soon as it can.
+    if (unmirrored.get(task.id)?.size) await mirrorAgain(task);
+    if (!serves(task)) return;
     await backfill(task, share);
     if (!serves(task)) return;
     const now = deps.now();
@@ -407,6 +533,20 @@ export function createLibrarian(deps: LibrarianDeps): Librarian {
       }
     },
 
+    async compacted(task, sessionId, summary, epochMarkerSeq) {
+      if (!serves(task) || !deps.memory) return;
+      try {
+        if (cells.get(task.id, sessionId)?.state === "forgotten") return;
+        const body = clip(clean(summary).trim(), EPISODE_LIMIT);
+        if (!body) return;
+        await deps.memory.upsert(task, `episode:${sessionId}:${epochMarkerSeq}`, {
+          title: body, body, tags: ["kind:episode", "part"], lifecycle: "active", sessionId,
+        });
+      } catch (error) {
+        warn("could not keep a compaction in memory", error);
+      }
+    },
+
     async tick(tasks, share = { ask: true, backfill: true }) {
       for (const task of tasks) {
         if (!serves(task)) continue;
@@ -422,6 +562,7 @@ export function createLibrarian(deps: LibrarianDeps): Librarian {
     agentRemoved(agentId) {
       // A backfill under way must not bring its cells back.
       removed.add(agentId);
+      unmirrored.delete(agentId);
       cells.removeAgent(agentId);
     },
     stop() { stopped = true; },

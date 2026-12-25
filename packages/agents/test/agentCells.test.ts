@@ -22,7 +22,7 @@ function storeAt(t: Cleanup, file = runsFile(t)): CellStore {
   return cells;
 }
 
-const digest = { capsule: "Digest", threads: [{ text: "Reply to Ann", open: true }], facts: ["Ann is away"], keywords: ["ann"] };
+const digest = { capsule: "Digest", threads: [{ text: "Reply to Ann", open: true }], facts: [{ text: "Ann is away", fromPerson: true }], keywords: ["ann"] };
 const none: ReadonlySet<string> = new Set();
 
 test("touch opens a cell, a second touch only moves it", (t) => {

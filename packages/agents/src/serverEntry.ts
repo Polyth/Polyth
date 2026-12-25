@@ -1591,7 +1591,22 @@ export default function registerPackage(host: ServerPackageHost): ServerPackage 
                 rotated = "context-full";
               }
             } else {
+              // What the compaction appends is read after it: the summary it
+              // made of what it drops goes to the agent's memory.
+              const before = keepsCells(task) ? await host.store.latestSeq(sessionId).catch(() => undefined) : undefined;
               await sessions.compact(sessionId);
+              if (before !== undefined) {
+                try {
+                  const appended = (await host.store.events(sessionId, before)).slice(-50);
+                  const data = appended.findLast((event) => event.type === "session/compacted")?.data as
+                    { summary?: unknown; epochMarkerSeq?: unknown } | undefined;
+                  if (typeof data?.summary === "string" && typeof data.epochMarkerSeq === "number") {
+                    void librarianEntry(task).librarian.compacted(task, sessionId, data.summary, data.epochMarkerSeq);
+                  }
+                } catch (error) {
+                  console.warn("[schedule] could not read what a compaction kept", error instanceof Error ? error.message : error);
+                }
+              }
             }
           }
         } else {

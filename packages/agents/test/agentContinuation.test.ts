@@ -1075,6 +1075,7 @@ async function host(t: { after(fn: () => void): void }, provided: Record<string,
         };
       },
       events: async (id: string, afterSeq = 0) => (logs.get(id) ?? []).filter((event) => event.seq > afterSeq),
+      latestSeq: async (id: string) => logs.get(id)?.length ?? 0,
     },
     events: { append: async (id: string, type: string, data: JsonObject) => append(id, type, data) },
     services: {
@@ -1122,8 +1123,47 @@ async function host(t: { after(fn: () => void): void }, provided: Record<string,
   /** The record of agent sessions, beside the Space's document. */
   const cells = new CellStore(join(dir, "spc", "packages", "agents", "runs.sqlite"));
   t.after(() => cells.release());
-  return { agents, sent, states, replies, call, say, followUp, settled, hold, release, until, chat, origins, topic, cells, disable: () => pkg.onDisable!() };
+  return {
+    sessions, services, append, agents, sent, states, replies, call, say, followUp, settled, hold, release, until, chat, origins, topic, cells, disable: () => pkg.onDisable!() };
 }
+
+test("what a compaction drops from an agent's session is kept in its memory", async (t) => {
+  const { agents, states, say, sessions, services, append, sent } = await host(t);
+  const records: Array<{ title: string; body: string; tags: string[] }> = [];
+  services.set(serverServiceKey("memory").id, {
+    agentAccess: async (_space: unknown, projectId: string) => ({
+      scope: { projectId },
+      store: {
+        getPolicy: () => ({ mode: "auto" }),
+        list: () => ({ items: [] }),
+        search: () => ({ items: [] }),
+        get: () => undefined,
+        create: (_scope: unknown, input: { title: string; body: string; tags: string[] }) => { records.push(input); return { status: "committed" }; },
+      },
+    }),
+  });
+  let summary: string | undefined = "The train is booked.";
+  Object.assign(sessions, {
+    compact: async (id: string) => {
+      if (summary) append(id, "session/compacted", { summary, epochMarkerSeq: 100 + sent.length });
+    },
+  });
+  const parts = () => records.filter((record) => record.tags.includes("part"));
+  const agent = fresh(agents, { ownerUserId: "u", target: { mode: "dedicated-session" }, whenFull: "compact" });
+  await say(agent.id, "Book the train");
+  states.set("ses1", { fraction: 0.9 });
+  await say(agent.id, "And then?");
+  await say(agent.id, "And after?");
+  assert.deepEqual(parts().map((record) => [record.body, record.tags.includes("cell:ses1")]), [
+    ["The train is booked.", true], ["The train is booked.", true],
+  ]);
+  assert.equal(new Set(parts().flatMap((record) => record.tags.filter((tag) => tag.startsWith("key:")))).size, 2);
+
+  summary = undefined;
+  await say(agent.id, "Once more");
+  assert.equal(parts().length, 2, "no event, nothing kept");
+  assert.equal(sent.length, 4, "and the run went on");
+});
 
 const fresh = (agents: ScheduleService, over: Record<string, unknown> = {}) => agents.create({
   projectId: "prj", spaceId: "spc", prompt: "You review merged pull requests.", kind: "every", everyMinutes: 60,

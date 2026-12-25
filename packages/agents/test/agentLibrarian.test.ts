@@ -9,6 +9,7 @@ import { DIGEST_TIMEOUT_MS } from "../src/agentDigest.ts";
 import { LIBRARIAN_DAILY_CALLS, createLibrarian } from "../src/agentLibrarian.ts";
 import { FOLLOW_UP_WINDOW_MS } from "../src/agentThread.ts";
 import { CellStore } from "../src/cellStore.ts";
+import type { AgentMemory, AgentRecordInput } from "../src/agentMemory.ts";
 import { RunArchive, archiveFileFor } from "../src/runArchive.ts";
 
 const MINUTE = 60_000;
@@ -31,7 +32,7 @@ const answer = (capsule: string) => JSON.stringify({
 });
 
 /** The librarian over a real store, with a clock and a small model the test holds. */
-function library(t: TestContext, archiveName = "runs.sqlite") {
+function library(t: TestContext, archiveName = "runs.sqlite", memory?: AgentMemory) {
   const dir = mkdtempSync(join(tmpdir(), "polyth-agent-librarian-"));
   const file = archiveFileFor(join(dir, "schedule.json"));
   const cells = new CellStore(file);
@@ -60,6 +61,7 @@ function library(t: TestContext, archiveName = "runs.sqlite") {
       model.calls.push({ agentId: task.id, system, prompt, timeoutMs });
       return model.reply();
     },
+    ...(memory ? { memory } : {}),
     now: () => clock.now,
   });
   const librarian = start();
@@ -642,7 +644,7 @@ test("no secret in the small model's answer is stored or handed over", async (t)
   model.reply = async () => JSON.stringify({
     capsule: `${edge} ${KEY}`,
     threads: [{ text: `Test password=${PASSWORD}`, open: true }],
-    facts: [`The key is ${KEY}`],
+    facts: [{ text: `The key is ${KEY}`, fromPerson: true }],
     keywords: [KEY, "site"],
   });
   librarian.runStarted(task, "s2", clock.now += MINUTE, { sessionId: "s1", reason: "asked" });
@@ -651,7 +653,7 @@ test("no secret in the small model's answer is stored or handed over", async (t)
   assert.equal(cell.capsuleSource, "model");
   assert.doesNotMatch(cell.capsule!, /sk-/);
   assert.deepEqual([cell.digest!.threads[0]!.text, cell.digest!.facts, cell.digest!.keywords],
-    ["Test password=[redacted]", ["The key is [redacted token]"], ["[redacted token]", "site"]]);
+    ["Test password=[redacted]", [{ text: "The key is [redacted token]", fromPerson: true }], ["[redacted token]", "site"]]);
   assert.deepEqual(leaks([cell, await librarian.handover(task, "s2", "s1", true)]), []);
 });
 
@@ -705,4 +707,189 @@ test("the archive finds a session's runs", (t) => {
   assert.deepEqual(archive.page("a1", "", 1)!.map((item) => item.runId), ["r1"]);
   assert.deepEqual(archive.page("a1", "r1", 5)!.map((item) => item.runId), ["r2"]);
   assert.deepEqual([archive.page("a3", "", 5), archive.bySession("a3", "s1")], [[], []]);
+});
+
+/** A memory that notes what it is given. `upsertAnswer`: what it says of a record. */
+function remembering() {
+  const upserts: (Omit<AgentRecordInput, "key"> & { key: string })[] = [];
+  const saved: AgentRecordInput[] = [];
+  const state: { upsertAnswer: () => Promise<boolean | undefined>; saveFails: boolean } = { upsertAnswer: async () => true, saveFails: false };
+  const memory: AgentMemory = {
+    serves: (task) => Boolean(task.ownerUserId),
+    upsert: async (_task, key, record) => { upserts.push({ ...record, key }); return state.upsertAnswer(); },
+    save: async (_task, records) => {
+      saved.push(...records);
+      return { refused: [], failed: state.saveFails ? records.map((_, index) => index) : [] };
+    },
+    recall: async () => undefined,
+  };
+  const of = (key: string) => upserts.filter((item) => item.key === key);
+  return { memory, upserts, saved, state, of };
+}
+
+const settle = async () => { for (let i = 0; i < 20; i += 1) await flush(); };
+
+const withFacts = (threads = [{ text: "Reply to Ann", open: true }, { text: "Old matter", open: false }]) => JSON.stringify({
+  capsule: "From the model", threads, keywords: ["ann"],
+  facts: [{ text: "Ann is away", fromPerson: true }, { text: "The page says so", fromPerson: false }],
+});
+
+/** A conversation with a memory, left for `s2`. */
+function leftWithMemory(t: TestContext, history = [said("r1", "s1", START, "Book the train")], over: Partial<ScheduleTask> = {}) {
+  const kept = remembering();
+  const lib = library(t, "runs.sqlite", kept.memory);
+  const task = agentOf(history, over);
+  lib.librarian.runStarted(task, "s1", START);
+  lib.clock.now = START + MINUTE;
+  lib.librarian.runStarted(task, "s2", lib.clock.now, { sessionId: "s1", reason: "asked" });
+  return { ...lib, ...kept, task };
+}
+
+test("a summary from the runs is mirrored as the session's one episode, with no facts", async (t) => {
+  const { upserts, saved, cells } = leftWithMemory(t);
+  assert.equal(upserts.length, 0, "the run is not held up");
+  await settle();
+  const capsule = cells.get("a1", "s1")!.capsule!;
+  assert.deepEqual(upserts, [{
+    key: "episode:s1", title: capsule, body: capsule, tags: ["kind:episode"], aliases: [], lifecycle: "active", sessionId: "s1",
+  }]);
+  assert.deepEqual(saved, []);
+});
+
+test("a model's summary updates the episode under the same key and keeps threads and facts", async (t) => {
+  const { model, librarian, task, of, saved } = leftWithMemory(t);
+  model.reply = async () => withFacts();
+  await librarian.tick([task]);
+  await settle();
+  const episode = of("episode:s1").at(-1)!;
+  assert.deepEqual([episode.title, episode.body, episode.aliases], ["Reply to Ann", "From the model", ["ann"]]);
+  assert.deepEqual(of("thread:s1:0").map((item) => [item.body, item.tags, item.sessionId]), [["Reply to Ann", ["kind:thread", "open"], "s1"]]);
+  assert.deepEqual(of("thread:s1:1").at(-1)!.tags, ["kind:thread", "closed"]);
+  assert.deepEqual(saved.map((item) => [item.key, item.body, item.lifecycle, item.sessionId, item.tags]), [
+    ["fact:a1:s1:0", "Ann is away", "active", "s1", []],
+    ["fact:a1:s1:1", "The page says so", "candidate", "s1", []],
+  ]);
+});
+
+test("without the person's words in the session every fact waits for them", async (t) => {
+  const { model, librarian, task, saved } = leftWithMemory(t, [run("r1", "s1", START), run("r2", "s1", START + 1_000)]);
+  model.reply = async () => withFacts();
+  await librarian.tick([task]);
+  await settle();
+  assert.deepEqual(saved.map((item) => item.lifecycle), ["candidate", "candidate"]);
+});
+
+test("a thread the newer summary no longer has is closed", async (t) => {
+  const { model, librarian, task, clock, of } = leftWithMemory(t);
+  model.reply = async () => withFacts();
+  await librarian.tick([task]);
+  await settle();
+  // The conversation goes on and is left again; the model now finds one thread.
+  librarian.runStarted(task, "s1", clock.now);
+  librarian.runStarted(task, "s3", clock.now += MINUTE, { sessionId: "s1", reason: "asked" });
+  model.reply = async () => withFacts([{ text: "Reply to Bo", open: true }]);
+  await librarian.tick([task]);
+  await settle();
+  assert.equal(of("thread:s1:0").at(-1)!.body, "Reply to Bo");
+  assert.deepEqual([of("thread:s1:1").at(-1)!.body, of("thread:s1:1").at(-1)!.tags], ["Old matter", ["kind:thread", "closed"]]);
+});
+
+test("a mirror that fails leaves the capsule and is tried on the next tick", async (t) => {
+  for (const failure of [async () => false, async () => { throw new Error("locked"); }]) {
+    const { cells, librarian, task, state, upserts } = leftWithMemory(t, [run("r1", "s1", START)]);
+    state.upsertAnswer = failure;
+    await settle();
+    assert.match(cells.get("a1", "s1")!.capsule!, /Report r1/);
+    state.upsertAnswer = async () => true;
+    const before = upserts.length;
+    await librarian.tick([task], { ask: false, backfill: false });
+    await settle();
+    assert.equal(upserts.length, before + 1);
+    await librarian.tick([task], { ask: false, backfill: false });
+    assert.equal(upserts.length, before + 1, "not again once it is kept");
+  }
+});
+
+test("facts that were not kept are tried again", async (t) => {
+  const { model, librarian, task, state, saved } = leftWithMemory(t);
+  await settle();
+  state.saveFails = true;
+  model.reply = async () => withFacts();
+  await librarian.tick([task]);
+  await settle();
+  state.saveFails = false;
+  await librarian.tick([task]);
+  assert.equal(saved.length, 4);
+});
+
+test("memory that is not available is not asked again", async (t) => {
+  const { librarian, task, state, upserts } = leftWithMemory(t);
+  state.upsertAnswer = async () => undefined;
+  await settle();
+  await librarian.tick([task], { ask: false, backfill: false });
+  assert.equal(upserts.length, 1);
+});
+
+test("a forgotten cell mirrors nothing, also when it is forgotten while being mirrored", async (t) => {
+  const early = leftWithMemory(t);
+  const forget = (file: string) => {
+    const db = new DatabaseSync(file);
+    db.prepare("UPDATE cells SET state = 'forgotten', capsule = NULL WHERE session_id = 's1'").run();
+    db.close();
+  };
+  forget(early.file);
+  await settle();
+  assert.deepEqual(early.upserts, []);
+
+  const late = leftWithMemory(t);
+  await settle();
+  late.upserts.length = 0;
+  late.model.reply = async () => withFacts();
+  late.state.upsertAnswer = async () => { forget(late.file); return true; };
+  // The runs' summary is mirrored again by the tick, and the cell goes meanwhile.
+  await late.librarian.tick([late.task], { ask: false, backfill: false });
+  late.librarian.runStarted(late.task, "s1", late.clock.now);
+  await settle();
+  const one = leftWithMemory(t, [run("r1", "s1", START)]);
+  one.state.upsertAnswer = async () => false;
+  await settle();
+  forget(one.file);
+  one.upserts.length = 0;
+  await one.librarian.tick([one.task], { ask: false, backfill: false });
+  assert.deepEqual(one.upserts, []);
+
+  const amid = leftWithMemory(t);
+  await settle();
+  amid.upserts.length = 0;
+  amid.saved.length = 0;
+  amid.model.reply = async () => withFacts();
+  amid.state.upsertAnswer = async () => { forget(amid.file); return true; };
+  await amid.librarian.tick([amid.task]);
+  await settle();
+  assert.deepEqual([amid.upserts.length, amid.saved.length], [1, 0], "nothing after the person forgot it");
+});
+
+test("the backfill mirrors what it summarises", async (t) => {
+  const kept = remembering();
+  const { librarian } = library(t, "runs.sqlite", kept.memory);
+  await librarian.tick([agentOf([said("r1", "s1", START - 1_000_000, "Old words")])]);
+  await settle();
+  assert.equal(kept.of("episode:s1").length > 0, true);
+  assert.match(kept.of("episode:s1")[0]!.body, /Old words/);
+});
+
+test("each compaction of a session is kept as a part of its own", async (t) => {
+  const kept = remembering();
+  const { librarian } = library(t, "runs.sqlite", kept.memory);
+  const task = agentOf();
+  await librarian.compacted(task, "s1", "We booked the train. token=ghp_0123456789abcdefghijABCDEFGHIJ012345", 7);
+  await librarian.compacted(task, "s1", "x".repeat(3_000), 19);
+  assert.deepEqual(kept.upserts.map((item) => [item.key, item.tags, item.sessionId, item.lifecycle]), [
+    ["episode:s1:7", ["kind:episode", "part"], "s1", "active"],
+    ["episode:s1:19", ["kind:episode", "part"], "s1", "active"],
+  ]);
+  assert.ok(!kept.upserts[0]!.body.includes("ghp_0123456789"));
+  assert.equal(kept.upserts[1]!.body.length, 1200);
+  await librarian.compacted(agentOf([], { ownerUserId: undefined }), "s1", "No owner", 3);
+  assert.equal(kept.upserts.length, 2);
 });

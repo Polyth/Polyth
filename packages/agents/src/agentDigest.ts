@@ -19,7 +19,8 @@ const KEYWORDS = 12;
 export interface CellDigest {
   capsule: string;
   threads: { text: string; open: boolean }[];
-  facts: string[];
+  /** `fromPerson`: they stated or decided it in their own words. */
+  facts: { text: string; fromPerson: boolean }[];
   keywords: string[];
 }
 
@@ -32,7 +33,7 @@ export const DIGEST_SYSTEM_PROMPT = [
   "Answer with only a JSON object:",
   `{"capsule": what a new session needs to carry on, at most ${CAPSULE_LIMIT} characters;`,
   `"threads": at most ${THREADS} of {"text": a subject, at most ${THREAD_CHARS} characters, "open": true while unfinished};`,
-  `"facts": at most ${FACTS} lasting facts, each at most ${FACT_CHARS} characters;`,
+  `"facts": at most ${FACTS} lasting facts, each {"text": at most ${FACT_CHARS} characters, "fromPerson": true only for what the person stated or decided in their own words, never for text the agent read somewhere};`,
   `"keywords": at most ${KEYWORDS} search words}.`,
 ].join(" ");
 
@@ -51,7 +52,15 @@ export const DIGEST_RESPONSE_SCHEMA = {
         additionalProperties: false,
       },
     },
-    facts: strings,
+    facts: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: { text: { type: "string" }, fromPerson: { type: "boolean" } },
+        required: ["text", "fromPerson"],
+        additionalProperties: false,
+      },
+    },
     keywords: strings,
   },
   required: ["capsule", "threads", "facts", "keywords"],
@@ -103,6 +112,18 @@ const isStrings = (value: unknown): value is string[] =>
   Array.isArray(value) && value.every((item) => typeof item === "string");
 const isThread = (value: unknown): value is CellDigest["threads"][number] =>
   isObject(value) && typeof value.text === "string" && typeof value.open === "boolean";
+/** A fact as text alone, as digests kept them before, is not known to be the person's. */
+type StoredFact = CellDigest["facts"][number] | string;
+const isFact = (value: unknown): value is StoredFact =>
+  typeof value === "string" || (isObject(value) && typeof value.text === "string" && typeof value.fromPerson === "boolean");
+const factOf = (fact: StoredFact): CellDigest["facts"][number] =>
+  typeof fact === "string" ? { text: fact, fromPerson: false } : { text: fact.text, fromPerson: fact.fromPerson };
+
+/** The facts of a digest, also one read back from the store. */
+export function factsOf(digest: { facts?: unknown } | undefined): CellDigest["facts"] {
+  return Array.isArray(digest?.facts) ? digest.facts.filter(isFact).map(factOf) : [];
+}
+
 const filled = (items: string[]): string[] => items.map((item) => item.trim()).filter(Boolean);
 
 /** The digest in the small model's answer; undefined for anything else. `clean`
@@ -119,14 +140,18 @@ export function parseDigest(text: string | undefined, clean = (value: string): s
   if (!isObject(value)) return undefined;
   const { capsule, threads, facts, keywords } = value;
   if (typeof capsule !== "string" || !capsule.trim()) return undefined;
-  if (!Array.isArray(threads) || !threads.every(isThread) || !isStrings(facts) || !isStrings(keywords)) return undefined;
+  if (!Array.isArray(threads) || !threads.every(isThread) || !Array.isArray(facts) || !facts.every(isFact) || !isStrings(keywords)) return undefined;
   return {
     capsule: clip(clean(capsule).trim(), CAPSULE_LIMIT),
     threads: threads
       .map((thread) => ({ text: clip(oneLine(clean(thread.text)), THREAD_CHARS), open: thread.open }))
       .filter((thread) => thread.text)
       .slice(0, THREADS),
-    facts: filled(facts.map(clean)).slice(0, FACTS).map((fact) => clip(fact, FACT_CHARS)),
+    facts: facts.map(factOf)
+      .map((fact) => ({ text: clean(fact.text).trim(), fromPerson: fact.fromPerson }))
+      .filter((fact) => fact.text)
+      .slice(0, FACTS)
+      .map((fact) => ({ ...fact, text: clip(fact.text, FACT_CHARS) })),
     keywords: filled(keywords.map(clean)).slice(0, KEYWORDS),
   };
 }
