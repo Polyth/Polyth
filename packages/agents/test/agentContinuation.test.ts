@@ -1804,6 +1804,25 @@ test("a left session without a record is dated by its own last run, not by the l
   assert.ok(left.movedAt < cells.get(agent.id, "ses2")!.movedAt);
 });
 
+test("open questions and run errors reach the prompt without secrets", async (t) => {
+  const { agents, sent, replies, say } = await host(t);
+  const agent = fresh(agents, { ownerUserId: "u" });
+  replies.push("Checked the site.\nNeeds you: confirm password=hunter2\nReport: update — checked");
+  await say(agent.id);
+  const asked = agents.runsOf(agent.id)[0]!;
+  await say(agent.id);
+  const run = agents.runsOf(agent.id)[0]!;
+  run.status = "failed";
+  run.error = "Refused key sk-ant-abcdefgh1234";
+  await say(agent.id);
+  assert.match(sent[2]!.text, /Still waiting for the user[\s\S]*confirm password=\[redacted\]/);
+  // The prompt words an unfinished run by its cause; the error text stays out.
+  assert.match(sent[2]!.text, /did not finish/);
+  assert.doesNotMatch(sent[2]!.text, /hunter2|sk-ant-abcdefgh1234/);
+  assert.match(asked.needs![0]!.text, /hunter2/, "nothing stored is changed");
+  assert.match(run.error!, /sk-ant-abcdefgh1234/);
+});
+
 /** A morning brief of about 1100 characters; item 8 is in its second half. */
 const BRIEF = Array.from({ length: 12 }, (_, n) =>
   `${n + 1}. ${n === 7 ? "The heron nests on the pumping station" : `Topic ${n + 1} in the news of this morning`}, told in one ordinary sentence of the brief.`).join("\n");

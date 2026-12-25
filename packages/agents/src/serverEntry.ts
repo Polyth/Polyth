@@ -525,7 +525,7 @@ const unlessCancelled = <T>(work: Promise<T>, cancel: AbortSignal | undefined): 
     work.then(resolve, reject).finally(() => cancel.removeEventListener("abort", stop));
   }) : work;
 
-/** The task as a prompt may quote it: its journal notes hold no secrets. */
+/** The task as a prompt may quote it: its journal notes, open questions and run errors hold no secrets. */
 const withCleanNotes = (task: ScheduleTask): ScheduleTask => ({
   ...task,
   ...(task.history ? {
@@ -533,6 +533,8 @@ const withCleanNotes = (task: ScheduleTask): ScheduleTask => ({
       ...run,
       ...(run.headline ? { headline: redactContinuity(run.headline) } : {}),
       ...(run.summary ? { summary: redactContinuity(run.summary) } : {}),
+      ...(run.error ? { error: redactContinuity(run.error) } : {}),
+      ...(run.needs ? { needs: run.needs.map((need) => ({ ...need, text: redactContinuity(need.text) })) } : {}),
     })),
   } : {}),
 });
